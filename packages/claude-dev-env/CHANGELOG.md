@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.0...claude-dev-env-v8.142.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** narrow the no outs chance words and skip indented code ([#2535](https://github.com/jl-cmd-projects/claude-dev-env/issues/2535)) ([2635078](https://github.com/jl-cmd-projects/claude-dev-env/commit/2635078727a51733642f0e63048692c9cefed91d))
+
 ## [8.142.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.4...claude-dev-env-v8.142.0) (2026-11-28)
 
 
