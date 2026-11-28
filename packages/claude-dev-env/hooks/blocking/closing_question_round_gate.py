@@ -20,19 +20,19 @@ The stretch is every top-level record after the last question call that
 reached the user, then the payload's closing reply. The open-item scan reads
 the records of the stretch after the last typed prompt. A marker line that
 already stood in a record before that point is not held again, even when a
-later reply repeats it. A marker line
-is one that needs the user, as ``closing_question_round_open_items.user_open_lines``
-reads it. A closing reply that already lists its items under a ``Needs you:``
-heading, as ``lists_items_for_user`` reads it, is the brief, so the marker
-check does not hold it. The closing reply is the
-newest text after the last work call. Each reply's In progress footer, as
+later reply repeats it. A marker line is one that needs the user, as
+``closing_question_round_open_items.user_open_lines`` reads it. A closing
+reply that already lists its items under a ``Needs you:`` heading, as
+``lists_items_for_user`` reads it, is the brief, so the marker check does
+not hold it. The closing reply is the newest text after the last work call.
+Each reply's In progress footer, as
 ``closing_question_round_footer.split_footer`` reads it, is scanned with the
 status markers "pending", "blocked", "not done", and "not run" left out, so a
 footer may say where work stands while a question, a deferral, or an ask of
-the user in it still counts. A marker line is a prose
-line ``closing_question_round_open_items`` finds in the texts: a wording that
-addresses the user or a line that ends with a question mark. Work is any tool call that is no
-question call and that sits in the stretch after the last record whose final
+the user in it still counts. A marker line is a prose line
+``closing_question_round_open_items`` finds in the texts: a wording that
+addresses the user or a line that ends with a question mark. Work is any
+tool call that is no question call and that sits in the stretch after the last record whose final
 text ends with the footer, in a record with no work call of its own. Work is
 in progress when the session's task list, as ``closing_question_round_tasks``
 reads it, holds an ``in_progress`` task, or the payload's ``background_tasks``
