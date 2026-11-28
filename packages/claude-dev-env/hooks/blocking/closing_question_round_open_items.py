@@ -85,6 +85,7 @@ from closing_question_round_lines import before_deadline, is_within_scan_cap
 from final_reply_gate import prose_paragraphs_with_code_as
 from hooks_constants.closing_question_round_gate_constants import (
     DECLARATION_LINE_PATTERN,
+    FENCE_MARK,
     FILE_NAME_PATTERN,
     INDENTED_CODE_LINE_PATTERN,
     LIST_ITEM_LINE_PATTERN,
@@ -390,7 +391,61 @@ def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
     return is_within_scan_cap(closing_reply) and without_needs_you_list(closing_reply) != closing_reply
 
 
-FENCE_MARK = "```"
+def needs_you_list_end(all_lines: list[str], heading_position: int) -> int | None:
+    """Return the index just past the ``Needs you:`` list that starts at a heading.
+
+    ::
+
+        ["Needs you:", "- Approve it.", "", "Done."], 0 -> 2
+        ["Needs you:", "", "- Approve it."], 0          -> 3
+        ["Done."], 0                                    -> None
+
+    Args:
+        all_lines: The reply split into lines.
+        heading_position: The index of the line to test as a heading.
+
+    Returns:
+        The index of the first line after the list, or None when the line is
+        no heading or no list item follows it.
+    """
+    if NEEDS_YOU_HEADING_PATTERN.fullmatch(all_lines[heading_position].strip()) is None:
+        return None
+    position = heading_position + 1
+    if position < len(all_lines) and not all_lines[position].strip():
+        position += 1
+    if position >= len(all_lines) or LIST_ITEM_LINE_PATTERN.match(all_lines[position]) is None:
+        return None
+    while position < len(all_lines) and is_needs_you_list_line(all_lines, position):
+        position += 1
+    return position
+
+
+def is_needs_you_list_line(all_lines: list[str], position: int) -> bool:
+    """Return True when the line continues a ``Needs you:`` list.
+
+    ::
+
+        ["- Approve it."], 0              -> True, a list item
+        ["  more detail"], 0              -> True, an indented line
+        ["", "- Next item."], 0           -> True, one blank line before an item
+        ["", "Done."], 0                  -> False
+
+    Args:
+        all_lines: The reply split into lines.
+        position: The index of the line to test.
+
+    Returns:
+        Whether the line is a list item, an indented line, or a single blank
+        line before a list item.
+    """
+    each_line = all_lines[position]
+    if LIST_ITEM_LINE_PATTERN.match(each_line) is not None or each_line[:1] in (" ", "\t"):
+        return True
+    return (
+        not each_line.strip()
+        and position + 1 < len(all_lines)
+        and LIST_ITEM_LINE_PATTERN.match(all_lines[position + 1]) is not None
+    )
 
 
 def without_needs_you_list(closing_reply: str) -> str:
@@ -418,33 +473,12 @@ def without_needs_you_list(closing_reply: str) -> str:
     is_in_fence = False
     while position < len(all_lines):
         each_line = all_lines[position]
-        if each_line.lstrip().startswith(FENCE_MARK):
+        is_fence_line = each_line.lstrip().startswith(FENCE_MARK)
+        if is_fence_line:
             is_in_fence = not is_in_fence
-        if is_in_fence or each_line.lstrip().startswith(FENCE_MARK):
-            all_kept_lines.append(each_line)
-            position += 1
-            continue
-        list_start = position + 1
-        if list_start < len(all_lines) and not all_lines[list_start].strip():
-            list_start += 1
-        is_heading = NEEDS_YOU_HEADING_PATTERN.fullmatch(each_line.strip()) is not None
-        if (
-            is_heading
-            and list_start < len(all_lines)
-            and LIST_ITEM_LINE_PATTERN.match(all_lines[list_start]) is not None
-        ):
-            position = list_start
-            while position < len(all_lines):
-                is_item = LIST_ITEM_LINE_PATTERN.match(all_lines[position]) is not None
-                is_indented = all_lines[position][:1] in (" ", "\t")
-                is_gap = (
-                    not all_lines[position].strip()
-                    and position + 1 < len(all_lines)
-                    and LIST_ITEM_LINE_PATTERN.match(all_lines[position + 1]) is not None
-                )
-                if not (is_item or is_indented or is_gap):
-                    break
-                position += 1
+        list_end = None if is_in_fence or is_fence_line else needs_you_list_end(all_lines, position)
+        if list_end is not None:
+            position = list_end
             continue
         all_kept_lines.append(each_line)
         position += 1

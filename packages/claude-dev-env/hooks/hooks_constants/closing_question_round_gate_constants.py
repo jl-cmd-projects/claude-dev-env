@@ -220,6 +220,7 @@ NEEDS_YOU_HEADING_PATTERN = re.compile(
 )
 INDENTED_CODE_LINE_PATTERN = re.compile(r"^(?: {4}|\t)")
 LIST_ITEM_LINE_PATTERN = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+FENCE_MARK = "```"
 PATH_JOINING_CHARACTERS = "./\\"
 PATH_SEPARATOR_PATTERN = re.compile(r"[/\\]")
 PATH_BREAK_PATTERN = re.compile(r"\s")

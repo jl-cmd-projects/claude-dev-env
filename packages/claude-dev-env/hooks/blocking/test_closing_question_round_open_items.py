@@ -6,6 +6,7 @@ from closing_question_round_open_items import (
     lists_items_for_user,
     marked_open_lines,
     user_open_lines,
+    without_needs_you_list,
 )
 from hooks_constants.closing_question_round_gate_constants import (
     MARKER_SCAN_WINDOW_CHARACTERS,
@@ -273,8 +274,6 @@ def test_lists_items_for_user_reads_the_needs_you_heading(
 
 
 def test_should_drop_only_the_needs_you_list_from_a_reply() -> None:
-    from closing_question_round_open_items import without_needs_you_list
-
     reply = "Done.\n\nNeeds you:\n- Approve the deploy.\n\nShould we delete the snapshot?"
     stripped = without_needs_you_list(reply)
     assert "Approve the deploy." not in stripped
