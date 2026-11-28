@@ -16,10 +16,11 @@ The gate holds the stop for these shapes, and only in a session it covers::
     hold:  "Open items: none." beside task #28 in_progress
     hold:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
 
-The stretch is every top-level record after the later of the last typed
-prompt and the last question call that reached the user, then the payload's
-closing reply. A marker line that already stood in a record before the
-stretch is not held again, even when a later reply repeats it. A marker line
+The stretch is every top-level record after the last question call that
+reached the user, then the payload's closing reply. The open-item scan reads
+the records of the stretch after the last typed prompt. A marker line that
+already stood in a record before that point is not held again, even when a
+later reply repeats it. A marker line
 is one that needs the user, as ``closing_question_round_open_items.user_open_lines``
 reads it. A closing reply that already lists its items under a ``Needs you:``
 heading, as ``lists_items_for_user`` reads it, is the brief, so the marker
@@ -1132,7 +1133,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
             all_wake_counts[-1],
         )
     all_scanned_texts = [*_open_item_texts(all_counted_records), *all_payload_texts]
-    if lists_items_for_user(closing_reply, deadline_at):
+    if lists_items_for_user(closing_reply):
         all_scanned_texts = [without_needs_you_list(closing_reply)]
     all_texts = [_scanned_text(each_text) for each_text in all_scanned_texts]
     if not has_background_work(all_hook_input_fields):

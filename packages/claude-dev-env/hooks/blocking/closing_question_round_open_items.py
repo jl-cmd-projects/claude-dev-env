@@ -361,7 +361,7 @@ def user_open_lines(all_assistant_texts: list[str], deadline_at: float) -> list[
     ]
 
 
-def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
+def lists_items_for_user(closing_reply: str) -> bool:
     """Return True when the reply already lists its open items for the user under ``Needs you:``.
 
     ::
@@ -374,19 +374,14 @@ def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
     The heading is a line that holds only ``Needs you:``, ``Needs from you:``,
     ``What I need from you:``, ``Waiting on you:``, or ``Your turn:``, alone
     or in one bold mark, in any letter case. A ``-``, ``*``, ``+``, or numbered
-    list item must follow it, on the next line or after one blank line. The
-    reply is masked as ``marked_open_lines`` masks it. A reply over 2 MiB
-    never lists.
+    list item must follow it, on the next line or after one blank line. A
+    reply over 2 MiB never lists.
 
     Args:
         closing_reply: The reply to read.
-        deadline_at: The monotonic clock reading at which the scan gives up.
 
     Returns:
         Whether a ``Needs you:`` list stands in the reply.
-
-    Raises:
-        TimeoutError: The deadline passed before the scan ended.
     """
     return is_within_scan_cap(closing_reply) and without_needs_you_list(closing_reply) != closing_reply
 
