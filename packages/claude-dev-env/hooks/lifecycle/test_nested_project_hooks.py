@@ -13,9 +13,11 @@ import pathlib
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
+from hooks_constants import hook_time_budget
 from lifecycle import nested_project_hooks, nested_project_hooks_catch_up
 
 HOOK_SCRIPT_PATH = pathlib.Path(__file__).parent / "nested_project_hooks.py"
@@ -1081,16 +1083,176 @@ def test_should_leave_a_checkout_attached_during_startup_hooks_pending(
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     original_run_nested_hook = nested_project_hooks.run_nested_hook
 
-    def attach_beta_while_running(
+    original_collect_nested_hooks = nested_project_hooks.collect_nested_hooks
+
+    def attach_beta_after_discovery(
+        *all_arguments: object,
+    ) -> list[nested_project_hooks.NestedHook]:
+        all_hooks = original_collect_nested_hooks(*all_arguments)
+        _make_checkout(
+            session_directory, "beta", {"SessionStart": [_command_group("startup", "echo beta")]}
+        )
+        return all_hooks
+
+    def attach_gamma_while_running(
         nested_hook: nested_project_hooks.NestedHook, payload_text: str
     ) -> subprocess.CompletedProcess[str] | None:
-        _make_checkout(session_directory, "beta", {})
+        _make_checkout(session_directory, "gamma", {})
         return original_run_nested_hook(nested_hook, payload_text)
 
-    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", attach_beta_while_running)
+    monkeypatch.setattr(nested_project_hooks, "collect_nested_hooks", attach_beta_after_discovery)
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", attach_gamma_while_running)
     payload = {**_session_start_payload(), "session_id": "session-attach"}
 
     nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
 
     assert nested_project_hooks_catch_up.is_started(payload, alpha_checkout)
     assert not nested_project_hooks_catch_up.is_started(payload, session_directory / "beta")
+    assert not nested_project_hooks_catch_up.is_started(payload, session_directory / "gamma")
+
+
+def test_should_keep_holding_a_retried_call_whose_late_gate_times_out_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _start_session(session_directory, home_directory, "session-retry")
+    beta_checkout = _make_checkout(
+        session_directory, "beta", {"PreToolUse": [_command_group("Bash", "exit 2")]}
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    payload = _tool_payload("session-retry")
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-retry")
+    state_directory.mkdir(parents=True, exist_ok=True)
+    (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
+    nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", lambda *_: None)
+
+    all_verdicts = [
+        nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
+        for _ in range(2)
+    ]
+
+    assert [each.exit_code for each in all_verdicts] == [BLOCKING_EXIT_CODE, BLOCKING_EXIT_CODE]
+
+
+def test_should_run_a_late_checkout_gate_before_gates_that_spend_the_budget(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _make_checkout(session_directory, "alpha", {"PreToolUse": [_command_group("Bash", "exit 0")]})
+    _start_session(session_directory, home_directory, "session-order")
+    beta_checkout = _make_checkout(
+        session_directory, "beta", {"PreToolUse": [_command_group("Bash", "exit 0")]}
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    payload = _tool_payload("session-order")
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-order")
+    state_directory.mkdir(parents=True, exist_ok=True)
+    (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
+    nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
+    all_started_checkouts: list[str] = []
+    all_seconds_left: list[float] = []
+
+    def spend_the_budget_on_the_first_gate(
+        nested_hook: nested_project_hooks.NestedHook, payload_text: str
+    ) -> subprocess.CompletedProcess[str] | None:
+        all_started_checkouts.append(nested_hook.project_directory.name)
+        all_seconds_left.append(nested_project_hooks.remaining_seconds())
+        if len(all_started_checkouts) > 1:
+            return None
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", spend_the_budget_on_the_first_gate)
+
+    verdict = nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
+
+    assert all_started_checkouts == ["beta", "alpha"]
+    assert verdict.exit_code == 0
+    late_gate_seconds, started_gate_seconds = all_seconds_left
+    assert late_gate_seconds < started_gate_seconds * 0.6
+
+
+def _seconds_left_per_gate(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    all_alpha_groups: dict[str, list[dict[str, object]]],
+    all_beta_groups: dict[str, list[dict[str, object]]],
+    event_payload: dict[str, object],
+) -> dict[str, float]:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _make_checkout(session_directory, "alpha", all_alpha_groups)
+    _start_session(session_directory, home_directory, "session-share")
+    beta_checkout = _make_checkout(session_directory, "beta", all_beta_groups)
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    payload = {**event_payload, "session_id": "session-share"}
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-share")
+    state_directory.mkdir(parents=True, exist_ok=True)
+    (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
+    nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
+    all_seconds_left_by_checkout: dict[str, float] = {}
+
+    def record_seconds_left(
+        nested_hook: nested_project_hooks.NestedHook, payload_text: str
+    ) -> subprocess.CompletedProcess[str] | None:
+        all_seconds_left_by_checkout[nested_hook.project_directory.name] = (
+            nested_project_hooks.remaining_seconds()
+        )
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", record_seconds_left)
+    nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
+    return all_seconds_left_by_checkout
+
+
+def test_should_give_a_late_gate_the_whole_time_left_when_no_other_gate_matches(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_seconds_left = _seconds_left_per_gate(
+        tmp_path,
+        monkeypatch,
+        {},
+        {"PreToolUse": [_command_group("Bash", "exit 0")]},
+        _pre_tool_use_payload("Bash"),
+    )
+    run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
+    assert all_seconds_left["beta"] > run_budget * 0.9
+
+
+def test_should_keep_the_whole_prompt_budget_for_a_late_checkout_prompt_hook(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_seconds_left = _seconds_left_per_gate(
+        tmp_path,
+        monkeypatch,
+        {"UserPromptSubmit": [_command_group("", "exit 0")]},
+        {"UserPromptSubmit": [_command_group("", "exit 0")]},
+        _user_prompt_submit_payload("hello"),
+    )
+    run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["UserPromptSubmit"]
+    assert list(all_seconds_left) == ["alpha", "beta"]
+    assert all_seconds_left["beta"] > run_budget * 0.9
+
+
+def test_should_keep_start_headroom_for_each_started_gate_beside_a_late_gate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started_gate_timeout = 5
+    frozen_clock = types.SimpleNamespace(monotonic=lambda: 1000.0)
+    monkeypatch.setattr(nested_project_hooks, "time", frozen_clock)
+    monkeypatch.setattr(hook_time_budget, "time", frozen_clock)
+    all_seconds_left = _seconds_left_per_gate(
+        tmp_path,
+        monkeypatch,
+        {"PreToolUse": [_timed_command_group("Bash", "exit 0", started_gate_timeout)]},
+        {"PreToolUse": [_command_group("Bash", "exit 0")]},
+        _pre_tool_use_payload("Bash"),
+    )
+    run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
+    headroom = nested_project_hooks.GATE_START_HEADROOM_SECONDS
+    assert all_seconds_left["beta"] == run_budget - started_gate_timeout - headroom

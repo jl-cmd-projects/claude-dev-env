@@ -68,6 +68,7 @@ FINISHED_NOTE_TEMPLATE: str = (
 )
 CHECKOUT_NAME_SEPARATOR: str = ", "
 LATE_GATE_BUDGET_SHARE: float = 0.5
+GATE_START_HEADROOM_SECONDS: float = 1.0
 DEFERRED_CALL_TEMPLATE: str = (
     "nested_project_hooks: {checkouts}: start hooks still running, so this call's gates from that checkout have not run. Retry the call once they finish."
 )

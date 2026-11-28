@@ -326,6 +326,22 @@ def is_started(all_payload_fields: dict[str, object], checkout: Path) -> bool:
     return _marker(session_id, checkout, DONE_MARKER_SUFFIX).exists()
 
 
+def is_late_attached(all_payload_fields: dict[str, object], checkout: Path) -> bool:
+    """Tell whether a checkout was caught up after SessionStart in this session.
+
+    Args:
+        all_payload_fields: The parsed payload of the current event.
+        checkout: The checkout to look up.
+
+    Returns:
+        True when an event claimed the checkout for a catch-up runner.
+    """
+    session_id = _valid_session_id(all_payload_fields)
+    if not session_id:
+        return False
+    return _marker(session_id, checkout, CLAIMED_MARKER_SUFFIX).exists()
+
+
 def mark_started(
     all_payload_fields: dict[str, object], all_checkouts: tuple[Path, ...]
 ) -> None:

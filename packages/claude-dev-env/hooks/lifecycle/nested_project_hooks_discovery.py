@@ -163,7 +163,11 @@ def _selected_hook_entries(
 
 
 def collect_nested_hooks(
-    session_directory: Path, event_name: str, match_target: str, forward_siblings: bool = False
+    session_directory: Path,
+    event_name: str,
+    match_target: str,
+    forward_siblings: bool = False,
+    all_projects: list[Path] | None = None,
 ) -> list[NestedHook]:
     """Return every nested command hook that this event selects, in order.
 
@@ -173,14 +177,18 @@ def collect_nested_hooks(
         match_target: The value the event's matchers compare against.
         forward_siblings: Whether a session rooted in a checkout also forwards
             the checkouts beside it.
+        all_projects: The checkouts to read, when the caller already found
+            them; None finds them now.
 
     Returns:
         The selected command hooks, checkout by checkout in name order and
         in declaration order inside each checkout.
     """
+    if all_projects is None:
+        all_projects = find_nested_projects(session_directory, forward_siblings)
     all_candidates = (
         _command_hook(each_project, each_entry)
-        for each_project in find_nested_projects(session_directory, forward_siblings)
+        for each_project in all_projects
         for each_entry in _selected_hook_entries(each_project, event_name, match_target)
     )
     return [each_candidate for each_candidate in all_candidates if each_candidate is not None]
