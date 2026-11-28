@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.141.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.1...claude-dev-env-v8.141.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** run a late checkout's gate first, and keep holding its timed-out retries ([#2525](https://github.com/jl-cmd-projects/claude-dev-env/issues/2525)) ([50d0318](https://github.com/jl-cmd-projects/claude-dev-env/commit/50d03183e70f617fd268e8bc3ee102e4623f1115))
+
 ## [8.141.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.0...claude-dev-env-v8.141.1) (2026-11-28)
 
 
