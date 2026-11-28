@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.1...claude-dev-env-v8.142.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** count failure nouns and check indented out headings ([#2537](https://github.com/jl-cmd-projects/claude-dev-env/issues/2537)) ([a7bd30f](https://github.com/jl-cmd-projects/claude-dev-env/commit/a7bd30fbca8c29b3a3f1c36ee5d812e9a19bd11e))
+
 ## [8.142.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.0...claude-dev-env-v8.142.1) (2026-11-28)
 
 
