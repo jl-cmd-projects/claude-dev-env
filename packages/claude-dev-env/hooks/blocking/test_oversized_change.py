@@ -455,3 +455,10 @@ def test_should_read_the_configured_merge_base_of_a_head_named_with_its_owner(
     _commit_lines(clone_path, "caller.py", 1500)
     _git(clone_path, "config", "branch.child.gh-merge-base", "parent")
     assert size._configured_merge_base(str(clone_path), "owner:child") == "parent"
+
+
+def test_should_tell_the_agent_to_split_without_asking_the_user(tmp_path: Path) -> None:
+    clone_path = _clone_on_branch(tmp_path, "feature")
+    _commit_lines(clone_path, "tool.py", 1500)
+    refusal = size.oversized_pull_request_reason(_create(clone_path, PLAIN_BODY))
+    assert "never ask the user whether to split" in refusal
