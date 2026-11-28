@@ -74,8 +74,11 @@ from hooks_constants.pull_request_proof_constants import (
     CHANGED_FILES_SEPARATOR,
     CHANCE_LABEL_PATTERN,
     CHANCE_LABEL_REASON,
+    FAILURE_CONTEXT_PATTERN,
     OUT_HEADING_PATTERN,
     OUT_HEADING_REASON,
+    SETEXT_OUT_HEADING_PATTERN,
+    SETEXT_UNDERLINE_PATTERN,
     COMMAND_MARKER,
     DEFERRED_PROOF_REASON,
     MERGE_WORD_PATTERN,
@@ -595,19 +598,33 @@ def out_heading(body: str) -> str | None:
         "## Not covered"           -> "## Not covered"
         "### After merge"          -> "### After merge"
         "## Known gaps"            -> "## Known gaps"
+        "Known gaps\n----------"   -> "Known gaps"
         "## Proof in practice"     -> None
         "```\n## Not covered\n```" -> None
 
     The headings are Not covered, Untested, Unproven, Skipped, Known gaps,
-    After merge and Post-merge, at any level, matched without regard to case.
+    After merge and Post-merge, matched without regard to case, as a `#`
+    heading at any level or as a line with a line of `=` or `-` under it.
     A heading inside a fenced block is quoted text and is skipped.
 
     Args:
         body: The whole pull request body.
     """
-    for each_line, each_is_inside_fence in _lines_with_fence_state(body):
-        if not each_is_inside_fence and re.match(OUT_HEADING_PATTERN, each_line.strip(), re.IGNORECASE):
-            return each_line.strip()
+    all_lines = list(_lines_with_fence_state(body))
+    for each_index, (each_line, each_is_inside_fence) in enumerate(all_lines):
+        if each_is_inside_fence:
+            continue
+        stripped_line = each_line.strip()
+        if re.match(OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE):
+            return stripped_line
+        next_index = each_index + 1
+        if (
+            next_index < len(all_lines)
+            and not all_lines[next_index][1]
+            and re.match(SETEXT_UNDERLINE_PATTERN, all_lines[next_index][0].strip())
+            and re.match(SETEXT_OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE)
+        ):
+            return stripped_line
     return None
 
 
@@ -618,19 +635,25 @@ def chance_label_line(body: str) -> str | None:
 
         "CI was flaky; a rerun passed."             -> that line
         "A transient error in the setup step."      -> that line
+        "Retry transient HTTP errors."              -> None
         "Marked with `@pytest.mark.flaky`."         -> None
         "`test_a` failed in run 4471: `KeyError`."  -> None
 
     The words are flake, flakes, flaky, flakiness, hiccup, timing bump,
     transient, intermittent, intermittently, one-off and spurious, matched
-    without regard to case. Inline code spans and fenced blocks are skipped,
-    so quoted output and code names pass.
+    without regard to case. A line counts only when it also names a failure,
+    a run or rerun, a runner, CI, a test, a check, a job, a build, a step, a
+    pipeline or a workflow, so a line that describes code, such as retry
+    handling, passes. Inline code spans and fenced blocks are skipped, so
+    quoted output and code names pass.
 
     Args:
         body: The whole pull request body.
     """
     for each_line, each_prose in _prose_lines(body):
-        if re.search(CHANCE_LABEL_PATTERN, each_prose, re.IGNORECASE):
+        if re.search(CHANCE_LABEL_PATTERN, each_prose, re.IGNORECASE) and re.search(
+            FAILURE_CONTEXT_PATTERN, each_prose, re.IGNORECASE
+        ):
             return each_line.strip()
     return None
 

@@ -141,20 +141,24 @@ UNPROVEN_PROOF_REASON = (
     " one, and tell the user what you could not run and which tool would make it"
     " possible. Read " + PROOF_GUIDE_PATH + " and " + NO_OUTS_GUIDE_PATH + " for the full rule."
 )
-OUT_HEADING_PATTERN = (
-    r"^#{1,6}[ \t]+(?:not covered|untested|unproven|skipped|known gaps|after merge|post-merge)\b.*$"
-)
+OUT_HEADING_WORDS_PATTERN = r"(?:not covered|untested|unproven|skipped|known gaps|after merge|post-merge)\b.*$"
+OUT_HEADING_PATTERN = r"^#{1,6}[ \t]+" + OUT_HEADING_WORDS_PATTERN
+SETEXT_OUT_HEADING_PATTERN = r"^" + OUT_HEADING_WORDS_PATTERN
+SETEXT_UNDERLINE_PATTERN = r"^(?:=+|-+)[ \t]*$"
 OUT_HEADING_REASON = (
     "This pull request body has an out heading: \"{heading}\". A pull request proves every"
     " part of its change before it opens, so it lists nothing as not covered, untested,"
     " skipped or checked after the merge. Run each part on the branch and quote its output"
     " under 'Proof in practice'. A workflow that only runs on a schedule or a dispatch gets"
-    " a pull_request trigger or a run of its script from the branch. When no tool reaches a"
+    " a run of its script from the branch, or a local run of the workflow. When no tool reaches a"
     " part, leave the pull request unopened and tell the user what you could not run. Read "
     + NO_OUTS_GUIDE_PATH + " for the full rule."
 )
 CHANCE_LABEL_PATTERN = (
     r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?|transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
+)
+FAILURE_CONTEXT_PATTERN = (
+    r"\b(?:fail\w*|re-?runs?|re-?ran|runs?|runners?|ci|tests?|checks?|jobs?|builds?|steps?|pipelines?|workflows?)\b"
 )
 CHANCE_LABEL_REASON = (
     "This pull request body labels a failure as chance: \"{line}\". A failure has a cause."

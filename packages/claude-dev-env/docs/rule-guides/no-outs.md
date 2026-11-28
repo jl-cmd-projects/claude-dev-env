@@ -30,9 +30,11 @@ A pull request body holds proof for every part of the change. It holds none of t
 
 When a part does not run on the branch yet, make it run there before you open the pull request:
 
-- A scheduled or dispatch-only workflow gets a `pull_request` trigger, or a run of its script from the branch with the inputs the workflow passes.
+- A scheduled or dispatch-only workflow gets a run of its script from the branch with the inputs the workflow passes, or a local run of the workflow file, such as `act`. A `pull_request` trigger starts only once the pull request exists, so it gives no run before the pull request opens.
 - A platform you have not tried, such as Windows, gets a run on that platform: a CI job, a runner, or the user's machine through Remote Control.
 - A step that needs a signed-in account or a device runs through the tool that reaches it.
+
+A workflow file that the default branch does not have yet follows this rule too. Its first run happens on the branch before the pull request opens, and no "After merge" heading records that run.
 
 When no tool reaches that part, leave the pull request unopened. Tell the user in three short sentences what you could not run and which tool would make it possible, as [proof-before-pull-request.md](proof-before-pull-request.md) describes.
 
@@ -58,6 +60,6 @@ Words inside backticks or a fenced block are quoted output, such as a pytest mar
 
 ## Enforcement
 
-`hooks/blocking/pull_request_proof.py` reads each new pull request body and each body edit. It denies a body with a "Not covered", "Untested", "Unproven", "Skipped", "Known gaps", "After merge", or "Post-merge" heading at any level. It denies a body whose prose, outside backticks and fenced blocks, labels a failure with one of the chance words above. Its proof section checks still deny a proof line that says a part is not proven or holds a merge word. `hooks_constants/pull_request_proof_constants.py` holds `OUT_HEADING_PATTERN` and `CHANCE_LABEL_PATTERN`.
+`hooks/blocking/pull_request_proof.py` reads each new pull request body and each body edit. It denies a body with a "Not covered", "Untested", "Unproven", "Skipped", "Known gaps", "After merge", or "Post-merge" heading at any level, as a `#` heading or as a line underlined with `=` or `-`. It denies a body whose prose, outside backticks and fenced blocks, puts one of the chance words above on a line that also names a failure, a run, a runner, CI, a test, a check, a job, a build, a step, a pipeline, or a workflow. A line such as "Retry transient HTTP errors" describes code and passes. Its proof section checks still deny a proof line that says a part is not proven or holds a merge word. `hooks_constants/pull_request_proof_constants.py` holds `OUT_HEADING_PATTERN`, `SETEXT_OUT_HEADING_PATTERN`, `CHANCE_LABEL_PATTERN`, and `FAILURE_CONTEXT_PATTERN`.
 
 Escape hatches in rules, and failure reports outside a pull request body, have no hook. The agent applies those parts.

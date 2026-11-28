@@ -1118,6 +1118,17 @@ def test_out_heading_inside_a_fenced_block_should_pass() -> None:
     assert gate.missing_proof_reason(_mcp_create(body)) is None
 
 
+@pytest.mark.parametrize("underline", ["----------", "==========", "---"])
+def test_underlined_out_heading_should_be_denied(underline: str) -> None:
+    body = f"## Proof in practice\nRan `python run.py`.\n> PASS\n\nKnown gaps\n{underline}\n\nWindows.\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="Known gaps")
+
+
+def test_underlined_out_heading_inside_a_fenced_block_should_pass() -> None:
+    assert gate.out_heading("```\nNot covered\n-----------\n```\n") is None
+    assert gate.out_heading("Not covered is a phrase.\nNext line.\n") is None
+
+
 def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
     assert gate.out_heading("## Skippedlist handling\n") is None
     assert gate.out_heading("## Proof in practice\n") is None
@@ -1132,9 +1143,10 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "A transient error in the setup step.",
         "It fails intermittently on Windows.",
         "A random hiccup in the runner.",
-        "Only a timing bump.",
+        "The second run was only a timing bump.",
         "A one-off failure.",
         "The failure was spurious.",
+        "That test is flaky.",
     ],
 )
 def test_every_chance_label_should_be_denied(line: str) -> None:
@@ -1155,6 +1167,19 @@ def test_chance_label_line_should_return_the_line_or_none() -> None:
     assert gate.chance_label_line("Ran it.\nCI was flaky.\n") == "CI was flaky."
     assert gate.chance_label_line("Ran `flaky_test.py`.\n") is None
     assert gate.chance_label_line("Transients are named.\n") is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Retry transient HTTP errors.",
+        "The client backs off on intermittent network drops.",
+        "Adds a one-off migration helper.",
+    ],
+)
+def test_chance_word_that_describes_code_should_pass(line: str) -> None:
+    body = f"## Proof in practice\nRan `python run.py`.\n> PASS\n\n## Why\n{line}\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) is None
 
 
 def test_no_outs_reason_should_name_the_heading_before_the_label() -> None:
