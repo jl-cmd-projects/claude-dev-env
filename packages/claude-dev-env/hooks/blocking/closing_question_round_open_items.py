@@ -32,7 +32,10 @@ open-item line too. The markers, read with case folding and as whole words::
     pending, TODO, TBD, skipped, skipping, not done, blocked
     not run, didn't run, could not reproduce, couldn't reproduce
     left it, this, that, them, or these, then "for you"
-    for you to decide, waiting on you, waits on you
+    for you to decide, waiting on you, waits on you, waiting for you, waits for you
+    we need you to, needs you to, you need to, you have to
+    awaiting your or waiting for your, then decision, judgment, approval, input, or review
+    needs your review
 
 A straight or a curly apostrophe reads the same. The verb in "I will follow
 up with the build" is no marker. A negation does not cancel a marker, so
@@ -82,9 +85,11 @@ from closing_question_round_lines import before_deadline, is_within_scan_cap
 from final_reply_gate import prose_paragraphs_with_code_as
 from hooks_constants.closing_question_round_gate_constants import (
     DECLARATION_LINE_PATTERN,
+    FENCE_MARK,
     FILE_NAME_PATTERN,
     INDENTED_CODE_LINE_PATTERN,
     LIST_ITEM_LINE_PATTERN,
+    NEEDS_YOU_HEADING_PATTERN,
     MINIMUM_PATH_SEGMENT_COUNT,
     HYPHEN_CHARACTER,
     MARKER_SCAN_LOOKAHEAD_CHARACTERS,
@@ -97,6 +102,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     PATH_REACH_CHARACTERS,
     PATH_BREAK_PATTERN,
     SEPARATOR_RUN_PATTERN,
+    USER_DIRECTED_LINE_PATTERN,
 )
 from hooks_constants.final_reply_gate_constants import QUESTION_MARK, TRAILING_MARKUP_CHARACTERS
 from hooks_constants.open_tasks_stop_gate_constants import WORD_SEPARATOR
@@ -315,6 +321,168 @@ def marked_open_lines(all_assistant_texts: list[str], deadline_at: float) -> lis
         for each_line in _marked_lines(each_text, deadline_at)
     )
     return list(dict.fromkeys(all_marked_lines))
+
+
+def user_open_lines(all_assistant_texts: list[str], deadline_at: float) -> list[str]:
+    """Return the open-item lines that need the user: a decision, an approval, or a step only they can take.
+
+    ::
+
+        "I deferred the backoff setting."                    -> [], the agent's own step
+        "Next I will log the bug and clean up the branch."   -> []
+        "The deploy waits on you to approve it."             -> ["The deploy waits on you to approve it."]
+        "Is the 64-entry cache limit right?"                 -> ["Is the 64-entry cache limit right?"]
+        "It is your call whether the retry stays deferred."  -> the line, it names your call
+
+    The lines are those ``marked_open_lines`` finds. A line stays when it
+    ends with a question mark, or holds a wording that addresses the user:
+    you may want to, your call, your judgment, up to you,
+    needs your decision, judgment, approval, input, or review, I need you to,
+    needs you to, you need to, you have to, awaiting or waiting for your
+    decision, approval, input, or review, waiting on you, left it for you, or
+    for you to decide. A line that holds only the agent's own markers, such
+    as deferred, pending, blocked, skipped, or untested, is dropped.
+
+    Args:
+        all_assistant_texts: The assistant text blocks to read.
+        deadline_at: The monotonic clock reading at which the scan gives up.
+
+    Returns:
+        The open-item lines that address the user, without repeats.
+
+    Raises:
+        TimeoutError: The deadline passed before the scan ended.
+    """
+    return [
+        each_line
+        for each_line in marked_open_lines(all_assistant_texts, deadline_at)
+        if each_line.rstrip(TRAILING_MARKUP_CHARACTERS).endswith(QUESTION_MARK)
+        or USER_DIRECTED_LINE_PATTERN.search(each_line) is not None
+    ]
+
+
+def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
+    """Return True when the reply already lists its open items for the user under ``Needs you:``.
+
+    ::
+
+        "Done.\\n\\nNeeds you:\\n- Approve the deploy."    -> True
+        "Done.\\n\\n**Needs you:**\\n\\n- Pick a size."   -> True, a blank line may follow
+        "Needs you:"                                       -> False, no list item
+        "`Needs you:`\\n- Approve it."                     -> False, a code span
+
+    The heading is a line that holds only ``Needs you:``, ``Needs from you:``,
+    ``What I need from you:``, ``Waiting on you:``, or ``Your turn:``, alone
+    or in one bold mark, in any letter case. A ``-``, ``*``, ``+``, or numbered
+    list item must follow it, on the next line or after one blank line. The
+    reply is masked as ``marked_open_lines`` masks it. A reply over 2 MiB
+    never lists.
+
+    Args:
+        closing_reply: The reply to read.
+        deadline_at: The monotonic clock reading at which the scan gives up.
+
+    Returns:
+        Whether a ``Needs you:`` list stands in the reply.
+
+    Raises:
+        TimeoutError: The deadline passed before the scan ended.
+    """
+    return is_within_scan_cap(closing_reply) and without_needs_you_list(closing_reply) != closing_reply
+
+
+def needs_you_list_end(all_lines: list[str], heading_position: int) -> int | None:
+    """Return the index just past the ``Needs you:`` list that starts at a heading.
+
+    ::
+
+        ["Needs you:", "- Approve it.", "", "Done."], 0 -> 2
+        ["Needs you:", "", "- Approve it."], 0          -> 3
+        ["Done."], 0                                    -> None
+
+    Args:
+        all_lines: The reply split into lines.
+        heading_position: The index of the line to test as a heading.
+
+    Returns:
+        The index of the first line after the list, or None when the line is
+        no heading or no list item follows it.
+    """
+    if NEEDS_YOU_HEADING_PATTERN.fullmatch(all_lines[heading_position].strip()) is None:
+        return None
+    position = heading_position + 1
+    if position < len(all_lines) and not all_lines[position].strip():
+        position += 1
+    if position >= len(all_lines) or LIST_ITEM_LINE_PATTERN.match(all_lines[position]) is None:
+        return None
+    while position < len(all_lines) and is_needs_you_list_line(all_lines, position):
+        position += 1
+    return position
+
+
+def is_needs_you_list_line(all_lines: list[str], position: int) -> bool:
+    """Return True when the line continues a ``Needs you:`` list.
+
+    ::
+
+        ["- Approve it."], 0              -> True, a list item
+        ["  more detail"], 0              -> True, an indented line
+        ["", "- Next item."], 0           -> True, one blank line before an item
+        ["", "Done."], 0                  -> False
+
+    Args:
+        all_lines: The reply split into lines.
+        position: The index of the line to test.
+
+    Returns:
+        Whether the line is a list item, an indented line, or a single blank
+        line before a list item.
+    """
+    each_line = all_lines[position]
+    if LIST_ITEM_LINE_PATTERN.match(each_line) is not None or each_line[:1] in (" ", "\t"):
+        return True
+    return (
+        not each_line.strip()
+        and position + 1 < len(all_lines)
+        and LIST_ITEM_LINE_PATTERN.match(all_lines[position + 1]) is not None
+    )
+
+
+def without_needs_you_list(closing_reply: str) -> str:
+    """Return the reply with each ``Needs you:`` heading and its list removed.
+
+    ::
+
+        "Done.\\n\\nNeeds you:\\n- Approve the deploy.\\n\\nShould we delete it?"
+            -> "Done.\\n\\n\\nShould we delete it?"
+
+    A heading line is removed with the list items that follow it, on the next
+    line or after one blank line, and with the indented lines and single blank
+    lines between those items. Text outside the list stays, so a question
+    elsewhere in the reply is still scanned.
+
+    Args:
+        closing_reply: The reply to strip.
+
+    Returns:
+        The reply without its ``Needs you:`` lists.
+    """
+    all_lines = closing_reply.split(LINE_BREAK)
+    all_kept_lines: list[str] = []
+    position = 0
+    is_in_fence = False
+    while position < len(all_lines):
+        each_line = all_lines[position]
+        is_fence_line = each_line.lstrip().startswith(FENCE_MARK)
+        if is_fence_line:
+            is_in_fence = not is_in_fence
+        list_end = None if is_in_fence or is_fence_line else needs_you_list_end(all_lines, position)
+        if list_end is not None:
+            position = list_end
+            continue
+        all_kept_lines.append(each_line)
+        position += 1
+    return LINE_BREAK.join(all_kept_lines)
 
 
 def declares_no_open_items(closing_reply: str, deadline_at: float) -> bool:
