@@ -1153,11 +1153,13 @@ def test_should_run_a_late_checkout_gate_before_gates_that_spend_the_budget(
     (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
     nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
     all_started_checkouts: list[str] = []
+    all_seconds_left: list[float] = []
 
     def spend_the_budget_on_the_first_gate(
         nested_hook: nested_project_hooks.NestedHook, payload_text: str
     ) -> subprocess.CompletedProcess[str] | None:
         all_started_checkouts.append(nested_hook.project_directory.name)
+        all_seconds_left.append(nested_project_hooks.remaining_seconds())
         if len(all_started_checkouts) > 1:
             return None
         return subprocess.CompletedProcess([], 0, "", "")
@@ -1168,3 +1170,5 @@ def test_should_run_a_late_checkout_gate_before_gates_that_spend_the_budget(
 
     assert all_started_checkouts == ["beta", "alpha"]
     assert verdict.exit_code == 0
+    late_gate_seconds, started_gate_seconds = all_seconds_left
+    assert late_gate_seconds < started_gate_seconds * 0.6

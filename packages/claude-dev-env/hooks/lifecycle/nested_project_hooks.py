@@ -77,7 +77,7 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_REASON_KEY,
 )
 from hooks_constants.cloud_session import is_cloud_session
-from hooks_constants.hook_time_budget import call_timeout, time_budget
+from hooks_constants.hook_time_budget import call_timeout, remaining_seconds, time_budget
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 from hooks_constants.nested_project_hooks_constants import (
     CATCH_UP_ARGUMENT_COUNT,
@@ -334,6 +334,23 @@ def _hook_outcomes(
     return [(each_hook, run_nested_hook(each_hook, payload_text)) for each_hook in all_nested_hooks]
 
 
+def _late_attached_first_outcomes(
+    all_nested_hooks: list[NestedHook],
+    payload_text: str,
+    all_payload_fields: dict[str, object],
+) -> list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]]:
+    all_late_attached_hooks = [
+        each
+        for each in all_nested_hooks
+        if is_late_attached(all_payload_fields, each.project_directory)
+    ]
+    with time_budget(remaining_seconds() * LATE_GATE_BUDGET_SHARE):
+        all_late_outcomes = _hook_outcomes(all_late_attached_hooks, payload_text)
+    return all_late_outcomes + _hook_outcomes(
+        [each for each in all_nested_hooks if each not in all_late_attached_hooks], payload_text
+    )
+
+
 def _mark_startup_checkouts(
     all_payload_fields: dict[str, object],
     all_checkouts: list[Path],
@@ -362,15 +379,6 @@ def _cut_off_late_checkouts(
             or is_late_attached(all_payload_fields, each_hook.project_directory)
         )
     ]
-
-
-def _late_attached_first(
-    all_nested_hooks: list[NestedHook], all_payload_fields: dict[str, object]
-) -> list[NestedHook]:
-    return sorted(
-        all_nested_hooks,
-        key=lambda each: not is_late_attached(all_payload_fields, each.project_directory),
-    )
 
 
 def _late_hooks(
@@ -476,7 +484,7 @@ def forward_nested_hooks(
             all_waiting_checkouts, catch_up_report.context, DEFERRED_CALL_TEMPLATE
         )
     with time_budget(run_budget - (time.monotonic() - started_at)):
-        all_outcomes = _hook_outcomes(_late_attached_first(all_nested_hooks, payload), payload_text)
+        all_outcomes = _late_attached_first_outcomes(all_nested_hooks, payload_text, payload)
     if is_startup:
         _mark_startup_checkouts(payload, all_checkouts, all_outcomes)
     all_cut_off_late_checkouts = _cut_off_late_checkouts(payload, all_late_hooks, all_outcomes)
