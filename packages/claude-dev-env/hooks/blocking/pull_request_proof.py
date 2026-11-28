@@ -607,8 +607,9 @@ def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool
         "- Platform checks\n\n    ## Not covered" -> False for the last line
 
     A line indented four columns past its container is code. The container
-    is the nearest earlier line with less indent: a list item puts its own
-    content column there, and any other line, or none, puts column zero.
+    is the nearest earlier line with less indent. A list item puts its
+    content column there, any other line puts its own indent, and no such
+    line puts column zero. When unsure, the line counts as a heading.
 
     Args:
         all_lines: Each body line with its inside-a-fence flag.
@@ -625,8 +626,7 @@ def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool
         if _indent_width(expanded_line) >= line_indent:
             continue
         list_match = re.match(LIST_ITEM_PATTERN, expanded_line)
-        if list_match is not None:
-            container_column = len(list_match.group(0))
+        container_column = len(list_match.group(0)) if list_match else _indent_width(expanded_line)
         break
     return line_indent - container_column >= INDENTED_CODE_WIDTH
 

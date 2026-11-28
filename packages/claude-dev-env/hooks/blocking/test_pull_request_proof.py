@@ -1127,6 +1127,7 @@ def test_underlined_out_heading_should_be_denied(underline: str) -> None:
 def test_out_heading_nested_in_a_list_item_should_be_denied() -> None:
     assert gate.out_heading("- Platform checks\n\n    ## Not covered\n") == "## Not covered"
     assert gate.out_heading("1. Platform checks\n\n     Known gaps\n     ----------\n") == "Known gaps"
+    assert gate.out_heading("- Platform checks\n\n  Windows.\n\n    ## Not covered\n") == "## Not covered"
 
 
 def test_out_heading_in_an_indented_code_block_should_pass() -> None:
