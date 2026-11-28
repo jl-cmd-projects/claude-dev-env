@@ -140,3 +140,32 @@ def test_gate_caller_scans_staged_content_with_commit_stage_scope(
     captured = capsys.readouterr()
     assert exit_code == 1
     assert "9999" in captured.err
+
+
+def test_run_gate_should_skip_files_under_the_vendored_libraries_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vendored_path = tmp_path / "packages" / "claude-dev-env" / "hooks" / "_vendor" / "library" / "main.py"
+    vendored_path.parent.mkdir(parents=True)
+    vendored_path.write_text("value = 1\n", encoding="utf-8")
+
+    exit_code = gate_running.run_gate(
+        _dirty_validate, [vendored_path], tmp_path, all_added_lines_by_path=None
+    )
+
+    assert exit_code == 0
+    assert "inspected 0 file(s)" in capsys.readouterr().err
+
+
+def test_run_gate_should_still_check_a_vendor_folder_outside_the_vendored_root(
+    tmp_path: Path,
+) -> None:
+    module_path = tmp_path / "tools" / "_vendor" / "script.py"
+    module_path.parent.mkdir(parents=True)
+    module_path.write_text("value = 1\n", encoding="utf-8")
+
+    exit_code = gate_running.run_gate(
+        _dirty_validate, [module_path], tmp_path, all_added_lines_by_path=None
+    )
+
+    assert exit_code == 1
