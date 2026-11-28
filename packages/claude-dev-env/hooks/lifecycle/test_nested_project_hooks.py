@@ -1031,3 +1031,66 @@ def test_should_keep_half_the_budget_for_a_late_gate_with_no_explicit_timeout(
 
     assert all_wait_allowances == [59.0]
     assert verdict.exit_code == 0
+
+
+def test_should_hold_a_call_whose_late_gate_ran_out_of_time_after_setup(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _start_session(session_directory, home_directory, "session-cut-gate")
+    beta_checkout = _make_checkout(
+        session_directory,
+        "beta",
+        {
+            "SessionStart": [_command_group("", "true")],
+            "PreToolUse": [_command_group("Bash", "exit 2")],
+        },
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+
+    def finish_setup(
+        session_directory: pathlib.Path,
+        all_payload_fields: dict[str, object],
+        forward_siblings: bool,
+        wait_seconds: float,
+    ) -> nested_project_hooks_catch_up.CatchUpReport:
+        nested_project_hooks_catch_up.mark_started(all_payload_fields, (beta_checkout,))
+        return nested_project_hooks_catch_up.CatchUpReport("", ())
+
+    monkeypatch.setattr(nested_project_hooks, "start_late_checkouts", finish_setup)
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", lambda *_: None)
+
+    verdict = nested_project_hooks.forward_nested_hooks(
+        session_directory, json.dumps(_tool_payload("session-cut-gate"))
+    )
+
+    assert verdict.exit_code == BLOCKING_EXIT_CODE
+    assert "beta: a gate from a checkout whose setup just finished ran out of time" in verdict.stderr_text
+
+
+def test_should_leave_a_checkout_attached_during_startup_hooks_pending(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    alpha_checkout = _make_checkout(
+        session_directory, "alpha", {"SessionStart": [_command_group("startup", "echo alpha")]}
+    )
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    original_run_nested_hook = nested_project_hooks.run_nested_hook
+
+    def attach_beta_while_running(
+        nested_hook: nested_project_hooks.NestedHook, payload_text: str
+    ) -> subprocess.CompletedProcess[str] | None:
+        _make_checkout(session_directory, "beta", {})
+        return original_run_nested_hook(nested_hook, payload_text)
+
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", attach_beta_while_running)
+    payload = {**_session_start_payload(), "session_id": "session-attach"}
+
+    nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
+
+    assert nested_project_hooks_catch_up.is_started(payload, alpha_checkout)
+    assert not nested_project_hooks_catch_up.is_started(payload, session_directory / "beta")

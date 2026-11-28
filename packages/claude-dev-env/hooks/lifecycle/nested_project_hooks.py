@@ -86,6 +86,7 @@ from hooks_constants.nested_project_hooks_constants import (
     CHECKOUT_NAME_SEPARATOR,
     LATE_GATE_BUDGET_SHARE,
     DEFERRED_CALL_TEMPLATE,
+    GATE_CUT_OFF_CALL_TEMPLATE,
 )
 from lifecycle.nested_project_hooks_catch_up import (
     hook_output_context,
@@ -333,9 +334,8 @@ def _hook_outcomes(
 
 
 def _mark_startup_checkouts(
-    session_directory: Path,
     all_payload_fields: dict[str, object],
-    forward_siblings: bool,
+    all_checkouts: list[Path],
     all_outcomes: list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]],
 ) -> None:
     all_cut_off_checkouts = {
@@ -343,12 +343,19 @@ def _mark_startup_checkouts(
     }
     mark_started(
         all_payload_fields,
-        tuple(
-            each_checkout
-            for each_checkout in find_nested_projects(session_directory, forward_siblings)
-            if each_checkout not in all_cut_off_checkouts
-        ),
+        tuple(each for each in all_checkouts if each not in all_cut_off_checkouts),
     )
+
+
+def _cut_off_late_checkouts(
+    all_late_hooks: list[NestedHook],
+    all_outcomes: list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]],
+) -> list[Path]:
+    return [
+        each_hook.project_directory
+        for each_hook, each_result in all_outcomes
+        if each_result is None and each_hook in all_late_hooks
+    ]
 
 
 def _late_hooks(
@@ -359,13 +366,15 @@ def _late_hooks(
     ]
 
 
-def _deferred_call_verdict(all_waiting_checkouts: list[Path], catch_up_context: str) -> HookVerdict:
+def _deferred_call_verdict(
+    all_waiting_checkouts: list[Path], catch_up_context: str, note_template: str
+) -> HookVerdict:
     all_names = CHECKOUT_NAME_SEPARATOR.join(dict.fromkeys(each.name for each in all_waiting_checkouts))
     return HookVerdict(
         BLOCKING_EXIT_CODE,
         "",
         CONTEXT_SECTION_SEPARATOR.join(
-            _non_empty_sections([DEFERRED_CALL_TEMPLATE.format(checkouts=all_names), catch_up_context])
+            _non_empty_sections([note_template.format(checkouts=all_names), catch_up_context])
         ),
     )
 
@@ -431,6 +440,10 @@ def forward_nested_hooks(
     )
     run_budget = ALL_RUN_BUDGET_SECONDS_BY_EVENT[event_name]
     is_session_start = event_name == SESSION_START_EVENT
+    is_startup = is_session_start and match_target == CATCH_UP_SESSION_START_SOURCE
+    all_startup_checkouts = (
+        find_nested_projects(session_directory, forward_siblings) if is_startup else []
+    )
     all_late_hooks = [] if is_session_start else _late_hooks(all_nested_hooks, payload)
     late_gate_reserve = min(
         sum(each.timeout_seconds for each in all_late_hooks),
@@ -445,11 +458,18 @@ def forward_nested_hooks(
     )
     all_waiting_checkouts = [each.project_directory for each in _late_hooks(all_late_hooks, payload)]
     if event_name == PRE_TOOL_USE_EVENT and all_waiting_checkouts:
-        return _deferred_call_verdict(all_waiting_checkouts, catch_up_report.context)
+        return _deferred_call_verdict(
+            all_waiting_checkouts, catch_up_report.context, DEFERRED_CALL_TEMPLATE
+        )
     with time_budget(run_budget - (time.monotonic() - started_at)):
         all_outcomes = _hook_outcomes(all_nested_hooks, payload_text)
-    if is_session_start and match_target == CATCH_UP_SESSION_START_SOURCE:
-        _mark_startup_checkouts(session_directory, payload, forward_siblings, all_outcomes)
+    if is_startup:
+        _mark_startup_checkouts(payload, all_startup_checkouts, all_outcomes)
+    all_cut_off_late_checkouts = _cut_off_late_checkouts(all_late_hooks, all_outcomes)
+    if event_name == PRE_TOOL_USE_EVENT and all_cut_off_late_checkouts:
+        return _deferred_call_verdict(
+            all_cut_off_late_checkouts, catch_up_report.context, GATE_CUT_OFF_CALL_TEMPLATE
+        )
     all_results = [each_result for _, each_result in all_outcomes if each_result is not None]
     verdict = _event_verdict(all_results, event_name)
     folded_verdict = _with_catch_up_context(verdict, catch_up_report.context, event_name)

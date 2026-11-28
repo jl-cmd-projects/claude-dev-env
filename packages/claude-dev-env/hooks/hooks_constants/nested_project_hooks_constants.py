@@ -71,6 +71,9 @@ LATE_GATE_BUDGET_SHARE: float = 0.5
 DEFERRED_CALL_TEMPLATE: str = (
     "nested_project_hooks: {checkouts}: start hooks still running, so this call's gates from that checkout have not run. Retry the call once they finish."
 )
+GATE_CUT_OFF_CALL_TEMPLATE: str = (
+    "nested_project_hooks: {checkouts}: a gate from a checkout whose setup just finished ran out of time, so this call is held. Retry the call."
+)
 SESSION_ENV_FILE_VARIABLE: str = "CLAUDE_ENV_FILE"
 ALL_SESSION_ENV_PATH_PARTS: tuple[str, ...] = (".claude", "session-env")
 CATCH_UP_ENV_FILE_TEMPLATE: str = "sessionstart-nested-{checkout}.sh"
