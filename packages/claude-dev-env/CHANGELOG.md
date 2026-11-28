@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.4...claude-dev-env-v8.142.0) (2026-11-28)
+
+
+### Features
+
+* **rules:** add the no outs rule and refuse out headings and chance labels ([#2531](https://github.com/jl-cmd-projects/claude-dev-env/issues/2531)) ([6004ca9](https://github.com/jl-cmd-projects/claude-dev-env/commit/6004ca9916f28128c76055aabb0b6cb3ccfee13e))
+
 ## [8.141.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.3...claude-dev-env-v8.141.4) (2026-11-28)
 
 
