@@ -151,9 +151,11 @@ TEXT_KIND = "text"
 ALL_LINE_BREAK_KINDS = frozenset({"softbreak", "hardbreak"})
 HTML_TAG_PATTERN = r"<[^>]*>"
 HTML_COMMENT_PATTERN = r"<!--.*?-->"
+HTML_CODE_ELEMENT_PATTERN = r"<(pre|code)\b[^>]*>.*?</\1\s*>"
+ALL_HIDDEN_HTML_PATTERNS = (HTML_COMMENT_PATTERN, HTML_CODE_ELEMENT_PATTERN)
 WORD_SEPARATOR = " "
 HTML_HEADING_PATTERN = r"<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>"
-ALL_HTML_SOURCE_KINDS = frozenset({"text", "html_inline"})
+HTML_INLINE_KIND = "html_inline"
 VENDORED_LIBRARIES_DIRECTORY_NAME = "_vendor"
 OUT_HEADING_REASON = (
     "This pull request body has an out heading: \"{heading}\". A pull request proves every"

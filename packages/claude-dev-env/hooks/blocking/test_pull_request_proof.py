@@ -1517,3 +1517,20 @@ def test_should_read_a_repository_flag_as_its_owner_and_name(
     assert [each_call.repository for each_call in gate._create_calls(payload)] == [expected_repository]
 
 
+
+
+def test_escaped_html_heading_text_should_pass() -> None:
+    assert gate.out_heading("&lt;h2&gt;Not covered&lt;/h2&gt;\n") is None
+    assert gate.out_heading("Done <h2>Not covered</h2>\n") == "Done <h2>Not covered</h2>"
+
+
+def test_setext_heading_over_two_lines_should_be_read_as_one_heading() -> None:
+    assert gate.out_heading("Known\ngaps\n-----\n") == "Known"
+    assert gate.out_heading("Proof\nnot covered here\n-----\n") is None
+
+
+def test_chance_word_inside_html_code_or_a_tag_attribute_should_pass() -> None:
+    assert gate.chance_label_line("<pre><code>CI was flaky.</code></pre>\n") is None
+    assert gate.chance_label_line('<div\n  title="CI was flaky">\nok\n</div>\n') is None
+    assert gate.chance_label_line("Text <code>CI was flaky</code> here.\n") is None
+    assert gate.chance_label_line("<div>\nCI was flaky.\n</div>\n") == "CI was flaky."
