@@ -190,6 +190,12 @@ OPEN_ITEM_MARKER_PATTERN = re.compile(
     r"|left\s+(?:it|this|that|them|these)\s+for\s+you"
     r"|for\s+you\s+to\s+decide"
     r"|(?:waiting|waits)\s+on\s+you"
+    r"|(?:waiting|waits)\s+for\s+you"
+    r"|we\s+need\s+you\s+to"
+    r"|needs\s+you\s+to"
+    r"|you\s+(?:need|have)\s+to"
+    r"|(?:awaiting|waiting\s+for)\s+your\s+(?:decision|judge?ment|approval|input|review)"
+    r"|needs\s+your\s+review"
     r")(?![^\W_])(?!_{1,3}[^\W_])",
     re.IGNORECASE,
 )

@@ -1,8 +1,8 @@
 [
   {
-    "id": "hold-typed-deferral-no-cards",
+    "id": "allow-own-step-typed-deferral-no-cards",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -142,9 +142,9 @@
     ]
   },
   {
-    "id": "hold-open-item-after-cards",
+    "id": "allow-own-step-open-item-after-cards",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -255,9 +255,9 @@
     ]
   },
   {
-    "id": "hold-negated-mention",
+    "id": "allow-own-step-negated-mention",
     "group": "accepted extra card",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -283,9 +283,9 @@
     ]
   },
   {
-    "id": "hold-negated-clause-beside-an-open-one",
+    "id": "allow-own-step-negated-clause-beside-an-open-one",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -761,9 +761,9 @@
     ]
   },
   {
-    "id": "hold-agent-seeded-session-a-person-typed-into",
+    "id": "allow-own-step-agent-seeded-session-a-person-typed-into",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -846,9 +846,9 @@
     ]
   },
   {
-    "id": "hold-deferral-before-a-notification-turn",
+    "id": "allow-own-step-deferral-before-a-notification-turn",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -895,9 +895,9 @@
     ]
   },
   {
-    "id": "hold-held-once",
+    "id": "allow-own-step-held-once",
     "group": "hold cap",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1011,9 +1011,9 @@
     ]
   },
   {
-    "id": "hold-neutral-mention-of-a-marker-word",
+    "id": "allow-own-step-neutral-mention-of-a-marker-word",
     "group": "accepted extra card",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1039,9 +1039,9 @@
     ]
   },
   {
-    "id": "hold-uncertainty-marker",
+    "id": "allow-own-step-uncertainty-marker",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1073,9 +1073,9 @@
     "transcript": null
   },
   {
-    "id": "hold-open-item-in-payload-closing-reply",
+    "id": "allow-own-step-open-item-in-payload-closing-reply",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "payload": {
       "last_assistant_message": "The backoff setting stays as it is.\n\nThe jitter option is parked."
     },
@@ -1235,9 +1235,9 @@
     ]
   },
   {
-    "id": "hold-negation-followed-by-except",
+    "id": "allow-own-step-negation-followed-by-except",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1263,9 +1263,9 @@
     ]
   },
   {
-    "id": "hold-no-follow-ups-except",
+    "id": "allow-own-step-no-follow-ups-except",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1291,9 +1291,9 @@
     ]
   },
   {
-    "id": "hold-pending-marker",
+    "id": "allow-own-step-pending-marker",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1319,9 +1319,9 @@
     ]
   },
   {
-    "id": "hold-did-not-run-marker",
+    "id": "allow-own-step-did-not-run-marker",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1403,9 +1403,9 @@
     ]
   },
   {
-    "id": "hold-refused-question-call",
+    "id": "allow-own-step-refused-question-call",
     "group": "question call",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1476,9 +1476,9 @@
     ]
   },
   {
-    "id": "hold-errored-question-call",
+    "id": "allow-own-step-errored-question-call",
     "group": "question call",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1549,9 +1549,9 @@
     ]
   },
   {
-    "id": "hold-question-call-with-no-result",
+    "id": "allow-own-step-question-call-with-no-result",
     "group": "question call",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1608,9 +1608,9 @@
     ]
   },
   {
-    "id": "hold-marker-split-across-a-soft-line-break",
+    "id": "allow-own-step-marker-split-across-a-soft-line-break",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1636,9 +1636,9 @@
     ]
   },
   {
-    "id": "hold-host-with-no-turn-origin",
+    "id": "allow-own-step-host-with-no-turn-origin",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1691,9 +1691,9 @@
     ]
   },
   {
-    "id": "hold-session-a-custom-slash-command-started",
+    "id": "allow-own-step-session-a-custom-slash-command-started",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1726,9 +1726,9 @@
     ]
   },
   {
-    "id": "hold-negation-at-a-line-end-inside-a-paragraph",
+    "id": "allow-own-step-negation-at-a-line-end-inside-a-paragraph",
     "group": "accepted extra card",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1754,9 +1754,9 @@
     ]
   },
   {
-    "id": "hold-no-follow-up-is-needed",
+    "id": "allow-own-step-no-follow-up-is-needed",
     "group": "accepted extra card",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -1810,9 +1810,9 @@
     ]
   },
   {
-    "id": "hold-no-follow-up-is-needed-except",
+    "id": "allow-own-step-no-follow-up-is-needed-except",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -2327,9 +2327,9 @@
     ]
   },
   {
-    "id": "hold-marker-line-beside-the-declaration",
+    "id": "allow-own-step-marker-line-beside-the-declaration",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -2647,9 +2647,9 @@
     ]
   },
   {
-    "id": "hold-later-pull-request-will-fill-it-in",
+    "id": "allow-own-step-later-pull-request-will-fill-it-in",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -2703,9 +2703,9 @@
     ]
   },
   {
-    "id": "hold-did-not-test",
+    "id": "allow-own-step-did-not-test",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -2731,9 +2731,9 @@
     ]
   },
   {
-    "id": "hold-separate-pull-request",
+    "id": "allow-own-step-separate-pull-request",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -2759,9 +2759,9 @@
     ]
   },
   {
-    "id": "hold-nothing-deferred-except",
+    "id": "allow-own-step-nothing-deferred-except",
     "group": "open item",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -4934,9 +4934,9 @@
     ]
   },
   {
-    "id": "hold-marker-word-in-the-body-above-a-footer",
+    "id": "allow-own-step-marker-word-in-the-body-above-a-footer",
     "group": "footer",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",
@@ -5533,6 +5533,63 @@
         "id": "29",
         "subject": "Watch discount ledger scheduled wake",
         "status": "in_progress"
+      }
+    ]
+  },
+  {
+    "id": "hold-typed-line-for-the-user-no-cards",
+    "group": "open item",
+    "expected": "hold",
+    "transcript": [
+      {
+        "type": "user",
+        "turnOrigin": "human",
+        "promptSource": "typed",
+        "message": {
+          "role": "user",
+          "content": "Add the retry flag to the export job."
+        }
+      },
+      {
+        "type": "assistant",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01",
+              "name": "Edit",
+              "input": {
+                "file_path": "jobs/export.py"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01",
+              "content": "The file was updated."
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "The retry flag is in place.\n\nThe backoff setting is your call."
+            }
+          ]
+        }
       }
     ]
   }

@@ -1130,8 +1130,8 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         _scanned_text(each_text)
         for each_text in [*_open_item_texts(all_counted_records), *all_payload_texts]
     ]
-    if not has_background_work(all_hook_input_fields) and not _lists_user_items(
-        all_closing_texts, deadline_at
+    if not has_background_work(all_hook_input_fields) and not lists_items_for_user(
+        closing_reply, deadline_at
     ):
         all_seen_lines = set(
             user_open_lines(
@@ -1142,7 +1142,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_open_item_lines = [
             each_line
             for each_line in user_open_lines(all_texts, deadline_at)
-            if each_line not in all_seen_lines
+            if CODE_SPAN_STAND_IN in each_line or each_line not in all_seen_lines
         ]
         if all_open_item_lines:
             return closing_round_reason(all_open_item_lines)
@@ -1156,10 +1156,6 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_counted_records,
         all_wake_counts,
     )
-
-
-def _lists_user_items(all_closing_texts: list[str], deadline_at: float) -> bool:
-    return any(lists_items_for_user(each_text, deadline_at) for each_text in all_closing_texts)
 
 
 def _open_item_texts(all_stretch_records: list[dict[str, object]]) -> list[str]:

@@ -27,7 +27,7 @@ OPEN_ITEM_CASE = {
             "message": {
                 "role": "assistant",
                 "content": [
-                    {"type": "text", "text": "The backoff setting is deferred."}
+                    {"type": "text", "text": "The backoff setting is your call."}
                 ],
             },
         },

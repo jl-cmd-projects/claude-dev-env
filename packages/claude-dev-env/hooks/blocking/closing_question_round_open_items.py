@@ -32,7 +32,10 @@ open-item line too. The markers, read with case folding and as whole words::
     pending, TODO, TBD, skipped, skipping, not done, blocked
     not run, didn't run, could not reproduce, couldn't reproduce
     left it, this, that, them, or these, then "for you"
-    for you to decide, waiting on you, waits on you
+    for you to decide, waiting on you, waits on you, waiting for you, waits for you
+    we need you to, needs you to, you need to, you have to
+    awaiting your or waiting for your, then decision, judgment, approval, input, or review
+    needs your review
 
 A straight or a curly apostrophe reads the same. The verb in "I will follow
 up with the build" is no marker. A negation does not cancel a marker, so

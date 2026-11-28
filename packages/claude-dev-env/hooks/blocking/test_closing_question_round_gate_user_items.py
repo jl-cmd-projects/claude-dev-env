@@ -136,3 +136,44 @@ def test_should_not_treat_a_reply_that_lists_only_the_agents_own_steps_as_open_i
 ) -> None:
     all_records = [typed_prompt_record(), reply_record(own_steps)]
     assert held_reason(monkeypatch, capsys, tmp_path, all_records) is None
+
+
+@pytest.mark.parametrize(
+    "request_line",
+    ["You need to approve the deploy.", "This step is waiting for you.", "Awaiting your approval on the plan."],
+)
+def test_should_hold_a_request_to_the_user_that_holds_no_older_marker(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    request_line: str,
+) -> None:
+    all_records = [typed_prompt_record(), reply_record(request_line)]
+    assert request_line in str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+
+
+def test_should_not_let_a_needs_you_list_from_before_a_typed_prompt_cover_a_new_question(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        reply_record("Done.\n\nNeeds you:\n- Approve the deploy."),
+        typed_prompt_record("Approved. What next?"),
+        reply_record("Should the cache hold 64 entries?"),
+    ]
+    reason = held_reason(monkeypatch, capsys, tmp_path, all_records)
+    assert "Should the cache hold 64 entries?" in str(reason)
+
+
+def test_should_hold_a_question_whose_code_span_differs_from_an_earlier_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        reply_record("Should I deploy to `staging`?"),
+        typed_prompt_record("Yes."),
+        reply_record("Should I deploy to `production`?"),
+    ]
+    assert str(held_reason(monkeypatch, capsys, tmp_path, all_records)).startswith(
+        CLOSING_ROUND_REASON_LEAD
+    )
