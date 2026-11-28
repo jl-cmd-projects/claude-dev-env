@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.3...claude-dev-env-v8.142.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** keep deeper code lines in their block and tell CI retry text from CI failures ([#2542](https://github.com/jl-cmd-projects/claude-dev-env/issues/2542)) ([af77dbb](https://github.com/jl-cmd-projects/claude-dev-env/commit/af77dbbedd6a45b34eff948a00ec0214432c4547))
+
 ## [8.142.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.2...claude-dev-env-v8.142.3) (2026-11-28)
 
 
