@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.2...claude-dev-env-v8.142.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** tell list headings from indented code in the no outs gate ([#2539](https://github.com/jl-cmd-projects/claude-dev-env/issues/2539)) ([aff3242](https://github.com/jl-cmd-projects/claude-dev-env/commit/aff3242dc07e88c31b69ff8bfd518be2a0cfd208))
+
 ## [8.142.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.1...claude-dev-env-v8.142.2) (2026-11-28)
 
 
