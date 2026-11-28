@@ -608,8 +608,8 @@ def out_heading(body: str) -> str | None:
     The headings are Not covered, Untested, Unproven, Skipped, Known gaps,
     After merge and Post-merge, matched without regard to case, as a `#`
     heading at any level or as a line with a line of `=` or `-` under it.
-    A heading inside a fenced block, or on a line indented four spaces or a
-    tab, is quoted code and is skipped.
+    A heading inside a fenced block, or a heading or underline on a line
+    indented four spaces or a tab, is quoted code and is skipped.
 
     Args:
         body: The whole pull request body.
@@ -625,6 +625,7 @@ def out_heading(body: str) -> str | None:
         if (
             next_index < len(all_lines)
             and not all_lines[next_index][1]
+            and not re.match(INDENTED_CODE_PREFIX_PATTERN, all_lines[next_index][0])
             and re.match(SETEXT_UNDERLINE_PATTERN, all_lines[next_index][0].strip())
             and re.match(SETEXT_OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE)
         ):
@@ -641,15 +642,17 @@ def chance_label_line(body: str) -> str | None:
         "The step failed with a transient error."   -> that line
         "Retry transient HTTP errors."              -> None
         "Adds a one-off migration job."             -> None
+        "Retry failed requests on transient errors." -> None
         "Marked with `@pytest.mark.flaky`."         -> None
         "`test_a` failed in run 4471: `KeyError`."  -> None
 
     Flake, flakes, flaky, flakiness, hiccup and timing bump always count.
     Transient, transiently, intermittent, intermittently, one-off, spurious
-    and spuriously count only on a line that also says something failed: a
-    fail word, rerun, re-run, reran, errored, crash, broke or timed out. So a
-    line that describes code, such as retry handling or a one-off job,
-    passes. Case is ignored. Inline code spans and fenced blocks are skipped,
+    and spuriously count only on a line that reports a failed run: CI, a
+    rerun, or a test, check, job, build, step, run, workflow or pipeline
+    followed by failed, fails, failing, failure, broke, crashed, errored or
+    timed out. So a line that describes code, such as retry handling or a
+    one-off job, passes. Case is ignored. Inline code spans and fenced blocks are skipped,
     so quoted output and code names pass.
 
     Args:
