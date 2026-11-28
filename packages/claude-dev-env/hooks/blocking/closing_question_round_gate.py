@@ -122,7 +122,12 @@ if blocking_directory not in sys.path:
 from closing_question_gate_flag import is_bypass_on
 from closing_question_round_footer import footer_reason, left_out_tasks, split_footer
 from closing_question_round_lines import is_within_scan_cap, transcript_lines
-from closing_question_round_open_items import declares_no_open_items, lists_items_for_user, user_open_lines
+from closing_question_round_open_items import (
+    declares_no_open_items,
+    lists_items_for_user,
+    user_open_lines,
+    without_needs_you_list,
+)
 from closing_question_round_tasks import SessionTasks, carried_tasks_reason, session_tasks
 from closing_question_round_transcript import (
     _message_id,
@@ -1126,13 +1131,11 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
             closing_reply,
             all_wake_counts[-1],
         )
-    all_texts = [
-        _scanned_text(each_text)
-        for each_text in [*_open_item_texts(all_counted_records), *all_payload_texts]
-    ]
-    if not has_background_work(all_hook_input_fields) and not lists_items_for_user(
-        closing_reply, deadline_at
-    ):
+    all_scanned_texts = [*_open_item_texts(all_counted_records), *all_payload_texts]
+    if lists_items_for_user(closing_reply, deadline_at):
+        all_scanned_texts = [without_needs_you_list(closing_reply)]
+    all_texts = [_scanned_text(each_text) for each_text in all_scanned_texts]
+    if not has_background_work(all_hook_input_fields):
         all_seen_lines = set(
             user_open_lines(
                 [_scanned_text(each_text) for each_text in _open_item_texts(all_earlier_records)],

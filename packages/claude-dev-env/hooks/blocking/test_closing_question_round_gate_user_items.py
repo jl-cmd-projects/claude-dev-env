@@ -177,3 +177,23 @@ def test_should_hold_a_question_whose_code_span_differs_from_an_earlier_one(
     assert str(held_reason(monkeypatch, capsys, tmp_path, all_records)).startswith(
         CLOSING_ROUND_REASON_LEAD
     )
+
+
+def test_should_hold_a_standalone_request_for_approval(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    request_line = "I need your approval before deploying."
+    all_records = [typed_prompt_record(), reply_record(request_line)]
+    assert request_line in str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+
+
+def test_should_hold_a_question_outside_the_needs_you_list(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        reply_record("Needs you:\n- Approve the deploy.\n\nShould we delete the snapshot?"),
+    ]
+    reason = held_reason(monkeypatch, capsys, tmp_path, all_records)
+    assert "Should we delete the snapshot?" in str(reason)
+    assert "Approve the deploy." not in str(reason)

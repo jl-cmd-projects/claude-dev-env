@@ -408,6 +408,57 @@ def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
     return False
 
 
+def without_needs_you_list(closing_reply: str) -> str:
+    """Return the reply with each ``Needs you:`` heading and its list removed.
+
+    ::
+
+        "Done.\\n\\nNeeds you:\\n- Approve the deploy.\\n\\nShould we delete it?"
+            -> "Done.\\n\\n\\nShould we delete it?"
+
+    A heading line is removed with the list items that follow it, on the next
+    line or after one blank line, and with the indented lines and single blank
+    lines between those items. Text outside the list stays, so a question
+    elsewhere in the reply is still scanned.
+
+    Args:
+        closing_reply: The reply to strip.
+
+    Returns:
+        The reply without its ``Needs you:`` lists.
+    """
+    all_lines = closing_reply.split(LINE_BREAK)
+    all_kept_lines: list[str] = []
+    position = 0
+    while position < len(all_lines):
+        each_line = all_lines[position]
+        list_start = position + 1
+        if list_start < len(all_lines) and not all_lines[list_start].strip():
+            list_start += 1
+        is_heading = NEEDS_YOU_HEADING_PATTERN.fullmatch(each_line.strip()) is not None
+        if (
+            is_heading
+            and list_start < len(all_lines)
+            and LIST_ITEM_LINE_PATTERN.match(all_lines[list_start]) is not None
+        ):
+            position = list_start
+            while position < len(all_lines):
+                is_item = LIST_ITEM_LINE_PATTERN.match(all_lines[position]) is not None
+                is_indented = all_lines[position][:1] in (" ", "\t")
+                is_gap = (
+                    not all_lines[position].strip()
+                    and position + 1 < len(all_lines)
+                    and LIST_ITEM_LINE_PATTERN.match(all_lines[position + 1]) is not None
+                )
+                if not (is_item or is_indented or is_gap):
+                    break
+                position += 1
+            continue
+        all_kept_lines.append(each_line)
+        position += 1
+    return LINE_BREAK.join(all_kept_lines)
+
+
 def declares_no_open_items(closing_reply: str, deadline_at: float) -> bool:
     """Return True when the reply's last prose line is the declaration ``Open items: none.``.
 

@@ -270,3 +270,13 @@ def test_lists_items_for_user_reads_the_needs_you_heading(
     reply_text: str, expected_result: bool
 ) -> None:
     assert lists_items_for_user(reply_text, NO_DEADLINE) is expected_result
+
+
+def test_should_drop_only_the_needs_you_list_from_a_reply() -> None:
+    from closing_question_round_open_items import without_needs_you_list
+
+    reply = "Done.\n\nNeeds you:\n- Approve the deploy.\n\nShould we delete the snapshot?"
+    stripped = without_needs_you_list(reply)
+    assert "Approve the deploy." not in stripped
+    assert "Needs you:" not in stripped
+    assert "Should we delete the snapshot?" in stripped

@@ -177,8 +177,7 @@ OPEN_ITEM_MARKER_PATTERN = re.compile(
     r"|judge?ment\s+calls?"
     r"|your\s+call"
     r"|up\s+to\s+you"
-    r"|needs\s+your\s+(?:decision|judge?ment|approval)"
-    r"|needs?\s+your\s+input"
+    r"|needs?\s+your\s+(?:decision|judge?ment|approval|input|review)"
     r"|i\s+need\s+you\s+to"
     r"|pending"
     r"|todo|tbd"
@@ -195,7 +194,6 @@ OPEN_ITEM_MARKER_PATTERN = re.compile(
     r"|needs\s+you\s+to"
     r"|you\s+(?:need|have)\s+to"
     r"|(?:awaiting|waiting\s+for)\s+your\s+(?:decision|judge?ment|approval|input|review)"
-    r"|needs\s+your\s+review"
     r")(?![^\W_])(?!_{1,3}[^\W_])",
     re.IGNORECASE,
 )
