@@ -1534,3 +1534,10 @@ def test_chance_word_inside_html_code_or_a_tag_attribute_should_pass() -> None:
     assert gate.chance_label_line('<div\n  title="CI was flaky">\nok\n</div>\n') is None
     assert gate.chance_label_line("Text <code>CI was flaky</code> here.\n") is None
     assert gate.chance_label_line("<div>\nCI was flaky.\n</div>\n") == "CI was flaky."
+
+
+def test_chance_word_after_a_stray_angle_bracket_or_a_lookalike_code_tag_should_be_denied() -> None:
+    assert gate.chance_label_line("<div>\nx < 5, CI was flaky > yes\n</div>\n") == "x < 5, CI was flaky > yes"
+    assert gate.chance_label_line("<div>\n<pre-note>CI was flaky.</pre-note>\n</div>\n") == (
+        "<pre-note>CI was flaky.</pre-note>"
+    )
