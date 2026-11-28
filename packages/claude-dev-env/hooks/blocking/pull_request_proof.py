@@ -700,8 +700,10 @@ def chance_label_line(body: str) -> str | None:
     Transient, transiently, intermittent, intermittently, one-off, spurious
     and spuriously count only on a line that reports a failed run: a
     rerun, a failure, failures followed by was, were, is, are, seemed or
-    looked, CI with a failure word later on the line or with hit, reported,
-    threw, raised, showed, gave or got before an error, or a test, check,
+    looked and then a chance word next or one word on, CI with a failure word
+    later on the line or with hit, reported, threw, raised, showed, gave,
+    got, encountered, saw, had, ran into, produced, returned or logged
+    before an error, or a test, check,
     job, build, step, run, workflow or pipeline followed by failed, fails,
     failing, broke, crashed, errored or timed out. So a line that describes code, such as retry handling or a
     one-off job, passes. Case is ignored. Inline code spans and fenced blocks are skipped,
