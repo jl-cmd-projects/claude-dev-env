@@ -303,7 +303,7 @@ CARD_INSTRUCTION = (
 CLOSING_ROUND_INSTRUCTION = (
     f"{READ_ITEMS_INSTRUCTION} {CARD_INSTRUCTION} When the lines name nothing that is still open,"
     " send one question that says so and lets the user add an item. A closing reply that already"
-    f" ends its items for the user under a {NEEDS_YOU_HEADING} heading, one list item each, needs no"
+    f" ends its items for the user under a \"{NEEDS_YOU_HEADING}\" heading, one list item each, needs no"
     " second brief and no cards; list only a decision, an approval, or a step the user takes, and none of your own steps."
 )
 FOOTER_HEADING = "In progress:"
