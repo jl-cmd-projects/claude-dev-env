@@ -149,7 +149,7 @@ INLINE_KIND = "inline"
 HTML_BLOCK_KIND = "html_block"
 TEXT_KIND = "text"
 ALL_LINE_BREAK_KINDS = frozenset({"softbreak", "hardbreak"})
-HTML_TAG_PATTERN = r"</?[A-Za-z][A-Za-z0-9-]*(?:[^>\"']|\"[^\"]*\"|'[^']*')*>"
+ALL_CODE_ELEMENT_NAMES = frozenset({"pre", "code"})
 HTML_COMMENT_PATTERN = r"<!--.*?-->"
 HTML_CODE_ELEMENT_PATTERN = r"<(pre|code)(?=[\s/>])[^>]*>.*?</\1\s*>"
 ALL_HIDDEN_HTML_PATTERNS = (HTML_COMMENT_PATTERN, HTML_CODE_ELEMENT_PATTERN)

@@ -20,6 +20,7 @@ import binascii
 import functools
 import html
 import json
+from html.parser import HTMLParser
 import re
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -77,6 +78,7 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
+    ALL_CODE_ELEMENT_NAMES,
     ALL_HIDDEN_HTML_PATTERNS,
     ALL_LINE_BREAK_KINDS,
     ALL_MARKDOWN_EXTENSIONS,
@@ -84,7 +86,6 @@ from hooks_constants.pull_request_proof_constants import (
     HTML_BLOCK_KIND,
     HTML_HEADING_PATTERN,
     HTML_INLINE_KIND,
-    HTML_TAG_PATTERN,
     INLINE_KIND,
     MARKDOWN_PRESET,
     OUT_HEADING_REASON,
@@ -641,8 +642,36 @@ def _shown_html(html_source: str) -> str:
     return html_source
 
 
+class _VisibleTextReader(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.all_texts_by_line: dict[int, list[str]] = {}
+        self.code_depth = 0
+
+    def handle_starttag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
+        if tag in ALL_CODE_ELEMENT_NAMES:
+            self.code_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ALL_CODE_ELEMENT_NAMES and self.code_depth:
+            self.code_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self.code_depth:
+            return
+        first_line_index = self.getpos()[0] - 1
+        for each_offset, each_piece in enumerate(data.split(LINE_SEPARATOR)):
+            self.all_texts_by_line.setdefault(first_line_index + each_offset, []).append(each_piece)
+
+
 def _html_prose(html_source: str) -> str:
-    return html.unescape(re.sub(HTML_TAG_PATTERN, _kept_line_breaks, _shown_html(html_source)))
+    text_reader = _VisibleTextReader()
+    text_reader.feed(html_source)
+    text_reader.close()
+    return LINE_SEPARATOR.join(
+        "".join(text_reader.all_texts_by_line.get(each_index, []))
+        for each_index in range(html_source.count(LINE_SEPARATOR) + 1)
+    )
 
 
 def _block_text_lines(block_token: Token) -> list[str]:
