@@ -78,7 +78,6 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
-    ALL_CODE_ELEMENT_NAMES,
     ALL_HIDDEN_HTML_PATTERNS,
     ALL_LINE_BREAK_KINDS,
     ALL_MARKDOWN_EXTENSIONS,
@@ -644,33 +643,34 @@ def _shown_html(html_source: str) -> str:
 
 class _VisibleTextReader(HTMLParser):
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
+        super().__init__(convert_charrefs=False)
         self.all_texts_by_line: dict[int, list[str]] = {}
-        self.code_depth = 0
 
-    def handle_starttag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
-        if tag in ALL_CODE_ELEMENT_NAMES:
-            self.code_depth += 1
+    def _add_text(self, text: str) -> None:
+        first_line_index = self.getpos()[0] - 1
+        for each_offset, each_piece in enumerate(text.split(LINE_SEPARATOR)):
+            self.all_texts_by_line.setdefault(first_line_index + each_offset, []).append(each_piece)
 
-    def handle_endtag(self, tag: str) -> None:
-        if tag in ALL_CODE_ELEMENT_NAMES and self.code_depth:
-            self.code_depth -= 1
+    def _add_reference(self, reference: str) -> None:
+        self._add_text(WORD_SEPARATOR.join(html.unescape(reference).split(LINE_SEPARATOR)))
 
     def handle_data(self, data: str) -> None:
-        if self.code_depth:
-            return
-        first_line_index = self.getpos()[0] - 1
-        for each_offset, each_piece in enumerate(data.split(LINE_SEPARATOR)):
-            self.all_texts_by_line.setdefault(first_line_index + each_offset, []).append(each_piece)
+        self._add_text(data)
+
+    def handle_entityref(self, name: str) -> None:
+        self._add_reference(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        self._add_reference(f"&#{name};")
 
 
 def _html_prose(html_source: str) -> str:
     text_reader = _VisibleTextReader()
-    text_reader.feed(html_source)
+    text_reader.feed(_shown_html(html_source))
     text_reader.close()
+    last_line_index = max([html_source.count(LINE_SEPARATOR), *text_reader.all_texts_by_line])
     return LINE_SEPARATOR.join(
-        "".join(text_reader.all_texts_by_line.get(each_index, []))
-        for each_index in range(html_source.count(LINE_SEPARATOR) + 1)
+        "".join(text_reader.all_texts_by_line.get(each_index, [])) for each_index in range(last_line_index + 1)
     )
 
 

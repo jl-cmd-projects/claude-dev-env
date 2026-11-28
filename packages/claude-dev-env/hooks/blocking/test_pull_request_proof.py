@@ -1546,3 +1546,8 @@ def test_chance_word_after_a_stray_angle_bracket_or_a_lookalike_code_tag_should_
 def test_chance_word_after_a_stray_quote_in_a_tag_should_be_denied() -> None:
     assert gate.chance_label_line('<div a"b>\nCI was flaky.\n</div>\n<p>"</p>\n') == "CI was flaky."
     assert gate.chance_label_line('<div title=x"y>\nCI was flaky.\n</div>\n<p>"</p>\n') == "CI was flaky."
+
+
+def test_chance_word_after_an_unclosed_code_tag_or_a_newline_entity_should_be_denied() -> None:
+    assert gate.chance_label_line("<div><code>x</div>\nCI was flaky.\n") == "CI was flaky."
+    assert gate.chance_label_line("<p>ok&#10;CI was flaky.</p>\n") == "<p>ok&#10;CI was flaky.</p>"
