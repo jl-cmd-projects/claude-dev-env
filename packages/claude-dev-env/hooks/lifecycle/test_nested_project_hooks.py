@@ -13,9 +13,11 @@ import pathlib
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
+from hooks_constants import hook_time_budget
 from lifecycle import nested_project_hooks, nested_project_hooks_catch_up
 
 HOOK_SCRIPT_PATH = pathlib.Path(__file__).parent / "nested_project_hooks.py"
@@ -1241,6 +1243,9 @@ def test_should_keep_start_headroom_for_each_started_gate_beside_a_late_gate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started_gate_timeout = 5
+    frozen_clock = types.SimpleNamespace(monotonic=lambda: 1000.0)
+    monkeypatch.setattr(nested_project_hooks, "time", frozen_clock)
+    monkeypatch.setattr(hook_time_budget, "time", frozen_clock)
     all_seconds_left = _seconds_left_per_gate(
         tmp_path,
         monkeypatch,
@@ -1250,4 +1255,4 @@ def test_should_keep_start_headroom_for_each_started_gate_beside_a_late_gate(
     )
     run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
     headroom = nested_project_hooks.GATE_START_HEADROOM_SECONDS
-    assert run_budget * 0.5 < all_seconds_left["beta"] <= run_budget - started_gate_timeout - headroom
+    assert all_seconds_left["beta"] == run_budget - started_gate_timeout - headroom
