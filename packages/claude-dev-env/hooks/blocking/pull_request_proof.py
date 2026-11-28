@@ -82,6 +82,7 @@ from hooks_constants.pull_request_proof_constants import (
     ALL_MARKDOWN_EXTENSIONS,
     HEADING_OPEN_KIND,
     HTML_BLOCK_KIND,
+    HTML_COMMENT_PATTERN,
     HTML_HEADING_PATTERN,
     HTML_TAG_PATTERN,
     INLINE_KIND,
@@ -90,6 +91,7 @@ from hooks_constants.pull_request_proof_constants import (
     OUT_HEADING_WORDS_PATTERN,
     TEXT_KIND,
     VENDORED_LIBRARIES_DIRECTORY_NAME,
+    WORD_SEPARATOR,
     COMMAND_MARKER,
     DEFERRED_PROOF_REASON,
     MERGE_WORD_PATTERN,
@@ -627,8 +629,21 @@ def _block_text_lines(block_token: Token) -> list[str]:
     if block_token.type == INLINE_KIND:
         return _inline_text_lines(block_token)
     if block_token.type == HTML_BLOCK_KIND:
-        return [_html_text(each_line) for each_line in block_token.content.splitlines()]
+        return [_html_text(each_line) for each_line in _visible_html(block_token.content).split(LINE_SEPARATOR)]
     return []
+
+
+def _visible_html(html_source: str) -> str:
+    return re.sub(
+        HTML_COMMENT_PATTERN,
+        lambda comment_match: LINE_SEPARATOR * comment_match.group().count(LINE_SEPARATOR),
+        html_source,
+        flags=re.DOTALL,
+    )
+
+
+def _collapsed_spaces(text: str) -> str:
+    return WORD_SEPARATOR.join(text.split())
 
 
 def _html_text(html_source: str) -> str:
@@ -637,11 +652,13 @@ def _html_text(html_source: str) -> str:
 
 def _html_source(block_token: Token) -> str:
     if block_token.type == HTML_BLOCK_KIND:
-        return block_token.content
+        return _visible_html(block_token.content)
     if block_token.type != INLINE_KIND:
         return ""
-    return "".join(
-        each_child.content for each_child in block_token.children or [] if each_child.type in ALL_HTML_SOURCE_KINDS
+    return _visible_html(
+        "".join(
+            each_child.content for each_child in block_token.children or [] if each_child.type in ALL_HTML_SOURCE_KINDS
+        )
     )
 
 
@@ -663,7 +680,7 @@ def _heading_lines(body: str) -> Iterator[tuple[int, str]]:
     for each_index, each_token in enumerate(all_tokens):
         first_line_index = 0 if each_token.map is None else each_token.map[0]
         for each_offset, each_heading_line in _token_heading_lines(all_tokens, each_index):
-            yield first_line_index + each_offset, each_heading_line
+            yield first_line_index + each_offset, _collapsed_spaces(each_heading_line)
 
 
 def _source_line(body: str, line_index: int) -> str:
@@ -680,20 +697,28 @@ def _rendered_text_lines(body: str) -> Iterator[tuple[int, str]]:
         "Ran `flaky_test.py`."             -> (0, "Ran .")
         "```\nCI was flaky\n```"           -> nothing
         "<summary>CI was flaky</summary>"  -> (0, "CI was flaky")
+        "| CI failed | intermittent |" row -> (2, "CI failed intermittent")
+        "<!-- CI was flaky -->"            -> (0, "")
 
     A Markdown reader parses the body the way GitHub renders it. Text in
     paragraphs, headings, list items, quotes and table cells counts, with
     emphasis marks dropped. Inline code, fenced blocks and indented code
     blocks are quoted code, so they are skipped. A raw HTML block counts
     with its tags removed and its entities, such as ``&#102;``, decoded.
+    An HTML comment is hidden, so it is skipped. The cells of one table
+    row are read as one line, and runs of spaces, ``&nbsp;`` among them,
+    read as one space.
 
     Args:
         body: The whole pull request body.
     """
+    all_texts_by_line: dict[int, list[str]] = {}
     for each_token in _markdown_parser().parse(body):
         first_line_index = 0 if each_token.map is None else each_token.map[0]
         for each_offset, each_text in enumerate(_block_text_lines(each_token)):
-            yield first_line_index + each_offset, each_text
+            all_texts_by_line.setdefault(first_line_index + each_offset, []).append(each_text)
+    for each_line_index, each_line_texts in all_texts_by_line.items():
+        yield each_line_index, _collapsed_spaces(WORD_SEPARATOR.join(each_line_texts))
 
 
 def out_heading(body: str) -> str | None:
@@ -716,9 +741,10 @@ def out_heading(body: str) -> str | None:
     or a quote, or an HTML `h1` to `h6` element in raw HTML, with its tags
     removed and its entities decoded. A heading counts when a line of its text starts with
     Not covered, Untested, Unproven, Skipped, Known gaps, After merge or
-    Post-merge, matched without regard to case and with emphasis marks
-    dropped. Text in a fenced block or an indented code block is quoted
-    code, so it never counts. The source line of the heading is returned.
+    Post-merge, matched without regard to case, with emphasis marks
+    dropped and runs of spaces, ``&nbsp;`` among them, read as one space.
+    Text in a fenced block, an indented code block or an HTML comment
+    never counts. The source line of the heading is returned.
 
     Args:
         body: The whole pull request body.
@@ -750,13 +776,14 @@ def chance_label_line(body: str) -> str | None:
     looked and then a chance word next or one word on, CI with a failure word
     later on the line or with hit, reported, threw, raised, showed, gave,
     got, encountered, saw, had, ran into, produced, returned or logged and
-    then an error within four words, or a test, check, job, build, step,
+    then an error within four words, past punctuation such as a colon, or a test, check, job, build, step,
     run, workflow or pipeline followed by failed, fails, failing, broke,
     crashed, errored or timed out. So a line that describes code, such as
     retry handling or a one-off job, passes. Case is ignored. The text is
-    read as GitHub renders it, so emphasis marks drop out, and inline code,
-    fenced blocks and indented code blocks are skipped, so quoted output
-    and code names pass. The source line is returned.
+    read as GitHub renders it, so emphasis marks drop out, the cells of
+    one table row read as one line, and inline code, fenced blocks,
+    indented code blocks and HTML comments are skipped, so quoted output,
+    code names and hidden notes pass. The source line is returned.
 
     Args:
         body: The whole pull request body.

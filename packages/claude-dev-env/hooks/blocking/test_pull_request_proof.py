@@ -1135,6 +1135,7 @@ def test_out_heading_nested_in_a_list_item_should_be_denied() -> None:
     assert gate.out_heading("> ### Skipped\n") == "> ### Skipped"
     assert gate.out_heading("<h2>Not covered</h2>\n") == "<h2>Not covered</h2>"
     assert gate.out_heading("<details>\n<h3>Known &#103;aps</h3>\n</details>\n") == "<h3>Known &#103;aps</h3>"
+    assert gate.out_heading("## Known&nbsp;gaps\n") == "## Known&nbsp;gaps"
 
 
 def _wheel_record_digests(vendored_directory: Path) -> dict[str, str]:
@@ -1204,6 +1205,7 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "Failures were **intermittent**.",
         "CI hit a weird, transient network error.",
         "<summary>CI was &#102;laky</summary>",
+        "CI reported: intermittent errors.",
     ],
 )
 def test_every_chance_label_should_be_denied(line: str) -> None:
@@ -1218,6 +1220,19 @@ def test_chance_word_in_backticks_or_a_fence_should_pass() -> None:
         "`test_a` failed in run 4471 with `KeyError: x`; the fixture read a stale cache.\n"
     )
     assert gate.missing_proof_reason(_mcp_create(body)) is None
+
+
+def test_failure_and_chance_word_in_cells_of_one_table_row_should_be_denied() -> None:
+    body = "| Run | Cause |\n| --- | --- |\n| CI failed | intermittent |\n"
+    assert gate.chance_label_line(body) == "| CI failed | intermittent |"
+    assert gate.chance_label_line("| Run | Cause |\n| --- | --- |\n| CI failed | `KeyError` |\n") is None
+
+
+def test_chance_word_in_a_hidden_html_comment_should_pass() -> None:
+    assert gate.chance_label_line("<!--\nRan `flaky` fixture.\nCI was flaky.\n-->\n") is None
+    assert gate.chance_label_line("Done <!-- CI was flaky --> here.\n") is None
+    assert gate.out_heading("<!--\n<h2>Not covered</h2>\n-->\n") is None
+    assert gate.chance_label_line("<!-- note -->\n<p>Ok</p>\n\nCI was flaky.\n") == "CI was flaky."
 
 
 def test_chance_label_line_should_return_the_line_or_none() -> None:
