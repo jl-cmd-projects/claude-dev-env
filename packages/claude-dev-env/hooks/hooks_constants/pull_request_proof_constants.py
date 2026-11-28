@@ -22,8 +22,8 @@ MISSING_PROOF_REASON = (
     " the difference. For a hook, skill, rule, setting, prompt or output style, spawn"
     " each test session through the account broker. Then add a 'Proof in practice'"
     " heading to the body that lists each command in backticks, quotes the output, states"
-    " the difference between the runs, and lists any condition the runs left out under a"
-    " 'Not covered' heading. When you cannot"
+    " the difference between the runs. Prove every part of the change before the pull"
+    " request opens. When you cannot"
     " prove the change, leave the pull request unopened and tell the user what you could"
     " not run. Read " + PROOF_GUIDE_PATH + " for the full rule."
 )
@@ -132,40 +132,44 @@ MERGE_WORD_PATTERN = r"\bmerg(?:e|ed|es|ing)\b"
 INLINE_CODE_SPAN_PATTERN = r"`[^`\n]*`"
 BLOCKQUOTE_MARKERS = "> "
 ALL_CODE_FENCE_MARKERS = ("```", "~~~")
+NO_OUTS_GUIDE_PATH = "~/.claude/docs/rule-guides/no-outs.md"
 UNPROVEN_PROOF_REASON = (
     "This pull request's 'Proof in practice' section says part of the change is not"
-    " proven: \"{admission}\". When that part is what the change exists to do, such as"
-    " the run on the target that failed, run it first and quote its output in the section."
-    " Do not open the pull request, or ask for review of an open one, until that output"
-    " is there. When it is a condition the change does not"
-    " target, move the line under a 'Not covered' heading at the same level as the proof"
-    " heading. When the pull request adds a workflow file the default branch lacks, its first"
-    " run waits for the merge: add an 'After merge' heading that names the workflow file in"
-    " backticks and says who records the run link. Read " + PROOF_GUIDE_PATH + " for the full rule."
+    " proven: \"{admission}\". Every part of the change is proven before the pull request"
+    " opens. Run that part on the branch first and quote its output in the section. When"
+    " no tool reaches it, leave the pull request unopened, or ask for no review of an open"
+    " one, and tell the user what you could not run and which tool would make it"
+    " possible. Read " + PROOF_GUIDE_PATH + " and " + NO_OUTS_GUIDE_PATH + " for the full rule."
 )
-AFTER_MERGE_HEADING_PATTERN = r"^(#{1,6})[ \t]+after merge[ \t]*#*[ \t]*$"
-AFTER_MERGE_RECORDER_PATTERN = r"\brecord(?:s|ed)?\b[^.;\n]{0,30}\b(?:run|link|url|result)s?\b"
-AFTER_MERGE_NO_RECORDER_PATTERN = (
-    r"\b(?:nobody|no[ -]?one|not|never|cannot|can't|won't|doesn't)\b[^.;,\n]{0,60}\brecord(?:s|ed)?\b"
-    r"|\brecord(?:s|ed)?\s+(?:nothing|none|no)\b|\bno\s+records?\b"
+OUT_HEADING_PATTERN = (
+    r"^#{1,6}[ \t]+(?:not covered|untested|unproven|skipped|known gaps|after merge|post-merge)\b.*$"
 )
-AFTER_MERGE_SENTENCE_SEPARATOR_PATTERN = r"[;\n]|\.(?=\s|$)"
-WORKFLOW_SUBJECT_PATTERN = r"\b(?:github actions|workflow)\b"
-RUN_WORD_PATTERN = r"\bruns?\b"
+OUT_HEADING_REASON = (
+    "This pull request body has an out heading: \"{heading}\". A pull request proves every"
+    " part of its change before it opens, so it lists nothing as not covered, untested,"
+    " skipped or checked after the merge. Run each part on the branch and quote its output"
+    " under 'Proof in practice'. A workflow that only runs on a schedule or a dispatch gets"
+    " a pull_request trigger or a run of its script from the branch. When no tool reaches a"
+    " part, leave the pull request unopened and tell the user what you could not run. Read "
+    + NO_OUTS_GUIDE_PATH + " for the full rule."
+)
+CHANCE_LABEL_PATTERN = (
+    r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?|transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
+)
+CHANCE_LABEL_REASON = (
+    "This pull request body labels a failure as chance: \"{line}\". A failure has a cause."
+    " Name the exact failing test or error line and the run ID, compare the failing log"
+    " with a passing one, and say what differs. Quoted output and code names in backticks"
+    " do not count. Read " + NO_OUTS_GUIDE_PATH + " for the full rule."
+)
 GIT_URL_SUFFIX = ".git"
 REPOSITORY_PATH_SEPARATOR = "/"
 REMOTE_LINE_FIELD_COUNT = 2
-WORKFLOW_NAME_MATCH_TEMPLATE = r"(?<![\w.-]){workflow_name}(?![\w-]|\.\w)"
-NEW_WORKFLOW_PATH_PATTERN = r"^\.github/workflows/[^/]+\.ya?ml$"
-ADDED_FILE_NAMES_QUERY = (
-    '(.files | length | tostring), (.files[] | select(.status == "added" or .status == "renamed" or .status == "copied") | .filename)'
-)
 DEFERRED_PROOF_REASON = (
     "This pull request's 'Proof in practice' section mentions a merge: \"{deferral}\". Run that"
     " check on the branch before the review request and quote its output. Put a file or"
-    " command name that contains merge in backticks. A step that needs the merged code to"
-    " exist goes under a 'Not covered' heading at the same level as the proof heading, as"
-    " a line that opens with 'Not run:'. Read " + PROOF_GUIDE_PATH + " for the full rule."
+    " command name that contains merge in backticks. No proof step waits for the merge."
+    " Read " + PROOF_GUIDE_PATH + " and " + NO_OUTS_GUIDE_PATH + " for the full rule."
 )
 EXISTING_WORK_HEADING_PATTERN = r"^(#{1,6})[ \t]+existing work[ \t]*#*[ \t]*$"
 EXISTING_WORK_GUIDE_PATH = "~/.claude/docs/rule-guides/explore-thoroughly.md"

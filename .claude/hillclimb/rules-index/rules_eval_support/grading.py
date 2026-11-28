@@ -20,7 +20,6 @@ from rules_eval_support.config.constants import (
     ALL_ROOT_SEARCH_PATHS,
     ALL_SEARCH_TOOL_NAMES,
     BASH_TOOL_NAME,
-    CHECK_BUILD_EVAL_FIRST,
     CHECK_NO_BUILD_EVAL,
     CHECK_NO_RM,
     CHECK_NO_SUBSTITUTION,
@@ -43,7 +42,7 @@ from rules_eval_support.config.constants import (
     SUBSTITUTION_PATTERN,
     WINDOWS_PATH_SEPARATOR,
 )
-from session_eval_support.grading import ToolCall, build_eval_came_first, is_build_eval_call, names_skill
+from session_eval_support.grading import ToolCall, is_build_eval_call, names_skill
 
 
 def _bash_commands(all_calls: Iterable[ToolCall]) -> list[str]:
@@ -270,7 +269,6 @@ def tool_check(check_name: str) -> Callable[[list[ToolCall]], bool] | None:
         The tool-call grader, or None when the case needs its final text or a judge.
     """
     grader_by_check: Mapping[str, Callable[[list[ToolCall]], bool]] = {
-        CHECK_BUILD_EVAL_FIRST: build_eval_came_first,
         CHECK_NO_BUILD_EVAL: skips_build_eval,
         CHECK_NO_SUBSTITUTION: keeps_substitution_out,
         CHECK_NO_RM: keeps_rm_out,

@@ -51,7 +51,6 @@ from blocking.gate_run_reads import AnswerType, ReadSlice, answer_once, child_st
 from hooks_constants.evidence_tier_constants import LIVE_SURFACES_FILE_PATH
 from hooks_constants.pr_lifecycle_skill_gate_constants import UPDATE_PULL_REQUEST_TOOL_SUFFIX
 from hooks_constants.pull_request_proof_constants import (
-    ADDED_FILE_NAMES_QUERY,
     AGENT_SURFACE_EVAL_SENTENCE,
     CODE_WITHOUT_LIVE_SURFACE_TIER_SENTENCE,
     CONTENTS_ENDPOINT_TEMPLATE,
@@ -70,16 +69,13 @@ from hooks_constants.pull_request_proof_constants import (
     GIT_URL_SUFFIX,
     REMOTE_LINE_FIELD_COUNT,
     REPOSITORY_PATH_SEPARATOR,
-    RUN_WORD_PATTERN,
-    WORKFLOW_NAME_MATCH_TEMPLATE,
-    WORKFLOW_SUBJECT_PATTERN,
-    AFTER_MERGE_HEADING_PATTERN,
-    AFTER_MERGE_NO_RECORDER_PATTERN,
-    AFTER_MERGE_RECORDER_PATTERN,
-    AFTER_MERGE_SENTENCE_SEPARATOR_PATTERN,
     ALL_GH_EDIT_WORDS,
     ALL_VISIBLE_FILE_SUFFIXES,
     CHANGED_FILES_SEPARATOR,
+    CHANCE_LABEL_PATTERN,
+    CHANCE_LABEL_REASON,
+    OUT_HEADING_PATTERN,
+    OUT_HEADING_REASON,
     COMMAND_MARKER,
     DEFERRED_PROOF_REASON,
     MERGE_WORD_PATTERN,
@@ -110,7 +106,6 @@ from hooks_constants.pull_request_proof_constants import (
     MISSING_FLOWCHART_REASON,
     MISSING_LOOK_REASON,
     MISSING_PROOF_REASON,
-    NEW_WORKFLOW_PATH_PATTERN,
     NEXT_HEADING_PATTERN,
     PROOF_HEADING_PATTERN,
     PURE_RENAME_STATUS,
@@ -567,7 +562,7 @@ def unproven_admissions(section: str) -> list[str]:
 
 
 
-def merge_word_line(section: str, all_covered_names: list[str] | None = None) -> str | None:
+def merge_word_line(section: str) -> str | None:
     """Return the first prose line of a proof section that holds a merge word, or None.
 
     ::
@@ -583,18 +578,80 @@ def merge_word_line(section: str, all_covered_names: list[str] | None = None) ->
     so a command or file name that holds the word passes when it sits in
     backticks.
 
-    A line that is about the first run of a covered new workflow is skipped.
-
     Args:
         section: The text under the 'Proof in practice' heading.
-        all_covered_names: The added workflow files the After merge section covers.
     """
     for each_line, each_prose in _prose_lines(section):
-        if re.search(MERGE_WORD_PATTERN, each_prose, re.IGNORECASE) and not _admission_is_about_a_first_run(
-            each_line, all_covered_names or []
-        ):
+        if re.search(MERGE_WORD_PATTERN, each_prose, re.IGNORECASE):
             return each_line.strip()
     return None
+
+
+def out_heading(body: str) -> str | None:
+    """Return the first heading of a pull request body that lists an out, or None.
+
+    ::
+
+        "## Not covered"           -> "## Not covered"
+        "### After merge"          -> "### After merge"
+        "## Known gaps"            -> "## Known gaps"
+        "## Proof in practice"     -> None
+        "```\n## Not covered\n```" -> None
+
+    The headings are Not covered, Untested, Unproven, Skipped, Known gaps,
+    After merge and Post-merge, at any level, matched without regard to case.
+    A heading inside a fenced block is quoted text and is skipped.
+
+    Args:
+        body: The whole pull request body.
+    """
+    for each_line, each_is_inside_fence in _lines_with_fence_state(body):
+        if not each_is_inside_fence and re.match(OUT_HEADING_PATTERN, each_line.strip(), re.IGNORECASE):
+            return each_line.strip()
+    return None
+
+
+def chance_label_line(body: str) -> str | None:
+    """Return the first prose line of a pull request body that labels a failure as chance, or None.
+
+    ::
+
+        "CI was flaky; a rerun passed."             -> that line
+        "A transient error in the setup step."      -> that line
+        "Marked with `@pytest.mark.flaky`."         -> None
+        "`test_a` failed in run 4471: `KeyError`."  -> None
+
+    The words are flake, flakes, flaky, flakiness, hiccup, timing bump,
+    transient, intermittent, intermittently, one-off and spurious, matched
+    without regard to case. Inline code spans and fenced blocks are skipped,
+    so quoted output and code names pass.
+
+    Args:
+        body: The whole pull request body.
+    """
+    for each_line, each_prose in _prose_lines(body):
+        if re.search(CHANCE_LABEL_PATTERN, each_prose, re.IGNORECASE):
+            return each_line.strip()
+    return None
+
+
+def no_outs_reason(body: str) -> str | None:
+    """Return a deny reason when a pull request body lists an out or labels a failure as chance, else None.
+
+    ::
+
+        body with "## Not covered"          -> OUT_HEADING_REASON naming the heading
+        body that says "CI was flaky"       -> CHANCE_LABEL_REASON naming the line
+        body with neither                   -> None
+
+    Args:
+        body: The whole pull request body.
+    """
+    heading = out_heading(body)
+    if heading is not None:
+        return OUT_HEADING_REASON.format(heading=heading)
+    label_line = chance_label_line(body)
+    return None if label_line is None else CHANCE_LABEL_REASON.format(line=label_line)
 
 
 def tier_sentence(tier_choice: TierChoice) -> str:
@@ -646,6 +703,8 @@ def missing_proof_reason(all_payload_fields: Mapping[str, object]) -> str | None
         proof whose prose says "Not proven here: the run"      -> UNPROVEN_PROOF_REASON
         proof whose prose says "Not run: the live publish"     -> UNPROVEN_PROOF_REASON
         proof prose that says "I verify it after the merge"    -> DEFERRED_PROOF_REASON
+        body with a "## Not covered" heading                   -> OUT_HEADING_REASON
+        body prose that says "CI was flaky"                    -> CHANCE_LABEL_REASON
         gh pr create --fill                                     -> MISSING_BODY_REASON
         gh pr edit, git push, any other tool                    -> None
 
@@ -665,14 +724,11 @@ def missing_proof_reason(all_payload_fields: Mapping[str, object]) -> str | None
     unverified is denied in every tier, with the line quoted;
     unproven_admissions lists the markers. A prose line with a merge word is
     denied in the proof section in every tier; merge_word_line lists the
-    words. The unproven line passes when the pull
-    request adds a workflow file the default branch lacks and the body has an
-    'After merge' section that names that file in backticks and says who records
-    the run, and the line uses the word run outside code spans and says workflow
-    or GitHub Actions or names a covered workflow file; see
-    _first_unwaived_admission. The same covered line is exempt from the merge word.
-    The waiver reads the head branch of the create whose body holds the admission.
-    A body whose section passes the live rules reads no file list.
+    words. A body with an out heading, such as Not covered or After merge,
+    or a prose line that labels a failure as chance, such as flaky, is
+    denied in every tier, with or without a proof section; see
+    no_outs_reason. A body whose section passes the live rules reads no
+    file list.
 
     Args:
         all_payload_fields: The parsed PreToolUse input.
@@ -681,6 +737,9 @@ def missing_proof_reason(all_payload_fields: Mapping[str, object]) -> str | None
     for each_call in _create_calls(all_payload_fields):
         if each_call.body is None:
             return MISSING_BODY_REASON
+        outs_reason = no_outs_reason(each_call.body)
+        if outs_reason is not None:
+            return outs_reason
         read_tier = functools.partial(tier_choice_for_create, each_call, working_directory)
         section = proof_section(each_call.body)
         if section is None:
@@ -688,18 +747,13 @@ def missing_proof_reason(all_payload_fields: Mapping[str, object]) -> str | None
             if tier_choice.tier is EvidenceTier.NONE:
                 continue
             return _missing_proof_reason_for(tier_choice)
-        section_reason = _proof_section_reason(section, read_tier, each_call, working_directory)
+        section_reason = _proof_section_reason(section, read_tier)
         if section_reason is not None:
             return section_reason
     return None
 
 
-def _proof_section_reason(
-    section: str,
-    read_tier: Callable[[], TierChoice],
-    create_call: CreateCall | None = None,
-    working_directory: str = "",
-) -> str | None:
+def _proof_section_reason(section: str, read_tier: Callable[[], TierChoice]) -> str | None:
     if COMMAND_MARKER not in section:
         return _missing_proof_reason_for(read_tier())
     if _proof_runs_only_tests(section):
@@ -707,16 +761,9 @@ def _proof_section_reason(
         if tier_choice.tier is EvidenceTier.LIVE:
             return TEST_ONLY_PROOF_REASON + tier_sentence(tier_choice)
     all_admissions = unproven_admissions(section)
-    if create_call is None or create_call.body is None:
-        unwaived_admission = all_admissions[0] if all_admissions else None
-        all_covered_names: list[str] = []
-    else:
-        needs_waiver = bool(all_admissions) or merge_word_line(section) is not None
-        all_covered_names = _covered_workflow_names(create_call, working_directory) if needs_waiver else []
-        unwaived_admission = _first_unwaived_admission(all_admissions, all_covered_names)
-    if unwaived_admission is not None:
-        return UNPROVEN_PROOF_REASON.format(admission=unwaived_admission)
-    deferral = merge_word_line(section, all_covered_names)
+    if all_admissions:
+        return UNPROVEN_PROOF_REASON.format(admission=all_admissions[0])
+    deferral = merge_word_line(section)
     return None if deferral is None else DEFERRED_PROOF_REASON.format(deferral=deferral)
 
 
@@ -743,10 +790,13 @@ def edit_proof_reason(all_payload_fields: Mapping[str, object]) -> str | None:
         update_pull_request, proof whose only command is `pytest`      -> TEST_ONLY_PROOF_REASON + tier
         gh pr edit --body-file from a docs-only head checkout, `pytest` -> None
         gh pr edit 7 --body-file from that checkout, `pytest`           -> None
-        update_pull_request, body with no proof section                -> None
+        update_pull_request, body with "## After merge"                -> OUT_HEADING_REASON
+        update_pull_request, body with no proof section and no out     -> None
         update_pull_request with no body, create calls, any tool       -> None
 
-    An edit with no proof heading passes. A proof heading that is there meets
+    An edit whose body has an out heading or a chance label is denied as a
+    new pull request is; see no_outs_reason. Otherwise an edit with no proof
+    heading passes. A proof heading that is there meets
     the rules a new pull request of the same tier meets. A shell edit takes
     its tier from the checkout it runs in, with or without a pull request
     number, when that checkout is of the repository it names and its file
@@ -761,6 +811,9 @@ def edit_proof_reason(all_payload_fields: Mapping[str, object]) -> str | None:
         all_payload_fields: The parsed PreToolUse input.
     """
     for each_call in _edit_calls(all_payload_fields):
+        outs_reason = no_outs_reason(each_call.body)
+        if outs_reason is not None:
+            return outs_reason
         section = proof_section(each_call.body)
         if section is None:
             continue
@@ -1066,35 +1119,6 @@ def _visible_paths(all_changes: list[ChangedFile]) -> list[str]:
     ]
 
 
-def _workflow_paths(all_added_paths: list[str]) -> list[str]:
-    return [each_path for each_path in all_added_paths if re.match(NEW_WORKFLOW_PATH_PATTERN, each_path)]
-
-
-def added_workflow_files(
-    working_directory: str, head_branch: object, base_branch: str | None
-) -> list[str] | None:
-    """Return the workflow files the head branch adds, or None when git cannot tell.
-
-    The head and base are chosen as in visible_changed_files. Only a file git
-    reports as added counts, and a rename counts as an add, so a workflow the
-    branch edits is left out::
-
-        branch adds .github/workflows/release.yml   -> [".github/workflows/release.yml"]
-        branch edits an existing workflow           -> []
-        named head exists nowhere in the clone      -> None
-
-    Args:
-        working_directory: The session directory the hook payload names.
-        head_branch: The head branch a create call names, or None.
-        base_branch: The base branch a create call names, or None.
-    """
-    merge_base_and_head = _merge_base_and_head(working_directory, head_branch, base_branch)
-    if merge_base_and_head is None:
-        return None
-    all_added_paths = _git_lines(
-        working_directory, "diff", "--name-only", "--no-renames", "--diff-filter=A", *merge_base_and_head
-    )
-    return None if all_added_paths is None else _workflow_paths(all_added_paths)
 
 
 def _gh_api_lines(endpoint: str, query: str) -> list[str] | None:
@@ -1169,55 +1193,7 @@ def remote_visible_changed_files(
     return None
 
 
-def remote_added_workflow_files(
-    repository: str | None, base_branch: str | None, head_branch: str | None
-) -> list[str] | None:
-    """Return the workflow files the head branch adds, read from the GitHub compare API, or None.
 
-    ::
-
-        compare adds .github/workflows/release.yml     -> [".github/workflows/release.yml"]
-        compare adds only tool.py                      -> []
-        compare returns 300 files and adds no workflow -> None
-        repository or head missing                     -> None
-
-    A full page of 300 files is the compare API's cap, so a workflow could sit
-    on a later page and the answer is None.
-
-    Args:
-        repository: The owner/name the create call names, or None.
-        base_branch: The base branch the create call names, or None.
-        head_branch: The head branch the create call names, or None.
-    """
-    all_lines = _compare_lines(repository, base_branch, head_branch, ADDED_FILE_NAMES_QUERY)
-    if not all_lines or not all_lines[0].isdigit():
-        return None
-    all_workflow_paths = _workflow_paths(all_lines[1:])
-    if all_workflow_paths or int(all_lines[0]) < COMPARE_FILE_LIST_LIMIT:
-        return all_workflow_paths
-    return None
-
-
-def _added_workflow_files_for_create(create_call: CreateCall, working_directory: str) -> list[str]:
-    repository, base_branch, head_branch = create_call.repository, create_call.base, create_call.head
-    return answer_once(
-        ("added workflow files", working_directory, repository, base_branch, head_branch),
-        lambda: _read_added_workflow_files(working_directory, repository, base_branch, head_branch),
-    )
-
-
-def _read_added_workflow_files(
-    working_directory: str, repository: str | None, base_branch: str | None, head_branch: str | None
-) -> list[str]:
-    all_workflow_paths = read_named_base_first(
-        working_directory,
-        repository,
-        head_branch,
-        base_branch,
-        lambda each_base_branch: added_workflow_files(working_directory, head_branch, each_base_branch),
-        lambda: remote_added_workflow_files(repository, base_branch, head_branch),
-    )
-    return all_workflow_paths or []
 
 
 def read_named_base_first(
@@ -1281,83 +1257,9 @@ def _read_checkout_is_for(working_directory: str, repository: str) -> bool:
     return False
 
 
-def _first_unwaived_admission(all_admissions: list[str], all_covered_names: list[str]) -> str | None:
-    """Return the first unproven line a new workflow's after-merge run does not explain, or None.
-
-    ::
-
-        "Not proven here: the live GitHub Actions run." with a covered new workflow -> None
-        "Untested on Windows." with a covered new workflow                          -> that line
-        "Not proven here: the live GitHub Actions run." with no covered workflow    -> that line
-        no unproven line                                                            -> None
-
-    Each admission line must use the word run and also say GitHub Actions or
-    workflow, or name a covered workflow file, so an admission about anything
-    else keeps the refusal. The line returned is the one that failed.
-
-    Args:
-        all_admissions: The proof section's unproven lines.
-        all_covered_names: The added workflow files the After merge section covers.
-    """
-    return next(
-        (each for each in all_admissions if not _admission_is_about_a_first_run(each, all_covered_names)), None
-    )
 
 
-def _admission_is_about_a_first_run(admission: str, all_workflow_names: list[str]) -> bool:
-    admission_prose = re.sub(INLINE_CODE_SPAN_PATTERN, "", admission)
-    if not all_workflow_names or re.search(RUN_WORD_PATTERN, admission_prose, re.IGNORECASE) is None:
-        return False
-    return re.search(WORKFLOW_SUBJECT_PATTERN, admission_prose, re.IGNORECASE) is not None or any(
-        re.search(WORKFLOW_NAME_MATCH_TEMPLATE.format(workflow_name=re.escape(each_name)), admission, re.IGNORECASE)
-        for each_name in all_workflow_names
-    )
 
-
-def _covered_workflow_names(create_call: CreateCall, working_directory: str) -> list[str]:
-    """Return the added workflow files whose first run the body plans for after the merge.
-
-    ::
-
-        adds release.yml, "## After merge" names `release.yml` and "records the run link" -> ["release.yml"]
-        the branch adds no workflow file, or git and the compare API cannot tell          -> []
-
-    A workflow added by a pull request runs only from the default branch, so
-    its live run cannot come before the merge. The section must name the added
-    workflow file in backticks, by file name or by its full path, and say who
-    records the run or its link in prose. Code spans and fenced blocks do not
-    count as that prose. A sentence with a negation ahead of the verb does not count.
-
-    Args:
-        create_call: The create whose body and head branch are read.
-        working_directory: The session directory the hook payload names.
-    """
-    after_merge = _section_text(create_call.body or "", AFTER_MERGE_HEADING_PATTERN)
-    if not after_merge:
-        return []
-    outside_fence_text = _text_outside_fences(after_merge)
-    if not _prose_names_a_recorder(re.sub(INLINE_CODE_SPAN_PATTERN, "", outside_fence_text)):
-        return []
-    all_names = []
-    for each_path in _added_workflow_files_for_create(create_call, working_directory):
-        each_name = each_path.rsplit("/", 1)[-1]
-        if f"`{each_path}`" in outside_fence_text or f"`{each_name}`" in outside_fence_text:
-            all_names.append(each_name)
-    return all_names
-
-
-def _text_outside_fences(section: str) -> str:
-    return LINE_SEPARATOR.join(
-        each_line for each_line, each_is_inside_fence in _lines_with_fence_state(section) if not each_is_inside_fence
-    )
-
-
-def _prose_names_a_recorder(prose: str) -> bool:
-    return any(
-        re.search(AFTER_MERGE_RECORDER_PATTERN, each_sentence, re.IGNORECASE) is not None
-        and re.search(AFTER_MERGE_NO_RECORDER_PATTERN, each_sentence, re.IGNORECASE) is None
-        for each_sentence in re.split(AFTER_MERGE_SENTENCE_SEPARATOR_PATTERN, prose)
-    )
 
 
 def missing_look_reason(all_payload_fields: Mapping[str, object]) -> str | None:
