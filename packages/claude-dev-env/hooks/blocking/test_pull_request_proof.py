@@ -1128,6 +1128,7 @@ def test_out_heading_nested_in_a_list_item_should_be_denied() -> None:
     assert gate.out_heading("- Platform checks\n\n    ## Not covered\n") == "## Not covered"
     assert gate.out_heading("1. Platform checks\n\n     Known gaps\n     ----------\n") == "Known gaps"
     assert gate.out_heading("- Platform checks\n\n  Windows.\n\n    ## Not covered\n") == "## Not covered"
+    assert gate.out_heading("- Platform checks\nWindows.\n\n    ## Not covered\n") == "## Not covered"
 
 
 def test_out_heading_in_an_indented_code_block_should_pass() -> None:
@@ -1162,6 +1163,7 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "The failure was spurious.",
         "A one-off failure.",
         "CI hit a transient error.",
+        "CI reported intermittent failures.",
         "That test is flaky.",
     ],
 )

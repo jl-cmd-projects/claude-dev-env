@@ -607,8 +607,9 @@ def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool
         "- Platform checks\n\n    ## Not covered" -> False for the last line
 
     A line indented four columns past its container is code. The container
-    is the nearest earlier line with less indent. A list item puts its
-    content column there, any other line puts its own indent, and no such
+    is the nearest earlier line with less indent. When that line, or a line
+    above it in the same paragraph, opens a list item, the item's content
+    column is the container. Any other line puts its own indent, and no such
     line puts column zero. When unsure, the line counts as a heading.
 
     Args:
@@ -619,14 +620,19 @@ def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool
     if line_indent < INDENTED_CODE_WIDTH:
         return False
     container_column = 0
-    for each_line, _ in reversed(all_lines[:index]):
-        if not each_line.strip():
+    for each_index in range(index - 1, -1, -1):
+        each_line = all_lines[each_index][0].expandtabs(INDENTED_CODE_WIDTH)
+        if not each_line.strip() or _indent_width(each_line) >= line_indent:
             continue
-        expanded_line = each_line.expandtabs(INDENTED_CODE_WIDTH)
-        if _indent_width(expanded_line) >= line_indent:
-            continue
-        list_match = re.match(LIST_ITEM_PATTERN, expanded_line)
-        container_column = len(list_match.group(0)) if list_match else _indent_width(expanded_line)
+        container_column = _indent_width(each_line)
+        for each_block_index in range(each_index, -1, -1):
+            block_line = all_lines[each_block_index][0].expandtabs(INDENTED_CODE_WIDTH)
+            if not block_line.strip():
+                break
+            list_match = re.match(LIST_ITEM_PATTERN, block_line)
+            if list_match is not None:
+                container_column = len(list_match.group(0))
+                break
         break
     return line_indent - container_column >= INDENTED_CODE_WIDTH
 

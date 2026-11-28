@@ -157,7 +157,7 @@ OUT_HEADING_REASON = (
 CHANCE_LABEL_PATTERN = r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?)\b"
 CONTEXT_CHANCE_LABEL_PATTERN = r"\b(?:transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
 FAILURE_CONTEXT_PATTERN = (
-    r"\b(?:re-?runs?|re-?ran|failure|ci\b[^\n]{0,120}?\b(?:errors?|failed|fails|failing|broke|crashed|errored|timed out)"
+    r"\b(?:re-?runs?|re-?ran|failure|ci\b[^\n]{0,120}?\b(?:errors?|failures?|failed|fails|failing|broke|crashed|errored|timed out)"
     r"|(?:tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
     r"\s+(?:failed|fails|failing|broke|crashed|errored|timed out))\b"
 )
