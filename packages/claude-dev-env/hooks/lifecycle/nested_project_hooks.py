@@ -90,6 +90,7 @@ from hooks_constants.nested_project_hooks_constants import (
 )
 from lifecycle.nested_project_hooks_catch_up import (
     hook_output_context,
+    is_late_attached,
     is_started,
     json_additional_context,
     mark_reported,
@@ -348,13 +349,18 @@ def _mark_startup_checkouts(
 
 
 def _cut_off_late_checkouts(
+    all_payload_fields: dict[str, object],
     all_late_hooks: list[NestedHook],
     all_outcomes: list[tuple[NestedHook, subprocess.CompletedProcess[str] | None]],
 ) -> list[Path]:
     return [
         each_hook.project_directory
         for each_hook, each_result in all_outcomes
-        if each_result is None and each_hook in all_late_hooks
+        if each_result is None
+        and (
+            each_hook in all_late_hooks
+            or is_late_attached(all_payload_fields, each_hook.project_directory)
+        )
     ]
 
 
@@ -432,18 +438,17 @@ def forward_nested_hooks(
     if not isinstance(event_name, str) or event_name not in ALL_MATCH_TARGET_KEYS_BY_EVENT:
         return HookVerdict(0, "", "")
     match_target = payload.get(ALL_MATCH_TARGET_KEYS_BY_EVENT[event_name])
+    all_checkouts = find_nested_projects(session_directory, forward_siblings)
     all_nested_hooks = collect_nested_hooks(
         session_directory,
         event_name,
         match_target if isinstance(match_target, str) else "",
         forward_siblings,
+        all_checkouts,
     )
     run_budget = ALL_RUN_BUDGET_SECONDS_BY_EVENT[event_name]
     is_session_start = event_name == SESSION_START_EVENT
     is_startup = is_session_start and match_target == CATCH_UP_SESSION_START_SOURCE
-    all_startup_checkouts = (
-        find_nested_projects(session_directory, forward_siblings) if is_startup else []
-    )
     all_late_hooks = [] if is_session_start else _late_hooks(all_nested_hooks, payload)
     late_gate_reserve = min(
         sum(each.timeout_seconds for each in all_late_hooks),
@@ -464,8 +469,8 @@ def forward_nested_hooks(
     with time_budget(run_budget - (time.monotonic() - started_at)):
         all_outcomes = _hook_outcomes(all_nested_hooks, payload_text)
     if is_startup:
-        _mark_startup_checkouts(payload, all_startup_checkouts, all_outcomes)
-    all_cut_off_late_checkouts = _cut_off_late_checkouts(all_late_hooks, all_outcomes)
+        _mark_startup_checkouts(payload, all_checkouts, all_outcomes)
+    all_cut_off_late_checkouts = _cut_off_late_checkouts(payload, all_late_hooks, all_outcomes)
     if event_name == PRE_TOOL_USE_EVENT and all_cut_off_late_checkouts:
         return _deferred_call_verdict(
             all_cut_off_late_checkouts, catch_up_report.context, GATE_CUT_OFF_CALL_TEMPLATE

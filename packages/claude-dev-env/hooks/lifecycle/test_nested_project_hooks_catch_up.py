@@ -137,3 +137,30 @@ def test_should_report_a_checkout_finished_only_with_its_finished_line(
 
     assert "still running" in report.context
     assert beta_checkout not in report.all_finished_checkouts
+
+
+@pytest.mark.parametrize(
+    ("payload", "is_claimed", "is_expected_late"),
+    [
+        ({"session_id": "session-claim"}, True, True),
+        ({"session_id": "session-claim"}, False, False),
+        ({}, False, False),
+    ],
+)
+def test_should_tell_whether_a_checkout_was_attached_late(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, object],
+    is_claimed: bool,
+    is_expected_late: bool,
+) -> None:
+    _use_home(tmp_path, monkeypatch)
+    if is_claimed:
+        state_directory = nested_project_hooks_catch_up.session_state_directory("session-claim")
+        state_directory.mkdir(parents=True)
+        (state_directory / "alpha.claimed").write_text("1", encoding="utf-8")
+
+    assert (
+        nested_project_hooks_catch_up.is_late_attached(payload, tmp_path / "alpha")
+        is is_expected_late
+    )

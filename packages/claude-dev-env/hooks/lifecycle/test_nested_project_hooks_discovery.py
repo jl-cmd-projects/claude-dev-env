@@ -200,3 +200,22 @@ def test_should_collect_nothing_from_settings_that_cannot_be_read(
     )
 
     assert collect_nested_hooks(tmp_path, "PreToolUse", "Bash") == []
+
+
+def test_should_read_only_the_checkouts_a_caller_already_found(tmp_path: pathlib.Path) -> None:
+    alpha_directory = _make_checkout(
+        tmp_path,
+        "alpha",
+        {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "alpha"}]}]},
+    )
+    _make_checkout(
+        tmp_path,
+        "beta",
+        {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "beta"}]}]},
+    )
+
+    all_hooks = collect_nested_hooks(
+        tmp_path, "PreToolUse", "Bash", all_projects=[alpha_directory]
+    )
+
+    assert [each.command for each in all_hooks] == ["alpha"]

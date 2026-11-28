@@ -1081,16 +1081,55 @@ def test_should_leave_a_checkout_attached_during_startup_hooks_pending(
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     original_run_nested_hook = nested_project_hooks.run_nested_hook
 
-    def attach_beta_while_running(
+    original_collect_nested_hooks = nested_project_hooks.collect_nested_hooks
+
+    def attach_beta_after_discovery(
+        *all_arguments: object,
+    ) -> list[nested_project_hooks.NestedHook]:
+        all_hooks = original_collect_nested_hooks(*all_arguments)
+        _make_checkout(
+            session_directory, "beta", {"SessionStart": [_command_group("startup", "echo beta")]}
+        )
+        return all_hooks
+
+    def attach_gamma_while_running(
         nested_hook: nested_project_hooks.NestedHook, payload_text: str
     ) -> subprocess.CompletedProcess[str] | None:
-        _make_checkout(session_directory, "beta", {})
+        _make_checkout(session_directory, "gamma", {})
         return original_run_nested_hook(nested_hook, payload_text)
 
-    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", attach_beta_while_running)
+    monkeypatch.setattr(nested_project_hooks, "collect_nested_hooks", attach_beta_after_discovery)
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", attach_gamma_while_running)
     payload = {**_session_start_payload(), "session_id": "session-attach"}
 
     nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
 
     assert nested_project_hooks_catch_up.is_started(payload, alpha_checkout)
     assert not nested_project_hooks_catch_up.is_started(payload, session_directory / "beta")
+    assert not nested_project_hooks_catch_up.is_started(payload, session_directory / "gamma")
+
+
+def test_should_keep_holding_a_retried_call_whose_late_gate_times_out_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _start_session(session_directory, home_directory, "session-retry")
+    beta_checkout = _make_checkout(
+        session_directory, "beta", {"PreToolUse": [_command_group("Bash", "exit 2")]}
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    payload = _tool_payload("session-retry")
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-retry")
+    state_directory.mkdir(parents=True, exist_ok=True)
+    (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
+    nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", lambda *_: None)
+
+    all_verdicts = [
+        nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
+        for _ in range(2)
+    ]
+
+    assert [each.exit_code for each in all_verdicts] == [BLOCKING_EXIT_CODE, BLOCKING_EXIT_CODE]
