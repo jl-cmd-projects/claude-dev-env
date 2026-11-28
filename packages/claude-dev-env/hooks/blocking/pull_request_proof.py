@@ -610,7 +610,9 @@ def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool
     is the nearest earlier line with less indent. When that line, or a line
     above it in the same paragraph, opens a list item, the item's content
     column is the container. Any other line puts its own indent, and no such
-    line puts column zero. When unsure, the line counts as a heading.
+    line puts column zero. When that line is itself indented code, the
+    deeper line belongs to the same code block. When unsure, the line
+    counts as a heading.
 
     Args:
         all_lines: Each body line with its inside-a-fence flag.
@@ -624,6 +626,8 @@ def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool
         each_line = all_lines[each_index][0].expandtabs(INDENTED_CODE_WIDTH)
         if not each_line.strip() or _indent_width(each_line) >= line_indent:
             continue
+        if _is_indented_code(all_lines, each_index):
+            return True
         container_column = _indent_width(each_line)
         for each_block_index in range(each_index, -1, -1):
             block_line = all_lines[each_block_index][0].expandtabs(INDENTED_CODE_WIDTH)
@@ -695,9 +699,11 @@ def chance_label_line(body: str) -> str | None:
     Flake, flakes, flaky, flakiness, hiccup and timing bump always count.
     Transient, transiently, intermittent, intermittently, one-off, spurious
     and spuriously count only on a line that reports a failed run: a
-    rerun, a failure, CI with an error or failure word later on the line, or
-    a test, check, job, build, step, run, workflow or pipeline followed by
-    failed, fails, failing, broke, crashed, errored or timed out. So a line that describes code, such as retry handling or a
+    rerun, a failure, failures followed by was, were, is, are, seemed or
+    looked, CI with a failure word later on the line or with hit, reported,
+    threw, raised, showed, gave or got before an error, or a test, check,
+    job, build, step, run, workflow or pipeline followed by failed, fails,
+    failing, broke, crashed, errored or timed out. So a line that describes code, such as retry handling or a
     one-off job, passes. Case is ignored. Inline code spans and fenced blocks are skipped,
     so quoted output and code names pass.
 
