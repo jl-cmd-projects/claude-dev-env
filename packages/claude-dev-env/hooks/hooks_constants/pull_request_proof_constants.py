@@ -157,9 +157,12 @@ OUT_HEADING_REASON = (
 CHANCE_LABEL_PATTERN = r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?)\b"
 CONTEXT_CHANCE_LABEL_PATTERN = r"\b(?:transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
 FAILURE_CONTEXT_PATTERN = (
-    r"\b(?:re-?runs?|re-?ran|failures?|(?:ci|tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
+    r"\b(?:re-?runs?|re-?ran|failure|ci\b[^\n]{0,120}?\b(?:errors?|failures?|failed|fails|failing|broke|crashed|errored|timed out)"
+    r"|(?:tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
     r"\s+(?:failed|fails|failing|broke|crashed|errored|timed out))\b"
 )
+LIST_ITEM_PATTERN = r"^( *)([-*+]|\d{1,9}[.)])( +)"
+INDENTED_CODE_WIDTH = 4
 CHANCE_LABEL_REASON = (
     "This pull request body labels a failure as chance: \"{line}\". A failure has a cause."
     " Name the exact failing test or error line and the run ID, compare the failing log"
