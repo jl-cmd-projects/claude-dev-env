@@ -1124,6 +1124,14 @@ def test_underlined_out_heading_should_be_denied(underline: str) -> None:
     assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="Known gaps")
 
 
+def test_out_heading_in_an_indented_code_block_should_pass() -> None:
+    assert gate.out_heading("Output:\n\n    ## Skipped: 0\n") is None
+    assert gate.out_heading("\t## Not covered\n") is None
+    assert gate.out_heading("   ## Skipped\n") == "## Skipped"
+    assert gate.out_heading("Known gaps\n    ----------\n") is None
+    assert gate.out_heading("Known gaps\n----------\n") == "Known gaps"
+
+
 def test_underlined_out_heading_inside_a_fenced_block_should_pass() -> None:
     assert gate.out_heading("```\nNot covered\n-----------\n```\n") is None
     assert gate.out_heading("Not covered is a phrase.\nNext line.\n") is None
@@ -1140,12 +1148,12 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
     [
         "CI was flaky; a rerun passed.",
         "The first run hit a flake.",
-        "A transient error in the setup step.",
-        "It fails intermittently on Windows.",
+        "The step failed with a transient error.",
+        "The test fails intermittently on Windows.",
         "A random hiccup in the runner.",
         "The second run was only a timing bump.",
-        "A one-off failure.",
-        "The failure was spurious.",
+        "The check failed once, a one-off.",
+        "The test failure was spurious.",
         "That test is flaky.",
     ],
 )
@@ -1175,6 +1183,9 @@ def test_chance_label_line_should_return_the_line_or_none() -> None:
         "Retry transient HTTP errors.",
         "The client backs off on intermittent network drops.",
         "Adds a one-off migration helper.",
+        "Adds a one-off migration job.",
+        "Adds a transient cache step to the workflow.",
+        "Retry failed requests on transient network errors.",
     ],
 )
 def test_chance_word_that_describes_code_should_pass(line: str) -> None:

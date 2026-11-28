@@ -154,12 +154,13 @@ OUT_HEADING_REASON = (
     " part, leave the pull request unopened and tell the user what you could not run. Read "
     + NO_OUTS_GUIDE_PATH + " for the full rule."
 )
-CHANCE_LABEL_PATTERN = (
-    r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?|transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
-)
+CHANCE_LABEL_PATTERN = r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?)\b"
+CONTEXT_CHANCE_LABEL_PATTERN = r"\b(?:transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
 FAILURE_CONTEXT_PATTERN = (
-    r"\b(?:fail\w*|re-?runs?|re-?ran|runs?|runners?|ci|tests?|checks?|jobs?|builds?|steps?|pipelines?|workflows?)\b"
+    r"\b(?:re-?runs?|re-?ran|ci|(?:tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
+    r"\s+(?:failed|fails|failing|failures?|broke|crashed|errored|timed out))\b"
 )
+INDENTED_CODE_PREFIX_PATTERN = r"^(?: {4}|\t)"
 CHANCE_LABEL_REASON = (
     "This pull request body labels a failure as chance: \"{line}\". A failure has a cause."
     " Name the exact failing test or error line and the run ID, compare the failing log"
