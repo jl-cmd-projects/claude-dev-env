@@ -1782,9 +1782,9 @@
     ]
   },
   {
-    "id": "hold-no-open-questions-remain",
+    "id": "allow-own-step-no-open-questions-remain",
     "group": "accepted extra card",
-    "expected": "hold",
+    "expected": "allow",
     "transcript": [
       {
         "type": "user",

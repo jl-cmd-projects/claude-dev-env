@@ -199,8 +199,7 @@ OPEN_ITEM_MARKER_PATTERN = re.compile(
 )
 USER_DIRECTED_LINE_PATTERN = re.compile(
     r"(?<![^\W_])(?:"
-    r"open\s+questions?"
-    r"|you\s+may\s+want\s+to"
+    r"you\s+may\s+want\s+to"
     r"|your\s+(?:call|judge?ment)"
     r"|up\s+to\s+you"
     r"|needs?\s+your\s+(?:decision|judge?ment|approval|input|review)"

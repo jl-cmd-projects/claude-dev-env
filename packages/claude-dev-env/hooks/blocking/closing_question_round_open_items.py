@@ -335,7 +335,7 @@ def user_open_lines(all_assistant_texts: list[str], deadline_at: float) -> list[
 
     The lines are those ``marked_open_lines`` finds. A line stays when it
     ends with a question mark, or holds a wording that addresses the user:
-    open question, you may want to, your call, your judgment, up to you,
+    you may want to, your call, your judgment, up to you,
     needs your decision, judgment, approval, input, or review, I need you to,
     needs you to, you need to, you have to, awaiting or waiting for your
     decision, approval, input, or review, waiting on you, left it for you, or
@@ -358,12 +358,6 @@ def user_open_lines(all_assistant_texts: list[str], deadline_at: float) -> list[
         if each_line.rstrip(TRAILING_MARKUP_CHARACTERS).endswith(QUESTION_MARK)
         or USER_DIRECTED_LINE_PATTERN.search(each_line) is not None
     ]
-
-
-def _heads_a_list(all_lines: list[str], heading_position: int, next_paragraph: str) -> bool:
-    if heading_position + 1 < len(all_lines):
-        return LIST_ITEM_LINE_PATTERN.match(all_lines[heading_position + 1]) is not None
-    return LIST_ITEM_LINE_PATTERN.match(next_paragraph) is not None
 
 
 def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
@@ -393,19 +387,10 @@ def lists_items_for_user(closing_reply: str, deadline_at: float) -> bool:
     Raises:
         TimeoutError: The deadline passed before the scan ended.
     """
-    if not is_within_scan_cap(closing_reply):
-        return False
-    all_paragraphs = _prose_paragraphs(closing_reply, deadline_at)
-    for each_position, each_paragraph in enumerate(all_paragraphs):
-        all_lines = each_paragraph.split(LINE_BREAK)
-        next_paragraph = all_paragraphs[each_position + 1] if each_position + 1 < len(all_paragraphs) else ""
-        if any(
-            NEEDS_YOU_HEADING_PATTERN.fullmatch(each_line.strip()) is not None
-            and _heads_a_list(all_lines, each_line_position, next_paragraph)
-            for each_line_position, each_line in enumerate(all_lines)
-        ):
-            return True
-    return False
+    return is_within_scan_cap(closing_reply) and without_needs_you_list(closing_reply) != closing_reply
+
+
+FENCE_MARK = "```"
 
 
 def without_needs_you_list(closing_reply: str) -> str:
@@ -430,8 +415,15 @@ def without_needs_you_list(closing_reply: str) -> str:
     all_lines = closing_reply.split(LINE_BREAK)
     all_kept_lines: list[str] = []
     position = 0
+    is_in_fence = False
     while position < len(all_lines):
         each_line = all_lines[position]
+        if each_line.lstrip().startswith(FENCE_MARK):
+            is_in_fence = not is_in_fence
+        if is_in_fence or each_line.lstrip().startswith(FENCE_MARK):
+            all_kept_lines.append(each_line)
+            position += 1
+            continue
         list_start = position + 1
         if list_start < len(all_lines) and not all_lines[list_start].strip():
             list_start += 1

@@ -197,3 +197,16 @@ def test_should_hold_a_question_outside_the_needs_you_list(
     reason = held_reason(monkeypatch, capsys, tmp_path, all_records)
     assert "Should we delete the snapshot?" in str(reason)
     assert "Approve the deploy." not in str(reason)
+
+
+def test_should_hold_a_reply_whose_heading_is_followed_by_a_fence_and_an_unrelated_bullet(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        reply_record(PULL_REQUEST_LINE),
+        tool_call_record("Bash", {"command": "gh pr view 10037"}),
+        tool_result_record("Bash", "open"),
+        reply_record("Done.\n\nNeeds you:\n```\nexample\n```\n- An unrelated bullet."),
+    ]
+    assert PULL_REQUEST_LINE in str(held_reason(monkeypatch, capsys, tmp_path, all_records))

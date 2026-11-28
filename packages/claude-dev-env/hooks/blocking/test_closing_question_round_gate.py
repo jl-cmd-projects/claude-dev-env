@@ -262,7 +262,6 @@ def test_should_start_the_stretch_after_the_last_call_that_reached_the_user(
 @pytest.mark.parametrize(
     "open_line",
     [
-        "One open question is the cache size.",
         "The cache size is your call.",
         "The cache size is up to you.",
         "The cache size needs your decision.",
@@ -278,7 +277,6 @@ def test_should_start_the_stretch_after_the_last_call_that_reached_the_user(
         "- Should the cache hold 64 entries?**",
         "You may want to decide on the timeout.",
         "The cache size rests on your judgment.",
-        "No open questions remain.",
     ],
 )
 def test_should_hold_for_each_marker_of_an_open_item(
@@ -297,6 +295,8 @@ def test_should_hold_for_each_marker_of_an_open_item(
 @pytest.mark.parametrize(
     "own_step_line",
     [
+        "I will investigate the open question about caching in the next review round.",
+        "One open question is the cache size.",
         "This defers the cleanup.",
         "I will send the cleanup as a follow-up.",
         "The cleanup goes in a follow up PR.",
