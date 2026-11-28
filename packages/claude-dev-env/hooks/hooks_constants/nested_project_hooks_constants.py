@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 PROJECT_DIRECTORY_ENVIRONMENT_VARIABLE: str = "CLAUDE_PROJECT_DIR"
-REMOTE_SESSION_ENVIRONMENT_VARIABLE: str = "CLAUDE_CODE_REMOTE"
-REMOTE_SESSION_VALUE: str = "true"
 CHECKOUT_MARKER_NAME: str = ".git"
 SETTINGS_DIRECTORY_NAME: str = ".claude"
 SETTINGS_FILE_NAME: str = "settings.json"
@@ -67,6 +65,10 @@ RUNNING_NOTE_TEMPLATE: str = (
 )
 FINISHED_NOTE_TEMPLATE: str = (
     "nested_project_hooks: {checkout} was attached after SessionStart; its start hooks ran. Log: {log}\n{output}"
+)
+CHECKOUT_NAME_SEPARATOR: str = ", "
+DEFERRED_CALL_TEMPLATE: str = (
+    "nested_project_hooks: {checkouts}: start hooks still running, so this call's gates from that checkout have not run. Retry the call once they finish."
 )
 SESSION_ENV_FILE_VARIABLE: str = "CLAUDE_ENV_FILE"
 ALL_SESSION_ENV_PATH_PARTS: tuple[str, ...] = (".claude", "session-env")

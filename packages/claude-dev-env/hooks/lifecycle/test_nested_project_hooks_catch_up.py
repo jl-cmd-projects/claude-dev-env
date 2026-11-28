@@ -46,34 +46,94 @@ def test_should_report_nothing_for_a_session_id_that_names_a_path(
     assert report == nested_project_hooks_catch_up.CatchUpReport("", ())
 
 
-@pytest.mark.parametrize(
-    ("source", "all_expected_markers"),
-    [
-        ("startup", ["alpha.done", "alpha.reported"]),
-        ("compact", []),
-    ],
-)
-def test_should_mark_checkouts_done_only_at_a_startup_session_start(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    source: str,
-    all_expected_markers: list[str],
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-    session_directory = tmp_path / "session"
-    (session_directory / "alpha" / ".git").mkdir(parents=True)
-    (session_directory / "alpha" / ".claude").mkdir()
-    (session_directory / "alpha" / ".claude" / "settings.json").write_text(
+def _make_quiet_checkout(session_directory: pathlib.Path, checkout_name: str) -> pathlib.Path:
+    checkout_directory = session_directory / checkout_name
+    (checkout_directory / ".git").mkdir(parents=True)
+    (checkout_directory / ".claude").mkdir()
+    (checkout_directory / ".claude" / "settings.json").write_text(
         '{"hooks": {}}', encoding="utf-8"
     )
-    payload = {"session_id": "session-start", "hook_event_name": "SessionStart", "source": source}
+    return checkout_directory
+
+
+def _use_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+
+
+def test_should_leave_session_start_markers_to_the_forwarder(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_home(tmp_path, monkeypatch)
+    session_directory = tmp_path / "session"
+    _make_quiet_checkout(session_directory, "alpha")
+    payload = {"session_id": "session-start", "hook_event_name": "SessionStart", "source": "startup"}
 
     report = nested_project_hooks_catch_up.start_late_checkouts(session_directory, payload)
 
     state_directory = nested_project_hooks_catch_up.session_state_directory("session-start")
-    all_markers = (
-        sorted(each.name for each in state_directory.glob("*")) if state_directory.exists() else []
-    )
     assert report == nested_project_hooks_catch_up.CatchUpReport("", ())
-    assert all_markers == all_expected_markers
+    assert not state_directory.exists()
+
+
+def test_should_mark_a_started_checkout_done_and_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_home(tmp_path, monkeypatch)
+    payload = {"session_id": "session-started"}
+
+    nested_project_hooks_catch_up.mark_started(payload, (tmp_path / "alpha",))
+
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-started")
+    assert sorted(each.name for each in state_directory.iterdir()) == [
+        "alpha.done",
+        "alpha.reported",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("payload", "is_marked", "is_expected_started"),
+    [
+        ({"session_id": "session-look"}, False, False),
+        ({"session_id": "session-look"}, True, True),
+        ({}, False, True),
+    ],
+)
+def test_should_tell_whether_a_checkout_started(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, object],
+    is_marked: bool,
+    is_expected_started: bool,
+) -> None:
+    _use_home(tmp_path, monkeypatch)
+    if is_marked:
+        nested_project_hooks_catch_up.mark_started(payload, (tmp_path / "alpha",))
+
+    assert nested_project_hooks_catch_up.is_started(payload, tmp_path / "alpha") is is_expected_started
+
+
+def test_should_report_a_checkout_finished_only_with_its_finished_line(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_home(tmp_path, monkeypatch)
+    session_directory = tmp_path / "session"
+    beta_checkout = _make_quiet_checkout(session_directory, "beta")
+    payload = {"session_id": "session-race", "hook_event_name": "PreToolUse"}
+    done_path = nested_project_hooks_catch_up.session_state_directory("session-race") / "beta.done"
+    original_report_line = nested_project_hooks_catch_up._report_line
+
+    def finish_after_the_line(session_id: str, checkout: pathlib.Path, is_finished: bool) -> str:
+        line = original_report_line(session_id, checkout, is_finished)
+        done_path.parent.mkdir(parents=True, exist_ok=True)
+        done_path.write_text("", encoding="utf-8")
+        return line
+
+    monkeypatch.setattr(nested_project_hooks_catch_up, "_spawn_runner", lambda *_: None)
+    monkeypatch.setattr(nested_project_hooks_catch_up, "_wait_for_done", lambda *_: None)
+    monkeypatch.setattr(nested_project_hooks_catch_up, "_report_line", finish_after_the_line)
+
+    report = nested_project_hooks_catch_up.start_late_checkouts(session_directory, payload)
+
+    assert "still running" in report.context
+    assert beta_checkout not in report.all_finished_checkouts
