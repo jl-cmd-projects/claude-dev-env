@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.4...claude-dev-env-v8.142.5) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** tie plural failures to the chance word and widen CI error verbs ([#2545](https://github.com/jl-cmd-projects/claude-dev-env/issues/2545)) ([3d69821](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d698218462a071a963d0a1e1529a66eff09853d))
+
 ## [8.142.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.3...claude-dev-env-v8.142.4) (2026-11-28)
 
 
