@@ -344,11 +344,15 @@ def _late_attached_first_outcomes(
         for each in all_nested_hooks
         if is_late_attached(all_payload_fields, each.project_directory)
     ]
-    with time_budget(remaining_seconds() * LATE_GATE_BUDGET_SHARE):
-        all_late_outcomes = _hook_outcomes(all_late_attached_hooks, payload_text)
-    return all_late_outcomes + _hook_outcomes(
-        [each for each in all_nested_hooks if each not in all_late_attached_hooks], payload_text
+    all_other_hooks = [each for each in all_nested_hooks if each not in all_late_attached_hooks]
+    seconds_left = remaining_seconds()
+    late_gate_seconds = max(
+        seconds_left * LATE_GATE_BUDGET_SHARE,
+        seconds_left - sum(each.timeout_seconds for each in all_other_hooks),
     )
+    with time_budget(late_gate_seconds):
+        all_late_outcomes = _hook_outcomes(all_late_attached_hooks, payload_text)
+    return all_late_outcomes + _hook_outcomes(all_other_hooks, payload_text)
 
 
 def _mark_startup_checkouts(
@@ -484,7 +488,11 @@ def forward_nested_hooks(
             all_waiting_checkouts, catch_up_report.context, DEFERRED_CALL_TEMPLATE
         )
     with time_budget(run_budget - (time.monotonic() - started_at)):
-        all_outcomes = _late_attached_first_outcomes(all_nested_hooks, payload_text, payload)
+        all_outcomes = (
+            _late_attached_first_outcomes(all_nested_hooks, payload_text, payload)
+            if event_name == PRE_TOOL_USE_EVENT
+            else _hook_outcomes(all_nested_hooks, payload_text)
+        )
     if is_startup:
         _mark_startup_checkouts(payload, all_checkouts, all_outcomes)
     all_cut_off_late_checkouts = _cut_off_late_checkouts(payload, all_late_hooks, all_outcomes)
