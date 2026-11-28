@@ -76,7 +76,6 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
-    INDENTED_CODE_PREFIX_PATTERN,
     OUT_HEADING_PATTERN,
     OUT_HEADING_REASON,
     SETEXT_OUT_HEADING_PATTERN,
@@ -603,20 +602,20 @@ def out_heading(body: str) -> str | None:
         "Known gaps\n----------"   -> "Known gaps"
         "## Proof in practice"     -> None
         "```\n## Not covered\n```" -> None
-        "    ## Skipped: 0"        -> None
 
     The headings are Not covered, Untested, Unproven, Skipped, Known gaps,
     After merge and Post-merge, matched without regard to case, as a `#`
     heading at any level or as a line with a line of `=` or `-` under it.
-    A heading inside a fenced block, or a heading or underline on a line
-    indented four spaces or a tab, is quoted code and is skipped.
+    A heading inside a fenced block is quoted code and is skipped. An
+    indented heading still counts, since inside a list item it renders as a
+    heading.
 
     Args:
         body: The whole pull request body.
     """
     all_lines = list(_lines_with_fence_state(body))
     for each_index, (each_line, each_is_inside_fence) in enumerate(all_lines):
-        if each_is_inside_fence or re.match(INDENTED_CODE_PREFIX_PATTERN, each_line):
+        if each_is_inside_fence:
             continue
         stripped_line = each_line.strip()
         if re.match(OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE):
@@ -625,7 +624,6 @@ def out_heading(body: str) -> str | None:
         if (
             next_index < len(all_lines)
             and not all_lines[next_index][1]
-            and not re.match(INDENTED_CODE_PREFIX_PATTERN, all_lines[next_index][0])
             and re.match(SETEXT_UNDERLINE_PATTERN, all_lines[next_index][0].strip())
             and re.match(SETEXT_OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE)
         ):
@@ -648,10 +646,10 @@ def chance_label_line(body: str) -> str | None:
 
     Flake, flakes, flaky, flakiness, hiccup and timing bump always count.
     Transient, transiently, intermittent, intermittently, one-off, spurious
-    and spuriously count only on a line that reports a failed run: CI, a
-    rerun, or a test, check, job, build, step, run, workflow or pipeline
-    followed by failed, fails, failing, failure, broke, crashed, errored or
-    timed out. So a line that describes code, such as retry handling or a
+    and spuriously count only on a line that reports a failed run: a
+    rerun, a failure, or CI, a test, check, job, build, step, run, workflow
+    or pipeline followed by failed, fails, failing, broke, crashed, errored
+    or timed out. So a line that describes code, such as retry handling or a
     one-off job, passes. Case is ignored. Inline code spans and fenced blocks are skipped,
     so quoted output and code names pass.
 
