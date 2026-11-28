@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.141.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.2...claude-dev-env-v8.141.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** give a late gate the time other gates do not need, on PreToolUse only ([#2527](https://github.com/jl-cmd-projects/claude-dev-env/issues/2527)) ([08ad2ed](https://github.com/jl-cmd-projects/claude-dev-env/commit/08ad2edd0219d48d3a2068ba4f32f120873b072f))
+
 ## [8.141.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.1...claude-dev-env-v8.141.2) (2026-11-28)
 
 
