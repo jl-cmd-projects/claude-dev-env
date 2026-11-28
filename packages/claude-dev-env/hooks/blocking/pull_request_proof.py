@@ -76,6 +76,8 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
+    INDENTED_CODE_WIDTH,
+    LIST_ITEM_PATTERN,
     OUT_HEADING_PATTERN,
     OUT_HEADING_REASON,
     SETEXT_OUT_HEADING_PATTERN,
@@ -591,6 +593,44 @@ def merge_word_line(section: str) -> str | None:
     return None
 
 
+def _indent_width(line: str) -> int:
+    expanded_line = line.expandtabs(INDENTED_CODE_WIDTH)
+    return len(expanded_line) - len(expanded_line.lstrip(" "))
+
+
+def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool:
+    """Return True when the line at index renders as an indented code block.
+
+    ::
+
+        "Output:\n\n    ## Skipped: 0"          -> True for the last line
+        "- Platform checks\n\n    ## Not covered" -> False for the last line
+
+    A line indented four columns past its container is code. The container
+    is the nearest earlier line with less indent: a list item puts its own
+    content column there, and any other line, or none, puts column zero.
+
+    Args:
+        all_lines: Each body line with its inside-a-fence flag.
+        index: The position of the line to judge.
+    """
+    line_indent = _indent_width(all_lines[index][0])
+    if line_indent < INDENTED_CODE_WIDTH:
+        return False
+    container_column = 0
+    for each_line, _ in reversed(all_lines[:index]):
+        if not each_line.strip():
+            continue
+        expanded_line = each_line.expandtabs(INDENTED_CODE_WIDTH)
+        if _indent_width(expanded_line) >= line_indent:
+            continue
+        list_match = re.match(LIST_ITEM_PATTERN, expanded_line)
+        if list_match is not None:
+            container_column = len(list_match.group(0))
+        break
+    return line_indent - container_column >= INDENTED_CODE_WIDTH
+
+
 def out_heading(body: str) -> str | None:
     """Return the first heading of a pull request body that lists an out, or None.
 
@@ -602,20 +642,21 @@ def out_heading(body: str) -> str | None:
         "Known gaps\n----------"   -> "Known gaps"
         "## Proof in practice"     -> None
         "```\n## Not covered\n```" -> None
+        "Output:\n\n    ## Skipped: 0"  -> None
 
     The headings are Not covered, Untested, Unproven, Skipped, Known gaps,
     After merge and Post-merge, matched without regard to case, as a `#`
     heading at any level or as a line with a line of `=` or `-` under it.
-    A heading inside a fenced block is quoted code and is skipped. An
-    indented heading still counts, since inside a list item it renders as a
-    heading.
+    A heading inside a fenced block or an indented code block is quoted
+    code and is skipped. A heading indented under a list item renders as a
+    heading, so it counts.
 
     Args:
         body: The whole pull request body.
     """
     all_lines = list(_lines_with_fence_state(body))
     for each_index, (each_line, each_is_inside_fence) in enumerate(all_lines):
-        if each_is_inside_fence:
+        if each_is_inside_fence or _is_indented_code(all_lines, each_index):
             continue
         stripped_line = each_line.strip()
         if re.match(OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE):
@@ -624,6 +665,7 @@ def out_heading(body: str) -> str | None:
         if (
             next_index < len(all_lines)
             and not all_lines[next_index][1]
+            and not _is_indented_code(all_lines, next_index)
             and re.match(SETEXT_UNDERLINE_PATTERN, all_lines[next_index][0].strip())
             and re.match(SETEXT_OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE)
         ):
@@ -647,9 +689,9 @@ def chance_label_line(body: str) -> str | None:
     Flake, flakes, flaky, flakiness, hiccup and timing bump always count.
     Transient, transiently, intermittent, intermittently, one-off, spurious
     and spuriously count only on a line that reports a failed run: a
-    rerun, a failure, or CI, a test, check, job, build, step, run, workflow
-    or pipeline followed by failed, fails, failing, broke, crashed, errored
-    or timed out. So a line that describes code, such as retry handling or a
+    rerun, a failure, CI with an error or failure word later on the line, or
+    a test, check, job, build, step, run, workflow or pipeline followed by
+    failed, fails, failing, broke, crashed, errored or timed out. So a line that describes code, such as retry handling or a
     one-off job, passes. Case is ignored. Inline code spans and fenced blocks are skipped,
     so quoted output and code names pass.
 

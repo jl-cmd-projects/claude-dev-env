@@ -1124,11 +1124,16 @@ def test_underlined_out_heading_should_be_denied(underline: str) -> None:
     assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="Known gaps")
 
 
-def test_indented_out_heading_should_be_denied() -> None:
+def test_out_heading_nested_in_a_list_item_should_be_denied() -> None:
     assert gate.out_heading("- Platform checks\n\n    ## Not covered\n") == "## Not covered"
-    assert gate.out_heading("\t## Skipped\n") == "## Skipped"
-    assert gate.out_heading("Known gaps\n    ----------\n") == "Known gaps"
-    assert gate.out_heading("```\n    ## Not covered\n```\n") is None
+    assert gate.out_heading("1. Platform checks\n\n     Known gaps\n     ----------\n") == "Known gaps"
+
+
+def test_out_heading_in_an_indented_code_block_should_pass() -> None:
+    assert gate.out_heading("Output:\n\n    ## Skipped: 0\n") is None
+    assert gate.out_heading("\t## Not covered\n") is None
+    assert gate.out_heading("- Item\n\n      ## Skipped: 0\n") is None
+    assert gate.out_heading("Known gaps\n    ----------\n") is None
 
 
 def test_underlined_out_heading_inside_a_fenced_block_should_pass() -> None:
@@ -1155,6 +1160,7 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "The test failure was spurious.",
         "The failure was spurious.",
         "A one-off failure.",
+        "CI hit a transient error.",
         "That test is flaky.",
     ],
 )
@@ -1188,6 +1194,7 @@ def test_chance_label_line_should_return_the_line_or_none() -> None:
         "Adds a transient cache step to the workflow.",
         "Retry failed requests on transient network errors.",
         "Adds a one-off migration job to CI.",
+        "Retries on transient network failures.",
     ],
 )
 def test_chance_word_that_describes_code_should_pass(line: str) -> None:
