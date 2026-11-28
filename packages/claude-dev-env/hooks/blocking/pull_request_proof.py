@@ -80,6 +80,7 @@ from hooks_constants.pull_request_proof_constants import (
     FAILURE_CONTEXT_PATTERN,
     ALL_CODE_ELEMENT_NAMES,
     ALL_HTML_HEADING_NAMES,
+    ALL_VOID_ELEMENT_NAMES,
     ALL_LINE_BREAK_KINDS,
     ALL_MARKDOWN_EXTENSIONS,
     HEADING_OPEN_KIND,
@@ -635,32 +636,61 @@ class _VisibleTextReader(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
         self.all_texts_by_line: dict[int, list[str]] = {}
-        self.all_open_tags: list[str] = []
+        self.all_open_elements: list[tuple[str, list[tuple[int, str, list[str] | None]]]] = []
         self.all_headings: list[tuple[int, list[str]]] = []
 
-    def _is_inside(self, all_tag_names: frozenset[str]) -> bool:
-        return any(each_tag in all_tag_names for each_tag in self.all_open_tags)
+    def _open_heading_texts(self) -> list[str] | None:
+        if self.all_headings and any(
+            each_tag in ALL_HTML_HEADING_NAMES for each_tag, _ in self.all_open_elements
+        ):
+            return self.all_headings[-1][1]
+        return None
+
+    def _innermost_code_texts(self) -> list[tuple[int, str, list[str] | None]] | None:
+        for each_tag, each_held_texts in reversed(self.all_open_elements):
+            if each_tag in ALL_CODE_ELEMENT_NAMES:
+                return each_held_texts
+        return None
+
+    def _show_text(self, line_index: int, text: str, all_heading_texts: list[str] | None) -> None:
+        outer_code_texts = self._innermost_code_texts()
+        if outer_code_texts is not None:
+            outer_code_texts.append((line_index, text, all_heading_texts))
+            return
+        if all_heading_texts is not None:
+            all_heading_texts.append(text)
+        for each_offset, each_piece in enumerate(text.split(LINE_SEPARATOR)):
+            self.all_texts_by_line.setdefault(line_index + each_offset, []).append(each_piece)
 
     def _add_text(self, text: str) -> None:
-        if self._is_inside(ALL_CODE_ELEMENT_NAMES):
-            return
-        if self.all_headings and self._is_inside(ALL_HTML_HEADING_NAMES):
-            self.all_headings[-1][1].append(text)
-        first_line_index = self.getpos()[0] - 1
-        for each_offset, each_piece in enumerate(text.split(LINE_SEPARATOR)):
-            self.all_texts_by_line.setdefault(first_line_index + each_offset, []).append(each_piece)
+        self._show_text(self.getpos()[0] - 1, text, self._open_heading_texts())
 
     def _add_reference(self, reference: str) -> None:
         self._add_text(WORD_SEPARATOR.join(html.unescape(reference).split(LINE_SEPARATOR)))
 
+    def _close_elements_from(self, first_closed_index: int, is_closed_by_own_end_tag: bool) -> None:
+        all_closed_elements = self.all_open_elements[first_closed_index:]
+        del self.all_open_elements[first_closed_index:]
+        for each_index, (each_tag, each_held_texts) in enumerate(all_closed_elements):
+            is_hidden = is_closed_by_own_end_tag and each_index == 0 and each_tag in ALL_CODE_ELEMENT_NAMES
+            all_shown_texts = [] if is_hidden else each_held_texts
+            for each_line_index, each_text, each_heading_texts in all_shown_texts:
+                self._show_text(each_line_index, each_text, each_heading_texts)
+
     def handle_starttag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
-        self.all_open_tags.append(tag)
+        if tag in ALL_VOID_ELEMENT_NAMES:
+            return
+        self.all_open_elements.append((tag, []))
         if tag in ALL_HTML_HEADING_NAMES:
             self.all_headings.append((self.getpos()[0] - 1, []))
 
+    def handle_startendtag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, all_attributes)
+
     def handle_endtag(self, tag: str) -> None:
-        if tag in self.all_open_tags:
-            del self.all_open_tags[len(self.all_open_tags) - 1 - self.all_open_tags[::-1].index(tag) :]
+        all_open_tags = [each_tag for each_tag, _ in self.all_open_elements]
+        if tag in all_open_tags:
+            self._close_elements_from(len(all_open_tags) - 1 - all_open_tags[::-1].index(tag), True)
 
     def handle_data(self, data: str) -> None:
         self._add_text(data)
@@ -670,6 +700,10 @@ class _VisibleTextReader(HTMLParser):
 
     def handle_charref(self, name: str) -> None:
         self._add_reference(f"&#{name};")
+
+    def close(self) -> None:
+        super().close()
+        self._close_elements_from(0, False)
 
 
 def _read_html(html_source: str) -> _VisibleTextReader:
@@ -741,8 +775,10 @@ def _rendered_text_lines(body: str) -> Iterator[tuple[int, str]]:
     emphasis marks dropped. Inline code, fenced blocks and indented code
     blocks are quoted code, so they are skipped. Raw HTML counts with its
     tags and their attributes removed and its entities, such as ``&#102;``,
-    decoded. An HTML comment is hidden and a ``pre`` or ``code`` element is
-    quoted code, so both are skipped. The cells of one table
+    decoded. An HTML comment is hidden and a ``pre`` or ``code`` element
+    closed by its own end tag is quoted code, so both are skipped. A ``pre``
+    or ``code`` element closed another way, or never closed, counts, and a
+    ``/`` before a tag's ``>`` is ignored. The cells of one table
     row are read as one line, and runs of spaces, ``&nbsp;`` among them,
     read as one space.
 

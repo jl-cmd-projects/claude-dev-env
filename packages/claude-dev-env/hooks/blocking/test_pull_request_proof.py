@@ -1557,3 +1557,16 @@ def test_comment_or_code_markers_inside_an_attribute_value_should_not_hide_text(
     assert gate.chance_label_line('<p title="<!--">\nCI was flaky.\n</p>\n<!-- -->\n') == "CI was flaky."
     assert gate.out_heading('<div title="<!--">\n<h2>Not covered</h2>\n</div>\n<!-- -->\n') == "<h2>Not covered</h2>"
     assert gate.chance_label_line('<code title="</code>">CI was flaky</code>\n') is None
+
+
+def test_text_in_code_that_is_never_closed_by_its_own_end_tag_should_count() -> None:
+    assert gate.chance_label_line("<code>\nCI was flaky.\n") == "CI was flaky."
+    assert gate.chance_label_line("<textarea><code></textarea>CI was flaky.\n") == (
+        "<textarea><code></textarea>CI was flaky."
+    )
+    assert gate.chance_label_line("<pre>\nCI was flaky.\n</pre>\n") is None
+
+
+def test_self_closing_slash_on_a_heading_should_be_ignored() -> None:
+    assert gate.out_heading("<h2/>Not covered</h2>\n") == "<h2/>Not covered</h2>"
+    assert gate.chance_label_line("<p>ok<br/>CI was flaky.</p>\n") == "<p>ok<br/>CI was flaky.</p>"

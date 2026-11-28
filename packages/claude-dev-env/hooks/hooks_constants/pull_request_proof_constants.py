@@ -153,6 +153,9 @@ WORD_SEPARATOR = " "
 HTML_INLINE_KIND = "html_inline"
 ALL_CODE_ELEMENT_NAMES = frozenset({"pre", "code"})
 ALL_HTML_HEADING_NAMES = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+ALL_VOID_ELEMENT_NAMES = frozenset(
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+)
 VENDORED_LIBRARIES_DIRECTORY_NAME = "_vendor"
 OUT_HEADING_REASON = (
     "This pull request body has an out heading: \"{heading}\". A pull request proves every"
