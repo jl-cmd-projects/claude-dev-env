@@ -270,7 +270,7 @@ def test_user_open_lines_keeps_only_lines_that_need_the_user(
 def test_lists_items_for_user_reads_the_needs_you_heading(
     reply_text: str, expected_result: bool
 ) -> None:
-    assert lists_items_for_user(reply_text, NO_DEADLINE) is expected_result
+    assert lists_items_for_user(reply_text) is expected_result
 
 
 def test_should_drop_only_the_needs_you_list_from_a_reply() -> None:

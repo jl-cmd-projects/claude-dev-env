@@ -16,28 +16,29 @@ The gate holds the stop for these shapes, and only in a session it covers::
     hold:  "Open items: none." beside task #28 in_progress
     hold:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
 
-The stretch is every top-level record after the later of the last typed
-prompt and the last question call that reached the user, then the payload's
-closing reply. A marker line that already stood in a record before the
-stretch is not held again, even when a later reply repeats it. A marker line
-is one that needs the user, as ``closing_question_round_open_items.user_open_lines``
-reads it. A closing reply that already lists its items under a ``Needs you:``
-heading, as ``lists_items_for_user`` reads it, is the brief, so the marker
-check does not hold it. The closing reply is the
-newest text after the last work call. Each reply's In progress footer, as
-``closing_question_round_footer.split_footer`` reads it, is scanned with the
-status markers "pending", "blocked", "not done", and "not run" left out, so a
-footer may say where work stands while a question, a deferral, or an ask of
-the user in it still counts. A marker line is a prose
-line ``closing_question_round_open_items`` finds in the texts: a wording that
-addresses the user or a line that ends with a question mark. Work is any tool call that is no
-question call and that sits in the stretch after the last record whose final
-text ends with the footer, in a record with no work call of its own. Work is
-in progress when the session's task list, as ``closing_question_round_tasks``
-reads it, holds an ``in_progress`` task, or the payload's ``background_tasks``
-is a non-empty list, object, or string. That task list is the one the user
-sees: a desktop plan item that a later list left out while it was unfinished
-is carried, and the footer never has to name it.
+The stretch is every top-level record after the last question call that
+reached the user, then the payload's closing reply. The open-item scan reads
+the records of the stretch after the last typed prompt. A marker line that
+already stood in a record before that point is not held again, even when a
+later reply repeats it. A marker line is one that needs the user, as
+``closing_question_round_open_items.user_open_lines`` reads it. A closing
+reply that already lists its items under a ``Needs you:`` heading, as
+``lists_items_for_user`` reads it, is the brief, so the marker check does not
+hold it. The closing reply is the newest text after the last work call. Each
+reply's In progress footer, as ``closing_question_round_footer.split_footer``
+reads it, is scanned with the status markers "pending", "blocked", "not done",
+and "not run" left out, so a footer may say where work stands while a
+question, a deferral, or an ask of the user in it still counts. A marker line
+is a prose line ``closing_question_round_open_items`` finds in the texts: a
+wording that addresses the user or a line that ends with a question mark. Work
+is any tool call that is no question call and that sits in the stretch after
+the last record whose final text ends with the footer, in a record with no
+work call of its own. Work is in progress when the session's task list, as
+``closing_question_round_tasks`` reads it, holds an ``in_progress`` task, or
+the payload's ``background_tasks`` is a non-empty list, object, or string.
+That task list is the one the user sees: a desktop plan item that a later list
+left out while it was unfinished is carried, and the footer never has to name
+it.
 
 - A marker line holds the stop with the closing round reason, unless
   background work runs. The reason quotes the last 8 marker lines at most,
@@ -1132,7 +1133,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
             all_wake_counts[-1],
         )
     all_scanned_texts = [*_open_item_texts(all_counted_records), *all_payload_texts]
-    if lists_items_for_user(closing_reply, deadline_at):
+    if lists_items_for_user(closing_reply):
         all_scanned_texts = [without_needs_you_list(closing_reply)]
     all_texts = [_scanned_text(each_text) for each_text in all_scanned_texts]
     if not has_background_work(all_hook_input_fields):
