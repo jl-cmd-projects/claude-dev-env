@@ -993,3 +993,41 @@ def test_should_leave_a_checkout_pending_when_startup_cut_off_its_start_hook(
 
     assert not nested_project_hooks_catch_up.is_started(payload, alpha_checkout)
     assert nested_project_hooks_catch_up.is_started(payload, beta_checkout)
+
+
+def test_should_keep_half_the_budget_for_a_late_gate_with_no_explicit_timeout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _start_session(session_directory, home_directory, "session-share")
+    _make_checkout(
+        session_directory,
+        "beta",
+        {
+            "SessionStart": [_command_group("", "true")],
+            "PreToolUse": [_command_group("Bash", "true")],
+        },
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    all_wait_allowances: list[float] = []
+
+    def record_wait_allowance(
+        session_directory: pathlib.Path,
+        all_payload_fields: dict[str, object],
+        forward_siblings: bool,
+        wait_seconds: float,
+    ) -> nested_project_hooks_catch_up.CatchUpReport:
+        all_wait_allowances.append(wait_seconds)
+        nested_project_hooks_catch_up.mark_started(all_payload_fields, (session_directory / "beta",))
+        return nested_project_hooks_catch_up.CatchUpReport("", ())
+
+    monkeypatch.setattr(nested_project_hooks, "start_late_checkouts", record_wait_allowance)
+
+    verdict = nested_project_hooks.forward_nested_hooks(
+        session_directory, json.dumps(_tool_payload("session-share"))
+    )
+
+    assert all_wait_allowances == [59.0]
+    assert verdict.exit_code == 0

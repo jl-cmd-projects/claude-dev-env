@@ -84,6 +84,7 @@ from hooks_constants.nested_project_hooks_constants import (
     CATCH_UP_FLAG,
     CATCH_UP_SESSION_START_SOURCE,
     CHECKOUT_NAME_SEPARATOR,
+    LATE_GATE_BUDGET_SHARE,
     DEFERRED_CALL_TEMPLATE,
 )
 from lifecycle.nested_project_hooks_catch_up import (
@@ -431,7 +432,11 @@ def forward_nested_hooks(
     run_budget = ALL_RUN_BUDGET_SECONDS_BY_EVENT[event_name]
     is_session_start = event_name == SESSION_START_EVENT
     all_late_hooks = [] if is_session_start else _late_hooks(all_nested_hooks, payload)
-    gate_reserve = sum(
+    late_gate_reserve = min(
+        sum(each.timeout_seconds for each in all_late_hooks),
+        run_budget * LATE_GATE_BUDGET_SHARE,
+    )
+    gate_reserve = late_gate_reserve + sum(
         each.timeout_seconds for each in all_nested_hooks if each not in all_late_hooks
     )
     started_at = time.monotonic()

@@ -67,6 +67,7 @@ FINISHED_NOTE_TEMPLATE: str = (
     "nested_project_hooks: {checkout} was attached after SessionStart; its start hooks ran. Log: {log}\n{output}"
 )
 CHECKOUT_NAME_SEPARATOR: str = ", "
+LATE_GATE_BUDGET_SHARE: float = 0.5
 DEFERRED_CALL_TEMPLATE: str = (
     "nested_project_hooks: {checkouts}: start hooks still running, so this call's gates from that checkout have not run. Retry the call once they finish."
 )
