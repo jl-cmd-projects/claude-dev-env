@@ -19,6 +19,7 @@ from hooks_constants.pull_request_proof_constants import (
     ALL_DEFAULT_BRANCH_REFERENCES,
     COMPARE_FILE_LIST_LIMIT,
     COMPARE_FILE_STATUS_QUERY,
+    CHANCE_LABEL_REASON,
     DEFERRED_PROOF_REASON,
     MISSING_BODY_REASON,
     MISSING_EVAL_SECTION_REASON,
@@ -26,6 +27,7 @@ from hooks_constants.pull_request_proof_constants import (
     MISSING_FLOWCHART_REASON,
     MISSING_LOOK_REASON,
     MISSING_PROOF_REASON,
+    OUT_HEADING_REASON,
     TEST_ONLY_PROOF_REASON,
     UNPROVEN_PROOF_REASON,
     UNREADABLE_CHANGES_REASON,
@@ -147,12 +149,12 @@ def test_each_unproven_marker_in_proof_prose_should_be_denied(admission: str) ->
     assert gate.missing_proof_reason(_mcp_create(body)) == UNPROVEN_PROOF_REASON.format(admission=admission_line)
 
 
-def test_unproven_line_moved_under_a_not_covered_heading_should_pass() -> None:
+def test_unproven_line_moved_under_a_not_covered_heading_should_be_denied() -> None:
     body = (
         "## Proof in practice\nRan `python run.py`.\n> PASS\n\n"
         "## Not covered\n\nNot proven here: a run on an older session.\n"
     )
-    assert gate.missing_proof_reason(_mcp_create(body)) is None
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="## Not covered")
 
 
 def test_unproven_words_inside_quoted_output_should_pass() -> None:
@@ -986,192 +988,6 @@ def test_every_create_spelling_should_need_a_proof_section(command: str) -> None
     assert gate.missing_proof_reason(_shell(command)) == MISSING_PROOF_REASON + UNREAD_LIVE_TIER
 
 
-WORKFLOW_DIRECTORY = ".github/workflows"
-NEW_WORKFLOW_NAME = "release-hold.yml"
-UNPROVEN_RUN_LINE = "Not proven here: the live GitHub Actions run."
-AFTER_MERGE_SECTION = (
-    "\n## After merge\n\n- The first owner approval runs `release-hold.yml`."
-    " The agent driving this change records that run link on this pull request.\n"
-)
-
-
-def _workflow_body(after_merge_section: str) -> str:
-    return (
-        "## Proof in practice\nRan `python run.py`.\n"
-        + UNPROVEN_RUN_LINE
-        + "\n"
-        + after_merge_section
-    )
-
-
-def _repository_with_workflow_change(
-    tmp_path: Path, changed_workflow_name: str
-) -> Path:
-    origin_path = tmp_path / "origin"
-    clone_path = tmp_path / "clone"
-    git_identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run(["git", "init", "-q", "-b", "main", str(origin_path)], check=True)
-    (origin_path / WORKFLOW_DIRECTORY).mkdir(parents=True)
-    (origin_path / WORKFLOW_DIRECTORY / "ci.yml").write_text(
-        "name: ci\n", encoding="utf-8"
-    )
-    subprocess.run(["git", "-C", str(origin_path), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(origin_path), *git_identity, "commit", "-q", "-m", "base"],
-        check=True,
-    )
-    subprocess.run(
-        ["git", "clone", "-q", str(origin_path), str(clone_path)], check=True
-    )
-    subprocess.run(
-        ["git", "-C", str(clone_path), "checkout", "-q", "-b", "feature"], check=True
-    )
-    (clone_path / WORKFLOW_DIRECTORY / changed_workflow_name).write_text(
-        "name: changed\n", encoding="utf-8"
-    )
-    subprocess.run(["git", "-C", str(clone_path), "add", "."], check=True)
-    subprocess.run(
-        ["git", "-C", str(clone_path), *git_identity, "commit", "-q", "-m", "change"],
-        check=True,
-    )
-    return clone_path
-
-
-def test_unproven_line_should_pass_when_a_new_workflow_names_its_after_merge_run(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    payload = _mcp_create_on_branch(_workflow_body(AFTER_MERGE_SECTION), clone_path)
-    assert gate.missing_proof_reason(payload) is None
-
-
-def test_unproven_line_should_stay_denied_when_the_branch_only_edits_an_existing_workflow(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, "ci.yml")
-    after_merge_section = AFTER_MERGE_SECTION.replace(NEW_WORKFLOW_NAME, "ci.yml")
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(
-        admission=UNPROVEN_RUN_LINE
-    )
-
-
-@pytest.mark.parametrize(
-    "after_merge_section",
-    [
-        "",
-        "\n## After merge\n\n- The first owner approval runs `other.yml`. The agent records the link.\n",
-        "\n## After merge\n\n- The first owner approval runs `release-hold.yml`.\n",
-        "\n## After merge\n\n- The first owner approval runs release-hold.yml. The agent records the link.\n",
-    ],
-    ids=[
-        "no-section",
-        "other-workflow-named",
-        "no-recorder",
-        "workflow-not-in-backticks",
-    ],
-)
-def test_unproven_line_should_stay_denied_when_the_after_merge_section_falls_short(
-    tmp_path: Path, after_merge_section: str
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(
-        admission=UNPROVEN_RUN_LINE
-    )
-
-
-def test_unproven_line_should_stay_denied_when_git_cannot_read_the_branch(
-    tmp_path: Path,
-) -> None:
-    payload = _mcp_create_on_branch(_workflow_body(AFTER_MERGE_SECTION), tmp_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(
-        admission=UNPROVEN_RUN_LINE
-    )
-
-
-def test_added_workflow_files_should_list_only_files_the_branch_adds(
-    tmp_path: Path,
-) -> None:
-    added_clone = _repository_with_workflow_change(
-        tmp_path / "added", NEW_WORKFLOW_NAME
-    )
-    edited_clone = _repository_with_workflow_change(tmp_path / "edited", "ci.yml")
-    assert gate.added_workflow_files(str(added_clone), "feature", None) == [
-        f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"
-    ]
-    assert gate.added_workflow_files(str(edited_clone), "feature", None) == []
-    assert gate.added_workflow_files(str(added_clone), "other-branch", None) is None
-
-
-def _workflow_compare_lines(count: int, all_added_paths: list[str]) -> list[str]:
-    return [str(count), *all_added_paths]
-
-
-def test_unproven_line_should_pass_on_the_compare_api_when_a_new_workflow_is_added(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    all_endpoints: list[str] = []
-    compare_endpoint = "repos/o/r/compare/main...feature"
-    added_path = f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"
-    all_responses = {compare_endpoint: _workflow_compare_lines(2, [added_path])}
-    monkeypatch.setattr(
-        gate, "_gh_api_lines", _fake_gh_api(all_responses, all_endpoints)
-    )
-    payload = _shell_create_elsewhere(
-        tmp_path,
-        "--repo o/r --base main --head feature",
-        _workflow_body(AFTER_MERGE_SECTION),
-    )
-    assert gate.remote_added_workflow_files("o/r", "main", "feature") == [added_path]
-    assert gate.missing_proof_reason(payload) is None
-
-
-def test_remote_added_workflow_files_should_report_none_when_a_full_page_lists_no_workflow(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    compare_endpoint = "repos/o/r/compare/main...feature"
-    all_responses = {
-        compare_endpoint: _workflow_compare_lines(
-            COMPARE_FILE_LIST_LIMIT, ["pkg/module_0.py"]
-        ),
-    }
-    monkeypatch.setattr(gate, "_gh_api_lines", _fake_gh_api(all_responses, []))
-    assert gate.remote_added_workflow_files("o/r", "main", "feature") is None
-    all_responses[compare_endpoint] = _workflow_compare_lines(
-        COMPARE_FILE_LIST_LIMIT - 1, ["pkg/module_0.py"]
-    )
-    assert gate.remote_added_workflow_files("o/r", "main", "feature") == []
-    assert gate.remote_added_workflow_files(None, "main", "feature") is None
-
-
-WAIVER_BODY = (
-    "## What this does\nAdds a guard to the tool.\n\n"
-    "```mermaid\nflowchart LR\n  A[call] --> B[guard]\n```\n\n"
-    "## Existing work\nNothing found; I searched `hooks/` and open pull requests.\n\n"
-    "## Proof in practice\nRan `python3 tool.py --check` and it printed `ok`.\n"
-    "Not run: the first GitHub Actions workflow run.\n\n"
-    "## After merge\nThe session records the run link for `new.yml`.\n"
-)
-
-
-def test_quoted_shell_create_should_look_up_the_added_workflows_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    all_endpoints: list[str] = []
-    compare_endpoint = "repos/owner/name/compare/main...some-branch"
-    all_responses = {compare_endpoint: _workflow_compare_lines(1, [f"{WORKFLOW_DIRECTORY}/new.yml"])}
-    monkeypatch.setattr(gate, "_gh_api_lines", _fake_gh_api(all_responses, all_endpoints))
-    (tmp_path / "body.md").write_text(WAIVER_BODY, encoding="utf-8")
-    payload = _shell(
-        'gh pr create --title "fix: quoted title" --body-file body.md'
-        " --head some-branch --base main --repo owner/name",
-        tmp_path,
-    )
-    assert gate.missing_proof_reason(payload) is None
-    assert all_endpoints.count(compare_endpoint) == 1
-
-
 def test_look_check_should_read_nothing_when_every_body_shows_a_picture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1186,297 +1002,11 @@ def test_look_check_should_read_nothing_when_every_body_shows_a_picture(
     assert all_endpoints == ["repos/o/r/compare/main...feature"]
 
 
-def test_one_gate_run_should_resolve_the_merge_base_once_for_the_waiver_and_look_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, "new.yml")
-    all_head_references: list[str] = []
-    original_first_merge_base = gate._first_merge_base
-
-    def counted_first_merge_base(
-        working_directory: str, head_reference: str, all_base_references: tuple[str, ...]
-    ) -> str | None:
-        all_head_references.append(head_reference)
-        return original_first_merge_base(working_directory, head_reference, all_base_references)
-
-    monkeypatch.setattr(gate, "_first_merge_base", counted_first_merge_base)
-    payload = _mcp_create_on_branch(WAIVER_BODY, clone_path)
-    assert decision_for(payload) is None
-    assert all_head_references == ["HEAD"]
-    assert decision_for(payload) is None
-    assert all_head_references == ["HEAD", "HEAD"]
-
-
-def test_unproven_line_should_stay_denied_when_it_is_about_something_other_than_a_run(tmp_path: Path) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    unrelated_line = "Untested on Windows."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(UNPROVEN_RUN_LINE, unrelated_line)
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=unrelated_line)
-
-
-def test_unproven_line_should_stay_denied_and_quote_the_unrelated_line_when_one_of_two_lines_is_unrelated(tmp_path: Path) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    unrelated_line = "Untested on Windows."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(
-        UNPROVEN_RUN_LINE, UNPROVEN_RUN_LINE + "\n" + unrelated_line
-    )
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=unrelated_line)
-
-
-@pytest.mark.parametrize(
-    "recorder_sentence",
-    ["Nobody records that run link.", "No one will record the run link.", "The agent does not record the run link."],
-)
-def test_unproven_line_should_stay_denied_when_the_after_merge_section_denies_a_recorder(
-    tmp_path: Path, recorder_sentence: str
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    after_merge_section = f"\n## After merge\n\n- The first owner approval runs `release-hold.yml`. {recorder_sentence}\n"
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=UNPROVEN_RUN_LINE)
-
-
 def test_unproven_admissions_should_list_every_prose_line_that_says_something_is_unproven() -> None:
     section = "Ran `python run.py`.\nNot proven here: the live run.\nUntested on Windows.\n"
     assert gate.unproven_admissions(section) == ["Not proven here: the live run.", "Untested on Windows."]
     assert gate.unproven_admissions(section)[0] == "Not proven here: the live run."
     assert gate.unproven_admissions("Ran `python run.py`.\n") == []
-
-
-def test_unproven_line_should_pass_when_the_after_merge_section_names_the_full_workflow_path(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    after_merge_section = AFTER_MERGE_SECTION.replace(
-        NEW_WORKFLOW_NAME, f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"
-    )
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) is None
-
-
-def test_added_workflow_files_should_count_a_renamed_workflow_as_added(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(clone_path),
-            "mv",
-            f"{WORKFLOW_DIRECTORY}/ci.yml",
-            f"{WORKFLOW_DIRECTORY}/renamed.yml",
-        ],
-        check=True,
-    )
-    git_identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run(
-        ["git", "-C", str(clone_path), *git_identity, "commit", "-q", "-m", "rename"],
-        check=True,
-    )
-    assert f"{WORKFLOW_DIRECTORY}/renamed.yml" in gate.added_workflow_files(
-        str(clone_path), "feature", None
-    )
-
-
-@pytest.mark.parametrize(
-    "unrelated_line",
-    [
-        "Not proven here: the live run of the Convert change on Windows.",
-        "Not proven here: release-hold.yml on macOS.",
-        "Untested on Windows (`python run.py`) for the workflow helper.",
-    ],
-    ids=["run-without-a-workflow", "workflow-without-a-run", "run-only-in-a-code-span"],
-)
-def test_unproven_line_should_stay_denied_when_it_is_not_about_a_workflow_run(
-    tmp_path: Path, unrelated_line: str
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(UNPROVEN_RUN_LINE, unrelated_line)
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(
-        admission=unrelated_line
-    )
-
-
-def test_merge_word_line_should_pass_when_it_is_about_the_first_run_of_a_covered_workflow(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    merge_line = "The live GitHub Actions run waits until this merges."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(UNPROVEN_RUN_LINE, merge_line)
-    assert gate.missing_proof_reason(_mcp_create_on_branch(body, clone_path)) is None
-    assert gate.missing_proof_reason(_mcp_create(body)) == DEFERRED_PROOF_REASON.format(deferral=merge_line)
-
-
-def test_merge_word_line_should_stay_denied_when_it_is_not_about_a_workflow_run(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    merge_line = "The Convert change is checked after the merge."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(UNPROVEN_RUN_LINE, merge_line)
-    assert gate.missing_proof_reason(_mcp_create_on_branch(body, clone_path)) == DEFERRED_PROOF_REASON.format(
-        deferral=merge_line
-    )
-
-
-def test_unproven_line_should_stay_denied_when_a_run_line_names_no_workflow(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    unrelated_line = "Untested: the Convert run on Windows."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(
-        UNPROVEN_RUN_LINE, unrelated_line
-    )
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(
-        admission=unrelated_line
-    )
-
-
-def test_unproven_line_should_pass_when_a_negation_sits_in_an_earlier_clause(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    after_merge_section = "\n## After merge\n\n- `release-hold.yml` does not run on pull requests; the agent records the run link.\n"
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) is None
-
-
-@pytest.mark.parametrize(
-    "after_merge_section",
-    [
-        "\n## After merge\n\n- Runs `release-hold.yml`. There are no records of it yet.\n",
-        "\n## After merge\n\n- The first owner approval runs `pre-release-hold.yml`. The agent records the run link.\n",
-        "\n## After merge\n\n- The first owner approval runs `release-hold.yml`.\n\n```\nagent records the run link\n```\n",
-        "\n## After merge\n\n- The first owner approval runs `release-hold.yml`. The `agent records the run link`.\n",
-    ],
-    ids=[
-        "noun-records",
-        "name-is-a-longer-file",
-        "recorder-only-in-fence",
-        "recorder-only-in-code-span",
-    ],
-)
-def test_unproven_line_should_stay_denied_when_the_after_merge_evidence_is_not_prose_about_this_workflow(
-    tmp_path: Path, after_merge_section: str
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(
-        admission=UNPROVEN_RUN_LINE
-    )
-
-
-def test_unproven_line_should_use_the_compare_api_when_a_local_checkout_lists_no_added_workflow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    compare_endpoint = "repos/o/r/compare/main...feature"
-    added_path = f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"
-    all_responses = {compare_endpoint: _workflow_compare_lines(2, [added_path])}
-    monkeypatch.setattr(gate, "_gh_api_lines", _fake_gh_api(all_responses, []))
-    unrelated_checkout = _repository_with_change(tmp_path, "tool.py")
-    payload = {
-        "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {
-            "owner": "o",
-            "repo": "r",
-            "base": "main",
-            "head": "feature",
-            "title": "t",
-            "body": _workflow_body(AFTER_MERGE_SECTION),
-        },
-        "cwd": str(unrelated_checkout),
-    }
-    assert gate.missing_proof_reason(payload) is None
-
-
-@pytest.mark.parametrize(
-    "after_merge_section",
-    [
-        "\n## After merge\n\n- The first owner approval runs `other/release-hold.yml`. The agent records the run link.\n",
-        "\n## After merge\n\n- The first owner approval runs `release-hold.yml`. Nobody has recorded the run link.\n",
-    ],
-    ids=["same-name-in-another-directory", "past-tense-negated-recorder"],
-)
-def test_unproven_line_should_stay_denied_for_a_wrong_path_or_a_negated_past_tense_recorder(
-    tmp_path: Path, after_merge_section: str
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=UNPROVEN_RUN_LINE)
-
-
-def test_unproven_line_should_stay_denied_when_it_is_about_another_workflow_the_branch_changes(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    unrelated_line = "The ci.yml workflow change is untested on Windows runners."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(UNPROVEN_RUN_LINE, unrelated_line)
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=unrelated_line)
-
-
-def test_unproven_line_should_ignore_a_checkout_that_belongs_to_another_repository(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    other_checkout = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    subprocess.run(
-        ["git", "-C", str(other_checkout), "remote", "set-url", "origin", "https://github.com/x/other.git"],
-        check=True,
-    )
-    compare_endpoint = "repos/o/r/compare/main...feature"
-    monkeypatch.setattr(gate, "_gh_api_lines", _fake_gh_api({compare_endpoint: ["1", "tool.py"]}, []))
-    payload = {
-        "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {
-            "owner": "o",
-            "repo": "r",
-            "base": "main",
-            "head": "feature",
-            "title": "t",
-            "body": _workflow_body(AFTER_MERGE_SECTION),
-        },
-        "cwd": str(other_checkout),
-    }
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=UNPROVEN_RUN_LINE)
-
-
-def test_unproven_line_should_pass_when_a_negation_sits_in_an_earlier_comma_clause(tmp_path: Path) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    after_merge_section = (
-        "\n## After merge\n\n- `release-hold.yml` cannot run on pull requests, so the agent records the run link.\n"
-    )
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) is None
-
-
-def test_unproven_line_should_pass_when_one_sentence_names_a_recorder_beside_a_negated_one(
-    tmp_path: Path,
-) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    after_merge_section = (
-        "\n## After merge\n\n- Nobody records the run link for ci.yml. The agent records the run link of `release-hold.yml`.\n"
-    )
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) is None
-
-
-def test_unproven_line_should_stay_denied_when_the_recorder_records_nothing(tmp_path: Path) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    after_merge_section = "\n## After merge\n\n- Runs `release-hold.yml`. The agent records nothing; the run link is lost.\n"
-    payload = _mcp_create_on_branch(_workflow_body(after_merge_section), clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=UNPROVEN_RUN_LINE)
-
-
-def test_unproven_line_should_stay_denied_when_the_line_is_about_another_live_run(tmp_path: Path) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, NEW_WORKFLOW_NAME)
-    unrelated_line = "Not proven here: the live Convert run on Windows."
-    body = _workflow_body(AFTER_MERGE_SECTION).replace(UNPROVEN_RUN_LINE, unrelated_line)
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=unrelated_line)
 
 
 @pytest.mark.parametrize(
@@ -1505,42 +1035,6 @@ def test_checkout_should_belong_to_the_target_repository_when_a_fork_checkout_na
         subprocess.run(["git", "-C", str(tmp_path), "remote", "add", each_name, each_url], check=True)
     assert gate.checkout_is_for(str(tmp_path), "o/r") is True
     assert gate.checkout_is_for(str(tmp_path), "x/r") is False
-
-
-def test_unproven_line_should_stay_denied_when_a_matching_checkout_lists_no_added_workflow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stale_checkout = _repository_with_change(tmp_path, "tool.py")
-    subprocess.run(
-        ["git", "-C", str(stale_checkout), "remote", "set-url", "origin", "https://github.com/o/r.git"], check=True
-    )
-    added_path = f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"
-    compare_endpoint = "repos/o/r/compare/main...feature"
-    monkeypatch.setattr(
-        gate, "_gh_api_lines", _fake_gh_api({compare_endpoint: _workflow_compare_lines(2, [added_path])}, [])
-    )
-    payload = {
-        "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {
-            "owner": "o",
-            "repo": "r",
-            "base": "main",
-            "head": "feature",
-            "title": "t",
-            "body": _workflow_body(AFTER_MERGE_SECTION),
-        },
-        "cwd": str(stale_checkout),
-    }
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=UNPROVEN_RUN_LINE)
-
-
-def test_unproven_line_should_stay_denied_when_a_longer_file_name_contains_the_workflow_name(tmp_path: Path) -> None:
-    clone_path = _repository_with_workflow_change(tmp_path, "ci2.yml")
-    unrelated_line = "Untested: the ci2.yml.bak migration path."
-    after_merge_section = AFTER_MERGE_SECTION.replace(NEW_WORKFLOW_NAME, "ci2.yml")
-    body = _workflow_body(after_merge_section).replace(UNPROVEN_RUN_LINE, unrelated_line)
-    payload = _mcp_create_on_branch(body, clone_path)
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=unrelated_line)
 
 
 @pytest.mark.parametrize(
@@ -1595,24 +1089,103 @@ def test_proof_prose_without_an_unrun_line_or_a_merge_word_should_pass(prose: st
     assert gate.missing_proof_reason(_mcp_create(body)) is None
 
 
-def test_not_covered_heading_nested_under_the_proof_heading_should_stay_proof_text() -> None:
-    line = "Not run: an older shape."
-    body = f"## Proof in practice\nRan `python run.py`.\n\n### Not covered\n{line}\n"
-    assert gate.missing_proof_reason(_mcp_create(body)) == UNPROVEN_PROOF_REASON.format(admission=line)
+def test_not_covered_heading_nested_under_the_proof_heading_should_be_denied() -> None:
+    body = "## Proof in practice\nRan `python run.py`.\n\n### Not covered\nNot run: an older shape.\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="### Not covered")
 
 
 def test_proof_made_only_of_a_nested_not_covered_line_should_be_denied() -> None:
-    line = "Not run: `python publish.py`"
-    body = f"## Proof in practice\n### Not covered\n{line}\n"
-    assert gate.missing_proof_reason(_mcp_create(body)) == UNPROVEN_PROOF_REASON.format(admission=line)
+    body = "## Proof in practice\n### Not covered\nNot run: `python publish.py`\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="### Not covered")
 
 
-def test_merge_step_under_a_same_level_not_covered_heading_should_pass() -> None:
+@pytest.mark.parametrize(
+    "heading",
+    ["## Not covered", "## After merge", "### Post-merge check", "## Skipped", "# Untested", "## Unproven", "## Known gaps"],
+)
+def test_every_out_heading_should_be_denied_on_a_new_pull_request(heading: str) -> None:
+    body = f"## Proof in practice\nRan `python run.py`.\n> PASS\n\n{heading}\n\nThe publish check.\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading=heading)
+
+
+def test_out_heading_should_be_denied_with_no_proof_section() -> None:
+    body = "## What this does\nAdds a flag.\n\n## After merge\nThe nightly run confirms it.\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="## After merge")
+
+
+def test_out_heading_inside_a_fenced_block_should_pass() -> None:
+    body = "## Proof in practice\nRan `python run.py`.\n```\n## Not covered\n```\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) is None
+
+
+@pytest.mark.parametrize("underline", ["----------", "==========", "---"])
+def test_underlined_out_heading_should_be_denied(underline: str) -> None:
+    body = f"## Proof in practice\nRan `python run.py`.\n> PASS\n\nKnown gaps\n{underline}\n\nWindows.\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == OUT_HEADING_REASON.format(heading="Known gaps")
+
+
+def test_underlined_out_heading_inside_a_fenced_block_should_pass() -> None:
+    assert gate.out_heading("```\nNot covered\n-----------\n```\n") is None
+    assert gate.out_heading("Not covered is a phrase.\nNext line.\n") is None
+
+
+def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
+    assert gate.out_heading("## Skippedlist handling\n") is None
+    assert gate.out_heading("## Proof in practice\n") is None
+    assert gate.out_heading("Not covered is a phrase in prose.\n") is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "CI was flaky; a rerun passed.",
+        "The first run hit a flake.",
+        "A transient error in the setup step.",
+        "It fails intermittently on Windows.",
+        "A random hiccup in the runner.",
+        "The second run was only a timing bump.",
+        "A one-off failure.",
+        "The failure was spurious.",
+        "That test is flaky.",
+    ],
+)
+def test_every_chance_label_should_be_denied(line: str) -> None:
+    body = f"## Proof in practice\nRan `python run.py`.\n> PASS\n\n## Why\n{line}\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) == CHANCE_LABEL_REASON.format(line=line)
+
+
+def test_chance_word_in_backticks_or_a_fence_should_pass() -> None:
     body = (
-        "## Proof in practice\nRan `python run.py`.\n\n## Not covered\n\n"
-        "Not run: the publish check that follows the merge.\n"
+        "## Proof in practice\nRan `python run.py`; it removes the `@pytest.mark.flaky` marker.\n"
+        "```\nretrying transient connection\n```\n"
+        "`test_a` failed in run 4471 with `KeyError: x`; the fixture read a stale cache.\n"
     )
     assert gate.missing_proof_reason(_mcp_create(body)) is None
+
+
+def test_chance_label_line_should_return_the_line_or_none() -> None:
+    assert gate.chance_label_line("Ran it.\nCI was flaky.\n") == "CI was flaky."
+    assert gate.chance_label_line("Ran `flaky_test.py`.\n") is None
+    assert gate.chance_label_line("Transients are named.\n") is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Retry transient HTTP errors.",
+        "The client backs off on intermittent network drops.",
+        "Adds a one-off migration helper.",
+    ],
+)
+def test_chance_word_that_describes_code_should_pass(line: str) -> None:
+    body = f"## Proof in practice\nRan `python run.py`.\n> PASS\n\n## Why\n{line}\n"
+    assert gate.missing_proof_reason(_mcp_create(body)) is None
+
+
+def test_no_outs_reason_should_name_the_heading_before_the_label() -> None:
+    body = "CI was flaky.\n\n## Not covered\nWindows.\n"
+    assert gate.no_outs_reason(body) == OUT_HEADING_REASON.format(heading="## Not covered")
+    assert gate.no_outs_reason("## Proof in practice\nRan `python run.py`.\n") is None
 
 
 def test_merge_word_line_should_return_the_line_or_none() -> None:
@@ -1681,9 +1254,19 @@ def test_body_edit_with_a_clean_proof_should_pass() -> None:
     assert gate.edit_proof_reason(_mcp_update(PROVEN_BODY)) is None
 
 
-def test_body_edit_under_a_same_level_not_covered_heading_should_pass() -> None:
+def test_body_edit_under_a_same_level_not_covered_heading_should_be_denied() -> None:
     body = "## Proof in practice\nRan `python run.py`.\n\n## Not covered\n\nNot run: the check after the merge.\n"
-    assert gate.edit_proof_reason(_mcp_update(body)) is None
+    assert gate.edit_proof_reason(_mcp_update(body)) == OUT_HEADING_REASON.format(heading="## Not covered")
+
+
+def test_body_edit_with_an_out_heading_and_no_proof_section_should_be_denied() -> None:
+    body = "## What this does\nAdds a flag.\n\n## After merge\nA session checks the run.\n"
+    assert gate.edit_proof_reason(_mcp_update(body)) == OUT_HEADING_REASON.format(heading="## After merge")
+
+
+def test_body_edit_that_labels_a_failure_as_a_flake_should_be_denied() -> None:
+    body = "## What this does\nReruns CI, which was flaky.\n"
+    assert gate.edit_proof_reason(_mcp_update(body)) == CHANCE_LABEL_REASON.format(line="Reruns CI, which was flaky.")
 
 
 def test_edit_without_a_readable_body_should_pass(tmp_path: Path) -> None:
@@ -1727,23 +1310,6 @@ def test_chained_create_without_a_head_should_read_its_own_checkout(tmp_path: Pa
     command = _chained_creates(tmp_path, [("", PROVEN_BODY), ("--head quiet", picture_body)])
     reason = gate.missing_look_reason(_shell(command, clone_path))
     assert reason == MISSING_LOOK_REASON.format(changed_files="page.html")
-
-
-def test_chained_creates_should_check_each_waiver_against_its_own_head(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    all_endpoints: list[str] = []
-    all_responses = {
-        "repos/o/r/compare/main...x": _workflow_compare_lines(1, ["tool.py"]),
-        "repos/o/r/compare/main...y": _workflow_compare_lines(1, [f"{WORKFLOW_DIRECTORY}/new.yml"]),
-    }
-    monkeypatch.setattr(gate, "_gh_api_lines", _fake_gh_api(all_responses, all_endpoints))
-    shared_flags = "--repo o/r --base main"
-    command = _chained_creates(
-        tmp_path, [(f"--head x {shared_flags}", PROVEN_BODY), (f"--head y {shared_flags}", WAIVER_BODY)]
-    )
-    assert gate.missing_proof_reason(_shell(command, tmp_path)) is None
-    assert all_endpoints == ["repos/o/r/compare/main...y"]
 
 
 def test_chained_creates_should_read_the_compare_api_once_per_distinct_head(
@@ -1824,33 +1390,6 @@ def test_should_judge_a_stack_level_only_on_its_own_files_against_its_base(tmp_p
     assert gate.missing_look_reason(payload) is None
 
 
-def test_should_list_only_the_workflows_a_stack_level_adds_over_its_base(tmp_path: Path) -> None:
-    clone_path = _stacked_repository(tmp_path, f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}")
-    payload = _mcp_create_on_branch(_workflow_body(AFTER_MERGE_SECTION), clone_path, "parent")
-
-    assert gate.added_workflow_files(str(clone_path), "feature", "parent") == []
-    assert gate.added_workflow_files(str(clone_path), "feature", None) == [f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"]
-    assert gate.missing_proof_reason(payload) == UNPROVEN_PROOF_REASON.format(admission=UNPROVEN_RUN_LINE)
-
-
-def test_should_leave_a_base_that_exists_only_locally_to_the_compare_api(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clone_path = _stacked_repository(tmp_path, "page.html")
-    _run_git(clone_path, "branch", "local-only", "feature")
-    all_endpoints: list[str] = []
-    compare_endpoint = "repos/o/r/compare/local-only...feature"
-    monkeypatch.setattr(
-        gate, "_gh_api_lines", _fake_gh_api({compare_endpoint: [_compare_line("M", "", "page.html")]}, all_endpoints)
-    )
-
-    assert gate.visible_changed_files(str(clone_path), "feature", "local-only") is None
-    assert gate.added_workflow_files(str(clone_path), "feature", "local-only") is None
-    assert gate._read_visible_files(str(clone_path), "o/r", "local-only", "feature") == ["page.html"]
-    assert all_endpoints == [compare_endpoint]
-    assert gate._read_visible_files(str(clone_path), None, "local-only", "feature") == ["page.html"]
-
-
 def test_should_measure_a_named_main_base_against_origin_main(tmp_path: Path) -> None:
     clone_path = _stacked_repository(tmp_path, "page.html")
     _run_git(clone_path, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/parent")
@@ -1898,13 +1437,3 @@ def test_should_read_a_repository_flag_as_its_owner_and_name(
     assert [each_call.repository for each_call in gate._create_calls(payload)] == [expected_repository]
 
 
-def test_should_leave_the_workflows_of_another_repository_out_of_the_workflow_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clone_path = _stacked_repository(tmp_path, f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}")
-    monkeypatch.setattr(gate, "_gh_api_lines", _fake_gh_api({}, []))
-
-    assert gate._read_added_workflow_files(str(clone_path), "o/r", "main", "feature") == []
-    assert gate._read_added_workflow_files(str(clone_path), None, "main", "feature") == [
-        f"{WORKFLOW_DIRECTORY}/{NEW_WORKFLOW_NAME}"
-    ]
