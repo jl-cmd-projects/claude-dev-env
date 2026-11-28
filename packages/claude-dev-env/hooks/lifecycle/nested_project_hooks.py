@@ -84,6 +84,7 @@ from hooks_constants.nested_project_hooks_constants import (
     CATCH_UP_FLAG,
     CATCH_UP_SESSION_START_SOURCE,
     CHECKOUT_NAME_SEPARATOR,
+    GATE_START_HEADROOM_SECONDS,
     LATE_GATE_BUDGET_SHARE,
     DEFERRED_CALL_TEMPLATE,
     GATE_CUT_OFF_CALL_TEMPLATE,
@@ -348,7 +349,8 @@ def _late_attached_first_outcomes(
     seconds_left = remaining_seconds()
     late_gate_seconds = max(
         seconds_left * LATE_GATE_BUDGET_SHARE,
-        seconds_left - sum(each.timeout_seconds for each in all_other_hooks),
+        seconds_left
+        - sum(each.timeout_seconds + GATE_START_HEADROOM_SECONDS for each in all_other_hooks),
     )
     with time_budget(late_gate_seconds):
         all_late_outcomes = _hook_outcomes(all_late_attached_hooks, payload_text)
