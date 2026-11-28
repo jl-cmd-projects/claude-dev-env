@@ -1166,6 +1166,7 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "CI hit a transient error.",
         "CI reported intermittent failures.",
         "Several failures were intermittent.",
+        "CI encountered a transient error.",
         "That test is flaky.",
     ],
 )
@@ -1201,6 +1202,7 @@ def test_chance_label_line_should_return_the_line_or_none() -> None:
         "Adds a one-off migration job to CI.",
         "Retries on transient network failures.",
         "CI retries on transient network errors.",
+        "Failures are retried after intermittent network problems.",
     ],
 )
 def test_chance_word_that_describes_code_should_pass(line: str) -> None:

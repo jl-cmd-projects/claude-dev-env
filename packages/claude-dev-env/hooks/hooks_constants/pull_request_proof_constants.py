@@ -158,8 +158,10 @@ CHANCE_LABEL_PATTERN = r"\b(?:flak(?:e|es|y|iness)|hiccups?|timing bumps?)\b"
 CONTEXT_CHANCE_LABEL_PATTERN = r"\b(?:transient(?:ly)?|intermittent(?:ly)?|one-off|spurious(?:ly)?)\b"
 FAILURE_CONTEXT_PATTERN = (
     r"\b(?:re-?runs?|re-?ran|failure|failures\s+(?:was|were|is|are|seemed|seem|looked|look)"
+    r"\s+(?:\w+\s+)?(?:transient|intermittent|one-off|spurious)"
     r"|ci\b[^\n]{0,120}?\b(?:failures?|failed|fails|failing|broke|crashed|errored|timed out"
-    r"|(?:hit|reported|threw|raised|showed|gave|got)\b[^\n]{0,40}?\berrors?)"
+    r"|(?:hit|reported|threw|raised|showed|gave|got|encountered|saw|had|ran into|produced|returned|logged)"
+    r"\b[^\n]{0,40}?\berrors?)"
     r"|(?:tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
     r"\s+(?:failed|fails|failing|broke|crashed|errored|timed out))\b"
 )
