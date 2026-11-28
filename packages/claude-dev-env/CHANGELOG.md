@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.141.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.3...claude-dev-env-v8.141.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **hooks:** keep a second of start time for each gate beside a late gate ([#2529](https://github.com/jl-cmd-projects/claude-dev-env/issues/2529)) ([2a5b3ac](https://github.com/jl-cmd-projects/claude-dev-env/commit/2a5b3ac1094338b4c2c9523c86e56942731d148b))
+
 ## [8.141.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.141.2...claude-dev-env-v8.141.3) (2026-11-28)
 
 
