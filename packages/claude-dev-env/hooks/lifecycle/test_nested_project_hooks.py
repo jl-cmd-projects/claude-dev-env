@@ -1235,3 +1235,19 @@ def test_should_keep_the_whole_prompt_budget_for_a_late_checkout_prompt_hook(
     run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["UserPromptSubmit"]
     assert list(all_seconds_left) == ["alpha", "beta"]
     assert all_seconds_left["beta"] > run_budget * 0.9
+
+
+def test_should_keep_start_headroom_for_each_started_gate_beside_a_late_gate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started_gate_timeout = 5
+    all_seconds_left = _seconds_left_per_gate(
+        tmp_path,
+        monkeypatch,
+        {"PreToolUse": [_timed_command_group("Bash", "exit 0", started_gate_timeout)]},
+        {"PreToolUse": [_command_group("Bash", "exit 0")]},
+        _pre_tool_use_payload("Bash"),
+    )
+    run_budget = nested_project_hooks.ALL_RUN_BUDGET_SECONDS_BY_EVENT["PreToolUse"]
+    headroom = nested_project_hooks.GATE_START_HEADROOM_SECONDS
+    assert run_budget * 0.5 < all_seconds_left["beta"] <= run_budget - started_gate_timeout - headroom
