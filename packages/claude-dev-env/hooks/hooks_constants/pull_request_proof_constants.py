@@ -141,10 +141,20 @@ UNPROVEN_PROOF_REASON = (
     " one, and tell the user what you could not run and which tool would make it"
     " possible. Read " + PROOF_GUIDE_PATH + " and " + NO_OUTS_GUIDE_PATH + " for the full rule."
 )
-OUT_HEADING_WORDS_PATTERN = r"(?:not covered|untested|unproven|skipped|known gaps|after merge|post-merge)\b.*$"
-OUT_HEADING_PATTERN = r"^#{1,6}[ \t]+" + OUT_HEADING_WORDS_PATTERN
-SETEXT_OUT_HEADING_PATTERN = r"^" + OUT_HEADING_WORDS_PATTERN
-SETEXT_UNDERLINE_PATTERN = r"^(?:=+|-+)[ \t]*$"
+OUT_HEADING_WORDS_PATTERN = r"(?:not covered|untested|unproven|skipped|known gaps|after merge|post-merge)\b"
+MARKDOWN_PRESET = "commonmark"
+ALL_MARKDOWN_EXTENSIONS = ("table", "strikethrough")
+HEADING_OPEN_KIND = "heading_open"
+INLINE_KIND = "inline"
+HTML_BLOCK_KIND = "html_block"
+TEXT_KIND = "text"
+ALL_LINE_BREAK_KINDS = frozenset({"softbreak", "hardbreak"})
+HTML_TAG_PATTERN = r"<[^>]*>"
+HTML_COMMENT_PATTERN = r"<!--.*?-->"
+WORD_SEPARATOR = " "
+HTML_HEADING_PATTERN = r"<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>"
+ALL_HTML_SOURCE_KINDS = frozenset({"text", "html_inline"})
+VENDORED_LIBRARIES_DIRECTORY_NAME = "_vendor"
 OUT_HEADING_REASON = (
     "This pull request body has an out heading: \"{heading}\". A pull request proves every"
     " part of its change before it opens, so it lists nothing as not covered, untested,"
@@ -161,12 +171,10 @@ FAILURE_CONTEXT_PATTERN = (
     r"\s+(?:\w+\s+)?(?:transient|intermittent|one-off|spurious)"
     r"|ci\b[^\n]{0,120}?\b(?:failures?|failed|fails|failing|broke|crashed|errored|timed out"
     r"|(?:hit|reported|threw|raised|showed|gave|got|encountered|saw|had|ran into|produced|returned|logged)"
-    r"\b[^\n]{0,40}?\berrors?)"
+    r"[^\w\s]*(?:\s+\S+){0,4}?\s+errors?)"
     r"|(?:tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
     r"\s+(?:failed|fails|failing|broke|crashed|errored|timed out))\b"
 )
-LIST_ITEM_PATTERN = r"^( *)([-*+]|\d{1,9}[.)])( +)"
-INDENTED_CODE_WIDTH = 4
 CHANCE_LABEL_REASON = (
     "This pull request body labels a failure as chance: \"{line}\". A failure has a cause."
     " Name the exact failing test or error line and the run ID, compare the failing log"

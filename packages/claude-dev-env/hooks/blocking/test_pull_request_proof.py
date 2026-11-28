@@ -1,5 +1,7 @@
 """Behavior tests for the proof-in-practice, existing-work and eval checks on a new pull request."""
 
+import base64
+import hashlib
 import json
 import subprocess
 import sys
@@ -1129,6 +1131,38 @@ def test_out_heading_nested_in_a_list_item_should_be_denied() -> None:
     assert gate.out_heading("1. Platform checks\n\n     Known gaps\n     ----------\n") == "Known gaps"
     assert gate.out_heading("- Platform checks\n\n  Windows.\n\n    ## Not covered\n") == "## Not covered"
     assert gate.out_heading("- Platform checks\nWindows.\n\n    ## Not covered\n") == "## Not covered"
+    assert gate.out_heading("## **Not covered**\n") == "## **Not covered**"
+    assert gate.out_heading("> ### Skipped\n") == "> ### Skipped"
+    assert gate.out_heading("<h2>Not covered</h2>\n") == "<h2>Not covered</h2>"
+    assert gate.out_heading("<details>\n<h3>Known &#103;aps</h3>\n</details>\n") == "<h3>Known &#103;aps</h3>"
+    assert gate.out_heading("## Known&nbsp;gaps\n") == "## Known&nbsp;gaps"
+
+
+def _wheel_record_digests(vendored_directory: Path) -> dict[str, str]:
+    all_rows = [
+        each_row.rsplit(",", 2)
+        for each_record in sorted(vendored_directory.glob("*.RECORD"))
+        for each_row in each_record.read_text(encoding="utf-8").splitlines()
+    ]
+    return {each_path: each_digest for each_path, each_digest, _size in all_rows if ".dist-info/" not in each_path}
+
+
+def _file_digest(file_path: Path) -> str:
+    raw_digest = hashlib.sha256(file_path.read_bytes()).digest()
+    return "sha256=" + base64.urlsafe_b64encode(raw_digest).decode().rstrip("=")
+
+
+def test_vendored_reader_files_should_match_their_wheel_records() -> None:
+    vendored_directory = HOOKS_DIRECTORY / "_vendor"
+    all_record_digests = _wheel_record_digests(vendored_directory)
+    all_file_digests = {each_path: _file_digest(vendored_directory / each_path) for each_path in all_record_digests}
+    assert all_file_digests == all_record_digests
+    all_recorded_paths = set(all_record_digests)
+    all_vendored_python_paths = {
+        each_path.relative_to(vendored_directory).as_posix() for each_path in vendored_directory.rglob("*.py")
+    }
+    assert all_recorded_paths
+    assert all_vendored_python_paths <= all_recorded_paths
 
 
 def test_out_heading_in_an_indented_code_block_should_pass() -> None:
@@ -1168,6 +1202,10 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "Several failures were intermittent.",
         "CI encountered a transient error.",
         "That test is flaky.",
+        "Failures were **intermittent**.",
+        "CI hit a weird, transient network error.",
+        "<summary>CI was &#102;laky</summary>",
+        "CI reported: intermittent errors.",
     ],
 )
 def test_every_chance_label_should_be_denied(line: str) -> None:
@@ -1182,6 +1220,19 @@ def test_chance_word_in_backticks_or_a_fence_should_pass() -> None:
         "`test_a` failed in run 4471 with `KeyError: x`; the fixture read a stale cache.\n"
     )
     assert gate.missing_proof_reason(_mcp_create(body)) is None
+
+
+def test_failure_and_chance_word_in_cells_of_one_table_row_should_be_denied() -> None:
+    body = "| Run | Cause |\n| --- | --- |\n| CI failed | intermittent |\n"
+    assert gate.chance_label_line(body) == "| CI failed | intermittent |"
+    assert gate.chance_label_line("| Run | Cause |\n| --- | --- |\n| CI failed | `KeyError` |\n") is None
+
+
+def test_chance_word_in_a_hidden_html_comment_should_pass() -> None:
+    assert gate.chance_label_line("<!--\nRan `flaky` fixture.\nCI was flaky.\n-->\n") is None
+    assert gate.chance_label_line("Done <!-- CI was flaky --> here.\n") is None
+    assert gate.out_heading("<!--\n<h2>Not covered</h2>\n-->\n") is None
+    assert gate.chance_label_line("<!-- note -->\n<p>Ok</p>\n\nCI was flaky.\n") == "CI was flaky."
 
 
 def test_chance_label_line_should_return_the_line_or_none() -> None:
@@ -1203,6 +1254,7 @@ def test_chance_label_line_should_return_the_line_or_none() -> None:
         "Retries on transient network failures.",
         "CI retries on transient network errors.",
         "Failures are retried after intermittent network problems.",
+        "CI had a one-off migration to improve error reporting.",
     ],
 )
 def test_chance_word_that_describes_code_should_pass(line: str) -> None:

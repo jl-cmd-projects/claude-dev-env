@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import os
 from pathlib import Path, PurePosixPath
@@ -39,7 +40,17 @@ SelectionError = SelectionRunFatal
 
 
 def select_documents(request: LintRequest) -> DocumentSet:
-    """Resolve one request into documents.
+    """Resolve one request into documents, leaving vendored library files out.
+
+    ::
+
+        packages/claude-dev-env/hooks/blocking/gate.py              -> selected
+        packages/claude-dev-env/hooks/_vendor/markdown_it/main.py   -> left out
+        tools/_vendor/script.py                                     -> selected
+
+    A file under ``packages/claude-dev-env/hooks/_vendor`` is a third-party
+    library copied unchanged from its wheel, so the repository's policy rules
+    do not govern it. A test checks those files against the wheel records.
 
     Args:
         request: Source selection and repository root.
@@ -52,9 +63,15 @@ def select_documents(request: LintRequest) -> DocumentSet:
     """
     try:
         repository_root = _validated_repository_root(request.repository_root)
-        return _select_source(repository_root, request.source)
+        document_set = _select_source(repository_root, request.source)
     except (GitSelectionError, OSError) as error:
         raise SelectionRunFatal(str(error)) from error
+    all_authored_documents = tuple(
+        each_document
+        for each_document in document_set.documents
+        if not each_document.path.is_relative_to(constants.VENDORED_LIBRARIES_ROOT)
+    )
+    return dataclasses.replace(document_set, documents=all_authored_documents)
 
 
 def _select_source(repository_root: Path, source: object) -> DocumentSet:

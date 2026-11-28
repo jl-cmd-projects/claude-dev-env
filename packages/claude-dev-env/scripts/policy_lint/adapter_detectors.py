@@ -30,7 +30,7 @@ def terminology_diagnostics(
     document_set: DocumentSet,
     load_module: adapter_support.HookModuleLoader,
 ) -> tuple[Diagnostic, ...]:
-    """Report prose that near-misses a newly introduced identifier.
+    """Report prose that near-misses a newly introduced identifier, outside vendored library files.
 
     Args:
         document_set: Staged or base change selection and repository root.
@@ -55,7 +55,13 @@ def terminology_diagnostics(
     helper_stderr = StringIO()
     with redirect_stdout(helper_stdout), redirect_stderr(helper_stderr):
         all_findings = getattr(terminology_module, checker_name)(*all_arguments)
-    return tuple(_terminology_diagnostic(each_finding) for each_finding in all_findings)
+    all_diagnostics = (_terminology_diagnostic(each_finding) for each_finding in all_findings)
+    return tuple(
+        each_diagnostic
+        for each_diagnostic in all_diagnostics
+        if each_diagnostic.location is None
+        or not each_diagnostic.location.path.is_relative_to(constants.VENDORED_LIBRARIES_ROOT)
+    )
 
 
 def _stable_validator_message(document: Document, raw_message: str) -> str:
