@@ -1133,3 +1133,38 @@ def test_should_keep_holding_a_retried_call_whose_late_gate_times_out_again(
     ]
 
     assert [each.exit_code for each in all_verdicts] == [BLOCKING_EXIT_CODE, BLOCKING_EXIT_CODE]
+
+
+def test_should_run_a_late_checkout_gate_before_gates_that_spend_the_budget(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_directory = tmp_path / "session"
+    home_directory = tmp_path / "home"
+    _make_checkout(session_directory, "alpha", {"PreToolUse": [_command_group("Bash", "exit 0")]})
+    _start_session(session_directory, home_directory, "session-order")
+    beta_checkout = _make_checkout(
+        session_directory, "beta", {"PreToolUse": [_command_group("Bash", "exit 0")]}
+    )
+    monkeypatch.setenv("HOME", str(home_directory))
+    monkeypatch.setenv("USERPROFILE", str(home_directory))
+    payload = _tool_payload("session-order")
+    state_directory = nested_project_hooks_catch_up.session_state_directory("session-order")
+    state_directory.mkdir(parents=True, exist_ok=True)
+    (state_directory / "beta.claimed").write_text("1", encoding="utf-8")
+    nested_project_hooks_catch_up.mark_started(payload, (beta_checkout,))
+    all_started_checkouts: list[str] = []
+
+    def spend_the_budget_on_the_first_gate(
+        nested_hook: nested_project_hooks.NestedHook, payload_text: str
+    ) -> subprocess.CompletedProcess[str] | None:
+        all_started_checkouts.append(nested_hook.project_directory.name)
+        if len(all_started_checkouts) > 1:
+            return None
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(nested_project_hooks, "run_nested_hook", spend_the_budget_on_the_first_gate)
+
+    verdict = nested_project_hooks.forward_nested_hooks(session_directory, json.dumps(payload))
+
+    assert all_started_checkouts == ["beta", "alpha"]
+    assert verdict.exit_code == 0

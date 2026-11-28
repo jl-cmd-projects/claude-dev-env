@@ -364,6 +364,15 @@ def _cut_off_late_checkouts(
     ]
 
 
+def _late_attached_first(
+    all_nested_hooks: list[NestedHook], all_payload_fields: dict[str, object]
+) -> list[NestedHook]:
+    return sorted(
+        all_nested_hooks,
+        key=lambda each: not is_late_attached(all_payload_fields, each.project_directory),
+    )
+
+
 def _late_hooks(
     all_nested_hooks: list[NestedHook], all_payload_fields: dict[str, object]
 ) -> list[NestedHook]:
@@ -467,7 +476,7 @@ def forward_nested_hooks(
             all_waiting_checkouts, catch_up_report.context, DEFERRED_CALL_TEMPLATE
         )
     with time_budget(run_budget - (time.monotonic() - started_at)):
-        all_outcomes = _hook_outcomes(all_nested_hooks, payload_text)
+        all_outcomes = _hook_outcomes(_late_attached_first(all_nested_hooks, payload), payload_text)
     if is_startup:
         _mark_startup_checkouts(payload, all_checkouts, all_outcomes)
     all_cut_off_late_checkouts = _cut_off_late_checkouts(payload, all_late_hooks, all_outcomes)
