@@ -565,7 +565,7 @@ def test_terminology_rule_should_skip_prose_in_vendored_library_files(
         "premium_request_interactions = 5\n",
         "Quota fields use one name.\n",
     )
-    vendored_path = tmp_path / "_vendor" / "library" / "README.md"
+    vendored_path = tmp_path / "packages" / "claude-dev-env" / "hooks" / "_vendor" / "library" / "README.md"
     vendored_path.parent.mkdir(parents=True)
     vendored_path.write_text("The premium-request-budget field gates the run.\n", encoding="utf-8")
     subprocess.run(("git", "add", "-A"), cwd=tmp_path, check=True, capture_output=True)

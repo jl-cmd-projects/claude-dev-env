@@ -60,7 +60,7 @@ def terminology_diagnostics(
         each_diagnostic
         for each_diagnostic in all_diagnostics
         if each_diagnostic.location is None
-        or constants.VENDORED_DIRECTORY_NAME not in each_diagnostic.location.path.parts
+        or not each_diagnostic.location.path.is_relative_to(constants.VENDORED_LIBRARIES_ROOT)
     )
 
 

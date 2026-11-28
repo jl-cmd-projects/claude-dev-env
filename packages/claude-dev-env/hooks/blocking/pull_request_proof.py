@@ -18,6 +18,7 @@ import argparse
 import base64
 import binascii
 import functools
+import html
 import json
 import re
 import sys
@@ -76,10 +77,12 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
+    ALL_HTML_SOURCE_KINDS,
     ALL_LINE_BREAK_KINDS,
     ALL_MARKDOWN_EXTENSIONS,
     HEADING_OPEN_KIND,
     HTML_BLOCK_KIND,
+    HTML_HEADING_PATTERN,
     HTML_TAG_PATTERN,
     INLINE_KIND,
     MARKDOWN_PRESET,
@@ -624,8 +627,43 @@ def _block_text_lines(block_token: Token) -> list[str]:
     if block_token.type == INLINE_KIND:
         return _inline_text_lines(block_token)
     if block_token.type == HTML_BLOCK_KIND:
-        return [re.sub(HTML_TAG_PATTERN, "", each_line) for each_line in block_token.content.splitlines()]
+        return [_html_text(each_line) for each_line in block_token.content.splitlines()]
     return []
+
+
+def _html_text(html_source: str) -> str:
+    return html.unescape(re.sub(HTML_TAG_PATTERN, "", html_source))
+
+
+def _html_source(block_token: Token) -> str:
+    if block_token.type == HTML_BLOCK_KIND:
+        return block_token.content
+    if block_token.type != INLINE_KIND:
+        return ""
+    return "".join(
+        each_child.content for each_child in block_token.children or [] if each_child.type in ALL_HTML_SOURCE_KINDS
+    )
+
+
+def _token_heading_lines(all_tokens: Sequence[Token], index: int) -> list[tuple[int, str]]:
+    each_token = all_tokens[index]
+    all_heading_lines = (
+        list(enumerate(_inline_text_lines(all_tokens[index + 1]))) if each_token.type == HEADING_OPEN_KIND else []
+    )
+    html_source = _html_source(each_token)
+    all_html_headings = re.finditer(HTML_HEADING_PATTERN, html_source, re.IGNORECASE | re.DOTALL)
+    return all_heading_lines + [
+        (html_source.count(LINE_SEPARATOR, 0, each_match.start()), _html_text(each_match.group(1)))
+        for each_match in all_html_headings
+    ]
+
+
+def _heading_lines(body: str) -> Iterator[tuple[int, str]]:
+    all_tokens = _markdown_parser().parse(body)
+    for each_index, each_token in enumerate(all_tokens):
+        first_line_index = 0 if each_token.map is None else each_token.map[0]
+        for each_offset, each_heading_line in _token_heading_lines(all_tokens, each_index):
+            yield first_line_index + each_offset, each_heading_line
 
 
 def _source_line(body: str, line_index: int) -> str:
@@ -647,7 +685,7 @@ def _rendered_text_lines(body: str) -> Iterator[tuple[int, str]]:
     paragraphs, headings, list items, quotes and table cells counts, with
     emphasis marks dropped. Inline code, fenced blocks and indented code
     blocks are quoted code, so they are skipped. A raw HTML block counts
-    with its tags removed.
+    with its tags removed and its entities, such as ``&#102;``, decoded.
 
     Args:
         body: The whole pull request body.
@@ -670,11 +708,13 @@ def out_heading(body: str) -> str | None:
         "## Proof in practice"     -> None
         "```\n## Not covered\n```" -> None
         "Output:\n\n    ## Skipped: 0"  -> None
+        "<h2>Not covered</h2>"     -> "<h2>Not covered</h2>"
 
     A Markdown reader parses the body the way GitHub renders it, so a
     heading counts wherever GitHub draws one: a `#` heading at any level, a
-    line with a line of `=` or `-` under it, or either form inside a list
-    item or a quote. A heading counts when a line of its text starts with
+    line with a line of `=` or `-` under it, either form inside a list item
+    or a quote, or an HTML `h1` to `h6` element in raw HTML, with its tags
+    removed and its entities decoded. A heading counts when a line of its text starts with
     Not covered, Untested, Unproven, Skipped, Known gaps, After merge or
     Post-merge, matched without regard to case and with emphasis marks
     dropped. Text in a fenced block or an indented code block is quoted
@@ -683,14 +723,9 @@ def out_heading(body: str) -> str | None:
     Args:
         body: The whole pull request body.
     """
-    all_tokens = _markdown_parser().parse(body)
-    for each_index, each_token in enumerate(all_tokens):
-        if each_token.type != HEADING_OPEN_KIND or each_token.map is None:
-            continue
-        all_heading_lines = _inline_text_lines(all_tokens[each_index + 1])
-        for each_offset, each_heading_line in enumerate(all_heading_lines):
-            if re.match(OUT_HEADING_WORDS_PATTERN, each_heading_line.strip(), re.IGNORECASE):
-                return _source_line(body, each_token.map[0] + each_offset)
+    for each_line_index, each_heading_line in _heading_lines(body):
+        if re.match(OUT_HEADING_WORDS_PATTERN, each_heading_line.strip(), re.IGNORECASE):
+            return _source_line(body, each_line_index)
     return None
 
 
@@ -715,7 +750,7 @@ def chance_label_line(body: str) -> str | None:
     looked and then a chance word next or one word on, CI with a failure word
     later on the line or with hit, reported, threw, raised, showed, gave,
     got, encountered, saw, had, ran into, produced, returned or logged and
-    then an error within two words, or a test, check, job, build, step,
+    then an error within four words, or a test, check, job, build, step,
     run, workflow or pipeline followed by failed, fails, failing, broke,
     crashed, errored or timed out. So a line that describes code, such as
     retry handling or a one-off job, passes. Case is ignored. The text is

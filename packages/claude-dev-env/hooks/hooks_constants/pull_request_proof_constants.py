@@ -150,6 +150,8 @@ HTML_BLOCK_KIND = "html_block"
 TEXT_KIND = "text"
 ALL_LINE_BREAK_KINDS = frozenset({"softbreak", "hardbreak"})
 HTML_TAG_PATTERN = r"<[^>]*>"
+HTML_HEADING_PATTERN = r"<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>"
+ALL_HTML_SOURCE_KINDS = frozenset({"text", "html_inline"})
 VENDORED_LIBRARIES_DIRECTORY_NAME = "_vendor"
 OUT_HEADING_REASON = (
     "This pull request body has an out heading: \"{heading}\". A pull request proves every"
@@ -167,7 +169,7 @@ FAILURE_CONTEXT_PATTERN = (
     r"\s+(?:\w+\s+)?(?:transient|intermittent|one-off|spurious)"
     r"|ci\b[^\n]{0,120}?\b(?:failures?|failed|fails|failing|broke|crashed|errored|timed out"
     r"|(?:hit|reported|threw|raised|showed|gave|got|encountered|saw|had|ran into|produced|returned|logged)"
-    r"(?:\s+[\w-]+){0,2}?\s+errors?)"
+    r"(?:\s+\S+){0,4}?\s+errors?)"
     r"|(?:tests?|checks?|jobs?|builds?|steps?|runs?|workflows?|pipelines?)"
     r"\s+(?:failed|fails|failing|broke|crashed|errored|timed out))\b"
 )

@@ -537,9 +537,11 @@ def test_files_source_should_leave_a_named_binary_path_out(tmp_path: Path) -> No
 def test_vendored_library_files_should_be_left_out_of_every_selection(tmp_path: Path) -> None:
     repository_root = _initialize_repository(tmp_path)
     _commit_text(repository_root, "hooks/gate.py", "gate\n")
-    _commit_text(repository_root, "hooks/_vendor/library/main.py", "library\n")
-    _write_text(repository_root, "hooks/_vendor/library/main.py", "library update\n")
+    _commit_text(repository_root, "tools/_vendor/script.py", "script\n")
+    _commit_text(repository_root, "packages/claude-dev-env/hooks/_vendor/library/main.py", "library\n")
+    _write_text(repository_root, "packages/claude-dev-env/hooks/_vendor/library/main.py", "library update\n")
     _write_text(repository_root, "hooks/gate.py", "gate update\n")
+    _write_text(repository_root, "tools/_vendor/script.py", "script update\n")
     _run_git(repository_root, "add", "--all")
 
     staged_set = select_documents(LintRequest.staged(repository_root))
@@ -547,13 +549,17 @@ def test_vendored_library_files_should_be_left_out_of_every_selection(tmp_path: 
     files_set = select_documents(
         LintRequest.files(
             repository_root,
-            [Path("hooks/gate.py"), Path("hooks/_vendor/library/main.py")],
+            [
+                Path("hooks/gate.py"),
+                Path("tools/_vendor/script.py"),
+                Path("packages/claude-dev-env/hooks/_vendor/library/main.py"),
+            ],
         )
     )
 
-    assert _all_selected_paths(staged_set) == {"hooks/gate.py"}
-    assert _all_selected_paths(repository_set) == {"hooks/gate.py"}
-    assert _all_selected_paths(files_set) == {"hooks/gate.py"}
+    assert _all_selected_paths(staged_set) == {"hooks/gate.py", "tools/_vendor/script.py"}
+    assert _all_selected_paths(repository_set) == {"hooks/gate.py", "tools/_vendor/script.py"}
+    assert _all_selected_paths(files_set) == {"hooks/gate.py", "tools/_vendor/script.py"}
 
 
 def test_files_missing_path_should_still_raise(tmp_path: Path) -> None:
