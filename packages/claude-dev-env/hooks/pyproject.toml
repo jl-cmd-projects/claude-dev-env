@@ -15,6 +15,7 @@ no_implicit_optional = true
 strict_equality = true
 exclude = [
     "validators/test_files/",
+    "_vendor/",
     "test_",
     "abbreviation_checks.py",
     "exempt_paths.py",
@@ -39,6 +40,7 @@ extend-exclude = [
     "node_modules",
     "__pycache__",
     "validators/test_files",
+    "_vendor",
 ]
 
 [tool.ruff.lint]

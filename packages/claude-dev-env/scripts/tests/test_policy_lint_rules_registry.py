@@ -556,6 +556,27 @@ def test_terminology_rule_reports_cross_surface_path_and_line(
     assert diagnostic.location.start_line == 2
 
 
+def test_terminology_rule_should_skip_prose_in_vendored_library_files(
+    tmp_path: Path,
+) -> None:
+    _stage_terminology_change(
+        tmp_path,
+        "baseline = 1\n",
+        "premium_request_interactions = 5\n",
+        "Quota fields use one name.\n",
+    )
+    vendored_path = tmp_path / "_vendor" / "library" / "README.md"
+    vendored_path.parent.mkdir(parents=True)
+    vendored_path.write_text("The premium-request-budget field gates the run.\n", encoding="utf-8")
+    subprocess.run(("git", "add", "-A"), cwd=tmp_path, check=True, capture_output=True)
+
+    lint_report = lint(
+        LintRequest.staged(tmp_path), all_registry=(_terminology_rule(),)
+    )
+
+    assert lint_report.diagnostics == ()
+
+
 def test_terminology_rule_suppresses_identifier_present_in_prior_tree(
     tmp_path: Path,
 ) -> None:

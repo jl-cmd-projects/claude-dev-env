@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import os
 from pathlib import Path, PurePosixPath
@@ -39,7 +40,15 @@ SelectionError = SelectionRunFatal
 
 
 def select_documents(request: LintRequest) -> DocumentSet:
-    """Resolve one request into documents.
+    """Resolve one request into documents, leaving vendored library files out.
+
+    ::
+
+        hooks/blocking/gate.py                  -> selected
+        hooks/_vendor/markdown_it/main.py       -> left out
+
+    A file under a folder named ``_vendor`` is a third-party library copied
+    unchanged, so the repository's policy rules do not govern it.
 
     Args:
         request: Source selection and repository root.
@@ -52,9 +61,15 @@ def select_documents(request: LintRequest) -> DocumentSet:
     """
     try:
         repository_root = _validated_repository_root(request.repository_root)
-        return _select_source(repository_root, request.source)
+        document_set = _select_source(repository_root, request.source)
     except (GitSelectionError, OSError) as error:
         raise SelectionRunFatal(str(error)) from error
+    all_authored_documents = tuple(
+        each_document
+        for each_document in document_set.documents
+        if constants.VENDORED_DIRECTORY_NAME not in each_document.path.parts
+    )
+    return dataclasses.replace(document_set, documents=all_authored_documents)
 
 
 def _select_source(repository_root: Path, source: object) -> DocumentSet:

@@ -534,6 +534,28 @@ def test_files_source_should_leave_a_named_binary_path_out(tmp_path: Path) -> No
     assert _document_for(document_set, "file.py").text == "committed\n"
 
 
+def test_vendored_library_files_should_be_left_out_of_every_selection(tmp_path: Path) -> None:
+    repository_root = _initialize_repository(tmp_path)
+    _commit_text(repository_root, "hooks/gate.py", "gate\n")
+    _commit_text(repository_root, "hooks/_vendor/library/main.py", "library\n")
+    _write_text(repository_root, "hooks/_vendor/library/main.py", "library update\n")
+    _write_text(repository_root, "hooks/gate.py", "gate update\n")
+    _run_git(repository_root, "add", "--all")
+
+    staged_set = select_documents(LintRequest.staged(repository_root))
+    repository_set = select_documents(LintRequest.repository(repository_root))
+    files_set = select_documents(
+        LintRequest.files(
+            repository_root,
+            [Path("hooks/gate.py"), Path("hooks/_vendor/library/main.py")],
+        )
+    )
+
+    assert _all_selected_paths(staged_set) == {"hooks/gate.py"}
+    assert _all_selected_paths(repository_set) == {"hooks/gate.py"}
+    assert _all_selected_paths(files_set) == {"hooks/gate.py"}
+
+
 def test_files_missing_path_should_still_raise(tmp_path: Path) -> None:
     repository_root = _initialize_repository(tmp_path)
     _commit_text(repository_root, "file.py", "committed\n")

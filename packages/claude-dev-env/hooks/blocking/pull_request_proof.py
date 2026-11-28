@@ -76,12 +76,17 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
-    INDENTED_CODE_WIDTH,
-    LIST_ITEM_PATTERN,
-    OUT_HEADING_PATTERN,
+    ALL_LINE_BREAK_KINDS,
+    ALL_MARKDOWN_EXTENSIONS,
+    HEADING_OPEN_KIND,
+    HTML_BLOCK_KIND,
+    HTML_TAG_PATTERN,
+    INLINE_KIND,
+    MARKDOWN_PRESET,
     OUT_HEADING_REASON,
-    SETEXT_OUT_HEADING_PATTERN,
-    SETEXT_UNDERLINE_PATTERN,
+    OUT_HEADING_WORDS_PATTERN,
+    TEXT_KIND,
+    VENDORED_LIBRARIES_DIRECTORY_NAME,
     COMMAND_MARKER,
     DEFERRED_PROOF_REASON,
     MERGE_WORD_PATTERN,
@@ -154,6 +159,13 @@ from hooks_constants.shell_command_pipeline import (
     segments_with_following_operator,
 )
 from hooks_constants.shell_command_wrappers import all_wrapped_command_texts, segment_program_and_arguments
+
+vendored_libraries_directory = str(Path(hooks_directory) / VENDORED_LIBRARIES_DIRECTORY_NAME)
+if vendored_libraries_directory not in sys.path:
+    sys.path.insert(0, vendored_libraries_directory)
+
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 
 class CreateCall(NamedTuple):
@@ -593,52 +605,57 @@ def merge_word_line(section: str) -> str | None:
     return None
 
 
-def _indent_width(line: str) -> int:
-    expanded_line = line.expandtabs(INDENTED_CODE_WIDTH)
-    return len(expanded_line) - len(expanded_line.lstrip(" "))
+@functools.cache
+def _markdown_parser() -> MarkdownIt:
+    return MarkdownIt(MARKDOWN_PRESET).enable(list(ALL_MARKDOWN_EXTENSIONS))
 
 
-def _is_indented_code(all_lines: Sequence[tuple[str, bool]], index: int) -> bool:
-    """Return True when the line at index renders as an indented code block.
+def _child_text(child_token: Token) -> str:
+    if child_token.type == TEXT_KIND:
+        return child_token.content
+    return LINE_SEPARATOR if child_token.type in ALL_LINE_BREAK_KINDS else ""
+
+
+def _inline_text_lines(inline_token: Token) -> list[str]:
+    return "".join(_child_text(each_child) for each_child in inline_token.children or []).split(LINE_SEPARATOR)
+
+
+def _block_text_lines(block_token: Token) -> list[str]:
+    if block_token.type == INLINE_KIND:
+        return _inline_text_lines(block_token)
+    if block_token.type == HTML_BLOCK_KIND:
+        return [re.sub(HTML_TAG_PATTERN, "", each_line) for each_line in block_token.content.splitlines()]
+    return []
+
+
+def _source_line(body: str, line_index: int) -> str:
+    all_source_lines = body.replace("\r\n", LINE_SEPARATOR).replace("\r", LINE_SEPARATOR).split(LINE_SEPARATOR)
+    return all_source_lines[line_index].strip() if line_index < len(all_source_lines) else ""
+
+
+def _rendered_text_lines(body: str) -> Iterator[tuple[int, str]]:
+    """Yield each line of text a pull request body renders as prose, with its source line index.
 
     ::
 
-        "Output:\n\n    ## Skipped: 0"          -> True for the last line
-        "- Platform checks\n\n    ## Not covered" -> False for the last line
+        "Failures were **intermittent**."  -> (0, "Failures were intermittent.")
+        "Ran `flaky_test.py`."             -> (0, "Ran .")
+        "```\nCI was flaky\n```"           -> nothing
+        "<summary>CI was flaky</summary>"  -> (0, "CI was flaky")
 
-    A line indented four columns past its container is code. The container
-    is the nearest earlier line with less indent. When that line, or a line
-    above it in the same paragraph, opens a list item, the item's content
-    column is the container. Any other line puts its own indent, and no such
-    line puts column zero. When that line is itself indented code, the
-    deeper line belongs to the same code block. When unsure, the line
-    counts as a heading.
+    A Markdown reader parses the body the way GitHub renders it. Text in
+    paragraphs, headings, list items, quotes and table cells counts, with
+    emphasis marks dropped. Inline code, fenced blocks and indented code
+    blocks are quoted code, so they are skipped. A raw HTML block counts
+    with its tags removed.
 
     Args:
-        all_lines: Each body line with its inside-a-fence flag.
-        index: The position of the line to judge.
+        body: The whole pull request body.
     """
-    line_indent = _indent_width(all_lines[index][0])
-    if line_indent < INDENTED_CODE_WIDTH:
-        return False
-    container_column = 0
-    for each_index in range(index - 1, -1, -1):
-        each_line = all_lines[each_index][0].expandtabs(INDENTED_CODE_WIDTH)
-        if not each_line.strip() or _indent_width(each_line) >= line_indent:
-            continue
-        if _is_indented_code(all_lines, each_index):
-            return True
-        container_column = _indent_width(each_line)
-        for each_block_index in range(each_index, -1, -1):
-            block_line = all_lines[each_block_index][0].expandtabs(INDENTED_CODE_WIDTH)
-            if not block_line.strip():
-                break
-            list_match = re.match(LIST_ITEM_PATTERN, block_line)
-            if list_match is not None:
-                container_column = len(list_match.group(0))
-                break
-        break
-    return line_indent - container_column >= INDENTED_CODE_WIDTH
+    for each_token in _markdown_parser().parse(body):
+        first_line_index = 0 if each_token.map is None else each_token.map[0]
+        for each_offset, each_text in enumerate(_block_text_lines(each_token)):
+            yield first_line_index + each_offset, each_text
 
 
 def out_heading(body: str) -> str | None:
@@ -648,38 +665,32 @@ def out_heading(body: str) -> str | None:
 
         "## Not covered"           -> "## Not covered"
         "### After merge"          -> "### After merge"
-        "## Known gaps"            -> "## Known gaps"
+        "## **Known gaps**"        -> "## **Known gaps**"
         "Known gaps\n----------"   -> "Known gaps"
         "## Proof in practice"     -> None
         "```\n## Not covered\n```" -> None
         "Output:\n\n    ## Skipped: 0"  -> None
 
-    The headings are Not covered, Untested, Unproven, Skipped, Known gaps,
-    After merge and Post-merge, matched without regard to case, as a `#`
-    heading at any level or as a line with a line of `=` or `-` under it.
-    A heading inside a fenced block or an indented code block is quoted
-    code and is skipped. A heading indented under a list item renders as a
-    heading, so it counts.
+    A Markdown reader parses the body the way GitHub renders it, so a
+    heading counts wherever GitHub draws one: a `#` heading at any level, a
+    line with a line of `=` or `-` under it, or either form inside a list
+    item or a quote. A heading counts when a line of its text starts with
+    Not covered, Untested, Unproven, Skipped, Known gaps, After merge or
+    Post-merge, matched without regard to case and with emphasis marks
+    dropped. Text in a fenced block or an indented code block is quoted
+    code, so it never counts. The source line of the heading is returned.
 
     Args:
         body: The whole pull request body.
     """
-    all_lines = list(_lines_with_fence_state(body))
-    for each_index, (each_line, each_is_inside_fence) in enumerate(all_lines):
-        if each_is_inside_fence or _is_indented_code(all_lines, each_index):
+    all_tokens = _markdown_parser().parse(body)
+    for each_index, each_token in enumerate(all_tokens):
+        if each_token.type != HEADING_OPEN_KIND or each_token.map is None:
             continue
-        stripped_line = each_line.strip()
-        if re.match(OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE):
-            return stripped_line
-        next_index = each_index + 1
-        if (
-            next_index < len(all_lines)
-            and not all_lines[next_index][1]
-            and not _is_indented_code(all_lines, next_index)
-            and re.match(SETEXT_UNDERLINE_PATTERN, all_lines[next_index][0].strip())
-            and re.match(SETEXT_OUT_HEADING_PATTERN, stripped_line, re.IGNORECASE)
-        ):
-            return stripped_line
+        all_heading_lines = _inline_text_lines(all_tokens[each_index + 1])
+        for each_offset, each_heading_line in enumerate(all_heading_lines):
+            if re.match(OUT_HEADING_WORDS_PATTERN, each_heading_line.strip(), re.IGNORECASE):
+                return _source_line(body, each_token.map[0] + each_offset)
     return None
 
 
@@ -695,6 +706,7 @@ def chance_label_line(body: str) -> str | None:
         "Retry failed requests on transient errors." -> None
         "Marked with `@pytest.mark.flaky`."         -> None
         "`test_a` failed in run 4471: `KeyError`."  -> None
+        "Failures were **intermittent**."           -> that line
 
     Flake, flakes, flaky, flakiness, hiccup and timing bump always count.
     Transient, transiently, intermittent, intermittently, one-off, spurious
@@ -702,23 +714,25 @@ def chance_label_line(body: str) -> str | None:
     rerun, a failure, failures followed by was, were, is, are, seemed or
     looked and then a chance word next or one word on, CI with a failure word
     later on the line or with hit, reported, threw, raised, showed, gave,
-    got, encountered, saw, had, ran into, produced, returned or logged
-    before an error, or a test, check,
-    job, build, step, run, workflow or pipeline followed by failed, fails,
-    failing, broke, crashed, errored or timed out. So a line that describes code, such as retry handling or a
-    one-off job, passes. Case is ignored. Inline code spans and fenced blocks are skipped,
-    so quoted output and code names pass.
+    got, encountered, saw, had, ran into, produced, returned or logged and
+    then an error within two words, or a test, check, job, build, step,
+    run, workflow or pipeline followed by failed, fails, failing, broke,
+    crashed, errored or timed out. So a line that describes code, such as
+    retry handling or a one-off job, passes. Case is ignored. The text is
+    read as GitHub renders it, so emphasis marks drop out, and inline code,
+    fenced blocks and indented code blocks are skipped, so quoted output
+    and code names pass. The source line is returned.
 
     Args:
         body: The whole pull request body.
     """
-    for each_line, each_prose in _prose_lines(body):
-        if re.search(CHANCE_LABEL_PATTERN, each_prose, re.IGNORECASE):
-            return each_line.strip()
-        if re.search(CONTEXT_CHANCE_LABEL_PATTERN, each_prose, re.IGNORECASE) and re.search(
-            FAILURE_CONTEXT_PATTERN, each_prose, re.IGNORECASE
+    for each_line_index, each_text in _rendered_text_lines(body):
+        if re.search(CHANCE_LABEL_PATTERN, each_text, re.IGNORECASE):
+            return _source_line(body, each_line_index)
+        if re.search(CONTEXT_CHANCE_LABEL_PATTERN, each_text, re.IGNORECASE) and re.search(
+            FAILURE_CONTEXT_PATTERN, each_text, re.IGNORECASE
         ):
-            return each_line.strip()
+            return _source_line(body, each_line_index)
     return None
 
 

@@ -38,6 +38,7 @@ PYTHON_SUFFIX = ".py"
 ALL_CODE_SUFFIXES = frozenset({".py", ".js", ".jsx", ".ts", ".tsx", ".mjs"})
 ALL_MARKDOWN_SUFFIXES = frozenset({".md", ".mdx"})
 ALL_GENERATED_DOCUMENT_NAMES = frozenset({"changelog.md"})
+VENDORED_DIRECTORY_NAME = "_vendor"
 ALL_STORED_PROMPT_SEGMENTS = (
     "/.agents/",
     "/commands/",

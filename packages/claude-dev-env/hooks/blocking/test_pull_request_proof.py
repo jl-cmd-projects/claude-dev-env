@@ -1129,6 +1129,8 @@ def test_out_heading_nested_in_a_list_item_should_be_denied() -> None:
     assert gate.out_heading("1. Platform checks\n\n     Known gaps\n     ----------\n") == "Known gaps"
     assert gate.out_heading("- Platform checks\n\n  Windows.\n\n    ## Not covered\n") == "## Not covered"
     assert gate.out_heading("- Platform checks\nWindows.\n\n    ## Not covered\n") == "## Not covered"
+    assert gate.out_heading("## **Not covered**\n") == "## **Not covered**"
+    assert gate.out_heading("> ### Skipped\n") == "> ### Skipped"
 
 
 def test_out_heading_in_an_indented_code_block_should_pass() -> None:
@@ -1168,6 +1170,7 @@ def test_heading_that_only_starts_with_an_out_word_should_pass() -> None:
         "Several failures were intermittent.",
         "CI encountered a transient error.",
         "That test is flaky.",
+        "Failures were **intermittent**.",
     ],
 )
 def test_every_chance_label_should_be_denied(line: str) -> None:
@@ -1203,6 +1206,7 @@ def test_chance_label_line_should_return_the_line_or_none() -> None:
         "Retries on transient network failures.",
         "CI retries on transient network errors.",
         "Failures are retried after intermittent network problems.",
+        "CI had a one-off migration to improve error reporting.",
     ],
 )
 def test_chance_word_that_describes_code_should_pass(line: str) -> None:
