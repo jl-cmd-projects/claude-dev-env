@@ -78,12 +78,12 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
-    ALL_HIDDEN_HTML_PATTERNS,
+    ALL_CODE_ELEMENT_NAMES,
+    ALL_HTML_HEADING_NAMES,
     ALL_LINE_BREAK_KINDS,
     ALL_MARKDOWN_EXTENSIONS,
     HEADING_OPEN_KIND,
     HTML_BLOCK_KIND,
-    HTML_HEADING_PATTERN,
     HTML_INLINE_KIND,
     INLINE_KIND,
     MARKDOWN_PRESET,
@@ -631,28 +631,36 @@ def _html_source(block_token: Token) -> str:
     return "".join(_child_html(each_child) for each_child in block_token.children or [])
 
 
-def _kept_line_breaks(source_match: re.Match[str]) -> str:
-    return LINE_SEPARATOR * source_match.group().count(LINE_SEPARATOR)
-
-
-def _shown_html(html_source: str) -> str:
-    for each_hidden_pattern in ALL_HIDDEN_HTML_PATTERNS:
-        html_source = re.sub(each_hidden_pattern, _kept_line_breaks, html_source, flags=re.DOTALL | re.IGNORECASE)
-    return html_source
-
-
 class _VisibleTextReader(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
         self.all_texts_by_line: dict[int, list[str]] = {}
+        self.all_open_tags: list[str] = []
+        self.all_headings: list[tuple[int, list[str]]] = []
+
+    def _is_inside(self, all_tag_names: frozenset[str]) -> bool:
+        return any(each_tag in all_tag_names for each_tag in self.all_open_tags)
 
     def _add_text(self, text: str) -> None:
+        if self._is_inside(ALL_CODE_ELEMENT_NAMES):
+            return
+        if self.all_headings and self._is_inside(ALL_HTML_HEADING_NAMES):
+            self.all_headings[-1][1].append(text)
         first_line_index = self.getpos()[0] - 1
         for each_offset, each_piece in enumerate(text.split(LINE_SEPARATOR)):
             self.all_texts_by_line.setdefault(first_line_index + each_offset, []).append(each_piece)
 
     def _add_reference(self, reference: str) -> None:
         self._add_text(WORD_SEPARATOR.join(html.unescape(reference).split(LINE_SEPARATOR)))
+
+    def handle_starttag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
+        self.all_open_tags.append(tag)
+        if tag in ALL_HTML_HEADING_NAMES:
+            self.all_headings.append((self.getpos()[0] - 1, []))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.all_open_tags:
+            del self.all_open_tags[len(self.all_open_tags) - 1 - self.all_open_tags[::-1].index(tag) :]
 
     def handle_data(self, data: str) -> None:
         self._add_text(data)
@@ -664,10 +672,15 @@ class _VisibleTextReader(HTMLParser):
         self._add_reference(f"&#{name};")
 
 
-def _html_prose(html_source: str) -> str:
+def _read_html(html_source: str) -> _VisibleTextReader:
     text_reader = _VisibleTextReader()
-    text_reader.feed(_shown_html(html_source))
+    text_reader.feed(html_source)
     text_reader.close()
+    return text_reader
+
+
+def _html_prose(html_source: str) -> str:
+    text_reader = _read_html(html_source)
     last_line_index = max([html_source.count(LINE_SEPARATOR), *text_reader.all_texts_by_line])
     return LINE_SEPARATOR.join(
         "".join(text_reader.all_texts_by_line.get(each_index, [])) for each_index in range(last_line_index + 1)
@@ -690,11 +703,10 @@ def _token_heading_lines(all_tokens: Sequence[Token], index: int) -> list[tuple[
         if each_token.type == HEADING_OPEN_KIND
         else []
     )
-    shown_source = _shown_html(_html_source(each_token))
-    all_html_headings = re.finditer(HTML_HEADING_PATTERN, shown_source, re.IGNORECASE | re.DOTALL)
+    all_html_headings = _read_html(_html_source(each_token)).all_headings
     return all_heading_lines + [
-        (shown_source.count(LINE_SEPARATOR, 0, each_match.start()), _html_prose(each_match.group(1)))
-        for each_match in all_html_headings
+        (each_line_index, WORD_SEPARATOR.join("".join(all_heading_texts).split(LINE_SEPARATOR)))
+        for each_line_index, all_heading_texts in all_html_headings
     ]
 
 

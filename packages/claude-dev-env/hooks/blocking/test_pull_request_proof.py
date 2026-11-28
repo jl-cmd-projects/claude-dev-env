@@ -1551,3 +1551,9 @@ def test_chance_word_after_a_stray_quote_in_a_tag_should_be_denied() -> None:
 def test_chance_word_after_an_unclosed_code_tag_or_a_newline_entity_should_be_denied() -> None:
     assert gate.chance_label_line("<div><code>x</div>\nCI was flaky.\n") == "CI was flaky."
     assert gate.chance_label_line("<p>ok&#10;CI was flaky.</p>\n") == "<p>ok&#10;CI was flaky.</p>"
+
+
+def test_comment_or_code_markers_inside_an_attribute_value_should_not_hide_text() -> None:
+    assert gate.chance_label_line('<p title="<!--">\nCI was flaky.\n</p>\n<!-- -->\n') == "CI was flaky."
+    assert gate.out_heading('<div title="<!--">\n<h2>Not covered</h2>\n</div>\n<!-- -->\n') == "<h2>Not covered</h2>"
+    assert gate.chance_label_line('<code title="</code>">CI was flaky</code>\n') is None
