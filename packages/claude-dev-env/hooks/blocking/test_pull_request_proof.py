@@ -1570,3 +1570,17 @@ def test_text_in_code_that_is_never_closed_by_its_own_end_tag_should_count() -> 
 def test_self_closing_slash_on_a_heading_should_be_ignored() -> None:
     assert gate.out_heading("<h2/>Not covered</h2>\n") == "<h2/>Not covered</h2>"
     assert gate.chance_label_line("<p>ok<br/>CI was flaky.</p>\n") == "<p>ok<br/>CI was flaky.</p>"
+
+
+def test_a_greater_than_sign_in_a_quoted_attribute_should_stay_inside_the_tag() -> None:
+    assert gate.chance_label_line('See <span title="score > flaky">results</span>.\n') is None
+
+
+def test_text_after_an_inner_code_element_should_stay_inside_the_outer_one() -> None:
+    assert gate.chance_label_line("<code>outer <code>inner</code> flaky</code>\n") is None
+
+
+def test_a_newline_entity_should_keep_a_failure_and_its_chance_word_on_one_line() -> None:
+    assert gate.chance_label_line("<div>CI failed with a &#10;transient error.</div>\n") == (
+        "<div>CI failed with a &#10;transient error.</div>"
+    )
