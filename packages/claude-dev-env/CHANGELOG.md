@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.10](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.9...claude-dev-env-v8.142.10) (2026-11-29)
+
+
+### Refactoring
+
+* **hooks:** remove pull request paperwork gates that caught no queue break ([#2555](https://github.com/jl-cmd-projects/claude-dev-env/issues/2555)) ([7b375fa](https://github.com/jl-cmd-projects/claude-dev-env/commit/7b375fabb5a873e3fa554effac583c6a0e85144d))
+
 ## [8.142.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.8...claude-dev-env-v8.142.9) (2026-11-29)
 
 
