@@ -1517,3 +1517,70 @@ def test_should_read_a_repository_flag_as_its_owner_and_name(
     assert [each_call.repository for each_call in gate._create_calls(payload)] == [expected_repository]
 
 
+
+
+def test_escaped_html_heading_text_should_pass() -> None:
+    assert gate.out_heading("&lt;h2&gt;Not covered&lt;/h2&gt;\n") is None
+    assert gate.out_heading("Done <h2>Not covered</h2>\n") == "Done <h2>Not covered</h2>"
+
+
+def test_setext_heading_over_two_lines_should_be_read_as_one_heading() -> None:
+    assert gate.out_heading("Known\ngaps\n-----\n") == "Known"
+    assert gate.out_heading("Proof\nnot covered here\n-----\n") is None
+
+
+def test_chance_word_inside_html_code_or_a_tag_attribute_should_pass() -> None:
+    assert gate.chance_label_line("<pre><code>CI was flaky.</code></pre>\n") is None
+    assert gate.chance_label_line('<div\n  title="CI was flaky">\nok\n</div>\n') is None
+    assert gate.chance_label_line("Text <code>CI was flaky</code> here.\n") is None
+    assert gate.chance_label_line("<div>\nCI was flaky.\n</div>\n") == "CI was flaky."
+
+
+def test_chance_word_after_a_stray_angle_bracket_or_a_lookalike_code_tag_should_be_denied() -> None:
+    assert gate.chance_label_line("<div>\nx < 5, CI was flaky > yes\n</div>\n") == "x < 5, CI was flaky > yes"
+    assert gate.chance_label_line("<div>\n<pre-note>CI was flaky.</pre-note>\n</div>\n") == (
+        "<pre-note>CI was flaky.</pre-note>"
+    )
+
+
+def test_chance_word_after_a_stray_quote_in_a_tag_should_be_denied() -> None:
+    assert gate.chance_label_line('<div a"b>\nCI was flaky.\n</div>\n<p>"</p>\n') == "CI was flaky."
+    assert gate.chance_label_line('<div title=x"y>\nCI was flaky.\n</div>\n<p>"</p>\n') == "CI was flaky."
+
+
+def test_chance_word_after_an_unclosed_code_tag_or_a_newline_entity_should_be_denied() -> None:
+    assert gate.chance_label_line("<div><code>x</div>\nCI was flaky.\n") == "CI was flaky."
+    assert gate.chance_label_line("<p>ok&#10;CI was flaky.</p>\n") == "<p>ok&#10;CI was flaky.</p>"
+
+
+def test_comment_or_code_markers_inside_an_attribute_value_should_not_hide_text() -> None:
+    assert gate.chance_label_line('<p title="<!--">\nCI was flaky.\n</p>\n<!-- -->\n') == "CI was flaky."
+    assert gate.out_heading('<div title="<!--">\n<h2>Not covered</h2>\n</div>\n<!-- -->\n') == "<h2>Not covered</h2>"
+    assert gate.chance_label_line('<code title="</code>">CI was flaky</code>\n') is None
+
+
+def test_text_in_code_that_is_never_closed_by_its_own_end_tag_should_count() -> None:
+    assert gate.chance_label_line("<code>\nCI was flaky.\n") == "CI was flaky."
+    assert gate.chance_label_line("<textarea><code></textarea>CI was flaky.\n") == (
+        "<textarea><code></textarea>CI was flaky."
+    )
+    assert gate.chance_label_line("<pre>\nCI was flaky.\n</pre>\n") is None
+
+
+def test_self_closing_slash_on_a_heading_should_be_ignored() -> None:
+    assert gate.out_heading("<h2/>Not covered</h2>\n") == "<h2/>Not covered</h2>"
+    assert gate.chance_label_line("<p>ok<br/>CI was flaky.</p>\n") == "<p>ok<br/>CI was flaky.</p>"
+
+
+def test_a_greater_than_sign_in_a_quoted_attribute_should_stay_inside_the_tag() -> None:
+    assert gate.chance_label_line('See <span title="score > flaky">results</span>.\n') is None
+
+
+def test_text_after_an_inner_code_element_should_stay_inside_the_outer_one() -> None:
+    assert gate.chance_label_line("<code>outer <code>inner</code> flaky</code>\n") is None
+
+
+def test_a_newline_entity_should_keep_a_failure_and_its_chance_word_on_one_line() -> None:
+    assert gate.chance_label_line("<div>CI failed with a &#10;transient error.</div>\n") == (
+        "<div>CI failed with a &#10;transient error.</div>"
+    )

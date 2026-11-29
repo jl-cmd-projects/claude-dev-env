@@ -20,6 +20,7 @@ import binascii
 import functools
 import html
 import json
+from html.parser import HTMLParser
 import re
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -77,14 +78,14 @@ from hooks_constants.pull_request_proof_constants import (
     CHANCE_LABEL_REASON,
     CONTEXT_CHANCE_LABEL_PATTERN,
     FAILURE_CONTEXT_PATTERN,
-    ALL_HTML_SOURCE_KINDS,
+    ALL_CODE_ELEMENT_NAMES,
+    ALL_HTML_HEADING_NAMES,
+    ALL_VOID_ELEMENT_NAMES,
     ALL_LINE_BREAK_KINDS,
     ALL_MARKDOWN_EXTENSIONS,
     HEADING_OPEN_KIND,
     HTML_BLOCK_KIND,
-    HTML_COMMENT_PATTERN,
-    HTML_HEADING_PATTERN,
-    HTML_TAG_PATTERN,
+    HTML_INLINE_KIND,
     INLINE_KIND,
     MARKDOWN_PRESET,
     OUT_HEADING_REASON,
@@ -615,63 +616,131 @@ def _markdown_parser() -> MarkdownIt:
     return MarkdownIt(MARKDOWN_PRESET).enable(list(ALL_MARKDOWN_EXTENSIONS))
 
 
-def _child_text(child_token: Token) -> str:
+def _child_html(child_token: Token) -> str:
     if child_token.type == TEXT_KIND:
+        return html.escape(child_token.content, quote=False)
+    if child_token.type == HTML_INLINE_KIND:
         return child_token.content
     return LINE_SEPARATOR if child_token.type in ALL_LINE_BREAK_KINDS else ""
 
 
-def _inline_text_lines(inline_token: Token) -> list[str]:
-    return "".join(_child_text(each_child) for each_child in inline_token.children or []).split(LINE_SEPARATOR)
+def _html_source(block_token: Token) -> str:
+    if block_token.type == HTML_BLOCK_KIND:
+        return block_token.content
+    if block_token.type != INLINE_KIND:
+        return ""
+    return "".join(_child_html(each_child) for each_child in block_token.children or [])
+
+
+class _VisibleTextReader(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.all_texts_by_line: dict[int, list[str]] = {}
+        self.all_open_elements: list[tuple[str, list[tuple[int, str, list[str] | None]]]] = []
+        self.all_headings: list[tuple[int, list[str]]] = []
+
+    def _open_heading_texts(self) -> list[str] | None:
+        if self.all_headings and any(
+            each_tag in ALL_HTML_HEADING_NAMES for each_tag, _ in self.all_open_elements
+        ):
+            return self.all_headings[-1][1]
+        return None
+
+    def _innermost_code_texts(self) -> list[tuple[int, str, list[str] | None]] | None:
+        for each_tag, each_held_texts in reversed(self.all_open_elements):
+            if each_tag in ALL_CODE_ELEMENT_NAMES:
+                return each_held_texts
+        return None
+
+    def _show_text(self, line_index: int, text: str, all_heading_texts: list[str] | None) -> None:
+        outer_code_texts = self._innermost_code_texts()
+        if outer_code_texts is not None:
+            outer_code_texts.append((line_index, text, all_heading_texts))
+            return
+        if all_heading_texts is not None:
+            all_heading_texts.append(text)
+        for each_offset, each_piece in enumerate(text.split(LINE_SEPARATOR)):
+            self.all_texts_by_line.setdefault(line_index + each_offset, []).append(each_piece)
+
+    def _add_text(self, text: str) -> None:
+        self._show_text(self.getpos()[0] - 1, text, self._open_heading_texts())
+
+    def _add_reference(self, reference: str) -> None:
+        self._add_text(WORD_SEPARATOR.join(html.unescape(reference).split(LINE_SEPARATOR)))
+
+    def _close_elements_from(self, first_closed_index: int, is_closed_by_own_end_tag: bool) -> None:
+        all_closed_elements = self.all_open_elements[first_closed_index:]
+        del self.all_open_elements[first_closed_index:]
+        for each_index, (each_tag, each_held_texts) in enumerate(all_closed_elements):
+            is_hidden = is_closed_by_own_end_tag and each_index == 0 and each_tag in ALL_CODE_ELEMENT_NAMES
+            all_shown_texts = [] if is_hidden else each_held_texts
+            for each_line_index, each_text, each_heading_texts in all_shown_texts:
+                self._show_text(each_line_index, each_text, each_heading_texts)
+
+    def handle_starttag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
+        if tag in ALL_VOID_ELEMENT_NAMES:
+            return
+        self.all_open_elements.append((tag, []))
+        if tag in ALL_HTML_HEADING_NAMES:
+            self.all_headings.append((self.getpos()[0] - 1, []))
+
+    def handle_startendtag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, all_attributes)
+
+    def handle_endtag(self, tag: str) -> None:
+        all_open_tags = [each_tag for each_tag, _ in self.all_open_elements]
+        if tag in all_open_tags:
+            self._close_elements_from(len(all_open_tags) - 1 - all_open_tags[::-1].index(tag), True)
+
+    def handle_data(self, data: str) -> None:
+        self._add_text(data)
+
+    def handle_entityref(self, name: str) -> None:
+        self._add_reference(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        self._add_reference(f"&#{name};")
+
+    def close(self) -> None:
+        super().close()
+        self._close_elements_from(0, False)
+
+
+def _read_html(html_source: str) -> _VisibleTextReader:
+    text_reader = _VisibleTextReader()
+    text_reader.feed(html_source)
+    text_reader.close()
+    return text_reader
+
+
+def _html_prose(html_source: str) -> str:
+    text_reader = _read_html(html_source)
+    last_line_index = max([html_source.count(LINE_SEPARATOR), *text_reader.all_texts_by_line])
+    return LINE_SEPARATOR.join(
+        "".join(text_reader.all_texts_by_line.get(each_index, [])) for each_index in range(last_line_index + 1)
+    )
 
 
 def _block_text_lines(block_token: Token) -> list[str]:
-    if block_token.type == INLINE_KIND:
-        return _inline_text_lines(block_token)
-    if block_token.type == HTML_BLOCK_KIND:
-        return [_html_text(each_line) for each_line in _visible_html(block_token.content).split(LINE_SEPARATOR)]
-    return []
-
-
-def _visible_html(html_source: str) -> str:
-    return re.sub(
-        HTML_COMMENT_PATTERN,
-        lambda comment_match: LINE_SEPARATOR * comment_match.group().count(LINE_SEPARATOR),
-        html_source,
-        flags=re.DOTALL,
-    )
+    html_source = _html_source(block_token)
+    return _html_prose(html_source).split(LINE_SEPARATOR) if html_source else []
 
 
 def _collapsed_spaces(text: str) -> str:
     return WORD_SEPARATOR.join(text.split())
 
 
-def _html_text(html_source: str) -> str:
-    return html.unescape(re.sub(HTML_TAG_PATTERN, "", html_source))
-
-
-def _html_source(block_token: Token) -> str:
-    if block_token.type == HTML_BLOCK_KIND:
-        return _visible_html(block_token.content)
-    if block_token.type != INLINE_KIND:
-        return ""
-    return _visible_html(
-        "".join(
-            each_child.content for each_child in block_token.children or [] if each_child.type in ALL_HTML_SOURCE_KINDS
-        )
-    )
-
-
 def _token_heading_lines(all_tokens: Sequence[Token], index: int) -> list[tuple[int, str]]:
     each_token = all_tokens[index]
     all_heading_lines = (
-        list(enumerate(_inline_text_lines(all_tokens[index + 1]))) if each_token.type == HEADING_OPEN_KIND else []
+        [(0, WORD_SEPARATOR.join(_block_text_lines(all_tokens[index + 1])))]
+        if each_token.type == HEADING_OPEN_KIND
+        else []
     )
-    html_source = _html_source(each_token)
-    all_html_headings = re.finditer(HTML_HEADING_PATTERN, html_source, re.IGNORECASE | re.DOTALL)
+    all_html_headings = _read_html(_html_source(each_token)).all_headings
     return all_heading_lines + [
-        (html_source.count(LINE_SEPARATOR, 0, each_match.start()), _html_text(each_match.group(1)))
-        for each_match in all_html_headings
+        (each_line_index, WORD_SEPARATOR.join("".join(all_heading_texts).split(LINE_SEPARATOR)))
+        for each_line_index, all_heading_texts in all_html_headings
     ]
 
 
@@ -699,13 +768,17 @@ def _rendered_text_lines(body: str) -> Iterator[tuple[int, str]]:
         "<summary>CI was flaky</summary>"  -> (0, "CI was flaky")
         "| CI failed | intermittent |" row -> (2, "CI failed intermittent")
         "<!-- CI was flaky -->"            -> (0, "")
+        "<pre><code>CI was flaky</code></pre>" -> (0, "")
 
     A Markdown reader parses the body the way GitHub renders it. Text in
     paragraphs, headings, list items, quotes and table cells counts, with
     emphasis marks dropped. Inline code, fenced blocks and indented code
-    blocks are quoted code, so they are skipped. A raw HTML block counts
-    with its tags removed and its entities, such as ``&#102;``, decoded.
-    An HTML comment is hidden, so it is skipped. The cells of one table
+    blocks are quoted code, so they are skipped. Raw HTML counts with its
+    tags and their attributes removed and its entities, such as ``&#102;``,
+    decoded. An HTML comment is hidden and a ``pre`` or ``code`` element
+    closed by its own end tag is quoted code, so both are skipped. A ``pre``
+    or ``code`` element closed another way, or never closed, counts, and a
+    ``/`` before a tag's ``>`` is ignored. The cells of one table
     row are read as one line, and runs of spaces, ``&nbsp;`` among them,
     read as one space.
 
@@ -730,6 +803,7 @@ def out_heading(body: str) -> str | None:
         "### After merge"          -> "### After merge"
         "## **Known gaps**"        -> "## **Known gaps**"
         "Known gaps\n----------"   -> "Known gaps"
+        "Known\ngaps\n-----"        -> "Known"
         "## Proof in practice"     -> None
         "```\n## Not covered\n```" -> None
         "Output:\n\n    ## Skipped: 0"  -> None
@@ -739,12 +813,14 @@ def out_heading(body: str) -> str | None:
     heading counts wherever GitHub draws one: a `#` heading at any level, a
     line with a line of `=` or `-` under it, either form inside a list item
     or a quote, or an HTML `h1` to `h6` element in raw HTML, with its tags
-    removed and its entities decoded. A heading counts when a line of its text starts with
-    Not covered, Untested, Unproven, Skipped, Known gaps, After merge or
-    Post-merge, matched without regard to case, with emphasis marks
-    dropped and runs of spaces, ``&nbsp;`` among them, read as one space.
-    Text in a fenced block, an indented code block or an HTML comment
-    never counts. The source line of the heading is returned.
+    removed and its entities decoded. Text that only shows HTML, such as
+    ``&lt;h2&gt;``, is not a heading. A heading counts when its text, all
+    its lines read as one, starts with Not covered, Untested, Unproven,
+    Skipped, Known gaps, After merge or Post-merge, matched without regard
+    to case, with emphasis marks dropped and runs of spaces, ``&nbsp;``
+    among them, read as one space. Text in a fenced block, an indented code
+    block, an HTML comment or an HTML ``pre`` or ``code`` element never
+    counts. The first source line of the heading is returned.
 
     Args:
         body: The whole pull request body.
@@ -782,7 +858,8 @@ def chance_label_line(body: str) -> str | None:
     retry handling or a one-off job, passes. Case is ignored. The text is
     read as GitHub renders it, so emphasis marks drop out, the cells of
     one table row read as one line, and inline code, fenced blocks,
-    indented code blocks and HTML comments are skipped, so quoted output,
+    indented code blocks, HTML comments, HTML ``pre`` and ``code`` elements
+    and tag attributes are skipped, so quoted output,
     code names and hidden notes pass. The source line is returned.
 
     Args:
