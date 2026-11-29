@@ -81,7 +81,7 @@ try:
     )
     from hooks_constants.pr_lifecycle_skill_gate_constants import PYTHON_OPTIONS_WITH_VALUE
     from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-    from hooks_constants.pull_request_proof_constants import (
+    from hooks_constants.pull_request_command_constants import (
         ALL_PYTHON_PROGRAM_NAMES,
         PULL_REQUEST_SCRIPT_CREATE_WORD,
         PULL_REQUEST_SCRIPT_NAME,

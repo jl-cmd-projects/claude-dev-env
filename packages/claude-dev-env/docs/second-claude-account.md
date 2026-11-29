@@ -56,8 +56,8 @@ and the account may have usage left. The decision's `meter_unread` list names
 those accounts. An HTTP 429 from the usage endpoint holds that account's probe
 for the reply's `Retry-After`, at least 5 and at most 20 minutes, and 5 minutes
 when the reply has none.
-[Proof before a pull request](rule-guides/proof-before-pull-request.md) says
-what a session does next.
+The [second-account-workers skill](../.agents/skills/second-account-workers/SKILL.md)
+says what a session does next.
 
 A Claude Code cloud session has one account and no credential the usage
 endpoint accepts. There the broker reads no meter and runs each job on the

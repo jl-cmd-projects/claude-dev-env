@@ -70,10 +70,18 @@ The runner writes one summary line with the selected account, exit code, and
 report path.
 
 When the command exits 3 and the report has `"account": "wait"`, read the
-picker's reason and follow the exit 3 steps in
-[Proof before a pull request](~/.claude/docs/rule-guides/proof-before-pull-request.md).
-Do not fall back to the Agent tool, except where those steps send the work
-there after a failed meter read.
+picker's reason:
+
+- "no account has room": each account is below its usage floor. Report the
+  reason and `resets_at`, and treat the work as blocked.
+- "no readable account has room" or "no account meter could be read": a meter
+  read failed, often with HTTP 429, so usage may be left. Run the command once
+  more after `resets_at`. When it waits again, report the reason and treat the
+  work as blocked.
+- A cloud session reads no meter, so a wait there means its own account hit
+  its usage limit. Report the reason and `resets_at`.
+
+Do not fall back to the Agent tool.
 Claude can also return exit 3 after a worker starts. When the
 report account is `main`, `second`, or `extra_2` and later, report the child's
 exit code and result. Exit 124 with reason `timeout` means the worker ran past

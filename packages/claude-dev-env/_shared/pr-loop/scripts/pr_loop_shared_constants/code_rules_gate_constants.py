@@ -1,11 +1,8 @@
 """Constants for code_rules_gate.py per CODE_RULES centralized-config rule."""
 
 import re
-from pathlib import PurePosixPath
 
 MAX_VIOLATIONS_PER_CHECK: int = 3
-
-VENDORED_LIBRARIES_ROOT = PurePosixPath("packages/claude-dev-env/hooks/_vendor")
 
 GATE_ERROR_EXIT_CODE: int = 2
 

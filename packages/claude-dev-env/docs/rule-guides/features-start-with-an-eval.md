@@ -6,9 +6,9 @@ Back to the [rules index](../../rules/index.md).
 
 The DeepStack reproducible-check leaf calls this guide when the work is a new feature or a change in behavior. Only the forced position as the very first action is retired. A reproducible, re-runnable check is still required before any done claim. Red before the fix, the wrong twin fails, and undo fails again. Build the feature against that eval. When the work touches an existing feature with no eval, start a separate session to build that eval in parallel. An Agent-tool subagent does not count. You own its result.
 
-An eval is for a change to agent behavior: a feature that changes a file agents read or load. A feature in plain code is measured by its tests and its proof tier, as [proof-before-pull-request.md](proof-before-pull-request.md) describes.
+An eval is for a change to agent behavior: a feature that changes a file agents read or load. A feature in plain code is measured by its tests.
 
-**Enforcement:** `hooks/blocking/pr_lifecycle_skill_gate.py` denies a `feat` pull request that changes an agent surface, or whose changed files it cannot read, when its body has no "Eval" section that names the command it ran.
+**Enforcement:** none. The agent applies it.
 
 **When this applies:** A user asks for a new feature or a change in behavior that changes an agent surface, in any project.
 
@@ -16,7 +16,7 @@ An eval is for a change to agent behavior: a feature that changes a file agents 
 
 A feature is behavior a user or a caller can see that did not exist before, or that now works differently: a command, a flag, a page, an endpoint, a hook, a rule, a skill, a report, or an integration. A bug fix that restores intended behavior, a rename, a refactor, a docs edit, a question, a test run, and speed work that leaves the output the same are not features.
 
-An agent surface is a file agents read as instructions or load as settings: a `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `copilot-instructions.md`, `hooks.json`, `.mcp.json` or `settings*.json` file, or a file under a `skills`, `rules`, `agents`, `commands`, `system-prompts` or `output-styles` folder. Names match in any case, so `Skills/x/skill.md` counts. A prose file (`.md`, `.mdx` or `.txt`) that a glob in the base branch's `.claude/live-surfaces.txt` names counts too, such as a rule guide in a repository that declares `docs/rule-guides/`. A feature that changes one owes an eval. Another feature owes its tests.
+An agent surface is a file agents read as instructions or load as settings: a `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `copilot-instructions.md`, `hooks.json`, `.mcp.json` or `settings*.json` file, or a file under a `skills`, `rules`, `agents`, `commands`, `system-prompts` or `output-styles` folder. Names match in any case, so `Skills/x/skill.md` counts. A feature that changes one owes an eval. Another feature owes its tests.
 
 An eval is three things for one feature: a set of input cases with their expected results, a runner that drives the feature through the entry point its users call, and a grader that scores each output. A test suite counts when it does all three for that feature.
 
@@ -41,11 +41,3 @@ When your work touches an existing feature, look for its eval. When it has none,
 The brief names the feature, its entry point, and the cases and grader the eval starts from. An Agent-tool subagent is not a separate session. It shares your context window and ends with your turn.
 
 You own that session's result. Check its pull request, and link it from your own pull request's "Eval" section.
-
-## Enforcement
-
-`hooks/blocking/pull_request_proof.py` reads each new pull request before it opens, through `pr_lifecycle_skill_gate.py`. A new pull request is a `gh pr create` command, a `pull_request.py create` command, any other create spelling `followup_pr_dedupe.py` reads (such as `gh pr new` or `gh -R <owner/name> pr create`), a GitHub MCP create call, or a GitHub MCP `run_workflow` dispatch whose inputs name a `head` branch and a `title`, because that workflow opens the pull request. A pull request whose title starts with `feat` (`feat:`, `feat(scope):`, `feat!:`) owes an eval when a path it changes is an agent surface or declared prose, when the gate cannot read the list of changed paths, or when the create shares its shell command with another command, such as `git add -A && gh pr create`. Run the create call alone. The gate reads that list as the proof tier does: git in a checkout of the named repository, else the GitHub compare API. Such a pull request is denied when its body has no "Eval" heading, or the text under that heading names no command in backticks. The section names the eval's cases and grader, gives the command that runs it in backticks, and quotes its result.
-
-Each deny names the first agent-surface path, or says the list could not be read. A body with an "Eval" section passes that check with no read of the changed paths. The `pull_request.py template` action asks the gate the same question for the current checkout, and adds the "Eval" heading for a `feat` title only when the answer owes one.
-
-The gate checks that the section is there. Whether the eval measures the feature stays a judgment for the author and the reviewer. The eval run before the change and the separate session for an existing feature are not checked by a hook, so the agent applies them.

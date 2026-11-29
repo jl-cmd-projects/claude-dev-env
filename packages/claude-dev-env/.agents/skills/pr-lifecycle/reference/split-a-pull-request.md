@@ -23,7 +23,7 @@ Apply the bar to each pull request, including each stack level. The bar only say
 - Over 400 lines, look for a seam that passes the four tests. When none passes, keep the slice whole and state the reason in the pull request body.
 - Over 1,000 lines, split first. Keep it whole only when no seam passes the four tests.
 
-The pull request lifecycle gate refuses the first create over 1,000 changed lines against its base, with generated files and lockfiles left out. Create each stacked level with `--base` set to the branch below it, so each counts only its own lines. The gate passes a second create for the same branch and base. It also passes a create after the user says in the session that this one stays one pull request. Retry the create only when no seam passes the four tests. Build the split yourself and never ask the user whether to split, since that question stops the work on the user. A create with no `--base` is counted against the branch `branch.<name>.gh-merge-base` names, when git config holds one.
+Create each stacked level with `--base` set to the branch below it, so each shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
 
 Sources: [Google small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html) and [SmartBear code review practices](https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/).
 
