@@ -159,10 +159,6 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
     a second open ``Follow-up to #N`` pull request for one parent, a delivery
     rule that names the open follow-up to extend.
 
-    The verify-before-commit gate denies a code commit in a repository with a
-    verify skill until the session loads that skill in the current turn. It
-    decides when a skill loads and no code or safety policy.
-
     The step-note gate allows every call until the user runs ``/step-notes on``.
     It asks for a readable status line and decides no code or safety policy.
 
