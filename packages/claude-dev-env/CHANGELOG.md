@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.8...claude-dev-env-v8.142.9) (2026-11-29)
+
+
+### Bug Fixes
+
+* **hooks:** keep code text inside an HTML heading as heading text ([#2553](https://github.com/jl-cmd-projects/claude-dev-env/issues/2553)) ([ce19eb2](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce19eb22085b2afafb7f1266525911cfdac74f6c))
+
 ## [8.142.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.7...claude-dev-env-v8.142.8) (2026-11-29)
 
 
