@@ -639,13 +639,6 @@ class _VisibleTextReader(HTMLParser):
         self.all_open_elements: list[tuple[str, list[tuple[int, str, list[str] | None]]]] = []
         self.all_headings: list[tuple[int, list[str]]] = []
 
-    def _open_heading_texts(self) -> list[str] | None:
-        if self.all_headings and any(
-            each_tag in ALL_HTML_HEADING_NAMES for each_tag, _ in self.all_open_elements
-        ):
-            return self.all_headings[-1][1]
-        return None
-
     def _innermost_code_texts(self) -> list[tuple[int, str, list[str] | None]] | None:
         for each_tag, each_held_texts in reversed(self.all_open_elements):
             if each_tag in ALL_CODE_ELEMENT_NAMES:
@@ -663,7 +656,17 @@ class _VisibleTextReader(HTMLParser):
             self.all_texts_by_line.setdefault(line_index + each_offset, []).append(each_piece)
 
     def _add_text(self, text: str) -> None:
-        self._show_text(self.getpos()[0] - 1, text, self._open_heading_texts())
+        all_open_tags = [each_tag for each_tag, _ in self.all_open_elements]
+        all_heading_indexes = [i for i, each_tag in enumerate(all_open_tags) if each_tag in ALL_HTML_HEADING_NAMES]
+        if not all_heading_indexes:
+            self._show_text(self.getpos()[0] - 1, text, None)
+            return
+        all_heading_texts = self.all_headings[-1][1]
+        if any(each_tag in ALL_CODE_ELEMENT_NAMES for each_tag in all_open_tags[: all_heading_indexes[-1]]):
+            self._show_text(self.getpos()[0] - 1, text, all_heading_texts)
+            return
+        all_heading_texts.append(text)
+        self._show_text(self.getpos()[0] - 1, text, None)
 
     def _add_reference(self, reference: str) -> None:
         self._add_text(WORD_SEPARATOR.join(html.unescape(reference).split(LINE_SEPARATOR)))
@@ -813,14 +816,16 @@ def out_heading(body: str) -> str | None:
     heading counts wherever GitHub draws one: a `#` heading at any level, a
     line with a line of `=` or `-` under it, either form inside a list item
     or a quote, or an HTML `h1` to `h6` element in raw HTML, with its tags
-    removed and its entities decoded. Text that only shows HTML, such as
+    removed, its entities decoded, and the text of a ``code`` element inside
+    it kept. Text that only shows HTML, such as
     ``&lt;h2&gt;``, is not a heading. A heading counts when its text, all
     its lines read as one, starts with Not covered, Untested, Unproven,
     Skipped, Known gaps, After merge or Post-merge, matched without regard
     to case, with emphasis marks dropped and runs of spaces, ``&nbsp;``
     among them, read as one space. Text in a fenced block, an indented code
-    block, an HTML comment or an HTML ``pre`` or ``code`` element never
-    counts. The first source line of the heading is returned.
+    block, an HTML comment or an HTML ``pre`` or ``code`` element closed by
+    its own end tag around the heading never counts. The first source line
+    of the heading is returned.
 
     Args:
         body: The whole pull request body.
