@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.6...claude-dev-env-v8.142.7) (2026-11-29)
+
+
+### Bug Fixes
+
+* **hooks:** read raw HTML in the no outs checks with html.parser ([#2549](https://github.com/jl-cmd-projects/claude-dev-env/issues/2549)) ([db34e4c](https://github.com/jl-cmd-projects/claude-dev-env/commit/db34e4cd69eb8f08351152ca597ce3e5c8712229))
+
 ## [8.142.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.5...claude-dev-env-v8.142.6) (2026-11-28)
 
 
