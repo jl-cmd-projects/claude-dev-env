@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.142.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.8...claude-dev-env-v8.142.9) (2026-11-29)
+
+
+### Bug Fixes
+
+* **hooks:** keep code text inside an HTML heading as heading text ([#2553](https://github.com/jl-cmd-projects/claude-dev-env/issues/2553)) ([ce19eb2](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce19eb22085b2afafb7f1266525911cfdac74f6c))
+
+## [8.142.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.7...claude-dev-env-v8.142.8) (2026-11-29)
+
+
+### Bug Fixes
+
+* **hooks:** tell the agent to build an oversized split without asking ([#2551](https://github.com/jl-cmd-projects/claude-dev-env/issues/2551)) ([93bc607](https://github.com/jl-cmd-projects/claude-dev-env/commit/93bc6076cec0ab3245ade1b727df3e9b5343ca8f))
+
 ## [8.142.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.6...claude-dev-env-v8.142.7) (2026-11-29)
 
 
