@@ -20,6 +20,7 @@ import binascii
 import functools
 import html
 import json
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 import re
 import sys
@@ -632,38 +633,50 @@ def _html_source(block_token: Token) -> str:
     return "".join(_child_html(each_child) for each_child in block_token.children or [])
 
 
+@dataclass
+class _OpenElement:
+    tag: str
+    all_held_texts: list[tuple[int, str]] = field(default_factory=list)
+    all_held_heading_texts: list[tuple[list[str], str]] = field(default_factory=list)
+
+
 class _VisibleTextReader(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
         self.all_texts_by_line: dict[int, list[str]] = {}
-        self.all_open_elements: list[tuple[str, list[tuple[int, str, list[str] | None]]]] = []
+        self.all_open_elements: list[_OpenElement] = []
         self.all_headings: list[tuple[int, list[str]]] = []
 
-    def _open_heading_texts(self) -> list[str] | None:
-        if self.all_headings and any(
-            each_tag in ALL_HTML_HEADING_NAMES for each_tag, _ in self.all_open_elements
-        ):
-            return self.all_headings[-1][1]
+    def _innermost_code_element(self, element_limit: int | None = None) -> _OpenElement | None:
+        for each_element in reversed(self.all_open_elements[:element_limit]):
+            if each_element.tag in ALL_CODE_ELEMENT_NAMES:
+                return each_element
         return None
 
-    def _innermost_code_texts(self) -> list[tuple[int, str, list[str] | None]] | None:
-        for each_tag, each_held_texts in reversed(self.all_open_elements):
-            if each_tag in ALL_CODE_ELEMENT_NAMES:
-                return each_held_texts
-        return None
-
-    def _show_text(self, line_index: int, text: str, all_heading_texts: list[str] | None) -> None:
-        outer_code_texts = self._innermost_code_texts()
-        if outer_code_texts is not None:
-            outer_code_texts.append((line_index, text, all_heading_texts))
+    def _show_text(self, line_index: int, text: str) -> None:
+        outer_code_element = self._innermost_code_element()
+        if outer_code_element is not None:
+            outer_code_element.all_held_texts.append((line_index, text))
             return
-        if all_heading_texts is not None:
-            all_heading_texts.append(text)
         for each_offset, each_piece in enumerate(text.split(LINE_SEPARATOR)):
             self.all_texts_by_line.setdefault(line_index + each_offset, []).append(each_piece)
 
+    def _show_heading_text(self, all_heading_texts: list[str], text: str, element_limit: int | None) -> None:
+        outer_code_element = self._innermost_code_element(element_limit)
+        if outer_code_element is not None:
+            outer_code_element.all_held_heading_texts.append((all_heading_texts, text))
+            return
+        all_heading_texts.append(text)
+
     def _add_text(self, text: str) -> None:
-        self._show_text(self.getpos()[0] - 1, text, self._open_heading_texts())
+        all_heading_indexes = [
+            each_index
+            for each_index, each_element in enumerate(self.all_open_elements)
+            if each_element.tag in ALL_HTML_HEADING_NAMES
+        ]
+        if all_heading_indexes:
+            self._show_heading_text(self.all_headings[-1][1], text, all_heading_indexes[-1])
+        self._show_text(self.getpos()[0] - 1, text)
 
     def _add_reference(self, reference: str) -> None:
         self._add_text(WORD_SEPARATOR.join(html.unescape(reference).split(LINE_SEPARATOR)))
@@ -671,16 +684,19 @@ class _VisibleTextReader(HTMLParser):
     def _close_elements_from(self, first_closed_index: int, is_closed_by_own_end_tag: bool) -> None:
         all_closed_elements = self.all_open_elements[first_closed_index:]
         del self.all_open_elements[first_closed_index:]
-        for each_index, (each_tag, each_held_texts) in enumerate(all_closed_elements):
-            is_hidden = is_closed_by_own_end_tag and each_index == 0 and each_tag in ALL_CODE_ELEMENT_NAMES
-            all_shown_texts = [] if is_hidden else each_held_texts
-            for each_line_index, each_text, each_heading_texts in all_shown_texts:
-                self._show_text(each_line_index, each_text, each_heading_texts)
+        for each_index, each_element in enumerate(all_closed_elements):
+            is_hidden = is_closed_by_own_end_tag and each_index == 0 and each_element.tag in ALL_CODE_ELEMENT_NAMES
+            if is_hidden:
+                continue
+            for each_line_index, each_text in each_element.all_held_texts:
+                self._show_text(each_line_index, each_text)
+            for each_heading_texts, each_text in each_element.all_held_heading_texts:
+                self._show_heading_text(each_heading_texts, each_text, None)
 
     def handle_starttag(self, tag: str, all_attributes: list[tuple[str, str | None]]) -> None:
         if tag in ALL_VOID_ELEMENT_NAMES:
             return
-        self.all_open_elements.append((tag, []))
+        self.all_open_elements.append(_OpenElement(tag))
         if tag in ALL_HTML_HEADING_NAMES:
             self.all_headings.append((self.getpos()[0] - 1, []))
 
@@ -688,7 +704,7 @@ class _VisibleTextReader(HTMLParser):
         self.handle_starttag(tag, all_attributes)
 
     def handle_endtag(self, tag: str) -> None:
-        all_open_tags = [each_tag for each_tag, _ in self.all_open_elements]
+        all_open_tags = [each_element.tag for each_element in self.all_open_elements]
         if tag in all_open_tags:
             self._close_elements_from(len(all_open_tags) - 1 - all_open_tags[::-1].index(tag), True)
 
@@ -813,14 +829,16 @@ def out_heading(body: str) -> str | None:
     heading counts wherever GitHub draws one: a `#` heading at any level, a
     line with a line of `=` or `-` under it, either form inside a list item
     or a quote, or an HTML `h1` to `h6` element in raw HTML, with its tags
-    removed and its entities decoded. Text that only shows HTML, such as
+    removed, its entities decoded, and the text of a ``code`` element inside
+    it kept. Text that only shows HTML, such as
     ``&lt;h2&gt;``, is not a heading. A heading counts when its text, all
     its lines read as one, starts with Not covered, Untested, Unproven,
     Skipped, Known gaps, After merge or Post-merge, matched without regard
     to case, with emphasis marks dropped and runs of spaces, ``&nbsp;``
     among them, read as one space. Text in a fenced block, an indented code
-    block, an HTML comment or an HTML ``pre`` or ``code`` element never
-    counts. The first source line of the heading is returned.
+    block, an HTML comment or an HTML ``pre`` or ``code`` element closed by
+    its own end tag around the heading never counts. The first source line
+    of the heading is returned.
 
     Args:
         body: The whole pull request body.
