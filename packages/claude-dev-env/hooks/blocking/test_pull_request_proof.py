@@ -1591,3 +1591,9 @@ def test_code_text_in_an_html_heading_should_count_as_heading_text() -> None:
     assert gate.out_heading("<h2><code>Status:</code> Not covered</h2>\n") is None
     assert gate.out_heading("<pre><h2>Not covered</h2></pre>\n") is None
     assert gate.out_heading("<pre><h2>Not covered</h2>\n") == "<pre><h2>Not covered</h2>"
+
+
+def test_code_text_in_a_heading_inside_an_unclosed_pre_should_count_as_heading_text() -> None:
+    assert gate.out_heading("<pre><h2>Known <code>gaps</code></h2>\n") == "<pre><h2>Known <code>gaps</code></h2>"
+    assert gate.out_heading("<pre><h2><code>Status:</code> Not covered</h2>\n") is None
+    assert gate.out_heading("<pre><h2>Known <code>gaps</code></h2></pre>\n") is None
