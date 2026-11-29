@@ -86,21 +86,3 @@ def test_banned_noun_span_pattern_extracts_definition_line_and_span() -> None:
     assert line_span == 3
 
 
-def _load_policy_lint_constants_module() -> ModuleType:
-    module_path = (
-        Path(__file__).parents[4] / "scripts" / "policy_lint" / "config" / "constants.py"
-    )
-    specification = importlib.util.spec_from_file_location(
-        "policy_lint_config_constants_for_gate_test", module_path
-    )
-    assert specification is not None
-    assert specification.loader is not None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
-    return module
-
-
-def test_vendored_libraries_root_should_match_the_policy_lint_root() -> None:
-    policy_lint_constants = _load_policy_lint_constants_module()
-    assert constants_module.VENDORED_LIBRARIES_ROOT == policy_lint_constants.VENDORED_LIBRARIES_ROOT
-    assert (Path(__file__).parents[6] / constants_module.VENDORED_LIBRARIES_ROOT / "markdown_it").is_dir()

@@ -22,8 +22,8 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
-from blocking.body_flowchart import fenced_line_flags
-from hooks_constants.pull_request_proof_constants import (
+from blocking.body_fences import fenced_line_flags
+from hooks_constants.pull_request_command_constants import (
     NEXT_HEADING_PATTERN,
     PROOF_HEADING_PATTERN,
     WHAT_THIS_DOES_HEADING_PATTERN,

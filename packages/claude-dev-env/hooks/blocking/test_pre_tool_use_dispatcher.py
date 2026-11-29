@@ -807,7 +807,6 @@ def test_dispatcher_allows_clean_apply_patch_add(tmp_path: Path) -> None:
 
 ALL_RETAINED_PATHS = {
     "blocking/context_budget_blocker.py",
-    "blocking/pull_request_proof_edit_gate.py",
 }
 ALL_RETIRED_PATHS = {
     "validation/hook_format_validator.py",
@@ -876,23 +875,3 @@ def test_dispatch_prints_nothing_when_no_hook_decides_or_speaks(
     assert capsys.readouterr().out == ""
 
 
-def test_dispatch_denies_with_the_fault_reason_when_the_proof_edit_gate_check_raises(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A fault in the proof edit gate still refuses the write, as a crash did, and names the fault."""
-
-    def raise_transcript_fault(all_payload_fields: dict[str, object]) -> list[str]:
-        raise RuntimeError("transcript list broke")
-
-    monkeypatch.setattr("blocking.pr_lifecycle_skill_gate.transcript_paths", raise_transcript_fault)
-    proof_edit_entry = HostedHookEntry(
-        script_relative_path="blocking/pull_request_proof_edit_gate.py",
-        applicable_tool_names=frozenset({WRITE_TOOL_NAME}),
-    )
-    monkeypatch.setattr("pre_tool_use_dispatcher._select_applicable_hooks", lambda tool_name: [proof_edit_entry])
-    payload_text = _write_payload(str(tmp_path / "pull_request_proof.py"), "x = 1\n")
-    dispatch(payload_text, WRITE_TOOL_NAME, json.loads(payload_text))
-    hook_specific = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
-    assert hook_specific["permissionDecision"] == DENY_DECISION
-    assert hook_specific["permissionDecisionReason"].startswith("The pull request proof edit gate hit a fault")
-    assert "RuntimeError: transcript list broke" in hook_specific["permissionDecisionReason"]

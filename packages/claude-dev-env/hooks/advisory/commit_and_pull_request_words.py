@@ -72,7 +72,7 @@ from hooks_constants.pieces_per_level_note_constants import (
     SHORT_OPTION_PREFIX,
     STANDARD_INPUT_PATH,
 )
-from hooks_constants.pull_request_proof_constants import (
+from hooks_constants.pull_request_command_constants import (
     PULL_REQUEST_SCRIPT_CREATE_WORD,
     PULL_REQUEST_SCRIPT_NAME,
 )

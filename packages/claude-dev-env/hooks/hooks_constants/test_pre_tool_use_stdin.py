@@ -118,7 +118,7 @@ def _run_with_raising_check(
         patch("sys.stdin", io.StringIO('{"tool_name": "Bash"}')),
         patch("sys.stdout", captured_stdout),
         patch("sys.stderr", error_output),
-        patch("sys.argv", ["/plugin/hooks/blocking/verify_before_commit_gate.py"]),
+        patch("sys.argv", ["/plugin/hooks/blocking/pr_lifecycle_skill_gate.py"]),
     ):
         exit_code = pre_tool_use_stdin.print_decision_from_stdin(error_check)
     return exit_code, captured_stdout.getvalue(), error_output.getvalue()
@@ -142,7 +142,7 @@ def test_print_decision_from_stdin_prints_one_system_message_line_when_the_check
 def test_print_decision_from_stdin_fault_message_names_the_script_file_and_the_error() -> None:
     _, standard_output, _ = _run_with_raising_check()
     message = json.loads(standard_output)["systemMessage"]
-    assert "verify_before_commit_gate.py" in message
+    assert "pr_lifecycle_skill_gate.py" in message
     assert "/plugin/hooks/blocking" not in message
     assert "RuntimeError: probe broke on Bash" in message
     assert "did not check this call" in message

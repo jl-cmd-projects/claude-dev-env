@@ -17,7 +17,6 @@ if str(HOOKS_DIRECTORY) not in sys.path:
 from blocking import followup_pr_dedupe as gate_dedupe
 from blocking import gate_run_reads
 from blocking import pr_lifecycle_skill_gate as gate
-from blocking.evidence_tier import TierCause, TierChoice
 from blocking.gate_run_reads import read_deadlines_started
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_GIT_REMOTE_COMMAND_WORDS,
@@ -25,20 +24,8 @@ from hooks_constants.followup_pr_dedupe_constants import (
     UNREAD_ORIGIN_FOLLOWUP_REASON_TEMPLATE,
 )
 from hooks_constants.gate_fault import gate_fault_reason
-from hooks_constants.gate_run_reads_constants import (
-    PROOF_AND_LOOK_READS_SECONDS,
-    READS_RAN_OUT_SENTENCE,
-)
-from hooks_constants.oversized_change_constants import OVERSIZED_PULL_REQUEST_REASON
 from hooks_constants.pr_lifecycle_skill_gate_constants import DENY_REASON, SCAN_RAN_OUT_SENTENCE
-from hooks_constants.pull_request_proof_constants import (
-    MISSING_PROOF_REASON,
-    UNPROVEN_PROOF_REASON,
-    UNREADABLE_CHANGES_REASON,
-)
 
-UNREAD_LIVE_TIER = gate.proof.tier_sentence(TierChoice(TierCause.UNREAD_FILE_LIST, None))
-UNDECLARED_TOOL_TIER = gate.proof.tier_sentence(TierChoice(TierCause.NO_DECLARED_SURFACES, "tool.py"))
 WHAT_THIS_DOES_SECTION = (
     "## What this does\nDraws the flow before and after.\n\n"
     "```mermaid\nflowchart LR\n    before --> after\n```\n\n"
@@ -47,14 +34,6 @@ PROVEN_FOLLOWUP_BODY = (
     "Follow-up to #1731\n\n" + WHAT_THIS_DOES_SECTION + "## Existing work\nNothing found in open or merged pull requests.\n\n"
     "## Proof in practice\nRan `python probe.py`.\n"
 )
-
-
-unstubbed_gh_api_lines = gate.proof._gh_api_lines
-
-
-@pytest.fixture(autouse=True)
-def _no_github_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gate.proof, "_gh_api_lines", lambda endpoint, query: None)
 
 
 def _transcript(tmp_path: Path, skill_name: str | None = None, compact: bool = False) -> Path:
@@ -417,7 +396,6 @@ def test_loaded_skill_denies_a_followup_when_the_read_gives_no_answer(tmp_path: 
     )
 
 
-PICTURE_LINE = "![after](https://example.com/after.png)\n"
 CREATE_WORDS = " ".join(("gh", "pr", "create"))
 
 
@@ -449,7 +427,7 @@ def test_one_gate_run_should_read_the_origin_once_for_a_followup_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     all_asked_commands = _unstarted_children(monkeypatch)
-    payload = _quoted_shell_create_without_repository(tmp_path, PROVEN_FOLLOWUP_BODY + PICTURE_LINE)
+    payload = _quoted_shell_create_without_repository(tmp_path, PROVEN_FOLLOWUP_BODY)
     decision = gate.decision_for(payload)
     assert decision is not None
     assert decision["hookSpecificOutput"]["permissionDecisionReason"] == (
@@ -462,100 +440,10 @@ def test_gate_should_not_read_the_origin_when_no_body_names_a_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     all_asked_commands = _unstarted_children(monkeypatch)
-    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard.") + PICTURE_LINE
+    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard.")
     payload = _quoted_shell_create_without_repository(tmp_path, body)
     assert gate.decision_for(payload) is None
     assert _origin_reads(all_asked_commands) == 0
-
-
-class LateClock:
-    """Reads zero at the start, then the end of the proof and look slice on every later read."""
-
-    def __init__(self) -> None:
-        self.read_count = 0
-
-    def __call__(self) -> float:
-        self.read_count += 1
-        return 0.0 if self.read_count == 1 else float(PROOF_AND_LOOK_READS_SECONDS)
-
-
-def _mcp_create_without_repository(tmp_path: Path) -> dict[str, object]:
-    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard.")
-    return {
-        "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {"title": "fix: x", "body": body, "head": "feature"},
-        "cwd": str(tmp_path),
-    }
-
-
-def test_deny_should_add_the_reads_ran_out_sentence_when_the_deadline_cut_a_read(tmp_path: Path) -> None:
-    payload = _mcp_create_without_repository(tmp_path)
-    with read_deadlines_started(LateClock()):
-        decision = gate.decision_for(payload)
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == UNREADABLE_CHANGES_REASON + READS_RAN_OUT_SENTENCE
-
-
-class SettableClock:
-    """Reads the seconds it was last set to, starting at zero."""
-
-    def __init__(self) -> None:
-        self.seconds = 0.0
-
-    def __call__(self) -> float:
-        return self.seconds
-
-
-def test_deny_should_add_the_reads_ran_out_sentence_when_the_deadline_cuts_the_second_head(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    all_asked_commands = _unstarted_children(monkeypatch)
-    clock = SettableClock()
-
-    def compare_that_spends_the_slice(endpoint: str, query: str) -> list[str] | None:
-        if endpoint.endswith("...x"):
-            clock.seconds = PROOF_AND_LOOK_READS_SECONDS + 1.0
-            return [json.dumps(["M", "", "tool.py"])]
-        return unstubbed_gh_api_lines(endpoint, query)
-
-    monkeypatch.setattr(gate.proof, "_gh_api_lines", compare_that_spends_the_slice)
-    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard.")
-    (tmp_path / "body.md").write_text(body, encoding="utf-8")
-    all_creates = [
-        CREATE_WORDS + f' --title "fix: {each_head}" --body-file body.md --repo o/r --base main --head {each_head}'
-        for each_head in ("x", "y")
-    ]
-    payload = {"tool_name": "Bash", "tool_input": {"command": " && ".join(all_creates)}, "cwd": str(tmp_path)}
-    with read_deadlines_started(clock):
-        decision = gate.decision_for(payload)
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == UNREADABLE_CHANGES_REASON + READS_RAN_OUT_SENTENCE
-    assert not any(each_command[:1] == ["gh"] for each_command in all_asked_commands)
-
-
-def test_deny_should_keep_its_reason_when_every_read_had_time(tmp_path: Path) -> None:
-    decision = gate.decision_for(_mcp_create_without_repository(tmp_path))
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == UNREADABLE_CHANGES_REASON
-
-
-def test_loaded_skill_still_denies_a_new_pull_request_without_proof(tmp_path: Path) -> None:
-    exit_code, output = _run_main(_payload("gh pr create --body 'Adds a gate.'", _transcript(tmp_path, "pr-lifecycle")))
-    assert exit_code == 0
-    assert json.loads(output)["hookSpecificOutput"]["permissionDecisionReason"] == MISSING_PROOF_REASON + UNREAD_LIVE_TIER
-
-
-def test_loaded_skill_denies_a_body_edit_that_adds_an_unrun_proof_line(tmp_path: Path) -> None:
-    unrun_line = "Not run: the first publish on the live remote."
-    body = f"## Proof in practice\nRan `python run.py`.\n{unrun_line}\n"
-    payload = {
-        "tool_name": "mcp__github__update_pull_request",
-        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "pullNumber": 7, "body": body},
-        "transcript_path": str(_transcript(tmp_path, "pr-lifecycle")),
-    }
-    decision = gate.decision_for(payload)
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == UNPROVEN_PROOF_REASON.format(admission=unrun_line)
 
 
 EVALUATED_BODY = (
@@ -786,7 +674,7 @@ def test_check_that_raises_should_deny_with_a_reason_that_names_the_error(
     def check_that_raises(all_fields: dict[str, object]) -> str | None:
         raise KeyError("head")
 
-    monkeypatch.setattr(gate.proof, "missing_proof_reason", check_that_raises)
+    monkeypatch.setattr(gate, "duplicate_followup_reason", check_that_raises)
     exit_code, output = _run_main(_payload("gh pr create --body 'Adds a gate.'", _transcript(tmp_path, "pr-lifecycle")))
     assert exit_code == 0
     reason = json.loads(output)["hookSpecificOutput"]["permissionDecisionReason"]
@@ -805,50 +693,3 @@ def test_fault_before_the_call_is_known_governed_should_not_become_a_deny(
         gate.decision_for(_payload("ls", _transcript(tmp_path)))
 
 
-def _clone_with_branch_lines(tmp_path: Path, line_count: int, body: str = "## Summary\nNo proof yet.\n") -> Path:
-    origin_path = tmp_path / "origin"
-    clone_path = tmp_path / "clone"
-    git_identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
-    subprocess.run(["git", "init", "-q", "-b", "main", str(origin_path)], check=True)
-    (origin_path / "README.md").write_text("base\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(origin_path), "add", "."], check=True)
-    subprocess.run(["git", "-C", str(origin_path), *git_identity, "commit", "-q", "-m", "base"], check=True)
-    subprocess.run(["git", "clone", "-q", str(origin_path), str(clone_path)], check=True)
-    subprocess.run(["git", "-C", str(clone_path), "checkout", "-q", "-b", "feature"], check=True)
-    (clone_path / "tool.py").write_text("".join(f"x = {i}\n" for i in range(line_count)), encoding="utf-8")
-    subprocess.run(["git", "-C", str(clone_path), "add", "."], check=True)
-    subprocess.run(["git", "-C", str(clone_path), *git_identity, "commit", "-q", "-m", "change"], check=True)
-    (tmp_path / "body.md").write_text(body, encoding="utf-8")
-    return clone_path
-
-
-def _body_file_create(clone_path: Path) -> dict[str, object]:
-    return {
-        "tool_name": "Bash",
-        "tool_input": {"command": "gh pr create --title t --body-file ../body.md"},
-        "cwd": str(clone_path),
-    }
-
-
-def test_should_read_the_proof_of_an_oversized_create_before_its_size(tmp_path: Path) -> None:
-    decision = gate.decision_for(_body_file_create(_clone_with_branch_lines(tmp_path, 1500)))
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == MISSING_PROOF_REASON + UNDECLARED_TOOL_TIER
-
-
-def test_should_deny_an_oversized_create_whose_other_sections_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard.")
-    decision = gate.decision_for(_body_file_create(_clone_with_branch_lines(tmp_path, 1500, body)))
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == OVERSIZED_PULL_REQUEST_REASON.format(
-        measured_line_count=1500, measured_line_bar=1000
-    )
-
-
-def test_should_read_the_proof_of_a_create_under_the_size_bar(tmp_path: Path) -> None:
-    decision = gate.decision_for(_body_file_create(_clone_with_branch_lines(tmp_path, 20)))
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecisionReason"] == MISSING_PROOF_REASON + UNDECLARED_TOOL_TIER

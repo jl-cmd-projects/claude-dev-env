@@ -22,14 +22,14 @@ def test_reason_caps_the_error_text() -> None:
 
 
 def test_system_message_names_the_script_the_error_and_that_the_call_was_not_checked() -> None:
-    message = gate_fault_system_message("verify_before_commit_gate.py", RuntimeError("probe broke"))
-    assert "verify_before_commit_gate.py" in message
+    message = gate_fault_system_message("pr_lifecycle_skill_gate.py", RuntimeError("probe broke"))
+    assert "pr_lifecycle_skill_gate.py" in message
     assert "RuntimeError: probe broke" in message
     assert "did not check this call" in message
 
 
 def test_system_message_does_not_say_the_call_is_refused() -> None:
-    message = gate_fault_system_message("verify_before_commit_gate.py", RuntimeError("probe broke"))
+    message = gate_fault_system_message("pr_lifecycle_skill_gate.py", RuntimeError("probe broke"))
     assert "refused" not in message
 
 

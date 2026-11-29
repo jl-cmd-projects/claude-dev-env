@@ -35,8 +35,8 @@ def gate_fault_system_message(gate_script_name: str, error: BaseException) -> st
 
     ::
 
-        "verify_before_commit_gate.py", KeyError("head")
-            -> "verify_before_commit_gate.py hit a fault and did not check this call: KeyError: 'head'. ..."
+        "pr_lifecycle_skill_gate.py", KeyError("head")
+            -> "pr_lifecycle_skill_gate.py hit a fault and did not check this call: KeyError: 'head'. ..."
 
     Args:
         gate_script_name: The file name of the gate script that raised.

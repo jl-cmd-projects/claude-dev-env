@@ -25,14 +25,10 @@ function withInstalledHome(guidanceText, allInstalledRelativePaths, inspect) {
     }
 }
 
-const TRUNK_TEXT = [
-    '- **Prose** ([`~/.claude/docs/agents-guidance/prose.md`](docs/agents-guidance/prose.md)). Read it.',
-    'No PR until proven',
-].join('\n');
+const TRUNK_TEXT = '- **Prose** ([`~/.claude/docs/agents-guidance/prose.md`](docs/agents-guidance/prose.md)). Read it.';
 
-test('inspectInstalledGuidance should pass when the rule is present and every pointed-to file is installed', () => {
+test('inspectInstalledGuidance should pass when every pointed-to file is installed', () => {
     withInstalledHome(TRUNK_TEXT, ['docs/agents-guidance/prose.md'], (result) => {
-        assert.equal(result.hasNoPrRule, true);
         assert.equal(result.allPointerPaths.length, 1);
         assert.deepEqual(result.allMissingPaths, []);
     });
@@ -42,12 +38,6 @@ test('inspectInstalledGuidance should name a pointed-to file the install did not
     withInstalledHome(TRUNK_TEXT, [], (result) => {
         assert.equal(result.allMissingPaths.length, 1);
         assert.match(result.allMissingPaths[0].replaceAll('\\', '/'), /docs\/agents-guidance\/prose\.md$/);
-    });
-});
-
-test('inspectInstalledGuidance should report a guidance file without the No PR until proven rule', () => {
-    withInstalledHome('- **Status.** Changed.', [], (result) => {
-        assert.equal(result.hasNoPrRule, false);
     });
 });
 

@@ -1,5 +1,4 @@
 import re
-from pathlib import PurePosixPath
 
 INCOMPLETE_EXIT_CODE = 3
 INVALID_INPUT_EXIT_CODE = 2
@@ -39,7 +38,6 @@ PYTHON_SUFFIX = ".py"
 ALL_CODE_SUFFIXES = frozenset({".py", ".js", ".jsx", ".ts", ".tsx", ".mjs"})
 ALL_MARKDOWN_SUFFIXES = frozenset({".md", ".mdx"})
 ALL_GENERATED_DOCUMENT_NAMES = frozenset({"changelog.md"})
-VENDORED_LIBRARIES_ROOT = PurePosixPath("packages/claude-dev-env/hooks/_vendor")
 ALL_STORED_PROMPT_SEGMENTS = (
     "/.agents/",
     "/commands/",
@@ -66,7 +64,6 @@ ALL_ACTION_BOUNDARY_PREFIXES = ("deny_", "block_", "ask_")
 ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/bash_pre_tool_use_dispatcher.py",
     "blocking/pr_lifecycle_skill_gate.py",
-    "blocking/verify_before_commit_gate.py",
     "blocking/merge_review_gate.py",
     "blocking/step_note_gate.py",
     "blocking/edit_marker_gate.py",

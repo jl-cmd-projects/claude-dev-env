@@ -17,6 +17,5 @@ Each line names a rule and its trigger. On a match, open the guide and follow it
 - **Filesystem search** ([guide](../docs/rule-guides/filesystem-search.md)). Finding files by name, path, size, or date.
 - **Clean up temporary files** ([guide](../docs/rule-guides/cleanup-temp-files.md)). Creating scratch files or debug dumps.
 - **Pull request lifecycle**. Before a commit, push, PR action, or merge. Load the `pr-lifecycle` skill; a hook denies those until it does.
-- **Proof before a pull request** ([guide](../docs/rule-guides/proof-before-pull-request.md)). Before you open a PR.
 - **Session title** ([guide](../docs/rule-guides/session-title.md)). A tool named `*__set_session_title` exists.
 - **Durable facts only** ([guide](../docs/rule-guides/memory-stores-durable-facts.md)). Writing auto-memory or a `MEMORY.md` entry.
