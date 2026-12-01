@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.11](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.10...claude-dev-env-v8.142.11) (2026-12-01)
+
+
+### Bug Fixes
+
+* **merge-review:** count earlier heads a named review bot reviewed ([#2558](https://github.com/jl-cmd-projects/claude-dev-env/issues/2558)) ([a4842c0](https://github.com/jl-cmd-projects/claude-dev-env/commit/a4842c057d7eb31e7cdc0ec04c6b3846bf9a7f08))
+
 ## [8.142.10](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.9...claude-dev-env-v8.142.10) (2026-11-29)
 
 
