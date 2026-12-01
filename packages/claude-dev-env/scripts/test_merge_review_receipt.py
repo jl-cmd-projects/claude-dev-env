@@ -969,6 +969,12 @@ def test_should_count_a_head_two_review_bots_reviewed_once(
         _bot_review(EARLIER_COMMITS[0], submitted_at=None, state="PENDING"),
         _bot_review(EARLIER_COMMITS[0], state="PENDING"),
         {"user": None, "commit_id": EARLIER_COMMITS[0], "submitted_at": "2026-11-01T10:00:00Z"},
+        {
+            "user": {"login": REVIEW_BOT, "type": "User"},
+            "state": "COMMENTED",
+            "commit_id": EARLIER_COMMITS[0],
+            "submitted_at": "2026-11-01T10:00:00Z",
+        },
         "not a review",
     ],
 )

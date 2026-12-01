@@ -364,8 +364,9 @@ def _bot_reviewed_earlier_heads(
 
     The reviewer logins setting, ``REVIEWER_LOGINS_ENVIRONMENT_VARIABLE``,
     names the review bots of each repository as space separated
-    ``owner/name=login,login`` entries. Every
-    submitted review counts, whatever its state; a pending review does not.
+    ``owner/name=login,login`` entries. Every review a bot account of those
+    logins submitted counts, whatever its state. A pending review, and a
+    review from a user account, do not count.
     Two bots that review the same head count it once. A reviewed commit
     counts when the pull request lists it before the head, or when the
     pull request does not list it, as after a rebase, and its first bot
@@ -456,6 +457,7 @@ def _dropped_heads_reviewed_before(
         if not any(same_commit(each_sha, each_listed) for each_listed in all_listed_shas)
     ]
 
+
 def _all_listed_commits(owner: str, repo: str, number: int, deadline: float) -> list[str] | None:
     all_listed_shas: list[str] = []
     for each_page in range(1, PULL_REQUEST_COMMITS_PAGE_LIMIT + 1):
@@ -515,7 +517,9 @@ def _submitted_bot_review(review: object) -> tuple[str, str, str] | None:
     if not isinstance(review, dict):
         return None
     reviewer = review.get(REVIEW_USER_KEY)
-    login = reviewer.get(CREATOR_LOGIN_KEY) if isinstance(reviewer, dict) else None
+    if not isinstance(reviewer, dict) or reviewer.get(CREATOR_TYPE_KEY) != REVIEW_STATUS_CREATOR_TYPE:
+        return None
+    login = reviewer.get(CREATOR_LOGIN_KEY)
     sha = review.get(REVIEW_COMMIT_KEY)
     submitted_at = review.get(REVIEW_SUBMITTED_AT_KEY)
     if (
