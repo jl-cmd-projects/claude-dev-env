@@ -66,6 +66,14 @@ ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
         applicable_tool_names=ALL_BASH_ONLY_TOOL_NAMES,
     ),
     BashHostedHookEntry(
+        script_relative_path="session/npx_pele_guidance.py",
+        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+    ),
+    BashHostedHookEntry(
+        script_relative_path="advisory/pieces_per_level_note.py",
+        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+    ),
+    BashHostedHookEntry(
         script_relative_path="blocking/headless_claude_broker_gate.py",
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         replaced_by_plugin_name=SHELL_GUARDS_PLUGIN_NAME,
@@ -89,13 +97,6 @@ ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
     ),
     BashHostedHookEntry(
         script_relative_path="blocking/transcript_root_search_gate.py",
-        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
-    ),    BashHostedHookEntry(
-        script_relative_path="session/npx_pele_guidance.py",
-        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
-    ),
-    BashHostedHookEntry(
-        script_relative_path="advisory/pieces_per_level_note.py",
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
     ),
     BashHostedHookEntry(

@@ -4,7 +4,7 @@ This family rewrites a Git Bash command when path conversion would change a revi
 
 ## Checks
 
-- `blocking/bash_pre_tool_use_dispatcher.py` combines hosted shell decisions and forwards an updated command when a hosted rewriter allows it. When no hosted hook decides but one prints a top-level `systemMessage`, such as the warning `transcript_root_search_gate.py` prints when its check raises, the dispatcher prints that `systemMessage` alone, with no `permissionDecision`.
+- `blocking/bash_pre_tool_use_dispatcher.py` combines hosted shell decisions and forwards an updated command when a hosted rewriter allows it. When no hosted hook decides but one prints a top-level `systemMessage`, such as the warning `transcript_root_search_gate.py` prints when its check raises, or an `additionalContext` note, such as the one `advisory/pieces_per_level_note.py` prints, the dispatcher prints them with no `permissionDecision`.
 - `blocking/msys_rev_path_rewriter.py` adds a narrow `MSYS2_ARG_CONV_EXCL` prefix for affected revision and path tokens.
 - `blocking/headless_claude_broker_gate.py` denies a headless `claude -p` or `claude --print` call and names the broker command to run instead.
 - `blocking/gh_global_account_switch_gate.py` denies `gh auth switch`, `gh auth login`, and `gh auth logout` and names the per-command `GH_TOKEN` form to run instead.
@@ -12,24 +12,27 @@ This family rewrites a Git Bash command when path conversion would change a revi
 - `blocking/cloud_graphql_gate.py` denies the `gh` commands that call GraphQL (`gh api graphql` with any flags before the endpoint, `gh pr`, `gh issue`, `gh project` and `gh discussion` except `gh pr diff` and `gh pr list --web`, `gh status`, `gh org list`, `gh release list`, `gh release view` with a tag, `gh workflow run` without `--ref`, and a few `repo`, `label`, `search`, `ruleset` and `gist` commands, read past `if`, `!` and command substitutions) and an HTTP client or `python -c` style call to `api.github.com/graphql`, with or without a port, inside a cloud session, where the proxy answers GraphQL with HTTP 403, and names the REST routes to run instead.
 - `blocking/python_windows_invocation_gate.py` denies, on a Windows host, `python`, `python3` or `py` run with `-I` and without `-X utf8`, because `-I` ignores `PYTHONUTF8` and non-ASCII output then stops with `UnicodeEncodeError: 'charmap'`. Under the PowerShell tool it also denies a `python -c "..."` argument that holds `\"`, because PowerShell ends the string at that quote, and names a script file or a single-quoted here-string to use instead.
 - `blocking/transcript_root_search_gate.py` denies a recursive walk or content search that starts at a Claude transcript root, a `projects` folder directly under `.claude`, `.claude-<name>` or `.claude-profiles/<profile>`, with no project folder after it, or with a bare `*` or `**` segment that descends into every project folder. It reads `find`, `grep -r`, `rg`, `ls -R`, `Get-ChildItem -Recurse` or `-Depth`, `Select-String`, and the Grep and Glob tools, and expands variables the command assigns, such as `$p="..."`. A one-level name listing, such as `Get-ChildItem <root> -Directory -Filter "*id*"`, passes. The deny reason names the fix: list the project folders by name, then read the one transcript. The gate reads the root path as the command spells it, so a walk that starts above the root, or a glob that spells the root name or a project-name prefix such as `pro*` or `C--*`, passes.
-- `blocking/bash_post_call_dispatcher.py` runs hosted observers and joins their context output without blocking the call.
+- `blocking/bash_post_call_dispatcher.py` runs the hosted PostToolUse hooks and joins their context output. When a hosted hook prints `decision: block`, such as `blocking/verify_before_acting.py`, the dispatcher prints one block whose reason joins every block reason, with the joined context.
 - When a hosted hook exits 2, both dispatchers exit 2. Its stderr reaches the host as written. Before a call, exit 2 blocks the call. After a call, exit 2 shows that stderr to Claude.
 - `advisory/pr_done_reminder.py` adds a pull request checklist after a successful push or pull request creation.
 - `advisory/owned_pr_review_loop.py` adds review-loop instructions after the agent opens a pull request on an owned repository outside the preset list of repositories that run their own automated review: run `/code-review` in a Claude Code session, or efficient-review in Codex, for three full passes with fixes, then file one issue for what a later pass still finds, mark the pull request ready, babysit it, and ship it to merge. It also records the pull request for the session in `owned_pr_session_record.py`.
 
 ## When it fires
 
-- `blocking/bash_pre_tool_use_dispatcher.py` runs on `PreToolUse`, matcher `Bash`, timeout `60` seconds in `hooks.json`.
-- `blocking/msys_rev_path_rewriter.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds. `ALL_BASH_HOSTED_HOOK_ENTRIES` selects the `Bash` tool.
-- `blocking/headless_claude_broker_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds, for the Bash and PowerShell tools.
-- `blocking/gh_global_account_switch_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds, for the Bash and PowerShell tools.
-- `blocking/gh_api_budget_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds, for the Bash and PowerShell tools, when the command calls `gh`. Its `gh api rate_limit` query times out after `10` seconds.
-- `blocking/cloud_graphql_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds, for the Bash and PowerShell tools, when `CLAUDE_CODE_REMOTE` is `true`.
-- `blocking/python_windows_invocation_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds, for the Bash and PowerShell tools. The `-I` check runs only when `os.name` is `nt`.
-- `blocking/transcript_root_search_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `60` seconds, for the Bash and PowerShell tools, and on its own on `PreToolUse`, matcher `Grep|Glob`, timeout `10` seconds in `hooks.json`.
+- `blocking/bash_pre_tool_use_dispatcher.py` runs on `PreToolUse`, matcher `Bash`, and again for matcher `PowerShell`, timeout `120` seconds in `hooks.json`. The timeout outlasts the `gh api rate_limit` query and the full read deadlines of `blocking/pr_lifecycle_skill_gate.py` and `blocking/merge_review_gate.py` one after the other; `test_gate_run_reads.py` checks that sum.
+- `blocking/msys_rev_path_rewriter.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds. `ALL_BASH_HOSTED_HOOK_ENTRIES` selects the `Bash` tool.
+- `blocking/headless_claude_broker_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds, for the Bash and PowerShell tools.
+- `blocking/gh_global_account_switch_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds, for the Bash and PowerShell tools.
+- `blocking/gh_api_budget_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds, for the Bash and PowerShell tools, when the command calls `gh`. Its `gh api rate_limit` query times out after `10` seconds.
+- `blocking/cloud_graphql_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds, for the Bash and PowerShell tools, when `CLAUDE_CODE_REMOTE` is `true`.
+- `blocking/python_windows_invocation_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds, for the Bash and PowerShell tools. The `-I` check runs only when `os.name` is `nt`.
+- `blocking/transcript_root_search_gate.py` runs inside that dispatcher on `PreToolUse`, matcher `Bash`, timeout `120` seconds, for the Bash and PowerShell tools, and on its own on `PreToolUse`, matcher `Grep|Glob`, timeout `10` seconds in `hooks.json`.
+- `session/npx_pele_guidance.py` and `advisory/pieces_per_level_note.py` run inside that dispatcher right after the rewriter, before every gate, for the Bash and PowerShell tools, so their notes reach Claude next to a deny.
+- `blocking/resolve_thread_reply_gate.py`, `blocking/pr_lifecycle_skill_gate.py`, and `blocking/merge_review_gate.py` run inside that dispatcher last, in that order, for the Bash and PowerShell tools. Each keeps its own `hooks.json` registration for its MCP tools.
 - `blocking/bash_post_call_dispatcher.py` runs on `PostToolUse`, matcher `Bash|PowerShell`, timeout `60` seconds in `hooks.json`.
 - `advisory/pr_done_reminder.py` runs inside that dispatcher on `PostToolUse`, matcher `Bash|PowerShell`, timeout `60` seconds. `ALL_BASH_POST_TOOL_USE_HOSTED_HOOK_ENTRIES` selects `Bash` and `PowerShell`.
-- `advisory/owned_pr_review_loop.py` runs on `PostToolUse`, matcher `Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request)`, timeout `10` seconds in `hooks.json`. It wakes on `gh pr create`, `gh pr new`, a POST to `gh api repos/<owner>/<repo>/pulls`, a `pull_request.py create` call to the pull request publisher, and an MCP pull request creation. The installer also registers it on Codex `PostToolUse` through `ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES`.
+- `advisory/owned_pr_review_loop.py` runs inside that dispatcher for `Bash` and `PowerShell`, and on its own on `PostToolUse`, matcher `exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request)`, timeout `10` seconds in `hooks.json`. It wakes on `gh pr create`, `gh pr new`, a POST to `gh api repos/<owner>/<repo>/pulls`, a `pull_request.py create` call to the pull request publisher, and an MCP pull request creation. The installer also registers it on Codex `PostToolUse` through `ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES`, with `CODEX_SHELL_TOOL_MATCHER` (`Bash|PowerShell`) put in front of the matcher, because Codex has no shell dispatcher.
+- `blocking/verify_before_acting.py` runs inside that dispatcher for `Bash` and `PowerShell`.
 
 ## Proving it
 
@@ -50,7 +53,7 @@ Preconditions:
 
 ## Gotchas
 
-- The pre-call dispatcher stops after a denial. It continues after ask and allow decisions so a later hosted hook can deny.
-- The post-call dispatcher runs every hosted observer and passes only context. Its name avoids a substring collision in `bin/install.test.mjs`.
+- The pre-call dispatcher stops after a denial. It continues after ask and allow decisions so a later hosted hook can deny. A later gate's deny reason then waits for the next try; Claude Code 2.1.333 also shows only one reason when two separate hooks deny the same call.
+- The post-call dispatcher runs every hosted hook and passes context and block decisions. Its name avoids a substring collision in `bin/install.test.mjs`.
 - The post-call roster includes `PowerShell`; the reminder script checks both tool names even though its docstring describes Bash calls.
 - `bin/install.mjs` includes folded and retired shell hook paths for registration cleanup.

@@ -59,6 +59,7 @@ import {
     ALL_CODEX_NATIVE_STOP_HOOK_SCRIPT_NAMES,
     CODEX_TASK_STOP_SCRIPT,
     ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES,
+    CODEX_SHELL_TOOL_MATCHER,
 } from './install-constants.mjs';
 import {
     ALL_REPLACED_PLUGIN_SPECS,
@@ -2399,7 +2400,7 @@ function selectCodexNativeHooksConfig(hooksConfig) {
             PostToolUse: selectCodexNativeGroupsByScriptName(
                 hooksConfig.hooks?.PostToolUse,
                 ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES,
-            ),
+            ).map(group => ({ ...group, matcher: `${CODEX_SHELL_TOOL_MATCHER}|${group.matcher}` })),
             Stop: selectCodexNativeGroupsByScriptName(
                 hooksConfig.hooks?.Stop,
                 ALL_CODEX_NATIVE_STOP_HOOK_SCRIPT_NAMES,
