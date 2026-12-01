@@ -1011,6 +1011,22 @@ def test_should_count_no_bot_reviews_without_a_setting_for_this_repository(
     assert _filed_pass(receipt_folder) == 1
 
 
+def test_should_count_bot_reviews_for_a_repository_whose_name_starts_with_a_dot(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS", f"acme/.github={REVIEW_BOT}")
+    commits_path = "repos/acme/.github/pulls/12/commits?per_page=100&page=1"
+    reviews_path = "repos/acme/.github/pulls/12/reviews?per_page=100&page=1"
+    gh_issues[commits_path] = [{"sha": each_sha} for each_sha in [*EARLIER_COMMITS, HEAD]]
+    gh_issues[reviews_path] = [_bot_review(each_sha) for each_sha in EARLIER_COMMITS]
+    _serve_issues(gh_issues)
+
+    merge_review_receipt.main(["acme/.github", "12", HEAD, "2"], StringIO())
+
+    stored = json.loads((receipt_folder / "acme__.github__12.json").read_text(encoding="utf-8"))
+    assert stored["pass"] == 4
+
+
 def test_should_read_no_reviews_when_the_reviewer_setting_is_unset(
     receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:

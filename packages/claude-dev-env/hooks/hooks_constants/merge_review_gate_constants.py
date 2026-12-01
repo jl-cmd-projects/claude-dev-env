@@ -371,7 +371,7 @@ REVIEW_RUNS_PAGE_LIMIT = 10
 REVIEW_RUNS_KEY = "workflow_runs"
 REVIEWER_LOGINS_ENVIRONMENT_VARIABLE = "CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS"
 REVIEWER_LOGINS_ENTRY_PATTERN = re.compile(
-    r"(?P<repository>[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*)=(?P<logins>[^\s=]+)"
+    r"(?P<repository>[\w.-]+/[\w.-]+)=(?P<logins>[^\s=]+)"
 )
 REVIEWER_LOGIN_SEPARATOR = ","
 PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE = (
