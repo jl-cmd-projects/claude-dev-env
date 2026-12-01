@@ -281,6 +281,91 @@ test('runWithInstallTransaction restores prior state on injected fault', () => {
     rmSync(box.root, { recursive: true, force: true });
 });
 
+test('runWithInstallTransaction keeps core.hooksPath unset on restore once the mutation released it', () => {
+    const box = sandbox();
+    const gitConfigPath = join(box.root, '.gitconfig');
+    writeFileSync(gitConfigPath, '');
+    const env = {
+        ...process.env,
+        HOME: box.root,
+        USERPROFILE: box.root,
+        GIT_CONFIG_GLOBAL: gitConfigPath,
+    };
+    const io = { env, execFileSync };
+    const priorHooksDirectory = join(box.managedRoot, 'hooks', 'git-hooks');
+    mkdirSync(priorHooksDirectory, { recursive: true });
+    writeGlobalCoreHooksPath(priorHooksDirectory, io);
+    writeFileWithParents(box.settingsPath, '{"ok":true}\n');
+
+    const snapshot = capturePriorInstallSnapshot({
+        managedRoot: box.managedRoot,
+        manifestFilePath: box.manifestFilePath,
+        settingsPath: box.settingsPath,
+        priorManifestFiles: [],
+        journalParentDirectory: box.journalParent,
+        io,
+    });
+
+    assert.throws(
+        () => runWithInstallTransaction({
+            snapshot,
+            faultPhase: FAULT_PHASES.AFTER_GIT_CONFIG,
+            io,
+            runMutations: ({ throwIfFault, releaseGlobalHooksPath }) => {
+                writeGlobalCoreHooksPath(null, io);
+                releaseGlobalHooksPath();
+                throwIfFault(FAULT_PHASES.AFTER_GIT_CONFIG);
+            },
+        }),
+        (error) => error instanceof InstallTransactionFaultError,
+    );
+
+    assert.equal(readGlobalCoreHooksPath(io), null);
+    rmSync(box.root, { recursive: true, force: true });
+});
+
+test('runWithInstallTransaction restores core.hooksPath when the mutation never released it', () => {
+    const box = sandbox();
+    const gitConfigPath = join(box.root, '.gitconfig');
+    writeFileSync(gitConfigPath, '');
+    const env = {
+        ...process.env,
+        HOME: box.root,
+        USERPROFILE: box.root,
+        GIT_CONFIG_GLOBAL: gitConfigPath,
+    };
+    const io = { env, execFileSync };
+    const priorHooksDirectory = join(box.managedRoot, 'hooks', 'git-hooks');
+    mkdirSync(priorHooksDirectory, { recursive: true });
+    writeGlobalCoreHooksPath(priorHooksDirectory, io);
+    writeFileWithParents(box.settingsPath, '{"ok":true}\n');
+
+    const snapshot = capturePriorInstallSnapshot({
+        managedRoot: box.managedRoot,
+        manifestFilePath: box.manifestFilePath,
+        settingsPath: box.settingsPath,
+        priorManifestFiles: [],
+        journalParentDirectory: box.journalParent,
+        io,
+    });
+
+    assert.throws(
+        () => runWithInstallTransaction({
+            snapshot,
+            faultPhase: FAULT_PHASES.AFTER_GIT_CONFIG,
+            io,
+            runMutations: ({ throwIfFault }) => {
+                writeGlobalCoreHooksPath(null, io);
+                throwIfFault(FAULT_PHASES.AFTER_GIT_CONFIG);
+            },
+        }),
+        (error) => error instanceof InstallTransactionFaultError,
+    );
+
+    assert.equal(readGlobalCoreHooksPath(io), priorHooksDirectory);
+    rmSync(box.root, { recursive: true, force: true });
+});
+
 test('runWithInstallTransaction commits and discards journal on success', () => {
     const box = sandbox();
     const gitConfigPath = join(box.root, '.gitconfig');
