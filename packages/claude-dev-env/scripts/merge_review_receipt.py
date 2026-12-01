@@ -344,11 +344,9 @@ def _status_read_shas(
     owner: str, repo: str, number: int, head: str, all_earlier_shas: list[str], deadline: float
 ) -> list[str]:
     all_newest_first_shas = list(reversed(all_earlier_shas[-EARLIER_COMMIT_READ_LIMIT:]))
-    all_newest_first_shas += [
-        each_sha
-        for each_sha in _reviewed_heads_by_run_title(owner, repo, number, head, deadline)
-        if not any(same_commit(each_sha, each_listed) for each_listed in all_newest_first_shas)
-    ]
+    all_newest_first_shas += _unlisted_heads(
+        _reviewed_heads_by_run_title(owner, repo, number, head, deadline), all_newest_first_shas
+    )
     return all_newest_first_shas[:EARLIER_COMMIT_READ_LIMIT]
 
 
@@ -371,8 +369,9 @@ def _bot_reviewed_earlier_heads(
     counts when the pull request lists it before the head, or when the
     pull request does not list it, as after a rebase, and its first bot
     review came before the head's first bot review. A commit listed after the
-    head never counts. With no setting for this repository, no review is
-    read, and an unreadable page of reviews counts nothing::
+    head never counts, and while the head has no bot review, no dropped
+    commit counts. With no setting for this repository, no review is read,
+    and an unreadable page of reviews counts nothing::
 
         acme/tools=bot[bot], bot reviews c1, c2, head (c1, c2 listed) -> [c1, c2]
         bot reviews c1 by two logins                                  -> [c1]
@@ -407,10 +406,14 @@ def _bot_reviewed_earlier_heads(
         for each_sha in all_ordered
         if any(same_commit(each_sha, each_earlier) for each_earlier in all_earlier_shas)
     ]
-    all_dropped = _dropped_heads_reviewed_before(
-        owner, repo, number, head, all_first_review_times, all_listed_earlier, deadline
+    if len(all_listed_earlier) >= FULL_REVIEW_PASS_COUNT:
+        return all_listed_earlier
+    all_counted = set(all_listed_earlier) | set(
+        _dropped_heads_reviewed_before(
+            owner, repo, number, head, all_first_review_times, all_listed_earlier, deadline
+        )
     )
-    return [each_sha for each_sha in all_ordered if each_sha in all_listed_earlier + all_dropped]
+    return [each_sha for each_sha in all_ordered if each_sha in all_counted]
 
 
 def _first_review_times(all_reviews: list[tuple[str, str]]) -> dict[str, str]:
@@ -451,11 +454,7 @@ def _dropped_heads_reviewed_before(
     all_listed_shas = _all_listed_commits(owner, repo, number, deadline)
     if all_listed_shas is None:
         return []
-    return [
-        each_sha
-        for each_sha in all_candidates
-        if not any(same_commit(each_sha, each_listed) for each_listed in all_listed_shas)
-    ]
+    return _unlisted_heads(all_candidates, all_listed_shas)
 
 
 def _all_listed_commits(owner: str, repo: str, number: int, deadline: float) -> list[str] | None:
@@ -534,7 +533,7 @@ def _submitted_bot_review(review: object) -> tuple[str, str, str] | None:
     return sha, submitted_at, login.casefold()
 
 
-def _count_failed_reviews(all_reads: list[Future[bool]], already_counted: int = 0) -> int:
+def _count_failed_reviews(all_reads: list[Future[bool]], already_counted: int) -> int:
     failed_count = already_counted
     for each_read in as_completed(all_reads):
         failed_count += 1 if each_read.result() else 0
