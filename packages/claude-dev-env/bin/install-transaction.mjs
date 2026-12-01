@@ -360,7 +360,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         } catch {}
     }
 
-    writeGlobalCoreHooksPath(snapshot.priorHooksPath, io);
+    writeGlobalCoreHooksPath(options.isHooksPathReleased ? null : snapshot.priorHooksPath, io);
 }
 
 /**
@@ -399,6 +399,7 @@ export function discardInstallTransactionJournal(snapshot, io = {}) {
  *     throwIfFault: (phase: string) => void,
  *     recordWrittenPath: (absolutePath: string) => void,
  *     syncWrittenPaths: (allPaths: string[]) => void,
+ *     releaseGlobalHooksPath: () => void,
  *   }) => void,
  *   io?: object,
  * }} input
@@ -408,6 +409,7 @@ export function runWithInstallTransaction(input) {
     const io = input.io || {};
     /** @type {string[]} */
     const allWrittenPaths = [];
+    let isHooksPathReleased = false;
     const faultPhase = input.faultPhase === undefined
         ? resolveFaultPhaseFromEnvironment(process.env)
         : input.faultPhase;
@@ -428,11 +430,14 @@ export function runWithInstallTransaction(input) {
                     }
                 }
             },
+            releaseGlobalHooksPath: () => {
+                isHooksPathReleased = true;
+            },
         });
         discardInstallTransactionJournal(input.snapshot, io);
     } catch (mutationError) {
         try {
-            restorePriorInstallSnapshot(input.snapshot, { allWrittenPaths, io });
+            restorePriorInstallSnapshot(input.snapshot, { allWrittenPaths, io, isHooksPathReleased });
         } catch (restoreError) {
             const mutationMessage = mutationError instanceof Error
                 ? mutationError.message
