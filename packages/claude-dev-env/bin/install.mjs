@@ -1307,6 +1307,7 @@ export const FOLDED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/gh_pr_author_enforcer.py',
     'blocking/pr_description_writer_gate.py',
     'session/untracked_repo_detector.py',
+    'session/npx_pele_guidance.py',
 ]);
 
 /**

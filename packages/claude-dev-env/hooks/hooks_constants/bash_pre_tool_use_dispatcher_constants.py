@@ -100,15 +100,15 @@ ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
     ),
     BashHostedHookEntry(
-        script_relative_path="blocking/resolve_thread_reply_gate.py",
-        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
-    ),
-    BashHostedHookEntry(
         script_relative_path="blocking/pr_lifecycle_skill_gate.py",
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
     ),
     BashHostedHookEntry(
         script_relative_path="blocking/merge_review_gate.py",
+        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+    ),
+    BashHostedHookEntry(
+        script_relative_path="blocking/resolve_thread_reply_gate.py",
         applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
     ),
 )
