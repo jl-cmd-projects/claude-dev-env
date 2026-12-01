@@ -25,6 +25,7 @@ The SessionStart hook `hooks/session/working_style_prompt.py` points every sessi
 - Finish with the outcome in the first sentence.
 - Send the user only what they must act on or need to know.
 - When a background event, such as a task notification, an agent message, or a scheduled wake, starts a turn and nothing in it needs the user, end the turn with no text.
+- While work is in progress, a reply in a turn that a background event started is the `In progress:` footer alone, or no text when the footer has not changed. Keep findings for the milestone report. Write more only when the user must act (a question card, or a `Needs you:` list) or at a milestone (a task marked completed or deleted because its deliverable shipped, or a first line that starts with `Milestone:`). The closing round gate holds such a reply with more than 25 words before the footer.
 - A report that a fix is done carries three lines: the fix acknowledged, what changed, and the proof that it works. Put the rest of the detail in the pull request or a linked file.
 
 ## Scope

@@ -4,7 +4,8 @@ Groups: the payload and transcript fields that mark a stop the gate leaves
 alone, the transcript text each cheap scan looks for, the time and size
 budget, the wording that marks an open item, the masking of indented code,
 the old declaration line, the In progress footer and the words its coverage
-check skips, the hold cap, the six hold reasons, and the keyword
+check skips, the hold cap, the seven hold reasons, the quiet hand-back
+turn's word limit and milestone signals, and the keyword
 and flag file that turn the gate off for one session.
 """
 
@@ -15,6 +16,7 @@ import re
 
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALL_QUESTION_TOOL_NAMES,
+    COMPLETED_STATUS,
     TOOL_RESULT_BLOCK_TYPE,
 )
 
@@ -259,6 +261,10 @@ FOOTER_GAP_REASON_LEAD = (
 CARRIED_TASKS_REASON_LEAD = (
     "This session's task list dropped work that was still in progress, and the user's list does not show it."
 )
+QUIET_WAKE_REASON_LEAD = (
+    "This turn started from a background hand-back, and its reply says more than the In progress footer"
+    " while nothing in it needs the user."
+)
 ALL_REASON_LEADS = (
     CLOSING_ROUND_REASON_LEAD,
     IN_PROGRESS_TASKS_REASON_LEAD,
@@ -266,6 +272,7 @@ ALL_REASON_LEADS = (
     FOOTER_CHANGED_REASON_LEAD,
     FOOTER_GAP_REASON_LEAD,
     CARRIED_TASKS_REASON_LEAD,
+    QUIET_WAKE_REASON_LEAD,
 )
 CARRIED_TASKS_LABEL = "Dropped from the list while in progress:"
 CARRIED_TASKS_REASON_LINE_TEMPLATE = "- {subject}"
@@ -365,3 +372,19 @@ BYPASS_FLAG_CREATE_MODE = "x"
 ADDITIONAL_CONTEXT_KEY = "additionalContext"
 GATE_TURNED_OFF_CONTEXT = "Question-card stop gate is now OFF"
 GATE_TURNED_ON_CONTEXT = "Question-card stop gate is now ON"
+
+QUIET_WAKE_WORD_LIMIT = 25
+QUIET_WAKE_WORD_PATTERN = re.compile(r"\S+")
+MILESTONE_LINE_PATTERN = re.compile(r"\A\s*(?:\*\*|__)?Milestone:")
+DELETED_STATUS = "deleted"
+ALL_MILESTONE_TASK_STATUSES = frozenset({COMPLETED_STATUS, DELETED_STATUS})
+QUIET_WAKE_COUNT_TEMPLATE = "The text before the footer has {word_count} words, and the limit is {word_limit}."
+QUIET_WAKE_INSTRUCTION = (
+    "Keep the findings for the milestone report. End this turn with the In progress footer alone."
+    " A reply in a turn that a background hand-back started, while work is in progress, is the"
+    " footer alone, or no text when the footer has not changed. A longer reply passes when the"
+    " turn sends a question card, when the reply lists the items the user must act on under a"
+    " Needs you: heading, or at a milestone: the turn marks a task completed or deleted with"
+    " TaskUpdate because its deliverable shipped, or the reply starts with a line that begins"
+    " with Milestone:."
+)
