@@ -18,10 +18,12 @@ next pass, and recording the same head again keeps its pass. The first record
 of a pull request with no receipt, and a record with ``--filed``, also read
 GitHub: the pass is never lower than one more than the earlier commits of the
 pull request whose Merge review status failed, run by the review workflow for
-this repository, pull request number and commit, so the count survives a new
-session::
+this repository, pull request number and commit, or that a review bot named
+for this repository in ``CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS`` reviewed, so
+the count survives a new session::
 
     no receipt, 3 earlier commits with a failing review status -> pass 4
+    no receipt, 3 earlier commits a named review bot reviewed  -> pass 4
     REVIEWED owner/name#12 def5678 2 findings (pass 4: file these findings ...)
 
 The loop runs
@@ -149,8 +151,19 @@ from hooks_constants.merge_review_gate_constants import (
     REVIEW_RUNS_PAGE_SIZE,
     REVIEW_RUNS_REPOSITORY_ENVIRONMENT_VARIABLE,
     REVIEW_RUNS_REPOSITORY_PATTERN,
+    PENDING_REVIEW_STATE,
     PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_CREATED_AT_KEY,
+    PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
+    PULL_REQUEST_REVIEWS_PAGE_LIMIT,
+    PULL_REQUEST_REVIEWS_PAGE_SIZE,
+    REVIEW_COMMIT_KEY,
+    REVIEW_STATE_KEY,
+    REVIEW_SUBMITTED_AT_KEY,
+    REVIEW_USER_KEY,
+    REVIEWER_LOGIN_SEPARATOR,
+    REVIEWER_LOGINS_ENTRY_PATTERN,
+    REVIEWER_LOGINS_ENVIRONMENT_VARIABLE,
     ISO_DATE_LENGTH,
     REVIEW_RUN_WORKFLOW_FILE,
     REVIEW_STATUS_APP_LOGIN,
@@ -217,12 +230,13 @@ def _next_pass_number(
     it, and a record that carries ``--filed``, also read GitHub, so a new
     session keeps the count: the pass is never lower than one more than the
     earlier commits of this pull request whose Merge review status GitHub
-    shows as failing::
+    shows as failing, or that a configured review bot reviewed::
 
         no receipt, no failing reviews                   -> 1
         previous receipt pass 3 at abc1234, head def5678 -> 4
         previous receipt pass 3 at abc1234, head abc1234 -> 3
         no receipt, 3 earlier failing reviews            -> 4
+        no receipt, 3 earlier heads a review bot reviewed -> 4
         --filed, previous receipt pass 1, 3 earlier ones -> 4
 
     A previous receipt that cannot be read counts as no receipt. A local pass
@@ -244,7 +258,7 @@ def _next_pass_number(
     is_fresh_session = previous_receipt is None
     if not (should_read_github or is_fresh_session) or local_pass_number > FULL_REVIEW_PASS_COUNT:
         return local_pass_number
-    reviewed_pass_number = _failed_review_head_count(owner, repo, number, head) + 1
+    reviewed_pass_number = _earlier_review_round_count(owner, repo, number, head) + 1
     return max(local_pass_number, reviewed_pass_number)
 
 
@@ -259,23 +273,32 @@ def _local_pass_number(all_previous_receipt_fields: dict[str, object] | None, he
     return previous_pass_number if is_same_pass else previous_pass_number + 1
 
 
-def _failed_review_head_count(owner: str, repo: str, number: int, head: str) -> int:
-    """Return how many earlier commits of the pull request had a failing review run.
+def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -> int:
+    """Return how many earlier commits of the pull request had a review round.
 
     Earlier commits are the ones the pull request lists before the head. The
     count is 0 when any page of the list cannot be read or the head is not in
-    it, so it only ever raises a pass. A commit counts when its newest
-    ``Merge review`` status is ``failure``, the review app posted it, and its
-    link is a GitHub Actions run of the review workflow that succeeded and is
-    titled for this repository, this pull request and that commit. The walk
-    starts at the newest earlier commit, reads at most a fixed number of them
-    in parallel within one deadline, and stops at the full pass count. Reads
-    still running at that point are stopped. Examples::
+    it, so it only ever raises a pass. A commit counts once, when either
+    source below shows a review round on it:
+
+    - A review bot the reviewer logins setting names for this repository
+      submitted a review on it. See ``_bot_reviewed_earlier_heads``.
+    - Its newest ``Merge review`` status is ``failure``, the review app
+      posted it, and its link is a GitHub Actions run of the review workflow
+      that succeeded and is titled for this repository, this pull request
+      and that commit.
+
+    The status walk starts at the newest earlier commit, reads at most a
+    fixed number of them in parallel within one deadline, and stops at the
+    full pass count. Reads still running at that point are stopped.
+    Examples::
 
         commits c1 (failing review run), c2 (none), head -> 1
         commits c1, head, c2 (failing review run)        -> 0
         commit c1 (failure by another app), head         -> 0
         commit c1 (run titled for another pull request)  -> 0
+        commits c1 (bot review), c2 (failing run), head  -> 2
+        commit c1 (bot review and failing run), head     -> 1
         commit list page 2 unreadable                    -> 0
         head missing from the commit list                -> 0
 
@@ -292,6 +315,11 @@ def _failed_review_head_count(owner: str, repo: str, number: int, head: str) -> 
     all_earlier_shas = _commits_before_head(owner, repo, number, head, deadline)
     if all_earlier_shas is None:
         return 0
+    all_bot_reviewed_shas = _bot_reviewed_earlier_heads(
+        owner, repo, number, head, all_earlier_shas, deadline
+    )
+    if len(all_bot_reviewed_shas) >= FULL_REVIEW_PASS_COUNT:
+        return FULL_REVIEW_PASS_COUNT
     all_newest_first_shas = list(reversed(all_earlier_shas[-EARLIER_COMMIT_READ_LIMIT:]))
     all_newest_first_shas += [
         each_sha
@@ -299,6 +327,11 @@ def _failed_review_head_count(owner: str, repo: str, number: int, head: str) -> 
         if not any(same_commit(each_sha, each_listed) for each_listed in all_newest_first_shas)
     ]
     del all_newest_first_shas[EARLIER_COMMIT_READ_LIMIT:]
+    all_status_shas = [
+        each_sha
+        for each_sha in all_newest_first_shas
+        if not any(same_commit(each_sha, each_reviewed) for each_reviewed in all_bot_reviewed_shas)
+    ]
     stop_reading = threading.Event()
     executor = ThreadPoolExecutor(max_workers=STATUS_READ_WORKER_COUNT)
     try:
@@ -306,16 +339,173 @@ def _failed_review_head_count(owner: str, repo: str, number: int, head: str) -> 
             executor.submit(
                 _is_failed_review_commit, owner, repo, number, each_sha, deadline, stop_reading
             )
-            for each_sha in all_newest_first_shas
+            for each_sha in all_status_shas
         ]
-        return _count_failed_reviews(all_reads)
+        return _count_failed_reviews(all_reads, len(all_bot_reviewed_shas))
     finally:
         stop_reading.set()
         executor.shutdown(wait=True, cancel_futures=True)
 
 
-def _count_failed_reviews(all_reads: list[Future[bool]]) -> int:
-    failed_count = 0
+def _bot_reviewed_earlier_heads(
+    owner: str,
+    repo: str,
+    number: int,
+    head: str,
+    all_earlier_shas: list[str],
+    deadline: float,
+) -> list[str]:
+    """Return the earlier heads a configured review bot submitted a review on.
+
+    ``CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS`` names the review bots of each
+    repository as space separated ``owner/name=login,login`` entries. Every
+    submitted review counts, whatever its state; a pending review does not.
+    Two bots that review the same head count it once. A reviewed commit
+    counts when the pull request lists it before the head, or when the
+    pull request no longer lists it, as after a rebase, and its first bot
+    review came before the head's first bot review. A commit listed after the
+    head never counts. With no setting for this repository, no review is
+    read, and an unreadable page of reviews counts nothing::
+
+        acme/tools=bot[bot], bot reviews c1, c2, head (c1, c2 listed) -> [c1, c2]
+        bot reviews c1 by two logins                                  -> [c1]
+        bot reviews dropped d1, then head, then dropped d2            -> [d1]
+        bot reviews later-listed l1, then head                        -> []
+        setting names only acme/other                                 -> []
+        reviews page 2 unreadable                                     -> []
+
+    Args:
+        owner: Repository owner.
+        repo: Repository name.
+        number: Pull request number.
+        head: The commit the pass reviewed, left out of the result.
+        all_earlier_shas: The commits the pull request lists before the head.
+        deadline: The monotonic time after which no read starts.
+
+    Returns:
+        Each counted head once, in the order of its first bot review.
+    """
+    all_reviewer_logins = _configured_reviewer_logins(f"{owner}/{repo}")
+    if not all_reviewer_logins:
+        return []
+    all_first_review_times: dict[str, str] = {}
+    for each_sha, each_submitted_at in _bot_reviews(
+        owner, repo, number, all_reviewer_logins, deadline
+    ):
+        key = each_sha.lower()
+        if key not in all_first_review_times or each_submitted_at < all_first_review_times[key]:
+            all_first_review_times[key] = each_submitted_at
+    head_review_time = next(
+        (
+            each_time
+            for each_sha, each_time in all_first_review_times.items()
+            if same_commit(each_sha, head)
+        ),
+        None,
+    )
+    all_ordered = sorted(all_first_review_times.items(), key=lambda each_item: each_item[1])
+    all_listed_earlier = [
+        each_sha
+        for each_sha, _ in all_ordered
+        if any(same_commit(each_sha, each_earlier) for each_earlier in all_earlier_shas)
+    ]
+    all_reviewed_before_head = [
+        each_sha
+        for each_sha, each_time in all_ordered
+        if head_review_time is not None
+        and each_time < head_review_time
+        and not same_commit(each_sha, head)
+        and each_sha not in all_listed_earlier
+    ]
+    if not all_reviewed_before_head:
+        return all_listed_earlier
+    all_listed_shas = _all_listed_commits(owner, repo, number, deadline)
+    if all_listed_shas is None:
+        return all_listed_earlier
+    all_dropped = [
+        each_sha
+        for each_sha in all_reviewed_before_head
+        if not any(same_commit(each_sha, each_listed) for each_listed in all_listed_shas)
+    ]
+    return [each_sha for each_sha, _ in all_ordered if each_sha in all_listed_earlier + all_dropped]
+
+
+def _all_listed_commits(owner: str, repo: str, number: int, deadline: float) -> list[str] | None:
+    all_listed_shas: list[str] = []
+    for each_page in range(1, PULL_REQUEST_COMMITS_PAGE_LIMIT + 1):
+        all_page_commits = _github_answer(
+            PULL_REQUEST_COMMITS_API_PATH_TEMPLATE.format(
+                owner=owner, repo=repo, number=number, page=each_page
+            ),
+            deadline,
+        )
+        if not isinstance(all_page_commits, list):
+            return None
+        all_listed_shas.extend(_commit_shas_in(all_page_commits))
+        if len(all_page_commits) < PULL_REQUEST_COMMITS_PAGE_SIZE:
+            return all_listed_shas
+    return None
+
+
+def _configured_reviewer_logins(repository: str) -> frozenset[str]:
+    setting = os.environ.get(REVIEWER_LOGINS_ENVIRONMENT_VARIABLE, "")
+    all_logins: set[str] = set()
+    for each_entry in setting.split():
+        entry_match = REVIEWER_LOGINS_ENTRY_PATTERN.fullmatch(each_entry)
+        if entry_match is None or entry_match["repository"].casefold() != repository.casefold():
+            continue
+        all_logins.update(
+            each_login.strip().casefold()
+            for each_login in entry_match["logins"].split(REVIEWER_LOGIN_SEPARATOR)
+            if each_login.strip()
+        )
+    return frozenset(all_logins)
+
+
+def _bot_reviews(
+    owner: str, repo: str, number: int, all_reviewer_logins: frozenset[str], deadline: float
+) -> list[tuple[str, str]]:
+    all_found: list[tuple[str, str]] = []
+    for each_page in range(1, PULL_REQUEST_REVIEWS_PAGE_LIMIT + 1):
+        all_page_reviews = _github_answer(
+            PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE.format(
+                owner=owner, repo=repo, number=number, page=each_page
+            ),
+            deadline,
+        )
+        if not isinstance(all_page_reviews, list):
+            return []
+        all_found += [
+            each_found
+            for each_found in map(_submitted_bot_review, all_page_reviews)
+            if each_found is not None and each_found[2] in all_reviewer_logins
+        ]
+        if len(all_page_reviews) < PULL_REQUEST_REVIEWS_PAGE_SIZE:
+            break
+    return [(each_sha, each_time) for each_sha, each_time, _ in all_found]
+
+
+def _submitted_bot_review(review: object) -> tuple[str, str, str] | None:
+    if not isinstance(review, dict):
+        return None
+    reviewer = review.get(REVIEW_USER_KEY)
+    login = reviewer.get(CREATOR_LOGIN_KEY) if isinstance(reviewer, dict) else None
+    sha = review.get(REVIEW_COMMIT_KEY)
+    submitted_at = review.get(REVIEW_SUBMITTED_AT_KEY)
+    if (
+        not isinstance(login, str)
+        or not isinstance(sha, str)
+        or not sha
+        or not isinstance(submitted_at, str)
+        or not submitted_at
+        or review.get(REVIEW_STATE_KEY) == PENDING_REVIEW_STATE
+    ):
+        return None
+    return sha, submitted_at, login.casefold()
+
+
+def _count_failed_reviews(all_reads: list[Future[bool]], already_counted: int = 0) -> int:
+    failed_count = already_counted
     for each_read in as_completed(all_reads):
         failed_count += 1 if each_read.result() else 0
         if failed_count >= FULL_REVIEW_PASS_COUNT:

@@ -57,6 +57,7 @@ def gh_issues(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, obje
     monkeypatch.setenv("PATH", str(executable_folder) + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.setenv("GH_ISSUE_STUB", str(tmp_path / "gh_issues.json"))
     monkeypatch.delenv("CLAUDE_MERGE_REVIEW_RUNS_REPOSITORY", raising=False)
+    monkeypatch.delenv("CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS", raising=False)
     all_responses: dict[str, object] = {ISSUE_API_PATH: {"html_url": ISSUE_LINK, "number": 40}}
     _serve_issues(all_responses)
     if sys.platform == "win32":
@@ -892,6 +893,223 @@ def test_should_ignore_a_malformed_runs_repository_setting(
     merge_review_receipt.record_review("acme/tools", 12, HEAD, 2)
 
     assert _stored_receipt(receipt_folder)["pass"] == 1
+
+
+REVIEWS_API_PATH = "repos/acme/tools/pulls/12/reviews?per_page=100&page=1"
+SECOND_REVIEWS_API_PATH = "repos/acme/tools/pulls/12/reviews?per_page=100&page=2"
+REVIEW_BOT = "review-bot[bot]"
+SECOND_REVIEW_BOT = "second-bot[bot]"
+REVIEWER_LOGINS_SETTING = f"acme/tools={REVIEW_BOT},{SECOND_REVIEW_BOT} acme/other=other-bot[bot]"
+
+
+def _bot_review(
+    sha: str,
+    login: str = REVIEW_BOT,
+    submitted_at: str | None = "2026-11-01T10:00:00Z",
+    state: str = "COMMENTED",
+) -> dict[str, object]:
+    return {
+        "user": {"login": login, "type": "Bot"},
+        "state": state,
+        "commit_id": sha,
+        "submitted_at": submitted_at,
+    }
+
+
+def _serve_bot_reviews(
+    gh_issues: dict[str, object],
+    all_reviews: list[object],
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str = REVIEWER_LOGINS_SETTING,
+) -> None:
+    monkeypatch.setenv("CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS", setting)
+    gh_issues[COMMITS_API_PATH] = [{"sha": each_sha} for each_sha in [*EARLIER_COMMITS, HEAD]]
+    gh_issues[REVIEWS_API_PATH] = all_reviews
+    _serve_issues(gh_issues)
+
+
+def test_should_count_earlier_heads_a_configured_review_bot_reviewed(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues, [_bot_review(each_sha) for each_sha in [*EARLIER_COMMITS, HEAD]], monkeypatch
+    )
+    verdict_stream = StringIO()
+
+    exit_code = merge_review_receipt.main(
+        ["acme/tools", "12", HEAD, "2", "--filed", ISSUE_LINK], verdict_stream
+    )
+
+    assert exit_code == 0
+    assert verdict_stream.getvalue().startswith("FILED acme/tools#12")
+    assert _stored_receipt(receipt_folder)["pass"] == 4
+
+
+def test_should_count_a_head_two_review_bots_reviewed_once(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues,
+        [
+            _bot_review(EARLIER_COMMITS[0]),
+            _bot_review(EARLIER_COMMITS[0], SECOND_REVIEW_BOT.upper()),
+            _bot_review(EARLIER_COMMITS[1], SECOND_REVIEW_BOT),
+        ],
+        monkeypatch,
+    )
+
+    assert _filed_pass(receipt_folder) == 3
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        _bot_review(EARLIER_COMMITS[0], "someone-else[bot]"),
+        _bot_review(EARLIER_COMMITS[0], "other-bot[bot]"),
+        _bot_review(EARLIER_COMMITS[0], submitted_at=None, state="PENDING"),
+        _bot_review(EARLIER_COMMITS[0], state="PENDING"),
+        {"user": None, "commit_id": EARLIER_COMMITS[0], "submitted_at": "2026-11-01T10:00:00Z"},
+        "not a review",
+    ],
+)
+def test_should_leave_reviews_that_are_not_a_configured_bot_round_out_of_the_pass_count(
+    review: object,
+    receipt_folder: Path,
+    gh_issues: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve_bot_reviews(gh_issues, [review], monkeypatch)
+
+    assert _filed_pass(receipt_folder) == 1
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "acme/other=review-bot[bot]",
+        "acme/tools=",
+        "review-bot[bot]",
+        "acme/tools/x=review-bot[bot]",
+    ],
+)
+def test_should_count_no_bot_reviews_without_a_setting_for_this_repository(
+    setting: str,
+    receipt_folder: Path,
+    gh_issues: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve_bot_reviews(
+        gh_issues, [_bot_review(each_sha) for each_sha in EARLIER_COMMITS], monkeypatch, setting
+    )
+
+    assert _filed_pass(receipt_folder) == 1
+
+
+def test_should_read_no_reviews_when_the_reviewer_setting_is_unset(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_review_statuses(gh_issues)
+    all_read_paths: list[str] = []
+
+    def _recording_answer(
+        api_path: str, deadline: float | None = None, stop_reading: threading.Event | None = None
+    ) -> object:
+        all_read_paths.append(api_path)
+        return _answer_from_stub_map(api_path, deadline, stop_reading)
+
+    monkeypatch.setattr(merge_review_receipt, "_github_answer", _recording_answer)
+
+    assert _filed_pass(receipt_folder) == 4
+    assert not any("/pulls/12/reviews" in each_path for each_path in all_read_paths)
+
+
+def test_should_leave_bot_reviews_of_the_recorded_head_and_later_commits_out_of_the_pass_count(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues, [_bot_review(each_sha) for each_sha in [*EARLIER_COMMITS, HEAD]], monkeypatch
+    )
+
+    assert _filed_pass(receipt_folder, EARLIER_COMMITS[1]) == 2
+
+
+def test_should_read_the_next_page_of_reviews(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues, [_bot_review(EARLIER_COMMITS[0], "someone-else[bot]")] * 100, monkeypatch
+    )
+    gh_issues[SECOND_REVIEWS_API_PATH] = [_bot_review(EARLIER_COMMITS[1])]
+    _serve_issues(gh_issues)
+
+    assert _filed_pass(receipt_folder) == 2
+
+
+def test_should_count_no_bot_reviews_when_a_later_page_of_reviews_cannot_be_read(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(gh_issues, [_bot_review(EARLIER_COMMITS[0])] * 100, monkeypatch)
+
+    assert _filed_pass(receipt_folder) == 1
+
+
+def test_should_count_a_bot_reviewed_head_a_rebase_dropped_only_before_the_recorded_heads_review(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues,
+        [
+            _bot_review("a" * 40, submitted_at="2026-11-01T09:00:00Z"),
+            _bot_review(HEAD, submitted_at="2026-11-01T10:00:00Z"),
+            _bot_review("b" * 40, submitted_at="2026-11-01T11:00:00Z"),
+        ],
+        monkeypatch,
+    )
+
+    assert _filed_pass(receipt_folder) == 2
+
+
+def test_should_leave_a_later_listed_commit_out_when_its_bot_review_came_before_the_heads(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues,
+        [
+            _bot_review(EARLIER_COMMITS[0], submitted_at="2026-11-01T08:00:00Z"),
+            _bot_review(EARLIER_COMMITS[2], submitted_at="2026-11-01T09:00:00Z"),
+            _bot_review(EARLIER_COMMITS[1], submitted_at="2026-11-01T10:00:00Z"),
+        ],
+        monkeypatch,
+    )
+
+    assert _filed_pass(receipt_folder, EARLIER_COMMITS[1]) == 2
+
+
+def test_should_count_each_earlier_head_once_across_bot_reviews_and_failing_review_statuses(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other_bot = {"login": "other-app[bot]", "type": "Bot"}
+    _serve_review_statuses(gh_issues, [REVIEW_APP, other_bot, other_bot])
+    monkeypatch.setenv("CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS", REVIEWER_LOGINS_SETTING)
+    gh_issues[REVIEWS_API_PATH] = [
+        _bot_review(EARLIER_COMMITS[0]),
+        _bot_review(EARLIER_COMMITS[1]),
+    ]
+    _serve_issues(gh_issues)
+
+    assert _filed_pass(receipt_folder) == 3
+
+
+def test_should_count_no_bot_reviews_when_the_commit_list_cannot_be_read(
+    receipt_folder: Path, gh_issues: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_bot_reviews(
+        gh_issues, [_bot_review(each_sha) for each_sha in EARLIER_COMMITS], monkeypatch
+    )
+    del gh_issues[COMMITS_API_PATH]
+    _serve_issues(gh_issues)
+
+    assert _filed_pass(receipt_folder) == 1
 
 
 def test_should_read_only_the_newest_earlier_commits(
