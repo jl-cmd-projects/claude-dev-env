@@ -993,6 +993,7 @@ def test_should_leave_reviews_that_are_not_a_configured_bot_round_out_of_the_pas
     "setting",
     [
         "acme/other=review-bot[bot]",
+        "acme/.tools=review-bot[bot]",
         "acme/tools=",
         "review-bot[bot]",
         "acme/tools/x=review-bot[bot]",
