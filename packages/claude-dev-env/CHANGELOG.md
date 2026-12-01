@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.12](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.11...claude-dev-env-v8.142.12) (2026-12-01)
+
+
+### Bug Fixes
+
+* **merge-review:** accept a reviewer logins entry for a dotted repository name ([#2560](https://github.com/jl-cmd-projects/claude-dev-env/issues/2560)) ([d063862](https://github.com/jl-cmd-projects/claude-dev-env/commit/d06386266f8df1f74031d43d973dcd3da2d8d08f))
+
 ## [8.142.11](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.10...claude-dev-env-v8.142.11) (2026-12-01)
 
 
