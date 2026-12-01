@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""PostToolUse context reminder: a working note written before a tool call.
+
+This hook never blocks. It finds the assistant message that made the call, by
+the call's ``tool_use_id``, and reads the chat text that message wrote before
+its first tool call::
+
+    "Red as expected. Now the fix:"   + Edit            -> reminder
+    "Milestone: the clone is ready."  + Bash            -> passes
+    "Blocked: the push needs a login" + Bash            -> passes
+    (no text)                         + Bash            -> passes
+    any text                          + AskUserQuestion -> passes, the text is the brief
+
+The text is already on the user's screen, so the reminder only teaches the
+rest of the session. It quotes the note and names the labels chat between tool
+calls may open with, which the session prompt in
+``.agents/agents/dev-env-session.md`` sets out under ``# Chat``.
+
+Quiet branches: a subagent's call (the payload carries ``agent_id``), a call
+that is not the first tool call of its message, a tool that shows the text as
+its brief, a missing or unreadable transcript, and a call whose record the
+transcript does not hold within TRANSCRIPT_POLL_LIMIT_SECONDS each emit
+nothing. So does every call while the step-notes flag file exists, because
+``blocking/step_note_gate.py`` then asks for a status line before each call.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+hooks_root_directory = str(Path(__file__).resolve().parent.parent)
+if hooks_root_directory not in sys.path:
+    sys.path.insert(0, hooks_root_directory)
+
+from hooks_constants.chat_note_reminder_constants import (
+    ALL_ALLOWED_LABELS,
+    ALL_BRIEF_TOOL_NAMES,
+    ALL_BRIEF_TOOL_PREFIXES,
+    ALLOW_EXIT_CODE,
+    ALLOWED_LABEL_PATTERN,
+    BLOCK_ID_KEY,
+    BLOCK_TYPE_KEY,
+    CONTENT_KEY,
+    LABEL_FORMAT,
+    LABEL_LIST_LAST_SEPARATOR,
+    LABEL_LIST_SEPARATOR,
+    MAXIMUM_QUOTE_LENGTH,
+    MESSAGE_ID_KEY,
+    MESSAGE_KEY,
+    NOTE_JOINER,
+    REMINDER_TEMPLATE,
+    SUBAGENT_ID_KEY,
+    TEXT_BLOCK_TYPE,
+    TEXT_KEY,
+    TOOL_NAME_KEY,
+    TOOL_USE_BLOCK_TYPE,
+    TOOL_USE_ID_KEY,
+    TRANSCRIPT_DECODE_ERRORS,
+    TRANSCRIPT_ENCODING,
+    TRANSCRIPT_PATH_KEY,
+    TRANSCRIPT_POLL_INTERVAL_SECONDS,
+    TRANSCRIPT_POLL_LIMIT_SECONDS,
+    TRIM_MARKER,
+    WORD_SEPARATOR,
+)
+from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
+from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+from hooks_constants.step_note_gate_constants import STEP_NOTES_ON_FLAG_PATH
+
+
+def _message_of(transcript_line: str) -> dict[str, object]:
+    try:
+        parsed_line = json.loads(transcript_line)
+    except json.JSONDecodeError:
+        return {}
+    message = parsed_line.get(MESSAGE_KEY) if isinstance(parsed_line, dict) else None
+    return message if isinstance(message, dict) else {}
+
+
+def _content_blocks(all_message_fields: dict[str, object]) -> list[dict[str, object]]:
+    all_content = all_message_fields.get(CONTENT_KEY)
+    if not isinstance(all_content, list):
+        return []
+    return [each_block for each_block in all_content if isinstance(each_block, dict)]
+
+
+def _call_position(all_blocks: list[dict[str, object]], tool_use_id: str) -> int | None:
+    for each_position, each_block in enumerate(all_blocks):
+        if (
+            each_block.get(BLOCK_TYPE_KEY) == TOOL_USE_BLOCK_TYPE
+            and each_block.get(BLOCK_ID_KEY) == tool_use_id
+        ):
+            return each_position
+    return None
+
+
+def _blocks_of_message(all_transcript_lines: list[str], message_id: object) -> list[dict[str, object]]:
+    if not isinstance(message_id, str) or not message_id:
+        return []
+    all_blocks: list[dict[str, object]] = []
+    for each_line in all_transcript_lines:
+        if message_id not in each_line:
+            continue
+        all_message_fields = _message_of(each_line)
+        if all_message_fields.get(MESSAGE_ID_KEY) == message_id:
+            all_blocks.extend(_content_blocks(all_message_fields))
+    return all_blocks
+
+
+def _blocks_before_call(
+    all_transcript_lines: list[str], tool_use_id: str
+) -> list[dict[str, object]] | None:
+    for each_index in range(len(all_transcript_lines) - 1, -1, -1):
+        if tool_use_id not in all_transcript_lines[each_index]:
+            continue
+        all_message_fields = _message_of(all_transcript_lines[each_index])
+        all_blocks = _content_blocks(all_message_fields)
+        call_position = _call_position(all_blocks, tool_use_id)
+        if call_position is None:
+            continue
+        all_earlier_blocks = _blocks_of_message(
+            all_transcript_lines[:each_index], all_message_fields.get(MESSAGE_ID_KEY)
+        )
+        return all_earlier_blocks + all_blocks[:call_position]
+    return None
+
+
+def note_before_call(all_transcript_lines: list[str], tool_use_id: str) -> str | None:
+    """Return the chat text the calling message wrote before its first tool call.
+
+    Returns None when the transcript does not hold the call. Returns an empty
+    string when an earlier tool call of the same message already stands
+    before this one, or when the message wrote no text. Only lines holding the
+    id substring are parsed, so a long transcript stays inside the hook
+    timeout.
+    """
+    all_earlier_blocks = _blocks_before_call(all_transcript_lines, tool_use_id)
+    if all_earlier_blocks is None:
+        return None
+    if any(
+        each_block.get(BLOCK_TYPE_KEY) == TOOL_USE_BLOCK_TYPE for each_block in all_earlier_blocks
+    ):
+        return ""
+    all_texts = [
+        each_block.get(TEXT_KEY)
+        for each_block in all_earlier_blocks
+        if each_block.get(BLOCK_TYPE_KEY) == TEXT_BLOCK_TYPE
+    ]
+    return NOTE_JOINER.join(
+        each_text.strip()
+        for each_text in all_texts
+        if isinstance(each_text, str) and each_text.strip()
+    )
+
+
+def _transcript_lines(transcript_path_value: object) -> list[str] | None:
+    if not isinstance(transcript_path_value, str) or not transcript_path_value:
+        return None
+    try:
+        transcript_text = Path(transcript_path_value).read_text(
+            encoding=TRANSCRIPT_ENCODING, errors=TRANSCRIPT_DECODE_ERRORS
+        )
+    except (OSError, ValueError):
+        return None
+    return transcript_text.splitlines()
+
+
+def _call_note(all_hook_fields: dict[str, object]) -> str:
+    """Return the note before the call, polling to a deadline while its record is unwritten.
+
+    PostToolUse can start before the harness appends the tool-use record, so a
+    missing record is read again until TRANSCRIPT_POLL_LIMIT_SECONDS passes.
+    """
+    tool_use_id = all_hook_fields.get(TOOL_USE_ID_KEY)
+    if not isinstance(tool_use_id, str) or not tool_use_id:
+        return ""
+    deadline = time.monotonic() + TRANSCRIPT_POLL_LIMIT_SECONDS
+    while True:
+        all_transcript_lines = _transcript_lines(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
+        if all_transcript_lines is None:
+            return ""
+        note = note_before_call(all_transcript_lines, tool_use_id)
+        if note is not None or time.monotonic() >= deadline:
+            return note or ""
+        time.sleep(TRANSCRIPT_POLL_INTERVAL_SECONDS)
+
+
+def shows_text_as_brief(tool_name: str) -> bool:
+    """Return True for a tool whose card the text before it introduces."""
+    return tool_name in ALL_BRIEF_TOOL_NAMES or tool_name.startswith(ALL_BRIEF_TOOL_PREFIXES)
+
+
+def reminder_for(note: str) -> str:
+    """Return the reminder that quotes the note and lists the allowed labels."""
+    single_line_note = WORD_SEPARATOR.join(note.split())
+    quote = (
+        single_line_note
+        if len(single_line_note) <= MAXIMUM_QUOTE_LENGTH
+        else single_line_note[:MAXIMUM_QUOTE_LENGTH].rstrip() + TRIM_MARKER
+    )
+    all_labels = [LABEL_FORMAT.format(label=each_label) for each_label in ALL_ALLOWED_LABELS]
+    label_list = (
+        LABEL_LIST_SEPARATOR.join(all_labels[:-1]) + LABEL_LIST_LAST_SEPARATOR + all_labels[-1]
+    )
+    return REMINDER_TEMPLATE.format(quote=quote, labels=label_list)
+
+
+def main() -> int:
+    hook_input = read_hook_input_dictionary_from_stdin()
+    if hook_input is None or hook_input.get(SUBAGENT_ID_KEY):
+        return ALLOW_EXIT_CODE
+    tool_name = hook_input.get(TOOL_NAME_KEY)
+    if not isinstance(tool_name, str) or shows_text_as_brief(tool_name):
+        return ALLOW_EXIT_CODE
+    if STEP_NOTES_ON_FLAG_PATH.exists():
+        return ALLOW_EXIT_CODE
+    note = _call_note(hook_input)
+    if not note or ALLOWED_LABEL_PATTERN.match(note):
+        return ALLOW_EXIT_CODE
+    write_post_tool_use_context_to_stdout(reminder_for(note))
+    return ALLOW_EXIT_CODE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

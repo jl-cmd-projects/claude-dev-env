@@ -21,7 +21,6 @@ The SessionStart hook `hooks/session/working_style_prompt.py` points every sessi
 
 ## Replies
 
-- On a typed request, state your next action in one sentence before the first tool call.
 - Finish with the outcome in the first sentence.
 - Send the user only what they must act on or need to know.
 - When a background event, such as a task notification, an agent message, or a scheduled wake, starts a turn and nothing in it needs the user, end the turn with no text.

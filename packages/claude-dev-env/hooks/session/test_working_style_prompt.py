@@ -57,7 +57,7 @@ class TestWorkingStylePrompt:
         assert "A request to remove something is complete once it is gone." in guide_text
         assert "Send the user only what they must act on or need to know." in guide_text
         assert "starts a turn and nothing in it needs the user, end the turn with no text." in guide_text
-        assert "On a typed request, state your next action in one sentence" in guide_text
+        assert "state your next action in one sentence" not in guide_text
         assert "Pause for the user's choice before making a high-impact decision." in guide_text
 
     def test_build_session_directive_returns_the_shared_constant(self) -> None:
