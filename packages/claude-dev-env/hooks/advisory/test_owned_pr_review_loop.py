@@ -396,7 +396,7 @@ def test_main_should_stay_quiet_for_a_failed_create() -> None:
     assert _run_hook(payload) == ""
 
 
-def test_hooks_json_should_route_shell_and_mcp_create_calls_to_the_hook() -> None:
+def test_hooks_json_should_route_codex_shell_and_mcp_create_calls_to_the_hook() -> None:
     hooks_config = json.loads(HOOKS_JSON_PATH.read_text(encoding="utf-8"))
     all_matchers = [
         each_group["matcher"]
@@ -408,8 +408,6 @@ def test_hooks_json_should_route_shell_and_mcp_create_calls_to_the_hook() -> Non
     ]
     assert len(all_matchers) == 1
     for each_tool_name in (
-        "Bash",
-        "PowerShell",
         "exec_command",
         "shell_command",
         "mcp__github__create_pull_request",

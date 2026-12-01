@@ -1258,12 +1258,13 @@ const OLD_FOLDED_HOOKS_SETTINGS = {
 
 
 test('FOLDED_HOOK_RELATIVE_PATHS contains folded hooks plus retired entries', () => {
-    assert.equal(FOLDED_HOOK_RELATIVE_PATHS.size, 21);
+    assert.equal(FOLDED_HOOK_RELATIVE_PATHS.size, 22);
     assert.ok(FOLDED_HOOK_RELATIVE_PATHS.has('blocking/write_existing_file_blocker.py'));
     assert.ok(FOLDED_HOOK_RELATIVE_PATHS.has('blocking/code_rules_enforcer.py'));
     assert.ok(FOLDED_HOOK_RELATIVE_PATHS.has('blocking/pytest_testpaths_orphan_blocker.py'));
     assert.ok(FOLDED_HOOK_RELATIVE_PATHS.has('blocking/md_to_html_blocker.py'));
     assert.ok(FOLDED_HOOK_RELATIVE_PATHS.has('session/untracked_repo_detector.py'));
+    assert.ok(FOLDED_HOOK_RELATIVE_PATHS.has('session/npx_pele_guidance.py'));
 });
 
 
@@ -1340,6 +1341,7 @@ test('FOLDED_HOOK_RELATIVE_PATHS lists every hook the PreToolUse dispatcher host
         'blocking/env_var_table_code_drift_blocker.py',
         'blocking/pytest_testpaths_orphan_blocker.py',
         'blocking/open_questions_in_plans_blocker.py',
+        'session/npx_pele_guidance.py',
     ];
     const retiredHooks = [
         'blocking/md_to_html_blocker.py',

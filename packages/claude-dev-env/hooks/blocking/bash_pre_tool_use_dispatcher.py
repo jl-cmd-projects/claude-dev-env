@@ -162,7 +162,8 @@ def aggregate_bash_hook_results(
 
     Crashed hooks fail open: they contribute no decision. When no hook decides,
     the result still keeps every systemMessage, such as the warning a gate
-    prints when its check raised. Reasons are collected
+    prints when its check raised, and every additionalContext note an advisory
+    hook printed. Reasons are collected
     from deny and ask outputs. When the winning decision is allow, the first
     non-empty updatedInput among allow results is carried through so rewriters
     keep their contract. systemMessage, additionalContext, and suppressOutput
@@ -197,13 +198,17 @@ def aggregate_bash_hook_results(
     all_system_messages = [
         each_parsed.system_message for each_parsed in all_parsed if each_parsed.system_message
     ]
-    if not winning_decision:
-        return BashDispatcherDecision(decision="", all_system_messages=all_system_messages)
     all_additional_context = [
         each_parsed.additional_context
         for each_parsed in all_parsed
         if each_parsed.additional_context
     ]
+    if not winning_decision:
+        return BashDispatcherDecision(
+            decision="",
+            all_system_messages=all_system_messages,
+            all_additional_context=all_additional_context,
+        )
     should_suppress_output = any(
         each_parsed.should_suppress_output for each_parsed in all_parsed
     )
@@ -223,14 +228,12 @@ def _emit_decision(decision: BashDispatcherDecision) -> None:
 
     A rewrite carries updatedInput with no permissionDecision, so the harness
     applies the rewritten command and then runs its normal permission prompt.
-    With no decision, the hooks' systemMessage lines go out alone, with no
-    permissionDecision. With no decision and no message, nothing is written.
+    With no decision, the hooks' systemMessage lines and additionalContext notes
+    go out with no permissionDecision. With no decision, no message, and no
+    note, nothing is written.
     """
     if not decision.decision:
-        if decision.all_system_messages:
-            message_payload = {_SYSTEM_MESSAGE_KEY: CONTEXT_JOIN_SEPARATOR.join(decision.all_system_messages)}
-            sys.stdout.write(json.dumps(message_payload) + "\n")
-            sys.stdout.flush()
+        _emit_undecided_output(decision)
         return
     hook_specific: dict[str, object] = {"hookEventName": HOOK_EVENT_NAME}
     is_rewrite = decision.decision == ALLOW_DECISION and decision.updated_input is not None
@@ -250,6 +253,24 @@ def _emit_decision(decision: BashDispatcherDecision) -> None:
     if decision.should_suppress_output:
         payload[_SUPPRESS_OUTPUT_KEY] = True
     sys.stdout.write(json.dumps(payload) + "\n")
+    sys.stdout.flush()
+
+
+def _emit_undecided_output(decision: BashDispatcherDecision) -> None:
+    """Write the systemMessage and additionalContext of a chain where no hook decided."""
+    undecided_payload: dict[str, object] = {}
+    if decision.all_additional_context:
+        undecided_payload[_HOOK_SPECIFIC_OUTPUT_KEY] = {
+            "hookEventName": HOOK_EVENT_NAME,
+            _ADDITIONAL_CONTEXT_KEY: CONTEXT_JOIN_SEPARATOR.join(decision.all_additional_context),
+        }
+    if decision.all_system_messages:
+        undecided_payload[_SYSTEM_MESSAGE_KEY] = CONTEXT_JOIN_SEPARATOR.join(
+            decision.all_system_messages
+        )
+    if not undecided_payload:
+        return
+    sys.stdout.write(json.dumps(undecided_payload) + "\n")
     sys.stdout.flush()
 
 

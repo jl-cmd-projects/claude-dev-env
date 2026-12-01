@@ -24,6 +24,7 @@ if advisory_directory not in sys.path:
     sys.path.insert(0, advisory_directory)
 
 import pieces_per_level_analysis
+from hooks_constants.hosted_hook_runner import run_hook_capturing_output
 from hooks_constants.pieces_per_level_note_constants import (
     DEADLINE_ENVIRONMENT_VARIABLE,
     MAXIMUM_COMMAND_CHARACTERS,
@@ -300,9 +301,7 @@ def test_the_script_has_no_path_that_names_a_refusal() -> None:
         assert "sys.exit(2" not in code_text
 
 
-def test_the_hook_is_registered_on_the_commit_and_pull_request_tools_as_a_pre_tool_use_note() -> (
-    None
-):
+def test_the_hook_is_registered_on_the_pull_request_tool_as_a_pre_tool_use_note() -> None:
     all_registrations = json.loads(HOOKS_JSON_PATH.read_text(encoding="utf-8"))
     all_matching_groups = [
         each_group
@@ -313,8 +312,20 @@ def test_the_hook_is_registered_on_the_commit_and_pull_request_tools_as_a_pre_to
     ]
     assert len(all_matching_groups) == 1
     each_group = all_matching_groups[0]
-    assert each_group["matcher"] == "Bash|PowerShell|mcp__.*__create_pull_request"
+    assert each_group["matcher"] == "mcp__.*__create_pull_request"
     assert [each_hook["type"] for each_hook in each_group["hooks"]] == ["command"]
+
+
+def test_the_shell_dispatcher_hosts_the_hook_and_carries_its_note(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(DEADLINE_ENVIRONMENT_VARIABLE, TEST_DEADLINE_SECONDS)
+    hook_run = run_hook_capturing_output(
+        str(SCRIPT_PATH), _shell_payload(f'git commit -m "{MIXED_SUBJECT}"')
+    )
+    assert not hook_run.did_crash
+    all_fields = json.loads(hook_run.captured_stdout)
+    assert '"always publish drawn icons"' in all_fields["hookSpecificOutput"]["additionalContext"]
 
 
 def test_title_pieces_come_first_and_the_body_topics_are_not_listed_twice() -> None:

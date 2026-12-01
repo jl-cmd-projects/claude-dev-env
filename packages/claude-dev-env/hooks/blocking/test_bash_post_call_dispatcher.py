@@ -16,6 +16,7 @@ import pytest
 
 from bash_post_call_dispatcher import (
     additional_context_from_hook_output,
+    block_reason_from_hook_output,
     dispatch,
     main,
     select_applicable_entries,
@@ -28,7 +29,10 @@ from hooks_constants.hosted_hook_runner import HostedHookRun
 
 _ALL_EXPECTED_ROSTER_PATHS = [
     "advisory/pr_done_reminder.py",
+    "advisory/owned_pr_review_loop.py",
+    "blocking/verify_before_acting.py",
 ]
+_BLOCK_REASON = "Bash ran after reasoning that hedged"
 
 
 def test_select_applicable_entries_returns_the_hosted_hooks_for_bash() -> None:
@@ -70,7 +74,7 @@ def test_dispatch_forwards_hosted_hook_additional_context_as_one_payload(
     def _fake_run_hook(script_path: str, payload_text: str) -> HostedHookRun:
         del payload_text
         return HostedHookRun(
-            captured_stdout=context_by_hook[Path(script_path).name], did_crash=False
+            captured_stdout=context_by_hook.get(Path(script_path).name, ""), did_crash=False
         )
 
     monkeypatch.setattr("bash_post_call_dispatcher.run_hook_capturing_output", _fake_run_hook)
@@ -82,6 +86,56 @@ def test_dispatch_forwards_hosted_hook_additional_context_as_one_payload(
         "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "PR #42"}
     }
     assert "decision" not in emitted
+
+
+def test_dispatch_forwards_a_hosted_hook_block_with_the_other_hooks_context(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_by_hook = {
+        "pr_done_reminder.py": json.dumps(
+            {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "PR #42"}}
+        ),
+        "verify_before_acting.py": json.dumps(
+            {
+                "decision": "block",
+                "reason": _BLOCK_REASON,
+                "hookSpecificOutput": {"hookEventName": "PostToolUse"},
+            }
+        ),
+    }
+
+    def _fake_run_hook(script_path: str, payload_text: str) -> HostedHookRun:
+        del payload_text
+        return HostedHookRun(
+            captured_stdout=output_by_hook.get(Path(script_path).name, ""), did_crash=False
+        )
+
+    monkeypatch.setattr("bash_post_call_dispatcher.run_hook_capturing_output", _fake_run_hook)
+
+    dispatch('{"tool_name": "Bash"}', BASH_TOOL_NAME)
+
+    assert json.loads(capsys.readouterr().out) == {
+        "decision": "block",
+        "reason": _BLOCK_REASON,
+        "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "PR #42"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("captured_stdout", "expected_reason"),
+    [
+        (json.dumps({"decision": "block", "reason": _BLOCK_REASON}), _BLOCK_REASON),
+        ('{"decision": "block"}', ""),
+        ('{"decision": "approve", "reason": "fine"}', None),
+        ("", None),
+        ("not json", None),
+        ("[]", None),
+    ],
+)
+def test_block_reason_from_hook_output_reads_only_a_block_decision(
+    captured_stdout: str, expected_reason: str | None
+) -> None:
+    assert block_reason_from_hook_output(captured_stdout) == expected_reason
 
 
 def test_dispatch_writes_nothing_when_no_hosted_hook_printed_context(

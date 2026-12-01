@@ -28,6 +28,8 @@ __all__ = [
 
 ALL_BASH_POST_TOOL_USE_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
     BashHostedHookEntry("advisory/pr_done_reminder.py", ALL_BASH_AND_POWERSHELL_TOOL_NAMES),
+    BashHostedHookEntry("advisory/owned_pr_review_loop.py", ALL_BASH_AND_POWERSHELL_TOOL_NAMES),
+    BashHostedHookEntry("blocking/verify_before_acting.py", ALL_BASH_AND_POWERSHELL_TOOL_NAMES),
 )
 
 EXIT_CODE_ERROR_PREFIX: str = "Error: Exit code "
