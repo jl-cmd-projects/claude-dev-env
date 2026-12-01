@@ -5,7 +5,7 @@ see the In progress footer and nothing more until a milestone::
 
     hand-back, 40 words of findings, footer, task #28 in_progress  -> hold
     hand-back, footer alone                                        -> allow
-    hand-back, 6 words, footer                                     -> allow, 25 words at most
+    hand-back, 6 words, footer                                     -> allow, at most 25 words pass
     typed prompt, 40 words of findings, footer                     -> allow, the user asked
     hand-back, TaskUpdate status completed, 40 words               -> allow, a milestone
     hand-back, "Milestone: the pull request is open." first line    -> allow, a milestone
@@ -52,7 +52,6 @@ from hooks_constants.closing_question_round_gate_constants import (
     QUIET_WAKE_INSTRUCTION,
     QUIET_WAKE_REASON_LEAD,
     QUIET_WAKE_WORD_LIMIT,
-    QUIET_WAKE_WORD_PATTERN,
     REASON_PART_SEPARATOR,
 )
 from hooks_constants.open_tasks_stop_gate_constants import (
@@ -123,7 +122,7 @@ def quiet_wake_reason(
         for each_call in all_turn_calls
     ):
         return None
-    word_count = len(QUIET_WAKE_WORD_PATTERN.findall(split_footer(closing_reply).body))
+    word_count = len(split_footer(closing_reply).body.split())
     if word_count <= QUIET_WAKE_WORD_LIMIT:
         return None
     return REASON_PART_SEPARATOR.join(
