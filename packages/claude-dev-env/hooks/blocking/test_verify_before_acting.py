@@ -526,12 +526,10 @@ def test_should_register_a_matcher_covering_every_mutating_tool_name() -> None:
     ]
     assert len(all_matchers) == 1
     matcher_pattern = re.compile(all_matchers[0])
-    all_expected_names = (
-        verify_before_acting.ALL_ALWAYS_MUTATING_TOOL_NAMES
-        | verify_before_acting.ALL_SHELL_TOOL_NAMES
-    )
     assert {
-        each_name for each_name in all_expected_names if not matcher_pattern.fullmatch(each_name)
+        each_name
+        for each_name in verify_before_acting.ALL_ALWAYS_MUTATING_TOOL_NAMES
+        if not matcher_pattern.fullmatch(each_name)
     } == set()
 
 

@@ -278,6 +278,11 @@ def test_should_drop_the_gates_the_shell_guards_mod_holds_while_it_is_on(
         "blocking/cloud_graphql_gate.py",
         "blocking/python_windows_invocation_gate.py",
         "blocking/transcript_root_search_gate.py",
+        "session/npx_pele_guidance.py",
+        "advisory/pieces_per_level_note.py",
+        "blocking/resolve_thread_reply_gate.py",
+        "blocking/pr_lifecycle_skill_gate.py",
+        "blocking/merge_review_gate.py",
     ]
 
 
@@ -396,6 +401,34 @@ def test_dispatch_prints_a_system_message_alone_when_no_hook_decides(
     dispatch(_bash_payload("ls"), BASH_TOOL_NAME)
     all_lines = capsys.readouterr().out.splitlines()
     assert [json.loads(each_line) for each_line in all_lines] == [{"systemMessage": FAULT_SYSTEM_MESSAGE}]
+
+
+ADVISORY_NOTE = "Run the installed Pele copy instead of npx"
+
+
+def test_dispatch_prints_an_advisory_note_when_no_hook_decides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An advisory hook's additionalContext reaches the agent with no permissionDecision."""
+    note_hook = tmp_path / "note_hook.py"
+    note_hook.write_text(
+        "import json\nprint(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', "
+        "'additionalContext': " + repr(ADVISORY_NOTE) + "}}))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "bash_pre_tool_use_dispatcher.select_applicable_entries",
+        lambda tool_name: [
+            BashHostedHookEntry(
+                script_relative_path=str(note_hook), applicable_tool_names=frozenset({BASH_TOOL_NAME})
+            )
+        ],
+    )
+    dispatch(_bash_payload("npx pele --help"), BASH_TOOL_NAME)
+    all_lines = capsys.readouterr().out.splitlines()
+    assert [json.loads(each_line) for each_line in all_lines] == [
+        {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": ADVISORY_NOTE}}
+    ]
 
 
 def test_dispatch_prints_nothing_when_every_hook_is_silent(
