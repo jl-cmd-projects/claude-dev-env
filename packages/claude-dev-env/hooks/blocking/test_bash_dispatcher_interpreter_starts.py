@@ -3,9 +3,11 @@
 A Bash tool call starts one interpreter, the dispatcher's own. Each roster
 entry then runs in that process through runpy, so the roster's exact content is
 the chain's cost after that single start. The roster holds the MSYS rewriter,
-the headless Claude broker gate, the gh global account gate, the gh API budget
-gate, the cloud GraphQL gate, the Python Windows invocation gate, and the
-transcript root search gate; any other hook added here fails this test.
+the npx pele and pieces-per-level notes, the headless Claude broker gate, the
+gh global account gate, the gh API budget gate, the cloud GraphQL gate, the
+Python Windows invocation gate, the transcript root search gate, the pull
+request lifecycle gate, the merge review gate, and the resolve thread gate;
+any other hook added here fails this test.
 """
 
 import sys
@@ -23,11 +25,19 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
 )
 
 
-def test_bash_roster_starts_only_the_msys_rewriter_and_the_six_gates() -> None:
+def test_bash_roster_starts_only_the_rewriter_the_two_note_hooks_and_the_nine_gates() -> None:
     assert ALL_BASH_HOSTED_HOOK_ENTRIES == (
         BashHostedHookEntry(
             script_relative_path="blocking/msys_rev_path_rewriter.py",
             applicable_tool_names=ALL_BASH_ONLY_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="session/npx_pele_guidance.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="advisory/pieces_per_level_note.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/headless_claude_broker_gate.py",
@@ -53,6 +63,18 @@ def test_bash_roster_starts_only_the_msys_rewriter_and_the_six_gates() -> None:
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/transcript_root_search_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/pr_lifecycle_skill_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/merge_review_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/resolve_thread_reply_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
     )

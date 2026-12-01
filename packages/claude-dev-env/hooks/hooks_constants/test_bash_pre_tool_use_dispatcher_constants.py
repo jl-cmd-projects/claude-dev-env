@@ -12,11 +12,19 @@ ALL_BASH_AND_POWERSHELL_TOOL_NAMES = ALL_CONSTANT_BINDINGS["ALL_BASH_AND_POWERSH
 BashHostedHookEntry = ALL_CONSTANT_BINDINGS["BashHostedHookEntry"]
 
 
-def test_roster_hosts_the_seven_gates_and_hands_two_to_the_shell_guards_mod() -> None:
+def test_roster_runs_the_note_hooks_first_and_the_resolve_gate_last() -> None:
     assert ALL_BASH_HOSTED_HOOK_ENTRIES == (
         BashHostedHookEntry(
             script_relative_path="blocking/msys_rev_path_rewriter.py",
             applicable_tool_names=ALL_BASH_ONLY_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="session/npx_pele_guidance.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="advisory/pieces_per_level_note.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/headless_claude_broker_gate.py",
@@ -42,6 +50,18 @@ def test_roster_hosts_the_seven_gates_and_hands_two_to_the_shell_guards_mod() ->
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/transcript_root_search_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/pr_lifecycle_skill_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/merge_review_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/resolve_thread_reply_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
     )
