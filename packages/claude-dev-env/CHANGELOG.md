@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.142.13](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.12...claude-dev-env-v8.142.13) (2026-12-01)
+
+
+### Performance
+
+* **hooks:** run seven shell hooks in the dispatchers' one Python process ([#2563](https://github.com/jl-cmd-projects/claude-dev-env/issues/2563)) ([e0a33de](https://github.com/jl-cmd-projects/claude-dev-env/commit/e0a33de0bb87ce304ec4919a73f95f1d5529016a))
+
 ## [8.142.12](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.11...claude-dev-env-v8.142.12) (2026-12-01)
 
 
