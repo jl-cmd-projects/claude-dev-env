@@ -320,16 +320,9 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
     )
     if len(all_bot_reviewed_shas) >= FULL_REVIEW_PASS_COUNT:
         return FULL_REVIEW_PASS_COUNT
-    all_newest_first_shas = list(reversed(all_earlier_shas[-EARLIER_COMMIT_READ_LIMIT:]))
-    all_newest_first_shas += [
-        each_sha
-        for each_sha in _reviewed_heads_by_run_title(owner, repo, number, head, deadline)
-        if not any(same_commit(each_sha, each_listed) for each_listed in all_newest_first_shas)
-    ]
-    del all_newest_first_shas[EARLIER_COMMIT_READ_LIMIT:]
     all_status_shas = [
         each_sha
-        for each_sha in all_newest_first_shas
+        for each_sha in _status_read_shas(owner, repo, number, head, all_earlier_shas, deadline)
         if not any(same_commit(each_sha, each_reviewed) for each_reviewed in all_bot_reviewed_shas)
     ]
     stop_reading = threading.Event()
@@ -347,6 +340,18 @@ def _earlier_review_round_count(owner: str, repo: str, number: int, head: str) -
         executor.shutdown(wait=True, cancel_futures=True)
 
 
+def _status_read_shas(
+    owner: str, repo: str, number: int, head: str, all_earlier_shas: list[str], deadline: float
+) -> list[str]:
+    all_newest_first_shas = list(reversed(all_earlier_shas[-EARLIER_COMMIT_READ_LIMIT:]))
+    all_newest_first_shas += [
+        each_sha
+        for each_sha in _reviewed_heads_by_run_title(owner, repo, number, head, deadline)
+        if not any(same_commit(each_sha, each_listed) for each_listed in all_newest_first_shas)
+    ]
+    return all_newest_first_shas[:EARLIER_COMMIT_READ_LIMIT]
+
+
 def _bot_reviewed_earlier_heads(
     owner: str,
     repo: str,
@@ -357,12 +362,13 @@ def _bot_reviewed_earlier_heads(
 ) -> list[str]:
     """Return the earlier heads a configured review bot submitted a review on.
 
-    ``CLAUDE_MERGE_REVIEW_REVIEWER_LOGINS`` names the review bots of each
-    repository as space separated ``owner/name=login,login`` entries. Every
+    The reviewer logins setting, ``REVIEWER_LOGINS_ENVIRONMENT_VARIABLE``,
+    names the review bots of each repository as space separated
+    ``owner/name=login,login`` entries. Every
     submitted review counts, whatever its state; a pending review does not.
     Two bots that review the same head count it once. A reviewed commit
     counts when the pull request lists it before the head, or when the
-    pull request no longer lists it, as after a rebase, and its first bot
+    pull request does not list it, as after a rebase, and its first bot
     review came before the head's first bot review. A commit listed after the
     head never counts. With no setting for this repository, no review is
     read, and an unreadable page of reviews counts nothing::
@@ -388,13 +394,42 @@ def _bot_reviewed_earlier_heads(
     all_reviewer_logins = _configured_reviewer_logins(f"{owner}/{repo}")
     if not all_reviewer_logins:
         return []
+    all_first_review_times = _first_review_times(
+        _bot_reviews(owner, repo, number, all_reviewer_logins, deadline)
+    )
+    all_ordered = [
+        each_sha
+        for each_sha, _ in sorted(all_first_review_times.items(), key=lambda each_item: each_item[1])
+    ]
+    all_listed_earlier = [
+        each_sha
+        for each_sha in all_ordered
+        if any(same_commit(each_sha, each_earlier) for each_earlier in all_earlier_shas)
+    ]
+    all_dropped = _dropped_heads_reviewed_before(
+        owner, repo, number, head, all_first_review_times, all_listed_earlier, deadline
+    )
+    return [each_sha for each_sha in all_ordered if each_sha in all_listed_earlier + all_dropped]
+
+
+def _first_review_times(all_reviews: list[tuple[str, str]]) -> dict[str, str]:
     all_first_review_times: dict[str, str] = {}
-    for each_sha, each_submitted_at in _bot_reviews(
-        owner, repo, number, all_reviewer_logins, deadline
-    ):
+    for each_sha, each_submitted_at in all_reviews:
         key = each_sha.lower()
         if key not in all_first_review_times or each_submitted_at < all_first_review_times[key]:
             all_first_review_times[key] = each_submitted_at
+    return all_first_review_times
+
+
+def _dropped_heads_reviewed_before(
+    owner: str,
+    repo: str,
+    number: int,
+    head: str,
+    all_first_review_times: dict[str, str],
+    all_listed_earlier: list[str],
+    deadline: float,
+) -> list[str]:
     head_review_time = next(
         (
             each_time
@@ -403,32 +438,23 @@ def _bot_reviewed_earlier_heads(
         ),
         None,
     )
-    all_ordered = sorted(all_first_review_times.items(), key=lambda each_item: each_item[1])
-    all_listed_earlier = [
+    if head_review_time is None:
+        return []
+    all_candidates = [
         each_sha
-        for each_sha, _ in all_ordered
-        if any(same_commit(each_sha, each_earlier) for each_earlier in all_earlier_shas)
+        for each_sha, each_time in all_first_review_times.items()
+        if each_time < head_review_time and each_sha not in all_listed_earlier
     ]
-    all_reviewed_before_head = [
-        each_sha
-        for each_sha, each_time in all_ordered
-        if head_review_time is not None
-        and each_time < head_review_time
-        and not same_commit(each_sha, head)
-        and each_sha not in all_listed_earlier
-    ]
-    if not all_reviewed_before_head:
-        return all_listed_earlier
+    if not all_candidates:
+        return []
     all_listed_shas = _all_listed_commits(owner, repo, number, deadline)
     if all_listed_shas is None:
-        return all_listed_earlier
-    all_dropped = [
+        return []
+    return [
         each_sha
-        for each_sha in all_reviewed_before_head
+        for each_sha in all_candidates
         if not any(same_commit(each_sha, each_listed) for each_listed in all_listed_shas)
     ]
-    return [each_sha for each_sha, _ in all_ordered if each_sha in all_listed_earlier + all_dropped]
-
 
 def _all_listed_commits(owner: str, repo: str, number: int, deadline: float) -> list[str] | None:
     all_listed_shas: list[str] = []
