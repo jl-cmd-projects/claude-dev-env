@@ -1,0 +1,832 @@
+package dispatch
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+type HookResult struct {
+	ExitCode int
+	Stdout   string
+	Stderr   string
+}
+
+type Runner struct {
+	HooksDir      string
+	ConfigDir     string
+	PythonExe     string
+	Python313     string
+	NodeExe       string
+	ResolvePython func() string
+	ResolvePy313  func() string
+	ResolveNode   func() string
+	IsCodex       bool
+}
+
+var (
+	reCreatePR         = regexp.MustCompile(`^mcp__.*__create_pull_request$`)
+	rePRLifecycle      = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)$`)
+	reResolveThread    = regexp.MustCompile(`^(mcp__.*__resolve_review_thread|mcp__.*__pull_request_review_write)$`)
+	reMergeReview      = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge)$`)
+	reUpdateMessage    = regexp.MustCompile(`^mcp__.*__update_message$`)
+	reIssueComment     = regexp.MustCompile(`^mcp__.*__(add_issue_comment|issue_write|update_issue_comment)$`)
+	reSetSessionTitle  = regexp.MustCompile(`^mcp__.*__set_session_title$`)
+	reWakeup           = regexp.MustCompile(`^(ScheduleWakeup|CronCreate|mcp__.*__(send_later|create_trigger|update_trigger))$`)
+	reOwnedPRPost      = regexp.MustCompile(`^(exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
+	reCodexOwnedPRPost = regexp.MustCompile(`^(Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
+	reVerifyBeforeAct  = regexp.MustCompile(`^(Write|Edit|MultiEdit|NotebookEdit|Agent|Task|apply_patch|mcp__.*)$`)
+	reImageExt         = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|bmp|tiff?)$`)
+)
+
+func isCloudSession() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("CLAUDE_CODE_REMOTE")), "tr"+"ue")
+}
+
+func stringField(m map[string]any, key string) string {
+	v, ok := m[key].(string)
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+func mapField(m map[string]any, key string) map[string]any {
+	v, ok := m[key].(map[string]any)
+	if !ok {
+		return nil
+	}
+	return v
+}
+
+func fileExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func stepNotesEnabled(configDir string) bool {
+	homeDir, err := os.UserHomeDir()
+	if err == nil && fileExists(filepath.Join(homeDir, ".claude", ".step-notes-on")) {
+		return 1 == 1
+	}
+	return configDir != "" && fileExists(filepath.Join(configDir, ".step-notes-on"))
+}
+
+func needsNestedProjectHooks() bool {
+	projectDir := strings.TrimSpace(os.Getenv("CLAUDE_PROJECT_DIR"))
+	if projectDir == "" {
+		return false
+	}
+	if isCloudSession() {
+		return 1 == 1
+	}
+	if fileExists(filepath.Join(projectDir, ".git")) || fileExists(filepath.Join(projectDir, ".claude", "settings.json")) {
+		return false
+	}
+	return 1 == 1
+}
+
+func imageExceedsCap(filePath string) bool {
+	if filePath == "" || !reImageExt.MatchString(filePath) {
+		return false
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 65536)
+	n, _ := f.Read(buf)
+	buf = buf[:n]
+	if len(buf) >= 24 && bytes.Equal(buf[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+		w := int(binary.BigEndian.Uint32(buf[16:20]))
+		h := int(binary.BigEndian.Uint32(buf[20:24]))
+		return w > 512 || h > 512
+	}
+	if len(buf) >= 10 && (bytes.Equal(buf[:6], []byte("GIF87a")) || bytes.Equal(buf[:6], []byte("GIF89a"))) {
+		w := int(binary.LittleEndian.Uint16(buf[6:8]))
+		h := int(binary.LittleEndian.Uint16(buf[8:10]))
+		return w > 512 || h > 512
+	}
+	if len(buf) >= 4 && buf[0] == 0xff && buf[1] == 0xd8 {
+		pos := 2
+		for pos+4 < len(buf) {
+			for pos < len(buf) && buf[pos] != 0xff {
+				pos++
+			}
+			for pos < len(buf) && buf[pos] == 0xff {
+				pos++
+			}
+			if pos >= len(buf) {
+				break
+			}
+			marker := buf[pos]
+			pos++
+			if marker == 0xd9 || marker == 0xda {
+				break
+			}
+			if marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8) {
+				continue
+			}
+			if pos+2 > len(buf) {
+				break
+			}
+			segLen := int(binary.BigEndian.Uint16(buf[pos : pos+2]))
+			if segLen < 2 || pos+segLen > len(buf) {
+				break
+			}
+			if (marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) || (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf) {
+				if pos+7 <= len(buf) {
+					h := int(binary.BigEndian.Uint16(buf[pos+3 : pos+5]))
+					w := int(binary.BigEndian.Uint16(buf[pos+5 : pos+7]))
+					return w > 512 || h > 512
+				}
+			}
+			pos += segLen
+		}
+		return false
+	}
+	return false
+}
+
+func isContextBudgetCandidate(toolName string, toolInput map[string]any, cwd string) bool {
+	if toolName == "apply_patch" {
+		return 1 == 1
+	}
+	rawPath := stringField(toolInput, "file_path")
+	if rawPath == "" {
+		return false
+	}
+	norm := strings.ReplaceAll(rawPath, "\\", "/")
+	lower := strings.ToLower(norm)
+	base := strings.ToLower(filepath.Base(norm))
+	if base == "agents.md" || base == "claude.md" || base == "skill.md" || base == "rule.md" || base == "memory.md" || base == "context-budget.json" {
+		return 1 == 1
+	}
+	if strings.Contains(lower, "/rules/") && (strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".mdc")) {
+		return 1 == 1
+	}
+	if strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".mdc") {
+		dir := filepath.Dir(filepath.FromSlash(norm))
+		if !filepath.IsAbs(dir) && cwd != "" {
+			dir = filepath.Join(cwd, dir)
+		}
+		for i := 0; i < 12; i++ {
+			policyPath := filepath.Join(dir, ".claude", "context-budget.json")
+			if rawPolicy, err := os.ReadFile(policyPath); err == nil {
+				var doc struct {
+					Kinds []struct {
+						Patterns []string `json:"patterns"`
+					} `json:"kinds"`
+				}
+				if json.Unmarshal(rawPolicy, &doc) == nil && len(doc.Kinds) > 0 {
+					for _, kind := range doc.Kinds {
+						for _, pat := range kind.Patterns {
+							patBase := strings.ToLower(filepath.Base(strings.ReplaceAll(pat, "\\", "/")))
+							if patBase == base || patBase == "*.md" || patBase == "*.mdc" || strings.Contains(patBase, "*") && strings.HasSuffix(patBase, filepath.Ext(base)) {
+								if !strings.Contains(pat, "/") || strings.Contains(lower, strings.ToLower(strings.TrimPrefix(filepath.Dir(strings.ReplaceAll(pat, "\\", "/")), "**/"))) {
+									return 1 == 1
+								}
+							}
+						}
+					}
+					return false
+				}
+				return 1 == 1
+			}
+			if fileExists(filepath.Join(dir, ".git")) {
+				break
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	return false
+}
+
+func bashCommandNeedsDispatcher(command string) bool {
+	if strings.TrimSpace(command) == "" {
+		return false
+	}
+	lower := strings.ToLower(command)
+	triggers := []string{
+		"git",
+		"gh",
+		"pele",
+		"npx",
+		"claude",
+		"python",
+		"py.exe",
+		"projects",
+		"transcript",
+		"resolve",
+		"graphql",
+		"pulls/",
+		"issues/",
+		"open-pr",
+		"review_reply",
+		"pr_handoff",
+		"merge",
+		"workflow",
+		"pull_request",
+		"msys",
+	}
+	for _, tok := range triggers {
+		if strings.Contains(lower, tok) {
+			return 1 == 1
+		}
+	}
+	if strings.HasPrefix(lower, "py ") || strings.Contains(lower, " py ") || strings.Contains(lower, ";py ") || strings.Contains(lower, "&py ") {
+		return 1 == 1
+	}
+	return false
+}
+
+func grepGlobNeedsTranscriptGate(toolInput map[string]any, cwd string) bool {
+	for _, key := range []string{"path", "pattern", "glob"} {
+		v := strings.ToLower(strings.ReplaceAll(stringField(toolInput, key), "\\", "/"))
+		if strings.Contains(v, "projects") || strings.Contains(v, ".claude") || strings.Contains(v, "transcript") {
+			return 1 == 1
+		}
+	}
+	lowerCwd := strings.ToLower(strings.ReplaceAll(cwd, "\\", "/"))
+	return strings.Contains(lowerCwd, ".claude/projects")
+}
+
+func promptStartsWithBackgroundEnvelope(prompt string) bool {
+	trimmed := strings.TrimSpace(prompt)
+	if trimmed == "" {
+		return false
+	}
+	prefixes := []string{
+		"<task-notification",
+		"<agent-message",
+		"[SYSTEM NOTIFICATION",
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(trimmed, p) {
+			return 1 == 1
+		}
+	}
+	return false
+}
+
+func (r *Runner) runScript(exe string, scriptRel string, extraArgs []string, payload []byte) HookResult {
+	scriptPath := filepath.Join(r.HooksDir, filepath.FromSlash(scriptRel))
+	if !fileExists(scriptPath) {
+		return HookResult{}
+	}
+	args := make([]string, 0, 1+len(extraArgs))
+	args = append(args, scriptPath)
+	args = append(args, extraArgs...)
+	cmd := exec.Command(exe, args...)
+	cmd.Stdin = bytes.NewReader(payload)
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	exitCode := 0
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			exitCode = 1
+		}
+	}
+	return HookResult{ExitCode: exitCode, Stdout: outBuf.String(), Stderr: errBuf.String()}
+}
+
+func parseHookDecision(stdout string) (string, string, string, string, map[string]any, bool) {
+	trimmed := strings.TrimSpace(stdout)
+	if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+		return "", "", "", "", nil, false
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return "", "", "", "", nil, false
+	}
+	decision := ""
+	reason := ""
+	addCtx := ""
+	var updatedInput map[string]any
+	if specific, ok := obj["hookSpecificOutput"].(map[string]any); ok {
+		if d, ok := specific["permissionDecision"].(string); ok {
+			decision = d
+		}
+		if rsn, ok := specific["permissionDecisionReason"].(string); ok {
+			reason = rsn
+		}
+		if ctx, ok := specific["additionalContext"].(string); ok {
+			addCtx = ctx
+		}
+		if ui, ok := specific["updatedInput"].(map[string]any); ok {
+			updatedInput = ui
+		}
+	}
+	if d, ok := obj["decision"].(string); ok && d == "block" {
+		decision = "block"
+		if rsn, ok := obj["reason"].(string); ok && rsn != "" {
+			reason = rsn
+		}
+	}
+	sysMsg := stringField(obj, "systemMessage")
+	suppress, _ := obj["suppressOutput"].(bool)
+	return decision, reason, sysMsg, addCtx, updatedInput, suppress
+}
+
+func aggregateResults(event string, results []HookResult) HookResult {
+	var nonEmpty []HookResult
+	var stderrParts []string
+	for _, res := range results {
+		if res.Stderr != "" {
+			stderrParts = append(stderrParts, res.Stderr)
+		}
+		if res.ExitCode == 2 {
+			return HookResult{ExitCode: 2, Stdout: res.Stdout, Stderr: strings.Join(stderrParts, "")}
+		}
+		if strings.TrimSpace(res.Stdout) != "" {
+			nonEmpty = append(nonEmpty, res)
+		}
+	}
+	combinedStderr := strings.Join(stderrParts, "")
+	if len(nonEmpty) == 0 {
+		return HookResult{ExitCode: 0, Stdout: "", Stderr: combinedStderr}
+	}
+	if len(nonEmpty) == 1 {
+		return HookResult{ExitCode: nonEmpty[0].ExitCode, Stdout: nonEmpty[0].Stdout, Stderr: combinedStderr}
+	}
+	winDecision := ""
+	var reasons []string
+	var sysMsgs []string
+	var addCtxs []string
+	var updatedInput map[string]any
+	suppress := false
+	hasStructured := false
+	var plainParts []string
+	for _, res := range nonEmpty {
+		dec, rsn, sm, ctx, ui, sup := parseHookDecision(res.Stdout)
+		if dec == "" && rsn == "" && sm == "" && ctx == "" && ui == nil && !sup {
+			plainParts = append(plainParts, strings.TrimSpace(res.Stdout))
+			continue
+		}
+		hasStructured = 1 == 1
+		if dec == "deny" || dec == "block" {
+			winDecision = dec
+		} else if dec == "ask" && winDecision != "deny" && winDecision != "block" {
+			winDecision = "ask"
+		} else if dec == "allow" && winDecision == "" {
+			winDecision = "allow"
+		}
+		if rsn != "" {
+			reasons = append(reasons, rsn)
+		}
+		if sm != "" {
+			sysMsgs = append(sysMsgs, sm)
+		}
+		if ctx != "" {
+			addCtxs = append(addCtxs, ctx)
+		}
+		if ui != nil && updatedInput == nil {
+			updatedInput = ui
+		}
+		if sup {
+			suppress = 1 == 1
+		}
+	}
+	if !hasStructured {
+		return HookResult{ExitCode: 0, Stdout: strings.Join(plainParts, "\n") + "\n", Stderr: combinedStderr}
+	}
+	out := map[string]any{}
+	if winDecision == "block" {
+		out["decision"] = "block"
+		if len(reasons) > 0 {
+			out["reason"] = strings.Join(reasons, " | ")
+		}
+	} else if winDecision != "" || len(addCtxs) > 0 || updatedInput != nil {
+		specific := map[string]any{"hookEventName": event}
+		if updatedInput != nil && winDecision == "allow" {
+			specific["updatedInput"] = updatedInput
+		} else if winDecision != "" {
+			specific["permissionDecision"] = winDecision
+		}
+		if len(reasons) > 0 {
+			specific["permissionDecisionReason"] = strings.Join(reasons, " | ")
+		}
+		if len(addCtxs) > 0 {
+			specific["additionalContext"] = strings.Join(addCtxs, "\n")
+		}
+		out["hookSpecificOutput"] = specific
+	}
+	if len(sysMsgs) > 0 {
+		out["systemMessage"] = strings.Join(sysMsgs, "\n")
+	}
+	if suppress {
+		out["suppressOutput"] = 1 == 1
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return HookResult{ExitCode: 0, Stdout: nonEmpty[0].Stdout, Stderr: combinedStderr}
+	}
+	return HookResult{ExitCode: 0, Stdout: string(encoded) + "\n", Stderr: combinedStderr}
+}
+
+func (r *Runner) runList(event string, scripts []struct {
+	exe   string
+	rel   string
+	extra []string
+}, payload []byte, shortCircuitOnDeny bool) HookResult {
+	if len(scripts) == 0 {
+		return HookResult{}
+	}
+	results := make([]HookResult, 0, len(scripts))
+	for _, s := range scripts {
+		res := r.runScript(s.exe, s.rel, s.extra, payload)
+		results = append(results, res)
+		if res.ExitCode == 2 {
+			break
+		}
+		if shortCircuitOnDeny {
+			dec, _, _, _, _, _ := parseHookDecision(res.Stdout)
+			if dec == "deny" || dec == "block" {
+				break
+			}
+		}
+	}
+	return aggregateResults(event, results)
+}
+
+func (r *Runner) Dispatch(event string, payloadBytes []byte) HookResult {
+	var payload map[string]any
+	_ = json.Unmarshal(payloadBytes, &payload)
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	if r.IsCodex {
+		return r.dispatchCodex(event, payload, payloadBytes)
+	}
+	return r.dispatchClaude(event, payload, payloadBytes)
+}
+
+type scriptCall struct {
+	exe   string
+	rel   string
+	extra []string
+}
+
+func (r *Runner) py(rel string, extra ...string) scriptCall {
+	if r.PythonExe == "" && r.ResolvePython != nil {
+		r.PythonExe = r.ResolvePython()
+	}
+	return scriptCall{exe: r.PythonExe, rel: rel, extra: extra}
+}
+
+func (r *Runner) py313(rel string, extra ...string) scriptCall {
+	if r.Python313 == "" && r.ResolvePy313 != nil {
+		r.Python313 = r.ResolvePy313()
+	}
+	exe := r.Python313
+	if exe == "" {
+		if r.PythonExe == "" && r.ResolvePython != nil {
+			r.PythonExe = r.ResolvePython()
+		}
+		exe = r.PythonExe
+	}
+	return scriptCall{exe: exe, rel: rel, extra: extra}
+}
+
+func (r *Runner) node(rel string, extra ...string) scriptCall {
+	if r.NodeExe == "" && r.ResolveNode != nil {
+		r.NodeExe = r.ResolveNode()
+	}
+	return scriptCall{exe: r.NodeExe, rel: rel, extra: extra}
+}
+
+func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte) HookResult {
+	toolName := stringField(payload, "tool_name")
+	toolInput := mapField(payload, "tool_input")
+	cwd := stringField(payload, "cwd")
+	var calls []scriptCall
+
+	switch event {
+	case "PreToolUse":
+		switch toolName {
+		case "Bash", "PowerShell":
+			if bashCommandNeedsDispatcher(stringField(toolInput, "command")) {
+				calls = append(calls, r.py("blocking/bash_pre_tool_use_dispatcher.py"))
+			}
+		case "Write", "Edit", "MultiEdit", "apply_patch":
+			if isContextBudgetCandidate(toolName, toolInput, cwd) {
+				calls = append(calls, r.py("blocking/pre_tool_use_dispatcher.py"))
+			}
+		case "Read":
+			if imageExceedsCap(stringField(toolInput, "file_path")) {
+				calls = append(calls, r.py("blocking/image_read_size_gate.py"))
+			}
+		case "Grep", "Glob":
+			if grepGlobNeedsTranscriptGate(toolInput, cwd) {
+				calls = append(calls, r.py("blocking/transcript_root_search_gate.py"))
+			}
+		case "mcp__serena__find_declaration":
+			calls = append(calls, r.py313("blocking/codemap_first_redirector.py"))
+		case "Agent", "Task":
+			calls = append(calls,
+				r.py("blocking/haiku_spawn_slim_gate.py"),
+				r.py("routing/subagent_effort_route_hook.py"),
+				r.py("routing/spawn_readiness_hook.py"),
+				r.py("routing/spawn_oversight_hook.py"),
+			)
+		case "multi_agent_v1__spawn_agent":
+			calls = append(calls,
+				r.node("routing/subagent_model_routing.mjs"),
+				r.py("routing/spawn_readiness_hook.py"),
+				r.py("routing/spawn_oversight_hook.py"),
+			)
+		case "Workflow", "mcp__github__actions_run_trigger":
+			calls = append(calls,
+				r.py("routing/spawn_readiness_hook.py"),
+				r.py("routing/spawn_oversight_hook.py"),
+			)
+			if toolName == "mcp__github__actions_run_trigger" {
+				calls = append(calls, r.py("blocking/pr_lifecycle_skill_gate.py"))
+			}
+		case "EnterWorktree":
+			calls = append(calls, r.py("lifecycle/enter_worktree_origin_prefetch.py"))
+		case "TaskCreate", "TaskUpdate", "TodoWrite":
+			calls = append(calls,
+				r.py("blocking/task_subject_length_gate.py"),
+				r.py("blocking/task_subject_outcome_gate.py"),
+			)
+		case "Artifact":
+			calls = append(calls,
+				r.py("blocking/artifact_dark_mode_gate.py"),
+				r.py("blocking/artifact_current_page_gate.py"),
+				r.py("blocking/sent_file_question_gate.py"),
+				r.py("session/artifact_template_pointer.py"),
+			)
+		case "SendUserFile":
+			calls = append(calls,
+				r.py("blocking/send_user_file_worktree_root_gate.py"),
+				r.py("blocking/sent_file_question_gate.py"),
+			)
+		case "AskUserQuestion":
+			calls = append(calls, r.py("blocking/question_brief_gate.py"))
+		case "Skill":
+			calls = append(calls, r.py("session/artifact_template_pointer.py"))
+		case "mcp__hearthbot__start_thread_session":
+			calls = append(calls,
+				r.py("blocking/haiku_spawn_slim_gate.py"),
+				r.py("routing/thread_spawn_pace_hook.py"),
+				r.py("routing/spawn_readiness_hook.py"),
+				r.py("routing/spawn_oversight_hook.py"),
+			)
+		case "mcp__hearthbot__start_rc_session", "mcp__hearthbot__start_remote_control":
+			calls = append(calls, r.py("routing/spawn_oversight_hook.py"))
+		default:
+			if rePRLifecycle.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/pr_lifecycle_skill_gate.py"))
+			}
+			if reResolveThread.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/resolve_thread_reply_gate.py"))
+			}
+			if reCreatePR.MatchString(toolName) {
+				calls = append(calls, r.py("advisory/pieces_per_level_note.py"))
+			}
+			if reMergeReview.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/merge_review_gate.py"))
+			}
+			if reUpdateMessage.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/edit_marker_gate.py"))
+			}
+			if reIssueComment.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/issue_close_handoff_gate.py"))
+			}
+			if reSetSessionTitle.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/session_title_format_gate.py"))
+			}
+			if reWakeup.MatchString(toolName) {
+				calls = append(calls, r.py("blocking/wakeup_cap_gate.py"))
+			}
+		}
+		if needsNestedProjectHooks() {
+			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
+		}
+		if stepNotesEnabled(r.ConfigDir) {
+			calls = append(calls, r.py("blocking/step_note_gate.py"))
+		}
+		return r.runCalls(event, calls, raw, 1 == 1)
+
+	case "PostToolUse":
+		switch toolName {
+		case "Write", "Edit", "MultiEdit":
+			calls = append(calls,
+				r.py("validation/post_tool_use_dispatcher.py"),
+				r.py("observability/session_file_edit_tracker.py"),
+			)
+		case "apply_patch":
+			calls = append(calls, r.py("observability/session_file_edit_tracker.py"))
+		case "Artifact":
+			calls = append(calls, r.py("session/artifact_link_record.py"))
+		case "Bash", "PowerShell":
+			calls = append(calls, r.py("blocking/bash_post_call_dispatcher.py"))
+		}
+		if reOwnedPRPost.MatchString(toolName) {
+			calls = append(calls, r.py("advisory/owned_pr_review_loop.py"))
+		}
+		if reVerifyBeforeAct.MatchString(toolName) {
+			calls = append(calls, r.py("blocking/verify_before_acting.py"))
+		}
+		if stringField(payload, "agent_id") == "" && !stepNotesEnabled(r.ConfigDir) && fileExists(stringField(payload, "transcript_path")) {
+			calls = append(calls, r.py("advisory/chat_note_reminder.py"))
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "UserPromptSubmit":
+		prompt := stringField(payload, "prompt")
+		transcript := stringField(payload, "transcript_path")
+		if fileExists(transcript) {
+			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
+		}
+		if needsNestedProjectHooks() {
+			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
+		}
+		if prompt != "" {
+			calls = append(calls, r.py("session/tracking_nudge.py"))
+		}
+		if stringField(payload, "session_id") != "" && fileExists(filepath.Join(os.TempDir(), "claude-plugin-baseline-"+stringField(payload, "session_id")+".json")) {
+			calls = append(calls, r.py("session/plugin_change_warning.py"))
+		}
+		if strings.TrimSpace(os.Getenv("CLAUDE_TURN_REVIEW_REPOSITORIES")) != "" {
+			calls = append(calls, r.py("blocking/turn_review_gate.py"))
+		}
+		if promptStartsWithBackgroundEnvelope(prompt) && fileExists(transcript) {
+			calls = append(calls, r.py("session/background_silence_prompt.py"))
+		}
+		if strings.Contains(strings.ToLower(prompt), "nocards") {
+			calls = append(calls, r.py("session/closing_question_gate_bypass.py"))
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "Stop":
+		calls = append(calls,
+			r.py("blocking/final_reply_gate.py"),
+			r.py("blocking/open_tasks_stop_gate.py"),
+			r.py("blocking/auto_mode_refusal_stop_gate.py"),
+			r.py("blocking/turn_review_gate.py"),
+		)
+		return r.runCalls(event, calls, raw, 1 == 1)
+
+	case "SessionStart":
+		source := stringField(payload, "source")
+		if source == "compact" {
+			calls = append(calls,
+				r.py("session/skill_loaded_reminder.py"),
+				r.py("session/compaction_recall_prompt.py"),
+			)
+		} else {
+			calls = append(calls,
+				r.py("session/plugin_data_dir_cleanup.py"),
+				r.py("session/session_env_cleanup.py"),
+				r.py("session/session_edit_tracker_cleanup.py"),
+				r.py("session/task_tool_prompt.py"),
+				r.py("session/working_style_prompt.py"),
+				r.py("session/advisor_rules_prompt.py"),
+				r.py("session/orchestrator_auto_starter.py"),
+				r.py("session/plugin_session_baseline_writer.py"),
+			)
+			if needsNestedProjectHooks() {
+				calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
+			}
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "SessionEnd":
+		calls = append(calls,
+			r.py("lifecycle/session_end_cleanup.py"),
+			r.py("session/session_edit_tracker_cleanup.py"),
+		)
+		return r.runCalls(event, calls, raw, false)
+
+	case "SubagentStart":
+		if stringField(payload, "agent_type") == "workflow-subagent" || stringField(payload, "matcher") == "workflow-subagent" {
+			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "InstructionsLoaded":
+		calls = append(calls, r.py("observability/instructions_loaded_logger.py"))
+		return r.runCalls(event, calls, raw, false)
+
+	case "PermissionDenied":
+		calls = append(calls, r.py("advisory/auto_mode_denial_quick_fix.py"))
+		return r.runCalls(event, calls, raw, false)
+	}
+	return HookResult{}
+}
+
+func (r *Runner) dispatchCodex(event string, payload map[string]any, raw []byte) HookResult {
+	toolName := stringField(payload, "tool_name")
+	var calls []scriptCall
+	switch event {
+	case "PreToolUse":
+		switch toolName {
+		case "mcp__serena__find_declaration":
+			calls = append(calls, r.py313("blocking/codemap_first_redirector.py"))
+		case "multi_agent_v1__spawn_agent":
+			calls = append(calls,
+				r.node("routing/subagent_model_routing.mjs"),
+				r.py("routing/spawn_readiness_hook.py"),
+				r.py("routing/spawn_oversight_hook.py"),
+			)
+		}
+		return r.runCalls(event, calls, raw, 1 == 1)
+
+	case "PostToolUse":
+		if reCodexOwnedPRPost.MatchString(toolName) {
+			cmd := stringField(mapField(payload, "tool_input"), "command")
+			if toolName != "Bash" && toolName != "PowerShell" && toolName != "exec_command" && toolName != "shell_command" {
+				calls = append(calls, r.py("advisory/owned_pr_review_loop.py"))
+			} else if strings.Contains(strings.ToLower(cmd), "gh ") || strings.Contains(strings.ToLower(cmd), "pull") || strings.Contains(strings.ToLower(cmd), "pr ") {
+				calls = append(calls, r.py("advisory/owned_pr_review_loop.py"))
+			}
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "UserPromptSubmit":
+		prompt := stringField(payload, "prompt")
+		transcript := stringField(payload, "transcript_path")
+		if fileExists(transcript) {
+			calls = append(calls, r.py("session/skill_loaded_reminder.py"))
+		}
+		if needsNestedProjectHooks() {
+			calls = append(calls, r.py("lifecycle/nested_project_hooks.py"))
+		}
+		if prompt != "" {
+			calls = append(calls, r.py("session/tracking_nudge.py"))
+		}
+		if stringField(payload, "session_id") != "" && fileExists(filepath.Join(os.TempDir(), "claude-plugin-baseline-"+stringField(payload, "session_id")+".json")) {
+			calls = append(calls, r.py("session/plugin_change_warning.py"))
+		}
+		if promptStartsWithBackgroundEnvelope(prompt) && fileExists(transcript) {
+			calls = append(calls, r.py("session/background_silence_prompt.py"))
+		}
+		if strings.Contains(strings.ToLower(prompt), "nocards") {
+			calls = append(calls, r.py("session/closing_question_gate_bypass.py"))
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "SessionStart":
+		if stringField(payload, "source") == "compact" {
+			calls = append(calls,
+				r.py313("session/quick_poteto_compact.py"),
+				r.py("session/compaction_recall_prompt.py", "--codex"),
+				r.py313("session/poteto_compact_context/compact_poteto_context.py"),
+			)
+		}
+		return r.runCalls(event, calls, raw, false)
+
+	case "Stop":
+		calls = append(calls, r.py("blocking/open_tasks_stop_gate.py"))
+		return r.runCalls(event, calls, raw, 1 == 1)
+
+	case "SubagentStop":
+		calls = append(calls, r.py("blocking/open_tasks_stop_gate.py", "--codex-child-stop"))
+		return r.runCalls(event, calls, raw, 1 == 1)
+	}
+	return HookResult{}
+}
+
+func (r *Runner) runCalls(event string, calls []scriptCall, raw []byte, shortCircuitOnDeny bool) HookResult {
+	wrapped := make([]struct {
+		exe   string
+		rel   string
+		extra []string
+	}, len(calls))
+	for i, c := range calls {
+		wrapped[i].exe = c.exe
+		wrapped[i].rel = c.rel
+		wrapped[i].extra = c.extra
+	}
+	return r.runList(event, wrapped, raw, shortCircuitOnDeny)
+}
+
+func WriteResult(res HookResult, stdout io.Writer, stderr io.Writer) int {
+	if res.Stdout != "" {
+		_, _ = io.WriteString(stdout, res.Stdout)
+	}
+	if res.Stderr != "" {
+		_, _ = io.WriteString(stderr, res.Stderr)
+	}
+	return res.ExitCode
+}

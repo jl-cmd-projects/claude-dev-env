@@ -126,13 +126,17 @@ def test_committed_tree_compares_a_merge_group_against_its_base() -> None:
     )
 
 
-def test_path_filter_step_skips_on_merge_group() -> None:
+def test_path_filter_step_compares_a_merge_group_against_its_base() -> None:
     change_steps = load_workflow("ci-tests.yml")["jobs"]["changes"]["steps"]
+    checkout_step = change_steps[0]
     filter_step = next(
         each_step for each_step in change_steps if each_step.get("id") == "filter"
     )
 
-    assert filter_step["if"] == "github.event_name != 'merge_group'"
+    assert checkout_step["with"]["fetch-depth"] == (
+        "${{ github.event_name == 'merge_group' && '0' || '1' }}"
+    )
+    assert filter_step["with"]["base"] == "${{ github.event.merge_group.base_sha }}"
 
 
 @pytest.mark.parametrize(

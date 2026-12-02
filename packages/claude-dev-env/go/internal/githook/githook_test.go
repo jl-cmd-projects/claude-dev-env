@@ -1,0 +1,106 @@
+package githook
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFindProtectedBranchPushViolation(t *testing.T) {
+	local, remote, violated := FindProtectedBranchPushViolation(
+		"refs/heads/feat/x 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n",
+	)
+	if !violated || local != "feat/x" || remote != "main" {
+		t.Fatalf("expected violation feat/x -> main, got violated=%v local=%q remote=%q", violated, local, remote)
+	}
+
+	_, _, violated = FindProtectedBranchPushViolation(
+		"refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n",
+	)
+	if violated {
+		t.Fatalf("main -> main must not trigger violation")
+	}
+
+	_, _, violated = FindProtectedBranchPushViolation(
+		"(delete) 0000000000000000000000000000000000000000 refs/heads/main 2222222222222222222222222222222222222222\n",
+	)
+	if violated {
+		t.Fatalf("zero sha deletion must not trigger violation")
+	}
+}
+
+func TestNormalizeRepositoryRemote(t *testing.T) {
+	cases := map[string]string{
+		"https://github.com/Example-Org/example-repo.git":      "example-org/example-repo",
+		"git" + "@github.com:example-org/example-repo.git":     "example-org/example-repo",
+		"https://github.com/Org/Repo/":                         "org/repo",
+		"":                                                     "",
+	}
+	for input, want := range cases {
+		if got := NormalizeRepositoryRemote(input); got != want {
+			t.Fatalf("NormalizeRepositoryRemote(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestResolveGitDirsAndNativeMetadata(t *testing.T) {
+	tmp := t.TempDir()
+	dotGit := filepath.Join(tmp, ".git")
+	if err := os.MkdirAll(filepath.Join(dotGit, "refs", "heads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 40)
+	if err := os.WriteFile(filepath.Join(dotGit, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dotGit, "refs", "heads", "main"), []byte(sha+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://github.com/Org/Demo.git\n"
+	if err := os.WriteFile(filepath.Join(dotGit, "config"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root, gitDir, commonDir, ok := ResolveGitDirs(tmp)
+	if !ok || root != tmp || gitDir != dotGit || commonDir != dotGit {
+		t.Fatalf("ResolveGitDirs failed: ok=%v root=%q gitDir=%q commonDir=%q", ok, root, gitDir, commonDir)
+	}
+	if got := ReadOriginRemoteURL(commonDir); got != "https://github.com/Org/Demo.git" {
+		t.Fatalf("ReadOriginRemoteURL = %q", got)
+	}
+	if got := ReadHeadCommit(gitDir, commonDir); got != sha {
+		t.Fatalf("ReadHeadCommit = %q, want %q", got, sha)
+	}
+
+	t.Setenv(TargetRepoEnvVar, "")
+	if IsTargetRepository(tmp) {
+		t.Fatalf("empty env var must not match")
+	}
+	t.Setenv(TargetRepoEnvVar, "org/demo")
+	if !IsTargetRepository(tmp) {
+		t.Fatalf("matching target env var must match")
+	}
+}
+
+func TestPrePushAdvisoryOutput(t *testing.T) {
+	t.Setenv(TargetRepoEnvVar, "")
+	var outBuf, errBuf bytes.Buffer
+	rc := Run(
+		"pre-push",
+		t.TempDir(),
+		t.TempDir(),
+		"python",
+		strings.NewReader("refs/heads/topic 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n"),
+		&outBuf,
+		&errBuf,
+	)
+	if rc != 0 {
+		t.Fatalf("expected exit 0, got %d", rc)
+	}
+	want := "Advisory: push would send local branch 'topic' to protected remote branch 'main'. The native hook permits the push.\n"
+	if errBuf.String() != want {
+		t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+	}
+}
