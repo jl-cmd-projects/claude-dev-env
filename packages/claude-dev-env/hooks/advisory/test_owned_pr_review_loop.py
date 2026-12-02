@@ -427,3 +427,17 @@ def test_should_leave_a_held_pull_request_with_the_user() -> None:
     )
     assert "When the user asked to hold this PR or to read it before it merges" in context
     assert "Blocked: jl-cmd-projects/claude-dev-env#42 - the user holds the merge." in context
+
+
+def test_should_count_only_a_hold_that_names_the_pull_request() -> None:
+    context = owned_pr_review_loop.build_review_loop_context(
+        {
+            "owner": "jl-cmd-projects",
+            "repository": "claude-dev-env",
+            "number": "42",
+            "url": OWNED_PR_URL,
+        }
+    )
+    assert "Only a hold that names this PR or this repository counts." in context
+    assert '"do not babysit"' in context
+    assert context.index("the user holds the merge.") < context.index("Only a hold that names")
