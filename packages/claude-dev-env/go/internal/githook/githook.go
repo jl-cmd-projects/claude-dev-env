@@ -23,6 +23,18 @@ const (
 	GitDirFilePrefix  = "gitdir:"
 )
 
+func SupportsNativePushInput(payload []byte) bool {
+	if len(payload) >= bufio.MaxScanTokenSize {
+		return false
+	}
+	for _, character := range payload {
+		if character == '\'' || character > '~' || (character < ' ' && character != '\n' && character != '\r' && character != '\t') {
+			return false
+		}
+	}
+	return 1 == 1
+}
+
 func FindProtectedBranchPushViolation(stdinText string) (string, string, bool) {
 	scanner := bufio.NewScanner(strings.NewReader(stdinText))
 	for scanner.Scan() {

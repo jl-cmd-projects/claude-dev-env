@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -199,6 +200,32 @@ test('writeGitHookShim output is executable on POSIX (mode includes user-execute
     } finally {
         rmSync(temporaryRoot, { recursive: true, force: true });
     }
+});
+
+test('a native Git shim runs Python when the configured repository needs a notice', { skip: process.platform === 'win32' }, t => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    t.after(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+    const binary = join(temporaryRoot, 'cde-hooks');
+    writeFileSync(binary, '#!/bin/sh\nprintf "native"\n', { mode: 0o755 });
+    const digest = createHash('sha256').update(readFileSync(binary)).digest('hex');
+    copyFileSync(new URL('../hooks/managed_native_hook_launcher.sh', import.meta.url), join(temporaryRoot, 'managed_native_hook_launcher.sh'));
+    const shim = writeGitHookShim({
+        gitHooksDirectory,
+        gitNativeHookName: 'pre-commit',
+        pythonModuleName: 'pre_commit',
+        nativeHookBinary: { path: binary, digest },
+    });
+    writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    print("python")\n');
+    const run = target => spawnSync(shim, [], {
+        encoding: 'utf8',
+        env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: target },
+    });
+    const native = run('');
+    assert.equal(native.status, 0, native.stderr);
+    assert.equal(native.stdout, 'native');
+    const targeted = run('owner/repository');
+    assert.equal(targeted.status, 0, targeted.stderr);
+    assert.equal(targeted.stdout, 'python\n');
 });
 
 

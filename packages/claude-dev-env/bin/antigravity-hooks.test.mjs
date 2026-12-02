@@ -5,9 +5,23 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
+    buildAntigravityHookEntry,
     removeAntigravityHooks,
     writeAntigravityHooks,
 } from './antigravity-hooks.mjs';
+
+test('buildAntigravityHookEntry uses the managed launcher for PreToolUse', () => {
+    const entry = buildAntigravityHookEntry({
+        scriptsDirectory: '/managed/scripts',
+        claudeHomeDirectory: '/managed',
+        pythonCommand: 'python3',
+        nativeHookBinary: {
+            path: '/managed/hooks/cde-hooks', digest: 'a'.repeat(64), launcher: 'exit 1', nodeExecutable: process.execPath,
+        },
+    });
+    assert.match(entry.PreToolUse[0].hooks[0].command, /managed-hook antigravity-bridge python3 /);
+    assert.match(entry.PostToolUse[0].hooks[0].command, /^python3 .* --event PostToolUse /);
+});
 
 test('writeAntigravityHooks writes managed entry, preserves user entries, and removes cleanly', () => {
     const root = mkdtempSync(join(tmpdir(), 'antigravity-hooks-test-'));

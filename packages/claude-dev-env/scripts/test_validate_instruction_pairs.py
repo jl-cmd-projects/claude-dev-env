@@ -136,6 +136,24 @@ def test_instruction_pairs_status_context_stays_exact() -> None:
     assert "  instruction-pairs:\n    name: instruction-pairs\n" in reusable_workflow_text
 
 
+def test_pull_request_target_reads_the_fork_tree_with_the_base_validator() -> None:
+    caller = read_workflow("validate-instruction-pairs.yml")
+    reusable = read_workflow("instruction-pairs-reusable.yml")
+    checked_tree, validator = reusable.split(
+        "      - name: Load shared instruction validator", 1
+    )
+
+    assert (
+        "checkout-repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}"
+        in caller
+    )
+    assert "repository: ${{ inputs.checkout-repository }}" in checked_tree
+    assert "ref: ${{ inputs.checkout-ref }}" in checked_tree
+    assert "persist-credentials: false" in checked_tree
+    assert "repository: ${{ github.repository }}" in validator
+    assert "ref: ${{ inputs.validator-ref }}" in validator
+
+
 def test_release_please_short_circuit_exists_in_workflow() -> None:
     workflow_text = read_workflow("validate-instruction-pairs.yml")
     reusable_workflow_text = read_workflow("instruction-pairs-reusable.yml")
