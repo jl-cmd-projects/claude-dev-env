@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.143.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.13...claude-dev-env-v8.143.0) (2026-12-02)
+
+
+### Features
+
+* **installer:** add --no-git-hooks to keep core.hooksPath out of a service account ([#2567](https://github.com/jl-cmd-projects/claude-dev-env/issues/2567)) ([97d4380](https://github.com/jl-cmd-projects/claude-dev-env/commit/97d43805bd3ba0553654ab7a4d194abe416e4eb9))
+
 ## [8.142.13](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.12...claude-dev-env-v8.142.13) (2026-12-01)
 
 
