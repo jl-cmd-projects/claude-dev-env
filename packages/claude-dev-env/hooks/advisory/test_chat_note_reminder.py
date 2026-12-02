@@ -168,6 +168,7 @@ def test_call_with_no_chat_text_passes(
         "AskUserQuestion",
         "request_user_input_async",
         "mcp__hearthbot__ask_decision",
+        "ExitPlanMode",
         "mcp__ccd_session__start_session",
     ],
 )
@@ -180,6 +181,23 @@ def test_text_before_a_tool_that_shows_it_as_a_brief_passes(
     transcript_path = note_then_call(tmp_path, WORKING_NOTE, tool_name)
 
     assert run_hook(monkeypatch, capsys, transcript_path, tool_name=tool_name) == ""
+
+
+def test_brief_before_a_question_later_in_the_message_passes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = write_transcript(
+        tmp_path,
+        [
+            assistant_record(MESSAGE_ID, [text_block("Here is the choice, A or B.")]),
+            assistant_record(MESSAGE_ID, [tool_use_block(TOOL_USE_ID, "Bash")]),
+            assistant_record(
+                MESSAGE_ID, [tool_use_block(SECOND_TOOL_USE_ID, "AskUserQuestion")]
+            ),
+        ],
+    )
+
+    assert run_hook(monkeypatch, capsys, transcript_path, tool_name="Bash") == ""
 
 
 def test_only_the_first_call_of_a_message_gets_the_reminder(

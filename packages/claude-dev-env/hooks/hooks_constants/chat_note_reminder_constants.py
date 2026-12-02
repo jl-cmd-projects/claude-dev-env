@@ -15,6 +15,7 @@ BLOCK_ID_KEY = "id"
 TEXT_BLOCK_TYPE = "text"
 TEXT_KEY = "text"
 TOOL_USE_BLOCK_TYPE = "tool_use"
+TOOL_NAME_BLOCK_KEY = "name"
 TRANSCRIPT_ENCODING = "utf-8"
 TRANSCRIPT_DECODE_ERRORS = "replace"
 TRANSCRIPT_POLL_INTERVAL_SECONDS = 0.05
@@ -29,11 +30,12 @@ TRIM_MARKER = "..."
 
 ALL_ALLOWED_LABELS = ("Blocked", "Question", "Changed course", "Assumption", "Milestone")
 ALLOWED_LABEL_PATTERN = re.compile(
-    r"^\W{0,4}(?:"
+    r"^[\W_]{0,4}(?:"
     + "|".join(re.escape(each_label) for each_label in ALL_ALLOWED_LABELS)
-    + r")[*_]{0,2}:",
+    + r")(?: \d+)?[*_]{0,2}:",
     re.IGNORECASE,
 )
+ALL_BRIEF_TOOL_NAMES = frozenset({"ExitPlanMode"})
 ALL_BRIEF_TOOL_PREFIXES = ("mcp__ccd_session__",)
 
 REMINDER_TEMPLATE = (

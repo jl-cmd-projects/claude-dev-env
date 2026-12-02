@@ -16,13 +16,23 @@ rest of the session. It quotes the note and names the labels chat between tool
 calls may open with, which the session prompt in
 ``.agents/agents/dev-env-session.md`` sets out under ``# Chat``.
 
-Quiet branches: a subagent's call (the payload carries ``agent_id``), a call
-that is not the first tool call of its message, a tool that shows the text as
-its brief, a missing or unreadable transcript, and a call whose record the
-tail of the transcript does not hold within TRANSCRIPT_POLL_LIMIT_SECONDS each
-emit nothing. The hook reads only the last TRANSCRIPT_TAIL_WINDOW_BYTES of the
-transcript, so a long session costs the same read as a short one. So does every call while the step-notes flag file exists, because
-``blocking/step_note_gate.py`` then asks for a status line before each call.
+Quiet branches, which each emit nothing:
+
+- a subagent's call (the payload carries ``agent_id``);
+- a call that is not the first tool call of its message;
+- a message in which any tool call shows the text as its brief: a question
+  tool, ``ExitPlanMode``, or an ``mcp__ccd_session__`` tool;
+- every call while the step-notes flag file exists, because
+  ``blocking/step_note_gate.py`` then asks for a status line before each call,
+  and the hook then reads no transcript;
+- a missing or unreadable transcript;
+- a call whose record the tail of the transcript does not hold within
+  TRANSCRIPT_POLL_LIMIT_SECONDS.
+
+The hook reads only the last TRANSCRIPT_TAIL_WINDOW_BYTES of the transcript,
+so a long session costs the same read as a short one. It runs in every
+main-thread session, also one that does not load the session prompt, and the
+reminder states the rule in full for that case.
 """
 
 from __future__ import annotations
@@ -39,6 +49,7 @@ if hooks_root_directory not in sys.path:
 
 from hooks_constants.chat_note_reminder_constants import (
     ALL_ALLOWED_LABELS,
+    ALL_BRIEF_TOOL_NAMES,
     ALL_BRIEF_TOOL_PREFIXES,
     ALLOW_EXIT_CODE,
     ALLOWED_LABEL_PATTERN,
@@ -56,6 +67,7 @@ from hooks_constants.chat_note_reminder_constants import (
     SUBAGENT_ID_KEY,
     TEXT_BLOCK_TYPE,
     TEXT_KEY,
+    TOOL_NAME_BLOCK_KEY,
     TOOL_NAME_KEY,
     TOOL_USE_BLOCK_TYPE,
     TOOL_USE_ID_KEY,
@@ -115,9 +127,10 @@ def _blocks_of_message(all_transcript_lines: list[str], message_id: object) -> l
     return all_blocks
 
 
-def _blocks_before_call(
+def _calling_message(
     all_transcript_lines: list[str], tool_use_id: str
-) -> list[dict[str, object]] | None:
+) -> tuple[list[dict[str, object]], list[dict[str, object]]] | None:
+    """Return the blocks before the call and every block of the calling message."""
     for each_index in range(len(all_transcript_lines) - 1, -1, -1):
         if tool_use_id not in all_transcript_lines[each_index]:
             continue
@@ -126,11 +139,23 @@ def _blocks_before_call(
         call_position = _call_position(all_blocks, tool_use_id)
         if call_position is None:
             continue
-        all_earlier_blocks = _blocks_of_message(
-            all_transcript_lines[:each_index], all_message_fields.get(MESSAGE_ID_KEY)
+        message_id = all_message_fields.get(MESSAGE_ID_KEY)
+        all_earlier_blocks = _blocks_of_message(all_transcript_lines[:each_index], message_id)
+        all_later_blocks = _blocks_of_message(all_transcript_lines[each_index + 1 :], message_id)
+        return (
+            all_earlier_blocks + all_blocks[:call_position],
+            all_earlier_blocks + all_blocks + all_later_blocks,
         )
-        return all_earlier_blocks + all_blocks[:call_position]
     return None
+
+
+def _tool_names(all_blocks: list[dict[str, object]]) -> list[str]:
+    all_names = [
+        each_block.get(TOOL_NAME_BLOCK_KEY)
+        for each_block in all_blocks
+        if each_block.get(BLOCK_TYPE_KEY) == TOOL_USE_BLOCK_TYPE
+    ]
+    return [each_name for each_name in all_names if isinstance(each_name, str)]
 
 
 def note_before_call(all_transcript_lines: list[str], tool_use_id: str) -> str | None:
@@ -138,16 +163,17 @@ def note_before_call(all_transcript_lines: list[str], tool_use_id: str) -> str |
 
     Returns None when the transcript does not hold the call. Returns an empty
     string when an earlier tool call of the same message already stands
-    before this one, or when the message wrote no text. Only lines holding the
-    id substring are parsed, so a long transcript stays inside the hook
-    timeout.
+    before this one, when any tool call of the message shows the text as its
+    brief, or when the message wrote no text. Only lines holding the id
+    substring are parsed, so a long transcript stays inside the hook timeout.
     """
-    all_earlier_blocks = _blocks_before_call(all_transcript_lines, tool_use_id)
-    if all_earlier_blocks is None:
+    calling_message = _calling_message(all_transcript_lines, tool_use_id)
+    if calling_message is None:
         return None
-    if any(
-        each_block.get(BLOCK_TYPE_KEY) == TOOL_USE_BLOCK_TYPE for each_block in all_earlier_blocks
-    ):
+    all_earlier_blocks, all_message_blocks = calling_message
+    if _tool_names(all_earlier_blocks):
+        return ""
+    if any(shows_text_as_brief(each_name) for each_name in _tool_names(all_message_blocks)):
         return ""
     all_texts = [
         each_block.get(TEXT_KEY)
@@ -213,7 +239,11 @@ def _call_note(all_hook_fields: dict[str, object]) -> str:
 
 def shows_text_as_brief(tool_name: str) -> bool:
     """Return True for a tool whose card the text before it introduces."""
-    return tool_name in ALL_QUESTION_TOOL_NAMES or tool_name.startswith(ALL_BRIEF_TOOL_PREFIXES)
+    return (
+        tool_name in ALL_QUESTION_TOOL_NAMES
+        or tool_name in ALL_BRIEF_TOOL_NAMES
+        or tool_name.startswith(ALL_BRIEF_TOOL_PREFIXES)
+    )
 
 
 def reminder_for(note: str) -> str:
