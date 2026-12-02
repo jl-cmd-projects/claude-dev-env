@@ -9,8 +9,10 @@ import {
     writeGitHookShim,
     writeAllGitHookShims,
     configureGlobalGitHooksPath,
+    GIT_HOOKS_OPT_OUT_FLAG,
     KNOWN_GIT_HOOK_NAMES,
     renameSyncRetryingWhileBusy,
+    shouldInstallGitHooks,
 } from './git_hooks_installer.mjs';
 
 
@@ -410,4 +412,21 @@ test('renameSyncRetryingWhileBusy should throw a missing source error without re
     } finally {
         rmSync(temporaryRoot, { recursive: true, force: true });
     }
+});
+
+
+test('the git hooks opt-out flag is --no-git-hooks', () => {
+    assert.equal(GIT_HOOKS_OPT_OUT_FLAG, '--no-git-hooks');
+});
+
+
+test('shouldInstallGitHooks is true without the opt-out flag', () => {
+    assert.equal(shouldInstallGitHooks([]), true);
+    assert.equal(shouldInstallGitHooks(['--only', 'core', '--no-pstack']), true);
+});
+
+
+test('shouldInstallGitHooks is false when the opt-out flag is present', () => {
+    assert.equal(shouldInstallGitHooks(['--no-git-hooks']), false);
+    assert.equal(shouldInstallGitHooks(['--only', 'core', '--no-git-hooks']), false);
 });

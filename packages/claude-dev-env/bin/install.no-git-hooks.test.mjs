@@ -1,0 +1,181 @@
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { FAULT_PHASES, INSTALL_FAULT_ENV } from './install-transaction.mjs';
+
+const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
+const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');
+const NO_GIT_HOOKS_FLAG = '--no-git-hooks';
+const INSTALLED_SHIM_NAMES = ['pre-commit', 'pre-push', 'post-commit'];
+
+function makeSandboxHome() {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-no-git-hooks-'));
+    writeFileSync(join(homeDirectory, '.gitconfig'), '');
+    return homeDirectory;
+}
+
+function runInstaller(homeDirectory, extraArguments, faultPhase = null) {
+    const childEnvironment = {
+        ...process.env,
+        CLAUDE_CONFIG_DIR: undefined,
+        LLM_SETTINGS_PROFILES_ROOT: undefined,
+        CDE_INSTALL_PSTACK: '0',
+        CDE_INSTALL_DEEPSTACK: '0',
+        CDE_INSTALL_PELE: '0',
+        CDE_INSTALL_USAGE_WRAPUP: '0',
+        CDE_INSTALL_SUBAGENT_MODELS: '0',
+        CDE_INSTALL_SECURITY_GUIDANCE: '0',
+        HOME: homeDirectory,
+        USERPROFILE: homeDirectory,
+        GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
+        CODEX_HOME: join(homeDirectory, '.codex'),
+    };
+    if (faultPhase) {
+        childEnvironment[INSTALL_FAULT_ENV] = faultPhase;
+    } else {
+        delete childEnvironment[INSTALL_FAULT_ENV];
+    }
+    return spawnSync(process.execPath, [INSTALLER_PATH, ...extraArguments], {
+        cwd: THIS_DIRECTORY,
+        encoding: 'utf8',
+        env: childEnvironment,
+    });
+}
+
+function readSandboxHooksPath(homeDirectory) {
+    try {
+        return execFileSync(
+            'git',
+            ['config', '--file', join(homeDirectory, '.gitconfig'), '--get', 'core.hooksPath'],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+        ).trim();
+    } catch (readError) {
+        if (readError.status === 1) {
+            return null;
+        }
+        throw readError;
+    }
+}
+
+function setSandboxHooksPath(homeDirectory, hooksPath) {
+    execFileSync(
+        'git',
+        ['config', '--file', join(homeDirectory, '.gitconfig'), 'core.hooksPath', hooksPath],
+        { stdio: 'ignore' },
+    );
+}
+
+function shimPathsIn(homeDirectory) {
+    return INSTALLED_SHIM_NAMES.map(
+        (shimName) => join(homeDirectory, '.claude', 'hooks', 'git-hooks', shimName),
+    );
+}
+
+function combinedOutput(installerRun) {
+    return `${installerRun.stdout}${installerRun.stderr}`;
+}
+
+function withSandboxHome(testBody) {
+    const homeDirectory = makeSandboxHome();
+    try {
+        testBody(homeDirectory);
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+}
+
+test('an install without the flag writes the git hook shims and sets core.hooksPath', () => {
+    withSandboxHome((homeDirectory) => {
+        const installerRun = runInstaller(homeDirectory, ['--only', 'core']);
+
+        assert.equal(installerRun.status, 0, combinedOutput(installerRun));
+        for (const eachShimPath of shimPathsIn(homeDirectory)) {
+            assert.equal(existsSync(eachShimPath), true, `${eachShimPath} should exist`);
+        }
+        assert.match(
+            readSandboxHooksPath(homeDirectory),
+            /\.claude\/hooks\/git-hooks$/,
+        );
+        assert.doesNotMatch(combinedOutput(installerRun), /left out/i);
+    });
+});
+
+test('an install with --no-git-hooks writes no shim, leaves core.hooksPath unset, and says so', () => {
+    withSandboxHome((homeDirectory) => {
+        const installerRun = runInstaller(homeDirectory, ['--only', 'core', NO_GIT_HOOKS_FLAG]);
+
+        assert.equal(installerRun.status, 0, combinedOutput(installerRun));
+        for (const eachShimPath of shimPathsIn(homeDirectory)) {
+            assert.equal(existsSync(eachShimPath), false, `${eachShimPath} should be absent`);
+        }
+        assert.equal(readSandboxHooksPath(homeDirectory), null);
+        assert.match(installerRun.stdout, /Git hooks: left out \(--no-git-hooks\)/);
+        assert.match(installerRun.stdout, /core\.hooksPath was not set/);
+        assert.match(installerRun.stdout, /git hooks: left out \(--no-git-hooks\)/);
+    });
+});
+
+test('an install with --no-git-hooks unsets a core.hooksPath that points at its own git-hooks folder', () => {
+    withSandboxHome((homeDirectory) => {
+        const priorRun = runInstaller(homeDirectory, ['--only', 'core']);
+        assert.equal(priorRun.status, 0, combinedOutput(priorRun));
+        assert.notEqual(readSandboxHooksPath(homeDirectory), null);
+
+        const flaggedRun = runInstaller(homeDirectory, ['--only', 'core', NO_GIT_HOOKS_FLAG]);
+
+        assert.equal(flaggedRun.status, 0, combinedOutput(flaggedRun));
+        assert.equal(readSandboxHooksPath(homeDirectory), null);
+        assert.match(flaggedRun.stdout, /Git hooks: left out \(--no-git-hooks\); core\.hooksPath unset/);
+        assert.match(flaggedRun.stdout, /git hooks: left out \(--no-git-hooks\), core\.hooksPath unset/);
+    });
+});
+
+test('an install with --no-git-hooks leaves a core.hooksPath that points elsewhere untouched', () => {
+    withSandboxHome((homeDirectory) => {
+        const foreignHooksPath = join(homeDirectory, 'project', '.husky').replaceAll('\\', '/');
+        mkdirSync(foreignHooksPath, { recursive: true });
+        setSandboxHooksPath(homeDirectory, foreignHooksPath);
+
+        const installerRun = runInstaller(homeDirectory, ['--only', 'core', NO_GIT_HOOKS_FLAG]);
+
+        assert.equal(installerRun.status, 0, combinedOutput(installerRun));
+        assert.equal(readSandboxHooksPath(homeDirectory), foreignHooksPath);
+        assert.match(installerRun.stdout, /Git hooks: left out \(--no-git-hooks\); core\.hooksPath points elsewhere and was left unchanged/);
+        for (const eachShimPath of shimPathsIn(homeDirectory)) {
+            assert.equal(existsSync(eachShimPath), false, `${eachShimPath} should be absent`);
+        }
+    });
+});
+
+test('a failed install with --no-git-hooks does not put the core.hooksPath it unset back', () => {
+    withSandboxHome((homeDirectory) => {
+        const priorRun = runInstaller(homeDirectory, ['--only', 'core']);
+        assert.equal(priorRun.status, 0, combinedOutput(priorRun));
+        assert.notEqual(readSandboxHooksPath(homeDirectory), null);
+
+        const failedRun = runInstaller(
+            homeDirectory,
+            ['--only', 'core', NO_GIT_HOOKS_FLAG],
+            FAULT_PHASES.AFTER_GIT_CONFIG,
+        );
+
+        assert.notEqual(failedRun.status, 0, combinedOutput(failedRun));
+        assert.match(combinedOutput(failedRun), /prior installation restored/);
+        assert.equal(readSandboxHooksPath(homeDirectory), null);
+    });
+});
+
+test('the help output lists --no-git-hooks', () => {
+    const helpRun = spawnSync(process.execPath, [INSTALLER_PATH, '--help'], {
+        encoding: 'utf8',
+        env: { ...process.env, CLAUDE_CONFIG_DIR: undefined, LLM_SETTINGS_PROFILES_ROOT: undefined },
+    });
+
+    assert.equal(helpRun.status, 0, helpRun.stderr);
+    assert.match(helpRun.stdout, /--no-git-hooks\s+\S/);
+});
