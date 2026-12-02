@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.146.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.145.2...claude-dev-env-v8.146.0) (2026-12-02)
+
+
+### Features
+
+* **skills:** add /webgl-presents ([#2578](https://github.com/jl-cmd-projects/claude-dev-env/issues/2578)) ([6fd85f8](https://github.com/jl-cmd-projects/claude-dev-env/commit/6fd85f86b4e7da6e8e0be81fc695c78f596bf73e))
+
 ## [8.145.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.145.1...claude-dev-env-v8.145.2) (2026-12-02)
 
 
