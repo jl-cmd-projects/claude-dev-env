@@ -71,7 +71,7 @@ def _turn_calls(
     turn_wake_count = all_wake_counts[-1]
     return [
         each_block
-        for each_record, each_wake_count in zip(all_counted_records, all_wake_counts)
+        for each_record, each_wake_count in zip(all_counted_records, all_wake_counts, strict=False)
         if each_wake_count == turn_wake_count and is_assistant_record(each_record)
         for each_block in _content_blocks(each_record)
         if each_block.get(RECORD_TYPE_KEY) == TOOL_USE_BLOCK_TYPE
