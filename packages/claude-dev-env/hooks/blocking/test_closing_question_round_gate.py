@@ -1329,9 +1329,13 @@ def test_should_hold_a_long_reply_in_a_task_notification_turn_after_a_refused_qu
     findings = " ".join(["The worker found one more case in the export job."] * 3)
     all_records = [
         typed_prompt_record(),
-        machine_prompt_record("task_notification", "<task-notification>The worker finished.</task-notification>"),
+        machine_prompt_record(
+            "task_notification", "<task-notification>The worker finished.</task-notification>"
+        ),
         tool_call_record("AskUserQuestion", tool_use_id="id-card"),
-        tool_result_record("AskUserQuestion", "The user refused the card.", is_error=True, tool_use_id="id-card"),
+        tool_result_record(
+            "AskUserQuestion", "The user refused the card.", is_error=True, tool_use_id="id-card"
+        ),
         reply_record(findings),
     ]
     background_fields = {"background_tasks": [{"id": "export"}]}

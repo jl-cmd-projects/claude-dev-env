@@ -404,8 +404,7 @@ def test_records_with_wake_counts_parses_each_line_once(monkeypatch: pytest.Monk
     assert sorted(all_parsed_lines) == sorted(all_lines)
 
 
-
-def test_records_with_wake_counts_keeps_the_ids_of_calls_a_result_answered_without_an_error() -> None:
+def test_records_with_wake_counts_keeps_the_ids_of_calls_that_succeeded() -> None:
     all_results = [
         {"type": "tool_result", "tool_use_id": "id-update", "content": "ok", "is_error": False},
         {"type": "tool_result", "tool_use_id": "id-refused", "content": "no", "is_error": True},

@@ -136,10 +136,7 @@ def test_quiet_wake_reason_should_allow_a_turn_that_closed_a_task_or_sent_a_ques
 ) -> None:
     all_records = [turn_record, reply_record(LONG_FINDINGS)]
     all_succeeded_ids = succeeded_ids_of([turn_record, result_record, reply_record(LONG_FINDINGS)])
-    assert (
-        quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids)
-        is None
-    )
+    assert quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids) is None
 
 
 @pytest.mark.parametrize(
@@ -154,10 +151,10 @@ def test_quiet_wake_reason_should_hold_a_turn_whose_closing_or_question_call_fai
     turn_record: dict[str, object], all_result_records: list[dict[str, object]]
 ) -> None:
     all_records = [turn_record, reply_record(LONG_FINDINGS)]
-    all_succeeded_ids = succeeded_ids_of([turn_record, *all_result_records, reply_record(LONG_FINDINGS)])
-    reason = quiet_wake_reason(
-        LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids
+    all_succeeded_ids = succeeded_ids_of(
+        [turn_record, *all_result_records, reply_record(LONG_FINDINGS)]
     )
+    reason = quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids)
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 
@@ -170,9 +167,7 @@ def test_quiet_wake_reason_should_read_only_the_records_after_the_last_hand_back
     all_succeeded_ids = succeeded_ids_of(
         [*all_records[:1], task_update_result_record("completed"), *all_records[1:]]
     )
-    reason = quiet_wake_reason(
-        LONG_FINDINGS, all_records, [1, 1, 2, 2], True, all_succeeded_ids
-    )
+    reason = quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 2, 2], True, all_succeeded_ids)
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 
@@ -181,9 +176,7 @@ def test_quiet_wake_reason_should_hold_an_in_progress_status_update() -> None:
     all_succeeded_ids = succeeded_ids_of(
         [all_records[0], task_update_result_record("in_progress"), all_records[1]]
     )
-    reason = quiet_wake_reason(
-        LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids
-    )
+    reason = quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids)
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 

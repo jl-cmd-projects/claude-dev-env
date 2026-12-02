@@ -300,7 +300,9 @@ def top_level_records(all_lines: list[str], deadline_at: float) -> list[dict[str
 def records_with_wake_counts(
     all_lines: list[str], deadline_at: float
 ) -> tuple[list[dict[str, object]], list[int], frozenset[str]]:
-    """Return the records ``top_level_records`` keeps, how many prompts came before each, and the succeeded call ids.
+    """Return the kept records, the prompt count before each, and the succeeded call ids.
+
+    The records are the ones ``top_level_records`` keeps.
 
     ::
 

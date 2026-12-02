@@ -26,9 +26,10 @@ under a ``Needs you:`` heading, as
 milestone is a ``TaskUpdate`` call in the turn that succeeded and sets a
 task's status to ``completed`` or ``deleted``, or a reply whose first line
 starts with ``Milestone:``, alone or in one bold mark. A call succeeded when
-a tool result in the turn's lines carries its id and no truthy ``is_error``,
-as ``closing_question_round_transcript.records_with_wake_counts`` collects it. A TodoWrite or plan list
-call is no milestone signal. The words counted are the reply's
+a tool result in the turn's lines carries its id and no truthy
+``is_error``, as ``closing_question_round_transcript.records_with_wake_counts``
+collects it. A TodoWrite or plan list call is no milestone signal. The words
+counted are the reply's
 white-space-separated words before its footer, as
 ``closing_question_round_footer.split_footer`` cuts it, or the whole reply
 when it has no footer.
