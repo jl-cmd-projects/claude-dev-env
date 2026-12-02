@@ -10,65 +10,46 @@ import sys
 from pathlib import Path
 from typing import Mapping
 
-FONT_MIME_BY_SUFFIX: Mapping[str, str] = {
-    ".woff2": "font/woff2",
-    ".woff": "font/woff",
-    ".ttf": "font/ttf",
-    ".otf": "font/otf",
-}
-
-ASSET_MIME_BY_SUFFIX: Mapping[str, str] = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".svg": "image/svg+xml",
-    ".json": "application/json",
-    ".bin": "application/octet-stream",
-}
-
-EXTERNAL_TAG_PATTERN = re.compile(
-    r'<(?:script|link|img|audio|video)\b[^>]+(?:src|href)=["\'](https?:)?//',
-    re.IGNORECASE,
-)
-
-REQUIRED_STAGE_MARKERS: tuple[tuple[str, str], ...] = (
-    ('id="stage"', "Missing <canvas id=\"stage\"> element"),
-    ('id="ui"', "Missing <div id=\"ui\"> presenter container"),
+from config.webgl_bundle import (
+    ALL_ASSET_MIME_BY_SUFFIX,
+    ALL_FONT_MIME_BY_SUFFIX,
+    ALL_REQUIRED_STAGE_MARKERS,
+    EXTERNAL_TAG_PATTERN,
+    INLINE_SEPARATOR,
 )
 
 
-def encode_directory_as_data_uris(
+def _encode_inline_assets(
     directory: Path | None,
-    mime_map: Mapping[str, str],
+    all_mime_types: Mapping[str, str],
 ) -> dict[str, str]:
     """Encode matching files in a directory into a filename-to-data-URI dictionary."""
     if directory is None or not directory.exists():
         return {}
     encoded: dict[str, str] = {}
-    for file_path in sorted(directory.iterdir()):
-        if not file_path.is_file():
+    for each_file_path in sorted(directory.iterdir()):
+        if not each_file_path.is_file():
             continue
-        mime_type = mime_map.get(file_path.suffix.lower())
+        mime_type = all_mime_types.get(each_file_path.suffix.lower())
         if mime_type is None:
             continue
-        payload = base64.b64encode(file_path.read_bytes()).decode("ascii")
-        encoded[file_path.name] = f"data:{mime_type};base64,{payload}"
+        payload = base64.b64encode(each_file_path.read_bytes()).decode("ascii")
+        encoded[each_file_path.name] = f"data:{mime_type};base64,{payload}"
     return encoded
 
 
-def build_single_file_html(
+def _build_single_file_html(
     title: str,
-    css_paths: list[Path],
-    js_paths: list[Path],
-    fonts_dir: Path | None = None,
-    assets_dir: Path | None = None,
+    all_css_paths: list[Path],
+    all_js_paths: list[Path],
+    fonts_dir: Path | None,
+    assets_dir: Path | None,
 ) -> str:
     """Assemble CSS, base64 font/asset maps, and JS bundles into one HTML document."""
-    css_text = "\n".join(path.read_text(encoding="utf-8") for path in css_paths)
-    js_text = "\n".join(path.read_text(encoding="utf-8") for path in js_paths)
-    fonts_map = encode_directory_as_data_uris(fonts_dir, FONT_MIME_BY_SUFFIX)
-    assets_map = encode_directory_as_data_uris(assets_dir, ASSET_MIME_BY_SUFFIX)
+    css_text = INLINE_SEPARATOR.join(path.read_text(encoding="utf-8") for path in all_css_paths)
+    js_text = INLINE_SEPARATOR.join(path.read_text(encoding="utf-8") for path in all_js_paths)
+    fonts_map = _encode_inline_assets(fonts_dir, ALL_FONT_MIME_BY_SUFFIX)
+    assets_map = _encode_inline_assets(assets_dir, ALL_ASSET_MIME_BY_SUFFIX)
     fonts_json = json.dumps(fonts_map, separators=(",", ":"))
     assets_json = json.dumps(assets_map, separators=(",", ":"))
 
@@ -86,12 +67,12 @@ def build_single_file_html(
     )
 
 
-def validate_html_bundle(html_text: str) -> list[str]:
+def _validate_html_bundle(html_text: str) -> list[str]:
     """Return a list of structural or offline-portability errors found in an HTML deck."""
     errors: list[str] = []
-    for marker, message in REQUIRED_STAGE_MARKERS:
-        if marker not in html_text:
-            errors.append(message)
+    for each_marker, each_message in ALL_REQUIRED_STAGE_MARKERS:
+        if each_marker not in html_text:
+            errors.append(each_message)
     external_match = EXTERNAL_TAG_PATTERN.search(html_text)
     if external_match is not None:
         errors.append(f"External network asset reference detected: {external_match.group(0)}")
@@ -100,7 +81,7 @@ def validate_html_bundle(html_text: str) -> list[str]:
     return errors
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def _parse_options() -> argparse.Namespace:
     """Parse CLI flags for building or validating a single-file HTML presentation."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--validate-only", type=Path, help="Validate an existing HTML bundle")
@@ -110,44 +91,46 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--fonts-dir", type=Path, help="Directory of .woff2/.woff/.ttf fonts")
     parser.add_argument("--assets-dir", type=Path, help="Directory of raster/SVG/JSON assets")
     parser.add_argument("--output", type=Path, help="Destination single-file .html path")
-    return parser.parse_args(argv)
+    return parser.parse_args()
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run CLI bundling or validation and exit with status code 0 on success."""
-    args = parse_args(argv)
-    if args.validate_only is not None:
-        content = args.validate_only.read_text(encoding="utf-8")
-        issues = validate_html_bundle(content)
-        if issues:
-            for issue in issues:
-                print(f"FAIL: {issue}", file=sys.stderr)
+def _report_validation(html_text: str) -> bool:
+    """Print validation failures and report whether the document passed."""
+    issues = _validate_html_bundle(html_text)
+    for each_issue in issues:
+        print(f"FAIL: {each_issue}", file=sys.stderr)
+    return not issues
+
+
+def _main() -> int:
+    """Run the bundler or validator requested on the command line."""
+    options = _parse_options()
+    if options.validate_only is not None:
+        content = options.validate_only.read_text(encoding="utf-8")
+        if not _report_validation(content):
             return 1
-        print(f"OK: {args.validate_only} ({len(content):,} chars, offline-clean)")
+        print(f"OK: {options.validate_only} ({len(content):,} chars, offline-clean)")
         return 0
 
-    if args.output is None or not args.js:
+    if options.output is None or not options.js:
         print("FAIL: --output and at least one --js file are required when building", file=sys.stderr)
         return 1
 
-    html_out = build_single_file_html(
-        title=args.title,
-        css_paths=args.css,
-        js_paths=args.js,
-        fonts_dir=args.fonts_dir,
-        assets_dir=args.assets_dir,
+    html_out = _build_single_file_html(
+        title=options.title,
+        all_css_paths=options.css,
+        all_js_paths=options.js,
+        fonts_dir=options.fonts_dir,
+        assets_dir=options.assets_dir,
     )
-    issues = validate_html_bundle(html_out)
-    if issues:
-        for issue in issues:
-            print(f"FAIL: {issue}", file=sys.stderr)
+    if not _report_validation(html_out):
         return 1
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(html_out, encoding="utf-8")
-    print(f"WROTE: {args.output} ({len(html_out):,} bytes)")
+    options.output.parent.mkdir(parents=True, exist_ok=True)
+    options.output.write_text(html_out, encoding="utf-8")
+    print(f"WROTE: {options.output} ({len(html_out):,} bytes)")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_main())

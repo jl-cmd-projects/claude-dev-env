@@ -177,6 +177,7 @@ test('a full install writes skills and agents under .agents and points .claude a
         assert.match(readFileSync(join(webglSkillDirectory, 'SKILL.md'), 'utf8'), /^name: webgl-presents$/m);
         assert.ok(existsSync(join(webglSkillDirectory, 'references', 'engine-architecture.md')));
         assert.ok(existsSync(join(webglSkillDirectory, 'scripts', 'bundle_single_html.py')));
+        assert.ok(existsSync(join(webglSkillDirectory, 'scripts', 'config', 'webgl_bundle.py')));
 
         assert.equal(existsSync(canonicalSkillFile), true, 'skill file lives under .agents/skills');
         assert.equal(existsSync(canonicalEli5SkillFile), true, 'ELI5 skill file lives under .agents/skills');
