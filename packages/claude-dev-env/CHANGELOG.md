@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.144.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.144.0...claude-dev-env-v8.144.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **hooks:** close the third review's findings on the chat note reminder ([#2570](https://github.com/jl-cmd-projects/claude-dev-env/issues/2570)) ([a9b459e](https://github.com/jl-cmd-projects/claude-dev-env/commit/a9b459e4b8347b804e82cd4983b4f19561b7d36a))
+
 ## [8.144.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.143.0...claude-dev-env-v8.144.0) (2026-12-02)
 
 
