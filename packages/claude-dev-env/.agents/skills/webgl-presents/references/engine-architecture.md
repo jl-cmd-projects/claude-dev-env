@@ -448,11 +448,11 @@ void main(){
     }
     a /= w;
   }
-  a *= vF.x * uAlpha;
+  a *= vF.x * uAlpha * vC.a;
   vec3 c = vC.rgb;
   if(uLinear > .5) c = mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c));
   c *= uGain;
-  o = vec4(c * a, a * vC.a);
+  o = vec4(c * a, a);
 }
 ```
 
