@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.145.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.145.1...claude-dev-env-v8.145.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **sync-dev-env:** normalize Windows symlink targets and heal stale plugin cache links ([#2577](https://github.com/jl-cmd-projects/claude-dev-env/issues/2577)) ([a6b85b8](https://github.com/jl-cmd-projects/claude-dev-env/commit/a6b85b8259d9c5ba8e1feb768bdefdd419b2df7f))
+
 ## [8.145.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.145.0...claude-dev-env-v8.145.1) (2026-12-02)
 
 
