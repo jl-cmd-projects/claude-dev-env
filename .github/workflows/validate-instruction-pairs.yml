@@ -1,7 +1,6 @@
 name: Validate instruction pairs
 
 on:
-  pull_request:
   pull_request_target:
   push:
     branches:

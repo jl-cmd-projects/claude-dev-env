@@ -17,10 +17,9 @@
 name: CI — Full test suites
 
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -42,11 +41,13 @@ jobs:
       visual_plan: ${{ steps.filter.outputs.visual_plan }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: ${{ github.event_name == 'merge_group' && 0 || 1 }}
 
       - uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
         id: filter
-        if: github.event_name != 'merge_group'
         with:
+          base: ${{ github.event.merge_group.base_sha }}
           filters: |
             package_suite:
               - '**/*.py'
@@ -79,7 +80,7 @@ jobs:
   python:
     name: Python suite (ubuntu)
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.package_suite == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -136,7 +137,7 @@ jobs:
   python-root:
     name: Root suite (ubuntu)
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.root_suite == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.root_suite != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -230,7 +231,7 @@ jobs:
   javascript:
     name: JS suite (ubuntu)
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.javascript == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.javascript != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -250,7 +251,7 @@ jobs:
   visual-plan:
     name: visual-plan plugin (ubuntu)
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.visual_plan == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.visual_plan != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -267,7 +268,7 @@ jobs:
   install-playtest:
     name: Install playtest (ubuntu)
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.javascript == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.javascript != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -301,7 +302,7 @@ jobs:
   quality-gate:
     name: Quality gate (check.ps1)
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.package_suite == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -391,7 +392,7 @@ jobs:
   windows-semantics:
     name: Windows-semantics micro-suite
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.package_suite == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.package_suite != 'false'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -431,7 +432,7 @@ jobs:
   windows-installer-lifecycle:
     name: Windows installer lifecycle
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.javascript == 'true'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.changes.outputs.javascript != 'false'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
