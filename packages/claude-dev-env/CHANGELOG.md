@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.145.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.145.0...claude-dev-env-v8.145.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **hooks:** exempt a hand-back reply only for a call that succeeded ([#2574](https://github.com/jl-cmd-projects/claude-dev-env/issues/2574)) ([c54f54f](https://github.com/jl-cmd-projects/claude-dev-env/commit/c54f54f35eb042530bbafeab4d224c5ea654aedd))
+
 ## [8.145.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.144.1...claude-dev-env-v8.145.0) (2026-12-02)
 
 
