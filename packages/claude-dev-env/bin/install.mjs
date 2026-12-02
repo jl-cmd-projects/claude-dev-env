@@ -3863,7 +3863,7 @@ function executeUninstallPlan(plan, helpers = {}) {
     }
     if (!codexRoutingHookExists()) {
         pruneManagedHooksFromHostConfiguration(CODEX_HOOKS_CONFIGURATION_PATH, 2);
-    } else {
+    } else if (process.platform !== 'win32') {
         const installedBinary = nativeHookBinaryPath(join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME));
         if (plan.removableFiles.includes(installedBinary)) {
             pruneManagedHooksFromHostConfiguration(CODEX_HOOKS_CONFIGURATION_PATH, 2, installedBinary);

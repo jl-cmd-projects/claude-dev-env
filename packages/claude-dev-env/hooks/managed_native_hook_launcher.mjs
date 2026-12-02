@@ -11,11 +11,9 @@ function hasExpectedDigest(binary, expectedDigest) {
     }
 }
 
-const [binary, digest, subcommand, policy, python, script, ...scriptArgs] = process.argv.slice(2);
+const [binary, digest, hookName, python, script, ...scriptArgs] = process.argv.slice(2);
 const commandOptions = { stdio: 'inherit', windowsHide: true };
-const nativeArgs = subcommand === 'git-hook'
-    ? ['git-hook', policy, '--fallback-python', python, '--fallback-shim', script, '--', ...scriptArgs]
-    : ['managed-hook', policy, python, script, ...scriptArgs];
+const nativeArgs = ['git-hook', hookName, '--fallback-python', python, '--fallback-shim', script, '--', ...scriptArgs];
 const native = hasExpectedDigest(binary, digest) ? spawnSync(binary, nativeArgs, commandOptions) : null;
 const result = native && !native.error ? native : spawnSync(python, [script, ...scriptArgs], commandOptions);
 if (result.error) console.error(result.error.message);

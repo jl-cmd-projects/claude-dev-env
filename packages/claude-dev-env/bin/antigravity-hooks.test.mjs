@@ -19,7 +19,7 @@ test('buildAntigravityHookEntry uses the managed launcher for PreToolUse', () =>
             path: '/managed/hooks/cde-hooks', digest: 'a'.repeat(64), launcher: 'exit 1', nodeExecutable: process.execPath,
         },
     });
-    assert.match(entry.PreToolUse[0].hooks[0].command, /managed-hook antigravity-bridge python3 /);
+    assert.equal(entry.PreToolUse[0].hooks[0].command.includes('managed-hook antigravity-bridge python3 '), process.platform !== 'win32');
     assert.match(entry.PostToolUse[0].hooks[0].command, /^python3 .* --event PostToolUse /);
 });
 

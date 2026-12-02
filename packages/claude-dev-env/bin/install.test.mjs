@@ -565,7 +565,7 @@ test('a native hook registration returns to the Python command when the binary i
     mergeHooksIntoSettings(settings, config, ...options, {
         path: `${pluginRoot}/hooks/cde-hooks`, digest: 'a'.repeat(64), launcher: 'exit 1', nodeExecutable: process.execPath,
     });
-    assert.match(settings.hooks.PreToolUse[0].hooks[1].command, /managed-hook read-image/);
+    assert.equal(settings.hooks.PreToolUse[0].hooks[1].command.includes('managed-hook read-image'), process.platform !== 'win32');
     mergeHooksIntoSettings(settings, config, ...options);
     assert.deepEqual(settings.hooks.PreToolUse[0].hooks, [
         userHook,

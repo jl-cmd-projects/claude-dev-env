@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { renameSyncRetryingWhileBusy } from './git_hooks_installer.mjs';
-import { MANAGED_NATIVE_HOOK_NODE_LAUNCHER, MANAGED_NATIVE_HOOK_SHELL_LAUNCHER } from './install-constants.mjs';
+import { MANAGED_NATIVE_HOOK_SHELL_LAUNCHER } from './install-constants.mjs';
 
 const NATIVE_HOOK_POLICIES = new Map([
     ['PreToolUse:python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/image_read_size_gate.py', 'read-image'],
@@ -30,8 +30,9 @@ export function installNativeHookBinary(packageRoot, hooksDirectory) {
         const probe = spawnSync(stagedBinary, ['check-install'], { stdio: 'ignore', timeout: 5_000 });
         if (probe.status !== 0) return null;
         const digest = createHash('sha256').update(readFileSync(stagedBinary)).digest('hex');
-        const launcherName = process.platform === 'win32' ? MANAGED_NATIVE_HOOK_NODE_LAUNCHER : MANAGED_NATIVE_HOOK_SHELL_LAUNCHER;
-        const launcher = readFileSync(join(packageRoot, 'hooks', launcherName), 'utf8');
+        const launcher = process.platform === 'win32'
+            ? null
+            : readFileSync(join(packageRoot, 'hooks', MANAGED_NATIVE_HOOK_SHELL_LAUNCHER), 'utf8');
         const path = nativeHookBinaryPath(hooksDirectory);
         renameSyncRetryingWhileBusy(stagedBinary, path);
         return { path, digest, launcher, nodeExecutable: process.execPath };
@@ -48,10 +49,8 @@ function inlineBinaryArgument(binaryPath, quotePath) {
 }
 
 export function withNativeHookFallback(binary, policy, pythonCommand, quotePath) {
-    if (!binary) return pythonCommand;
-    const bootstrap = process.platform === 'win32'
-        ? `${quotePath(binary.nodeExecutable)} -e "import('data:text/javascript;base64,${Buffer.from(binary.launcher).toString('base64')}')"`
-        : `/bin/sh -c '${binary.launcher.replaceAll("'", "'\\''")}'`;
+    if (!binary?.launcher || process.platform === 'win32') return pythonCommand;
+    const bootstrap = `/bin/sh -c '${binary.launcher.replaceAll("'", "'\\''")}'`;
     const launchArguments = [binary.digest, 'managed-hook', policy, pythonCommand].join(' ');
     return `${bootstrap}${inlineBinaryArgument(binary.path, quotePath)}${launchArguments}`;
 }
@@ -63,6 +62,7 @@ export function managedHookCommand({ binary, eventType, sourceCommand, pythonCom
 }
 
 export function restorePythonHookCommands(settings, binaryPath, quotePath) {
+    if (process.platform === 'win32') return false;
     const prefix = inlineBinaryArgument(binaryPath, quotePath);
     let didChange = false;
     for (const groups of Object.values(settings.hooks)) {
@@ -74,9 +74,7 @@ export function restorePythonHookCommands(settings, binaryPath, quotePath) {
                 const prefixStart = hook.command.indexOf(prefix);
                 if (prefixStart < 0) continue;
                 const bootstrap = hook.command.slice(0, prefixStart);
-                const isManagedBootstrap = process.platform === 'win32'
-                    ? / -e "import\('data:text\/javascript;base64,[A-Za-z0-9+/=]+'\)"$/.test(bootstrap)
-                    : bootstrap.startsWith("/bin/sh -c '") && bootstrap.endsWith("'");
+                const isManagedBootstrap = bootstrap.startsWith("/bin/sh -c '") && bootstrap.endsWith("'");
                 if (!isManagedBootstrap) continue;
                 const wrappedCommand = /^[a-f0-9]{64} managed-hook \S+ (.+)$/s.exec(hook.command.slice(prefixStart + prefix.length));
                 if (!wrappedCommand) continue;

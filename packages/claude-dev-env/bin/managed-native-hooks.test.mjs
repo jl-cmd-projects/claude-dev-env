@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { PACKAGE_ROOT, scratchHomeEnvironment } from '../scripts/ci/scratch-home-install.mjs';
 import { installNativeHookBinary } from './managed-native-hooks.mjs';
+import { commandArgumentFromPath } from './install.mjs';
 
 const isWindows = process.platform === 'win32';
 const extension = isWindows ? '.exe' : '';
@@ -77,8 +78,8 @@ test('the npm tarball installs matching native hooks and preserves Python result
     const codexSettings = join(home, '.codex', 'hooks.json');
     const imageCommand = configuredCommand(claudeSettings, 'PreToolUse', 'image_read_size_gate.py');
     const promptCommand = configuredCommand(codexSettings, 'UserPromptSubmit', 'closing_question_gate_bypass.py');
-    assert.match(imageCommand, /managed-hook read-image/);
-    assert.match(promptCommand, /managed-hook closing-cards/);
+    assert.equal(imageCommand.includes('managed-hook read-image'), !isWindows);
+    assert.equal(promptCommand.includes('managed-hook closing-cards'), !isWindows);
 
     const imagePath = join(home, 'large image with no suffix');
     const header = Buffer.alloc(24);
@@ -107,7 +108,8 @@ test('the npm tarball installs matching native hooks and preserves Python result
             shell: true, input: JSON.stringify(imagePayload(imagePath)), env: sanitizedEnvironment,
         });
         assert.equal(sanitizedRead.stdout, deniedImage);
-        const pythonImageCommand = imageCommand.split(' managed-hook read-image ')[1];
+        const directImageCommand = `${commandArgumentFromPath(installedBinary)} managed-hook read-image ${imageCommand}`;
+        assert.equal(output(directImageCommand, imagePayload(imagePath)), deniedImage);
         const medianMilliseconds = command => {
             const elapsed = Array.from({ length: 7 }, () => {
                 const started = performance.now();
@@ -116,7 +118,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
             });
             return elapsed.sort((first, second) => first - second)[3].toFixed(1);
         };
-        t.diagnostic(`Windows installed Read allow median of 7 runs: native ${medianMilliseconds(imageCommand)} ms, Python ${medianMilliseconds(pythonImageCommand)} ms`);
+        t.diagnostic(`Windows Read allow median of 7 runs: direct executable ${medianMilliseconds(directImageCommand)} ms, installed Python ${medianMilliseconds(imageCommand)} ms`);
     } else {
         const interpreter = run('python3', ['-c', 'import sys; print(sys.executable)']).stdout.trim();
         const pythonOnlyPath = join(scratch, 'python-only-path');
@@ -155,52 +157,59 @@ test('the npm tarball installs matching native hooks and preserves Python result
     const bridgeSettingsPath = join(home, '.gemini', 'config', 'hooks.json');
     const bridgeSettings = JSON.parse(readFileSync(bridgeSettingsPath, 'utf8'));
     const bridgeCommand = bridgeSettings['claude-dev-env'].PreToolUse[0].hooks[0].command;
-    assert.match(bridgeCommand, /managed-hook antigravity-bridge/);
+    assert.equal(bridgeCommand.includes('managed-hook antigravity-bridge'), !isWindows);
     const bridgePayload = { toolCall: { name: 'view_file', args: { AbsolutePath: imagePath } } };
-    const bridgeResult = output(bridgeCommand, bridgePayload);
-    assert.equal(JSON.parse(bridgeResult).decision, 'deny');
-    const nativeBridge = run(installedBinary, ['bridge', '--event', 'PreToolUse', '--scope', 'global', '--claude-home', claudeHome], {
-        input: JSON.stringify(bridgePayload),
-    });
-    assert.deepEqual(JSON.parse(nativeBridge.stdout), JSON.parse(bridgeResult));
+    const bridgeResult = isWindows ? null : JSON.parse(output(bridgeCommand, bridgePayload));
     const pythonBridgePath = join(claudeHome, 'scripts', 'antigravity_hook_bridge.py');
     const pythonBridgeBody = readFileSync(pythonBridgePath);
-    const settingsBody = readFileSync(claudeSettings);
     const fallbackMarker = { engine: 'python' };
-    writeFileSync(pythonBridgePath, 'print(\'{"engine":"python"}\')\n');
-    assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), JSON.parse(bridgeResult));
-    const customSettings = JSON.parse(settingsBody);
-    customSettings.hooks.PreToolUse.unshift({ matcher: '(?=Read)', hooks: [] });
-    writeFileSync(claudeSettings, JSON.stringify(customSettings));
-    assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), fallbackMarker);
-    writeFileSync(claudeSettings, settingsBody);
-    writeFileSync(pythonBridgePath, pythonBridgeBody);
+    const pythonBridgeMarker = 'print(\'{"engine":"python"}\')\n';
+    if (isWindows) {
+        writeFileSync(pythonBridgePath, pythonBridgeMarker);
+        assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), fallbackMarker);
+        writeFileSync(pythonBridgePath, pythonBridgeBody);
+    } else {
+        assert.equal(bridgeResult.decision, 'deny');
+        const nativeBridge = run(installedBinary, ['bridge', '--event', 'PreToolUse', '--scope', 'global', '--claude-home', claudeHome], {
+            input: JSON.stringify(bridgePayload),
+        });
+        assert.deepEqual(JSON.parse(nativeBridge.stdout), bridgeResult);
+        const settingsBody = readFileSync(claudeSettings);
+        writeFileSync(pythonBridgePath, pythonBridgeMarker);
+        assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), bridgeResult);
+        const customSettings = JSON.parse(settingsBody);
+        customSettings.hooks.PreToolUse.unshift({ matcher: '(?=Read)', hooks: [] });
+        writeFileSync(claudeSettings, JSON.stringify(customSettings));
+        assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), fallbackMarker);
+        writeFileSync(claudeSettings, settingsBody);
+        writeFileSync(pythonBridgePath, pythonBridgeBody);
 
-    const separateTemp = join(scratch, 'python-tmp');
-    mkdirSync(separateTemp);
-    const ambiguousTempEnvironment = { ...env, TMPDIR: undefined, TEMP: separateTemp, TMP: hookTemp };
-    const advisorySettings = JSON.parse(settingsBody);
-    advisorySettings.hooks.PreToolUse.unshift({
-        matcher: 'Read',
-        hooks: [{ type: 'command', command: `printf '%s' '{"systemMessage":"packed advisory"}'` }],
-    });
-    writeFileSync(claudeSettings, JSON.stringify(advisorySettings));
-    const conversationId = 'native-bridge-advisory';
-    const allowPayload = {
-        conversationId, toolCall: { name: 'view_file', args: { AbsolutePath: quietRead.tool_input.file_path } },
-    };
-    const advisoryOutput = run(bridgeCommand, [], {
-        shell: true, input: JSON.stringify(allowPayload), env: ambiguousTempEnvironment,
-    });
-    assert.deepEqual(JSON.parse(advisoryOutput.stdout), { decision: 'allow' });
-    const preInvocation = bridgeSettings['claude-dev-env'].PreInvocation[0].command;
-    const drainedAdvisory = run(preInvocation, [], {
-        shell: true, input: JSON.stringify({ conversationId }), env: ambiguousTempEnvironment,
-    });
-    assert.deepEqual(JSON.parse(drainedAdvisory.stdout), {
-        injectSteps: [{ systemMessage: { systemMessage: 'packed advisory' } }],
-    });
-    writeFileSync(claudeSettings, settingsBody);
+        const separateTemp = join(scratch, 'python-tmp');
+        mkdirSync(separateTemp);
+        const ambiguousTempEnvironment = { ...env, TMPDIR: undefined, TEMP: separateTemp, TMP: hookTemp };
+        const advisorySettings = JSON.parse(settingsBody);
+        advisorySettings.hooks.PreToolUse.unshift({
+            matcher: 'Read',
+            hooks: [{ type: 'command', command: `printf '%s' '{"systemMessage":"packed advisory"}'` }],
+        });
+        writeFileSync(claudeSettings, JSON.stringify(advisorySettings));
+        const conversationId = 'native-bridge-advisory';
+        const allowPayload = {
+            conversationId, toolCall: { name: 'view_file', args: { AbsolutePath: quietRead.tool_input.file_path } },
+        };
+        const advisoryOutput = run(bridgeCommand, [], {
+            shell: true, input: JSON.stringify(allowPayload), env: ambiguousTempEnvironment,
+        });
+        assert.deepEqual(JSON.parse(advisoryOutput.stdout), { decision: 'allow' });
+        const preInvocation = bridgeSettings['claude-dev-env'].PreInvocation[0].command;
+        const drainedAdvisory = run(preInvocation, [], {
+            shell: true, input: JSON.stringify({ conversationId }), env: ambiguousTempEnvironment,
+        });
+        assert.deepEqual(JSON.parse(drainedAdvisory.stdout), {
+            injectSteps: [{ systemMessage: { systemMessage: 'packed advisory' } }],
+        });
+        writeFileSync(claudeSettings, settingsBody);
+    }
 
     const gitRepository = join(home, 'repository');
     run('git', ['init', gitRepository]);
@@ -221,7 +230,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
     const externalLauncher = join(claudeHome, 'hooks', `managed_native_hook_launcher.${isWindows ? 'mjs' : 'sh'}`);
     renameSync(externalLauncher, `${externalLauncher}.removed`);
     assert.equal(output(imageCommand, imagePayload(imagePath)), deniedImage);
-    assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), JSON.parse(bridgeResult));
+    if (bridgeResult) assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), bridgeResult);
     const launcherMissingGit = run('sh', [prePush.replaceAll('\\', '/'), 'origin', 'target'], {
         cwd: gitRepository, input: pushInput,
     });
@@ -233,7 +242,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
     assert.equal(output(promptCommand, quietPrompt), '');
     assert.equal(output(promptCommand, togglePrompt), toggled);
     assert.equal(output(promptCommand, joinedToggle), toggled);
-    assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), JSON.parse(bridgeResult));
+    if (bridgeResult) assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), bridgeResult);
     const fallbackGit = run('sh', [prePush.replaceAll('\\', '/'), 'origin', 'target with a space'], {
         cwd: gitRepository,
         input: pushInput,
@@ -241,7 +250,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
     assert.equal(fallbackGit.stderr, nativeGit.stderr);
     writeFileSync(installedBinary, 'truncated executable', { mode: 0o755 });
     assert.equal(output(imageCommand, imagePayload(imagePath)), deniedImage);
-    assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), JSON.parse(bridgeResult));
+    if (bridgeResult) assert.deepEqual(JSON.parse(output(bridgeCommand, bridgePayload)), bridgeResult);
     const corruptGit = run('sh', [prePush.replaceAll('\\', '/'), 'origin', 'target'], {
         cwd: gitRepository,
         input: pushInput,

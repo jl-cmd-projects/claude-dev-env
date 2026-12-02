@@ -103,13 +103,14 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary)
         ? ['cde-hooks.exe', nativeHookBinary?.nodeExecutable, MANAGED_NATIVE_HOOK_NODE_LAUNCHER]
         : ['cde-hooks', 'sh', MANAGED_NATIVE_HOOK_SHELL_LAUNCHER];
     const quotedRuntime = `'${runtime?.replace(/\\/g, '/').replaceAll("'", "'\\''")}'`;
+    const nativeArguments = process.platform === 'win32' ? gitNativeHookName : `git-hook ${gitNativeHookName}`;
     const shimContentHeader = nativeHookBinary
         ? '#!/bin/sh\n'
             + '""":"\n'
             + `native_hook="\${0%/*}/../${binaryName}"\n`
             + `launcher="\${0%/*}/../${launcher}"\n`
             + `if [ -z "\${CLAUDE_VERIFICATION_TARGET_REPOSITORY:-}" ] && [ -f "$launcher" ] && command -v ${quotedRuntime} >/dev/null 2>&1; then\n`
-            + `    exec ${quotedRuntime} "$launcher" "$native_hook" ${nativeHookBinary.digest} git-hook ${gitNativeHookName} python3 "$0" "$@"\n`
+            + `    exec ${quotedRuntime} "$launcher" "$native_hook" ${nativeHookBinary.digest} ${nativeArguments} python3 "$0" "$@"\n`
             + 'fi\n'
             + 'exec python3 "$0" "$@"\n'
             + '":"""\n'
