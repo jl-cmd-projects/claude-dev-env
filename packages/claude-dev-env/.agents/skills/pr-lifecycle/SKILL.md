@@ -294,7 +294,7 @@ The agent that drives a pull request merges it. A pull request that is green, ca
 
 Three things stay with the owner, and nothing else does:
 
-- A pull request the owner asked to hold.
+- A pull request the owner asked to hold, or said they will merge themselves.
 - A change the owner said they want to read first.
 - A repository whose branch rule requires an approving review the agent cannot give.
 
