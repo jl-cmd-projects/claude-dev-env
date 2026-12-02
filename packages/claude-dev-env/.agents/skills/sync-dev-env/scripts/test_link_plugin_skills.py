@@ -111,7 +111,10 @@ def test_should_remove_owned_plugin_links_from_the_claude_skills_folder(
 
 
 def test_should_keep_a_user_link_in_the_claude_skills_folder(
-    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    claude_home: Path,
+    agents_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     install_plugin(claude_home, "1.0.0", ("tdd",))
     elsewhere = tmp_path / "elsewhere"
@@ -212,14 +215,19 @@ def test_should_keep_links_when_the_claude_skills_folder_is_the_agents_folder(
 ) -> None:
     install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
     (claude_home / "skills").rmdir()
-    (claude_home / "skills").symlink_to(agents_home / "skills", target_is_directory=True)
+    (claude_home / "skills").symlink_to(
+        agents_home / "skills", target_is_directory=True
+    )
     run_sync(claude_home, agents_home, monkeypatch)
     capsys.readouterr()
 
     run_sync(claude_home, agents_home, monkeypatch)
 
     assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
-    assert capsys.readouterr().out.strip() == "0 linked, 0 re-pointed, 0 removed, 0 skipped, 1 unchanged"
+    assert (
+        capsys.readouterr().out.strip()
+        == "0 linked, 0 re-pointed, 0 removed, 0 skipped, 1 unchanged"
+    )
 
 
 def test_should_remove_owned_links_outside_the_wanted_names_and_count_them(
@@ -228,8 +236,12 @@ def test_should_remove_owned_links_outside_the_wanted_names_and_count_them(
     install_path = install_plugin(claude_home, "1.0.0", ("tdd", "how"))
     skills_directory = tmp_path / "skills"
     skills_directory.mkdir()
-    (skills_directory / "tdd").symlink_to(install_path / "skills" / "tdd", target_is_directory=True)
-    (skills_directory / "how").symlink_to(install_path / "skills" / "how", target_is_directory=True)
+    (skills_directory / "tdd").symlink_to(
+        install_path / "skills" / "tdd", target_is_directory=True
+    )
+    (skills_directory / "how").symlink_to(
+        install_path / "skills" / "how", target_is_directory=True
+    )
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (skills_directory / "mine").symlink_to(elsewhere, target_is_directory=True)
@@ -247,9 +259,9 @@ def test_should_remove_owned_links_outside_the_wanted_names_and_count_them(
 
 
 def test_should_pair_a_named_profile_with_a_sibling_agents_folder() -> None:
-    assert link_plugin_skills.default_agents_home(Path("/home/user/.claude-work")) == Path(
-        "/home/user/.claude-work.agents"
-    )
+    assert link_plugin_skills.default_agents_home(
+        Path("/home/user/.claude-work")
+    ) == Path("/home/user/.claude-work.agents")
 
 
 def test_should_pair_the_default_claude_folder_with_the_home_agents_folder() -> None:
@@ -280,3 +292,248 @@ def test_should_link_into_the_sibling_agents_folder_when_the_claude_home_is_rela
     assert (
         tmp_path / ".agents" / "skills" / "tdd"
     ).resolve() == install_path / "skills" / "tdd"
+
+
+def test_should_handle_windows_extended_prefix_targets_returned_by_readlink(
+    claude_home: Path,
+    agents_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
+    run_sync(claude_home, agents_home, monkeypatch)
+    capsys.readouterr()
+
+    original_readlink = link_plugin_skills.os.readlink
+
+    def readlink_with_prefix(path: Path) -> str:
+        raw = original_readlink(path)
+        if raw.startswith("\\\\?\\"):
+            return raw
+        return f"\\\\?\\{raw}"
+
+    with monkeypatch.context() as readlink_patch:
+        readlink_patch.setattr(link_plugin_skills.os, "readlink", readlink_with_prefix)
+        run_sync(claude_home, agents_home, readlink_patch)
+
+    assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
+    assert (
+        capsys.readouterr().out.strip()
+        == "0 linked, 0 re-pointed, 0 removed, 0 skipped, 1 unchanged"
+    )
+
+
+def test_should_repoint_a_dangling_cross_profile_plugin_cache_symlink(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    install_path = install_plugin(claude_home, "2.0.0", ("tdd",))
+    stale_target = (
+        tmp_path
+        / "other-profile"
+        / ".claude"
+        / "plugins"
+        / "cache"
+        / "market"
+        / "kit"
+        / "1.0.0"
+        / "skills"
+        / "tdd"
+    )
+    (agents_home / "skills" / "tdd").symlink_to(stale_target, target_is_directory=True)
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
+    sync_summary = capsys.readouterr().out
+    assert "re-pointed tdd" in sync_summary
+    assert "0 linked, 1 re-pointed, 0 removed, 0 skipped, 0 unchanged" in sync_summary
+
+
+def test_should_skip_deleted_install_records_and_prefer_same_home_plugin_cache(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    local_install = claude_home / "plugins" / "cache" / "market" / "kit" / "1.0.0"
+    (local_install / "skills" / "tdd").mkdir(parents=True)
+    (local_install / "skills" / "tdd" / "SKILL.md").write_text("---\nname: tdd\n---\n")
+
+    other_install = (
+        tmp_path
+        / "other-profile"
+        / ".claude"
+        / "plugins"
+        / "cache"
+        / "market"
+        / "kit"
+        / "2.0.0"
+    )
+    (other_install / "skills" / "tdd").mkdir(parents=True)
+    (other_install / "skills" / "tdd" / "SKILL.md").write_text("---\nname: tdd\n---\n")
+
+    missing_install = claude_home / "plugins" / "cache" / "market" / "kit" / "3.0.0"
+
+    (claude_home / "plugins" / "installed_plugins.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "plugins": {
+                    PLUGIN_KEY: [
+                        {
+                            "installPath": str(local_install),
+                            "version": "1.0.0",
+                            "lastUpdated": "2026-10-01T00:00:00Z",
+                        },
+                        {
+                            "installPath": str(other_install),
+                            "version": "2.0.0",
+                            "lastUpdated": "2026-11-01T00:00:00Z",
+                        },
+                        {
+                            "installPath": str(missing_install),
+                            "version": "3.0.0",
+                            "lastUpdated": "2026-12-01T00:00:00Z",
+                        },
+                    ]
+                },
+            }
+        )
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert (
+        agents_home / "skills" / "tdd"
+    ).resolve() == local_install / "skills" / "tdd"
+
+
+def test_should_fall_back_to_an_existing_cross_profile_install_when_home_has_none(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other_install = (
+        tmp_path
+        / "other-profile"
+        / ".claude"
+        / "plugins"
+        / "cache"
+        / "market"
+        / "kit"
+        / "2.0.0"
+    )
+    (other_install / "skills" / "tdd").mkdir(parents=True)
+    (other_install / "skills" / "tdd" / "SKILL.md").write_text("---\nname: tdd\n---\n")
+
+    (claude_home / "plugins" / "installed_plugins.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "plugins": {
+                    PLUGIN_KEY: [
+                        {
+                            "installPath": str(other_install),
+                            "version": "2.0.0",
+                            "lastUpdated": "2026-11-01T00:00:00Z",
+                        }
+                    ]
+                },
+            }
+        )
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    skill_link = agents_home / "skills" / "tdd"
+    assert skill_link.resolve() == other_install / "skills" / "tdd"
+
+    (claude_home / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {PLUGIN_KEY: False}}), encoding="utf-8"
+    )
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert not skill_link.is_symlink()
+
+
+def test_should_preserve_an_unmanaged_link_with_a_cache_shaped_target(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = tmp_path / "backup" / "plugins" / "cache" / "market" / "kit" / "v1"
+    target = target / "skills" / "mine"
+    target.mkdir(parents=True)
+    skill_link = agents_home / "skills" / "mine"
+    skill_link.symlink_to(target, target_is_directory=True)
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert skill_link.is_symlink()
+    assert skill_link.resolve() == target
+
+
+def test_should_preserve_a_dangling_backup_link_with_a_wanted_skill_name(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_plugin(claude_home, "1.0.0", ("tdd",))
+    target = tmp_path / "backup" / "plugins" / "cache" / "market" / "kit" / "v1"
+    target = target / "skills" / "tdd"
+    skill_link = agents_home / "skills" / "tdd"
+    skill_link.symlink_to(target, target_is_directory=True)
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert skill_link.is_symlink()
+    assert skill_link.resolve() == target
+
+
+def test_should_canonicalize_aliased_profile_cache_paths(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_path = claude_home / "plugins" / "cache" / "market" / "kit" / "2.0.0"
+    (install_path / "skills" / "tdd").mkdir(parents=True)
+    (install_path / "skills" / "tdd" / "SKILL.md").write_text("---\nname: tdd\n---\n")
+
+    alias_claude = tmp_path / "other-profile" / ".claude"
+    alias_claude.mkdir(parents=True)
+    (alias_claude / "plugins").symlink_to(
+        claude_home / "plugins", target_is_directory=True
+    )
+    aliased_install = alias_claude / "plugins" / "cache" / "market" / "kit" / "2.0.0"
+
+    (claude_home / "plugins" / "installed_plugins.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "plugins": {
+                    PLUGIN_KEY: [
+                        {
+                            "installPath": str(aliased_install),
+                            "version": "2.0.0",
+                            "lastUpdated": "2026-12-02T00:00:00Z",
+                        }
+                    ]
+                },
+            }
+        )
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    link_target = link_plugin_skills.read_link_target(agents_home / "skills" / "tdd")
+    assert link_plugin_skills.normalize_path_for_compare(
+        link_target
+    ) == link_plugin_skills.normalize_path_for_compare(install_path / "skills" / "tdd")

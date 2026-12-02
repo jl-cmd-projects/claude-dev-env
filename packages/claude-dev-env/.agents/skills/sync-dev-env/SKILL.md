@@ -22,7 +22,9 @@ The installer leaves symlinks in the skills directory in place.
 
 Run `python3 "${CLAUDE_SKILL_DIR}/scripts/link_plugin_skills.py"`.
 
-The script reads `enabledPlugins` from `~/.claude/settings.json` and the newest install of each plugin from `~/.claude/plugins/installed_plugins.json`. It links each plugin skill by its bare name into `~/.agents/skills`, the folder Codex reads. A link it owns points inside `~/.claude/plugins/cache`. On each run it re-points an owned link at the current plugin version and removes an owned link whose skill is gone or whose plugin is disabled. When `~/.claude/skills` is its own folder, as the installer makes it, the script also removes any owned link left there, so Claude loads each plugin skill once. A name some other skill already holds is skipped and reported.
+The script reads `enabledPlugins` from `~/.claude/settings.json` and install records from `~/.claude/plugins/installed_plugins.json`. It prefers the newest install in the active cache, then uses the newest install on disk from the other recorded locations. It links each plugin skill by its bare name into `~/.agents/skills`, the folder Codex reads.
+
+The script owns links into the active cache and links to skills in recorded installs. It re-points an owned link to the selected version and removes an owned link when the skill is gone or the plugin is disabled. When `~/.claude/skills` is separate from `~/.agents/skills`, the script removes any owned links left in the Claude folder. It skips and reports names held by other skills.
 
 Tell the user the summary line. Report each skipped name, because a plugin skill that refers to a skipped sibling by `../<name>` reaches the other skill.
 
