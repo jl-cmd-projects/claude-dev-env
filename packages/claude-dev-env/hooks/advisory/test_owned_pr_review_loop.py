@@ -438,6 +438,7 @@ def test_should_count_only_a_hold_that_names_the_pull_request() -> None:
             "url": OWNED_PR_URL,
         }
     )
-    assert "Only a hold that names this PR or this repository counts." in context
+    assert "A hold is the user saying they will merge or read this PR themselves" in context
     assert '"do not babysit"' in context
-    assert context.index("the user holds the merge.") < context.index("Only a hold that names")
+    assert "with no word on who merges, are no hold" in context
+    assert context.index("the user holds the merge.") < context.index("A hold is the user")

@@ -146,7 +146,8 @@ REVIEW_LOOP_CONTEXT_TEMPLATE: str = (
     "without asking first. The task ends at a merged PR or a named blocker.\n"
     "When the user asked to hold this PR or to read it before it merges, stop\n"
     "after step 3 and end with: Blocked: {owner}/{repository}#{number} - the user holds the merge.\n"
-    "Only a hold that names this PR or this repository counts. General words such as\n"
-    '"do not babysit" or "just put the PR up" are no hold: the owner wants each\n'
-    "pull request here driven to its merge."
+    "A hold is the user saying they will merge or read this PR themselves, or naming\n"
+    'this PR or this repository as held. General words such as "do not babysit" or\n'
+    '"just put the PR up", with no word on who merges, are no hold: the owner wants\n'
+    "each pull request here driven to its merge."
 )
