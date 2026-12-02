@@ -32,7 +32,7 @@ Quiet branches, which each emit nothing:
 The hook reads only the last TRANSCRIPT_TAIL_WINDOW_BYTES of the transcript,
 so a long session costs the same read as a short one. It runs in every
 main-thread session, also one that does not load the session prompt, and the
-reminder states the rule in full for that case.
+reminder names the allowed labels for that case.
 """
 
 from __future__ import annotations
@@ -59,6 +59,7 @@ from hooks_constants.chat_note_reminder_constants import (
     LABEL_FORMAT,
     LABEL_LIST_LAST_SEPARATOR,
     LABEL_LIST_SEPARATOR,
+    LINE_END_LOOKBACK_BYTES,
     MAXIMUM_QUOTE_LENGTH,
     MESSAGE_ID_KEY,
     MESSAGE_KEY,
@@ -196,15 +197,17 @@ def transcript_tail(transcript_path_value: object) -> tuple[str, list[str]] | No
 
     The window is the last TRANSCRIPT_TAIL_WINDOW_BYTES of the file, so a long
     session costs the same read as a short one. A window that starts inside a
-    line returns that partial line apart from the whole lines after it. Returns
-    None when the path is missing or the file cannot be read.
+    line returns that partial line apart from the whole lines after it. The
+    read starts one byte before the window, so a window that starts on a line
+    start keeps that line whole and returns an empty cut line. Returns None
+    when the path is missing or the file cannot be read.
     """
     if not isinstance(transcript_path_value, str) or not transcript_path_value:
         return None
     try:
         with Path(transcript_path_value).open(TRANSCRIPT_READ_MODE) as transcript_file:
             window_start = max(0, transcript_file.seek(0, os.SEEK_END) - TRANSCRIPT_TAIL_WINDOW_BYTES)
-            transcript_file.seek(window_start)
+            transcript_file.seek(max(0, window_start - LINE_END_LOOKBACK_BYTES))
             all_window_lines = transcript_file.read().split(TRANSCRIPT_LINE_END)
     except (OSError, ValueError):
         return None

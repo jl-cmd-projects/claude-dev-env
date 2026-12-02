@@ -310,6 +310,31 @@ def test_note_is_found_in_the_tail_of_a_long_transcript(
     assert f'"{WORKING_NOTE}"' in reminder
 
 
+def test_note_is_found_when_the_tail_window_starts_on_its_record(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = write_transcript(
+        tmp_path,
+        [
+            assistant_record(OTHER_MESSAGE_ID, [text_block("An older note.")]),
+            assistant_record(
+                MESSAGE_ID, [text_block(WORKING_NOTE), tool_use_block(TOOL_USE_ID, "Edit")]
+            ),
+        ],
+    )
+    transcript_bytes = transcript_path.read_bytes()
+    call_record_start = transcript_bytes.index(b"\n") + 1
+    monkeypatch.setattr(
+        chat_note_reminder,
+        "TRANSCRIPT_TAIL_WINDOW_BYTES",
+        len(transcript_bytes) - call_record_start,
+    )
+
+    reminder = reminder_text(run_hook(monkeypatch, capsys, transcript_path))
+
+    assert f'"{WORKING_NOTE}"' in reminder
+
+
 def test_call_record_larger_than_the_tail_window_passes_without_a_poll(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
