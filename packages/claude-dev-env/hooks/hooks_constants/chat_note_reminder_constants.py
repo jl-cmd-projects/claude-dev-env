@@ -19,6 +19,9 @@ TRANSCRIPT_ENCODING = "utf-8"
 TRANSCRIPT_DECODE_ERRORS = "replace"
 TRANSCRIPT_POLL_INTERVAL_SECONDS = 0.05
 TRANSCRIPT_POLL_LIMIT_SECONDS = 2.0
+TRANSCRIPT_TAIL_WINDOW_BYTES = 1_000_000
+TRANSCRIPT_READ_MODE = "rb"
+TRANSCRIPT_LINE_END = b"\n"
 NOTE_JOINER = "\n"
 WORD_SEPARATOR = " "
 MAXIMUM_QUOTE_LENGTH = 160
@@ -26,10 +29,11 @@ TRIM_MARKER = "..."
 
 ALL_ALLOWED_LABELS = ("Blocked", "Question", "Changed course", "Assumption", "Milestone")
 ALLOWED_LABEL_PATTERN = re.compile(
-    r"^\W{0,4}(?:" + "|".join(re.escape(each_label) for each_label in ALL_ALLOWED_LABELS) + r")\b",
+    r"^\W{0,4}(?:"
+    + "|".join(re.escape(each_label) for each_label in ALL_ALLOWED_LABELS)
+    + r")[*_]{0,2}:",
     re.IGNORECASE,
 )
-ALL_BRIEF_TOOL_NAMES = frozenset({"AskUserQuestion", "request_user_input"})
 ALL_BRIEF_TOOL_PREFIXES = ("mcp__ccd_session__",)
 
 REMINDER_TEMPLATE = (

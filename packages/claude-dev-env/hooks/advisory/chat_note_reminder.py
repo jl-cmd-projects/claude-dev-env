@@ -19,14 +19,16 @@ calls may open with, which the session prompt in
 Quiet branches: a subagent's call (the payload carries ``agent_id``), a call
 that is not the first tool call of its message, a tool that shows the text as
 its brief, a missing or unreadable transcript, and a call whose record the
-transcript does not hold within TRANSCRIPT_POLL_LIMIT_SECONDS each emit
-nothing. So does every call while the step-notes flag file exists, because
+tail of the transcript does not hold within TRANSCRIPT_POLL_LIMIT_SECONDS each
+emit nothing. The hook reads only the last TRANSCRIPT_TAIL_WINDOW_BYTES of the
+transcript, so a long session costs the same read as a short one. So does every call while the step-notes flag file exists, because
 ``blocking/step_note_gate.py`` then asks for a status line before each call.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -37,7 +39,6 @@ if hooks_root_directory not in sys.path:
 
 from hooks_constants.chat_note_reminder_constants import (
     ALL_ALLOWED_LABELS,
-    ALL_BRIEF_TOOL_NAMES,
     ALL_BRIEF_TOOL_PREFIXES,
     ALLOW_EXIT_CODE,
     ALLOWED_LABEL_PATTERN,
@@ -60,12 +61,16 @@ from hooks_constants.chat_note_reminder_constants import (
     TOOL_USE_ID_KEY,
     TRANSCRIPT_DECODE_ERRORS,
     TRANSCRIPT_ENCODING,
+    TRANSCRIPT_LINE_END,
     TRANSCRIPT_PATH_KEY,
     TRANSCRIPT_POLL_INTERVAL_SECONDS,
     TRANSCRIPT_POLL_LIMIT_SECONDS,
+    TRANSCRIPT_READ_MODE,
+    TRANSCRIPT_TAIL_WINDOW_BYTES,
     TRIM_MARKER,
     WORD_SEPARATOR,
 )
+from hooks_constants.open_tasks_stop_gate_constants import ALL_QUESTION_TOOL_NAMES
 from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.step_note_gate_constants import STEP_NOTES_ON_FLAG_PATH
@@ -156,41 +161,59 @@ def note_before_call(all_transcript_lines: list[str], tool_use_id: str) -> str |
     )
 
 
-def _transcript_lines(transcript_path_value: object) -> list[str] | None:
+def _decoded(transcript_bytes: bytes) -> str:
+    return transcript_bytes.decode(TRANSCRIPT_ENCODING, errors=TRANSCRIPT_DECODE_ERRORS)
+
+
+def transcript_tail(transcript_path_value: object) -> tuple[str, list[str]] | None:
+    """Return the cut first line and the whole lines of the transcript's tail window.
+
+    The window is the last TRANSCRIPT_TAIL_WINDOW_BYTES of the file, so a long
+    session costs the same read as a short one. A window that starts inside a
+    line returns that partial line apart from the whole lines after it. Returns
+    None when the path is missing or the file cannot be read.
+    """
     if not isinstance(transcript_path_value, str) or not transcript_path_value:
         return None
     try:
-        transcript_text = Path(transcript_path_value).read_text(
-            encoding=TRANSCRIPT_ENCODING, errors=TRANSCRIPT_DECODE_ERRORS
-        )
+        with Path(transcript_path_value).open(TRANSCRIPT_READ_MODE) as transcript_file:
+            window_start = max(0, transcript_file.seek(0, os.SEEK_END) - TRANSCRIPT_TAIL_WINDOW_BYTES)
+            transcript_file.seek(window_start)
+            all_window_lines = transcript_file.read().split(TRANSCRIPT_LINE_END)
     except (OSError, ValueError):
         return None
-    return transcript_text.splitlines()
+    cut_line = all_window_lines.pop(0) if window_start > 0 else b""
+    return _decoded(cut_line), [_decoded(each_line) for each_line in all_window_lines]
 
 
 def _call_note(all_hook_fields: dict[str, object]) -> str:
     """Return the note before the call, polling to a deadline while its record is unwritten.
 
     PostToolUse can start before the harness appends the tool-use record, so a
-    missing record is read again until TRANSCRIPT_POLL_LIMIT_SECONDS passes.
+    missing record is read again until TRANSCRIPT_POLL_LIMIT_SECONDS passes. A
+    call whose own record is larger than the tail window shows only in the cut
+    line, and it gets no note and no further read.
     """
     tool_use_id = all_hook_fields.get(TOOL_USE_ID_KEY)
     if not isinstance(tool_use_id, str) or not tool_use_id:
         return ""
     deadline = time.monotonic() + TRANSCRIPT_POLL_LIMIT_SECONDS
     while True:
-        all_transcript_lines = _transcript_lines(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
-        if all_transcript_lines is None:
+        tail = transcript_tail(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
+        if tail is None:
             return ""
+        cut_line, all_transcript_lines = tail
         note = note_before_call(all_transcript_lines, tool_use_id)
-        if note is not None or time.monotonic() >= deadline:
-            return note or ""
+        if note is not None:
+            return note
+        if tool_use_id in cut_line or time.monotonic() >= deadline:
+            return ""
         time.sleep(TRANSCRIPT_POLL_INTERVAL_SECONDS)
 
 
 def shows_text_as_brief(tool_name: str) -> bool:
     """Return True for a tool whose card the text before it introduces."""
-    return tool_name in ALL_BRIEF_TOOL_NAMES or tool_name.startswith(ALL_BRIEF_TOOL_PREFIXES)
+    return tool_name in ALL_QUESTION_TOOL_NAMES or tool_name.startswith(ALL_BRIEF_TOOL_PREFIXES)
 
 
 def reminder_for(note: str) -> str:

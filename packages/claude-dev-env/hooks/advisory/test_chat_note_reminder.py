@@ -142,6 +142,16 @@ def test_label_word_inside_a_sentence_still_gets_the_reminder(
     )
 
 
+def test_label_word_with_no_colon_still_gets_the_reminder(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = note_then_call(tmp_path, "Blocked by the linter, retrying.")
+
+    assert '"Blocked by the linter, retrying."' in reminder_text(
+        run_hook(monkeypatch, capsys, transcript_path)
+    )
+
+
 def test_call_with_no_chat_text_passes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
@@ -152,7 +162,15 @@ def test_call_with_no_chat_text_passes(
     assert run_hook(monkeypatch, capsys, transcript_path) == ""
 
 
-@pytest.mark.parametrize("tool_name", ["AskUserQuestion", "mcp__ccd_session__start_session"])
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "AskUserQuestion",
+        "request_user_input_async",
+        "mcp__hearthbot__ask_decision",
+        "mcp__ccd_session__start_session",
+    ],
+)
 def test_text_before_a_tool_that_shows_it_as_a_brief_passes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -249,6 +267,41 @@ def test_long_note_is_cut_in_the_quote(
 
     assert long_note.strip() not in reminder
     assert long_note[:40] in reminder
+
+
+def test_note_is_found_in_the_tail_of_a_long_transcript(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_older_records = [
+        assistant_record(f"msg_old_{each_number}", [text_block("An older note. " * 20)])
+        for each_number in range(40)
+    ]
+    transcript_path = write_transcript(
+        tmp_path,
+        [
+            *all_older_records,
+            assistant_record(
+                MESSAGE_ID, [text_block(WORKING_NOTE), tool_use_block(TOOL_USE_ID, "Edit")]
+            ),
+        ],
+    )
+    monkeypatch.setattr(chat_note_reminder, "TRANSCRIPT_TAIL_WINDOW_BYTES", 600)
+
+    reminder = reminder_text(run_hook(monkeypatch, capsys, transcript_path))
+
+    assert f'"{WORKING_NOTE}"' in reminder
+
+
+def test_call_record_larger_than_the_tail_window_passes_without_a_poll(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = note_then_call(tmp_path, WORKING_NOTE + " padding" * 200)
+    monkeypatch.setattr(chat_note_reminder, "TRANSCRIPT_TAIL_WINDOW_BYTES", 300)
+    all_sleeps: list[float] = []
+    monkeypatch.setattr(chat_note_reminder.time, "sleep", all_sleeps.append)
+
+    assert run_hook(monkeypatch, capsys, transcript_path) == ""
+    assert all_sleeps == []
 
 
 def test_missing_transcript_passes(

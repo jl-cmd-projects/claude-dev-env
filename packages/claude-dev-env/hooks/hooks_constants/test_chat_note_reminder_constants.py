@@ -8,6 +8,8 @@ def test_label_pattern_matches_a_label_at_the_start_only() -> None:
     )
     assert constants.ALLOWED_LABEL_PATTERN.match("The next milestone is the fix.") is None
     assert constants.ALLOWED_LABEL_PATTERN.match("Milestones so far: two.") is None
+    assert constants.ALLOWED_LABEL_PATTERN.match("Blocked by the linter, retrying.") is None
+    assert constants.ALLOWED_LABEL_PATTERN.match("**Milestone**: step 2 is finished.")
 
 
 def test_every_allowed_label_matches_its_own_pattern() -> None:
