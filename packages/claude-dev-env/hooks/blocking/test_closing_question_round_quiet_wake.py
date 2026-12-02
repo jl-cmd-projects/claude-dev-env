@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from closing_question_round_quiet_wake import quiet_wake_reason
+from closing_question_round_transcript import records_with_wake_counts
 from hooks_constants.closing_question_round_gate_constants import (
     FOOTER_MISSING_REASON_LEAD,
     QUIET_WAKE_REASON_LEAD,
@@ -29,12 +30,9 @@ SHORT_NOTE = "The worker handed back its first part."
 HAND_BACK_TEXT = "<task-notification>The worker finished.</task-notification>"
 
 
-def far_deadline() -> float:
-    return time.monotonic() + 60
-
-
-def transcript_lines_of(all_records: list[dict[str, object]]) -> list[str]:
-    return [json.dumps(each_record) for each_record in all_records]
+def succeeded_ids_of(all_records: list[dict[str, object]]) -> frozenset[str]:
+    all_lines = [json.dumps(each_record) for each_record in all_records]
+    return records_with_wake_counts(all_lines, time.monotonic() + 60)[2]
 
 
 def hand_back_record() -> dict[str, object]:
@@ -83,8 +81,7 @@ def test_quiet_wake_reason_should_hold_a_long_reply_after_a_hand_back() -> None:
         [reply_record(LONG_FINDINGS)],
         [1, 1],
         True,
-        [],
-        far_deadline(),
+        frozenset(),
     )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
     assert f"has 40 words, and the limit is {QUIET_WAKE_WORD_LIMIT}." in str(reason)
@@ -120,8 +117,7 @@ def test_quiet_wake_reason_should_allow_a_typed_turn_idle_work_a_short_reply_a_m
             [reply_record(closing_reply)],
             all_wake_counts,
             is_work_in_progress,
-            [],
-            far_deadline(),
+            frozenset(),
         )
         is None
     )
@@ -139,9 +135,9 @@ def test_quiet_wake_reason_should_allow_a_turn_that_closed_a_task_or_sent_a_ques
     turn_record: dict[str, object], result_record: dict[str, object]
 ) -> None:
     all_records = [turn_record, reply_record(LONG_FINDINGS)]
-    all_lines = transcript_lines_of([turn_record, result_record, reply_record(LONG_FINDINGS)])
+    all_succeeded_ids = succeeded_ids_of([turn_record, result_record, reply_record(LONG_FINDINGS)])
     assert (
-        quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_lines, far_deadline())
+        quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids)
         is None
     )
 
@@ -158,9 +154,9 @@ def test_quiet_wake_reason_should_hold_a_turn_whose_closing_or_question_call_fai
     turn_record: dict[str, object], all_result_records: list[dict[str, object]]
 ) -> None:
     all_records = [turn_record, reply_record(LONG_FINDINGS)]
-    all_lines = transcript_lines_of([turn_record, *all_result_records, reply_record(LONG_FINDINGS)])
+    all_succeeded_ids = succeeded_ids_of([turn_record, *all_result_records, reply_record(LONG_FINDINGS)])
     reason = quiet_wake_reason(
-        LONG_FINDINGS, all_records, [1, 1, 1], True, all_lines, far_deadline()
+        LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids
     )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
@@ -171,22 +167,22 @@ def test_quiet_wake_reason_should_read_only_the_records_after_the_last_hand_back
         reply_record("Done."),
         reply_record(LONG_FINDINGS),
     ]
-    all_lines = transcript_lines_of(
+    all_succeeded_ids = succeeded_ids_of(
         [*all_records[:1], task_update_result_record("completed"), *all_records[1:]]
     )
     reason = quiet_wake_reason(
-        LONG_FINDINGS, all_records, [1, 1, 2, 2], True, all_lines, far_deadline()
+        LONG_FINDINGS, all_records, [1, 1, 2, 2], True, all_succeeded_ids
     )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 
 def test_quiet_wake_reason_should_hold_an_in_progress_status_update() -> None:
     all_records = [task_update_record("in_progress"), reply_record(LONG_FINDINGS)]
-    all_lines = transcript_lines_of(
+    all_succeeded_ids = succeeded_ids_of(
         [all_records[0], task_update_result_record("in_progress"), all_records[1]]
     )
     reason = quiet_wake_reason(
-        LONG_FINDINGS, all_records, [1, 1, 1], True, all_lines, far_deadline()
+        LONG_FINDINGS, all_records, [1, 1, 1], True, all_succeeded_ids
     )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 

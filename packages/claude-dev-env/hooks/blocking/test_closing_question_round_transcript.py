@@ -19,7 +19,6 @@ from closing_question_round_transcript import (
     stretch_start,
     top_level_records,
     records_with_wake_counts,
-    succeeded_call_ids,
 )
 from hooks_constants.closing_question_round_gate_constants import (
     FOOTER_MISSING_REASON_LEAD,
@@ -382,10 +381,10 @@ def test_records_with_wake_counts_counts_the_prompts_before_each_kept_record() -
         {"type": "user", "message": {"role": "user", "content": "<task-notification>done</task-notification>"}}
     )
     all_lines = [json.dumps(reply_record("One.")), notice_line, json.dumps(reply_record("Two."))]
-    all_records, all_counts = records_with_wake_counts(all_lines, NO_DEADLINE)
+    all_records, all_counts, _ = records_with_wake_counts(all_lines, NO_DEADLINE)
     assert [block_texts(each_record) for each_record in all_records] == [["One."], ["Two."]]
     assert all_counts == [0, 1, 1]
-    assert records_with_wake_counts([notice_line], NO_DEADLINE) == ([], [1])
+    assert records_with_wake_counts([notice_line], NO_DEADLINE) == ([], [1], frozenset())
 
 
 def test_records_with_wake_counts_parses_each_line_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -405,11 +404,11 @@ def test_records_with_wake_counts_parses_each_line_once(monkeypatch: pytest.Monk
     assert sorted(all_parsed_lines) == sorted(all_lines)
 
 
-def test_succeeded_call_ids_keeps_only_the_calls_a_result_answered_without_an_error() -> None:
+
+def test_records_with_wake_counts_keeps_the_ids_of_calls_a_result_answered_without_an_error() -> None:
     all_results = [
         {"type": "tool_result", "tool_use_id": "id-update", "content": "ok", "is_error": False},
         {"type": "tool_result", "tool_use_id": "id-refused", "content": "no", "is_error": True},
-        {"type": "tool_result", "tool_use_id": "id-other", "content": "ok"},
     ]
     all_records = [
         {"type": "user", "message": {"role": "user", "content": all_results}},
@@ -423,7 +422,4 @@ def test_succeeded_call_ids_keeps_only_the_calls_a_result_answered_without_an_er
         },
     ]
     all_lines = [json.dumps(each_record) for each_record in all_records]
-    all_call_ids = frozenset({"id-update", "id-refused", "id-pending", "id-side"})
-    deadline_at = time.monotonic() + 60
-    assert succeeded_call_ids(all_lines, all_call_ids, deadline_at) == {"id-update"}
-    assert succeeded_call_ids(all_lines, frozenset(), deadline_at) == frozenset()
+    assert records_with_wake_counts(all_lines, NO_DEADLINE)[2] == {"id-update"}

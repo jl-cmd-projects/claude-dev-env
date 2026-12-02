@@ -27,7 +27,7 @@ milestone is a ``TaskUpdate`` call in the turn that succeeded and sets a
 task's status to ``completed`` or ``deleted``, or a reply whose first line
 starts with ``Milestone:``, alone or in one bold mark. A call succeeded when
 a tool result in the turn's lines carries its id and no truthy ``is_error``,
-as ``closing_question_round_transcript.succeeded_call_ids`` reads it. A TodoWrite or plan list
+as ``closing_question_round_transcript.records_with_wake_counts`` collects it. A TodoWrite or plan list
 call is no milestone signal. The words counted are the reply's
 white-space-separated words before its footer, as
 ``closing_question_round_footer.split_footer`` cuts it, or the whole reply
@@ -48,7 +48,6 @@ if blocking_directory not in sys.path:
 
 from closing_question_round_footer import split_footer
 from closing_question_round_open_items import lists_items_for_user
-from closing_question_round_transcript import succeeded_call_ids
 from open_tasks_transcript_records import _content_blocks, is_assistant_record
 
 from hooks_constants.closing_question_round_gate_constants import (
@@ -103,15 +102,13 @@ def _is_exempting_call(all_call_fields: dict[str, object]) -> bool:
 def _has_succeeded_exempting_call(
     all_counted_records: list[dict[str, object]],
     all_wake_counts: list[int],
-    all_counted_lines: list[str],
-    deadline_at: float,
+    all_succeeded_call_ids: frozenset[str],
 ) -> bool:
-    all_exempting_call_ids = frozenset(
-        str(each_call.get(TOOL_USE_BLOCK_ID_KEY))
+    return any(
+        _is_exempting_call(each_call)
+        and each_call.get(TOOL_USE_BLOCK_ID_KEY) in all_succeeded_call_ids
         for each_call in _turn_calls(all_counted_records, all_wake_counts)
-        if _is_exempting_call(each_call)
     )
-    return bool(succeeded_call_ids(all_counted_lines, all_exempting_call_ids, deadline_at))
 
 
 def quiet_wake_reason(
@@ -119,8 +116,7 @@ def quiet_wake_reason(
     all_counted_records: list[dict[str, object]],
     all_wake_counts: list[int],
     is_work_in_progress: bool,
-    all_counted_lines: list[str],
-    deadline_at: float,
+    all_succeeded_call_ids: frozenset[str],
 ) -> str | None:
     """Return the quiet hand-back hold reason, or None when the reply may end.
 
@@ -139,26 +135,20 @@ def quiet_wake_reason(
         all_counted_records: The records after the last typed prompt or answered question.
         all_wake_counts: How many prompts came before each counted record, then the total.
         is_work_in_progress: Whether a task is in progress or background work runs.
-        all_counted_lines: The transcript lines the counted records came from,
-            read for the results of the turn's calls.
-        deadline_at: The monotonic clock reading at which the result scan gives up.
+        all_succeeded_call_ids: The ids of the calls a tool result answered
+            with no error.
 
     Returns:
         The reason, or None.
-
-    Raises:
-        TimeoutError: The deadline passed before the result scan ended.
     """
     if not all_wake_counts[-1] or not is_work_in_progress:
         return None
     if lists_items_for_user(closing_reply) or MILESTONE_LINE_PATTERN.match(closing_reply):
         return None
-    if _has_succeeded_exempting_call(
-        all_counted_records, all_wake_counts, all_counted_lines, deadline_at
-    ):
-        return None
     word_count = len(split_footer(closing_reply).body.split())
     if word_count <= QUIET_WAKE_WORD_LIMIT:
+        return None
+    if _has_succeeded_exempting_call(all_counted_records, all_wake_counts, all_succeeded_call_ids):
         return None
     return REASON_PART_SEPARATOR.join(
         [

@@ -355,7 +355,7 @@ class CoveredSession(NamedTuple):
         written_reply: The reply the transcript ends with, or None when a prompt or work comes after it.
         all_wake_counts: How many prompts came before each counted record, then the total.
         all_earlier_records: The top-level records before the counted ones, which the user already saw.
-        all_counted_lines: The transcript lines the counted records came from.
+        all_succeeded_call_ids: The ids of the counted calls a tool result answered with no error.
     """
 
     all_payload_texts: list[str]
@@ -366,7 +366,7 @@ class CoveredSession(NamedTuple):
     written_reply: str | None
     all_wake_counts: list[int]
     all_earlier_records: list[dict[str, object]]
-    all_counted_lines: list[str]
+    all_succeeded_call_ids: frozenset[str]
 
 
 def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str, bool]]:
@@ -747,8 +747,9 @@ def _covered_session(
         return None
     start_position = stretch_start(all_lines, deadline_at)
     count_start = max(start_position, prompt_position + 1)
-    all_counted_lines = all_lines[count_start:]
-    all_counted_records, all_wake_counts = records_with_wake_counts(all_counted_lines, deadline_at)
+    all_counted_records, all_wake_counts, all_succeeded_call_ids = records_with_wake_counts(
+        all_lines[count_start:], deadline_at
+    )
     all_stretch_records = [
         *top_level_records(all_lines[start_position:count_start], deadline_at),
         *all_counted_records,
@@ -763,7 +764,7 @@ def _covered_session(
         written_reply,
         all_wake_counts,
         top_level_records(all_lines[:count_start], deadline_at),
-        all_counted_lines,
+        all_succeeded_call_ids,
     )
 
 
@@ -1122,7 +1123,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         written_reply,
         all_wake_counts,
         all_earlier_records,
-        all_counted_lines,
+        all_succeeded_call_ids,
     ) = covered_session
     if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
         return None
@@ -1192,8 +1193,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_counted_records,
         all_wake_counts,
         bool(all_known_tasks.in_progress) or has_background_work(all_hook_input_fields),
-        all_counted_lines,
-        deadline_at,
+        all_succeeded_call_ids,
     )
 
 
