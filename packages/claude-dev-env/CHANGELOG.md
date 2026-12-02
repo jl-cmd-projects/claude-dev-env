@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.145.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.144.1...claude-dev-env-v8.145.0) (2026-12-02)
+
+
+### Features
+
+* **hooks:** keep hand-back replies to the In progress footer ([#2564](https://github.com/jl-cmd-projects/claude-dev-env/issues/2564)) ([b56b462](https://github.com/jl-cmd-projects/claude-dev-env/commit/b56b46247074739dc4ce1d05d46b699a6c6e7cb7))
+
 ## [8.144.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.144.0...claude-dev-env-v8.144.1) (2026-12-02)
 
 
