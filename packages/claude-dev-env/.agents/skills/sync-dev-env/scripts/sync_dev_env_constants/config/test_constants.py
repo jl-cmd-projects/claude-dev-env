@@ -17,3 +17,7 @@ def test_keys_match_the_claude_code_settings_files() -> None:
         constants.INSTALL_PATH_KEY,
         constants.LAST_UPDATED_KEY,
     ) == ("enabledPlugins", "plugins", "installPath", "lastUpdated")
+    assert (
+        constants.WINDOWS_EXTENDED_PREFIX,
+        constants.WINDOWS_UNC_PREFIX,
+    ) == ("\\\\?\\", "\\\\?\\UNC\\")
