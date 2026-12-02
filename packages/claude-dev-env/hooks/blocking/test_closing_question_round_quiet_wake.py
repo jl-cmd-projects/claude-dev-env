@@ -1,3 +1,5 @@
+import json
+import time
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,14 @@ SHORT_NOTE = "The worker handed back its first part."
 HAND_BACK_TEXT = "<task-notification>The worker finished.</task-notification>"
 
 
+def far_deadline() -> float:
+    return time.monotonic() + 60
+
+
+def transcript_lines_of(all_records: list[dict[str, object]]) -> list[str]:
+    return [json.dumps(each_record) for each_record in all_records]
+
+
 def hand_back_record() -> dict[str, object]:
     return machine_prompt_record("task_notification", HAND_BACK_TEXT)
 
@@ -34,6 +44,22 @@ def hand_back_record() -> dict[str, object]:
 def task_update_record(status: str) -> dict[str, object]:
     return tool_call_record(
         "TaskUpdate", {"taskId": "28", "status": status}, tool_use_id=f"id-update-{status}"
+    )
+
+
+def task_update_result_record(status: str, is_error: bool = False) -> dict[str, object]:
+    return tool_result_record(
+        "TaskUpdate", "Updated task #28.", is_error=is_error, tool_use_id=f"id-update-{status}"
+    )
+
+
+def card_record() -> dict[str, object]:
+    return tool_call_record("AskUserQuestion", tool_use_id="id-card")
+
+
+def card_result_record(is_error: bool = False) -> dict[str, object]:
+    return tool_result_record(
+        "AskUserQuestion", "The user picked Ship.", is_error=is_error, tool_use_id="id-card"
     )
 
 
@@ -53,7 +79,12 @@ def task_in_progress(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def test_quiet_wake_reason_should_hold_a_long_reply_after_a_hand_back() -> None:
     reason = quiet_wake_reason(
-        f"{LONG_FINDINGS}\n\n{FOOTER}", [reply_record(LONG_FINDINGS)], [1, 1], True
+        f"{LONG_FINDINGS}\n\n{FOOTER}",
+        [reply_record(LONG_FINDINGS)],
+        [1, 1],
+        True,
+        [],
+        far_deadline(),
     )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
     assert f"has 40 words, and the limit is {QUIET_WAKE_WORD_LIMIT}." in str(reason)
@@ -85,25 +116,53 @@ def test_quiet_wake_reason_should_allow_a_typed_turn_idle_work_a_short_reply_a_m
 ) -> None:
     assert (
         quiet_wake_reason(
-            closing_reply, [reply_record(closing_reply)], all_wake_counts, is_work_in_progress
+            closing_reply,
+            [reply_record(closing_reply)],
+            all_wake_counts,
+            is_work_in_progress,
+            [],
+            far_deadline(),
         )
         is None
     )
 
 
 @pytest.mark.parametrize(
-    "turn_record",
+    ("turn_record", "result_record"),
     [
-        task_update_record("completed"),
-        task_update_record("deleted"),
-        tool_call_record("AskUserQuestion", tool_use_id="id-card"),
+        (task_update_record("completed"), task_update_result_record("completed")),
+        (task_update_record("deleted"), task_update_result_record("deleted")),
+        (card_record(), card_result_record()),
     ],
 )
 def test_quiet_wake_reason_should_allow_a_turn_that_closed_a_task_or_sent_a_question_card(
-    turn_record: dict[str, object],
+    turn_record: dict[str, object], result_record: dict[str, object]
 ) -> None:
     all_records = [turn_record, reply_record(LONG_FINDINGS)]
-    assert quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True) is None
+    all_lines = transcript_lines_of([turn_record, result_record, reply_record(LONG_FINDINGS)])
+    assert (
+        quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True, all_lines, far_deadline())
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("turn_record", "all_result_records"),
+    [
+        (task_update_record("completed"), [task_update_result_record("completed", is_error=True)]),
+        (card_record(), [card_result_record(is_error=True)]),
+        (card_record(), []),
+    ],
+)
+def test_quiet_wake_reason_should_hold_a_turn_whose_closing_or_question_call_failed(
+    turn_record: dict[str, object], all_result_records: list[dict[str, object]]
+) -> None:
+    all_records = [turn_record, reply_record(LONG_FINDINGS)]
+    all_lines = transcript_lines_of([turn_record, *all_result_records, reply_record(LONG_FINDINGS)])
+    reason = quiet_wake_reason(
+        LONG_FINDINGS, all_records, [1, 1, 1], True, all_lines, far_deadline()
+    )
+    assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 
 def test_quiet_wake_reason_should_read_only_the_records_after_the_last_hand_back() -> None:
@@ -112,13 +171,23 @@ def test_quiet_wake_reason_should_read_only_the_records_after_the_last_hand_back
         reply_record("Done."),
         reply_record(LONG_FINDINGS),
     ]
-    reason = quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 2, 2], True)
+    all_lines = transcript_lines_of(
+        [*all_records[:1], task_update_result_record("completed"), *all_records[1:]]
+    )
+    reason = quiet_wake_reason(
+        LONG_FINDINGS, all_records, [1, 1, 2, 2], True, all_lines, far_deadline()
+    )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 
 def test_quiet_wake_reason_should_hold_an_in_progress_status_update() -> None:
     all_records = [task_update_record("in_progress"), reply_record(LONG_FINDINGS)]
-    reason = quiet_wake_reason(LONG_FINDINGS, all_records, [1, 1, 1], True)
+    all_lines = transcript_lines_of(
+        [all_records[0], task_update_result_record("in_progress"), all_records[1]]
+    )
+    reason = quiet_wake_reason(
+        LONG_FINDINGS, all_records, [1, 1, 1], True, all_lines, far_deadline()
+    )
     assert str(reason).startswith(QUIET_WAKE_REASON_LEAD)
 
 
@@ -154,7 +223,11 @@ def test_should_hold_a_long_hand_back_reply_while_only_background_work_runs(
     [
         [reply_record(FOOTER)],
         [reply_record(f"{SHORT_NOTE}\n\n{FOOTER}")],
-        [task_update_record("completed"), reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}")],
+        [
+            task_update_record("completed"),
+            task_update_result_record("completed"),
+            reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}"),
+        ],
         [
             reply_record(
                 f"Milestone: the list reader pull request is open.\n{LONG_FINDINGS}\n\n{FOOTER}"
@@ -200,3 +273,35 @@ def test_should_give_the_footer_reason_first_when_a_hand_back_reply_after_work_h
     ]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
     assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+
+
+@pytest.mark.parametrize(
+    "all_turn_records",
+    [
+        [
+            task_update_record("completed"),
+            task_update_result_record("completed", is_error=True),
+            reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}"),
+        ],
+        [
+            card_record(),
+            card_result_record(is_error=True),
+            reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}"),
+        ],
+    ],
+)
+def test_should_hold_a_long_hand_back_reply_after_a_failed_task_close_or_refused_card_through_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    all_turn_records: list[dict[str, object]],
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        *agent_records(),
+        reply_record(f"I started the worker.\n\n{FOOTER}"),
+        hand_back_record(),
+        *all_turn_records,
+    ]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+    assert reason.startswith(QUIET_WAKE_REASON_LEAD)

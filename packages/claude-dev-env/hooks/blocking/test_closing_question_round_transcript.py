@@ -19,6 +19,7 @@ from closing_question_round_transcript import (
     stretch_start,
     top_level_records,
     records_with_wake_counts,
+    succeeded_call_ids,
 )
 from hooks_constants.closing_question_round_gate_constants import (
     FOOTER_MISSING_REASON_LEAD,
@@ -402,3 +403,27 @@ def test_records_with_wake_counts_parses_each_line_once(monkeypatch: pytest.Monk
     all_lines = [json.dumps(reply_record("One.")), notice_line, json.dumps(reply_record("Two."))]
     records_with_wake_counts(all_lines, NO_DEADLINE)
     assert sorted(all_parsed_lines) == sorted(all_lines)
+
+
+def test_succeeded_call_ids_keeps_only_the_calls_a_result_answered_without_an_error() -> None:
+    all_results = [
+        {"type": "tool_result", "tool_use_id": "id-update", "content": "ok", "is_error": False},
+        {"type": "tool_result", "tool_use_id": "id-refused", "content": "no", "is_error": True},
+        {"type": "tool_result", "tool_use_id": "id-other", "content": "ok"},
+    ]
+    all_records = [
+        {"type": "user", "message": {"role": "user", "content": all_results}},
+        {
+            "type": "user",
+            "isSidechain": True,
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "id-side", "content": "ok"}],
+            },
+        },
+    ]
+    all_lines = [json.dumps(each_record) for each_record in all_records]
+    all_call_ids = frozenset({"id-update", "id-refused", "id-pending", "id-side"})
+    deadline_at = time.monotonic() + 60
+    assert succeeded_call_ids(all_lines, all_call_ids, deadline_at) == {"id-update"}
+    assert succeeded_call_ids(all_lines, frozenset(), deadline_at) == frozenset()

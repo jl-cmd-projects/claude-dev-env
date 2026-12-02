@@ -342,6 +342,46 @@ def records_with_wake_counts(
     return all_records, [*all_counts, wake_count]
 
 
+def succeeded_call_ids(
+    all_lines: list[str], all_call_ids: frozenset[str], deadline_at: float
+) -> frozenset[str]:
+    """Return the ids among the given calls that a tool result answered with no truthy ``is_error``.
+
+    ::
+
+        TaskUpdate id-1, its result                 -> {"id-1"}
+        TaskUpdate id-1, its result with is_error   -> {}
+        AskUserQuestion id-2, no result yet          -> {}
+
+    A record flagged ``isSidechain`` is never read.
+
+    Args:
+        all_lines: The lines to read, one JSON record per line.
+        all_call_ids: The tool call ids to look for.
+        deadline_at: The monotonic clock reading at which the scan gives up.
+
+    Returns:
+        The ids whose call succeeded.
+
+    Raises:
+        TimeoutError: The deadline passed before the scan ended.
+    """
+    if not all_call_ids:
+        return frozenset()
+    all_succeeded_ids: set[str] = set()
+    for each_line in before_deadline(all_lines, deadline_at):
+        if TOOL_RESULT_SCAN_TEXT not in each_line or not any(
+            each_id in each_line for each_id in all_call_ids
+        ):
+            continue
+        all_succeeded_ids.update(
+            each_id
+            for each_id, each_is_error in _tool_results(_top_level_record(each_line))
+            if each_id in all_call_ids and not each_is_error
+        )
+    return frozenset(all_succeeded_ids)
+
+
 def block_texts(all_record_fields: dict[str, object]) -> list[str]:
     """Return the string ``text`` of each text block the record's content holds, in order."""
     all_block_texts = (
