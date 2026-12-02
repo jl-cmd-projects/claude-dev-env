@@ -11,6 +11,8 @@ see the In progress footer and nothing more until a milestone::
     hand-back, "Milestone: the pull request is open." first line    -> allow, a milestone
     hand-back, 40 words, a Needs you: list                         -> allow, the user must act
     hand-back, an AskUserQuestion call, 40 words                   -> allow, the user must act
+    hand-back, a refused AskUserQuestion call, 40 words           -> hold
+    hand-back, a TaskUpdate completed call that errored, 40 words -> hold
     hand-back, 40 words, nothing in progress                       -> allow
 
 The turn is the counted records after the last prompt, as
@@ -18,12 +20,16 @@ The turn is the counted records after the last prompt, as
 Those records sit after the last typed prompt, so a prompt among them is a
 hand-back, a task notification, or another harness event. A turn with no
 such prompt is a typed turn, and this check passes it. The user must act when
-the turn holds a question tool call or the reply lists items under a
-``Needs you:`` heading, as ``closing_question_round_open_items.lists_items_for_user``
-reads it. A milestone is a ``TaskUpdate`` call in the turn that sets a task's
-status to ``completed`` or ``deleted``, or a reply whose first line starts
-with ``Milestone:``, alone or in one bold mark. A TodoWrite or plan list
-call is no milestone signal. The words counted are the reply's
+the turn holds a question tool call that succeeded or the reply lists items
+under a ``Needs you:`` heading, as
+``closing_question_round_open_items.lists_items_for_user`` reads it. A
+milestone is a ``TaskUpdate`` call in the turn that succeeded and sets a
+task's status to ``completed`` or ``deleted``, or a reply whose first line
+starts with ``Milestone:``, alone or in one bold mark. A call succeeded when
+a tool result in the turn's lines carries its id and no truthy
+``is_error``, as ``closing_question_round_transcript.records_with_wake_counts``
+collects it. A TodoWrite or plan list call is no milestone signal. The words
+counted are the reply's
 white-space-separated words before its footer, as
 ``closing_question_round_footer.split_footer`` cuts it, or the whole reply
 when it has no footer.
@@ -53,6 +59,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     QUIET_WAKE_REASON_LEAD,
     QUIET_WAKE_WORD_LIMIT,
     REASON_PART_SEPARATOR,
+    TOOL_USE_BLOCK_ID_KEY,
 )
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALL_QUESTION_TOOL_NAMES,
@@ -87,11 +94,30 @@ def _is_task_closing_call(all_call_fields: dict[str, object]) -> bool:
     )
 
 
+def _is_exempting_call(all_call_fields: dict[str, object]) -> bool:
+    return all_call_fields.get(TOOL_NAME_KEY) in ALL_QUESTION_TOOL_NAMES or _is_task_closing_call(
+        all_call_fields
+    )
+
+
+def _has_succeeded_exempting_call(
+    all_counted_records: list[dict[str, object]],
+    all_wake_counts: list[int],
+    all_succeeded_call_ids: frozenset[str],
+) -> bool:
+    return any(
+        _is_exempting_call(each_call)
+        and each_call.get(TOOL_USE_BLOCK_ID_KEY) in all_succeeded_call_ids
+        for each_call in _turn_calls(all_counted_records, all_wake_counts)
+    )
+
+
 def quiet_wake_reason(
     closing_reply: str,
     all_counted_records: list[dict[str, object]],
     all_wake_counts: list[int],
     is_work_in_progress: bool,
+    all_succeeded_call_ids: frozenset[str],
 ) -> str | None:
     """Return the quiet hand-back hold reason, or None when the reply may end.
 
@@ -99,7 +125,9 @@ def quiet_wake_reason(
 
         hand-back turn, 40 words before the footer, work in progress -> the reason, with the count
         a typed turn, or nothing in progress                         -> None
-        a question call or a closing TaskUpdate call in the turn     -> None
+        a question call or a closing TaskUpdate call in the turn
+            that a tool result answered with no error                -> None
+        the same call refused, errored, or with no result            -> the reason
         a Needs you: list, or a first line that starts Milestone:    -> None
         25 words or fewer before the footer                          -> None
 
@@ -108,6 +136,8 @@ def quiet_wake_reason(
         all_counted_records: The records after the last typed prompt or answered question.
         all_wake_counts: How many prompts came before each counted record, then the total.
         is_work_in_progress: Whether a task is in progress or background work runs.
+        all_succeeded_call_ids: The ids of the calls a tool result answered
+            with no error.
 
     Returns:
         The reason, or None.
@@ -116,14 +146,10 @@ def quiet_wake_reason(
         return None
     if lists_items_for_user(closing_reply) or MILESTONE_LINE_PATTERN.match(closing_reply):
         return None
-    all_turn_calls = _turn_calls(all_counted_records, all_wake_counts)
-    if any(
-        each_call.get(TOOL_NAME_KEY) in ALL_QUESTION_TOOL_NAMES or _is_task_closing_call(each_call)
-        for each_call in all_turn_calls
-    ):
-        return None
     word_count = len(split_footer(closing_reply).body.split())
     if word_count <= QUIET_WAKE_WORD_LIMIT:
+        return None
+    if _has_succeeded_exempting_call(all_counted_records, all_wake_counts, all_succeeded_call_ids):
         return None
     return REASON_PART_SEPARATOR.join(
         [

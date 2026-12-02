@@ -65,8 +65,10 @@ it.
   prompt started, such as a task notification, holds the stop while work is
   in progress and the reply has more than 25 words before its footer, as
   ``closing_question_round_quiet_wake.quiet_wake_reason`` reads it. A
-  question call or a closing ``TaskUpdate`` call in that turn, a ``Needs
-  you:`` list, or a first line that starts with ``Milestone:`` passes it.
+  question call or a closing ``TaskUpdate`` call in that turn that a tool
+  result answered with no error, a ``Needs you:`` list, or a first line that
+  starts with ``Milestone:`` passes it. The footer check and this check
+  share one read of the session's tasks.
 
 The gate leaves a stop alone, with exit code 0 and no output, when:
 
@@ -353,6 +355,7 @@ class CoveredSession(NamedTuple):
         written_reply: The reply the transcript ends with, or None when a prompt or work comes after it.
         all_wake_counts: How many prompts came before each counted record, then the total.
         all_earlier_records: The top-level records before the counted ones, which the user already saw.
+        all_succeeded_call_ids: The ids of the counted calls a tool result answered with no error.
     """
 
     all_payload_texts: list[str]
@@ -363,6 +366,7 @@ class CoveredSession(NamedTuple):
     written_reply: str | None
     all_wake_counts: list[int]
     all_earlier_records: list[dict[str, object]]
+    all_succeeded_call_ids: frozenset[str]
 
 
 def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str, bool]]:
@@ -743,7 +747,9 @@ def _covered_session(
         return None
     start_position = stretch_start(all_lines, deadline_at)
     count_start = max(start_position, prompt_position + 1)
-    all_counted_records, all_wake_counts = records_with_wake_counts(all_lines[count_start:], deadline_at)
+    all_counted_records, all_wake_counts, all_succeeded_call_ids = records_with_wake_counts(
+        all_lines[count_start:], deadline_at
+    )
     all_stretch_records = [
         *top_level_records(all_lines[start_position:count_start], deadline_at),
         *all_counted_records,
@@ -758,6 +764,7 @@ def _covered_session(
         written_reply,
         all_wake_counts,
         top_level_records(all_lines[:count_start], deadline_at),
+        all_succeeded_call_ids,
     )
 
 
@@ -1107,9 +1114,17 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     covered_session = _covered_session(all_hook_input_fields, deadline_at)
     if covered_session is None:
         return None
-    all_payload_texts, all_stretch_records, all_counted_records, newest_footer, _, written_reply, all_wake_counts, all_earlier_records = (
-        covered_session
-    )
+    (
+        all_payload_texts,
+        all_stretch_records,
+        all_counted_records,
+        newest_footer,
+        _,
+        written_reply,
+        all_wake_counts,
+        all_earlier_records,
+        all_succeeded_call_ids,
+    ) = covered_session
     if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
         return None
     all_closing_texts = (
@@ -1159,6 +1174,8 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         ]
         if all_open_item_lines:
             return closing_round_reason(all_open_item_lines)
+    if all_known_tasks is None and all_wake_counts[-1]:
+        all_known_tasks = session_tasks(all_hook_input_fields)
     footer_reason_text = footer_hold_reason(
         all_hook_input_fields,
         closing_reply,
@@ -1169,14 +1186,14 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_counted_records,
         all_wake_counts,
     )
-    if footer_reason_text is not None or not all_wake_counts[-1]:
+    if footer_reason_text is not None or all_known_tasks is None:
         return footer_reason_text
-    all_tasks = all_known_tasks if all_known_tasks is not None else session_tasks(all_hook_input_fields)
     return quiet_wake_reason(
         closing_reply,
         all_counted_records,
         all_wake_counts,
-        bool(all_tasks.in_progress) or has_background_work(all_hook_input_fields),
+        bool(all_known_tasks.in_progress) or has_background_work(all_hook_input_fields),
+        all_succeeded_call_ids,
     )
 
 

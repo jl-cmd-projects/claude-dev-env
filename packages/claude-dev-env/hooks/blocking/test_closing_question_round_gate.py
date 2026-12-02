@@ -1321,3 +1321,23 @@ def test_should_hold_a_long_reply_in_a_task_notification_turn_while_background_w
     assert reason.startswith(QUIET_WAKE_REASON_LEAD)
     typed_records = [typed_prompt_record(), reply_record(findings)]
     assert held_reason(monkeypatch, capsys, tmp_path, typed_records, background_fields) is None
+
+
+def test_should_hold_a_long_reply_in_a_task_notification_turn_after_a_refused_question_card(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    findings = " ".join(["The worker found one more case in the export job."] * 3)
+    all_records = [
+        typed_prompt_record(),
+        machine_prompt_record(
+            "task_notification", "<task-notification>The worker finished.</task-notification>"
+        ),
+        tool_call_record("AskUserQuestion", tool_use_id="id-card"),
+        tool_result_record(
+            "AskUserQuestion", "The user refused the card.", is_error=True, tool_use_id="id-card"
+        ),
+        reply_record(findings),
+    ]
+    background_fields = {"background_tasks": [{"id": "export"}]}
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records, background_fields))
+    assert reason.startswith(QUIET_WAKE_REASON_LEAD)

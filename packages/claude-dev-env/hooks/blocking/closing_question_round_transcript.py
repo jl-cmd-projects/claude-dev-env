@@ -299,16 +299,22 @@ def top_level_records(all_lines: list[str], deadline_at: float) -> list[dict[str
 
 def records_with_wake_counts(
     all_lines: list[str], deadline_at: float
-) -> tuple[list[dict[str, object]], list[int]]:
-    """Return the records ``top_level_records`` keeps, and how many prompts came before each, then the total.
+) -> tuple[list[dict[str, object]], list[int], frozenset[str]]:
+    """Return the kept records, the prompt count before each, and the succeeded call ids.
+
+    The records are the ones ``top_level_records`` keeps.
 
     ::
 
-        reply, task notification, reply  -> ([reply, reply], [0, 1, 1])
-        task notification, reply         -> ([reply], [1, 1])
-        no lines                         -> ([], [0])
+        reply, task notification, reply  -> ([reply, reply], [0, 1, 1], {})
+        task notification, reply         -> ([reply], [1, 1], {})
+        no lines                         -> ([], [0], {})
+        TaskUpdate id-1, its result      -> ([TaskUpdate id-1], [0, 0], {"id-1"})
+        TaskUpdate id-1, a result with is_error -> ([TaskUpdate id-1], [0, 0], {})
 
-    Each line is parsed at most once, for its record and its prompt alike.
+    Each line is parsed at most once, for its record, its prompt, and its
+    tool results alike. A call succeeded when a tool result outside a
+    sidechain carries its id and no truthy ``is_error``.
 
     The gate reads the lines after the last typed prompt, so each prompt
     there is a wake, such as a task notification. A stop that keeps a
@@ -320,13 +326,15 @@ def records_with_wake_counts(
         deadline_at: The monotonic clock reading at which the scan gives up.
 
     Returns:
-        The kept records in order, and one count for each with the count of every prompt last.
+        The kept records in order, one count for each with the count of every
+        prompt last, and the ids of the calls that succeeded.
 
     Raises:
         TimeoutError: The deadline passed before the scan ended.
     """
     all_records: list[dict[str, object]] = []
     all_counts: list[int] = []
+    all_succeeded_ids: set[str] = set()
     wake_count = 0
     for each_line in before_deadline(all_lines, deadline_at):
         is_mattering = _may_matter(each_line)
@@ -337,9 +345,15 @@ def records_with_wake_counts(
         if is_mattering and not each_record.get(IS_SIDECHAIN_KEY):
             all_records.append(each_record)
             all_counts.append(wake_count)
-        if is_user_line and claude_prompt_text(each_record) is not None:
+        if not is_user_line:
+            continue
+        if claude_prompt_text(each_record) is not None:
             wake_count += 1
-    return all_records, [*all_counts, wake_count]
+        if not each_record.get(IS_SIDECHAIN_KEY):
+            all_succeeded_ids.update(
+                each_id for each_id, each_is_error in _tool_results(each_record) if not each_is_error
+            )
+    return all_records, [*all_counts, wake_count], frozenset(all_succeeded_ids)
 
 
 def block_texts(all_record_fields: dict[str, object]) -> list[str]:
