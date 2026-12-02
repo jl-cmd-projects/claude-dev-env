@@ -15,6 +15,8 @@ The gate holds the stop for these shapes, and only in a session it covers::
     hold:  the footer that names #28 and leaves out in-progress task #29
     hold:  "Open items: none." beside task #28 in_progress
     hold:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
+    hold:  a task notification, then 40 words and the footer   task #28 in_progress
+    allow: a task notification, then the footer alone
 
 The stretch is every top-level record after the last question call that
 reached the user, then the payload's closing reply. The open-item scan reads
@@ -59,6 +61,12 @@ it.
   list when it is still open, or to list it once as completed and then send
   the list again without it. A carried ``pending`` task is not held.
 - Nothing in progress and no background work: the reply owes no closing line.
+- When no footer reason holds, a turn that a prompt after the last typed
+  prompt started, such as a task notification, holds the stop while work is
+  in progress and the reply has more than 25 words before its footer, as
+  ``closing_question_round_quiet_wake.quiet_wake_reason`` reads it. A
+  question call or a closing ``TaskUpdate`` call in that turn, a ``Needs
+  you:`` list, or a first line that starts with ``Milestone:`` passes it.
 
 The gate leaves a stop alone, with exit code 0 and no output, when:
 
@@ -129,6 +137,7 @@ from closing_question_round_open_items import (
     user_open_lines,
     without_needs_you_list,
 )
+from closing_question_round_quiet_wake import quiet_wake_reason
 from closing_question_round_tasks import SessionTasks, carried_tasks_reason, session_tasks
 from closing_question_round_transcript import (
     _message_id,
@@ -1150,7 +1159,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         ]
         if all_open_item_lines:
             return closing_round_reason(all_open_item_lines)
-    return footer_hold_reason(
+    footer_reason_text = footer_hold_reason(
         all_hook_input_fields,
         closing_reply,
         _has_work_since_footer(all_stretch_records),
@@ -1159,6 +1168,15 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_known_tasks,
         all_counted_records,
         all_wake_counts,
+    )
+    if footer_reason_text is not None or not all_wake_counts[-1]:
+        return footer_reason_text
+    all_tasks = all_known_tasks if all_known_tasks is not None else session_tasks(all_hook_input_fields)
+    return quiet_wake_reason(
+        closing_reply,
+        all_counted_records,
+        all_wake_counts,
+        bool(all_tasks.in_progress) or has_background_work(all_hook_input_fields),
     )
 
 

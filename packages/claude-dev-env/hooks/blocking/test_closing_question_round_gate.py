@@ -19,6 +19,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     IN_PROGRESS_TASKS_REASON_LEAD,
     MAXIMUM_QUOTED_LINE_COUNT,
     MAXIMUM_QUOTED_LINE_LENGTH,
+    QUIET_WAKE_REASON_LEAD,
 )
 
 GATE_PATH = Path(closing_question_round_gate.__file__)
@@ -1304,3 +1305,19 @@ def test_should_record_and_read_back_a_long_background_job_set(
     assert not shown(
         {**job_fields, "background_tasks": all_long_jobs[:9]}, LEDGER_SEEN, NO_TASKS
     )
+
+
+def test_should_hold_a_long_reply_in_a_task_notification_turn_while_background_work_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    findings = " ".join(["The worker found one more case in the export job."] * 3)
+    all_records = [
+        typed_prompt_record(),
+        machine_prompt_record("task_notification", "<task-notification>The worker finished.</task-notification>"),
+        reply_record(findings),
+    ]
+    background_fields = {"background_tasks": [{"id": "export"}]}
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records, background_fields))
+    assert reason.startswith(QUIET_WAKE_REASON_LEAD)
+    typed_records = [typed_prompt_record(), reply_record(findings)]
+    assert held_reason(monkeypatch, capsys, tmp_path, typed_records, background_fields) is None
