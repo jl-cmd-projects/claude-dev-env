@@ -22,6 +22,10 @@ def test_every_allowed_label_matches_its_own_pattern() -> None:
     )
 
 
+def test_lookback_covers_one_line_end() -> None:
+    assert constants.LINE_END_LOOKBACK_BYTES == len(constants.TRANSCRIPT_LINE_END)
+
+
 def test_reminder_template_takes_the_quote_and_the_labels() -> None:
     reminder = constants.REMINDER_TEMPLATE.format(quote="Now the fix:", labels="`Blocked:`")
 
