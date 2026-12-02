@@ -1,5 +1,6 @@
 export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'advisory/auto_mode_denial_quick_fix.py',
+    'advisory/chat_note_reminder.py',
     'advisory/instruction_file_write_warning.py',
     'advisory/migration-safety-advisor.py',
     'advisory/migration_safety_advisor.py',
