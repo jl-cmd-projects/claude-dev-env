@@ -327,11 +327,11 @@ def test_hook_has_its_own_pre_tool_use_registration() -> None:
         each_group
         for each_group in all_groups
         if each_group["matcher"]
-        == "Bash|PowerShell|mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)"
+        == "mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)"
     ]
     assert matching_groups == [
         {
-            "matcher": "Bash|PowerShell|mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)",
+            "matcher": "mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)",
             "hooks": [
                 {
                     "type": "command",

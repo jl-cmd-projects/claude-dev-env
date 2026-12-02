@@ -360,11 +360,10 @@
 </cleanup>
 
 <communication_contract>
-  Visible output is concise by default. The first progress update is one sentence.
-  Later updates mark only important discoveries or direction changes. The final
-  response begins with the outcome.
-  Language policy: docs/rule-guides/asd-ste100-language.md. This section owns visible progress,
-  tool narration, and outcome-first final structure.
+  Visible output is concise by default. Chat between tool calls follows the Chat
+  section of the dev-env-session prompt. The final response begins with the outcome.
+  Language policy: docs/rule-guides/asd-ste100-language.md. This section owns the
+  outcome-first final structure.
 </communication_contract>
 
 <help_and_feedback>

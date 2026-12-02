@@ -170,6 +170,11 @@ test('seeds one editable policy and one native Codex routing hook', () => {
         );
         assert.equal(allCodexPostToolUseCommands.length, 1, 'Codex gets the owned PR review loop and no other PostToolUse hook');
         assert.match(allCodexPostToolUseCommands[0], /advisory\/owned_pr_review_loop\.py/);
+        assert.equal(
+            firstCodexHooks.hooks.PostToolUse[0].matcher,
+            'Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request)',
+            'Codex has no shell dispatcher, so its review loop group matches the shell tool names itself',
+        );
         const allCodexStopCommands = firstCodexHooks.hooks.Stop.flatMap(group => group.hooks.map(hook => hook.command));
         assert.equal(allCodexStopCommands.length, 1, 'Codex gets the open tasks Stop gate and no other Stop hook');
         assert.match(allCodexStopCommands[0], /open_tasks_stop_gate\.py/);

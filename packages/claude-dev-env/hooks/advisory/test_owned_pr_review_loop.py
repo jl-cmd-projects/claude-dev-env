@@ -396,7 +396,7 @@ def test_main_should_stay_quiet_for_a_failed_create() -> None:
     assert _run_hook(payload) == ""
 
 
-def test_hooks_json_should_route_shell_and_mcp_create_calls_to_the_hook() -> None:
+def test_hooks_json_should_route_codex_shell_and_mcp_create_calls_to_the_hook() -> None:
     hooks_config = json.loads(HOOKS_JSON_PATH.read_text(encoding="utf-8"))
     all_matchers = [
         each_group["matcher"]
@@ -408,8 +408,6 @@ def test_hooks_json_should_route_shell_and_mcp_create_calls_to_the_hook() -> Non
     ]
     assert len(all_matchers) == 1
     for each_tool_name in (
-        "Bash",
-        "PowerShell",
         "exec_command",
         "shell_command",
         "mcp__github__create_pull_request",
@@ -429,3 +427,18 @@ def test_should_leave_a_held_pull_request_with_the_user() -> None:
     )
     assert "When the user asked to hold this PR or to read it before it merges" in context
     assert "Blocked: jl-cmd-projects/claude-dev-env#42 - the user holds the merge." in context
+
+
+def test_should_define_a_hold_and_name_general_words_as_no_hold() -> None:
+    context = owned_pr_review_loop.build_review_loop_context(
+        {
+            "owner": "jl-cmd-projects",
+            "repository": "claude-dev-env",
+            "number": "42",
+            "url": OWNED_PR_URL,
+        }
+    )
+    assert "A hold is the user asking to hold this PR, or saying they will read or merge it" in context
+    assert '"do not babysit"' in context
+    assert "with no word on who merges, are no hold" in context
+    assert context.index("the user holds the merge.") < context.index("A hold is the user")

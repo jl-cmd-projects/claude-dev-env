@@ -294,11 +294,11 @@ The agent that drives a pull request merges it. A pull request that is green, ca
 
 Three things stay with the owner, and nothing else does:
 
-- A pull request the owner asked to hold.
+- A pull request the owner asked to hold, or said they will merge themselves.
 - A change the owner said they want to read first.
 - A repository whose branch rule requires an approving review the agent cannot give.
 
-Where the branch rule requires zero approvals and one status check, that check is the gate, and the agent merges on its verdict. Before any merge, the agent runs [the review loop](reference/review-loop-before-merge.md): three full passes with fixes, then one more pass on the new head. When that pass still reports findings, the agent files one issue for them and merges.
+General words such as "do not babysit" or "just put the PR up", with no word on who merges, are no hold. Where the branch rule requires zero approvals and one status check, that check is the gate, and the agent merges on its verdict. Before any merge, the agent runs [the review loop](reference/review-loop-before-merge.md): three full passes with fixes, then one more pass on the new head. When that pass still reports findings, the agent files one issue for them and merges.
 
 Validation is the precondition, and green means every check reported on the exact head commit. A branch rule that requires one status check names the floor a merge needs; a pull request whose other checks are red or still running is held until they report.
 

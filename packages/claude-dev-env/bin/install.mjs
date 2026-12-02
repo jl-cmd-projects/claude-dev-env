@@ -7,8 +7,10 @@ import { execSync, execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import {
+    GIT_HOOKS_OPT_OUT_FLAG,
     installAllGitHooks,
     KNOWN_GIT_HOOK_NAMES,
+    shouldInstallGitHooks,
 } from './git_hooks_installer.mjs';
 import { installMypyIniForClaudeHooks } from './install_mypy_ini.mjs';
 import {
@@ -59,6 +61,7 @@ import {
     ALL_CODEX_NATIVE_STOP_HOOK_SCRIPT_NAMES,
     CODEX_TASK_STOP_SCRIPT,
     ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES,
+    CODEX_SHELL_TOOL_MATCHER,
 } from './install-constants.mjs';
 import {
     ALL_REPLACED_PLUGIN_SPECS,
@@ -1306,6 +1309,7 @@ export const FOLDED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/gh_pr_author_enforcer.py',
     'blocking/pr_description_writer_gate.py',
     'session/untracked_repo_detector.py',
+    'session/npx_pele_guidance.py',
 ]);
 
 /**
@@ -2399,7 +2403,7 @@ function selectCodexNativeHooksConfig(hooksConfig) {
             PostToolUse: selectCodexNativeGroupsByScriptName(
                 hooksConfig.hooks?.PostToolUse,
                 ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES,
-            ),
+            ).map(group => ({ ...group, matcher: `${CODEX_SHELL_TOOL_MATCHER}|${group.matcher}` })),
             Stop: selectCodexNativeGroupsByScriptName(
                 hooksConfig.hooks?.Stop,
                 ALL_CODEX_NATIVE_STOP_HOOK_SCRIPT_NAMES,
@@ -2976,8 +2980,8 @@ function executeInstallPlan(plan) {
         runWithInstallTransaction({
             snapshot,
             faultPhase,
-            runMutations: ({ throwIfFault, syncWrittenPaths }) => {
-                executeInstallPlanMutations(plan, { throwIfFault, syncWrittenPaths });
+            runMutations: ({ throwIfFault, syncWrittenPaths, releaseGlobalHooksPath }) => {
+                executeInstallPlanMutations(plan, { throwIfFault, syncWrittenPaths, releaseGlobalHooksPath });
             },
         });
     } catch (mutationError) {
@@ -2996,7 +3000,7 @@ function executeInstallPlan(plan) {
 }
 
 function executeInstallPlanMutations(plan, transactionHelpers) {
-    const { throwIfFault, syncWrittenPaths } = transactionHelpers;
+    const { throwIfFault, syncWrittenPaths, releaseGlobalHooksPath } = transactionHelpers;
     const priorSettingsHookCommands = [
         ...settingsHookCommandsAtPath(join(CLAUDE_HOME, SETTINGS_FILE_NAME)),
         ...settingsHookCommandsAtPath(CODEX_HOOKS_CONFIGURATION_PATH),
@@ -3402,25 +3406,35 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         syncWrittenPaths([...allInstalledFiles, ...allCodexGuidancePaths, ...publishedPointerPaths]);
         throwIfFault(FAULT_PHASES.AFTER_SETTINGS_WRITE);
 
-        console.warn(
-            '  Warning: git hook installation sets core.hooksPath globally — '
-            + 'the hook will run in every git repo on this machine.',
-        );
-        const gitHookInstallationResult = installAllGitHooks({ claudeHomeDirectory: CLAUDE_HOME });
-        summary.gitHooks = {
-            shimPaths: gitHookInstallationResult.createdShimPaths,
-            hooksPathConfiguration: gitHookInstallationResult.hooksPathConfigurationResult,
-        };
-        const hooksPathConfigurationAction = gitHookInstallationResult.hooksPathConfigurationResult.action;
-        allInstalledFiles.push(...gitHookInstallationResult.createdShimPaths);
-        if (hooksPathConfigurationAction === 'set') {
-            console.log(`  Git hooks: configured core.hooksPath -> ${gitHookInstallationResult.gitHooksDirectory}`);
-        } else if (hooksPathConfigurationAction === 'already-set') {
-            console.log('  Git hooks: core.hooksPath already points to claude-dev-env, no change');
+        if (shouldInstallGitHooks()) {
+            console.warn(
+                '  Warning: git hook installation sets core.hooksPath globally — '
+                + 'the hook will run in every git repo on this machine.',
+            );
+            const gitHookInstallationResult = installAllGitHooks({ claudeHomeDirectory: CLAUDE_HOME });
+            summary.gitHooks = {
+                shimPaths: gitHookInstallationResult.createdShimPaths,
+                hooksPathConfiguration: gitHookInstallationResult.hooksPathConfigurationResult,
+            };
+            const hooksPathConfigurationAction = gitHookInstallationResult.hooksPathConfigurationResult.action;
+            allInstalledFiles.push(...gitHookInstallationResult.createdShimPaths);
+            if (hooksPathConfigurationAction === 'set') {
+                console.log(`  Git hooks: configured core.hooksPath -> ${gitHookInstallationResult.gitHooksDirectory}`);
+            } else if (hooksPathConfigurationAction === 'already-set') {
+                console.log('  Git hooks: core.hooksPath already points to claude-dev-env, no change');
+            } else {
+                console.warn(`  Git hooks: ${gitHookInstallationResult.hooksPathConfigurationResult.reason}`);
+            }
+            console.log(`  Git hook shims: ${gitHookInstallationResult.createdShimPaths.length} files (${KNOWN_GIT_HOOK_NAMES.join(', ')})`);
         } else {
-            console.warn(`  Git hooks: ${gitHookInstallationResult.hooksPathConfigurationResult.reason}`);
+            const hooksPathOutcome = unsetGlobalGitHooksPathIfOurs();
+            if (hooksPathOutcome === 'unset') {
+                releaseGlobalHooksPath();
+            }
+            const hooksPathDescription = GIT_HOOKS_LEFT_OUT_DESCRIPTIONS[hooksPathOutcome];
+            summary.gitHooks = { isLeftOut: true, hooksPathOutcome, hooksPathDescription };
+            console.log(`  Git hooks: left out (${GIT_HOOKS_OPT_OUT_FLAG}); ${hooksPathDescription}`);
         }
-        console.log(`  Git hook shims: ${gitHookInstallationResult.createdShimPaths.length} files (${KNOWN_GIT_HOOK_NAMES.join(', ')})`);
         syncWrittenPaths([...allInstalledFiles, ...allCodexGuidancePaths, ...publishedPointerPaths]);
         throwIfFault(FAULT_PHASES.AFTER_GIT_CONFIG);
         throwIfFault(FAULT_PHASES.AFTER_LINK_PUBLICATION);
@@ -3591,6 +3605,9 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     if (summary.hookFiles) {
         console.log(`  hooks: ${summary.hookFiles.created + summary.hookFiles.updated} files, ${summary.hookGroups} groups in settings.json`);
     }
+    if (summary.gitHooks?.isLeftOut) {
+        console.log(`  git hooks: left out (${GIT_HOOKS_OPT_OUT_FLAG}), ${summary.gitHooks.hooksPathDescription}`);
+    }
     console.log(`  python: ${pythonCommand}\n`);
     printActionNeeded();
 }
@@ -3611,6 +3628,22 @@ function pathsAreEquivalent(storedPath, installedPath) {
 }
 
 
+const GIT_HOOKS_LEFT_OUT_DESCRIPTIONS = Object.freeze({
+    'unset': 'core.hooksPath unset',
+    'not-set': 'core.hooksPath was not set',
+    'other-path': 'core.hooksPath points elsewhere and was left unchanged',
+    'read-failed': 'core.hooksPath could not be read and was left unchanged',
+    'unset-failed': 'core.hooksPath could not be unset',
+});
+
+
+/**
+ * Unset the global core.hooksPath when it points at this install's own git-hooks folder.
+ *
+ * A value that points anywhere else stays untouched.
+ *
+ * @returns {'unset'|'not-set'|'other-path'|'read-failed'|'unset-failed'} What the call found and did.
+ */
 function unsetGlobalGitHooksPathIfOurs() {
     const installedGitHooksDirectory = join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME, 'git-hooks');
     let currentHooksPath = '';
@@ -3621,21 +3654,23 @@ function unsetGlobalGitHooksPathIfOurs() {
         }).trim();
     } catch (gitReadError) {
         if (gitReadError.status === 1) {
-            return;
+            return 'not-set';
         }
         const stderrDetail = gitReadError.stderr ? ` stderr: ${gitReadError.stderr.trim()}` : '';
-        console.warn(`  Git hooks: could not read core.hooksPath during uninstall (${gitReadError.message}${stderrDetail}) — hooks path may need manual cleanup`);
-        return;
+        console.warn(`  Git hooks: could not read core.hooksPath (${gitReadError.message}${stderrDetail}) — hooks path may need manual cleanup`);
+        return 'read-failed';
     }
     if (!pathsAreEquivalent(currentHooksPath, installedGitHooksDirectory)) {
-        return;
+        return 'other-path';
     }
     try {
         execFileSync('git', ['config', '--global', '--unset', 'core.hooksPath'], { stdio: 'ignore' });
         console.log('  Git hooks: unset global core.hooksPath');
     } catch (gitUnsetError) {
         console.warn(`  Git hooks: could not unset core.hooksPath (${gitUnsetError.message})`);
+        return 'unset-failed';
     }
+    return 'unset';
 }
 
 
@@ -3910,6 +3945,7 @@ Usage:
   npx ${PACKAGE_NAME} --no-subagent-models  Full install without the subagent-models plugin (also CDE_INSTALL_SUBAGENT_MODELS=0)
   npx ${PACKAGE_NAME} --no-security-guidance  Full install without Anthropic's security-guidance plugin (also CDE_INSTALL_SECURITY_GUIDANCE=0)
   npx ${PACKAGE_NAME} --no-pele  Full install without the Pele Mermaid renderer npm package (also CDE_INSTALL_PELE=0)
+  npx ${PACKAGE_NAME} --no-git-hooks  Install without the git hook shims and without setting the global core.hooksPath; unset it when it points at this install's git-hooks folder
   npx ${PACKAGE_NAME} --uninstall  Remove installed files from the selected root
   npx ${PACKAGE_NAME} --help       Show this help
 

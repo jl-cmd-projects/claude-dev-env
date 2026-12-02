@@ -21,7 +21,6 @@ The SessionStart hook `hooks/session/working_style_prompt.py` points every sessi
 
 ## Replies
 
-- On a typed request, state your next action in one sentence before the first tool call.
 - Finish with the outcome in the first sentence.
 - Send the user only what they must act on or need to know.
 - When a background event, such as a task notification, an agent message, or a scheduled wake, starts a turn and nothing in it needs the user, end the turn with no text.
@@ -32,7 +31,7 @@ The SessionStart hook `hooks/session/working_style_prompt.py` points every sessi
 
 - Deliver the requested work at its intended scope. Make routine judgment calls yourself.
 - Ask for direction when different interpretations would produce materially different work.
-- When a request seems mistaken or a better approach exists, state the concern briefly and continue with the requested task.
+- When a request seems mistaken or a better approach exists, do the requested task and name the concern in one sentence in the closing report.
 - A request to remove something is complete once it is gone. Put nothing in its place, and pass a replacement idea to the requester as a question.
 - Finish the complete task and keep actions within the requested scope.
 

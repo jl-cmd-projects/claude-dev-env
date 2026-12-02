@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.144.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.144.0...claude-dev-env-v8.144.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **hooks:** close the third review's findings on the chat note reminder ([#2570](https://github.com/jl-cmd-projects/claude-dev-env/issues/2570)) ([a9b459e](https://github.com/jl-cmd-projects/claude-dev-env/commit/a9b459e4b8347b804e82cd4983b4f19561b7d36a))
+
+## [8.144.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.143.0...claude-dev-env-v8.144.0) (2026-12-02)
+
+
+### Features
+
+* **hooks:** keep working notes out of chat between tool calls ([#2566](https://github.com/jl-cmd-projects/claude-dev-env/issues/2566)) ([77ddba2](https://github.com/jl-cmd-projects/claude-dev-env/commit/77ddba2c9dc9998619391c2031af89481bbae4fe))
+
+## [8.143.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.13...claude-dev-env-v8.143.0) (2026-12-02)
+
+
+### Features
+
+* **installer:** add --no-git-hooks to keep core.hooksPath out of a service account ([#2567](https://github.com/jl-cmd-projects/claude-dev-env/issues/2567)) ([97d4380](https://github.com/jl-cmd-projects/claude-dev-env/commit/97d43805bd3ba0553654ab7a4d194abe416e4eb9))
+
+## [8.142.13](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.12...claude-dev-env-v8.142.13) (2026-12-01)
+
+
+### Performance
+
+* **hooks:** run seven shell hooks in the dispatchers' one Python process ([#2563](https://github.com/jl-cmd-projects/claude-dev-env/issues/2563)) ([e0a33de](https://github.com/jl-cmd-projects/claude-dev-env/commit/e0a33de0bb87ce304ec4919a73f95f1d5529016a))
+
 ## [8.142.12](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.142.11...claude-dev-env-v8.142.12) (2026-12-01)
 
 

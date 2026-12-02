@@ -21,6 +21,7 @@ That's it. The installer will:
 1. Detect your Python 3 command (`python3`, `python`, or `py -3`)
 2. Copy rules, docs, commands, and hooks to `~/.claude/`; copy agents and skills to `~/.agents/` and point `~/.claude/agents` and `~/.claude/skills` at that home
 3. Copy hook scripts to `~/.claude/hooks/`
+   Git hook shims land in `~/.claude/hooks/git-hooks/`, and the installer sets the global `core.hooksPath` to that folder unless it already points elsewhere. `--no-git-hooks` leaves both out and unsets `core.hooksPath` when it points at this install's `git-hooks` folder. Pass it for a service account that runs the installer.
 4. Merge hook groups into `~/.claude/settings.json` (preserves your existing hooks)
 5. Write a manifest to `~/.claude/.claude-dev-env-manifest.json` for clean uninstall
 6. Copy Codex exec-policy files into `~/.codex/rules` (`CODEX_HOME/rules` when that variable is set)

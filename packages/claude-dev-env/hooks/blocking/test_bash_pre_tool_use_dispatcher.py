@@ -274,10 +274,15 @@ def test_should_drop_the_gates_the_shell_guards_mod_holds_while_it_is_on(
     all_script_paths = [each_entry.script_relative_path for each_entry in select_applicable_entries(BASH_TOOL_NAME)]
     assert all_script_paths == [
         "blocking/msys_rev_path_rewriter.py",
+        "session/npx_pele_guidance.py",
+        "advisory/pieces_per_level_note.py",
         "blocking/gh_api_budget_gate.py",
         "blocking/cloud_graphql_gate.py",
         "blocking/python_windows_invocation_gate.py",
         "blocking/transcript_root_search_gate.py",
+        "blocking/pr_lifecycle_skill_gate.py",
+        "blocking/merge_review_gate.py",
+        "blocking/resolve_thread_reply_gate.py",
     ]
 
 
@@ -396,6 +401,51 @@ def test_dispatch_prints_a_system_message_alone_when_no_hook_decides(
     dispatch(_bash_payload("ls"), BASH_TOOL_NAME)
     all_lines = capsys.readouterr().out.splitlines()
     assert [json.loads(each_line) for each_line in all_lines] == [{"systemMessage": FAULT_SYSTEM_MESSAGE}]
+
+
+ADVISORY_NOTE = "Run the installed Pele copy instead of npx"
+
+
+def test_dispatch_prints_an_advisory_note_when_no_hook_decides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An advisory hook's additionalContext reaches the agent with no permissionDecision."""
+    note_hook = tmp_path / "note_hook.py"
+    note_hook.write_text(
+        "import json\nprint(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', "
+        "'additionalContext': " + repr(ADVISORY_NOTE) + "}}))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "bash_pre_tool_use_dispatcher.select_applicable_entries",
+        lambda tool_name: [
+            BashHostedHookEntry(
+                script_relative_path=str(note_hook), applicable_tool_names=frozenset({BASH_TOOL_NAME})
+            )
+        ],
+    )
+    dispatch(_bash_payload("npx pele --help"), BASH_TOOL_NAME)
+    all_lines = capsys.readouterr().out.splitlines()
+    assert [json.loads(each_line) for each_line in all_lines] == [
+        {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": ADVISORY_NOTE}}
+    ]
+
+
+WATCH_THEN_COMMIT_COMMAND = 'gh run watch 1 && git commit -m "fix: add the gate, fix the tray, drop the smear"'
+
+
+def test_dispatch_should_keep_the_pieces_note_beside_an_earlier_gate_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The note hooks run before every gate, so a deny that stops the chain still carries their note."""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("PIECES_NOTE_TEST_DEADLINE_SECONDS", "15")
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    dispatch(_bash_payload(WATCH_THEN_COMMIT_COMMAND), BASH_TOOL_NAME)
+    hook_specific_output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert hook_specific_output["permissionDecision"] == "deny"
+    assert "gh run watch" in hook_specific_output["permissionDecisionReason"]
+    assert "add the gate" in hook_specific_output["additionalContext"]
 
 
 def test_dispatch_prints_nothing_when_every_hook_is_silent(

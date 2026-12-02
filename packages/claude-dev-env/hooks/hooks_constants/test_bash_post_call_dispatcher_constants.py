@@ -7,12 +7,14 @@ from hooks_constants.bash_post_call_dispatcher_constants import (
 from hooks_constants.bash_pre_tool_use_dispatcher_constants import BASH_TOOL_NAME
 
 
-def test_roster_runs_the_pr_reminder() -> None:
+def test_roster_runs_the_pr_reminder_the_review_loop_and_the_verify_gate() -> None:
     all_script_paths = [
         each_entry.script_relative_path for each_entry in ALL_BASH_POST_TOOL_USE_HOSTED_HOOK_ENTRIES
     ]
     assert all_script_paths == [
         "advisory/pr_done_reminder.py",
+        "advisory/owned_pr_review_loop.py",
+        "blocking/verify_before_acting.py",
     ]
 
 

@@ -31,6 +31,7 @@ from blocking.gate_run_reads import (
     transcript_lines_within_slice,
 )
 from hooks_constants.followup_pr_dedupe_constants import READ_TIMEOUT_SECONDS
+from hooks_constants.gh_api_budget_gate_constants import RATE_LIMIT_QUERY_TIMEOUT_SECONDS
 from hooks_constants.gate_run_reads_constants import (
     FOLLOWUP_READS_SECONDS,
     KILL_GRACE_SECONDS,
@@ -62,6 +63,8 @@ CHILD_STARTS_A_GRANDCHILD = (
     " time.sleep(30)"
 )
 GATE_COMMAND_SUFFIX = "hooks/blocking/pr_lifecycle_" + "skill_gate.py"
+SHELL_DISPATCHER_COMMAND_SUFFIX = "hooks/blocking/bash_pre_tool_use_dispatcher.py"
+GATES_WITH_READ_DEADLINES_IN_SHELL_DISPATCHER = 2
 CHILD_STARTS_A_SLEEPING_GRANDCHILD = (
     "import subprocess, sys, time;"
     " subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]]);"
@@ -660,6 +663,28 @@ def test_registered_timeout_should_outlast_every_read_deadline_and_kill_grace() 
         + KILL_GRACE_SECONDS * MOST_CUT_READS_PER_RUN
     )
     assert _registered_gate_timeout_seconds() >= last_read_ends_at + STARTUP_AND_OUTPUT_MARGIN_SECONDS
+
+
+def test_shell_dispatcher_timeout_should_outlast_both_read_gates_and_the_rate_limit_query() -> None:
+    all_registration_fields = json.loads((HOOKS_DIRECTORY / "hooks.json").read_text(encoding="utf-8"))
+    all_dispatcher_timeouts = [
+        each_hook["timeout"]
+        for each_group in all_registration_fields["hooks"]["PreToolUse"]
+        for each_hook in each_group["hooks"]
+        if each_hook.get("command", "").endswith(SHELL_DISPATCHER_COMMAND_SUFFIX)
+    ]
+    one_gate_run_seconds = (
+        PROOF_AND_LOOK_READS_SECONDS
+        + FOLLOWUP_READS_SECONDS
+        + KILL_GRACE_SECONDS * MOST_CUT_READS_PER_RUN
+        + STARTUP_AND_OUTPUT_MARGIN_SECONDS
+    )
+    longest_roster_run_seconds = (
+        RATE_LIMIT_QUERY_TIMEOUT_SECONDS
+        + one_gate_run_seconds * GATES_WITH_READ_DEADLINES_IN_SHELL_DISPATCHER
+    )
+    assert len(all_dispatcher_timeouts) == 2
+    assert min(all_dispatcher_timeouts) >= longest_roster_run_seconds
 
 
 def test_gate_run_reads_should_parse_under_the_oldest_supported_python() -> None:

@@ -59,6 +59,8 @@ if advisory_directory not in sys.path:
     sys.path.insert(0, advisory_directory)
 
 from hooks_constants.followup_pr_dedupe_constants import CREATE_PULL_REQUEST_TOOL_SUFFIX
+from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY, UTF8_ENCODING
 from hooks_constants.pieces_per_level_note_constants import (
     ANALYSIS_MODULE_NAME,
     ANALYZE_FLAG,
@@ -236,14 +238,14 @@ def _child_arguments() -> list[str]:
 
 
 def _run_within_deadline() -> int:
-    payload = sys.stdin.buffer.read()
-    all_hook_fields = json.loads(payload)
-    if not isinstance(all_hook_fields, dict) or not could_hold_a_note(all_hook_fields):
+    all_hook_fields = read_hook_input_dictionary_from_stdin()
+    if all_hook_fields is None or not could_hold_a_note(all_hook_fields):
         return 0
+    payload = json.dumps(all_hook_fields).encode(UTF8_ENCODING)
     output = analysis_output(payload, _child_arguments(), deadline_seconds(os.environ))
     if output:
-        sys.stdout.buffer.write(output)
-        sys.stdout.buffer.flush()
+        sys.stdout.write(output.decode(UTF8_ENCODING, errors=DECODE_ERRORS_POLICY))
+        sys.stdout.flush()
     return 0
 
 
