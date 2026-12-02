@@ -312,8 +312,9 @@ def test_should_handle_windows_extended_prefix_targets_returned_by_readlink(
             return raw
         return f"\\\\?\\{raw}"
 
-    monkeypatch.setattr(link_plugin_skills.os, "readlink", readlink_with_prefix)
-    run_sync(claude_home, agents_home, monkeypatch)
+    with monkeypatch.context() as readlink_patch:
+        readlink_patch.setattr(link_plugin_skills.os, "readlink", readlink_with_prefix)
+        run_sync(claude_home, agents_home, readlink_patch)
 
     assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
     assert (
@@ -347,9 +348,9 @@ def test_should_repoint_a_dangling_cross_profile_plugin_cache_symlink(
     run_sync(claude_home, agents_home, monkeypatch)
 
     assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
-    output = capsys.readouterr().out
-    assert "re-pointed tdd" in output
-    assert "0 linked, 1 re-pointed, 0 removed, 0 skipped, 0 unchanged" in output
+    sync_summary = capsys.readouterr().out
+    assert "re-pointed tdd" in sync_summary
+    assert "0 linked, 1 re-pointed, 0 removed, 0 skipped, 0 unchanged" in sync_summary
 
 
 def test_should_skip_deleted_install_records_and_prefer_same_home_plugin_cache(
@@ -449,9 +450,51 @@ def test_should_fall_back_to_an_existing_cross_profile_install_when_home_has_non
 
     run_sync(claude_home, agents_home, monkeypatch)
 
-    assert (
-        agents_home / "skills" / "tdd"
-    ).resolve() == other_install / "skills" / "tdd"
+    skill_link = agents_home / "skills" / "tdd"
+    assert skill_link.resolve() == other_install / "skills" / "tdd"
+
+    (claude_home / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {PLUGIN_KEY: False}}), encoding="utf-8"
+    )
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert not skill_link.is_symlink()
+
+
+def test_should_preserve_an_unmanaged_link_with_a_cache_shaped_target(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = tmp_path / "backup" / "plugins" / "cache" / "market" / "kit" / "v1"
+    target = target / "skills" / "mine"
+    target.mkdir(parents=True)
+    skill_link = agents_home / "skills" / "mine"
+    skill_link.symlink_to(target, target_is_directory=True)
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert skill_link.is_symlink()
+    assert skill_link.resolve() == target
+
+
+def test_should_preserve_a_dangling_backup_link_with_a_wanted_skill_name(
+    claude_home: Path,
+    agents_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_plugin(claude_home, "1.0.0", ("tdd",))
+    target = tmp_path / "backup" / "plugins" / "cache" / "market" / "kit" / "v1"
+    target = target / "skills" / "tdd"
+    skill_link = agents_home / "skills" / "tdd"
+    skill_link.symlink_to(target, target_is_directory=True)
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert skill_link.is_symlink()
+    assert skill_link.resolve() == target
 
 
 def test_should_canonicalize_aliased_profile_cache_paths(
