@@ -7,6 +7,10 @@ on:
         description: Commit containing the shared instruction validator.
         required: true
         type: string
+      checkout-repository:
+        description: Repository containing the tree under validation.
+        required: true
+        type: string
       checkout-ref:
         description: Git ref to check out as the tree under validation.
         required: true
@@ -33,6 +37,7 @@ jobs:
         if: ${{ !inputs.skip-validation }}
         uses: actions/checkout@v5
         with:
+          repository: ${{ inputs.checkout-repository }}
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
 

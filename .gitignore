@@ -1,5 +1,6 @@
 node_modules/
 package-lock.json
+/packages/claude-dev-env/bin/native/
 
 __pycache__/
 *.py[cod]

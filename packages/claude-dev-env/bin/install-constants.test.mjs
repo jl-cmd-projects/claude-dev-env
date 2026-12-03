@@ -7,9 +7,16 @@ import {
     ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS,
     CLOSING_QUESTION_ROUND_HOOK_RELATIVE_PATH,
     CURSOR_OPEN_TASKS_HOOK_RELATIVE_PATH,
+    MANAGED_NATIVE_HOOK_NODE_LAUNCHER,
+    MANAGED_NATIVE_HOOK_SHELL_LAUNCHER,
 } from './install-constants.mjs';
 
 const HOOKS_DIRECTORY = fileURLToPath(new URL('../hooks', import.meta.url));
+
+test('the native hook launcher names point at shipped files', () => {
+    assert.ok(existsSync(path.join(HOOKS_DIRECTORY, MANAGED_NATIVE_HOOK_NODE_LAUNCHER)));
+    assert.ok(existsSync(path.join(HOOKS_DIRECTORY, MANAGED_NATIVE_HOOK_SHELL_LAUNCHER)));
+});
 
 test('ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS should list the open tasks gate, then the closing question round gate', () => {
     assert.deepEqual(ALL_PROFILE_STOP_GATE_HOOK_RELATIVE_PATHS, [

@@ -132,6 +132,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/claude-dev-env/go/go.mod
+          cache: false
+      - name: Build the native hook executables
+        run: sh packages/claude-dev-env/scripts/ci/build-native-hooks.sh
       - run: npm install -g npm@11
       - run: npm publish --access public
         working-directory: packages/claude-dev-env

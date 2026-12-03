@@ -20,6 +20,9 @@ import {
 import { EVER_REGISTERED_HOOK_RELATIVE_PATHS } from './ever-registered-hooks.mjs';
 import { EVER_SHIPPED_SKILL_NAMES } from './ever-shipped-skills.mjs';
 import {
+    installNativeHookBinary, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
+} from './managed-native-hooks.mjs';
+import {
     MANAGED_PERMISSION_LIST_NAMES,
     countManagedPermissions,
     emptyManagedPermissions,
@@ -62,6 +65,7 @@ import {
     CODEX_TASK_STOP_SCRIPT,
     ALL_CODEX_NATIVE_POST_TOOL_USE_HOOK_SCRIPT_NAMES,
     CODEX_SHELL_TOOL_MATCHER,
+    ANTIGRAVITY_HOOKS_FILE_NAME,
 } from './install-constants.mjs';
 import {
     ALL_REPLACED_PLUGIN_SPECS,
@@ -1588,11 +1592,13 @@ function commandTailEndsAtManagedHook(normalizedCommand, relativePath) {
     if (commandHoldsPathAtBoundary(normalizedCommand, `/.claude/hooks/${relativePath}`)) {
         return true;
     }
+    const hookPathTail = `/${MANAGED_HOOKS_DIRECTORY_NAME}/${relativePath}`;
+    const commandRoots = pathPrefixesBeforeTail(normalizedCommand, hookPathTail);
     return MANAGED_HOOK_ROOT_PATHS.some(eachHooksRoot => (
         commandHoldsPathAtBoundary(
             normalizedCommand,
             `${eachHooksRoot.replace(/\\/g, '/')}/${relativePath}`,
-        )
+        ) || commandRoots.includes(dirname(eachHooksRoot).replace(/\\/g, '/'))
     ));
 }
 
@@ -1722,6 +1728,7 @@ function startEventFromHookGroupList(settings, eventType) {
  */
 export function mergeHooksIntoSettings(
     settings, hooksConfig, pluginRootDir, pythonCommand, sharedSettingsRealPath = null, homeDirectory = homedir(),
+    nativeHookBinary = null,
 ) {
     const managedHookRelativePaths = managedHookScriptRelativePaths(hooksConfig);
     const pluginRootForward = pluginRootDir.replace(/\\/g, '/');
@@ -1748,6 +1755,13 @@ export function mergeHooksIntoSettings(
                     () => pluginRootForward,
                 );
                 command = command.replace(/^python3?(?=\s)/, () => pythonCommand);
+                command = managedHookCommand({
+                    binary: nativeHookBinary,
+                    eventType,
+                    sourceCommand: hook.command,
+                    pythonCommand: command,
+                    quotePath: commandArgumentFromPath,
+                });
                 return { ...hook, command };
             });
             const existingIndex = settings.hooks[eventType].findIndex(
@@ -2341,6 +2355,7 @@ function mergeHooksAtPath(
     selectHooksConfig = hooksConfig => hooksConfig,
     pluginRootDir = CLAUDE_HOME,
     shouldPruneSourceHooks = false,
+    nativeHookBinary = null,
 ) {
     const hooksSource = resolvePackageManagedDirectory(
         hooksSourceRoot,
@@ -2360,7 +2375,7 @@ function mergeHooksAtPath(
     }
     const hooksConfig = selectHooksConfig(sourceHooksConfig);
     const groupCount = mergeHooksIntoSettings(
-        settings, hooksConfig, pluginRootDir, pythonCommand, realPathOrNull(settingsPath),
+        settings, hooksConfig, pluginRootDir, pythonCommand, realPathOrNull(settingsPath), homedir(), nativeHookBinary,
     );
     writeFileAtomically(settingsPath, JSON.stringify(settings, null, indentation) + '\n');
     return groupCount;
@@ -2427,16 +2442,20 @@ function selectCodexNativeHooksConfig(hooksConfig) {
     };
 }
 
-function mergeHooks(hooksSourceRoot, pythonCommand) {
+function mergeHooks(hooksSourceRoot, pythonCommand, nativeHookBinary) {
     return mergeHooksAtPath(
         hooksSourceRoot,
         join(CLAUDE_HOME, SETTINGS_FILE_NAME),
         4,
         pythonCommand,
+        undefined,
+        CLAUDE_HOME,
+        false,
+        nativeHookBinary,
     );
 }
 
-function mergeCodexHooks(hooksSourceRoot, pythonCommand) {
+function mergeCodexHooks(hooksSourceRoot, pythonCommand, nativeHookBinary) {
     return mergeHooksAtPath(
         hooksSourceRoot,
         CODEX_HOOKS_CONFIGURATION_PATH,
@@ -2445,6 +2464,7 @@ function mergeCodexHooks(hooksSourceRoot, pythonCommand) {
         selectCodexNativeHooksConfig,
         dirname(CODEX_HOOKS_CONFIGURATION_PATH),
         true,
+        nativeHookBinary,
     );
 }
 
@@ -2966,7 +2986,11 @@ function executeInstallPlan(plan) {
         managedRoot: CLAUDE_HOME,
         manifestFilePath: MANIFEST_FILE,
         settingsPath: plan.settingsPath,
-        additionalSettingsPaths: [CODEX_HOOKS_CONFIGURATION_PATH, ...profileSettingsPathsForStopGate(plan.settingsPath)],
+        additionalSettingsPaths: [
+            CODEX_HOOKS_CONFIGURATION_PATH,
+            join(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory, ANTIGRAVITY_HOOKS_FILE_NAME),
+            ...profileSettingsPathsForStopGate(plan.settingsPath),
+        ],
         priorManifestFiles: [
             ...(plan.priorManifest.files || []),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, 'AGENTS.md'),
@@ -3242,16 +3266,6 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (cursorGuidanceHooksPath) {
             console.log(`  \u2713 ${cursorGuidanceHooksPath} (Cursor agents guidance and open tasks hooks)`);
         }
-        const antigravityHooksPath = writeAntigravityHooks({
-            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
-            scriptsDirectory: INSTALL_ROOT_RESOLUTION.scriptsInstallDirectory,
-            claudeHomeDirectory: CLAUDE_HOME,
-            pythonCommand,
-            formatPathArgument: commandArgumentFromPath,
-        });
-        if (antigravityHooksPath) {
-            console.log(`  \u2713 ${antigravityHooksPath} (Antigravity lifecycle hook bridge)`);
-        }
     }
     if (!selectedGroups && shouldInstallMarketplacePlugin(PSTACK_PLUGIN_SPEC)) {
         const pstackPlugin = installPstackPluginForHosts();
@@ -3368,6 +3382,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     throwIfFault(FAULT_PHASES.BEFORE_DURABLE_PROMOTION);
     const shouldInstallAnyHooks = shouldInstallAllHooks || (allowedHookFiles && allowedHookFiles.size > 0);
     if (shouldInstallAnyHooks) {
+        const hooksDestination = join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME);
+        const nativeHookBinary = builtinGroupsActive && shouldInstallAllHooks
+            ? installNativeHookBinary(PACKAGE_ROOT, hooksDestination)
+            : null;
+        if (nativeHookBinary) {
+            allInstalledFiles.push(nativeHookBinary.path);
+            syncWrittenPaths([nativeHookBinary.path]);
+        }
         let totalHooksCreated = 0;
         let totalHooksUpdated = 0;
         let totalHookGroups = 0;
@@ -3378,7 +3400,6 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 MANAGED_HOOKS_DIRECTORY_NAME,
             );
             if (!existsSync(hooksSource)) continue;
-            const hooksDestination = join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME);
             const filesToCopy = collectFiles(hooksSource)
                 .filter(file => !file.endsWith('hooks.json'))
                 .filter(file => {
@@ -3395,9 +3416,23 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 allInstalledFiles.push(destFile);
                 if (existed) { totalHooksUpdated++; } else { totalHooksCreated++; }
             }
-            const groupCount = mergeHooks(sourceRoot, pythonCommand);
+            const sourceNativeHookBinary = sourceRoot === PACKAGE_ROOT ? nativeHookBinary : null;
+            const groupCount = mergeHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
             totalHookGroups += groupCount;
-            totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand);
+            totalCodexHookGroups += mergeCodexHooks(sourceRoot, pythonCommand, sourceNativeHookBinary);
+        }
+        if (!selectedGroups) {
+            const antigravityHooksPath = writeAntigravityHooks({
+                antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
+                scriptsDirectory: INSTALL_ROOT_RESOLUTION.scriptsInstallDirectory,
+                claudeHomeDirectory: CLAUDE_HOME,
+                pythonCommand,
+                formatPathArgument: commandArgumentFromPath,
+                nativeHookBinary,
+            });
+            if (antigravityHooksPath) {
+                console.log(`  \u2713 ${antigravityHooksPath} (Antigravity lifecycle hook bridge)`);
+            }
         }
         summary.hookFiles = { created: totalHooksCreated, updated: totalHooksUpdated };
         console.log(`  Hook files: ${totalHooksCreated} new, ${totalHooksUpdated} updated`);
@@ -3412,7 +3447,10 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 '  Warning: git hook installation sets core.hooksPath globally — '
                 + 'the hook will run in every git repo on this machine.',
             );
-            const gitHookInstallationResult = installAllGitHooks({ claudeHomeDirectory: CLAUDE_HOME });
+            const gitHookInstallationResult = installAllGitHooks({
+                claudeHomeDirectory: CLAUDE_HOME,
+                nativeHookBinary,
+            });
             summary.gitHooks = {
                 shimPaths: gitHookInstallationResult.createdShimPaths,
                 hooksPathConfiguration: gitHookInstallationResult.hooksPathConfigurationResult,
@@ -3715,7 +3753,7 @@ function resolveUninstallPlan(isManifestRequired) {
     });
 }
 
-function pruneManagedHooksFromHostConfiguration(settingsPath, defaultIndentation) {
+function pruneManagedHooksFromHostConfiguration(settingsPath, defaultIndentation, removedNativeBinary = null) {
     if (!existsSync(settingsPath)) return false;
     let settingsText;
     let settings;
@@ -3729,15 +3767,20 @@ function pruneManagedHooksFromHostConfiguration(settingsPath, defaultIndentation
         throw new Error('host hook configuration must hold a JSON object');
     }
     if (!settings.hooks || typeof settings.hooks !== 'object') return false;
-    const managedHookRelativePaths = managedHookScriptRelativePathsFromSourceRoots(
-        managedPackageSourceRoots(),
-    );
-    pruneManagedHooksFromSettings(settings, managedHookRelativePaths);
+    if (removedNativeBinary) {
+        if (!restorePythonHookCommands(settings, removedNativeBinary, commandArgumentFromPath)) return false;
+    } else {
+        const managedHookRelativePaths = managedHookScriptRelativePathsFromSourceRoots(
+            managedPackageSourceRoots(),
+        );
+        pruneManagedHooksFromSettings(settings, managedHookRelativePaths);
+    }
     writeFileAtomically(
         settingsPath,
         JSON.stringify(settings, null, hostConfigurationIndent(settingsText) || defaultIndentation) + '\n',
     );
-    console.log(`  Hook entries removed from ${basename(settingsPath)}`);
+    const change = removedNativeBinary ? 'Python hook entries restored in' : 'Hook entries removed from';
+    console.log(`  ${change} ${basename(settingsPath)}`);
     return true;
 }
 
@@ -3820,6 +3863,11 @@ function executeUninstallPlan(plan, helpers = {}) {
     }
     if (!codexRoutingHookExists()) {
         pruneManagedHooksFromHostConfiguration(CODEX_HOOKS_CONFIGURATION_PATH, 2);
+    } else if (process.platform !== 'win32') {
+        const installedBinary = nativeHookBinaryPath(join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME));
+        if (plan.removableFiles.includes(installedBinary)) {
+            pruneManagedHooksFromHostConfiguration(CODEX_HOOKS_CONFIGURATION_PATH, 2, installedBinary);
+        }
     }
     removeRetiredSessionContinuityHooks(['codex', 'cursor']);
     removeCursorAgentsGuidanceHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
@@ -3882,7 +3930,11 @@ function uninstall() {
         managedRoot: CLAUDE_HOME,
         manifestFilePath: MANIFEST_FILE,
         settingsPath: plan.settingsPath,
-        additionalSettingsPaths: [CODEX_HOOKS_CONFIGURATION_PATH, ...profileSettingsPathsForStopGate(plan.settingsPath)],
+        additionalSettingsPaths: [
+            CODEX_HOOKS_CONFIGURATION_PATH,
+            join(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory, ANTIGRAVITY_HOOKS_FILE_NAME),
+            ...profileSettingsPathsForStopGate(plan.settingsPath),
+        ],
         priorManifestFiles: [
             ...plan.removableFiles,
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, 'AGENTS.md'),
