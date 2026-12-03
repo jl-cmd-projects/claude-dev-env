@@ -113,11 +113,11 @@ Status: open.
 <tbody>
 <tr>
 <td width="340"><b>Where</b></td>
-<td width="660"><code>path/to/file.py</code></td>
+<td width="660">`path/to/file.py`</td>
 </tr>
 <tr>
 <td width="340"><b>Kill-switch flag</b></td>
-<td width="660"><code>FEATURE_FLAG_NAME</code> (starts on at merge; set off to disable; omit when not a risky new feature)</td>
+<td width="660">`FEATURE_FLAG_NAME` (starts on at merge; set off to disable; omit when not a risky new feature)</td>
 </tr>
 </tbody>
 </table>

@@ -98,7 +98,7 @@ Status: open.
 <tbody>
 <tr>
 <td width="340"><b>Where</b></td>
-<td width="660"><code>path/to/file.py</code></td>
+<td width="660">`path/to/file.py`</td>
 </tr>
 </tbody>
 </table>
