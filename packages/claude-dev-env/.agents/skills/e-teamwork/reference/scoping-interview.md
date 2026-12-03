@@ -18,7 +18,10 @@ and skip each topic the request already settles.
   Sentinel creates a new worktree on a new branch before it writes
   `request.md`, then adds `.teamwork/` to the file that
   `git rev-parse --git-path info/exclude` prints, so no team file is
-  committed. Otherwise use `~/teamwork_projects/<project-name>`.
+  committed. Assign one active engineering worktree and branch owner per PR as
+  the single source of truth, and initialize `.teamwork/ENV_QUIRKS.md` from any
+  repo-level quirks doc when present. Otherwise use
+  `~/teamwork_projects/<project-name>`.
 - **Off-limits shortcuts:** Which of the four shortcuts below the user rules
   out. The answer sets the integrity mode.
 
@@ -28,6 +31,7 @@ Pick one path from the request. Record it in `request.md`.
 
 | Path | Use for | Signal |
 |---|---|---|
+| Bounded | Tasks with exact file paths and base commits; runs a 2-agent fast track (1 Worker + 1 combined Verifier-Challenger) | Exact file paths and base commits named in the request |
 | General | Multi-file changes, refactors, migrations, simulations, research | Default |
 | Iterative | One self-contained change: a bug fix, a small feature, a contained refactor. No milestone split. | "keep it small", "keep it focused" |
 | Document Review | Critique and synthesis of papers, RFCs, and design docs from several angles | "review this paper", "critique this design" |

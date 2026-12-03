@@ -17,8 +17,15 @@ the Sentinel resumes it, or spawns its successor, with the answer.
 
 ## Duties
 
-- **Progress:** Read `progress.md` to report milestone updates to the user, and
-  answer status questions from that file.
+- **Progress:** Rely on event-driven wakeups on subagent completion messages
+  with zero periodic heartbeat polling loops. Read `progress.md` to report
+  milestone updates to the user, and answer status questions from that file.
+  Cap every handoff and progress report at 40 lines with four sections:
+  `Verdict`, `Changed files`, `Commands run / Receipt SHA`, and `Open risks`.
+- **Branch ownership:** Keep one active engineering worktree and branch owner
+  per PR. Ensure `ruff` and `mypy` pass inside that worktree before
+  snapshotting or pushing, and publish PR updates from that single source of
+  truth.
 - **Questions:** Pass an Orchestrator question to the user only when the answer
   changes scope. Pass the answer back to the active Orchestrator.
 - **Active Orchestrator:** Each Orchestrator sends you its successor's name
@@ -32,7 +39,11 @@ the Sentinel resumes it, or spawns its successor, with the answer.
   to `request.md`, and only under Changes.
 - **Finish:** When the Orchestrator reports the last milestone done, spawn the
   Success Auditor. The Success Auditor passes before you tell the user the
-  work is done. When it fails, write each failed item under Changes, spawn a
-  fresh Orchestrator for one repair milestone, and run the Success Auditor
-  again. After three failed rounds, report to the user each item that still
-  fails, with its evidence.
+  work is done. On the `Bounded` fast track, the combined Verifier-Challenger
+  gate serves as the final check; on all paths, gate agents read the matching
+  `.teamwork/receipts/<short-sha>.md` receipt and run targeted delta checks
+  only when `HEAD` matches; full suites re-run when `HEAD` changed or the
+  matching receipt is absent. When the final
+  check fails, write each failed item under Changes, spawn a fresh Orchestrator
+  for one repair milestone, and run the final check again. After three failed
+  rounds, report to the user each item that still fails, with its evidence.

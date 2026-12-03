@@ -45,6 +45,7 @@ def test_every_linked_reference_exists() -> None:
         "Critic",
         "Challenger",
         "Auditor",
+        "Verifier-Challenger",
         "Success Auditor",
     ],
 )
@@ -54,7 +55,7 @@ def test_team_names_each_role(role_name: str) -> None:
 
 @pytest.mark.parametrize(
     "path_name",
-    ["General", "Iterative", "Document Review", "Math / Proof", "Large Team"],
+    ["Bounded", "General", "Iterative", "Document Review", "Math / Proof", "Large Team"],
 )
 def test_team_names_each_execution_path(path_name: str) -> None:
     assert f"| {path_name}" in _loaded_text()
@@ -183,3 +184,58 @@ def test_sentinel_learns_each_successor_orchestrator() -> None:
 
 def test_large_team_rounds_are_defined() -> None:
     assert "at least four\nWorkers on separate attempts" in _loaded_text()
+
+
+def test_shared_verification_receipt_per_commit_sha() -> None:
+    loaded_text = _loaded_text()
+    assert ".teamwork/receipts/<short-sha>.md" in loaded_text
+    assert "commands run, exit codes, log paths" in loaded_text
+    assert "targeted delta checks only" in loaded_text
+    assert "when `HEAD` changed" in loaded_text
+
+
+def test_bounded_fast_track_defines_two_agent_sizing() -> None:
+    loaded_text = _loaded_text()
+    assert "2-agent fast track" in loaded_text
+    assert "exact file paths and base commits" in loaded_text
+    assert "Verifier-Challenger" in loaded_text
+    assert "open-ended or multi-milestone builds" in loaded_text
+
+
+def test_event_driven_handoffs_and_forty_line_report_cap() -> None:
+    loaded_text = _loaded_text()
+    assert "event-driven wakeups" in loaded_text
+    assert "zero periodic" in loaded_text
+    assert "heartbeat polling loops" in loaded_text
+    assert "40 lines" in loaded_text
+    for section_name in (
+        "Verdict",
+        "Changed files",
+        "Commands run / Receipt SHA",
+        "Open risks",
+    ):
+        assert f"`{section_name}`" in loaded_text
+
+
+def test_offline_preflight_runs_before_live_model_calls() -> None:
+    loaded_text = _loaded_text()
+    assert "offline preflight" in loaded_text
+    assert "within 2 seconds" in loaded_text
+    assert "resolved model, effort, family" in loaded_text
+    assert "assembled prompt metadata" in loaded_text
+
+
+def test_shared_env_quirks_sheet_is_attached_to_briefs() -> None:
+    loaded_text = _loaded_text()
+    assert ".teamwork/ENV_QUIRKS.md" in loaded_text
+    assert "repo-level quirks doc when present" in loaded_text
+    assert "Attach `.teamwork/ENV_QUIRKS.md` to every specialist brief" in loaded_text
+
+
+def test_single_branch_owner_and_pre_snapshot_lint_gate() -> None:
+    loaded_text = _loaded_text()
+    assert "one active engineering worktree" in loaded_text
+    assert "branch owner per PR" in loaded_text
+    assert "`ruff`" in loaded_text
+    assert "`mypy`" in loaded_text
+    assert "single source of truth" in loaded_text
