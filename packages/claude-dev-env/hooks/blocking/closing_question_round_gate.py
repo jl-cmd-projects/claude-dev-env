@@ -70,7 +70,7 @@ it.
   starts with ``Milestone:`` passes it. The footer check and this check
   share one read of the session's tasks.
 - A quiet wake reply, as ``closing_question_round_quiet_wake.is_quiet_wake_reply``
-  names it, is held for open-item lines only when a line of that reply ends
+  names it, is held for open-item lines only when a line its turn wrote ends
   with a question mark, and a carried task does not hold it. When a Monitor
   notice started the turn and no task call in it changed a task, as
   ``changes_task_state`` reads it, the footer checks do not hold it either.
@@ -1177,8 +1177,11 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
             all_wake_counts[-1],
         )
     is_quiet_wake = is_quiet_wake_reply(closing_reply, all_wake_counts)
-    all_scanned_texts = [*_open_item_texts(all_counted_records), *all_payload_texts]
-    if lists_items_for_user(closing_reply) or is_quiet_wake:
+    all_scanned_records = (
+        _current_turn_records(all_counted_records, all_wake_counts) if is_quiet_wake else all_counted_records
+    )
+    all_scanned_texts = [*_open_item_texts(all_scanned_records), *all_payload_texts]
+    if lists_items_for_user(closing_reply):
         all_scanned_texts = [without_needs_you_list(closing_reply)]
     all_texts = [_scanned_text(each_text) for each_text in all_scanned_texts]
     if not has_background_work(all_hook_input_fields):
@@ -1223,6 +1226,16 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         bool(all_known_tasks.in_progress) or has_background_work(all_hook_input_fields),
         all_succeeded_call_ids,
     )
+
+
+def _current_turn_records(
+    all_counted_records: list[dict[str, object]], all_wake_counts: list[int]
+) -> list[dict[str, object]]:
+    return [
+        each_record
+        for each_record, each_wake_count in zip(all_counted_records, all_wake_counts, strict=False)
+        if each_wake_count == all_wake_counts[-1]
+    ]
 
 
 def _is_question_line(open_line: str) -> bool:

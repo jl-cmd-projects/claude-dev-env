@@ -374,7 +374,9 @@ GATE_TURNED_OFF_CONTEXT = "Question-card stop gate is now OFF"
 GATE_TURNED_ON_CONTEXT = "Question-card stop gate is now ON"
 
 QUIET_WAKE_WORD_LIMIT = 25
-MONITOR_NOTICE_PATTERN = re.compile(r"\A\s*<task-notification>.*?<summary>\s*Monitor (?:event:|\")", re.DOTALL)
+MONITOR_NOTICE_PATTERN = re.compile(
+    r"\A\s*<task-notification>(?:(?!</task-notification>).)*?<summary>\s*Monitor (?:event:|\")", re.DOTALL
+)
 MILESTONE_LINE_PATTERN = re.compile(r"\A\s*(?:\*\*|__)?Milestone:")
 DELETED_STATUS = "deleted"
 ALL_MILESTONE_TASK_STATUSES = frozenset({COMPLETED_STATUS, DELETED_STATUS})

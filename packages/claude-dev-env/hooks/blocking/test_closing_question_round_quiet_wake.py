@@ -421,7 +421,28 @@ def test_changes_task_state_should_read_only_the_turn_after_the_last_wake() -> N
         ('<task-notification>\n<summary>Monitor "CI watch" stream ended</summary>\n</task-notification>', True),
         ('<task-notification>\n<summary>Agent "reader" completed</summary>\n</task-notification>', False),
         ('<agent-message from="a1"><summary>Monitor event: "CI watch"</summary></agent-message>', False),
+        (
+            '<task-notification>A</task-notification>\n<task-notification><summary>Monitor event: "x"</summary>'
+            "</task-notification>",
+            False,
+        ),
     ],
 )
 def test_is_monitor_wake_should_name_a_monitor_notice(prompt_text: str, is_expected_monitor: bool) -> None:
     assert is_monitor_wake(prompt_text) is is_expected_monitor
+
+
+def test_should_hold_a_question_written_earlier_in_a_hand_back_turn_that_ends_with_a_short_reply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        reply_record("Should I force-push the rebased branch?"),
+        tool_call_record("Bash", {"command": "git status"}, tool_use_id="id-status"),
+        tool_result_record("Bash", "clean", tool_use_id="id-status"),
+        reply_record("Done."),
+    ]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+    assert reason.startswith(CLOSING_ROUND_REASON_LEAD)
+    assert '"Should I force-push the rebased branch?"' in reason
