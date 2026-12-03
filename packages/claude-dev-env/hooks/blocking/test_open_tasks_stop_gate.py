@@ -518,6 +518,50 @@ def test_should_count_completed_items_only_beside_open_ones() -> None:
     assert open_tasks_stop_gate.stale_list_reason([open_item]) is None
 
 
+MONITOR_NOTICE = '<task-notification>\n<summary>Monitor "CI watch" stream ended</summary>\n</task-notification>'
+AGENT_MESSAGE_WAKE = '<agent-message from="a1">The worker handed back.</agent-message>'
+LONG_WAKE_REPLY = " ".join(["The worker found one more case in the list reader."] * 3)
+
+
+@pytest.mark.parametrize("wake_prompt", [MONITOR_NOTICE, AGENT_MESSAGE_WAKE])
+@pytest.mark.parametrize("reply_text", ["", "No new runs yet.", STEP_REPLY])
+def test_should_allow_a_short_reply_in_a_wake_turn_beside_completed_items_with_no_read_or_card(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    wake_prompt: str,
+    reply_text: str,
+) -> None:
+    write_task_store(tmp_path, [COMPLETED_TASK, OPEN_TASK])
+    transcript_path = write_records(
+        tmp_path / "s.jsonl",
+        [user_prompt_record(WORK_PROMPT), TRACKER_CALL, user_prompt_record(wake_prompt), tool_call_record("Bash")],
+    )
+    assert run_gate(monkeypatch, capsys, transcript_path, reply_text=reply_text) == {}
+
+
+@pytest.mark.parametrize(
+    ("prompt_text", "reply_text", "reason_part"),
+    [
+        (MONITOR_NOTICE, LONG_WAKE_REPLY, "1 of 2 items are completed"),
+        ("did the export fail?", "No new runs yet.", "1 of 2 items are completed"),
+        ("did the export fail?", STEP_REPLY, "something waits on them"),
+    ],
+)
+def test_should_still_hold_a_long_wake_reply_or_a_typed_turn_beside_completed_items(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    prompt_text: str,
+    reply_text: str,
+    reason_part: str,
+) -> None:
+    write_task_store(tmp_path, [COMPLETED_TASK, OPEN_TASK])
+    transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record(prompt_text)])
+    block_output = run_gate(monkeypatch, capsys, transcript_path, reply_text=reply_text)
+    assert reason_part in block_output["reason"]
+
+
 RERUN_SUBJECT = "Run the nightly export rerun"
 READER_SUBJECT = "Fix the list reader"
 NOTES_SUBJECT = "Write the release notes"

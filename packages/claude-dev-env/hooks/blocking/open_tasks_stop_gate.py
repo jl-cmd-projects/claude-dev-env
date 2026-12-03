@@ -152,6 +152,8 @@ from user_step_wording import file_waiting_phrase, waiting_phrase
 from codex_continuation_review import continuation_review, user_requested_stop
 from hooks_constants.codex_continuation_constants import AGENT_TRANSCRIPT_KEY, CHILD_FLAG, CHILD_STOP_EVENT
 from closing_question_round_footer import list_check_text
+from closing_question_round_quiet_wake import is_short_reply
+from closing_question_round_transcript import is_wake_prompt
 from hooks_constants.closing_question_round_gate_constants import (
     CLOSING_ROUND_REASON_LEAD,
     STOP_DEADLINE_SECONDS,
@@ -343,10 +345,44 @@ def user_step_reasons(all_hook_input_fields: dict[str, object], replay: Transcri
     return [] if phrase is None else [USER_STEP_LEAD_TEMPLATE.format(phrase=phrase), *all_reasons]
 
 
-def tracker_reasons(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> list[str]:
-    """Return a reason for untracked work, and one for completed items beside open ones on the session's own list."""
+def is_quiet_wake_turn(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> bool:
+    """Return True for a Claude Code turn a harness event started whose reply has 25 words or fewer.
+
+    ::
+
+        a task notification, then "No new runs yet."         -> True
+        an agent message, then no reply text                 -> True
+        a task notification, then 40 words                   -> False
+        "did the export fail?", then "No new runs yet."       -> False
+        a Codex turn                                         -> False
+
+    The reply is ``last_assistant_message`` when the payload carries it as
+    text, an empty one included, and the transcript's last assistant text
+    otherwise. The words before an In progress footer count, as
+    ``closing_question_round_quiet_wake.is_short_reply`` counts them.
+    """
+    if replay.is_codex_turn or not is_wake_prompt(replay.turn_prompt_text):
+        return False
+    payload_reply = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
+    reply_text = (
+        payload_reply
+        if isinstance(payload_reply, str)
+        else _last_assistant_message_text(_ReversedTranscript(all_hook_input_fields))
+    )
+    return is_short_reply(reply_text)
+
+
+def tracker_reasons(
+    all_hook_input_fields: dict[str, object], replay: TranscriptReplay, is_quiet_wake: bool = False
+) -> list[str]:
+    """Return a reason for untracked work, and one for completed items beside open ones on the session's own list.
+
+    A quiet wake turn, as ``is_quiet_wake_turn`` reads it, gets no completed
+    items reason, so a short status line after a background notice owes no
+    task list edit.
+    """
     all_reasons = [UNTRACKED_WORK_REASON] if is_untracked_work_turn(replay) else []
-    if os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE):
+    if is_quiet_wake or os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE):
         return all_reasons
     stale_reason = stale_list_reason(shown_task_items(all_hook_input_fields.get(SESSION_ID_KEY), replay))
     return all_reasons if stale_reason is None else [*all_reasons, stale_reason]
@@ -526,9 +562,12 @@ def turn_block_reason(
     ``closing_round`` is read after the reply findings, so the closing round child runs beside the judge call.
 
     A Codex continuation asks for the next authorized step when the closing text still describes unfinished work.
+    A quiet wake turn, as ``is_quiet_wake_turn`` reads it, gets no user step
+    reasons and no completed items reason.
     """
-    all_tracker_reasons = tracker_reasons(all_hook_input_fields, replay)
-    all_step_reasons = user_step_reasons(all_hook_input_fields, replay)
+    is_quiet_wake = is_quiet_wake_turn(all_hook_input_fields, replay)
+    all_tracker_reasons = tracker_reasons(all_hook_input_fields, replay, is_quiet_wake)
+    all_step_reasons = [] if is_quiet_wake else user_step_reasons(all_hook_input_fields, replay)
     all_reply_findings = _reply_findings_beside_round(all_hook_input_fields, replay, closing_round)
     all_reasons = [
         *all_tracker_reasons,

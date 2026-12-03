@@ -33,6 +33,23 @@ counted are the reply's
 white-space-separated words before its footer, as
 ``closing_question_round_footer.split_footer`` cuts it, or the whole reply
 when it has no footer.
+
+A quiet wake reply is a reply in such a turn that ends with no footer and has
+25 words or fewer, an empty reply included. ``is_quiet_wake_reply`` names it,
+and the gate asks less of it::
+
+    hand-back, "No new runs yet.", a tool call, task #28 in_progress  -> no footer owed
+    Monitor stream ended, no reply text, its job gone from the list    -> no footer owed
+    hand-back, "Pull request 8801 needs your review."                  -> no question card owed
+    hand-back, "Should I merge pull request 8801?"                     -> the question card is owed
+    hand-back, TaskUpdate #29 status in_progress, "I started it."      -> the footer is owed
+
+``changes_task_state`` reads whether the turn started, finished, or moved a
+task: a ``TaskCreate``, ``TodoWrite``, or desktop plan call, or a
+``TaskUpdate`` call that sets a ``status``, that a tool result answered with
+no error. ``is_monitor_wake`` reads whether a Monitor notice started the turn:
+a task notification whose summary starts with ``Monitor event:`` or
+``Monitor "``.
 """
 
 from __future__ import annotations
@@ -54,6 +71,7 @@ from open_tasks_transcript_records import _content_blocks, is_assistant_record
 from hooks_constants.closing_question_round_gate_constants import (
     ALL_MILESTONE_TASK_STATUSES,
     MILESTONE_LINE_PATTERN,
+    MONITOR_NOTICE_PATTERN,
     QUIET_WAKE_COUNT_TEMPLATE,
     QUIET_WAKE_INSTRUCTION,
     QUIET_WAKE_REASON_LEAD,
@@ -63,9 +81,12 @@ from hooks_constants.closing_question_round_gate_constants import (
 )
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALL_QUESTION_TOOL_NAMES,
+    CCD_PLAN_TOOL_NAME,
     RECORD_TYPE_KEY,
+    TASK_CREATE_TOOL_NAME,
     TASK_STATUS_KEY,
     TASK_UPDATE_TOOL_NAME,
+    TODO_WRITE_TOOL_NAME,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
     TOOL_USE_BLOCK_TYPE,
@@ -112,6 +133,85 @@ def _has_succeeded_exempting_call(
     )
 
 
+def is_short_reply(closing_reply: str) -> bool:
+    """Return True when the reply has 25 words or fewer before its footer, or in all when it has none.
+
+    ::
+
+        ""                                              -> True
+        "No new runs yet."                              -> True
+        40 words, then the In progress footer           -> False
+    """
+    return len(split_footer(closing_reply).body.split()) <= QUIET_WAKE_WORD_LIMIT
+
+
+def is_quiet_wake_reply(closing_reply: str, all_wake_counts: list[int]) -> bool:
+    """Return True for a short reply with no footer in a turn that a prompt after the last typed prompt started.
+
+    ::
+
+        a task notification, then "No new runs yet."           -> True
+        a task notification, then no reply text                -> True
+        a task notification, then a short line and the footer  -> False, the footer is checked
+        a typed turn, then "No new runs yet."                   -> False
+        a task notification, then 40 words                     -> False
+
+    Args:
+        closing_reply: The newest text after the last work call.
+        all_wake_counts: How many prompts came before each counted record, then the total.
+    """
+    if not all_wake_counts[-1] or split_footer(closing_reply).footer_items is not None:
+        return False
+    return is_short_reply(closing_reply)
+
+
+def _is_task_state_call(all_call_fields: dict[str, object]) -> bool:
+    tool_name = all_call_fields.get(TOOL_NAME_KEY)
+    if tool_name == TASK_UPDATE_TOOL_NAME:
+        all_input_fields = all_call_fields.get(TOOL_INPUT_KEY)
+        return isinstance(all_input_fields, dict) and TASK_STATUS_KEY in all_input_fields
+    return tool_name in (TASK_CREATE_TOOL_NAME, TODO_WRITE_TOOL_NAME, CCD_PLAN_TOOL_NAME)
+
+
+def changes_task_state(
+    all_counted_records: list[dict[str, object]],
+    all_wake_counts: list[int],
+    all_succeeded_call_ids: frozenset[str],
+) -> bool:
+    """Return True when the turn started, finished, or moved a task with a call that succeeded.
+
+    ::
+
+        TaskUpdate #29 status in_progress, answered with no error  -> True
+        TaskCreate, TodoWrite, or a desktop plan call that succeeded -> True
+        TaskUpdate #29 with a new description only                 -> False
+        the same call refused, errored, or with no result          -> False
+        a task call before the last wake                            -> False
+
+    Args:
+        all_counted_records: The records after the last typed prompt or answered question.
+        all_wake_counts: How many prompts came before each counted record, then the total.
+        all_succeeded_call_ids: The ids of the calls a tool result answered with no error.
+    """
+    return any(
+        _is_task_state_call(each_call) and each_call.get(TOOL_USE_BLOCK_ID_KEY) in all_succeeded_call_ids
+        for each_call in _turn_calls(all_counted_records, all_wake_counts)
+    )
+
+
+def is_monitor_wake(prompt_text: str) -> bool:
+    """Return True when a Monitor notice started the turn.
+
+    ::
+
+        '<task-notification>...<summary>Monitor event: "CI watch"</summary>...'      -> True
+        '<task-notification>...<summary>Monitor "CI watch" stream ended</summary>...' -> True
+        '<task-notification>...<summary>Agent "reader" completed</summary>...'        -> False
+        '<agent-message from="a1">Monitor event: "CI watch"</agent-message>'          -> False
+    """
+    return MONITOR_NOTICE_PATTERN.match(prompt_text) is not None
+
+
 def quiet_wake_reason(
     closing_reply: str,
     all_counted_records: list[dict[str, object]],
@@ -146,9 +246,9 @@ def quiet_wake_reason(
         return None
     if lists_items_for_user(closing_reply) or MILESTONE_LINE_PATTERN.match(closing_reply):
         return None
-    word_count = len(split_footer(closing_reply).body.split())
-    if word_count <= QUIET_WAKE_WORD_LIMIT:
+    if is_short_reply(closing_reply):
         return None
+    word_count = len(split_footer(closing_reply).body.split())
     if _has_succeeded_exempting_call(all_counted_records, all_wake_counts, all_succeeded_call_ids):
         return None
     return REASON_PART_SEPARATOR.join(

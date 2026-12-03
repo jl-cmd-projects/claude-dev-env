@@ -422,3 +422,32 @@ def test_records_with_wake_counts_keeps_the_ids_of_calls_that_succeeded() -> Non
     ]
     all_lines = [json.dumps(each_record) for each_record in all_records]
     assert records_with_wake_counts(all_lines, NO_DEADLINE)[2] == {"id-update"}
+
+
+@pytest.mark.parametrize(
+    ("prompt_text", "is_expected_wake"),
+    [
+        ("<task-notification>The worker finished.</task-notification>", True),
+        ('<agent-message from="a1">Report</agent-message>', True),
+        ("[SYSTEM NOTIFICATION - NOT USER INPUT] The job ended.", True),
+        ("Add the retry flag.", False),
+        ("<task-notification>The worker finished.</task-notification> Why?", False),
+    ],
+)
+def test_is_wake_prompt_should_tell_a_harness_event_from_a_typed_prompt(
+    prompt_text: str, is_expected_wake: bool
+) -> None:
+    assert closing_question_round_transcript.is_wake_prompt(prompt_text) is is_expected_wake
+
+
+def test_last_prompt_text_should_return_the_newest_prompt_or_an_empty_text() -> None:
+    notice_text = "<task-notification>The worker finished.</task-notification>"
+    all_lines = [
+        json.dumps({"type": "user", "message": {"role": "user", "content": "Add the retry flag."}}),
+        json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}}),
+        json.dumps({"type": "user", "message": {"role": "user", "content": notice_text}}),
+        json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Ok."}]}}),
+    ]
+    deadline_at = time.monotonic() + 60
+    assert closing_question_round_transcript.last_prompt_text(all_lines, deadline_at) == notice_text
+    assert closing_question_round_transcript.last_prompt_text(all_lines[3:], deadline_at) == ""

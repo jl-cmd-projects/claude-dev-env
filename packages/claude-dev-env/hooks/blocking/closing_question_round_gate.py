@@ -69,6 +69,11 @@ it.
   result answered with no error, a ``Needs you:`` list, or a first line that
   starts with ``Milestone:`` passes it. The footer check and this check
   share one read of the session's tasks.
+- A quiet wake reply, as ``closing_question_round_quiet_wake.is_quiet_wake_reply``
+  names it, is held for open-item lines only when a line of that reply ends
+  with a question mark, and a carried task does not hold it. When a Monitor
+  notice started the turn and no task call in it changed a task, as
+  ``changes_task_state`` reads it, the footer checks do not hold it either.
 
 The gate leaves a stop alone, with exit code 0 and no output, when:
 
@@ -139,7 +144,12 @@ from closing_question_round_open_items import (
     user_open_lines,
     without_needs_you_list,
 )
-from closing_question_round_quiet_wake import quiet_wake_reason
+from closing_question_round_quiet_wake import (
+    changes_task_state,
+    is_monitor_wake,
+    is_quiet_wake_reply,
+    quiet_wake_reason,
+)
 from closing_question_round_tasks import SessionTasks, carried_tasks_reason, session_tasks
 from closing_question_round_transcript import (
     _message_id,
@@ -147,6 +157,7 @@ from closing_question_round_transcript import (
     has_work_call,
     is_same_reply,
     joined_reply_parts,
+    last_prompt_text,
     last_typed_prompt_position,
     reply_lines,
     last_written_reply,
@@ -213,6 +224,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     SUBAGENT_ID_KEY,
     WATCHDOG_GRACE_SECONDS,
 )
+from hooks_constants.final_reply_gate_constants import QUESTION_MARK, TRAILING_MARKUP_CHARACTERS
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.session_file_id import session_file_id
 from hooks_constants.setup_project_paths_constants import UTF8_BYTE_ORDER_MARK
@@ -356,6 +368,8 @@ class CoveredSession(NamedTuple):
         all_wake_counts: How many prompts came before each counted record, then the total.
         all_earlier_records: The top-level records before the counted ones, which the user already saw.
         all_succeeded_call_ids: The ids of the counted calls a tool result answered with no error.
+        wake_prompt_text: The text of the newest prompt after the last typed prompt, or an empty
+            text when no prompt came after it.
     """
 
     all_payload_texts: list[str]
@@ -367,6 +381,7 @@ class CoveredSession(NamedTuple):
     all_wake_counts: list[int]
     all_earlier_records: list[dict[str, object]]
     all_succeeded_call_ids: frozenset[str]
+    wake_prompt_text: str = ""
 
 
 def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str, bool]]:
@@ -765,6 +780,7 @@ def _covered_session(
         all_wake_counts,
         top_level_records(all_lines[:count_start], deadline_at),
         all_succeeded_call_ids,
+        last_prompt_text(all_lines[count_start:], deadline_at) if all_wake_counts[-1] else "",
     )
 
 
@@ -883,6 +899,7 @@ def footer_hold_reason(
     all_known_tasks: SessionTasks | None = None,
     all_counted_records: list[dict[str, object]] | None = None,
     all_wake_counts: list[int] | None = None,
+    is_carried_checked: bool = True,
 ) -> str | None:
     """Return the footer hold reason for the closing reply, or None when the reply may end.
 
@@ -924,6 +941,8 @@ def footer_hold_reason(
         all_wake_counts: How many prompts came before each counted record,
             then the total, so a pending snapshot counts only when no wake
             came between its stop and its reply. None reads as no wakes.
+        is_carried_checked: Whether a carried ``in_progress`` task holds the
+            stop. A quiet wake reply whose turn changed no task passes False.
 
     Returns:
         The reason, or None.
@@ -933,7 +952,7 @@ def footer_hold_reason(
     if footer_items is None and not is_declared and not did_work and newest_footer is None:
         return None
     all_tasks = all_known_tasks if all_known_tasks is not None else session_tasks(all_hook_input_fields)
-    if all_tasks.carried_in_progress:
+    if is_carried_checked and all_tasks.carried_in_progress:
         return carried_tasks_reason(all_tasks.carried_in_progress)
     if not all_tasks.in_progress and not has_background_work(all_hook_input_fields):
         if newest_footer is not None:
@@ -1124,6 +1143,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_wake_counts,
         all_earlier_records,
         all_succeeded_call_ids,
+        wake_prompt_text,
     ) = covered_session
     if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
         return None
@@ -1156,8 +1176,9 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
             closing_reply,
             all_wake_counts[-1],
         )
+    is_quiet_wake = is_quiet_wake_reply(closing_reply, all_wake_counts)
     all_scanned_texts = [*_open_item_texts(all_counted_records), *all_payload_texts]
-    if lists_items_for_user(closing_reply):
+    if lists_items_for_user(closing_reply) or is_quiet_wake:
         all_scanned_texts = [without_needs_you_list(closing_reply)]
     all_texts = [_scanned_text(each_text) for each_text in all_scanned_texts]
     if not has_background_work(all_hook_input_fields):
@@ -1170,12 +1191,18 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_open_item_lines = [
             each_line
             for each_line in user_open_lines(all_texts, deadline_at)
-            if CODE_SPAN_STAND_IN in each_line or each_line not in all_seen_lines
+            if (CODE_SPAN_STAND_IN in each_line or each_line not in all_seen_lines)
+            and (not is_quiet_wake or _is_question_line(each_line))
         ]
         if all_open_item_lines:
             return closing_round_reason(all_open_item_lines)
     if all_known_tasks is None and all_wake_counts[-1]:
         all_known_tasks = session_tasks(all_hook_input_fields)
+    is_task_change_waived = is_quiet_wake and not changes_task_state(
+        all_counted_records, all_wake_counts, all_succeeded_call_ids
+    )
+    if is_task_change_waived and is_monitor_wake(wake_prompt_text):
+        return None
     footer_reason_text = footer_hold_reason(
         all_hook_input_fields,
         closing_reply,
@@ -1185,6 +1212,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_known_tasks,
         all_counted_records,
         all_wake_counts,
+        not is_task_change_waived,
     )
     if footer_reason_text is not None or all_known_tasks is None:
         return footer_reason_text
@@ -1195,6 +1223,10 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         bool(all_known_tasks.in_progress) or has_background_work(all_hook_input_fields),
         all_succeeded_call_ids,
     )
+
+
+def _is_question_line(open_line: str) -> bool:
+    return open_line.rstrip(TRAILING_MARKUP_CHARACTERS).endswith(QUESTION_MARK)
 
 
 def _open_item_texts(all_stretch_records: list[dict[str, object]]) -> list[str]:

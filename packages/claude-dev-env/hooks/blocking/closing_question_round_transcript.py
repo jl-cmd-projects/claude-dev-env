@@ -110,16 +110,51 @@ def _is_stop_feedback_line(transcript_line: str) -> bool:
     return each_record is not None and stop_feedback_text(each_record) is not None
 
 
+def is_wake_prompt(prompt_text: str) -> bool:
+    """Return True when a harness event or a system notification sent the whole prompt.
+
+    ::
+
+        "<task-notification>...</task-notification>"             -> True
+        '<agent-message from="a1">...</agent-message>'            -> True
+        "[SYSTEM NOTIFICATION - NOT USER INPUT] The job ended."   -> True
+        "Add the retry flag."                                     -> False
+        "<task-notification>...</task-notification> Why?"        -> False, typed text follows
+    """
+    return is_event_wake(prompt_text) or BACKGROUND_EVENT_PATTERN.match(prompt_text.lstrip()) is not None
+
+
 def _is_typed_prompt_line(transcript_line: str) -> bool:
     if USER_ROLE_SCAN_TEXT not in transcript_line:
         return False
     each_record = parsed_object(transcript_line)
     prompt_text = claude_prompt_text(each_record) if each_record is not None else None
-    return (
-        prompt_text is not None
-        and not is_event_wake(prompt_text)
-        and BACKGROUND_EVENT_PATTERN.match(prompt_text.lstrip()) is None
-    )
+    return prompt_text is not None and not is_wake_prompt(prompt_text)
+
+
+def last_prompt_text(all_lines: list[str], deadline_at: float) -> str:
+    """Return the text of the newest prompt among the lines, or an empty text when none starts a turn.
+
+    ::
+
+        typed prompt, reply, task notification, reply  -> the task notification's text
+        reply, tool result                             -> ""
+
+    The lines are read from the end, and only a line that holds ``"user"``
+    is parsed.
+
+    Raises:
+        TimeoutError: The deadline passed before the scan ended.
+    """
+    for each_position in before_deadline(range(len(all_lines) - 1, -1, -1), deadline_at):
+        each_line = all_lines[each_position]
+        if USER_ROLE_SCAN_TEXT not in each_line:
+            continue
+        each_record = parsed_object(each_line)
+        prompt_text = claude_prompt_text(each_record) if each_record is not None else None
+        if prompt_text is not None:
+            return prompt_text
+    return ""
 
 
 def _last_prompt_line_position(all_lines: list[str], deadline_at: float) -> int | None:
