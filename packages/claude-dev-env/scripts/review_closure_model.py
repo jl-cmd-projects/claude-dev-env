@@ -16,9 +16,23 @@ and the approvals conclusion, and name what waits.
     top-level: the bot edits after that reply   -> closed
     top-level: a person edits after that reply  -> open
     top-level: a bot notice with no finding     -> closed
+    thread: a red circle, resolved, last reply
+            an owner's "Fixed in <commit here>:" -> closed
+    thread: the same, on a security finding
+            or a protected path                  -> open
+    top-level: a bot comment, its review's
+               threads closed, a later review
+               record that leaves it out         -> closed
 
 A red circle marks a finding a review states as blocking, so resolution alone
-leaves it open. The reply says what changed, or why the finding stands.
+leaves it open. The reply says what changed, or why the finding stands. An
+owner the caller names may answer one too, but only by naming a commit on the
+pull request, in the last reply, and never on a security finding or a
+protected path. A review bot's top-level comment belongs to
+the review that posted it. Once a later review lands, its record leaves the
+comment out, and that review's threads are all closed, it waits on nobody.
+The caller hands in those owners, commits, and record as a
+``PullRequestHistory``. Without one, neither rule closes anything.
 A review bot rewrites its summary comment on each pass, and any new finding it
 has arrives as a review thread or a new comment, so its edit alone reopens
 nothing. A bot notice carries a skip note, a pointer to an updated summary, a
@@ -31,21 +45,24 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from dev_env_scripts_constants.review_closure_constants import (
     ALL_BLOCKING_CONCLUSIONS,
+    ALL_CODEX_NOTICE_DETAILS,
     ALL_COMMENT_AUTHOR_KEYS,
     ALL_COMMENT_LIST_KEYS,
+    ALL_CREATED_AT_KEYS,
+    ALL_DEFAULT_PROTECTED_PATH_PREFIXES,
     ALL_NOTICE_COMMENT_MARKERS,
-    ALL_CODEX_NOTICE_DETAILS,
-    ALL_REVIEW_REQUEST_COMMANDS,
     ALL_OUTDATED_KEYS,
     ALL_RESOLVED_KEYS,
+    ALL_REVIEW_REQUEST_COMMANDS,
     APPROVALS_CHECK_NAME,
     APPROVALS_OPEN_REASON,
     AUTHOR_LOGIN_KEY,
+    BOT_LOGIN_SUFFIX,
     BOT_USER_TYPE,
     CHECK_RUN_CONCLUSION_KEY,
     CHECK_RUN_NAME_KEY,
@@ -60,13 +77,18 @@ from dev_env_scripts_constants.review_closure_constants import (
     COMMENT_IDS_KEY,
     COMMENT_NODES_KEY,
     CREATED_AT_KEY,
+    FIXED_OUTCOME_PATTERN,
     HEAD_KEY,
     HTML_URL_KEY,
     NUMBER_KEY,
+    OID_KEY,
     OPEN_DETAIL_TEMPLATE,
     OPEN_VERDICT_LABEL,
+    ORIGINAL_COMMIT_ID_KEY,
+    ORIGINAL_COMMIT_KEY,
     RED_CIRCLE_MARKER,
     RED_CIRCLE_OPEN_REASON,
+    SECURITY_CATEGORY_MARKER,
     SHA_KEY,
     SHORT_SHA_LENGTH,
     THREAD_PATH_KEY,
@@ -82,10 +104,15 @@ from dev_env_scripts_constants.review_closure_constants import (
 
 @dataclass(frozen=True)
 class ReviewComment:
-    """One comment inside a review thread."""
+    """One comment inside a review thread.
+
+    The original commit is the head the comment was first posted on.
+    """
 
     author_login: str
     body: str
+    created_at: datetime | None = None
+    original_commit: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,6 +136,38 @@ class TopLevelComment:
     created_at: datetime
     updated_at: datetime
     url: str
+
+
+@dataclass(frozen=True)
+class PullRequestHistory:
+    """What the caller knows about a pull request beyond its comments.
+
+    ::
+
+        owner replies "Fixed in 1a2b3c4:", 1a2b3c4 is a commit here -> closes
+        owner replies "Fixed in deadbee:", no such commit          -> stays open
+        the same fix on a security finding or a protected path     -> stays open
+        latest review record lists comment 7 (or "7") again         -> 7 counts
+        no latest review record (None)                              -> all count
+
+    The default knows no owner, no commit, and no review record, so it closes
+    nothing the driver logins leave open.
+
+    Attributes:
+        all_owner_logins: Logins whose fix reply closes a red-circle thread.
+        all_commit_shas: The full commit identifiers on the pull request.
+        all_restated_comment_ids: The top-level comment identifiers the latest
+            review record still stands behind, or None when there is no record.
+            An identifier matches as text, so 7 and "7" name one comment.
+        all_protected_path_prefixes: Path prefixes, compared without case,
+            where an owner's fix reply closes nothing. They add to
+            ``ALL_DEFAULT_PROTECTED_PATH_PREFIXES``, which always apply.
+    """
+
+    all_owner_logins: frozenset[str] = frozenset()
+    all_commit_shas: frozenset[str] = frozenset()
+    all_restated_comment_ids: frozenset[object] | None = None
+    all_protected_path_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -165,14 +224,89 @@ def opened_by_driver(thread: ReviewThread, all_driver_logins: frozenset[str]) ->
     )
 
 
+def _comment_details(comment: ReviewComment) -> ReviewComment:
+    """Read a thread comment with its time and commit.
+
+    A caller may hand in comments of its own shape that carry only an author
+    and a body. Those read as posted at no known time on no known commit.
+
+    Args:
+        comment: A thread comment, from this module or from a caller.
+
+    Returns:
+        The comment itself when it is this module's shape, else a copy of its
+        author and body with the other details left empty.
+    """
+    if isinstance(comment, ReviewComment):
+        return comment
+    return ReviewComment(author_login=comment.author_login, body=comment.body)
+
+
+def _bare_login(login: str) -> str:
+    return login.casefold().removesuffix(BOT_LOGIN_SUFFIX)
+
+
+def _owner_fixed(thread: ReviewThread, history: PullRequestHistory) -> bool:
+    """Say whether an owner closed a resolved thread by naming its fix commit.
+
+    ::
+
+        resolved, last reply owner "Fixed in 1a2b3c4:", a commit here -> True
+        resolved, last reply owner "Fixed in deadbee:", no such commit -> False
+        resolved, owner "Fixed in 1a2b3c4:", then "still broken"       -> False
+        resolved, last reply owner "Wrong: not a bug."                 -> False
+        unresolved, last reply owner "Fixed in 1a2b3c4:"               -> False
+        the first True case on a security finding                     -> False
+        the first True case on .github/workflows/ci.yml                -> False
+
+    Args:
+        thread: The review thread to read.
+        history: The owners, commits, and protected path prefixes of the
+            pull request.
+
+    Returns:
+        True when the thread is resolved, its finding is neither filed under
+        security nor on a protected path, and its last reply is an owner's
+        ``Fixed in <sha>:`` naming a commit on the pull request.
+    """
+    if not thread.is_resolved or not thread.all_comments[1:]:
+        return False
+    if SECURITY_CATEGORY_MARKER in thread.all_comments[0].body:
+        return False
+    folded_subject = thread.subject.casefold()
+    if any(
+        folded_subject.startswith(each_prefix.casefold())
+        for each_prefix in (
+            *ALL_DEFAULT_PROTECTED_PATH_PREFIXES,
+            *history.all_protected_path_prefixes,
+        )
+    ):
+        return False
+    last_reply = thread.all_comments[-1]
+    fix = re.match(FIXED_OUTCOME_PATTERN, last_reply.body.lstrip())
+    all_owners = {_bare_login(each_login) for each_login in history.all_owner_logins}
+    return (
+        fix is not None
+        and _bare_login(last_reply.author_login) in all_owners
+        and any(
+            each_sha.casefold().startswith(fix.group("sha"))
+            for each_sha in history.all_commit_shas
+        )
+    )
+
+
 def thread_finding(
-    thread: ReviewThread, all_driver_logins: frozenset[str]
+    thread: ReviewThread,
+    all_driver_logins: frozenset[str],
+    history: PullRequestHistory | None = None,
 ) -> OpenFinding | None:
     """Decide whether one review thread still waits on the driving agent.
 
     Args:
         thread: The review thread to judge.
         all_driver_logins: The logins whose comments count as the answer.
+        history: The owners and commits that let an owner's fix close a
+            red-circle thread.
 
     Returns:
         The finding this thread leaves open, or None when it is closed.
@@ -184,6 +318,8 @@ def thread_finding(
     if has_driver_reply(thread, all_driver_logins):
         return None
     if carries_red_circle(thread):
+        if history is not None and _owner_fixed(thread, history):
+            return None
         return OpenFinding(subject=thread.subject, reason=RED_CIRCLE_OPEN_REASON)
     if thread.is_resolved:
         return None
@@ -241,9 +377,87 @@ def top_level_finding(
     )
 
 
+def _is_superseded_review_comment(
+    comment: TopLevelComment,
+    all_threads: Iterable[ReviewThread],
+    all_driver_logins: frozenset[str],
+    history: PullRequestHistory | None,
+) -> bool:
+    """Say whether a later review retired a review bot's top-level comment.
+
+    A bot posts a review's threads just before or just after its top-level
+    comment, so the comment may belong to the commit of the bot's last
+    thread before it or of its first thread after it. A thread from that
+    bot after the comment, on neither commit, shows a later review landed::
+
+        review on A: comment, threads on A closed; review on B -> superseded
+        the same, and B's record lists the comment again       -> counts
+        the same, and no review record                         -> counts
+        review on A: comment, a thread on A still open; B     -> counts
+        review on A: comment, an outdated unanswered thread; B -> counts
+        review on A: comment, threads on A closed; no review   -> counts
+
+    Args:
+        comment: A bot's top-level comment.
+        all_threads: The review threads on the pull request.
+        all_driver_logins: The logins whose comments count as the answer.
+        history: The latest review record's restated comment identifiers.
+
+    Returns:
+        True when the latest review record leaves the comment out, a later
+        review from the same bot landed, and every thread on either commit
+        the comment may belong to is closed, with an outdated thread judged
+        as if it were current.
+    """
+    if history is None:
+        return False
+    all_restated_ids = history.all_restated_comment_ids
+    if all_restated_ids is None or str(comment.identifier) in {
+        str(each_identifier) for each_identifier in all_restated_ids
+    }:
+        return False
+    author = _bare_login(comment.author_login)
+    all_bot_threads = sorted(
+        (
+            (opened_at, opening.original_commit, each_thread)
+            for each_thread in all_threads
+            if each_thread.all_comments
+            and (
+                opening := _comment_details(each_thread.all_comments[0])
+            ).original_commit
+            and (opened_at := opening.created_at) is not None
+            and _bare_login(opening.author_login) == author
+        ),
+        key=lambda each: each[0],
+    )
+    all_earlier_commits = [
+        commit
+        for opened_at, commit, _ in all_bot_threads
+        if opened_at < comment.created_at
+    ]
+    all_later_commits = [
+        commit
+        for opened_at, commit, _ in all_bot_threads
+        if opened_at >= comment.created_at
+    ]
+    all_own_commits = set(all_earlier_commits[-1:] + all_later_commits[:1])
+    if not set(all_later_commits) - all_own_commits:
+        return False
+    return all(
+        thread_finding(
+            replace(each_thread, is_outdated=False), all_driver_logins, history
+        )
+        is None
+        for _opened_at, commit, each_thread in all_bot_threads
+        if commit in all_own_commits
+    )
+
+
 def top_level_findings(
     all_comments: Iterable[TopLevelComment],
     all_driver_logins: frozenset[str],
+    all_threads: Sequence[ReviewThread] = (),
+    history: PullRequestHistory | None = None,
 ) -> tuple[OpenFinding, ...]:
     """Decide which top-level comments still wait on the driving agent.
 
@@ -252,15 +466,20 @@ def top_level_findings(
     before it. A person's comment edited after it waits again. A bot's edit
     leaves its comment answered, since a bot posts each new finding as a
     review thread or a new comment. Requests and notices answer no findings.
+    A bot's comment from a review a later review retired waits on nobody.
 
     Args:
         all_comments: The top-level comments on the pull request.
         all_driver_logins: The logins whose comments count as the answer.
+        all_threads: The review threads on the pull request, which place each
+            bot comment in its review.
+        history: The latest review record, which says which bot comments a
+            later review still stands behind.
 
     Returns:
         One finding per comment from another account posted after the
         driving agent's latest top-level comment, and one per person's
-        comment edited after it.
+        comment edited after it, leaving out superseded bot comments.
     """
     all_listed_comments = tuple(all_comments)
     latest_driver_time = latest_driver_comment_time(
@@ -268,11 +487,19 @@ def top_level_findings(
     )
     return tuple(
         each_finding
-        for each_finding in (
-            top_level_finding(each_comment, all_driver_logins, latest_driver_time)
-            for each_comment in all_listed_comments
+        for each_comment in all_listed_comments
+        if (
+            each_finding := top_level_finding(
+                each_comment, all_driver_logins, latest_driver_time
+            )
         )
-        if each_finding is not None
+        is not None
+        and not (
+            each_comment.is_bot
+            and _is_superseded_review_comment(
+                each_comment, all_threads, all_driver_logins, history
+            )
+        )
     )
 
 
@@ -281,6 +508,7 @@ def all_open_findings(
     all_top_level_comments: Iterable[TopLevelComment],
     all_driver_logins: frozenset[str],
     approvals_conclusion_text: str | None,
+    history: PullRequestHistory | None = None,
 ) -> tuple[OpenFinding, ...]:
     """Collect every finding on a pull request head that waits on its agent.
 
@@ -290,21 +518,29 @@ def all_open_findings(
         all_driver_logins: The logins whose comments count as the answer.
         approvals_conclusion_text: What the Claude Approvals check run on the
             head concluded, or None where that check does not run.
+        history: The owners, commits, and latest review record the caller
+            knows, which let an owner's fix close a thread and let a later
+            review retire a bot comment.
 
     Returns:
         One finding per open review thread, then one per waiting top-level
         comment, then the approvals finding when that check reports a
         blocking row on this commit.
     """
+    all_listed_threads = tuple(all_threads)
     all_findings = [
         each_finding
         for each_finding in (
-            thread_finding(each_thread, all_driver_logins)
-            for each_thread in all_threads
+            thread_finding(each_thread, all_driver_logins, history)
+            for each_thread in all_listed_threads
         )
         if each_finding is not None
     ]
-    all_findings.extend(top_level_findings(all_top_level_comments, all_driver_logins))
+    all_findings.extend(
+        top_level_findings(
+            all_top_level_comments, all_driver_logins, all_listed_threads, history
+        )
+    )
     if approvals_conclusion_text in ALL_BLOCKING_CONCLUSIONS:
         all_findings.append(
             OpenFinding(subject=APPROVALS_CHECK_NAME, reason=APPROVALS_OPEN_REASON)
@@ -538,10 +774,36 @@ def _comment_records(
 
 
 def _parse_comment(all_comment_fields: Mapping[str, object]) -> ReviewComment:
+    created_at = _parsed_time(_first_field(all_comment_fields, ALL_CREATED_AT_KEYS))
     return ReviewComment(
         author_login=_comment_author_login(all_comment_fields),
         body=str(all_comment_fields.get(COMMENT_BODY_KEY) or ""),
+        created_at=created_at,
+        original_commit=_original_commit(all_comment_fields),
     )
+
+
+def _first_field(all_fields: Mapping[str, object], all_keys: Sequence[str]) -> object:
+    return next(
+        (all_fields[each_key] for each_key in all_keys if all_fields.get(each_key)),
+        None,
+    )
+
+
+def _parsed_time(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _original_commit(all_comment_fields: Mapping[str, object]) -> str:
+    all_commit_fields = all_comment_fields.get(ORIGINAL_COMMIT_KEY)
+    if isinstance(all_commit_fields, Mapping):
+        return str(all_commit_fields.get(OID_KEY) or "")
+    return str(all_comment_fields.get(ORIGINAL_COMMIT_ID_KEY) or "")
 
 
 def _is_bot_author(all_comment_fields: Mapping[str, object]) -> bool:

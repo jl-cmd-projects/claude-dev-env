@@ -47,7 +47,9 @@ query(
           comments(first: $pageSize) {
             nodes {
               body
+              createdAt
               author { login }
+              originalCommit { oid }
             }
           }
         }
@@ -141,6 +143,30 @@ USER_TYPE_KEY: str = "type"
 
 BOT_USER_TYPE: str = "Bot"
 """The user type GitHub reports for an app account such as a review bot."""
+
+BOT_LOGIN_SUFFIX: str = "[bot]"
+"""Suffix the REST route adds to an app account's login."""
+
+ALL_CREATED_AT_KEYS: tuple[str, ...] = ("createdAt", "created_at")
+"""Field names either route uses for when a review comment was posted."""
+
+ORIGINAL_COMMIT_KEY: str = "originalCommit"
+"""GraphQL field carrying the commit a review comment was first posted on."""
+
+OID_KEY: str = "oid"
+"""GraphQL field carrying a commit identifier."""
+
+ORIGINAL_COMMIT_ID_KEY: str = "original_commit_id"
+"""REST field naming the commit a review comment was first posted on."""
+
+FIXED_OUTCOME_PATTERN: str = r"Fixed in `?(?P<sha>[0-9a-f]{7,40})`?:"
+"""Reply opening that names the commit fixing a finding, captured as ``sha``."""
+
+SECURITY_CATEGORY_MARKER: str = "<!-- codex-pr-review-category:v1 security -->"
+"""Hidden line a review adds to a finding it files under security."""
+
+ALL_DEFAULT_PROTECTED_PATH_PREFIXES: tuple[str, ...] = (".github/workflows/",)
+"""Path prefixes where only the driving agent's reply closes a red circle."""
 
 ALL_NOTICE_COMMENT_MARKERS: tuple[str, ...] = (
     "No code changes since the last review",

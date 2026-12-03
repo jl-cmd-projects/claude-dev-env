@@ -1,0 +1,1079 @@
+[
+ {
+  "name": "owner-fixed-threads",
+  "owner_logins": [
+   "maintainer"
+  ],
+  "commit_shas": [
+   "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+  ],
+  "driver_logins": [
+   "driver-app",
+   "ops-app[bot]"
+  ],
+  "threads": [
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 1**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:13:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      },
+      {
+       "body": "Fixed in b2b2b2b2b2b2: details.",
+       "createdAt": "2030-01-01T00:16:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_2.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 2**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:13:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      },
+      {
+       "body": "Fixed in b2b2b2b2b2b2: details.",
+       "createdAt": "2030-01-01T00:16:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 3**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:13:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      },
+      {
+       "body": "Fixed in b2b2b2b2b2b2: details.",
+       "createdAt": "2030-01-01T00:17:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 4**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:14:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      },
+      {
+       "body": "Fixed in b2b2b2b2b2b2: details.",
+       "createdAt": "2030-01-01T00:16:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_3.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P2 **Finding 5**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:14:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      },
+      {
+       "body": "Fixed in b2b2b2b2b2b2: details.",
+       "createdAt": "2030-01-01T00:15:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_4.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 6**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:18:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Fixed in c3c3c3c3c3c3: details.",
+       "createdAt": "2030-01-01T00:20:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_5.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 7**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:19:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Fixed in c3c3c3c3c3c3: details.",
+       "createdAt": "2030-01-01T00:21:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_5.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 8**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:19:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Fixed in c3c3c3c3c3c3: details.",
+       "createdAt": "2030-01-01T00:22:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_6.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** P1 **Finding 9**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:19:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Fixed in c3c3c3c3c3c3: details.",
+       "createdAt": "2030-01-01T00:23:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_7.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P2 **Finding 10**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:19:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Fixed in c3c3c3c3c3c3: details.",
+       "createdAt": "2030-01-01T00:24:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_8.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P2 **Finding 11**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:19:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Fixed in c3c3c3c3c3c3: details.",
+       "createdAt": "2030-01-01T00:25:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_2.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P2 **Finding 12**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:19:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      },
+      {
+       "body": "Context on this finding.",
+       "createdAt": "2030-01-01T00:26:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "maintainer"
+       },
+       "originalCommit": {
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "comments": []
+ },
+ {
+  "name": "stale-review-comments",
+  "restated_comment_ids": [],
+  "driver_logins": [
+   "driver-app",
+   "ops-app[bot]"
+  ],
+  "threads": [
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 1**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:00:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "someone"
+       },
+       "originalCommit": {
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+       }
+      },
+      {
+       "body": "Fixed in e5e5e5e5e5: details.",
+       "createdAt": "2030-01-01T00:01:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 2**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:00:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "someone"
+       },
+       "originalCommit": {
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+       }
+      },
+      {
+       "body": "Fixed in e5e5e5e5e5: details.",
+       "createdAt": "2030-01-01T00:02:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 3**\n\n<!-- codex-pr-review-category:v1 rule -->",
+       "createdAt": "2030-01-01T00:00:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "someone"
+       },
+       "originalCommit": {
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+       }
+      },
+      {
+       "body": "Fixed in e5e5e5e5e5: details.",
+       "createdAt": "2030-01-01T00:03:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 4**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:30:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 5**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:27:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 6**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Intentional: details.",
+       "createdAt": "2030-01-01T00:05:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 7**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:27:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 8**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:29:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 9**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:29:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 10**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:28:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** **Finding 11**\n\n<!-- codex-pr-review-category:v1 rule -->",
+       "createdAt": "2030-01-01T00:04:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      },
+      {
+       "body": "Does not matter: details.",
+       "createdAt": "2030-01-01T00:06:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 12**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:12:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:28:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 13**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:12:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:30:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 14**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:12:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:27:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 15**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:12:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:28:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_2.py",
+    "isResolved": true,
+    "isOutdated": true,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🔴 **Important** **Finding 16**\n\n<!-- codex-pr-review-category:v1 bug -->",
+       "createdAt": "2030-01-01T00:12:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      },
+      {
+       "body": "Fixed in 070707070707: details.",
+       "createdAt": "2030-01-01T00:29:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P1 **Finding 17**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:31:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      },
+      {
+       "body": "Does not matter: details.",
+       "createdAt": "2030-01-01T00:33:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P1 **Finding 18**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:31:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      },
+      {
+       "body": "Does not matter: details.",
+       "createdAt": "2030-01-01T00:32:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P1 **Finding 19**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:31:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      },
+      {
+       "body": "Does not matter: details.",
+       "createdAt": "2030-01-01T00:33:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "path": "src/module_1.py",
+    "isResolved": true,
+    "isOutdated": false,
+    "comments": {
+     "nodes": [
+      {
+       "body": "🟡 **Nit** P1 **Finding 20**\n\n<!-- codex-pr-review-category:v1 unknown -->",
+       "createdAt": "2030-01-01T00:31:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "review-bot"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      },
+      {
+       "body": "Does not matter: details.",
+       "createdAt": "2030-01-01T00:34:00Z",
+       "lastEditedAt": null,
+       "author": {
+        "login": "driver-app"
+       },
+       "originalCommit": {
+        "oid": "0707070707070707070707070707070707070707"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "comments": [
+   {
+    "id": 3001,
+    "user": {
+     "login": "maintainer",
+     "type": "User"
+    },
+    "body": "Pushed a follow-up commit.",
+    "created_at": "2030-01-01T00:07:00Z",
+    "updated_at": "2030-01-01T00:07:00Z",
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3001"
+   },
+   {
+    "id": 3002,
+    "user": {
+     "login": "review-bot[bot]",
+     "type": "Bot"
+    },
+    "body": "`src/module_3.py` lines 10-13\n\n🟣 **Pre-existing**  **Finding 21**",
+    "created_at": "2030-01-01T00:08:00Z",
+    "updated_at": "2030-01-01T00:08:00Z",
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3002"
+   },
+   {
+    "id": 3003,
+    "user": {
+     "login": "review-bot[bot]",
+     "type": "Bot"
+    },
+    "body": "`src/module_3.py` lines 20-23\n\n🟣 **Pre-existing**  **Finding 22**",
+    "created_at": "2030-01-01T00:09:00Z",
+    "updated_at": "2030-01-01T00:09:00Z",
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3003"
+   },
+   {
+    "id": 3004,
+    "user": {
+     "login": "review-bot[bot]",
+     "type": "Bot"
+    },
+    "body": "`src/module_4.py` lines 30-33\n\n🟣 **Pre-existing**  **Finding 23**",
+    "created_at": "2030-01-01T00:10:00Z",
+    "updated_at": "2030-01-01T00:10:00Z",
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3004"
+   },
+   {
+    "id": 3005,
+    "user": {
+     "login": "review-bot[bot]",
+     "type": "Bot"
+    },
+    "body": "`src/module_3.py` lines 40-43\n\n🟣 **Pre-existing**  **Finding 24**",
+    "created_at": "2030-01-01T00:11:00Z",
+    "updated_at": "2030-01-01T00:11:00Z",
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3005"
+   }
+  ]
+ }
+]
