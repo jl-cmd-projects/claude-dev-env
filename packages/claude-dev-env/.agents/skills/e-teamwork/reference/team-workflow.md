@@ -65,7 +65,9 @@ angles, Workers write the critique and the synthesis, and the Critic checks
 each claim against the source. For the Math / Proof path, Workers attempt the
 proof or the search, the Challenger looks for counterexamples, and the Auditor
 checks each step. For the Large Team path, each round runs at least four
-Workers on separate attempts at the same goal. The Critic and the Challenger
+Workers on separate attempts at the same goal, each in its own copy under
+`.teamwork/scratch/<agent>/`, and only the winning attempt is copied into the
+project. The Critic and the Challenger
 score every attempt, the best ideas of the surviving attempts go into the next
 round's briefs, and the run stops when one attempt passes all three gates.
 

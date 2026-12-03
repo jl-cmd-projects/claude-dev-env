@@ -104,6 +104,11 @@ def test_extra_bans_from_a_stricter_mode_are_recorded() -> None:
 def test_question_without_a_message_tool_ends_the_orchestrator_turn() -> None:
     loaded_text = _loaded_text()
     assert "writes it to `progress.md` and ends its turn" in loaded_text
+    assert "write the question to `progress.md` and end your turn" in loaded_text
+
+
+def test_large_team_attempts_work_in_separate_copies() -> None:
+    assert "each in its own copy under" in _loaded_text()
 
 
 def test_skip_interview_and_no_block_paths_record_assumptions() -> None:
