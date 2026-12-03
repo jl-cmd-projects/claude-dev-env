@@ -91,12 +91,15 @@ Preserve whether a rule is added, removed, or narrowed, and distinguish tests
 added from tests run. Refresh these claims after a rebase or correction.
 
 Write the body in the section order `reference/body-sections.md` gives: What
-this does, What changed, Risk, How to revert. Include only claims supported by the final diff.
+this does, What changed, Risk, How to revert, with Before and after when the
+change is visible. Keep every existing heading as it is. Include only claims
+supported by the final diff.
 
-Keep substantive review and test evidence. Put extensive logs, raw diffs, token
-counts, and agent transcripts in an existing linked artifact or a closed
-`<details>` section after the primary explanation. Let justified evidence grow
-without a total-length cap. A collapsed transcript still needs a useful opening.
+Follow `reference/body-sections.md` for the 390px portrait layout,
+dark-mode contrast, diagrams, and tables. Lead with the reader’s benefit.
+Show visible changes with linked before-and-after images. Keep commands,
+hashes, and raw results in a closed Machine details section or linked artifact.
+
 
 Load a repository's PR-description skill and run the checker command it supplies.
 Apply these steps to automated publishers too. A green code check proves no
