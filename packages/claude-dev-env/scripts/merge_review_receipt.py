@@ -100,7 +100,6 @@ from blocking.merge_review_gate_parts.receipts import (
     same_commit,
 )
 from hooks_constants.merge_review_gate_constants import (
-    ALL_BRANCH_REFERENCE_PREFIXES,
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
@@ -109,6 +108,7 @@ from hooks_constants.merge_review_gate_constants import (
     CONTAINS_OPTION_TEMPLATE,
     CREATOR_LOGIN_KEY,
     CREATOR_TYPE_KEY,
+    DEFAULT_BRANCH_NAME,
     EARLIER_COMMIT_READ_LIMIT,
     FAILED_REVIEW_STATUS_STATE,
     FILED_ISSUE_API_PATH_TEMPLATE,
@@ -123,13 +123,21 @@ from hooks_constants.merge_review_gate_constants import (
     GITHUB_API_STOP_POLL_SECONDS,
     GITHUB_API_SUBCOMMAND,
     GITHUB_COUNT_DEADLINE_SECONDS,
+    ISO_DATE_LENGTH,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     MERGE_REVIEW_STATUS_CONTEXT,
     OPEN_RECEIPT_HEAD_PATTERN,
     OPEN_TARGET_WORD,
+    ORIGIN_TRACKING_REFERENCE_TEMPLATE,
+    PENDING_REVIEW_STATE,
+    PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_PAGE_LIMIT,
     PULL_REQUEST_COMMITS_PAGE_SIZE,
+    PULL_REQUEST_CREATED_AT_KEY,
+    PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
+    PULL_REQUEST_REVIEWS_PAGE_LIMIT,
+    PULL_REQUEST_REVIEWS_PAGE_SIZE,
     RECEIPT_BRANCH_KEY,
     RECEIPT_FILED_KEY,
     RECEIPT_FINDINGS_KEY,
@@ -140,35 +148,28 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULINGS_KEY,
     REMOTE_TRACKING_REFERENCE_PREFIX,
     REPOSITORY_SLUG_PATTERN,
+    REVIEW_COMMIT_KEY,
     REVIEW_RUN_API_PATH_TEMPLATE,
     REVIEW_RUN_COMPLETED_STATUS,
     REVIEW_RUN_SUCCESS_CONCLUSION,
-    REVIEW_RUN_TITLE_TEMPLATE,
     REVIEW_RUN_TITLE_HEAD_PATTERN,
+    REVIEW_RUN_TITLE_TEMPLATE,
+    REVIEW_RUN_WORKFLOW_FILE,
     REVIEW_RUNS_API_PATH_TEMPLATE,
     REVIEW_RUNS_KEY,
     REVIEW_RUNS_PAGE_LIMIT,
     REVIEW_RUNS_PAGE_SIZE,
     REVIEW_RUNS_REPOSITORY_ENVIRONMENT_VARIABLE,
     REVIEW_RUNS_REPOSITORY_PATTERN,
-    PENDING_REVIEW_STATE,
-    PULL_REQUEST_API_PATH_TEMPLATE,
-    PULL_REQUEST_CREATED_AT_KEY,
-    PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
-    PULL_REQUEST_REVIEWS_PAGE_LIMIT,
-    PULL_REQUEST_REVIEWS_PAGE_SIZE,
-    REVIEW_COMMIT_KEY,
     REVIEW_STATE_KEY,
+    REVIEW_STATUS_APP_LOGIN,
+    REVIEW_STATUS_CREATOR_TYPE,
+    REVIEW_STATUS_RUN_PAGE_PATTERN,
     REVIEW_SUBMITTED_AT_KEY,
     REVIEW_USER_KEY,
     REVIEWER_LOGIN_SEPARATOR,
     REVIEWER_LOGINS_ENTRY_PATTERN,
     REVIEWER_LOGINS_ENVIRONMENT_VARIABLE,
-    ISO_DATE_LENGTH,
-    REVIEW_RUN_WORKFLOW_FILE,
-    REVIEW_STATUS_APP_LOGIN,
-    REVIEW_STATUS_CREATOR_TYPE,
-    REVIEW_STATUS_RUN_PAGE_PATTERN,
     RULING_LOOKUP_TIMEOUT_SECONDS,
     RULING_REFERENCE_PATTERN,
     RULING_SEPARATOR,
@@ -817,11 +818,13 @@ def record_open_review(
 
     The receipt names the branch checked out in the current folder when
     ``head`` is that branch's own work, so the gate credits fix commits on top
-    of ``head`` only to that branch::
+    of ``head`` only to that branch. Only the branch, its ``origin`` copy and
+    ``origin/main`` are read, so the check stays fast in a clone that tracks
+    thousands of branches::
 
-        on feature, no other branch holds head        -> branch: feature
-        on second, feature or origin/feature holds it -> no branch
-        detached checkout, or a branch read fails     -> no branch
+        on feature, origin/feature may also hold head   -> branch: feature
+        on feature, origin/main holds head              -> no branch
+        detached checkout, or a branch read fails       -> no branch
 
     A receipt with no branch counts only at ``head``.
 
@@ -869,7 +872,9 @@ def _is_own_work_of(branch: str, head: str) -> bool:
                 "git",
                 *ALL_HOLDING_REFERENCE_ARGUMENTS,
                 CONTAINS_OPTION_TEMPLATE.format(commit=head),
-                *ALL_BRANCH_REFERENCE_PREFIXES,
+                LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=branch),
+                ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=branch),
+                ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=DEFAULT_BRANCH_NAME),
             ],
             capture_output=True,
             text=True,
