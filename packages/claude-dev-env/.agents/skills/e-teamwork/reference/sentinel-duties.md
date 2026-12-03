@@ -1,0 +1,38 @@
+# Sentinel duties
+
+What the Sentinel does while the team runs. Messages between the Sentinel and
+an Orchestrator go both ways through two channels:
+
+- The Orchestrator sends a message to the Sentinel with the host's message tool
+  addressed to the parent session (`main` on Claude Code), and writes the same
+  line to `progress.md`.
+- The Sentinel sends a message to the active Orchestrator by the name or id
+  that Orchestrator reported, and writes any user instruction to `request.md`
+  under Changes.
+
+When a message tool is missing, `progress.md` is the channel: the Sentinel
+reads it each time the Orchestrator's task reports back. On that channel an
+Orchestrator with a question writes it to `progress.md` and ends its turn, and
+the Sentinel resumes it, or spawns its successor, with the answer.
+
+## Duties
+
+- **Progress:** Read `progress.md` to report milestone updates to the user, and
+  answer status questions from that file.
+- **Questions:** Pass an Orchestrator question to the user only when the answer
+  changes scope. Pass the answer back to the active Orchestrator.
+- **Active Orchestrator:** Each Orchestrator sends you its successor's name
+  before it stops. Talk to the newest one. When an Orchestrator cannot spawn
+  its successor, it asks you, and you spawn it with the same inputs.
+- **Spawning for the team:** When an Orchestrator cannot spawn subagents at
+  all, it sends you each brief. Spawn each one, and pass each result back to
+  the Orchestrator that sent the brief.
+- **Steering:** Write a new user instruction into `request.md` under Changes,
+  then tell the active Orchestrator to read it again. Only the Sentinel writes
+  to `request.md`, and only under Changes.
+- **Finish:** When the Orchestrator reports the last milestone done, spawn the
+  Success Auditor. The Success Auditor passes before you tell the user the
+  work is done. When it fails, write each failed item under Changes, spawn a
+  fresh Orchestrator for one repair milestone, and run the Success Auditor
+  again. After three failed rounds, report to the user each item that still
+  fails, with its evidence.

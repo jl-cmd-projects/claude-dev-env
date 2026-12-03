@@ -1,37 +1,60 @@
 ---
 name: e-teamwork
 description: >-
-  Hand off a request to an autonomous multi-agent team that runs an optional
-  upfront interview, splits work across specialist subagents, and relays
-  updates back to the user. Triggers: /e-teamwork.
+  Run a long-horizon multi-agent team: a scoping interview turns the request
+  into one approved brief, then a Project Orchestrator runs milestones through
+  Explorers, Workers, and Critic, Challenger, and Auditor gates, and a Success
+  Auditor checks the whole result before the report. Use for multi-milestone
+  projects, repository-scale migrations, simulations, document reviews, and
+  proofs. Triggers: /e-teamwork.
 ---
 
 # e-teamwork
 
-Hand the user's request over to an autonomous team-lead subagent as it is.
-Leave task execution to the spawned team while the main conversation handles
-intake and user communication.
+This session is the **Sentinel**. It runs the scoping interview, records the
+approved brief, starts the team, relays progress, and spawns the Success
+Auditor before it reports. The team does all of the execution.
 
-## Intake and Handoff Rules
+## When to use it
+
+| Pick | When |
+|---|---|
+| A plain subagent | One focused side task: a lookup, a browser check, a test run. |
+| `/e-swarm` | Broad work that splits cleanly into independent pieces that should start now. |
+| `/e-teamwork` | Work that spans hours or days, needs milestones, and needs gates at each one. |
+
+## Phase 1: scoping interview
 
 1. **Empty-request check:** When `/e-teamwork` arrives with no task text beyond
-   optional bracket parameters such as `[skip-interview]`, ask the user what
-   they want the team to do before spawning anything.
-2. **Preserve parameters verbatim:** Strip `/e-teamwork`, keep any leading
-   bracket parameters such as `[skip-interview]` at the start of the task
-   prompt exactly as typed, and add none the user did not type.
-3. **Append referenced context:** The spawned team starts with an isolated
-   history. Append quoted excerpts of any earlier conversation context the
-   request references.
-4. **Spawn the team lead:** Launch a team-lead subagent using your host's
-   subagent-spawning tool with the prepared prompt and the procedure in
-   [the team workflow guide](reference/team-workflow.md). When the host lacks
-   subagent spawning, inform the user clearly that multi-agent delegation
-   requires subagent support in the session.
-5. **Relay loop:** Forward clarifying questions, drafts, and progress updates
-   from the team lead to the user, and route user answers and status inquiries
-   back to that active team-lead subagent.
+   bracket parameters such as `[skip-interview]`, ask the user what the team
+   should do before anything else.
+2. **Preserve parameters:** Strip `/e-teamwork` and keep leading bracket
+   parameters exactly as typed. Add none the user did not type. Act on them in
+   step 4, and copy them into `request.md` under Constraints.
+3. **Interview:** Ask what the user wants, and leave the build method to the
+   team. Cover each topic in
+   [the scoping interview](reference/scoping-interview.md), pick the execution
+   path and the integrity mode, set up the working directory, and write
+   `request.md` there.
+4. **Approve:** Show `request.md` and get one approval. With `[skip-interview]`,
+   or when the user said to not wait on them ("do not block"), fill each open
+   topic with the safest default, list each default under Assumptions in
+   `request.md`, and start without the approval. On the do-not-block path, also
+   write "The user said not to wait on them." under Assumptions.
+5. **Append context:** The team starts with an empty history. Quote in
+   `request.md` every earlier part of this conversation that the request
+   refers to.
+
+## Phase 2: autonomous execution
+
+Spawn the Project Orchestrator as a background subagent. Pass it the path of
+`request.md` and [the team workflow](reference/team-workflow.md). When the host
+has no subagent tool, tell the user that a team needs subagent support, and
+stop. Then follow [the Sentinel duties](reference/sentinel-duties.md) until the
+Success Auditor passes.
 
 ## Reference
 
+- [Scoping interview](reference/scoping-interview.md)
 - [Team workflow](reference/team-workflow.md)
+- [Sentinel duties](reference/sentinel-duties.md)

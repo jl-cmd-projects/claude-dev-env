@@ -1,0 +1,185 @@
+"""Contract checks that e-teamwork covers the Antigravity /teamwork features."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+_SKILL_DIR = Path(__file__).resolve().parent
+_SKILL_PATH = _SKILL_DIR / "SKILL.md"
+_LINK_PATTERN = re.compile(r"\]\((reference/[^)#]+)")
+
+
+def _skill_text() -> str:
+    return _SKILL_PATH.read_text(encoding="utf-8")
+
+
+def _linked_paths() -> list[Path]:
+    return [
+        _SKILL_DIR / each_link for each_link in _LINK_PATTERN.findall(_skill_text())
+    ]
+
+
+def _loaded_text() -> str:
+    all_parts = [_skill_text()]
+    all_parts.extend(
+        each_path.read_text(encoding="utf-8") for each_path in _linked_paths()
+    )
+    return "\n".join(all_parts)
+
+
+def test_every_linked_reference_exists() -> None:
+    all_linked_paths = _linked_paths()
+    assert all_linked_paths
+    for each_path in all_linked_paths:
+        assert each_path.is_file(), f"SKILL.md links missing {each_path.name}"
+
+
+@pytest.mark.parametrize(
+    "role_name",
+    [
+        "Sentinel",
+        "Project Orchestrator",
+        "Explorer",
+        "Worker",
+        "Critic",
+        "Challenger",
+        "Auditor",
+        "Success Auditor",
+    ],
+)
+def test_team_names_each_role(role_name: str) -> None:
+    assert f"**{role_name}" in _loaded_text()
+
+
+@pytest.mark.parametrize(
+    "path_name",
+    ["General", "Iterative", "Document Review", "Math / Proof", "Large Team"],
+)
+def test_team_names_each_execution_path(path_name: str) -> None:
+    assert f"| {path_name}" in _loaded_text()
+
+
+@pytest.mark.parametrize("mode_name", ["development", "demo", "benchmark"])
+def test_team_names_each_integrity_mode(mode_name: str) -> None:
+    assert f"| `{mode_name}`" in _loaded_text()
+
+
+def test_development_is_the_default_integrity_mode() -> None:
+    assert "`development` is the default" in _loaded_text()
+
+
+@pytest.mark.parametrize("artifact_name", ["request.md", "plan.md", "progress.md"])
+def test_team_keeps_each_handoff_artifact(artifact_name: str) -> None:
+    assert f"`{artifact_name}`" in _loaded_text()
+
+
+@pytest.mark.parametrize(
+    "interview_topic",
+    [
+        "Scope and purpose",
+        "Requirements",
+        "Independent check per requirement",
+        "Acceptance criteria",
+        "Working directory",
+        "Off-limits shortcuts",
+    ],
+)
+def test_scoping_interview_covers_each_topic(interview_topic: str) -> None:
+    assert f"**{interview_topic}" in _loaded_text()
+
+
+def test_brief_is_approved_once_before_execution() -> None:
+    assert "Show `request.md` and get one approval" in _skill_text()
+
+
+def test_bracket_parameters_reach_the_brief() -> None:
+    assert "copy them into `request.md` under Constraints" in _skill_text()
+
+
+def test_extra_bans_from_a_stricter_mode_are_recorded() -> None:
+    assert "bans a shortcut the user did not rule out" in _loaded_text()
+
+
+def test_question_without_a_message_tool_ends_the_orchestrator_turn() -> None:
+    loaded_text = _loaded_text()
+    assert "writes it to `progress.md` and ends its turn" in loaded_text
+    assert "write the question to `progress.md` and end your turn" in loaded_text
+
+
+def test_large_team_attempts_work_in_separate_copies() -> None:
+    assert "each in its own copy under" in _loaded_text()
+
+
+def test_skip_interview_and_no_block_paths_record_assumptions() -> None:
+    skill_text = _skill_text()
+    assert "the safest default, list each default under Assumptions" in skill_text
+    assert '"The user said not to wait on them." under Assumptions' in skill_text
+
+
+def test_orchestrator_reads_the_no_wait_assumption() -> None:
+    assert "When the Assumptions in\n  `request.md` say the user said not to wait" in _loaded_text()
+
+
+def test_messages_to_the_sentinel_name_their_channel() -> None:
+    assert "addressed to the parent session" in _loaded_text()
+
+
+def test_sentinel_spawns_briefs_when_the_orchestrator_cannot() -> None:
+    assert "When an Orchestrator cannot spawn subagents at\n  all" in _loaded_text()
+
+
+def test_worktree_exists_before_the_brief_is_written() -> None:
+    assert "creates a new worktree on a new branch before it writes" in _loaded_text()
+
+
+def test_exclude_path_comes_from_git_in_a_linked_worktree() -> None:
+    assert "git rev-parse --git-path info/exclude" in _loaded_text()
+
+
+def test_orchestrator_hands_off_to_a_fresh_successor_between_milestones() -> None:
+    assert "fresh successor" in _loaded_text()
+
+
+def test_milestone_passes_all_three_gates() -> None:
+    assert "Critic, Challenger, and Auditor all pass" in _loaded_text()
+
+
+def test_success_auditor_runs_before_the_final_report() -> None:
+    assert "Success Auditor passes before" in _loaded_text()
+
+
+def test_workers_get_exclusive_files_and_their_own_scratch_directory() -> None:
+    loaded_text = _loaded_text()
+    assert "exclusive file ownership" in loaded_text
+    assert "own scratch directory" in loaded_text
+
+
+def test_skill_says_when_to_pick_e_swarm_instead() -> None:
+    assert "/e-swarm" in _loaded_text()
+
+
+def test_approval_step_names_the_paths_that_skip_it() -> None:
+    assert "except on the\n`[skip-interview]` and do-not-block paths" in _loaded_text()
+
+
+def test_ruling_out_only_libraries_selects_benchmark() -> None:
+    assert "rules out the library shortcut, use `benchmark`" in _loaded_text()
+
+
+def test_failed_success_audit_starts_a_repair_milestone() -> None:
+    assert "repair milestone" in _loaded_text()
+
+
+def test_every_brief_carries_the_integrity_mode() -> None:
+    assert "the integrity mode and what that mode rejects" in _loaded_text()
+
+
+def test_sentinel_learns_each_successor_orchestrator() -> None:
+    loaded_text = _loaded_text()
+    assert "Send the Sentinel the successor's name" in loaded_text
+    assert "ask the Sentinel to spawn the successor" in loaded_text
+
+
+def test_large_team_rounds_are_defined() -> None:
+    assert "at least four\nWorkers on separate attempts" in _loaded_text()
