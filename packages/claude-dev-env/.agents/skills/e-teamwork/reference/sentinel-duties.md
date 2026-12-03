@@ -11,7 +11,9 @@ an Orchestrator go both ways through two channels:
   under Changes.
 
 When a message tool is missing, `progress.md` is the channel: the Sentinel
-reads it each time the Orchestrator's task reports back.
+reads it each time the Orchestrator's task reports back. On that channel an
+Orchestrator with a question writes it to `progress.md` and ends its turn, and
+the Sentinel resumes it, or spawns its successor, with the answer.
 
 ## Duties
 

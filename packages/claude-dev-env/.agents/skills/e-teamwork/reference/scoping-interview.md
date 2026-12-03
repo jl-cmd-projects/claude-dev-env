@@ -49,7 +49,9 @@ using libraries or frameworks beyond the language standard library.
 
 When the user rules out the library shortcut, use `benchmark`, since only
 `benchmark` rejects it. Otherwise, when the user rules out any of the first
-three, use `demo`. When the user rules out none, use `development`.
+three, use `demo`. When the user rules out none, use `development`. When the
+chosen mode bans a shortcut the user did not rule out, list each such ban
+under Assumptions in `request.md`.
 
 ## `request.md`
 

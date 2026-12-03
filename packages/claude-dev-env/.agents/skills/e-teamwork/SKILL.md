@@ -29,7 +29,8 @@ Auditor before it reports. The team does all of the execution.
    bracket parameters such as `[skip-interview]`, ask the user what the team
    should do before anything else.
 2. **Preserve parameters:** Strip `/e-teamwork` and keep leading bracket
-   parameters exactly as typed. Add none the user did not type.
+   parameters exactly as typed. Add none the user did not type. Act on them in
+   step 4, and copy them into `request.md` under Constraints.
 3. **Interview:** Ask what the user wants, and leave the build method to the
    team. Cover each topic in
    [the scoping interview](reference/scoping-interview.md), pick the execution

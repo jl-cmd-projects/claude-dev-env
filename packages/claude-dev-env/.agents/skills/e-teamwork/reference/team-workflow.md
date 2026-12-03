@@ -78,7 +78,9 @@ Sentinel's side is in [the Sentinel duties](sentinel-duties.md).
 - Send a progress line to the Sentinel when a milestone passes or fails.
 - Send a question only when the answer changes scope. When the Assumptions in
   `request.md` say the user said not to wait on them, ask nothing: pick the
-  safest default, add it to Assumptions in `progress.md`, and go on.
+  safest default, add it to Assumptions in `progress.md`, and go on. When you
+  have no message tool, write the question to `progress.md` and end your turn,
+  so the Sentinel reads it and resumes you with the answer.
 - When you cannot spawn subagents at all, send the Sentinel each brief instead,
   and wait for the Sentinel to pass each result back.
 - After the last milestone, report to the Sentinel: each milestone, its gate

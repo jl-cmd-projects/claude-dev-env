@@ -90,7 +90,20 @@ def test_scoping_interview_covers_each_topic(interview_topic: str) -> None:
 
 
 def test_brief_is_approved_once_before_execution() -> None:
-    assert "one approval" in _loaded_text()
+    assert "Show `request.md` and get one approval" in _skill_text()
+
+
+def test_bracket_parameters_reach_the_brief() -> None:
+    assert "copy them into `request.md` under Constraints" in _skill_text()
+
+
+def test_extra_bans_from_a_stricter_mode_are_recorded() -> None:
+    assert "bans a shortcut the user did not rule out" in _loaded_text()
+
+
+def test_question_without_a_message_tool_ends_the_orchestrator_turn() -> None:
+    loaded_text = _loaded_text()
+    assert "writes it to `progress.md` and ends its turn" in loaded_text
 
 
 def test_skip_interview_and_no_block_paths_record_assumptions() -> None:
