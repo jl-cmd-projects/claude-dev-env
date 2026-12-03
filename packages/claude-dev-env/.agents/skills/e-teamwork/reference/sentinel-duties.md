@@ -15,7 +15,7 @@ reads it each time the Orchestrator's task reports back.
 
 ## Duties
 
-- **Progress:** Relay milestone changes from `progress.md` to the user, and
+- **Progress:** Read `progress.md` to report milestone updates to the user, and
   answer status questions from that file.
 - **Questions:** Pass an Orchestrator question to the user only when the answer
   changes scope. Pass the answer back to the active Orchestrator.
