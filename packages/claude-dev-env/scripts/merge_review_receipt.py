@@ -100,9 +100,9 @@ from blocking.merge_review_gate_parts.receipts import (
     same_commit,
 )
 from hooks_constants.merge_review_gate_constants import (
-    ALL_BRANCH_REFERENCE_PREFIXES,
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
+    ALL_ORIGIN_HEAD_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
     COMMIT_SHA_KEY,
     COMMIT_STATUSES_API_PATH_TEMPLATE,
@@ -111,6 +111,7 @@ from hooks_constants.merge_review_gate_constants import (
     CREATOR_TYPE_KEY,
     EARLIER_COMMIT_READ_LIMIT,
     FAILED_REVIEW_STATUS_STATE,
+    FALLBACK_DEFAULT_BRANCH_NAME,
     FILED_ISSUE_API_PATH_TEMPLATE,
     FILED_ISSUE_LINK_PATTERN,
     FILED_ISSUE_PAGE_KEY,
@@ -123,13 +124,21 @@ from hooks_constants.merge_review_gate_constants import (
     GITHUB_API_STOP_POLL_SECONDS,
     GITHUB_API_SUBCOMMAND,
     GITHUB_COUNT_DEADLINE_SECONDS,
+    ISO_DATE_LENGTH,
     LOCAL_BRANCH_REFERENCE_TEMPLATE,
     MERGE_REVIEW_STATUS_CONTEXT,
     OPEN_RECEIPT_HEAD_PATTERN,
     OPEN_TARGET_WORD,
+    ORIGIN_TRACKING_REFERENCE_TEMPLATE,
+    PENDING_REVIEW_STATE,
+    PULL_REQUEST_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_API_PATH_TEMPLATE,
     PULL_REQUEST_COMMITS_PAGE_LIMIT,
     PULL_REQUEST_COMMITS_PAGE_SIZE,
+    PULL_REQUEST_CREATED_AT_KEY,
+    PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
+    PULL_REQUEST_REVIEWS_PAGE_LIMIT,
+    PULL_REQUEST_REVIEWS_PAGE_SIZE,
     RECEIPT_BRANCH_KEY,
     RECEIPT_FILED_KEY,
     RECEIPT_FINDINGS_KEY,
@@ -140,35 +149,28 @@ from hooks_constants.merge_review_gate_constants import (
     RECEIPT_RULINGS_KEY,
     REMOTE_TRACKING_REFERENCE_PREFIX,
     REPOSITORY_SLUG_PATTERN,
+    REVIEW_COMMIT_KEY,
     REVIEW_RUN_API_PATH_TEMPLATE,
     REVIEW_RUN_COMPLETED_STATUS,
     REVIEW_RUN_SUCCESS_CONCLUSION,
-    REVIEW_RUN_TITLE_TEMPLATE,
     REVIEW_RUN_TITLE_HEAD_PATTERN,
+    REVIEW_RUN_TITLE_TEMPLATE,
+    REVIEW_RUN_WORKFLOW_FILE,
     REVIEW_RUNS_API_PATH_TEMPLATE,
     REVIEW_RUNS_KEY,
     REVIEW_RUNS_PAGE_LIMIT,
     REVIEW_RUNS_PAGE_SIZE,
     REVIEW_RUNS_REPOSITORY_ENVIRONMENT_VARIABLE,
     REVIEW_RUNS_REPOSITORY_PATTERN,
-    PENDING_REVIEW_STATE,
-    PULL_REQUEST_API_PATH_TEMPLATE,
-    PULL_REQUEST_CREATED_AT_KEY,
-    PULL_REQUEST_REVIEWS_API_PATH_TEMPLATE,
-    PULL_REQUEST_REVIEWS_PAGE_LIMIT,
-    PULL_REQUEST_REVIEWS_PAGE_SIZE,
-    REVIEW_COMMIT_KEY,
     REVIEW_STATE_KEY,
+    REVIEW_STATUS_APP_LOGIN,
+    REVIEW_STATUS_CREATOR_TYPE,
+    REVIEW_STATUS_RUN_PAGE_PATTERN,
     REVIEW_SUBMITTED_AT_KEY,
     REVIEW_USER_KEY,
     REVIEWER_LOGIN_SEPARATOR,
     REVIEWER_LOGINS_ENTRY_PATTERN,
     REVIEWER_LOGINS_ENVIRONMENT_VARIABLE,
-    ISO_DATE_LENGTH,
-    REVIEW_RUN_WORKFLOW_FILE,
-    REVIEW_STATUS_APP_LOGIN,
-    REVIEW_STATUS_CREATOR_TYPE,
-    REVIEW_STATUS_RUN_PAGE_PATTERN,
     RULING_LOOKUP_TIMEOUT_SECONDS,
     RULING_REFERENCE_PATTERN,
     RULING_SEPARATOR,
@@ -817,11 +819,16 @@ def record_open_review(
 
     The receipt names the branch checked out in the current folder when
     ``head`` is that branch's own work, so the gate credits fix commits on top
-    of ``head`` only to that branch::
+    of ``head`` only to that branch. Only the branch, its ``origin`` copy and
+    the default branch that ``origin/HEAD`` names, local and on ``origin``,
+    are read, so the check stays fast in a clone that tracks thousands of
+    branches::
 
-        on feature, no other branch holds head        -> branch: feature
-        on second, feature or origin/feature holds it -> no branch
-        detached checkout, or a branch read fails     -> no branch
+        on feature, origin/feature may also hold head   -> branch: feature
+        on feature, only an unrelated branch holds head -> branch: feature
+        on feature, origin/main holds head              -> no branch
+        origin/HEAD is not set                          -> main is the default
+        detached checkout, or a branch read fails       -> no branch
 
     A receipt with no branch counts only at ``head``.
 
@@ -862,14 +869,36 @@ def _checkout_branch() -> str | None:
     return completed.stdout.strip() if completed.returncode == 0 else None
 
 
+def _default_branch() -> str:
+    try:
+        completed = subprocess.run(
+            ["git", *ALL_ORIGIN_HEAD_ARGUMENTS],
+            capture_output=True,
+            text=True,
+            timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return FALLBACK_DEFAULT_BRANCH_NAME
+    tracking_prefix = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch="")
+    reference = completed.stdout.strip()
+    if completed.returncode != 0 or not reference.startswith(tracking_prefix):
+        return FALLBACK_DEFAULT_BRANCH_NAME
+    return reference.removeprefix(tracking_prefix) or FALLBACK_DEFAULT_BRANCH_NAME
+
+
 def _is_own_work_of(branch: str, head: str) -> bool:
+    default_branch = _default_branch()
     try:
         completed = subprocess.run(
             [
                 "git",
                 *ALL_HOLDING_REFERENCE_ARGUMENTS,
                 CONTAINS_OPTION_TEMPLATE.format(commit=head),
-                *ALL_BRANCH_REFERENCE_PREFIXES,
+                LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=branch),
+                ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=branch),
+                LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=default_branch),
+                ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch),
             ],
             capture_output=True,
             text=True,
@@ -1028,12 +1057,11 @@ def _record_open_pass(
             f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings, "
             f"recorded with no branch, so the pass counts only at {parsed.head} itself and fix "
             "commits on top of it get no credit yet. This folder has no checkout branch whose own "
-            f"work {parsed.head} is: it is another folder, a detached HEAD, or another local or "
-            f"remote branch also holds {parsed.head}. Run this command again from the checkout "
-            "of the branch you will open, with that branch checked out. When another branch, "
-            f"such as a backup copy, holds {parsed.head}, delete that copy first; when it is the "
-            "branch this one stacks on, the pass covers that branch, so review this branch's own "
-            "commits\n"
+            f"work {parsed.head} is: it is another folder, a detached HEAD, or the default branch "
+            f"(origin/HEAD, else main) already holds {parsed.head}. Run "
+            "this command again from the checkout of the branch you will open, with that branch "
+            "checked out. When the default branch holds it, the commit is not this branch's own "
+            "work, so review this branch's own commits\n"
         )
         return 1
     stdout.write(
