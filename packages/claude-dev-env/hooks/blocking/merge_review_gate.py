@@ -334,8 +334,8 @@ def _branchless_pass_reason(
         receipt {head: abc123, findings: 2}, no branch, abc123 before the head -> names abc123 and the re-record step
         no such receipt                                                         -> None
 
-    A pass recorded in another folder, on a detached HEAD, or while another
-    branch held the reviewed commit names no branch, so it counts only at
+    A pass recorded in another folder, on a detached HEAD, or while the
+    default branch held the reviewed commit names no branch, so it counts only at
     its own head. Recording it again from the checkout of the branch gives
     it that branch.
     """

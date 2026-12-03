@@ -287,7 +287,8 @@ LOCAL_BRANCH_REFERENCE_TEMPLATE = "refs/heads/{branch}"
 CURRENT_BRANCH_PLACEHOLDER = "<branch>"
 REMOTE_TRACKING_REFERENCE_PREFIX = "refs/remotes/"
 ORIGIN_TRACKING_REFERENCE_TEMPLATE = REMOTE_TRACKING_REFERENCE_PREFIX + ORIGIN_REMOTE_NAME + "/{branch}"
-DEFAULT_BRANCH_NAME = "main"
+ALL_ORIGIN_HEAD_ARGUMENTS = ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+FALLBACK_DEFAULT_BRANCH_NAME = "main"
 HEAD_OWNER_SEPARATOR = ":"
 ALL_OUTSIDE_BASE_ARGUMENTS = ("rev-list", "--max-count=1")
 EXCLUDE_FROM_WALK_OPTION = "--not"
@@ -522,7 +523,7 @@ BRANCHLESS_PASS_REASON_TEMPLATE = (
     "{slug} has no clean review for head {head}, which this pull request would open with. "
     "A review pass on {reviewed}, a commit before it on this branch, is recorded with "
     "{finding_count} findings and no branch, because it was recorded outside a checkout of "
-    "`{branch}`: in another folder, on a detached HEAD, or while another branch held "
+    "`{branch}`: in another folder, on a detached HEAD, or while the default branch held "
     "{reviewed}. A pass with no branch counts only at its own head, so the fix commits on top "
     "get no credit yet. Record it again from the checkout of `{branch}`, with `{branch}` "
     "checked out: `"
@@ -530,8 +531,7 @@ BRANCHLESS_PASS_REASON_TEMPLATE = (
     + " {slug} "
     + OPEN_TARGET_WORD
     + " {reviewed} {finding_count}`, then open again. No new review pass is needed. When the "
-    "script still says it records no branch, another branch holds {reviewed}; its output "
-    "names the step."
+    "script still says it records no branch, its output names the cause and the step."
 )
 EXPANDED_WORDS_REASON = (
     "This pull request create has a word bash expands before gh runs, so the gate cannot tell "

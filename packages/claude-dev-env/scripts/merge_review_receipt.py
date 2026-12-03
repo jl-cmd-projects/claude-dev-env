@@ -102,15 +102,16 @@ from blocking.merge_review_gate_parts.receipts import (
 from hooks_constants.merge_review_gate_constants import (
     ALL_CHECKOUT_BRANCH_ARGUMENTS,
     ALL_HOLDING_REFERENCE_ARGUMENTS,
+    ALL_ORIGIN_HEAD_ARGUMENTS,
     ALL_STORED_HISTORY_GIT_SETTINGS,
     COMMIT_SHA_KEY,
     COMMIT_STATUSES_API_PATH_TEMPLATE,
     CONTAINS_OPTION_TEMPLATE,
     CREATOR_LOGIN_KEY,
     CREATOR_TYPE_KEY,
-    DEFAULT_BRANCH_NAME,
     EARLIER_COMMIT_READ_LIMIT,
     FAILED_REVIEW_STATUS_STATE,
+    FALLBACK_DEFAULT_BRANCH_NAME,
     FILED_ISSUE_API_PATH_TEMPLATE,
     FILED_ISSUE_LINK_PATTERN,
     FILED_ISSUE_PAGE_KEY,
@@ -819,11 +820,14 @@ def record_open_review(
     The receipt names the branch checked out in the current folder when
     ``head`` is that branch's own work, so the gate credits fix commits on top
     of ``head`` only to that branch. Only the branch, its ``origin`` copy and
-    ``origin/main`` are read, so the check stays fast in a clone that tracks
-    thousands of branches::
+    the default branch that ``origin/HEAD`` names, local and on ``origin``,
+    are read, so the check stays fast in a clone that tracks thousands of
+    branches::
 
         on feature, origin/feature may also hold head   -> branch: feature
+        on feature, only an unrelated branch holds head -> branch: feature
         on feature, origin/main holds head              -> no branch
+        origin/HEAD is not set                          -> main is the default
         detached checkout, or a branch read fails       -> no branch
 
     A receipt with no branch counts only at ``head``.
@@ -865,7 +869,26 @@ def _checkout_branch() -> str | None:
     return completed.stdout.strip() if completed.returncode == 0 else None
 
 
+def _default_branch() -> str:
+    try:
+        completed = subprocess.run(
+            ["git", *ALL_ORIGIN_HEAD_ARGUMENTS],
+            capture_output=True,
+            text=True,
+            timeout=RULING_LOOKUP_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return FALLBACK_DEFAULT_BRANCH_NAME
+    tracking_prefix = ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch="")
+    reference = completed.stdout.strip()
+    if completed.returncode != 0 or not reference.startswith(tracking_prefix):
+        return FALLBACK_DEFAULT_BRANCH_NAME
+    return reference.removeprefix(tracking_prefix) or FALLBACK_DEFAULT_BRANCH_NAME
+
+
 def _is_own_work_of(branch: str, head: str) -> bool:
+    default_branch = _default_branch()
     try:
         completed = subprocess.run(
             [
@@ -874,7 +897,8 @@ def _is_own_work_of(branch: str, head: str) -> bool:
                 CONTAINS_OPTION_TEMPLATE.format(commit=head),
                 LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=branch),
                 ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=branch),
-                ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=DEFAULT_BRANCH_NAME),
+                LOCAL_BRANCH_REFERENCE_TEMPLATE.format(branch=default_branch),
+                ORIGIN_TRACKING_REFERENCE_TEMPLATE.format(branch=default_branch),
             ],
             capture_output=True,
             text=True,
@@ -1033,12 +1057,11 @@ def _record_open_pass(
             f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings, "
             f"recorded with no branch, so the pass counts only at {parsed.head} itself and fix "
             "commits on top of it get no credit yet. This folder has no checkout branch whose own "
-            f"work {parsed.head} is: it is another folder, a detached HEAD, or another local or "
-            f"remote branch also holds {parsed.head}. Run this command again from the checkout "
-            "of the branch you will open, with that branch checked out. When another branch, "
-            f"such as a backup copy, holds {parsed.head}, delete that copy first; when it is the "
-            "branch this one stacks on, the pass covers that branch, so review this branch's own "
-            "commits\n"
+            f"work {parsed.head} is: it is another folder, a detached HEAD, or the default branch "
+            f"(origin/HEAD, else main) already holds {parsed.head}. Run "
+            "this command again from the checkout of the branch you will open, with that branch "
+            "checked out. When the default branch holds it, the commit is not this branch's own "
+            "work, so review this branch's own commits\n"
         )
         return 1
     stdout.write(
