@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.148.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.147.0...claude-dev-env-v8.148.0) (2026-12-03)
+
+
+### Features
+
+* **skills:** add e-teamwork efficiency gates and bounded fast track ([#2587](https://github.com/jl-cmd-projects/claude-dev-env/issues/2587)) ([db1230b](https://github.com/jl-cmd-projects/claude-dev-env/commit/db1230bd2616713a61782a5a1688646dcb18e9ed))
+
 ## [8.147.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.146.1...claude-dev-env-v8.147.0) (2026-12-03)
 
 
