@@ -1,5 +1,8 @@
 """Deny pull request lifecycle actions until their skill appears in the transcript.
 
+A Skill tool load counts, and so does a whole-file Read of ``pr-lifecycle/SKILL.md`` that
+succeeded, so a subagent with no Skill tool can satisfy the gate from its own transcript.
+
 A gate silent at its 30 s ``hooks.json`` timeout lets the call through, so its git and GitHub reads
 and its transcript scans end by 21 s. ``blocking/gate_run_reads.py`` draws that budget.
 A deny from a run that cut a read short says a second run may pass.
@@ -31,6 +34,7 @@ from hooks_constants.pr_lifecycle_skill_gate_constants import (
     ALL_PREFIX_OPTIONS_WITH_VALUE,
     ALL_PYTHON_EXECUTABLES,
     ALL_SHELL_WRAPPER_EXECUTABLES,
+    ALL_SKILL_FILE_SUFFIXES,
     ALL_SLASH_COMMAND_MARKERS,
     ALL_TRANSCRIPT_PATH_FIELDS,
     COMMAND_PIECE_PATTERN,
@@ -345,7 +349,7 @@ def _scanned_transcript(path: str, scan: Callable[[Iterable[str]], bool], read_s
 
 def _shows_skill_load(all_lines_newest_first: Iterable[str]) -> bool:
     return is_skill_loaded_after_last_compaction_newest_first(
-        all_lines_newest_first, (SKILL_NAME,), ALL_SLASH_COMMAND_MARKERS
+        all_lines_newest_first, (SKILL_NAME,), ALL_SLASH_COMMAND_MARKERS, ALL_SKILL_FILE_SUFFIXES
     )
 
 
