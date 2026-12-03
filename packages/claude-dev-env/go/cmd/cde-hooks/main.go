@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 
 	"cdehooks/internal/bridge"
 	"cdehooks/internal/dispatch"
@@ -99,6 +101,31 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		return 1
 	}
 	switch args[0] {
+	case "check-install":
+		return 0
+	case "managed-hook":
+		if len(args) < 4 {
+			fmt.Fprintln(stderr, "usage: cde-hooks managed-hook <policy> <python> <script> ...")
+			return 1
+		}
+		payload, err := io.ReadAll(stdin)
+		if err != nil {
+			return 1
+		}
+		if args[1] == "antigravity-bridge" {
+			bridgeArgs := args[4:]
+			if len(bridgeArgs) == 6 && slices.Equal(bridgeArgs[:5], []string{"--event", "PreToolUse", "--scope", bridge.ScopeGlobal, "--claude-home"}) {
+				if verdict, dispatched := bridge.TryManagedPreToolUse(bridgeArgs[5], payload); dispatched {
+					_ = json.NewEncoder(stdout).Encode(verdict)
+					return 0
+				}
+			}
+		}
+		if dispatch.ManagedHookIsQuiet(args[1], payload) {
+			return 0
+		}
+		return runFallback(args[2], args[3:], payload, stdout, stderr)
+
 	case "claude", "codex":
 		isCodex := args[0] == "codex"
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -145,8 +172,20 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		configDir := fs.String("config-dir", defaultConfigDir(false), "")
 		hooksDir := fs.String("hooks-dir", "", "")
 		pythonExe := fs.String("python", "", "")
+		fallbackShim := fs.String("fallback-shim", "", "")
+		fallbackPython := fs.String("fallback-python", "python3", "")
 		if err := fs.Parse(args[2:]); err != nil {
 			return 0
+		}
+		if *fallbackShim != "" && hookName == "pre-push" {
+			payload, err := io.ReadAll(stdin)
+			if err != nil {
+				return 0
+			}
+			if !githook.SupportsNativePushInput(payload) {
+				return runFallback(*fallbackPython, append([]string{*fallbackShim}, fs.Args()...), payload, stdout, stderr)
+			}
+			stdin = bytes.NewReader(payload)
 		}
 		resolvedHooks := *hooksDir
 		if resolvedHooks == "" {
@@ -162,7 +201,14 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		scope := fs.String("scope", bridge.ScopeGlobal, "")
 		claudeHome := fs.String("claude-home", defaultConfigDir(false), "")
 		if err := fs.Parse(args[1:]); err != nil {
-			return 1
+			if err == flag.ErrHelp {
+				return 0
+			}
+			return 2
+		}
+		if fs.NArg() != 0 || !bridge.SupportedEvent(*event) || !bridge.SupportedScope(*scope) {
+			fmt.Fprintln(stderr, "usage: cde-hooks bridge --event <event> [--scope global|workspace|all] [--claude-home DIR]")
+			return 2
 		}
 		raw, _ := io.ReadAll(stdin)
 		var payload map[string]any
@@ -170,15 +216,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		if payload == nil {
 			payload = map[string]any{}
 		}
-		runner := &dispatch.Runner{
-			HooksDir:      filepath.Join(*claudeHome, "hooks"),
-			ConfigDir:     *claudeHome,
-			ResolvePython: func() string { return resolvePython("") },
-			ResolvePy313:  resolvePython313,
-			ResolveNode:   resolveNode,
-			IsCodex:       false,
-		}
-		verdict := bridge.DispatchEvent(*event, *scope, payload, *claudeHome, runner)
+		verdict := bridge.DispatchEvent(*event, *scope, payload, *claudeHome)
 		encoded, _ := json.Marshal(verdict)
 		_, _ = stdout.Write(append(encoded, '\n'))
 		return 0
@@ -204,4 +242,19 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		fmt.Fprintf(stderr, "cde-hooks: unknown subcommand %q\n", args[0])
 		return 1
 	}
+}
+
+func runFallback(executable string, args []string, payload []byte, stdout io.Writer, stderr io.Writer) int {
+	command := exec.Command(executable, args...)
+	command.Stdin = bytes.NewReader(payload)
+	command.Stdout = stdout
+	command.Stderr = stderr
+	if err := command.Run(); err != nil {
+		if exitError, ok := err.(*exec.ExitError); ok && exitError.ExitCode() >= 0 {
+			return exitError.ExitCode()
+		}
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
 }

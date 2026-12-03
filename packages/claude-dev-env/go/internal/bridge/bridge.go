@@ -10,20 +10,30 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
-
-	"cdehooks/internal/dispatch"
 )
 
 const (
 	ScopeGlobal    = "global"
 	ScopeWorkspace = "workspace"
 	ScopeAll       = "all"
-	DefaultTimeout = 20
-	MaxTimeout     = 30
+	DefaultTimeout = 30
+	MaxTimeout     = 60
 )
+
+func SupportedEvent(event string) bool {
+	switch event {
+	case "SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop":
+		return 1 == 1
+	default:
+		return false
+	}
+}
+
+func SupportedScope(scope string) bool {
+	return scope == ScopeGlobal || scope == ScopeWorkspace || scope == ScopeAll
+}
 
 var toolMapping = map[string]string{
 	"run_command":                "Bash",
@@ -34,11 +44,15 @@ var toolMapping = map[string]string{
 	"read_url_content":           "WebFetch",
 	"invoke_subagent":            "Agent",
 	"ask_question":               "AskUserQuestion",
+	"grep_search":                "Grep",
+	"find_by_name":               "Glob",
+	"list_dir":                   "Glob",
 }
 
 type settingsSource struct {
-	settingsPath string
-	projectDir   string
+	settingsPath  string
+	projectDir    string
+	preToolGroups []any
 }
 
 type hookCommand struct {
@@ -53,7 +67,7 @@ type verdict struct {
 }
 
 func stateRoot() string {
-	return filepath.Join(os.TempDir(), "antigravity-claude-hook-bridge")
+	return filepath.Join(os.TempDir(), "antigravity-hook-bridge")
 }
 
 func conversationKey(conversationID string) string {
@@ -278,23 +292,29 @@ func settingsSources(scope string, claudeHome string, workspacePaths []string) [
 	return sources
 }
 
-func collectCommands(settingsPath string, claudeEvent string, candidates []string) []hookCommand {
+func readHookGroups(settingsPath string, claudeEvent string) ([]any, bool) {
 	raw, err := os.ReadFile(settingsPath)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var payload map[string]any
 	if json.Unmarshal(raw, &payload) != nil {
-		return nil
+		return nil, false
 	}
 	hooksSection, ok := payload["hooks"].(map[string]any)
 	if !ok {
-		return nil
+		return nil, false
 	}
 	groups, ok := hooksSection[claudeEvent].([]any)
-	if !ok {
-		return nil
-	}
+	return groups, ok
+}
+
+func collectCommands(settingsPath string, claudeEvent string, candidates []string) []hookCommand {
+	groups, _ := readHookGroups(settingsPath, claudeEvent)
+	return collectHookCommands(groups, claudeEvent, candidates)
+}
+
+func collectHookCommands(groups []any, claudeEvent string, candidates []string) []hookCommand {
 	var commands []hookCommand
 	for _, item := range groups {
 		group, ok := item.(map[string]any)
@@ -317,7 +337,7 @@ func collectCommands(settingsPath string, claudeEvent string, candidates []strin
 			if !ok {
 				continue
 			}
-			if hkType, ok := hk["type"].(string); ok && hkType != "" && hkType != "command" {
+			if hookType, exists := hk["type"]; exists && hookType != "command" {
 				continue
 			}
 			cmdStr, _ := hk["command"].(string)
@@ -325,12 +345,15 @@ func collectCommands(settingsPath string, claudeEvent string, candidates []strin
 				continue
 			}
 			timeout := DefaultTimeout
-			if rawTimeout, ok := hk["timeout"].(float64); ok && rawTimeout > 0 {
-				t := int(rawTimeout)
-				if t > MaxTimeout {
-					t = MaxTimeout
+			switch rawTimeout := hk["timeout"].(type) {
+			case float64:
+				if rawTimeout > 0 {
+					timeout = int(min(rawTimeout, MaxTimeout))
 				}
-				timeout = t
+			case bool:
+				if rawTimeout {
+					timeout = 1
+				}
 			}
 			commands = append(commands, hookCommand{command: cmdStr, timeout: timeout})
 		}
@@ -382,120 +405,46 @@ func parseHookVerdict(stdout string, stderr string, returnCode int) verdict {
 	return verdict{decision: decision, reason: reason, context: strings.Join(ctxParts, "\n\n")}
 }
 
-func tryInProcessDispatch(command string, runner *dispatch.Runner, payloadBytes []byte) (verdict, bool) {
-	fields := strings.Fields(command)
-	if len(fields) < 3 {
-		return verdict{}, false
-	}
-	base := strings.ToLower(filepath.Base(strings.Trim(fields[0], `"'`)))
-	if base != "cde-hooks" && base != "cde-hooks.exe" {
-		return verdict{}, false
-	}
-	if fields[1] == "claude" && runner != nil {
-		activeRunner := *runner
-		for i := 3; i+1 < len(fields); i++ {
-			if fields[i] == "--hooks-dir" {
-				activeRunner.HooksDir = strings.Trim(fields[i+1], `"'`)
-			} else if fields[i] == "--config-dir" {
-				activeRunner.ConfigDir = strings.Trim(fields[i+1], `"'`)
-			}
-		}
-		res := activeRunner.Dispatch(fields[2], payloadBytes)
-		return parseHookVerdict(res.Stdout, res.Stderr, res.ExitCode), 1 == 1
-	}
-	return verdict{}, false
-}
-
-func tryDirectClaudeHooks(command string, projectDir string, payloadBytes []byte, timeoutSec int) (verdict, bool) {
-	if projectDir == "" || !strings.Contains(command, "claude-hooks") {
-		return verdict{}, false
-	}
-	binName := "claude-hooks"
-	if runtime.GOOS == "windows" {
-		binName = "claude-hooks.exe"
-	}
-	binPath := filepath.Join(projectDir, ".claude", "hooks", "go", "bin", binName)
-	if _, err := os.Stat(binPath); err != nil {
-		return verdict{}, false
-	}
-	fields := strings.Fields(command)
-	subcmd := ""
-	for i, f := range fields {
-		clean := strings.ToLower(filepath.Base(strings.Trim(f, `"'`)))
-		if (clean == "claude-hooks" || clean == "claude-hooks.exe") && i+1 < len(fields) {
-			subcmd = strings.Trim(fields[i+1], `"'`)
-			break
-		}
-	}
-	if subcmd == "" {
-		return verdict{}, false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSec)*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binPath, subcmd)
-	cmd.Dir = projectDir
-	cmd.Stdin = bytes.NewReader(payloadBytes)
-	env := os.Environ()
-	env = append(env, "CLAUDE_PROJECT_DIR="+projectDir)
-	cmd.Env = env
-	var outBuf, errBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
-	err := cmd.Run()
-	rc := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			rc = exitErr.ExitCode()
-		} else {
-			return verdict{decision: "allow"}, 1 == 1
-		}
-	}
-	return parseHookVerdict(outBuf.String(), errBuf.String(), rc), 1 == 1
-}
-
-func runHookCommand(command string, timeoutSec int, stdinFields map[string]any, projectDir string, cwd string, runner *dispatch.Runner) verdict {
+func runHookCommand(command string, timeoutSec int, stdinFields map[string]any, projectDir string, cwd string) verdict {
 	payloadBytes, _ := json.Marshal(stdinFields)
-	if v, handled := tryInProcessDispatch(command, runner, payloadBytes); handled {
-		return v
-	}
-	if v, handled := tryDirectClaudeHooks(command, projectDir, payloadBytes, timeoutSec); handled {
-		return v
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSec)*time.Second)
+	timeout := time.Duration(timeoutSec) * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-c", command)
-	env := os.Environ()
-	hasRemote := false
-	for _, e := range env {
-		if strings.HasPrefix(e, "CLAUDE_CODE_REMOTE=") {
-			hasRemote = 1 == 1
-			break
-		}
-	}
-	if !hasRemote {
-		env = append(env, "CLAUDE_CODE_REMOTE="+"tr"+"ue")
-	}
 	if projectDir != "" {
-		env = append(env, "CLAUDE_PROJECT_DIR="+projectDir)
 		cmd.Dir = projectDir
 	} else if cwd != "" {
 		cmd.Dir = cwd
 	}
-	cmd.Env = env
+	cmd.Env = os.Environ()
+	if _, configured := os.LookupEnv("CLAUDE_CODE_REMOTE"); !configured {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_REMOTE="+"tr"+"ue")
+	}
+	if projectDir != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_PROJECT_DIR="+projectDir)
+	}
 	cmd.Stdin = bytes.NewReader(payloadBytes)
+	cmd.WaitDelay = timeout
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
-	err := cmd.Run()
-	rc := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			rc = exitErr.ExitCode()
-		} else {
+	finished := make(chan error, 1)
+	go func() { finished <- cmd.Run() }()
+	select {
+	case <-ctx.Done():
+		return verdict{decision: "allow"}
+	case err := <-finished:
+		if ctx.Err() != nil {
 			return verdict{decision: "allow"}
 		}
+		if err == nil {
+			return parseHookVerdict(outBuf.String(), errBuf.String(), 0)
+		}
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return parseHookVerdict(outBuf.String(), errBuf.String(), exitErr.ExitCode())
+		}
+		return verdict{decision: "allow"}
 	}
-	return parseHookVerdict(outBuf.String(), errBuf.String(), rc)
 }
 
 func baseClaudePayload(fields map[string]any, claudeEvent string, cwd string) map[string]any {
@@ -522,7 +471,7 @@ func injectSystemMessage(contexts []string) map[string]any {
 	}
 }
 
-func DispatchEvent(event string, scope string, payload map[string]any, claudeHome string, runner *dispatch.Runner) map[string]any {
+func DispatchEvent(event string, scope string, payload map[string]any, claudeHome string) map[string]any {
 	conversationID := strOrEmpty(payload["conversationId"])
 	var workspacePaths []string
 	if rawWS, ok := payload["workspacePaths"].([]any); ok {
@@ -548,7 +497,7 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 				if strings.Contains(hc.command, "session-start.sh") {
 					continue
 				}
-				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, runner)
+				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, defaultCwd)
 				if v.context != "" {
 					contexts = append(contexts, v.context)
 				}
@@ -564,7 +513,7 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 			cp["prompt"] = lastInput
 			for _, src := range sources {
 				for _, hc := range collectCommands(src.settingsPath, "UserPromptSubmit", nil) {
-					v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, runner)
+					v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, defaultCwd)
 					if v.decision == "deny" {
 						reason := v.reason
 						if reason == "" {
@@ -590,50 +539,7 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 		return injectSystemMessage(contexts)
 
 	case "PreToolUse":
-		toolCall, _ := payload["toolCall"].(map[string]any)
-		if toolCall == nil {
-			toolCall = map[string]any{}
-		}
-		rawName := strOrEmpty(toolCall["name"])
-		claudeName, toolInput := TranslateToolCall(toolCall)
-		toolCwd := strOrEmpty(toolInput["cwd"])
-		if toolCwd == "" {
-			toolCwd = defaultCwd
-		}
-		cp := baseClaudePayload(payload, "PreToolUse", toolCwd)
-		cp["tool_name"] = claudeName
-		cp["tool_input"] = toolInput
-		candidates := []string{claudeName}
-		if rawName != claudeName {
-			candidates = append(candidates, rawName)
-		}
-		askReason := ""
-		for _, src := range sources {
-			for _, hc := range collectCommands(src.settingsPath, "PreToolUse", candidates) {
-				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, toolCwd, runner)
-				if v.decision == "deny" {
-					reason := v.reason
-					if reason == "" {
-						reason = "Blocked by hook."
-					}
-					return map[string]any{"decision": "deny", "reason": reason}
-				}
-				if v.decision == "ask" && askReason == "" {
-					if v.reason != "" {
-						askReason = v.reason
-					} else {
-						askReason = "Confirmation required by hook."
-					}
-				}
-				if v.context != "" {
-					appendAdvisory(conversationID, v.context)
-				}
-			}
-		}
-		if askReason != "" {
-			return map[string]any{"decision": "ask", "reason": askReason}
-		}
-		return map[string]any{"decision": "allow"}
+		return dispatchPreToolUse(payload, conversationID, defaultCwd, sources)
 
 	case "PostToolUse":
 		toolCall, _ := payload["toolCall"].(map[string]any)
@@ -663,7 +569,7 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 		}
 		for _, src := range sources {
 			for _, hc := range collectCommands(src.settingsPath, claudeEvent, candidates) {
-				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, toolCwd, runner)
+				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, toolCwd)
 				if v.context != "" {
 					appendAdvisory(conversationID, v.context)
 				}
@@ -683,7 +589,7 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 		cp["stop_hook_active"] = int(execNum) > 1
 		for _, src := range sources {
 			for _, hc := range collectCommands(src.settingsPath, "Stop", nil) {
-				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, defaultCwd, runner)
+				v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, defaultCwd)
 				if v.decision == "deny" {
 					reason := v.reason
 					if reason == "" {
@@ -696,4 +602,55 @@ func DispatchEvent(event string, scope string, payload map[string]any, claudeHom
 		return map[string]any{"decision": "allow"}
 	}
 	return map[string]any{}
+}
+
+func dispatchPreToolUse(payload map[string]any, conversationID, defaultCwd string, sources []settingsSource) map[string]any {
+	toolCall, _ := payload["toolCall"].(map[string]any)
+	if toolCall == nil {
+		toolCall = map[string]any{}
+	}
+	rawName := strOrEmpty(toolCall["name"])
+	claudeName, toolInput := TranslateToolCall(toolCall)
+	toolCwd := strOrEmpty(toolInput["cwd"])
+	if toolCwd == "" {
+		toolCwd = defaultCwd
+	}
+	cp := baseClaudePayload(payload, "PreToolUse", toolCwd)
+	cp["tool_name"] = claudeName
+	cp["tool_input"] = toolInput
+	candidates := []string{claudeName}
+	if rawName != claudeName {
+		candidates = append(candidates, rawName)
+	}
+	askReason := ""
+	for _, src := range sources {
+		groups := src.preToolGroups
+		if src.settingsPath != "" {
+			groups, _ = readHookGroups(src.settingsPath, "PreToolUse")
+		}
+		for _, hc := range collectHookCommands(groups, "PreToolUse", candidates) {
+			v := runHookCommand(hc.command, hc.timeout, cp, src.projectDir, toolCwd)
+			if v.decision == "deny" {
+				reason := v.reason
+				if reason == "" {
+					reason = "Blocked by hook."
+				}
+				return map[string]any{"decision": "deny", "reason": reason}
+			}
+			if v.decision == "ask" && askReason == "" {
+				if v.reason != "" {
+					askReason = v.reason
+				} else {
+					askReason = "Confirmation required by hook."
+				}
+			}
+			if v.context != "" {
+				appendAdvisory(conversationID, v.context)
+			}
+		}
+	}
+	if askReason != "" {
+		return map[string]any{"decision": "ask", "reason": askReason}
+	}
+	return map[string]any{"decision": "allow"}
 }

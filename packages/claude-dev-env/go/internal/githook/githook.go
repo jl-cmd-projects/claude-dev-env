@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -22,6 +23,18 @@ const (
 	GitDirName        = ".git"
 	GitDirFilePrefix  = "gitdir:"
 )
+
+func SupportsNativePushInput(payload []byte) bool {
+	if len(payload) >= bufio.MaxScanTokenSize {
+		return false
+	}
+	for _, character := range payload {
+		if character == '\'' || character > '~' || (character < ' ' && character != '\n' && character != '\r' && character != '\t') {
+			return false
+		}
+	}
+	return 1 == 1
+}
 
 func FindProtectedBranchPushViolation(stdinText string) (string, string, bool) {
 	scanner := bufio.NewScanner(strings.NewReader(stdinText))
@@ -223,11 +236,16 @@ func Run(hookName string, cwd string, hooksDir string, pythonExe string, stdin i
 		rawStdin, err := io.ReadAll(stdin)
 		if err == nil {
 			if localBranch, remoteBranch, violated := FindProtectedBranchPushViolation(string(rawStdin)); violated {
+				lineEnding := "\n"
+				if runtime.GOOS == "windows" {
+					lineEnding = "\r\n"
+				}
 				fmt.Fprintf(
 					stderr,
-					"Advisory: push would send local branch '%s' to protected remote branch '%s'. The native hook permits the push.\n",
+					"Advisory: push would send local branch '%s' to protected remote branch '%s'. The native hook permits the push.%s",
 					localBranch,
 					remoteBranch,
+					lineEnding,
 				)
 			}
 		}

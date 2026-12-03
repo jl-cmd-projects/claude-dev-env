@@ -3,9 +3,9 @@ package bridge
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	"cdehooks/internal/dispatch"
+	"time"
 )
 
 func TestTranslateToolCall(t *testing.T) {
@@ -26,26 +26,48 @@ func TestTranslateToolCall(t *testing.T) {
 	}
 }
 
-func TestDispatchPreToolUseInProcessFastPath(t *testing.T) {
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	claudeHome := t.TempDir()
-	settings := `{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"cde-hooks claude PreToolUse"}]}]}}`
-	if err := os.WriteFile(filepath.Join(claudeHome, "settings.json"), []byte(settings), 0o600); err != nil {
+func TestDispatchPreservesShellArgumentsAndProjectEnvironment(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	project := t.TempDir()
+	binDirectory := filepath.Join(project, "bin with spaces")
+	if err := os.Mkdir(binDirectory, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runner := &dispatch.Runner{
-		HooksDir:  filepath.Join(claudeHome, "hooks"),
-		ConfigDir: claudeHome,
-		PythonExe: "nonexistent-python",
+	binary := filepath.Join(binDirectory, "cde-hooks")
+	body := `#!/bin/sh
+printf '%s (%s) in %s with remote <%s>' "$1" "$2" "$CLAUDE_PROJECT_DIR" "$CLAUDE_CODE_REMOTE" >&2
+exit 2
+`
+	if err := os.WriteFile(binary, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	out := DispatchEvent("PreToolUse", ScopeGlobal, map[string]any{
-		"conversationId": "conv-1",
-		"toolCall": map[string]any{
-			"name": "run_command",
-			"args": map[string]any{"CommandLine": "echo hi"},
-		},
-	}, claudeHome, runner)
-	if out["decision"] != "allow" {
-		t.Fatalf("expected allow, got %+v", out)
+	command := `"` + filepath.ToSlash(binary) + `" claude "argument with spaces"`
+	result := runHookCommand(command, 3, map[string]any{}, project, "")
+	if result.decision != "deny" || !strings.HasPrefix(result.reason, "claude (argument with spaces) in ") || !strings.HasSuffix(result.reason, " with remote <>") {
+		t.Fatalf("unexpected verdict: %+v", result)
+	}
+}
+
+func TestTimedOutHookDiscardsPartialOutput(t *testing.T) {
+	command := `printf '%s' '{"decision":"block","reason":"partial output"}'; sleep 4 & wait`
+	start := time.Now()
+	result := runHookCommand(command, 1, nil, "", "")
+	if result.decision != "allow" || result.reason != "" || result.context != "" {
+		t.Fatalf("unexpected verdict: %+v", result)
+	}
+	if duration := time.Since(start); duration >= 3*time.Second {
+		t.Fatalf("hook exceeded its deadline: %s", duration)
+	}
+}
+
+func TestBridgeCommandTimeouts(t *testing.T) {
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	settings := `{"hooks":{"PreToolUse":[{"hooks":[{"command":"first"},{"command":"second","timeout":45},{"command":"third","timeout":99}]}]}}`
+	if err := os.WriteFile(settingsPath, []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commands := collectCommands(settingsPath, "PreToolUse", nil)
+	if len(commands) != 3 || commands[0].timeout != 30 || commands[1].timeout != 45 || commands[2].timeout != 60 {
+		t.Fatalf("unexpected command timeouts: %+v", commands)
 	}
 }

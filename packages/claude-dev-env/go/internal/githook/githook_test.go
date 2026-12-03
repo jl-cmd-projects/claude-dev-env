@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -99,7 +100,12 @@ func TestPrePushAdvisoryOutput(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("expected exit 0, got %d", rc)
 	}
-	want := "Advisory: push would send local branch 'topic' to protected remote branch 'main'. The native hook permits the push.\n"
+	want := "Advisory: push would send local branch 'topic' to protected remote branch 'main'. The native hook permits the push."
+	if runtime.GOOS == "windows" {
+		want += "\r\n"
+	} else {
+		want += "\n"
+	}
 	if errBuf.String() != want {
 		t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 	}
