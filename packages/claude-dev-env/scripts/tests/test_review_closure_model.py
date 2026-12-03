@@ -878,6 +878,20 @@ def should_count_a_review_comment_only_until_a_later_review_retires_it(
     assert len(findings) == expected_count
 
 
+def should_count_a_review_comment_posted_after_its_own_open_thread() -> None:
+    threads = (
+        _review_thread("a" * 40, "2026-12-03T09:59:50Z", False),
+        _review_thread("b" * 40, "2026-12-03T10:30:00Z", True),
+        _review_thread("c" * 40, "2026-12-03T11:00:00Z", True),
+    )
+
+    findings = model.top_level_findings(
+        (_review_comment("2026-12-03T10:00:00Z"),), INCIDENT_DRIVERS, threads
+    )
+
+    assert len(findings) == 1
+
+
 def should_read_rest_comment_details() -> None:
     parsed = model.parse_thread(
         {

@@ -75,7 +75,6 @@ from dev_env_scripts_constants.review_closure_constants import (
     FIXED_OUTCOME_PATTERN,
     HEAD_KEY,
     HTML_URL_KEY,
-    MIN_REVIEWED_COMMITS_FOR_A_LATER_REVIEW,
     NUMBER_KEY,
     OID_KEY,
     OPEN_DETAIL_TEMPLATE,
@@ -330,9 +329,10 @@ def _is_superseded_review_comment(
 ) -> bool:
     """Say whether a later review retired a review bot's top-level comment.
 
-    The comment belongs to the review whose first thread from the same bot
-    follows it. A thread from that bot on another commit after it shows a
-    later review landed::
+    A bot posts a review's threads just before or just after its top-level
+    comment, so the comment may belong to the commit of the bot's last
+    thread before it or of its first thread after it. A thread from that
+    bot after the comment, on neither commit, shows a later review landed::
 
         review on A: comment, threads on A closed; review on B -> superseded
         review on A: comment, a thread on A still open; B     -> counts
@@ -345,31 +345,35 @@ def _is_superseded_review_comment(
 
     Returns:
         True when a later review from the same bot landed and every thread
-        on the comment's own reviewed commit is closed.
+        on either commit the comment may belong to is closed.
     """
     author = _bare_login(comment.author_login)
-    all_bot_threads = [
-        (opened_at, opening.original_commit, each_thread)
-        for each_thread in all_threads
-        if each_thread.all_comments
-        and (opening := _comment_details(each_thread.all_comments[0])).original_commit
-        and (opened_at := opening.created_at) is not None
-        and _bare_login(opening.author_login) == author
+    all_bot_threads = sorted(
+        (
+            (opened_at, opening.original_commit, each_thread)
+            for each_thread in all_threads
+            if each_thread.all_comments
+            and (
+                opening := _comment_details(each_thread.all_comments[0])
+            ).original_commit
+            and (opened_at := opening.created_at) is not None
+            and _bare_login(opening.author_login) == author
+        ),
+        key=lambda each: each[0],
+    )
+    all_earlier_commits = [
+        commit for opened_at, commit, _ in all_bot_threads if opened_at < comment.created_at
     ]
     all_later_commits = [
-        commit
-        for opened_at, commit, _thread in sorted(
-            all_bot_threads, key=lambda each: each[0]
-        )
-        if opened_at >= comment.created_at
+        commit for opened_at, commit, _ in all_bot_threads if opened_at >= comment.created_at
     ]
-    if len(set(all_later_commits)) < MIN_REVIEWED_COMMITS_FOR_A_LATER_REVIEW:
+    all_own_commits = set(all_earlier_commits[-1:] + all_later_commits[:1])
+    if not set(all_later_commits) - all_own_commits:
         return False
-    own_commit = all_later_commits[0]
     return all(
         thread_finding(each_thread, all_driver_logins) is None
         for _opened_at, commit, each_thread in all_bot_threads
-        if commit == own_commit
+        if commit in all_own_commits
     )
 
 

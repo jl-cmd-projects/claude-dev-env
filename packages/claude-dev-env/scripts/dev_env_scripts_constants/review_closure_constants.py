@@ -165,10 +165,6 @@ OID_KEY: str = "oid"
 ORIGINAL_COMMIT_ID_KEY: str = "original_commit_id"
 """REST field naming the commit a review comment was first posted on."""
 
-MIN_REVIEWED_COMMITS_FOR_A_LATER_REVIEW: int = 2
-"""How many reviewed commits a bot's threads after its top-level comment must
-span to show a review after the comment's own."""
-
 ALL_OUTCOME_REPLY_PREFIXES: tuple[str, ...] = (
     "Wrong:",
     "Intentional:",
