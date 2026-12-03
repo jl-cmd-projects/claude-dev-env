@@ -555,6 +555,24 @@ test('mergeHooksIntoSettings substitutes a quoted absolute interpreter path for 
     );
 });
 
+test('a native hook registration returns to the Python command when the binary is unavailable on update', () => {
+    const pluginRoot = '/install/.claude';
+    const options = [pluginRoot, 'python3', null, '/home/test'];
+    const shippedHook = { type: 'command', command: 'python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/image_read_size_gate.py' };
+    const userHook = { type: 'command', command: 'notify-user' };
+    const config = { hooks: { PreToolUse: [{ matcher: 'Read', hooks: [shippedHook] }] } };
+    const settings = { hooks: { PreToolUse: [{ matcher: 'Read', hooks: [userHook] }] } };
+    mergeHooksIntoSettings(settings, config, ...options, {
+        path: `${pluginRoot}/hooks/cde-hooks`, digest: 'a'.repeat(64), launcher: 'exit 1', nodeExecutable: process.execPath,
+    });
+    assert.equal(settings.hooks.PreToolUse[0].hooks[1].command.includes('managed-hook read-image'), process.platform !== 'win32');
+    mergeHooksIntoSettings(settings, config, ...options);
+    assert.deepEqual(settings.hooks.PreToolUse[0].hooks, [
+        userHook,
+        { ...shippedHook, command: 'python3 /install/.claude/hooks/blocking/image_read_size_gate.py' },
+    ]);
+});
+
 
 test('mergeHooksIntoSettings quotes standalone plugin-root hook paths and preserves existing quotes', () => {
     const hooksConfig = {

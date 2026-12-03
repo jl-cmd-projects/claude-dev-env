@@ -46,7 +46,11 @@ jobs:
 
   fix-test-proof:
     name: Fix test proof
-    if: github.event_name == 'pull_request' && (startsWith(github.event.pull_request.title, 'fix:') || startsWith(github.event.pull_request.title, 'fix('))
+    if: >-
+      github.event_name == 'pull_request' &&
+      (startsWith(github.event.pull_request.title, 'fix:') ||
+       startsWith(github.event.pull_request.title, 'fix!:') ||
+       startsWith(github.event.pull_request.title, 'fix('))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

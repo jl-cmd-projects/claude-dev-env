@@ -8,6 +8,7 @@ queue branch name.
 
 import importlib
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -56,6 +57,28 @@ def test_pull_request_only_job_skips_on_merge_group(
     assert (
         "github.event_name == 'pull_request'" in job_condition
         or "github.event_name != 'merge_group'" in job_condition
+    )
+
+
+@pytest.mark.parametrize(
+    ("title", "expects_proof"),
+    [
+        ("fix: repair", True),
+        ("fix!: repair", True),
+        ("fix(cli)!: repair", True),
+        ("fix(cli): repair", True),
+        ("perf: optimize", False),
+    ],
+)
+def test_fix_title_selects_the_proof_job(title: str, expects_proof: bool) -> None:
+    job_condition = load_workflow("pr-check.yml")["jobs"]["fix-test-proof"]["if"]
+    fix_prefixes = re.findall(
+        r"startsWith\(github\.event\.pull_request\.title, '([^']+)'\)",
+        job_condition,
+    )
+    assert (
+        any(title.startswith(each_prefix) for each_prefix in fix_prefixes)
+        == expects_proof
     )
 
 

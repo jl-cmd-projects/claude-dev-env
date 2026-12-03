@@ -93,6 +93,8 @@ export const MANAGED_AGENTS_DIRECTORY_NAME = 'agents';
  * Claude and Codex lookup paths point at that canonical directory.
  */
 export const MANAGED_HOOKS_DIRECTORY_NAME = 'hooks';
+export const MANAGED_NATIVE_HOOK_NODE_LAUNCHER = 'managed_native_hook_launcher.mjs';
+export const MANAGED_NATIVE_HOOK_SHELL_LAUNCHER = 'managed_native_hook_launcher.sh';
 
 /**
  * The directory name reusable scripts carry in a package source and under the

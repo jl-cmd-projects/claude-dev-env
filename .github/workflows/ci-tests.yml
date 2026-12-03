@@ -291,6 +291,18 @@ jobs:
           npm install
           node scripts/ci/install-playtest.mjs --evidence "$RUNNER_TEMP/install-playtest"
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/claude-dev-env/go/go.mod
+          cache: false
+
+      - name: Verify the native hooks in the npm tarball
+        working-directory: packages/claude-dev-env
+        run: |
+          (cd go && go test -race ./...)
+          sh scripts/ci/build-native-hooks.sh --host
+          node --test bin/managed-native-hooks.test.mjs
+
       - name: Upload install playtest evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -468,6 +480,18 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: npm test
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/claude-dev-env/go/go.mod
+          cache: false
+
+      - name: Verify native Git hooks in the Windows npm tarball
+        shell: bash
+        working-directory: packages/claude-dev-env
+        run: |
+          sh scripts/ci/build-native-hooks.sh --host
+          node --test bin/managed-native-hooks.test.mjs
 
       - name: Upload Windows lifecycle failure evidence
         if: failure()
