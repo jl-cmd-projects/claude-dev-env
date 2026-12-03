@@ -94,10 +94,29 @@ def test_brief_is_approved_once_before_execution() -> None:
 
 
 def test_skip_interview_and_no_block_paths_record_assumptions() -> None:
-    loaded_text = _loaded_text()
-    assert "[skip-interview]" in loaded_text
-    assert "do not block" in loaded_text
-    assert "Assumptions" in loaded_text
+    skill_text = _skill_text()
+    assert "the safest default, list each default under Assumptions" in skill_text
+    assert '"The user said not to wait on them." under Assumptions' in skill_text
+
+
+def test_orchestrator_reads_the_no_wait_assumption() -> None:
+    assert "When the Assumptions in\n  `request.md` say the user said not to wait" in _loaded_text()
+
+
+def test_messages_to_the_sentinel_name_their_channel() -> None:
+    assert "addressed to the parent session" in _loaded_text()
+
+
+def test_sentinel_spawns_briefs_when_the_orchestrator_cannot() -> None:
+    assert "When an Orchestrator cannot spawn subagents at\n  all" in _loaded_text()
+
+
+def test_worktree_exists_before_the_brief_is_written() -> None:
+    assert "creates a new worktree on a new branch before it writes" in _loaded_text()
+
+
+def test_exclude_path_comes_from_git_in_a_linked_worktree() -> None:
+    assert "git rev-parse --git-path info/exclude" in _loaded_text()
 
 
 def test_orchestrator_hands_off_to_a_fresh_successor_between_milestones() -> None:

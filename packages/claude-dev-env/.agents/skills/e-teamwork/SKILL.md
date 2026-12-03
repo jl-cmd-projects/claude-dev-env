@@ -33,11 +33,13 @@ Auditor before it reports. The team does all of the execution.
 3. **Interview:** Ask what the user wants, and leave the build method to the
    team. Cover each topic in
    [the scoping interview](reference/scoping-interview.md), pick the execution
-   path and the integrity mode, and write `request.md`.
+   path and the integrity mode, set up the working directory, and write
+   `request.md` there.
 4. **Approve:** Show `request.md` and get one approval. With `[skip-interview]`,
    or when the user said to not wait on them ("do not block"), fill each open
    topic with the safest default, list each default under Assumptions in
-   `request.md`, and start without the approval.
+   `request.md`, and start without the approval. On the do-not-block path, also
+   write "The user said not to wait on them." under Assumptions.
 5. **Append context:** The team starts with an empty history. Quote in
    `request.md` every earlier part of this conversation that the request
    refers to.
@@ -47,28 +49,11 @@ Auditor before it reports. The team does all of the execution.
 Spawn the Project Orchestrator as a background subagent. Pass it the path of
 `request.md` and [the team workflow](reference/team-workflow.md). When the host
 has no subagent tool, tell the user that a team needs subagent support, and
-stop.
-
-While it runs:
-
-- **Progress:** Relay milestone changes from `progress.md` to the user, and
-  answer status questions from that file.
-- **Questions:** Pass an Orchestrator question to the user only when the answer
-  changes scope. Pass the answer back to the active Orchestrator.
-- **Active Orchestrator:** Each Orchestrator sends you its successor's name
-  before it stops. Talk to the newest one. When an Orchestrator cannot spawn
-  its successor, it asks you, and you spawn it with the same inputs.
-- **Steering:** Write a new user instruction into `request.md` under Changes,
-  then tell the active Orchestrator to read it again. Only the Sentinel writes
-  to `request.md`, and only under Changes.
-- **Finish:** When the Orchestrator reports the last milestone done, spawn the
-  Success Auditor. The Success Auditor passes before you tell the user the
-  work is done. When it fails, write each failed item under Changes, spawn a
-  fresh Orchestrator for one repair milestone, and run the Success Auditor
-  again. After three failed rounds, report to the user each item that still
-  fails, with its evidence.
+stop. Then follow [the Sentinel duties](reference/sentinel-duties.md) until the
+Success Auditor passes.
 
 ## Reference
 
 - [Scoping interview](reference/scoping-interview.md)
 - [Team workflow](reference/team-workflow.md)
+- [Sentinel duties](reference/sentinel-duties.md)

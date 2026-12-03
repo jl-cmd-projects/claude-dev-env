@@ -15,9 +15,10 @@ and skip each topic the request already settles.
   that grades against a written rubric.
 - **Acceptance criteria:** Testable criteria that say when the project is done.
 - **Working directory:** Where the team works. In a git repository, the
-  Sentinel creates a new worktree on a new branch before Phase 2 and lists
-  `.teamwork/` in `.git/info/exclude` so no team file is committed. Otherwise
-  use `~/teamwork_projects/<project-name>`.
+  Sentinel creates a new worktree on a new branch before it writes
+  `request.md`, then adds `.teamwork/` to the file that
+  `git rev-parse --git-path info/exclude` prints, so no team file is
+  committed. Otherwise use `~/teamwork_projects/<project-name>`.
 - **Off-limits shortcuts:** Which of the four shortcuts below the user rules
   out. The answer sets the integrity mode.
 

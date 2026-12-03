@@ -28,8 +28,7 @@ subagent and workspace tools. No host-specific team runtime is needed.
 
 Brief every subagent from scratch: the goal, quoted decisions, its owned files,
 its constraints, the integrity mode and what that mode rejects, and the check
-that ends its work. Leave the author's
-conclusion out of every gate brief.
+that ends its work. Leave the author's conclusion out of every gate brief.
 
 ## Files
 
@@ -40,7 +39,8 @@ Keep these in `<working directory>/.teamwork/`:
 - `plan.md`: the milestones, the tracks in each, file owners, and which
   milestone depends on which.
 - `progress.md`: the status of each milestone and track, each gate result with
-  the command that produced it, and open blockers.
+  the command that produced it, open blockers, each message sent to the
+  Sentinel, and the Assumptions the team made.
 
 Give each subagent its own scratch directory under `.teamwork/scratch/<agent>/`
 for helper scripts, notes, and logs. Nothing of that goes in the project root.
@@ -71,9 +71,16 @@ round's briefs, and the run stops when one attempt passes all three gates.
 
 ## Talking to the Sentinel
 
+Send each message with the host's message tool addressed to the parent session
+(`main` on Claude Code), and write the same line to `progress.md`. The
+Sentinel's side is in [the Sentinel duties](sentinel-duties.md).
+
 - Send a progress line to the Sentinel when a milestone passes or fails.
-- Send a question only when the answer changes scope. When the user said to not
-  wait on them, pick the safest default, add it to Assumptions in `progress.md`,
-  and go on.
+- Send a question only when the answer changes scope. When the Assumptions in
+  `request.md` say the user said not to wait on them, ask nothing: pick the
+  safest default, add it to Assumptions in `progress.md`, and go on.
+- When you cannot spawn subagents at all, send the Sentinel each brief instead,
+  and wait for the Sentinel to pass each result back.
 - After the last milestone, report to the Sentinel: each milestone, its gate
-  results with evidence, what is still open, and the Assumptions.
+  results with evidence, what is still open, and the Assumptions from both
+  `request.md` and `progress.md`.
