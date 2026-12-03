@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.147.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.146.1...claude-dev-env-v8.147.0) (2026-12-03)
+
+
+### Features
+
+* **skills:** give e-teamwork the Antigravity /teamwork structure ([#2584](https://github.com/jl-cmd-projects/claude-dev-env/issues/2584)) ([99a5bd1](https://github.com/jl-cmd-projects/claude-dev-env/commit/99a5bd1a728ca336e42d0cb2c1c9893559f9c0b9))
+
+
+### Documentation
+
+* **pull-request:** make phone-first dark-mode visual layout the default PR format ([#2583](https://github.com/jl-cmd-projects/claude-dev-env/issues/2583)) ([42663de](https://github.com/jl-cmd-projects/claude-dev-env/commit/42663de76fc4231b8e77c70ed38f788811a32a72))
+
 ## [8.146.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.146.0...claude-dev-env-v8.146.1) (2026-12-03)
 
 
