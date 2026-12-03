@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { withNativeHookFallback } from './managed-native-hooks.mjs';
 
 import {
     ANTIGRAVITY_HOOKS_ENTRY_NAME,
@@ -26,7 +27,12 @@ export function buildAntigravityHookEntry(options) {
     const formatPath = options.formatPathArgument ?? defaultQuotedPath;
     const bridgeScript = formatPath(join(options.scriptsDirectory, ANTIGRAVITY_HOOK_BRIDGE_SCRIPT_NAME));
     const claudeHomeArgument = formatPath(options.claudeHomeDirectory);
-    const commandFor = eventName => `${pythonCommand} ${bridgeScript} --event ${eventName} --scope global --claude-home ${claudeHomeArgument}`;
+    const commandFor = eventName => {
+        const pythonBridge = `${pythonCommand} ${bridgeScript} --event ${eventName} --scope global --claude-home ${claudeHomeArgument}`;
+        return eventName === 'PreToolUse'
+            ? withNativeHookFallback(options.nativeHookBinary, 'antigravity-bridge', pythonBridge, formatPath)
+            : pythonBridge;
+    };
 
     return {
         SessionStart: [
