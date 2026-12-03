@@ -162,6 +162,12 @@ ORIGINAL_COMMIT_ID_KEY: str = "original_commit_id"
 FIXED_OUTCOME_PATTERN: str = r"Fixed in `?(?P<sha>[0-9a-f]{7,40})`?:"
 """Reply opening that names the commit fixing a finding, captured as ``sha``."""
 
+SECURITY_CATEGORY_MARKER: str = "<!-- codex-pr-review-category:v1 security -->"
+"""Hidden line a review adds to a finding it files under security."""
+
+ALL_DEFAULT_PROTECTED_PATH_PREFIXES: tuple[str, ...] = (".github/workflows/",)
+"""Path prefixes where only the driving agent's reply closes a red circle."""
+
 ALL_NOTICE_COMMENT_MARKERS: tuple[str, ...] = (
     "No code changes since the last review",
     "was updated up to the latest commit",

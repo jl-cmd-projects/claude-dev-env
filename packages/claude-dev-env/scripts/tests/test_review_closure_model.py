@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -871,6 +872,46 @@ def should_keep_a_red_circle_open_without_an_owner_fix_on_a_pull_request_commit(
     )
 
 
+SECURITY_RED_HEADING = RED_HEADING + "\n\n<!-- codex-pr-review-category:v1 security -->"
+OWNER_FIX = f"Fixed in {PULL_REQUEST_COMMIT[:12]}: guarded."
+
+
+@pytest.mark.parametrize(
+    "opening,path,all_extra_fields",
+    [
+        (SECURITY_RED_HEADING, "src/module.py", {}),
+        (RED_HEADING, ".github/workflows/ci.yml", {}),
+        (RED_HEADING, ".GitHub/Workflows/ci.yml", {}),
+        (
+            RED_HEADING,
+            "config/policy.json",
+            {"all_protected_path_prefixes": ("config/policy",)},
+        ),
+    ],
+    ids=["security", "workflow", "workflow-case", "caller-prefix"],
+)
+def should_keep_a_security_or_protected_path_red_circle_open_after_an_owner_fix(
+    opening: str, path: str, all_extra_fields: dict[str, object]
+) -> None:
+    history = replace(OWNER_HISTORY, **all_extra_fields)
+    answered = replace(
+        _graphql_thread(("review-bot", opening), (OWNER, OWNER_FIX), is_resolved=True),
+        subject=path,
+    )
+
+    assert model.thread_finding(answered, INCIDENT_DRIVERS, history) == (
+        model.OpenFinding(subject=path, reason=RED_CIRCLE_OPEN_REASON)
+    )
+
+
+def should_close_a_security_red_circle_the_driving_agent_answered() -> None:
+    answered = _graphql_thread(
+        ("review-bot", SECURITY_RED_HEADING), ("driver-app", OWNER_FIX)
+    )
+
+    assert model.thread_finding(answered, INCIDENT_DRIVERS, OWNER_HISTORY) is None
+
+
 def _review_comment(created_at: str) -> model.TopLevelComment:
     return model.TopLevelComment(
         identifier=1,
@@ -910,6 +951,11 @@ NOTHING_RESTATED = model.PullRequestHistory(all_restated_comment_ids=frozenset()
             model.PullRequestHistory(all_restated_comment_ids=frozenset({1})),
             1,
         ),
+        (
+            ((True, False), (True, False)),
+            model.PullRequestHistory(all_restated_comment_ids=frozenset({"1"})),
+            1,
+        ),
         (((False, False), (True, False)), NOTHING_RESTATED, 1),
         (((False, True), (True, False)), NOTHING_RESTATED, 1),
         (((True, True), (True, False)), NOTHING_RESTATED, 0),
@@ -920,6 +966,7 @@ NOTHING_RESTATED = model.PullRequestHistory(all_restated_comment_ids=frozenset()
         "later-review",
         "no-review-record",
         "restated",
+        "restated-as-text",
         "own-thread-open",
         "own-thread-outdated-unanswered",
         "own-thread-outdated-answered",

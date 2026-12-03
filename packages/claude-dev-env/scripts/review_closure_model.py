@@ -18,6 +18,8 @@ and the approvals conclusion, and name what waits.
     top-level: a bot notice with no finding     -> closed
     thread: a red circle, resolved, last reply
             an owner's "Fixed in <commit here>:" -> closed
+    thread: the same, on a security finding
+            or a protected path                  -> open
     top-level: a bot comment, its review's
                threads closed, a later review
                record that leaves it out         -> closed
@@ -25,7 +27,8 @@ and the approvals conclusion, and name what waits.
 A red circle marks a finding a review states as blocking, so resolution alone
 leaves it open. The reply says what changed, or why the finding stands. An
 owner the caller names may answer one too, but only by naming a commit on the
-pull request, in the last reply. A review bot's top-level comment belongs to
+pull request, in the last reply, and never on a security finding or a
+protected path. A review bot's top-level comment belongs to
 the review that posted it. Once a later review lands, its record leaves the
 comment out, and that review's threads are all closed, it waits on nobody.
 The caller hands in those owners, commits, and record as a
@@ -51,6 +54,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     ALL_COMMENT_AUTHOR_KEYS,
     ALL_COMMENT_LIST_KEYS,
     ALL_CREATED_AT_KEYS,
+    ALL_DEFAULT_PROTECTED_PATH_PREFIXES,
     ALL_NOTICE_COMMENT_MARKERS,
     ALL_OUTDATED_KEYS,
     ALL_RESOLVED_KEYS,
@@ -84,6 +88,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     ORIGINAL_COMMIT_KEY,
     RED_CIRCLE_MARKER,
     RED_CIRCLE_OPEN_REASON,
+    SECURITY_CATEGORY_MARKER,
     SHA_KEY,
     SHORT_SHA_LENGTH,
     THREAD_PATH_KEY,
@@ -139,9 +144,10 @@ class PullRequestHistory:
 
     ::
 
-        owner replies "Fixed in 6a9e435:", 6a9e435 is a commit here -> closes
+        owner replies "Fixed in 1a2b3c4:", 1a2b3c4 is a commit here -> closes
         owner replies "Fixed in deadbee:", no such commit          -> stays open
-        latest review record lists comment 7 again                  -> 7 counts
+        the same fix on a security finding or a protected path     -> stays open
+        latest review record lists comment 7 (or "7") again         -> 7 counts
         no latest review record (None)                              -> all count
 
     The default knows no owner, no commit, and no review record, so it closes
@@ -152,11 +158,15 @@ class PullRequestHistory:
         all_commit_shas: The full commit identifiers on the pull request.
         all_restated_comment_ids: The top-level comment identifiers the latest
             review record still stands behind, or None when there is no record.
+            An identifier matches as text, so 7 and "7" name one comment.
+        all_protected_path_prefixes: Path prefixes, compared without case,
+            where an owner's fix reply closes nothing.
     """
 
     all_owner_logins: frozenset[str] = frozenset()
     all_commit_shas: frozenset[str] = frozenset()
     all_restated_comment_ids: frozenset[object] | None = None
+    all_protected_path_prefixes: tuple[str, ...] = ALL_DEFAULT_PROTECTED_PATH_PREFIXES
 
 
 @dataclass(frozen=True)
@@ -240,21 +250,33 @@ def _owner_fixed(thread: ReviewThread, history: PullRequestHistory) -> bool:
 
     ::
 
-        resolved, last reply owner "Fixed in 6a9e435:", a commit here -> True
+        resolved, last reply owner "Fixed in 1a2b3c4:", a commit here -> True
         resolved, last reply owner "Fixed in deadbee:", no such commit -> False
-        resolved, owner "Fixed in 6a9e435:", then "still broken"       -> False
+        resolved, owner "Fixed in 1a2b3c4:", then "still broken"       -> False
         resolved, last reply owner "Wrong: not a bug."                 -> False
-        unresolved, last reply owner "Fixed in 6a9e435:"               -> False
+        unresolved, last reply owner "Fixed in 1a2b3c4:"               -> False
+        the first True case on a security finding                     -> False
+        the first True case on .github/workflows/ci.yml                -> False
 
     Args:
         thread: The review thread to read.
-        history: The owners and commits of the pull request.
+        history: The owners, commits, and protected path prefixes of the
+            pull request.
 
     Returns:
-        True when the thread is resolved and its last reply is an owner's
+        True when the thread is resolved, its finding is neither filed under
+        security nor on a protected path, and its last reply is an owner's
         ``Fixed in <sha>:`` naming a commit on the pull request.
     """
     if not thread.is_resolved or not thread.all_comments[1:]:
+        return False
+    if SECURITY_CATEGORY_MARKER in thread.all_comments[0].body:
+        return False
+    folded_subject = thread.subject.casefold()
+    if any(
+        folded_subject.startswith(each_prefix.casefold())
+        for each_prefix in history.all_protected_path_prefixes
+    ):
         return False
     last_reply = thread.all_comments[-1]
     fix = re.match(FIXED_OUTCOME_PATTERN, last_reply.body.lstrip())
@@ -386,7 +408,9 @@ def _is_superseded_review_comment(
     if history is None:
         return False
     all_restated_ids = history.all_restated_comment_ids
-    if all_restated_ids is None or comment.identifier in all_restated_ids:
+    if all_restated_ids is None or str(comment.identifier) in {
+        str(each_identifier) for each_identifier in all_restated_ids
+    }:
         return False
     author = _bare_login(comment.author_login)
     all_bot_threads = sorted(
