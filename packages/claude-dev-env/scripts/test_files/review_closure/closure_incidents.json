@@ -1,6 +1,14 @@
 [
  {
-  "number": 8755,
+  "name": "owner-fixed-threads",
+  "owner_logins": [
+   "maintainer"
+  ],
+  "commit_shas": [
+   "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+  ],
   "driver_logins": [
    "driver-app",
    "ops-app[bot]"
@@ -17,23 +25,21 @@
        "createdAt": "2026-12-03T09:29:18Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       },
       {
-       "body": "Fixed in 6a9e435d08f6: details.",
+       "body": "Fixed in b2b2b2b2b2b2: details.",
        "createdAt": "2026-12-03T10:09:01Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       }
      ]
@@ -50,23 +56,21 @@
        "createdAt": "2026-12-03T09:29:18Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       },
       {
-       "body": "Fixed in 6a9e435d08f6: details.",
+       "body": "Fixed in b2b2b2b2b2b2: details.",
        "createdAt": "2026-12-03T10:09:01Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       }
      ]
@@ -83,23 +87,21 @@
        "createdAt": "2026-12-03T09:29:18Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       },
       {
-       "body": "Fixed in 6a9e435d08f6: details.",
+       "body": "Fixed in b2b2b2b2b2b2: details.",
        "createdAt": "2026-12-03T10:09:02Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       }
      ]
@@ -116,23 +118,21 @@
        "createdAt": "2026-12-03T09:29:19Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       },
       {
-       "body": "Fixed in 6a9e435d08f6: details.",
+       "body": "Fixed in b2b2b2b2b2b2: details.",
        "createdAt": "2026-12-03T10:09:01Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       }
      ]
@@ -149,23 +149,21 @@
        "createdAt": "2026-12-03T09:29:19Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       },
       {
-       "body": "Fixed in 6a9e435d08f6: details.",
+       "body": "Fixed in b2b2b2b2b2b2: details.",
        "createdAt": "2026-12-03T10:09:00Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "400aa4f5f927122d2b4ee87433c434d5e7f48dbf"
+        "oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
        }
       }
      ]
@@ -182,23 +180,21 @@
        "createdAt": "2026-12-03T10:17:46Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
-       "body": "Fixed in 98c38b4047d4: details.",
+       "body": "Fixed in c3c3c3c3c3c3: details.",
        "createdAt": "2026-12-03T10:52:33Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -215,23 +211,21 @@
        "createdAt": "2026-12-03T10:17:48Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
-       "body": "Fixed in 98c38b4047d4: details.",
+       "body": "Fixed in c3c3c3c3c3c3: details.",
        "createdAt": "2026-12-03T10:52:37Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -248,23 +242,21 @@
        "createdAt": "2026-12-03T10:17:48Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
-       "body": "Fixed in 98c38b4047d4: details.",
+       "body": "Fixed in c3c3c3c3c3c3: details.",
        "createdAt": "2026-12-03T10:52:40Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -281,23 +273,21 @@
        "createdAt": "2026-12-03T10:17:48Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
-       "body": "Fixed in 98c38b4047d4: details.",
+       "body": "Fixed in c3c3c3c3c3c3: details.",
        "createdAt": "2026-12-03T10:52:45Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -314,23 +304,21 @@
        "createdAt": "2026-12-03T10:17:48Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
-       "body": "Fixed in 98c38b4047d4: details.",
+       "body": "Fixed in c3c3c3c3c3c3: details.",
        "createdAt": "2026-12-03T10:52:51Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -347,23 +335,21 @@
        "createdAt": "2026-12-03T10:17:48Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
-       "body": "Fixed in 98c38b4047d4: details.",
+       "body": "Fixed in c3c3c3c3c3c3: details.",
        "createdAt": "2026-12-03T10:52:55Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -380,11 +366,10 @@
        "createdAt": "2026-12-03T10:17:48Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       },
       {
@@ -392,11 +377,10 @@
        "createdAt": "2026-12-03T10:53:00Z",
        "lastEditedAt": null,
        "author": {
-        "login": "maintainer",
-        "__typename": "User"
+        "login": "maintainer"
        },
        "originalCommit": {
-        "oid": "6a9e435d08f697c0cd0cf56eca9bd3945757a6e4"
+        "oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
        }
       }
      ]
@@ -406,7 +390,8 @@
   "comments": []
  },
  {
-  "number": 8743,
+  "name": "stale-review-comments",
+  "restated_comment_ids": [],
   "driver_logins": [
    "driver-app",
    "ops-app[bot]"
@@ -423,23 +408,21 @@
        "createdAt": "2026-11-17T00:22:09Z",
        "lastEditedAt": null,
        "author": {
-        "login": "someone",
-        "__typename": "Bot"
+        "login": "someone"
        },
        "originalCommit": {
-        "oid": "f1e7300adbe219e7fa080902438d6209f629aa60"
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
        }
       },
       {
-       "body": "Fixed in a6f023a0d6: details.",
+       "body": "Fixed in e5e5e5e5e5: details.",
        "createdAt": "2026-11-18T22:58:45Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "f1e7300adbe219e7fa080902438d6209f629aa60"
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
        }
       }
      ]
@@ -456,23 +439,21 @@
        "createdAt": "2026-11-17T00:22:09Z",
        "lastEditedAt": null,
        "author": {
-        "login": "someone",
-        "__typename": "Bot"
+        "login": "someone"
        },
        "originalCommit": {
-        "oid": "f1e7300adbe219e7fa080902438d6209f629aa60"
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
        }
       },
       {
-       "body": "Fixed in a6f023a0d6: details.",
+       "body": "Fixed in e5e5e5e5e5: details.",
        "createdAt": "2026-11-18T23:02:29Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "f1e7300adbe219e7fa080902438d6209f629aa60"
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
        }
       }
      ]
@@ -489,23 +470,21 @@
        "createdAt": "2026-11-17T00:22:09Z",
        "lastEditedAt": null,
        "author": {
-        "login": "someone",
-        "__typename": "Bot"
+        "login": "someone"
        },
        "originalCommit": {
-        "oid": "f1e7300adbe219e7fa080902438d6209f629aa60"
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
        }
       },
       {
-       "body": "Fixed in a6f023a0d6: details.",
+       "body": "Fixed in e5e5e5e5e5: details.",
        "createdAt": "2026-11-18T23:03:57Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "f1e7300adbe219e7fa080902438d6209f629aa60"
+        "oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
        }
       }
      ]
@@ -522,23 +501,21 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:29Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -555,23 +532,21 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:26Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -588,11 +563,10 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
@@ -600,11 +574,10 @@
        "createdAt": "2026-11-19T14:25:07Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -621,23 +594,21 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:26Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -654,23 +625,21 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:28Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -687,23 +656,21 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:28Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -720,23 +687,21 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:27Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -753,11 +718,10 @@
        "createdAt": "2026-11-19T00:34:44Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       },
       {
@@ -765,11 +729,10 @@
        "createdAt": "2026-11-19T14:25:51Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "a6f023a0d6fe4a9717de2bee4f9fce8f44ac9339"
+        "oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
        }
       }
      ]
@@ -786,23 +749,21 @@
        "createdAt": "2026-11-20T20:40:40Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:27Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       }
      ]
@@ -819,23 +780,21 @@
        "createdAt": "2026-11-20T20:40:40Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:29Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       }
      ]
@@ -852,23 +811,21 @@
        "createdAt": "2026-11-20T20:40:40Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:26Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       }
      ]
@@ -885,23 +842,21 @@
        "createdAt": "2026-11-20T20:40:40Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:27Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       }
      ]
@@ -918,23 +873,21 @@
        "createdAt": "2026-11-20T20:40:40Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       },
       {
-       "body": "Fixed in 1f7b5c2e71ea: details.",
+       "body": "Fixed in 070707070707: details.",
        "createdAt": "2026-12-03T11:08:28Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "53730b0150f9f520ddea74b605d15a841e560936"
+        "oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
        }
       }
      ]
@@ -951,11 +904,10 @@
        "createdAt": "2026-12-03T11:13:51Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       },
       {
@@ -963,11 +915,10 @@
        "createdAt": "2026-12-03T11:34:34Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       }
      ]
@@ -984,11 +935,10 @@
        "createdAt": "2026-12-03T11:13:51Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       },
       {
@@ -996,11 +946,10 @@
        "createdAt": "2026-12-03T11:34:33Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       }
      ]
@@ -1017,11 +966,10 @@
        "createdAt": "2026-12-03T11:13:51Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       },
       {
@@ -1029,11 +977,10 @@
        "createdAt": "2026-12-03T11:34:34Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       }
      ]
@@ -1050,11 +997,10 @@
        "createdAt": "2026-12-03T11:13:51Z",
        "lastEditedAt": null,
        "author": {
-        "login": "review-bot",
-        "__typename": "Bot"
+        "login": "review-bot"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       },
       {
@@ -1062,11 +1008,10 @@
        "createdAt": "2026-12-03T11:34:35Z",
        "lastEditedAt": null,
        "author": {
-        "login": "driver-app",
-        "__typename": "Bot"
+        "login": "driver-app"
        },
        "originalCommit": {
-        "oid": "1f7b5c2e71eaea9874ae943823bbfb1b34a4e9fe"
+        "oid": "0707070707070707070707070707070707070707"
        }
       }
      ]
@@ -1075,7 +1020,7 @@
   ],
   "comments": [
    {
-    "id": 7049834422,
+    "id": 3001,
     "user": {
      "login": "maintainer",
      "type": "User"
@@ -1083,51 +1028,51 @@
     "body": "Pushed a merge forward and updated two expected colours.",
     "created_at": "2026-11-20T20:26:41Z",
     "updated_at": "2026-11-20T20:26:41Z",
-    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-7049834422"
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3001"
    },
    {
-    "id": 7050108129,
+    "id": 3002,
     "user": {
      "login": "review-bot[bot]",
      "type": "Bot"
     },
-    "body": "`src/module_3.py` lines 236-237\n\n🟣 **Pre-existing**  **Finding 129**",
+    "body": "`src/module_3.py` lines 236-237\n\n🟣 **Pre-existing**  **Finding 21**",
     "created_at": "2026-11-20T20:40:31Z",
     "updated_at": "2026-11-20T20:40:31Z",
-    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-7050108129"
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3002"
    },
    {
-    "id": 7050108707,
+    "id": 3003,
     "user": {
      "login": "review-bot[bot]",
      "type": "Bot"
     },
-    "body": "`src/module_3.py` lines 277-282\n\n🟣 **Pre-existing**  **Finding 707**",
+    "body": "`src/module_3.py` lines 277-282\n\n🟣 **Pre-existing**  **Finding 22**",
     "created_at": "2026-11-20T20:40:33Z",
     "updated_at": "2026-11-20T20:40:33Z",
-    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-7050108707"
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3003"
    },
    {
-    "id": 7050109233,
+    "id": 3004,
     "user": {
      "login": "review-bot[bot]",
      "type": "Bot"
     },
-    "body": "`src/module_4.py` lines 95-100\n\n🟣 **Pre-existing**  **Finding 233**",
+    "body": "`src/module_4.py` lines 95-100\n\n🟣 **Pre-existing**  **Finding 23**",
     "created_at": "2026-11-20T20:40:34Z",
     "updated_at": "2026-11-20T20:40:34Z",
-    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-7050109233"
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3004"
    },
    {
-    "id": 7050110011,
+    "id": 3005,
     "user": {
      "login": "review-bot[bot]",
      "type": "Bot"
     },
-    "body": "`src/module_3.py` lines 232-235\n\n🟣 **Pre-existing**  **Finding 11**",
+    "body": "`src/module_3.py` lines 232-235\n\n🟣 **Pre-existing**  **Finding 24**",
     "created_at": "2026-11-20T20:40:37Z",
     "updated_at": "2026-11-20T20:40:37Z",
-    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-7050110011"
+    "html_url": "https://github.com/owner/repo/pull/1#issuecomment-3005"
    }
   ]
  }

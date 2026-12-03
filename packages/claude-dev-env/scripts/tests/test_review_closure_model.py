@@ -3,10 +3,8 @@ from __future__ import annotations
 import copy
 import json
 import sys
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -705,7 +703,7 @@ def should_keep_a_blocking_approval_open_beside_clean_notices() -> None:
 
 
 INCIDENTS = {
-    each["number"]: each
+    each["name"]: each
     for each in json.loads(
         (
             Path(__file__).resolve().parents[1]
@@ -715,20 +713,41 @@ INCIDENTS = {
 }
 RED_HEADING = "\U0001f534 **Important** P1 **Lost row**"
 INCIDENT_DRIVERS = frozenset({"driver-app"})
+OWNER = "maintainer"
+PULL_REQUEST_COMMIT = "c3" * 20
+OWNER_HISTORY = model.PullRequestHistory(
+    all_owner_logins=frozenset({OWNER}),
+    all_commit_shas=frozenset({"a1" * 20, PULL_REQUEST_COMMIT}),
+)
 
 
-def _findings(incident: dict) -> tuple[model.OpenFinding, ...]:
+def _incident_history(incident: dict) -> model.PullRequestHistory:
+    all_restated = incident.get("restated_comment_ids")
+    return model.PullRequestHistory(
+        all_owner_logins=frozenset(incident.get("owner_logins", ())),
+        all_commit_shas=frozenset(incident.get("commit_shas", ())),
+        all_restated_comment_ids=(
+            None if all_restated is None else frozenset(all_restated)
+        ),
+    )
+
+
+def _findings(
+    incident: dict, history: model.PullRequestHistory | None = None
+) -> tuple[model.OpenFinding, ...]:
     return model.all_open_findings(
         tuple(model.parse_thread(each) for each in incident["threads"]),
         tuple(model.parse_top_level_comment(each) for each in incident["comments"]),
         frozenset(incident["driver_logins"]),
         None,
+        _incident_history(incident) if history is None else history,
     )
 
 
 def _graphql_thread(
-    *all_comments: tuple[str, str, str],
+    *all_comments: tuple[str, str],
     is_resolved: bool = False,
+    is_outdated: bool = False,
     commit: str = "a" * 40,
     created_at: str = "2026-12-03T10:00:00Z",
 ) -> model.ReviewThread:
@@ -736,28 +755,37 @@ def _graphql_thread(
         {
             "path": "src/module.py",
             "isResolved": is_resolved,
-            "isOutdated": False,
+            "isOutdated": is_outdated,
             "comments": {
                 "nodes": [
                     {
                         "body": body,
                         "createdAt": created_at,
-                        "author": {"login": login, "__typename": author_type},
+                        "author": {"login": login},
                         "originalCommit": {"oid": commit},
                     }
-                    for login, author_type, body in all_comments
+                    for login, body in all_comments
                 ]
             },
         }
     )
 
 
-def should_close_red_circle_threads_a_person_answered_in_8755() -> None:
-    assert _findings(INCIDENTS[8755]) == ()
+def should_close_the_threads_an_owner_fixed_on_pull_request_commits() -> None:
+    assert _findings(INCIDENTS["owner-fixed-threads"]) == ()
 
 
-def should_retire_stale_review_comments_in_8743_and_keep_the_person_comment() -> None:
-    incident = INCIDENTS[8743]
+def should_keep_owner_fixed_threads_open_without_the_pull_request_history() -> None:
+    findings = _findings(INCIDENTS["owner-fixed-threads"], model.PullRequestHistory())
+
+    assert findings == (
+        model.OpenFinding(subject="src/module_4.py", reason=RED_CIRCLE_OPEN_REASON),
+        model.OpenFinding(subject="src/module_5.py", reason=RED_CIRCLE_OPEN_REASON),
+    )
+
+
+def should_retire_stale_review_comments_the_latest_review_left_out() -> None:
+    incident = INCIDENTS["stale-review-comments"]
     person_comment = next(
         each for each in incident["comments"] if each["user"]["type"] == "User"
     )
@@ -765,64 +793,82 @@ def should_retire_stale_review_comments_in_8743_and_keep_the_person_comment() ->
     assert _findings(incident) == (
         model.OpenFinding(
             subject=person_comment["html_url"],
-            reason=TOP_LEVEL_OPEN_REASON_TEMPLATE.format(author="maintainer"),
+            reason=TOP_LEVEL_OPEN_REASON_TEMPLATE.format(author=OWNER),
         ),
     )
 
 
-def should_close_a_resolved_red_circle_a_person_answered_with_an_outcome() -> None:
-    answered = _graphql_thread(
-        ("review-bot", "Bot", RED_HEADING),
-        ("maintainer", "User", "Wrong: the row is kept upstream."),
-        is_resolved=True,
+def should_keep_stale_review_comments_open_while_a_later_review_restates_them() -> None:
+    incident = INCIDENTS["stale-review-comments"]
+    restated = model.PullRequestHistory(
+        all_restated_comment_ids=frozenset(each["id"] for each in incident["comments"])
     )
 
-    assert model.thread_finding(answered, INCIDENT_DRIVERS) is None
+    assert len(_findings(incident, restated)) == len(incident["comments"])
+
+
+def should_keep_stale_review_comments_open_without_the_latest_review_record() -> None:
+    incident = INCIDENTS["stale-review-comments"]
+
+    assert len(_findings(incident, model.PullRequestHistory())) == len(
+        incident["comments"]
+    )
 
 
 @pytest.mark.parametrize(
-    "replier,reply,is_resolved",
+    "reply",
     [
-        (("maintainer", "User"), "Looking at this now.", True),
-        (("maintainer", "User"), "Fixed in abc1234: guarded.", False),
-        (("other-bot", "Bot"), "Fixed in abc1234: guarded.", True),
+        f"Fixed in {PULL_REQUEST_COMMIT[:12]}: guarded.",
+        f"Fixed in `{PULL_REQUEST_COMMIT[:10]}`: guarded.",
     ],
 )
-def should_keep_a_red_circle_open_without_a_resolved_person_outcome(
-    replier: tuple[str, str], reply: str, is_resolved: bool
+def should_close_a_resolved_red_circle_its_owner_fixed_on_a_pull_request_commit(
+    reply: str,
 ) -> None:
     answered = _graphql_thread(
-        ("review-bot", "Bot", RED_HEADING),
-        (*replier, reply),
-        is_resolved=is_resolved,
+        ("review-bot", RED_HEADING), (OWNER.upper(), reply), is_resolved=True
     )
 
-    assert model.thread_finding(answered, INCIDENT_DRIVERS) == model.OpenFinding(
-        subject="src/module.py", reason=RED_CIRCLE_OPEN_REASON
-    )
+    assert model.thread_finding(answered, INCIDENT_DRIVERS, OWNER_HISTORY) is None
 
 
-@dataclass(frozen=True)
-class CallerComment:
-    author_login: str
-    body: str
-
-
-def should_not_credit_a_caller_shaped_reply_of_unknown_author() -> None:
-    caller_thread = model.ReviewThread(
-        subject="src/module.py",
-        is_resolved=True,
-        is_outdated=False,
-        all_comments=cast(
-            tuple[model.ReviewComment, ...],
+@pytest.mark.parametrize(
+    "all_replies,is_resolved",
+    [
+        ((("outside-collab", "Wrong: not a bug."),), True),
+        (((OWNER, "Intentional: leave it."),), True),
+        (((OWNER, "Does not matter: tracked."),), True),
+        (((OWNER, "Fixed in deadbee: nothing pushed."),), True),
+        ((("outside-collab", f"Fixed in {PULL_REQUEST_COMMIT[:12]}: guarded."),), True),
+        (
             (
-                CallerComment("review-bot", RED_HEADING),
-                CallerComment("maintainer", "Fixed in abc1234: guarded."),
+                (OWNER, f"Fixed in {PULL_REQUEST_COMMIT[:12]}: guarded."),
+                ("reviewer", "This is still broken on the head."),
             ),
+            True,
         ),
+        (((OWNER, f"Fixed in {PULL_REQUEST_COMMIT[:12]}: guarded."),), False),
+    ],
+    ids=[
+        "outside-wrong",
+        "owner-intentional",
+        "owner-does-not-matter",
+        "unknown-commit",
+        "not-the-owner",
+        "later-reply",
+        "unresolved",
+    ],
+)
+def should_keep_a_red_circle_open_without_an_owner_fix_on_a_pull_request_commit(
+    all_replies: tuple[tuple[str, str], ...], is_resolved: bool
+) -> None:
+    answered = _graphql_thread(
+        ("review-bot", RED_HEADING), *all_replies, is_resolved=is_resolved
     )
 
-    assert model.thread_finding(caller_thread, INCIDENT_DRIVERS) is not None
+    assert model.thread_finding(answered, INCIDENT_DRIVERS, OWNER_HISTORY) == (
+        model.OpenFinding(subject="src/module.py", reason=RED_CIRCLE_OPEN_REASON)
+    )
 
 
 def _review_comment(created_at: str) -> model.TopLevelComment:
@@ -838,41 +884,63 @@ def _review_comment(created_at: str) -> model.TopLevelComment:
 
 
 def _review_thread(
-    commit: str, created_at: str, is_answered: bool
+    commit: str, created_at: str, is_answered: bool, is_outdated: bool = False
 ) -> model.ReviewThread:
-    reply = (
-        (("driver-app", "Bot", "Fixed in abc1234: guarded."),) if is_answered else ()
-    )
+    reply = (("driver-app", "Fixed in abc1234: guarded."),) if is_answered else ()
     return _graphql_thread(
-        ("review-bot", "Bot", RED_HEADING),
+        ("review-bot", RED_HEADING),
         *reply,
         is_resolved=is_answered,
+        is_outdated=is_outdated,
         commit=commit,
         created_at=created_at,
     )
 
 
+NOTHING_RESTATED = model.PullRequestHistory(all_restated_comment_ids=frozenset())
+
+
 @pytest.mark.parametrize(
-    "all_threads,expected_count",
+    "all_threads,history,expected_count",
     [
-        ((("a", True), ("b", True)), 0),
-        ((("a", False), ("b", True)), 1),
-        ((("a", True),), 1),
-        ((), 1),
+        (((True, False), (True, False)), NOTHING_RESTATED, 0),
+        (((True, False), (True, False)), model.PullRequestHistory(), 1),
+        (
+            ((True, False), (True, False)),
+            model.PullRequestHistory(all_restated_comment_ids=frozenset({1})),
+            1,
+        ),
+        (((False, False), (True, False)), NOTHING_RESTATED, 1),
+        (((False, True), (True, False)), NOTHING_RESTATED, 1),
+        (((True, True), (True, False)), NOTHING_RESTATED, 0),
+        (((True, False),), NOTHING_RESTATED, 1),
+        ((), NOTHING_RESTATED, 1),
     ],
-    ids=["later-review", "own-thread-open", "no-later-review", "no-threads"],
+    ids=[
+        "later-review",
+        "no-review-record",
+        "restated",
+        "own-thread-open",
+        "own-thread-outdated-unanswered",
+        "own-thread-outdated-answered",
+        "no-later-review",
+        "no-threads",
+    ],
 )
-def should_count_a_review_comment_only_until_a_later_review_retires_it(
-    all_threads: tuple[tuple[str, bool], ...], expected_count: int
+def should_count_a_review_comment_until_a_later_review_drops_it(
+    all_threads: tuple[tuple[bool, bool], ...],
+    history: model.PullRequestHistory,
+    expected_count: int,
 ) -> None:
+    all_commits = ("a" * 40, "b" * 40)
     all_times = ("2026-12-03T10:00:09Z", "2026-12-03T11:00:00Z")
     threads = tuple(
-        _review_thread(letter * 40, all_times[index], is_answered)
-        for index, (letter, is_answered) in enumerate(all_threads)
+        _review_thread(all_commits[index], all_times[index], is_answered, is_outdated)
+        for index, (is_answered, is_outdated) in enumerate(all_threads)
     )
 
     findings = model.top_level_findings(
-        (_review_comment("2026-12-03T10:00:00Z"),), INCIDENT_DRIVERS, threads
+        (_review_comment("2026-12-03T10:00:00Z"),), INCIDENT_DRIVERS, threads, history
     )
 
     assert len(findings) == expected_count
@@ -886,7 +954,10 @@ def should_count_a_review_comment_posted_after_its_own_open_thread() -> None:
     )
 
     findings = model.top_level_findings(
-        (_review_comment("2026-12-03T10:00:00Z"),), INCIDENT_DRIVERS, threads
+        (_review_comment("2026-12-03T10:00:00Z"),),
+        INCIDENT_DRIVERS,
+        threads,
+        NOTHING_RESTATED,
     )
 
     assert len(findings) == 1
@@ -908,8 +979,7 @@ def should_read_rest_comment_details() -> None:
     )
     opening = parsed.all_comments[0]
 
-    assert (opening.author_type, opening.original_commit, opening.created_at) == (
-        "Bot",
+    assert (opening.original_commit, opening.created_at) == (
         "c" * 40,
         datetime.fromisoformat("2026-12-03T10:00:00Z"),
     )

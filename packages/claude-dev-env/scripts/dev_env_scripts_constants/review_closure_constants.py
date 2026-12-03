@@ -48,7 +48,7 @@ query(
             nodes {
               body
               createdAt
-              author { login __typename }
+              author { login }
               originalCommit { oid }
             }
           }
@@ -144,12 +144,6 @@ USER_TYPE_KEY: str = "type"
 BOT_USER_TYPE: str = "Bot"
 """The user type GitHub reports for an app account such as a review bot."""
 
-PERSON_USER_TYPE: str = "User"
-"""The user type GitHub reports for a person's account."""
-
-ALL_AUTHOR_TYPE_KEYS: tuple[str, ...] = ("__typename", "type")
-"""Field names the GraphQL and REST routes use for an author's account type."""
-
 BOT_LOGIN_SUFFIX: str = "[bot]"
 """Suffix the REST route adds to an app account's login."""
 
@@ -165,15 +159,8 @@ OID_KEY: str = "oid"
 ORIGINAL_COMMIT_ID_KEY: str = "original_commit_id"
 """REST field naming the commit a review comment was first posted on."""
 
-ALL_OUTCOME_REPLY_PREFIXES: tuple[str, ...] = (
-    "Wrong:",
-    "Intentional:",
-    "Does not matter:",
-)
-"""Reply openings that answer a finding without a fix."""
-
-FIXED_OUTCOME_PATTERN: str = r"Fixed in `?[0-9a-f]{7,40}`?:"
-"""Reply opening that names the commit fixing a finding."""
+FIXED_OUTCOME_PATTERN: str = r"Fixed in `?(?P<sha>[0-9a-f]{7,40})`?:"
+"""Reply opening that names the commit fixing a finding, captured as ``sha``."""
 
 ALL_NOTICE_COMMENT_MARKERS: tuple[str, ...] = (
     "No code changes since the last review",
