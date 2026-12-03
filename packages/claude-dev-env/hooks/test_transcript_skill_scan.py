@@ -300,6 +300,27 @@ def test_newest_first_load_should_take_the_newest_load_or_compaction() -> None:
     assert not _newest_first_load([])
 
 
+def _skill_file_read_and_result(file_path: str, is_error: bool = False) -> list[str]:
+    read_call = {"type": "tool_use", "id": "toolu_read", "name": "Read", "input": {"file_path": file_path}}
+    read_result = {"type": "tool_result", "tool_use_id": "toolu_read", "content": "name: verify", "is_error": is_error}
+    return [
+        json.dumps({"type": "assistant", "message": {"content": [read_call]}}),
+        json.dumps({"type": "user", "message": {"content": [read_result]}}),
+    ]
+
+
+def test_newest_first_load_should_count_a_whole_skill_file_read_only_when_given_its_suffix() -> None:
+    all_read_lines = _skill_file_read_and_result("C:\\skills\\verify\\skill.md")
+    all_failed_read_lines = _skill_file_read_and_result("/skills/verify/SKILL.md", is_error=True)
+    assert not _newest_first_load(_skill_file_read_and_result("/skills/pr-lifecycle/SKILL.md"))
+    assert is_skill_loaded_after_last_compaction_newest_first(
+        list(reversed(all_read_lines)), ("verify",), (), ("/verify/SKILL.md",)
+    )
+    assert not is_skill_loaded_after_last_compaction_newest_first(
+        list(reversed(all_failed_read_lines)), ("verify",), (), ("/verify/SKILL.md",)
+    )
+
+
 def test_newest_first_load_should_match_the_oldest_first_answer_on_every_short_sequence() -> None:
     all_sequences: list[list[str]] = [[]]
     for _ in range(EXHAUSTIVE_SEQUENCE_LENGTH):

@@ -203,6 +203,93 @@ def test_agent_id_with_path_separator_is_not_followed(tmp_path: Path) -> None:
     _assert_denied(payload)
 
 
+WINDOWS_SKILL_FILE_PATH = "C:\\Users\\dev\\.agents\\skills\\pr-lifecycle\\SKILL.md"
+POSIX_SKILL_FILE_PATH = "/home/dev/.claude/skills/pr-lifecycle/SKILL.md"
+SKILL_FILE_TEXT = "---\nname: pr-lifecycle\ndescription: Use for commits.\n---\n# Pull request lifecycle\n"
+
+
+def _skill_file_read_lines(
+    file_path: str,
+    all_extra_input_fields: dict[str, object] | None = None,
+    result_fields: dict[str, object] | None = None,
+) -> list[str]:
+    read_call = {
+        "type": "tool_use",
+        "id": "toolu_read_skill",
+        "name": "Read",
+        "input": {"file_path": file_path, **(all_extra_input_fields or {})},
+    }
+    all_lines = [json.dumps({"type": "assistant", "message": {"content": [read_call]}})]
+    if result_fields is not None:
+        read_result = {"type": "tool_result", "tool_use_id": "toolu_read_skill", **result_fields}
+        all_lines.append(json.dumps({"type": "user", "message": {"content": [read_result]}}))
+    return all_lines
+
+
+def _subagent_payload_after_lines(tmp_path: Path, all_subagent_lines: list[str]) -> dict[str, object]:
+    session_path = _transcript(tmp_path)
+    subagent_path = _subagent_transcript(tmp_path, "a8865a3f3c71595ce", None)
+    with subagent_path.open("a", encoding="utf-8") as subagent_file:
+        subagent_file.write("\n".join(all_subagent_lines) + "\n")
+    payload = _payload("git push", session_path)
+    payload["agent_id"] = "a8865a3f3c71595ce"
+    return payload
+
+
+@pytest.mark.parametrize("skill_file_path", [WINDOWS_SKILL_FILE_PATH, POSIX_SKILL_FILE_PATH])
+def test_subagent_read_of_the_whole_skill_file_should_satisfy_the_gate(
+    tmp_path: Path, skill_file_path: str
+) -> None:
+    all_lines = _skill_file_read_lines(skill_file_path, None, {"content": SKILL_FILE_TEXT})
+    assert _run_main(_subagent_payload_after_lines(tmp_path, all_lines)) == (0, "")
+
+
+def test_session_read_of_the_whole_skill_file_should_satisfy_the_gate(tmp_path: Path) -> None:
+    session_path = _transcript(tmp_path)
+    with session_path.open("a", encoding="utf-8") as session_file:
+        session_file.write(
+            "\n".join(_skill_file_read_lines(POSIX_SKILL_FILE_PATH, {"offset": 1}, {"content": SKILL_FILE_TEXT}))
+            + "\n"
+        )
+    assert gate.decision_for(_payload("gh pr create", session_path)) is None
+
+
+@pytest.mark.parametrize(
+    ("skill_file_path", "all_extra_input_fields", "result_fields"),
+    [
+        (WINDOWS_SKILL_FILE_PATH, None, {"content": "pr-lifecycle: file not found", "is_error": True}),
+        (WINDOWS_SKILL_FILE_PATH, None, None),
+        (WINDOWS_SKILL_FILE_PATH, {"limit": 20}, {"content": SKILL_FILE_TEXT}),
+        (WINDOWS_SKILL_FILE_PATH, {"offset": 200}, {"content": SKILL_FILE_TEXT}),
+        ("C:\\Users\\dev\\.agents\\skills\\pr-lifecycle\\reference\\split-a-pull-request.md", None, {"content": "pr-lifecycle"}),
+        ("C:\\Users\\dev\\.agents\\skills\\not-pr-lifecycle\\SKILL.md", None, {"content": "pr-lifecycle"}),
+    ],
+)
+def test_subagent_read_that_failed_was_partial_or_named_another_file_should_stay_denied(
+    tmp_path: Path,
+    skill_file_path: str,
+    all_extra_input_fields: dict[str, object] | None,
+    result_fields: dict[str, object] | None,
+) -> None:
+    all_lines = _skill_file_read_lines(skill_file_path, all_extra_input_fields, result_fields)
+    _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
+
+
+def test_subagent_read_of_the_skill_file_before_a_compaction_should_stay_denied(tmp_path: Path) -> None:
+    all_lines = [
+        *_skill_file_read_lines(WINDOWS_SKILL_FILE_PATH, None, {"content": SKILL_FILE_TEXT}),
+        json.dumps({"subtype": "compact_boundary"}),
+    ]
+    _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
+
+
+def test_deny_reason_should_name_the_read_route_for_a_subagent_with_no_skill_tool() -> None:
+    assert "Skill tool" in DENY_REASON
+    assert "same command again" in DENY_REASON
+    assert "Read tool" in DENY_REASON
+    assert "pr-lifecycle/SKILL.md" in DENY_REASON
+
+
 def test_unreadable_or_missing_transcript_allows_silently(tmp_path: Path) -> None:
     payload = _payload("gh pr view", tmp_path / "missing.jsonl")
     assert _run_main(payload) == (0, "")

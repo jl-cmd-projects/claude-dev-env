@@ -31,6 +31,12 @@ from hooks_constants.transcript_skill_scan_constants import (
     ORIGIN_KIND_FIELD,
     QUEUED_COMMAND_ATTACHMENT_TYPE,
     QUEUED_COMMAND_PROMPT_FIELD,
+    ALL_WHOLE_FILE_READ_OFFSETS,
+    POSIX_PATH_SEPARATOR,
+    READ_FILE_PATH_INPUT_KEY,
+    READ_LIMIT_INPUT_KEY,
+    READ_OFFSET_INPUT_KEY,
+    READ_TOOL_NAME,
     RESULT_TEXT_FIELD,
     RESULT_TEXT_SEPARATOR,
     RUN_IN_BACKGROUND_INPUT_KEY,
@@ -49,6 +55,7 @@ from hooks_constants.transcript_skill_scan_constants import (
     TOOL_USE_BLOCK_TYPE,
     TOOL_USE_ID_FIELD,
     USER_ENTRY_TYPE,
+    WINDOWS_PATH_SEPARATOR,
 )
 
 
@@ -169,10 +176,33 @@ def is_skill_loaded_after_last_compaction(
     return skill_invocation_status(all_transcript_lines, skill_names, slash_command_markers)[1]
 
 
+def _normalized_path(file_path: str) -> str:
+    return file_path.replace(WINDOWS_PATH_SEPARATOR, POSIX_PATH_SEPARATOR).casefold()
+
+
+def _reads_whole_skill_file(
+    all_entry_fields: dict[str, object],
+    all_folded_suffixes: tuple[str, ...],
+    all_succeeded_ids: set[object],
+) -> bool:
+    for each_id, each_name, each_input in _tool_use_calls(all_entry_fields):
+        file_path = each_input.get(READ_FILE_PATH_INPUT_KEY)
+        if each_name != READ_TOOL_NAME or each_id not in all_succeeded_ids or not isinstance(file_path, str):
+            continue
+        if each_input.get(READ_LIMIT_INPUT_KEY) is not None:
+            continue
+        if each_input.get(READ_OFFSET_INPUT_KEY) not in ALL_WHOLE_FILE_READ_OFFSETS:
+            continue
+        if _normalized_path(file_path).endswith(all_folded_suffixes):
+            return True
+    return False
+
+
 def is_skill_loaded_after_last_compaction_newest_first(
     all_lines_newest_first: Iterable[str],
     skill_names: Collection[str],
     slash_command_markers: Collection[str],
+    all_skill_file_suffixes: Collection[str] = (),
 ) -> bool:
     """Return whether a matching invocation follows the last compact boundary, reading the newest line first.
 
@@ -181,15 +211,29 @@ def is_skill_loaded_after_last_compaction_newest_first(
         newest first: load, ..., compact boundary   -> True
         newest first: compact boundary, ..., load   -> False
         no load and no compact boundary             -> False
+        newest first: result, Read of .../pr-lifecycle/SKILL.md   -> True, with "/pr-lifecycle/SKILL.md" a suffix
+        the same Read with a limit, an offset past 1, an error result, or no result -> False
 
-    The first load or compact boundary met decides. The answer equals
-    ``is_skill_loaded_after_last_compaction`` on the same lines in file order.
+    The first load or compact boundary met decides. With no skill file
+    suffixes, the answer equals ``is_skill_loaded_after_last_compaction`` on
+    the same lines in file order. A ``Read`` call counts as a load when its
+    ``file_path``, with backslashes read as slashes, ends with one of
+    ``all_skill_file_suffixes``, it sets no ``limit`` and no ``offset`` past
+    line 1, and a newer tool result carries its id with no ``is_error``. The
+    ending is compared in any letter case, but only a line that holds a skill
+    name as written is read, so the path must hold the name in that case. A
+    subagent with no Skill tool loads a skill that way.
 
     Args:
         all_lines_newest_first: JSON transcript entries, one per line, newest first.
         skill_names: Accepted skill names, with plugin prefixes accepted.
         slash_command_markers: Accepted user command tags.
+        all_skill_file_suffixes: Path endings of the skill's own file that a
+            whole-file ``Read`` of counts as a load, such as
+            ``/pr-lifecycle/SKILL.md``. Empty counts no ``Read``.
     """
+    all_folded_suffixes = tuple(_normalized_path(each_suffix) for each_suffix in all_skill_file_suffixes)
+    all_succeeded_ids: set[object] = set()
     for each_line in all_lines_newest_first:
         all_entry_fields = _relevant_entry(each_line, skill_names)
         if all_entry_fields is None:
@@ -197,6 +241,11 @@ def is_skill_loaded_after_last_compaction_newest_first(
         if all_entry_fields.get("subtype") == COMPACT_BOUNDARY_SUBTYPE:
             return False
         if _invokes_skill(all_entry_fields, skill_names, slash_command_markers):
+            return True
+        if not all_folded_suffixes:
+            continue
+        all_succeeded_ids.update(_succeeded_result_ids(all_entry_fields))
+        if _reads_whole_skill_file(all_entry_fields, all_folded_suffixes, all_succeeded_ids):
             return True
     return False
 

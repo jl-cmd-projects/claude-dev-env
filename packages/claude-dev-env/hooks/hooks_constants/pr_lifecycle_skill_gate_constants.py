@@ -7,6 +7,9 @@ PERMISSION_DECISION_REASON_KEY = "permissionDecisionReason"
 DENY_DECISION = "deny"
 DENY_REASON = (
     "Invoke the pr-lifecycle skill with the Skill tool, then run the same command again."
+    " A subagent with no Skill tool reads the whole pr-lifecycle/SKILL.md file with the Read tool"
+    " instead, with no limit or offset, such as ~/.agents/skills/pr-lifecycle/SKILL.md where the"
+    " installer puts it, then runs the same command again."
 )
 SCAN_RAN_OUT_SENTENCE = (
     " The gate's transcript scan ran out of time on this run, and loading the skill again"
@@ -14,6 +17,7 @@ SCAN_RAN_OUT_SENTENCE = (
 )
 GATE_NAME = "pull request lifecycle"
 SKILL_NAME = "pr-lifecycle"
+ALL_SKILL_FILE_SUFFIXES = ("/pr-lifecycle/SKILL.md",)
 ALL_SLASH_COMMAND_MARKERS = ("<command-name>/pr-lifecycle</command-name>",)
 SHELL_TOOL_NAMES = frozenset({"Bash", "PowerShell"})
 UPDATE_PULL_REQUEST_TOOL_SUFFIX = "__update_pull_request"
