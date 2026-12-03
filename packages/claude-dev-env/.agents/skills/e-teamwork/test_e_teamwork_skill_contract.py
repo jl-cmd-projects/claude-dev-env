@@ -1,0 +1,122 @@
+"""Contract checks that e-teamwork covers the Antigravity /teamwork features."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+_SKILL_DIR = Path(__file__).resolve().parent
+_SKILL_PATH = _SKILL_DIR / "SKILL.md"
+_LINK_PATTERN = re.compile(r"\]\((reference/[^)#]+)")
+
+
+def _skill_text() -> str:
+    return _SKILL_PATH.read_text(encoding="utf-8")
+
+
+def _linked_paths() -> list[Path]:
+    return [
+        _SKILL_DIR / each_link for each_link in _LINK_PATTERN.findall(_skill_text())
+    ]
+
+
+def _loaded_text() -> str:
+    all_parts = [_skill_text()]
+    all_parts.extend(
+        each_path.read_text(encoding="utf-8") for each_path in _linked_paths()
+    )
+    return "\n".join(all_parts)
+
+
+def test_every_linked_reference_exists() -> None:
+    all_linked_paths = _linked_paths()
+    assert all_linked_paths
+    for each_path in all_linked_paths:
+        assert each_path.is_file(), f"SKILL.md links missing {each_path.name}"
+
+
+@pytest.mark.parametrize(
+    "role_name",
+    [
+        "Sentinel",
+        "Project Orchestrator",
+        "Explorer",
+        "Worker",
+        "Critic",
+        "Challenger",
+        "Auditor",
+        "Success Auditor",
+    ],
+)
+def test_team_names_each_role(role_name: str) -> None:
+    assert f"**{role_name}" in _loaded_text()
+
+
+@pytest.mark.parametrize(
+    "path_name",
+    ["General", "Iterative", "Document Review", "Math / Proof", "Large Team"],
+)
+def test_team_names_each_execution_path(path_name: str) -> None:
+    assert f"| {path_name}" in _loaded_text()
+
+
+@pytest.mark.parametrize("mode_name", ["development", "demo", "benchmark"])
+def test_team_names_each_integrity_mode(mode_name: str) -> None:
+    assert f"| `{mode_name}`" in _loaded_text()
+
+
+def test_development_is_the_default_integrity_mode() -> None:
+    assert "`development` is the default" in _loaded_text()
+
+
+@pytest.mark.parametrize("artifact_name", ["request.md", "plan.md", "progress.md"])
+def test_team_keeps_each_handoff_artifact(artifact_name: str) -> None:
+    assert f"`{artifact_name}`" in _loaded_text()
+
+
+@pytest.mark.parametrize(
+    "interview_topic",
+    [
+        "Scope and purpose",
+        "Requirements",
+        "Independent check per requirement",
+        "Acceptance criteria",
+        "Working directory",
+        "Off-limits shortcuts",
+    ],
+)
+def test_scoping_interview_covers_each_topic(interview_topic: str) -> None:
+    assert f"**{interview_topic}" in _loaded_text()
+
+
+def test_brief_is_approved_once_before_execution() -> None:
+    assert "one approval" in _loaded_text()
+
+
+def test_skip_interview_and_no_block_paths_record_assumptions() -> None:
+    loaded_text = _loaded_text()
+    assert "[skip-interview]" in loaded_text
+    assert "do not block" in loaded_text
+    assert "Assumptions" in loaded_text
+
+
+def test_orchestrator_hands_off_to_a_fresh_successor_between_milestones() -> None:
+    assert "fresh successor" in _loaded_text()
+
+
+def test_milestone_passes_all_three_gates() -> None:
+    assert "Critic, Challenger, and Auditor all pass" in _loaded_text()
+
+
+def test_success_auditor_runs_before_the_final_report() -> None:
+    assert "Success Auditor passes before" in _loaded_text()
+
+
+def test_workers_get_exclusive_files_and_their_own_scratch_directory() -> None:
+    loaded_text = _loaded_text()
+    assert "exclusive file ownership" in loaded_text
+    assert "own scratch directory" in loaded_text
+
+
+def test_skill_says_when_to_pick_e_swarm_instead() -> None:
+    assert "/e-swarm" in _loaded_text()
