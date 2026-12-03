@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.149.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.148.0...claude-dev-env-v8.149.0) (2026-12-03)
+
+
+### Features
+
+* **hooks:** let a subagent satisfy the pr-lifecycle gate with a Read of the skill file ([#2589](https://github.com/jl-cmd-projects/claude-dev-env/issues/2589)) ([b216de9](https://github.com/jl-cmd-projects/claude-dev-env/commit/b216de94b584c959a359780e8f708f0490952dd3))
+
 ## [8.148.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.147.0...claude-dev-env-v8.148.0) (2026-12-03)
 
 
