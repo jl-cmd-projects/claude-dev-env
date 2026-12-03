@@ -1,7 +1,7 @@
 name: Validate instruction pairs
 
 on:
-  pull_request_target:
+  pull_request:
   push:
     branches:
       - main
@@ -21,9 +21,7 @@ jobs:
   instruction-pairs:
     uses: ./.github/workflows/instruction-pairs-reusable.yml
     with:
-      # Validator script: github.sha (base commit on pull_request_target; pushed
-      # commit on push). Read the tree from the PR's repository and exact commit.
-      validator-ref: ${{ github.sha }}
+      validator-ref: ${{ github.event.pull_request.base.sha || github.sha }}
       checkout-repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       checkout-ref: ${{ github.event.pull_request.head.sha || github.sha }}
       # Release-please detection (any one): branch prefix release-please--,

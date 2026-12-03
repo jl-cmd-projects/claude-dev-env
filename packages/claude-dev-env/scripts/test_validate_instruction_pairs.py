@@ -108,11 +108,11 @@ def test_untracked_import_fails_tracking_check(tmp_path: Path) -> None:
     assert any("Git mode 100644" in each_error for each_error in all_errors)
 
 
-def test_pull_request_target_trigger_is_unconditional() -> None:
+def test_pull_request_trigger_is_unconditional() -> None:
     workflow_text = read_workflow("validate-instruction-pairs.yml")
 
-    assert "  pull_request_target:\n  push:\n" in workflow_text
-    assert "\n  pull_request:\n" not in workflow_text
+    assert "  pull_request:\n  push:\n" in workflow_text
+    assert "\n  pull_request_target:\n" not in workflow_text
 
 
 def test_instruction_pairs_status_context_stays_exact() -> None:
@@ -127,7 +127,7 @@ def test_instruction_pairs_status_context_stays_exact() -> None:
         "    with:\n"
         in workflow_text
     )
-    assert "      validator-ref: ${{ github.sha }}\n" in workflow_text
+    assert "      validator-ref: ${{ github.event.pull_request.base.sha || github.sha }}\n" in workflow_text
     assert (
         "      checkout-ref: ${{ github.event.pull_request.head.sha || github.sha }}\n"
         in workflow_text
@@ -136,7 +136,7 @@ def test_instruction_pairs_status_context_stays_exact() -> None:
     assert "  instruction-pairs:\n    name: instruction-pairs\n" in reusable_workflow_text
 
 
-def test_pull_request_target_reads_the_fork_tree_with_the_base_validator() -> None:
+def test_pull_request_reads_the_fork_tree_with_the_base_validator() -> None:
     caller = read_workflow("validate-instruction-pairs.yml")
     reusable = read_workflow("instruction-pairs-reusable.yml")
     checked_tree, validator = reusable.split(

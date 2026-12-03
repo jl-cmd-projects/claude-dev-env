@@ -66,7 +66,7 @@ test('the npm tarball installs matching native hooks and preserves Python result
     });
     const [archive] = JSON.parse(packed.stdout);
     assert.ok(archive.files.some(file => file.path === `bin/native/${packagedBinaryName}`));
-    checkedRun('tar', ['-xzf', join(scratch, archive.filename), '-C', scratch]);
+    checkedRun('tar', ['-xzf', archive.filename], { cwd: scratch });
     const installer = join(scratch, 'package', 'bin', 'install.mjs');
     const run = (executable, args, options = {}) => checkedRun(executable, args, { cwd: home, env, ...options });
     run(process.execPath, [installer]);
