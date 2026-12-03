@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.149.0...claude-dev-env-v8.150.0) (2026-12-03)
+
+
+### Features
+
+* **hooks:** ask less of a short reply in a turn a background notice started ([#2590](https://github.com/jl-cmd-projects/claude-dev-env/issues/2590)) ([26732a9](https://github.com/jl-cmd-projects/claude-dev-env/commit/26732a9fcb833a97dc94ff4840aa4fcca7f8d3ae))
+
 ## [8.149.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.148.0...claude-dev-env-v8.149.0) (2026-12-03)
 
 
