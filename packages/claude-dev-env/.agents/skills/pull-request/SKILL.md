@@ -90,16 +90,9 @@ Check each behavior claim against the final diff and verification evidence.
 Preserve whether a rule is added, removed, or narrowed, and distinguish tests
 added from tests run. Refresh these claims after a rebase or correction.
 
-Write the body in the section order `reference/body-sections.md` gives: What
-this does, What changed, Risk, How to revert, with Before and after when the
-change is visible. Keep every existing heading as it is. Include only claims
-supported by the final diff.
+Write the body in the section order `reference/body-sections.md` gives: What this does, What changed, Risk, How to revert, with Before and after when the change is visible. Keep every existing heading as it is and include only claims supported by the final diff.
 
-Follow `reference/body-sections.md` for the 390px portrait layout,
-dark-mode contrast, diagrams, and tables. Lead with the reader’s benefit.
-Show visible changes with linked before-and-after images. Keep commands,
-hashes, and raw results in a closed Machine details section or linked artifact.
-
+Follow `reference/body-sections.md` for the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule (ship risky new features behind a kill-switch flag that starts on at merge and turns off right away as Step 1 of `## How to revert`). Agents have creative freedom above the quality floor and never ship sparser descriptions below it. Keep paths, code names, flags, hashes, and raw logs in a closed Machine details fold.
 
 Load a repository's PR-description skill and run the checker command it supplies.
 Apply these steps to automated publishers too. A green code check proves no
@@ -126,7 +119,7 @@ permanent URLs. Rerun the linter after changing the body.
 ### 5. Resolve the process-local author
 
 Run `~/.agents/skills/pull-request/scripts/pull_request.py` (under the agents
-home, not the repository; a worktree holds no `.agents/` copy) with one
+home; a worktree holds no `.agents/` copy) with one
 structured action and the selected author. The command runs the linter again, resolves
 the author value, and passes it only to the child `gh` process. It never
 changes the parent environment or calls `gh auth switch`.

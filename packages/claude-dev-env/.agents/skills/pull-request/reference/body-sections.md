@@ -20,6 +20,20 @@ Noise is anything written for a machine and not a person: file paths, folder pat
 
 Keep every one of those out of every human section, table, and diagram. Put supporting commands, commit hashes, threshold math, and raw case readings inside `<details><summary>Machine details</summary>` at the bottom of the proof section, structured with the same 2-column phone-first dark-mode cards and copy-ready fenced code blocks so even `Machine details` reads cleanly on a phone. Keep an agent feature's eval command under the `## Eval` heading (inside `<details><summary>Eval command</summary>`).
 
+## Quality floor
+
+The five rules below are a strict minimum. Agents have creative freedom above this bar (extra diagrams, hero KPI grids, or transparent bar charts when they clarify the change) and never ship sparser descriptions below it:
+
+1. **Reader-first opening.** `## What this does` opens with 2 to 3 short plain-language bullets (6 to 12 words each, max 15) followed by a vertical `flowchart TD` with an invisible top spacer.
+2. **Phone-first visual cards.** Every detail section uses flush 2-column `<table width="100%">` cards with pixel width hints summing to `1000` (`500 + 500`, `340 + 660`, `400 + 600`, `320 + 680`, `300 + 700`), `<kbd>` status or spec pills, zero `<blockquote>` callouts, and zero `<sub>` captions.
+3. **Proof and explicit scope.** Measurable outcomes appear in a 2-column scorecard (with a portrait transparent `xychart-beta` when numbers compare cleanly), and out-of-scope conditions live in a bordered `## Not covered` notice box.
+4. **Risk and revert runbook.** `## Risk` carries a tier banner and three concrete rows (`Impact now`, `What could go wrong`, `How you spot it`). `## How to revert` gives exact step order, surviving state cleanup, and the kill-switch rule below.
+5. **Zero machine noise outside Machine details.** Every file path, code name, flag, commit hash, and raw log lives inside `<details><summary>Machine details</summary>` (or `<details><summary>Eval command</summary>` under `## Eval`).
+
+## Default-on kill-switch rule
+
+Every new feature that could break existing behavior ships behind a kill-switch flag that starts **on** at merge and turns **off** right away if anything breaks. Under `## How to revert`, list turning the kill-switch off as `STEP 1` for instant mitigation, followed by reverting the pull request as `STEP 2`. Name the flag only inside `Machine details`, and describe the switch in plain words in the human runbook.
+
 ## Sections
 
 The order follows the Claude Code team's [code review article](https://claude.dev/blog/solving-code-review-at-anthropic/), whose template "asks how the change was tested and how to undo it". Keep every existing heading as it is.
@@ -33,7 +47,7 @@ The order follows the Claude Code team's [code review article](https://claude.de
 | `## Not covered` | Optional. A bordered single-cell `<table width="100%">` box (`<kbd><b>NOT COVERED</b></kbd>`) naming out-of-scope conditions or follow-up steps left outside this PR, in full foreground text. |
 | `## Eval` | Only for a `feat` title that changes a file agents read or load. A 2x2 verdict grid (`500 + 500`) with `<kbd>` status pills, integrated full-width `Cases` and `Grader` rows, and the verbatim command in backticks inside a closed `<details><summary>Eval command</summary>` fenced code block under this heading. |
 | `## Risk` | A flush 2-column card (`320 + 680`) headed by a `colspan="2"` `<kbd><b>LOW RISK</b></kbd>` (or matching tier) banner with rows for `Impact now`, `What could go wrong`, and `How you spot it`. |
-| `## How to revert` | For a multi-step rollback, add a compact vertical `flowchart TD` rollback strip (`width <= 260px`, top spacer clearing toolbar). Follow with a flush 2-column runbook table (`300 + 700`) headed by `<kbd><b>CLEAN REVERT</b></kbd>` or `<kbd><b>CLEANUP NEEDED</b></kbd>` showing exact step order, what data or state survives a plain revert, and how to clean it up. |
+| `## How to revert` | For a multi-step rollback, add a compact vertical `flowchart TD` rollback strip (`width <= 260px`, top spacer clearing toolbar). Follow with a flush 2-column runbook table (`300 + 700`) headed by `<kbd><b>CLEAN REVERT</b></kbd>` or `<kbd><b>CLEANUP NEEDED</b></kbd>` showing exact step order (with turning off the default-on kill-switch as Step 1 for any new feature that could break existing behavior), what data or state survives a plain revert, and how to clean it up. |
 
 An optional `## Why now` section goes after What this does (one short line or link). An optional `## Before and after` section goes next, and any change a person can see needs it: a generated icon or theme asset, a screen, a window, a chart, or a report layout. It holds a table with the old result in the left column and the new result in the right, one row per case, built from the same input on both sides. Upload each image with `python3 ~/.claude/scripts/gh_artifact_upload.py <file> <owner/repo>`, so it opens on GitHub from any machine, and give it plain alt text. Leave the section out when nothing visible changes.
 
@@ -127,5 +141,16 @@ flowchart TD
 </tbody>
 </table>
 ````
+
+## Pre-publish self-check
+
+Run this check on the final body before publishing:
+
+- Renders cleanly at `390px` in Dark Mode and Light Mode with zero horizontal table scroll, zero `<blockquote>` callouts, and zero `<sub>` captions.
+- Every table has at most 2 columns with pixel widths summing to `1000`.
+- Every Mermaid `flowchart TD` has an invisible top spacer (`SP(( )) ~~~ FirstNode`), saturated fills, and `#ffffff` text; every `xychart-beta` is `360 x 260` with `"backgroundColor": "transparent"` and no `"theme"` override.
+- Zero file paths, code names, flags, commit hashes, or raw logs appear outside `Machine details` (or `Eval command`).
+- Any new feature that could break existing behavior ships behind a default-on kill-switch flag documented as Step 1 under `## How to revert`.
+- All prose is free of banned words, em dashes, and contrast framing.
 
 `pull_request.py template` writes the four core headings (`What this does`, `What changed`, `Risk`, `How to revert`) in order into a new body, and appends each missing heading to the end of a body that already has some. `durable_post_lint.py` reports a create body missing What this does, Risk, or How to revert.
