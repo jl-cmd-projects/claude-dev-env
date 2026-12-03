@@ -38,7 +38,8 @@ Preconditions:
 
 - A merged pull request reads `HOLD ... merge state as unknown`. GitHub reports `unknown` after a merge, and the check reads five times, three seconds apart, before it gives that verdict.
 - Only the account that opened the pull request counts as the driver. A reply from a second login leaves the thread open until `--driver-login <login>` names that login.
-- A thread whose first comment carries a red circle stays open after resolution. It closes on a driver reply or on a push that makes the thread outdated.
+- A thread whose first comment carries a red circle stays open after resolution. It closes on a driver reply, on a push that makes the thread outdated, or on resolution after a person's reply that opens with an outcome such as `Fixed in <sha>:`.
+- A review bot's top-level comment stops counting once the same bot opens threads on a later commit and every thread on the comment's own reviewed commit is closed. The comment's reviewed commit is the commit of that bot's first thread after it.
 - A `Claude Approvals` check run that concludes `failure` or `action_required` on the head adds one `OPEN` finding. A repository without that check skips this finding.
 - Both scripts read review threads from the Claude Code session route first and fall back to GraphQL. A proxy that refuses both routes makes the command exit `2`.
 - `--refresh` writes `docs/merge-policy-ruleset.json`. Run it only when the ruleset change is intended, and commit the new snapshot with the policy change.

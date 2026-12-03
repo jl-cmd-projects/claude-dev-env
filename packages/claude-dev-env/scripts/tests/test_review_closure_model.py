@@ -3,8 +3,10 @@ from __future__ import annotations
 import copy
 import json
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -700,3 +702,200 @@ def should_keep_a_blocking_approval_open_beside_clean_notices() -> None:
 
     assert len(findings) == 1
     assert findings[0].subject == "Claude Approvals"
+
+
+INCIDENTS = {
+    each["number"]: each
+    for each in json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "test_files/review_closure/closure_incidents.json"
+        ).read_text(encoding="utf-8")
+    )
+}
+RED_HEADING = "\U0001f534 **Important** P1 **Lost row**"
+INCIDENT_DRIVERS = frozenset({"driver-app"})
+
+
+def _findings(incident: dict) -> tuple[model.OpenFinding, ...]:
+    return model.all_open_findings(
+        tuple(model.parse_thread(each) for each in incident["threads"]),
+        tuple(model.parse_top_level_comment(each) for each in incident["comments"]),
+        frozenset(incident["driver_logins"]),
+        None,
+    )
+
+
+def _graphql_thread(
+    *all_comments: tuple[str, str, str],
+    is_resolved: bool = False,
+    commit: str = "a" * 40,
+    created_at: str = "2026-12-03T10:00:00Z",
+) -> model.ReviewThread:
+    return model.parse_thread(
+        {
+            "path": "src/module.py",
+            "isResolved": is_resolved,
+            "isOutdated": False,
+            "comments": {
+                "nodes": [
+                    {
+                        "body": body,
+                        "createdAt": created_at,
+                        "author": {"login": login, "__typename": author_type},
+                        "originalCommit": {"oid": commit},
+                    }
+                    for login, author_type, body in all_comments
+                ]
+            },
+        }
+    )
+
+
+def should_close_red_circle_threads_a_person_answered_in_8755() -> None:
+    assert _findings(INCIDENTS[8755]) == ()
+
+
+def should_retire_stale_review_comments_in_8743_and_keep_the_person_comment() -> None:
+    incident = INCIDENTS[8743]
+    person_comment = next(
+        each for each in incident["comments"] if each["user"]["type"] == "User"
+    )
+
+    assert _findings(incident) == (
+        model.OpenFinding(
+            subject=person_comment["html_url"],
+            reason=TOP_LEVEL_OPEN_REASON_TEMPLATE.format(author="maintainer"),
+        ),
+    )
+
+
+def should_close_a_resolved_red_circle_a_person_answered_with_an_outcome() -> None:
+    answered = _graphql_thread(
+        ("review-bot", "Bot", RED_HEADING),
+        ("maintainer", "User", "Wrong: the row is kept upstream."),
+        is_resolved=True,
+    )
+
+    assert model.thread_finding(answered, INCIDENT_DRIVERS) is None
+
+
+@pytest.mark.parametrize(
+    "replier,reply,is_resolved",
+    [
+        (("maintainer", "User"), "Looking at this now.", True),
+        (("maintainer", "User"), "Fixed in abc1234: guarded.", False),
+        (("other-bot", "Bot"), "Fixed in abc1234: guarded.", True),
+    ],
+)
+def should_keep_a_red_circle_open_without_a_resolved_person_outcome(
+    replier: tuple[str, str], reply: str, is_resolved: bool
+) -> None:
+    answered = _graphql_thread(
+        ("review-bot", "Bot", RED_HEADING),
+        (*replier, reply),
+        is_resolved=is_resolved,
+    )
+
+    assert model.thread_finding(answered, INCIDENT_DRIVERS) == model.OpenFinding(
+        subject="src/module.py", reason=RED_CIRCLE_OPEN_REASON
+    )
+
+
+@dataclass(frozen=True)
+class CallerComment:
+    author_login: str
+    body: str
+
+
+def should_not_credit_a_caller_shaped_reply_of_unknown_author() -> None:
+    caller_thread = model.ReviewThread(
+        subject="src/module.py",
+        is_resolved=True,
+        is_outdated=False,
+        all_comments=cast(
+            tuple[model.ReviewComment, ...],
+            (
+                CallerComment("review-bot", RED_HEADING),
+                CallerComment("maintainer", "Fixed in abc1234: guarded."),
+            ),
+        ),
+    )
+
+    assert model.thread_finding(caller_thread, INCIDENT_DRIVERS) is not None
+
+
+def _review_comment(created_at: str) -> model.TopLevelComment:
+    return model.TopLevelComment(
+        identifier=1,
+        author_login="review-bot[bot]",
+        is_bot=True,
+        is_notice=False,
+        created_at=datetime.fromisoformat(created_at),
+        updated_at=datetime.fromisoformat(created_at),
+        url="https://github.com/owner/repo/pull/1#issuecomment-1",
+    )
+
+
+def _review_thread(
+    commit: str, created_at: str, is_answered: bool
+) -> model.ReviewThread:
+    reply = (
+        (("driver-app", "Bot", "Fixed in abc1234: guarded."),) if is_answered else ()
+    )
+    return _graphql_thread(
+        ("review-bot", "Bot", RED_HEADING),
+        *reply,
+        is_resolved=is_answered,
+        commit=commit,
+        created_at=created_at,
+    )
+
+
+@pytest.mark.parametrize(
+    "all_threads,expected_count",
+    [
+        ((("a", True), ("b", True)), 0),
+        ((("a", False), ("b", True)), 1),
+        ((("a", True),), 1),
+        ((), 1),
+    ],
+    ids=["later-review", "own-thread-open", "no-later-review", "no-threads"],
+)
+def should_count_a_review_comment_only_until_a_later_review_retires_it(
+    all_threads: tuple[tuple[str, bool], ...], expected_count: int
+) -> None:
+    all_times = ("2026-12-03T10:00:09Z", "2026-12-03T11:00:00Z")
+    threads = tuple(
+        _review_thread(letter * 40, all_times[index], is_answered)
+        for index, (letter, is_answered) in enumerate(all_threads)
+    )
+
+    findings = model.top_level_findings(
+        (_review_comment("2026-12-03T10:00:00Z"),), INCIDENT_DRIVERS, threads
+    )
+
+    assert len(findings) == expected_count
+
+
+def should_read_rest_comment_details() -> None:
+    parsed = model.parse_thread(
+        {
+            "path": "src/module.py",
+            "comments": [
+                {
+                    "body": RED_HEADING,
+                    "user": {"login": "review-bot[bot]", "type": "Bot"},
+                    "created_at": "2026-12-03T10:00:00Z",
+                    "original_commit_id": "c" * 40,
+                }
+            ],
+        }
+    )
+    opening = parsed.all_comments[0]
+
+    assert (opening.author_type, opening.original_commit, opening.created_at) == (
+        "Bot",
+        "c" * 40,
+        datetime.fromisoformat("2026-12-03T10:00:00Z"),
+    )

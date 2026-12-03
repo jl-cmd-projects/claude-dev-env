@@ -252,10 +252,10 @@ It prints `CLOSED` and exits 0 when every finding on the head is answered. It pr
 | A review comment on code | A push that replaced the code it points at |
 | A review comment on code | A reply from the account driving the pull request |
 | A review comment on code | Resolution, where the comment carries no red circle |
-| A red-circle finding | A reply from the driving account, or a push that replaced the code |
+| A red-circle finding | A reply from the driving account, a push that replaced the code, or resolution after a person's reply that opens with `Fixed in <sha>:`, `Wrong:`, `Intentional:` or `Does not matter:` |
 | A thread the driving account opened | Itself |
 | A blocking `Claude Approvals` row | A push, which moves the head the check reports on |
-| A top-level comment on the pull request | A later top-level comment from the driving account |
+| A top-level comment on the pull request | A later top-level comment from the driving account. A review bot's comment also closes once the same bot reviews another commit and every thread on the comment's own reviewed commit is closed |
 | A bot notice: a review-skipped note, a pointer to an updated summary, a Graphite verdict mirror, a Qodo change summary, a Qodo in-progress placeholder, or a Qodo review that found no issues | Itself |
 
 A review bot rewrites its summary comment on each pass. Its edit leaves an answered summary closed, because each new finding it has arrives as a review thread or a new comment. An edit from a person reopens the comment.
