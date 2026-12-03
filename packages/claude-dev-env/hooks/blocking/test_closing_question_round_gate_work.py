@@ -1020,6 +1020,64 @@ def test_should_not_read_a_footer_from_before_a_notification_as_a_blank_stop_rep
     ).startswith(FOOTER_CHANGED_REASON_LEAD)
 
 
+MONITOR_STREAM_ENDED_SUMMARY = 'Monitor "ledger watch" stream ended'
+
+
+@pytest.mark.parametrize("closing_reply", ["", "Nothing new on the ledger."])
+def test_should_owe_no_footer_when_a_monitor_stream_ends_and_the_reply_is_a_short_status_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, closing_reply: str
+) -> None:
+    write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
+    all_first_footer = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
+    all_after_notice = [*all_first_footer, notice_record(MONITOR_STREAM_ENDED_SUMMARY)]
+    all_records = [*all_after_notice, *([reply_record(closing_reply)] if closing_reply else [])]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_first_footer, footer_stop_fields([{"id": "ledger"}])) is None
+    reply_fields = {"last_assistant_message": closing_reply, "background_tasks": []}
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records, reply_fields) is None
+
+
+def monitor_re_arm_records() -> list[dict[str, object]]:
+    return [
+        tool_call_record("Monitor", {"description": "ledger watch"}, tool_use_id="id-monitor"),
+        tool_result_record("Monitor", "Monitor started.", tool_use_id="id-monitor"),
+    ]
+
+
+def test_should_owe_no_footer_when_a_monitor_event_turn_re_arms_the_monitor_and_sends_a_status_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
+    all_first_footer = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
+    all_records = [
+        *all_first_footer,
+        notice_record('Monitor event: "ledger watch"'),
+        *monitor_re_arm_records(),
+        reply_record("No new ledger rows."),
+    ]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_first_footer, footer_stop_fields([{"id": "monitor-1"}])) is None
+    reply_fields = {"last_assistant_message": "No new ledger rows.", "background_tasks": [{"id": "monitor-2"}]}
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records, reply_fields) is None
+
+
+def test_should_owe_the_footer_when_a_hand_back_ends_a_job_and_the_reply_reads_its_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
+    all_first_footer = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
+    all_records = [
+        *all_first_footer,
+        notice_record('Agent "ledger reader" completed'),
+        tool_call_record("Read", {"file_path": "ledger.out"}, tool_use_id="id-read"),
+        tool_result_record("Read", "Ledger read.", tool_use_id="id-read"),
+        reply_record("The ledger reader finished."),
+    ]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_first_footer, footer_stop_fields([{"id": "ledger"}])) is None
+    reply_fields = {"last_assistant_message": "The ledger reader finished.", "background_tasks": []}
+    assert str(held_reason(monkeypatch, capsys, tmp_path, all_records, reply_fields)).startswith(
+        FOOTER_MISSING_REASON_LEAD
+    )
+
+
 def test_should_check_the_footer_of_a_reply_a_thinking_only_record_follows(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

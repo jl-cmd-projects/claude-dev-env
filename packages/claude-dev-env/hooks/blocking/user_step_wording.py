@@ -18,7 +18,9 @@ sent through this module::
 
 The rule behind every shape below: a wrong hold costs the agent one step, and
 a wrong skip hides a step from the user. So an unclear line is held, and a
-match is skipped only in the shapes this text names.
+match is skipped only in the shapes this text names. The open tasks gate does
+not call this reader for a quiet wake turn, as
+``open_tasks_stop_gate.is_quiet_wake_turn`` reads one.
 
 A match is skipped when its clause negates it. The clause is the text before
 the match on the same line, back to a sentence mark, a comma, a semicolon, a

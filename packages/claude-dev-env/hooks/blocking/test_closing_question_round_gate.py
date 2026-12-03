@@ -464,7 +464,24 @@ def test_should_read_assistant_text_blocks_only(
     assert held_reason(monkeypatch, capsys, tmp_path, all_records) is None
 
 
-def test_should_hold_for_a_deferral_from_an_earlier_turn_after_a_notification_turn(
+LONG_NOTIFICATION_REPLY = " ".join(["The test run finished, and all tests pass."] * 4)
+
+
+def test_should_hold_for_a_deferral_from_an_earlier_turn_after_a_notification_turn_with_a_long_reply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        reply_record(DEFERRAL_LINE),
+        machine_prompt_record("task_notification", "<task-notification>done</task-notification>"),
+        reply_record(LONG_NOTIFICATION_REPLY),
+    ]
+    reason = held_reason(monkeypatch, capsys, tmp_path, all_records)
+    assert reason is not None
+    assert f'"{DEFERRAL_LINE}"' in reason
+
+
+def test_should_allow_a_short_notification_reply_after_a_deferral_from_an_earlier_turn(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     all_records = [
@@ -473,9 +490,7 @@ def test_should_hold_for_a_deferral_from_an_earlier_turn_after_a_notification_tu
         machine_prompt_record("task_notification", "<task-notification>done</task-notification>"),
         reply_record("The test run finished, and all tests pass."),
     ]
-    reason = held_reason(monkeypatch, capsys, tmp_path, all_records)
-    assert reason is not None
-    assert f'"{DEFERRAL_LINE}"' in reason
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records) is None
 
 
 @pytest.mark.parametrize(

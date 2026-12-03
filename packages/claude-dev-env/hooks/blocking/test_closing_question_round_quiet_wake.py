@@ -4,9 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from closing_question_round_quiet_wake import quiet_wake_reason
+from closing_question_round_quiet_wake import (
+    changes_task_state,
+    is_monitor_wake,
+    is_quiet_wake_reply,
+    quiet_wake_reason,
+)
 from closing_question_round_transcript import records_with_wake_counts
 from hooks_constants.closing_question_round_gate_constants import (
+    CLOSING_ROUND_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
     QUIET_WAKE_REASON_LEAD,
     QUIET_WAKE_WORD_LIMIT,
@@ -294,3 +300,149 @@ def test_should_hold_a_long_hand_back_reply_after_a_failed_task_close_or_refused
     ]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
     assert reason.startswith(QUIET_WAKE_REASON_LEAD)
+
+
+MONITOR_RE_ARM_RECORDS = [
+    tool_call_record("Monitor", {"description": "CI watch"}, tool_use_id="id-monitor"),
+    tool_result_record("Monitor", "Monitor started.", tool_use_id="id-monitor"),
+]
+
+
+def started_worker_records() -> list[dict[str, object]]:
+    return [typed_prompt_record(), *agent_records(), reply_record(f"I started the worker.\n\n{FOOTER}")]
+
+
+def test_should_allow_a_short_status_line_that_names_a_wait_on_the_user_in_a_hand_back_turn(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        reply_record("Pull request 8801 needs your review."),
+    ]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records) is None
+
+
+def test_should_hold_a_short_question_to_the_user_in_a_hand_back_turn(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        reply_record("Should I merge pull request 8801?"),
+    ]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+    assert reason.startswith(CLOSING_ROUND_REASON_LEAD)
+    assert '"Should I merge pull request 8801?"' in reason
+
+
+def test_should_hold_a_short_reply_with_no_footer_when_the_hand_back_turn_changed_a_task(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_tasks(
+        tmp_path,
+        [
+            {"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"},
+            {"id": "29", "subject": "Run the nightly export rerun", "status": "in_progress"},
+        ],
+    )
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        tool_call_record("TaskUpdate", {"taskId": "29", "status": "in_progress"}, tool_use_id="id-update-29"),
+        tool_result_record("TaskUpdate", "Updated task #29.", tool_use_id="id-update-29"),
+        reply_record("I started the export rerun."),
+    ]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+    assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+
+
+def test_should_hold_a_short_reply_after_work_in_a_typed_turn(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [typed_prompt_record(), *MONITOR_RE_ARM_RECORDS, reply_record("No new runs yet.")]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+    assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+
+
+@pytest.mark.parametrize(
+    ("closing_reply", "all_wake_counts", "is_expected_quiet"),
+    [
+        ("No new runs yet.", [1, 1], True),
+        ("", [1], True),
+        (f"{SHORT_NOTE}\n\n{FOOTER}", [1, 1], False),
+        ("No new runs yet.", [0, 0], False),
+        (LONG_FINDINGS, [1, 1], False),
+    ],
+)
+def test_is_quiet_wake_reply_should_name_a_short_footerless_reply_in_a_wake_turn(
+    closing_reply: str, all_wake_counts: list[int], is_expected_quiet: bool
+) -> None:
+    assert is_quiet_wake_reply(closing_reply, all_wake_counts) is is_expected_quiet
+
+
+@pytest.mark.parametrize(
+    ("turn_record", "result_record", "is_expected_change"),
+    [
+        (task_update_record("in_progress"), task_update_result_record("in_progress"), True),
+        (
+            tool_call_record("TaskCreate", {"subject": "Rerun"}, tool_use_id="id-create"),
+            tool_result_record("TaskCreate", "Task #30 created.", tool_use_id="id-create"),
+            True,
+        ),
+        (
+            tool_call_record("TaskUpdate", {"taskId": "28", "description": "New notes."}, tool_use_id="id-notes"),
+            tool_result_record("TaskUpdate", "Updated task #28.", tool_use_id="id-notes"),
+            False,
+        ),
+        (task_update_record("completed"), task_update_result_record("completed", is_error=True), False),
+    ],
+)
+def test_changes_task_state_should_count_a_status_change_or_new_task_that_succeeded(
+    turn_record: dict[str, object], result_record: dict[str, object], is_expected_change: bool
+) -> None:
+    all_records = [turn_record, reply_record(SHORT_NOTE)]
+    all_succeeded_ids = succeeded_ids_of([turn_record, result_record, reply_record(SHORT_NOTE)])
+    assert changes_task_state(all_records, [1, 1, 1], all_succeeded_ids) is is_expected_change
+
+
+def test_changes_task_state_should_read_only_the_turn_after_the_last_wake() -> None:
+    all_records = [task_update_record("in_progress"), reply_record(SHORT_NOTE)]
+    all_succeeded_ids = succeeded_ids_of(
+        [all_records[0], task_update_result_record("in_progress"), all_records[1]]
+    )
+    assert changes_task_state(all_records, [1, 2, 2], all_succeeded_ids) is False
+
+
+@pytest.mark.parametrize(
+    ("prompt_text", "is_expected_monitor"),
+    [
+        ('<task-notification>\n<summary>Monitor event: "CI watch"</summary>\n</task-notification>', True),
+        ('<task-notification>\n<summary>Monitor "CI watch" stream ended</summary>\n</task-notification>', True),
+        ('<task-notification>\n<summary>Agent "reader" completed</summary>\n</task-notification>', False),
+        ('<agent-message from="a1"><summary>Monitor event: "CI watch"</summary></agent-message>', False),
+        (
+            '<task-notification>A</task-notification>\n<task-notification><summary>Monitor event: "x"</summary>'
+            "</task-notification>",
+            False,
+        ),
+    ],
+)
+def test_is_monitor_wake_should_name_a_monitor_notice(prompt_text: str, is_expected_monitor: bool) -> None:
+    assert is_monitor_wake(prompt_text) is is_expected_monitor
+
+
+def test_should_hold_a_question_written_earlier_in_a_hand_back_turn_that_ends_with_a_short_reply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        reply_record("Should I force-push the rebased branch?"),
+        tool_call_record("Bash", {"command": "git status"}, tool_use_id="id-status"),
+        tool_result_record("Bash", "clean", tool_use_id="id-status"),
+        reply_record("Done."),
+    ]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
+    assert reason.startswith(CLOSING_ROUND_REASON_LEAD)
+    assert '"Should I force-push the rebased branch?"' in reason
