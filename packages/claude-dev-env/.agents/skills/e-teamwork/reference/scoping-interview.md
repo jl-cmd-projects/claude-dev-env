@@ -14,8 +14,10 @@ and skip each topic the request already settles.
   requirement: a test suite, a benchmark or metric script, or a separate agent
   that grades against a written rubric.
 - **Acceptance criteria:** Testable criteria that say when the project is done.
-- **Working directory:** Where the team works. In a git repository, use a new
-  worktree on a new branch. Otherwise use `~/teamwork_projects/<project-name>`.
+- **Working directory:** Where the team works. In a git repository, the
+  Sentinel creates a new worktree on a new branch before Phase 2 and lists
+  `.teamwork/` in `.git/info/exclude` so no team file is committed. Otherwise
+  use `~/teamwork_projects/<project-name>`.
 - **Off-limits shortcuts:** Which of the four shortcuts below the user rules
   out. The answer sets the integrity mode.
 
@@ -44,8 +46,9 @@ using libraries or frameworks beyond the language standard library.
 | `demo` | A presentation someone can reproduce | The above, plus copied core logic, core work handed to an external tool, and expected behavior worked out from test source. |
 | `benchmark` | A strict evaluation | The above, plus anything beyond the language standard library. The work is built from scratch. |
 
-When the user rules out all four shortcuts, use `benchmark`. When the user
-rules out any of the first three, use `demo`.
+When the user rules out the library shortcut, use `benchmark`, since only
+`benchmark` rejects it. Otherwise, when the user rules out any of the first
+three, use `demo`. When the user rules out none, use `development`.
 
 ## `request.md`
 
@@ -66,4 +69,5 @@ Write it in `<working directory>/.teamwork/request.md`:
 ## Changes
 ```
 
-Show it to the user and get one approval before Phase 2.
+Show it to the user and get one approval before Phase 2, except on the
+`[skip-interview]` and do-not-block paths in `SKILL.md` step 4.

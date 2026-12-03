@@ -120,3 +120,29 @@ def test_workers_get_exclusive_files_and_their_own_scratch_directory() -> None:
 
 def test_skill_says_when_to_pick_e_swarm_instead() -> None:
     assert "/e-swarm" in _loaded_text()
+
+
+def test_approval_step_names_the_paths_that_skip_it() -> None:
+    assert "except on the\n`[skip-interview]` and do-not-block paths" in _loaded_text()
+
+
+def test_ruling_out_only_libraries_selects_benchmark() -> None:
+    assert "rules out the library shortcut, use `benchmark`" in _loaded_text()
+
+
+def test_failed_success_audit_starts_a_repair_milestone() -> None:
+    assert "repair milestone" in _loaded_text()
+
+
+def test_every_brief_carries_the_integrity_mode() -> None:
+    assert "the integrity mode and what that mode rejects" in _loaded_text()
+
+
+def test_sentinel_learns_each_successor_orchestrator() -> None:
+    loaded_text = _loaded_text()
+    assert "Send the Sentinel the successor's name" in loaded_text
+    assert "ask the Sentinel to spawn the successor" in loaded_text
+
+
+def test_large_team_rounds_are_defined() -> None:
+    assert "at least four\nWorkers on separate attempts" in _loaded_text()

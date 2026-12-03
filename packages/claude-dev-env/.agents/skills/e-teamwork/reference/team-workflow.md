@@ -27,15 +27,16 @@ subagent and workspace tools. No host-specific team runtime is needed.
   criterion in `request.md`.
 
 Brief every subagent from scratch: the goal, quoted decisions, its owned files,
-its constraints, and the check that ends its work. Leave the author's
+its constraints, the integrity mode and what that mode rejects, and the check
+that ends its work. Leave the author's
 conclusion out of every gate brief.
 
 ## Files
 
 Keep these in `<working directory>/.teamwork/`:
 
-- `request.md`: the approved brief from the Sentinel. Read only. New user
-  instructions arrive under Changes.
+- `request.md`: the approved brief from the Sentinel. Read only for the team.
+  The Sentinel adds new user instructions under Changes.
 - `plan.md`: the milestones, the tracks in each, file owners, and which
   milestone depends on which.
 - `progress.md`: the status of each milestone and track, each gate result with
@@ -54,15 +55,19 @@ for helper scripts, notes, and logs. Nothing of that goes in the project root.
    then run the failed gate again with a fresh agent.
 4. Record the result in `progress.md`.
 5. Hand off to a fresh successor Orchestrator before the next milestone: spawn
-   a new Orchestrator subagent with the paths of the three files, and stop.
-   The successor reads the files and goes on. This keeps each Orchestrator's
-   context small.
+   a new Orchestrator subagent with the paths of the three files and this
+   file. Send the Sentinel the successor's name, then stop. When you cannot
+   spawn a subagent, ask the Sentinel to spawn the successor. The successor
+   reads the files and goes on. This keeps each Orchestrator's context small.
 
 For the Document Review path, Explorers read the document from different
 angles, Workers write the critique and the synthesis, and the Critic checks
-each claim against the source. For the Math / Proof paths, Workers attempt the
+each claim against the source. For the Math / Proof path, Workers attempt the
 proof or the search, the Challenger looks for counterexamples, and the Auditor
-checks each step.
+checks each step. For the Large Team path, each round runs at least four
+Workers on separate attempts at the same goal. The Critic and the Challenger
+score every attempt, the best ideas of the surviving attempts go into the next
+round's briefs, and the run stops when one attempt passes all three gates.
 
 ## Talking to the Sentinel
 

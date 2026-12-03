@@ -55,11 +55,18 @@ While it runs:
   answer status questions from that file.
 - **Questions:** Pass an Orchestrator question to the user only when the answer
   changes scope. Pass the answer back to the active Orchestrator.
+- **Active Orchestrator:** Each Orchestrator sends you its successor's name
+  before it stops. Talk to the newest one. When an Orchestrator cannot spawn
+  its successor, it asks you, and you spawn it with the same inputs.
 - **Steering:** Write a new user instruction into `request.md` under Changes,
-  then tell the active Orchestrator to read it again.
+  then tell the active Orchestrator to read it again. Only the Sentinel writes
+  to `request.md`, and only under Changes.
 - **Finish:** When the Orchestrator reports the last milestone done, spawn the
   Success Auditor. The Success Auditor passes before you tell the user the
-  work is done. Name each item that failed its check.
+  work is done. When it fails, write each failed item under Changes, spawn a
+  fresh Orchestrator for one repair milestone, and run the Success Auditor
+  again. After three failed rounds, report to the user each item that still
+  fails, with its evidence.
 
 ## Reference
 
