@@ -91,7 +91,23 @@ Preserve whether a rule is added, removed, or narrowed, and distinguish tests
 added from tests run. Refresh these claims after a rebase or correction.
 
 Write the body in the section order `reference/body-sections.md` gives: What
-this does, What changed, Risk, How to revert. Include only claims supported by the final diff.
+this does, What changed, Risk, How to revert, with Before and after when the
+change is visible. Keep every existing heading as it is. Include only claims
+supported by the final diff.
+
+Write every human section and diagram so clearly and visually that a
+five-year-old can glance at the PR on a **portrait phone (`390px` wide) in
+GitHub Dark Mode** and know what it is for, why we need it, and why we cannot
+live without it. Follow `reference/body-sections.md`: use 2-column flush tables
+(and 2x2 KPI grids) with zero horizontal overflow, zero gray `<blockquote>`
+callouts, zero microscopic `<sub>` captions, vertical dual-mode Mermaid
+diagrams (`width <= 340px`, pure `#ffffff` text on rich fills, invisible top
+spacer clearing GitHub's top-right toolbar), and portrait transparent
+`xychart-beta` charts (`360 x 260`). Cut all machine noise from human sections
+and diagrams. Put commands, hashes, threshold math, and raw case readings
+inside a closed `<details><summary>Machine details</summary>` fold formatted
+with the same 2-column phone-first tables and fenced code blocks. Show any
+visible change with before and after images uploaded so they open on GitHub.
 
 Keep substantive review and test evidence. Put extensive logs, raw diffs, token
 counts, and agent transcripts in an existing linked artifact or a closed
