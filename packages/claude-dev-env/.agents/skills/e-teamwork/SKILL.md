@@ -58,3 +58,10 @@ Success Auditor passes.
 - [Scoping interview](reference/scoping-interview.md)
 - [Team workflow](reference/team-workflow.md)
 - [Sentinel duties](reference/sentinel-duties.md)
+
+## Execution efficiency
+
+Apply the `Bounded` 2-agent fast track, shared `.teamwork/receipts/<short-sha>.md`
+verification receipts, event-driven wakeups, 40-line handoff reports, 2-second
+offline preflight, `.teamwork/ENV_QUIRKS.md`, and single branch owner gate in
+[the team workflow](reference/team-workflow.md).

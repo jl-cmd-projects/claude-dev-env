@@ -22,13 +22,17 @@ subagent and workspace tools. No host-specific team runtime is needed.
 - **Auditor:** A fresh checker that applies the integrity mode from
   `request.md` and compares each claimed test result with the command output.
   It rejects tests that were mocked out, skipped, or never run.
+- **Verifier-Challenger:** A fresh combined gate agent for the `Bounded` fast
+  track that verifies correctness, runs adversarial delta tests, and validates
+  the commit-SHA verification receipt.
 - **Success Auditor:** A fresh checker the Sentinel spawns after the last
   milestone. It runs the whole result end to end against every acceptance
   criterion in `request.md`.
 
 Brief every subagent from scratch: the goal, quoted decisions, its owned files,
 its constraints, the integrity mode and what that mode rejects, and the check
-that ends its work. Leave the author's conclusion out of every gate brief.
+that ends its work. Attach `.teamwork/ENV_QUIRKS.md` to every specialist brief,
+and leave the author's conclusion out of every gate brief.
 
 ## Files
 
@@ -41,16 +45,48 @@ Keep these in `<working directory>/.teamwork/`:
 - `progress.md`: the status of each milestone and track, each gate result with
   the command that produced it, open blockers, each message sent to the
   Sentinel, and the Assumptions the team made.
+- `ENV_QUIRKS.md`: shared repository and OS traps maintained once for the team
+  (incorporating any repo-level quirks doc when present) and attached to every
+  specialist brief.
+- `receipts/<short-sha>.md`: shared verification receipt per commit SHA storing
+  full test, lint, and policy suite results (commands run, exit codes, and log
+  paths).
 
 Give each subagent its own scratch directory under `.teamwork/scratch/<agent>/`
 for helper scripts, notes, and logs. Nothing of that goes in the project root.
 
+## Task-matched team sizing
+
+- **Bounded fast track:** When the request specifies exact file paths and base
+  commits, run a 2-agent fast track: 1 Worker and 1 combined
+  Verifier-Challenger. Reserve Explorers, separate Critic and Auditor gates,
+  and a separate Success Auditor for open-ended or multi-milestone builds.
+- **Single branch owner:** Assign one active engineering worktree and branch
+  owner per PR. Run fast lint (`ruff`) and typecheck (`mypy`) inside that
+  worktree before snapshotting or pushing, and publish PR updates from that
+  single source of truth.
+
+## Verification receipts and offline preflight
+
+- **Shared verification receipt:** Store full test, lint, and policy suite
+  results once per commit SHA under `.teamwork/receipts/<short-sha>.md`
+  (commands run, exit codes, log paths). Critic, Challenger, Auditor, Success
+  Auditor, and Verifier-Challenger read the matching SHA receipt and run
+  targeted delta checks only. Re-run full suites only when `HEAD` changed or a
+  matching receipt for that commit SHA is absent.
+- **2-second offline preflight:** Run a fast local offline preflight completing
+  within 2 seconds that prints the resolved model, effort, family, and
+  assembled prompt metadata before calling live APIs or eval runs.
+
 ## Milestone loop
 
-1. Write `plan.md`. For the Iterative path, use one milestone with one Worker.
-2. For each milestone, run Explorers first when the code is unknown, then the
-   Workers on their owned files.
-3. A milestone is done only when the Critic, Challenger, and Auditor all pass
+1. Write `plan.md`. For the Iterative and Bounded paths, use one milestone with
+   one Worker.
+2. For each milestone, run Explorers first when the code is unknown (skipped on
+   the Bounded fast track), then the Workers on their owned files.
+3. On the Bounded fast track, a milestone is done when the combined
+   Verifier-Challenger passes on its final state. On General and other paths,
+   a milestone is done only when the Critic, Challenger, and Auditor all pass
    on its final state. On a failure, send the finding to the owning Worker,
    then run the failed gate again with a fresh agent.
 4. Record the result in `progress.md`.
@@ -77,6 +113,10 @@ Send each message with the host's message tool addressed to the parent session
 (`main` on Claude Code), and write the same line to `progress.md`. The
 Sentinel's side is in [the Sentinel duties](sentinel-duties.md).
 
+- Use event-driven wakeups on subagent completion messages with zero periodic
+  heartbeat polling loops.
+- Cap every handoff and progress report at 40 lines using four concise sections:
+  `Verdict`, `Changed files`, `Commands run / Receipt SHA`, and `Open risks`.
 - Send a progress line to the Sentinel when a milestone passes or fails.
 - Send a question only when the answer changes scope. When the Assumptions in
   `request.md` say the user said not to wait on them, ask nothing: pick the
