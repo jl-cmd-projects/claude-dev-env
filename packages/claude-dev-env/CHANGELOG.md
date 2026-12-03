@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.146.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.146.0...claude-dev-env-v8.146.1) (2026-12-03)
+
+
+### Performance
+
+* **hooks:** install parity-tested native hook entry points ([#2581](https://github.com/jl-cmd-projects/claude-dev-env/issues/2581)) ([e8bf27c](https://github.com/jl-cmd-projects/claude-dev-env/commit/e8bf27caa3bae54fc6051e0e5c8a2b282d766284))
+
 ## [8.146.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.145.2...claude-dev-env-v8.146.0) (2026-12-02)
 
 
