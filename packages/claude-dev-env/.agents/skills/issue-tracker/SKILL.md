@@ -25,16 +25,20 @@ End with the issue number(s) and URL(s) the caller must keep, and nothing else.
 
 Append a bullet when an action fails in a new way.
 
-- Use REST `.id`, not display `#N`, to attach a sub-issue - [operation-matrix](reference/operation-matrix.md).
+- Use REST `.id` to attach a sub-issue - [operation-matrix](reference/operation-matrix.md).
 - `gh` attach: `-F sub_issue_id=<n>` (typed int), never `-f`.
-- Status goes in markers, not comments - comments are cross-links only.
+- Status goes in markers; comments are cross-links only.
 - Dedup open **and** closed; closed twin -> reopen vs file new, never silent refile.
 - Edit only between markers - free-form epic edits break the children checklist.
 - Auto-close is PR-body-first: a related-only UI link does not close the issue on merge.
 
 ## The model
 
-One **epic** issue owns a work-stream. Each unit of work is a native GitHub **sub-issue** under it. The epic checklist and every status block live inside marker pairs. Skeletons and refresh steps: [reference/epic-and-sub-issue-model.md](reference/epic-and-sub-issue-model.md).
+One **epic** issue owns a work-stream. Each unit of work is a native GitHub **sub-issue** under it. The epic checklist and every status block live inside marker pairs at top-level Markdown inside the `Full detail` fold (outside HTML tables). Skeletons and refresh steps: [reference/epic-and-sub-issue-model.md](reference/epic-and-sub-issue-model.md).
+
+## Body format and quality floor
+
+Follow [reference/body-sections.md](reference/body-sections.md) for the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule for risky new features (ship behind a kill-switch flag that starts on at merge and turns off right away if anything breaks). Agents have creative freedom above the floor and never ship sparser issues below it. Keep paths, code names, flags, hashes, and raw logs inside a closed `Machine details` fold, and preserve full GitHub pull request URLs in the body.
 
 ## Labels
 
@@ -45,8 +49,8 @@ Create a missing label, then apply it. Label create is in the operation matrix.
 
 ## Markers
 
-- Status (any issue): `<!-- issue-tracker:status -->` … `<!-- /issue-tracker:status -->`
-- Children checklist (epic only): `<!-- issue-tracker:children -->` … `<!-- /issue-tracker:children -->`
+- Status (any issue): `<!-- issue-tracker:status -->` ... `<!-- /issue-tracker:status -->`
+- Children checklist (epic only): `<!-- issue-tracker:children -->` ... `<!-- /issue-tracker:children -->`
 
 Update path: read body -> replace only the text between the target pair -> write the full body back.
 
@@ -73,7 +77,7 @@ Optional issue-candidate JSON from orchestrator or closeout. Full schema and con
 
 GitHub closes the sub-issue when someone **merges** a pull request into the **default branch** and that PR carries a closing keyword for the issue.
 
-**Required on the PR that merges into the default branch:** put `Closes #N` in the PR body for each finished sub-issue. One keyword per issue: write `Closes #12` and `Closes #13`, not `Closes #12, #13` (only the first number closes in the comma form).
+**Required on the PR that merges into the default branch:** put `Closes #N` in the PR body for each finished sub-issue. Use one keyword per issue: write `Closes #12` and `Closes #13` (a comma-separated list closes only the first number).
 
 **Preferred on commits:** also put `Closes #N` in the first commit message when the fix starts. Commit alone is backup; the PR body is the contract.
 
@@ -94,6 +98,7 @@ Reply with every affected issue number and URL - no narration after that payload
 | File | Purpose |
 |------|---------|
 | `SKILL.md` | Hub: how issue actions work, gotchas, model, markers, dedup, PR auto-close, return shape |
+| `reference/body-sections.md` | 390px dark-mode issue layout, 5-point quality floor, kill-switch rule, blueprints, self-check |
 | `reference/operation-matrix.md` | MCP + `gh` per action; sub-issue `.id` rule |
 | `reference/epic-and-sub-issue-model.md` | Epic model, markers, body skeleton, checklist refresh |
 | `reference/handoff-schema.md` | Issue-candidate JSON and consume flow |
