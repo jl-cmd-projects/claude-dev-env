@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.0...claude-dev-env-v8.150.1) (2026-12-03)
+
+
+### Documentation
+
+* **skills:** add issue-tracker phone-first dark-mode quality floor ([#2593](https://github.com/jl-cmd-projects/claude-dev-env/issues/2593)) ([54190ea](https://github.com/jl-cmd-projects/claude-dev-env/commit/54190ea2a66500fa30edb71146152565d70fb644))
+
 ## [8.150.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.149.0...claude-dev-env-v8.150.0) (2026-12-03)
 
 
