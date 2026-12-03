@@ -887,8 +887,19 @@ OWNER_FIX = f"Fixed in {PULL_REQUEST_COMMIT[:12]}: guarded."
             "config/policy.json",
             {"all_protected_path_prefixes": ("config/policy",)},
         ),
+        (
+            RED_HEADING,
+            ".github/workflows/ci.yml",
+            {"all_protected_path_prefixes": ("deploy/",)},
+        ),
     ],
-    ids=["security", "workflow", "workflow-case", "caller-prefix"],
+    ids=[
+        "security",
+        "workflow",
+        "workflow-case",
+        "caller-prefix",
+        "caller-prefix-keeps-workflow",
+    ],
 )
 def should_keep_a_security_or_protected_path_red_circle_open_after_an_owner_fix(
     opening: str, path: str, all_extra_fields: dict[str, object]

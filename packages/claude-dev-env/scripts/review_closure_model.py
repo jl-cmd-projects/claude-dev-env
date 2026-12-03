@@ -160,13 +160,14 @@ class PullRequestHistory:
             review record still stands behind, or None when there is no record.
             An identifier matches as text, so 7 and "7" name one comment.
         all_protected_path_prefixes: Path prefixes, compared without case,
-            where an owner's fix reply closes nothing.
+            where an owner's fix reply closes nothing. They add to
+            ``ALL_DEFAULT_PROTECTED_PATH_PREFIXES``, which always apply.
     """
 
     all_owner_logins: frozenset[str] = frozenset()
     all_commit_shas: frozenset[str] = frozenset()
     all_restated_comment_ids: frozenset[object] | None = None
-    all_protected_path_prefixes: tuple[str, ...] = ALL_DEFAULT_PROTECTED_PATH_PREFIXES
+    all_protected_path_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -275,7 +276,10 @@ def _owner_fixed(thread: ReviewThread, history: PullRequestHistory) -> bool:
     folded_subject = thread.subject.casefold()
     if any(
         folded_subject.startswith(each_prefix.casefold())
-        for each_prefix in history.all_protected_path_prefixes
+        for each_prefix in (
+            *ALL_DEFAULT_PROTECTED_PATH_PREFIXES,
+            *history.all_protected_path_prefixes,
+        )
     ):
         return False
     last_reply = thread.all_comments[-1]
