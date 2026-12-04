@@ -98,23 +98,37 @@ function deriveModuleNameFromGitNativeHookName(gitNativeHookName) {
 }
 
 
-function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary) {
+function quoteGitShellArgument(argument) {
+    return "'" + argument.replace(/['"\\]/g, character => "'\\" + character + "'") + "'";
+}
+
+
+function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary, python) {
     const [binaryName, runtime, launcher] = process.platform === 'win32'
         ? ['cde-hooks.exe', nativeHookBinary?.nodeExecutable, MANAGED_NATIVE_HOOK_NODE_LAUNCHER]
         : ['cde-hooks', 'sh', MANAGED_NATIVE_HOOK_SHELL_LAUNCHER];
-    const quotedRuntime = `'${runtime?.replace(/\\/g, '/').replaceAll("'", "'\\''")}'`;
+    const quotedRuntime = quoteGitShellArgument(runtime?.replace(/\\/g, '/') ?? '');
+    const pythonCommand = [python.file, ...python.prefixArguments].map(quoteGitShellArgument).join(' ');
+    const launchPython = `${pythonCommand} "$0" "$@"`;
+    const nativeFallback = python.prefixArguments.length === 0
+        ? launchPython
+        : `/bin/sh -c 'exec "$0" "$@"' ${launchPython}`;
     const nativeArguments = process.platform === 'win32' ? gitNativeHookName : `git-hook ${gitNativeHookName}`;
-    const shimContentHeader = nativeHookBinary
-        ? '#!/bin/sh\n'
-            + '""":"\n'
-            + `native_hook="\${0%/*}/../${binaryName}"\n`
+    const nativeLaunch = nativeHookBinary
+        ? `native_hook="\${0%/*}/../${binaryName}"\n`
             + `launcher="\${0%/*}/../${launcher}"\n`
             + `if [ -z "\${CLAUDE_VERIFICATION_TARGET_REPOSITORY:-}" ] && [ -f "$launcher" ] && command -v ${quotedRuntime} >/dev/null 2>&1; then\n`
-            + `    exec ${quotedRuntime} "$launcher" "$native_hook" ${nativeHookBinary.digest} ${nativeArguments} python3 "$0" "$@"\n`
+            + `    exec ${quotedRuntime} "$launcher" "$native_hook" ${nativeHookBinary.digest} ${nativeArguments} ${nativeFallback}\n`
             + 'fi\n'
-            + 'exec python3 "$0" "$@"\n'
-            + '":"""\n'
-        : '#!/usr/bin/env python3\n';
+        : '';
+    const barePython = python.prefixArguments.length === 0 && (python.file === 'python' || python.file === 'python3');
+    const shimContentHeader = barePython && !nativeHookBinary
+        ? `#!/usr/bin/env ${python.file}\n`
+        : '#!/bin/sh\n'
+            + '""":"\n'
+            + nativeLaunch
+            + `exec ${launchPython}\n`
+            + '":"""\n';
     const failureMessage = JSON.stringify(
         `claude-dev-env: advisory hook ${pythonModuleName} failed: `,
     );
@@ -192,11 +206,12 @@ export function writeGitHookShim({
     gitNativeHookName,
     pythonModuleName,
     nativeHookBinary = null,
+    python = { file: 'python3', prefixArguments: [] },
 }) {
     ensureHooksDirectoryExists(gitHooksDirectory);
     const shimPath = join(gitHooksDirectory, gitNativeHookName);
     const shimTempPath = shimPath + '.tmp';
-    const shimContent = buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary);
+    const shimContent = buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary, python);
     try { unlinkSync(shimTempPath); } catch { /* ENOENT-safe */ }
     writeFileSync(shimTempPath, shimContent, { encoding: 'utf8', mode: 0o600 });
     try {
@@ -222,7 +237,7 @@ export function writeGitHookShim({
 }
 
 
-export function writeAllGitHookShims({ gitHooksDirectory, nativeHookBinary = null }) {
+export function writeAllGitHookShims({ gitHooksDirectory, nativeHookBinary = null, python }) {
     const createdShimPaths = [];
     for (const gitNativeHookName of KNOWN_GIT_HOOK_NAMES) {
         const pythonModuleName = deriveModuleNameFromGitNativeHookName(gitNativeHookName);
@@ -231,6 +246,7 @@ export function writeAllGitHookShims({ gitHooksDirectory, nativeHookBinary = nul
             gitNativeHookName,
             pythonModuleName,
             nativeHookBinary,
+            python,
         });
         createdShimPaths.push(shimPath);
     }
@@ -300,9 +316,9 @@ export function shouldInstallGitHooks(argumentList = process.argv.slice(2)) {
 }
 
 
-export function installAllGitHooks({ claudeHomeDirectory, nativeHookBinary = null }) {
+export function installAllGitHooks({ claudeHomeDirectory, nativeHookBinary = null, python }) {
     const gitHooksDirectory = join(claudeHomeDirectory, 'hooks', 'git-hooks');
-    const createdShimPaths = writeAllGitHookShims({ gitHooksDirectory, nativeHookBinary });
+    const createdShimPaths = writeAllGitHookShims({ gitHooksDirectory, nativeHookBinary, python });
     let hooksPathConfigurationResult;
     try {
         hooksPathConfigurationResult = configureGlobalGitHooksPath({

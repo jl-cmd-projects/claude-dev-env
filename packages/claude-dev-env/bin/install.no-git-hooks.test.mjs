@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,7 +19,7 @@ function makeSandboxHome() {
     return homeDirectory;
 }
 
-function runInstaller(homeDirectory, extraArguments, faultPhase = null) {
+function runInstaller(homeDirectory, extraArguments, faultPhase = null, environmentOverrides = {}) {
     const childEnvironment = {
         ...process.env,
         CLAUDE_CONFIG_DIR: undefined,
@@ -34,6 +34,7 @@ function runInstaller(homeDirectory, extraArguments, faultPhase = null) {
         USERPROFILE: homeDirectory,
         GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
         CODEX_HOME: join(homeDirectory, '.codex'),
+        ...environmentOverrides,
     };
     if (faultPhase) {
         childEnvironment[INSTALL_FAULT_ENV] = faultPhase;
@@ -104,6 +105,63 @@ test('an install without the flag writes the git hook shims and sets core.hooksP
         assert.doesNotMatch(combinedOutput(installerRun), /left out/i);
     });
 });
+
+for (const pythonCommand of ['python', 'py -3', 'aliased py -3']) {
+    const skip = process.platform === 'win32' || (pythonCommand === 'aliased py -3' && !existsSync('/bin/bash'));
+    test(`installed Git hooks use the Python command found by the installer (${pythonCommand})`, { skip }, () => {
+        withSandboxHome((homeDirectory) => {
+            const binDirectory = join(homeDirectory, 'bin');
+            const repositoryDirectory = join(homeDirectory, 'repository');
+            const installedHooksDirectory = join(homeDirectory, '.claude', 'hooks', 'git-hooks');
+            mkdirSync(binDirectory);
+            mkdirSync(repositoryDirectory);
+            const executablePath = (name) => execFileSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8' }).trim();
+            for (const name of ['git', 'sh']) {
+                symlinkSync(executablePath(name), join(binDirectory, name));
+            }
+            if (pythonCommand === 'python') {
+                symlinkSync(executablePath('python3'), join(binDirectory, 'python'));
+            } else {
+                const interpreterName = 'Python \\ Runner ';
+                symlinkSync(executablePath('python3'), join(binDirectory, interpreterName));
+                const shell = pythonCommand === 'aliased py -3' ? '/bin/bash' : '/bin/sh';
+                const execPrefix = pythonCommand === 'aliased py -3' ? 'exec -a cde-fixture-alias' : 'exec';
+                writeFileSync(
+                    join(binDirectory, 'py'),
+                    `#!${shell}\n[ "$1" = -3 ] || exit 1\nshift\n${execPrefix} "\${0%/*}/${interpreterName}" "$@"\n`,
+                    { mode: 0o755 },
+                );
+            }
+            const hookEnvironment = {
+                PATH: binDirectory,
+                GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
+                GIT_CONFIG_NOSYSTEM: '1',
+                CLAUDE_VERIFICATION_TARGET_REPOSITORY: 'example/isolated-repository',
+            };
+            const installed = runInstaller(homeDirectory, ['--only', 'core'], null, hookEnvironment);
+            assert.equal(installed.status, 0, combinedOutput(installed));
+            assert.equal(readSandboxHooksPath(homeDirectory), installedHooksDirectory);
+            writeFileSync(join(installedHooksDirectory, 'pre_commit.py'), 'def main():\n    return 1\n');
+            writeFileSync(join(installedHooksDirectory, 'post_commit.py'), 'def main():\n    return 0\n');
+            const runGit = (args) => spawnSync(join(binDirectory, 'git'), args, {
+                cwd: repositoryDirectory, encoding: 'utf8', env: hookEnvironment,
+            });
+            const commit = () => runGit([
+                '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture',
+            ]);
+            assert.equal(runGit(['init', '--quiet']).status, 0);
+            const advisory = commit();
+            assert.equal(advisory.status, 0, advisory.stderr);
+            assert.match(advisory.stderr, /advisory hook pre_commit returned non-zero: 1/);
+            const previousHead = runGit(['rev-parse', 'HEAD']).stdout;
+            writeFileSync(join(installedHooksDirectory, 'pre_commit.py'), 'def main():\n    raise SystemExit(130)\n');
+            const cancelledShim = spawnSync(join(installedHooksDirectory, 'pre-commit'), [], { env: hookEnvironment });
+            assert.equal(cancelledShim.status, 130);
+            assert.notEqual(commit().status, 0);
+            assert.equal(runGit(['rev-parse', 'HEAD']).stdout, previousHead);
+        });
+    });
+}
 
 test('an install with --no-git-hooks writes no shim, leaves core.hooksPath unset, and says so', () => {
     withSandboxHome((homeDirectory) => {
