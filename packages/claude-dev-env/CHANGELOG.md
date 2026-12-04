@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.1...claude-dev-env-v8.150.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **scripts:** read only the branch and the default branch in the open receipt ([#2596](https://github.com/jl-cmd-projects/claude-dev-env/issues/2596)) ([571dddc](https://github.com/jl-cmd-projects/claude-dev-env/commit/571dddc66b961966660b3eb8f8776b6a86ab95f6))
+
 ## [8.150.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.0...claude-dev-env-v8.150.1) (2026-12-03)
 
 
