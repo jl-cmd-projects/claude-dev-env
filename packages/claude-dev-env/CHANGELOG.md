@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.2...claude-dev-env-v8.150.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* launch installed Git hooks with the selected Python ([#2598](https://github.com/jl-cmd-projects/claude-dev-env/issues/2598)) ([45e4e7d](https://github.com/jl-cmd-projects/claude-dev-env/commit/45e4e7df8dd8df6c40173df1ece68ec1d9d78baa))
+
 ## [8.150.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.1...claude-dev-env-v8.150.2) (2026-12-04)
 
 
