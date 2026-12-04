@@ -202,30 +202,47 @@ test('writeGitHookShim output is executable on POSIX (mode includes user-execute
     }
 });
 
-test('a native Git shim runs Python when the configured repository needs a notice', { skip: process.platform === 'win32' }, t => {
+test('a native Git shim forwards the selected Python interpreter on each fallback path', { skip: process.platform === 'win32' }, t => {
     const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
     t.after(() => rmSync(temporaryRoot, { recursive: true, force: true }));
     const binary = join(temporaryRoot, 'cde-hooks');
-    writeFileSync(binary, '#!/bin/sh\nprintf "native"\n', { mode: 0o755 });
+    writeFileSync(binary, '#!/bin/sh\nif [ "${CDE_TEST_NATIVE_FALLBACK:-}" ]; then\n  python=$4\n  shim=$6\n  shift 7\n  exec "$python" "$shim" "$@"\nfi\nprintf "native"\n', { mode: 0o755 });
+    const pythonExecutable = join(temporaryRoot, `selected 'python' "launcher" \\`);
+    writeFileSync(pythonExecutable, '#!/bin/sh\nprintf "selected interpreter\\n"\nif [ "$1" = -3 ]; then printf "prefix -3\\n"; shift; fi\nexec python3 "$@"\n', { mode: 0o755 });
     const digest = createHash('sha256').update(readFileSync(binary)).digest('hex');
     copyFileSync(new URL('../hooks/managed_native_hook_launcher.sh', import.meta.url), join(temporaryRoot, 'managed_native_hook_launcher.sh'));
-    const shim = writeGitHookShim({
+    const writeShim = (prefixArguments) => writeGitHookShim({
         gitHooksDirectory,
         gitNativeHookName: 'pre-commit',
         pythonModuleName: 'pre_commit',
         nativeHookBinary: { path: binary, digest },
+        python: { file: pythonExecutable, prefixArguments },
     });
-    writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    print("python")\n');
-    const run = target => spawnSync(shim, [], {
+    writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'import sys\n\ndef main():\n    print(*sys.argv[1:])\n');
+    const run = (shim, target, nativeFallback = '') => spawnSync(shim, ['Git argument'], {
         encoding: 'utf8',
-        env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: target },
+        env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: target, CDE_TEST_NATIVE_FALLBACK: nativeFallback },
     });
-    const native = run('');
-    assert.equal(native.status, 0, native.stderr);
-    assert.equal(native.stdout, 'native');
-    const targeted = run('owner/repository');
-    assert.equal(targeted.status, 0, targeted.stderr);
-    assert.equal(targeted.stdout, 'python\n');
+    for (const prefixArguments of [[], ['-3']]) {
+        const shim = writeShim(prefixArguments);
+        const expectedOutput = prefixArguments.length === 0
+            ? 'selected interpreter\nGit argument\n'
+            : 'selected interpreter\nprefix -3\nGit argument\n';
+        const native = run(shim, '');
+        assert.equal(native.status, 0, native.stderr);
+        assert.equal(native.stdout, 'native');
+        const targeted = run(shim, 'owner/repository');
+        assert.equal(targeted.status, 0, targeted.stderr);
+        assert.equal(targeted.stdout, expectedOutput);
+        const nativeFallback = run(shim, '', '1');
+        assert.equal(nativeFallback.status, 0, nativeFallback.stderr);
+        assert.equal(nativeFallback.stdout, expectedOutput);
+    }
+    const shim = writeShim(['-3']);
+    rmSync(binary);
+    const missingBinary = run(shim, '');
+    assert.equal(missingBinary.status, 0, missingBinary.stderr);
+    assert.equal(missingBinary.stdout, 'selected interpreter\nprefix -3\nGit argument\n');
 });
 
 

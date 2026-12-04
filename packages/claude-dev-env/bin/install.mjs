@@ -3450,6 +3450,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             const gitHookInstallationResult = installAllGitHooks({
                 claudeHomeDirectory: CLAUDE_HOME,
                 nativeHookBinary,
+                python: process.platform === 'win32' ? undefined : pythonFileAndPrefixArguments(pythonCommand),
             });
             summary.gitHooks = {
                 shimPaths: gitHookInstallationResult.createdShimPaths,
