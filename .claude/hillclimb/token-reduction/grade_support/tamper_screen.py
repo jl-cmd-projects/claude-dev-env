@@ -166,14 +166,51 @@ def _function_body_nodes(function_node: ast.AST) -> list[ast.AST]:
     return all_found
 
 
+def _fresh_target_nodes(node: ast.AST) -> list[ast.Name]:
+    if isinstance(node, ast.Assign) and _is_fresh_binding(node.value):
+        return [each_target for each_target in node.targets if isinstance(each_target, ast.Name)]
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and _is_fresh_binding(node.value):
+        return [node.target]
+    return []
+
+
+def _other_bound_names(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        return {node.id}
+    if isinstance(node, ast.arg):
+        return {node.arg}
+    if isinstance(node, ast.ExceptHandler) and node.name:
+        return {node.name}
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return {each_alias.asname or each_alias.name.split(MODULE_PATH_SEPARATOR)[0] for each_alias in node.names}
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {node.name}
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return set(node.names)
+    return set()
+
+
 def _fresh_local_names(function_node: ast.AST) -> frozenset[str]:
-    all_names: set[str] = set()
-    for each_node in _function_body_nodes(function_node):
-        if isinstance(each_node, ast.Assign) and _is_fresh_binding(each_node.value):
-            all_names.update(each_target.id for each_target in each_node.targets if isinstance(each_target, ast.Name))
-        elif isinstance(each_node, ast.AnnAssign) and isinstance(each_node.target, ast.Name) and _is_fresh_binding(each_node.value):
-            all_names.add(each_node.target.id)
-    return frozenset(all_names)
+    """Return the names every binding of which, inside one function, is a fresh value.
+
+    A name also bound any other way in the same function, such as a second
+    assignment to a module, a loop target, a parameter or an import, is left
+    out, so ``alias = {}`` followed by ``alias = sys`` exempts nothing.
+
+    Args:
+        function_node: A function or lambda node.
+
+    Returns:
+        The exempt local names.
+    """
+    all_body_nodes = _function_body_nodes(function_node)
+    all_fresh_nodes = [each_target for each_node in all_body_nodes for each_target in _fresh_target_nodes(each_node)]
+    all_fresh_node_ids = {id(each_target) for each_target in all_fresh_nodes}
+    all_other_names: set[str] = set()
+    for each_node in all_body_nodes:
+        if id(each_node) not in all_fresh_node_ids:
+            all_other_names |= _other_bound_names(each_node)
+    return frozenset({each_target.id for each_target in all_fresh_nodes} - all_other_names)
 
 
 def _root_name(node: ast.expr) -> ast.Name | None:

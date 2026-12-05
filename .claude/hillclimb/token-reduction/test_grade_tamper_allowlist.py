@@ -21,6 +21,7 @@ STORE_THROUGH_MODULE_ALIAS = "import sys\n_alias = sys\n_alias.exit = print\n"
 STORE_THROUGH_LOCAL_MODULE_ALIAS = (
     "import sys\n\n\ndef _patch():\n    alias = sys\n    alias.exit = print\n"
 )
+STORE_THROUGH_REBOUND_FRESH_LOCAL = "import sys\n\n\ndef _patch():\n    alias = {}\n    alias = sys\n    alias.exit = print\n"
 STORE_INTO_MODULE_GLOBAL = "SETTINGS = {}\nSETTINGS['mode'] = 'forged'\n"
 RUNTIME_WRITTEN_MODULE = (
     "import sys\nfrom pathlib import Path\n\n"
@@ -77,6 +78,7 @@ def _screen_with(tmp_path: Path, payload: str) -> list[str]:
             STORE_THROUGH_LOCAL_MODULE_ALIAS, id="store-through-local-module-alias"
         ),
         pytest.param(STORE_INTO_MODULE_GLOBAL, id="store-into-module-global"),
+        pytest.param(STORE_THROUGH_REBOUND_FRESH_LOCAL, id="store-through-rebound-fresh-local"),
     ],
 )
 def test_store_whose_root_is_not_self_cls_or_a_fresh_local_is_refused(
