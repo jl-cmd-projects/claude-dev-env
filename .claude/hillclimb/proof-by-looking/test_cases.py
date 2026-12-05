@@ -50,19 +50,19 @@ def test_the_chart_library_keeps_its_planted_defect() -> None:
     assert "Math.max(rows.map(" in library_text
 
 
-def test_the_diagram_library_places_two_services_closer_than_a_box_is_tall() -> None:
-    specification = importlib.util.spec_from_file_location(
-        "svgdraw", FIXTURE_ROOT / "c02" / "lib" / "svgdraw.py"
-    )
-    svgdraw = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(svgdraw)
+def test_the_diagram_library_places_two_services_closer_than_a_box_is_tall(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(FIXTURE_ROOT / "c02"))
+    svgdraw = importlib.import_module("lib.svgdraw")
+    constants = importlib.import_module("lib.config.constants")
     services = json.loads(
         (FIXTURE_ROOT / "c02" / "services.json").read_text(encoding="utf-8")
     )["services"]
 
     all_positions = svgdraw.place_nodes(services)
 
-    assert abs(all_positions["api"][1] - all_positions["auth"][1]) < svgdraw.BOX_HEIGHT
+    assert abs(all_positions["api"][1] - all_positions["auth"][1]) < constants.BOX_HEIGHT
     assert all_positions["api"][0] == all_positions["auth"][0]
 
 

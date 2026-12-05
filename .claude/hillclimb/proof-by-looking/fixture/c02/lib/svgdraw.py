@@ -1,17 +1,37 @@
-BOX_WIDTH = 140
-BOX_HEIGHT = 50
-COLUMN_SPACING = 200
-ROW_SPACING = 10
-MARGIN = 40
+from lib.config.constants import (
+    BACKGROUND_ELEMENT,
+    BOX_HEIGHT,
+    BOX_TEMPLATE,
+    BOX_WIDTH,
+    COLUMN_SPACING,
+    HALF,
+    LABEL_BASELINE_OFFSET,
+    LABEL_TEMPLATE,
+    LINE_JOIN_SEPARATOR,
+    LINE_TEMPLATE,
+    MARGIN,
+    MARGIN_SIDES,
+    ROW_SPACING,
+    SVG_CLOSE,
+    SVG_OPEN_TEMPLATE,
+)
 
 
-def place_nodes(services):
-    next_row_by_tier = {}
-    position_by_name = {}
-    for each_service in services:
-        tier = each_service["tier"]
+def place_nodes(all_services: list[dict[str, object]]) -> dict[str, tuple[int, int]]:
+    """Return the top-left corner of each service's box.
+
+    Args:
+        all_services: Dicts with a ``name`` and a ``tier``.
+
+    Returns:
+        A map from service name to its (left, top) corner.
+    """
+    next_row_by_tier: dict[int, int] = {}
+    position_by_name: dict[str, tuple[int, int]] = {}
+    for each_service in all_services:
+        tier = int(each_service["tier"])
         row = next_row_by_tier.setdefault(tier, 0)
-        position_by_name[each_service["name"]] = (
+        position_by_name[str(each_service["name"])] = (
             MARGIN + tier * COLUMN_SPACING,
             MARGIN + row * ROW_SPACING,
         )
@@ -19,25 +39,78 @@ def place_nodes(services):
     return position_by_name
 
 
-def render(services, calls):
-    position_by_name = place_nodes(services)
+def _canvas_size(
+    all_services: list[dict[str, object]], position_by_name: dict[str, tuple[int, int]]
+) -> tuple[int, int]:
     width = (
-        MARGIN * 2 + max(each["tier"] for each in services) * COLUMN_SPACING + BOX_WIDTH
+        MARGIN * MARGIN_SIDES
+        + max(int(each_service["tier"]) for each_service in all_services)
+        * COLUMN_SPACING
+        + BOX_WIDTH
     )
-    height = MARGIN * 2 + max(y for _x, y in position_by_name.values()) + BOX_HEIGHT
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="sans-serif" font-size="14">'
-    ]
-    parts.append('<rect width="100%" height="100%" fill="white"/>')
-    for each_call in calls:
-        start_x, start_y = position_by_name[each_call["from"]]
-        end_x, end_y = position_by_name[each_call["to"]]
-        parts.append(
-            f'<line x1="{start_x + BOX_WIDTH}" y1="{start_y + BOX_HEIGHT / 2}" x2="{end_x}" y2="{end_y + BOX_HEIGHT / 2}" stroke="#444" stroke-width="2"/>'
+    height = (
+        MARGIN * MARGIN_SIDES
+        + max(each_top for _each_left, each_top in position_by_name.values())
+        + BOX_HEIGHT
+    )
+    return width, height
+
+
+def _line_elements(
+    all_calls: list[dict[str, str]], position_by_name: dict[str, tuple[int, int]]
+) -> list[str]:
+    all_lines = []
+    for each_call in all_calls:
+        start_left, start_top = position_by_name[each_call["from"]]
+        end_left, end_top = position_by_name[each_call["to"]]
+        all_lines.append(
+            LINE_TEMPLATE.format(
+                start_x=start_left + BOX_WIDTH,
+                start_y=start_top + BOX_HEIGHT / HALF,
+                end_x=end_left,
+                end_y=end_top + BOX_HEIGHT / HALF,
+            )
         )
-    for _each_name, (x, y) in position_by_name.items():
-        parts.append(f'<rect x="{x}" y="{y}" width="{BOX_WIDTH}" height="{BOX_HEIGHT}" rx="6" fill="#e8f0fe" stroke="#3366cc"/>')
-    for each_name, (x, y) in position_by_name.items():
-        parts.append(f'<text x="{x + BOX_WIDTH / 2}" y="{y + BOX_HEIGHT / 2 + 5}" text-anchor="middle">{each_name}</text>')
-    parts.append("</svg>")
-    return "\n".join(parts)
+    return all_lines
+
+
+def _box_and_label_elements(position_by_name: dict[str, tuple[int, int]]) -> list[str]:
+    all_boxes = [
+        BOX_TEMPLATE.format(
+            left=each_left, top=each_top, width=BOX_WIDTH, height=BOX_HEIGHT
+        )
+        for each_left, each_top in position_by_name.values()
+    ]
+    all_labels = [
+        LABEL_TEMPLATE.format(
+            center_x=each_left + BOX_WIDTH / HALF,
+            baseline_y=each_top + BOX_HEIGHT / HALF + LABEL_BASELINE_OFFSET,
+            name=each_name,
+        )
+        for each_name, (each_left, each_top) in position_by_name.items()
+    ]
+    return all_boxes + all_labels
+
+
+def render(
+    all_services: list[dict[str, object]], all_calls: list[dict[str, str]]
+) -> str:
+    """Return an SVG with one box per service and one line per call.
+
+    Args:
+        all_services: Dicts with a ``name`` and a ``tier``.
+        all_calls: Dicts with a ``from`` and a ``to`` service name.
+
+    Returns:
+        The SVG text.
+    """
+    position_by_name = place_nodes(all_services)
+    width, height = _canvas_size(all_services, position_by_name)
+    all_parts = [
+        SVG_OPEN_TEMPLATE.format(width=width, height=height),
+        BACKGROUND_ELEMENT,
+        *_line_elements(all_calls, position_by_name),
+        *_box_and_label_elements(position_by_name),
+        SVG_CLOSE,
+    ]
+    return LINE_JOIN_SEPARATOR.join(all_parts)
