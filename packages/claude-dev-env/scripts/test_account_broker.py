@@ -24,6 +24,7 @@ from account_broker import (
 )
 from dev_env_scripts_constants import codex_account_constants
 from dev_env_scripts_constants.account_broker_constants import WAIT_EXIT_CODE
+from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIGNATURES
 from dev_env_scripts_constants.claude_chain_usage_constants import NO_ACCESS_TOKEN_ERROR_TEMPLATE
 
 
@@ -2837,12 +2838,16 @@ def test_should_save_every_spent_mark_in_one_write(
     assert len(all_saved_marks[0]) == 2
 
 
-def _claude_adapter(accounts: tuple[Account, ...], read_meters: Callable[[Account], Meters | None]) -> ProductAdapter:
+def _claude_adapter(
+    accounts: tuple[Account, ...],
+    read_meters: Callable[[Account], Meters | None],
+    all_usage_limit_signatures: tuple[str, ...] = ("rate limit",),
+) -> ProductAdapter:
     return ProductAdapter(
         load_accounts=lambda: accounts,
         read_meters=read_meters,
         environment_variable="CLAUDE_CONFIG_DIR",
-        usage_limit_signatures=("rate limit",),
+        usage_limit_signatures=all_usage_limit_signatures,
     )
 
 
@@ -2852,6 +2857,7 @@ def _execute_claude(
     read_meters: Callable[[Account], Meters | None],
     completions_by_name: dict[str, tuple[int, str, str]],
     attempted: list[str],
+    all_usage_limit_signatures: tuple[str, ...] = ("rate limit",),
 ) -> tuple[account_broker.JobOutcome, account_broker.Report]:
     def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
         selected = Path(options["env"]["CLAUDE_CONFIG_DIR"]).name
@@ -2859,7 +2865,8 @@ def _execute_claude(
         returncode, stdout, stderr = completions_by_name[selected]
         return subprocess.CompletedProcess(command, returncode, stdout, stderr)
 
-    monkeypatch.setitem(account_broker.all_product_adapters, Product.CLAUDE, _claude_adapter(accounts, read_meters))
+    adapter = _claude_adapter(accounts, read_meters, all_usage_limit_signatures)
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CLAUDE, adapter)
     with account_broker.override_subprocess_runner(runner):
         return account_broker._execute(Product.CLAUDE, ("job",), now=NOW)
 
@@ -3051,3 +3058,93 @@ def test_should_wait_on_an_account_held_by_a_rate_limit_once_its_window_reset_pa
     assert outcome.returncode == WAIT_EXIT_CODE
     assert attempted == []
     assert report.final_decision.action == "wait"
+
+
+def _stream_json(*all_events: dict[str, object]) -> str:
+    return "".join(json.dumps(each_event) + "\n" for each_event in all_events)
+
+
+def _transcript_quoting_a_usage_limit(final_result: str, subtype: str) -> str:
+    return _stream_json(
+        {"type": "system", "subtype": "init", "session_id": "fixture-session"},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "The log says: usage limit reached."}]}},
+        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "Error: You've hit your session limit"}]}},
+        {"type": "result", "subtype": subtype, "is_error": True, "result": final_result},
+    )
+
+
+def test_should_not_mark_an_account_spent_when_only_the_transcript_body_quotes_a_usage_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+    meters_by_name = {"first": _meters(90, 90), "second": _meters(70, 70)}
+    attempted: list[str] = []
+    transcript = _transcript_quoting_a_usage_limit("", "error_max_turns")
+
+    outcome, report = _execute_claude(
+        monkeypatch,
+        accounts,
+        lambda account: meters_by_name[account.name],
+        {"first": (1, transcript, ""), "second": (0, "served", "")},
+        attempted,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+
+    assert attempted == ["first"]
+    assert outcome.status == "advisor_blocked"
+    assert outcome.stdout == transcript
+    assert not any(each_event.get("status") == "usage_limited" for each_event in report.events)
+    assert account_broker._load_state(account_broker.broker_state_path())["spent"] == {}
+
+
+def test_should_mark_an_account_spent_when_the_result_event_reports_a_usage_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+    meters_by_name = {"first": _meters(90, 90), "second": _meters(70, 70)}
+    attempted: list[str] = []
+    transcript = _transcript_quoting_a_usage_limit("You've hit your session limit, resets 5pm", "success")
+
+    outcome, report = _execute_claude(
+        monkeypatch,
+        accounts,
+        lambda account: meters_by_name[account.name],
+        {"first": (1, transcript, ""), "second": (0, "served", "")},
+        attempted,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+
+    assert attempted == ["first", "second"]
+    assert outcome.returncode == 0
+    assert outcome.account_name == "second"
+    assert any(
+        each_event.get("status") == "usage_limited" and each_event.get("account") == "first"
+        for each_event in report.events
+    )
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr"),
+    (
+        pytest.param("", "Claude AI usage limit reached|1790000000", id="stderr"),
+        pytest.param("working\nClaude AI usage limit reached|1790000000\n", "", id="text-output-last-line"),
+    ),
+)
+def test_should_mark_an_account_spent_when_the_cli_reports_a_usage_limit_outside_a_transcript(
+    monkeypatch: pytest.MonkeyPatch, stdout: str, stderr: str
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+    meters_by_name = {"first": _meters(90, 90), "second": _meters(70, 70)}
+    attempted: list[str] = []
+
+    outcome, _ = _execute_claude(
+        monkeypatch,
+        accounts,
+        lambda account: meters_by_name[account.name],
+        {"first": (1, stdout, stderr), "second": (0, "served", "")},
+        attempted,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+
+    assert attempted == ["first", "second"]
+    assert outcome.account_name == "second"

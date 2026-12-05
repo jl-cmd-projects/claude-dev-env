@@ -963,6 +963,68 @@ def extract_session_id_from_stdout(stdout: str) -> str | None:
     )
 
 
+def _json_events(stdout: str) -> list[dict[str, object]] | None:
+    try:
+        whole_document = json.loads(stdout)
+    except ValueError:
+        whole_document = None
+    if isinstance(whole_document, dict):
+        return [whole_document]
+    if isinstance(whole_document, list):
+        return [each_item for each_item in whole_document if isinstance(each_item, dict)]
+    all_events = []
+    for each_line in stdout.splitlines():
+        try:
+            parsed_line = json.loads(each_line)
+        except ValueError:
+            continue
+        if isinstance(parsed_line, dict):
+            all_events.append(parsed_line)
+    return all_events or None
+
+
+def _result_event_texts(event: dict[str, object]) -> list[str]:
+    all_errors = event.get("errors")
+    all_texts = [event.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
+    return [each_text for each_text in all_texts if isinstance(each_text, str)]
+
+
+def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
+    """Return the parts of a Claude run's output where the CLI reports a usage limit.
+
+    ::
+
+        stream-json stdout, result event "You've hit your session limit"  ->  stderr and that result text
+        stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
+        text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
+
+    The CLI reports a usage limit on stderr or as the final result of the run:
+    the ``result`` event of a ``json`` or ``stream-json`` transcript, or the
+    last line of ``text`` output. The rest of a transcript holds the model's
+    text and tool results, which can quote a usage-limit phrase from any file
+    or command output, so they are left out.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+
+    Returns:
+        The text to search for usage-limit signatures.
+    """
+    all_events = _json_events(stdout.strip())
+    if all_events is None:
+        all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
+        all_reported = all_lines[-1:]
+    else:
+        all_reported = [
+            each_text
+            for each_event in all_events
+            if each_event.get("type") == "result"
+            for each_text in _result_event_texts(each_event)
+        ]
+    return "\n".join([stderr, *all_reported])
+
+
 def _resume_id(all_argv: Sequence[str]) -> str | None:
     for each_index, each_argument in enumerate(all_argv):
         if each_argument == "--resume" and each_index + 1 < len(all_argv):

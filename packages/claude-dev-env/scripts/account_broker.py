@@ -33,6 +33,7 @@ from account_broker_support import (
     _save_state,
     _state_key,
     broker_state_path,
+    claude_usage_limit_report_text,
     extract_session_id_from_stdout,
     load_claude_accounts,
     load_codex_accounts,
@@ -433,9 +434,13 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_spent_attempt(context, account, "start_failed", COMMAND_MISSING_EXIT_CODE)
         context.start_failure_text = str(error)
         return None
-    combined = f"{completion.stdout}{completion.stderr}".casefold()
+    limit_report = (
+        claude_usage_limit_report_text(completion.stdout, completion.stderr)
+        if context.product is Product.CLAUDE
+        else f"{completion.stdout}{completion.stderr}"
+    ).casefold()
     is_limited = completion.returncode != 0 and any(
-        signature.casefold() in combined for signature in context.active.usage_limit_signatures
+        signature.casefold() in limit_report for signature in context.active.usage_limit_signatures
     )
     if is_limited:
         _record_spent_attempt(context, account, "usage_limited", completion.returncode)
