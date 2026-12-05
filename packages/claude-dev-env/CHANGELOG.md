@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.9...claude-dev-env-v8.151.0) (2026-12-05)
+
+
+### Features
+
+* **rules:** add proof by looking item with eval ([#2610](https://github.com/jl-cmd-projects/claude-dev-env/issues/2610)) ([efd615c](https://github.com/jl-cmd-projects/claude-dev-env/commit/efd615c0f08879cf72f06f793c8511db066ca7e7))
+
 ## [8.150.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.8...claude-dev-env-v8.150.9) (2026-12-05)
 
 
