@@ -240,3 +240,19 @@ def test_held_manifest_lock_keeps_a_second_holder_out_until_released(tmp_path: P
         platform_seam.unlock(descriptor)
     finally:
         os.close(descriptor)
+
+
+def test_replace_file_that_fails_before_the_swap_keeps_the_target_and_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target_path = tmp_path / "trials.jsonl"
+    target_path.write_bytes(b"old\n")
+
+    def fail_fsync(descriptor: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("trial_support.manifest.os.fsync", fail_fsync)
+    with pytest.raises(OSError, match="No space left on device"):
+        replace_file(target_path, b"new\n")
+    assert target_path.read_bytes() == b"old\n"
+    assert sorted(each.name for each in tmp_path.iterdir()) == ["trials.jsonl"]

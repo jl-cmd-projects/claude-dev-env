@@ -225,12 +225,13 @@ def replace_file(file_path: Path, file_bytes: bytes) -> None:
     Raises:
         OSError: The temporary file cannot be written or moved; the target keeps its bytes.
     """
-    with tempfile.NamedTemporaryFile(dir=file_path.parent, prefix=f".{file_path.name}.", delete=False) as temporary_file:
-        temporary_path = Path(temporary_file.name)
-        temporary_file.write(file_bytes)
-        temporary_file.flush()
-        os.fsync(temporary_file.fileno())
+    temporary_file = tempfile.NamedTemporaryFile(dir=file_path.parent, prefix=f".{file_path.name}.", delete=False)
+    temporary_path = Path(temporary_file.name)
     try:
+        with temporary_file:
+            temporary_file.write(file_bytes)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
         os.replace(temporary_path, file_path)
     finally:
         temporary_path.unlink(missing_ok=True)
