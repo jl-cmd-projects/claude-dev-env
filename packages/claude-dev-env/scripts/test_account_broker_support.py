@@ -386,6 +386,30 @@ def test_should_use_the_newest_of_two_published_readings_for_one_account(
     assert meters.measured_at == newer_read_at
 
 
+def test_should_read_the_main_account_from_a_published_reading_named_for_the_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    readings_folder = tmp_path / "readings"
+    _write_published_reading(readings_folder, "main", datetime.now(timezone.utc))
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(readings_folder))
+    monkeypatch.setattr(support, "probe_account_meters", lambda *_: pytest.fail("probe despite a fresh published reading"))
+    main_account = Account(Product.CLAUDE, "main", tmp_path / ".claude", True, "claude")
+
+    meters = support.read_claude_meters(main_account)
+
+    assert meters.weekly_percent_left == 45.0
+
+
+def test_should_not_match_a_published_reading_on_the_name_of_an_account_other_than_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    readings_folder = tmp_path / "readings"
+    _write_published_reading(readings_folder, "beta", datetime.now(timezone.utc))
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(readings_folder))
+
+    assert support.read_published_meters(Account(Product.CLAUDE, "beta", tmp_path / "alpha")) is None
+
+
 def test_should_find_no_published_meters_when_no_readings_folder_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

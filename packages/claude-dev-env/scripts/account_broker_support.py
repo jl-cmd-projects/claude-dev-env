@@ -385,7 +385,8 @@ def read_published_meters(account: Account) -> Meters | None:
                 and the usage endpoint is not called
 
     A reading matches an account when its ``name`` equals the account home's folder name.
-    A reading older than ``PUBLISHED_USAGE_MAX_AGE_SECONDS``, or dated more than
+    The main account's home folder is ``.claude``, so a reading for it also matches on the
+    account name, ``main``. A reading older than ``PUBLISHED_USAGE_MAX_AGE_SECONDS``, or dated more than
     ``PUBLISHED_USAGE_CLOCK_SKEW_SECONDS`` ahead of now, is ignored. The newest match wins.
 
     Args:
@@ -398,11 +399,13 @@ def read_published_meters(account: Account) -> Meters | None:
     folder_text = os.environ.get(PUBLISHED_USAGE_DIRECTORY_ENV_VAR)
     if not folder_text:
         return None
-    home_name = account.home.name.casefold()
+    all_row_names = {account.home.name.casefold()}
+    if account.is_main:
+        all_row_names.add(account.name.casefold())
     all_matches = [
         (each_read_at, each_row)
         for each_read_at, each_row in _fresh_published_rows(Path(folder_text), datetime.now(timezone.utc))
-        if str(each_row.get("name", "")).casefold() == home_name
+        if str(each_row.get("name", "")).casefold() in all_row_names
     ]
     if not all_matches:
         return None
