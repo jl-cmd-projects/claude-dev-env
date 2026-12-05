@@ -19,9 +19,11 @@ has also already run, so a block stops nothing there; the hook adds an
 advisory as additionalContext with no decision, and asks the model to check
 the claims before it acts on the agent's result.
 
-The first hook process to claim a ``tool_use_id`` handles the call and any
-other process started for the same call exits silent, so two registrations of
-this hook send one message and write one log line per call.
+Once a hook process has read the call's thinking, it claims the ``tool_use_id``.
+Any other process that reads the thinking of the same call exits silent, so two
+registrations of this hook send one message and write one log line per call. A
+process that never finds the record claims nothing and leaves the call to the
+other registration.
 
 A call counts as mutating when its tool is in ALL_ALWAYS_MUTATING_TOOL_NAMES
 (Write, Edit, MultiEdit, NotebookEdit, apply_patch, Agent, Task), when a
@@ -44,6 +46,7 @@ unreadable input always allows, so the hook never fails closed.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import sys
@@ -81,8 +84,8 @@ from hooks_constants.verify_before_acting_constants import (
     CLAIM_MARKER_DIRECTORY_RELATIVE_PATH,
     CLAIM_MARKER_FILE_MODE,
     CLAIM_MARKER_MAXIMUM_AGE_SECONDS,
-    CLAIM_MARKER_REPLACEMENT_CHARACTER,
-    CLAIM_MARKER_UNSAFE_CHARACTER_PATTERN,
+    CLAIM_SWEEP_INTERVAL_SECONDS,
+    CLAIM_SWEEP_STAMP_NAME,
     COMMAND_KEY,
     CONTENT_KEY,
     DECISION_KEY,
@@ -255,31 +258,42 @@ def _is_stale_claim_marker(marker_path: Path, oldest_kept_time: float) -> bool:
         return False
 
 
+def _sweep_is_due(sweep_stamp_path: Path) -> bool:
+    try:
+        return time.time() - sweep_stamp_path.stat().st_mtime >= CLAIM_SWEEP_INTERVAL_SECONDS
+    except OSError:
+        return True
+
+
 def _remove_stale_claim_markers(marker_directory: Path) -> None:
+    sweep_stamp_path = marker_directory / CLAIM_SWEEP_STAMP_NAME
+    if not _sweep_is_due(sweep_stamp_path):
+        return
     oldest_kept_time = time.time() - CLAIM_MARKER_MAXIMUM_AGE_SECONDS
     try:
+        sweep_stamp_path.touch()
         all_markers = list(marker_directory.iterdir())
     except OSError:
         return
     for each_marker in all_markers:
-        if _is_stale_claim_marker(each_marker, oldest_kept_time):
+        if each_marker != sweep_stamp_path and _is_stale_claim_marker(each_marker, oldest_kept_time):
             each_marker.unlink(missing_ok=True)
 
 
 def claim_call(tool_use_id: str) -> bool:
     """Return True for the first hook process to claim the call, False for any later one.
 
-    The claim is an exclusively created marker file named for the call id, so
-    two registrations of this hook that run at once cannot both pass. A marker
-    directory that cannot be used lets the call through, so the hook never
-    fails closed.
+    The claim is an exclusively created marker file named for the SHA-256 of
+    the call id, so two registrations of this hook that run at once cannot
+    both pass and two different ids never share a marker. Markers older than
+    CLAIM_MARKER_MAXIMUM_AGE_SECONDS are swept at most once per
+    CLAIM_SWEEP_INTERVAL_SECONDS. A marker directory that cannot be used lets
+    the call through, so the hook never fails closed.
     """
     marker_directory = _claim_marker_directory()
     if marker_directory is None:
         return True
-    marker_name = CLAIM_MARKER_UNSAFE_CHARACTER_PATTERN.sub(
-        CLAIM_MARKER_REPLACEMENT_CHARACTER, tool_use_id
-    )
+    marker_name = hashlib.sha256(tool_use_id.encode(TRANSCRIPT_ENCODING)).hexdigest()
     try:
         marker_directory.mkdir(parents=True, exist_ok=True)
         _remove_stale_claim_markers(marker_directory)
@@ -371,9 +385,9 @@ def main() -> int:
     ):
         return ALLOW_EXIT_CODE
     tool_use_id = hook_input.get(TOOL_USE_ID_KEY)
-    if isinstance(tool_use_id, str) and tool_use_id and not claim_call(tool_use_id):
-        return ALLOW_EXIT_CODE
     reasoning = _call_reasoning(hook_input)
+    if reasoning is not None and not claim_call(tool_use_id):
+        return ALLOW_EXIT_CODE
     if reasoning is None or not reasoning.strip():
         _log_decision(tool_name, tool_use_id, OUTCOME_REASONING_UNSEEN, None)
         return ALLOW_EXIT_CODE

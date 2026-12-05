@@ -264,14 +264,69 @@ def test_should_still_message_a_later_call_after_an_earlier_call_was_claimed(
     assert json.loads(stdout_text) == expected_block("Write")
 
 
-def test_should_drop_claim_markers_older_than_a_day(tmp_path: Path) -> None:
-    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
-    assert verify_before_acting.claim_call("toolu_old") is True
-    old_marker = marker_directory / "toolu_old"
+def old_claim_marker(marker_directory: Path) -> Path:
+    old_marker = next(
+        each_marker
+        for each_marker in marker_directory.iterdir()
+        if each_marker.name != ".swept"
+    )
     two_days_ago = old_marker.stat().st_mtime - 2 * 86400
     os.utime(old_marker, (two_days_ago, two_days_ago))
+    return old_marker
+
+
+def test_should_drop_claim_markers_older_than_a_day_once_the_sweep_is_due(tmp_path: Path) -> None:
+    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
     assert verify_before_acting.claim_call("toolu_old") is True
+    old_marker = old_claim_marker(marker_directory)
     assert verify_before_acting.claim_call("toolu_old") is False
+    stamp_path = marker_directory / ".swept"
+    stamp_age = old_marker.stat().st_mtime
+    os.utime(stamp_path, (stamp_age, stamp_age))
+    assert verify_before_acting.claim_call("toolu_new") is True
+    assert verify_before_acting.claim_call("toolu_old") is True
+
+
+def test_should_not_sweep_again_inside_the_sweep_interval(tmp_path: Path) -> None:
+    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
+    assert verify_before_acting.claim_call("toolu_old") is True
+    old_marker = old_claim_marker(marker_directory)
+    assert verify_before_acting.claim_call("toolu_other") is True
+    assert old_marker.exists()
+
+
+def test_should_keep_calls_whose_ids_differ_only_in_punctuation_apart() -> None:
+    assert verify_before_acting.claim_call("call.1") is True
+    assert verify_before_acting.claim_call("call_1") is True
+    assert verify_before_acting.claim_call("call.1") is False
+
+
+def test_should_leave_the_call_to_another_registration_when_the_record_is_unseen(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    empty_transcript = write_transcript(tmp_path, [thinking_record(EARLIER_MESSAGE_ID, "Start.")])
+    run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, empty_transcript)
+    full_transcript = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", WRITE_INPUT)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, full_transcript)
+    assert exit_code == 0
+    assert json.loads(stdout_text) == expected_block("Write")
+    assert logged_outcomes(tmp_path) == ["reasoning_unseen", "blocked"]
+
+
+@pytest.mark.parametrize(
+    ("reasoning", "expected_phrase"),
+    [
+        (HEDGED_SENTENCE, "probably"),
+        ("The cause might\n  be the stale cache.", "might be"),
+        ("Maybe the cache is stale. It is probably old.", "maybe"),
+        (CLEAN_SENTENCE, None),
+        ("", None),
+    ],
+)
+def test_first_hedge_phrase_returns_the_lowercased_phrase_or_none(
+    reasoning: str, expected_phrase: str | None
+) -> None:
+    assert verify_before_acting.first_hedge_phrase(reasoning) == expected_phrase
 
 
 def test_should_allow_a_write_after_clean_reasoning(
@@ -771,3 +826,19 @@ def test_should_block_a_long_hedged_sentence_without_quoting_any_of_it(
     assert exit_code == 0
     assert json.loads(stdout_text) == expected_block("Write")
     assert "tail" not in stdout_text
+
+
+@pytest.mark.parametrize(
+    "stdin_text",
+    ["not json", "[]", json.dumps({"tool_input": WRITE_INPUT, "tool_use_id": TOOL_USE_ID})],
+)
+def test_should_allow_silently_when_the_hook_input_names_no_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    stdin_text: str,
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(stdin_text.encode("utf-8"))))
+    exit_code = verify_before_acting.main()
+    assert (exit_code, capsys.readouterr().out) == (0, "")
+    assert logged_outcomes(tmp_path) == []

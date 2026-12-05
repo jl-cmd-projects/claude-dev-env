@@ -31,9 +31,6 @@ def test_messages_carry_the_tool_name_and_no_thinking_text() -> None:
     assert not hasattr(constants, "MAXIMUM_QUOTE_LENGTH")
 
 
-def test_claim_marker_names_are_limited_to_safe_characters() -> None:
-    unsafe_name = "toolu/../01A b"
-    safe_name = constants.CLAIM_MARKER_UNSAFE_CHARACTER_PATTERN.sub(
-        constants.CLAIM_MARKER_REPLACEMENT_CHARACTER, unsafe_name
-    )
-    assert safe_name == "toolu____01A_b"
+def test_claim_sweep_runs_less_often_than_markers_expire() -> None:
+    assert constants.CLAIM_SWEEP_INTERVAL_SECONDS < constants.CLAIM_MARKER_MAXIMUM_AGE_SECONDS
+    assert constants.CLAIM_SWEEP_STAMP_NAME.startswith(".")
