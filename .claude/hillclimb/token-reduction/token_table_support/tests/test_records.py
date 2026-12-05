@@ -103,7 +103,7 @@ def test_separator_inside_string_stays_in_its_line(tmp_path: Path, separator: st
     all_manifest_rows: list[dict[str, object]] = []
     records_path = add_trial(tmp_path, all_manifest_rows, [])
     record = make_record(f"m{separator}1", output=3)
-    (tmp_path / records_path).write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    (tmp_path / records_path).write_bytes((json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8"))
     write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
     assert_fails_naming(tmp_path, records_path + ":1", "message_id must match")
 

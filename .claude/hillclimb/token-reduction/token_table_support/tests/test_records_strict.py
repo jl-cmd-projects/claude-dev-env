@@ -80,12 +80,12 @@ def test_duplicate_key_in_record_fails(tmp_path: Path, duplicated_line: str) -> 
     ],
 )
 def test_duplicate_key_in_manifest_fails_at_any_depth(tmp_path: Path, duplicated_line: str) -> None:
-    (tmp_path / "trials.jsonl").write_text(duplicated_line + "\n", encoding="utf-8")
+    (tmp_path / "trials.jsonl").write_bytes((duplicated_line + "\n").encode("utf-8"))
     assert_fails_naming(tmp_path, "trials.jsonl:1", "duplicate")
 
 
 def test_deeply_nested_manifest_line_fails(tmp_path: Path) -> None:
-    (tmp_path / "trials.jsonl").write_text(DEEPLY_NESTED_OBJECT + "\n", encoding="utf-8")
+    (tmp_path / "trials.jsonl").write_bytes((DEEPLY_NESTED_OBJECT + "\n").encode("utf-8"))
     assert_fails_naming(tmp_path, "trials.jsonl:1", "nest")
 
 
@@ -129,3 +129,17 @@ def test_trial_keys_differing_only_in_case_fail(tmp_path: Path) -> None:
 def test_unset_effort_under_casefold_is_reserved(tmp_path: Path, effort_spelling: str) -> None:
     write_jsonl(tmp_path / "trials.jsonl", [manifest_row(reasoning_effort=effort_spelling)])
     assert_fails_naming(tmp_path, "trials.jsonl:1", "reserved")
+
+
+def test_crlf_manifest_fails(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    manifest_path = tmp_path / "trials.jsonl"
+    manifest_path.write_bytes(manifest_path.read_bytes().replace(b"\n", b"\r\n"))
+    assert_fails_naming(tmp_path, "trials.jsonl:1", "carriage return")
+
+
+def test_crlf_records_file_fails(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    records_path = tmp_path / SAMPLE_RECORDS_PATH
+    records_path.write_bytes(records_path.read_bytes().replace(b"\n", b"\r\n"))
+    assert_fails_naming(tmp_path, f"{SAMPLE_RECORDS_PATH}:1", "carriage return")

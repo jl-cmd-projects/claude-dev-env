@@ -8,7 +8,8 @@ the offending path relative to the eval root::
     a file of aggregate records only                    refused
     manifest model on no request record                 refused, listing every model seen
 
-Lines decode through ``strict_json``. Identifiers follow the extractor's grammar.
+Lines decode through ``strict_json.decode_strict_json_line``, which refuses a
+carriage return anywhere in a line. Identifiers follow the extractor's grammar.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from token_table_support.config.constants import (
     TEXT_ENCODING,
     UNSET_EFFORT_CELL,
 )
-from token_table_support.strict_json import decode_strict_json
+from token_table_support.strict_json import decode_strict_json_line
 
 
 class TableBuildRunFatal(ValueError):
@@ -108,7 +109,7 @@ def _json_lines(file_path: Path, display_name: str) -> list[tuple[int, object]]:
     all_parsed: list[tuple[int, object]] = []
     for each_line_number, each_line in enumerate(_framed_lines(read_utf8_text(file_path, display_name)), start=1):
         try:
-            all_parsed.append((each_line_number, decode_strict_json(each_line)))
+            all_parsed.append((each_line_number, decode_strict_json_line(each_line)))
         except ValueError as error:
             raise TableBuildRunFatal(f"{display_name}:{each_line_number}: malformed JSON ({error})") from error
     return all_parsed
