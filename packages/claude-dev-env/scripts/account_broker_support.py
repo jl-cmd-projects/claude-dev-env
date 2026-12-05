@@ -35,6 +35,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
+    ALL_TRANSCRIPT_EVENT_TYPES,
     BROKER_STATE_DIRECTORY_NAME,
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
@@ -964,24 +965,52 @@ def extract_session_id_from_stdout(stdout: str) -> str | None:
     )
 
 
-def _json_events(stdout: str) -> list[dict[str, object]] | None:
+def _json_object(text: str) -> object:
     try:
-        whole_document = json.loads(stdout)
+        return json.loads(text)
     except ValueError:
-        whole_document = None
-    if isinstance(whole_document, dict):
+        return None
+
+
+def _is_transcript_event(candidate: object) -> bool:
+    if not isinstance(candidate, dict):
+        return False
+    return candidate.get("type") in ALL_TRANSCRIPT_EVENT_TYPES
+
+
+def _without_undecodable_prefix(line: str) -> str:
+    prefix, brace, rest = line.partition("{")
+    if brace and all(not each_character.isascii() or each_character.isspace() for each_character in prefix):
+        return brace + rest
+    return line
+
+
+def _transcript_events(stdout: str) -> list[dict[str, object]] | None:
+    """Return the events of a ``json`` or ``stream-json`` transcript, or None for ``text`` output.
+
+    ::
+
+        lines {"type": "system", ...} then {"type": "result", ...}     ->  both events
+        one document [{"type": "system", ...}, {"type": "result", ...}]  ->  both events
+        lines "Here is the config:", {"retries": 3}, "last line"         ->  None
+
+    Output is a transcript when its first line, or the whole output, is a
+    JSON event whose ``type`` names a Claude Code transcript event. A JSON
+    object on a later line of ``text`` output does not make it a transcript.
+    """
+    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
+    if not all_lines:
+        return None
+    if _is_transcript_event(_json_object(_without_undecodable_prefix(all_lines[0]))):
+        all_parsed = [_json_object(_without_undecodable_prefix(all_lines[0]))]
+        all_parsed.extend(_json_object(each_line) for each_line in all_lines[1:])
+        return [each_event for each_event in all_parsed if isinstance(each_event, dict)]
+    whole_document = _json_object(stdout)
+    if _is_transcript_event(whole_document):
         return [whole_document]
-    if isinstance(whole_document, list):
+    if isinstance(whole_document, list) and whole_document and _is_transcript_event(whole_document[0]):
         return [each_entry for each_entry in whole_document if isinstance(each_entry, dict)]
-    all_events = []
-    for each_line in stdout.splitlines():
-        try:
-            parsed_line = json.loads(each_line)
-        except ValueError:
-            continue
-        if isinstance(parsed_line, dict):
-            all_events.append(parsed_line)
-    return all_events or None
+    return None
 
 
 def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
@@ -1001,9 +1030,12 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
 
     The CLI reports a usage limit on stderr or as the final result of the run:
     the ``result`` event of a ``json`` or ``stream-json`` transcript, or the
-    last line of ``text`` output. The rest of a transcript holds the model's
-    text and tool results, which can quote a usage-limit phrase from any file
-    or command output, so they are left out.
+    last line of ``text`` output. Output is a transcript only when its first
+    line, or the whole output, is a transcript event, so a JSON object the
+    model prints in ``text`` output leaves the last line in the scan. The
+    rest of a transcript holds the model's text and tool results, which can
+    quote a usage-limit phrase from any file or command output, so they are
+    left out.
 
     Args:
         stdout: The run's captured stdout.
@@ -1012,7 +1044,7 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     Returns:
         The text to search for usage-limit signatures.
     """
-    all_events = _json_events(stdout.strip())
+    all_events = _transcript_events(stdout)
     if all_events is None:
         all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
         all_reported = all_lines[-1:]

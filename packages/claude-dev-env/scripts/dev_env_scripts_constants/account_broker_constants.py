@@ -84,6 +84,8 @@ WAIT_CAUSE_METER_UNREAD = "meter_unread"
 WAIT_CAUSE_NO_ROOM = "no_room"
 WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
 USAGE_LIMIT_REPORT_SEPARATOR = "\n"
+ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
+"""Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
 ACCOUNT_DIGEST_ARGUMENT = "--account-digest"
 ACCOUNT_DIGEST_LENGTH = 12
 ACCOUNT_DIGEST_ENCODING = "utf-8"

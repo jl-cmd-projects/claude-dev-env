@@ -3136,6 +3136,11 @@ def test_should_mark_an_account_spent_when_the_result_event_reports_a_usage_limi
     (
         pytest.param("", "Claude AI usage limit reached|1790000000", id="stderr"),
         pytest.param("working\nClaude AI usage limit reached|1790000000\n", "", id="text-output-last-line"),
+        pytest.param(
+            'Here is the config:\n{"retries": 3}\nClaude AI usage limit reached|1790000000\n',
+            "",
+            id="text-output-with-a-json-object-line",
+        ),
     ),
 )
 def test_should_mark_an_account_spent_when_the_cli_reports_a_usage_limit_outside_a_transcript(

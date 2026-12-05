@@ -441,6 +441,24 @@ def test_should_not_match_a_published_reading_on_the_name_of_an_account_other_th
             id="text-output-last-line",
         ),
         pytest.param("", "Claude AI usage limit reached", "Claude AI usage limit reached", id="stderr-only"),
+        pytest.param(
+            "Here is the config:" + "\n" + '{"retries": 3}' + "\n" + "Claude AI usage limit reached|1790000000" + "\n",
+            "",
+            "\n" + "Claude AI usage limit reached|1790000000",
+            id="text-output-with-a-json-object-line",
+        ),
+        pytest.param(
+            '{"retries": 3}',
+            "",
+            "\n" + '{"retries": 3}',
+            id="text-output-that-is-one-json-object",
+        ),
+        pytest.param(
+            "��" + '{"type": "system", "subtype": "init"}' + "\n" + '{"type": "result", "result": "done"}' + "\n",
+            "",
+            "\n" + "done",
+            id="stream-json-after-undecodable-bytes",
+        ),
     ),
 )
 def test_should_keep_only_stderr_and_the_final_result_for_the_usage_limit_scan(
