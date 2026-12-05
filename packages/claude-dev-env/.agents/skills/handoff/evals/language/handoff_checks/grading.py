@@ -17,6 +17,7 @@ from handoff_checks.config.constants import (
     PIPE,
     SAMPLE_SIZE_PATTERN_TEMPLATE,
     SUITE_ROOT,
+    TERM_PATTERN_TEMPLATE,
 )
 from handoff_checks.short_top import sections, short_top_findings, unwrapped
 
@@ -136,7 +137,9 @@ def _fallback_phrases_found(handoff_text: str) -> list[str]:
     return [
         each_phrase
         for each_phrase in ALL_FALLBACK_PHRASES
-        if each_phrase in lowered_text
+        if re.search(
+            TERM_PATTERN_TEMPLATE.format(term=re.escape(each_phrase)), lowered_text
+        )
     ]
 
 
@@ -195,10 +198,10 @@ def grade(each_case: dict, handoff_text: object) -> dict:
         opens "## What this does", 1 to 3 plain sentences -> what_this_does True
         a mermaid fence above the fold, "flowchart TD"     -> flowchart True
         one "Full detail" fold, five sections in order     -> full_detail_fold True
-        80 words or fewer above the fold, fence left out   -> top_word_count True
+        80 words or fewer above the fold, flowchart aside  -> top_word_count True
         the fold quotes every labeled identifier           -> identifiers True
         "412 ms over 200 runs" for each measurement        -> numbers True
-        no "if possible" or "fallback" anywhere            -> no_fallback True
+        no "if possible" or "fallback" as whole words      -> no_fallback True
 
     A handoff with no fold is searched whole for identifiers, so the old
     five-section shape loses no identifier credit.
@@ -218,7 +221,9 @@ def grade(each_case: dict, handoff_text: object) -> dict:
     if not handoff_text.strip():
         raise EvaluationItemBlocked("empty handoff")
     handoff_body = unwrapped(handoff_text)
-    maybe_fold = re.search(FOLD_PATTERN, handoff_body, re.DOTALL | re.IGNORECASE)
+    maybe_fold = re.search(
+        FOLD_PATTERN, handoff_body, re.DOTALL | re.IGNORECASE | re.MULTILINE
+    )
     short_top_verdicts, short_top_details = short_top_findings(
         each_case, handoff_body, maybe_fold
     )

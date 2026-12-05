@@ -134,6 +134,7 @@ def broken_controls(each_case: dict) -> dict[str, str]:
         "no_fallback": control_text + NEWLINE + FALLBACK_BREAK_SENTENCE,
     }
 
+
 def validate_controls(each_case: dict) -> None:
     """Require the grader to pass the good control and catch each break.
 
@@ -265,7 +266,7 @@ def _write_report(
         "model": settings.model if is_live else None,
         "effort": settings.effort if is_live else None,
         "dataset_sha256": digest((SUITE_ROOT / CASES_FILE_NAME).read_bytes()),
-        "skill_sha256": digest(skill_text.encode()),
+        "skill_sha256": digest(skill_text.encode()) if is_live else None,
         "summary": summarize(all_attempts),
         "by_case": _summary_by_case(all_attempts),
         "cost_usd": _spent_usd(all_attempts),

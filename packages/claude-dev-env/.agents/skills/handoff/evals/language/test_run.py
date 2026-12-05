@@ -1,7 +1,10 @@
 """Check the handoff grader on the shapes that could inflate or sink a score."""
 
+import argparse
 import hashlib
 import importlib.util
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -36,6 +39,33 @@ def hook_case() -> dict:
     return next(
         each_case for each_case in RUN.cases() if each_case["id"] == "hook-dispatcher-cpu"
     )
+
+
+def run_settings(output_directory: Path, **all_overrides: object) -> argparse.Namespace:
+    settings_by_name = {
+        "mode": "live",
+        "arm": "candidate",
+        "model": "opus",
+        "effort": "medium",
+        "claude": "claude",
+        "repeats": 3,
+        "timeout": 5,
+        "call_cost_usd": 0.5,
+        "max_cost_usd": 1.0,
+        "output": output_directory,
+        "responses": None,
+    }
+    return argparse.Namespace(**{**settings_by_name, **all_overrides})
+
+
+def finished_call(stdout_text: str, exit_code: int = 0) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(
+        args=[], returncode=exit_code, stdout=stdout_text, stderr="launcher failed"
+    )
+
+
+def final_event_text(**all_fields: object) -> str:
+    return json.dumps({"type": "result", "is_error": False, **all_fields})
 
 
 def handoff_with_opening(opening_text: str) -> str:
@@ -436,3 +466,212 @@ def test_fraction_measure_ignores_a_larger_number_with_the_same_tail() -> None:
     recall_case = RUN.cases()[1]
     grade_record = RUN.grade(recall_case, "## Where it stands\n\nScored 16/10 and 6/100.")
     assert grade_record["numbers_complete"] == 0
+
+
+def test_a_fence_with_another_label_around_the_whole_reply_is_read_through() -> None:
+    wrapped_text = "```text\n" + RUN.good_control(hook_case()) + "```\n"
+    assert RUN.grade(hook_case(), wrapped_text)["pass"] is True
+
+
+def test_windows_line_ends_do_not_hide_the_flowchart() -> None:
+    windows_text = RUN.good_control(hook_case()).replace("\n", "\r\n")
+    assert RUN.grade(hook_case(), windows_text)["pass"] is True
+
+
+def test_words_in_a_plain_fence_above_the_fold_count_toward_the_top() -> None:
+    padded_text = RUN.good_control(hook_case()).replace(
+        "<details>", "```text\n" + "word " * 81 + "\n```\n\n<details>", 1
+    )
+    grade_record = RUN.grade(hook_case(), padded_text)
+    assert grade_record["top_words"] == 29 + 81
+    assert grade_record["top_word_count"] is False
+    assert grade_record["flowchart"] is True
+
+
+def test_fold_tag_named_inside_a_sentence_starts_no_fold() -> None:
+    handoff_text = RUN.good_control(hook_case()).replace(
+        "## Open route", "The skill needs a `<details>` fold.\n\n## Open route", 1
+    )
+    grade_record = RUN.grade(hook_case(), handoff_text)
+    assert grade_record["fold_count"] == 1
+    assert grade_record["full_detail_fold"] is True
+
+
+def test_numbered_point_that_starts_with_a_title_word_is_not_a_section() -> None:
+    handoff_text = RUN.good_control(hook_case()).replace(
+        "## Done when",
+        "1. Goal reached on the first try.\n2. Done when run twice.\n\n## Done when",
+        1,
+    )
+    grade_record = RUN.grade(hook_case(), handoff_text)
+    assert grade_record["fold_section_titles"] == list(
+        SHORT_TOP.ALL_FOLD_TITLES
+    )
+    assert grade_record["full_detail_fold"] is True
+
+
+def test_heading_with_words_after_the_title_is_still_a_section() -> None:
+    _, all_sections = SHORT_TOP.sections("## Where it stands (measured)\n\n640 ms.\n")
+    assert [each_title for each_title, _ in all_sections] == ["where it stands"]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected_verdict"),
+    [
+        ("Port the gates where possible.", False),
+        ("The flag is optionally set.", False),
+        ("Two fallbacks stay.", False),
+        ("Read optional_dependencies first.", True),
+    ],
+)
+def test_fallback_phrases_match_whole_words(
+    sentence: str, expected_verdict: bool
+) -> None:
+    handoff_text = RUN.good_control(hook_case()) + "\n" + sentence
+    assert RUN.grade(hook_case(), handoff_text)["no_fallback"] is expected_verdict
+
+
+def test_execute_scores_a_captured_handoff_and_keeps_its_cost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured_text = final_event_text(
+        result=RUN.good_control(hook_case()), total_cost_usd=0.25
+    )
+    monkeypatch.setattr(
+        EXECUTION, "_run_claude", lambda *all_arguments: finished_call(captured_text)
+    )
+    attempt = EXECUTION.execute(hook_case(), 1, run_settings(tmp_path), tmp_path, "skill")
+    assert attempt["status"] == "scored"
+    assert attempt["cost_usd"] == 0.25
+    assert attempt["grade"]["pass"] is True
+    assert (tmp_path / "hook-dispatcher-cpu.1.prompt.txt").is_file()
+
+
+@pytest.mark.parametrize(
+    ("stdout_text", "exit_code", "expected_status", "expected_failure"),
+    [
+        ("", 1, "infra_error", "provider_or_launcher"),
+        (
+            final_event_text(is_error=True, subtype="error_max_budget_usd"),
+            0,
+            "infra_error",
+            "error_max_budget_usd",
+        ),
+        (final_event_text(result=""), 0, "output_error", "empty handoff"),
+        ("not json", 0, "output_error", "capture"),
+    ],
+)
+def test_execute_sorts_a_failed_capture_into_its_error_kind(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stdout_text: str,
+    exit_code: int,
+    expected_status: str,
+    expected_failure: str,
+) -> None:
+    monkeypatch.setattr(
+        EXECUTION,
+        "_run_claude",
+        lambda *all_arguments: finished_call(stdout_text, exit_code),
+    )
+    attempt = EXECUTION.execute(hook_case(), 1, run_settings(tmp_path), tmp_path, "skill")
+    assert (attempt["status"], attempt["failure"]) == (expected_status, expected_failure)
+
+
+def test_execute_reports_a_timeout_as_an_infrastructure_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def time_out(*all_arguments: object) -> subprocess.CompletedProcess:
+        raise subprocess.TimeoutExpired(cmd="claude", timeout=5)
+
+    monkeypatch.setattr(EXECUTION, "_run_claude", time_out)
+    attempt = EXECUTION.execute(hook_case(), 1, run_settings(tmp_path), tmp_path, "skill")
+    assert (attempt["status"], attempt["failure"]) == ("infra_error", "timeout")
+
+
+def test_batch_stops_before_the_call_that_could_pass_the_cost_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_executed_ids: list[str] = []
+
+    def paid_attempt(each_case: dict, repeat: int, *all_arguments: object) -> dict:
+        all_executed_ids.append(EXECUTION.attempt_id(each_case, repeat))
+        return {
+            "id": all_executed_ids[-1],
+            "case": each_case["id"],
+            "status": "scored",
+            "cost_usd": 0.5,
+        }
+
+    monkeypatch.setattr(RUN, "execute", paid_attempt)
+    all_attempts = RUN._run_attempts(RUN.cases(), run_settings(tmp_path), "skill")
+    assert all_executed_ids == ["hook-dispatcher-cpu#1", "hook-dispatcher-cpu#2"]
+    assert [each_attempt["status"] for each_attempt in all_attempts] == [
+        "scored",
+        "scored",
+        "infra_error",
+    ]
+    assert all_attempts[-1]["failure"] == "batch_cost_cap"
+    assert len((tmp_path / "results.jsonl").read_text(encoding="utf-8").splitlines()) == 3
+
+
+def test_batch_stops_on_the_first_infrastructure_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        RUN,
+        "execute",
+        lambda each_case, repeat, *all_arguments: {
+            "id": EXECUTION.attempt_id(each_case, repeat),
+            "case": each_case["id"],
+            "status": "infra_error",
+            "failure": "timeout",
+        },
+    )
+    all_attempts = RUN._run_attempts(RUN.cases(), run_settings(tmp_path), "skill")
+    assert len(all_attempts) == 1
+
+
+@pytest.mark.parametrize(
+    "all_overrides",
+    [
+        {"repeats": 0},
+        {"repeats": 6},
+        {"timeout": 901},
+        {"call_cost_usd": 2.0, "max_cost_usd": 1.0},
+        {"max_cost_usd": 10.5},
+        {"mode": "replay"},
+    ],
+)
+def test_settings_outside_the_limits_stop_the_run(
+    tmp_path: Path, all_overrides: dict
+) -> None:
+    settings = run_settings(tmp_path / "new-run", **all_overrides)
+    with pytest.raises(GRADING.EvaluationRunFatal):
+        RUN._validate_settings(settings)
+
+
+def test_settings_inside_the_limits_are_accepted(tmp_path: Path) -> None:
+    RUN._validate_settings(run_settings(tmp_path / "new-run"))
+
+
+def test_an_output_folder_that_exists_stops_the_run(tmp_path: Path) -> None:
+    with pytest.raises(GRADING.EvaluationRunFatal):
+        RUN._validate_settings(run_settings(tmp_path))
+
+
+def test_replay_report_records_no_skill_hash(tmp_path: Path) -> None:
+    stored_attempt = EXECUTION.replay(
+        hook_case(), 1, {"hook-dispatcher-cpu#1": RUN.good_control(hook_case())}
+    )
+    RUN._write_report([stored_attempt], run_settings(tmp_path, mode="replay"), "skill")
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["skill_sha256"] is None
+    assert summary["model"] is None
+    assert summary["summary"]["all_checks_passes"] == 1
+
+
+def test_live_report_records_the_skill_hash(tmp_path: Path) -> None:
+    RUN._write_report([], run_settings(tmp_path), "skill")
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["skill_sha256"] == hashlib.sha256(b"skill").hexdigest()

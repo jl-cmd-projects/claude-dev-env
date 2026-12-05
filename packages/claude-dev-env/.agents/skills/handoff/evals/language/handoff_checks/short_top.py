@@ -7,10 +7,12 @@ from handoff_checks.config.constants import (
     ALL_FOLD_TITLES,
     ALL_IDENTIFIER_SHAPE_PATTERNS,
     CODE_FENCE_PATTERN,
+    COUNTED_WORD_PATTERN,
     FLOWCHART_LINE_PATTERN,
     FOLD_OPEN_ATTRIBUTE_PATTERN,
     FOLD_OPEN_PATTERN,
     FOLD_SUMMARY,
+    HEADING_MARK,
     MAX_OPENING_SENTENCES,
     MAX_SENTENCE_WORDS,
     MAX_TOP_WORDS,
@@ -25,8 +27,8 @@ from handoff_checks.config.constants import (
     SECTION_LINE_PATTERN,
     SENTENCE_BREAK_PATTERN,
     TERM_PATTERN_TEMPLATE,
+    WINDOWS_LINE_END,
     WORD_PATTERN,
-    COUNTED_WORD_PATTERN,
 )
 
 
@@ -35,7 +37,11 @@ def _title_line(line: str, title_line_pattern: str) -> tuple[str, str] | None:
     if not title_match:
         return None
     inline_body = title_match.group("rest") or ""
-    if inline_body and not title_match.group("marker").strip():
+    marker = title_match.group("marker")
+    is_title_set_apart = bool(
+        title_match.group("separator") or HEADING_MARK in marker
+    )
+    if inline_body and not (marker.strip() and is_title_set_apart):
         return None
     return title_match.group("title").lower(), inline_body
 
@@ -49,7 +55,10 @@ def sections(handoff_text: str) -> tuple[str, list[tuple[str, str]]]:
         -> ("## What this does\\n\\nIt is slow.", [("goal", "p95 < 50 ms.")])
 
     A section starts at a line that carries one of the five fold titles as
-    a heading, a numbered point, or a bold lead. Title text is lowercased.
+    a heading, a numbered point, or a bold lead. Text may follow the title
+    on that line after a heading mark, a bold close, a full stop or a colon,
+    so "1. Goal reached on the first try." starts no section. Title text is
+    lowercased.
 
     Args:
         handoff_text: The handoff as the model wrote it.
@@ -78,7 +87,8 @@ def unwrapped(handoff_text: str) -> str:
         "```markdown\\n## What this does\\n...\\n```" -> "## What this does\\n..."
 
     A model sometimes hands the handoff over inside a fence for copying.
-    The checks read the handoff inside it.
+    The checks read the handoff inside it. A reply that is one mermaid
+    fence stays as it is. Windows line ends become plain line feeds.
 
     Args:
         handoff_text: The reply as the model wrote it.
@@ -86,13 +96,15 @@ def unwrapped(handoff_text: str) -> str:
     Returns:
         The handoff with surrounding space and one wrapping fence removed.
     """
-    stripped_text = handoff_text.strip()
+    stripped_text = handoff_text.replace(WINDOWS_LINE_END, NEWLINE).strip()
     wrapper_match = re.fullmatch(OUTER_FENCE_PATTERN, stripped_text, re.DOTALL)
     return wrapper_match.group("body").strip() if wrapper_match else stripped_text
 
 
 def _top_text(handoff_body: str) -> str:
-    fold_start = re.search(FOLD_OPEN_PATTERN, handoff_body, re.IGNORECASE)
+    fold_start = re.search(
+        FOLD_OPEN_PATTERN, handoff_body, re.IGNORECASE | re.MULTILINE
+    )
     return handoff_body[: fold_start.start()] if fold_start else handoff_body
 
 
@@ -181,13 +193,26 @@ def _mermaid_first_lines(top_text: str) -> list[str]:
         for each_fence in re.finditer(
             CODE_FENCE_PATTERN, top_text, re.MULTILINE | re.DOTALL
         )
-        if each_fence.group("info").strip().lower() == MERMAID_INFO
+        if _is_mermaid_fence(each_fence)
     ]
+
+
+def _is_mermaid_fence(fence_match: re.Match[str]) -> bool:
+    return fence_match.group("info").strip().lower() == MERMAID_INFO
+
+
+def _fence_text_counted(fence_match: re.Match[str]) -> str:
+    return "" if _is_mermaid_fence(fence_match) else fence_match.group("code")
 
 
 def _top_word_count(top_text: str) -> int:
     return _word_count(
-        re.sub(CODE_FENCE_PATTERN, "", top_text, flags=re.MULTILINE | re.DOTALL)
+        re.sub(
+            CODE_FENCE_PATTERN,
+            _fence_text_counted,
+            top_text,
+            flags=re.MULTILINE | re.DOTALL,
+        )
     )
 
 
@@ -198,7 +223,9 @@ def _section_titles(text: str) -> list[str]:
 def _fold_findings(
     handoff_body: str, maybe_fold: re.Match[str] | None
 ) -> tuple[bool, dict]:
-    fold_count = len(re.findall(FOLD_OPEN_PATTERN, handoff_body, re.IGNORECASE))
+    fold_count = len(
+        re.findall(FOLD_OPEN_PATTERN, handoff_body, re.IGNORECASE | re.MULTILINE)
+    )
     if maybe_fold is None:
         return False, {
             "fold_count": fold_count,
@@ -235,7 +262,7 @@ def short_top_findings(
         "## What this does" + 2 plain sentences -> what_this_does True
         a mermaid fence, "flowchart TD"         -> flowchart True
         one "Full detail" fold, five sections   -> full_detail_fold True
-        29 words above the fold                 -> top_word_count True
+        29 words above the fold, flowchart aside -> top_word_count True
 
     Args:
         each_case: Controller labels for this session record.

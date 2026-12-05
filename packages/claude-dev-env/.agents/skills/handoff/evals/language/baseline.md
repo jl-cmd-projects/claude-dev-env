@@ -39,7 +39,7 @@ Counts are handoffs out of 3 per case and arm.
 
 ## What the misses were
 
-- Baseline, `identifiers`: all three `ci-js-test-time` handoffs left out the printed line `Duration ratio 0.543, limit 0.600` and wrote a paraphrase of it, such as a time ratio of 0.543 above the 0.500 limit.
+- Baseline, `identifiers`: none of the three `ci-js-test-time` handoffs gives the printed line `Duration ratio 0.543, limit 0.600` whole. One writes a paraphrase, a time ratio of 0.543 above the 0.500 limit. Two quote `Duration ratio 0.543` and leave out the limit.
 - Candidate, `what_this_does`: `hook-dispatcher-cpu#3` has one sentence of 16 words, and `ci-js-test-time#3` has four sentences. Both handoffs pass the other six checks.
 - The top of the candidate handoffs has 28 to 40 words, against the limit of 80.
 

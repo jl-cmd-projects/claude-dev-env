@@ -18,6 +18,7 @@ TOP_BREAK_WORD = "padding "
 IDENTIFIER_BREAK_TEXT = "that part"
 FALLBACK_BREAK_SENTENCE = "Do this if possible."
 NEWLINE = "\n"
+WINDOWS_LINE_END = "\r\n"
 JSON_INDENT = 2
 ATTEMPT_SEPARATOR = "#"
 FRONTMATTER_FENCE = "---"
@@ -48,7 +49,10 @@ TITLE_LINE_START_PATTERN = (
     r"^\s{0,3}(?P<marker>(?:#{1,6}\s+)?(?:\d+[.)]\s+)?(?:\*\*|__)?(?:\d+[.)]\s+)?)"
     r"(?:the\s+)?(?P<title>"
 )
-TITLE_LINE_END_PATTERN = r")[.:]?(?:\*\*|__)?[.:]?(?:\s+(?P<rest>.*))?$"
+TITLE_LINE_END_PATTERN = (
+    r")(?P<separator>[.:]?(?:\*\*|__)[.:]?|[.:])?(?:\s+(?P<rest>.*))?$"
+)
+HEADING_MARK = "#"
 ALL_FOLD_TITLES = (
     "goal",
     "open route",
@@ -77,7 +81,7 @@ MAX_SENTENCE_WORDS = 15
 MAX_TOP_WORDS = 80
 TOP_BREAK_PARAGRAPH = TOP_BREAK_WORD * (MAX_TOP_WORDS + 1) + NEWLINE + NEWLINE
 OUTER_FENCE_PATTERN = (
-    r"(?P<fence>`{3,}|~{3,})(?:markdown|md)?[ \t]*\n(?P<body>.*)\n(?P=fence)"
+    r"(?P<fence>`{3,}|~{3,})(?!mermaid\b)[^\n`]*\n(?P<body>.*)\n(?P=fence)"
 )
 CODE_FENCE_PATTERN = (
     r"^[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>[^\n`]*)\n(?P<code>.*?)"
@@ -86,10 +90,10 @@ CODE_FENCE_PATTERN = (
 MERMAID_INFO = "mermaid"
 MERMAID_DIRECTIVE_START = "%%"
 FLOWCHART_LINE_PATTERN = r"^flowchart\s+TD\b"
-FOLD_OPEN_PATTERN = r"<details\b"
+FOLD_OPEN_PATTERN = r"^[ \t]*<details\b"
 FOLD_PATTERN = (
-    r"<details(?P<attributes>[^>]*)>\s*<summary>(?P<summary>.*?)</summary>"
-    r"(?P<body>.*?)</details>"
+    r"^[ \t]*<details(?P<attributes>[^>]*)>\s*<summary>(?P<summary>.*?)</summary>"
+    r"(?P<body>.*?)^[ \t]*</details>"
 )
 FOLD_SUMMARY = "full detail"
 FOLD_OPEN_ATTRIBUTE_PATTERN = r"\bopen\b"
@@ -111,14 +115,19 @@ MEASUREMENT_PATTERN_TEMPLATE = (
 SAMPLE_SIZE_PATTERN_TEMPLATE = r"(?<![\w.,#/])(?:{forms})(?!\w|[.,]\d)"
 ALL_FALLBACK_PHRASES = (
     "if possible",
+    "where possible",
+    "wherever possible",
+    "when possible",
     "if feasible",
     "where feasible",
     "if time permits",
     "if time allows",
     "if you can",
     "optional",
+    "optionally",
     "or report why",
     "fallback",
+    "fallbacks",
     "fall back",
     "falls back",
     "falling back",

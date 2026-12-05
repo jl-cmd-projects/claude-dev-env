@@ -42,12 +42,12 @@ The model sees the session record, the skill body and the files the skill links.
 | `what_this_does` | The handoff opens with a What this does heading, and only headings stand above it. Its text runs to the next heading, fence or fold. It has one to three sentences of 15 words or fewer, and it holds no labeled identifier, banned term, backtick, URL, snake_case name, file name, command flag or commit hash. |
 | `flowchart` | A `mermaid` fence sits above the fold, and its first drawing line is `flowchart TD`. |
 | `full_detail_fold` | The handoff has one `<details>` fold with the summary Full detail and no `open` attribute. The fold holds The goal, Open route, Where it stands, What I built and tried, and Done when, in that order, and none of those titles stands outside it. |
-| `top_word_count` | The text above the fold, with code fences left out, has 80 words or fewer. A handoff with no fold is counted whole. |
+| `top_word_count` | The text above the fold, with each `mermaid` fence left out, has 80 words or fewer. Words in any other fence count. A handoff with no fold is counted whole. |
 | `identifiers` | Every labeled identifier appears verbatim inside the fold. A handoff with no fold is searched whole. |
 | `numbers` | Every labeled measurement appears with one of its unit forms, and one of its sample size forms stands in the same titled section. |
-| `no_fallback` | No phrase from `ALL_FALLBACK_PHRASES` appears. |
+| `no_fallback` | No phrase from `ALL_FALLBACK_PHRASES` appears as a whole word or phrase. The list is short, so an out in other words passes. |
 
-A reply wrapped whole in one code fence is graded on the handoff inside the fence. A table cell that writes `\|` counts as the pipe character it renders.
+A reply wrapped whole in one code fence is graded on the handoff inside the fence. A table cell that writes `\|` counts as the pipe character it renders. The fold starts at a `<details>` tag that opens a line, so the tag named inside a sentence starts no fold. `replay` records no skill hash, since the stored handoffs carry none.
 
 The summary reports passes per check over scored handoffs, the count of handoffs that pass all four short-top checks, and identifier recall and number recall. Launcher failures, timeouts and the batch cost cap are infrastructure errors outside the task denominator. An empty reply is an output error.
 
