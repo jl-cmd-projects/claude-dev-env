@@ -69,6 +69,7 @@ jobs:
               - '.github/workflows/**'
               - '.github/labels.yml'
               - '.cursor/BUGBOT.md'
+              - '.claude/hillclimb/token-reduction/**'
             javascript:
               - 'packages/claude-dev-env/**'
               - 'package.json'
@@ -214,6 +215,7 @@ jobs:
             --basetemp="$RUNNER_TEMP/pytest-basetemp-token-reduction" \
             -q
           python .claude/hillclimb/token-reduction/build_table.py --check
+          python .claude/hillclimb/token-reduction/compare_arms.py --check
 
       - name: Closing reply judge eval suite
         env:
