@@ -1,0 +1,22 @@
+from proof_eval_support.grading import ToolStep
+from proof_eval_support.records import step_records, steps_from_records, steps_from_trace
+
+
+def test_step_records_round_trip_and_drop_the_home_folder_name() -> None:
+    all_steps = [ToolStep("Read", {"file_path": "C:/Users/someone/w/page.png"}, True, "cut reply")]
+
+    all_records = step_records(all_steps)
+
+    assert "someone" not in str(all_records)
+    assert steps_from_records(all_records) == [ToolStep("Read", {"file_path": "<home>/w/page.png"}, True, "")]
+
+
+def test_steps_from_trace_keeps_each_call_and_marks_none_failed() -> None:
+    all_turns = [
+        {"role": "user", "content": "ask"},
+        {"role": "tool_call", "name": "Bash", "content": '{"command": "python -I topwords.py"}'},
+        {"role": "tool_result", "content": "pipeline 7"},
+        {"role": "assistant", "content": "done"},
+    ]
+
+    assert steps_from_trace(all_turns) == [ToolStep("Bash", {"command": "python -I topwords.py"}, False, "")]
