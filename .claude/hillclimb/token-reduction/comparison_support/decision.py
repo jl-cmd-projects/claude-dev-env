@@ -6,7 +6,8 @@ same. Separation and the exact Mann-Whitney p-value are reported beside the
 rule and never change the verdict. The first matching line decides::
 
     task with < 5 trials in either arm, output_tokens_final differs,
-        or baseline tasks hold unequal trial counts                      -> insufficient-data
+        baseline tasks hold unequal trial counts, or a task holds
+        a different trial count in each arm                             -> insufficient-data
     pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
     any task loses more than 1 pass                                      -> inferior-success
     pooled difference > range of the baseline run totals                 -> ship-eligible
@@ -15,8 +16,11 @@ rule and never change the verdict. The first matching line decides::
 A run is one pass over every task: run k sums the k-th trial of each task, in
 trial id order. Run-to-run variance of the baseline arm (R3) is the largest
 run total minus the smallest. A baseline whose tasks hold unequal trial counts
-has no run totals, so it is ``insufficient-data``. The per-task range column
-is reported and never changes the verdict.
+has no run totals, so it is ``insufficient-data``. Pass losses are counted,
+so the arms must hold the same number of trials in every task: 5 of 10
+treatment passes against 5 of 5 baseline passes is no loss by count. A pair
+whose counts differ in any task is ``insufficient-data``. The per-task range
+column is reported and never changes the verdict.
 """
 
 from __future__ import annotations
@@ -196,6 +200,10 @@ class Comparison:
         return all(each.has_enough_trials for each in self.all_tasks)
 
     @property
+    def has_matched_trial_counts(self) -> bool:
+        return all(each.baseline_count == each.treatment_count for each in self.all_tasks)
+
+    @property
     def has_matching_final_usage(self) -> bool:
         return self.baseline.has_final_usage == self.treatment.has_final_usage
 
@@ -216,7 +224,12 @@ class Comparison:
 
     @property
     def verdict(self) -> str:
-        if not self.has_enough_trials or not self.has_matching_final_usage or not self.has_balanced_baseline:
+        if not (
+            self.has_enough_trials
+            and self.has_matching_final_usage
+            and self.has_balanced_baseline
+            and self.has_matched_trial_counts
+        ):
             return INSUFFICIENT_DATA_VERDICT
         if not self.is_non_inferior:
             return INFERIOR_SUCCESS_VERDICT

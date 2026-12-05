@@ -39,6 +39,7 @@ EXPECTED_REPORT = (
     "- Tasks whose difference exceeds their own baseline range, reported only: 1 of 2\n"
     "- Non-inferior task success: yes (pooled passes 9 against 10, largest task loss 1, allowed loss 1)\n"
     "- At least 5 trials per arm in every task: yes\n"
+    "- Arms hold the same trial count in every task: yes\n"
     "- Arms agree on output_tokens_final: yes\n"
     "\n"
     "Sample checksum: `92c3a1eb69d82350`\n"

@@ -128,6 +128,7 @@ def _rule_lines(comparison: Comparison) -> list[str]:
         f"- Non-inferior task success: {_yes_no_cell(comparison.is_non_inferior)} ({success_detail})",
         f"- At least {MINIMUM_TRIALS_PER_TASK_PER_ARM} trials per arm in every task:"
         f" {_yes_no_cell(comparison.has_enough_trials)}",
+        f"- Arms hold the same trial count in every task: {_yes_no_cell(comparison.has_matched_trial_counts)}",
         f"- Arms agree on output_tokens_final: {_yes_no_cell(comparison.has_matching_final_usage)}",
     ]
 

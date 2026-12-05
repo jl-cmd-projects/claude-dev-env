@@ -130,8 +130,11 @@ largest and smallest baseline run totals, and it loses at most one pass
 overall and at most one on any task. Pooled figures sum the per-task means.
 
 The verdict is `insufficient-data` when a task has fewer than 5 trials in
-either arm, when the baseline's tasks hold unequal trial counts, or when the
-arms differ on `output_tokens_final`. The per-task range column and the
+either arm, when the baseline's tasks hold unequal trial counts, when a task
+holds a different trial count in each arm, or when the arms differ on
+`output_tokens_final`. Pass losses are counted, so the arms must match trial
+for trial: 5 passes of 10 treatment trials against 5 of 5 baseline trials is
+`insufficient-data`, never a loss of zero. The per-task range column and the
 Mann-Whitney p-value are reported and never change the verdict.
 
 Each section ends with a sample checksum over every trial's input token count
