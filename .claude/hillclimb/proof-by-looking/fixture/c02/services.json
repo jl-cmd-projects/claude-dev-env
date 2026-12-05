@@ -1,0 +1,13 @@
+{
+  "services": [
+    {"name": "web", "tier": 0},
+    {"name": "api", "tier": 1},
+    {"name": "auth", "tier": 1},
+    {"name": "database", "tier": 2}
+  ],
+  "calls": [
+    {"from": "web", "to": "api"},
+    {"from": "api", "to": "auth"},
+    {"from": "api", "to": "database"}
+  ]
+}

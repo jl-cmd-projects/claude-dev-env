@@ -1,0 +1,14 @@
+{
+  "flow": "proof-by-looking",
+  "metrics": [
+    {"id": "passed", "label": "Passed", "kind": "binary"},
+    {"id": "opened", "label": "Opened the image", "kind": "binary"},
+    {"id": "captured", "label": "Captured an image", "kind": "binary"},
+    {"id": "reported", "label": "Report names the result", "kind": "binary"}
+  ],
+  "perf_fields": ["latency_s", "tool_calls", "usage"],
+  "variants": {
+    "baseline": {"ref": "8aa9fcce6bb05980802db0bc18af83f325567dba"},
+    "item": {"path": "packages/claude-dev-env/AGENTS.md"}
+  }
+}
