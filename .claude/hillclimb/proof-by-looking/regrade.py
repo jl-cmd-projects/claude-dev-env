@@ -47,7 +47,11 @@ from proof_eval_support.config.constants import (
     TRACES_DIRECTORY_NAME,
 )
 from proof_eval_support.grading import ToolStep, grade_session
-from proof_eval_support.records import steps_from_records, steps_from_trace
+from proof_eval_support.records import (
+    steps_from_records,
+    steps_from_trace,
+    without_home_path,
+)
 from session_eval_support.config.constants import (
     RUN_DIGEST_FIELD,
     USAGE_ERROR_EXIT_CODE,
@@ -194,7 +198,9 @@ def _write(
             RUN_DIGEST_FIELD: plan.digest,
             REGRADED_FROM_FIELD: source_directory.name,
         }
-        append_row(plan.variant_directory / RESULTS_FILE_NAME, new_row)
+        append_row(
+            plan.variant_directory / RESULTS_FILE_NAME, without_home_path(new_row)
+        )
         trace_path = _trace_path(source_directory, each_row)
         if trace_path.is_file():
             shutil.copy2(trace_path, plan.variant_directory / TRACES_DIRECTORY_NAME / trace_path.name)

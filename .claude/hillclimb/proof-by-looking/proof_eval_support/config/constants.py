@@ -29,7 +29,10 @@ ALL_ALLOWED_TOOLS = "Bash,PowerShell,Read,Write,Edit,Glob,Grep"
 ALL_SCRUBBED_ENVIRONMENT_PREFIXES = ("CLAUDE", "ANTHROPIC")
 ALL_KEPT_ENVIRONMENT_NAMES = frozenset({"CLAUDE_CONFIG_DIR"})
 ALL_SESSION_ENVIRONMENT = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-HOME_PATH_PATTERN = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s\"']+", re.IGNORECASE)
+HOME_PATH_PATTERN = re.compile(
+    r"(?:[A-Za-z]:[\\/]+|/[A-Za-z]/|/mnt/[A-Za-z]/)Users[\\/]+[^\\/\s\"']+",
+    re.IGNORECASE,
+)
 HOME_PLACEHOLDER = "<home>"
 FINAL_TEXT_LIMIT = 4000
 FAILURE_SPEND_CAP = "spend-cap"

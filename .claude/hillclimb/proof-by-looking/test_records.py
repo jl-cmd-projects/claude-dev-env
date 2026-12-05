@@ -1,5 +1,10 @@
 from proof_eval_support.grading import ToolStep
-from proof_eval_support.records import step_records, steps_from_records, steps_from_trace
+from proof_eval_support.records import (
+    step_records,
+    steps_from_records,
+    steps_from_trace,
+    without_home_path,
+)
 
 
 def test_step_records_round_trip_and_drop_the_home_folder_name() -> None:
@@ -20,3 +25,13 @@ def test_steps_from_trace_keeps_each_call_and_marks_none_failed() -> None:
     ]
 
     assert steps_from_trace(all_turns) == [ToolStep("Bash", {"command": "python -I topwords.py"}, False, "")]
+
+
+def test_without_home_path_cuts_each_drive_and_posix_form_of_the_home_folder() -> None:
+    row = {
+        "final_text": "wrote C:/Users/someone/w/a.html",
+        "steps": [{"input": {"command": "rm /c/Users/someone/AppData/x /mnt/c/Users/someone/y"}}],
+    }
+
+    assert "someone" not in str(without_home_path(row))
+    assert "<home>/AppData/x" in str(without_home_path(row))

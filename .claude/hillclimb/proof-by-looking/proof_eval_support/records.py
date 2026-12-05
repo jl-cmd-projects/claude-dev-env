@@ -26,6 +26,18 @@ def _cleaned(value: object) -> object:
     return value
 
 
+def without_home_path(row_by_field: dict[str, object]) -> dict[str, object]:
+    """Return a row with the home folder name removed from every text.
+
+    Args:
+        row_by_field: A stored row.
+
+    Returns:
+        The row with each home path cut to the home placeholder.
+    """
+    return dict(_cleaned(row_by_field))
+
+
 def step_records(all_steps: list[ToolStep]) -> list[dict[str, object]]:
     """Return the tool calls as JSON-ready records a later regrade can read.
 
