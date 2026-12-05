@@ -1,5 +1,5 @@
 /**
- * Real-filesystem tests for lookup pointers published from two profile roots
+ * On-disk tests for lookup pointers published from two profile roots
  * that a directory pointer joins, the way a runner service account's
  * `~/.claude` and `~/.agents` point at the owner's folders.
  */
@@ -55,14 +55,15 @@ function assertTargetUnderProfile(linkPath, profileDirectory) {
     );
 }
 
-function denyTraversal(directoryPath) {
+function denyAgentsHomeOf(profileDirectory) {
     if (process.platform === 'win32') {
+        const agentsPointer = join(profileDirectory, '.agents');
         const accountName = execFileSync('whoami', { encoding: 'utf8' }).trim();
-        execFileSync('icacls', [directoryPath, '/deny', `${accountName}:(RX)`], { stdio: 'ignore' });
-        return () => execFileSync('icacls', [directoryPath, '/remove:d', accountName], { stdio: 'ignore' });
+        execFileSync('icacls', [agentsPointer, '/deny', `${accountName}:(RX)`, '/L'], { stdio: 'ignore' });
+        return () => execFileSync('icacls', [agentsPointer, '/remove:d', accountName, '/L'], { stdio: 'ignore' });
     }
-    chmodSync(directoryPath, 0o000);
-    return () => chmodSync(directoryPath, 0o755);
+    chmodSync(profileDirectory, 0o000);
+    return () => chmodSync(profileDirectory, 0o755);
 }
 
 function isTraversalDenied(entryPath) {
@@ -162,8 +163,8 @@ test('an owner publish rewrites a skill link spelled through a profile the owner
             skillLink,
             directoryPointerTypeForPlatform(),
         );
-        restoreTraversal = denyTraversal(profiles.serviceProfile);
-        if (!isTraversalDenied(join(profiles.serviceProfile, '.agents'))) {
+        restoreTraversal = denyAgentsHomeOf(profiles.serviceProfile);
+        if (!isTraversalDenied(join(profiles.serviceProfile, '.agents', 'skills'))) {
             testContext.skip('this account reads every folder, so the denied profile cannot be built');
             return;
         }

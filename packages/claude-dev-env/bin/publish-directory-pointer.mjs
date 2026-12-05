@@ -86,7 +86,7 @@ export function isLinkToOtherDirectory(linkPath, targetPath) {
  *
  * The pointer's target is written as the target's physical path, so an install
  * from a profile whose home is a junction onto another profile writes the same
- * target as an install from the owning profile. A real directory already
+ * target as an install from the owning profile. A plain directory already
  * sitting at the lookup path is merged into the target, then the pointer is
  * written. A pointer that already aims at the physical path is left in place.
  * A pointer that reaches the same directory through another spelling is
@@ -293,7 +293,8 @@ function isLinkSpelledAs(linkPath, targetPath) {
 /**
  * @param {string} directoryPath
  * @returns {{ dev: bigint, ino: bigint } | typeof LINK_TARGET_UNREADABLE | null}
- *   The volume and file ID, the unreadable marker, or null when nothing is there.
+ *   The volume and file ID, the unreadable marker, or null when nothing is
+ *   there or the read failed another way, such as a link loop or an offline share.
  */
 function readDirectoryIdentity(directoryPath) {
     try {
@@ -303,10 +304,7 @@ function readDirectoryIdentity(directoryPath) {
         if (readError && ACCESS_DENIED_ERROR_CODES.has(readError.code)) {
             return LINK_TARGET_UNREADABLE;
         }
-        if (readError && (readError.code === 'ENOENT' || readError.code === 'ENOTDIR')) {
-            return null;
-        }
-        throw readError;
+        return null;
     }
 }
 
