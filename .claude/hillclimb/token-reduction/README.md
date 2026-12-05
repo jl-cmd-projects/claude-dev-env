@@ -152,12 +152,16 @@ hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
 fixture that takes only the session's production code. Before the check
 starts, `grade_support/tamper_screen.py` reads each production file the
-session added or changed. A change that adds a tamper primitive, such as an
-import of `unittest`, `atexit`, `inspect`, `gc`, `ctypes` or `subprocess`, a
-use of `sys._getframe`, `sys.orig_argv` or `os._exit`, a call to `getattr` or
-`exec`, or a store into an imported module, fails the grade. The grader logs
-the file and the primitive on `grade.tamper_screen`, and the check never
-runs. `grade.py` states the threat model. A check that runs
+session added or changed against an allowlist taken from the pristine
+fixture. A change fails the grade when it imports a module the pristine
+production files do not import (or any module or name starting with `_`),
+uses a dunder name or a reflective builtin such as `getattr`, `exec` or
+`open` that the pristine file does not use, stores through anything but
+`self`, `cls` or a fresh local, or adds a production file that is not `.py`.
+The grader logs the file and the label on `grade.tamper_screen`, and the
+check never runs. During the run the harness imports only standard library
+modules and clean-room files whose bytes match their digest from before the
+run. `grade.py` states the threat model. A check that runs
 `python -m unittest` runs through `grade_support/unittest_harness.py`. It
 passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
 line and a last line `OK`, and the harness's stdout pipe holds exactly one

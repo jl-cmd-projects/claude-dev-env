@@ -117,8 +117,8 @@ def test_any_accepted_answer_passes() -> None:
 
 def test_check_command_exit_zero_passes(tmp_path: Path) -> None:
     (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "marker.txt").write_text("ok", encoding="utf-8")
-    task = edit_task(python_check("import pathlib, sys; sys.exit(0 if pathlib.Path('pkg/marker.txt').exists() else 1)"))
+    (tmp_path / "pkg" / "marker.py").write_text("MARKER = 1\n", encoding="utf-8")
+    task = edit_task(python_check("import pathlib, sys; sys.exit(0 if pathlib.Path('pkg/marker.py').exists() else 1)"))
     assert grade_edit(task, tmp_path) == "pass"
 
 
