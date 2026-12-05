@@ -6,6 +6,8 @@
                                                  --output-format stream-json --verbose
     arms.json setting_sources                    --setting-sources S, or no flag when null
     trial_support.config ALL_PERMISSION_WORDS    --allowedTools Bash --permission-mode acceptEdits
+    arms.json built_in_tools, mcp_servers        --tools ..., --mcp-config <file> --strict-mcp-config;
+                                                 no words for a default arm (trial_support.treatments)
     arms.json extra_cli_arguments                appended last
     rules_eval_support.launch.launch_words       broker wrapper, or the resolved claude path when direct
     session.run_until_timeout                    cwd = workspace, prompt on stdin as UTF-8, stream to a file
@@ -16,7 +18,8 @@ instruction files, MCP servers and skills all load. That static prefix is what
 the benchmark measures. Each trial runs in a temporary copy of the fixture
 outside any Git repository. The fixture holds no ``.claude`` directory,
 ``CLAUDE.md`` or ``.mcp.json``. So no project-level or local settings apply,
-and this holds for every arm alike.
+and this holds for every arm alike. The baseline arm adds no treatment
+words, so its argv is the one recorded before the treatment dimensions existed.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from types import ModuleType
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import (
     ALL_PERMISSION_WORDS,
+    BROKER_REPORT_TEMPLATE,
     DECODE_ERROR_HANDLER,
     FLAG_WITH_VALUE_LENGTH,
     LAUNCH_CONSTANTS_MODULE_NAME,
@@ -43,10 +47,13 @@ from trial_support.config.constants import (
     SESSION_MODULE_NAME,
     SESSION_SUPPORT_ROOT,
     SETTING_SOURCES_FLAG,
+    STREAM_FILE_TEMPLATE,
     VERSION_FLAG,
     VERSION_PROBE_TIMEOUT_SECONDS,
 )
+from trial_support.definitions import Arm, Task
 from trial_support.platform_seam import resolve_claude
+from trial_support.treatments import mcp_config_path, treatment_words, write_empty_mcp_config
 
 
 @dataclass(frozen=True)
@@ -61,6 +68,8 @@ class LaunchRequest:
     stream_path: Path
     report_path: Path
     timeout_seconds: int
+    built_in_tools: tuple[str, ...] | None = None
+    mcp_config_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,40 @@ def _support_modules() -> tuple[ModuleType, ModuleType, ModuleType]:
     )
 
 
+def arm_launch_request(
+    arm: Arm, task: Task, trial_id: str, workspace: Path, run_directory: Path, timeout_seconds: int
+) -> LaunchRequest:
+    """Return one trial's launch request from its arm and task.
+
+    Args:
+        arm: The arm being run.
+        task: The task being run.
+        trial_id: The trial id.
+        workspace: The trial's fixture copy.
+        run_directory: The run directory for the stream, broker report and MCP config.
+        timeout_seconds: The session's wall-clock limit.
+
+    Returns:
+        The request, with the arm's prompt prefix before the task prompt.
+    """
+    return LaunchRequest(
+        workspace=workspace,
+        prompt=arm.prompt_prefix + task.prompt,
+        model=arm.model,
+        reasoning_effort=arm.reasoning_effort,
+        extra_cli_arguments=arm.extra_cli_arguments,
+        setting_sources=arm.setting_sources,
+        max_turns=arm.max_turns,
+        stream_path=run_directory
+        / STREAM_FILE_TEMPLATE.format(arm=arm.arm, task_id=task.task_id, trial_id=trial_id),
+        report_path=run_directory
+        / BROKER_REPORT_TEMPLATE.format(arm=arm.arm, task_id=task.task_id, trial_id=trial_id),
+        timeout_seconds=timeout_seconds,
+        built_in_tools=arm.built_in_tools,
+        mcp_config_path=mcp_config_path(arm, run_directory, task.task_id, trial_id),
+    )
+
+
 def claude_words(request: LaunchRequest) -> list[str]:
     """Return the ``claude`` command for one trial, before any broker wraps it.
 
@@ -94,7 +137,8 @@ def claude_words(request: LaunchRequest) -> list[str]:
         The session support words with the arm's turn cap, the arm's
         ``--setting-sources`` pair in place of the support default (left out
         when the arm's value is null), then the permission words, then the
-        arm's extra words. The prompt is not among them; it goes on stdin.
+        treatment words, then the arm's extra words. The prompt is not among
+        them; it goes on stdin.
     """
     session, _, _ = _support_modules()
     settings = session.SessionSettings(request.model, request.reasoning_effort, request.max_turns, request.timeout_seconds)
@@ -103,7 +147,8 @@ def claude_words(request: LaunchRequest) -> list[str]:
     del all_words[flag_position : flag_position + FLAG_WITH_VALUE_LENGTH]
     if request.setting_sources is not None:
         all_words[flag_position:flag_position] = [SETTING_SOURCES_FLAG, request.setting_sources]
-    return [*all_words, *ALL_PERMISSION_WORDS, *request.extra_cli_arguments]
+    all_treatment_words = treatment_words(request.built_in_tools, request.mcp_config_path)
+    return [*all_words, *ALL_PERMISSION_WORDS, *all_treatment_words, *request.extra_cli_arguments]
 
 
 def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None) -> list[str]:
@@ -144,6 +189,9 @@ def session_launcher(is_direct: bool) -> Launcher:
     def launch_one(request: LaunchRequest) -> LaunchOutcome:
         """Run one session with its stream captured to ``request.stream_path``.
 
+        Writes the trial's empty MCP config file first when the arm runs
+        without MCP servers.
+
         Args:
             request: The trial's workspace, prompt, settings and file paths.
 
@@ -151,6 +199,7 @@ def session_launcher(is_direct: bool) -> Launcher:
             The exit code, None on timeout, and the wall-clock seconds.
         """
         all_command_words = launch_argv(request, is_direct, resolve_claude() if is_direct else None)
+        write_empty_mcp_config(request.mcp_config_path)
         started = time.monotonic()
         with request.stream_path.open("wb") as stream_file:
             exit_code = session.run_until_timeout(

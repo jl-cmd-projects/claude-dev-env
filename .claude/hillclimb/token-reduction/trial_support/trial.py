@@ -32,7 +32,6 @@ from trial_support.config.constants import (
     ALL_GRADER_ERRORS,
     ALL_INPUT_FIELD_PAIRS,
     ALL_LAUNCH_ERRORS,
-    BROKER_REPORT_TEMPLATE,
     BROKER_WAIT_EXIT_CODE,
     FAIL_OUTCOME,
     FAILURE_BROKER_WAIT,
@@ -45,14 +44,13 @@ from trial_support.config.constants import (
     FAILURE_UNUSABLE_STREAM,
     FAILED_STATUS,
     MAX_TURNS_SUBTYPE,
-    STREAM_FILE_TEMPLATE,
     UTC_SECONDS_FORMAT,
     WALL_SECONDS_DIGITS,
     WRITTEN_STATUS,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.fixture_tree import copy_fixture, fixture_tree_hash, remove_workspace, store_fixture_hash
-from trial_support.launcher import Launcher, LaunchOutcome, LaunchRequest
+from trial_support.launcher import Launcher, LaunchOutcome, LaunchRequest, arm_launch_request
 from trial_support.manifest import commit_trial, manifest_row
 from trial_support.provenance import RunContext, TrialStamp, provenance_fields
 from trial_support.reconcile import StreamReduction, reduce_stream
@@ -85,18 +83,7 @@ class TrialReport:
 
 
 def _request(plan: RunPlan, task: Task, trial_id: str, workspace: Path) -> LaunchRequest:
-    return LaunchRequest(
-        workspace=workspace,
-        prompt=plan.arm.prompt_prefix + task.prompt,
-        model=plan.arm.model,
-        reasoning_effort=plan.arm.reasoning_effort,
-        extra_cli_arguments=plan.arm.extra_cli_arguments,
-        setting_sources=plan.arm.setting_sources,
-        max_turns=plan.arm.max_turns,
-        stream_path=plan.run_directory / STREAM_FILE_TEMPLATE.format(task_id=task.task_id, trial_id=trial_id),
-        report_path=plan.run_directory / BROKER_REPORT_TEMPLATE.format(task_id=task.task_id, trial_id=trial_id),
-        timeout_seconds=plan.timeout_seconds,
-    )
+    return arm_launch_request(plan.arm, task, trial_id, workspace, plan.run_directory, plan.timeout_seconds)
 
 
 def _launch(plan: RunPlan, request: LaunchRequest, report: TrialReport) -> LaunchOutcome:
@@ -213,7 +200,7 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     outcome = _grade(plan, task, reduction, workspace, report)
     row = manifest_row(plan.arm, task.task_id, trial_id, outcome, reduction.has_final_generated_counts)
     stamp = TrialStamp(task.task_id, trial_id, started_utc, round(launch_outcome.wall_seconds, WALL_SECONDS_DIGITS))
-    all_provenance = provenance_fields(stamp, _session_fields(reduction), plan.context, request.report_path)
+    all_provenance = provenance_fields(stamp, _session_fields(reduction), plan.context, request.report_path, plan.arm)
     try:
         store_fixture_hash(plan.eval_root, plan.arm.harness, plan.fixture_hash)
     except TrialRunFatal as error:

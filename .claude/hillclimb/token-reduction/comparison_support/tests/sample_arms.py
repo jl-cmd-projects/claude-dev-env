@@ -1,0 +1,72 @@
+"""Build synthetic eval roots with two arms and run the comparison command."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from token_table_support.tests.sample_tree import add_trial, make_record, write_jsonl
+
+SCRIPT_PATH = Path(__file__).resolve().parents[2] / "compare_arms.py"
+SEPARATED_BASELINE = [1000, 1100, 1200, 1300, 1400]
+SEPARATED_TREATMENT = [100, 110, 120, 130, 140]
+OVERLAPPING_TREATMENT = [1000, 1050, 1150, 1250, 1350]
+
+
+def add_arm(
+    root: Path,
+    all_manifest_rows: list[dict[str, object]],
+    arm: str,
+    inputs_by_task: Mapping[str, Sequence[int]],
+    *,
+    fails_by_task: Mapping[str, int] | None = None,
+    **all_row_fields: object,
+) -> None:
+    """Add one trial per listed cumulative input, failing the first ``fails_by_task[task]`` trials."""
+    for each_task_id, all_inputs in inputs_by_task.items():
+        fail_count = (fails_by_task or {}).get(each_task_id, 0)
+        for each_index, each_input in enumerate(all_inputs):
+            add_trial(
+                root,
+                all_manifest_rows,
+                [make_record("m1", uncached=each_input)],
+                arm=arm,
+                task_id=each_task_id,
+                trial_id=f"t{each_index + 1}",
+                outcome="fail" if each_index < fail_count else "pass",
+                **all_row_fields,
+            )
+
+
+def build_pair_root(
+    root: Path,
+    baseline_inputs: Mapping[str, Sequence[int]],
+    treatment_inputs: Mapping[str, Sequence[int]],
+    *,
+    baseline_fails: Mapping[str, int] | None = None,
+    treatment_fails: Mapping[str, int] | None = None,
+) -> list[dict[str, object]]:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(root, all_manifest_rows, "base", baseline_inputs, fails_by_task=baseline_fails)
+    add_arm(root, all_manifest_rows, "treat", treatment_inputs, fails_by_task=treatment_fails)
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    return all_manifest_rows
+
+
+def tasks_of(*all_task_inputs: Sequence[int]) -> dict[str, Sequence[int]]:
+    return {f"task-{each_index + 1}": each_inputs for each_index, each_inputs in enumerate(all_task_inputs)}
+
+
+def run_compare(root: Path, *all_flags: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--root", str(root), *all_flags],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def run_pair(root: Path, *all_flags: str, treatment: str = "treat") -> subprocess.CompletedProcess[str]:
+    return run_compare(root, "--harness", "h", "--baseline", "base", "--treatment", treatment, *all_flags)

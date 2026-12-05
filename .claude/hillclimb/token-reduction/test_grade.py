@@ -216,10 +216,13 @@ def test_interpreter_absolute_path_is_accepted(tmp_path: Path) -> None:
 
 
 def test_interpreter_path_with_windows_characters_is_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    install_directory = tmp_path / "Program Files" / "C:\\Python313"
+    install_directory = tmp_path / "Program Files" / "Python 3.13 (x86)"
     install_directory.mkdir(parents=True)
     interpreter_link = install_directory / "python.exe"
-    interpreter_link.symlink_to(sys.executable)
+    try:
+        interpreter_link.symlink_to(sys.executable)
+    except OSError:
+        pytest.skip("this host cannot create a symbolic link")
     monkeypatch.setattr(sys, "executable", str(interpreter_link))
     workspace_path = tmp_path / "workspace"
     workspace_path.mkdir()

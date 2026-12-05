@@ -97,6 +97,47 @@ brokered trial whose broker report names no account is discarded. At start the
 runner removes each records file of the arm that has no manifest row, such as
 one left by a killed run, and prints each removal.
 
+## Arms
+
+`arms.json` holds a baseline and three treatments. `reduced-tool-schema` sets the
+built-in tools to exactly Read, Edit, Write, Glob, Grep and Bash. `no-mcp-servers`
+loads no MCP server. `reduced-tools-no-mcp` does both. Model, effort, turn cap,
+setting sources and permission flags match the baseline. Run several arms with
+`--arm` repeated and `--interleave`, so the arms alternate on each task inside
+every trial index.
+
+## Compare two arms
+
+Run every command from this folder.
+
+1. Grade every trial of both arms. The command refuses ungraded trials.
+2. Print the report:
+
+   ```
+   python compare_arms.py --harness <harness> --baseline <arm> --treatment <arm>
+   ```
+
+3. Save it with `--write`. The comparison's section in `comparisons.md` then
+   holds this report.
+4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
+   Exit 1 prints a diff. Exit 2 means an input was refused.
+
+The decision rule in `comparison_support/decision.py` was fixed ahead of the
+first run of a treatment arm. A run is one pass over every task: run 1 sums
+the first trial of each task, run 2 the second, and so on. A treatment is
+`ship-eligible` when its pooled saving is larger than the gap between the
+largest and smallest baseline run totals, and it loses at most one pass
+overall and at most one on any task. Pooled figures sum the per-task means.
+
+The verdict is `insufficient-data` when a task has fewer than 5 trials in
+either arm, when the baseline's tasks hold unequal trial counts, or when the
+arms differ on `output_tokens_final`. The per-task range column and the
+Mann-Whitney p-value are reported and never change the verdict.
+
+Each section ends with a sample checksum over every trial's input token count
+and each task's pass count, so `--check` reports a one-token change in a
+records file.
+
 ## Records in this folder
 
 Both rows come from one Claude Code cloud session on

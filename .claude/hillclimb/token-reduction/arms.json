@@ -1,1 +1,6 @@
-{"arms": [{"harness": "claude-code", "arm": "baseline", "model": "claude-fable-5-2", "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "", "setting_sources": null, "max_turns": 60}]}
+{"arms": [
+  {"harness": "claude-code", "arm": "baseline", "model": "claude-fable-5-2", "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "", "setting_sources": null, "max_turns": 60, "built_in_tools": null, "mcp_servers": "default"},
+  {"harness": "claude-code", "arm": "reduced-tool-schema", "model": "claude-fable-5-2", "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "", "setting_sources": null, "max_turns": 60, "built_in_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Bash"], "mcp_servers": "default"},
+  {"harness": "claude-code", "arm": "no-mcp-servers", "model": "claude-fable-5-2", "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "", "setting_sources": null, "max_turns": 60, "built_in_tools": null, "mcp_servers": "none"},
+  {"harness": "claude-code", "arm": "reduced-tools-no-mcp", "model": "claude-fable-5-2", "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "", "setting_sources": null, "max_turns": 60, "built_in_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Bash"], "mcp_servers": "none"}
+]}

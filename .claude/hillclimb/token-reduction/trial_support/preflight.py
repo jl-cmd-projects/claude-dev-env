@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from token_table_support.config.constants import (
@@ -133,3 +133,21 @@ def remove_orphan_records(eval_root: Path, arm: Arm, all_keys: set[TrialKey]) ->
             raise TrialRunFatal(f"{relative_name}: cannot remove orphan records file ({error})") from error
         all_removed.append(relative_name)
     return all_removed
+
+
+@contextmanager
+def held_run_locks(lock_directory: Path, all_arms: list[Arm]) -> Iterator[list[Path]]:
+    """Hold every named arm's advisory lock for the duration of the block, taken in the order given.
+
+    Args:
+        lock_directory: Directory of the lock files.
+        all_arms: The arms being run.
+
+    Yields:
+        The lock file paths.
+
+    Raises:
+        TrialRunFatal: A lock file cannot be opened, or another runner holds one; locks already taken are released.
+    """
+    with ExitStack() as all_held_locks:
+        yield [all_held_locks.enter_context(held_run_lock(lock_directory, each_arm)) for each_arm in all_arms]

@@ -69,20 +69,24 @@ def selected_tasks(all_tasks: list[Task], task_id: str | None) -> list[Task]:
     return all_matches
 
 
-def read_arm(eval_root: Path, arm_name: str) -> Arm:
-    """Return the arm named on the command line from ``arms.json``.
+def read_arms(eval_root: Path, all_arm_names: list[str]) -> list[Arm]:
+    """Return each arm named on the command line from one read of ``arms.json``.
 
     Args:
         eval_root: The eval root holding ``arms.json``.
-        arm_name: The arm name.
+        all_arm_names: The arm names, distinct.
 
     Returns:
-        The arm.
+        The arms in the order named.
 
     Raises:
-        TrialRunFatal: The arms file is refused or does not name exactly one such arm.
+        TrialRunFatal: The arms file is refused, a name repeats, or a name
+            does not name exactly one arm.
     """
-    return select_arm(load_arms(eval_root / ARMS_FILE_NAME), arm_name)
+    if len(set(all_arm_names)) != len(all_arm_names):
+        raise TrialRunFatal(f"--arm names must be distinct, got {all_arm_names}")
+    all_arms = load_arms(eval_root / ARMS_FILE_NAME)
+    return [select_arm(all_arms, each_name) for each_name in all_arm_names]
 
 
 def read_inputs(eval_root: Path, arm: Arm, task_id: str | None) -> RunInputs:

@@ -1,0 +1,143 @@
+"""Load one harness's baseline and treatment arms as per-task samples of cumulative input.
+
+``load_trials`` and ``build_rows`` from the table builder validate every input
+first. Each trial counts ``trial_totals(load_records(...)).cumulative_input``,
+``modelusage.`` aggregate records included. ``ComparisonRunFatal`` names the
+manifest row behind each refusal::
+
+    baseline arm equals treatment arm            refused
+    an arm with no row for the harness           refused
+    treatment model or effort differs (R6)       refused, names the treatment row
+    a task in one arm only                       refused, names that task's first row
+    a trial with outcome null                    refused, names that row
+    output_tokens_final differs between arms     loaded; the rule says insufficient-data
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from comparison_support.config.constants import ALL_SHARED_SETTING_FIELDS
+from token_table_support.aggregate import ArmRow, build_rows, trial_totals
+from token_table_support.config.constants import MANIFEST_FILE_NAME, PASS_OUTCOME
+from token_table_support.records import TableBuildRunFatal, TrialRow, load_records, load_trials
+
+
+class ComparisonRunFatal(TableBuildRunFatal):
+    """Refuse an arm pair the decision rule cannot judge."""
+
+
+@dataclass(frozen=True)
+class ArmSamples:
+    arm: str
+    model: str
+    reasoning_effort: str | None
+    has_final_usage: bool
+    inputs_by_task: dict[str, tuple[int, ...]]
+    passes_by_task: dict[str, int]
+
+
+@dataclass(frozen=True)
+class ArmPair:
+    harness: str
+    baseline: ArmSamples
+    treatment: ArmSamples
+
+
+def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[TrialRow]:
+    all_arm_trials = sorted(
+        (each for each in all_trials if each.harness == harness and each.arm == arm),
+        key=lambda each: (each.task_id, each.trial_id),
+    )
+    if not all_arm_trials:
+        raise ComparisonRunFatal(f"{MANIFEST_FILE_NAME}: harness {harness!r} arm {arm!r} has no rows")
+    return all_arm_trials
+
+
+def _require_same_settings(all_baseline: Sequence[TrialRow], all_treatment: Sequence[TrialRow]) -> None:
+    baseline_first = all_baseline[0]
+    treatment_first = all_treatment[0]
+    for each_field in ALL_SHARED_SETTING_FIELDS:
+        baseline_setting = getattr(baseline_first, each_field)
+        treatment_setting = getattr(treatment_first, each_field)
+        if baseline_setting != treatment_setting:
+            raise ComparisonRunFatal(
+                f"{treatment_first.location}: {each_field} {treatment_setting!r} of arm {treatment_first.arm!r}"
+                f" differs from {baseline_setting!r} of arm {baseline_first.arm!r} at {baseline_first.location}"
+            )
+
+
+def _require_tasks_covered(all_arm_trials: Sequence[TrialRow], all_other_arm_trials: Sequence[TrialRow]) -> None:
+    all_other_tasks = {each.task_id for each in all_other_arm_trials}
+    for each_trial in sorted(all_arm_trials, key=lambda each: each.manifest_line):
+        if each_trial.task_id not in all_other_tasks:
+            raise ComparisonRunFatal(
+                f"{each_trial.location}: task {each_trial.task_id!r} has trials in arm {each_trial.arm!r}"
+                f" and none in arm {all_other_arm_trials[0].arm!r}"
+            )
+
+
+def _require_same_tasks(all_baseline: Sequence[TrialRow], all_treatment: Sequence[TrialRow]) -> None:
+    _require_tasks_covered(all_baseline, all_treatment)
+    _require_tasks_covered(all_treatment, all_baseline)
+
+
+def _require_graded(all_arm_trials: Sequence[TrialRow]) -> None:
+    for each_trial in sorted(all_arm_trials, key=lambda each: each.manifest_line):
+        if each_trial.outcome is None:
+            raise ComparisonRunFatal(
+                f"{each_trial.location}: outcome is null; grade every trial of arm {each_trial.arm!r} before comparing"
+            )
+
+
+def _arm_samples(root: Path, all_arm_trials: Sequence[TrialRow], row: ArmRow) -> ArmSamples:
+    inputs_by_task: dict[str, list[int]] = {}
+    passes_by_task: dict[str, int] = {}
+    for each_trial in all_arm_trials:
+        cumulative_input = trial_totals(load_records(root, each_trial)).cumulative_input
+        inputs_by_task.setdefault(each_trial.task_id, []).append(cumulative_input)
+        passes_by_task[each_trial.task_id] = passes_by_task.get(each_trial.task_id, 0) + (
+            each_trial.outcome == PASS_OUTCOME
+        )
+    return ArmSamples(
+        arm=row.arm,
+        model=row.model,
+        reasoning_effort=row.reasoning_effort,
+        has_final_usage=row.has_final_usage,
+        inputs_by_task={each_task: tuple(all_inputs) for each_task, all_inputs in inputs_by_task.items()},
+        passes_by_task=passes_by_task,
+    )
+
+
+def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> ArmPair:
+    """Validate the manifest and load the two arms the comparison names.
+
+    Args:
+        root: Eval root holding ``trials.jsonl`` and ``usage_records/``.
+        harness: Harness both arms ran on.
+        baseline: Baseline arm name.
+        treatment: Treatment arm name.
+
+    Returns:
+        Both arms' per-task samples, each task's trials ordered by trial id.
+
+    Raises:
+        TableBuildRunFatal: An input fails the table builder's validation, or
+            ``ComparisonRunFatal`` for a pair the rule cannot judge.
+    """
+    if baseline == treatment:
+        raise ComparisonRunFatal(f"baseline and treatment must differ, both are {baseline!r}")
+    all_trials = load_trials(root)
+    row_by_arm = {(each.harness, each.arm): each for each in build_rows(root, all_trials)}
+    all_baseline = _arm_trials(all_trials, harness, baseline)
+    all_treatment = _arm_trials(all_trials, harness, treatment)
+    _require_same_settings(all_baseline, all_treatment)
+    _require_same_tasks(all_baseline, all_treatment)
+    _require_graded([*all_baseline, *all_treatment])
+    return ArmPair(
+        harness=harness,
+        baseline=_arm_samples(root, all_baseline, row_by_arm[(harness, baseline)]),
+        treatment=_arm_samples(root, all_treatment, row_by_arm[(harness, treatment)]),
+    )

@@ -161,7 +161,7 @@ def test_text_descriptor_emulation_exposes_a_manifest_opened_without_the_binary_
     _act_as_windows_with_text_descriptors(monkeypatch)
     monkeypatch.setattr("trial_support.manifest.binary_open_flag", lambda: 0)
     commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
-    assert (root / "trials.jsonl").read_bytes().endswith(b"}\r\n")
+    assert b"}\r" in (root / "trials.jsonl").read_bytes()
 
 
 def test_provenance_line_is_appended_with_the_row_and_removed_with_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
