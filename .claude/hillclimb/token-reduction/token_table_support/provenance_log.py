@@ -104,23 +104,21 @@ def load_provenance(
     entry_by_trial: dict[tuple[str, str], ProvenanceEntry] = {}
     for each_line_number, _, each_candidate in read_json_lines(log_path, display_name):
         location = f"{display_name}:{each_line_number}"
-        if not isinstance(each_candidate, dict):
-            raise TableBuildRunFatal(f"{location}: line must be a JSON object")
-        task_id, trial_id, account = (
-            _identifier(each_candidate, each_key, location)
-            for each_key in ALL_PROVENANCE_IDENTIFIER_KEYS
-        )
-        arm_digest = (
-            _identifier(each_candidate, ARM_DIGEST_KEY, location)
-            if ARM_DIGEST_KEY in each_candidate
-            else None
-        )
-        if (task_id, trial_id) in entry_by_trial:
-            raise TableBuildRunFatal(
-                f"{location}: repeats task {task_id!r} trial {trial_id!r}"
-            )
-        entry_by_trial[(task_id, trial_id)] = ProvenanceEntry(account, arm_digest)
+        trial_key, entry = _parse_line(each_candidate, location)
+        if trial_key in entry_by_trial:
+            raise TableBuildRunFatal(f"{location}: repeats task {trial_key[0]!r} trial {trial_key[1]!r}")
+        entry_by_trial[trial_key] = entry
     return entry_by_trial
+
+
+def _parse_line(candidate: object, location: str) -> tuple[tuple[str, str], ProvenanceEntry]:
+    if not isinstance(candidate, dict):
+        raise TableBuildRunFatal(f"{location}: line must be a JSON object")
+    task_id, trial_id, account = (
+        _identifier(candidate, each_key, location) for each_key in ALL_PROVENANCE_IDENTIFIER_KEYS
+    )
+    arm_digest = _identifier(candidate, ARM_DIGEST_KEY, location) if ARM_DIGEST_KEY in candidate else None
+    return (task_id, trial_id), ProvenanceEntry(account, arm_digest)
 
 
 def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvenance:
@@ -157,15 +155,15 @@ def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvena
     )
 
 
-def account_counts_text(account_counts: Sequence[tuple[str, int]]) -> str:
+def account_counts_text(all_account_counts: Sequence[tuple[str, int]]) -> str:
     """Render account counts as ``digest (count)`` items joined by a comma.
 
     Args:
-        account_counts: Pairs from ``ArmProvenance.account_counts``.
+        all_account_counts: Pairs from ``ArmProvenance.account_counts``.
 
     Returns:
         Text such as ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
     """
     return ACCOUNT_COUNT_SEPARATOR.join(
-        f"{each_account} ({each_count})" for each_account, each_count in account_counts
+        f"{each_account} ({each_count})" for each_account, each_count in all_account_counts
     )

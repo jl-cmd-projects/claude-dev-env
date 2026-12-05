@@ -10,7 +10,8 @@ One removal, under the ``platform_seam`` lock on ``trials.jsonl`` and the arm's 
 After step 2 the trial is missing, so the next commit of that key goes through
 the builder check and the normal commit. A failure in step 3 or 4 leaves what
 the runner already recovers from: an orphan records file it removes at start,
-and a provenance line its next commit of the key replaces.
+and a provenance line that the next commit of the key drops before it
+appends its own.
 """
 
 from __future__ import annotations

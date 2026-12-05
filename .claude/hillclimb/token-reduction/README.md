@@ -167,7 +167,7 @@ The verdict is `insufficient-data` in any of these cases:
   `insufficient-data`, never a loss of zero.
 - The arms differ on `output_tokens_final`.
 - The trials of both arms do not share one recorded `account_digest`.
-- One arm's provenance lines carry two `arm_digest` values.
+- One arm's run log names two `arm_digest` values.
 
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.

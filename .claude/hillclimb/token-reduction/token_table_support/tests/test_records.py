@@ -11,6 +11,7 @@ from token_table_support.records import (
     TableBuildRunFatal,
     load_records,
     load_trials,
+    read_json_lines,
     read_utf8_text,
     require_records_tree,
     trial_order_key,
@@ -302,3 +303,12 @@ def test_trial_order_key_compares_digit_runs_as_numbers(tmp_path: Path) -> None:
     write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
     all_sorted = sorted(load_trials(tmp_path), key=trial_order_key)
     assert [each.trial_id for each in all_sorted] == ["b-t3", "t01", "t1", "t2", "t9", "t10"]
+
+
+def test_read_json_lines_returns_number_text_and_value(tmp_path: Path) -> None:
+    lines_path = tmp_path / "lines.jsonl"
+    lines_path.write_bytes(b'{"a": 1}\n[2, "x"]\n')
+    assert read_json_lines(lines_path, "lines.jsonl") == [(1, '{"a": 1}', {"a": 1}), (2, '[2, "x"]', [2, "x"])]
+    lines_path.write_bytes(b'{"a": 1}\n{"a": 2}\r\n')
+    with pytest.raises(TableBuildRunFatal, match="lines.jsonl:2: malformed JSON .carriage return"):
+        read_json_lines(lines_path, "lines.jsonl")

@@ -185,7 +185,7 @@ def build_rows(root: Path, all_trials: Sequence[TrialRow]) -> list[ArmRow]:
     require_records_tree(root, all_trials)
     require_arm_agreement(all_trials)
     all_rows: list[ArmRow] = []
-    for all_arm_trials in _trials_by_arm(all_trials).values():
-        all_totals = [trial_totals(load_records(root, each)) for each in all_arm_trials]
-        all_rows.append(_arm_row(all_arm_trials, all_totals, arm_provenance(root, all_arm_trials)))
+    for each_arm_trials in _trials_by_arm(all_trials).values():
+        all_totals = [trial_totals(load_records(root, each)) for each in each_arm_trials]
+        all_rows.append(_arm_row(each_arm_trials, all_totals, arm_provenance(root, each_arm_trials)))
     return all_rows

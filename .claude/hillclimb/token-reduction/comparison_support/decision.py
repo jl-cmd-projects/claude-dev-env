@@ -8,8 +8,8 @@ rule and never change the verdict. The first matching line decides::
     task with < 5 trials in either arm, output_tokens_final differs,
         baseline tasks hold unequal trial counts, a task holds
         a different trial count in each arm, the two arms' trials do
-        not share one recorded account_digest, or one arm's provenance
-        lines carry two arm_digest values                               -> insufficient-data
+        not share one recorded account_digest, or one arm's run log
+        names two arm_digest values                                     -> insufficient-data
     pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
     any task loses more than 1 pass                                      -> inferior-success
     pooled difference > range of the baseline run totals                 -> ship-eligible

@@ -62,6 +62,7 @@ from grade_support.config.constants import (
     TREE_KILL_TIMEOUT_SECONDS,
     UNITTEST_HARNESS_PATH,
     UNITTEST_MODULE,
+    UNITTEST_PAIR_LENGTH,
     UNITTEST_RAN_PATTERN,
     UNITTEST_SUCCESS_LINE,
     WINDOWS_NEW_PROCESS_GROUP_FLAG,
@@ -143,12 +144,12 @@ def has_unittest_success_summary(stderr_text: str) -> bool:
     return has_ran_line and bool(all_text_lines) and all_text_lines[-1] == UNITTEST_SUCCESS_LINE
 
 
-def harness_arguments(all_arguments: list[str], result_path: Path) -> list[str]:
+def harness_arguments(all_arguments: list[str], report_path: Path) -> list[str]:
     """Replace the first ``-m unittest`` pair with the harness script and its result path.
 
     Args:
         all_arguments: The check command argv, holding ``-m unittest``.
-        result_path: Where the harness writes its result.
+        report_path: Where the harness writes its result.
 
     Returns:
         The argv with interpreter options before the pair and unittest arguments after it kept.
@@ -161,28 +162,28 @@ def harness_arguments(all_arguments: list[str], result_path: Path) -> list[str]:
     return [
         *all_arguments[:pair_index],
         str(UNITTEST_HARNESS_PATH),
-        str(result_path),
-        *all_arguments[pair_index + 2 :],
+        str(report_path),
+        *all_arguments[pair_index + UNITTEST_PAIR_LENGTH :],
     ]
 
 
-def has_harness_success(result_path: Path, nonce: str) -> bool:
+def has_harness_success(report_path: Path, nonce: str) -> bool:
     """Report whether the harness wrote a successful result under this run's nonce.
 
     Args:
-        result_path: The result path the harness was given.
+        report_path: The result path the harness was given.
         nonce: The nonce written to the harness's stdin.
 
     Returns:
         True when the file decodes to this nonce, at least one test run, and success.
     """
     try:
-        with result_path.open("rb") as result_file:
-            result_bytes = result_file.read(HARNESS_RESULT_BYTE_LIMIT + 1)
-        report = json.loads(result_bytes.decode(HARNESS_RESULT_ENCODING))
+        with report_path.open("rb") as report_file:
+            report_bytes = report_file.read(HARNESS_RESULT_BYTE_LIMIT + 1)
+        report = json.loads(report_bytes.decode(HARNESS_RESULT_ENCODING))
     except (OSError, ValueError):
         return False
-    if len(result_bytes) > HARNESS_RESULT_BYTE_LIMIT or not isinstance(report, dict):
+    if len(report_bytes) > HARNESS_RESULT_BYTE_LIMIT or not isinstance(report, dict):
         return False
     tests_run = report.get("tests_run")
     return (
@@ -257,16 +258,16 @@ def run_check_command(all_arguments: list[str], workspace_path: Path, timeout_se
     """
     if not is_unittest_command(all_arguments):
         return _run_and_judge(all_arguments, workspace_path, timeout_seconds, None)
-    result_directory = Path(tempfile.mkdtemp(prefix=HARNESS_RESULT_PREFIX))
+    report_directory = Path(tempfile.mkdtemp(prefix=HARNESS_RESULT_PREFIX))
     try:
-        result_path = result_directory / HARNESS_RESULT_FILE_NAME
+        report_path = report_directory / HARNESS_RESULT_FILE_NAME
         nonce = secrets.token_hex(HARNESS_NONCE_BYTE_COUNT)
         is_passing = _run_and_judge(
-            harness_arguments(all_arguments, result_path), workspace_path, timeout_seconds, nonce
+            harness_arguments(all_arguments, report_path), workspace_path, timeout_seconds, nonce
         )
-        return is_passing and has_harness_success(result_path, nonce)
+        return is_passing and has_harness_success(report_path, nonce)
     finally:
-        remove_tree(result_directory)
+        remove_tree(report_directory)
 
 
 def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_seconds: float, nonce: str | None) -> bool:
