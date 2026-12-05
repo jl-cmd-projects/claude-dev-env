@@ -17,7 +17,8 @@ it, for the turns that ran a chosen model::
 read as UTC. A flag counts under the chosen model when the assistant turn
 before it names that model, or the first named turn when the flag comes first.
 Only top-level session transcripts are read. A turn or flag record that two
-transcripts share counts once, in the first transcript in path order (project folder, then file name). A transcript that cannot be
+transcripts share counts once, in the first transcript in path order (project folder, then file name)
+where it qualifies. A transcript that cannot be
 read is named on stderr and skipped. The script reads transcripts only and
 writes nothing.
 """
@@ -277,7 +278,7 @@ def _windows_fit(changed_at: datetime.datetime, window_days: int) -> bool:
         all_edges = (changed_at - window, changed_at + window)
     except OverflowError:
         return False
-    return all(isinstance(each_edge, datetime.datetime) for each_edge in all_edges)
+    return all_edges[0] < all_edges[1]
 
 
 def _argument_parser() -> argparse.ArgumentParser:

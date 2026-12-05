@@ -34,7 +34,7 @@ TOTAL_LINE_TEMPLATE = (
     "flags {before} before, {after} after ({days} days each side of {changed_at})"
 )
 MISSING_DIRECTORY_TEMPLATE = "no projects directory at {path}"
-WINDOW_RANGE_TEMPLATE = "--changed-at {value} with --days {days} runs past the last date Python can hold"
+WINDOW_RANGE_TEMPLATE = "--changed-at {value} with --days {days} runs outside the dates Python can hold"
 BAD_DATE_TEMPLATE = "--changed-at must read YYYY-MM-DD or an ISO timestamp, got {value}"
 WINDOW_DAYS_TEMPLATE = "--days must be a whole number from 1 to 3650, got {value}"
 UNREADABLE_TEMPLATE = "skipped unreadable transcript {path}"

@@ -166,14 +166,15 @@ def test_should_count_a_turn_that_two_transcripts_share_once(tmp_path: Path) -> 
     assert second_session.all_model_times == []
 
 
-def test_should_refuse_windows_that_pass_the_last_representable_date(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("changed_at_text", ["9999-12-30", "0001-01-03"])
+def test_should_refuse_windows_that_leave_the_representable_dates(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changed_at_text: str
 ) -> None:
     exit_code = reasoning_extraction_counts.run(
-        ["--changed-at", "9999-12-30", "--days", "7", "--projects-dir", str(tmp_path)]
+        ["--changed-at", changed_at_text, "--days", "7", "--projects-dir", str(tmp_path)]
     )
     assert exit_code == 2
-    assert "runs past the last date" in capsys.readouterr().err
+    assert "runs outside the dates" in capsys.readouterr().err
 
 
 def test_should_count_a_flag_record_that_two_transcripts_share_once(tmp_path: Path) -> None:
