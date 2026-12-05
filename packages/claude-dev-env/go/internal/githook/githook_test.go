@@ -200,12 +200,16 @@ func initOptedInRepository(t *testing.T, repoRoot string) {
 	}
 }
 
-func TestRunWithArgsSkipsRepositoryHooksWithoutOptIn(t *testing.T) {
+func TestRunWithArgsSkipsRepositoryHooksWithOnlyAGlobalOptIn(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell hook fixture")
 	}
 	t.Setenv(TargetRepoEnvVar, "")
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "empty-gitconfig"))
+	globalConfigPath := filepath.Join(t.TempDir(), "global-gitconfig")
+	if err := os.WriteFile(globalConfigPath, []byte("[cde]\n\tchainRepoHooks = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", globalConfigPath)
 	repoRoot := t.TempDir()
 	if output, err := exec.Command("git", "init", "--quiet", repoRoot).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, output)

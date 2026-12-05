@@ -182,7 +182,7 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         + 'def _repository_opted_into_hook_chain():\n'
         + '    try:\n'
         + '        opt_in = subprocess.run(\n'
-        + `            ["git", "config", "--type=bool", "--get", ${quotedChainConfigKey}],\n`
+        + `            ["git", "config", "--local", "--type=bool", "--get", ${quotedChainConfigKey}],\n`
         + '            capture_output=True,\n'
         + '            text=True,\n'
         + '            check=False,\n'
@@ -194,6 +194,8 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         + 'def _chain_repository_hook(stdin_bytes):\n'
         + '    if not _repository_opted_into_hook_chain():\n'
         + '        return 0\n'
+        + '    sys.stdout.flush()\n'
+        + '    sys.stderr.flush()\n'
         + '    try:\n'
         + '        toplevel = subprocess.run(\n'
         + '            ["git", "rev-parse", "--show-toplevel"],\n'

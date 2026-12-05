@@ -297,7 +297,7 @@ func repositoryTopLevel(cwd string) string {
 }
 
 func repositoryOptedIntoHookChain(cwd string) bool {
-	cmd := exec.Command("git", "config", "--type=bool", "--get", ChainOptInKey)
+	cmd := exec.Command("git", "config", "--local", "--type=bool", "--get", ChainOptInKey)
 	cmd.Dir = cwd
 	output, err := cmd.Output()
 	return err == nil && strings.TrimSpace(string(output)) == "true"

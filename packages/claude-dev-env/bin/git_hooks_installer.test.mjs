@@ -489,7 +489,7 @@ function initializeGitRepository(repositoryRoot, { optIntoHookChain = true } = {
 }
 
 
-test('generated shim skips .githooks/<hook> in a repository that has not set cde.chainRepoHooks', { skip: process.platform === 'win32' }, () => {
+test('generated shim skips .githooks/<hook> in a repository that has not set cde.chainRepoHooks, even with a global opt-in', { skip: process.platform === 'win32' }, () => {
     const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
     const repositoryRoot = join(temporaryRoot, 'cloned-repo');
     const markerPath = join(temporaryRoot, 'untrusted-ran.txt');
@@ -509,10 +509,12 @@ test('generated shim skips .githooks/<hook> in a repository that has not set cde
             { mode: 0o755 },
         );
 
+        const globalConfigPath = join(temporaryRoot, 'global-gitconfig');
+        writeFileSync(globalConfigPath, '[cde]\n\tchainRepoHooks = true\n');
         const runResult = spawnSync(shimPath, [], {
             cwd: repositoryRoot,
             encoding: 'utf8',
-            env: { ...process.env, GIT_CONFIG_GLOBAL: join(temporaryRoot, 'empty-gitconfig') },
+            env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfigPath },
         });
         assert.equal(runResult.status, 0, runResult.stderr);
         assert.equal(existsSync(markerPath), false);
