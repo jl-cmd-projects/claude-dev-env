@@ -95,7 +95,7 @@ function main() {
                 && installedSkills.length > 0
                 && installedSkills.every((entry) => existsSync(join(skillsDirectory, entry.name))
                     && existsSync(join(agentsHomeSkillsDirectory, entry.name))
-                    && realpathSync(join(skillsDirectory, entry.name)) === realpathSync(join(agentsHomeSkillsDirectory, entry.name))),
+                    && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name))),
             skillsDirectory,
         );
         const sampleSkillName = installedSkills.find((entry) => existsSync(join(skillsDirectory, entry.name, 'SKILL.md')))?.name;
@@ -106,7 +106,7 @@ function main() {
                 'skill files match through the lookup link',
                 existsSync(lookupSkillPath)
                     && existsSync(canonicalSkillPath)
-                    && realpathSync(lookupSkillPath) === realpathSync(canonicalSkillPath),
+                    && realpathSync.native(lookupSkillPath) === realpathSync.native(canonicalSkillPath),
                 sampleSkillName,
             );
         } else {
