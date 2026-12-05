@@ -4,6 +4,7 @@
 
     python run_trials.py --arm baseline --trials 5 [--task-id <id>] [--direct] [--seed N] [--dry-run]
     python run_trials.py --arm baseline --arm no-mcp-servers --trials 5 --interleave [...]
+    python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 [--direct] [--seed N]
 
 Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
@@ -28,6 +29,14 @@ graded writes nothing. A committed trial also appends one sanitized line to
 ``run_logs/<harness>/<arm>.jsonl``. The per-run log, streams and broker
 reports stay in a temporary directory outside the repository, whose path is
 printed at the end.
+
+``--recollect TASK:TRIAL`` re-collects one committed trial of one arm. Under
+the arm's run lock it removes that trial's manifest row, records file and
+provenance line (``trial_support.recollect``), then runs the arm for that
+task only, so the trial goes through the same launch, grading, builder check
+and commit as any other. The trial id must be one of ``t1`` to ``tN``, and
+the manifest must hold exactly one row for it. It takes one ``--arm`` and no
+``--interleave`` or ``--dry-run``.
 
 ``--dry-run`` reads the tasks, the arms, the manifest, the fixture hash guard
 and the ``claude`` launcher path, prints the seed, every planned
@@ -74,6 +83,7 @@ from trial_support.config.constants import (
     MINIMUM_INTERLEAVED_ARMS,
     MISSING_TRIALS_EXIT_CODE,
     REBUILD_REMINDER,
+    RECOLLECT_SEPARATOR,
     RUN_DIRECTORY_PREFIX,
     RUN_LOG_FILE_NAME,
     SESSION_TIMEOUT_SECONDS,
@@ -81,6 +91,7 @@ from trial_support.config.constants import (
     SUCCESS_EXIT_CODE,
     SUMMARY_LOGGER_NAME,
     TEXT_NEWLINE,
+    TRIAL_ID_PREFIX,
     WRITTEN_STATUS,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
@@ -91,6 +102,7 @@ from trial_support.order import interleaved_order, trial_order
 from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
 from trial_support.provenance import RunContext
+from trial_support.recollect import remove_trial
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.treatments import arm_digest
 from trial_support.trial import Grader, RunPlan, TrialReport, execute_trial
@@ -250,6 +262,19 @@ def _prepared_plans(
     return all_prepared
 
 
+def _recollect(settings: RunSettings, all_arms: list[Arm], recollect_trial_id: str) -> None:
+    (arm,) = all_arms
+    read_inputs(settings.eval_root, arm, settings.task_id)
+    all_planned_ids = {f"{TRIAL_ID_PREFIX}{each_index}" for each_index in range(1, settings.trial_count + 1)}
+    if settings.task_id is None or recollect_trial_id not in all_planned_ids:
+        raise TrialRunFatal(
+            f"--recollect needs a task and a trial id from {TRIAL_ID_PREFIX}1 to"
+            f" {TRIAL_ID_PREFIX}{settings.trial_count}, got {settings.task_id!r} {recollect_trial_id!r}"
+        )
+    for each_changed in remove_trial(settings.eval_root, arm, settings.task_id, recollect_trial_id):
+        summary_logger.info("recollect %s %s: removed from %s", settings.task_id, recollect_trial_id, each_changed)
+
+
 def _run_locked(
     settings: RunSettings,
     all_arms: list[Arm],
@@ -257,8 +282,11 @@ def _run_locked(
     grader: Grader,
     version_probe: Callable[[], str | None],
     run_directory: Path,
+    recollect_trial_id: str | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
+    if recollect_trial_id is not None:
+        _recollect(settings, all_arms, recollect_trial_id)
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
@@ -285,6 +313,7 @@ def run_arms(
     run_directory: Path,
     order_seed: int,
     lock_directory: Path,
+    recollect_trial_id: str | None = None,
 ) -> int:
     """Run every missing trial of one arm, or of several arms interleaved, and report what is still missing.
 
@@ -302,6 +331,8 @@ def run_arms(
         run_directory: Directory outside the repository for the log and streams.
         order_seed: Seed of the per-trial task and arm shuffle.
         lock_directory: Directory of the arms' advisory lock files.
+        recollect_trial_id: A trial of ``task_id`` in the one named arm to
+            remove and run again, or None.
 
     Returns:
         The exit code described in the module docstring.
@@ -310,7 +341,9 @@ def run_arms(
     try:
         all_arms = read_arms(eval_root, all_arm_names)
         with held_run_locks(lock_directory, all_arms):
-            return _run_locked(settings, all_arms, launcher_factory, grader, version_probe, run_directory)
+            return _run_locked(
+                settings, all_arms, launcher_factory, grader, version_probe, run_directory, recollect_trial_id
+            )
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
@@ -365,6 +398,12 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=DEFAULT_ORDER_SEED, help="Seed of the per-trial task shuffle.")
     parser.add_argument("--dry-run", action="store_true", help="Validate and print the plan; launch and write nothing.")
     parser.add_argument("--interleave", action="store_true", help="Alternate two or more arms inside each trial index.")
+    parser.add_argument(
+        "--recollect",
+        metavar="TASK:TRIAL",
+        default=None,
+        help="Remove one committed trial of the arm and run it again through the normal path.",
+    )
     parsed = parser.parse_args()
     if parsed.trials < 1:
         parser.error("--trials must be at least 1")
@@ -372,7 +411,22 @@ def _parse_arguments() -> argparse.Namespace:
         parser.error("--interleave needs two or more distinct --arm names")
     if not parsed.interleave and len(parsed.arm) > 1:
         parser.error("several --arm names need --interleave")
+    parsed.recollect_trial_id = None
+    if parsed.recollect is not None:
+        _apply_recollect(parser, parsed)
     return parsed
+
+
+def _apply_recollect(parser: argparse.ArgumentParser, parsed: argparse.Namespace) -> None:
+    task_id, separator, trial_id = parsed.recollect.partition(RECOLLECT_SEPARATOR)
+    if not separator or not task_id or not trial_id:
+        parser.error("--recollect takes TASK:TRIAL, such as fix-chargeback-parsing:t5")
+    if parsed.interleave or parsed.dry_run:
+        parser.error("--recollect runs one arm and takes no --interleave or --dry-run")
+    if parsed.task_id is not None and parsed.task_id != task_id:
+        parser.error("--task-id and --recollect name different tasks")
+    parsed.task_id = task_id
+    parsed.recollect_trial_id = trial_id
 
 
 def main() -> int:
@@ -407,6 +461,7 @@ def main() -> int:
         run_directory=run_directory,
         order_seed=parsed.seed,
         lock_directory=Path(tempfile.gettempdir()),
+        recollect_trial_id=parsed.recollect_trial_id,
     )
 
 

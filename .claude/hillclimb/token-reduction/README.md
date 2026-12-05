@@ -70,6 +70,19 @@ Run every command from this folder.
    own account. Add `--task-id <id>` to run one task. Add `--seed <N>` to
    change the order seed, which defaults to 20261205.
 
+   To collect one committed trial again, such as a trial that ran on a
+   second account, add `--recollect <task_id>:<trial_id>`:
+
+   ```
+   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5
+   ```
+
+   Under the arm's lock the runner removes that trial's manifest row,
+   records file and provenance line, then runs it the way it runs any
+   missing trial. If that run fails, the trial stays missing, and the same
+   command without `--recollect` collects it. `--recollect` takes one
+   `--arm` and no `--interleave` or `--dry-run`.
+
    Trials run in trial-major order: every task's `t1`, then every task's
    `t2`, and so on. The task order inside trial `tK` is shuffled by
    `random.Random(seed + K)`. The run log and the dry run both print the seed.
