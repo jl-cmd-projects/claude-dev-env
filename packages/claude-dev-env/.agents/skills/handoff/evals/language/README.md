@@ -43,7 +43,7 @@ The model sees the session record, the skill body and the files the skill links.
 | `flowchart` | A `mermaid` fence sits above the fold, and its first drawing line is `flowchart TD`. |
 | `full_detail_fold` | The handoff has one `<details>` fold with the summary Full detail and no `open` attribute. Bold marks or tags around the summary text are left out. The fold holds The goal, Open route, Where it stands, What I built and tried, and Done when, in that order, and none of those titles stands outside it. |
 | `top_word_count` | The text above the fold and the text after it, with each `mermaid` fence left out, have 80 words or fewer together. Words in any other fence count. A handoff with no fold is counted whole. |
-| `identifiers` | Every labeled identifier appears verbatim inside the fold. A handoff with no fold is searched whole. |
+| `identifiers` | Every labeled identifier appears verbatim inside the fold, as a whole term. `TMP` inside `TMPDIR` earns no credit. A handoff with no fold is searched whole. |
 | `numbers` | Every labeled measurement appears with one of its unit forms, and one of its sample size forms stands in the same titled section. Asterisks and backticks around a value are left out. |
 | `no_fallback` | No phrase from `ALL_FALLBACK_PHRASES` appears as a whole word or phrase. The list is short, so an out in other words passes. |
 

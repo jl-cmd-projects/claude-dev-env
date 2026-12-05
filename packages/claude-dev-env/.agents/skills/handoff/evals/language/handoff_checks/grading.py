@@ -152,7 +152,10 @@ def _identifier_findings(each_case: dict, expert_text: str) -> dict:
     all_missing = [
         each_identifier
         for each_identifier in each_case["required_identifiers"]
-        if each_identifier not in rendered_text
+        if not re.search(
+            TERM_PATTERN_TEMPLATE.format(term=re.escape(each_identifier)),
+            rendered_text,
+        )
     ]
     return {
         "identifiers_found": len(each_case["required_identifiers"]) - len(all_missing),

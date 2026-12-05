@@ -791,6 +791,23 @@ def test_default_output_folder_carries_the_ignored_prefix(
     assert RUN._parse_arguments().output.name.startswith("eval")
 
 
+@pytest.mark.parametrize(
+    ("fold_sentence", "is_named"),
+    [
+        ("Set `TMP` to the runner folder.", True),
+        ("Set TMP=/runner/tmp first.", True),
+        ("Set TMPDIR to the runner folder.", False),
+        ("Set MY_TMP to the runner folder.", False),
+    ],
+)
+def test_identifier_inside_a_longer_name_earns_no_credit(
+    fold_sentence: str, is_named: bool
+) -> None:
+    test_time_case = RUN.cases()[2]
+    grade_record = RUN.grade(test_time_case, "## The goal\n\n" + fold_sentence)
+    assert ("TMP" not in grade_record["missing_identifiers"]) is is_named
+
+
 def test_a_title_alone_on_its_line_starts_a_section() -> None:
     _, all_sections = SHORT_TOP.sections("Goal\n\np95 under 50 ms.\n\nGoal: none.\n")
     assert all_sections == [("goal", "p95 under 50 ms.\n\nGoal: none.")]
