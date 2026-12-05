@@ -3445,7 +3445,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (shouldInstallGitHooks()) {
             console.warn(
                 '  Warning: git hook installation sets core.hooksPath globally — '
-                + 'the shim runs in every git repo on this machine and chains <repo>/.githooks/<hook> when present.',
+                + 'the shim runs in every git repo on this machine and chains <repo>/.githooks/<hook> in a repository that sets cde.chainRepoHooks.',
             );
             const gitHookInstallationResult = installAllGitHooks({
                 claudeHomeDirectory: CLAUDE_HOME,

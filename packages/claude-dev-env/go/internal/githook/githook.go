@@ -26,6 +26,7 @@ const (
 	GitDirFilePrefix  = "gitdir:"
 	ChainStackEnvVar  = "CDE_GIT_HOOK_CHAIN_STACK"
 	RepoHooksDirName  = ".githooks"
+	ChainOptInKey     = "cde.chainRepoHooks"
 )
 
 func SupportsNativePushInput(payload []byte) bool {
@@ -284,6 +285,13 @@ func appendChainStack(baseEnv []string, resolvedSelf string, resolvedCandidate s
 	return append(filtered, prefix+updatedValue)
 }
 
+func repositoryOptedIntoHookChain(cwd string) bool {
+	cmd := exec.Command("git", "config", "--type=bool", "--get", ChainOptInKey)
+	cmd.Dir = cwd
+	output, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(output)) == "true"
+}
+
 func chainRepositoryHook(
 	hookName string,
 	cwd string,
@@ -295,6 +303,9 @@ func chainRepositoryHook(
 ) int {
 	repoRoot, _, _, ok := ResolveGitDirs(cwd)
 	if !ok {
+		return 0
+	}
+	if !repositoryOptedIntoHookChain(cwd) {
 		return 0
 	}
 	candidate := filepath.Join(repoRoot, RepoHooksDirName, hookName)

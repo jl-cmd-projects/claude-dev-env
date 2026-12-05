@@ -4129,7 +4129,7 @@ test('uninstall stops before changing anything while a profile settings.json tha
     assert.equal(existsSync(manifestPath), false);
 });
 
-test('install reports that global git hook shims chain repository .githooks/<hook>', (context) => {
+test('install reports that global git hook shims chain an opted-in repository .githooks/<hook>', (context) => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cde-git-hook-chain-notice-'));
     context.after(() => rmSync(homeDirectory, { recursive: true, force: true }));
     writeFileSync(join(homeDirectory, '.gitconfig'), '');
@@ -4160,7 +4160,7 @@ test('install reports that global git hook shims chain repository .githooks/<hoo
         },
     );
     assert.equal(installation.status, 0, installation.stderr);
-    assert.match(installation.stderr, /chains <repo>\/\.githooks\/<hook> when present/);
+    assert.match(installation.stderr, /chains <repo>\/\.githooks\/<hook> in a repository that sets cde\.chainRepoHooks/);
     const installedShim = readFileSync(
         join(homeDirectory, '.claude', 'hooks', 'git-hooks', 'pre-commit'),
         'utf8',

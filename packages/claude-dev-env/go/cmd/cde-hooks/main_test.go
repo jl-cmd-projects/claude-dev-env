@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -60,8 +61,13 @@ func TestRunGitHookUnwrapsPrefixPythonWrapperForChainedArgsAndSelfSymlink(t *tes
 	t.Setenv(githook.TargetRepoEnvVar, "")
 
 	repoRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, gitArgs := range [][]string{
+		{"init", "--quiet", repoRoot},
+		{"-C", repoRoot, "config", githook.ChainOptInKey, "true"},
+	} {
+		if output, gitErr := exec.Command("git", gitArgs...).CombinedOutput(); gitErr != nil {
+			t.Fatalf("git %v: %v: %s", gitArgs, gitErr, output)
+		}
 	}
 	repoHooksDir := filepath.Join(repoRoot, ".githooks")
 	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {

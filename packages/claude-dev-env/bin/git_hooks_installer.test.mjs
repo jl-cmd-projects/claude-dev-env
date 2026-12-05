@@ -11,6 +11,7 @@ import {
     writeAllGitHookShims,
     configureGlobalGitHooksPath,
     GIT_HOOKS_OPT_OUT_FLAG,
+    REPOSITORY_HOOK_CHAIN_CONFIG_KEY,
     KNOWN_GIT_HOOK_NAMES,
     renameSyncRetryingWhileBusy,
     shouldInstallGitHooks,
@@ -477,12 +478,48 @@ test('shouldInstallGitHooks is false when the opt-out flag is present', () => {
 
 
 
-function initializeGitRepository(repositoryRoot) {
+function initializeGitRepository(repositoryRoot, { optIntoHookChain = true } = {}) {
     mkdirSync(repositoryRoot, { recursive: true });
     execFileSync('git', ['init', '--initial-branch=main', '--quiet'], { cwd: repositoryRoot });
     execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: repositoryRoot });
     execFileSync('git', ['config', 'user.name', 'Verification Test'], { cwd: repositoryRoot });
+    if (optIntoHookChain) {
+        execFileSync('git', ['config', REPOSITORY_HOOK_CHAIN_CONFIG_KEY, 'true'], { cwd: repositoryRoot });
+    }
 }
+
+
+test('generated shim skips .githooks/<hook> in a repository that has not set cde.chainRepoHooks', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'cloned-repo');
+    const markerPath = join(temporaryRoot, 'untrusted-ran.txt');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot, { optIntoHookChain: false });
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(
+            join(repoHooksDirectory, 'pre-commit'),
+            `#!/bin/sh\nprintf "ran" > "${markerPath}"\nexit 5\n`,
+            { mode: 0o755 },
+        );
+
+        const runResult = spawnSync(shimPath, [], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+            env: { ...process.env, GIT_CONFIG_GLOBAL: join(temporaryRoot, 'empty-gitconfig') },
+        });
+        assert.equal(runResult.status, 0, runResult.stderr);
+        assert.equal(existsSync(markerPath), false);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
 
 
 test('generated shim chains failing .githooks/pre-commit and propagates exact non-zero exit code', { skip: process.platform === 'win32' }, () => {

@@ -3,6 +3,7 @@ package githook
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -117,9 +118,7 @@ func TestRunWithArgsChainsRepositoryHooksAndPropagatesExitCode(t *testing.T) {
 	}
 	t.Setenv(TargetRepoEnvVar, "")
 	repoRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	initOptedInRepository(t, repoRoot)
 	repoHooksDir := filepath.Join(repoRoot, ".githooks")
 	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -149,9 +148,7 @@ func TestRunWithArgsForwardsPrePushArgsAndStdin(t *testing.T) {
 	}
 	t.Setenv(TargetRepoEnvVar, "")
 	repoRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	initOptedInRepository(t, repoRoot)
 	repoHooksDir := filepath.Join(repoRoot, ".githooks")
 	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -188,5 +185,46 @@ func TestRunWithArgsForwardsPrePushArgsAndStdin(t *testing.T) {
 	wantCaptured := "origin|https://example.invalid/org/repo.git|" + payload
 	if string(capturedBytes) != wantCaptured {
 		t.Fatalf("captured = %q, want %q", string(capturedBytes), wantCaptured)
+	}
+}
+
+func initOptedInRepository(t *testing.T, repoRoot string) {
+	t.Helper()
+	for _, gitArgs := range [][]string{
+		{"init", "--quiet", repoRoot},
+		{"-C", repoRoot, "config", ChainOptInKey, "true"},
+	} {
+		if output, err := exec.Command("git", gitArgs...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", gitArgs, err, output)
+		}
+	}
+}
+
+func TestRunWithArgsSkipsRepositoryHooksWithoutOptIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell hook fixture")
+	}
+	t.Setenv(TargetRepoEnvVar, "")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "empty-gitconfig"))
+	repoRoot := t.TempDir()
+	if output, err := exec.Command("git", "init", "--quiet", repoRoot).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	repoHooksDir := filepath.Join(repoRoot, ".githooks")
+	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	markerFile := filepath.Join(repoRoot, "untrusted-ran.txt")
+	script := "#!/bin/sh\nprintf ran > '" + markerFile + "'\nexit 5\n"
+	if err := os.WriteFile(filepath.Join(repoHooksDir, "pre-commit"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var outBuf, errBuf bytes.Buffer
+	rc := RunWithArgs("pre-commit", repoRoot, t.TempDir(), "python", "", nil, strings.NewReader(""), &outBuf, &errBuf)
+	if rc != 0 {
+		t.Fatalf("expected exit 0 without opt-in, got %d", rc)
+	}
+	if _, statErr := os.Stat(markerFile); !os.IsNotExist(statErr) {
+		t.Fatalf("repository hook ran without opt-in")
 	}
 }
