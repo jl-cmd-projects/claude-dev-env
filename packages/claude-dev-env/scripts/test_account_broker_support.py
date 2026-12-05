@@ -828,7 +828,9 @@ def test_should_keep_the_earlier_good_reading_in_the_state_file_after_a_rate_lim
         == datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc).timestamp()
     )
     assert saved_entry["unread_reason"] == str(rate_limited)
-def test_should_drop_last_good_meters_older_than_the_fallback_window(
+
+
+def test_should_drop_last_good_meters_with_no_reset_time_older_than_the_fallback_window(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
@@ -836,6 +838,34 @@ def test_should_drop_last_good_meters_older_than_the_fallback_window(
 
     assert reading.meters is None
     assert reading.unread_reason == "usage probe failed: HTTP Error 429: Too Many Requests"
+
+
+def test_should_keep_last_good_meters_past_the_fallback_window_until_a_window_resets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    weekly_reset = RATE_LIMITED_AT + timedelta(days=6)
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    reading = _read_twice(
+        monkeypatch, tmp_path,
+        [Meters(None, None, 87.0, weekly_reset), rate_limited], timedelta(minutes=31),
+    )
+
+    assert reading.meters == Meters(None, None, 87.0, weekly_reset)
+    assert reading.unread_reason == str(rate_limited)
+    assert reading.measured_at == RATE_LIMITED_AT
+
+
+def test_should_drop_last_good_meters_once_the_window_they_report_resets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    weekly_reset = RATE_LIMITED_AT + timedelta(hours=3)
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    reading = _read_twice(
+        monkeypatch, tmp_path,
+        [Meters(None, None, 87.0, weekly_reset), rate_limited], timedelta(hours=4),
+    )
+
+    assert reading.meters is None
 
 
 def test_should_keep_last_good_meters_at_the_fallback_boundary(

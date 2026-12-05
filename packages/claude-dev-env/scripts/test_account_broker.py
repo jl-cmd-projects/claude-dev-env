@@ -1284,7 +1284,7 @@ def test_should_serialize_readings_with_named_fields() -> None:
     assert payload[0]["measured_at"] == NOW.isoformat()
 
 
-def test_should_wait_until_the_rate_limit_probe_after_stale_meters_expire() -> None:
+def test_should_wait_until_the_rate_limit_probe_when_no_meters_survive_the_hold() -> None:
     reading = Reading(
         _account("one", Product.CLAUDE), None,
         "usage probe failed: HTTP Error 429", NOW - timedelta(minutes=25),
@@ -2987,3 +2987,67 @@ def test_should_stop_on_a_failure_that_is_not_a_sign_in(monkeypatch: pytest.Monk
 
     assert outcome.returncode == 1
     assert attempted == ["first"]
+
+
+RATE_LIMIT_UNREAD_REASON = "usage probe failed: HTTP Error 429: Too Many Requests"
+
+
+def _seed_rate_limit_hold(account: Account, meters: Meters, measured_at: datetime) -> None:
+    state = account_broker._load_state(account_broker.broker_state_path())
+    state["meters"][account_broker._state_key(account)] = {
+        "read_at": (NOW - timedelta(minutes=9)).timestamp(),
+        "measured_at": measured_at.timestamp(),
+        "meters": account_broker._meter_payload(meters),
+        "unread_reason": RATE_LIMIT_UNREAD_REASON,
+        "retry_at": (NOW + timedelta(minutes=10)).timestamp(),
+    }
+    account_broker._save_state(account_broker.broker_state_path(), state)
+
+
+def test_should_run_on_an_account_whose_meter_read_is_held_by_a_rate_limit_past_the_fallback_window(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    empty_readings_folder = tmp_path / "no-readings"
+    empty_readings_folder.mkdir()
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(empty_readings_folder))
+    held = _account("held", Product.CLAUDE)
+    spent = _account("spent", Product.CLAUDE)
+    _seed_rate_limit_hold(held, Meters(None, None, 87.0, NOW + timedelta(days=6)), NOW - timedelta(minutes=31))
+    _seed_rate_limit_hold(spent, _meters(0, 0, short_reset=NOW + timedelta(hours=2)), NOW - timedelta(seconds=10))
+    attempted: list[str] = []
+
+    outcome, report = _execute_claude(
+        monkeypatch,
+        (held, spent),
+        lambda account: pytest.fail(f"meter probe during the rate-limit hold: {account.name}"),
+        {"held": (0, "served", ""), "spent": (0, "served", "")},
+        attempted,
+    )
+
+    assert outcome.returncode == 0
+    assert attempted == ["held"]
+    assert report.final_decision.action == "run"
+    assert report.final_decision.account == held
+
+
+def test_should_wait_on_an_account_held_by_a_rate_limit_once_its_window_reset_passes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    empty_readings_folder = tmp_path / "no-readings"
+    empty_readings_folder.mkdir()
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(empty_readings_folder))
+    held = _account("held", Product.CLAUDE)
+    _seed_rate_limit_hold(held, Meters(None, None, 87.0, NOW - timedelta(minutes=1)), NOW - timedelta(minutes=31))
+    attempted: list[str] = []
+
+    outcome, report = _execute_claude(
+        monkeypatch,
+        (held,),
+        lambda account: pytest.fail(f"meter probe during the rate-limit hold: {account.name}"),
+        {"held": (0, "served", "")},
+        attempted,
+    )
+
+    assert outcome.returncode == WAIT_EXIT_CODE
+    assert attempted == []
+    assert report.final_decision.action == "wait"
