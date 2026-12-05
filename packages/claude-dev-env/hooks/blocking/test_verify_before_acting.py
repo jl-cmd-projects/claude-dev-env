@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import re
 import threading
 from pathlib import Path
@@ -108,26 +109,26 @@ def logged_outcomes(home_directory: Path) -> list[str]:
     return [each_record["outcome"] for each_record in all_records]
 
 
-def expected_block(tool_name: str, quoted_sentence: str) -> dict[str, object]:
+def expected_block(tool_name: str) -> dict[str, object]:
     return {
         "decision": "block",
         "reason": (
-            f'The reasoning behind this {tool_name} call hedges: "{quoted_sentence}" '
-            "Check that claim now with a read-only tool, then continue. "
-            "If the check contradicts it, undo this change first."
+            f"This {tool_name} call ran with an unchecked claim behind it. "
+            "Check the claims it rests on now with a read-only tool, then continue. "
+            "If a check contradicts the call, undo this change first."
         ),
         "hookSpecificOutput": {"hookEventName": "PostToolUse"},
     }
 
 
-def expected_advisory(tool_name: str, quoted_sentence: str) -> dict[str, object]:
+def expected_advisory(tool_name: str) -> dict[str, object]:
     return {
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
             "additionalContext": (
-                f'The reasoning behind this {tool_name} call hedges: "{quoted_sentence}" '
-                "Check that claim with a read-only tool before you act on the agent's result. "
-                "If it is wrong, send the agent a correction or stop it."
+                f"This {tool_name} call started with an unchecked claim behind it. "
+                "Check the claims it rests on with a read-only tool before you act on the "
+                "agent's result. If one is wrong, send the agent a correction or stop it."
             ),
         }
     }
@@ -162,7 +163,7 @@ def test_should_block_a_hedged_write_whose_record_lands_after_the_hook_starts(
     writer.join()
 
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Write", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Write")
     assert logged_outcomes(tmp_path) == ["blocked"]
 
 
@@ -183,21 +184,149 @@ def test_should_block_a_write_after_hedged_reasoning(
     )
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Write", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Write")
     assert logged_outcomes(tmp_path) == ["blocked"]
 
 
-def test_should_log_the_quoted_hedge_sentence_on_a_block(
+def test_should_log_the_matched_hedge_phrase_and_no_sentence_on_a_block(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", WRITE_INPUT)
     run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
-    log_line = (tmp_path / LOG_RELATIVE_PATH).read_text(encoding="utf-8").splitlines()[0]
-    log_record = json.loads(log_line)
+    log_text = (tmp_path / LOG_RELATIVE_PATH).read_text(encoding="utf-8")
+    log_record = json.loads(log_text.splitlines()[0])
     assert log_record["tool_name"] == "Write"
     assert log_record["tool_use_id"] == TOOL_USE_ID
-    assert log_record["hedge_sentence"] == HEDGED_SENTENCE
+    assert log_record["hedge_phrase"] == "probably"
     assert log_record["timestamp"]
+    assert HEDGED_SENTENCE not in log_text
+    assert "lives in settings.json" not in log_text
+
+
+@pytest.mark.parametrize("tool_name", ["Write", "Agent"])
+def test_should_send_no_text_from_the_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    tool_name: str,
+) -> None:
+    tool_input = WRITE_INPUT if tool_name == "Write" else AGENT_INPUT
+    transcript_path = acting_transcript(
+        tmp_path, f"I need the config.\n{HEDGED_SENTENCE} Writing it now.", tool_name, tool_input
+    )
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
+    assert exit_code == 0
+    assert stdout_text
+    assert HEDGED_SENTENCE not in stdout_text
+    for each_word in ("config", "settings.json", "Writing it now", "probably", "lives"):
+        assert each_word not in stdout_text
+    hook_blocks_log = tmp_path / ".claude" / "logs" / "hook-blocks.log"
+    if hook_blocks_log.exists():
+        assert HEDGED_SENTENCE not in hook_blocks_log.read_text(encoding="utf-8")
+
+
+def test_should_send_one_message_when_the_hook_runs_twice_for_one_call(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", WRITE_INPUT)
+    first_exit_code, first_output = run_hook(
+        monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path
+    )
+    second_exit_code, second_output = run_hook(
+        monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path
+    )
+    assert first_exit_code == second_exit_code == 0
+    assert json.loads(first_output) == expected_block("Write")
+    assert second_output == ""
+    assert logged_outcomes(tmp_path) == ["blocked"]
+
+
+def test_should_claim_a_call_once_across_concurrent_threads() -> None:
+    all_results: list[bool] = []
+    all_threads = [
+        threading.Thread(target=lambda: all_results.append(verify_before_acting.claim_call("toolu_race")))
+        for _ in range(8)
+    ]
+    for each_thread in all_threads:
+        each_thread.start()
+    for each_thread in all_threads:
+        each_thread.join()
+    assert sorted(all_results) == [False] * 7 + [True]
+
+
+def test_should_still_message_a_later_call_after_an_earlier_call_was_claimed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    assert verify_before_acting.claim_call("toolu_earlier") is True
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", WRITE_INPUT)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
+    assert exit_code == 0
+    assert json.loads(stdout_text) == expected_block("Write")
+
+
+def old_claim_marker(marker_directory: Path) -> Path:
+    old_marker = next(
+        each_marker
+        for each_marker in marker_directory.iterdir()
+        if each_marker.name != ".swept"
+    )
+    two_days_ago = old_marker.stat().st_mtime - 2 * 86400
+    os.utime(old_marker, (two_days_ago, two_days_ago))
+    return old_marker
+
+
+def test_should_drop_claim_markers_older_than_a_day_once_the_sweep_is_due(tmp_path: Path) -> None:
+    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
+    assert verify_before_acting.claim_call("toolu_old") is True
+    old_marker = old_claim_marker(marker_directory)
+    assert verify_before_acting.claim_call("toolu_old") is False
+    stamp_path = marker_directory / ".swept"
+    stamp_age = old_marker.stat().st_mtime
+    os.utime(stamp_path, (stamp_age, stamp_age))
+    assert verify_before_acting.claim_call("toolu_new") is True
+    assert verify_before_acting.claim_call("toolu_old") is True
+
+
+def test_should_not_sweep_again_inside_the_sweep_interval(tmp_path: Path) -> None:
+    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
+    assert verify_before_acting.claim_call("toolu_old") is True
+    old_marker = old_claim_marker(marker_directory)
+    assert verify_before_acting.claim_call("toolu_other") is True
+    assert old_marker.exists()
+
+
+def test_should_keep_calls_whose_ids_differ_only_in_punctuation_apart() -> None:
+    assert verify_before_acting.claim_call("call.1") is True
+    assert verify_before_acting.claim_call("call_1") is True
+    assert verify_before_acting.claim_call("call.1") is False
+
+
+def test_should_leave_the_call_to_another_registration_when_the_record_is_unseen(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    empty_transcript = write_transcript(tmp_path, [thinking_record(EARLIER_MESSAGE_ID, "Start.")])
+    run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, empty_transcript)
+    full_transcript = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", WRITE_INPUT)
+    exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, full_transcript)
+    assert exit_code == 0
+    assert json.loads(stdout_text) == expected_block("Write")
+    assert logged_outcomes(tmp_path) == ["reasoning_unseen", "blocked"]
+
+
+@pytest.mark.parametrize(
+    ("reasoning", "expected_phrase"),
+    [
+        (HEDGED_SENTENCE, "probably"),
+        ("The cause might\n  be the stale cache.", "might be"),
+        ("Maybe the cache is stale. It is probably old.", "maybe"),
+        (CLEAN_SENTENCE, None),
+        ("", None),
+    ],
+)
+def test_first_hedge_phrase_returns_the_lowercased_phrase_or_none(
+    reasoning: str, expected_phrase: str | None
+) -> None:
+    assert verify_before_acting.first_hedge_phrase(reasoning) == expected_phrase
 
 
 def test_should_allow_a_write_after_clean_reasoning(
@@ -374,7 +503,7 @@ def test_should_block_a_mutating_command_after_hedged_reasoning(
     transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, tool_name, tool_input, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block(tool_name, HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block(tool_name)
 
 
 @pytest.mark.parametrize(
@@ -404,7 +533,7 @@ def test_should_block_a_git_change_behind_global_options(
     transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Bash", tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Bash", tool_input, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Bash", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Bash")
 
 
 @pytest.mark.parametrize(
@@ -442,7 +571,7 @@ def test_should_block_a_git_change_behind_a_wrapper(
     transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Bash", tool_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Bash", tool_input, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Bash", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Bash")
 
 
 @pytest.mark.parametrize(
@@ -489,7 +618,7 @@ def test_should_advise_without_blocking_a_spawn_after_hedged_reasoning(
     output = json.loads(stdout_text)
     assert exit_code == 0
     assert "decision" not in output
-    assert output == expected_advisory(tool_name, HEDGED_SENTENCE)
+    assert output == expected_advisory(tool_name)
     assert logged_outcomes(tmp_path) == ["advised"]
 
 
@@ -509,7 +638,7 @@ def test_should_still_block_an_edit_after_the_same_hedge_that_advises_a_spawn(
     transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Edit", edit_input)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Edit", edit_input, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Edit", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Edit")
     assert logged_outcomes(tmp_path) == ["blocked"]
 
 
@@ -610,7 +739,7 @@ def test_should_skip_malformed_lines_and_still_block(
     )
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Write", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Write")
 
 
 def test_should_read_only_the_thinking_of_the_acting_message(
@@ -647,7 +776,7 @@ def test_should_join_thinking_records_that_share_the_message_id(
     )
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
     assert exit_code == 0
-    assert json.loads(stdout_text) == expected_block("Write", HEDGED_SENTENCE)
+    assert json.loads(stdout_text) == expected_block("Write")
 
 
 @pytest.mark.parametrize(
@@ -688,19 +817,15 @@ def test_should_block_on_each_hedge_phrase(
     assert json.loads(stdout_text)["decision"] == "block"
 
 
-def test_should_keep_the_hedge_word_when_trimming_a_long_sentence(
+def test_should_block_a_long_hedged_sentence_without_quoting_any_of_it(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     long_sentence = ("word " * 60) + "this is probably the cause " + ("tail " * 40) + "end."
     transcript_path = acting_transcript(tmp_path, long_sentence, "Write", WRITE_INPUT)
     exit_code, stdout_text = run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
-    reason = json.loads(stdout_text)["reason"]
-    quoted_sentence = reason.split('"')[1]
     assert exit_code == 0
-    assert "probably" in quoted_sentence
-    assert quoted_sentence.startswith("...")
-    assert quoted_sentence.endswith("...")
-    assert len(quoted_sentence) <= 166
+    assert json.loads(stdout_text) == expected_block("Write")
+    assert "tail" not in stdout_text
 
 
 @pytest.mark.parametrize(

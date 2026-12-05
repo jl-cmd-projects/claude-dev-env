@@ -21,3 +21,10 @@ def test_hedge_pattern_matches_a_hedged_claim_only() -> None:
     assert constants.HEDGE_PATTERN.search("Perhaps the command writes a file.")
     assert constants.HEDGE_PATTERN.search("I might be mistaken.")
     assert constants.HEDGE_PATTERN.search("I checked the command output.") is None
+
+
+def test_messages_render_with_only_the_tool_name() -> None:
+    for each_template in (constants.BLOCK_REASON_TEMPLATE, constants.ADVISORY_CONTEXT_TEMPLATE):
+        rendered_message = each_template.format(tool_name="Write")
+        assert rendered_message.startswith("This Write call ")
+        assert "{" not in rendered_message

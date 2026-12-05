@@ -142,25 +142,20 @@ HEDGE_PATTERN = re.compile(
     + r")\b",
     re.IGNORECASE,
 )
-SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?])\s+|\n+")
-WHITESPACE_RUN_PATTERN = re.compile(r"\s+")
 WORD_SEPARATOR = " "
-MAXIMUM_QUOTE_LENGTH = 160
-QUOTE_LEAD_LENGTH = MAXIMUM_QUOTE_LENGTH // 2
-TRIM_MARKER = "..."
 
 DECISION_KEY = "decision"
 BLOCK_DECISION = "block"
 REASON_KEY = "reason"
 BLOCK_REASON_TEMPLATE = (
-    'The reasoning behind this {tool_name} call hedges: "{hedge_sentence}" '
-    "Check that claim now with a read-only tool, then continue. "
-    "If the check contradicts it, undo this change first."
+    "This {tool_name} call ran with an unchecked claim behind it. "
+    "Check the claims it rests on now with a read-only tool, then continue. "
+    "If a check contradicts the call, undo this change first."
 )
 ADVISORY_CONTEXT_TEMPLATE = (
-    'The reasoning behind this {tool_name} call hedges: "{hedge_sentence}" '
-    "Check that claim with a read-only tool before you act on the agent's result. "
-    "If it is wrong, send the agent a correction or stop it."
+    "This {tool_name} call started with an unchecked claim behind it. "
+    "Check the claims it rests on with a read-only tool before you act on the agent's result. "
+    "If one is wrong, send the agent a correction or stop it."
 )
 
 DECISION_LOG_RELATIVE_PATH = ".claude/logs/verify-before-acting.jsonl"
@@ -170,8 +165,14 @@ LOG_TIMESTAMP_KEY = "timestamp"
 LOG_TOOL_NAME_KEY = "tool_name"
 LOG_TOOL_USE_ID_KEY = "tool_use_id"
 LOG_OUTCOME_KEY = "outcome"
-LOG_HEDGE_SENTENCE_KEY = "hedge_sentence"
+LOG_HEDGE_PHRASE_KEY = "hedge_phrase"
 OUTCOME_BLOCKED = "blocked"
 OUTCOME_ADVISED = "advised"
 OUTCOME_ALLOWED_CLEAN = "allowed_clean"
 OUTCOME_REASONING_UNSEEN = "reasoning_unseen"
+
+CLAIM_MARKER_DIRECTORY_RELATIVE_PATH = ".claude/state/verify-before-acting"
+CLAIM_MARKER_MAXIMUM_AGE_SECONDS = 86400
+CLAIM_MARKER_FILE_MODE = 0o600
+CLAIM_SWEEP_STAMP_NAME = ".swept"
+CLAIM_SWEEP_INTERVAL_SECONDS = 3600
