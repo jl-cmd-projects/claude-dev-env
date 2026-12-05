@@ -163,51 +163,73 @@ def _is_safeguard_stop(all_record_fields: dict[str, object]) -> bool:
     return is_synthetic or all_record_fields.get(API_ERROR_KEY) is True
 
 
-def _is_new_flag(all_record_fields: dict[str, object], all_flag_ids: set[str]) -> bool:
-    if FLAG_DETAIL_TEXT not in _assistant_text(all_record_fields):
-        return False
-    if not _is_safeguard_stop(all_record_fields):
-        return False
+def _is_unseen(all_record_fields: dict[str, object], all_seen_record_ids: set[str]) -> bool:
     record_id = all_record_fields.get(RECORD_ID_KEY)
-    return not (isinstance(record_id, str) and record_id in all_flag_ids)
+    return not (isinstance(record_id, str) and record_id in all_seen_record_ids)
 
 
-def _remember_flag(all_record_fields: dict[str, object], all_flag_ids: set[str]) -> None:
+def _is_flag_record(all_record_fields: dict[str, object]) -> bool:
+    return FLAG_DETAIL_TEXT in _assistant_text(all_record_fields) and _is_safeguard_stop(
+        all_record_fields
+    )
+
+
+def _remember_record(all_record_fields: dict[str, object], all_seen_record_ids: set[str]) -> None:
     record_id = all_record_fields.get(RECORD_ID_KEY)
     if isinstance(record_id, str):
-        all_flag_ids.add(record_id)
+        all_seen_record_ids.add(record_id)
+
+
+def _timed_records(transcript_text: str) -> list[tuple[datetime.datetime, dict[str, object]]]:
+    all_timed_records = []
+    for each_line in transcript_text.splitlines():
+        all_record_fields = _parsed_record(each_line)
+        record_time = _record_time(all_record_fields) if all_record_fields is not None else None
+        if all_record_fields is not None and record_time is not None:
+            all_timed_records.append((record_time, all_record_fields))
+    return all_timed_records
+
+
+def _first_named_model(all_timed_records: list[tuple[datetime.datetime, dict[str, object]]]) -> str:
+    all_names = (_model_after_record(each_fields, "") for _, each_fields in all_timed_records)
+    return next((each_name for each_name in all_names if each_name), "")
 
 
 def read_session(
-    transcript_path: Path, model_substring: str, all_seen_flag_ids: set[str] | None = None
+    transcript_path: Path, model_substring: str, all_seen_record_ids: set[str] | None = None
 ) -> SessionRecords:
     """Read one transcript for its chosen-model turn times and its flag record times.
+
+    A flag that comes before any named turn takes the model of the first named turn.
 
     Args:
         transcript_path: The session transcript, one JSON record per line.
         model_substring: Lower-case text a model name must hold for a turn to count.
-        all_seen_flag_ids: Record ids of flags already counted from other transcripts;
-            this call adds the ids it counts.
+        all_seen_record_ids: Record ids of turns and flags already counted from other
+            transcripts; this call adds the ids it counts.
 
     Returns:
         The session name, the time of every assistant turn that named the model,
         and the time of every flag record that followed a turn of that model.
     """
     session = SessionRecords(SESSION_NAME_STRIP_PATTERN.sub("", transcript_path.name))
-    all_flag_ids = all_seen_flag_ids if all_seen_flag_ids is not None else set()
+    all_record_ids = all_seen_record_ids if all_seen_record_ids is not None else set()
     transcript_text = transcript_path.read_text(encoding=UTF8_ENCODING, errors=DECODE_ERROR_POLICY)
-    current_model = ""
-    for each_line in transcript_text.splitlines():
-        all_record_fields = _parsed_record(each_line)
-        record_time = _record_time(all_record_fields) if all_record_fields else None
-        if all_record_fields is None or record_time is None:
-            continue
-        current_model = _model_after_record(all_record_fields, current_model)
-        if _record_is_model_turn(all_record_fields, model_substring):
-            session.all_model_times.append(record_time)
-        if _is_new_flag(all_record_fields, all_flag_ids) and model_substring in current_model:
-            session.all_flag_times.append(record_time)
-            _remember_flag(all_record_fields, all_flag_ids)
+    all_timed_records = _timed_records(transcript_text)
+    current_model = _first_named_model(all_timed_records)
+    for each_time, each_fields in all_timed_records:
+        current_model = _model_after_record(each_fields, current_model)
+        is_unseen = _is_unseen(each_fields, all_record_ids)
+        is_counted_turn = is_unseen and _record_is_model_turn(each_fields, model_substring)
+        is_counted_flag = (
+            is_unseen and _is_flag_record(each_fields) and model_substring in current_model
+        )
+        if is_counted_turn:
+            session.all_model_times.append(each_time)
+        if is_counted_flag:
+            session.all_flag_times.append(each_time)
+        if is_counted_turn or is_counted_flag:
+            _remember_record(each_fields, all_record_ids)
     return session
 
 
@@ -243,6 +265,14 @@ def _window_days(days_text: str) -> int:
     if not MINIMUM_WINDOW_DAYS <= window_days <= MAXIMUM_WINDOW_DAYS:
         raise argparse.ArgumentTypeError(WINDOW_DAYS_TEMPLATE.format(value=days_text))
     return window_days
+
+
+def _windows_fit(changed_at: datetime.datetime, window_days: int) -> bool:
+    window = datetime.timedelta(days=window_days)
+    try:
+        return changed_at - window < changed_at + window
+    except OverflowError:
+        return False
 
 
 def _argument_parser() -> argparse.ArgumentParser:
@@ -289,11 +319,11 @@ def _write_session_lines(
 
 
 def _read_sessions(projects_dir: Path, model_substring: str) -> list[SessionRecords]:
-    all_seen_flag_ids: set[str] = set()
+    all_seen_record_ids: set[str] = set()
     all_sessions: list[SessionRecords] = []
     for each_path in sorted(projects_dir.glob(TRANSCRIPT_GLOB)):
         try:
-            all_sessions.append(read_session(each_path, model_substring, all_seen_flag_ids))
+            all_sessions.append(read_session(each_path, model_substring, all_seen_record_ids))
         except OSError:
             sys.stderr.write(UNREADABLE_TEMPLATE.format(path=each_path) + LINE_END)
     return all_sessions
@@ -311,6 +341,9 @@ def run(all_arguments: list[str]) -> int:
     arguments = _argument_parser().parse_args(all_arguments)
     changed_at = _moment_from_text(arguments.changed_at)
     if changed_at is None:
+        sys.stderr.write(BAD_DATE_TEMPLATE.format(value=arguments.changed_at) + LINE_END)
+        return EXIT_BAD_INPUT
+    if not _windows_fit(changed_at, arguments.days):
         sys.stderr.write(BAD_DATE_TEMPLATE.format(value=arguments.changed_at) + LINE_END)
         return EXIT_BAD_INPUT
     if not arguments.projects_dir.is_dir():
