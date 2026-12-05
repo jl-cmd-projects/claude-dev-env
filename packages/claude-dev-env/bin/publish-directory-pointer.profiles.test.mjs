@@ -30,6 +30,9 @@ import {
 } from './publish-directory-pointer.mjs';
 import { normalizePathForComparison } from './resolve-install-root.mjs';
 
+const WINDOWS_READS_THROUGH_JUNCTIONS = process.platform === 'win32'
+    && 'Windows lets an account read through a junction in a profile it cannot list, so the skill folder respell case covers it';
+
 function makeJoinedProfiles() {
     const root = mkdtempSync(join(tmpdir(), 'cdev-profiles-'));
     const ownerProfile = join(root, 'owner');
@@ -144,7 +147,32 @@ test('a skill folder publish from the service root keeps every skill link under 
     }
 });
 
-test('an owner publish rewrites a skill link spelled through a profile the owner cannot read', { skip: process.platform === 'win32' && 'Windows lets an account read through a junction in a profile it cannot list, so the respell cases cover it' }, (testContext) => {
+test('an owner skill folder publish respells a skill link spelled through the service root', () => {
+    const profiles = makeJoinedProfiles();
+    try {
+        const ownerSkills = join(profiles.ownerProfile, '.claude', 'skills');
+        const skillLink = join(ownerSkills, 'shipped-skill');
+        mkdirSync(ownerSkills, { recursive: true });
+        symlinkSync(
+            join(profiles.serviceProfile, '.agents', 'skills', 'shipped-skill'),
+            skillLink,
+            directoryPointerTypeForPlatform(),
+        );
+
+        const { createdLinkPaths, linkPaths } = ensureLinkedSkillFolder(
+            ownerSkills,
+            join(profiles.ownerProfile, '.agents', 'skills'),
+        );
+
+        assert.deepEqual(createdLinkPaths, []);
+        assert.deepEqual(linkPaths, [skillLink]);
+        assertTargetUnderProfile(skillLink, profiles.ownerProfile);
+    } finally {
+        rmSync(profiles.root, { recursive: true, force: true });
+    }
+});
+
+test('an owner publish rewrites a skill link spelled through a profile the owner cannot read', { skip: WINDOWS_READS_THROUGH_JUNCTIONS }, (testContext) => {
     const profiles = makeJoinedProfiles();
     const ownerSkills = join(profiles.ownerProfile, '.claude', 'skills');
     const skillLink = join(ownerSkills, 'shipped-skill');
