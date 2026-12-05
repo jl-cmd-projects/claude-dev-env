@@ -35,11 +35,11 @@ def test_prints_sorted_table_with_expected_cells(tmp_path: Path) -> None:
     assert all_lines[0] == HEADER_LINE
     assert all_lines[2] == (
         "| harness-a | arm-zero | model-z | unset | 1 | 1 | 1.0 | 11"
-        " | 7 | 3 | 1 | 11 | 11 to 11 | 1 | ungraded | unrecorded (1) |"
+        " | 7 | 3 | 1 | 11 | 11 to 11 | 1 | ungraded | unrecorded (1) | unrecorded (1) |"
     )
     assert all_lines[3] == (
         "| harness-b | arm-one | model-a | high | 2 | 3 | 2.0 | 1,336"
-        " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 | unrecorded (3) |"
+        " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 | unrecorded (3) | unrecorded (3) |"
     )
     assert all_lines[4] == ""
     assert all_lines[5].startswith("Records digest: `") and len(all_lines[5]) == len("Records digest: ``") + 64
@@ -62,7 +62,7 @@ def test_rounding_is_half_up(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.split("\n")[2] == (
         "| h | a | model-a | high | 1 | 2 | 1.5 | 2"
-        " | 2 | 0 | 0 | 2 | 1 to 2 | 2,500 | ungraded | unrecorded (2) |"
+        " | 2 | 0 | 0 | 2 | 1 to 2 | 2,500 | ungraded | unrecorded (2) | unrecorded (2) |"
     )
 
 
@@ -244,8 +244,25 @@ def test_accounts_cell_lists_every_account_digest_of_a_mixed_arm(tmp_path: Path)
     completed = run_cli(tmp_path)
     assert completed.returncode == 0, completed.stderr
     all_lines = completed.stdout.split("\n")
-    assert all_lines[2].endswith("| ungraded | unrecorded (1) |")
-    assert all_lines[3].endswith("| 1/2 | 0d6e4079e367 (2), dc814dd1fe68 (1) |")
+    assert all_lines[2].endswith("| ungraded | unrecorded (1) | unrecorded (1) |")
+    assert all_lines[3].endswith("| 1/2 | 0d6e4079e367 (2), dc814dd1fe68 (1) | unrecorded (3) |")
+
+
+def test_graders_cell_lists_every_grader_digest_and_unrecorded_lines(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    _write_provenance(
+        tmp_path,
+        "harness-b",
+        "arm-one",
+        [
+            {"task_id": "task-1", "trial_id": "t1", "account_digest": "0d6e4079e367", "grader_digest": "aaaaaaaaaaaa"},
+            {"task_id": "task-2", "trial_id": "t1", "account_digest": "0d6e4079e367", "grader_digest": "aaaaaaaaaaaa"},
+            {"task_id": "task-2", "trial_id": "t2", "account_digest": "0d6e4079e367"},
+        ],
+    )
+    completed = run_cli(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.split("\n")[3].endswith("| 0d6e4079e367 (3) | aaaaaaaaaaaa (2), unrecorded (1) |")
 
 
 def test_check_fails_when_a_provenance_account_digest_changes(tmp_path: Path) -> None:

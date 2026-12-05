@@ -13,6 +13,7 @@ PROVENANCE_SUFFIX = ".jsonl"
 UNRECORDED_ACCOUNT = "unrecorded"
 ACCOUNT_DIGEST_KEY = "account_digest"
 ARM_DIGEST_KEY = "arm_digest"
+GRADER_DIGEST_KEY = "grader_digest"
 ALL_PROVENANCE_IDENTIFIER_KEYS = ("task_id", "trial_id", ACCOUNT_DIGEST_KEY)
 ACCOUNT_COUNT_SEPARATOR = ", "
 POSIX_SEPARATOR = "/"
@@ -75,6 +76,7 @@ ALL_COLUMN_TITLES = (
     "output",
     "task success",
     "accounts",
+    "graders",
 )
 TEXT_COLUMN_COUNT = 4
 LEFT_ALIGNMENT = "---"

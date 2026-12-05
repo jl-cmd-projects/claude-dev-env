@@ -20,6 +20,7 @@ from token_table_support.records import load_records, load_trials, require_recor
 from trial_support import platform_seam
 from trial_support import trial as trial_module
 from trial_support.definitions import load_arms, select_arm
+from trial_support.provenance import grader_digest
 from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,
     SIDECHAIN_MODEL,
@@ -53,6 +54,7 @@ ALL_PROVENANCE_KEYS = {
     "order_seed",
     "account_digest",
     "arm_digest",
+    "grader_digest",
 }
 
 
@@ -194,6 +196,7 @@ def test_committed_trial_appends_one_sanitized_provenance_line(eval_root: Path) 
     assert (line["platform_system"], line["platform_release"]) == (platform.system(), platform.release())
     assert line["account_digest"] == account_digest_of(account_name)
     assert line["arm_digest"] == arm_digest(select_arm(load_arms(eval_root / "arms.json"), "baseline"))
+    assert line["grader_digest"] == grader_digest()
     assert account_name not in provenance_text and str(eval_root.parent) not in provenance_text
     all_trials = load_trials(eval_root)
     require_records_tree(eval_root, all_trials)

@@ -15,6 +15,7 @@ from comparison_support.config.constants import (
 from comparison_support.decision import Comparison, compare
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
+    SAMPLE_ACCOUNT_DIGEST,
     SEPARATED_BASELINE,
     SEPARATED_TREATMENT,
     add_arm,
@@ -354,3 +355,21 @@ def test_lines_without_an_arm_digest_beside_one_digest_keep_one_arm_definition(t
     comparison = _compare(tmp_path)
     assert comparison.has_one_arm_definition_per_arm
     assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+
+
+def test_grader_digests_are_reported_and_never_change_the_verdict(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT), account_digest=None)
+    for each_index in range(1, 6):
+        add_provenance_line(
+            tmp_path, "h", "treat", "task-1", f"t{each_index}", SAMPLE_ACCOUNT_DIGEST, grader_digest="bbbbbbbbbbbb"
+        )
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    comparison = _compare(tmp_path)
+    assert comparison.baseline.grader_counts == (("unrecorded", 5),)
+    assert comparison.treatment.grader_counts == (("bbbbbbbbbbbb", 5),)
+    assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+    completed = run_pair(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert "- Grader digests, reported only: baseline unrecorded (5); treatment bbbbbbbbbbbb (5)" in completed.stdout

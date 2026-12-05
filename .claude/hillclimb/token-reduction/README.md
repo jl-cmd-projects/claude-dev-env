@@ -47,6 +47,13 @@ The accounts column lists every `account_digest` in the arm's
 as `unrecorded`. A mixed arm stays buildable, and `compare_arms.py` judges it
 `insufficient-data`.
 
+The graders column lists every `grader_digest` in the same log with its trial
+count. The runner writes it on each new provenance line: the first 12 hex
+digits of SHA-256 over `grade.py` and the `grade_support/` sources outside
+`tests/`. A line written before the key existed counts as `unrecorded`, so
+the 35 baseline trials show `unrecorded (35)`. Each comparison section
+reports both arms' grader digests and never changes its verdict on them.
+
 ## Run trials
 
 Run every command from this folder.

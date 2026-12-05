@@ -7,7 +7,8 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "request_count": 9, "first_request_context_length": 21934,
      "claude_version": "2.5.0 (Claude Code)", "platform_system": "Linux",
      "platform_release": "6.8.0", "python_version": "3.13.1",
-     "order_seed": 20261205, "account_digest": "direct", "arm_digest": "53ab9be6d6aa"}
+     "order_seed": 20261205, "account_digest": "direct", "arm_digest": "53ab9be6d6aa",
+     "grader_digest": "9f1c2e0b7a44"}
 
 ``account_digest`` is the first 12 hex digits of SHA-256 over the account name of
 the broker report's last ``attempt`` event, or ``direct``. A brokered trial
@@ -15,9 +16,14 @@ whose report names no account is discarded, so the key is never null. The line h
 stream content, no absolute path, no host name, no account name and no email.
 
 ``arm_digest`` is ``trial_support.treatments.arm_digest`` of the resolved arm
-that ran the trial. Lines committed before the key existed lack it; the only
-reader, ``manifest`` replacing a killed attempt's line, keys on ``task_id``
-and ``trial_id`` and accepts either form.
+that ran the trial. ``grader_digest`` is ``grader_digest()``: the first 12 hex
+digits of SHA-256 over ``grade.py`` and every ``.py`` file under
+``grade_support/`` outside ``tests/``, read from the runner's own eval root,
+so a trial names the grader code that graded it. Lines committed before
+either key existed lack it; ``manifest`` replacing a killed attempt's line
+keys on ``task_id`` and ``trial_id`` and accepts every form, and
+``token_table_support.provenance_log`` counts a missing ``grader_digest`` as
+``unrecorded``.
 """
 
 from __future__ import annotations
@@ -35,9 +41,18 @@ from token_table_support.config.constants import (
 )
 from trial_support.config.constants import (
     ACCOUNT_KEY_LENGTH,
+    ALL_GRADER_EXCLUDED_PARTS,
     ATTEMPT_EVENT_TYPE,
     DIRECT_ACCOUNT_KEY,
+    EVAL_ROOT,
     FAILURE_BROKER_ACCOUNT,
+    GRADER_DIGEST_BYTE_ORDER,
+    GRADER_DIGEST_FIELD_SEPARATOR,
+    GRADER_DIGEST_LENGTH,
+    GRADER_DIGEST_LENGTH_BYTES,
+    GRADER_ENTRY_FILE_NAME,
+    GRADER_SOURCE_PATTERN,
+    GRADER_SUPPORT_DIRECTORY_NAME,
 )
 from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.treatments import arm_digest
@@ -108,6 +123,51 @@ def account_digest(report_path: Path, is_direct: bool) -> str:
     return hashlib.sha256(account_name.encode(TEXT_ENCODING)).hexdigest()[:ACCOUNT_KEY_LENGTH]
 
 
+def grader_source_paths(code_root: Path = EVAL_ROOT) -> list[Path]:
+    """Return the grader's source files in digest order.
+
+    Args:
+        code_root: The eval root holding ``grade.py`` and ``grade_support/``.
+
+    Returns:
+        ``grade.py`` and each ``.py`` file under ``grade_support/`` outside
+        ``tests/`` and ``__pycache__``, sorted by their POSIX path relative to ``code_root``.
+    """
+    support_root = code_root / GRADER_SUPPORT_DIRECTORY_NAME
+    all_support_files = [
+        each_path
+        for each_path in support_root.rglob(GRADER_SOURCE_PATTERN)
+        if each_path.is_file() and not ALL_GRADER_EXCLUDED_PARTS & set(each_path.relative_to(support_root).parts)
+    ]
+    all_files = [code_root / GRADER_ENTRY_FILE_NAME, *all_support_files]
+    return sorted(all_files, key=lambda each_path: each_path.relative_to(code_root).as_posix())
+
+
+def grader_digest(code_root: Path = EVAL_ROOT) -> str:
+    """Return the digest of the grader code a trial is graded with.
+
+    Each file adds its relative POSIX path, a zero byte, its byte length as
+    8 big-endian bytes, then its bytes, so no two file sets share a stream.
+
+    Args:
+        code_root: The eval root holding ``grade.py`` and ``grade_support/``.
+
+    Returns:
+        The first 12 hex digits of SHA-256 over every file of ``grader_source_paths``.
+
+    Raises:
+        OSError: A grader file cannot be read.
+    """
+    hasher = hashlib.sha256()
+    for each_path in grader_source_paths(code_root):
+        file_bytes = each_path.read_bytes()
+        hasher.update(each_path.relative_to(code_root).as_posix().encode(TEXT_ENCODING))
+        hasher.update(GRADER_DIGEST_FIELD_SEPARATOR)
+        hasher.update(len(file_bytes).to_bytes(GRADER_DIGEST_LENGTH_BYTES, GRADER_DIGEST_BYTE_ORDER))
+        hasher.update(file_bytes)
+    return hasher.hexdigest()[:GRADER_DIGEST_LENGTH]
+
+
 def provenance_fields(
     stamp: TrialStamp,
     all_session_fields: dict[str, object],
@@ -144,5 +204,6 @@ def provenance_fields(
         "order_seed": context.order_seed,
         "account_digest": account_digest(report_path, context.is_direct),
         "arm_digest": arm_digest(arm),
+        "grader_digest": grader_digest(),
     }
 

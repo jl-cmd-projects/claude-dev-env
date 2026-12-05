@@ -48,6 +48,7 @@ EXPECTED_REPORT = (
     "- Arms agree on output_tokens_final: yes\n"
     "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
     "- Each arm ran one arm definition: yes\n"
+    "- Grader digests, reported only: baseline unrecorded (10); treatment unrecorded (10)\n"
     "\n"
     "Records digest: `dc113b790c758c088316732e6efdcfbaf16add7e5476a001fbd75b4688bc371a`\n"
     "\n"
