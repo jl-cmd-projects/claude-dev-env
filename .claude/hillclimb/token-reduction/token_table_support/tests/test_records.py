@@ -151,7 +151,7 @@ def test_model_mismatch_fails_listing_every_model(tmp_path: Path) -> None:
         [
             make_record("m1", model="model-b"),
             make_record("m2", model="model-b"),
-            make_record("m3", model="model-a"),
+            make_record("m3", model="model-c"),
         ],
     )
     write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
@@ -160,6 +160,7 @@ def test_model_mismatch_fails_listing_every_model(tmp_path: Path) -> None:
     assert mismatch_path in completed.stderr
     assert "model-a" in completed.stderr
     assert "model-b" in completed.stderr
+    assert "model-c" in completed.stderr
 
 
 def test_unreferenced_records_file_fails(tmp_path: Path) -> None:

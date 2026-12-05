@@ -1,0 +1,189 @@
+"""Start one headless Claude Code session per trial through the repository's session support.
+
+::
+
+    session_eval_support.session.session_words   claude -p --model M --effort E --max-turns N
+                                                 --output-format stream-json --verbose
+    arms.json setting_sources                    --setting-sources S, or no flag when null
+    trial_support.config ALL_PERMISSION_WORDS    --allowedTools Bash --permission-mode acceptEdits
+    arms.json extra_cli_arguments                appended last
+    rules_eval_support.launch.launch_words       broker wrapper, or the resolved claude path when direct
+    session.run_until_timeout                    cwd = workspace, prompt on stdin as UTF-8, stream to a file
+
+Baseline fidelity: the baseline arm sets ``setting_sources`` to null. The
+session then loads the harness default sources. User-level settings, hooks,
+instruction files, MCP servers and skills all load. That static prefix is what
+the benchmark measures. Each trial runs in a temporary copy of the fixture
+outside any Git repository. The fixture holds no ``.claude`` directory,
+``CLAUDE.md`` or ``.mcp.json``. So no project-level or local settings apply,
+and this holds for every arm alike.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+
+from token_table_support.config.constants import TEXT_ENCODING
+from trial_support.config.constants import (
+    ALL_PERMISSION_WORDS,
+    DECODE_ERROR_HANDLER,
+    FLAG_WITH_VALUE_LENGTH,
+    LAUNCH_CONSTANTS_MODULE_NAME,
+    LAUNCH_MODULE_NAME,
+    LAUNCH_SUPPORT_ROOT,
+    PROMPT_ENCODING,
+    SESSION_MODULE_NAME,
+    SESSION_SUPPORT_ROOT,
+    SETTING_SOURCES_FLAG,
+    VERSION_FLAG,
+    VERSION_PROBE_TIMEOUT_SECONDS,
+)
+from trial_support.platform_seam import resolve_claude
+
+
+@dataclass(frozen=True)
+class LaunchRequest:
+    workspace: Path
+    prompt: str
+    model: str
+    reasoning_effort: str
+    extra_cli_arguments: tuple[str, ...]
+    setting_sources: str | None
+    max_turns: int
+    stream_path: Path
+    report_path: Path
+    timeout_seconds: int
+
+
+@dataclass(frozen=True)
+class LaunchOutcome:
+    exit_code: int | None
+    wall_seconds: float
+
+
+Launcher = Callable[[LaunchRequest], LaunchOutcome]
+
+
+def _support_modules() -> tuple[ModuleType, ModuleType, ModuleType]:
+    for each_root in (SESSION_SUPPORT_ROOT, LAUNCH_SUPPORT_ROOT):
+        if str(each_root) not in sys.path:
+            sys.path.append(str(each_root))
+    return (
+        importlib.import_module(SESSION_MODULE_NAME),
+        importlib.import_module(LAUNCH_MODULE_NAME),
+        importlib.import_module(LAUNCH_CONSTANTS_MODULE_NAME),
+    )
+
+
+def claude_words(request: LaunchRequest) -> list[str]:
+    """Return the ``claude`` command for one trial, before any broker wraps it.
+
+    Args:
+        request: The trial's model, effort, turn cap, setting sources, timeout
+            and extra words.
+
+    Returns:
+        The session support words with the arm's turn cap, the arm's
+        ``--setting-sources`` pair in place of the support default (left out
+        when the arm's value is null), then the permission words, then the
+        arm's extra words. The prompt is not among them; it goes on stdin.
+    """
+    session, _, _ = _support_modules()
+    settings = session.SessionSettings(request.model, request.reasoning_effort, request.max_turns, request.timeout_seconds)
+    all_words = list(session.session_words(settings))
+    flag_position = all_words.index(SETTING_SOURCES_FLAG)
+    del all_words[flag_position : flag_position + FLAG_WITH_VALUE_LENGTH]
+    if request.setting_sources is not None:
+        all_words[flag_position:flag_position] = [SETTING_SOURCES_FLAG, request.setting_sources]
+    return [*all_words, *ALL_PERMISSION_WORDS, *request.extra_cli_arguments]
+
+
+def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None) -> list[str]:
+    """Return the exact argv one trial starts.
+
+    Args:
+        request: The trial's settings and broker report path.
+        is_direct: Whether to skip the account broker.
+        claude_path: The resolved ``claude`` launcher, used first when direct.
+
+    Returns:
+        The broker command around the claude words, or the claude words
+        starting with ``claude_path`` when direct.
+    """
+    _, launch, _ = _support_modules()
+    all_claude_words = claude_words(request)
+    if is_direct and claude_path is not None:
+        all_claude_words[0] = claude_path
+    return launch.launch_words(request.report_path, all_claude_words, is_direct)
+
+
+def session_launcher(is_direct: bool) -> Launcher:
+    """Return the default launcher: brokered, or on the caller's account when direct.
+
+    The session environment the rules-index eval sets, which turns off auto
+    memory, is applied to this process so every session inherits it.
+
+    Args:
+        is_direct: Whether to skip the account broker.
+
+    Returns:
+        A launcher that runs one request and reports its exit code (None on
+        timeout) and wall-clock seconds.
+    """
+    session, _, launch_constants = _support_modules()
+    os.environ.update(launch_constants.ALL_SESSION_ENVIRONMENT)
+
+    def launch_one(request: LaunchRequest) -> LaunchOutcome:
+        """Run one session with its stream captured to ``request.stream_path``.
+
+        Args:
+            request: The trial's workspace, prompt, settings and file paths.
+
+        Returns:
+            The exit code, None on timeout, and the wall-clock seconds.
+        """
+        all_command_words = launch_argv(request, is_direct, resolve_claude() if is_direct else None)
+        started = time.monotonic()
+        with request.stream_path.open("wb") as stream_file:
+            exit_code = session.run_until_timeout(
+                all_command_words,
+                request.workspace,
+                stream_file,
+                request.timeout_seconds,
+                request.prompt.encode(PROMPT_ENCODING),
+            )
+        return LaunchOutcome(exit_code, time.monotonic() - started)
+
+    return launch_one
+
+
+def probe_claude_version() -> str | None:
+    """Read the installed ``claude`` version.
+
+    Returns:
+        The ``claude --version`` text, or None when it cannot be read.
+    """
+    executable = resolve_claude()
+    if executable is None:
+        return None
+    try:
+        completed = subprocess.run(
+            [executable, VERSION_FLAG],
+            capture_output=True,
+            encoding=TEXT_ENCODING,
+            errors=DECODE_ERROR_HANDLER,
+            timeout=VERSION_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    version_text = completed.stdout.strip()
+    return version_text if completed.returncode == 0 and version_text else None

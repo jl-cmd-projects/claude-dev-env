@@ -42,6 +42,7 @@ eval-*
 # Shipped handoff language suite (not disposable artifacts)
 !packages/claude-dev-env/.agents/skills/handoff/evals/
 !packages/claude-dev-env/.agents/skills/handoff/evals/**
+!.claude/hillclimb/token-reduction/fixture/logs/*.log
 
 # Draft prompt artifacts (file-based validation loop)
 data/prompts/.draft-prompt.xml

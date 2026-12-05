@@ -1,0 +1,160 @@
+"""Paths, session settings, schema keys, platform values and failure labels for the trial runner."""
+
+import errno
+import subprocess
+from pathlib import Path
+
+EVAL_ROOT = Path(__file__).resolve().parents[2]
+HILLCLIMB_ROOT = EVAL_ROOT.parent
+SESSION_SUPPORT_ROOT = HILLCLIMB_ROOT / "features-start-with-an-eval"
+LAUNCH_SUPPORT_ROOT = HILLCLIMB_ROOT / "rules-index"
+SESSION_MODULE_NAME = "session_eval_support.session"
+LAUNCH_MODULE_NAME = "rules_eval_support.launch"
+LAUNCH_CONSTANTS_MODULE_NAME = "rules_eval_support.config.constants"
+ARMS_FILE_NAME = "arms.json"
+TASKS_FILE_NAME = "tasks.json"
+FIXTURE_DIRECTORY_NAME = "fixture"
+GRADER_MODULE_NAME = "grade"
+FIXTURE_HASH_DIRECTORY_NAME = "fixture_hashes"
+FIXTURE_HASH_SUFFIX = ".sha256"
+ALL_FIXTURE_IGNORED_NAMES = ("__pycache__", "*.pyc", ".pytest_cache")
+LENGTH_PREFIX_SIZE = 8
+
+ALL_ARM_KEYS = frozenset(
+    {
+        "harness",
+        "arm",
+        "model",
+        "reasoning_effort",
+        "extra_cli_arguments",
+        "prompt_prefix",
+        "setting_sources",
+        "max_turns",
+    }
+)
+ALL_TASK_KINDS = frozenset({"answer", "edit"})
+TASKS_LIST_KEY = "tasks"
+PRODUCTION_PATHS_KEY = "production_paths"
+ALL_TASKS_FILE_KEYS = frozenset({TASKS_LIST_KEY, PRODUCTION_PATHS_KEY})
+TRIAL_ID_PREFIX = "t"
+ALL_RESERVED_ARM_FLAGS = (
+    "--allowedTools",
+    "--permission-mode",
+    "--tools",
+    "--model",
+    "--effort",
+    "--max-turns",
+    "--setting-sources",
+    "--output-format",
+    "--allowed-tools",
+    "--disallowed-tools",
+    "--disallowedTools",
+    "--dangerously-skip-permissions",
+    "--fallback-model",
+    "--settings",
+    "--system-prompt",
+    "--append-system-prompt",
+    "--resume",
+    "--continue",
+)
+FLAG_VALUE_SEPARATOR = "="
+DEFAULT_ORDER_SEED = 20261205
+
+SESSION_TIMEOUT_SECONDS = 1800
+VERSION_PROBE_TIMEOUT_SECONDS = 60
+ALL_PERMISSION_WORDS = ("--allowedTools", "Bash", "--permission-mode", "acceptEdits")
+CLAUDE_EXECUTABLE = "claude"
+ALL_WINDOWS_CLAUDE_NAMES = ("claude.cmd", "claude.exe")
+SETTING_SOURCES_FLAG = "--setting-sources"
+FLAG_WITH_VALUE_LENGTH = 2
+PROMPT_ENCODING = "utf-8"
+DECODE_ERROR_HANDLER = "replace"
+VERSION_FLAG = "--version"
+BROKER_WAIT_EXIT_CODE = 3
+
+WINDOWS_PLATFORM = "win32"
+WINDOWS_LOCK_OFFSET = 0x7FFFFFF0
+WINDOWS_LOCK_BYTE_COUNT = 1
+LOCK_RETRY_SECONDS = 0.05
+ALL_LOCK_BUSY_ERRNOS = frozenset({errno.EACCES, errno.EDEADLK})
+TEXT_NEWLINE = "\n"
+WINDOWS_LOCK_MODE_NAME = "LK_NBLCK"
+WINDOWS_UNLOCK_MODE_NAME = "LK_UNLCK"
+BINARY_OPEN_FLAG_NAME = "O_BINARY"
+ONEXC_PARAMETER_NAME = "onexc"
+
+DRY_RUN_RUN_DIRECTORY = "<run-directory>"
+DRY_RUN_WORKSPACE = "<workspace>"
+PLANNED_RUN = "run"
+PLANNED_SKIP = "skip"
+PLANNED_BLOCKED = "blocked"
+
+SUMMARY_LOGGER_NAME = "run_trials.summary"
+RUN_DIRECTORY_PREFIX = "token-reduction-run-"
+RUN_LOCK_TEMPLATE = "token-reduction-{harness}-{arm}.lock"
+PROVENANCE_DIRECTORY_NAME = "run_logs"
+PROVENANCE_SUFFIX = ".jsonl"
+DIRECT_ACCOUNT_KEY = "direct"
+ACCOUNT_KEY_LENGTH = 12
+ATTEMPT_EVENT_TYPE = "attempt"
+UTC_SECONDS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+WALL_SECONDS_DIGITS = 3
+WORKSPACE_PREFIX = "token-reduction-trial-"
+RUN_LOG_FILE_NAME = "run-log.jsonl"
+STREAM_FILE_TEMPLATE = "{task_id}-{trial_id}.stream.jsonl"
+BROKER_REPORT_TEMPLATE = "{task_id}-{trial_id}.broker-report.json"
+
+TERMINAL_EVENT_TYPE = "result"
+ASSISTANT_EVENT_TYPE = "assistant"
+PLACEHOLDER_MODEL = "<synthetic>"
+SUCCESS_SUBTYPE = "success"
+MAX_TURNS_SUBTYPE = "error_max_turns"
+PARENT_TOOL_USE_KEY = "parent_tool_use_id"
+NUM_TURNS_KEY = "num_turns"
+FAIL_OUTCOME = "fail"
+ALL_INPUT_FIELD_PAIRS = (
+    ("input_tokens", "inputTokens"),
+    ("cache_creation_input_tokens", "cacheCreationInputTokens"),
+    ("cache_read_input_tokens", "cacheReadInputTokens"),
+)
+ALL_GENERATED_FIELD_NAMES = ("output_tokens", "outputTokens")
+
+FAILURE_LAUNCH = "launch-error"
+FAILURE_BROKER_WAIT = "broker-wait"
+FAILURE_BROKER_ACCOUNT = "broker-account-missing"
+FAILURE_BUILDER_REFUSAL = "table-builder-refused"
+FAILURE_TIMEOUT = "timeout"
+FAILURE_EXIT_CODE = "nonzero-exit"
+FAILURE_NO_TERMINAL_EVENT = "no-result-event"
+FAILURE_TERMINAL_SUBTYPE = "unscorable-terminal-subtype"
+FAILURE_FIXTURE_DRIFT = "fixture-drift"
+FAILURE_RUN_LOCK = "run-lock-held"
+FAILURE_API_ERROR = "api-error"
+FAILURE_NO_REQUESTS = "no-usable-requests"
+FAILURE_UNUSABLE_STREAM = "unusable-stream"
+FAILURE_MODEL_MISMATCH = "served-model-mismatch"
+FAILURE_INPUT_MISMATCH = "input-mismatch"
+FAILURE_GRADER = "grader-error"
+FAILURE_ORPHAN_ROW = "manifest-row-without-records"
+FAILURE_COMMIT = "commit-error"
+
+SUCCESS_EXIT_CODE = 0
+MISSING_TRIALS_EXIT_CODE = 1
+INVALID_INPUT_EXIT_CODE = 2
+REBUILD_REMINDER = (
+    "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
+)
+ALL_GRADER_ERRORS = (
+    OSError,
+    ValueError,
+    TypeError,
+    LookupError,
+    AttributeError,
+    RuntimeError,
+    ArithmeticError,
+    subprocess.SubprocessError,
+)
+ALL_LAUNCH_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
+WRITTEN_STATUS = "written"
+SKIPPED_STATUS = "skipped"
+FAILED_STATUS = "failed"

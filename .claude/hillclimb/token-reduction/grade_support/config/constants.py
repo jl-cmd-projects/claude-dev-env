@@ -1,0 +1,56 @@
+"""Answer grammar, check command limits and exit codes for the outcome grader."""
+
+import re
+
+PASS_OUTCOME = "pass"
+FAIL_OUTCOME = "fail"
+ANSWER_KIND = "answer"
+EDIT_KIND = "edit"
+ALL_TASK_KINDS = frozenset({ANSWER_KIND, EDIT_KIND})
+
+ANSWER_LINE_PATTERN = re.compile(r"ANSWER:\s*(.*)")
+WHITESPACE_RUN_PATTERN = re.compile(r"\s+")
+SINGLE_SPACE = " "
+TRAILING_PERIOD = "."
+ALL_WRAPPING_MARKS = frozenset({'"', "'", "`"})
+MINIMUM_WRAPPED_LENGTH = 2
+
+INTERPRETER_ALIAS = "python"
+SHELL_METACHARACTER_PATTERN = re.compile(r"[\s;&|<>$`(){}\[\]*?!~#\\\"']")
+DEFAULT_CHECK_TIMEOUT_SECONDS = 120.0
+CHECK_PATH_FALLBACK = "/usr/bin:/bin"
+NO_BYTECODE_FLAG = "1"
+WINDOWS_PLATFORM = "win32"
+WINDOWS_NEW_PROCESS_GROUP_FLAG = 0x00000200
+WINDOWS_NEW_PROCESS_GROUP_NAME = "CREATE_NEW_PROCESS_GROUP"
+ALL_TREE_KILL_WORDS = ("taskkill", "/T", "/F", "/PID")
+TREE_KILL_TIMEOUT_SECONDS = 30
+MODULE_FLAG = "-m"
+UNITTEST_MODULE = "unittest"
+UNITTEST_RAN_PATTERN = re.compile(r"Ran [1-9][0-9]* tests? in ")
+UNITTEST_SUCCESS_LINE = "OK"
+STDERR_RETAINED_BYTES = 1024 * 1024
+STDERR_CHUNK_BYTES = 64 * 1024
+STDERR_DRAIN_TIMEOUT_SECONDS = 30
+STDERR_ENCODING = "utf-8"
+STDERR_DECODE_ERRORS = "replace"
+
+TASKS_FILE_NAME = "tasks.json"
+TASKS_KEY = "tasks"
+TASK_ID_KEY = "task_id"
+KIND_KEY = "kind"
+ACCEPTED_ANSWERS_KEY = "accepted_answers"
+CHECK_COMMAND_KEY = "check_command"
+TEXT_ENCODING = "utf-8"
+INVALID_INPUT_EXIT_CODE = 2
+PRODUCTION_PATHS_KEY = "production_paths"
+FIXTURE_DIRECTORY_NAME = "fixture"
+CLEAN_ROOM_PREFIX = "token-reduction-grade-"
+ALL_CACHE_NAME_PATTERNS = ("__pycache__", "*.pyc", ".pytest_cache")
+ALL_REFUSED_PATH_SEGMENTS = frozenset({"", ".", ".."})
+WINDOWS_PATH_SEPARATOR = "\\"
+LINE_FEED = "\n"
+CARRIAGE_RETURN = "\r"
+REGULAR_FILE_KIND = "file"
+LINK_KIND = "link"
+OTHER_KIND = "other"

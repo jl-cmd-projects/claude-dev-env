@@ -1,9 +1,14 @@
 """Parse and validate the trial manifest and its usage records files.
 
 Every check fails closed with ``TableBuildRunFatal``, whose message starts with
-the offending path relative to the eval root. Lines decode through
-``strict_json``, and every identifier, ``message_id`` included, follows the
-grammar the extractor enforces.
+the offending path relative to the eval root::
+
+    {"message_id": "msg_a", "model": "m", ...}         request record
+    {"message_id": "modelusage.h", "model": "h", ...}  aggregate: in token sums, never a request
+    a file of aggregate records only                    refused
+    manifest model on no request record                 refused, listing every model seen
+
+Lines decode through ``strict_json``. Identifiers follow the extractor's grammar.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from token_table_support.config.constants import (
     MANIFEST_FILE_NAME,
     MAXIMUM_TOKEN_COUNT,
     MODEL_LIST_SEPARATOR,
+    MODEL_USAGE_RECORD_PREFIX,
     POSIX_SEPARATOR,
     RECORDS_DIRECTORY_NAME,
     RECORDS_SUFFIX,
@@ -62,6 +68,10 @@ class UsageRecord:
     cache_write_tokens: int
     cache_read_tokens: int
     generated_tokens: int
+
+    @property
+    def is_aggregate(self) -> bool:
+        return self.message_id.startswith(MODEL_USAGE_RECORD_PREFIX)
 
 
 def read_utf8_text(file_path: Path, display_name: str) -> str:
@@ -243,14 +253,15 @@ def _parse_record(candidate: object, location: str) -> UsageRecord:
 
 
 def _require_manifest_model(trial: TrialRow, all_records: Sequence[UsageRecord]) -> None:
-    count_by_model = Counter(each_record.model for each_record in all_records)
-    if count_by_model.get(trial.model, 0) == max(count_by_model.values()):
+    all_request_models = {each_record.model for each_record in all_records if not each_record.is_aggregate}
+    if trial.model in all_request_models:
         return
+    count_by_model = Counter(each_record.model for each_record in all_records)
     seen_models = MODEL_LIST_SEPARATOR.join(
         f"{each_model} ({count_by_model[each_model]})" for each_model in sorted(count_by_model)
     )
     raise TableBuildRunFatal(
-        f"{trial.usage_records}: modal model differs from manifest model {trial.model!r}"
+        f"{trial.usage_records}: no request record uses manifest model {trial.model!r}"
         f" at {trial.location}; models seen: {seen_models}"
     )
 
@@ -267,7 +278,8 @@ def load_records(root: Path, trial: TrialRow) -> list[UsageRecord]:
 
     Raises:
         TableBuildRunFatal: The file is missing, empty or malformed, repeats a
-            ``message_id``, or its modal model differs from the manifest.
+            ``message_id``, holds only ``modelusage.`` aggregate records, or
+            no request record uses the manifest model.
     """
     display_name = trial.usage_records
     records_path = root / display_name
@@ -287,6 +299,8 @@ def load_records(root: Path, trial: TrialRow) -> list[UsageRecord]:
         all_records.append(record)
     if not all_records:
         raise TableBuildRunFatal(f"{display_name}: usage records file is empty")
+    if all(each_record.is_aggregate for each_record in all_records):
+        raise TableBuildRunFatal(f"{display_name}: holds only {MODEL_USAGE_RECORD_PREFIX} aggregate records, no request")
     _require_manifest_model(trial, all_records)
     return all_records
 

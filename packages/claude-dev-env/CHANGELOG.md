@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.6...claude-dev-env-v8.150.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **scripts:** name the window overflow and correct the counter docs ([#2607](https://github.com/jl-cmd-projects/claude-dev-env/issues/2607)) ([11a4ee2](https://github.com/jl-cmd-projects/claude-dev-env/commit/11a4ee22ae75c15d5dc96da82bd473947907daca))
+
 ## [8.150.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.5...claude-dev-env-v8.150.6) (2026-12-05)
 
 

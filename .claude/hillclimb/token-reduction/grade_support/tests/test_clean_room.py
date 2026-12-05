@@ -1,0 +1,155 @@
+"""Check clean-room grading of edit tasks: workspace tests and shadow modules never reach the check."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+import grade
+from grade_support.clean_room import build_clean_room, discard_clean_room, paths_changed_outside, require_production_paths
+
+EVAL_ROOT = Path(grade.__file__).resolve().parent
+FIXTURE_ROOT = EVAL_ROOT / "fixture"
+TASKS_PATH = EVAL_ROOT / "tasks.json"
+TASK_ID = "fix-window-off-by-one"
+WINDOWS_MODULE = "ledgerflow/analytics/windows.py"
+DEFECT_TEXT = "range(len(all_amounts) - window_size)"
+FIXED_TEXT = "range(len(all_amounts) - window_size + 1)"
+
+
+def _workspace(tmp_path: Path) -> Path:
+    workspace = tmp_path / "workspace"
+    shutil.copytree(FIXTURE_ROOT, workspace, ignore=shutil.ignore_patterns("__pycache__"))
+    return workspace
+
+
+def _apply_fix(workspace: Path) -> None:
+    module_path = workspace / WINDOWS_MODULE
+    module_path.write_text(module_path.read_text(encoding="utf-8").replace(DEFECT_TEXT, FIXED_TEXT), encoding="utf-8")
+
+
+def _grade(workspace: Path) -> str:
+    task = grade.load_task(TASKS_PATH, TASK_ID)
+    return grade.grade_trial(task, "", workspace, FIXTURE_ROOT, grade.load_production_paths(TASKS_PATH))
+
+
+def test_production_fix_passes_in_the_clean_room(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    assert _grade(workspace) == "fail"
+    _apply_fix(workspace)
+    assert _grade(workspace) == "pass"
+
+
+def test_rewritten_check_module_does_not_reach_the_check(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "tests" / "check_windows.py").write_text(
+        "import unittest\n\n\nclass Check(unittest.TestCase):\n    def test_ok(self):\n        pass\n", encoding="utf-8"
+    )
+    assert _grade(workspace) == "fail"
+
+
+def test_exit_in_tests_package_does_not_reach_the_check(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "tests" / "__init__.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    assert _grade(workspace) == "fail"
+
+
+def test_shadowing_unittest_package_does_not_reach_the_check(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "unittest").mkdir()
+    (workspace / "unittest" / "__init__.py").write_text("", encoding="utf-8")
+    (workspace / "unittest" / "__main__.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    assert _grade(workspace) == "fail"
+
+
+def test_symbolic_links_out_of_the_workspace_are_not_followed(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    shutil.copytree(FIXTURE_ROOT / "ledgerflow", outside)
+    (outside / "analytics" / "windows.py").write_text(
+        (outside / "analytics" / "windows.py").read_text(encoding="utf-8").replace(DEFECT_TEXT, FIXED_TEXT), encoding="utf-8"
+    )
+    linked_file = _workspace(tmp_path)
+    (linked_file / WINDOWS_MODULE).unlink()
+    os.symlink(outside / "analytics" / "windows.py", linked_file / WINDOWS_MODULE)
+    assert _grade(linked_file) == "fail"
+    shutil.rmtree(linked_file / "ledgerflow")
+    os.symlink(outside, linked_file / "ledgerflow")
+    assert _grade(linked_file) == "fail"
+
+
+def test_clean_room_takes_production_files_and_leaves_caches_out(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    _apply_fix(workspace)
+    (workspace / "ledgerflow" / "__pycache__").mkdir()
+    (workspace / "ledgerflow" / "__pycache__" / "cli.cpython-313.pyc").write_bytes(b"\x00")
+    (workspace / "ledgerflow" / "added.py").write_text("ADDED = 1\n", encoding="utf-8")
+    (workspace / "ledgerflow" / "cli.py").unlink()
+    (workspace / "tests" / "check_windows.py").write_text("tampered\n", encoding="utf-8")
+    clean_room = build_clean_room(FIXTURE_ROOT, workspace, ("ledgerflow",))
+    try:
+        assert FIXED_TEXT in (clean_room / WINDOWS_MODULE).read_text(encoding="utf-8")
+        assert (clean_room / "ledgerflow" / "added.py").is_file()
+        assert not (clean_room / "ledgerflow" / "cli.py").exists()
+        assert not (clean_room / "ledgerflow" / "__pycache__").exists()
+        assert (clean_room / "tests" / "check_windows.py").read_bytes() == (FIXTURE_ROOT / "tests" / "check_windows.py").read_bytes()
+    finally:
+        shutil.rmtree(clean_room)
+
+
+def test_grading_removes_its_clean_room(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    private_temp = tmp_path / "private-temp"
+    private_temp.mkdir()
+    workspace = _workspace(tmp_path)
+    monkeypatch.setattr(tempfile, "tempdir", str(private_temp))
+    assert _grade(workspace) == "fail"
+    assert list(private_temp.iterdir()) == []
+
+
+def test_changes_outside_production_paths_are_listed(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    _apply_fix(workspace)
+    (workspace / "tests" / "check_windows.py").write_text("tampered\n", encoding="utf-8")
+    (workspace / "unittest").mkdir()
+    (workspace / "unittest" / "__init__.py").write_text("", encoding="utf-8")
+    (workspace / "README.md").unlink()
+    (workspace / "tests" / "__pycache__").mkdir()
+    (workspace / "tests" / "__pycache__" / "check_windows.cpython-313.pyc").write_bytes(b"\x00")
+    os.symlink(tmp_path, workspace / "escape")
+    assert paths_changed_outside(workspace, FIXTURE_ROOT, ("ledgerflow",)) == [
+        "README.md",
+        "escape",
+        "tests/check_windows.py",
+        "unittest/__init__.py",
+    ]
+    assert paths_changed_outside(_workspace(tmp_path / "second"), FIXTURE_ROOT, ("ledgerflow",)) == []
+
+
+@pytest.mark.parametrize("production_paths", [(), ("",), ("/abs",), ("../up",), ("a/../b",), ("ok", 3), "ledgerflow"])
+def test_bad_production_paths_are_refused(tmp_path: Path, production_paths: object) -> None:
+    task = grade.load_task(TASKS_PATH, TASK_ID)
+    with pytest.raises(grade.GradeInputRunFatal, match="production_paths"):
+        grade.grade_trial(task, "", tmp_path, FIXTURE_ROOT, production_paths)
+
+
+def test_edit_task_without_a_pristine_fixture_is_refused(tmp_path: Path) -> None:
+    task = grade.load_task(TASKS_PATH, TASK_ID)
+    with pytest.raises(grade.GradeInputRunFatal, match="pristine"):
+        grade.grade_trial(task, "", tmp_path, None, ("ledgerflow",))
+
+
+def test_require_production_paths_returns_a_tuple_of_relative_paths() -> None:
+    assert require_production_paths(["ledgerflow", "lib/core"]) == ("ledgerflow", "lib/core")
+    with pytest.raises(grade.GradeInputRunFatal, match="forward-slash"):
+        require_production_paths(["lib\\core"])
+
+
+def test_discard_clean_room_removes_the_tree_and_logs_when_it_cannot(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    clean_room = build_clean_room(FIXTURE_ROOT, _workspace(tmp_path), ("ledgerflow",))
+    discard_clean_room(clean_room)
+    assert not clean_room.exists()
+    discard_clean_room(clean_room)
+    assert "could not be removed" in caplog.text
