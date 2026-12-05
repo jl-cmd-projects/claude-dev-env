@@ -16,4 +16,4 @@ A build with no picture output needs the run and its observed output only.
 
 ## Evidence
 
-The eval for this rule lives in `.claude/hillclimb/proof-by-looking/`. Its cases, grader, and command are in the pull request that added this rule.
+The eval for this rule lives in `.claude/hillclimb/proof-by-looking/`. `cases.json` holds the cases, `proof_eval_support/grading.py` holds the grader, and `run.py` is the command. Its module docstring shows the invocation for each arm.

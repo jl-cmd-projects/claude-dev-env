@@ -150,6 +150,23 @@ def test_total_spend_usd_adds_scored_rows_and_error_rows(
     assert proof_run.total_spend_usd() == 0.75
 
 
+def test_total_spend_usd_leaves_out_a_regraded_copy_of_a_paid_row(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "baseline").mkdir()
+    (tmp_path / "baseline" / "results.jsonl").write_text(
+        '{"meta": {"cost_usd": 0.25, "regraded_from": "superseded-baseline-3"}}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "superseded-baseline-3").mkdir()
+    (tmp_path / "superseded-baseline-3" / "results.jsonl").write_text(
+        '{"meta": {"cost_usd": 0.25}}\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(proof_run, "FLOW_ROOT", tmp_path)
+
+    assert proof_run.total_spend_usd() == 0.25
+
+
 def test_summary_counts_passes_per_case_and_picture_total() -> None:
     all_rows = [
         {"prompt_id": "c01", "tags": ["picture", "d"], "grade": {"passed": 1}},

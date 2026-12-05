@@ -58,6 +58,7 @@ from proof_eval_support.config.constants import (
     GROUP_PICTURE,
     HOME_PATH_PATTERN,
     HOME_PLACEHOLDER,
+    REGRADED_FROM_FIELD,
     SPEND_CAP_USD,
     STATE_FILE,
     SUMMARY_SEPARATOR,
@@ -148,6 +149,7 @@ def total_spend_usd() -> float:
         for each_file_name in (RESULTS_FILE_NAME, ERRORS_FILE_NAME)
         for each_path in FLOW_ROOT.glob(f"*/{each_file_name}")
         for each_row in read_rows(each_path)
+        if REGRADED_FROM_FIELD not in each_row.get("meta", {})
     )
 
 

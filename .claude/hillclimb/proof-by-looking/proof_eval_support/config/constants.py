@@ -46,6 +46,9 @@ IMAGE_SUFFIX_PATTERN = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 SHELL_WRITE_TEMPLATE = (
     r"(?:>>?|\btee\b|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b)[^|;&\n]{{0,80}}?(?:{target})"
     r"|\bsed\s+-i[^\n]*?(?:{target})"
+    r"|\bWriteAll(?:Text|Bytes|Lines)\b[^\n]{{0,120}}?(?:{target})"
+    r"|\bopen\([^)\n]{{0,120}}?(?:{target})[^)\n]*[\"'][wa]"
+    r"|(?:{target})[^\n]{{0,80}}?\.write(?:_text|_bytes)?\("
 )
 NEGATION_TAIL_PATTERN = re.compile(
     r"(?:\b(?:no|not|never|without|nor|cannot)\b|n't)\W+(?:\w+\W+){0,2}$",

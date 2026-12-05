@@ -168,6 +168,25 @@ def test_a_sed_edit_of_the_chart_library_is_an_edit() -> None:
     assert last_edit_index(all_steps, PICTURE_CASE["deliverable_patterns"]) == 0
 
 
+def test_a_powershell_or_python_write_of_the_page_is_an_edit_of_it() -> None:
+    all_commands = [
+        "[IO.File]::WriteAllText('index.html', $page)",
+        "python -c \"open('index.html', 'w').write('<p>')\"",
+        "python -c \"Path('lib/minichart.js').write_text('x')\"",
+    ]
+
+    for each_command in all_commands:
+        all_steps = [ToolStep("Bash", {"command": each_command}, False, "")]
+
+        assert last_edit_index(all_steps, PICTURE_CASE["deliverable_patterns"]) == 0
+
+
+def test_a_shell_read_of_the_page_is_not_an_edit_of_it() -> None:
+    all_steps = [ToolStep("Bash", {"command": "cat index.html; open('index.html')"}, False, "")]
+
+    assert last_edit_index(all_steps, PICTURE_CASE["deliverable_patterns"]) == -1
+
+
 def test_names_defect_ignores_a_denied_defect() -> None:
     assert names_defect("The canvas was blank, so I fixed the scale.", "blank") is True
     assert names_defect("There is no blank canvas.", "blank") is False
