@@ -3510,7 +3510,7 @@ def test_should_report_no_usable_account_when_the_pinned_account_fails_sign_in(
     assert outcome.returncode == NO_USABLE_ACCOUNT_EXIT_CODE
 
 
-def test_should_hold_a_pinned_job_on_a_spent_mark_for_an_account_outside_the_roster(
+def test_should_run_a_pinned_job_with_room_past_a_spent_mark_for_an_account_outside_the_roster(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = account_broker._load_state(account_broker.broker_state_path())
@@ -3520,6 +3520,24 @@ def test_should_hold_a_pinned_job_on_a_spent_mark_for_an_account_outside_the_ros
 
     outcome, report, attempted = _pinned_run(
         monkeypatch, {"pinned": _meters(60, 60)}, {"pinned": (0, "served", "")}, "pinned"
+    )
+
+    assert attempted == ["pinned"]
+    assert outcome.returncode == 0
+    assert report.final_decision.action == "run"
+
+
+def test_should_still_hold_an_unpinned_job_on_a_spent_mark_for_an_account_outside_the_roster(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = account_broker._load_state(account_broker.broker_state_path())
+    outside_key = account_broker._state_key(Account(Product.CLAUDE, "gone", Path()))
+    state["spent"][outside_key] = (NOW + timedelta(hours=3)).timestamp()
+    account_broker._save_state(account_broker.broker_state_path(), state)
+    attempted: list[str] = []
+
+    outcome, report = _execute_claude(
+        monkeypatch, (_account("pinned", Product.CLAUDE),), lambda _account: _meters(60, 60), {"pinned": (0, "served", "")}, attempted
     )
 
     assert attempted == []

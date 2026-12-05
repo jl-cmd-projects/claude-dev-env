@@ -523,7 +523,8 @@ def _execute(
         return unknown_pin_outcome, context.report
     while True:
         picked = choose_from_readings(product, context.all_choice_readings, now=now, all_spent_accounts=frozenset(context.all_spent_accounts), all_attempted_accounts=frozenset(context.all_attempted_accounts), preferred_command=context.preferred_command, all_spent_resets=context.all_spent_resets)
-        decision = _with_outside_spent_marks(picked, _outside_roster_resets(product, context.all_readings, context.all_state, now))
+        all_outside_resets = {} if pinned_account_digest is not None else _outside_roster_resets(product, context.all_readings, context.all_state, now)
+        decision = _with_outside_spent_marks(picked, all_outside_resets)
         context.report.events.append({"type": "pick", "decision": decision_payload(decision, context.all_choice_readings)})
         account = decision.account
         if account is None:
@@ -563,7 +564,8 @@ def run_job(
         should_include_account_email: True to read the chosen account's email.
         pinned_account_digest: The ``account_digest`` of the one account the job
             may run on, or None for any account. A pinned job waits while that
-            account has no room and never moves to another account.
+            account has no room and never moves to another account. A spent
+            mark for an account outside the roster does not hold it.
 
     Returns:
         The job's outcome.
