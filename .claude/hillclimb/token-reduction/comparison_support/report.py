@@ -34,6 +34,7 @@ from token_table_support.config.constants import (
     CELL_SEPARATOR,
     LEFT_ALIGNMENT,
     LINE_TERMINATOR,
+    RECORDS_DIGEST_LINE_TEMPLATE,
     RIGHT_ALIGNMENT,
     UNSET_EFFORT_CELL,
     WHOLE_STEP,
@@ -171,6 +172,6 @@ def render_comparison(comparison: Comparison) -> str:
     all_parts.append(table_text.removesuffix(LINE_TERMINATOR))
     all_parts.append("")
     all_parts.extend(_rule_lines(comparison))
-    all_parts.extend(["", f"Sample checksum: `{comparison.sample_checksum}`"])
+    all_parts.extend(["", RECORDS_DIGEST_LINE_TEMPLATE.format(records_digest=comparison.records_digest)])
     all_parts.extend(["", f"Verdict: **{comparison.verdict}**"])
     return LINE_TERMINATOR.join(all_parts) + LINE_TERMINATOR

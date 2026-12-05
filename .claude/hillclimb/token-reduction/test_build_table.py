@@ -14,6 +14,7 @@ import build_table
 from token_table_support.aggregate import build_rows
 from token_table_support.config.constants import INVALID_INPUT_EXIT_CODE
 from token_table_support.records import load_trials
+from token_table_support.records_digest import table_records_digest
 from token_table_support.render import render_table
 from token_table_support.tests.sample_tree import (
     HEADER_LINE,
@@ -41,8 +42,10 @@ def test_prints_sorted_table_with_expected_cells(tmp_path: Path) -> None:
         " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 | unrecorded (3) |"
     )
     assert all_lines[4] == ""
-    assert len(all_lines) == 5
-    assert completed.stdout.endswith("|\n")
+    assert all_lines[5].startswith("Records digest: `") and len(all_lines[5]) == len("Records digest: ``") + 64
+    assert all_lines[6] == ""
+    assert len(all_lines) == 7
+    assert completed.stdout.endswith("`\n")
 
 
 def test_rounding_is_half_up(tmp_path: Path) -> None:
@@ -91,7 +94,10 @@ def test_row_order_is_independent_of_manifest_order(tmp_path: Path) -> None:
     forward_output = run_cli(tmp_path).stdout
     write_jsonl(tmp_path / "trials.jsonl", list(reversed(all_manifest_rows)))
     reversed_output = run_cli(tmp_path).stdout
-    assert forward_output == reversed_output
+    forward_table, forward_digest = forward_output.split("\n\n")
+    reversed_table, reversed_digest = reversed_output.split("\n\n")
+    assert forward_table == reversed_table
+    assert forward_digest != reversed_digest
     assert forward_output.index("harness-a") < forward_output.index("harness-b")
 
 
@@ -152,12 +158,15 @@ def test_empty_manifest_renders_header_only(tmp_path: Path) -> None:
     all_lines = completed.stdout.split("\n")
     assert all_lines[0] == HEADER_LINE
     assert all_lines[1].startswith("| --- | --- |")
-    assert all_lines[2:] == [""]
+    assert all_lines[2] == ""
+    assert all_lines[3].startswith("Records digest: `")
+    assert all_lines[4:] == [""]
 
 
 def test_render_table_does_not_include_root_path(tmp_path: Path) -> None:
     build_sample_root(tmp_path)
-    rendered = render_table(build_rows(tmp_path, load_trials(tmp_path)))
+    all_trials = load_trials(tmp_path)
+    rendered = render_table(build_rows(tmp_path, all_trials), table_records_digest(tmp_path, all_trials))
     assert str(tmp_path) not in rendered
     assert tmp_path.name not in rendered
 
@@ -284,3 +293,29 @@ def test_symlinked_provenance_log_is_invalid_input(tmp_path: Path, make_symlink)
     (tmp_path / "run_logs" / "harness-a").mkdir(parents=True)
     make_symlink(tmp_path / "run_logs" / "harness-a" / "arm-zero.jsonl", target_path)
     assert_fails_naming(tmp_path, "run_logs/harness-a/arm-zero.jsonl", "symbolic link")
+
+
+@pytest.mark.parametrize(
+    ("old_bytes", "new_bytes"),
+    [
+        (b'"output_tokens": 8', b'"output_tokens": 9'),
+        (b'"message_id": "m2"', b'"message_id": "m9"'),
+        (b'"input_tokens": 2,', b'"input_tokens": 3,'),
+        (b"\n", b'\n{"message_id": "m7", "model": "model-a", "input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}\n'),
+    ],
+    ids=["output-plus-one", "message-id", "input-plus-one", "extra-zero-token-record"],
+)
+def test_check_fails_on_a_record_change_that_keeps_every_rounded_cell(
+    tmp_path: Path, old_bytes: bytes, new_bytes: bytes
+) -> None:
+    build_sample_root(tmp_path)
+    assert run_cli(tmp_path, "--write").returncode == 0
+    records_path = tmp_path / "usage_records/harness-b/arm-one/task-1/t1.jsonl"
+    original_bytes = records_path.read_bytes()
+    records_path.write_bytes(original_bytes.replace(old_bytes, new_bytes, 1))
+    assert records_path.read_bytes() != original_bytes
+    completed = run_cli(tmp_path, "--check")
+    assert completed.returncode == 1, completed.stderr
+    assert "-Records digest: `" in completed.stdout and "+Records digest: `" in completed.stdout
+    records_path.write_bytes(original_bytes)
+    assert run_cli(tmp_path, "--check").returncode == 0

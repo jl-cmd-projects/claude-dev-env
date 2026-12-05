@@ -35,6 +35,7 @@ from token_table_support.records import (
     load_trials,
     trial_order_key,
 )
+from token_table_support.records_digest import arm_pair_records_digest
 
 
 class ComparisonRunFatal(TableBuildRunFatal):
@@ -58,6 +59,7 @@ class ArmPair:
     harness: str
     baseline: ArmSamples
     treatment: ArmSamples
+    records_digest: str = ""
 
 
 def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[TrialRow]:
@@ -137,7 +139,8 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         treatment: Treatment arm name.
 
     Returns:
-        Both arms' per-task samples, each task's trials ordered by trial id
+        Both arms' per-task samples and the digest of every byte they came
+        from, each task's trials ordered by trial id
         with digit runs compared as numbers, so ``t10`` follows ``t9``.
 
     Raises:
@@ -157,4 +160,5 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         harness=harness,
         baseline=_arm_samples(root, all_baseline, row_by_arm[(harness, baseline)]),
         treatment=_arm_samples(root, all_treatment, row_by_arm[(harness, treatment)]),
+        records_digest=arm_pair_records_digest(root, [*all_baseline, *all_treatment]),
     )

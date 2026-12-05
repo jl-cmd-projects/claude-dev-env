@@ -149,9 +149,14 @@ The verdict is `insufficient-data` in any of these cases:
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.
 
-Each section ends with a sample checksum over every trial's input token count
-and each task's pass count, so `--check` reports a one-token change in a
-records file.
+Each section carries a `Records digest` line just above its verdict line. It
+is SHA-256 over the exact bytes the comparison read: each of its rows in
+`trials.jsonl`, each records file of both arms, and both arms' provenance
+logs. So `--check` reports any byte change in those files, including one that
+leaves every rounded figure unchanged. Trials of a third arm leave the section
+unchanged. `results.md` ends with the same kind of line over `trials.jsonl`,
+every records file and every provenance log. The readers refuse a carriage
+return in any line, so a CRLF copy of a file exits 2.
 
 ## Records in this folder
 

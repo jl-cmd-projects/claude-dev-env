@@ -3,6 +3,8 @@
 import re
 
 MANIFEST_FILE_NAME = "trials.jsonl"
+MANIFEST_LINE_LABEL_SEPARATOR = "#"
+RECORDS_DIGEST_LINE_TEMPLATE = "Records digest: `{records_digest}`"
 RESULTS_FILE_NAME = "results.md"
 RECORDS_DIRECTORY_NAME = "usage_records"
 RECORDS_SUFFIX = ".jsonl"

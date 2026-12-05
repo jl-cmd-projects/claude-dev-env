@@ -13,6 +13,11 @@ cell needs escaping. The output cell ends with `` (partial)`` when the arm's
 records carry streaming-start output counts. The accounts cell lists each
 ``account_digest`` the arm's provenance log names with its trial count, so a
 mixed arm shows every account: ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
+
+Below the table, ``Records digest`` is SHA-256 over the exact bytes of every
+file the table read, so ``--check`` fails on any byte change in a record, the
+manifest or a provenance log, including one that leaves every rounded cell
+unchanged.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ from token_table_support.config.constants import (
     LEFT_ALIGNMENT,
     LINE_TERMINATOR,
     PARTIAL_OUTPUT_SUFFIX,
+    RECORDS_DIGEST_LINE_TEMPLATE,
     RIGHT_ALIGNMENT,
     TENTH_STEP,
     TEXT_COLUMN_COUNT,
@@ -90,19 +96,23 @@ def _table_line(all_cells: Sequence[str]) -> str:
     return f"| {CELL_SEPARATOR.join(all_cells)} |{LINE_TERMINATOR}"
 
 
-def render_table(all_rows: Sequence[ArmRow]) -> str:
-    """Render rows as a GitHub-flavored Markdown table.
+def render_table(all_rows: Sequence[ArmRow], records_digest: str) -> str:
+    """Render rows as a GitHub-flavored Markdown table followed by the records digest.
 
     Args:
         all_rows: Rows from ``build_rows``.
+        records_digest: ``records_digest.table_records_digest`` of the files the rows came from.
 
     Returns:
-        The header, the alignment line and one line per row, ending with one newline.
+        The header, the alignment line, one line per row, a blank line and the
+        ``Records digest`` line, ending with one newline.
     """
     numeric_column_count = len(ALL_COLUMN_TITLES) - TEXT_COLUMN_COUNT
     alignment = [LEFT_ALIGNMENT] * TEXT_COLUMN_COUNT + [RIGHT_ALIGNMENT] * numeric_column_count
     all_lines = [_table_line(ALL_COLUMN_TITLES), _table_line(alignment)]
     all_lines.extend(_table_line(_row_cells(each_row)) for each_row in all_rows)
+    all_lines.append(LINE_TERMINATOR)
+    all_lines.append(RECORDS_DIGEST_LINE_TEMPLATE.format(records_digest=records_digest) + LINE_TERMINATOR)
     return "".join(all_lines)
 
 

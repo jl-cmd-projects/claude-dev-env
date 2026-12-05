@@ -109,8 +109,8 @@ def test_baseline_tasks_with_unequal_trial_counts_are_insufficient_data(tmp_path
     assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
 
 
-def test_sample_checksum_changes_with_one_token_and_with_one_outcome(tmp_path: Path) -> None:
-    all_checksums = set()
+def test_records_digest_changes_with_any_byte_the_comparison_reads(tmp_path: Path) -> None:
+    all_digests = set()
     for each_name, each_first, all_fails in (("a", 1000, {}), ("b", 1001, {}), ("c", 1000, {"task-1": 1})):
         build_pair_root(
             tmp_path / each_name,
@@ -118,8 +118,23 @@ def test_sample_checksum_changes_with_one_token_and_with_one_outcome(tmp_path: P
             tasks_of(SEPARATED_TREATMENT),
             treatment_fails=all_fails,
         )
-        all_checksums.add(compare(load_arm_pair(tmp_path / each_name, "h", "base", "treat")).sample_checksum)
-    assert len(all_checksums) == 3
+        all_digests.add(compare(load_arm_pair(tmp_path / each_name, "h", "base", "treat")).records_digest)
+    records_path = tmp_path / "a" / "usage_records" / "h" / "treat" / "task-1" / "t1.jsonl"
+    original_bytes = records_path.read_bytes()
+    for each_old, each_new in ((b'"output_tokens": 0', b'"output_tokens": 1'), (b'"m1"', b'"m2"')):
+        records_path.write_bytes(original_bytes.replace(each_old, each_new))
+        all_digests.add(compare(load_arm_pair(tmp_path / "a", "h", "base", "treat")).records_digest)
+    records_path.write_bytes(original_bytes)
+    assert len(all_digests) == 5
+    assert all(len(each) == 64 for each in all_digests)
+
+
+def test_records_digest_ignores_trials_of_a_third_arm(tmp_path: Path) -> None:
+    all_manifest_rows = build_pair_root(tmp_path, tasks_of(SEPARATED_BASELINE), tasks_of(SEPARATED_TREATMENT))
+    digest_before = _compare(tmp_path).records_digest
+    add_arm(tmp_path, all_manifest_rows, "other", tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    assert _compare(tmp_path).records_digest == digest_before
 
 
 def test_negative_pooled_difference_is_no_effect(tmp_path: Path) -> None:

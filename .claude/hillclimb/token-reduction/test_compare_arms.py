@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
     SEPARATED_BASELINE,
@@ -13,7 +15,10 @@ from comparison_support.tests.sample_arms import (
     run_pair,
     tasks_of,
 )
-from token_table_support.config.constants import DRIFT_EXIT_CODE, INVALID_INPUT_EXIT_CODE
+from token_table_support.config.constants import (
+    DRIFT_EXIT_CODE,
+    INVALID_INPUT_EXIT_CODE,
+)
 from token_table_support.tests.sample_tree import add_trial, make_record, write_jsonl
 
 EXPECTED_REPORT = (
@@ -44,7 +49,7 @@ EXPECTED_REPORT = (
     "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
     "- Each arm ran one arm definition: yes\n"
     "\n"
-    "Sample checksum: `92c3a1eb69d82350`\n"
+    "Records digest: `dc113b790c758c088316732e6efdcfbaf16add7e5476a001fbd75b4688bc371a`\n"
     "\n"
     "Verdict: **ship-eligible**\n"
 )
@@ -170,3 +175,41 @@ def test_triple_is_required_without_check(tmp_path: Path) -> None:
     _build_two_task_root(tmp_path)
     assert run_compare(tmp_path).returncode == INVALID_INPUT_EXIT_CODE
     assert run_compare(tmp_path, "--check", "--harness", "h").returncode == INVALID_INPUT_EXIT_CODE
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "old_bytes", "new_bytes"),
+    [
+        ("usage_records/h/treat/task-1/t1.jsonl", b'"output_tokens": 0', b'"output_tokens": 1'),
+        ("usage_records/h/treat/task-1/t1.jsonl", b'"message_id": "m1"', b'"message_id": "m9"'),
+        ("usage_records/h/base/task-2/t3.jsonl", b'"output_tokens": 0}', b'"output_tokens": 0} '),
+        ("run_logs/h/base.jsonl", b'"account_digest": "a0a0a0a0a0a0"}', b'"account_digest": "a0a0a0a0a0a0", "wall_seconds": 1}'),
+        ("trials.jsonl", b'"reasoning_effort": "high"', b'"reasoning_effort":  "high"'),
+    ],
+    ids=["output-plus-one", "message-id", "trailing-space", "provenance-rewrite", "manifest-spacing"],
+)
+def test_check_fails_on_any_byte_change_in_a_file_the_section_reads(
+    tmp_path: Path, relative_path: str, old_bytes: bytes, new_bytes: bytes
+) -> None:
+    _build_two_task_root(tmp_path)
+    assert run_pair(tmp_path, "--write").returncode == 0
+    target_path = tmp_path / relative_path
+    original_bytes = target_path.read_bytes()
+    changed_bytes = original_bytes.replace(old_bytes, new_bytes, 1)
+    assert changed_bytes != original_bytes
+    target_path.write_bytes(changed_bytes)
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == DRIFT_EXIT_CODE, completed.stderr
+    assert "-Records digest: `" in completed.stdout
+    target_path.write_bytes(original_bytes)
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_check_refuses_a_crlf_records_file(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    assert run_pair(tmp_path, "--write").returncode == 0
+    records_path = tmp_path / "usage_records/h/treat/task-1/t1.jsonl"
+    records_path.write_bytes(records_path.read_bytes().replace(b"\n", b"\r\n"))
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == INVALID_INPUT_EXIT_CODE
+    assert "carriage return" in completed.stderr

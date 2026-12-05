@@ -34,20 +34,16 @@ written before the key existed carry none and are not counted.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from fractions import Fraction
 
 from comparison_support.arm_samples import ArmPair, ArmSamples
 from comparison_support.config.constants import (
-    ALL_CANONICAL_JSON_SEPARATORS,
     ALLOWED_PASS_LOSS,
     INFERIOR_SUCCESS_VERDICT,
     INSUFFICIENT_DATA_VERDICT,
     MINIMUM_TRIALS_PER_TASK_PER_ARM,
     NO_EFFECT_VERDICT,
-    SAMPLE_CHECKSUM_LENGTH,
     SHIP_ELIGIBLE_VERDICT,
 )
 from comparison_support.mann_whitney import exact_treatment_lower_p
@@ -137,6 +133,7 @@ class Comparison:
     baseline: ArmSamples
     treatment: ArmSamples
     all_tasks: tuple[TaskComparison, ...]
+    records_digest: str = ""
 
     @property
     def baseline_trial_count(self) -> int:
@@ -228,21 +225,6 @@ class Comparison:
         return self.baseline.has_final_usage == self.treatment.has_final_usage
 
     @property
-    def sample_checksum(self) -> str:
-        all_samples = [
-            [
-                each_arm.arm,
-                sorted(
-                    [each_task, list(all_inputs), each_arm.passes_by_task[each_task]]
-                    for each_task, all_inputs in each_arm.inputs_by_task.items()
-                ),
-            ]
-            for each_arm in (self.baseline, self.treatment)
-        ]
-        canonical_text = json.dumps(all_samples, separators=ALL_CANONICAL_JSON_SEPARATORS)
-        return hashlib.sha256(canonical_text.encode("utf-8")).hexdigest()[:SAMPLE_CHECKSUM_LENGTH]
-
-    @property
     def verdict(self) -> str:
         if not (
             self.has_enough_trials
@@ -284,4 +266,5 @@ def compare(arm_pair: ArmPair) -> Comparison:
         baseline=arm_pair.baseline,
         treatment=arm_pair.treatment,
         all_tasks=all_tasks,
+        records_digest=arm_pair.records_digest,
     )
