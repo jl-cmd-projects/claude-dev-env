@@ -31,6 +31,7 @@ and keeps only the last 1 MiB.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import os
@@ -188,7 +189,9 @@ def has_harness_success(report_path: Path, nonce: str) -> bool:
     tests_run = report.get("tests_run")
     return (
         isinstance(report.get("nonce"), str)
-        and secrets.compare_digest(report["nonce"], nonce)
+        and secrets.compare_digest(
+            report["nonce"].encode(HARNESS_RESULT_ENCODING), nonce.encode(HARNESS_RESULT_ENCODING)
+        )
         and isinstance(tests_run, int)
         and not isinstance(tests_run, bool)
         and tests_run >= MINIMUM_TESTS_RUN
@@ -236,11 +239,10 @@ def _start_check(all_arguments: list[str], workspace_path: Path, should_require_
 def _send_nonce(check_process: subprocess.Popen[bytes], nonce: str) -> None:
     if check_process.stdin is None:
         return
-    try:
+    with contextlib.suppress(OSError):
         check_process.stdin.write(nonce.encode(HARNESS_RESULT_ENCODING) + b"\n")
+    with contextlib.suppress(OSError):
         check_process.stdin.close()
-    except OSError:
-        return
 
 
 def run_check_command(all_arguments: list[str], workspace_path: Path, timeout_seconds: float) -> bool:

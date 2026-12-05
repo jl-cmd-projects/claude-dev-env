@@ -49,6 +49,6 @@ def test_harness_reports_a_failing_run_and_exits_one(tmp_path: Path) -> None:
     assert report == {"nonce": NONCE, "tests_run": 1, "was_successful": False}
 
 
-def test_harness_without_a_report_path_exits_two(tmp_path: Path) -> None:
+def test_harness_without_a_report_path_exits_two() -> None:
     completed = subprocess.run([sys.executable, str(UNITTEST_HARNESS_PATH)], capture_output=True, check=False, timeout=60)
     assert completed.returncode == 2

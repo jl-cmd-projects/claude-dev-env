@@ -121,6 +121,7 @@ def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments(tmp_
         ({"nonce": "n" * 64, "tests_run": 3, "was_successful": False}, False),
         ({"nonce": "n" * 64, "tests_run": 3, "was_successful": 1}, False),
         (["n" * 64], False),
+        ({"nonce": "é", "tests_run": 1, "was_successful": True}, False),
     ],
 )
 def test_harness_result_needs_this_nonce_a_test_and_success(tmp_path: Path, report: object, is_accepted: bool) -> None:

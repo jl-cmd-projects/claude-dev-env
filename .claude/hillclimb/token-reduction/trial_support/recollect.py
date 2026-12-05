@@ -17,6 +17,7 @@ appends its own.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from token_table_support.config.constants import (
@@ -79,7 +80,16 @@ def _cut_manifest_row(
         is_rewritten = True
     finally:
         if not is_rewritten:
-            _write_in_place(descriptor, manifest_bytes)
+            _restore_manifest(descriptor, manifest_bytes, sys.exception())
+
+
+def _restore_manifest(descriptor: int, manifest_bytes: bytes, active_error: BaseException | None) -> None:
+    try:
+        _write_in_place(descriptor, manifest_bytes)
+    except OSError as restore_error:
+        if active_error is None:
+            raise
+        active_error.add_note(f"restoring {MANIFEST_FILE_NAME} failed: {type(restore_error).__name__}: {restore_error}")
 
 
 def _remove_provenance_line(provenance_path: Path, task_id: str, trial_id: str) -> bool:

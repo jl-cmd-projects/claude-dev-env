@@ -233,3 +233,15 @@ def test_command_line_refuses_an_unusable_recollect(
     with pytest.raises(SystemExit) as stopped:
         run_trials.main()
     assert stopped.value.code == 2
+
+
+def test_failed_restore_keeps_the_first_error_and_notes_the_restore(
+    collected_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_every_truncate(descriptor: int, length: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(recollect.os, "ftruncate", fail_every_truncate)
+    with pytest.raises(OSError, match="No space left on device") as raised:
+        remove_trial(collected_root, ARM, "task-1", "t1")
+    assert any("restoring trials.jsonl failed" in each for each in raised.value.__notes__)
