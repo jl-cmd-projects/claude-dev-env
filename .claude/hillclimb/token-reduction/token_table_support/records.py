@@ -14,6 +14,7 @@ carriage return anywhere in a line. Identifiers follow the extractor's grammar.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from token_table_support.config.constants import (
     ALL_GRADED_OUTCOMES,
     ALL_MANIFEST_KEYS,
     ALL_RECORD_KEYS,
+    DIGIT_RUN_PATTERN,
     IDENTIFIER_PATTERN,
     IDENTIFIER_RULE,
     LINE_TERMINATOR,
@@ -73,6 +75,23 @@ class UsageRecord:
     @property
     def is_aggregate(self) -> bool:
         return self.message_id.startswith(MODEL_USAGE_RECORD_PREFIX)
+
+
+def trial_order_key(trial: TrialRow) -> tuple[str, tuple[tuple[str, int], ...], str]:
+    """Return a sort key that orders trials by task, then trial id with digit runs compared as numbers.
+
+    Args:
+        trial: A manifest row.
+
+    Returns:
+        A key under which ``t2`` sorts before ``t10``; the trial id text breaks ties such as ``t01`` and ``t1``.
+    """
+    all_pieces = re.split(DIGIT_RUN_PATTERN, trial.trial_id)
+    natural_parts = tuple(
+        (each_piece, int(each_digits) if each_digits else -1)
+        for each_piece, each_digits in zip(all_pieces[::2], [*all_pieces[1::2], ""])
+    )
+    return (trial.task_id, natural_parts, trial.trial_id)
 
 
 def read_utf8_text(file_path: Path, display_name: str) -> str:

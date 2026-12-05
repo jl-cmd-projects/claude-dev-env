@@ -13,6 +13,7 @@ from token_table_support.records import (
     load_trials,
     read_utf8_text,
     require_records_tree,
+    trial_order_key,
 )
 from token_table_support.tests.sample_tree import (
     add_trial,
@@ -292,3 +293,12 @@ def test_require_records_tree_accepts_referenced_files_only(tmp_path: Path) -> N
     require_records_tree(tmp_path, all_trials)
     with pytest.raises(TableBuildRunFatal, match="no manifest row"):
         require_records_tree(tmp_path, all_trials[1:])
+
+
+def test_trial_order_key_compares_digit_runs_as_numbers(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    for each_trial_id in ["t10", "t2", "t1", "t01", "b-t3", "t9"]:
+        add_trial(tmp_path, all_manifest_rows, [make_record("m1")], trial_id=each_trial_id)
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    all_sorted = sorted(load_trials(tmp_path), key=trial_order_key)
+    assert [each.trial_id for each in all_sorted] == ["b-t3", "t01", "t1", "t2", "t9", "t10"]

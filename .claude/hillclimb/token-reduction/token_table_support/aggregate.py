@@ -17,6 +17,7 @@ from token_table_support.records import (
     UsageRecord,
     load_records,
     require_records_tree,
+    trial_order_key,
 )
 
 
@@ -102,7 +103,7 @@ def _trials_by_arm(all_trials: Sequence[TrialRow]) -> dict[tuple[str, str], list
     for each_trial in all_trials:
         trials_by_arm.setdefault((each_trial.harness, each_trial.arm), []).append(each_trial)
     return {
-        each_arm_key: sorted(trials_by_arm[each_arm_key], key=lambda each: (each.task_id, each.trial_id))
+        each_arm_key: sorted(trials_by_arm[each_arm_key], key=trial_order_key)
         for each_arm_key in sorted(trials_by_arm)
     }
 

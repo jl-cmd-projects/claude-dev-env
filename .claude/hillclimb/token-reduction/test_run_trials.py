@@ -298,8 +298,8 @@ def test_dry_run_prints_the_matrix_and_argv_and_writes_nothing(eval_root: Path, 
         extra_cli_arguments=(),
         setting_sources=None,
         max_turns=60,
-        stream_path=Path("<run-directory>") / "baseline-task-1-t1.stream.jsonl",
-        report_path=Path("<run-directory>") / "baseline-task-1-t1.broker-report.json",
+        stream_path=Path("<run-directory>") / "baseline+task-1+t1.stream.jsonl",
+        report_path=Path("<run-directory>") / "baseline+task-1+t1.broker-report.json",
         timeout_seconds=1800,
     )
     assert f"argv: {json.dumps(launch_argv(request, False, '/opt/bin/claude'))}" in caplog.text

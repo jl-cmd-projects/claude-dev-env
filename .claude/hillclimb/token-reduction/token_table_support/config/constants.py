@@ -45,6 +45,7 @@ IDENTIFIER_PATTERN = re.compile(r"(?!\.+\Z)" + IDENTIFIER_BODY)
 IDENTIFIER_RULE = f"{IDENTIFIER_BODY} and not only dots"
 UNSET_EFFORT_CELL = "unset"
 MODEL_USAGE_RECORD_PREFIX = "modelusage."
+DIGIT_RUN_PATTERN = re.compile(r"([0-9]+)")
 MAXIMUM_TOKEN_COUNT = 10**15
 
 ALL_COLUMN_TITLES = (

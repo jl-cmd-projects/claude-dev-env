@@ -104,3 +104,11 @@ def test_order_of_manifest_rows_does_not_change_samples(tmp_path: Path) -> None:
     reversed_pair = load_arm_pair(tmp_path, "h", "base", "treat")
     assert forward_pair.baseline.inputs_by_task == reversed_pair.baseline.inputs_by_task
     assert forward_pair.treatment.inputs_by_task == reversed_pair.treatment.inputs_by_task
+
+
+def test_trials_order_by_trial_number_so_t10_follows_t9(tmp_path: Path) -> None:
+    all_inputs = [1000 + each_index for each_index in range(10)]
+    build_pair_root(tmp_path, tasks_of(all_inputs), tasks_of(all_inputs))
+    pair = load_arm_pair(tmp_path, "h", "base", "treat")
+    assert pair.baseline.inputs_by_task["task-1"] == tuple(all_inputs)
+    assert pair.treatment.inputs_by_task["task-1"] == tuple(all_inputs)

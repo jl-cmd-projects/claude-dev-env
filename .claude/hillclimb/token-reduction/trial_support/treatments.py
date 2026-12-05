@@ -5,7 +5,7 @@ Both keys are optional in ``arms.json``; a missing key takes the harness default
     built_in_tools: null                     ->  no flag; the harness's default built-in tools load
     built_in_tools: ["Read", "Bash"]         ->  --tools Read,Bash
     mcp_servers: "default"                   ->  no flag; every configured MCP server loads
-    mcp_servers: "none"                      ->  --mcp-config <run-directory>/<arm>-<task>-<trial>.mcp-config.json
+    mcp_servers: "none"                      ->  --mcp-config <run-directory>/<arm>+<task>+<trial>.mcp-config.json
                                                  --strict-mcp-config
                                                  the file holds {"mcpServers": {}} and is written per trial
 
@@ -120,7 +120,7 @@ def mcp_config_path(arm: TreatedArm, run_directory: Path, task_id: str, trial_id
         trial_id: The trial id.
 
     Returns:
-        ``<run_directory>/<arm>-<task_id>-<trial_id>.mcp-config.json``, or None when the arm keeps the default servers.
+        ``<run_directory>/<arm>+<task_id>+<trial_id>.mcp-config.json``, or None when the arm keeps the default servers.
     """
     if arm.mcp_servers != NO_MCP_SERVERS:
         return None

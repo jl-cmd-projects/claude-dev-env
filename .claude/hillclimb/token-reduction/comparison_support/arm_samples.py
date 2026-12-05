@@ -22,7 +22,13 @@ from pathlib import Path
 from comparison_support.config.constants import ALL_SHARED_SETTING_FIELDS
 from token_table_support.aggregate import ArmRow, build_rows, trial_totals
 from token_table_support.config.constants import MANIFEST_FILE_NAME, PASS_OUTCOME
-from token_table_support.records import TableBuildRunFatal, TrialRow, load_records, load_trials
+from token_table_support.records import (
+    TableBuildRunFatal,
+    TrialRow,
+    load_records,
+    load_trials,
+    trial_order_key,
+)
 
 
 class ComparisonRunFatal(TableBuildRunFatal):
@@ -49,7 +55,7 @@ class ArmPair:
 def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[TrialRow]:
     all_arm_trials = sorted(
         (each for each in all_trials if each.harness == harness and each.arm == arm),
-        key=lambda each: (each.task_id, each.trial_id),
+        key=trial_order_key,
     )
     if not all_arm_trials:
         raise ComparisonRunFatal(f"{MANIFEST_FILE_NAME}: harness {harness!r} arm {arm!r} has no rows")
@@ -121,7 +127,8 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         treatment: Treatment arm name.
 
     Returns:
-        Both arms' per-task samples, each task's trials ordered by trial id.
+        Both arms' per-task samples, each task's trials ordered by trial id
+        with digit runs compared as numbers, so ``t10`` follows ``t9``.
 
     Raises:
         TableBuildRunFatal: An input fails the table builder's validation, or

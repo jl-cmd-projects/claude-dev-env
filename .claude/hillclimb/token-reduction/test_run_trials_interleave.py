@@ -51,7 +51,9 @@ def _launched(launcher: ScriptedLauncher) -> list[tuple[str, str]]:
         arm_name = "no-mcp-servers" if each.mcp_config_path else "baseline"
         stream_stem = each.stream_path.name.split(".")[0]
         assert each.report_path.name.split(".")[0] == stream_stem
-        all_launched.append((arm_name, stream_stem.removeprefix(f"{arm_name}-")))
+        launched_arm, task_id, trial_id = stream_stem.split("+")
+        assert launched_arm == arm_name
+        all_launched.append((arm_name, f"{task_id}-{trial_id}"))
     return all_launched
 
 
@@ -108,7 +110,7 @@ def test_interleaved_run_resumes_only_the_missing_trials_of_each_arm(eval_root: 
     good = ScriptedLauncher([agreeing_stream(two_request_events())])
 
     def fail_one(request: LaunchRequest) -> LaunchOutcome:
-        if request.mcp_config_path is not None and request.stream_path.name.startswith("no-mcp-servers-task-2-t2"):
+        if request.mcp_config_path is not None and request.stream_path.name.startswith("no-mcp-servers+task-2+t2"):
             raise OSError("scripted launch failure")
         return good(request)
 
