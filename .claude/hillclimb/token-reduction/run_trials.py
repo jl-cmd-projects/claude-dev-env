@@ -35,9 +35,17 @@ and the ``claude`` launcher path, prints the seed, every planned
 the argv each trial starts, then exits. It launches nothing and writes
 nothing, not even the run directory.
 
-Exit codes: 0 when every requested trial is present, 1 when any is missing,
-2 when an input file, the manifest, an arm, the task id or the fixture hash
-is refused, or another runner holds a named arm's lock.
+Exit codes, one meaning each::
+
+    0  every requested trial is present
+    1  a trial is missing; run the same command again to resume
+    2  an input file, the manifest, an arm, the task id or the fixture hash
+       is refused, or another runner holds a named arm's lock
+    3  a filesystem error stopped the run, such as a run log or records file
+       that cannot be written or removed; fix the named path, then run again
+
+An ``OSError`` outside one trial's own commit never reaches the interpreter's
+default exit 1, so exit 1 always means missing trials.
 """
 
 from __future__ import annotations
@@ -60,6 +68,7 @@ from trial_support.config.constants import (
     DEFAULT_ORDER_SEED,
     EVAL_ROOT,
     FAILED_STATUS,
+    FILESYSTEM_FATAL_EXIT_CODE,
     GRADER_MODULE_NAME,
     INVALID_INPUT_EXIT_CODE,
     MINIMUM_INTERLEAVED_ARMS,
@@ -305,6 +314,9 @@ def run_arms(
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
+    except OSError as error:
+        summary_logger.error("fatal: %s: %s", error.filename or eval_root, error.strerror or error)
+        return FILESYSTEM_FATAL_EXIT_CODE
 
 
 def run_arm(
@@ -378,6 +390,11 @@ def main() -> int:
     summary_logger.propagate = False
     if parsed.dry_run:
         return dry_run_arms(EVAL_ROOT, parsed.arm, parsed.trials, parsed.task_id, parsed.direct, resolve_claude, parsed.seed)
+    try:
+        run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
+    except OSError as error:
+        summary_logger.error("fatal: cannot create the run directory: %s", error.strerror or error)
+        return FILESYSTEM_FATAL_EXIT_CODE
     return run_arms(
         eval_root=EVAL_ROOT,
         all_arm_names=parsed.arm,
@@ -387,7 +404,7 @@ def main() -> int:
         launcher_factory=session_launcher,
         grader=default_grader,
         version_probe=probe_claude_version,
-        run_directory=Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX)),
+        run_directory=run_directory,
         order_seed=parsed.seed,
         lock_directory=Path(tempfile.gettempdir()),
     )

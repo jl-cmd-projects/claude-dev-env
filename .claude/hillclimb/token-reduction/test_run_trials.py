@@ -332,3 +332,34 @@ def test_dry_run_flag_creates_no_run_directory(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(run_trials.summary_logger, "propagate", True)
     monkeypatch.setattr(sys, "argv", ["run_trials.py", "--arm", "baseline", "--trials", "1", "--dry-run"])
     assert run_trials.main() == 0
+
+
+def test_run_log_write_error_exits_three_and_never_one(eval_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    def refuse_log(log_path: Path, all_log_fields: dict[str, object]) -> None:
+        raise PermissionError(13, "Permission denied", str(log_path))
+
+    monkeypatch.setattr(run_trials, "_append_log", refuse_log)
+    launcher = ScriptedLauncher([agreeing_stream(two_request_events())])
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(eval_root, launcher) == 3
+    assert "fatal:" in caplog.text and "run-log.jsonl" in caplog.text
+    assert launcher.all_requests == []
+
+
+def test_orphan_removal_error_exits_three(eval_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse_removal(*all_arguments: object) -> list[str]:
+        raise OSError(16, "Device or resource busy", "usage_records/claude-code/baseline/task-1/t9.jsonl")
+
+    monkeypatch.setattr(run_trials, "remove_orphan_records", refuse_removal)
+    launcher = ScriptedLauncher([agreeing_stream(two_request_events())])
+    assert _run(eval_root, launcher) == 3
+    assert launcher.all_requests == []
+
+
+def test_run_directory_error_exits_three(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse_directory(*all_arguments: object, **all_options: object) -> str:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(run_trials.tempfile, "mkdtemp", refuse_directory)
+    monkeypatch.setattr(sys, "argv", ["run_trials.py", "--arm", "baseline", "--trials", "1"])
+    assert run_trials.main() == 3

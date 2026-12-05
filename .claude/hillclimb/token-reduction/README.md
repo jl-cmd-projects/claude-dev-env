@@ -82,6 +82,9 @@ Run every command from this folder.
    trial is present. Exit 1 means some are missing, so run the same command
    again to resume. Exit 2 means an input was refused, or another runner
    holds the arm's lock. Wait for that runner to finish, then run again.
+   Exit 3 means a filesystem error stopped the run, such as a run log or a
+   records file that cannot be written or removed. The last line names the
+   path. Fix it, then run again.
 
 4. Rebuild the table with the two `build_table.py` commands above.
 

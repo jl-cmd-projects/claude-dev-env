@@ -203,6 +203,7 @@ FAILURE_COMMIT = "commit-error"
 SUCCESS_EXIT_CODE = 0
 MISSING_TRIALS_EXIT_CODE = 1
 INVALID_INPUT_EXIT_CODE = 2
+FILESYSTEM_FATAL_EXIT_CODE = 3
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )
