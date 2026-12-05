@@ -1,0 +1,159 @@
+"""Check the locked commit: records first, one appended line, rollback on failure."""
+
+from __future__ import annotations
+
+import json
+import multiprocessing
+import os
+from pathlib import Path
+
+import pytest
+
+from token_table_support.records import load_records, load_trials, require_records_tree
+from trial_support.definitions import Arm, TrialItemBlocked
+from trial_support.manifest import commit_trial, is_trial_done, manifest_keys, manifest_row, records_relative_path
+from trial_support.tests.windows_emulation import FakeLockingModule, act_as_windows, install_fake_msvcrt
+
+ARM = Arm("claude-code", "baseline", "claude-fable-5-2", "high", (), "", None, 60)
+RECORDS_TEXT = (
+    '{"message_id": "msg_a", "model": "claude-fable-5-2", "input_tokens": 1,'
+    ' "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 4}\n'
+)
+CONCURRENT_WRITER_COUNT = 8
+
+
+def _root(tmp_path: Path) -> Path:
+    (tmp_path / "trials.jsonl").write_text("")
+    return tmp_path
+
+
+def _commit_one(root_name: str, trial_number: int) -> None:
+    commit_trial(Path(root_name), manifest_row(ARM, "task-1", f"t{trial_number}", "pass", True), RECORDS_TEXT)
+
+
+def test_records_path_is_the_one_the_table_builder_requires() -> None:
+    assert records_relative_path(ARM, "task-1", "t3") == "usage_records/claude-code/baseline/task-1/t3.jsonl"
+    assert manifest_row(ARM, "task-1", "t3", "pass", False)["usage_records"] == records_relative_path(ARM, "task-1", "t3")
+
+
+def test_commit_writes_records_then_one_row(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "fail", False), RECORDS_TEXT)
+    all_trials = load_trials(root)
+    require_records_tree(root, all_trials)
+    assert load_records(root, all_trials[0])[0].generated_tokens == 4
+    assert (root / "trials.jsonl").read_text().count("\n") == 1
+    assert is_trial_done(root, manifest_keys(root), ARM, "task-1", "t1")
+
+
+def test_concurrent_commits_append_whole_lines(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    context = multiprocessing.get_context("fork")
+    all_processes = [
+        context.Process(target=_commit_one, args=(str(root), each_number))
+        for each_number in range(1, CONCURRENT_WRITER_COUNT + 1)
+    ]
+    for each_process in all_processes:
+        each_process.start()
+    for each_process in all_processes:
+        each_process.join()
+    assert [each_process.exitcode for each_process in all_processes] == [0] * CONCURRENT_WRITER_COUNT
+    all_rows = [json.loads(each_line) for each_line in (root / "trials.jsonl").read_text().splitlines()]
+    assert sorted(each_row["trial_id"] for each_row in all_rows) == sorted(
+        f"t{each_number}" for each_number in range(1, CONCURRENT_WRITER_COUNT + 1)
+    )
+    require_records_tree(root, load_trials(root))
+
+
+def test_duplicate_key_is_refused_and_keeps_the_first_records(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
+    with pytest.raises(TrialItemBlocked, match="already holds"):
+        commit_trial(root, manifest_row(ARM, "task-1", "t1", "fail", True), RECORDS_TEXT.replace('"output_tokens": 4', '"output_tokens": 9'))
+    assert load_records(root, load_trials(root)[0])[0].generated_tokens == 4
+
+
+@pytest.mark.parametrize("written_fraction", [None, 0.5])
+def test_failed_append_removes_records_and_restores_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_fraction: float | None
+) -> None:
+    root = _root(tmp_path)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
+    manifest_before = (root / "trials.jsonl").read_bytes()
+    original_write = os.write
+
+    def failing_write(descriptor: int, line_bytes: bytes) -> int:
+        if written_fraction is None:
+            raise OSError("disk full")
+        return original_write(descriptor, line_bytes[: int(len(line_bytes) * written_fraction)])
+
+    monkeypatch.setattr("trial_support.manifest.os.write", failing_write)
+    with pytest.raises(TrialItemBlocked, match="commit-error"):
+        commit_trial(root, manifest_row(ARM, "task-1", "t2", "pass", True), RECORDS_TEXT)
+    assert (root / "trials.jsonl").read_bytes() == manifest_before
+    assert not (root / "usage_records/claude-code/baseline/task-1/t2.jsonl").exists()
+
+
+def test_manifest_without_trailing_newline_is_refused(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
+    (root / "trials.jsonl").write_text((root / "trials.jsonl").read_text().rstrip("\n"))
+    with pytest.raises(TrialItemBlocked, match="newline"):
+        commit_trial(root, manifest_row(ARM, "task-1", "t2", "pass", True), RECORDS_TEXT)
+    assert not (root / "usage_records/claude-code/baseline/task-1/t2.jsonl").exists()
+
+
+def test_row_without_records_is_a_failure_and_records_without_row_is_pending(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
+    orphan_records = root / "usage_records/claude-code/baseline/task-1/t2.jsonl"
+    orphan_records.write_text(RECORDS_TEXT)
+    assert not is_trial_done(root, manifest_keys(root), ARM, "task-1", "t2")
+    (root / "usage_records/claude-code/baseline/task-1/t1.jsonl").unlink()
+    with pytest.raises(TrialItemBlocked, match="manifest-row-without-records"):
+        is_trial_done(root, manifest_keys(root), ARM, "task-1", "t1")
+
+
+def test_windows_commit_locks_with_msvcrt_and_opens_the_manifest_in_binary_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root(tmp_path)
+    fake_module = FakeLockingModule()
+    install_fake_msvcrt(monkeypatch, fake_module)
+    act_as_windows(monkeypatch)
+    monkeypatch.setattr(os, "O_BINARY", 0x40000000, raising=False)
+    original_open = os.open
+    all_manifest_flags: list[int] = []
+
+    def recording_open(path: object, flags: int, mode: int = 0o777) -> int:
+        if Path(str(path)).name == "trials.jsonl":
+            all_manifest_flags.append(flags)
+        return original_open(path, flags & ~0x40000000, mode)
+
+    monkeypatch.setattr("trial_support.manifest.os.open", recording_open)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
+    assert len(all_manifest_flags) == 1 and all_manifest_flags[0] & 0x40000000
+    assert [each_call[1] for each_call in fake_module.all_calls] == [fake_module.LK_NBLCK, fake_module.LK_UNLCK]
+    manifest_bytes = (root / "trials.jsonl").read_bytes()
+    assert manifest_bytes.endswith(b"}\n") and b"\r" not in manifest_bytes
+    assert b"\\" not in manifest_bytes
+
+
+def test_provenance_line_is_appended_with_the_row_and_removed_with_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _root(tmp_path)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT, {"task_id": "task-1", "trial_id": "t1"})
+    provenance_path = root / "run_logs" / "claude-code" / "baseline.jsonl"
+    assert provenance_path.read_bytes() == b'{"task_id": "task-1", "trial_id": "t1"}\n'
+    original_write = os.write
+
+    def failing_row_write(descriptor: int, line_bytes: bytes) -> int:
+        if b"usage_records" in line_bytes:
+            raise OSError("disk full")
+        return original_write(descriptor, line_bytes)
+
+    monkeypatch.setattr("trial_support.manifest.os.write", failing_row_write)
+    with pytest.raises(TrialItemBlocked, match="commit-error"):
+        commit_trial(root, manifest_row(ARM, "task-1", "t2", "pass", True), RECORDS_TEXT, {"task_id": "task-1", "trial_id": "t2"})
+    assert provenance_path.read_bytes() == b'{"task_id": "task-1", "trial_id": "t1"}\n'
+    assert not (root / "usage_records/claude-code/baseline/task-1/t2.jsonl").exists()
+    assert len(load_trials(root)) == 1

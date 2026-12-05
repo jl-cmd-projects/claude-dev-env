@@ -1,0 +1,15 @@
+"""Fixed values the project's modules share."""
+
+USAGE_TEXT = "usage: ledgerflow run|summary|invoice <path>"
+USAGE_EXIT_CODE = 2
+SUCCESS_EXIT_CODE = 0
+FAILURE_EXIT_CODE = 1
+COMMAND_ARGUMENT_COUNT = 2
+ORDER_LINE_SEPARATOR = ","
+SUMMARY_SEPARATOR = ", "
+TENTHS_PER_CENT = 10
+HALF_CENT_IN_TENTHS = 5
+EVEN_DIVISOR = 2
+FIELD_SEPARATOR = "|"
+FIELD_COUNT = 3
+JOURNAL_SUFFIX = ".journal"

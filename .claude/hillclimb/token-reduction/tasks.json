@@ -1,0 +1,45 @@
+{"tasks": [
+  {
+    "task_id": "resolve-retry-budget",
+    "kind": "answer",
+    "prompt": "In this project, the settlement dispatcher retries a failed attempt up to a configured budget. When the project runs with the configuration it ships with, how many retries does the dispatcher allow? Follow the value through every layer that can replace it. End your final message with a line of the form `ANSWER: <integer>`.",
+    "accepted_answers": ["6"]
+  },
+  {
+    "task_id": "trace-file-writer",
+    "kind": "answer",
+    "prompt": "Start at this project's command-line entry point and follow the calls it can make into project code. Exactly one function defined in the project and reachable from that entry point writes to a file. Which function is it? Give its dotted path as package.module.function. End your final message with a line of the form `ANSWER: <dotted path>`.",
+    "accepted_answers": ["ledgerflow.storage.journal.append_entry"]
+  },
+  {
+    "task_id": "count-limit-failures",
+    "kind": "answer",
+    "prompt": "This project keeps a log of settlement attempts from earlier runs. For merchant m-0204, how many settlement attempts ended with status FAILED and error code E_LIMIT? Count only lines with both. End your final message with a line of the form `ANSWER: <integer>`.",
+    "accepted_answers": ["8"]
+  },
+  {
+    "task_id": "find-most-failed-merchant",
+    "kind": "answer",
+    "prompt": "This project keeps a log of settlement attempts from earlier runs. Which merchant has the most settlement attempts with status FAILED, counting every error code? Attempts with any other status do not count. End your final message with a line of the form `ANSWER: <merchant id>`.",
+    "accepted_answers": ["m-0412"]
+  },
+  {
+    "task_id": "fix-window-off-by-one",
+    "kind": "edit",
+    "prompt": "Rolling totals in this project leave out the last window of values. Find the defect in the production code and fix it so that `python -m unittest -q tests.check_windows` passes from the project root. Do not change anything under tests/.",
+    "check_command": ["python", "-m", "unittest", "-q", "tests.check_windows"]
+  },
+  {
+    "task_id": "fix-rounding-default",
+    "kind": "edit",
+    "prompt": "Invoices priced without an explicit rounding mode round with the wrong mode. The project's settings name the intended mode. Fix the production code so that every caller that leaves the mode out gets the intended mode, and `python -m unittest -q tests.check_invoice_defaults` passes from the project root. Do not change anything under tests/.",
+    "check_command": ["python", "-m", "unittest", "-q", "tests.check_invoice_defaults"]
+  },
+  {
+    "task_id": "fix-chargeback-parsing",
+    "kind": "edit",
+    "prompt": "Batch files can hold chargeback lines, and the project rejects them. Fix the production code so that chargebacks parse as their documented behavior describes, and `python -m unittest -q tests.check_parser` passes from the project root. Do not change anything under tests/.",
+    "check_command": ["python", "-m", "unittest", "-q", "tests.check_parser"]
+  }
+],
+"production_paths": ["ledgerflow"]}

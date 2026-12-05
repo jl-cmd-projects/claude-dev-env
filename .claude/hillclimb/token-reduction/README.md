@@ -35,6 +35,43 @@ Run every command from this folder.
 `build_table.py --check` exits 0 when `results.md` matches the records, exits 1
 with a diff when it differs, and exits 2 when an input is invalid.
 
+## Run trials
+
+Run every command from this folder.
+
+1. Check the plan without launching anything:
+
+   ```
+   python run_trials.py --arm baseline --trials 5 --dry-run
+   ```
+
+   It lists each task and trial as run, skip or blocked, with the order seed
+   and the argv each trial starts.
+
+2. Run the arm:
+
+   ```
+   python run_trials.py --arm baseline --trials 5
+   ```
+
+   Sessions start through the account broker. Add `--direct` to run on your
+   own account. Add `--task-id <id>` to run one task.
+
+3. Read the last lines. They name each missing trial and the run log path. The
+   run log and the streams stay outside the repository. Exit 0 means every
+   trial is present. Exit 1 means some are missing, so run the same command
+   again to resume. Exit 2 means an input was refused.
+
+4. Rebuild the table with the two `build_table.py` commands above.
+
+`tasks.json` holds the tasks and their ground truth, and `fixture/` is the
+project every trial works in. The first trial of a harness stores the fixture
+hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
+trials once the fixture changes. Edit tasks are graded in a clean copy of the
+fixture that takes only the session's production code. A session that stops at
+its turn cap is recorded as a fail. Each committed trial adds one line to
+`run_logs/<harness>/<arm>.jsonl`.
+
 ## Records in this folder
 
 Both rows come from one Claude Code cloud session on
