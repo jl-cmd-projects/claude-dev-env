@@ -13,8 +13,8 @@ The text above the fold, outside the code fence, stays at 80 words or fewer.
 
 Every other section goes inside `<details><summary>Full detail</summary>`, in this order. Leave a blank line after the summary line, and leave `open` off the tag.
 
-1. **The goal.** The one bar the work must reach, and the constraints that hold whatever route is taken.
+1. **The goal.** One line first: `Discipline:` and the exact field the work belongs to. Then the one bar the work must reach, and the constraints that hold whatever route is taken, each stated as an invariant.
 2. **Open route.** The next session may reach the goal any way that works. Use the world as your oyster. It is free to rebuild, replace or question anything I built. What I built is a starting point.
 3. **Where it stands.** Current measured results, with links to the runs.
-4. **What I built and tried.** Every pull request and branch, with links, bases, heads and status, and the specific steps tried and what each measured.
+4. **What I built and tried.** Every pull request and branch, with links, bases, heads and status, and the specific steps tried and what each measured. Name each thing that broke by its failure mode.
 5. **Done when.** Concrete, checkable finish lines.

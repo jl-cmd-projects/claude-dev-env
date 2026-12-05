@@ -15,11 +15,7 @@ Read [the handoff structure](reference/structure.md) and [the sample](reference/
 
 ## Language
 
-- Write the top for me, in plain words. A 12 year old should be able to read it and understand it. Use no jargon in its sentences or in the flowchart labels.
-- Write the fold for an expert in the domain the work belongs to. Use the terms that domain's experts use.
-- Name each thing by its own name: the exact identifier, API name, field name, repository path, error string, or the standard name of the method or measure.
-- Leave a term of art as it is. Add no paraphrase of it and no definition an expert knows.
-- Give each number with its unit, its sample size, and what it measured.
+Read [the language rules](reference/language.md) before you write. The top is in plain words for me. The fold names the exact discipline of the work and is written in that discipline's expert terms.
 
 ## Rules
 

@@ -21,7 +21,9 @@ flowchart TD
 
 ## The goal
 
-The elapsed time of the Ubuntu JS check and of the Windows installer lifecycle check drops by 50%. All 711 JS tests keep running with the same assertions, globs and timeouts.
+Discipline: CI and build engineering, test suite duration.
+
+The elapsed time of the Ubuntu JS check and of the Windows installer lifecycle check drops by 50%. Invariant: all 711 JS tests keep running with the same assertions, globs and timeouts.
 
 ## Open route
 

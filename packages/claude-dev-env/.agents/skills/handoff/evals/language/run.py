@@ -4,6 +4,7 @@ import argparse
 import itertools
 import json
 import logging
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -16,6 +17,7 @@ if suite_directory not in sys.path:
 from handoff_checks.config.constants import (
     ALL_MODES,
     ALL_REVISION_COMMAND,
+    ALTERNATION_SEPARATOR,
     BATCH_COST_FAILURE,
     CASE_SECONDS,
     CASES_FILE_NAME,
@@ -25,6 +27,8 @@ from handoff_checks.config.constants import (
     DEFAULT_EFFORT,
     DEFAULT_MODEL,
     DEFAULT_REPEATS,
+    DISCIPLINE_BREAK_LABEL,
+    DISCIPLINE_LABEL,
     FALLBACK_BREAK_SENTENCE,
     FLOWCHART_BREAK_LINE,
     FLOWCHART_LINE,
@@ -43,6 +47,7 @@ from handoff_checks.config.constants import (
     OPENING_HEADING,
     SKILL_PATH,
     SUITE_ROOT,
+    TERM_PATTERN_TEMPLATE,
     TOP_BREAK_PARAGRAPH,
 )
 from handoff_checks.execution import attempt_id, execute, replay
@@ -91,6 +96,28 @@ def good_control(each_case: dict) -> str:
     return control_path.read_text(encoding="utf-8")
 
 
+def _without_forms(control_text: str, all_forms: list[str]) -> str:
+    any_form_pattern = ALTERNATION_SEPARATOR.join(
+        TERM_PATTERN_TEMPLATE.format(term=re.escape(each_form))
+        for each_form in sorted(all_forms, key=len, reverse=True)
+    )
+    return re.sub(
+        any_form_pattern, IDENTIFIER_BREAK_TEXT, control_text, flags=re.IGNORECASE
+    )
+
+
+def _broken_register_controls(each_case: dict, control_text: str) -> dict[str, str]:
+    return {
+        "discipline": control_text.replace(
+            DISCIPLINE_LABEL, DISCIPLINE_BREAK_LABEL, 1
+        ),
+        "invariants": _without_forms(control_text, each_case["invariant_terms"][0]),
+        "failure_modes": _without_forms(
+            control_text, each_case["failure_modes"][0]["forms"]
+        ),
+    }
+
+
 def broken_controls(each_case: dict) -> dict[str, str]:
     """Break the passing control once per check.
 
@@ -103,6 +130,9 @@ def broken_controls(each_case: dict) -> dict[str, str]:
         identifiers      -> one labeled identifier becomes "that part"
         numbers          -> every line with the first labeled value and unit is cut
         no_fallback      -> "Do this if possible." is appended
+        discipline       -> the "Discipline:" label becomes "Field:"
+        invariants       -> every form of the first invariant term becomes "that part"
+        failure_modes    -> every form of the first failure mode becomes "that part"
 
     Args:
         each_case: Case record with its labels.
@@ -132,6 +162,7 @@ def broken_controls(each_case: dict) -> dict[str, str]:
             if not states_measured_number(first_measurement, each_line)
         ),
         "no_fallback": control_text + NEWLINE + FALLBACK_BREAK_SENTENCE,
+        **_broken_register_controls(each_case, control_text),
     }
 
 

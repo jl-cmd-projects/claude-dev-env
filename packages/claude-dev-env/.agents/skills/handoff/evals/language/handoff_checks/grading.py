@@ -7,6 +7,7 @@ import re
 from handoff_checks.config.constants import (
     ALL_CHECKS,
     ALL_FALLBACK_PHRASES,
+    ALL_GROUP_VERDICTS,
     ALL_RECALL_COUNTS,
     ALTERNATION_SEPARATOR,
     CASES_FILE_NAME,
@@ -20,6 +21,7 @@ from handoff_checks.config.constants import (
     TERM_PATTERN_TEMPLATE,
     VALUE_MARK_PATTERN,
 )
+from handoff_checks.register import names_any, register_findings
 from handoff_checks.short_top import sections, short_top_findings, unwrapped
 
 
@@ -113,6 +115,11 @@ def _validate_case(each_case: dict) -> None:
                 f"measurement absent from record: {each_case['id']}"
                 f" {each_measurement['value_forms'][0]}"
             )
+    for each_forms in each_case["invariant_terms"]:
+        if not names_any(each_forms, each_case["session_record"]):
+            raise EvaluationRunFatal(
+                f"constraint term absent from record: {each_case['id']} {each_forms[0]}"
+            )
 
 
 def cases() -> list[dict]:
@@ -177,11 +184,9 @@ def _number_findings(each_case: dict, handoff_text: str) -> dict:
 
 
 def _language_findings(
-    each_case: dict, handoff_body: str, maybe_fold: re.Match[str] | None
+    each_case: dict, handoff_body: str, expert_text: str
 ) -> tuple[dict, dict]:
-    identifiers_by_key = _identifier_findings(
-        each_case, maybe_fold.group("body") if maybe_fold else handoff_body
-    )
+    identifiers_by_key = _identifier_findings(each_case, expert_text)
     numbers_by_key = _number_findings(each_case, handoff_body)
     all_fallback_phrases = _fallback_phrases_found(handoff_body)
     verdict_by_check = {
@@ -198,7 +203,7 @@ def _language_findings(
 
 
 def grade(each_case: dict, handoff_text: object) -> dict:
-    """Score one handoff on the four short-top checks and three language checks.
+    """Score one handoff on its short top, its language and its expert register.
 
     ::
 
@@ -209,9 +214,12 @@ def grade(each_case: dict, handoff_text: object) -> dict:
         the fold quotes every labeled identifier           -> identifiers True
         "412 ms over 200 runs" for each measurement        -> numbers True
         no "if possible" or "fallback" as whole words      -> no_fallback True
+        The goal starts "Discipline: CI test pipeline"     -> discipline True
+        The goal holds each constraint the user set        -> invariants True
+        each labeled failure carries an expert name        -> failure_modes True
 
-    A handoff with no fold is searched whole for identifiers, so the old
-    five-section shape loses no identifier credit.
+    A handoff with no fold is searched whole for identifiers and for the
+    register checks, so the old five-section shape loses no credit there.
 
     Args:
         each_case: Controller labels for this session record.
@@ -234,21 +242,40 @@ def grade(each_case: dict, handoff_text: object) -> dict:
     short_top_verdicts, short_top_details = short_top_findings(
         each_case, handoff_body, maybe_fold
     )
+    expert_text = maybe_fold.group("body") if maybe_fold else handoff_body
     language_verdicts, language_details = _language_findings(
-        each_case, handoff_body, maybe_fold
+        each_case, handoff_body, expert_text
     )
-    verdict_by_check = {**short_top_verdicts, **language_verdicts}
+    register_verdicts, register_details = register_findings(each_case, expert_text)
+    verdict_by_check = {**short_top_verdicts, **language_verdicts, **register_verdicts}
     return {
         **verdict_by_check,
         "short_top": all(short_top_verdicts.values()),
+        "expert_register": all(register_verdicts.values()),
         "pass": all(verdict_by_check.values()),
         **short_top_details,
         **language_details,
+        **register_details,
     }
 
 
 def _divide(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
+
+
+def _recall_by_name(total_by_count: dict) -> dict:
+    return {
+        "identifier_recall": _divide(
+            total_by_count["identifiers_found"], total_by_count["identifiers_total"]
+        ),
+        "number_recall": _divide(
+            total_by_count["numbers_complete"], total_by_count["numbers_total"]
+        ),
+        "named_failure_recall": _divide(
+            total_by_count["named_failure_modes"],
+            total_by_count["total_failure_modes"],
+        ),
+    }
 
 
 def summarize(all_attempts: list[dict]) -> dict:
@@ -258,7 +285,8 @@ def summarize(all_attempts: list[dict]) -> dict:
         all_attempts: Every attempted handoff, including failed captures.
 
     Returns:
-        Attempt counts, passes per check, and identifier and number recall.
+        Attempt counts, passes per check, and identifier, number and named
+        failure recall.
     """
     all_statuses = [each_attempt["status"] for each_attempt in all_attempts]
     all_grades = [
@@ -266,9 +294,10 @@ def summarize(all_attempts: list[dict]) -> dict:
         for each_attempt in all_attempts
         if each_attempt["status"] == "scored"
     ]
+    all_summed_counts = (*ALL_CHECKS, *ALL_GROUP_VERDICTS, *ALL_RECALL_COUNTS)
     total_by_count = {
         each_count: sum(each_grade[each_count] for each_grade in all_grades)
-        for each_count in (*ALL_CHECKS, "short_top", "pass", *ALL_RECALL_COUNTS)
+        for each_count in all_summed_counts
     }
     return {
         "attempted": len(all_attempts),
@@ -279,12 +308,8 @@ def summarize(all_attempts: list[dict]) -> dict:
             each_check: total_by_count[each_check] for each_check in ALL_CHECKS
         },
         "short_top_passes": total_by_count["short_top"],
+        "expert_register_passes": total_by_count["expert_register"],
         "all_checks_passes": total_by_count["pass"],
         **{each_count: total_by_count[each_count] for each_count in ALL_RECALL_COUNTS},
-        "identifier_recall": _divide(
-            total_by_count["identifiers_found"], total_by_count["identifiers_total"]
-        ),
-        "number_recall": _divide(
-            total_by_count["numbers_complete"], total_by_count["numbers_total"]
-        ),
+        **_recall_by_name(total_by_count),
     }

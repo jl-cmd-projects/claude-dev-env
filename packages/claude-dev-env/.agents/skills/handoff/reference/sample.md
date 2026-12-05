@@ -24,7 +24,9 @@ flowchart TD
 
 ## The goal
 
-`report.py --export --week <n>` writes one CSV row per active record. The column order of `week-<n>.csv` holds.
+Discipline: batch data export, paginated reads.
+
+`report.py --export --week <n>` writes one CSV row per active record. Invariant: the column order of `week-<n>.csv` holds.
 
 ## Open route
 
@@ -32,11 +34,12 @@ Reach the goal any way that works. Use the world as your oyster. Rebuild, replac
 
 ## Where it stands
 
-`python report.py --export --week 42` writes 50 of 118 rows, measured on one run at commit `abc1234`.
+`python report.py --export --week 42` writes 50 of 118 rows, measured on one run at commit `abc1234`. It prints `Exported 50 rows, 0 errors` and exits 0. Failure mode of the measurement: a single sample, n=1.
 
 ## What I built and tried
 
 - Branch `fix/export-pagination`, base `main`, head `abc1234`, pushed, no pull request.
+- Failure mode: silent truncation at the first page boundary. The reader stops after one page of 50 rows.
 - `PAGE_SIZE` raised from 50 to 500: 118 of 118 rows for week 42, and `test_export_large_week` fails at 501 rows.
 
 ## Done when

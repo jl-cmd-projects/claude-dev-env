@@ -368,6 +368,9 @@ def test_summarize_counts_checks_apart_from_infrastructure_failures() -> None:
         "identifiers": 1,
         "numbers": 1,
         "no_fallback": 2,
+        "discipline": 1,
+        "invariants": 1,
+        "failure_modes": 1,
     }
     assert summary["short_top_passes"] == 1
     assert summary["all_checks_passes"] == 1
@@ -421,6 +424,7 @@ def test_shipped_skill_prompt_carries_the_structure_and_the_sample() -> None:
     skill_text = PROMPTING.skill_with_linked_files(RUN.SKILL_PATH)
     assert '<skill_file path="reference/structure.md">' in skill_text
     assert '<skill_file path="reference/sample.md">' in skill_text
+    assert '<skill_file path="reference/language.md">' in skill_text
     assert "<details><summary>Full detail</summary>" in skill_text
 
 

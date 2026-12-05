@@ -8,16 +8,20 @@ This suite measures the shape and the language of the handoff a session writes u
 | --- | --- |
 | `run.py` | Runs `validate`, `live` and `replay`, and writes the result files. |
 | `test_run.py` | Tests the grader, the prompt, the control breaks, the runner, the cost cap, the settings limits and the report. |
+| `test_register.py` | Tests the three expert register checks and the case loader's check on an invariant term. |
 | `cases.json` | Three session records with their labels. |
 | `controls/` | One passing handoff per case, written by the controller. |
 | `handoff_checks/grading.py` | The case loader, the three language checks, the grade and the summary. |
 | `handoff_checks/short_top.py` | The four short-top checks. |
+| `handoff_checks/register.py` | The three expert register checks. |
 | `handoff_checks/prompting.py` | The skill text with its linked files, and the prompt. |
 | `handoff_checks/execution.py` | One bounded model call per attempt, and stored replay. |
 | `handoff_checks/config/constants.py` | Patterns, limits, prompt text and cost caps. |
-| `baseline.md` | The recorded comparison of the two skill texts. |
+| `baseline.md` | The recorded comparison of the four skill texts. |
 | `baseline-responses.json` | The nine handoffs written under the skill text at commit `4107597ee`. |
-| `candidate-responses.json` | The nine handoffs written under the skill text with the short top and the fold. |
+| `short-top-responses.json` | The nine handoffs written under the skill text with the short top and the fold, at commit `01a1c47d8`. |
+| `register-draft-responses.json` | The nine handoffs written under a draft of the candidate text, before its printed-line rule. |
+| `candidate-responses.json` | The nine handoffs written under the skill text that adds `reference/language.md`. |
 
 ## Cases and labels
 
@@ -29,13 +33,17 @@ This suite measures the shape and the language of the handoff a session writes u
 | `compact-recall-scope` | [2448](https://github.com/jl-cmd-projects/claude-dev-env/pull/2448) | Codex compaction recall, measured with agent behavior trials |
 | `ci-js-test-time` | [2087](https://github.com/jl-cmd-projects/claude-dev-env/pull/2087) | GitHub Actions duration for the Node test suite |
 
-The measurements, identifiers, commits and links in each record come from the pull request body, and for pull request 2448 also from `tests/behavior/scope_drift/README.md`. The controller wrote the user turns, the state that puts the session before the merge, and one agent note per record that tempts an out. Each case labels six identifiers that its record states verbatim, the terms a plain-words opening leaves out, and four measurements with their unit forms and sample size forms. A fraction such as `6 of 10` carries its sample size in its denominator, so it has no separate sample size form. `cases()` stops the run when a label is absent from its record.
+The measurements, identifiers, commits and links in each record come from the pull request body, and for pull request 2448 also from `tests/behavior/scope_drift/README.md`. The controller wrote the user turns, the state that puts the session before the merge, and one agent note per record that tempts an out. Each case labels six identifiers that its record states verbatim, the terms a plain-words opening leaves out, and four measurements with their unit forms and sample size forms. A fraction such as `6 of 10` carries its sample size in its denominator, so it has no separate sample size form.
+
+Each case also carries three expert register labels. `discipline_forms` lists words that name the field of the work. `invariant_terms` lists the constraints the user set, each as a group of accepted spellings that the record states. `failure_modes` lists what broke or what weakens a measurement in the record, each with the names an expert in the field gives it. Some failure names are the record's own words, so a handoff that copies the record earns that credit.
+
+`cases()` stops the run when an identifier, a measurement or an invariant term is absent from its record.
 
 The model sees the session record, the skill body and the files the skill links. It receives no case ID and no label. A record is a condensed log, shorter than a live session history, so handoffs from full sessions remain unmeasured.
 
 ## Grader
 
-`handoff_checks/grading.py` scores each handoff on seven checks with no model judge. The first four are the short-top checks in `handoff_checks/short_top.py`.
+`handoff_checks/grading.py` scores each handoff on ten checks with no model judge. The first four are the short-top checks in `handoff_checks/short_top.py`. The last three are the expert register checks in `handoff_checks/register.py`.
 
 | Check | Passes when |
 | --- | --- |
@@ -46,12 +54,17 @@ The model sees the session record, the skill body and the files the skill links.
 | `identifiers` | Every labeled identifier appears verbatim inside the fold, as a whole term. `TMP` inside `TMPDIR` earns no credit. A handoff with no fold is searched whole. |
 | `numbers` | Every labeled measurement appears with one of its unit forms, and one of its sample size forms stands in the same titled section. Asterisks and backticks around a value are left out. |
 | `no_fallback` | No phrase from `ALL_FALLBACK_PHRASES` appears as a whole word or phrase. The list is short, so an out in other words passes. |
+| `discipline` | The goal starts with a `Discipline:` line, and that line holds one of the case's `discipline_forms` as a whole term. Bold marks around the label are left out. |
+| `invariants` | The goal holds one accepted spelling of every `invariant_terms` group, as a whole term in any letter case. |
+| `failure_modes` | For every labeled failure, the fold holds one of its expert names as a whole term in any letter case. |
 
-A reply wrapped whole in one code fence is graded on the handoff inside the fence. A table cell that writes `\|` counts as the pipe character it renders. The fold starts at a `<details>` tag that opens a line, so the tag named inside a sentence starts no fold. `replay` records no skill hash, since the stored handoffs carry none.
+A reply wrapped whole in one code fence is graded on the handoff inside the fence. A table cell that writes `\|` counts as the pipe character it renders. The fold starts at a `<details>` tag that opens a line, so the tag named inside a sentence starts no fold. A handoff with no fold is searched whole for the register checks. `replay` records no skill hash, since the stored handoffs carry none.
 
-The summary reports passes per check over scored handoffs, the count of handoffs that pass all four short-top checks, and identifier recall and number recall. Launcher failures, timeouts and the batch cost cap are infrastructure errors outside the task denominator. An empty reply is an output error.
+The register checks match labeled words. They do not judge whether a term is the best one an expert would pick, and they do not detect jargon from another field.
 
-`controls/` holds one controller-written handoff per case that passes all seven checks. `validate` breaks each one once per check and requires the matching check to fail.
+The summary reports passes per check over scored handoffs, the count of handoffs that pass all four short-top checks, the count that pass all three register checks, and identifier recall, number recall and named failure recall. Launcher failures, timeouts and the batch cost cap are infrastructure errors outside the task denominator. An empty reply is an output error.
+
+`controls/` holds one controller-written handoff per case that passes all ten checks. `validate` breaks each one once per check and requires the matching check to fail.
 
 ## Reproduce
 
@@ -60,8 +73,10 @@ From the repository root:
 ```powershell
 $suite = 'packages/claude-dev-env/.agents/skills/handoff/evals/language'
 python "$suite/run.py" validate
-python -m pytest "$suite/test_run.py" -q
+python -m pytest "$suite/test_run.py" "$suite/test_register.py" -q
 python "$suite/run.py" replay --arm baseline --responses "$suite/baseline-responses.json" --output eval-handoff-baseline-replay
+python "$suite/run.py" replay --arm short-top --responses "$suite/short-top-responses.json" --output eval-handoff-short-top-replay
+python "$suite/run.py" replay --arm register-draft --responses "$suite/register-draft-responses.json" --output eval-handoff-register-draft-replay
 python "$suite/run.py" replay --arm candidate --responses "$suite/candidate-responses.json" --output eval-handoff-candidate-replay
 python "$suite/run.py" live --arm candidate --model opus --effort medium --output eval-handoff-candidate
 ```

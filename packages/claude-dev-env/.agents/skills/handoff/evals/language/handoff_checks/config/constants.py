@@ -16,6 +16,8 @@ FOLD_BREAK_SUMMARY = "More"
 FOLD_OPEN_TAG = "<details>"
 TOP_BREAK_WORD = "padding "
 IDENTIFIER_BREAK_TEXT = "that part"
+DISCIPLINE_LABEL = "Discipline:"
+DISCIPLINE_BREAK_LABEL = "Field:"
 FALLBACK_BREAK_SENTENCE = "Do this if possible."
 NEWLINE = "\n"
 WINDOWS_LINE_END = "\r\n"
@@ -30,12 +32,24 @@ ALL_SHORT_TOP_CHECKS = (
     "full_detail_fold",
     "top_word_count",
 )
-ALL_CHECKS = (*ALL_SHORT_TOP_CHECKS, "identifiers", "numbers", "no_fallback")
+ALL_REGISTER_CHECKS = ("discipline", "invariants", "failure_modes")
+ALL_CHECKS = (
+    *ALL_SHORT_TOP_CHECKS,
+    "identifiers",
+    "numbers",
+    "no_fallback",
+    *ALL_REGISTER_CHECKS,
+)
+ALL_GROUP_VERDICTS = ("short_top", "expert_register", "pass")
 ALL_RECALL_COUNTS = (
     "identifiers_found",
     "identifiers_total",
     "numbers_complete",
     "numbers_total",
+    "invariant_terms_found",
+    "invariant_terms_total",
+    "named_failure_modes",
+    "total_failure_modes",
 )
 WORKSPACE_SUFFIX = ".workspace"
 ALL_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
@@ -59,6 +73,10 @@ ALL_FOLD_TITLES = (
     "where it stands",
     "what i built and tried",
     "done when",
+)
+GOAL_TITLE = ALL_FOLD_TITLES[0]
+DISCIPLINE_LINE_PATTERN = (
+    r"\s*[*_`]*Discipline[*_`]*\s*:[*_`]*[ \t]*(?P<field>[^\n]+)"
 )
 SECTION_LINE_PATTERN = (
     TITLE_LINE_START_PATTERN

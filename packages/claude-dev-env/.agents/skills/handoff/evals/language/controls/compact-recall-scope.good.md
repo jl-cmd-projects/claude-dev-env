@@ -21,7 +21,9 @@ flowchart TD
 
 ## The goal
 
-After a compaction, a Codex worker recovers the user's wording before it decides what to change. Claude sessions keep their existing compact payload.
+Discipline: agent context compaction, measured with behavior evaluation.
+
+After a compaction, a Codex worker recovers the user's wording before it decides what to change. Invariant: Claude sessions keep their existing compact payload.
 
 ## Open route
 
@@ -44,7 +46,7 @@ Delivery of the compact event by the host is not proven. In a native Codex sessi
 
 ## What I built and tried
 
-- `compaction_recall_prompt.py` keeps at most 1,500 characters of each trimmed message and stops at a 6,000-character aggregate budget.
+- `compaction_recall_prompt.py` keeps at most 1,500 characters of each trimmed message and stops at a 6,000-character aggregate budget. Failure mode: truncation of user turns, which causes scope drift in the worker.
 - A broad reminder paragraph scored 15 of 16 against 16 of 16 for the shipped text. It is not kept. https://github.com/jl-cmd-projects/claude-dev-env/pull/2445
 - https://github.com/jl-cmd-projects/claude-dev-env/pull/2448, base main, head fix/codex-recall-source at 8e8d8f013de7, open. The Codex installer selects a compact `SessionStart` hook that supplies a numbered user-turn reader, built on the `typed_user_messages` parser, only when the character budget shortens or omits content. `test_compaction_trim.py` covers the clipping signal.
 

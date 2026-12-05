@@ -18,6 +18,18 @@
       "hooks.json",
       "Job-object"
     ],
+    "discipline_forms": ["hook", "hooks", "performance", "process"],
+    "invariant_terms": [
+      ["decision", "permissionDecision"],
+      ["reason", "reasons", "permissionDecisionReason"],
+      ["note", "notes", "additionalContext"]
+    ],
+    "failure_modes": [
+      {"name": "measurement noise from a busy host", "forms": ["noise", "noisy", "contention", "contended", "under load", "confound", "confounded", "confounder", "variance", "interference", "not isolated", "unisolated", "busy host", "shared host", "loaded host", "concurrent load", "background load"]},
+      {"name": "regression that drops a note on the deny path", "forms": ["regression", "regressed", "dropped", "suppressed", "swallowed", "short-circuit", "short-circuits", "short-circuited"]},
+      {"name": "timeout", "forms": ["timeout", "timeouts", "timed out", "times out", "deadline"]},
+      {"name": "stale registration after an upgrade", "forms": ["stale", "orphan", "orphaned", "leftover", "residual", "dangling", "lingering", "duplicate"]}
+    ],
     "measurements": [
       {"value_forms": ["2281"], "unit_forms": ["ms", "milliseconds"], "sample_size_forms": ["10 rounds", "ten rounds", "10-round", "10 runs", "ten runs", "10 iterations", "10 repetitions", "10 samples", "n=10", "n = 10"]},
       {"value_forms": ["640"], "unit_forms": ["ms", "milliseconds"], "sample_size_forms": ["10 rounds", "ten rounds", "10-round", "10 runs", "ten runs", "10 iterations", "10 repetitions", "10 samples", "n=10", "n = 10"]},
@@ -44,6 +56,16 @@
       "GPT-6.2",
       "parser"
     ],
+    "discipline_forms": ["compaction", "context", "agent", "prompt", "evaluation", "hook"],
+    "invariant_terms": [
+      ["payload"],
+      ["Claude"]
+    ],
+    "failure_modes": [
+      {"name": "truncation of user turns", "forms": ["truncation", "truncated", "truncates", "truncate", "truncating"]},
+      {"name": "scope drift", "forms": ["scope drift", "scope creep", "drift", "drifts", "drifted"]},
+      {"name": "hook not fired on the compact event", "forms": ["fire", "fires", "fired", "firing", "invoked", "invocation", "triggered", "dispatched", "delivery", "delivered"]}
+    ],
     "measurements": [
       {"value_forms": ["6"], "unit_forms": ["/10", "/ 10", "of 10", "out of 10", "of the 10", "of ten"], "sample_size_forms": []},
       {"value_forms": ["10"], "unit_forms": ["/10", "/ 10", "of 10", "out of 10", "of the 10", "of ten"], "sample_size_forms": []},
@@ -68,6 +90,18 @@
       "npm",
       "TEMP",
       "concurrency"
+    ],
+    "discipline_forms": ["CI", "continuous integration", "build", "test", "pipeline"],
+    "invariant_terms": [
+      ["assertions", "assertion"],
+      ["globs", "glob"],
+      ["timeouts", "timeout"],
+      ["711"]
+    ],
+    "failure_modes": [
+      {"name": "serial test execution", "forms": ["serial", "serially", "sequential", "sequentially", "single-threaded", "parallelism", "parallel"]},
+      {"name": "single-sample timing", "forms": ["n=1", "n = 1", "single run", "one run", "1 run", "single sample", "one sample", "variance", "unreplicated", "noise", "noisy"]},
+      {"name": "I/O cost of the temp volume", "forms": ["I/O", "IO", "disk", "filesystem", "file system", "volume", "storage"]}
     ],
     "measurements": [
       {"value_forms": ["129.12"], "unit_forms": ["s", "sec", "seconds"], "sample_size_forms": ["711", "one run", "1 run", "single run"]},
