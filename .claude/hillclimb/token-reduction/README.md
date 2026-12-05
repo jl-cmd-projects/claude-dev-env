@@ -108,8 +108,12 @@ comes from the pristine fixture. The first trial of a harness stores the fixture
 hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
 fixture that takes only the session's production code. A check that runs
-`python -m unittest` passes only when it exits 0 and prints the unittest
-summary, a `Ran N tests in` line and a last line `OK`. A session that stops at
+`python -m unittest` runs through `grade_support/unittest_harness.py`. It
+passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
+line and a last line `OK`, and the harness's result file holds the random
+nonce the grader wrote to its stdin, at least one test run and success.
+Production code that prints a fake summary and exits early never writes that
+file. A session that stops at
 its turn cap is recorded as a fail. Each committed trial adds one line to
 `run_logs/<harness>/<arm>.jsonl`.
 

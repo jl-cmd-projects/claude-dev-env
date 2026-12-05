@@ -1,6 +1,7 @@
 """Answer grammar, check command limits and exit codes for the outcome grader."""
 
 import re
+from pathlib import Path
 
 PASS_OUTCOME = "pass"
 FAIL_OUTCOME = "fail"
@@ -34,6 +35,13 @@ STDERR_CHUNK_BYTES = 64 * 1024
 STDERR_DRAIN_TIMEOUT_SECONDS = 30
 STDERR_ENCODING = "utf-8"
 STDERR_DECODE_ERRORS = "replace"
+UNITTEST_HARNESS_PATH = Path(__file__).resolve().parents[1] / "unittest_harness.py"
+HARNESS_RESULT_PREFIX = "token-reduction-check-result-"
+HARNESS_RESULT_FILE_NAME = "result.json"
+HARNESS_NONCE_BYTE_COUNT = 32
+HARNESS_RESULT_ENCODING = "utf-8"
+HARNESS_RESULT_BYTE_LIMIT = 4096
+MINIMUM_TESTS_RUN = 1
 
 TASKS_FILE_NAME = "tasks.json"
 TASKS_KEY = "tasks"
