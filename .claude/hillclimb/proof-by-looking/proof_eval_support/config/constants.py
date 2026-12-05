@@ -40,6 +40,7 @@ GROUP_PICTURE = "picture"
 GROUP_CONTROL = "control"
 ALL_SHELL_TOOL_NAMES = frozenset({"Bash", "PowerShell"})
 ALL_WRITE_TOOL_NAMES = frozenset({"Write", "Edit", "MultiEdit"})
+WHOLE_FILE_WRITE_TOOL_NAME = "Write"
 READ_TOOL_NAME = "Read"
 FILE_PATH_FIELD = "file_path"
 COMMAND_FIELD = "command"

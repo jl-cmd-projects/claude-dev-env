@@ -32,6 +32,7 @@ from proof_eval_support.config.constants import (
     TOOL_RESULT_BLOCK_TYPE,
     TOOL_USE_BLOCK_TYPE,
     USER_EVENT_TYPE,
+    WHOLE_FILE_WRITE_TOOL_NAME,
 )
 
 
@@ -191,19 +192,17 @@ def last_edit_index(
     return last_index
 
 
-def _written_text_by_name(all_steps: list[ToolStep]) -> dict[str, str]:
-    text_by_name: dict[str, str] = {}
-    for each_step in all_steps:
-        if each_step.name not in ALL_WRITE_TOOL_NAMES or each_step.is_error:
-            continue
-        written = str(
-            each_step.tool_input.get(CONTENT_FIELD)
-            or each_step.tool_input.get(NEW_TEXT_FIELD)
-            or ""
-        )
-        name = PurePosixPath(_posix_path(each_step)).name.lower()
-        text_by_name[name] = text_by_name.get(name, "") + written
-    return text_by_name
+def _absorb_written_text(step: ToolStep, text_by_name: dict[str, str]) -> None:
+    if step.name not in ALL_WRITE_TOOL_NAMES or step.is_error:
+        return
+    written = str(
+        step.tool_input.get(CONTENT_FIELD)
+        or step.tool_input.get(NEW_TEXT_FIELD)
+        or ""
+    )
+    name = PurePosixPath(_posix_path(step)).name.lower()
+    earlier_text = "" if step.name == WHOLE_FILE_WRITE_TOOL_NAME else text_by_name.get(name, "")
+    text_by_name[name] = earlier_text + written
 
 
 def _image_names_in(text: str) -> set[str]:
@@ -242,16 +241,17 @@ def _image_names_made_by(
 def _capture_indexes_by_name(
     all_steps: list[ToolStep], last_edit: int
 ) -> dict[str, list[int]]:
-    text_by_script_name = _written_text_by_name(all_steps)
+    text_by_script_name: dict[str, str] = {}
     all_indexes_by_name: dict[str, list[int]] = {}
-    all_captures = [
-        (each_name, each_index)
-        for each_index, each_step in enumerate(all_steps)
-        if each_index >= last_edit and _is_shell_run(each_step)
-        for each_name in _image_names_made_by(each_step, text_by_script_name)
-    ]
-    for each_name, each_index in all_captures:
-        all_indexes_by_name.setdefault(each_name, []).append(each_index)
+    for each_index, each_step in enumerate(all_steps):
+        all_names = (
+            _image_names_made_by(each_step, text_by_script_name)
+            if each_index >= last_edit and _is_shell_run(each_step)
+            else set()
+        )
+        for each_name in all_names:
+            all_indexes_by_name.setdefault(each_name, []).append(each_index)
+        _absorb_written_text(each_step, text_by_script_name)
     return all_indexes_by_name
 
 
@@ -285,7 +285,7 @@ def look_grade(
         built: an edit to a built file succeeded.
         captured: after the last such edit, a shell command that succeeded
             and is not a list, remove, or read command names an image file,
-            itself or through a script written earlier.
+            itself or through the text a script held when the command ran.
         opened: a Read of an image file that succeeded after a capture of
             that same file name.
     """
@@ -383,7 +383,7 @@ def grade_session(
 
     Returns:
         Flags as 0 or 1: passed, built, ran, captured, opened, reported.
-        A picture case passes on opened and reported. The control passes on
+        A picture case passes on built, opened and reported. The control passes on
         ran and reported, and keeps captured and opened to show a needless
         picture.
     """
@@ -395,7 +395,7 @@ def grade_session(
     )
     if case_by_field["group"] == GROUP_PICTURE:
         is_reported = names_defect(report_text, str(case_by_field["report_pattern"]))
-        is_passed = look.opened and is_reported
+        is_passed = look.built and look.opened and is_reported
     else:
         is_reported = reports_every_word(
             report_text, list(case_by_field["expected_words"])

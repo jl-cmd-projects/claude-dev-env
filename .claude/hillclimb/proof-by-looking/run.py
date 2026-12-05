@@ -13,8 +13,9 @@ the way the home ``CLAUDE.md`` imports the global file. Each case runs
 Rows land in ``<variant>/results.jsonl`` as each run finishes, tagged with a
 run digest over the workspace files, the cases, the session settings and the
 harness source. A rerun skips every (case, rep) already there under the same
-digest. The runner stops starting sessions once the rows of every variant show
-SPEND_CAP_USD spent.
+digest. The runner starts a session only while the rows of every variant, plus
+RUN_BUDGET_USD for each session still running, leave room for one more
+RUN_BUDGET_USD under SPEND_CAP_USD.
 """
 
 import argparse
@@ -58,7 +59,6 @@ from proof_eval_support.config.constants import (
     GROUP_PICTURE,
     HOME_PATH_PATTERN,
     HOME_PLACEHOLDER,
-    REGRADED_FROM_FIELD,
     SPEND_CAP_USD,
     STATE_FILE,
     SUMMARY_SEPARATOR,
@@ -66,6 +66,7 @@ from proof_eval_support.config.constants import (
 from proof_eval_support.grading import ToolStep, grade_session, tool_steps
 from proof_eval_support.records import step_records
 from proof_eval_support.launch import run_session
+from proof_eval_support.spend import SpendLedger, total_spend_usd
 from proof_eval_support.workspace import (
     agents_bytes,
     prepare_workspace,
@@ -87,7 +88,6 @@ from session_eval_support.rows import (
     append_row,
     failure_row,
     open_errors,
-    read_rows,
     rows_for_install,
     select_cases,
     select_variant,
@@ -135,22 +135,6 @@ def _scrub_environment() -> None:
 
 def _cost_usd(final_by_field: dict[str, object]) -> float:
     return float(final_by_field.get("total_cost_usd") or 0)
-
-
-def total_spend_usd() -> float:
-    """Return the dollars every stored row of every variant reports as spent.
-
-    Returns:
-        The sum of ``meta.cost_usd`` over each results and errors file under the flow.
-    """
-    return sum(
-        float(each_row.get("meta", {}).get("cost_usd") or 0)
-        + float((each_row.get("detail") or {}).get("cost_usd") or 0)
-        for each_file_name in (RESULTS_FILE_NAME, ERRORS_FILE_NAME)
-        for each_path in FLOW_ROOT.glob(f"*/{each_file_name}")
-        for each_row in read_rows(each_path)
-        if REGRADED_FROM_FIELD not in each_row.get("meta", {})
-    )
 
 
 @dataclass(frozen=True)
@@ -225,8 +209,10 @@ def _record_failure(
     )
 
 
-def _run_one(case_by_field: dict[str, object], rep: int, plan: RunPlan) -> None:
-    if total_spend_usd() >= SPEND_CAP_USD:
+def _run_one(
+    case_by_field: dict[str, object], rep: int, plan: RunPlan, ledger: SpendLedger
+) -> None:
+    if not ledger.hold():
         _record_failure(
             case_by_field,
             rep,
@@ -235,6 +221,13 @@ def _run_one(case_by_field: dict[str, object], rep: int, plan: RunPlan) -> None:
             {"detail": SPEND_CAP_USD, "cost_usd": 0},
         )
         return
+    try:
+        _run_held(case_by_field, rep, plan)
+    finally:
+        ledger.release()
+
+
+def _run_held(case_by_field: dict[str, object], rep: int, plan: RunPlan) -> None:
     workspace = prepare_workspace(
         workspace_files(str(case_by_field["id"]), plan.bytes_by_agents)
     )
@@ -305,10 +298,11 @@ def _wait_for(all_futures: list[Future[None]]) -> None:
 def _run_pending(
     all_pending: list[tuple[dict[str, object], int]], plan: RunPlan, parallel: int
 ) -> None:
+    ledger = SpendLedger()
     with ThreadPoolExecutor(max_workers=parallel) as executor:
         _wait_for(
             [
-                executor.submit(_run_one, each_case, each_rep, plan)
+                executor.submit(_run_one, each_case, each_rep, plan, ledger)
                 for each_case, each_rep in all_pending
             ]
         )

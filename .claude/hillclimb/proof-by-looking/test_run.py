@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from proof_eval_support import launch
+from proof_eval_support import launch, spend
 from proof_eval_support.config.constants import ALL_ALLOWED_TOOLS, RUN_BUDGET_USD
 from session_eval_support.rows import read_rows
 from session_eval_support.session import SessionRun, SessionSettings
@@ -107,10 +107,10 @@ def test_run_one_writes_a_row_and_removes_the_workspace(
         return SessionRun(FINISHED_EVENTS, 1.0, 0, {})
 
     monkeypatch.setattr(proof_run, "run_session", finish)
-    monkeypatch.setattr(proof_run, "total_spend_usd", lambda: 0.0)
+    monkeypatch.setattr(spend, "total_spend_usd", lambda: 0.0)
     (tmp_path / "traces").mkdir()
 
-    proof_run._run_one(CASE, 0, plan_in(tmp_path))
+    proof_run._run_one(CASE, 0, plan_in(tmp_path), proof_run.SpendLedger())
 
     assert [
         each_row["meta"]["run_digest"]
@@ -127,45 +127,13 @@ def test_run_one_starts_no_session_once_the_spend_cap_is_reached(
         raise AssertionError("a session started past the cap")
 
     monkeypatch.setattr(proof_run, "run_session", refuse)
-    monkeypatch.setattr(proof_run, "total_spend_usd", lambda: proof_run.SPEND_CAP_USD)
+    monkeypatch.setattr(spend, "total_spend_usd", lambda: proof_run.SPEND_CAP_USD)
 
-    proof_run._run_one(CASE, 0, plan_in(tmp_path))
+    proof_run._run_one(CASE, 0, plan_in(tmp_path), proof_run.SpendLedger())
 
     assert [
         each_row["failure_class"] for each_row in read_rows(tmp_path / "errors.jsonl")
     ] == ["spend-cap"]
-
-
-def test_total_spend_usd_adds_scored_rows_and_error_rows(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    (tmp_path / "baseline").mkdir()
-    (tmp_path / "baseline" / "results.jsonl").write_text(
-        '{"meta": {"cost_usd": 0.25}}\n', encoding="utf-8"
-    )
-    (tmp_path / "baseline" / "errors.jsonl").write_text(
-        '{"detail": {"detail": "x", "cost_usd": 0.5}, "meta": {}}\n', encoding="utf-8"
-    )
-    monkeypatch.setattr(proof_run, "FLOW_ROOT", tmp_path)
-
-    assert proof_run.total_spend_usd() == 0.75
-
-
-def test_total_spend_usd_leaves_out_a_regraded_copy_of_a_paid_row(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    (tmp_path / "baseline").mkdir()
-    (tmp_path / "baseline" / "results.jsonl").write_text(
-        '{"meta": {"cost_usd": 0.25, "regraded_from": "superseded-baseline-3"}}\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "superseded-baseline-3").mkdir()
-    (tmp_path / "superseded-baseline-3" / "results.jsonl").write_text(
-        '{"meta": {"cost_usd": 0.25}}\n', encoding="utf-8"
-    )
-    monkeypatch.setattr(proof_run, "FLOW_ROOT", tmp_path)
-
-    assert proof_run.total_spend_usd() == 0.25
 
 
 def test_summary_counts_passes_per_case_and_picture_total() -> None:

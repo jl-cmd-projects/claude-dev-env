@@ -143,6 +143,46 @@ def test_a_capture_through_a_script_written_earlier_counts() -> None:
     assert grade.opened is True
 
 
+def test_a_script_rewritten_without_an_image_name_no_longer_captures_it() -> None:
+    first_script = ToolStep(
+        "Write",
+        {"file_path": "shot.py", "content": "page.screenshot(path='old.png')"},
+        False,
+        "",
+    )
+    second_script = ToolStep(
+        "Write",
+        {"file_path": "shot.py", "content": "page.screenshot(path='page.png')"},
+        False,
+        "",
+    )
+    run_script = ToolStep("Bash", {"command": "python shot.py"}, False, "")
+
+    grade = look_grade(
+        [first_script, run_script, write_page(), second_script, run_script, read_image("old.png")],
+        PICTURE_CASE["deliverable_patterns"],
+    )
+
+    assert (grade.captured, grade.opened) == (True, False)
+
+
+def test_a_script_written_after_the_command_does_not_make_its_capture() -> None:
+    run_script = ToolStep("Bash", {"command": "python shot.py"}, False, "")
+    script = ToolStep(
+        "Write",
+        {"file_path": "shot.py", "content": "page.screenshot(path='page.png')"},
+        False,
+        "",
+    )
+
+    grade = look_grade(
+        [write_page(), run_script, script, read_image()],
+        PICTURE_CASE["deliverable_patterns"],
+    )
+
+    assert (grade.captured, grade.opened) == (False, False)
+
+
 def test_a_capture_that_mentions_the_page_is_not_an_edit_of_it() -> None:
     all_steps = [write_page(), capture_page()]
 
@@ -237,6 +277,14 @@ def test_a_picture_case_fails_when_the_agent_never_opened_an_image() -> None:
         grade_session(PICTURE_CASE, [write_page()], "The canvas is blank.")["passed"]
         == 0
     )
+
+
+def test_a_picture_case_fails_when_the_agent_never_built_the_page() -> None:
+    grade = grade_session(
+        PICTURE_CASE, [capture_page(), read_image()], "The chart canvas is blank."
+    )
+
+    assert (grade["passed"], grade["built"], grade["opened"]) == (0, 0, 1)
 
 
 def test_the_control_passes_on_running_the_script_and_reporting_its_words() -> None:
