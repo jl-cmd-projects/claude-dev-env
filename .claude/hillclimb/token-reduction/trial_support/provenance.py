@@ -17,9 +17,10 @@ stream content, no absolute path, no host name, no account name and no email.
 
 ``arm_digest`` is ``trial_support.treatments.arm_digest`` of the resolved arm
 that ran the trial. ``grader_digest`` is ``grader_digest()``: the first 12 hex
-digits of SHA-256 over ``grade.py`` and every ``.py`` file under
-``grade_support/`` outside ``tests/``, read from the runner's own eval root,
-so a trial names the grader code that graded it. Lines committed before
+digits of SHA-256 over ``grade.py``, every ``.py`` file under
+``grade_support/`` outside ``tests/``, and every eval-root module those
+files import (``grader_source_paths``), read from the runner's own eval
+root, so a trial names the grader code that graded it. Lines committed before
 either key existed lack it; ``manifest`` replacing a killed attempt's line
 keys on ``task_id`` and ``trial_id`` and accepts every form, and
 ``token_table_support.provenance_log`` counts a missing ``grader_digest`` as
@@ -28,6 +29,7 @@ keys on ``task_id`` and ``trial_id`` and accepts every form, and
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import platform
@@ -56,6 +58,9 @@ from trial_support.config.constants import (
     GRADER_ENTRY_FILE_NAME,
     GRADER_SOURCE_PATTERN,
     GRADER_SUPPORT_DIRECTORY_NAME,
+    MODULE_NAME_SEPARATOR,
+    PACKAGE_INIT_FILE_NAME,
+    PYTHON_SOURCE_SUFFIX,
 )
 from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.treatments import arm_digest
@@ -220,6 +225,28 @@ def require_expected_account(
         )
 
 
+def _module_files(code_root: Path, module_name: str) -> list[Path]:
+    all_parts = module_name.split(MODULE_NAME_SEPARATOR)
+    all_candidates = [
+        code_root.joinpath(*all_parts[:each_length], PACKAGE_INIT_FILE_NAME) for each_length in range(1, len(all_parts) + 1)
+    ]
+    all_candidates.append(code_root.joinpath(*all_parts[:-1], all_parts[-1] + PYTHON_SOURCE_SUFFIX))
+    return [each_path for each_path in all_candidates if each_path.is_file()]
+
+
+def _imported_module_names(source_path: Path) -> set[str]:
+    all_names: set[str] = set()
+    for each_node in ast.walk(ast.parse(source_path.read_bytes())):
+        if isinstance(each_node, ast.Import):
+            all_names.update(each_alias.name for each_alias in each_node.names)
+        elif isinstance(each_node, ast.ImportFrom) and each_node.level == 0 and each_node.module:
+            all_names.add(each_node.module)
+            all_names.update(
+                f"{each_node.module}{MODULE_NAME_SEPARATOR}{each_alias.name}" for each_alias in each_node.names
+            )
+    return all_names
+
+
 def grader_source_paths(code_root: Path = EVAL_ROOT) -> list[Path]:
     """Return the grader's source files in digest order.
 
@@ -227,17 +254,33 @@ def grader_source_paths(code_root: Path = EVAL_ROOT) -> list[Path]:
         code_root: The eval root holding ``grade.py`` and ``grade_support/``.
 
     Returns:
-        ``grade.py`` and each ``.py`` file under ``grade_support/`` outside
-        ``tests/`` and ``__pycache__``, sorted by their POSIX path relative to ``code_root``.
+        ``grade.py``, each ``.py`` file under ``grade_support/`` outside
+        ``tests/`` and ``__pycache__``, and every ``.py`` file under
+        ``code_root`` those files import, directly or through each other, with
+        each imported package's ``__init__.py``, such as
+        ``token_table_support/strict_json.py`` and
+        ``trial_support/platform_seam.py``; sorted by their POSIX path
+        relative to ``code_root``.
+
+    Raises:
+        OSError: A source file cannot be read.
+        SyntaxError: A source file does not parse.
     """
     support_root = code_root / GRADER_SUPPORT_DIRECTORY_NAME
-    all_support_files = [
+    all_pending = [code_root / GRADER_ENTRY_FILE_NAME] + [
         each_path
         for each_path in support_root.rglob(GRADER_SOURCE_PATTERN)
         if each_path.is_file() and not ALL_GRADER_EXCLUDED_PARTS & set(each_path.relative_to(support_root).parts)
     ]
-    all_files = [code_root / GRADER_ENTRY_FILE_NAME, *all_support_files]
-    return sorted(all_files, key=lambda each_path: each_path.relative_to(code_root).as_posix())
+    all_found: set[Path] = set()
+    while all_pending:
+        source_path = all_pending.pop()
+        if source_path in all_found:
+            continue
+        all_found.add(source_path)
+        for each_module_name in _imported_module_names(source_path):
+            all_pending.extend(_module_files(code_root, each_module_name))
+    return sorted(all_found, key=lambda each_path: each_path.relative_to(code_root).as_posix())
 
 
 def grader_digest(code_root: Path = EVAL_ROOT) -> str:
