@@ -53,9 +53,12 @@ least one window with a percent to have room.
 
 A wait whose reason starts "no account meter could be read" is a failed read,
 and the account may have usage left. The decision's `meter_unread` list names
-those accounts. An HTTP 429 from the usage endpoint holds that account's probe
-for the reply's `Retry-After`, at least 5 and at most 20 minutes, and 5 minutes
-when the reply has none.
+those accounts, and its `wait_cause` is `meter_unread`. A wait on spent usage,
+with every meter read, has `wait_cause` `no_room`. An HTTP 429 from the usage
+endpoint holds that account's probe for the reply's `Retry-After`, at least 5
+and at most 20 minutes, and 5 minutes when the reply has none. While the probe
+is held, the broker keeps choosing on the account's last good reading until
+one of that reading's windows resets.
 The [second-account-workers skill](../.agents/skills/second-account-workers/SKILL.md)
 says what a session does next.
 

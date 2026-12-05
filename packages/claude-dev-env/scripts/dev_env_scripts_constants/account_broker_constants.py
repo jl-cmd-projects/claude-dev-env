@@ -70,10 +70,16 @@ PUBLISHED_USAGE_DIRECTORY_ENV_VAR = "CLAUDE_USAGE_READINGS_DIR"
 PUBLISHED_USAGE_FILE_PATTERN = "meters-*.json"
 PUBLISHED_USAGE_MAX_AGE_SECONDS = 1800.0
 PUBLISHED_USAGE_CLOCK_SKEW_SECONDS = 300.0
+CONFIGURATION_ERROR_EXIT_CODE = 2
 WAIT_EXIT_CODE = 3
+NO_USABLE_ACCOUNT_EXIT_CODE = 4
+COMMAND_FAILED_EXIT_CODE = 5
 COMMAND_MISSING_EXIT_CODE = 127
 TIMEOUT_EXIT_CODE = 124
-NO_USABLE_ACCOUNT_EXIT_CODE = 4
+ADVISOR_BLOCKED_STATUS = "advisor_blocked"
+WAIT_CAUSE_METER_UNREAD = "meter_unread"
+WAIT_CAUSE_NO_ROOM = "no_room"
+WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
 CLOUD_SESSION_UNREAD_REASON = "cloud session: the usage meter is not read"
 CLOUD_SESSION_RUN_REASON = "cloud session: the job runs on the session's own account, and no usage meter is read"
 NO_USABLE_ACCOUNT_STATUS = "no_usable_account"
@@ -277,6 +283,7 @@ class Decision:
     resets_at: datetime | None
     reason: str
     tier: str | None
+    wait_cause: str | None = None
 
 
 @dataclass(frozen=True)
@@ -458,4 +465,5 @@ def _wait_decision(
     ]
     is_every_account_unreadable = len(all_unreadable_names) == len(all_readings)
     reason = _wait_reason(all_room_texts, all_unreadable_names, is_every_account_unreadable, soonest)
-    return Decision("wait", None, soonest.at, reason, "wait")
+    wait_cause = WAIT_CAUSE_METER_UNREAD if all_unreadable_names else WAIT_CAUSE_NO_ROOM
+    return Decision("wait", None, soonest.at, reason, "wait", wait_cause)

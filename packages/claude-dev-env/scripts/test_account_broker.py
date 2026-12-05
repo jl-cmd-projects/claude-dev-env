@@ -23,7 +23,11 @@ from account_broker import (
     run_job,
 )
 from dev_env_scripts_constants import codex_account_constants
-from dev_env_scripts_constants.account_broker_constants import WAIT_EXIT_CODE
+from dev_env_scripts_constants.account_broker_constants import (
+    COMMAND_FAILED_EXIT_CODE,
+    NO_USABLE_ACCOUNT_EXIT_CODE,
+    WAIT_EXIT_CODE,
+)
 from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIGNATURES
 from dev_env_scripts_constants.claude_chain_usage_constants import NO_ACCESS_TOKEN_ERROR_TEMPLATE
 
@@ -2671,8 +2675,8 @@ def test_should_serialize_a_run_and_a_wait_decision() -> None:
     run_payload = account_broker.decision_payload(account_broker.Decision("run", account, None, "first has 80% left", "normal"), (Reading(account, _meters(80, 80)),))
     wait_payload = account_broker.decision_payload(account_broker.Decision("wait", None, reset, "no account has room", "wait"), (Reading(account, None),))
 
-    assert run_payload == {"action": "run", "account": "first", "profile": None, "home": str(Path("/profiles/first")), "reason": "first has 80% left", "tier": "normal", "resets_at": None, "meter_unread": []}
-    assert wait_payload == {"action": "wait", "account": None, "profile": None, "home": None, "reason": "no account has room", "tier": "wait", "resets_at": reset.isoformat(), "meter_unread": ["first"]}
+    assert run_payload == {"action": "run", "account": "first", "profile": None, "home": str(Path("/profiles/first")), "reason": "first has 80% left", "tier": "normal", "resets_at": None, "wait_cause": None, "meter_unread": []}
+    assert wait_payload == {"action": "wait", "account": None, "profile": None, "home": None, "reason": "no account has room", "tier": "wait", "resets_at": reset.isoformat(), "wait_cause": None, "meter_unread": ["first"]}
 
 
 def test_should_print_the_whole_rate_limit_result_for_one_home(
@@ -2801,6 +2805,7 @@ def test_decision_payload_should_name_the_chosen_account_and_its_home() -> None:
         "reason": "most room",
         "tier": "normal",
         "resets_at": None,
+        "wait_cause": None,
         "meter_unread": [],
     }
 
@@ -3148,3 +3153,94 @@ def test_should_mark_an_account_spent_when_the_cli_reports_a_usage_limit_outside
 
     assert attempted == ["first", "second"]
     assert outcome.account_name == "second"
+
+
+def _run_claude_cli(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    accounts: tuple[Account, ...],
+    read_meters: Callable[[Account], Meters | None],
+    completions_by_name: dict[str, tuple[int, str, str]],
+    *all_extra_arguments: str,
+) -> tuple[int, dict[str, object]]:
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        returncode, stdout, stderr = completions_by_name[Path(options["env"]["CLAUDE_CONFIG_DIR"]).name]
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CLAUDE, _claude_adapter(accounts, read_meters))
+    monkeypatch.setattr(account_broker.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"prompt"), encoding="utf-8"))
+    report_path = tmp_path / "report.json"
+    with account_broker.override_subprocess_runner(runner):
+        exit_code = account_broker.main(
+            ("run", "--product", "claude", "--report", str(report_path), *all_extra_arguments, "--", "job")
+        )
+    return exit_code, json.loads(report_path.read_text(encoding="utf-8"))
+
+
+def test_should_exit_with_the_command_failed_code_when_a_claude_job_fails_after_it_ran(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    accounts = (_account("first", Product.CLAUDE),)
+
+    exit_code, report = _run_claude_cli(
+        monkeypatch, tmp_path, accounts, lambda _account: _meters(90, 90), {"first": (1, "", "boom")}
+    )
+
+    assert exit_code == COMMAND_FAILED_EXIT_CODE
+    attempt = next(each_event for each_event in report["events"] if each_event["type"] == "attempt")
+    assert attempt["status"] == "advisor_blocked"
+    assert attempt["exit_code"] == 1
+
+
+def test_should_exit_with_the_no_usable_account_code_when_every_sign_in_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+
+    exit_code, _ = _run_claude_cli(
+        monkeypatch, tmp_path, accounts, lambda _account: _meters(90, 90),
+        {"first": (1, "", "Stored token expired"), "second": (1, "", "Stored token expired")},
+    )
+
+    assert exit_code == NO_USABLE_ACCOUNT_EXIT_CODE
+    assert NO_USABLE_ACCOUNT_EXIT_CODE != COMMAND_FAILED_EXIT_CODE
+
+
+def test_should_name_an_unread_meter_as_the_cause_of_a_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(account_broker_support.time, "sleep", lambda _: None)
+    accounts = (_account("unread", Product.CLAUDE), _account("spent", Product.CLAUDE))
+
+    def read_meters(account: Account) -> Meters:
+        if account.name == "unread":
+            raise account_broker_support.WeeklyUtilizationProbeError("usage endpoint timed out")
+        return _meters(0, 0)
+
+    exit_code, report = _run_claude_cli(monkeypatch, tmp_path, accounts, read_meters, {})
+
+    assert exit_code == WAIT_EXIT_CODE
+    assert report["final_decision"]["wait_cause"] == "meter_unread"
+    assert report["final_decision"]["meter_unread"] == ["unread"]
+
+
+def test_should_name_spent_quota_as_the_cause_of_a_wait_when_every_meter_was_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+
+    exit_code, report = _run_claude_cli(monkeypatch, tmp_path, accounts, lambda _account: _meters(0, 0), {})
+
+    assert exit_code == WAIT_EXIT_CODE
+    assert report["final_decision"]["wait_cause"] == "no_room"
+    assert report["final_decision"]["meter_unread"] == []
+
+
+def test_should_name_an_outside_roster_spent_mark_as_the_cause_of_a_wait() -> None:
+    reset = NOW + timedelta(hours=2)
+    decision = account_broker.choose_from_readings(Product.CLAUDE, (Reading(_account("first", Product.CLAUDE), _meters(80, 80)),), now=NOW)
+
+    held = account_broker._with_outside_spent_marks(decision, {"gone": reset})
+
+    assert held.action == "wait"
+    assert held.wait_cause == "outside_roster_spent"
