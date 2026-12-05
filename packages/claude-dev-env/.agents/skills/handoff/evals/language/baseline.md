@@ -58,8 +58,8 @@ Counts are handoffs out of 3 per case and arm.
 
 ```powershell
 $suite = 'packages/claude-dev-env/.agents/skills/handoff/evals/language'
-python "$suite/run.py" replay --arm baseline --responses "$suite/baseline-responses.json" --output handoff-eval-baseline-replay
-python "$suite/run.py" replay --arm candidate --responses "$suite/candidate-responses.json" --output handoff-eval-candidate-replay
+python "$suite/run.py" replay --arm baseline --responses "$suite/baseline-responses.json" --output eval-handoff-baseline-replay
+python "$suite/run.py" replay --arm candidate --responses "$suite/candidate-responses.json" --output eval-handoff-candidate-replay
 ```
 
 ## Limits

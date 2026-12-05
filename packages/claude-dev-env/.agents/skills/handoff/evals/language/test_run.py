@@ -772,6 +772,25 @@ def test_a_missing_git_leaves_the_revision_empty(
     assert RUN._source_revision() == ""
 
 
+def test_replay_reads_no_skill_file_and_live_reads_it(tmp_path: Path) -> None:
+    skill_path = tmp_path / "SKILL.md"
+    skill_path.write_text("# Handoff\n\nWrite it.\n", encoding="utf-8")
+    missing_path = tmp_path / "gone.md"
+    replay_settings = run_settings(tmp_path, mode="replay", skill=missing_path)
+    assert RUN._skill_text(replay_settings) == ""
+    live_settings = run_settings(tmp_path, skill=skill_path)
+    assert RUN._skill_text(live_settings) == "# Handoff\n\nWrite it.\n"
+    with pytest.raises(FileNotFoundError):
+        RUN._skill_text(run_settings(tmp_path, skill=missing_path))
+
+
+def test_default_output_folder_carries_the_ignored_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(RUN.sys, "argv", ["run.py", "validate"])
+    assert RUN._parse_arguments().output.name.startswith("eval")
+
+
 def test_a_title_alone_on_its_line_starts_a_section() -> None:
     _, all_sections = SHORT_TOP.sections("Goal\n\np95 under 50 ms.\n\nGoal: none.\n")
     assert all_sections == [("goal", "p95 under 50 ms.\n\nGoal: none.")]

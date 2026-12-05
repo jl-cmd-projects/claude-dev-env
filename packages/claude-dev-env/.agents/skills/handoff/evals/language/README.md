@@ -7,7 +7,7 @@ This suite measures the shape and the language of the handoff a session writes u
 | File | What it does |
 | --- | --- |
 | `run.py` | Runs `validate`, `live` and `replay`, and writes the result files. |
-| `test_run.py` | Tests the grader, the prompt and the control breaks. |
+| `test_run.py` | Tests the grader, the prompt, the control breaks, the runner, the cost cap, the settings limits and the report. |
 | `cases.json` | Three session records with their labels. |
 | `controls/` | One passing handoff per case, written by the controller. |
 | `handoff_checks/grading.py` | The case loader, the three language checks, the grade and the summary. |
@@ -61,14 +61,14 @@ From the repository root:
 $suite = 'packages/claude-dev-env/.agents/skills/handoff/evals/language'
 python "$suite/run.py" validate
 python -m pytest "$suite/test_run.py" -q
-python "$suite/run.py" replay --arm baseline --responses "$suite/baseline-responses.json" --output handoff-eval-baseline-replay
-python "$suite/run.py" replay --arm candidate --responses "$suite/candidate-responses.json" --output handoff-eval-candidate-replay
-python "$suite/run.py" live --arm candidate --model opus --effort medium --output handoff-eval-candidate
+python "$suite/run.py" replay --arm baseline --responses "$suite/baseline-responses.json" --output eval-handoff-baseline-replay
+python "$suite/run.py" replay --arm candidate --responses "$suite/candidate-responses.json" --output eval-handoff-candidate-replay
+python "$suite/run.py" live --arm candidate --model opus --effort medium --output eval-handoff-candidate
 ```
 
 `validate` and `replay` make no model calls. `replay` scores the stored handoffs from the recorded runs. `live` runs each case three times through `account_broker.py run --product claude`, with `claude -p --tools "" --setting-sources project --disable-slash-commands`, each call in its own empty working directory. `--skill <path>` points `live` at another copy of the skill text, such as the text of an older commit written to a file with `git show <commit>:packages/claude-dev-env/.agents/skills/handoff/SKILL.md`. Files the skill links are read from beside that copy.
 
-Each call carries `--max-budget-usd` from `--call-cost-usd`, default 0.50. The batch stops before a call that could pass `--max-cost-usd`, default 2.50, and on the first infrastructure failure. A call that reports no cost counts at its per-call cap. A missing account broker stops the run. It has no retries. Every output directory is new. It holds the prompts, the raw result JSON, stderr, the broker report, `results.jsonl`, `responses.json` and `summary.json` with the dataset and skill hashes.
+Each call carries `--max-budget-usd` from `--call-cost-usd`, default 0.50. The batch stops before a call that could pass `--max-cost-usd`, default 2.50, and on the first infrastructure failure. A call that reports no cost counts at its per-call cap. A missing account broker stops the run. It has no retries. Every output directory is new. The default is `eval-handoff-results`, and a folder name that starts with `eval` in the repository root stays out of git through the root `eval*` ignore rule. `replay` reads no skill file. The directory holds the prompts, the raw result JSON, stderr, the broker report, `results.jsonl`, `responses.json` and `summary.json` with the dataset and skill hashes.
 
 ## Recorded runs
 

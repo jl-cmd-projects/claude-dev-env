@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 def _parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=ALL_MODES)
-    parser.add_argument("--output", type=Path, default=Path("handoff-eval-results"))
+    parser.add_argument("--output", type=Path, default=Path("eval-handoff-results"))
     parser.add_argument("--responses", type=Path)
     parser.add_argument("--skill", type=Path, default=SKILL_PATH)
     parser.add_argument("--arm", default="candidate")
@@ -164,6 +164,10 @@ def _validate_settings(settings: argparse.Namespace) -> None:
         raise EvaluationRunFatal("output must be a new directory")
     if settings.mode == "replay" and not settings.responses:
         raise EvaluationRunFatal("replay requires --responses")
+
+
+def _skill_text(settings: argparse.Namespace) -> str:
+    return skill_with_linked_files(settings.skill) if settings.mode == "live" else ""
 
 
 def _spent_usd(all_attempts: list[dict]) -> float:
@@ -338,7 +342,7 @@ def main() -> int:
         )
         return 0
     _validate_settings(settings)
-    skill_text = skill_with_linked_files(settings.skill)
+    skill_text = _skill_text(settings)
     settings.output.mkdir(parents=True)
     all_attempts = _run_attempts(all_cases, settings, skill_text)
     _write_report(all_attempts, settings, skill_text)
