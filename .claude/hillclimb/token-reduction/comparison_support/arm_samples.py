@@ -11,6 +11,11 @@ manifest row behind each refusal::
     a task in one arm only                       refused, names that task's first row
     a trial with outcome null                    refused, names that row
     output_tokens_final differs between arms     loaded; the rule says insufficient-data
+    account_digest not one shared value          loaded; the rule says insufficient-data
+    two arm_digest values inside one arm         loaded; the rule says insufficient-data
+
+Account and arm digests come from each arm's ``run_logs/<harness>/<arm>.jsonl``
+through ``token_table_support.provenance_log``.
 """
 
 from __future__ import annotations
@@ -22,7 +27,15 @@ from pathlib import Path
 from comparison_support.config.constants import ALL_SHARED_SETTING_FIELDS
 from token_table_support.aggregate import ArmRow, build_rows, trial_totals
 from token_table_support.config.constants import MANIFEST_FILE_NAME, PASS_OUTCOME
-from token_table_support.records import TableBuildRunFatal, TrialRow, load_records, load_trials
+from token_table_support.provenance_log import arm_provenance
+from token_table_support.records import (
+    TableBuildRunFatal,
+    TrialRow,
+    load_records,
+    load_trials,
+    trial_order_key,
+)
+from token_table_support.records_digest import arm_pair_records_digest
 
 
 class ComparisonRunFatal(TableBuildRunFatal):
@@ -37,6 +50,8 @@ class ArmSamples:
     has_final_usage: bool
     inputs_by_task: dict[str, tuple[int, ...]]
     passes_by_task: dict[str, int]
+    account_counts: tuple[tuple[str, int], ...] = ()
+    all_arm_digests: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -44,12 +59,13 @@ class ArmPair:
     harness: str
     baseline: ArmSamples
     treatment: ArmSamples
+    records_digest: str = ""
 
 
 def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[TrialRow]:
     all_arm_trials = sorted(
         (each for each in all_trials if each.harness == harness and each.arm == arm),
-        key=lambda each: (each.task_id, each.trial_id),
+        key=trial_order_key,
     )
     if not all_arm_trials:
         raise ComparisonRunFatal(f"{MANIFEST_FILE_NAME}: harness {harness!r} arm {arm!r} has no rows")
@@ -108,6 +124,8 @@ def _arm_samples(root: Path, all_arm_trials: Sequence[TrialRow], row: ArmRow) ->
         has_final_usage=row.has_final_usage,
         inputs_by_task={each_task: tuple(all_inputs) for each_task, all_inputs in inputs_by_task.items()},
         passes_by_task=passes_by_task,
+        account_counts=row.account_counts,
+        all_arm_digests=arm_provenance(root, all_arm_trials).all_arm_digests,
     )
 
 
@@ -121,7 +139,9 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         treatment: Treatment arm name.
 
     Returns:
-        Both arms' per-task samples, each task's trials ordered by trial id.
+        Both arms' per-task samples and the digest of every byte they came
+        from, each task's trials ordered by trial id
+        with digit runs compared as numbers, so ``t10`` follows ``t9``.
 
     Raises:
         TableBuildRunFatal: An input fails the table builder's validation, or
@@ -140,4 +160,5 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         harness=harness,
         baseline=_arm_samples(root, all_baseline, row_by_arm[(harness, baseline)]),
         treatment=_arm_samples(root, all_treatment, row_by_arm[(harness, treatment)]),
+        records_digest=arm_pair_records_digest(root, [*all_baseline, *all_treatment]),
     )

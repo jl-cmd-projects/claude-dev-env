@@ -55,11 +55,11 @@ def test_hash_changes_with_content_or_name_and_ignores_caches(tmp_path: Path) ->
     assert fixture_tree_hash(fixture) != original
 
 
-def test_missing_fixture_and_symbolic_links_are_refused(tmp_path: Path) -> None:
+def test_missing_fixture_and_symbolic_links_are_refused(tmp_path: Path, make_symlink) -> None:
     with pytest.raises(TrialRunFatal, match="missing"):
         fixture_tree_hash(tmp_path / "fixture")
     fixture = _fixture(tmp_path)
-    (fixture / "link.txt").symlink_to(fixture / "b.txt")
+    make_symlink(fixture / "link.txt", fixture / "b.txt")
     with pytest.raises(TrialRunFatal, match="symbolic link"):
         fixture_tree_hash(fixture)
 

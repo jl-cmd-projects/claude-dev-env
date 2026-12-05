@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -13,6 +14,7 @@ SCRIPT_PATH = Path(__file__).resolve().parents[2] / "compare_arms.py"
 SEPARATED_BASELINE = [1000, 1100, 1200, 1300, 1400]
 SEPARATED_TREATMENT = [100, 110, 120, 130, 140]
 OVERLAPPING_TREATMENT = [1000, 1050, 1150, 1250, 1350]
+SAMPLE_ACCOUNT_DIGEST = "a0a0a0a0a0a0"
 
 
 def add_arm(
@@ -22,9 +24,13 @@ def add_arm(
     inputs_by_task: Mapping[str, Sequence[int]],
     *,
     fails_by_task: Mapping[str, int] | None = None,
+    account_digest: str | None = SAMPLE_ACCOUNT_DIGEST,
     **all_row_fields: object,
 ) -> None:
-    """Add one trial per listed cumulative input, failing the first ``fails_by_task[task]`` trials."""
+    """Add one trial per listed cumulative input, failing the first ``fails_by_task[task]`` trials.
+
+    Each trial also gets a provenance line naming ``account_digest``, or none when it is None.
+    """
     for each_task_id, all_inputs in inputs_by_task.items():
         fail_count = (fails_by_task or {}).get(each_task_id, 0)
         for each_index, each_input in enumerate(all_inputs):
@@ -38,6 +44,20 @@ def add_arm(
                 outcome="fail" if each_index < fail_count else "pass",
                 **all_row_fields,
             )
+            if account_digest is not None:
+                add_provenance_line(
+                    root, str(all_row_fields.get("harness", "h")), arm, each_task_id, f"t{each_index + 1}", account_digest
+                )
+
+
+def add_provenance_line(
+    root: Path, harness: str, arm: str, task_id: str, trial_id: str, account_digest: str, **all_extra_fields: object
+) -> None:
+    log_path = root / "run_logs" / harness / f"{arm}.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    line = {"task_id": task_id, "trial_id": trial_id, "account_digest": account_digest, **all_extra_fields}
+    with log_path.open("ab") as log_file:
+        log_file.write((json.dumps(line) + "\n").encode("utf-8"))
 
 
 def build_pair_root(

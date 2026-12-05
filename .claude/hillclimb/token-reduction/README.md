@@ -41,6 +41,12 @@ Run every command from this folder.
 `build_table.py --check` exits 0 when `results.md` matches the records, exits 1
 with a diff when it differs, and exits 2 when an input is invalid.
 
+The accounts column lists every `account_digest` in the arm's
+`run_logs/<harness>/<arm>.jsonl` with its trial count, such as
+`0d6e4079e367 (34), dc814dd1fe68 (1)`. A trial with no provenance line counts
+as `unrecorded`. A mixed arm stays buildable, and `compare_arms.py` judges it
+`insufficient-data`.
+
 ## Run trials
 
 Run every command from this folder.
@@ -64,6 +70,19 @@ Run every command from this folder.
    own account. Add `--task-id <id>` to run one task. Add `--seed <N>` to
    change the order seed, which defaults to 20261205.
 
+   To collect one committed trial again, such as a trial that ran on a
+   second account, add `--recollect <task_id>:<trial_id>`:
+
+   ```
+   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5
+   ```
+
+   Under the arm's lock the runner removes that trial's manifest row,
+   records file and provenance line, then runs it the way it runs any
+   missing trial. If that run fails, the trial stays missing, and the same
+   command without `--recollect` collects it. `--recollect` takes one
+   `--arm` and no `--interleave` or `--dry-run`.
+
    Trials run in trial-major order: every task's `t1`, then every task's
    `t2`, and so on. The task order inside trial `tK` is shuffled by
    `random.Random(seed + K)`. The run log and the dry run both print the seed.
@@ -76,6 +95,9 @@ Run every command from this folder.
    trial is present. Exit 1 means some are missing, so run the same command
    again to resume. Exit 2 means an input was refused, or another runner
    holds the arm's lock. Wait for that runner to finish, then run again.
+   Exit 3 means a filesystem error stopped the run, such as a run log or a
+   records file that cannot be written or removed. The last line names the
+   path. Fix it, then run again.
 
 4. Rebuild the table with the two `build_table.py` commands above.
 
@@ -86,8 +108,12 @@ comes from the pristine fixture. The first trial of a harness stores the fixture
 hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
 fixture that takes only the session's production code. A check that runs
-`python -m unittest` passes only when it exits 0 and prints the unittest
-summary, a `Ran N tests in` line and a last line `OK`. A session that stops at
+`python -m unittest` runs through `grade_support/unittest_harness.py`. It
+passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
+line and a last line `OK`, and the harness's result file holds the random
+nonce the grader wrote to its stdin, at least one test run and success.
+Production code that prints a fake summary and exits early never writes that
+file. A session that stops at
 its turn cap is recorded as a fail. Each committed trial adds one line to
 `run_logs/<harness>/<arm>.jsonl`.
 
@@ -119,6 +145,9 @@ Run every command from this folder.
 
 3. Save it with `--write`. The comparison's section in `comparisons.md` then
    holds this report.
+   `python compare_arms.py --write` with no arm flags regenerates every
+   section already in the file, and writes the title line alone when no
+   section exists yet.
 4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
    Exit 1 prints a diff. Exit 2 means an input was refused.
 
@@ -129,14 +158,28 @@ the first trial of each task, run 2 the second, and so on. A treatment is
 largest and smallest baseline run totals, and it loses at most one pass
 overall and at most one on any task. Pooled figures sum the per-task means.
 
-The verdict is `insufficient-data` when a task has fewer than 5 trials in
-either arm, when the baseline's tasks hold unequal trial counts, or when the
-arms differ on `output_tokens_final`. The per-task range column and the
-Mann-Whitney p-value are reported and never change the verdict.
+The verdict is `insufficient-data` in any of these cases:
 
-Each section ends with a sample checksum over every trial's input token count
-and each task's pass count, so `--check` reports a one-token change in a
-records file.
+- A task has fewer than 5 trials in either arm.
+- The baseline's tasks hold unequal trial counts.
+- A task holds a different trial count in each arm. Pass losses are counted,
+  so 5 passes of 10 treatment trials against 5 of 5 baseline trials is
+  `insufficient-data`, never a loss of zero.
+- The arms differ on `output_tokens_final`.
+- The trials of both arms do not share one recorded `account_digest`.
+- One arm's run log names two `arm_digest` values.
+
+The per-task range column and the Mann-Whitney p-value are reported and never
+change the verdict.
+
+Each section carries a `Records digest` line just above its verdict line. It
+is SHA-256 over the exact bytes the comparison read: each of its rows in
+`trials.jsonl`, each records file of both arms, and both arms' provenance
+logs. So `--check` reports any byte change in those files, including one that
+leaves every rounded figure unchanged. Trials of a third arm leave the section
+unchanged. `results.md` ends with the same kind of line over `trials.jsonl`,
+every records file and every provenance log. The readers refuse a carriage
+return in any line, so a CRLF copy of a file exits 2.
 
 ## Records in this folder
 

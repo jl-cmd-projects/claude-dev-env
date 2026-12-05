@@ -8,7 +8,8 @@ the offending path relative to the eval root::
     a file of aggregate records only                    refused
     manifest model on no request record                 refused, listing every model seen
 
-Lines decode through ``strict_json``. Identifiers follow the extractor's grammar.
+Lines decode through ``strict_json.decode_strict_json_line``, which refuses a
+carriage return anywhere in a line. Identifiers follow the extractor's grammar.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from token_table_support.config.constants import (
     ALL_GRADED_OUTCOMES,
     ALL_MANIFEST_KEYS,
     ALL_RECORD_KEYS,
+    DIGIT_RUN_PATTERN,
     IDENTIFIER_PATTERN,
     IDENTIFIER_RULE,
     LINE_TERMINATOR,
@@ -29,13 +31,14 @@ from token_table_support.config.constants import (
     MAXIMUM_TOKEN_COUNT,
     MODEL_LIST_SEPARATOR,
     MODEL_USAGE_RECORD_PREFIX,
+    NO_DIGIT_RUN,
     POSIX_SEPARATOR,
     RECORDS_DIRECTORY_NAME,
     RECORDS_SUFFIX,
     TEXT_ENCODING,
     UNSET_EFFORT_CELL,
 )
-from token_table_support.strict_json import decode_strict_json
+from token_table_support.strict_json import decode_strict_json_line
 
 
 class TableBuildRunFatal(ValueError):
@@ -54,6 +57,7 @@ class TrialRow:
     has_final_usage: bool
     usage_records: str
     manifest_line: int
+    line_text: str
 
     @property
     def location(self) -> str:
@@ -72,6 +76,22 @@ class UsageRecord:
     @property
     def is_aggregate(self) -> bool:
         return self.message_id.startswith(MODEL_USAGE_RECORD_PREFIX)
+
+
+def trial_order_key(trial: TrialRow) -> tuple[str, tuple[tuple[str, int], ...], str]:
+    """Return a sort key that orders trials by task, then trial id with digit runs compared as numbers.
+
+    Args:
+        trial: A manifest row.
+
+    Returns:
+        A key under which ``t2`` sorts before ``t10``; the trial id text breaks ties such as ``t01`` and ``t1``.
+    """
+    natural_parts = tuple(
+        (each_text, int(each_digits) if each_digits else NO_DIGIT_RUN)
+        for each_text, each_digits in DIGIT_RUN_PATTERN.findall(trial.trial_id)
+    )
+    return (trial.task_id, natural_parts, trial.trial_id)
 
 
 def read_utf8_text(file_path: Path, display_name: str) -> str:
@@ -104,11 +124,24 @@ def _framed_lines(file_text: str) -> list[str]:
     return all_lines
 
 
-def _json_lines(file_path: Path, display_name: str) -> list[tuple[int, object]]:
-    all_parsed: list[tuple[int, object]] = []
+def read_json_lines(file_path: Path, display_name: str) -> list[tuple[int, str, object]]:
+    """Read a committed JSONL file line by line through the strict line decoder.
+
+    Args:
+        file_path: File to read.
+        display_name: Path shown in error messages, relative to the eval root.
+
+    Returns:
+        Each line's number from 1, its text without the newline, and its decoded value.
+
+    Raises:
+        TableBuildRunFatal: The file cannot be read, is not UTF-8, or a line
+            holds a carriage return or is not strict JSON.
+    """
+    all_parsed: list[tuple[int, str, object]] = []
     for each_line_number, each_line in enumerate(_framed_lines(read_utf8_text(file_path, display_name)), start=1):
         try:
-            all_parsed.append((each_line_number, decode_strict_json(each_line)))
+            all_parsed.append((each_line_number, each_line, decode_strict_json_line(each_line)))
         except ValueError as error:
             raise TableBuildRunFatal(f"{display_name}:{each_line_number}: malformed JSON ({error})") from error
     return all_parsed
@@ -167,7 +200,7 @@ def _require_final_flag(all_fields: dict[str, object], location: str) -> bool:
     return flag
 
 
-def _parse_manifest_row(candidate: object, line_number: int) -> TrialRow:
+def _parse_manifest_row(candidate: object, line_number: int, line_text: str) -> TrialRow:
     location = f"{MANIFEST_FILE_NAME}:{line_number}"
     all_fields = _require_keys(candidate, ALL_MANIFEST_KEYS, location)
     harness = _require_identifier(all_fields, "harness", location)
@@ -190,6 +223,7 @@ def _parse_manifest_row(candidate: object, line_number: int) -> TrialRow:
         has_final_usage=_require_final_flag(all_fields, location),
         usage_records=canonical_path,
         manifest_line=line_number,
+        line_text=line_text,
     )
 
 
@@ -227,8 +261,8 @@ def load_trials(root: Path) -> list[TrialRow]:
     all_trials: list[TrialRow] = []
     first_location_by_path: dict[str, str] = {}
     all_first_spellings_by_folded_prefix: dict[str, tuple[str, str]] = {}
-    for each_line_number, each_candidate in _json_lines(manifest_path, MANIFEST_FILE_NAME):
-        trial = _parse_manifest_row(each_candidate, each_line_number)
+    for each_line_number, each_line_text, each_candidate in read_json_lines(manifest_path, MANIFEST_FILE_NAME):
+        trial = _parse_manifest_row(each_candidate, each_line_number, each_line_text)
         if trial.usage_records in first_location_by_path:
             raise TableBuildRunFatal(
                 f"{trial.location}: duplicate trial key {[trial.harness, trial.arm, trial.task_id, trial.trial_id]},"
@@ -287,7 +321,7 @@ def load_records(root: Path, trial: TrialRow) -> list[UsageRecord]:
         raise TableBuildRunFatal(f"{display_name}: usage records file is missing (referenced at {trial.location})")
     all_records: list[UsageRecord] = []
     first_line_by_message_id: dict[str, int] = {}
-    for each_line_number, each_candidate in _json_lines(records_path, display_name):
+    for each_line_number, _, each_candidate in read_json_lines(records_path, display_name):
         location = f"{display_name}:{each_line_number}"
         record = _parse_record(each_candidate, location)
         if record.message_id in first_line_by_message_id:

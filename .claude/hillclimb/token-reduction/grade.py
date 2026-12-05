@@ -23,14 +23,20 @@ a timeout. A session's edits to ``tests/`` or files it adds at the workspace
 root never reach the check. A leading ``python`` runs as
 the grader's own interpreter. Exit 0 passes; a non-zero exit, a timeout or a
 command that cannot start fails. A command whose argv holds ``-m unittest``
-also needs the unittest success summary on stderr, a ``Ran N tests in`` line
-and a last line ``OK``, so production code that exits 0 at import fails. The command runs in its own process group.
-``grade_support.check_process`` stops what it leaves on each platform.
+runs through ``grade_support/unittest_harness.py`` and also needs the unittest
+success summary on stderr, a ``Ran N tests in`` line and a last line ``OK``,
+and the harness's result file holding a nonce the grader writes to its stdin,
+at least one test run and success. So production code that exits 0 at import,
+or prints a fake summary and exits 0, fails. The command runs in its own
+process group. ``grade_support.check_process`` stops what it leaves on each
+platform.
 
 Limitation: production code still runs inside the check process, and the
-check command is not sandboxed. It runs with the grader's user
-rights and can read or write any path that user can reach, outside the
-workspace too. Run only check commands from a reviewed ``tasks.json``.
+check command is not sandboxed. Code written to read the nonce out of the
+harness's memory, or to patch unittest's result objects, can still forge a
+pass. It runs with the grader's user rights and can read or write any path
+that user can reach, outside the workspace too. Run only check commands from
+a reviewed ``tasks.json``.
 """
 
 from __future__ import annotations

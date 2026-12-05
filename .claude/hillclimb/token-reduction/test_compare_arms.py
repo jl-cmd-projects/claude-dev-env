@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
     SEPARATED_BASELINE,
@@ -13,7 +15,10 @@ from comparison_support.tests.sample_arms import (
     run_pair,
     tasks_of,
 )
-from token_table_support.config.constants import DRIFT_EXIT_CODE, INVALID_INPUT_EXIT_CODE
+from token_table_support.config.constants import (
+    DRIFT_EXIT_CODE,
+    INVALID_INPUT_EXIT_CODE,
+)
 from token_table_support.tests.sample_tree import add_trial, make_record, write_jsonl
 
 EXPECTED_REPORT = (
@@ -39,9 +44,12 @@ EXPECTED_REPORT = (
     "- Tasks whose difference exceeds their own baseline range, reported only: 1 of 2\n"
     "- Non-inferior task success: yes (pooled passes 9 against 10, largest task loss 1, allowed loss 1)\n"
     "- At least 5 trials per arm in every task: yes\n"
+    "- Arms hold the same trial count in every task: yes\n"
     "- Arms agree on output_tokens_final: yes\n"
+    "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
+    "- Each arm ran one arm definition: yes\n"
     "\n"
-    "Sample checksum: `92c3a1eb69d82350`\n"
+    "Records digest: `dc113b790c758c088316732e6efdcfbaf16add7e5476a001fbd75b4688bc371a`\n"
     "\n"
     "Verdict: **ship-eligible**\n"
 )
@@ -156,10 +164,10 @@ def test_refusals_exit_two_naming_the_row(tmp_path: Path) -> None:
     assert not (tmp_path / "comparisons.md").exists()
 
 
-def test_comparisons_symbolic_link_is_refused(tmp_path: Path) -> None:
+def test_comparisons_symbolic_link_is_refused(tmp_path: Path, make_symlink) -> None:
     _build_two_task_root(tmp_path)
     (tmp_path / "target.md").write_text("# Arm comparisons\n", encoding="utf-8")
-    (tmp_path / "comparisons.md").symlink_to(tmp_path / "target.md")
+    make_symlink(tmp_path / "comparisons.md", tmp_path / "target.md")
     _assert_refused(tmp_path, "comparisons.md: is a symbolic link", "--write")
 
 
@@ -167,3 +175,73 @@ def test_triple_is_required_without_check(tmp_path: Path) -> None:
     _build_two_task_root(tmp_path)
     assert run_compare(tmp_path).returncode == INVALID_INPUT_EXIT_CODE
     assert run_compare(tmp_path, "--check", "--harness", "h").returncode == INVALID_INPUT_EXIT_CODE
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "old_bytes", "new_bytes"),
+    [
+        ("usage_records/h/treat/task-1/t1.jsonl", b'"output_tokens": 0', b'"output_tokens": 1'),
+        ("usage_records/h/treat/task-1/t1.jsonl", b'"message_id": "m1"', b'"message_id": "m9"'),
+        ("usage_records/h/base/task-2/t3.jsonl", b'"output_tokens": 0}', b'"output_tokens": 0} '),
+        ("run_logs/h/base.jsonl", b'"account_digest": "a0a0a0a0a0a0"}', b'"account_digest": "a0a0a0a0a0a0", "wall_seconds": 1}'),
+        ("trials.jsonl", b'"reasoning_effort": "high"', b'"reasoning_effort":  "high"'),
+    ],
+    ids=["output-plus-one", "message-id", "trailing-space", "provenance-rewrite", "manifest-spacing"],
+)
+def test_check_fails_on_any_byte_change_in_a_file_the_section_reads(
+    tmp_path: Path, relative_path: str, old_bytes: bytes, new_bytes: bytes
+) -> None:
+    _build_two_task_root(tmp_path)
+    assert run_pair(tmp_path, "--write").returncode == 0
+    target_path = tmp_path / relative_path
+    original_bytes = target_path.read_bytes()
+    changed_bytes = original_bytes.replace(old_bytes, new_bytes, 1)
+    assert changed_bytes != original_bytes
+    target_path.write_bytes(changed_bytes)
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == DRIFT_EXIT_CODE, completed.stderr
+    assert "-Records digest: `" in completed.stdout
+    target_path.write_bytes(original_bytes)
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_check_refuses_a_crlf_records_file(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    assert run_pair(tmp_path, "--write").returncode == 0
+    records_path = tmp_path / "usage_records/h/treat/task-1/t1.jsonl"
+    records_path.write_bytes(records_path.read_bytes().replace(b"\n", b"\r\n"))
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == INVALID_INPUT_EXIT_CODE
+    assert "carriage return" in completed.stderr
+
+
+def test_write_without_arms_emits_the_title_line_when_no_section_exists(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    completed = run_compare(tmp_path, "--write")
+    assert completed.returncode == 0, completed.stderr
+    assert (tmp_path / "comparisons.md").read_bytes() == b"# Arm comparisons\n"
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_write_without_arms_regenerates_every_committed_section(tmp_path: Path) -> None:
+    all_manifest_rows = _build_two_task_root(tmp_path)
+    assert run_pair(tmp_path, "--write").returncode == 0
+    all_manifest_rows[15]["outcome"] = "pass"
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    assert run_compare(tmp_path, "--check").returncode == DRIFT_EXIT_CODE
+    assert run_compare(tmp_path, "--write").returncode == 0
+    assert run_compare(tmp_path, "--check").returncode == 0
+    assert "| all tasks | 10 | 10 |" in (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+
+
+def test_write_takes_all_three_arm_flags_or_none(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    completed = run_compare(tmp_path, "--write", "--harness", "h")
+    assert completed.returncode == INVALID_INPUT_EXIT_CODE
+    assert not (tmp_path / "comparisons.md").exists()
+
+
+def test_committed_comparisons_match_committed_records() -> None:
+    eval_root = Path(__file__).resolve().parent
+    completed = run_compare(eval_root, "--check")
+    assert completed.returncode == 0, completed.stdout + completed.stderr

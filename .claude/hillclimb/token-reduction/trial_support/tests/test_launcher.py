@@ -9,9 +9,23 @@ from pathlib import Path
 
 import pytest
 
-from trial_support.config.constants import BROKER_REPORT_TEMPLATE, EVAL_ROOT
-from trial_support.definitions import load_arms, select_arm
-from trial_support.launcher import LaunchRequest, claude_words, launch_argv, probe_claude_version, session_launcher
+from token_table_support.config.constants import IDENTIFIER_PATTERN
+from trial_support.config.constants import (
+    BROKER_REPORT_TEMPLATE,
+    EVAL_ROOT,
+    MCP_CONFIG_TEMPLATE,
+    RUN_FILE_SEPARATOR,
+    STREAM_FILE_TEMPLATE,
+)
+from trial_support.definitions import Arm, Task, load_arms, select_arm
+from trial_support.launcher import (
+    LaunchRequest,
+    arm_launch_request,
+    claude_words,
+    launch_argv,
+    probe_claude_version,
+    session_launcher,
+)
 from trial_support.tests.windows_emulation import act_as_windows
 
 FAKE_CLAUDE_SOURCE = """import sys, time
@@ -162,3 +176,32 @@ def test_direct_launch_on_windows_runs_the_resolved_command_shim(tmp_path: Path,
     assert os.path.normcase(launched_program) == os.path.normcase(str(shim))
     assert all_launched_words == claude_words(request)[1:]
     assert launch_argv(request, is_direct=True, claude_path=launched_program) == all_launched[0]
+
+
+@pytest.mark.parametrize(
+    ("first_names", "second_names"),
+    [
+        (("lean", "alpha-beta", "t1"), ("lean-alpha", "beta", "t1")),
+        (("a", "b-t1", "t2"), ("a-b", "t1-t2", "t2")),
+        (("a.b", "c", "t1"), ("a", "b.c", "t1")),
+    ],
+)
+def test_run_file_names_never_collide_across_arm_and_task_boundaries(
+    tmp_path: Path, first_names: tuple[str, str, str], second_names: tuple[str, str, str]
+) -> None:
+    all_requests = []
+    for each_arm_name, each_task_id, each_trial_id in (first_names, second_names):
+        arm = Arm("claude-code", each_arm_name, "claude-fable-5-2", "high", (), "", None, 60, None, "none")
+        task = Task(each_task_id, "answer", "prompt", {})
+        all_requests.append(arm_launch_request(arm, task, each_trial_id, tmp_path / "workspace", tmp_path, 60))
+    first, second = all_requests
+    assert first.stream_path != second.stream_path
+    assert first.report_path != second.report_path
+    assert first.mcp_config_path != second.mcp_config_path
+    assert all(each.parent == tmp_path for each in (first.stream_path, first.report_path, first.mcp_config_path))
+
+
+def test_run_file_separator_is_outside_the_identifier_grammar() -> None:
+    assert IDENTIFIER_PATTERN.fullmatch(RUN_FILE_SEPARATOR) is None
+    for each_template in (STREAM_FILE_TEMPLATE, BROKER_REPORT_TEMPLATE, MCP_CONFIG_TEMPLATE):
+        assert each_template.startswith(RUN_FILE_SEPARATOR.join(("{arm}", "{task_id}", "{trial_id}")))

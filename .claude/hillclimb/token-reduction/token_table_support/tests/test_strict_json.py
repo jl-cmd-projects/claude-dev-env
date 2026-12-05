@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from token_table_support.config.constants import IDENTIFIER_PATTERN, MAXIMUM_IDENTIFIER_LENGTH
-from token_table_support.strict_json import StrictJsonRunFatal, decode_strict_json
+from token_table_support.config.constants import (
+    IDENTIFIER_PATTERN,
+    MAXIMUM_IDENTIFIER_LENGTH,
+)
+from token_table_support.strict_json import (
+    StrictJsonRunFatal,
+    decode_strict_json,
+    decode_strict_json_line,
+)
 
 
 def test_decodes_nested_objects_in_key_order() -> None:
@@ -58,3 +65,14 @@ def test_rejection_is_a_value_error() -> None:
 )
 def test_identifier_pattern_grammar(label: str, is_accepted: bool) -> None:
     assert (IDENTIFIER_PATTERN.fullmatch(label) is not None) == is_accepted
+
+
+@pytest.mark.parametrize("line_text", ['{"a": 1}\r', '{"a":\r 1}', '\r{"a": 1}'])
+def test_committed_line_with_a_carriage_return_is_refused(line_text: str) -> None:
+    assert decode_strict_json(line_text) == {"a": 1}
+    with pytest.raises(StrictJsonRunFatal, match="carriage return"):
+        decode_strict_json_line(line_text)
+
+
+def test_committed_line_without_a_carriage_return_decodes() -> None:
+    assert decode_strict_json_line('{"a": [1, "x"]}') == {"a": [1, "x"]}

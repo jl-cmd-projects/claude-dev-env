@@ -3,9 +3,18 @@
 import re
 
 MANIFEST_FILE_NAME = "trials.jsonl"
+MANIFEST_LINE_LABEL_SEPARATOR = "#"
+RECORDS_DIGEST_LINE_TEMPLATE = "Records digest: `{records_digest}`"
 RESULTS_FILE_NAME = "results.md"
 RECORDS_DIRECTORY_NAME = "usage_records"
 RECORDS_SUFFIX = ".jsonl"
+PROVENANCE_DIRECTORY_NAME = "run_logs"
+PROVENANCE_SUFFIX = ".jsonl"
+UNRECORDED_ACCOUNT = "unrecorded"
+ACCOUNT_DIGEST_KEY = "account_digest"
+ARM_DIGEST_KEY = "arm_digest"
+ALL_PROVENANCE_IDENTIFIER_KEYS = ("task_id", "trial_id", ACCOUNT_DIGEST_KEY)
+ACCOUNT_COUNT_SEPARATOR = ", "
 POSIX_SEPARATOR = "/"
 TEXT_ENCODING = "utf-8"
 LINE_TERMINATOR = "\n"
@@ -45,6 +54,8 @@ IDENTIFIER_PATTERN = re.compile(r"(?!\.+\Z)" + IDENTIFIER_BODY)
 IDENTIFIER_RULE = f"{IDENTIFIER_BODY} and not only dots"
 UNSET_EFFORT_CELL = "unset"
 MODEL_USAGE_RECORD_PREFIX = "modelusage."
+DIGIT_RUN_PATTERN = re.compile("([^0-9]*)([0-9]*)")
+NO_DIGIT_RUN = -1
 MAXIMUM_TOKEN_COUNT = 10**15
 
 ALL_COLUMN_TITLES = (
@@ -63,6 +74,7 @@ ALL_COLUMN_TITLES = (
     "cumulative input range",
     "output",
     "task success",
+    "accounts",
 )
 TEXT_COLUMN_COUNT = 4
 LEFT_ALIGNMENT = "---"

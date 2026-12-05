@@ -4,8 +4,15 @@
 
     python compare_arms.py --harness H --baseline B --treatment T            -> report on stdout, exit 0
     python compare_arms.py --harness H --baseline B --treatment T --write    -> section written to comparisons.md
+    python compare_arms.py --write     -> every committed section regenerated; title line only when none exists
     python compare_arms.py --check     -> exit 0 when every section regenerates byte for byte, exit 1 with a diff
     any invalid input                  -> exit 2, stderr names the offending path or manifest row
+
+``--write`` with a triple writes that section and keeps the others as
+committed. ``--write`` with no triple regenerates every section already in
+``comparisons.md``; with no committed section, as before any treatment arm
+holds data, it writes the title line alone, so ``--check`` exits 0 on that
+file.
 
 The rule lives in ``comparison_support.decision``. A ``comparisons.md`` that is
 a symbolic link or not a regular file is invalid input under ``--write`` and
@@ -45,8 +52,9 @@ def _parse_arguments() -> argparse.Namespace:
     all_triple = (parsed.harness, parsed.baseline, parsed.treatment)
     if parsed.check and any(each is not None for each in all_triple):
         parser.error("--check regenerates every section and takes no --harness, --baseline or --treatment")
-    if not parsed.check and any(each is None for each in all_triple):
-        parser.error("--harness, --baseline and --treatment are required without --check")
+    is_whole_file_write = parsed.write and all(each is None for each in all_triple)
+    if not parsed.check and not is_whole_file_write and any(each is None for each in all_triple):
+        parser.error("--harness, --baseline and --treatment are required without --check, or all omitted with --write")
     return parsed
 
 
@@ -77,10 +85,17 @@ def _committed_text(comparisons_path: Path) -> str:
     return read_utf8_text(comparisons_path, COMPARISONS_FILE_NAME)
 
 
-def _write(root: Path, comparisons_path: Path, key: SectionKey) -> int:
-    section_text = _regenerated_section(root, key)
-    text_by_key = parse_sections(_committed_text(comparisons_path))
-    text_by_key[key] = section_text
+def _regenerated_sections(root: Path, comparisons_path: Path) -> dict[SectionKey, str]:
+    all_keys = parse_sections(_committed_text(comparisons_path))
+    return {each_key: _regenerated_section(root, each_key) for each_key in all_keys}
+
+
+def _write(root: Path, comparisons_path: Path, key: SectionKey | None) -> int:
+    if key is None:
+        text_by_key = _regenerated_sections(root, comparisons_path)
+    else:
+        text_by_key = parse_sections(_committed_text(comparisons_path))
+        text_by_key[key] = _regenerated_section(root, key)
     try:
         comparisons_path.write_bytes(compose_sections(text_by_key).encode(TEXT_ENCODING))
     except OSError as error:
@@ -93,8 +108,7 @@ def _check(root: Path, comparisons_path: Path) -> int:
         error_logger.error("%s: committed comparisons file is missing", COMPARISONS_FILE_NAME)
         return DRIFT_EXIT_CODE
     committed_text = _committed_text(comparisons_path)
-    all_keys = parse_sections(committed_text)
-    regenerated_text = compose_sections({each_key: _regenerated_section(root, each_key) for each_key in all_keys})
+    regenerated_text = compose_sections(_regenerated_sections(root, comparisons_path))
     if committed_text == regenerated_text:
         return 0
     report_logger.info("%s", drift_diff(committed_text, regenerated_text))
@@ -108,6 +122,8 @@ def _run(parsed: argparse.Namespace) -> int:
         _require_plain_file(comparisons_path)
     if parsed.check:
         return _check(root, comparisons_path)
+    if parsed.write and parsed.harness is None:
+        return _write(root, comparisons_path, None)
     key = SectionKey(parsed.harness, parsed.baseline, parsed.treatment)
     if parsed.write:
         return _write(root, comparisons_path, key)

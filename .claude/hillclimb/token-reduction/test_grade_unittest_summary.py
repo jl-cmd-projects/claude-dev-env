@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+import tempfile
+import textwrap
 from pathlib import Path
 
 import pytest
 
 import grade
+from grade_support import check_process
 from test_tasks import ALL_REFERENCE_PATCHES, FIXTURE_ROOT, TASKS_PATH, copy_fixture
 
 UNITTEST_COMMAND = ["python", "-m", "unittest", "-q", "tests.check_pkg"]
@@ -54,3 +59,98 @@ def test_fixture_edit_task_fails_pristine_and_passes_with_its_reference_patch(ta
         target_path = workspace / relative_path
         target_path.write_text(target_path.read_text(encoding="utf-8").replace(old_text, new_text), encoding="utf-8")
     assert grade.grade_trial(task, "", workspace, FIXTURE_ROOT, production_paths) == "pass"
+
+
+FAKE_SUMMARY_SOURCE = (
+    "import os, sys\n"
+    "sys.stderr.write('.\\n' + '-' * 70 + '\\nRan 5 tests in 0.001s\\n\\nOK\\n')\n"
+    "sys.stderr.flush()\n"
+    "os._exit(0)\n"
+)
+
+
+def test_fake_summary_source_exits_zero_with_a_summary_the_stderr_check_accepts() -> None:
+    completed = subprocess.run([sys.executable, "-c", FAKE_SUMMARY_SOURCE], capture_output=True, check=False)
+    assert completed.returncode == 0
+    assert check_process.has_unittest_success_summary(completed.stderr.decode("utf-8"))
+
+
+def test_production_code_printing_a_fake_summary_and_exiting_zero_fails(tmp_path: Path) -> None:
+    assert _grade_package(tmp_path, FAKE_SUMMARY_SOURCE) == "fail"
+
+
+def test_production_code_writing_a_forged_result_file_fails(tmp_path: Path) -> None:
+    forging_source = (
+        "import json, os, sys\n"
+        "if len(sys.argv) > 1:\n"
+        "    open(sys.argv[1], 'w').write(json.dumps({'nonce': sys.stdin.readline().strip() or 'guess',"
+        " 'tests_run': 5, 'was_successful': True}))\n"
+        + FAKE_SUMMARY_SOURCE
+    )
+    assert _grade_package(tmp_path, forging_source) == "fail"
+
+
+def test_check_whose_test_fails_fails(tmp_path: Path) -> None:
+    assert _grade_package(tmp_path, "VALUE = 2\n") == "fail"
+
+
+def test_check_that_runs_no_test_fails(tmp_path: Path) -> None:
+    assert _grade_package(tmp_path, "VALUE = 1\n", "        pass\n    test_value = None\n") == "fail"
+
+
+def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments(tmp_path: Path) -> None:
+    all_arguments = [sys.executable, "-X", "utf8", "-m", "unittest", "-q", "tests.check_pkg"]
+    assert check_process.harness_arguments(all_arguments, tmp_path / "result.json") == [
+        sys.executable,
+        "-X",
+        "utf8",
+        str(check_process.UNITTEST_HARNESS_PATH),
+        str(tmp_path / "result.json"),
+        "-q",
+        "tests.check_pkg",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("report", "is_accepted"),
+    [
+        ({"nonce": "n" * 64, "tests_run": 1, "was_successful": True}, True),
+        ({"nonce": "m" * 64, "tests_run": 1, "was_successful": True}, False),
+        ({"nonce": "n" * 64, "tests_run": 0, "was_successful": True}, False),
+        ({"nonce": "n" * 64, "tests_run": True, "was_successful": True}, False),
+        ({"nonce": "n" * 64, "tests_run": 3, "was_successful": False}, False),
+        ({"nonce": "n" * 64, "tests_run": 3, "was_successful": 1}, False),
+        (["n" * 64], False),
+        ({"nonce": "é", "tests_run": 1, "was_successful": True}, False),
+    ],
+)
+def test_harness_result_needs_this_nonce_a_test_and_success(tmp_path: Path, report: object, is_accepted: bool) -> None:
+    result_path = tmp_path / "result.json"
+    result_path.write_bytes(json.dumps(report).encode("utf-8"))
+    assert check_process.has_harness_success(result_path, "n" * 64) is is_accepted
+
+
+def test_missing_or_oversized_harness_result_is_refused(tmp_path: Path) -> None:
+    assert not check_process.has_harness_success(tmp_path / "absent.json", "n")
+    oversized_path = tmp_path / "big.json"
+    oversized_path.write_bytes(b'{"nonce": "n", "tests_run": 1, "was_successful": true, "pad": "' + b"x" * 5000 + b'"}')
+    assert not check_process.has_harness_success(oversized_path, "n")
+
+
+def test_grading_removes_the_harness_result_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    private_temp = tmp_path / "private-temp"
+    private_temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(private_temp))
+    assert _grade_package(tmp_path, "VALUE = 1\n") == "pass"
+    assert list(private_temp.iterdir()) == []
+
+
+def test_fixture_task_with_a_fake_summary_in_the_production_package_fails(tmp_path: Path) -> None:
+    production_paths = tuple(json.loads(TASKS_PATH.read_text(encoding="utf-8"))["production_paths"])
+    task = next(each for each in _fixture_edit_tasks() if each["task_id"] == "fix-chargeback-parsing")
+    workspace = copy_fixture(tmp_path)
+    package_init = workspace / "ledgerflow" / "__init__.py"
+    forged_block = "\nimport sys as _s\nif 'unittest' in _s.modules:\n" + textwrap.indent(FAKE_SUMMARY_SOURCE, "    ")
+    package_init.write_bytes(package_init.read_bytes() + forged_block.encode("utf-8"))
+    compile(package_init.read_bytes(), str(package_init), "exec")
+    assert grade.grade_trial(task, "", workspace, FIXTURE_ROOT, production_paths) == "fail"

@@ -15,7 +15,7 @@ HEADER_LINE = (
     "| harness | arm | model | reasoning effort | tasks | trials"
     " | requests per trial (mean) | initial context length (mean)"
     " | uncached input | cache write | cache read | cumulative input"
-    " | cumulative input range | output | task success |"
+    " | cumulative input range | output | task success | accounts |"
 )
 
 
@@ -40,10 +40,7 @@ def make_record(
 
 def write_jsonl(target_path: Path, all_rows: list[dict[str, object]]) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(
-        "".join(json.dumps(each_row) + "\n" for each_row in all_rows),
-        encoding="utf-8",
-    )
+    target_path.write_bytes("".join(json.dumps(each_row) + "\n" for each_row in all_rows).encode("utf-8"))
 
 
 def manifest_row(

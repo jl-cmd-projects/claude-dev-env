@@ -11,7 +11,10 @@ Invalid input includes any filesystem error, and a ``results.md`` that is a
 symbolic link or anything other than a regular file under ``--write`` or
 ``--check``.
 
-The rounding rule lives in ``token_table_support.render``.
+The rounding rule lives in ``token_table_support.render``. The table ends
+with a digest over the exact bytes of every file it read
+(``token_table_support.records_digest``), so ``--check`` exits 1 on any byte
+change in an input.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from token_table_support.config.constants import (
 )
 from token_table_support.console import escape_unencodable_stdout
 from token_table_support.records import TableBuildRunFatal, load_trials, read_utf8_text
+from token_table_support.records_digest import table_records_digest
 from token_table_support.render import drift_diff, render_table
 
 table_logger = logging.getLogger("build_table.table")
@@ -83,7 +87,8 @@ def _check_drift(committed_table_path: Path, regenerated_text: str) -> int:
 
 def _run(parsed: argparse.Namespace) -> int:
     root: Path = parsed.root
-    regenerated_text = render_table(build_rows(root, load_trials(root)))
+    all_trials = load_trials(root)
+    regenerated_text = render_table(build_rows(root, all_trials), table_records_digest(root, all_trials))
     committed_table_path = root / RESULTS_FILE_NAME
     if parsed.write or parsed.check:
         _require_plain_table_file(committed_table_path)

@@ -141,7 +141,15 @@ def _append_line(manifest_descriptor: int, line_bytes: bytes, prior_length: int)
         raise OSError(f"short write of {written_count} of {len(line_bytes)} bytes")
 
 
-def _provenance_key(line_bytes: bytes) -> tuple[object, object] | None:
+def provenance_line_key(line_bytes: bytes) -> tuple[object, object] | None:
+    """Return the ``(task_id, trial_id)`` of one provenance line, or None when it does not decode.
+
+    Args:
+        line_bytes: One line, its newline optional.
+
+    Returns:
+        The pair, or None for a line that is not a strict JSON object.
+    """
     try:
         decoded_line = decode_strict_json(line_bytes.decode().rstrip(LINE_TERMINATOR))
     except (UnicodeDecodeError, ValueError):
@@ -151,7 +159,13 @@ def _provenance_key(line_bytes: bytes) -> tuple[object, object] | None:
     return (decoded_line.get("task_id"), decoded_line.get("trial_id"))
 
 
-def _replace_file(file_path: Path, file_bytes: bytes) -> None:
+def replace_file(file_path: Path, file_bytes: bytes) -> None:
+    """Replace a file's bytes through a sibling temporary file and ``os.replace``.
+
+    Args:
+        file_path: The file to replace.
+        file_bytes: Its new bytes.
+    """
     with tempfile.NamedTemporaryFile(dir=file_path.parent, prefix=f".{file_path.name}.", delete=False) as temporary_file:
         temporary_path = Path(temporary_file.name)
         temporary_file.write(file_bytes)
@@ -165,9 +179,9 @@ def _write_provenance(provenance_path: Path, prior_bytes: bytes | None, all_prov
     line_bytes = (json.dumps(all_provenance_fields, ensure_ascii=True) + LINE_TERMINATOR).encode()
     trial_key = (all_provenance_fields.get("task_id"), all_provenance_fields.get("trial_id"))
     all_prior_lines = prior_bytes.splitlines(keepends=True) if prior_bytes else []
-    all_kept_lines = [each_line for each_line in all_prior_lines if _provenance_key(each_line) != trial_key]
+    all_kept_lines = [each_line for each_line in all_prior_lines if provenance_line_key(each_line) != trial_key]
     if len(all_kept_lines) != len(all_prior_lines):
-        _replace_file(provenance_path, b"".join(all_kept_lines) + line_bytes)
+        replace_file(provenance_path, b"".join(all_kept_lines) + line_bytes)
         return
     provenance_descriptor = os.open(
         provenance_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | binary_open_flag(), NEW_FILE_MODE_BEFORE_UMASK

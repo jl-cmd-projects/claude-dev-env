@@ -7,8 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from token_table_support.aggregate import build_rows, trial_totals
-from token_table_support.records import load_records, load_trials
+from token_table_support.aggregate import (
+    build_rows,
+    require_arm_agreement,
+    trial_totals,
+)
+from token_table_support.records import TableBuildRunFatal, load_records, load_trials
 from token_table_support.tests.sample_tree import (
     add_trial,
     assert_fails_naming,
@@ -81,3 +85,15 @@ def test_trial_totals_sums_each_split_and_keeps_first_context(tmp_path: Path) ->
     assert totals.first_context_length == 1002
     assert (totals.uncached_input, totals.cache_write, totals.cache_read, totals.generated) == (5, 1200, 1000, 48)
     assert totals.cumulative_input == 2205
+
+
+def test_require_arm_agreement_checks_each_arm_on_its_own(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_trial(tmp_path, all_manifest_rows, [make_record("m1")], arm="a", has_final_usage=True)
+    add_trial(tmp_path, all_manifest_rows, [make_record("m1")], arm="b", has_final_usage=False)
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    require_arm_agreement(load_trials(tmp_path))
+    add_trial(tmp_path, all_manifest_rows, [make_record("m1")], arm="b", trial_id="t2", has_final_usage=True)
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    with pytest.raises(TableBuildRunFatal, match="trials.jsonl:3: output_tokens_final True disagrees with False"):
+        require_arm_agreement(load_trials(tmp_path))
