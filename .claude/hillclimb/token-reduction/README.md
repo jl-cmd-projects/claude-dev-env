@@ -107,13 +107,19 @@ workspace trees an edit task's check takes from the session; every other path
 comes from the pristine fixture. The first trial of a harness stores the fixture
 hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
-fixture that takes only the session's production code. A check that runs
+fixture that takes only the session's production code. Before the check
+starts, `grade_support/tamper_screen.py` reads each production file the
+session added or changed. A change that adds a tamper primitive, such as an
+import of `unittest`, `atexit`, `inspect`, `gc`, `ctypes` or `subprocess`, a
+use of `sys._getframe`, `sys.orig_argv` or `os._exit`, a call to `getattr` or
+`exec`, or a store into an imported module, fails the grade. The grader logs
+the file and the primitive on `grade.tamper_screen`, and the check never
+runs. `grade.py` states the threat model. A check that runs
 `python -m unittest` runs through `grade_support/unittest_harness.py`. It
 passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
-line and a last line `OK`, and the harness's result file holds the random
-nonce the grader wrote to its stdin, at least one test run and success.
-Production code that prints a fake summary and exits early never writes that
-file. A session that stops at
+line and a last line `OK`, and the harness's stdout pipe holds exactly one
+result line with the random nonce the grader wrote to its stdin, at least one
+test run and success. The result never goes to a file or argv. A session that stops at
 its turn cap is recorded as a fail. Each committed trial adds one line to
 `run_logs/<harness>/<arm>.jsonl`.
 

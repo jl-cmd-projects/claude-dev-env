@@ -77,7 +77,15 @@ def require_production_paths(candidate: object) -> tuple[str, ...]:
     return tuple(_require_relative_path(each_path) for each_path in candidate)
 
 
-def _is_cache(relative_path: PurePosixPath) -> bool:
+def is_cache_path(relative_path: PurePosixPath) -> bool:
+    """Report whether a relative path lies in an interpreter cache the clean room leaves out.
+
+    Args:
+        relative_path: A path relative to a tree root.
+
+    Returns:
+        True when a part matches ``__pycache__``, ``*.pyc`` or ``.pytest_cache``.
+    """
     return any(
         fnmatch.fnmatch(each_part, each_pattern)
         for each_part in relative_path.parts
@@ -97,7 +105,7 @@ def _walked_entries(tree_root: Path, directory_path: Path, all_names: list[str])
     for each_name in all_names:
         entry_path = directory_path / each_name
         relative_path = PurePosixPath(entry_path.relative_to(tree_root).as_posix())
-        if not _is_cache(relative_path):
+        if not is_cache_path(relative_path):
             all_entries[relative_path.as_posix()] = TreeEntry(_entry_kind(entry_path), entry_path)
     return all_entries
 
@@ -107,7 +115,7 @@ def _tree_entries(tree_root: Path) -> dict[str, TreeEntry]:
     for each_directory, each_directory_names, each_file_names in os.walk(tree_root, followlinks=False):
         directory_path = Path(each_directory)
         each_directory_names[:] = [
-            each_name for each_name in each_directory_names if not _is_cache(PurePosixPath(each_name))
+            each_name for each_name in each_directory_names if not is_cache_path(PurePosixPath(each_name))
         ]
         all_linked_directories = [
             each_name for each_name in each_directory_names if (directory_path / each_name).is_symlink()
