@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.3...claude-dev-env-v8.150.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **hooks:** stop verify_before_acting from echoing agent thinking ([#2600](https://github.com/jl-cmd-projects/claude-dev-env/issues/2600)) ([48195a4](https://github.com/jl-cmd-projects/claude-dev-env/commit/48195a4157f3d0bb5f146ab929159aabfd72c82b))
+
 ## [8.150.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.2...claude-dev-env-v8.150.3) (2026-12-04)
 
 
