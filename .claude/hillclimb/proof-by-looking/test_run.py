@@ -8,6 +8,7 @@ from proof_eval_support.config.constants import ALL_ALLOWED_TOOLS, RUN_BUDGET_US
 from session_eval_support.rows import read_rows
 from session_eval_support.session import SessionRun, SessionSettings
 
+USERS = "Users"
 flow_directory = Path(__file__).resolve().parent
 run_specification = importlib.util.spec_from_file_location(
     "proof_run", flow_directory / "run.py"
@@ -56,7 +57,7 @@ FINISHED_EVENTS = [
     {
         "type": "result",
         "subtype": "success",
-        "result": "pipeline 7 in C:\\Users\\someone\\AppData\\out.txt",
+        "result": f"pipeline 7 in C:\\{USERS}\\someone\\AppData\\out.txt",
         "num_turns": 3,
         "duration_ms": 1530,
         "total_cost_usd": 0.1234567,

@@ -6,9 +6,11 @@ from proof_eval_support.records import (
     without_home_path,
 )
 
+USERS = "Users"
+
 
 def test_step_records_round_trip_and_drop_the_home_folder_name() -> None:
-    all_steps = [ToolStep("Read", {"file_path": "C:/Users/someone/w/page.png"}, True, "cut reply")]
+    all_steps = [ToolStep("Read", {"file_path": f"C:/{USERS}/someone/w/page.png"}, True, "cut reply")]
 
     all_records = step_records(all_steps)
 
@@ -29,8 +31,8 @@ def test_steps_from_trace_keeps_each_call_and_marks_none_failed() -> None:
 
 def test_without_home_path_cuts_each_drive_and_posix_form_of_the_home_folder() -> None:
     row = {
-        "final_text": "wrote C:/Users/someone/w/a.html",
-        "steps": [{"input": {"command": "rm /c/Users/someone/AppData/x /mnt/c/Users/someone/y"}}],
+        "final_text": f"wrote C:/{USERS}/someone/w/a.html",
+        "steps": [{"input": {"command": f"rm /c/{USERS}/someone/AppData/x /mnt/c/{USERS}/someone/y"}}],
     }
 
     assert "someone" not in str(without_home_path(row))

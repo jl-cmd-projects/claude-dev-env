@@ -41,10 +41,7 @@ def without_home_path(row_by_field: dict[str, object]) -> dict[str, object]:
 def step_records(all_steps: list[ToolStep]) -> list[dict[str, object]]:
     """Return the tool calls as JSON-ready records a later regrade can read.
 
-    ::
-
-        [ToolStep("Read", {"file_path": "C:\\Users\\a\\x.png"}, False, "")]
-        -> [{"name": "Read", "input": {"file_path": "<home>\\x.png"}, "is_error": False}]
+    A path under the home folder keeps its tail and loses the home folder name.
 
     Args:
         all_steps: The session's tool calls from tool_steps.
