@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 import account_broker_support
-from dev_env_scripts_constants.account_broker_constants import ALL_ACCOUNT_ENVIRONMENT_VARIABLES
+from dev_env_scripts_constants.account_broker_constants import (
+    ALL_ACCOUNT_ENVIRONMENT_VARIABLES,
+    PUBLISHED_USAGE_DIRECTORY_ENV_VAR,
+)
 
 
 @pytest.fixture(scope="module")
@@ -17,6 +20,25 @@ def exported_account_variables(tmp_path_factory: pytest.TempPathFactory) -> Iter
         for each_account_variable in ALL_ACCOUNT_ENVIRONMENT_VARIABLES:
             module_monkeypatch.setenv(each_account_variable, str(exported_root / each_account_variable))
         yield
+
+
+@pytest.fixture(scope="module")
+def exported_readings_folder(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    host_readings = tmp_path_factory.mktemp("host-readings")
+    (host_readings / "meters-HOST.json").write_text("{}", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as module_monkeypatch:
+        module_monkeypatch.setenv(PUBLISHED_USAGE_DIRECTORY_ENV_VAR, str(host_readings))
+        yield host_readings
+
+
+def test_published_readings_folder_is_an_empty_per_test_folder(
+    exported_readings_folder: Path, tmp_path: Path
+) -> None:
+    readings_folder = Path(os.environ[PUBLISHED_USAGE_DIRECTORY_ENV_VAR])
+
+    assert readings_folder != exported_readings_folder
+    assert not readings_folder.is_relative_to(tmp_path)
+    assert list(readings_folder.iterdir()) == []
 
 
 def test_broker_state_path_follows_the_redirected_home(
