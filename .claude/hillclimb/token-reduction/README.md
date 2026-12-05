@@ -86,7 +86,10 @@ Run every command from this folder.
 
    Under the arm's lock the runner removes that trial's manifest row,
    records file and provenance line, then runs it the way it runs any
-   missing trial. If that run fails, the trial stays missing, and the same
+   missing trial. It refuses with exit 2, before it changes anything, when
+   `trials.jsonl` or the arm's run log holds a carriage return. It rewrites
+   both files through a temporary file and `os.replace`, in binary with LF
+   line ends, so a crash leaves either the old file or the new one. If that run fails, the trial stays missing, and the same
    command without `--recollect` collects it. `--recollect` takes one
    `--arm` and no `--interleave` or `--dry-run`.
 

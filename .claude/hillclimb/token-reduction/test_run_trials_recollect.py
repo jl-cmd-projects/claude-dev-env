@@ -12,7 +12,7 @@ import pytest
 import run_trials
 from token_table_support.aggregate import build_rows
 from token_table_support.records import load_trials
-from trial_support import recollect
+from trial_support import manifest
 from trial_support.definitions import Arm
 from trial_support.recollect import remove_trial
 from trial_support.tests.scripted_streams import (
@@ -178,22 +178,43 @@ def test_failed_recollect_leaves_the_trial_missing_and_a_plain_run_collects_it(
     assert len(_rows(collected_root)) == 4
 
 
-def test_failed_manifest_rewrite_restores_the_prior_bytes(
+def test_failed_manifest_replace_keeps_the_prior_bytes_and_leaves_no_temporary_file(
     collected_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = _snapshot(collected_root)
-    real_ftruncate = os.ftruncate
-    all_calls: list[int] = []
+    all_entries_before = sorted(each.name for each in collected_root.iterdir())
 
-    def fail_first_truncate(descriptor: int, length: int) -> None:
-        all_calls.append(length)
-        if len(all_calls) == 1:
-            raise OSError(28, "No space left on device")
-        real_ftruncate(descriptor, length)
+    def fail_replace(source: object, target: object) -> None:
+        raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(recollect.os, "ftruncate", fail_first_truncate)
-    with pytest.raises(OSError):
+    monkeypatch.setattr(manifest.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="No space left on device"):
         remove_trial(collected_root, ARM, "task-1", "t1")
+    assert _snapshot(collected_root) == before
+    assert sorted(each.name for each in collected_root.iterdir()) == all_entries_before
+
+
+def test_recollect_rewrites_the_manifest_and_run_log_with_line_feeds_only(collected_root: Path) -> None:
+    all_changed = remove_trial(collected_root, ARM, "task-1", "t1")
+    assert all_changed == [
+        "trials.jsonl",
+        "usage_records/claude-code/baseline/task-1/t1.jsonl",
+        PROVENANCE_PATH,
+    ]
+    for each_relative in ("trials.jsonl", PROVENANCE_PATH):
+        each_bytes = (collected_root / each_relative).read_bytes()
+        assert b"\r" not in each_bytes and each_bytes.endswith(b"\n")
+    assert len(_rows(collected_root)) == 3 and len(_provenance(collected_root)) == 3
+
+
+@pytest.mark.parametrize("crlf_file", ["trials.jsonl", PROVENANCE_PATH])
+def test_recollect_refuses_a_crlf_file_before_changing_anything(collected_root: Path, crlf_file: str) -> None:
+    target_path = collected_root / crlf_file
+    target_path.write_bytes(target_path.read_bytes().replace(b"\n", b"\r\n"))
+    before = _snapshot(collected_root)
+    launcher = ScriptedLauncher([agreeing_stream(two_request_events())])
+    assert _run(collected_root, launcher, recollect_trial_id="t1", task_id="task-1") == 2
+    assert launcher.all_requests == []
     assert _snapshot(collected_root) == before
 
 
@@ -233,15 +254,3 @@ def test_command_line_refuses_an_unusable_recollect(
     with pytest.raises(SystemExit) as stopped:
         run_trials.main()
     assert stopped.value.code == 2
-
-
-def test_failed_restore_keeps_the_first_error_and_notes_the_restore(
-    collected_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fail_every_truncate(descriptor: int, length: int) -> None:
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(recollect.os, "ftruncate", fail_every_truncate)
-    with pytest.raises(OSError, match="No space left on device") as raised:
-        remove_trial(collected_root, ARM, "task-1", "t1")
-    assert any("restoring trials.jsonl failed" in each for each in raised.value.__notes__)
