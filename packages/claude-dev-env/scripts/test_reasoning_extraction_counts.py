@@ -173,7 +173,7 @@ def test_should_refuse_windows_that_pass_the_last_representable_date(
         ["--changed-at", "9999-12-30", "--days", "7", "--projects-dir", str(tmp_path)]
     )
     assert exit_code == 2
-    assert "YYYY-MM-DD" in capsys.readouterr().err
+    assert "runs past the last date" in capsys.readouterr().err
 
 
 def test_should_count_a_flag_record_that_two_transcripts_share_once(tmp_path: Path) -> None:
