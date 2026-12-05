@@ -7,9 +7,9 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "request_count": 9, "first_request_context_length": 21934,
      "claude_version": "2.5.0 (Claude Code)", "platform_system": "Linux",
      "platform_release": "6.8.0", "python_version": "3.13.1",
-     "order_seed": 20261205, "account_key": "3f1c0a9be2d4"}
+     "order_seed": 20261205, "account_digest": "direct"}
 
-``account_key`` is the first 12 hex digits of SHA-256 over the account name of
+``account_digest`` is the first 12 hex digits of SHA-256 over the account name of
 the broker report's last ``attempt`` event, or ``direct``. The line holds no
 stream content, no absolute path, no host name, no account name and no email.
 """
@@ -77,7 +77,7 @@ def _attempt_account(report_path: Path) -> str | None:
     return all_accounts[-1] if all_accounts and isinstance(all_accounts[-1], str) else None
 
 
-def account_key(report_path: Path, is_direct: bool) -> str | None:
+def account_digest(report_path: Path, is_direct: bool) -> str | None:
     """Return the account key of one trial.
 
     Args:
@@ -125,7 +125,7 @@ def provenance_fields(
         "platform_release": platform.release(),
         "python_version": platform.python_version(),
         "order_seed": context.order_seed,
-        "account_key": account_key(report_path, context.is_direct),
+        "account_digest": account_digest(report_path, context.is_direct),
     }
 
 

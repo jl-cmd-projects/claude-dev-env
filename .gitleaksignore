@@ -5,3 +5,4 @@
 d8efa093c405ea3b6ac75513a3b859be311883cd:packages/claude-dev-env/hooks/blocking/tests/test_open_request.py:personal-email-address:267
 9ce97dd32fb1f530f5c6047a97061cb3c9469fa3:packages/claude-dev-env/hooks/validators/test_security_checks.py:generic-api-key:68
 e76a6bd1558fbcdd95fa8f6495172452bb7c2fc8:packages/claude-dev-env/hooks/blocking/closing_question_round_gate.py:generic-api-key:660
+0971f72804c403aac0da31b71140d76e7acdf701:.claude/hillclimb/token-reduction/trial_support/provenance.py:generic-api-key:10

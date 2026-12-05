@@ -23,7 +23,7 @@ from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,
     SIDECHAIN_MODEL,
     ScriptedLauncher,
-    account_key_of,
+    account_digest_of,
     agreeing_stream,
     answer_grader,
     billed_usage,
@@ -49,7 +49,7 @@ ALL_PROVENANCE_KEYS = {
     "platform_release",
     "python_version",
     "order_seed",
-    "account_key",
+    "account_digest",
 }
 
 
@@ -189,18 +189,18 @@ def test_committed_trial_appends_one_sanitized_provenance_line(eval_root: Path) 
     assert line["first_request_context_length"] == 103 and line["order_seed"] == SEED
     assert line["claude_version"] == "2.5.0 (Claude Code)" and line["python_version"] == platform.python_version()
     assert (line["platform_system"], line["platform_release"]) == (platform.system(), platform.release())
-    assert line["account_key"] == account_key_of(account_name)
+    assert line["account_digest"] == account_digest_of(account_name)
     assert account_name not in provenance_text and str(eval_root.parent) not in provenance_text
     all_trials = load_trials(eval_root)
     require_records_tree(eval_root, all_trials)
     assert build_rows(eval_root, all_trials)
 
 
-def test_direct_run_records_the_direct_account_key_and_failures_add_no_line(eval_root: Path) -> None:
+def test_direct_run_records_the_direct_account_digest_and_failures_add_no_line(eval_root: Path) -> None:
     assert _run(eval_root, ScriptedLauncher(["not json\n"]), is_direct=True) == 1
     assert not (eval_root / PROVENANCE_PATH).exists()
     assert _run(eval_root, ScriptedLauncher([agreeing_stream(two_request_events())]), is_direct=True) == 0
-    assert json.loads((eval_root / PROVENANCE_PATH).read_text())["account_key"] == "direct"
+    assert json.loads((eval_root / PROVENANCE_PATH).read_text())["account_digest"] == "direct"
 
 
 def test_trials_run_trial_major_with_a_seeded_task_order(tmp_path: Path) -> None:

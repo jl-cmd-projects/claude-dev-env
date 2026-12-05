@@ -140,7 +140,7 @@ def build_eval_root(root: Path, task_count: int = 1) -> Path:
     return root
 
 
-def account_key_of(account_name: str) -> str:
+def account_digest_of(account_name: str) -> str:
     return hashlib.sha256(account_name.encode("utf-8")).hexdigest()[:12]
 
 
