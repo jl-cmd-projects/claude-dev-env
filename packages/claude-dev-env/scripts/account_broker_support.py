@@ -812,8 +812,8 @@ def _earlier_good_reading(all_cached_fields: dict[str, object]) -> tuple[dict[st
 
     The broker does not choose on a reading that ``_last_good_meters``
     rejects: one past a window reset, or one past
-    ``LAST_GOOD_METER_MAX_AGE_SECONDS`` with a window that has no reset
-    time. The file keeps it so the reading is not lost to a null written by
+    ``LAST_GOOD_METER_MAX_AGE_SECONDS`` with a window that reports some use
+    and has no reset time. The file keeps it so the reading is not lost to a null written by
     the rate limit.
     """
     raw_meters = all_cached_fields.get("meters")
@@ -845,12 +845,15 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
         HTTP 429, weekly 87% left, weekly reset in 6 days, read 31 minutes ago  ->  (the meters, read time)
         HTTP 429, a window reset passed since the read                         ->  None
         HTTP 429, a window with no reset time, read more than 30 minutes ago   ->  None
+        HTTP 429, an idle window at 100% with no reset time, read 4 hours ago  ->  (the meters, read time)
         unread for a reason other than HTTP 429                                ->  None
 
     An HTTP 429 rate-limits the usage endpoint and says nothing about the
     account's quota, so the last good reading stays valid until one of its
-    windows resets. A window that reports room but no reset time has no such
-    bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
+    windows resets. A window that reports some use but no reset time has no
+    such bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
+    window at 100% left with no reset time is idle: its window starts with
+    the next use, so it sets no bound. A
     reading that proves stale ends in a usage limit, and the broker then
     marks the account spent and moves to the next account.
     """
@@ -870,7 +873,9 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
     )
     if any(reset is not None and reset <= now for _, reset in all_windows):
         return None
-    has_unbounded_window = any(percent is not None and reset is None for percent, reset in all_windows)
+    has_unbounded_window = any(
+        percent is not None and percent < FULL_PERCENT and reset is None for percent, reset in all_windows
+    )
     if has_unbounded_window and age_seconds > LAST_GOOD_METER_MAX_AGE_SECONDS:
         return None
     return meters, measured_at

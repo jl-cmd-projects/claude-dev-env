@@ -999,6 +999,17 @@ def test_should_keep_last_good_meters_past_the_fallback_window_until_a_window_re
     assert reading.measured_at == RATE_LIMITED_AT
 
 
+def test_should_keep_last_good_meters_past_the_fallback_window_when_the_window_without_a_reset_is_idle(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    idle_session = Meters(100.0, None, 87.0, RATE_LIMITED_AT + timedelta(days=6))
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    reading = _read_twice(monkeypatch, tmp_path, [idle_session, rate_limited], timedelta(hours=4))
+
+    assert reading.meters == idle_session
+    assert reading.measured_at == RATE_LIMITED_AT
+
+
 def test_should_drop_last_good_meters_once_the_window_they_report_resets(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

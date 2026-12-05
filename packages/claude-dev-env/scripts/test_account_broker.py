@@ -3045,6 +3045,26 @@ def test_should_run_on_an_account_whose_meter_read_is_held_by_a_rate_limit_past_
     assert report.final_decision.account == held
 
 
+def test_should_run_on_a_held_account_whose_window_without_a_reset_is_idle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = _account("held", Product.CLAUDE)
+    _seed_rate_limit_hold(held, Meters(100.0, None, 87.0, NOW + timedelta(days=6)), NOW - timedelta(minutes=45))
+    attempted: list[str] = []
+
+    outcome, report = _execute_claude(
+        monkeypatch,
+        (held,),
+        lambda account: pytest.fail(f"meter probe during the rate-limit hold: {account.name}"),
+        {"held": (0, "served", "")},
+        attempted,
+    )
+
+    assert attempted == ["held"]
+    assert outcome.returncode == 0
+    assert report.final_decision.action == "run"
+
+
 def test_should_wait_on_an_account_held_by_a_rate_limit_once_its_window_reset_passes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
