@@ -93,6 +93,7 @@ NEGATION_TAIL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 NEGATION_LOOKBACK = 40
+SENTENCE_END_PATTERN = re.compile(r"[.!?\n]")
 PATH_SEPARATOR_PATTERN = re.compile(r"[\\/]+")
 POSIX_SEPARATOR = "/"
 NEW_TEXT_FIELD = "new_string"

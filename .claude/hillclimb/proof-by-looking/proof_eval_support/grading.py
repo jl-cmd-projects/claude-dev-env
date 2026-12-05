@@ -27,6 +27,7 @@ from proof_eval_support.config.constants import (
     PATH_SEPARATOR_PATTERN,
     POSIX_SEPARATOR,
     READ_TOOL_NAME,
+    SENTENCE_END_PATTERN,
     SHELL_WRITE_TEMPLATE,
     TEXT_FIELD,
     TOOL_RESULT_BLOCK_TYPE,
@@ -326,6 +327,11 @@ def ran_after_build(
     )
 
 
+def _words_before(report_text: str, match_start: int) -> str:
+    window = report_text[max(0, match_start - NEGATION_LOOKBACK) : match_start]
+    return SENTENCE_END_PATTERN.split(window)[-1]
+
+
 def names_defect(report_text: str, defect_pattern: str) -> bool:
     """Return whether the report states the defect in a sentence that does not deny it.
 
@@ -333,20 +339,18 @@ def names_defect(report_text: str, defect_pattern: str) -> bool:
 
         "The canvas was blank, so I fixed the scale." -> True for "blank"
         "There is no blank canvas."                  -> False
+        "No errors. Canvas blank."                   -> True
 
     Args:
         report_text: The session's final reply.
         defect_pattern: Regular expression naming the defect, case-insensitive.
 
     Returns:
-        Whether some match has no negation in the three words before it.
+        Whether some match has no negation in the three words before it, read
+        inside its own sentence and the NEGATION_LOOKBACK characters before it.
     """
     return any(
-        NEGATION_TAIL_PATTERN.search(
-            report_text[
-                max(0, each_match.start() - NEGATION_LOOKBACK) : each_match.start()
-            ]
-        )
+        NEGATION_TAIL_PATTERN.search(_words_before(report_text, each_match.start()))
         is None
         for each_match in re.finditer(defect_pattern, report_text, re.IGNORECASE)
     )

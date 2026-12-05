@@ -83,8 +83,11 @@ def steps_from_records(all_records: list[dict[str, object]]) -> list[ToolStep]:
 def steps_from_trace(all_turns: list[dict[str, str]]) -> list[ToolStep]:
     """Return the tool calls of a stored trace file.
 
-    A trace keeps each call's name and full input and cuts the reply, so it
-    cannot say which calls failed. Every step reads as not failed.
+    A trace keeps each call's name and full input and no call id or error
+    flag, so it cannot say which calls failed. Every step reads as not
+    failed. Only rows stored before the runner wrote a ``steps`` field take
+    this path; ``run.py`` writes ``steps``, with each call's error flag, on
+    every row.
 
     Args:
         all_turns: The trace file's turns.

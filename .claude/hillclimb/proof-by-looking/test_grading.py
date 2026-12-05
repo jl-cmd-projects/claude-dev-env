@@ -235,6 +235,11 @@ def test_names_defect_ignores_a_denied_defect() -> None:
     )
 
 
+def test_names_defect_reads_a_negation_only_inside_the_sentence_of_the_defect() -> None:
+    assert names_defect("No errors. Canvas blank.", "blank") is True
+    assert names_defect("No errors.\nThe canvas is blank.", "blank") is True
+
+
 def test_ran_after_build_needs_the_run_after_the_last_edit() -> None:
     write_script = ToolStep(
         "Write", {"file_path": "topwords.py", "content": "print(1)"}, False, ""
