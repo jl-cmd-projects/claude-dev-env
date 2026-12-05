@@ -156,10 +156,10 @@ def test_refusals_exit_two_naming_the_row(tmp_path: Path) -> None:
     assert not (tmp_path / "comparisons.md").exists()
 
 
-def test_comparisons_symbolic_link_is_refused(tmp_path: Path) -> None:
+def test_comparisons_symbolic_link_is_refused(tmp_path: Path, make_symlink) -> None:
     _build_two_task_root(tmp_path)
     (tmp_path / "target.md").write_text("# Arm comparisons\n", encoding="utf-8")
-    (tmp_path / "comparisons.md").symlink_to(tmp_path / "target.md")
+    make_symlink(tmp_path / "comparisons.md", tmp_path / "target.md")
     _assert_refused(tmp_path, "comparisons.md: is a symbolic link", "--write")
 
 

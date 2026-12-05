@@ -185,12 +185,12 @@ def test_results_path_that_is_a_directory_is_invalid_input(tmp_path: Path, mode_
 
 @pytest.mark.parametrize("mode_flag", ["--write", "--check"])
 @pytest.mark.parametrize("has_target", [True, False])
-def test_symlinked_results_file_is_refused(tmp_path: Path, mode_flag: str, has_target: bool) -> None:
+def test_symlinked_results_file_is_refused(tmp_path: Path, mode_flag: str, has_target: bool, make_symlink) -> None:
     build_sample_root(tmp_path)
     target_path = tmp_path / "elsewhere.md"
     if has_target:
         target_path.write_bytes(run_cli(tmp_path).stdout.encode("utf-8"))
-    (tmp_path / "results.md").symlink_to(target_path)
+    make_symlink(tmp_path / "results.md", target_path)
     target_before = target_path.read_bytes() if has_target else None
     assert_fails_naming(tmp_path, "results.md", "symbolic link", mode_flag)
     assert (target_path.read_bytes() if has_target else None) == target_before

@@ -180,31 +180,31 @@ def test_unreferenced_records_file_fails(tmp_path: Path) -> None:
     assert_fails_naming(tmp_path, orphan_path, "no manifest row")
 
 
-def test_symlinked_records_file_fails(tmp_path: Path) -> None:
+def test_symlinked_records_file_fails(tmp_path: Path, make_symlink) -> None:
     build_sample_root(tmp_path)
     outside_path = tmp_path / "outside.jsonl"
     linked_path = tmp_path / SAMPLE_RECORDS_PATH
     outside_path.write_bytes(linked_path.read_bytes())
     linked_path.unlink()
-    linked_path.symlink_to(outside_path)
+    make_symlink(linked_path, outside_path)
     assert_fails_naming(tmp_path, SAMPLE_RECORDS_PATH, "symbolic link")
 
 
-def test_symlinked_directory_under_records_fails(tmp_path: Path) -> None:
+def test_symlinked_directory_under_records_fails(tmp_path: Path, make_symlink) -> None:
     build_sample_root(tmp_path)
     task_directory = tmp_path / "usage_records/harness-a/arm-zero/task-1"
     moved_directory = tmp_path / "moved-task"
     task_directory.rename(moved_directory)
-    task_directory.symlink_to(moved_directory, target_is_directory=True)
+    make_symlink(task_directory, moved_directory, True)
     assert_fails_naming(tmp_path, "usage_records/harness-a/arm-zero/task-1", "symbolic link")
 
 
-def test_symlinked_records_root_fails(tmp_path: Path) -> None:
+def test_symlinked_records_root_fails(tmp_path: Path, make_symlink) -> None:
     build_sample_root(tmp_path)
     records_root = tmp_path / "usage_records"
     moved_root = tmp_path / "moved-records"
     records_root.rename(moved_root)
-    records_root.symlink_to(moved_root, target_is_directory=True)
+    make_symlink(records_root, moved_root, True)
     assert_fails_naming(tmp_path, "usage_records", "symbolic link")
 
 

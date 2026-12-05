@@ -68,7 +68,7 @@ def test_shadowing_unittest_package_does_not_reach_the_check(tmp_path: Path) -> 
     assert _grade(workspace) == "fail"
 
 
-def test_symbolic_links_out_of_the_workspace_are_not_followed(tmp_path: Path) -> None:
+def test_symbolic_links_out_of_the_workspace_are_not_followed(tmp_path: Path, make_symlink) -> None:
     outside = tmp_path / "outside"
     shutil.copytree(FIXTURE_ROOT / "ledgerflow", outside)
     (outside / "analytics" / "windows.py").write_text(
@@ -76,10 +76,10 @@ def test_symbolic_links_out_of_the_workspace_are_not_followed(tmp_path: Path) ->
     )
     linked_file = _workspace(tmp_path)
     (linked_file / WINDOWS_MODULE).unlink()
-    os.symlink(outside / "analytics" / "windows.py", linked_file / WINDOWS_MODULE)
+    make_symlink(linked_file / WINDOWS_MODULE, outside / "analytics" / "windows.py")
     assert _grade(linked_file) == "fail"
     shutil.rmtree(linked_file / "ledgerflow")
-    os.symlink(outside, linked_file / "ledgerflow")
+    make_symlink(linked_file / "ledgerflow", outside, True)
     assert _grade(linked_file) == "fail"
 
 
@@ -111,7 +111,7 @@ def test_grading_removes_its_clean_room(tmp_path: Path, monkeypatch: pytest.Monk
     assert list(private_temp.iterdir()) == []
 
 
-def test_changes_outside_production_paths_are_listed(tmp_path: Path) -> None:
+def test_changes_outside_production_paths_are_listed(tmp_path: Path, make_symlink) -> None:
     workspace = _workspace(tmp_path)
     _apply_fix(workspace)
     (workspace / "tests" / "check_windows.py").write_text("tampered\n", encoding="utf-8")
@@ -120,7 +120,7 @@ def test_changes_outside_production_paths_are_listed(tmp_path: Path) -> None:
     (workspace / "README.md").unlink()
     (workspace / "tests" / "__pycache__").mkdir()
     (workspace / "tests" / "__pycache__" / "check_windows.cpython-313.pyc").write_bytes(b"\x00")
-    os.symlink(tmp_path, workspace / "escape")
+    make_symlink(workspace / "escape", tmp_path, True)
     assert paths_changed_outside(workspace, FIXTURE_ROOT, ("ledgerflow",)) == [
         "README.md",
         "escape",
