@@ -3163,6 +3163,71 @@ def test_should_mark_an_account_spent_when_the_cli_reports_a_usage_limit_outside
     assert outcome.account_name == "second"
 
 
+def test_should_never_choose_again_an_account_whose_kept_reading_ends_in_the_cli_weekly_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _account("first", Product.CLAUDE)
+    second = _account("second", Product.CLAUDE)
+    weekly_only = Meters(None, None, 87.0, NOW + timedelta(days=6))
+    _seed_rate_limit_hold(first, weekly_only, NOW - timedelta(hours=5))
+    _seed_rate_limit_hold(second, weekly_only, NOW - timedelta(hours=5))
+    weekly_limit = _stream_json(
+        {"type": "system", "subtype": "init", "session_id": "fixture-session"},
+        {"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your weekly limit · resets Oct 5, 10am (UTC)"},
+    )
+    all_completions = {"first": (1, weekly_limit, ""), "second": (1, weekly_limit, "")}
+    first_attempts: list[str] = []
+    later_attempts: list[str] = []
+
+    first_outcome, _ = _execute_claude(
+        monkeypatch,
+        (first, second),
+        lambda account: pytest.fail(f"meter probe during the rate-limit hold: {account.name}"),
+        all_completions,
+        first_attempts,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+    later_outcome, _ = _execute_claude(
+        monkeypatch,
+        (first, second),
+        lambda account: pytest.fail(f"meter probe during the rate-limit hold: {account.name}"),
+        all_completions,
+        later_attempts,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+
+    assert first_attempts == ["first", "second"]
+    assert first_outcome.status == "exhausted"
+    assert later_attempts == []
+    assert later_outcome.returncode == WAIT_EXIT_CODE
+    assert len(account_broker._load_state(account_broker.broker_state_path())["spent"]) == 2
+
+
+def test_should_not_mark_an_account_spent_when_a_success_result_opens_with_a_limit_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+    meters_by_name = {"first": _meters(90, 90), "second": _meters(70, 70)}
+    attempted: list[str] = []
+    transcript = _stream_json(
+        {"type": "system", "subtype": "init", "session_id": "fixture-session"},
+        {"type": "result", "subtype": "success", "is_error": False, "result": "You've hit your session limit"},
+    )
+
+    outcome, _ = _execute_claude(
+        monkeypatch,
+        accounts,
+        lambda account: meters_by_name[account.name],
+        {"first": (1, transcript, ""), "second": (0, "served", "")},
+        attempted,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+
+    assert attempted == ["first"]
+    assert outcome.status == "advisor_blocked"
+    assert account_broker._load_state(account_broker.broker_state_path())["spent"] == {}
+
+
 def _run_claude_cli(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

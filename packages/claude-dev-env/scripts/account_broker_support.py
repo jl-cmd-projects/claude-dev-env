@@ -37,6 +37,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_LOGIN_REFRESH_ARGUMENTS,
     ALL_TRANSCRIPT_EVENT_TYPES,
     BROKER_STATE_DIRECTORY_NAME,
+    CLI_HINT_LINE_PREFIX,
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
@@ -66,6 +67,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
+    SUCCESS_RESULT_SUBTYPE,
+    TYPOGRAPHIC_APOSTROPHE,
     USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
     meter_read_delay_seconds,
@@ -1013,6 +1016,20 @@ def _transcript_events(stdout: str) -> list[dict[str, object]] | None:
     return None
 
 
+def _reports_an_error(all_event_fields: dict[str, object]) -> bool:
+    is_error = all_event_fields.get("is_error")
+    if isinstance(is_error, bool):
+        return is_error
+    return all_event_fields.get("subtype") != SUCCESS_RESULT_SUBTYPE
+
+
+def _final_text_lines(stdout: str) -> list[str]:
+    all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
+    while len(all_lines) > 1 and all_lines[-1].strip().startswith(CLI_HINT_LINE_PREFIX):
+        all_lines.pop()
+    return all_lines[-1:]
+
+
 def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
     all_errors = all_event_fields.get("errors")
     all_texts = [all_event_fields.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
@@ -1025,14 +1042,20 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     ::
 
         stream-json stdout, result event "You've hit your session limit"  ->  stderr and that result text
+        stream-json stdout, result event with "is_error": false             ->  stderr alone
         stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
         text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
+        text stdout ending in a limit line, then "/upgrade ..."             ->  stderr and the limit line
 
     The CLI reports a usage limit on stderr or as the final result of the run:
-    the ``result`` event of a ``json`` or ``stream-json`` transcript, or the
-    last line of ``text`` output. Output is a transcript only when its first
-    line, or the whole output, is a transcript event, so a JSON object the
-    model prints in ``text`` output leaves the last line in the scan. The
+    the ``result`` event of a ``json`` or ``stream-json`` transcript that
+    reports an error, or the last line of ``text`` output before any trailing
+    slash-command hint such as ``/upgrade to increase your usage limit.``. A
+    result event reports an error when it carries ``"is_error": true``, or,
+    without ``is_error``, when its ``subtype`` is not ``success``. Output is a
+    transcript only when its first line, or the whole output, is a transcript
+    event, so a JSON object the model prints in ``text`` output leaves the
+    last line in the scan. The
     rest of a transcript holds the model's text and tool results, which can
     quote a usage-limit phrase from any file or command output, so they are
     left out.
@@ -1046,16 +1069,45 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     """
     all_events = _transcript_events(stdout)
     if all_events is None:
-        all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
-        all_reported = all_lines[-1:]
+        all_reported = _final_text_lines(stdout)
     else:
         all_reported = [
             each_text
             for each_event in all_events
-            if each_event.get("type") == "result"
+            if each_event.get("type") == "result" and _reports_an_error(each_event)
             for each_text in _final_report_texts(each_event)
         ]
     return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
+
+
+def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
+    """Return the line where the Claude CLI reports a usage limit, or None.
+
+    ::
+
+        stderr "You've hit your weekly limit · resets Dec 9, 10am (UTC)"  ->  that line
+        result event, "is_error": true, "You've hit your session limit"   ->  that line
+        result event, "is_error": false, "You've hit your session limit"  ->  None
+        last text line "the service printed usage limit reached"         ->  None
+
+    A signature matches only at the start of a line of stderr or of the run's
+    final result, which ``claude_usage_limit_report_text`` selects. A
+    typographic apostrophe reads as a plain one.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+        all_signatures: Case-insensitive line openings that mark a usage limit.
+
+    Returns:
+        The first matching line, stripped, or None.
+    """
+    all_openings = tuple(each_signature.casefold() for each_signature in all_signatures)
+    for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
+        line = each_line.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
+        if all_openings and line.casefold().startswith(all_openings):
+            return line
+    return None
 
 
 def _resume_id(all_argv: Sequence[str]) -> str | None:

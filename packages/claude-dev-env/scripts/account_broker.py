@@ -33,7 +33,7 @@ from account_broker_support import (
     _save_state,
     _state_key,
     broker_state_path,
-    claude_usage_limit_report_text,
+    claude_usage_limit_message,
     extract_session_id_from_stdout,
     load_claude_accounts,
     load_codex_accounts,
@@ -437,6 +437,20 @@ def _finish_attempt(context: _RunContext, decision: Decision, completion: subpro
     return JobOutcome(completion.returncode, completion.stdout, _skip_notes(context) + completion.stderr, account.name, tuple(context.all_attempts), status, session_id, None)
 
 
+def _usage_limit_message(context: _RunContext, completion: subprocess.CompletedProcess[str]) -> str | None:
+    if context.product is Product.CLAUDE:
+        return claude_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
+    casefolded_streams = f"{completion.stdout}{completion.stderr}".casefold()
+    return next(
+        (
+            each_signature
+            for each_signature in context.active.usage_limit_signatures
+            if each_signature.casefold() in casefolded_streams
+        ),
+        None,
+    )
+
+
 def _attempt_once(context: _RunContext, decision: Decision, all_environment: dict[str, str]) -> JobOutcome | None:
     account = decision.account
     try:
@@ -449,14 +463,7 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_spent_attempt(context, account, "start_failed", COMMAND_MISSING_EXIT_CODE)
         context.start_failure_text = str(error)
         return None
-    limit_report = (
-        claude_usage_limit_report_text(completion.stdout, completion.stderr)
-        if context.product is Product.CLAUDE
-        else f"{completion.stdout}{completion.stderr}"
-    ).casefold()
-    is_limited = completion.returncode != 0 and any(
-        signature.casefold() in limit_report for signature in context.active.usage_limit_signatures
-    )
+    is_limited = completion.returncode != 0 and _usage_limit_message(context, completion) is not None
     if is_limited:
         _record_spent_attempt(context, account, "usage_limited", completion.returncode)
         return None
