@@ -44,11 +44,14 @@ from account_broker_support import (
 )
 from dev_env_scripts_constants.account_broker_constants import (
     _account_reset,
+    account_digest,
     _choose_claude,
     _wait_decision,
     ALL_PARENT_CLAUDE_SESSION_VARIABLES,
     ALL_SIGN_IN_FAILURE_SIGNATURES,
     ALL_CHOOSE_AND_CHECK_ACTIONS,
+    ACCOUNT_DIGEST_ARGUMENT,
+    ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
     CLAUDE_IDENTITY_ACTION,
     COMMAND_FAILED_EXIT_CODE,
@@ -62,6 +65,9 @@ from dev_env_scripts_constants.account_broker_constants import (
     REPORT_INDENT_SPACES,
     SIGN_IN_FAILED_STATUS,
     TIMEOUT_EXIT_CODE,
+    UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
+    UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE,
+    UNKNOWN_ACCOUNT_DIGEST_STATUS,
     WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     WAIT_EXIT_CODE,
     utc_time_text as _time_text,
@@ -262,6 +268,7 @@ def _write_report(path: Path, report: Report) -> None:
     }
     if report.product is Product.CLAUDE:
         payload["account_email"] = report.account_email
+    payload["pinned_account_digest"] = report.pinned_account_digest
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=REPORT_INDENT_SPACES) + "\n", encoding="utf-8", newline="\n")
 
@@ -288,6 +295,7 @@ class _RunContext:
     live_log: Path | None = None
     all_sign_in_failures: dict[str, str] = field(default_factory=dict)
     all_attempted_accounts: set[Account] = field(default_factory=set)
+    all_choice_readings: tuple[Reading, ...] = ()
 
 
 def _prepare_run(
@@ -351,7 +359,7 @@ def _is_no_token_reading(reading: Reading) -> bool:
 
 def _no_usable_account_reasons(context: _RunContext) -> list[str]:
     all_reasons: list[str] = []
-    for each_reading in context.all_readings:
+    for each_reading in context.all_choice_readings:
         name = each_reading.account.name
         if name in context.all_sign_in_failures:
             reason = context.all_sign_in_failures[name]
@@ -458,19 +466,39 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
     return _finish_attempt(context, decision, completion)
 
 
+def _pin_choice_readings(context: _RunContext, pinned_digest: str | None) -> JobOutcome | None:
+    context.report.pinned_account_digest = pinned_digest
+    if pinned_digest is None:
+        context.all_choice_readings = context.all_readings
+        return None
+    context.all_choice_readings = tuple(
+        each_reading for each_reading in context.all_readings if account_digest(each_reading.account.name) == pinned_digest
+    )
+    context.report.all_readings = context.all_choice_readings
+    if context.all_choice_readings:
+        return None
+    message = UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(product=context.product.value, digest=pinned_digest)
+    context.report.events.append({"type": UNKNOWN_ACCOUNT_DIGEST_STATUS, "account_digest": pinned_digest})
+    return JobOutcome(UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE, "", message + "\n", None, (), UNKNOWN_ACCOUNT_DIGEST_STATUS, None, None)
+
+
 def _execute(
     product: Product, all_argv: Sequence[str], *, now: datetime,
     timeout_seconds: float | None = None, stdin_text: str | bytes | None = None,
     cwd: str | Path | None = None, encoding: str = "utf-8", errors: str = "replace",
     live_log: Path | None = None,
     should_include_account_email: bool = False,
+    pinned_account_digest: str | None = None,
 ) -> tuple[JobOutcome, Report]:
     context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors)
     context.live_log = live_log
+    unknown_pin_outcome = _pin_choice_readings(context, pinned_account_digest)
+    if unknown_pin_outcome is not None:
+        return unknown_pin_outcome, context.report
     while True:
-        picked = choose_from_readings(product, context.all_readings, now=now, all_spent_accounts=frozenset(context.all_spent_accounts), all_attempted_accounts=frozenset(context.all_attempted_accounts), preferred_command=context.preferred_command, all_spent_resets=context.all_spent_resets)
+        picked = choose_from_readings(product, context.all_choice_readings, now=now, all_spent_accounts=frozenset(context.all_spent_accounts), all_attempted_accounts=frozenset(context.all_attempted_accounts), preferred_command=context.preferred_command, all_spent_resets=context.all_spent_resets)
         decision = _with_outside_spent_marks(picked, _outside_roster_resets(product, context.all_readings, context.all_state, now))
-        context.report.events.append({"type": "pick", "decision": decision_payload(decision, context.all_readings)})
+        context.report.events.append({"type": "pick", "decision": decision_payload(decision, context.all_choice_readings)})
         account = decision.account
         if account is None:
             return _wait_outcome(context, decision), context.report
@@ -493,13 +521,41 @@ def run_job(
     errors: str = "replace",
     live_log: Path | None = None,
     should_include_account_email: bool = False,
+    pinned_account_digest: str | None = None,
 ) -> JobOutcome:
+    """Run one job on a chosen account, moving to another account after a usage limit.
+
+    Args:
+        product: Account product.
+        all_argv: The command to run.
+        timeout_seconds: Seconds before the job is stopped, or None for no limit.
+        stdin_text: Bytes or text sent to the command's stdin on each attempt.
+        cwd: Working directory of the command.
+        encoding: Encoding of the command's output.
+        errors: Decoding error handler for the command's output.
+        live_log: File that receives the command's stdout as it runs.
+        should_include_account_email: True to read the chosen account's email.
+        pinned_account_digest: The ``account_digest`` of the one account the job
+            may run on, or None for any account. A pinned job waits while that
+            account has no room and never moves to another account.
+
+    Returns:
+        The job's outcome.
+    """
     outcome, _ = _execute(
         product, all_argv, now=datetime.now(timezone.utc), timeout_seconds=timeout_seconds,
         stdin_text=stdin_text, cwd=cwd, encoding=encoding, errors=errors,
         live_log=live_log, should_include_account_email=should_include_account_email,
+        pinned_account_digest=pinned_account_digest,
     )
     return outcome
+
+
+def _account_digest_argument(text: str) -> str:
+    digest = text.strip().casefold()
+    if not ACCOUNT_DIGEST_PATTERN.fullmatch(digest):
+        raise argparse.ArgumentTypeError(f"{text!r} is not 12 hex digits")
+    return digest
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -522,6 +578,7 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--codex", type=Path)
         if each_action == "run":
             command.add_argument("--report", type=Path, required=True)
+            command.add_argument(ACCOUNT_DIGEST_ARGUMENT, dest="account_digest", type=_account_digest_argument, default=None)
             command.add_argument("command", nargs=argparse.REMAINDER)
     return parser
 
@@ -593,6 +650,7 @@ def _run_cli(product: Product, parsed: argparse.Namespace, parser: argparse.Argu
     outcome, report = _execute(
         product, command, stdin_text=stdin_bytes, now=datetime.now(timezone.utc),
         should_include_account_email=parsed.include_account_email,
+        pinned_account_digest=parsed.account_digest,
     )
     _write_report(parsed.report, report)
     sys.stdout.write(outcome.stdout)

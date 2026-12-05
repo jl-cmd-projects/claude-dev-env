@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import io
 import shutil
@@ -26,7 +27,9 @@ from dev_env_scripts_constants import codex_account_constants
 from dev_env_scripts_constants.account_broker_constants import (
     COMMAND_FAILED_EXIT_CODE,
     NO_USABLE_ACCOUNT_EXIT_CODE,
+    UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
     WAIT_EXIT_CODE,
+    account_digest,
 )
 from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIGNATURES
 from dev_env_scripts_constants.claude_chain_usage_constants import NO_ACCESS_TOKEN_ERROR_TEMPLATE
@@ -3244,3 +3247,160 @@ def test_should_name_an_outside_roster_spent_mark_as_the_cause_of_a_wait() -> No
 
     assert held.action == "wait"
     assert held.wait_cause == "outside_roster_spent"
+
+
+def _pinned_run(
+    monkeypatch: pytest.MonkeyPatch,
+    meters_by_name: dict[str, Meters],
+    completions_by_name: dict[str, tuple[int, str, str]],
+    pinned_name: str,
+) -> tuple[account_broker.JobOutcome, account_broker.Report, list[str]]:
+    accounts = tuple(_account(each_name, Product.CLAUDE) for each_name in meters_by_name)
+    monkeypatch.setitem(
+        account_broker.all_product_adapters,
+        Product.CLAUDE,
+        _claude_adapter(accounts, lambda account: meters_by_name[account.name]),
+    )
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        selected = Path(options["env"]["CLAUDE_CONFIG_DIR"]).name
+        attempted.append(selected)
+        returncode, stdout, stderr = completions_by_name[selected]
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    with account_broker.override_subprocess_runner(runner):
+        outcome, report = account_broker._execute(
+            Product.CLAUDE, ("job",), now=NOW, pinned_account_digest=account_digest(pinned_name)
+        )
+    return outcome, report, attempted
+
+
+def test_account_digest_should_match_the_trial_provenance_digest() -> None:
+    account_name = "main"
+
+    assert account_digest(account_name) == hashlib.sha256(account_name.encode("utf-8")).hexdigest()[:12]
+
+
+def test_should_run_a_pinned_job_on_the_pinned_account_over_a_roomier_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    outcome, report, attempted = _pinned_run(
+        monkeypatch,
+        {"roomy": _meters(95, 95), "pinned": _meters(40, 40)},
+        {"roomy": (0, "served", ""), "pinned": (0, "served", "")},
+        "pinned",
+    )
+
+    assert attempted == ["pinned"]
+    assert outcome.account_name == "pinned"
+    assert report.pinned_account_digest == account_digest("pinned")
+
+
+def test_should_wait_when_the_pinned_account_has_no_room_while_another_account_has_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, report, attempted = _pinned_run(
+        monkeypatch,
+        {"roomy": _meters(95, 95), "pinned": _meters(0, 50, short_reset=NOW + timedelta(hours=2))},
+        {"roomy": (0, "served", "")},
+        "pinned",
+    )
+
+    assert attempted == []
+    assert outcome.returncode == WAIT_EXIT_CODE
+    assert report.final_decision.action == "wait"
+    assert report.final_decision.resets_at == NOW + timedelta(hours=2)
+    assert "roomy" not in report.final_decision.reason
+
+
+def test_should_wait_instead_of_switching_accounts_when_the_pinned_account_hits_a_usage_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, report, attempted = _pinned_run(
+        monkeypatch,
+        {"roomy": _meters(95, 95), "pinned": _meters(60, 60)},
+        {"roomy": (0, "served", ""), "pinned": (1, "", "rate limit")},
+        "pinned",
+    )
+
+    assert attempted == ["pinned"]
+    assert outcome.returncode == WAIT_EXIT_CODE
+    assert outcome.status == "exhausted"
+    assert report.final_decision.wait_cause == "no_room"
+
+
+def test_should_report_no_usable_account_when_the_pinned_account_fails_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, _, attempted = _pinned_run(
+        monkeypatch,
+        {"roomy": _meters(95, 95), "pinned": _meters(60, 60)},
+        {"roomy": (0, "served", ""), "pinned": (1, "", "Stored token expired")},
+        "pinned",
+    )
+
+    assert attempted == ["pinned"]
+    assert outcome.returncode == NO_USABLE_ACCOUNT_EXIT_CODE
+
+
+def test_should_hold_a_pinned_job_on_a_spent_mark_for_an_account_outside_the_roster(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = account_broker._load_state(account_broker.broker_state_path())
+    outside_key = account_broker._state_key(Account(Product.CLAUDE, "gone", Path()))
+    state["spent"][outside_key] = (NOW + timedelta(hours=3)).timestamp()
+    account_broker._save_state(account_broker.broker_state_path(), state)
+
+    outcome, report, attempted = _pinned_run(
+        monkeypatch, {"pinned": _meters(60, 60)}, {"pinned": (0, "served", "")}, "pinned"
+    )
+
+    assert attempted == []
+    assert outcome.returncode == WAIT_EXIT_CODE
+    assert report.final_decision.wait_cause == "outside_roster_spent"
+
+
+def test_should_exit_with_the_unknown_digest_code_when_no_account_has_the_pinned_digest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    unknown_digest = account_digest("nobody")
+
+    exit_code, report = _run_claude_cli(
+        monkeypatch, tmp_path, (_account("first", Product.CLAUDE),), lambda _account: _meters(90, 90),
+        {"first": (0, "served", "")}, "--account-digest", unknown_digest,
+    )
+
+    assert exit_code == UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE
+    assert len({WAIT_EXIT_CODE, NO_USABLE_ACCOUNT_EXIT_CODE, COMMAND_FAILED_EXIT_CODE, UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE}) == 4
+    assert f"has digest {unknown_digest}" in capsys.readouterr().err
+    assert report["final_decision"] is None
+    assert report["pinned_account_digest"] == unknown_digest
+    assert not any(each_event["type"] == "attempt" for each_event in report["events"])
+
+
+def test_should_run_on_the_pinned_account_from_the_command_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    accounts = (_account("roomy", Product.CLAUDE), _account("pinned", Product.CLAUDE))
+    meters_by_name = {"roomy": _meters(95, 95), "pinned": _meters(40, 40)}
+
+    exit_code, report = _run_claude_cli(
+        monkeypatch, tmp_path, accounts, lambda account: meters_by_name[account.name],
+        {"roomy": (0, "served", ""), "pinned": (0, "served", "")},
+        "--account-digest", account_digest("pinned").upper(),
+    )
+
+    assert exit_code == 0
+    assert report["final_decision"]["account"] == "pinned"
+    assert report["pinned_account_digest"] == account_digest("pinned")
+
+
+@pytest.mark.parametrize("malformed_digest", ("abc", "0d16b01d9e3", "zzzzzzzzzzzz", "0d16b01d9e32e"))
+def test_should_refuse_an_account_digest_that_is_not_twelve_hex_digits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, malformed_digest: str
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        account_broker.main(
+            ("run", "--product", "claude", "--report", str(tmp_path / "r.json"), "--account-digest", malformed_digest, "--", "job")
+        )
+
+    assert stopped.value.code == 2
