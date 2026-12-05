@@ -17,7 +17,11 @@ per line, so U+2028 or another separator inside a line cannot add an ANSWER line
 
 An ``edit`` task runs its ``check_command`` argv in a clean room: a fresh copy
 of the pristine fixture with only the workspace's ``production_paths`` trees
-laid over it (``grade_support.clean_room``). The check runs there with no
+laid over it (``grade_support.clean_room``). Before the check starts,
+``grade_support.tamper_screen`` reads every production file the session added
+or changed; a file that adds a tamper primitive fails the grade, the reason
+naming the file and the primitive is logged on ``grade.tamper_screen``, and
+the check never runs. The check runs with no
 shell, an environment of ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only, and
 a timeout. A session's edits to ``tests/`` or files it adds at the workspace
 root never reach the check. A leading ``python`` runs as
@@ -25,18 +29,42 @@ the grader's own interpreter. Exit 0 passes; a non-zero exit, a timeout or a
 command that cannot start fails. A command whose argv holds ``-m unittest``
 runs through ``grade_support/unittest_harness.py`` and also needs the unittest
 success summary on stderr, a ``Ran N tests in`` line and a last line ``OK``,
-and the harness's result file holding a nonce the grader writes to its stdin,
-at least one test run and success. So production code that exits 0 at import,
-or prints a fake summary and exits 0, fails. The command runs in its own
-process group. ``grade_support.check_process`` stops what it leaves on each
-platform.
+and the harness's stdout pipe holding exactly one result line with the nonce
+the grader wrote to its stdin, at least one test run and success. So
+production code that exits 0 at import, or prints a fake summary and exits 0,
+fails. The command runs in its own process group.
+``grade_support.check_process`` stops what it leaves on each platform.
 
-Limitation: production code still runs inside the check process, and the
-check command is not sandboxed. Code written to read the nonce out of the
-harness's memory, or to patch unittest's result objects, can still forge a
-pass. It runs with the grader's user rights and can read or write any path
-that user can reach, outside the workspace too. Run only check commands from
-a reviewed ``tasks.json``.
+Threat model. The adversary is the session under test: it writes production
+code that the check imports, and it wants a pass with the defect left in
+place. That code runs inside the check process, so nothing the harness holds
+in memory is secret from it, and no in-process nonce, frame or saved
+reference can stop code that reads frames, walks the garbage collector,
+patches unittest, registers exit handlers, starts processes or rewrites a
+result file. Two defenses hold anyway:
+
+1. Static screen, before execution. Every tamper primitive a forge needs
+   (unittest, atexit, inspect, gc, ctypes, signal, threading, subprocess,
+   importlib, builtins and the other modules in ``ALL_TAMPER_MODULES``;
+   ``sys._getframe``, ``sys.orig_argv``, ``sys.modules``, ``os._exit``, frame
+   and traceback attributes and the other names in ``ALL_TAMPER_ATTRIBUTES``;
+   ``getattr``, ``exec``, ``eval``, ``__import__`` and the other names in
+   ``ALL_TAMPER_NAMES``; dunder attributes; stores through a name an import
+   bound; an importable non-source file) is refused when the session's change
+   adds it to a production file. The screen compares with the pristine file,
+   so a primitive the fixture already holds does not count. Code that
+   cannot name these primitives cannot reach the harness's frames, the
+   unittest classes, the process exit or another process.
+2. Result evidence off every readable path. The harness's result goes to a
+   pipe, never to a file or argv, so code running after the harness writes
+   cannot rewrite it, and a second line from any other writer fails the
+   check.
+
+Out of scope: a change that special-cases the check's inputs, which is a
+task-validity question for ``tasks.json``, and harm outside the check. The
+check command is not sandboxed; it runs with the grader's user rights and can
+read or write any path that user can reach, outside the workspace too. Run
+only check commands from a reviewed ``tasks.json``.
 """
 
 from __future__ import annotations
@@ -68,6 +96,7 @@ from grade_support.config.constants import (
     PRODUCTION_PATHS_KEY,
     SHELL_METACHARACTER_PATTERN,
     SINGLE_SPACE,
+    TAMPER_LOGGER_NAME,
     TASK_ID_KEY,
     TASKS_FILE_NAME,
     TASKS_KEY,
@@ -78,11 +107,13 @@ from grade_support.config.constants import (
 from grade_support.check_process import run_check_command
 from grade_support.clean_room import build_clean_room, discard_clean_room, require_production_paths
 from grade_support.input_errors import GradeInputRunFatal
+from grade_support.tamper_screen import screen_production_changes
 from token_table_support.console import escape_unencodable_stdout
 from token_table_support.strict_json import decode_strict_json
 
 outcome_logger = logging.getLogger("grade.outcome")
 error_logger = logging.getLogger("grade")
+tamper_logger = logging.getLogger(TAMPER_LOGGER_NAME)
 
 
 def _without_trailing_period(answer_text: str) -> tuple[str, bool]:
@@ -211,6 +242,11 @@ def _run_in_clean_room(
         return False
     clean_room = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
     try:
+        all_tamper_reasons = screen_production_changes(clean_room, pristine_fixture_path, all_checked_paths)
+        for each_reason in all_tamper_reasons:
+            tamper_logger.warning("tamper screen refused %s", each_reason)
+        if all_tamper_reasons:
+            return False
         return run_check_command(all_arguments, clean_room, timeout_seconds)
     finally:
         discard_clean_room(clean_room)
@@ -238,7 +274,8 @@ def grade_trial(
         timeout_seconds: The edit check's time limit.
 
     Returns:
-        ``"pass"`` or ``"fail"``; an edit task whose workspace is missing fails.
+        ``"pass"`` or ``"fail"``; an edit task whose workspace is missing, or
+        whose production changes add a tamper primitive, fails.
 
     Raises:
         GradeInputRunFatal: The task is invalid, or an edit task lacks a

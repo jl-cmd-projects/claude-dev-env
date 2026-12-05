@@ -8,6 +8,7 @@ import os
 import platform
 import random
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -18,8 +19,10 @@ from run_trials import dry_run_arm, run_arm
 from token_table_support.aggregate import build_rows
 from token_table_support.records import load_records, load_trials, require_records_tree
 from trial_support import platform_seam
+from trial_support.config.constants import EVAL_ROOT
 from trial_support import trial as trial_module
 from trial_support.definitions import load_arms, select_arm
+from trial_support.provenance import grader_digest, grader_source_paths
 from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,
     SIDECHAIN_MODEL,
@@ -53,6 +56,7 @@ ALL_PROVENANCE_KEYS = {
     "order_seed",
     "account_digest",
     "arm_digest",
+    "grader_digest",
 }
 
 
@@ -194,6 +198,7 @@ def test_committed_trial_appends_one_sanitized_provenance_line(eval_root: Path) 
     assert (line["platform_system"], line["platform_release"]) == (platform.system(), platform.release())
     assert line["account_digest"] == account_digest_of(account_name)
     assert line["arm_digest"] == arm_digest(select_arm(load_arms(eval_root / "arms.json"), "baseline"))
+    assert line["grader_digest"] == grader_digest()
     assert account_name not in provenance_text and str(eval_root.parent) not in provenance_text
     all_trials = load_trials(eval_root)
     require_records_tree(eval_root, all_trials)
@@ -269,3 +274,20 @@ def test_seed_flag_reaches_the_dry_run(
     monkeypatch.setattr(sys, "argv", ["run_trials.py", "--arm", "baseline", "--trials", "1", "--dry-run", *all_seed_words])
     assert run_trials.main() == 0
     assert f"order seed: {expected_seed}\n" in capsys.readouterr().out
+
+
+def test_grader_digest_covers_every_eval_root_module_the_grader_imports(tmp_path: Path) -> None:
+    all_relative_names = {each_path.relative_to(EVAL_ROOT).as_posix() for each_path in grader_source_paths()}
+    assert {"grade.py", "grade_support/tamper_screen.py", "token_table_support/strict_json.py"} <= all_relative_names
+    assert "trial_support/platform_seam.py" in all_relative_names
+    assert not any("/tests/" in each_name for each_name in all_relative_names)
+    code_root = tmp_path / "code"
+    code_root.mkdir()
+    shutil.copy2(EVAL_ROOT / "grade.py", code_root / "grade.py")
+    for each_package in ("grade_support", "token_table_support", "trial_support"):
+        shutil.copytree(EVAL_ROOT / each_package, code_root / each_package, ignore=shutil.ignore_patterns("__pycache__"))
+    digest_before = grader_digest(code_root)
+    assert digest_before == grader_digest()
+    strict_json_path = code_root / "token_table_support" / "strict_json.py"
+    strict_json_path.write_bytes(strict_json_path.read_bytes() + b"\n")
+    assert grader_digest(code_root) != digest_before

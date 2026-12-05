@@ -15,7 +15,7 @@ HEADER_LINE = (
     "| harness | arm | model | reasoning effort | tasks | trials"
     " | requests per trial (mean) | initial context length (mean)"
     " | uncached input | cache write | cache read | cumulative input"
-    " | cumulative input range | output | task success | accounts |"
+    " | cumulative input range | output | task success | accounts | graders |"
 )
 
 

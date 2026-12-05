@@ -12,7 +12,11 @@ manifest row behind each refusal::
     a trial with outcome null                    refused, names that row
     output_tokens_final differs between arms     loaded; the rule says insufficient-data
     account_digest not one shared value          loaded; the rule says insufficient-data
+    both arms direct, or a trial unrecorded       loaded; the rule says insufficient-data
     two arm_digest values inside one arm         loaded; the rule says insufficient-data
+    arm_digest on some lines, missing on a
+        line that is not legacy                  loaded; the rule says insufficient-data
+    grader_digest values of each arm             loaded and reported; never change the verdict
 
 Account and arm digests come from each arm's ``run_logs/<harness>/<arm>.jsonl``
 through ``token_table_support.provenance_log``.
@@ -52,6 +56,8 @@ class ArmSamples:
     passes_by_task: dict[str, int]
     account_counts: tuple[tuple[str, int], ...] = ()
     all_arm_digests: frozenset[str] = frozenset()
+    grader_counts: tuple[tuple[str, int], ...] = ()
+    has_partial_arm_digests: bool = False
 
 
 @dataclass(frozen=True)
@@ -111,6 +117,7 @@ def _require_graded(all_arm_trials: Sequence[TrialRow]) -> None:
 def _arm_samples(root: Path, all_arm_trials: Sequence[TrialRow], row: ArmRow) -> ArmSamples:
     inputs_by_task: dict[str, list[int]] = {}
     passes_by_task: dict[str, int] = {}
+    provenance = arm_provenance(root, all_arm_trials)
     for each_trial in all_arm_trials:
         cumulative_input = trial_totals(load_records(root, each_trial)).cumulative_input
         inputs_by_task.setdefault(each_trial.task_id, []).append(cumulative_input)
@@ -125,7 +132,9 @@ def _arm_samples(root: Path, all_arm_trials: Sequence[TrialRow], row: ArmRow) ->
         inputs_by_task={each_task: tuple(all_inputs) for each_task, all_inputs in inputs_by_task.items()},
         passes_by_task=passes_by_task,
         account_counts=row.account_counts,
-        all_arm_digests=arm_provenance(root, all_arm_trials).all_arm_digests,
+        all_arm_digests=provenance.all_arm_digests,
+        grader_counts=row.grader_counts,
+        has_partial_arm_digests=provenance.has_partial_arm_digests,
     )
 
 

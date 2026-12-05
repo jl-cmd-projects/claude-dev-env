@@ -10,6 +10,7 @@
                                                  no words for a default arm (trial_support.treatments)
     arms.json extra_cli_arguments                appended last
     rules_eval_support.launch.launch_words       broker wrapper, or the resolved claude path when direct
+    run_trials.py --account-digest D             --account-digest D before the broker's "--", brokered only
     session.run_until_timeout                    cwd = workspace, prompt on stdin as UTF-8, stream to a file
 
 Baseline fidelity: the baseline arm sets ``setting_sources`` to null. The
@@ -36,7 +37,9 @@ from types import ModuleType
 
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import (
+    ACCOUNT_DIGEST_FLAG,
     ALL_PERMISSION_WORDS,
+    BROKER_COMMAND_SEPARATOR,
     BROKER_REPORT_TEMPLATE,
     DECODE_ERROR_HANDLER,
     FLAG_WITH_VALUE_LENGTH,
@@ -70,6 +73,7 @@ class LaunchRequest:
     timeout_seconds: int
     built_in_tools: tuple[str, ...] | None = None
     mcp_config_path: Path | None = None
+    account_digest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +97,13 @@ def _support_modules() -> tuple[ModuleType, ModuleType, ModuleType]:
 
 
 def arm_launch_request(
-    arm: Arm, task: Task, trial_id: str, workspace: Path, run_directory: Path, timeout_seconds: int
+    arm: Arm,
+    task: Task,
+    trial_id: str,
+    workspace: Path,
+    run_directory: Path,
+    timeout_seconds: int,
+    account_digest: str | None = None,
 ) -> LaunchRequest:
     """Return one trial's launch request from its arm and task.
 
@@ -104,6 +114,7 @@ def arm_launch_request(
         workspace: The trial's fixture copy.
         run_directory: The run directory for the stream, broker report and MCP config.
         timeout_seconds: The session's wall-clock limit.
+        account_digest: The 12-hex-digit account the broker must use, or None to let it choose.
 
     Returns:
         The request, with the arm's prompt prefix before the task prompt.
@@ -123,6 +134,7 @@ def arm_launch_request(
         timeout_seconds=timeout_seconds,
         built_in_tools=arm.built_in_tools,
         mcp_config_path=mcp_config_path(arm, run_directory, task.task_id, trial_id),
+        account_digest=account_digest,
     )
 
 
@@ -161,13 +173,21 @@ def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None
 
     Returns:
         The broker command around the claude words, or the claude words
-        starting with ``claude_path`` when direct.
+        starting with ``claude_path`` when direct. A brokered request with an
+        ``account_digest`` adds ``--account-digest <digest>`` just before the
+        broker's ``--``, so the broker runs only on that account and waits
+        when that account has no room.
     """
     _, launch, _ = _support_modules()
     all_claude_words = claude_words(request)
     if is_direct and claude_path is not None:
         all_claude_words[0] = claude_path
-    return launch.launch_words(request.report_path, all_claude_words, is_direct)
+    all_words = launch.launch_words(request.report_path, all_claude_words, is_direct)
+    if is_direct or request.account_digest is None:
+        return all_words
+    separator_position = all_words.index(BROKER_COMMAND_SEPARATOR)
+    all_words[separator_position:separator_position] = [ACCOUNT_DIGEST_FLAG, request.account_digest]
+    return all_words
 
 
 def session_launcher(is_direct: bool) -> Launcher:

@@ -10,6 +10,7 @@ from pathlib import Path
 from trial_support.config.constants import (
     DRY_RUN_RUN_DIRECTORY,
     DRY_RUN_WORKSPACE,
+    FILESYSTEM_FATAL_EXIT_CODE,
     INVALID_INPUT_EXIT_CODE,
     PLANNED_BLOCKED,
     PLANNED_RUN,
@@ -35,8 +36,10 @@ def _planned_status(eval_root: Path, inputs: RunInputs, task: Task, trial_id: st
     return PLANNED_SKIP if is_done else PLANNED_RUN
 
 
-def _planned_request(arm: Arm, task: Task, trial_id: str) -> LaunchRequest:
-    return arm_launch_request(arm, task, trial_id, Path(DRY_RUN_WORKSPACE), Path(DRY_RUN_RUN_DIRECTORY), SESSION_TIMEOUT_SECONDS)
+def _planned_request(arm: Arm, task: Task, trial_id: str, account_digest: str | None) -> LaunchRequest:
+    return arm_launch_request(
+        arm, task, trial_id, Path(DRY_RUN_WORKSPACE), Path(DRY_RUN_RUN_DIRECTORY), SESSION_TIMEOUT_SECONDS, account_digest
+    )
 
 
 def _log_header(settings: RunSettings, all_inputs: list[RunInputs], claude_path: str) -> None:
@@ -77,7 +80,8 @@ def _log_plan(settings: RunSettings, all_inputs: list[RunInputs], claude_path: s
         arm = each_inputs.arm
         each_status = _planned_status(settings.eval_root, each_inputs, each_task, each_trial_id)
         summary_logger.info("plan: %s%s %s %s", arm_prefix_by_name[arm.arm], each_task.task_id, each_trial_id, each_status)
-        each_argv = launch_argv(_planned_request(arm, each_task, each_trial_id), settings.is_direct, claude_path)
+        each_request = _planned_request(arm, each_task, each_trial_id, settings.account_digest)
+        each_argv = launch_argv(each_request, settings.is_direct, claude_path)
         summary_logger.info("argv: %s", json.dumps(each_argv))
     summary_logger.info("stdin: the arm's prompt prefix and the task prompt, UTF-8; nothing launched, nothing written")
 
@@ -90,6 +94,7 @@ def dry_run_arms(
     is_direct: bool,
     claude_resolver: Callable[[], str | None],
     order_seed: int,
+    account_digest: str | None = None,
 ) -> int:
     """Validate the inputs and print the planned trials and argv of one arm, or of several interleaved.
 
@@ -105,16 +110,21 @@ def dry_run_arms(
         is_direct: Whether sessions would run on the caller's account.
         claude_resolver: Returns the ``claude`` launcher path, or None.
         order_seed: Seed of the per-trial task and arm shuffle.
+        account_digest: The account every brokered launch is pinned to, or None.
 
     Returns:
-        0 when every input is valid, 2 when an input or the launcher is refused.
+        0 when every input is valid, 2 when an input or the launcher is refused,
+        3 when ``trials.jsonl`` cannot be read.
     """
-    settings = RunSettings(eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed)
+    settings = RunSettings(eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest)
     try:
         all_inputs = [read_inputs(eval_root, each_arm, task_id) for each_arm in read_arms(eval_root, all_arm_names)]
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
+    except OSError as error:
+        summary_logger.error("fatal: %s: %s", error.filename or eval_root, error.strerror or error)
+        return FILESYSTEM_FATAL_EXIT_CODE
     claude_path = claude_resolver()
     if claude_path is None:
         summary_logger.error("refused: claude is not on PATH")
@@ -135,6 +145,7 @@ def dry_run_arm(
     """Validate the inputs and print one arm's planned trials and argv: ``dry_run_arms`` with one name.
 
     Returns:
-        0 when every input is valid, 2 when an input or the launcher is refused.
+        0 when every input is valid, 2 when an input or the launcher is refused,
+        3 when ``trials.jsonl`` cannot be read.
     """
     return dry_run_arms(eval_root, [arm_name], trial_count, task_id, is_direct, claude_resolver, order_seed)

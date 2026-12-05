@@ -1,6 +1,6 @@
 """Find finished trials and commit one trial's records file, provenance line and manifest row together.
 
-One commit, under the ``platform_seam`` lock on ``trials.jsonl``::
+One commit, under the manifest lock (``held_manifest_lock``)::
 
     1. check that the trial key is still absent
     2. round-trip the row and records through the table builder (builder_check)
@@ -11,15 +11,23 @@ One commit, under the ``platform_seam`` lock on ``trials.jsonl``::
     any exception in 3 to 5, interrupts included    undo: remove records, restore provenance, cut manifest
 
 Each undo step runs even when an earlier one fails. The first exception propagates.
+
+The manifest lock is a ``platform_seam`` lock on a sidecar file in the system
+temporary directory, ``token-reduction-manifest-<16 hex digits of SHA-256 over
+the resolved eval root>.lock``, never on ``trials.jsonl`` itself, so
+``trial_support.recollect`` can replace ``trials.jsonl`` through a temporary
+file and ``os.replace`` while it holds the lock, on Windows too.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 import extract_usage
@@ -30,11 +38,17 @@ from token_table_support.config.constants import (
     NEW_FILE_MODE_BEFORE_UMASK,
     RECORDS_DIRECTORY_NAME,
     RECORDS_SUFFIX,
+    TEXT_ENCODING,
 )
 from token_table_support.records import TableBuildRunFatal, load_trials
 from token_table_support.strict_json import decode_strict_json
 from trial_support.builder_check import require_builder_acceptance
-from trial_support.config.constants import FAILURE_COMMIT, FAILURE_ORPHAN_ROW
+from trial_support.config.constants import (
+    FAILURE_COMMIT,
+    FAILURE_ORPHAN_ROW,
+    MANIFEST_LOCK_ROOT_DIGEST_LENGTH,
+    MANIFEST_LOCK_TEMPLATE,
+)
 from trial_support.definitions import Arm, TrialItemBlocked, TrialRunFatal
 from trial_support.platform_seam import binary_open_flag, lock_exclusive, unlock
 from trial_support.provenance import provenance_relative_path
@@ -159,17 +173,65 @@ def provenance_line_key(line_bytes: bytes) -> tuple[object, object] | None:
     return (decoded_line.get("task_id"), decoded_line.get("trial_id"))
 
 
+def manifest_lock_path(eval_root: Path) -> Path:
+    """Return the sidecar file the manifest lock is taken on.
+
+    Args:
+        eval_root: The eval root holding ``trials.jsonl``.
+
+    Returns:
+        ``token-reduction-manifest-<root digest>.lock`` in the system temporary directory.
+    """
+    root_digest = hashlib.sha256(str(eval_root.resolve()).encode(TEXT_ENCODING)).hexdigest()
+    lock_name = MANIFEST_LOCK_TEMPLATE.format(root_digest=root_digest[:MANIFEST_LOCK_ROOT_DIGEST_LENGTH])
+    return Path(tempfile.gettempdir()) / lock_name
+
+
+@contextmanager
+def held_manifest_lock(eval_root: Path) -> Iterator[Path]:
+    """Hold the eval root's manifest lock for the duration of the block, waiting for another holder.
+
+    Args:
+        eval_root: The eval root holding ``trials.jsonl``.
+
+    Yields:
+        The lock file path.
+
+    Raises:
+        OSError: The lock file cannot be opened or locked.
+    """
+    lock_path = manifest_lock_path(eval_root)
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | binary_open_flag(), NEW_FILE_MODE_BEFORE_UMASK)
+    try:
+        lock_exclusive(descriptor)
+        try:
+            yield lock_path
+        finally:
+            unlock(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def replace_file(file_path: Path, file_bytes: bytes) -> None:
-    """Replace a file's bytes through a sibling temporary file and ``os.replace``.
+    """Replace a file's bytes through a sibling temporary file, flushed to disk, and ``os.replace``.
+
+    The bytes are written in binary mode, so LF line ends stay LF on Windows.
+    A reader sees either the old bytes or the new ones, never a partial file.
 
     Args:
         file_path: The file to replace.
         file_bytes: Its new bytes.
+
+    Raises:
+        OSError: The temporary file cannot be written or moved; the target keeps its bytes.
     """
-    with tempfile.NamedTemporaryFile(dir=file_path.parent, prefix=f".{file_path.name}.", delete=False) as temporary_file:
-        temporary_path = Path(temporary_file.name)
-        temporary_file.write(file_bytes)
+    temporary_file = tempfile.NamedTemporaryFile(dir=file_path.parent, prefix=f".{file_path.name}.", delete=False)
+    temporary_path = Path(temporary_file.name)
     try:
+        with temporary_file:
+            temporary_file.write(file_bytes)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
         os.replace(temporary_path, file_path)
     finally:
         temporary_path.unlink(missing_ok=True)
@@ -287,26 +349,32 @@ def commit_trial(
 
     Raises:
         TrialItemBlocked: The key is already present, the manifest is unusable,
-            the table builder refuses the row or records, or a write failed; no
-            records file, provenance change or row remains.
+            or the table builder refuses the row or records; nothing was written.
+        OSError: The lock, a directory, the records file, the run log or the
+            manifest cannot be created, opened or written; no records file,
+            provenance change or row remains, and the runner stops with exit 3.
         BaseException: An interrupt during the writes, re-raised after every
             artifact was undone.
     """
     try:
-        manifest_descriptor = os.open(
-            eval_root / MANIFEST_FILE_NAME,
-            os.O_WRONLY | os.O_APPEND | os.O_CREAT | binary_open_flag(),
-            NEW_FILE_MODE_BEFORE_UMASK,
-        )
-    except OSError as error:
-        raise TrialItemBlocked(FAILURE_COMMIT, f"cannot open {MANIFEST_FILE_NAME}: {error}") from error
-    try:
-        lock_exclusive(manifest_descriptor)
-        try:
-            _commit_locked(eval_root, manifest_descriptor, all_row_fields, records_text, all_provenance_fields)
-        finally:
-            unlock(manifest_descriptor)
-    except (OSError, UsageExtractionRunFatal, TrialRunFatal) as error:
+        with held_manifest_lock(eval_root):
+            _commit_under_lock(eval_root, all_row_fields, records_text, all_provenance_fields)
+    except (UsageExtractionRunFatal, TrialRunFatal) as error:
         raise TrialItemBlocked(FAILURE_COMMIT, str(error)) from error
+
+
+def _commit_under_lock(
+    eval_root: Path,
+    all_row_fields: dict[str, object],
+    records_text: str,
+    all_provenance_fields: dict[str, object] | None,
+) -> None:
+    manifest_descriptor = os.open(
+        eval_root / MANIFEST_FILE_NAME,
+        os.O_WRONLY | os.O_APPEND | os.O_CREAT | binary_open_flag(),
+        NEW_FILE_MODE_BEFORE_UMASK,
+    )
+    try:
+        _commit_locked(eval_root, manifest_descriptor, all_row_fields, records_text, all_provenance_fields)
     finally:
         os.close(manifest_descriptor)

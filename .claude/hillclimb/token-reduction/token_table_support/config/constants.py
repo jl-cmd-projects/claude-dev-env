@@ -11,8 +11,28 @@ RECORDS_SUFFIX = ".jsonl"
 PROVENANCE_DIRECTORY_NAME = "run_logs"
 PROVENANCE_SUFFIX = ".jsonl"
 UNRECORDED_ACCOUNT = "unrecorded"
+DIRECT_ACCOUNT = "direct"
+ALL_LEGACY_PROVENANCE_KEYS = frozenset(
+    {
+        "task_id",
+        "trial_id",
+        "started_utc",
+        "wall_seconds",
+        "terminal_subtype",
+        "num_turns",
+        "request_count",
+        "first_request_context_length",
+        "claude_version",
+        "platform_system",
+        "platform_release",
+        "python_version",
+        "order_seed",
+        "account_digest",
+    }
+)
 ACCOUNT_DIGEST_KEY = "account_digest"
 ARM_DIGEST_KEY = "arm_digest"
+GRADER_DIGEST_KEY = "grader_digest"
 ALL_PROVENANCE_IDENTIFIER_KEYS = ("task_id", "trial_id", ACCOUNT_DIGEST_KEY)
 ACCOUNT_COUNT_SEPARATOR = ", "
 POSIX_SEPARATOR = "/"
@@ -75,6 +95,7 @@ ALL_COLUMN_TITLES = (
     "output",
     "task success",
     "accounts",
+    "graders",
 )
 TEXT_COLUMN_COUNT = 4
 LEFT_ALIGNMENT = "---"

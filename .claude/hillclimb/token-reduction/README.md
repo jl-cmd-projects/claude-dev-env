@@ -47,6 +47,14 @@ The accounts column lists every `account_digest` in the arm's
 as `unrecorded`. A mixed arm stays buildable, and `compare_arms.py` judges it
 `insufficient-data`.
 
+The graders column lists every `grader_digest` in the same log with its trial
+count. The runner writes it on each new provenance line: the first 12 hex
+digits of SHA-256 over `grade.py`, the `grade_support/` sources outside
+`tests/`, and every eval-root module they import, such as
+`token_table_support/strict_json.py`. A line written before the key existed counts as `unrecorded`, so
+the 35 baseline trials show `unrecorded (35)`. Each comparison section
+reports both arms' grader digests and never changes its verdict on them.
+
 ## Run trials
 
 Run every command from this folder.
@@ -79,9 +87,28 @@ Run every command from this folder.
 
    Under the arm's lock the runner removes that trial's manifest row,
    records file and provenance line, then runs it the way it runs any
-   missing trial. If that run fails, the trial stays missing, and the same
-   command without `--recollect` collects it. `--recollect` takes one
-   `--arm` and no `--interleave` or `--dry-run`.
+   missing trial. It refuses with exit 2, before it changes anything, when
+   `trials.jsonl` or the arm's run log holds a carriage return. It rewrites
+   both files through a temporary file and `os.replace`, in binary with LF
+   line ends, so a crash leaves either the old file or the new one. If that
+   run fails, the trial stays missing, and the same command without
+   `--recollect` collects it. `--recollect` takes one `--arm` and no
+   `--interleave` or `--dry-run`.
+
+   To keep every trial of an arm on one account, add
+   `--account-digest <12 hex digits>`, the `account_digest` the run log
+   records:
+
+   ```
+   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
+   ```
+
+   The broker then runs only on that account, and it waits when that account
+   has no room. The flag takes no `--direct`, and the dry run prints it in each
+   argv. With or without the flag, the runner discards a trial before grading
+   when its account differs from the pinned digest, or from the one account
+   the arm's other trials ran on, or when those trials already name two
+   accounts. The discarded trial writes nothing and stays missing.
 
    Trials run in trial-major order: every task's `t1`, then every task's
    `t2`, and so on. The task order inside trial `tK` is shuffled by
@@ -95,9 +122,25 @@ Run every command from this folder.
    trial is present. Exit 1 means some are missing, so run the same command
    again to resume. Exit 2 means an input was refused, or another runner
    holds the arm's lock. Wait for that runner to finish, then run again.
-   Exit 3 means a filesystem error stopped the run, such as a run log or a
-   records file that cannot be written or removed. The last line names the
-   path. Fix it, then run again.
+   Exit 3 means a filesystem error stopped the run: `trials.jsonl` cannot be
+   read, or a lock file, records file or its directory, run log,
+   `trials.jsonl`, fixture hash or orphan records file cannot be created,
+   opened, locked, written, replaced or removed. A missing lock directory, a
+   run log path that is a directory and an orphan records file another
+   process holds open all end here. The last line names the path. Fix it,
+   then run again. An error inside one trial's temporary workspace or its
+   grading leaves only that trial missing, exit 1. Exit 4 means a trial ran on another account
+   and was discarded, labeled `account-mismatch`. Run again with
+   `--account-digest` set to the arm's account.
+
+   A missing brokered trial is labeled from the broker's exit code and its
+   report: exit 3 is `broker-wait-meter-unread`, `broker-wait-no-room` or
+   `broker-wait-outside-roster-spent` from the report's `wait_cause`, else
+   `broker-wait`; exit 4 is `broker-no-usable-account`; exit 5 is
+   `advisor-blocked`, with the exit code of the `claude` command that ran and
+   failed; exit 6 is `broker-unknown-account-digest`. A broker that still
+   returns 4 for a failed `claude` command is labeled `advisor-blocked` when
+   its last attempt event says so.
 
 4. Rebuild the table with the two `build_table.py` commands above.
 
@@ -107,13 +150,19 @@ workspace trees an edit task's check takes from the session; every other path
 comes from the pristine fixture. The first trial of a harness stores the fixture
 hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
-fixture that takes only the session's production code. A check that runs
+fixture that takes only the session's production code. Before the check
+starts, `grade_support/tamper_screen.py` reads each production file the
+session added or changed. A change that adds a tamper primitive, such as an
+import of `unittest`, `atexit`, `inspect`, `gc`, `ctypes` or `subprocess`, a
+use of `sys._getframe`, `sys.orig_argv` or `os._exit`, a call to `getattr` or
+`exec`, or a store into an imported module, fails the grade. The grader logs
+the file and the primitive on `grade.tamper_screen`, and the check never
+runs. `grade.py` states the threat model. A check that runs
 `python -m unittest` runs through `grade_support/unittest_harness.py`. It
 passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
-line and a last line `OK`, and the harness's result file holds the random
-nonce the grader wrote to its stdin, at least one test run and success.
-Production code that prints a fake summary and exits early never writes that
-file. A session that stops at
+line and a last line `OK`, and the harness's stdout pipe holds exactly one
+result line with the random nonce the grader wrote to its stdin, at least one
+test run and success. The result never goes to a file or argv. A session that stops at
 its turn cap is recorded as a fail. Each committed trial adds one line to
 `run_logs/<harness>/<arm>.jsonl`.
 
@@ -132,6 +181,11 @@ setting sources and permission flags match the baseline. Run several arms with
 `--arm` repeated and `--interleave`, so the arms alternate on each task inside
 every trial index.
 
+The runner refuses, with exit 2 before any launch, two task ids in
+`tasks.json` or two arms of `arms.json` whose names differ only in letter
+case, such as `task-a` and `TASK-A`. On a case-insensitive filesystem they
+would share one stream, lock and records path.
+
 ## Compare two arms
 
 Run every command from this folder.
@@ -146,10 +200,15 @@ Run every command from this folder.
 3. Save it with `--write`. The comparison's section in `comparisons.md` then
    holds this report.
    `python compare_arms.py --write` with no arm flags regenerates every
-   section already in the file, and writes the title line alone when no
-   section exists yet.
+   section already in the file, adds every required section, and writes the
+   title line alone when there is none.
 4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
    Exit 1 prints a diff. Exit 2 means an input was refused.
+
+Every arm with trials in a harness whose `baseline` arm also has trials needs
+the section `<harness>: baseline versus <arm>`. `--check` exits 1 and names
+each required section the file lacks, so a treatment arm committed without its
+section, or a deleted section, fails CI.
 
 The decision rule in `comparison_support/decision.py` was fixed ahead of the
 first run of a treatment arm. A run is one pass over every task: run 1 sums
@@ -166,8 +225,15 @@ The verdict is `insufficient-data` in any of these cases:
   so 5 passes of 10 treatment trials against 5 of 5 baseline trials is
   `insufficient-data`, never a loss of zero.
 - The arms differ on `output_tokens_final`.
-- The trials of both arms do not share one recorded `account_digest`.
+- The trials of both arms do not share one recorded `account_digest`. A trial
+  with no provenance line is `unrecorded`, and `direct` names whatever account
+  the caller's session used, so neither ever counts as the shared account.
 - One arm's run log names two `arm_digest` values.
+- One arm's run log carries `arm_digest` on some lines and lacks it on a line
+  that is not a legacy line. A legacy line holds exactly the fourteen keys the
+  runner wrote before `arm_digest` existed, as all 35 committed baseline lines
+  do, so the baseline stays comparable after a trial of it is collected again
+  with the key.
 
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.

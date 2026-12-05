@@ -13,6 +13,8 @@ cell needs escaping. The output cell ends with `` (partial)`` when the arm's
 records carry streaming-start output counts. The accounts cell lists each
 ``account_digest`` the arm's provenance log names with its trial count, so a
 mixed arm shows every account: ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
+The graders cell lists each ``grader_digest`` the same way, ``unrecorded`` for
+a trial whose provenance line predates the key, such as ``unrecorded (35)``.
 
 Below the table, ``Records digest`` is SHA-256 over the exact bytes of every
 file the table read, so ``--check`` fails on any byte change in a record, the
@@ -89,6 +91,7 @@ def _row_cells(row: ArmRow) -> list[str]:
         _tokens_cell(row.mean_generated) + generated_suffix,
         success_cell,
         account_counts_text(row.account_counts),
+        account_counts_text(row.grader_counts),
     ]
 
 

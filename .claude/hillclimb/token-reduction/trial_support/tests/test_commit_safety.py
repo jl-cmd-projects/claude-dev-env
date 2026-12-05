@@ -105,7 +105,7 @@ def test_provenance_line_of_a_killed_attempt_is_replaced_and_restored_on_failure
         raise OSError("disk full")
 
     monkeypatch.setattr("trial_support.manifest.os.write", failing_row_write)
-    with pytest.raises(TrialItemBlocked, match="disk full"):
+    with pytest.raises(OSError, match="disk full"):
         commit_trial(root, manifest_row(ARM, "task-1", "t3", "pass", True), RECORDS_TEXT, {"task_id": "task-1", "trial_id": "t3"})
     assert provenance_path.read_bytes() == provenance_before
     assert len(load_trials(root)) == 2

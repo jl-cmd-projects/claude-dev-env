@@ -14,19 +14,23 @@ Tests replace ``is_windows`` to drive the Windows branch on Linux.
 A check whose argv holds ``-m unittest`` runs through
 ``grade_support/unittest_harness.py`` in place of ``-m unittest``, with the
 same arguments and working directory. The grader writes a fresh 64-hex-digit
-nonce to the harness's stdin and gives it a result path in a private
-temporary directory. The check passes only when all three hold::
+nonce to the harness's stdin and reads the harness's result from its stdout
+pipe. No result path exists in argv, the environment or a file. The check
+passes only when all three hold::
 
     exit code 0
     stderr ends with the unittest success summary
         Ran 3 tests in 0.004s      a line matching ^Ran [1-9][0-9]* tests? in
         OK                         the last line with text
-    the result file decodes to {"nonce": <this run's nonce>, "tests_run": >= 1, "was_successful": true}
+    stdout is exactly one line, at most 4096 bytes, ending with a newline, that
+        decodes to {"nonce": <this run's nonce>, "tests_run": >= 1, "was_successful": true}
+        with no other key
 
 So production code that prints a fake summary and exits 0 fails: the
-harness writes its result only after the test run returns, and the nonce is
-never in argv, the environment or a file. A thread drains stderr to its end
-and keeps only the last 1 MiB.
+harness writes its result only after the test run returns. Production code
+that writes to the pipe before or after the harness adds a second line, and
+bytes already in a pipe cannot be taken back. One thread drains stderr to its
+end and keeps only the last 1 MiB; another reads stdout up to 4097 bytes.
 """
 
 from __future__ import annotations
@@ -39,19 +43,18 @@ import secrets
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 from pathlib import Path
 from typing import BinaryIO
 
 from grade_support.config.constants import (
+    ALL_HARNESS_RESULT_KEYS,
     ALL_TREE_KILL_WORDS,
     CHECK_PATH_FALLBACK,
     HARNESS_NONCE_BYTE_COUNT,
     HARNESS_RESULT_BYTE_LIMIT,
     HARNESS_RESULT_ENCODING,
-    HARNESS_RESULT_FILE_NAME,
-    HARNESS_RESULT_PREFIX,
+    LINE_FEED,
     MINIMUM_TESTS_RUN,
     MODULE_FLAG,
     NO_BYTECODE_FLAG,
@@ -70,7 +73,6 @@ from grade_support.config.constants import (
     WINDOWS_NEW_PROCESS_GROUP_NAME,
     WINDOWS_PLATFORM,
 )
-from trial_support.platform_seam import remove_tree
 
 
 def is_windows() -> bool:
@@ -145,12 +147,11 @@ def has_unittest_success_summary(stderr_text: str) -> bool:
     return has_ran_line and bool(all_text_lines) and all_text_lines[-1] == UNITTEST_SUCCESS_LINE
 
 
-def harness_arguments(all_arguments: list[str], report_path: Path) -> list[str]:
-    """Replace the first ``-m unittest`` pair with the harness script and its result path.
+def harness_arguments(all_arguments: list[str]) -> list[str]:
+    """Replace the first ``-m unittest`` pair with the harness script.
 
     Args:
         all_arguments: The check command argv, holding ``-m unittest``.
-        report_path: Where the harness writes its result.
 
     Returns:
         The argv with interpreter options before the pair and unittest arguments after it kept.
@@ -163,28 +164,32 @@ def harness_arguments(all_arguments: list[str], report_path: Path) -> list[str]:
     return [
         *all_arguments[:pair_index],
         str(UNITTEST_HARNESS_PATH),
-        str(report_path),
         *all_arguments[pair_index + UNITTEST_PAIR_LENGTH :],
     ]
 
 
-def has_harness_success(report_path: Path, nonce: str) -> bool:
-    """Report whether the harness wrote a successful result under this run's nonce.
+def has_harness_success(harness_stdout: bytes, nonce: str) -> bool:
+    """Report whether the harness's stdout is its one successful result line under this run's nonce.
 
     Args:
-        report_path: The result path the harness was given.
+        harness_stdout: Everything the check wrote to its stdout pipe, up to one byte past the limit.
         nonce: The nonce written to the harness's stdin.
 
     Returns:
-        True when the file decodes to this nonce, at least one test run, and success.
+        True when the bytes are one newline-terminated line of at most 4096
+        bytes decoding to exactly the keys nonce, tests_run and was_successful,
+        with this nonce, at least one test run, and success.
     """
-    try:
-        with report_path.open("rb") as report_file:
-            report_bytes = report_file.read(HARNESS_RESULT_BYTE_LIMIT + 1)
-        report = json.loads(report_bytes.decode(HARNESS_RESULT_ENCODING))
-    except (OSError, ValueError):
+    line_end = LINE_FEED.encode(HARNESS_RESULT_ENCODING)
+    if len(harness_stdout) > HARNESS_RESULT_BYTE_LIMIT or not harness_stdout.endswith(line_end):
         return False
-    if len(report_bytes) > HARNESS_RESULT_BYTE_LIMIT or not isinstance(report, dict):
+    if line_end in harness_stdout[: -len(line_end)]:
+        return False
+    try:
+        report = json.loads(harness_stdout.decode(HARNESS_RESULT_ENCODING))
+    except ValueError:
+        return False
+    if not isinstance(report, dict) or set(report) != ALL_HARNESS_RESULT_KEYS:
         return False
     tests_run = report.get("tests_run")
     return (
@@ -203,6 +208,12 @@ def _drain_tail(stream: BinaryIO, retained: bytearray) -> None:
     while each_chunk := stream.read(STDERR_CHUNK_BYTES):
         retained.extend(each_chunk)
         del retained[:-STDERR_RETAINED_BYTES]
+
+
+def _drain_head(stream: BinaryIO, retained: bytearray) -> None:
+    while each_chunk := stream.read(STDERR_CHUNK_BYTES):
+        if len(retained) <= HARNESS_RESULT_BYTE_LIMIT:
+            retained.extend(each_chunk[: HARNESS_RESULT_BYTE_LIMIT + 1 - len(retained)])
 
 
 def _wait_then_stop(check_process: subprocess.Popen[bytes], timeout_seconds: float) -> bool:
@@ -230,7 +241,7 @@ def _start_check(all_arguments: list[str], workspace_path: Path, should_require_
         cwd=workspace_path,
         env=check_environment,
         stdin=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
         stderr=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
         **_group_options(),
     )
@@ -256,20 +267,31 @@ def run_check_command(all_arguments: list[str], workspace_path: Path, timeout_se
     Returns:
         Whether the command exited 0 before the timeout; a ``-m unittest``
         command also needs the success summary on stderr and the harness's
-        successful result under this run's nonce. A start failure counts as no.
+        one successful result line under this run's nonce on stdout. A start
+        failure counts as no.
     """
     if not is_unittest_command(all_arguments):
         return _run_and_judge(all_arguments, workspace_path, timeout_seconds, None)
-    report_directory = Path(tempfile.mkdtemp(prefix=HARNESS_RESULT_PREFIX))
-    try:
-        report_path = report_directory / HARNESS_RESULT_FILE_NAME
-        nonce = secrets.token_hex(HARNESS_NONCE_BYTE_COUNT)
-        is_passing = _run_and_judge(
-            harness_arguments(all_arguments, report_path), workspace_path, timeout_seconds, nonce
-        )
-        return is_passing and has_harness_success(report_path, nonce)
-    finally:
-        remove_tree(report_directory)
+    nonce = secrets.token_hex(HARNESS_NONCE_BYTE_COUNT)
+    return _run_and_judge(harness_arguments(all_arguments), workspace_path, timeout_seconds, nonce)
+
+
+def _started_drain(stream: BinaryIO | None, drain_target: object, retained: bytearray) -> threading.Thread | None:
+    if stream is None:
+        return None
+    drain_thread = threading.Thread(target=drain_target, args=(stream, retained), daemon=True)
+    drain_thread.start()
+    return drain_thread
+
+
+def _finished_drain(drain_thread: threading.Thread | None, stream: BinaryIO | None) -> bool:
+    if drain_thread is None or stream is None:
+        return False
+    drain_thread.join(STDERR_DRAIN_TIMEOUT_SECONDS)
+    if drain_thread.is_alive():
+        return False
+    stream.close()
+    return True
 
 
 def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_seconds: float, nonce: str | None) -> bool:
@@ -278,19 +300,21 @@ def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_secon
         check_process = _start_check(all_arguments, workspace_path, should_require_summary)
     except OSError:
         return False
-    if nonce is not None:
-        _send_nonce(check_process, nonce)
+    if nonce is None:
+        return _wait_then_stop(check_process, timeout_seconds)
+    _send_nonce(check_process, nonce)
     retained_stderr = bytearray()
-    drain_thread: threading.Thread | None = None
-    if should_require_summary and check_process.stderr is not None:
-        drain_thread = threading.Thread(target=_drain_tail, args=(check_process.stderr, retained_stderr), daemon=True)
-        drain_thread.start()
+    retained_stdout = bytearray()
+    stderr_thread = _started_drain(check_process.stderr, _drain_tail, retained_stderr)
+    stdout_thread = _started_drain(check_process.stdout, _drain_head, retained_stdout)
     is_exit_zero = _wait_then_stop(check_process, timeout_seconds)
-    if drain_thread is None:
-        return is_exit_zero and not should_require_summary
-    drain_thread.join(STDERR_DRAIN_TIMEOUT_SECONDS)
-    if drain_thread.is_alive():
+    is_stderr_read = _finished_drain(stderr_thread, check_process.stderr)
+    is_stdout_read = _finished_drain(stdout_thread, check_process.stdout)
+    if not (is_stderr_read and is_stdout_read):
         return False
-    check_process.stderr.close()
     stderr_text = bytes(retained_stderr).decode(STDERR_ENCODING, STDERR_DECODE_ERRORS)
-    return is_exit_zero and has_unittest_success_summary(stderr_text)
+    return (
+        is_exit_zero
+        and has_unittest_success_summary(stderr_text)
+        and has_harness_success(bytes(retained_stdout), nonce)
+    )

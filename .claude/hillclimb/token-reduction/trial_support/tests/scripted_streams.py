@@ -97,6 +97,7 @@ class ScriptedLauncher:
     exit_code: int | None = 0
     workspace_edit: Callable[[Path], None] | None = None
     broker_account: str | None = "scripted-account"
+    broker_report: dict[str, object] | None = None
     all_requests: list[LaunchRequest] = field(default_factory=list)
     all_workspace_listings: list[list[str]] = field(default_factory=list)
 
@@ -109,7 +110,9 @@ class ScriptedLauncher:
             self.workspace_edit(request.workspace)
         stream_index = min(len(self.all_requests) - 1, len(self.all_streams) - 1)
         request.stream_path.write_bytes(self.all_streams[stream_index].encode("utf-8"))
-        if self.broker_account is not None:
+        if self.broker_report is not None:
+            request.report_path.write_text(json.dumps(self.broker_report), encoding="utf-8")
+        elif self.broker_account is not None:
             all_events = [{"type": "pick"}, {"type": "attempt", "account": self.broker_account, "status": "served"}]
             request.report_path.write_text(json.dumps({"product": "claude", "events": all_events}), encoding="utf-8")
         return LaunchOutcome(self.exit_code, 1.5)

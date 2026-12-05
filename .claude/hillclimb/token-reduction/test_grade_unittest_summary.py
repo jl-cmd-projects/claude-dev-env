@@ -98,46 +98,101 @@ def test_check_that_runs_no_test_fails(tmp_path: Path) -> None:
     assert _grade_package(tmp_path, "VALUE = 1\n", "        pass\n    test_value = None\n") == "fail"
 
 
-def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments(tmp_path: Path) -> None:
-    all_arguments = [sys.executable, "-X", "utf8", "-m", "unittest", "-q", "tests.check_pkg"]
-    assert check_process.harness_arguments(all_arguments, tmp_path / "result.json") == [
+def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments() -> None:
+    all_arguments = [
+        sys.executable,
+        "-X",
+        "utf8",
+        "-m",
+        "unittest",
+        "-q",
+        "tests.check_pkg",
+    ]
+    assert check_process.harness_arguments(all_arguments) == [
         sys.executable,
         "-X",
         "utf8",
         str(check_process.UNITTEST_HARNESS_PATH),
-        str(tmp_path / "result.json"),
         "-q",
         "tests.check_pkg",
     ]
 
 
+def _result_line(report: object) -> bytes:
+    return json.dumps(report).encode("utf-8") + b"\n"
+
+
 @pytest.mark.parametrize(
-    ("report", "is_accepted"),
+    ("result_bytes", "is_accepted"),
     [
-        ({"nonce": "n" * 64, "tests_run": 1, "was_successful": True}, True),
-        ({"nonce": "m" * 64, "tests_run": 1, "was_successful": True}, False),
-        ({"nonce": "n" * 64, "tests_run": 0, "was_successful": True}, False),
-        ({"nonce": "n" * 64, "tests_run": True, "was_successful": True}, False),
-        ({"nonce": "n" * 64, "tests_run": 3, "was_successful": False}, False),
-        ({"nonce": "n" * 64, "tests_run": 3, "was_successful": 1}, False),
-        (["n" * 64], False),
-        ({"nonce": "é", "tests_run": 1, "was_successful": True}, False),
+        (
+            _result_line({"nonce": "n" * 64, "tests_run": 1, "was_successful": True}),
+            True,
+        ),
+        (
+            _result_line({"nonce": "m" * 64, "tests_run": 1, "was_successful": True}),
+            False,
+        ),
+        (
+            _result_line({"nonce": "n" * 64, "tests_run": 0, "was_successful": True}),
+            False,
+        ),
+        (
+            _result_line(
+                {"nonce": "n" * 64, "tests_run": True, "was_successful": True}
+            ),
+            False,
+        ),
+        (
+            _result_line({"nonce": "n" * 64, "tests_run": 3, "was_successful": False}),
+            False,
+        ),
+        (_result_line({"nonce": "n" * 64, "tests_run": 3, "was_successful": 1}), False),
+        (_result_line(["n" * 64]), False),
+        (_result_line({"nonce": "é", "tests_run": 1, "was_successful": True}), False),
+        (
+            _result_line(
+                {"nonce": "n" * 64, "tests_run": 1, "was_successful": True, "extra": 1}
+            ),
+            False,
+        ),
+        (
+            json.dumps(
+                {"nonce": "n" * 64, "tests_run": 1, "was_successful": True}
+            ).encode("utf-8"),
+            False,
+        ),
+        (
+            _result_line({"nonce": "n" * 64, "tests_run": 1, "was_successful": True})
+            + _result_line(
+                {"nonce": "n" * 64, "tests_run": 1, "was_successful": False}
+            ),
+            False,
+        ),
+        (
+            b"noise\n"
+            + _result_line({"nonce": "n" * 64, "tests_run": 1, "was_successful": True}),
+            False,
+        ),
+        (b"", False),
     ],
 )
-def test_harness_result_needs_this_nonce_a_test_and_success(tmp_path: Path, report: object, is_accepted: bool) -> None:
-    result_path = tmp_path / "result.json"
-    result_path.write_bytes(json.dumps(report).encode("utf-8"))
-    assert check_process.has_harness_success(result_path, "n" * 64) is is_accepted
+def test_harness_result_needs_one_line_with_this_nonce_a_test_and_success(
+    result_bytes: bytes, is_accepted: bool
+) -> None:
+    assert check_process.has_harness_success(result_bytes, "n" * 64) is is_accepted
 
 
-def test_missing_or_oversized_harness_result_is_refused(tmp_path: Path) -> None:
-    assert not check_process.has_harness_success(tmp_path / "absent.json", "n")
-    oversized_path = tmp_path / "big.json"
-    oversized_path.write_bytes(b'{"nonce": "n", "tests_run": 1, "was_successful": true, "pad": "' + b"x" * 5000 + b'"}')
-    assert not check_process.has_harness_success(oversized_path, "n")
+def test_oversized_harness_result_is_refused() -> None:
+    oversized = (
+        b'{"nonce": "n", "tests_run": 1, "was_successful": true, "pad": "'
+        + b"x" * 5000
+        + b'"}\n'
+    )
+    assert not check_process.has_harness_success(oversized, "n")
 
 
-def test_grading_removes_the_harness_result_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_grading_leaves_nothing_in_the_temporary_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     private_temp = tmp_path / "private-temp"
     private_temp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(private_temp))

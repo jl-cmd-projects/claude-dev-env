@@ -144,6 +144,10 @@ def _rule_lines(comparison: Comparison) -> list[str]:
             f" treatment {account_counts_text(comparison.treatment.account_counts)})"
         ),
         f"- Each arm ran one arm definition: {_yes_no_cell(comparison.has_one_arm_definition_per_arm)}",
+        (
+            f"- Grader digests, reported only: baseline {account_counts_text(comparison.baseline.grader_counts)};"
+            f" treatment {account_counts_text(comparison.treatment.grader_counts)}"
+        ),
     ]
 
 

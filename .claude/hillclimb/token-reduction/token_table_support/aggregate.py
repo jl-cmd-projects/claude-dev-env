@@ -57,6 +57,7 @@ class ArmRow:
     pass_count: int
     graded_count: int
     account_counts: tuple[tuple[str, int], ...]
+    grader_counts: tuple[tuple[str, int], ...] = ()
 
 
 def _arm_settings(trial: TrialRow) -> dict[str, object]:
@@ -164,6 +165,7 @@ def _arm_row(
         pass_count=sum(1 for each in all_graded if each.outcome == PASS_OUTCOME),
         graded_count=len(all_graded),
         account_counts=provenance.account_counts,
+        grader_counts=provenance.grader_counts,
     )
 
 
@@ -176,7 +178,7 @@ def build_rows(root: Path, all_trials: Sequence[TrialRow]) -> list[ArmRow]:
 
     Returns:
         Rows sorted by harness then arm, independent of manifest order, each
-        with the account digests its trials ran on from ``run_logs/``.
+        with the account and grader digests its trials ran on from ``run_logs/``.
 
     Raises:
         TableBuildRunFatal: The records tree, a records file, an arm or an

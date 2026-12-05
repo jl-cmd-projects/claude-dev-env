@@ -153,7 +153,8 @@ def store_fixture_hash(eval_root: Path, harness: str, current_hash: str) -> None
         current_hash: The fixture hash of this run.
 
     Raises:
-        TrialRunFatal: The file cannot be written, or a stored hash differs.
+        TrialRunFatal: A stored hash differs.
+        OSError: The file or its directory cannot be created or written.
     """
     hash_path = fixture_hash_path(eval_root, harness)
     try:
@@ -163,8 +164,6 @@ def store_fixture_hash(eval_root: Path, harness: str, current_hash: str) -> None
         return
     except FileExistsError:
         guard_fixture_hash(eval_root, harness, current_hash, has_earlier_trials=True)
-    except OSError as error:
-        raise TrialRunFatal(f"{hash_path.name}: cannot be written ({error})") from error
 
 
 def copy_fixture(fixture_directory: Path) -> Path:

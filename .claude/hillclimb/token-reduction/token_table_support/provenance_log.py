@@ -1,12 +1,21 @@
-"""Read the committed provenance log of one arm and count the accounts its trials ran on.
+"""Read the committed provenance log of one arm and count the accounts and graders its trials ran on.
 
 One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``, written by
-the runner. This reader needs three keys and reads one more when present::
+the runner. This reader needs three keys and reads two more when present::
 
     task_id, trial_id, account_digest    identifiers, required on every line
     arm_digest                           identifier, absent on lines written before the key existed
+    grader_digest                        identifier, absent on lines written before the key existed
 
-A log that is missing leaves every trial of the arm ``unrecorded``. A log that
+A log that is missing leaves every trial of the arm ``unrecorded``, and a
+line without ``grader_digest`` counts its trial's grader as ``unrecorded``.
+
+A line without ``arm_digest`` is a legacy line when its keys are exactly the
+fourteen keys the runner wrote before ``arm_digest`` existed
+(``ALL_LEGACY_PROVENANCE_KEYS``), as every committed baseline line is. An arm
+whose lines carry ``arm_digest`` and also hold a line without it that is not
+legacy, or a trial with no line, has a partly unrecorded definition
+(``ArmProvenance.has_partial_arm_digests``). A log that
 is a symbolic link, holds a carriage return or malformed JSON, lacks a
 required key, or repeats a ``(task_id, trial_id)`` pair is refused with
 ``TableBuildRunFatal``. A line whose trial has no manifest row is read and
@@ -22,8 +31,10 @@ from pathlib import Path, PurePosixPath
 
 from token_table_support.config.constants import (
     ACCOUNT_COUNT_SEPARATOR,
+    ALL_LEGACY_PROVENANCE_KEYS,
     ALL_PROVENANCE_IDENTIFIER_KEYS,
     ARM_DIGEST_KEY,
+    GRADER_DIGEST_KEY,
     IDENTIFIER_PATTERN,
     IDENTIFIER_RULE,
     PROVENANCE_DIRECTORY_NAME,
@@ -37,12 +48,16 @@ from token_table_support.records import TableBuildRunFatal, TrialRow, read_json_
 class ProvenanceEntry:
     account_digest: str
     arm_digest: str | None
+    grader_digest: str | None = None
+    is_legacy: bool = False
 
 
 @dataclass(frozen=True)
 class ArmProvenance:
     account_counts: tuple[tuple[str, int], ...]
     all_arm_digests: frozenset[str]
+    grader_counts: tuple[tuple[str, int], ...] = ()
+    has_partial_arm_digests: bool = False
 
     @property
     def all_accounts(self) -> frozenset[str]:
@@ -118,7 +133,9 @@ def _parse_line(candidate: object, location: str) -> tuple[tuple[str, str], Prov
         _identifier(candidate, each_key, location) for each_key in ALL_PROVENANCE_IDENTIFIER_KEYS
     )
     arm_digest = _identifier(candidate, ARM_DIGEST_KEY, location) if ARM_DIGEST_KEY in candidate else None
-    return (task_id, trial_id), ProvenanceEntry(account, arm_digest)
+    grader_digest = _identifier(candidate, GRADER_DIGEST_KEY, location) if GRADER_DIGEST_KEY in candidate else None
+    is_legacy = arm_digest is None and set(candidate) == ALL_LEGACY_PROVENANCE_KEYS
+    return (task_id, trial_id), ProvenanceEntry(account, arm_digest, grader_digest, is_legacy)
 
 
 def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvenance:
@@ -130,8 +147,11 @@ def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvena
 
     Returns:
         Account digests with their trial counts, sorted by digest, with
-        ``unrecorded`` for a trial whose log line is missing, and the set of
-        ``arm_digest`` values the arm's lines carry.
+        ``unrecorded`` for a trial whose log line is missing, the set of
+        ``arm_digest`` values the arm's lines carry, and grader digests with
+        their trial counts, ``unrecorded`` for a trial whose line is missing
+        or lacks ``grader_digest``, and whether a line carries ``arm_digest``
+        while another trial has no line or a line without it that is not legacy.
 
     Raises:
         TableBuildRunFatal: ``load_provenance`` refuses the arm's log.
@@ -145,8 +165,18 @@ def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvena
         each_entry.account_digest if each_entry is not None else UNRECORDED_ACCOUNT
         for each_entry in all_entries
     )
+    count_by_grader = Counter(
+        each_entry.grader_digest if each_entry is not None and each_entry.grader_digest else UNRECORDED_ACCOUNT
+        for each_entry in all_entries
+    )
+    has_any_arm_digest = any(each_entry is not None and each_entry.arm_digest for each_entry in all_entries)
+    has_unexplained_gap = any(
+        each_entry is None or (not each_entry.arm_digest and not each_entry.is_legacy) for each_entry in all_entries
+    )
     return ArmProvenance(
         account_counts=tuple(sorted(count_by_account.items())),
+        grader_counts=tuple(sorted(count_by_grader.items())),
+        has_partial_arm_digests=has_any_arm_digest and has_unexplained_gap,
         all_arm_digests=frozenset(
             each_entry.arm_digest
             for each_entry in all_entries
@@ -156,10 +186,10 @@ def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvena
 
 
 def account_counts_text(all_account_counts: Sequence[tuple[str, int]]) -> str:
-    """Render account counts as ``digest (count)`` items joined by a comma.
+    """Render digest counts as ``digest (count)`` items joined by a comma.
 
     Args:
-        all_account_counts: Pairs from ``ArmProvenance.account_counts``.
+        all_account_counts: Pairs from ``ArmProvenance.account_counts`` or ``ArmProvenance.grader_counts``.
 
     Returns:
         Text such as ``0d6e4079e367 (34), dc814dd1fe68 (1)``.

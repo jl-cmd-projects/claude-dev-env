@@ -36,6 +36,7 @@ class RunSettings:
     task_id: str | None
     is_direct: bool
     order_seed: int
+    account_digest: str | None = None
 
 
 @dataclass(frozen=True)

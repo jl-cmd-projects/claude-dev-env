@@ -6,10 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from compare_arms import required_section_keys
+from comparison_support.sections import SectionKey
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
     SEPARATED_BASELINE,
     SEPARATED_TREATMENT,
+    add_arm,
     build_pair_root,
     run_compare,
     run_pair,
@@ -48,6 +51,7 @@ EXPECTED_REPORT = (
     "- Arms agree on output_tokens_final: yes\n"
     "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
     "- Each arm ran one arm definition: yes\n"
+    "- Grader digests, reported only: baseline unrecorded (10); treatment unrecorded (10)\n"
     "\n"
     "Records digest: `dc113b790c758c088316732e6efdcfbaf16add7e5476a001fbd75b4688bc371a`\n"
     "\n"
@@ -245,3 +249,42 @@ def test_committed_comparisons_match_committed_records() -> None:
     eval_root = Path(__file__).resolve().parent
     completed = run_compare(eval_root, "--check")
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def _build_baseline_and_treatment_root(root: Path, treatment: str = "lean") -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(root, all_manifest_rows, "baseline", tasks_of(SEPARATED_BASELINE))
+    add_arm(root, all_manifest_rows, treatment, tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+
+
+def test_check_fails_when_a_treatment_arm_with_trials_has_no_section(tmp_path: Path) -> None:
+    _build_baseline_and_treatment_root(tmp_path)
+    (tmp_path / "comparisons.md").write_bytes(b"# Arm comparisons\n")
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == DRIFT_EXIT_CODE
+    assert "lacks the section '## h: baseline versus lean' of an arm with trials" in completed.stderr
+
+
+def test_check_fails_when_a_required_section_is_deleted(tmp_path: Path) -> None:
+    _build_baseline_and_treatment_root(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    assert "## h: baseline versus lean" in (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert run_compare(tmp_path, "--check").returncode == 0
+    (tmp_path / "comparisons.md").write_bytes(b"# Arm comparisons\n")
+    assert run_compare(tmp_path, "--check").returncode == DRIFT_EXIT_CODE
+
+
+def test_harness_without_a_baseline_arm_requires_no_section(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    (tmp_path / "comparisons.md").write_bytes(b"# Arm comparisons\n")
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_required_section_keys_pair_each_treatment_with_its_harness_baseline(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "baseline", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "lean", tasks_of(SEPARATED_TREATMENT))
+    add_arm(tmp_path, all_manifest_rows, "solo", tasks_of(SEPARATED_TREATMENT), harness="other")
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    assert required_section_keys(tmp_path) == {SectionKey("h", "baseline", "lean")}

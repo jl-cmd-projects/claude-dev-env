@@ -15,6 +15,7 @@ from comparison_support.config.constants import (
 from comparison_support.decision import Comparison, compare
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
+    SAMPLE_ACCOUNT_DIGEST,
     SEPARATED_BASELINE,
     SEPARATED_TREATMENT,
     add_arm,
@@ -23,6 +24,7 @@ from comparison_support.tests.sample_arms import (
     run_pair,
     tasks_of,
 )
+from token_table_support.provenance_log import load_provenance
 from token_table_support.tests.sample_tree import add_trial, make_record, write_jsonl
 
 
@@ -344,13 +346,80 @@ def test_arm_whose_definition_changed_mid_arm_is_insufficient_data(tmp_path: Pat
     assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
 
 
-def test_lines_without_an_arm_digest_beside_one_digest_keep_one_arm_definition(tmp_path: Path) -> None:
+LEGACY_LINE_FIELDS = {
+    "started_utc": "2026-12-05T17:01:15Z",
+    "wall_seconds": 55.7,
+    "terminal_subtype": "success",
+    "num_turns": 14,
+    "request_count": 5,
+    "first_request_context_length": 65317,
+    "claude_version": "2.1.337 (Claude Code)",
+    "platform_system": "Windows",
+    "platform_release": "11",
+    "python_version": "3.13.16",
+    "order_seed": 20261205,
+}
+
+
+def _baseline_with_one_recollected_trial(root: Path, *, is_legacy: bool) -> Comparison:
     all_manifest_rows: list[dict[str, object]] = []
-    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE[:4]))
-    add_trial(tmp_path, all_manifest_rows, [make_record("m1", uncached=1400)], arm="base", task_id="task-1", trial_id="t5", outcome="pass")
-    add_provenance_line(tmp_path, "h", "base", "task-1", "t5", "a0a0a0a0a0a0", arm_digest="53ab9be6d6aa")
-    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT))
-    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
-    comparison = _compare(tmp_path)
+    add_arm(root, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE[:4]), account_digest=None)
+    all_extra_fields = LEGACY_LINE_FIELDS if is_legacy else {}
+    for each_index in range(1, 5):
+        add_provenance_line(root, "h", "base", "task-1", f"t{each_index}", SAMPLE_ACCOUNT_DIGEST, **all_extra_fields)
+    add_trial(root, all_manifest_rows, [make_record("m1", uncached=1400)], arm="base", task_id="task-1", trial_id="t5", outcome="pass")
+    add_provenance_line(root, "h", "base", "task-1", "t5", SAMPLE_ACCOUNT_DIGEST, arm_digest="53ab9be6d6aa")
+    add_arm(root, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    return _compare(root)
+
+
+def test_legacy_lines_beside_one_recollected_digest_keep_one_arm_definition(tmp_path: Path) -> None:
+    comparison = _baseline_with_one_recollected_trial(tmp_path, is_legacy=True)
+    assert not comparison.baseline.has_partial_arm_digests
     assert comparison.has_one_arm_definition_per_arm
     assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+
+
+def test_arm_digest_on_one_line_and_missing_on_lines_that_are_not_legacy_is_insufficient_data(tmp_path: Path) -> None:
+    comparison = _baseline_with_one_recollected_trial(tmp_path, is_legacy=False)
+    assert comparison.baseline.has_partial_arm_digests
+    assert not comparison.has_one_arm_definition_per_arm
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_arms_without_any_arm_digest_stay_comparable(tmp_path: Path) -> None:
+    comparison = _pair_with_accounts(tmp_path, SAMPLE_ACCOUNT_DIGEST, SAMPLE_ACCOUNT_DIGEST)
+    assert comparison.baseline.all_arm_digests == frozenset() == comparison.treatment.all_arm_digests
+    assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+
+
+def test_both_arms_direct_never_count_as_one_shared_account(tmp_path: Path) -> None:
+    comparison = _pair_with_accounts(tmp_path, "direct", "direct")
+    assert not comparison.has_shared_account
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_every_committed_baseline_line_without_an_arm_digest_is_legacy() -> None:
+    eval_root = Path(__file__).resolve().parents[2]
+    entry_by_trial = load_provenance(eval_root, "claude-code", "baseline")
+    assert entry_by_trial
+    assert all(each_entry.is_legacy for each_entry in entry_by_trial.values() if each_entry.arm_digest is None)
+
+
+def test_grader_digests_are_reported_and_never_change_the_verdict(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT), account_digest=None)
+    for each_index in range(1, 6):
+        add_provenance_line(
+            tmp_path, "h", "treat", "task-1", f"t{each_index}", SAMPLE_ACCOUNT_DIGEST, grader_digest="bbbbbbbbbbbb"
+        )
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    comparison = _compare(tmp_path)
+    assert comparison.baseline.grader_counts == (("unrecorded", 5),)
+    assert comparison.treatment.grader_counts == (("bbbbbbbbbbbb", 5),)
+    assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+    completed = run_pair(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert "- Grader digests, reported only: baseline unrecorded (5); treatment bbbbbbbbbbbb (5)" in completed.stdout
