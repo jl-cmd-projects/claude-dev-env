@@ -245,7 +245,8 @@ export function readPathKind(absolutePath) {
  * Sort a link at linkPath by where its target lands relative to targetPath.
  *
  * Identical path spellings match without a read. Other spellings match when
- * both paths reach one directory, by volume and file ID. A target this account
+ * both paths reach one directory, by volume and file ID. A volume that reports
+ * file ID 0 has no usable ID, so its spellings match only as text. A target this account
  * may not read is reported as unreadable.
  *
  * @param {string} linkPath
@@ -269,6 +270,7 @@ function classifyLinkTarget(linkPath, targetPath) {
         linkIdentity
         && targetIdentity
         && targetIdentity !== LINK_TARGET_UNREADABLE
+        && linkIdentity.ino !== 0n
         && linkIdentity.dev === targetIdentity.dev
         && linkIdentity.ino === targetIdentity.ino
     ) {
