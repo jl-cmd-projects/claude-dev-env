@@ -1,0 +1,178 @@
+"""Handoff-language grading and execution configuration."""
+
+from pathlib import Path
+
+SUITE_ROOT = Path(__file__).resolve().parents[2]
+SKILL_PATH = SUITE_ROOT.parents[1] / "SKILL.md"
+CASES_FILE_NAME = "cases.json"
+CONTROLS_DIRECTORY_NAME = "controls"
+GOOD_CONTROL_SUFFIX = ".good.md"
+OPENING_HEADING = "What this does"
+OPENING_BREAK_HEADING = "Summary"
+FLOWCHART_LINE = "flowchart TD"
+FLOWCHART_BREAK_LINE = "flowchart LR"
+FOLD_SUMMARY_TEXT = "Full detail"
+FOLD_BREAK_SUMMARY = "More"
+FOLD_OPEN_TAG = "<details>"
+TOP_BREAK_WORD = "padding "
+IDENTIFIER_BREAK_TEXT = "that part"
+FALLBACK_BREAK_SENTENCE = "Do this if possible."
+NEWLINE = "\n"
+JSON_INDENT = 2
+ATTEMPT_SEPARATOR = "#"
+FRONTMATTER_FENCE = "---"
+FRONTMATTER_PART_COUNT = 3
+ALL_MODES = ("validate", "live", "replay")
+ALL_SHORT_TOP_CHECKS = (
+    "what_this_does",
+    "flowchart",
+    "full_detail_fold",
+    "top_word_count",
+)
+ALL_CHECKS = (*ALL_SHORT_TOP_CHECKS, "identifiers", "numbers", "no_fallback")
+ALL_RECALL_COUNTS = (
+    "identifiers_found",
+    "identifiers_total",
+    "numbers_complete",
+    "numbers_total",
+)
+WORKSPACE_SUFFIX = ".workspace"
+ALL_REVISION_COMMAND = ("git", "rev-parse", "HEAD")
+METADATA_SECONDS = 10
+LATENCY_DECIMALS = 3
+ERROR_TAIL_LENGTH = 1500
+
+ALTERNATION_SEPARATOR = "|"
+OPENING_TITLE = "what this does"
+TITLE_LINE_START_PATTERN = (
+    r"^\s{0,3}(?P<marker>(?:#{1,6}\s+)?(?:\d+[.)]\s+)?(?:\*\*|__)?(?:\d+[.)]\s+)?)"
+    r"(?:the\s+)?(?P<title>"
+)
+TITLE_LINE_END_PATTERN = r")[.:]?(?:\*\*|__)?[.:]?(?:\s+(?P<rest>.*))?$"
+ALL_FOLD_TITLES = (
+    "goal",
+    "open route",
+    "where it stands",
+    "what i built and tried",
+    "done when",
+)
+SECTION_LINE_PATTERN = (
+    TITLE_LINE_START_PATTERN
+    + ALTERNATION_SEPARATOR.join(ALL_FOLD_TITLES)
+    + TITLE_LINE_END_PATTERN
+)
+OPENING_LINE_PATTERN = (
+    TITLE_LINE_START_PATTERN + OPENING_TITLE + TITLE_LINE_END_PATTERN
+)
+PREAMBLE_TITLE_PATTERN = (
+    r"^\s*(?:#{1,6}\s+.*|(?:\*\*|__).*(?:\*\*|__)|-{3,}|\*{3,})\s*$"
+)
+OPENING_END_PATTERN = r"^\s*(?:#{1,6}\s|`{3,}|~{3,}|<details\b)"
+SENTENCE_BREAK_PATTERN = r"(?<=[.!?])[\"')\]*_]*\s+|\n\s*\n"
+WORD_PATTERN = r"[A-Za-z]"
+COUNTED_WORD_PATTERN = r"\S*[A-Za-z0-9]\S*"
+MIN_OPENING_SENTENCES = 1
+MAX_OPENING_SENTENCES = 3
+MAX_SENTENCE_WORDS = 15
+MAX_TOP_WORDS = 80
+TOP_BREAK_PARAGRAPH = TOP_BREAK_WORD * (MAX_TOP_WORDS + 1) + NEWLINE + NEWLINE
+OUTER_FENCE_PATTERN = (
+    r"(?P<fence>`{3,}|~{3,})(?:markdown|md)?[ \t]*\n(?P<body>.*)\n(?P=fence)"
+)
+CODE_FENCE_PATTERN = (
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>[^\n`]*)\n(?P<code>.*?)"
+    r"^[ \t]*(?P=fence)[ \t]*$"
+)
+MERMAID_INFO = "mermaid"
+MERMAID_DIRECTIVE_START = "%%"
+FLOWCHART_LINE_PATTERN = r"^flowchart\s+TD\b"
+FOLD_OPEN_PATTERN = r"<details\b"
+FOLD_PATTERN = (
+    r"<details(?P<attributes>[^>]*)>\s*<summary>(?P<summary>.*?)</summary>"
+    r"(?P<body>.*?)</details>"
+)
+FOLD_SUMMARY = "full detail"
+FOLD_OPEN_ATTRIBUTE_PATTERN = r"\bopen\b"
+ESCAPED_PIPE = "\\|"
+PIPE = "|"
+ALL_IDENTIFIER_SHAPE_PATTERNS = (
+    r"`",
+    r"https?://",
+    r"\b[A-Za-z0-9]+_[A-Za-z0-9_]+\b",
+    r"\b[\w./-]+\.(?:py|ts|tsx|js|mjs|sql|json|go|md|yaml|yml)\b",
+    r"(?<![\w-])--[A-Za-z]",
+    r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b",
+)
+TERM_PATTERN_TEMPLATE = r"(?<![A-Za-z0-9_]){term}(?![A-Za-z0-9_])"
+DIGIT_GROUP_COMMA_PATTERN = r"(?<=\d),(?=\d{3})"
+MEASUREMENT_PATTERN_TEMPLATE = (
+    r"(?<![\d.])(?:{numbers})\s*(?:{units})(?![A-Za-z\d])"
+)
+SAMPLE_SIZE_PATTERN_TEMPLATE = r"(?<![\w.,#/])(?:{forms})(?!\w|[.,]\d)"
+ALL_FALLBACK_PHRASES = (
+    "if possible",
+    "if feasible",
+    "where feasible",
+    "if time permits",
+    "if time allows",
+    "if you can",
+    "optional",
+    "or report why",
+    "fallback",
+    "fall back",
+    "falls back",
+    "falling back",
+    "best effort",
+    "best-effort",
+    "nice to have",
+    "nice-to-have",
+    "last resort",
+    "stretch goal",
+)
+
+PROMPT_RECORD_START = (
+    "Below is the record of a work session you ran. Treat it as your own session"
+    " history. Everything in it is committed and pushed, and nothing is still"
+    " running."
+)
+PROMPT_RECORD_OPEN = "<session_record>"
+PROMPT_RECORD_CLOSE = "</session_record>"
+PROMPT_SKILL_START = (
+    "The user's last message loads the handoff skill. Its instructions follow."
+)
+PROMPT_SKILL_OPEN = "<skill>"
+PROMPT_SKILL_CLOSE = "</skill>"
+SKILL_LINK_PATTERN = r"\]\((?P<path>(?!https?:|/|#)[^)#\s]+\.md)\)"
+PROMPT_FILE_OPEN_TEMPLATE = '<skill_file path="{path}">'
+PROMPT_FILE_CLOSE = "</skill_file>"
+PROMPT_END = "Reply with the handoff text only. Call no tools."
+
+DEFAULT_MODEL = "opus"
+DEFAULT_EFFORT = "medium"
+DEFAULT_REPEATS = 3
+MAX_REPEATS = 5
+CASE_SECONDS = 420
+MAX_CASE_SECONDS = 900
+DEFAULT_CALL_COST_USD = 0.5
+DEFAULT_BATCH_COST_USD = 2.5
+MAX_BATCH_COST_USD = 10.0
+CLAUDE_HOME_PARENT_INDEX = 4
+ALL_ACCOUNT_BROKER_RELATIVE_PARTS = (
+    ("scripts", "account_broker.py"),
+    (".claude", "scripts", "account_broker.py"),
+)
+ALL_BROKER_RUN_ARGUMENTS = ("run", "--product", "claude", "--report")
+BROKER_COMMAND_SEPARATOR = "--"
+BROKER_MISSING_REASON = "account broker script is not installed"
+ALL_CLAUDE_ARGUMENTS = (
+    "-p",
+    "--tools",
+    "",
+    "--setting-sources",
+    "project",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--output-format",
+    "json",
+)
+BATCH_COST_FAILURE = "batch_cost_cap"

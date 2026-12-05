@@ -11,11 +11,15 @@ Then write one handoff, in the first person, as if I wrote it. It must be comple
 
 ## Structure
 
-1. **The goal.** The one bar the work must reach, and the constraints that hold whatever route is taken.
-2. **Open route.** The next session may reach the goal any way that works. Use the world as your oyster. It is free to rebuild, replace or question anything I built. What I built is a starting point.
-3. **Where it stands.** Current measured results, with links to the runs.
-4. **What I built and tried.** Every pull request and branch, with links, bases, heads and status, and the specific steps tried and what each measured.
-5. **Done when.** Concrete, checkable finish lines.
+Read [the handoff structure](reference/structure.md) and [the sample](reference/sample.md) before you write. The handoff has a short top for me, which is What this does and a flowchart, and one `Full detail` fold for the next session.
+
+## Language
+
+- Write the top for me, in plain words. A 12 year old should be able to read it and understand it. Use no jargon in its sentences or in the flowchart labels.
+- Write the fold for an expert in the domain the work belongs to. Use the terms that domain's experts use.
+- Name each thing by its own name: the exact identifier, API name, field name, repository path, error string, or the standard name of the method or measure.
+- Leave a term of art as it is. Add no paraphrase of it and no definition an expert knows.
+- Give each number with its unit, its sample size, and what it measured.
 
 ## Rules
 
@@ -23,4 +27,4 @@ Then write one handoff, in the first person, as if I wrote it. It must be comple
 - State only work that was done.
 - Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment.
 - Leave out every out: no optional steps, "if possible", "or report why", fallbacks, or any wording that lets an agent stop short of the goal.
-- Be concise. A 12 year old should be able to read the handoff and understand it. Use no jargon.
+- Be concise. Every sentence states a fact the next session needs.

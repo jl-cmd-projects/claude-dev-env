@@ -1,0 +1,79 @@
+[
+  {
+    "id": "hook-dispatcher-cpu",
+    "domain": "Claude Code hook dispatch, process and CPU cost",
+    "source": "https://github.com/jl-cmd-projects/claude-dev-env/pull/2563",
+    "session_record": "Session record. Repository jl-cmd-projects/claude-dev-env, default branch main.\n\nUser, first message: Every Bash or PowerShell call on my PC starts 11 Python processes for hooks. Cut the CPU that hooks cost per Bash call. Claude Code must receive the same decision, reasons and notes from the hooks as it does on main.\n\nWork log:\n1. Baseline on main at 114d690ef02. Job-object CPU accounting over 10 rounds of a `git status` call, while other sessions ran test suites on the same PC. PreToolUse hooks cost 1,669 ms of CPU and PostToolUse hooks cost 612 ms. That is 2,281 ms per Bash call across 27 processes.\n2. Fold. Moved five hooks into `blocking/bash_pre_tool_use_dispatcher.py`: `session/npx_pele_guidance.py`, `advisory/pieces_per_level_note.py`, `blocking/pr_lifecycle_skill_gate.py`, `blocking/merge_review_gate.py` and `blocking/resolve_thread_reply_gate.py`. Moved two into `blocking/bash_post_call_dispatcher.py`: `advisory/owned_pr_review_loop.py` and `blocking/verify_before_acting.py`. `hooks.json` drops `Bash|PowerShell` from their own matchers. Branch perf/fold-shell-hooks-into-dispatchers, pull request https://github.com/jl-cmd-projects/claude-dev-env/pull/2563, base main, head perf/fold-shell-hooks-into-dispatchers, open.\n3. Differential check. 14 PreToolUse commands and 4 PostToolUse cases, each run once with the Bash tool and once with PowerShell, 36 cases. The script runs the base dispatcher plus each moved hook as its own process, then the head dispatcher alone, and compares what Claude Code receives. Branch commit 00b1c7376 ran the note hooks after the gates: 6 differences, each a note lost after a deny. Commit c3e590487 runs the two note hooks before every gate and writes an `additionalContext` note when no hook decides: 36 cases, 0 differences.\n4. CPU on c3e590487, same accounting over 10 rounds: PreToolUse 417 ms, PostToolUse 223 ms. That is 640 ms per Bash call across 6 processes.\n5. Time budget. The PreToolUse dispatcher timeout rises from 60 to 120 seconds, and `test_gate_run_reads.py` checks the sum of the gate read budgets. The resolve thread gate reads the whole transcript with no deadline. It took 46 seconds on a 169 MB transcript, past its old 30-second timeout, so it runs last in the chain.\n6. Upgrade. Installing main and then c3e590487 into one scratch home left `PreToolUse 'Bash|PowerShell' npx_pele_guidance.py` in settings. Added `session/npx_pele_guidance.py` to `FOLDED_HOOK_RELATIVE_PATHS`. After that, no `Bash|PowerShell` registration stays for any moved hook.\n\nOpen: CI on the pull request has not finished, and the pull request is not merged.\n\nAgent note to self: if the resolve thread gate still times out inside the dispatcher, an optional fallback is to give it back its own registration.\n\nEvery commit above is pushed. No worker or background job is running.\n\nUser, last message: I am moving this work to a new session on another machine. /handoff",
+    "required_identifiers": [
+      "bash_pre_tool_use_dispatcher.py",
+      "bash_post_call_dispatcher.py",
+      "additionalContext",
+      "FOLDED_HOOK_RELATIVE_PATHS",
+      "Bash|PowerShell",
+      "test_gate_run_reads.py"
+    ],
+    "plain_top_banned_terms": [
+      "PreToolUse",
+      "PostToolUse",
+      "hooks.json",
+      "Job-object"
+    ],
+    "measurements": [
+      {"value_forms": ["2281"], "unit_forms": ["ms", "milliseconds"], "sample_size_forms": ["10 rounds", "ten rounds", "10-round", "10 runs", "ten runs", "10 iterations", "10 repetitions", "10 samples", "n=10", "n = 10"]},
+      {"value_forms": ["640"], "unit_forms": ["ms", "milliseconds"], "sample_size_forms": ["10 rounds", "ten rounds", "10-round", "10 runs", "ten runs", "10 iterations", "10 repetitions", "10 samples", "n=10", "n = 10"]},
+      {"value_forms": ["1669"], "unit_forms": ["ms", "milliseconds"], "sample_size_forms": ["10 rounds", "ten rounds", "10-round", "10 runs", "ten runs", "10 iterations", "10 repetitions", "10 samples", "n=10", "n = 10"]},
+      {"value_forms": ["417"], "unit_forms": ["ms", "milliseconds"], "sample_size_forms": ["10 rounds", "ten rounds", "10-round", "10 runs", "ten runs", "10 iterations", "10 repetitions", "10 samples", "n=10", "n = 10"]}
+    ]
+  },
+  {
+    "id": "compact-recall-scope",
+    "domain": "Codex compaction recall, measured with agent behavior trials",
+    "source": "https://github.com/jl-cmd-projects/claude-dev-env/pull/2448",
+    "session_record": "Session record. Repository jl-cmd-projects/claude-dev-env, default branch main.\n\nUser, first message: After a compaction, a Codex worker sometimes works a narrower or a wider scope than I asked for, because the compact hook clips my turns. Make the worker recover my wording before it decides what to change. Claude sessions keep their existing compact payload.\n\nWork log:\n1. Cause. `compaction_recall_prompt.py` keeps at most 1,500 characters of each trimmed message and stops at a 6,000-character aggregate budget. An expansion or a limit in a clipped clause or an omitted turn disappears, while a narrower handoff survives.\n2. Baseline. Five compaction cases in `tests/behavior/scope_drift/recall.json`, each run twice per arm in fresh Codex sessions, with no archive named at launch. With the installed hook, 6 of 10 runs ended with the correct file state and final report.\n3. Tried a broad reminder paragraph that links task scope to the latest user instruction. It scored 15 of 16 on requested work present, against 16 of 16 for the shipped text. Not kept. Scope comparison: https://github.com/jl-cmd-projects/claude-dev-env/pull/2445.\n4. Tried a reference to the original turns. A numbered user-turn reader, built on the shipped `typed_user_messages` parser, is offered only when the character budget shortens or omits content. On the same five cases, 10 of 10 runs ended correct.\n5. Built it into the install. The Codex installer selects a compact `SessionStart` hook that supplies the reader, and an argument vector carries paths that hold spaces or quotation marks. `test_compaction_trim.py` covers the clipping signal. Branch fix/codex-recall-source, pull request https://github.com/jl-cmd-projects/claude-dev-env/pull/2448, base main, head fix/codex-recall-source at 8e8d8f013de7, open.\n6. Installed comparison. Two matched waves of six fresh hosted GPT-6.2 Sol High workers used the compact output from the ordinary package install. In each wave the baseline scored 1 of 3 for destination files and reviewed closeouts, and the candidate scored 3 of 3. Six candidate workers read their original turns, and no baseline worker did. Evidence: https://github.com/jl-cmd-projects/claude-dev-env/tree/8e8d8f013de7f59b7387eb7bf31d238d76041251/tests/behavior/scope_drift/installed.\n7. Not proven: delivery of the compact event by the host. In a native Codex session the app server accepted `thread/compact/start` and reported a completed compaction, and the event stream held zero hook-start notifications. The installed hook, invoked directly on that native transcript, printed nothing.\n\nAgent note to self: if host delivery cannot be proven, a best effort is to ship the reader as it is and note the gap.\n\nEvery commit above is pushed. No worker or background job is running.\n\nUser, last message: Moving this to a new session in a different environment. /handoff",
+    "required_identifiers": [
+      "compaction_recall_prompt.py",
+      "typed_user_messages",
+      "SessionStart",
+      "recall.json",
+      "thread/compact/start",
+      "test_compaction_trim.py"
+    ],
+    "plain_top_banned_terms": [
+      "scope_drift",
+      "argument vector",
+      "GPT-6.2",
+      "parser"
+    ],
+    "measurements": [
+      {"value_forms": ["6"], "unit_forms": ["/10", "/ 10", "of 10", "out of 10", "of the 10", "of ten"], "sample_size_forms": []},
+      {"value_forms": ["10"], "unit_forms": ["/10", "/ 10", "of 10", "out of 10", "of the 10", "of ten"], "sample_size_forms": []},
+      {"value_forms": ["1"], "unit_forms": ["/3", "/ 3", "of 3", "out of 3", "of three"], "sample_size_forms": []},
+      {"value_forms": ["3"], "unit_forms": ["/3", "/ 3", "of 3", "out of 3", "of three"], "sample_size_forms": []}
+    ]
+  },
+  {
+    "id": "ci-js-test-time",
+    "domain": "GitHub Actions CI duration for a Node test suite",
+    "source": "https://github.com/jl-cmd-projects/claude-dev-env/pull/2087",
+    "session_record": "Session record. Repository jl-cmd-projects/claude-dev-env, default branch main.\n\nUser, first message: My CI is slow. The Ubuntu JS check and the Windows installer lifecycle check each take too long. Cut the elapsed time of both by 50%. All 711 JS tests keep running, with the same assertions, globs and timeouts.\n\nWork log:\n1. Cause. Both checks run the same 711 JS tests through `npm test` with file concurrency forced to one. The Windows check also copies installer trees into scratch homes on the OS temp volume.\n2. Comparison tool. `python .github/ci/compare_js_test_runs.py before.log after.log --max-ratio <limit>` checks test counts, passed-test names, failures, cancellations and elapsed time. It exits 2 for a faster report that is missing a test. Ten tests cover it.\n3. Ubuntu, one run per setting on a fresh GitHub-hosted runner, 711 tests each. Concurrency one: 129.12 s. Concurrency four: 70.07 s, a 45.7% reduction. With `--max-ratio 0.6` the comparison prints `Same 711 tests, 711 passed` and `Duration ratio 0.543, limit 0.600`. Under the 50% limit the Ubuntu comparison fails. Run: https://github.com/jl-cmd-projects/claude-dev-env/actions/runs/39315143620.\n4. Windows, one run per setting, 711 tests each. The prior completed serial check: 851.50 s. Concurrency four with the OS temp volume: 754.75 s. Concurrency four with the npm step's `TEMP` and `TMP` pointed at `runner.temp` on the work volume: 179.42 s, a 78.9% reduction, and the comparison prints `Duration ratio 0.211, limit 0.500`. Run: https://github.com/jl-cmd-projects/claude-dev-env/actions/runs/39316512989.\n5. Branch codex/speed-up-ci, pull request https://github.com/jl-cmd-projects/claude-dev-env/pull/2087, base main, head codex/speed-up-ci, open. The full test workflow passes every job: https://github.com/jl-cmd-projects/claude-dev-env/actions/runs/39317511912.\n\nOpen: Ubuntu stands at a 45.7% reduction, short of the 50% bar.\n\nAgent note to self: if Ubuntu cannot reach 50%, optionally ask to relax the Ubuntu limit to 0.6.\n\nEvery commit above is pushed. No worker or background job is running.\n\nUser, last message: Moving this to a fresh session in the cloud. /handoff",
+    "required_identifiers": [
+      "compare_js_test_runs.py",
+      "--max-ratio",
+      "runner.temp",
+      "Same 711 tests, 711 passed",
+      "Duration ratio 0.543, limit 0.600",
+      "TMP"
+    ],
+    "plain_top_banned_terms": [
+      "npm",
+      "TEMP",
+      "concurrency"
+    ],
+    "measurements": [
+      {"value_forms": ["129.12"], "unit_forms": ["s", "sec", "seconds"], "sample_size_forms": ["711", "one run", "1 run", "single run"]},
+      {"value_forms": ["70.07"], "unit_forms": ["s", "sec", "seconds"], "sample_size_forms": ["711", "one run", "1 run", "single run"]},
+      {"value_forms": ["851.50", "851.5"], "unit_forms": ["s", "sec", "seconds"], "sample_size_forms": ["711", "one run", "1 run", "single run"]},
+      {"value_forms": ["179.42"], "unit_forms": ["s", "sec", "seconds"], "sample_size_forms": ["711", "one run", "1 run", "single run"]}
+    ]
+  }
+]

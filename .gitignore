@@ -39,6 +39,9 @@ eval-*
 # Shipped build-eval review suite (not disposable artifacts)
 !packages/claude-dev-env/.agents/skills/build-eval/evals/
 !packages/claude-dev-env/.agents/skills/build-eval/evals/**
+# Shipped handoff language suite (not disposable artifacts)
+!packages/claude-dev-env/.agents/skills/handoff/evals/
+!packages/claude-dev-env/.agents/skills/handoff/evals/**
 
 # Draft prompt artifacts (file-based validation loop)
 data/prompts/.draft-prompt.xml
