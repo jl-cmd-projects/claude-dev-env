@@ -6,7 +6,6 @@
 
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { execFileSync } from 'node:child_process';
 import {
     chmodSync,
     lstatSync,
@@ -30,6 +29,9 @@ import {
     isLinkToOtherDirectory,
 } from './publish-directory-pointer.mjs';
 import { normalizePathForComparison } from './resolve-install-root.mjs';
+
+const WINDOWS_READS_THROUGH_JUNCTIONS = process.platform === 'win32'
+    && 'Windows lets an account read through a junction in a profile it cannot list, so the skill folder respell case covers it';
 
 function makeJoinedProfiles() {
     const root = mkdtempSync(join(tmpdir(), 'cdev-profiles-'));
@@ -55,13 +57,7 @@ function assertTargetUnderProfile(linkPath, profileDirectory) {
     );
 }
 
-function denyAgentsHomeOf(profileDirectory) {
-    if (process.platform === 'win32') {
-        const agentsPointer = join(profileDirectory, '.agents');
-        const accountName = execFileSync('whoami', { encoding: 'utf8' }).trim();
-        execFileSync('icacls', [agentsPointer, '/deny', `${accountName}:(RX)`, '/L'], { stdio: 'ignore' });
-        return () => execFileSync('icacls', [agentsPointer, '/remove:d', accountName, '/L'], { stdio: 'ignore' });
-    }
+function denyProfile(profileDirectory) {
     chmodSync(profileDirectory, 0o000);
     return () => chmodSync(profileDirectory, 0o755);
 }
@@ -151,7 +147,32 @@ test('a skill folder publish from the service root keeps every skill link under 
     }
 });
 
-test('an owner publish rewrites a skill link spelled through a profile the owner cannot read', (testContext) => {
+test('an owner skill folder publish respells a skill link spelled through the service root', () => {
+    const profiles = makeJoinedProfiles();
+    try {
+        const ownerSkills = join(profiles.ownerProfile, '.claude', 'skills');
+        const skillLink = join(ownerSkills, 'shipped-skill');
+        mkdirSync(ownerSkills, { recursive: true });
+        symlinkSync(
+            join(profiles.serviceProfile, '.agents', 'skills', 'shipped-skill'),
+            skillLink,
+            directoryPointerTypeForPlatform(),
+        );
+
+        const { createdLinkPaths, linkPaths } = ensureLinkedSkillFolder(
+            ownerSkills,
+            join(profiles.ownerProfile, '.agents', 'skills'),
+        );
+
+        assert.deepEqual(createdLinkPaths, []);
+        assert.deepEqual(linkPaths, [skillLink]);
+        assertTargetUnderProfile(skillLink, profiles.ownerProfile);
+    } finally {
+        rmSync(profiles.root, { recursive: true, force: true });
+    }
+});
+
+test('an owner publish rewrites a skill link spelled through a profile the owner cannot read', { skip: WINDOWS_READS_THROUGH_JUNCTIONS }, (testContext) => {
     const profiles = makeJoinedProfiles();
     const ownerSkills = join(profiles.ownerProfile, '.claude', 'skills');
     const skillLink = join(ownerSkills, 'shipped-skill');
@@ -163,7 +184,7 @@ test('an owner publish rewrites a skill link spelled through a profile the owner
             skillLink,
             directoryPointerTypeForPlatform(),
         );
-        restoreTraversal = denyAgentsHomeOf(profiles.serviceProfile);
+        restoreTraversal = denyProfile(profiles.serviceProfile);
         if (!isTraversalDenied(join(profiles.serviceProfile, '.agents', 'skills'))) {
             testContext.skip('this account reads every folder, so the denied profile cannot be built');
             return;
