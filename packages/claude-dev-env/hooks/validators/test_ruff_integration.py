@@ -266,6 +266,8 @@ def test_run_ruff_check_emits_location_prefixed_lines(tmp_path: Path) -> None:
         for each_line in result.output.splitlines()
     ), result.output
     assert "\x1b[" not in result.output
+
+
 def test_run_ruff_check_uses_stdin_filename_and_per_file_ignores_from_ruff_toml(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

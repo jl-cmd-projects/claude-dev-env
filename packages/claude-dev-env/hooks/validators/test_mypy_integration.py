@@ -429,6 +429,8 @@ def test_find_pyproject_handles_malformed_toml(tmp_path: Path) -> None:
     target_file = project_root / "module.py"
     target_file.write_text("a = 1\n")
     assert find_pyproject_with_mypy_config(target_file) is None
+
+
 def test_run_mypy_check_lets_a_rooted_mypy_ini_decide_missing_imports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

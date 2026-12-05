@@ -94,6 +94,8 @@ def test_find_pyproject_configuring_tool_treats_malformed_toml_as_no_match(
     target_file = project_root / "module.py"
 
     assert find_pyproject_configuring_tool(target_file, RUFF_TOOL_TABLE_NAME) is None
+
+
 def test_find_mypy_config_respects_precedence_mypy_ini_over_dot_mypy_ini_over_pyproject(
     tmp_path: Path,
 ) -> None:
@@ -165,6 +167,8 @@ def test_find_ruff_config_skips_malformed_ruff_toml_and_falls_back_to_ancestor(
     target_file = inner_root / "module.py"
 
     assert find_ruff_config(target_file) == outer_ruff
+
+
 def test_find_mypy_config_stops_at_a_worktree_git_file_but_ruff_climbs_on(tmp_path: Path) -> None:
     parent_root = tmp_path / "parent"
     parent_root.mkdir()

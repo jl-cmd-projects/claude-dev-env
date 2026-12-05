@@ -610,6 +610,8 @@ def test_project_relative_path_across_mounts_falls_back_to_absolute() -> None:
     assert validator.project_relative_path(target_file, project_root) == os.path.abspath(
         target_file
     )
+
+
 def test_discover_mypy_config_finds_mypy_ini_and_invalidates_cache_on_change(
     tmp_path: Path,
 ) -> None:
