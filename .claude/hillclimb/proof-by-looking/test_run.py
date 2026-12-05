@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from proof_eval_support import launch, spend
 from proof_eval_support.config.constants import ALL_ALLOWED_TOOLS, RUN_BUDGET_USD
+from session_eval_support.config.constants import BROKER_WAIT_EXIT_CODE
 from session_eval_support.rows import read_rows
 from session_eval_support.session import SessionRun, SessionSettings
 
@@ -134,6 +135,38 @@ def test_run_one_starts_no_session_once_the_spend_cap_is_reached(
     assert [
         each_row["failure_class"] for each_row in read_rows(tmp_path / "errors.jsonl")
     ] == ["spend-cap"]
+
+
+def test_run_one_records_a_timed_out_session_at_its_full_budget(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        proof_run, "run_session", lambda *_arguments: SessionRun([], 900.0, None, {})
+    )
+    monkeypatch.setattr(spend, "total_spend_usd", lambda: 0.0)
+
+    proof_run._run_one(CASE, 0, plan_in(tmp_path), proof_run.SpendLedger())
+
+    assert [
+        each_row["detail"]["cost_usd"] for each_row in read_rows(tmp_path / "errors.jsonl")
+    ] == [RUN_BUDGET_USD]
+
+
+def test_run_one_records_a_broker_wait_at_no_cost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        proof_run,
+        "run_session",
+        lambda *_arguments: SessionRun([], 0.0, BROKER_WAIT_EXIT_CODE, {}),
+    )
+    monkeypatch.setattr(spend, "total_spend_usd", lambda: 0.0)
+
+    proof_run._run_one(CASE, 0, plan_in(tmp_path), proof_run.SpendLedger())
+
+    assert [
+        each_row["detail"]["cost_usd"] for each_row in read_rows(tmp_path / "errors.jsonl")
+    ] == [0.0]
 
 
 def test_summary_counts_passes_per_case_and_picture_total() -> None:

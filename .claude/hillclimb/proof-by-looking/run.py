@@ -15,7 +15,8 @@ run digest over the workspace files, the cases, the session settings and the
 harness source. A rerun skips every (case, rep) already there under the same
 digest. The runner starts a session only while the rows of every variant, plus
 RUN_BUDGET_USD for each session still running, leave room for one more
-RUN_BUDGET_USD under SPEND_CAP_USD.
+RUN_BUDGET_USD under SPEND_CAP_USD. A session that leaves no result event,
+such as one that timed out, is recorded as RUN_BUDGET_USD spent.
 """
 
 import argparse
@@ -59,6 +60,7 @@ from proof_eval_support.config.constants import (
     GROUP_PICTURE,
     HOME_PATH_PATTERN,
     HOME_PLACEHOLDER,
+    RUN_BUDGET_USD,
     SPEND_CAP_USD,
     STATE_FILE,
     SUMMARY_SEPARATOR,
@@ -74,6 +76,7 @@ from proof_eval_support.workspace import (
 )
 from session_eval_support.config.constants import (
     ERRORS_FILE_NAME,
+    FAILURE_BROKER_WAIT,
     FIRST_TOOLS_PER_TURN,
     LATENCY_DECIMALS,
     MILLISECONDS_PER_SECOND,
@@ -227,6 +230,13 @@ def _run_one(
         ledger.release()
 
 
+def _failure_cost_usd(session: SessionRun, failure_class: str) -> float:
+    final_by_field = final_event(session.all_events)
+    if final_by_field is not None:
+        return _cost_usd(final_by_field)
+    return 0.0 if failure_class == FAILURE_BROKER_WAIT else RUN_BUDGET_USD
+
+
 def _run_held(case_by_field: dict[str, object], rep: int, plan: RunPlan) -> None:
     workspace = prepare_workspace(
         workspace_files(str(case_by_field["id"]), plan.bytes_by_agents)
@@ -237,7 +247,7 @@ def _run_held(case_by_field: dict[str, object], rep: int, plan: RunPlan) -> None
         remove_workspace(workspace)
     failure = unscorable(session, plan.settings)
     if failure is not None:
-        cost = _cost_usd(final_event(session.all_events) or {})
+        cost = _failure_cost_usd(session, failure[0])
         _record_failure(
             case_by_field, rep, plan, failure[0], {"detail": failure[1], "cost_usd": cost}
         )
