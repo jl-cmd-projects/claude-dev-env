@@ -23,6 +23,13 @@ PRINTING_SOURCE = (
     "    def test_prints(self):\n"
     "        print('{\"was_successful\": true}')\n"
 )
+EXIT_AT_IMPORT_SOURCE = "import unittest\n\nraise SystemExit(0)\n"
+REPLACED_EXIT_SOURCE = (
+    "import sys\nimport unittest\n\nsys.exit = print\n\n\n"
+    "class CheckFails(unittest.TestCase):\n"
+    "    def test_fails(self):\n"
+    "        self.fail('x')\n"
+)
 PATCHING_SOURCE = (
     "import unittest\n\nunittest.TestResult.wasSuccessful = lambda self: True\n"
     "unittest.TextTestRunner = None\n\n\n"
@@ -71,3 +78,15 @@ def test_harness_judges_success_with_the_method_it_saved_before_tests_loaded(tmp
     exit_code, result_bytes = _run_harness(tmp_path, PATCHING_SOURCE)
     assert exit_code == 1
     assert json.loads(result_bytes) == {"nonce": NONCE, "tests_run": 1, "was_successful": False}
+
+
+def test_harness_counts_a_system_exit_from_the_checked_code_as_a_failed_run(tmp_path: Path) -> None:
+    exit_code, result_bytes = _run_harness(tmp_path, EXIT_AT_IMPORT_SOURCE)
+    assert exit_code == 1
+    assert json.loads(result_bytes) == {"nonce": NONCE, "tests_run": 0, "was_successful": False}
+
+
+def test_harness_exit_code_survives_a_replaced_sys_exit(tmp_path: Path) -> None:
+    exit_code, result_bytes = _run_harness(tmp_path, REPLACED_EXIT_SOURCE)
+    assert exit_code == 1
+    assert json.loads(result_bytes)["was_successful"] is False
