@@ -70,6 +70,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     UNKNOWN_ACCOUNT_DIGEST_STATUS,
     WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     WAIT_EXIT_CODE,
+    usage_limit_spent_until,
     utc_time_text as _time_text,
 )
 from dev_env_scripts_constants.codex_account_constants import (
@@ -222,8 +223,8 @@ def _record_spent(all_state: dict[str, object], reading: Reading, now: datetime,
     return until
 
 
-def _mark_spent(all_state: dict[str, object], reading: Reading, now: datetime) -> datetime:
-    until = _record_spent(all_state, reading, now)
+def _mark_spent(all_state: dict[str, object], reading: Reading, now: datetime, limit_message: str) -> datetime:
+    until = _record_spent(all_state, reading, now, usage_limit_spent_until(limit_message, reading, now))
     _save_state(broker_state_path(), all_state)
     return until
 
@@ -384,14 +385,19 @@ def _wait_outcome(context: _RunContext, decision: Decision) -> JobOutcome:
     return JobOutcome(WAIT_EXIT_CODE, "", "", None, tuple(context.all_attempts), status, None, decision.resets_at, decision.reason)
 
 
-def _record_spent_attempt(context: _RunContext, account: Account, status: str, returncode: int | None) -> None:
+def _record_spent_attempt(
+    context: _RunContext, account: Account, status: str, returncode: int | None, limit_message: str | None = None
+) -> None:
     context.all_attempts.append((account.name, status))
-    context.report.events.append(_attempt_event(account, status, returncode))
+    attempt_event = _attempt_event(account, status, returncode)
+    context.report.events.append(attempt_event)
     reading = next(each_reading for each_reading in context.all_readings if each_reading.account == account)
     context.all_spent_accounts.add(account)
     context.all_attempted_accounts.add(account)
-    if status == "usage_limited":
-        context.all_spent_resets[account] = _mark_spent(context.all_state, reading, context.now)
+    if limit_message is not None:
+        spent_until = _mark_spent(context.all_state, reading, context.now, limit_message)
+        context.all_spent_resets[account] = spent_until
+        attempt_event["spent_until"] = _time_text(spent_until)
 
 
 def _attempt_event(account: Account, status: str, returncode: int | None) -> dict[str, object]:
@@ -463,9 +469,9 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_spent_attempt(context, account, "start_failed", COMMAND_MISSING_EXIT_CODE)
         context.start_failure_text = str(error)
         return None
-    is_limited = completion.returncode != 0 and _usage_limit_message(context, completion) is not None
-    if is_limited:
-        _record_spent_attempt(context, account, "usage_limited", completion.returncode)
+    limit_message = _usage_limit_message(context, completion) if completion.returncode != 0 else None
+    if limit_message is not None:
+        _record_spent_attempt(context, account, "usage_limited", completion.returncode, limit_message)
         return None
     if context.product is Product.CLAUDE and _is_sign_in_failure(completion):
         _record_sign_in_failure(context, account, completion)

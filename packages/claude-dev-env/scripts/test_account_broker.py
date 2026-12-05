@@ -3203,6 +3203,40 @@ def test_should_never_choose_again_an_account_whose_kept_reading_ends_in_the_cli
     assert len(account_broker._load_state(account_broker.broker_state_path())["spent"]) == 2
 
 
+@pytest.mark.parametrize(
+    ("limit_message", "expected_until"),
+    (
+        pytest.param("You've hit your session limit, resets 5am", NOW + timedelta(hours=5), id="session-limit"),
+        pytest.param(
+            "You've hit your weekly limit · resets Oct 5, 10am (UTC)",
+            datetime(2026, 10, 5, 10, tzinfo=timezone.utc),
+            id="weekly-limit",
+        ),
+    ),
+)
+def test_should_hold_a_usage_limited_account_until_the_reset_of_the_window_the_message_names(
+    monkeypatch: pytest.MonkeyPatch, limit_message: str, expected_until: datetime
+) -> None:
+    held = _account("held", Product.CLAUDE)
+    _seed_rate_limit_hold(held, Meters(None, None, 87.0, NOW + timedelta(days=6)), NOW - timedelta(minutes=45))
+    attempted: list[str] = []
+
+    _, report = _execute_claude(
+        monkeypatch,
+        (held,),
+        lambda account: pytest.fail(f"meter probe during the rate-limit hold: {account.name}"),
+        {"held": (1, "", limit_message)},
+        attempted,
+        ALL_USAGE_LIMIT_SIGNATURES,
+    )
+
+    spent_until = account_broker._load_state(account_broker.broker_state_path())["spent"][account_broker._state_key(held)]
+    attempt = next(each_event for each_event in report.events if each_event["type"] == "attempt")
+    assert attempted == ["held"]
+    assert NOW < datetime.fromtimestamp(spent_until, timezone.utc) <= expected_until
+    assert attempt["spent_until"] == datetime.fromtimestamp(spent_until, timezone.utc).isoformat()
+
+
 def test_should_not_mark_an_account_spent_when_a_success_result_opens_with_a_limit_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
