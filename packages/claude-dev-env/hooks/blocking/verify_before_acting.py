@@ -35,11 +35,11 @@ from the quote-aware parser after every wrapper is stepped over, so
 ``rg 'gh pr merge' docs`` reads and ``sudo git push`` writes. Every other call
 is a check and passes with no log line.
 
-Each registration of the hook writes at most one JSON line per mutating call to
+Each registration of the hook writes one JSON line per mutating call to
 DECISION_LOG_RELATIVE_PATH under the home directory: blocked, advised,
 allowed_clean, or reasoning_unseen when the transcript record is missing or its
-thinking text is empty. A hedged call writes its line only in the process that
-wins the claim. A blocked or advised
+thinking text is empty. A hedged call logs and messages only in the process that
+wins the claim, except when the claim file cannot be written. A blocked or advised
 line names the matched hedge phrase from ALL_HEDGE_PHRASES and nothing else
 from the thinking. A missing or unreadable input always allows, so the hook
 never fails closed.

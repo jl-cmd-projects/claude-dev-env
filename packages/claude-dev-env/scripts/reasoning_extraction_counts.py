@@ -15,8 +15,9 @@ it, for the turns that ran a chosen model::
 
 ``--changed-at`` takes a date or an ISO timestamp. A value with no offset is
 read as UTC. A flag counts under the chosen model when the assistant turn
-before it names that model. Only top-level session transcripts are read, and a
-flag record that two transcripts share counts once. A transcript that cannot be
+before it names that model, or the first named turn when the flag comes first.
+Only top-level session transcripts are read. A turn or flag record that two
+transcripts share counts once, in the first transcript in name order. A transcript that cannot be
 read is named on stderr and skipped. The script reads transcripts only and
 writes nothing.
 """
@@ -270,9 +271,10 @@ def _window_days(days_text: str) -> int:
 def _windows_fit(changed_at: datetime.datetime, window_days: int) -> bool:
     window = datetime.timedelta(days=window_days)
     try:
-        return changed_at - window < changed_at + window
+        earliest, latest = changed_at - window, changed_at + window
     except OverflowError:
         return False
+    return earliest < changed_at < latest
 
 
 def _argument_parser() -> argparse.ArgumentParser:
@@ -340,10 +342,7 @@ def run(all_arguments: list[str]) -> int:
     """
     arguments = _argument_parser().parse_args(all_arguments)
     changed_at = _moment_from_text(arguments.changed_at)
-    if changed_at is None:
-        sys.stderr.write(BAD_DATE_TEMPLATE.format(value=arguments.changed_at) + LINE_END)
-        return EXIT_BAD_INPUT
-    if not _windows_fit(changed_at, arguments.days):
+    if changed_at is None or not _windows_fit(changed_at, arguments.days):
         sys.stderr.write(BAD_DATE_TEMPLATE.format(value=arguments.changed_at) + LINE_END)
         return EXIT_BAD_INPUT
     if not arguments.projects_dir.is_dir():
