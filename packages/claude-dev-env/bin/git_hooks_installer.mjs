@@ -145,7 +145,7 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         ? 'try:\n'
             + '    chained_stdin_bytes = sys.stdin.buffer.read()\n'
             + '    sys.stdin = io.StringIO(chained_stdin_bytes.decode("utf-8", errors="replace"))\n'
-            + 'except OSError:\n'
+            + 'except (OSError, AttributeError, ValueError):\n'
             + '    chained_stdin_bytes = b""\n'
         : 'chained_stdin_bytes = None\n';
     return (

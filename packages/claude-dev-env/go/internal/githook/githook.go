@@ -339,8 +339,12 @@ func chainRepositoryHook(
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() >= 0 {
-			return exitErr.ExitCode()
+		if errors.As(err, &exitErr) {
+			if exitErr.ExitCode() >= 0 {
+				return exitErr.ExitCode()
+			}
+			fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s ended by a signal: %v\n", hookName, err)
+			return 1
 		}
 		fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s failed to start: %v\n", hookName, err)
 		return 126
@@ -366,6 +370,7 @@ func RunWithArgs(
 	chainedStdin := stdin
 	if hookName == "pre-push" {
 		rawStdin, err := io.ReadAll(stdin)
+		chainedStdin = bytes.NewReader(nil)
 		if err == nil {
 			chainedStdin = bytes.NewReader(rawStdin)
 			if localBranch, remoteBranch, violated := FindProtectedBranchPushViolation(string(rawStdin)); violated {

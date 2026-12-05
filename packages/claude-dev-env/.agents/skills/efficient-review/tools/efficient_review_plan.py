@@ -7,10 +7,6 @@ from collections.abc import Mapping
 from tools.config import efficient_review_constants as c
 
 
-class ReviewPlanFatal(RuntimeError):
-    """Raised when the review plan cannot be constructed."""
-
-
 def plan_review(all_environment: Mapping[str, str]) -> dict[str, object]:
     """Return the runtime selection for one review.
 

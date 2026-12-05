@@ -32,7 +32,6 @@ try:
         ALL_MYPY_INI_FILENAMES,
         ALL_RUFF_TOML_FILENAMES,
         CONFIG_FILE_ENCODING,
-        MYPY_INI_MODULE_SECTION_PREFIX,
         MYPY_INI_SECTION_NAME,
         MYPY_TOOL_TABLE_NAME,
         RUFF_TOOL_TABLE_NAME,
@@ -49,7 +48,6 @@ except ModuleNotFoundError:
         ALL_MYPY_INI_FILENAMES,
         ALL_RUFF_TOML_FILENAMES,
         CONFIG_FILE_ENCODING,
-        MYPY_INI_MODULE_SECTION_PREFIX,
         MYPY_INI_SECTION_NAME,
         MYPY_TOOL_TABLE_NAME,
         RUFF_TOOL_TABLE_NAME,
@@ -84,14 +82,23 @@ def ancestor_directories(starting_file: Path) -> list[Path]:
 
 
 def _bounded_ancestor_directories(starting_file: Path) -> list[Path]:
-    """Return ancestor directories up to the enclosing git root or system temp boundary."""
+    """Return ancestor directories up to the enclosing git root or system temp boundary.
+
+    ::
+
+        repo/.git/ (directory)          -> the walk stops at repo
+        mono/libs/x/.git (submodule file) -> the walk climbs on to mono
+
+    A submodule or linked worktree keeps a ``.git`` file, so only a ``.git``
+    directory ends the walk and a monorepo config above a submodule still applies.
+    """
     enclosing_temporary_root = enclosing_system_temporary_root(starting_file)
     bounded: list[Path] = []
     for each_candidate_directory in ancestor_directories(starting_file):
         if enclosing_temporary_root is not None and each_candidate_directory == enclosing_temporary_root:
             break
         bounded.append(each_candidate_directory)
-        if (each_candidate_directory / GIT_DIRECTORY_NAME).exists():
+        if (each_candidate_directory / GIT_DIRECTORY_NAME).is_dir():
             break
     return bounded
 
@@ -126,11 +133,7 @@ def _ini_configures_mypy(ini_path: Path) -> bool:
         parser.read_string(raw_text)
     except (OSError, UnicodeDecodeError, configparser.Error):
         return False
-    return any(
-        each_section == MYPY_INI_SECTION_NAME
-        or each_section.startswith(MYPY_INI_MODULE_SECTION_PREFIX)
-        for each_section in parser.sections()
-    )
+    return parser.has_section(MYPY_INI_SECTION_NAME)
 
 
 def _toml_file_is_readable(toml_path: Path) -> bool:

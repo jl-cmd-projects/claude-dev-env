@@ -252,9 +252,12 @@ def _config_cache_key_for(target_file: Path) -> str:
 
 
 def discover_mypy_config(target_file: Path) -> Path | None:
-    """Return the nearest ancestor ``pyproject.toml`` that configures mypy.
+    """Return the nearest ancestor mypy config file.
 
-    Mypy applies a project's ``[tool.mypy]`` settings only when the config file
+    In each directory up to the enclosing git root, ``mypy.ini`` wins, then
+    ``.mypy.ini``, then a ``pyproject.toml`` with a ``[tool.mypy]`` table.
+
+    Mypy applies a project's settings only when the config file
     is on its invocation path; handing the discovered config to mypy lets a
     check run from the repository root still honor the project's own import
     resolution settings (such as ``ignore_missing_imports``) for a module that
@@ -267,8 +270,8 @@ def discover_mypy_config(target_file: Path) -> Path | None:
         target_file: The Python file mypy will check; its directory keys the walk.
 
     Returns:
-        The nearest ancestor ``pyproject.toml`` declaring a ``[tool.mypy]``
-        table, or None when none exists above the file.
+        The nearest ancestor mypy config file, or None when none exists
+        between the file and its git root.
     """
     cache_key = _config_cache_key_for(target_file)
     cached_entry = _session_config_cache_by_target_directory.get(cache_key)

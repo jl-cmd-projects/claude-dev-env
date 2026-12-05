@@ -165,3 +165,26 @@ def test_find_ruff_config_skips_malformed_ruff_toml_and_falls_back_to_ancestor(
     target_file = inner_root / "module.py"
 
     assert find_ruff_config(target_file) == outer_ruff
+def test_find_mypy_config_climbs_past_a_submodule_git_file(tmp_path: Path) -> None:
+    monorepo_root = tmp_path / "mono"
+    (monorepo_root / ".git").mkdir(parents=True)
+    monorepo_ini = monorepo_root / "mypy.ini"
+    monorepo_ini.write_text("[mypy]\nstrict = True\n", encoding="utf-8")
+    submodule_root = monorepo_root / "libs" / "x"
+    submodule_root.mkdir(parents=True)
+    (submodule_root / ".git").write_text("gitdir: ../../.git/modules/x\n", encoding="utf-8")
+    target_file = submodule_root / "a.py"
+
+    assert find_mypy_config(target_file) == monorepo_ini
+
+
+def test_find_mypy_config_skips_an_ini_without_a_mypy_section(tmp_path: Path) -> None:
+    project_root = tmp_path / "module_sections_only"
+    project_root.mkdir()
+    (project_root / "mypy.ini").write_text(
+        "[mypy-requests.*]\nignore_missing_imports = True\n", encoding="utf-8"
+    )
+    pyproject = project_root / "pyproject.toml"
+    pyproject.write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+
+    assert find_mypy_config(project_root / "module.py") == pyproject

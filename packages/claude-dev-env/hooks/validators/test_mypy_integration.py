@@ -429,7 +429,7 @@ def test_find_pyproject_handles_malformed_toml(tmp_path: Path) -> None:
     target_file = project_root / "module.py"
     target_file.write_text("a = 1\n")
     assert find_pyproject_with_mypy_config(target_file) is None
-def test_run_mypy_check_discovers_mypy_ini_and_omits_ignore_missing_imports_override(
+def test_run_mypy_check_lets_a_rooted_mypy_ini_decide_missing_imports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     strict_repo = tmp_path / "ini_repo"
@@ -437,9 +437,9 @@ def test_run_mypy_check_discovers_mypy_ini_and_omits_ignore_missing_imports_over
     (strict_repo / ".git").mkdir()
     mypy_ini = strict_repo / "mypy.ini"
     mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
-    detached_file = tmp_path / "detached" / "probe.py"
-    detached_file.parent.mkdir(parents=True)
-    detached_file.write_text(
+    rooted_file = strict_repo / "pkg" / "probe.py"
+    rooted_file.parent.mkdir(parents=True)
+    rooted_file.write_text(
         "import nonexistent_missing_package_h7\n\ndef untyped(value):\n    return value\n",
         encoding="utf-8",
     )
@@ -458,7 +458,7 @@ def test_run_mypy_check_discovers_mypy_ini_and_omits_ignore_missing_imports_over
     monkeypatch.setattr(mypy_integration_module, "MYPY_DETACHED_SUBPROCESS_TIMEOUT_SECONDS", 30)
     monkeypatch.setattr(mypy_integration_module.subprocess, "run", capture_run)
 
-    result = run_mypy_check([detached_file], config_source_path=strict_repo / "pkg" / "probe.py")
+    result = run_mypy_check([rooted_file])
 
     assert len(recorded_commands) == 1
     executed_command = recorded_commands[0]
@@ -466,11 +466,48 @@ def test_run_mypy_check_discovers_mypy_ini_and_omits_ignore_missing_imports_over
     assert executed_command[executed_command.index("--config-file") + 1] == str(mypy_ini)
     assert "--ignore-missing-imports" not in executed_command
     assert not result.passed
-    assert (
-        "import-not-found" in result.output
-        or "disallow_untyped_defs" in result.output
-        or "Function is missing" in result.output
+    assert "import-not-found" in result.output
+    assert "missing a type annotation" in result.output
+
+
+def test_run_mypy_check_keeps_ignore_missing_imports_for_a_detached_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strict_repo = tmp_path / "ini_repo"
+    strict_repo.mkdir()
+    (strict_repo / ".git").mkdir()
+    mypy_ini = strict_repo / "mypy.ini"
+    mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    detached_file = tmp_path / "detached" / "probe.py"
+    detached_file.parent.mkdir(parents=True)
+    detached_file.write_text(
+        "from pkg.util import helper\n\ndef untyped(value):\n    return helper(value)\n",
+        encoding="utf-8",
     )
+
+    recorded_commands: list[list[str]] = []
+    original_run = subprocess.run
+
+    def capture_run(
+        command: list[str], *positional: object, **keyword: object
+    ) -> subprocess.CompletedProcess[str]:
+        if command and command[0] == "mypy" and "--version" not in command:
+            recorded_commands.append(list(command))
+        return original_run(command, *positional, **keyword)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(mypy_integration_module, "MYPY_DETACHED_SUBPROCESS_TIMEOUT_SECONDS", 30)
+    monkeypatch.setattr(mypy_integration_module.subprocess, "run", capture_run)
+
+    result = run_mypy_check(
+        [detached_file], config_source_path=strict_repo / "pkg" / "probe.py"
+    )
+
+    executed_command = recorded_commands[0]
+    assert executed_command[executed_command.index("--config-file") + 1] == str(mypy_ini)
+    assert "--ignore-missing-imports" in executed_command
+    assert "import-not-found" not in result.output
+    assert "missing a type annotation" in result.output
 
 
 def test_find_pyproject_with_mypy_config_discovers_dot_mypy_ini(tmp_path: Path) -> None:

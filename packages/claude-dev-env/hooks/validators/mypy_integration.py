@@ -196,7 +196,9 @@ def _run_mypy_subprocess(
     A detached file (no ``.git`` or ``pyproject.toml`` ancestor) is a PreToolUse
     staging copy. Following imports there loads site-packages and sibling
     modules and blows the 30-second hook budget, so that path skips followed
-    imports and bounds the subprocess.
+    imports and bounds the subprocess. A detached copy also cannot resolve its
+    project's imports, so it keeps ``--ignore-missing-imports``. A rooted file
+    with a resolved config lets that config decide import handling.
 
     ::
 
@@ -215,7 +217,7 @@ def _run_mypy_subprocess(
         [follow_imports_flag, follow_imports_skip_value] if is_detached_target else []
     )
     ignore_missing_imports_arguments = (
-        [] if config_argument else ["--ignore-missing-imports"]
+        [] if config_argument and not is_detached_target else ["--ignore-missing-imports"]
     )
     timeout_seconds = detached_timeout_seconds if is_detached_target else None
     with mypy_working_directory(resolution_root) as working_directory:
