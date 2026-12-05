@@ -213,3 +213,35 @@ def test_check_refuses_a_crlf_records_file(tmp_path: Path) -> None:
     completed = run_compare(tmp_path, "--check")
     assert completed.returncode == INVALID_INPUT_EXIT_CODE
     assert "carriage return" in completed.stderr
+
+
+def test_write_without_arms_emits_the_title_line_when_no_section_exists(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    completed = run_compare(tmp_path, "--write")
+    assert completed.returncode == 0, completed.stderr
+    assert (tmp_path / "comparisons.md").read_bytes() == b"# Arm comparisons\n"
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_write_without_arms_regenerates_every_committed_section(tmp_path: Path) -> None:
+    all_manifest_rows = _build_two_task_root(tmp_path)
+    assert run_pair(tmp_path, "--write").returncode == 0
+    all_manifest_rows[15]["outcome"] = "pass"
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    assert run_compare(tmp_path, "--check").returncode == DRIFT_EXIT_CODE
+    assert run_compare(tmp_path, "--write").returncode == 0
+    assert run_compare(tmp_path, "--check").returncode == 0
+    assert "| all tasks | 10 | 10 |" in (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+
+
+def test_write_takes_all_three_arm_flags_or_none(tmp_path: Path) -> None:
+    _build_two_task_root(tmp_path)
+    completed = run_compare(tmp_path, "--write", "--harness", "h")
+    assert completed.returncode == INVALID_INPUT_EXIT_CODE
+    assert not (tmp_path / "comparisons.md").exists()
+
+
+def test_committed_comparisons_match_committed_records() -> None:
+    eval_root = Path(__file__).resolve().parent
+    completed = run_compare(eval_root, "--check")
+    assert completed.returncode == 0, completed.stdout + completed.stderr

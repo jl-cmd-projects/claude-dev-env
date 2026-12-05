@@ -125,6 +125,9 @@ Run every command from this folder.
 
 3. Save it with `--write`. The comparison's section in `comparisons.md` then
    holds this report.
+   `python compare_arms.py --write` with no arm flags regenerates every
+   section already in the file, and writes the title line alone when no
+   section exists yet.
 4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
    Exit 1 prints a diff. Exit 2 means an input was refused.
 
