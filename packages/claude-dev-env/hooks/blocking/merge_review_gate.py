@@ -10,7 +10,7 @@ the merge go on. The merge names that exact head. The open names the head
 the pass saw or a fix commit on top of it::
 
     open, open receipt says 0 findings at abc123, branch head abc123 -> allow
-    open, open receipt says 2 findings at abc123, fix commits on top -> allow, no second pass
+    open, open receipt says 2 findings at abc123, fix commits on top -> allow; policy asks for a fresh pass
     open, open receipt says 2 findings at abc123, branch head abc123 -> deny, fix and push them first
     open whose create words bash expands, such as --he{ad=a,ad=b}     -> deny, write plain flags
     open, the only open receipt is on a merged side branch           -> deny, review first

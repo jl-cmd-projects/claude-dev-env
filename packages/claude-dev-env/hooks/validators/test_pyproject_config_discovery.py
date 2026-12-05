@@ -165,17 +165,19 @@ def test_find_ruff_config_skips_malformed_ruff_toml_and_falls_back_to_ancestor(
     target_file = inner_root / "module.py"
 
     assert find_ruff_config(target_file) == outer_ruff
-def test_find_mypy_config_climbs_past_a_submodule_git_file(tmp_path: Path) -> None:
-    monorepo_root = tmp_path / "mono"
-    (monorepo_root / ".git").mkdir(parents=True)
-    monorepo_ini = monorepo_root / "mypy.ini"
-    monorepo_ini.write_text("[mypy]\nstrict = True\n", encoding="utf-8")
-    submodule_root = monorepo_root / "libs" / "x"
-    submodule_root.mkdir(parents=True)
-    (submodule_root / ".git").write_text("gitdir: ../../.git/modules/x\n", encoding="utf-8")
-    target_file = submodule_root / "a.py"
+def test_find_mypy_config_stops_at_a_worktree_git_file_but_ruff_climbs_on(tmp_path: Path) -> None:
+    parent_root = tmp_path / "parent"
+    parent_root.mkdir()
+    (parent_root / "mypy.ini").write_text("[mypy]\nstrict = True\n", encoding="utf-8")
+    parent_ruff = parent_root / "ruff.toml"
+    parent_ruff.write_text("line-length = 120\n", encoding="utf-8")
+    worktree_root = parent_root / "worktrees" / "feat"
+    worktree_root.mkdir(parents=True)
+    (worktree_root / ".git").write_text("gitdir: ../../.git/worktrees/feat\n", encoding="utf-8")
+    target_file = worktree_root / "a.py"
 
-    assert find_mypy_config(target_file) == monorepo_ini
+    assert find_mypy_config(target_file) is None
+    assert find_ruff_config(target_file) == parent_ruff
 
 
 def test_find_mypy_config_takes_an_ini_with_only_module_sections(tmp_path: Path) -> None:

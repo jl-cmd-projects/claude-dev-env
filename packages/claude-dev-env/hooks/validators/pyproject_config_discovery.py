@@ -84,13 +84,13 @@ def _bounded_ancestor_directories(starting_file: Path, *, stops_at_git_root: boo
 
     ::
 
-        stops_at_git_root=True,  repo/.git/ (directory)            -> the walk stops at repo
-        stops_at_git_root=True,  mono/libs/x/.git (submodule file) -> the walk climbs on to mono
-        stops_at_git_root=False, repo/.git/                         -> the walk climbs past repo
+        stops_at_git_root=True,  repo/.git/ (directory)       -> the walk stops at repo
+        stops_at_git_root=True,  worktree/.git (file)         -> the walk stops at worktree
+        stops_at_git_root=False, repo/.git/                    -> the walk climbs past repo
 
-    Mypy reads no config above the project, so its walk stops at the git root.
-    Ruff searches every parent directory, so its walk does not. A submodule or
-    linked worktree keeps a ``.git`` file, so only a ``.git`` directory ends the walk.
+    Mypy stops its own config search at a ``.git`` entry, file or directory, so
+    the mypy walk does too. Ruff searches every parent directory, so its walk
+    does not stop there.
     """
     enclosing_temporary_root = enclosing_system_temporary_root(starting_file)
     bounded: list[Path] = []
@@ -98,7 +98,7 @@ def _bounded_ancestor_directories(starting_file: Path, *, stops_at_git_root: boo
         if enclosing_temporary_root is not None and each_candidate_directory == enclosing_temporary_root:
             break
         bounded.append(each_candidate_directory)
-        if stops_at_git_root and (each_candidate_directory / GIT_DIRECTORY_NAME).is_dir():
+        if stops_at_git_root and (each_candidate_directory / GIT_DIRECTORY_NAME).exists():
             break
     return bounded
 

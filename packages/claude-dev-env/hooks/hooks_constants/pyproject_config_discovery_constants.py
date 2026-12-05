@@ -6,6 +6,8 @@ configure their tool directly. These names live here so the discovery module
 carries no inline filename or table literals.
 """
 
+from hooks_constants.mypy_integration_constants import PYPROJECT_FILENAME
+
 __all__ = [
     "ALL_MYPY_CONFIG_FILENAMES",
     "ALL_MYPY_INI_FILENAMES",
@@ -33,11 +35,11 @@ ALL_RUFF_TOML_FILENAMES: tuple[str, ...] = (DOT_RUFF_TOML_FILENAME, RUFF_TOML_FI
 ALL_MYPY_CONFIG_FILENAMES: tuple[str, ...] = (
     MYPY_INI_FILENAME,
     DOT_MYPY_INI_FILENAME,
-    "pyproject.toml",
+    PYPROJECT_FILENAME,
 )
 ALL_RUFF_CONFIG_FILENAMES: tuple[str, ...] = (
     DOT_RUFF_TOML_FILENAME,
     RUFF_TOML_FILENAME,
-    "pyproject.toml",
+    PYPROJECT_FILENAME,
 )
 CONFIG_FILE_ENCODING: str = "utf-8-sig"

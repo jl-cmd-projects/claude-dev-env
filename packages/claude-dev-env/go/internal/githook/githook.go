@@ -286,6 +286,16 @@ func appendChainStack(baseEnv []string, resolvedSelf string, resolvedCandidate s
 	return append(filtered, prefix+updatedValue)
 }
 
+func repositoryTopLevel(cwd string) string {
+	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd.Dir = cwd
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
+}
+
 func repositoryOptedIntoHookChain(cwd string) bool {
 	cmd := exec.Command("git", "config", "--type=bool", "--get", ChainOptInKey)
 	cmd.Dir = cwd
@@ -302,8 +312,8 @@ func chainRepositoryHook(
 	stdout io.Writer,
 	stderr io.Writer,
 ) int {
-	repoRoot, _, _, ok := ResolveGitDirs(cwd)
-	if !ok {
+	repoRoot := repositoryTopLevel(cwd)
+	if repoRoot == "" {
 		return 0
 	}
 	if !repositoryOptedIntoHookChain(cwd) {
