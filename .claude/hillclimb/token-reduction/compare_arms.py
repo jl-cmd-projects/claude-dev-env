@@ -4,15 +4,21 @@
 
     python compare_arms.py --harness H --baseline B --treatment T            -> report on stdout, exit 0
     python compare_arms.py --harness H --baseline B --treatment T --write    -> section written to comparisons.md
-    python compare_arms.py --write     -> every committed section regenerated; title line only when none exists
-    python compare_arms.py --check     -> exit 0 when every section regenerates byte for byte, exit 1 with a diff
+    python compare_arms.py --write     -> every committed and every required section regenerated;
+                                          title line only when there is none
+    python compare_arms.py --check     -> exit 0 when every committed and every required section
+                                          regenerates byte for byte, exit 1 with a diff
     any invalid input                  -> exit 2, stderr names the offending path or manifest row
 
-``--write`` with a triple writes that section and keeps the others as
-committed. ``--write`` with no triple regenerates every section already in
-``comparisons.md``; with no committed section, as before any treatment arm
-holds data, it writes the title line alone, so ``--check`` exits 0 on that
-file.
+A section is required for every arm with trials in ``trials.jsonl`` whose
+harness also holds trials of the arm named ``baseline``: the section
+``<harness>: baseline versus <arm>``. ``--check`` exits 1 and names each
+required section the file lacks, so a treatment arm with trials and no
+section, or a deleted section, fails. ``--write`` with a triple writes that
+section and keeps the others as committed. ``--write`` with no triple
+regenerates every committed section and adds every required one; with none,
+as before any treatment arm holds data, it writes the title line alone, so
+``--check`` exits 0 on that file.
 
 The rule lives in ``comparison_support.decision``. A ``comparisons.md`` that is
 a symbolic link or not a regular file is invalid input under ``--write`` and
@@ -27,13 +33,13 @@ import sys
 from pathlib import Path
 
 from comparison_support.arm_samples import load_arm_pair
-from comparison_support.config.constants import COMPARISONS_FILE_NAME
+from comparison_support.config.constants import BASELINE_ARM_NAME, COMPARISONS_FILE_NAME
 from comparison_support.decision import compare
 from comparison_support.report import render_comparison
-from comparison_support.sections import SectionKey, compose_sections, drift_diff, parse_sections
+from comparison_support.sections import SectionKey, compose_sections, drift_diff, parse_sections, section_heading
 from token_table_support.config.constants import DRIFT_EXIT_CODE, INVALID_INPUT_EXIT_CODE, TEXT_ENCODING
 from token_table_support.console import escape_unencodable_stdout
-from token_table_support.records import TableBuildRunFatal, read_utf8_text
+from token_table_support.records import TableBuildRunFatal, load_trials, read_utf8_text
 
 report_logger = logging.getLogger("compare_arms.report")
 error_logger = logging.getLogger("compare_arms")
@@ -85,8 +91,29 @@ def _committed_text(comparisons_path: Path) -> str:
     return read_utf8_text(comparisons_path, COMPARISONS_FILE_NAME)
 
 
+def required_section_keys(root: Path) -> set[SectionKey]:
+    """Return the section every treatment arm with trials needs against its harness's baseline arm.
+
+    Args:
+        root: Eval root holding ``trials.jsonl``.
+
+    Returns:
+        ``(harness, baseline, arm)`` for every arm other than ``baseline``
+        that has trials in a harness whose ``baseline`` arm has trials.
+
+    Raises:
+        TableBuildRunFatal: The manifest fails the table builder's checks.
+    """
+    all_arm_keys = {(each.harness, each.arm) for each in load_trials(root)}
+    return {
+        SectionKey(each_harness, BASELINE_ARM_NAME, each_arm)
+        for each_harness, each_arm in all_arm_keys
+        if each_arm != BASELINE_ARM_NAME and (each_harness, BASELINE_ARM_NAME) in all_arm_keys
+    }
+
+
 def _regenerated_sections(root: Path, comparisons_path: Path) -> dict[SectionKey, str]:
-    all_keys = parse_sections(_committed_text(comparisons_path))
+    all_keys = set(parse_sections(_committed_text(comparisons_path))) | required_section_keys(root)
     return {each_key: _regenerated_section(root, each_key) for each_key in all_keys}
 
 
@@ -111,6 +138,9 @@ def _check(root: Path, comparisons_path: Path) -> int:
     regenerated_text = compose_sections(_regenerated_sections(root, comparisons_path))
     if committed_text == regenerated_text:
         return 0
+    all_missing = sorted(required_section_keys(root) - set(parse_sections(committed_text)))
+    for each_missing in all_missing:
+        error_logger.error("%s: lacks the required section %r", COMPARISONS_FILE_NAME, section_heading(each_missing))
     report_logger.info("%s", drift_diff(committed_text, regenerated_text))
     return DRIFT_EXIT_CODE
 

@@ -159,10 +159,15 @@ Run every command from this folder.
 3. Save it with `--write`. The comparison's section in `comparisons.md` then
    holds this report.
    `python compare_arms.py --write` with no arm flags regenerates every
-   section already in the file, and writes the title line alone when no
-   section exists yet.
+   section already in the file, adds every required section, and writes the
+   title line alone when there is none.
 4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
    Exit 1 prints a diff. Exit 2 means an input was refused.
+
+Every arm with trials in a harness whose `baseline` arm also has trials needs
+the section `<harness>: baseline versus <arm>`. `--check` exits 1 and names
+each required section the file lacks, so a treatment arm committed without its
+section, or a deleted section, fails CI.
 
 The decision rule in `comparison_support/decision.py` was fixed ahead of the
 first run of a treatment arm. A run is one pass over every task: run 1 sums

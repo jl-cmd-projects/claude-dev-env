@@ -6,6 +6,7 @@ from token_table_support.config.constants import IDENTIFIER_BODY
 
 COMPARISONS_FILE_NAME = "comparisons.md"
 COMPARISONS_TITLE_LINE = "# Arm comparisons"
+BASELINE_ARM_NAME = "baseline"
 
 ALL_SHARED_SETTING_FIELDS = ("model", "reasoning_effort")
 MINIMUM_TRIALS_PER_TASK_PER_ARM = 5
