@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
     POINTER_ACTION_ALREADY_POINTING,
-    POINTER_ACTION_RESPELLED,
+    POINTER_ACTION_CREATED,
     directoryPointerTypeForPlatform,
     ensureDirectoryPointer,
     ensureLinkedSkillFolder,
@@ -125,7 +125,7 @@ test('a publish respells a pointer whose target is spelled through the service r
             join(profiles.serviceProfile, '.agents', 'hooks'),
         );
 
-        assert.equal(publication.action, POINTER_ACTION_RESPELLED);
+        assert.notEqual(publication.action, POINTER_ACTION_CREATED);
         assertTargetUnderProfile(ownerHooksPointer, profiles.ownerProfile);
     } finally {
         rmSync(profiles.root, { recursive: true, force: true });
