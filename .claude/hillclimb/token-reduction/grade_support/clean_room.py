@@ -1,0 +1,228 @@
+"""Build the clean room an edit task's check runs in, and list workspace changes outside production code.
+
+::
+
+    pristine fixture  ->  copied whole, caches left out
+    workspace         ->  only the production_paths trees, regular files only
+                          a production path reached through a symbolic link: nothing copied
+                          a symbolic link inside the tree: skipped, never followed
+                          __pycache__ and *.pyc: skipped
+    clean room        =  pristine tests and root files + the session's production code
+
+So a session that rewrites ``tests/``, adds a package at the workspace root,
+or links files from outside the workspace cannot change what the check runs.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import filecmp
+import logging
+import os
+import shutil
+import stat
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from grade_support.config.constants import (
+    ALL_CACHE_NAME_PATTERNS,
+    LINK_KIND,
+    OTHER_KIND,
+    REGULAR_FILE_KIND,
+    ALL_REFUSED_PATH_SEGMENTS,
+    CLEAN_ROOM_PREFIX,
+    PRODUCTION_PATHS_KEY,
+    WINDOWS_PATH_SEPARATOR,
+)
+from grade_support.input_errors import GradeInputRunFatal
+from trial_support.platform_seam import remove_tree
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TreeEntry:
+    kind: str
+    entry_path: Path
+
+def _require_relative_path(candidate: object) -> str:
+    if not isinstance(candidate, str):
+        raise GradeInputRunFatal(f"{PRODUCTION_PATHS_KEY} entry {candidate!r} is not a string")
+    if WINDOWS_PATH_SEPARATOR in candidate:
+        raise GradeInputRunFatal(f"{PRODUCTION_PATHS_KEY} entry {candidate!r} is not a forward-slash relative path")
+    if PurePosixPath(candidate).is_absolute() or PureWindowsPath(candidate).is_absolute() or PureWindowsPath(candidate).drive:
+        raise GradeInputRunFatal(f"{PRODUCTION_PATHS_KEY} entry {candidate!r} is absolute")
+    if any(each_segment in ALL_REFUSED_PATH_SEGMENTS for each_segment in candidate.split("/")):
+        raise GradeInputRunFatal(f"{PRODUCTION_PATHS_KEY} entry {candidate!r} has an empty, '.' or '..' segment")
+    return candidate
+
+
+def require_production_paths(candidate: object) -> tuple[str, ...]:
+    """Return the production paths as a tuple, refusing anything that could leave the workspace.
+
+    Args:
+        candidate: The ``production_paths`` value from ``tasks.json``.
+
+    Returns:
+        The relative POSIX paths.
+
+    Raises:
+        GradeInputRunFatal: The value is not a nonempty list of relative paths
+            without empty, ``.`` or ``..`` segments.
+    """
+    if not isinstance(candidate, (list, tuple)) or not candidate:
+        raise GradeInputRunFatal(f"{PRODUCTION_PATHS_KEY} must be a nonempty list of relative paths")
+    return tuple(_require_relative_path(each_path) for each_path in candidate)
+
+
+def _is_cache(relative_path: PurePosixPath) -> bool:
+    return any(
+        fnmatch.fnmatch(each_part, each_pattern)
+        for each_part in relative_path.parts
+        for each_pattern in ALL_CACHE_NAME_PATTERNS
+    )
+
+
+def _entry_kind(entry_path: Path) -> str:
+    mode = entry_path.lstat().st_mode
+    if stat.S_ISLNK(mode):
+        return LINK_KIND
+    return REGULAR_FILE_KIND if stat.S_ISREG(mode) else OTHER_KIND
+
+
+def _walked_entries(tree_root: Path, directory_path: Path, all_names: list[str]) -> dict[str, TreeEntry]:
+    all_entries: dict[str, TreeEntry] = {}
+    for each_name in all_names:
+        entry_path = directory_path / each_name
+        relative_path = PurePosixPath(entry_path.relative_to(tree_root).as_posix())
+        if not _is_cache(relative_path):
+            all_entries[relative_path.as_posix()] = TreeEntry(_entry_kind(entry_path), entry_path)
+    return all_entries
+
+
+def _tree_entries(tree_root: Path) -> dict[str, TreeEntry]:
+    all_entries: dict[str, TreeEntry] = {}
+    for each_directory, each_directory_names, each_file_names in os.walk(tree_root, followlinks=False):
+        directory_path = Path(each_directory)
+        each_directory_names[:] = [
+            each_name for each_name in each_directory_names if not _is_cache(PurePosixPath(each_name))
+        ]
+        all_linked_directories = [
+            each_name for each_name in each_directory_names if (directory_path / each_name).is_symlink()
+        ]
+        all_entries.update(_walked_entries(tree_root, directory_path, [*all_linked_directories, *each_file_names]))
+    return all_entries
+
+
+def _reached_without_links(workspace_path: Path, production_path: str) -> bool:
+    current_path = workspace_path
+    for each_part in PurePosixPath(production_path).parts:
+        current_path = current_path / each_part
+        if current_path.is_symlink():
+            return False
+    return current_path.exists()
+
+
+def _remove_entry(entry_path: Path) -> None:
+    if entry_path.is_symlink() or entry_path.is_file():
+        entry_path.unlink()
+    elif entry_path.is_dir():
+        shutil.rmtree(entry_path)
+
+
+def _overlay(clean_room: Path, workspace_path: Path, production_path: str) -> None:
+    _remove_entry(clean_room / production_path)
+    if not _reached_without_links(workspace_path, production_path):
+        return
+    source_root = workspace_path / production_path
+    if _entry_kind(source_root) == REGULAR_FILE_KIND:
+        (clean_room / production_path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source_root, clean_room / production_path)
+        return
+    for each_relative, each_entry in _tree_entries(source_root).items():
+        if each_entry.kind != REGULAR_FILE_KIND:
+            continue
+        destination_path = clean_room / production_path / each_relative
+        destination_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(each_entry.entry_path, destination_path)
+
+
+def discard_clean_room(clean_room: Path) -> None:
+    """Delete a clean room, logging a warning when it cannot be removed.
+
+    Args:
+        clean_room: A directory from ``build_clean_room``.
+    """
+    try:
+        remove_tree(clean_room)
+    except OSError as error:
+        logger.warning("clean room %s could not be removed: %s", clean_room, error)
+
+
+def build_clean_room(pristine_fixture_path: Path, workspace_path: Path, all_production_paths: Sequence[str]) -> Path:
+    """Copy the pristine fixture to a new directory and lay the workspace's production trees over it.
+
+    Args:
+        pristine_fixture_path: The committed fixture tree.
+        workspace_path: The trial workspace.
+        all_production_paths: Relative paths whose workspace copies replace the fixture's.
+
+    Returns:
+        The clean room directory; the caller removes it.
+
+    Raises:
+        OSError: A copy failed; the partial clean room is removed first.
+    """
+    clean_room = Path(tempfile.mkdtemp(prefix=CLEAN_ROOM_PREFIX))
+    try:
+        shutil.copytree(
+            pristine_fixture_path,
+            clean_room,
+            symlinks=True,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(*ALL_CACHE_NAME_PATTERNS),
+        )
+        for each_production_path in all_production_paths:
+            _overlay(clean_room, workspace_path, each_production_path)
+    except OSError:
+        discard_clean_room(clean_room)
+        raise
+    return clean_room
+
+
+def _is_production(relative_path: str, all_production_paths: Sequence[str]) -> bool:
+    return any(
+        relative_path == each_path or relative_path.startswith(each_path + "/") for each_path in all_production_paths
+    )
+
+
+def _differs(workspace_entry: TreeEntry | None, fixture_entry: TreeEntry | None) -> bool:
+    if workspace_entry is None or fixture_entry is None:
+        return True
+    if workspace_entry.kind != REGULAR_FILE_KIND or fixture_entry.kind != REGULAR_FILE_KIND:
+        return True
+    return not filecmp.cmp(workspace_entry.entry_path, fixture_entry.entry_path, shallow=False)
+
+
+def paths_changed_outside(workspace_path: Path, pristine_fixture_path: Path, all_production_paths: Sequence[str]) -> list[str]:
+    """List workspace paths outside the production paths that differ from the fixture.
+
+    Args:
+        workspace_path: The trial workspace.
+        pristine_fixture_path: The committed fixture tree.
+        all_production_paths: Relative paths the session is expected to change.
+
+    Returns:
+        Sorted relative POSIX paths of files added, removed or changed, and of
+        any symbolic link or special file, interpreter caches left out.
+    """
+    all_workspace_entries = _tree_entries(workspace_path)
+    all_fixture_entries = _tree_entries(pristine_fixture_path)
+    return sorted(
+        each_path
+        for each_path in set(all_workspace_entries) | set(all_fixture_entries)
+        if not _is_production(each_path, all_production_paths)
+        and _differs(all_workspace_entries.get(each_path), all_fixture_entries.get(each_path))
+    )

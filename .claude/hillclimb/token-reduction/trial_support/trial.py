@@ -1,0 +1,249 @@
+"""Run one ``(task, trial)``: fresh workspace, session, reduction, grade, commit.
+
+::
+
+    copy fixture -> hash the copy        differs from the run's fixture hash: fixture-drift
+    launch       -> no exit in time      timeout
+    reduce       -> exit 0               success graded; error_max_turns scored fail
+                    exit not 0           error_max_turns with reconciled telemetry scored fail;
+                                         anything else: broker-wait or nonzero-exit
+    hash fixture/ again before grading   differs: fixture-drift
+    list workspace paths outside production_paths that differ from the fixture (run log)
+    commit records, provenance line and manifest row together
+
+Every failure raises ``TrialItemBlocked`` before ``commit_trial`` writes anything,
+or inside it, where a partial write is undone. The workspace is removed
+whether the trial passes, fails or errors.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+import extract_usage
+from extract_usage import UsageExtractionRunFatal
+from grade_support.clean_room import paths_changed_outside
+from token_table_support.config.constants import ALL_GRADED_OUTCOMES
+from trial_support.config.constants import (
+    ALL_GENERATED_FIELD_NAMES,
+    ALL_GRADER_ERRORS,
+    ALL_INPUT_FIELD_PAIRS,
+    ALL_LAUNCH_ERRORS,
+    BROKER_REPORT_TEMPLATE,
+    BROKER_WAIT_EXIT_CODE,
+    FAIL_OUTCOME,
+    FAILURE_BROKER_WAIT,
+    FAILURE_COMMIT,
+    FAILURE_EXIT_CODE,
+    FAILURE_FIXTURE_DRIFT,
+    FAILURE_GRADER,
+    FAILURE_LAUNCH,
+    FAILURE_TIMEOUT,
+    FAILURE_UNUSABLE_STREAM,
+    FAILED_STATUS,
+    MAX_TURNS_SUBTYPE,
+    STREAM_FILE_TEMPLATE,
+    UTC_SECONDS_FORMAT,
+    WALL_SECONDS_DIGITS,
+    WRITTEN_STATUS,
+)
+from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
+from trial_support.fixture_tree import copy_fixture, fixture_tree_hash, remove_workspace, store_fixture_hash
+from trial_support.launcher import Launcher, LaunchOutcome, LaunchRequest
+from trial_support.manifest import commit_trial, manifest_row
+from trial_support.provenance import RunContext, TrialStamp, provenance_fields
+from trial_support.reconcile import StreamReduction, reduce_stream
+
+Grader = Callable[[dict[str, object], str, Path, Path, tuple[str, ...]], str]
+
+
+@dataclass(frozen=True)
+class RunPlan:
+    eval_root: Path
+    fixture_directory: Path
+    fixture_hash: str
+    production_paths: tuple[str, ...]
+    run_directory: Path
+    arm: Arm
+    context: RunContext
+    timeout_seconds: int
+    launcher: Launcher
+    grader: Grader
+
+
+@dataclass
+class TrialReport:
+    task_id: str
+    trial_id: str
+    status: str
+    failure_label: str | None = None
+    failure_detail: str | None = None
+    log_fields: dict[str, object] = field(default_factory=dict)
+
+
+def _request(plan: RunPlan, task: Task, trial_id: str, workspace: Path) -> LaunchRequest:
+    return LaunchRequest(
+        workspace=workspace,
+        prompt=plan.arm.prompt_prefix + task.prompt,
+        model=plan.arm.model,
+        reasoning_effort=plan.arm.reasoning_effort,
+        extra_cli_arguments=plan.arm.extra_cli_arguments,
+        setting_sources=plan.arm.setting_sources,
+        max_turns=plan.arm.max_turns,
+        stream_path=plan.run_directory / STREAM_FILE_TEMPLATE.format(task_id=task.task_id, trial_id=trial_id),
+        report_path=plan.run_directory / BROKER_REPORT_TEMPLATE.format(task_id=task.task_id, trial_id=trial_id),
+        timeout_seconds=plan.timeout_seconds,
+    )
+
+
+def _launch(plan: RunPlan, request: LaunchRequest, report: TrialReport) -> LaunchOutcome:
+    report.log_fields["stream_path"] = str(request.stream_path)
+    try:
+        launch_outcome: LaunchOutcome = plan.launcher(request)
+    except ALL_LAUNCH_ERRORS as error:
+        raise TrialItemBlocked(FAILURE_LAUNCH, f"{type(error).__name__}: {error}") from error
+    report.log_fields["exit_code"] = launch_outcome.exit_code
+    report.log_fields["wall_seconds"] = round(launch_outcome.wall_seconds, WALL_SECONDS_DIGITS)
+    if launch_outcome.exit_code is None:
+        raise TrialItemBlocked(FAILURE_TIMEOUT, f"no exit within {plan.timeout_seconds} s")
+    return launch_outcome
+
+
+def _billed_form(reduction: StreamReduction) -> dict[str, dict[str, int]]:
+    all_billed_names = (*(each_pair[1] for each_pair in ALL_INPUT_FIELD_PAIRS), ALL_GENERATED_FIELD_NAMES[1])
+    return {
+        each_record.model: dict(
+            zip(
+                all_billed_names,
+                (each_record.uncached_input_tokens, each_record.cache_write_tokens, each_record.cache_read_tokens, each_record.generated_tokens),
+            )
+        )
+        for each_record in reduction.all_records
+        if each_record.model in reduction.all_aggregate_models
+    }
+
+
+def _reduce(plan: RunPlan, stream_path: Path, report: TrialReport) -> StreamReduction:
+    try:
+        stream_text = extract_usage.read_transcript(stream_path)
+    except UsageExtractionRunFatal as error:
+        raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
+    reduction = reduce_stream(stream_text, plan.arm.model)
+    report.log_fields["terminal_subtype"] = reduction.terminal_subtype
+    report.log_fields["num_turns"] = reduction.num_turns
+    report.log_fields["request_count"] = reduction.request_count
+    report.log_fields["token_totals"] = reduction.totals_by_model
+    report.log_fields["result_event_usage"] = reduction.terminal_usage
+    report.log_fields["modelusage_records"] = _billed_form(reduction)
+    report.log_fields["output_tokens_final"] = reduction.has_final_generated_counts
+    return reduction
+
+
+def _exit_failure(plan: RunPlan, exit_code: int, stream_note: str) -> TrialItemBlocked:
+    if exit_code == BROKER_WAIT_EXIT_CODE and not plan.context.is_direct:
+        return TrialItemBlocked(FAILURE_BROKER_WAIT, f"account broker exited {BROKER_WAIT_EXIT_CODE}{stream_note}")
+    return TrialItemBlocked(FAILURE_EXIT_CODE, f"session exited {exit_code}{stream_note}")
+
+
+def _reduce_after_exit(plan: RunPlan, stream_path: Path, exit_code: int, report: TrialReport) -> StreamReduction:
+    if exit_code == 0:
+        return _reduce(plan, stream_path, report)
+    try:
+        reduction = _reduce(plan, stream_path, report)
+    except TrialItemBlocked as stream_failure:
+        raise _exit_failure(plan, exit_code, f"; stream {stream_failure}") from stream_failure
+    if reduction.terminal_subtype != MAX_TURNS_SUBTYPE:
+        raise _exit_failure(plan, exit_code, f"; result subtype {reduction.terminal_subtype!r}")
+    return reduction
+
+
+def _require_fixture_hash(plan: RunPlan, tree_path: Path, tree_role: str) -> None:
+    try:
+        tree_hash = fixture_tree_hash(tree_path)
+    except TrialRunFatal as error:
+        raise TrialItemBlocked(FAILURE_FIXTURE_DRIFT, f"{tree_role}: {error}") from error
+    if tree_hash != plan.fixture_hash:
+        raise TrialItemBlocked(FAILURE_FIXTURE_DRIFT, f"{tree_role} hash {tree_hash} differs from {plan.fixture_hash}")
+
+
+def _grade(plan: RunPlan, task: Task, reduction: StreamReduction, workspace: Path, report: TrialReport) -> str:
+    if reduction.terminal_subtype == MAX_TURNS_SUBTYPE:
+        report.log_fields["outcome"] = FAIL_OUTCOME
+        return FAIL_OUTCOME
+    try:
+        outcome = plan.grader(
+            task.all_fields, reduction.final_message_text, workspace, plan.fixture_directory, plan.production_paths
+        )
+    except ALL_GRADER_ERRORS as error:
+        raise TrialItemBlocked(FAILURE_GRADER, f"{type(error).__name__}: {error}") from error
+    if outcome not in ALL_GRADED_OUTCOMES:
+        raise TrialItemBlocked(FAILURE_GRADER, f"grader returned {outcome!r}")
+    report.log_fields["outcome"] = outcome
+    return outcome
+
+
+def _log_changes_outside_production(plan: RunPlan, workspace: Path, report: TrialReport) -> None:
+    try:
+        all_changed = paths_changed_outside(workspace, plan.fixture_directory, plan.production_paths)
+    except OSError as error:
+        raise TrialItemBlocked(FAILURE_GRADER, f"workspace comparison: {error}") from error
+    report.log_fields["changed_outside_production"] = all_changed
+
+
+def _session_fields(reduction: StreamReduction) -> dict[str, object]:
+    return {
+        "terminal_subtype": reduction.terminal_subtype,
+        "num_turns": reduction.num_turns,
+        "request_count": reduction.request_count,
+        "first_request_context_length": reduction.first_context_length,
+    }
+
+
+def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path, report: TrialReport) -> None:
+    _require_fixture_hash(plan, workspace, "workspace copy")
+    request = _request(plan, task, trial_id, workspace)
+    started_utc = datetime.now(timezone.utc).strftime(UTC_SECONDS_FORMAT)
+    launch_outcome = _launch(plan, request, report)
+    reduction = _reduce_after_exit(plan, request.stream_path, int(launch_outcome.exit_code or 0), report)
+    _log_changes_outside_production(plan, workspace, report)
+    _require_fixture_hash(plan, plan.fixture_directory, "fixture")
+    outcome = _grade(plan, task, reduction, workspace, report)
+    row = manifest_row(plan.arm, task.task_id, trial_id, outcome, reduction.has_final_generated_counts)
+    stamp = TrialStamp(task.task_id, trial_id, started_utc, round(launch_outcome.wall_seconds, WALL_SECONDS_DIGITS))
+    all_provenance = provenance_fields(stamp, _session_fields(reduction), plan.context, request.report_path)
+    try:
+        store_fixture_hash(plan.eval_root, plan.arm.harness, plan.fixture_hash)
+    except TrialRunFatal as error:
+        raise TrialItemBlocked(FAILURE_COMMIT, str(error)) from error
+    commit_trial(plan.eval_root, row, reduction.records_text, all_provenance)
+
+
+def execute_trial(plan: RunPlan, task: Task, trial_id: str) -> TrialReport:
+    """Run one trial in its own fresh copy of the fixture and commit it on success.
+
+    Args:
+        plan: The run's arm, paths, context, launcher and grader.
+        task: The task to run.
+        trial_id: The trial id, ``t1`` to ``tN``.
+
+    Returns:
+        A report whose status is ``written``, or ``failed`` with the failure
+        label and detail; a failed trial wrote no records, no provenance line
+        and no row.
+    """
+    report = TrialReport(task.task_id, trial_id, WRITTEN_STATUS)
+    try:
+        workspace = copy_fixture(plan.fixture_directory)
+    except OSError as error:
+        report.status, report.failure_label, report.failure_detail = FAILED_STATUS, FAILURE_LAUNCH, f"fixture copy: {error}"
+        return report
+    try:
+        _run_in_workspace(plan, task, trial_id, workspace, report)
+    except TrialItemBlocked as failure:
+        report.status, report.failure_label, report.failure_detail = FAILED_STATUS, failure.label, failure.detail
+    finally:
+        remove_workspace(workspace)
+    return report

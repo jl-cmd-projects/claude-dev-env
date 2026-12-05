@@ -221,7 +221,10 @@ def write_records_file(records_text: str, records_path: Path) -> None:
             dir=records_path.parent, prefix=f".{records_path.name}.", delete=False
         ) as temporary_file:
             temporary_path = Path(temporary_file.name)
-            os.fchmod(temporary_file.fileno(), NEW_FILE_MODE_BEFORE_UMASK & ~_process_umask())
+            if hasattr(os, "fchmod"):
+                os.fchmod(
+                    temporary_file.fileno(), NEW_FILE_MODE_BEFORE_UMASK & ~_process_umask()
+                )
             temporary_file.write(records_bytes)
         os.replace(temporary_path, records_path)
     except OSError as error:

@@ -1,0 +1,1 @@
+{"arms": [{"harness": "claude-code", "arm": "baseline", "model": "claude-fable-5-2", "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "", "setting_sources": null, "max_turns": 60}]}
