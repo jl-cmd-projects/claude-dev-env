@@ -3,7 +3,9 @@
 
 The hook reads the thinking text of the assistant message that made the call,
 found in the session transcript by the call's ``tool_use_id``. When that
-reasoning hedges, the hook blocks and quotes the hedge sentence::
+reasoning hedges, the hook blocks. Neither the block reason nor the advisory
+holds any text from the thinking, because a message that echoes the thinking
+back into the chat trips the model's reasoning-extraction safeguard::
 
     flag: The config probably lives in settings.json.   -> Write blocks
     note: The config probably lives in settings.json.   -> Agent gets advice
@@ -11,11 +13,15 @@ reasoning hedges, the hook blocks and quotes the hedge sentence::
     ok:   The config probably lives in settings.json.   -> gh pr view passes
 
 The tool has already run, so the block reason tells the model to check the
-claim now with a read-only tool and to undo the change when the check
-contradicts it. A spawn in ALL_ADVISORY_TOOL_NAMES (Agent, Task) has also
-already run, so a block stops nothing there; the hook adds the same quote as
-additionalContext with no decision, and asks the model to check the claim
-before it acts on the agent's result.
+claims the call rests on with a read-only tool and to undo the change when a
+check contradicts the call. A spawn in ALL_ADVISORY_TOOL_NAMES (Agent, Task)
+has also already run, so a block stops nothing there; the hook adds an
+advisory as additionalContext with no decision, and asks the model to check
+the claims before it acts on the agent's result.
+
+The first hook process to claim a ``tool_use_id`` handles the call and any
+other process started for the same call exits silent, so two registrations of
+this hook send one message and write one log line per call.
 
 A call counts as mutating when its tool is in ALL_ALWAYS_MUTATING_TOOL_NAMES
 (Write, Edit, MultiEdit, NotebookEdit, apply_patch, Agent, Task), when a
@@ -29,7 +35,9 @@ is a check and passes with no log line.
 
 Each mutating call writes one JSON line to DECISION_LOG_RELATIVE_PATH under
 the home directory: blocked, advised, allowed_clean, or reasoning_unseen when the
-transcript record is missing or its thinking text is empty. A missing or
+transcript record is missing or its thinking text is empty. A blocked or advised
+line names the matched hedge phrase from ALL_HEDGE_PHRASES and nothing else
+from the thinking. A missing or
 unreadable input always allows, so the hook never fails closed.
 """
 
@@ -37,6 +45,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -69,6 +78,11 @@ from hooks_constants.verify_before_acting_constants import (
     BLOCK_ID_KEY,
     BLOCK_REASON_TEMPLATE,
     BLOCK_TYPE_KEY,
+    CLAIM_MARKER_DIRECTORY_RELATIVE_PATH,
+    CLAIM_MARKER_FILE_MODE,
+    CLAIM_MARKER_MAXIMUM_AGE_SECONDS,
+    CLAIM_MARKER_REPLACEMENT_CHARACTER,
+    CLAIM_MARKER_UNSAFE_CHARACTER_PATTERN,
     COMMAND_KEY,
     CONTENT_KEY,
     DECISION_KEY,
@@ -76,12 +90,11 @@ from hooks_constants.verify_before_acting_constants import (
     LOG_APPEND_MODE,
     LOG_LINE_END,
     HEDGE_PATTERN,
-    LOG_HEDGE_SENTENCE_KEY,
+    LOG_HEDGE_PHRASE_KEY,
     LOG_OUTCOME_KEY,
     LOG_TIMESTAMP_KEY,
     LOG_TOOL_NAME_KEY,
     LOG_TOOL_USE_ID_KEY,
-    MAXIMUM_QUOTE_LENGTH,
     MCP_ACTION_WORD_SPLIT_PATTERN,
     MCP_SEGMENT_SEPARATOR,
     MCP_TOOL_PREFIX,
@@ -91,9 +104,7 @@ from hooks_constants.verify_before_acting_constants import (
     OUTCOME_ALLOWED_CLEAN,
     OUTCOME_BLOCKED,
     OUTCOME_REASONING_UNSEEN,
-    QUOTE_LEAD_LENGTH,
     REASON_KEY,
-    SENTENCE_SPLIT_PATTERN,
     THINKING_BLOCK_TYPE,
     THINKING_JOINER,
     THINKING_TEXT_KEY,
@@ -106,8 +117,6 @@ from hooks_constants.verify_before_acting_constants import (
     TRANSCRIPT_PATH_KEY,
     TRANSCRIPT_POLL_INTERVAL_SECONDS,
     TRANSCRIPT_POLL_LIMIT_SECONDS,
-    TRIM_MARKER,
-    WHITESPACE_RUN_PATTERN,
     WORD_SEPARATOR,
 )
 
@@ -224,30 +233,71 @@ def _transcript_lines(transcript_path_value: object) -> list[str] | None:
     return transcript_text.splitlines()
 
 
-def _quoted_excerpt(sentence: str, hedge_start: int) -> str:
-    if len(sentence) <= MAXIMUM_QUOTE_LENGTH:
-        return sentence
-    window_start = max(
-        0, min(hedge_start - QUOTE_LEAD_LENGTH, len(sentence) - MAXIMUM_QUOTE_LENGTH)
+def first_hedge_phrase(reasoning: str) -> str | None:
+    """Return the first hedge phrase of the reasoning, lower-cased, or None."""
+    hedge_match = HEDGE_PATTERN.search(reasoning)
+    if hedge_match is None:
+        return None
+    return WORD_SEPARATOR.join(hedge_match.group().lower().split())
+
+
+def _claim_marker_directory() -> Path | None:
+    try:
+        return Path.home() / CLAIM_MARKER_DIRECTORY_RELATIVE_PATH
+    except RuntimeError:
+        return None
+
+
+def _is_stale_claim_marker(marker_path: Path, oldest_kept_time: float) -> bool:
+    try:
+        return marker_path.stat().st_mtime < oldest_kept_time
+    except OSError:
+        return False
+
+
+def _remove_stale_claim_markers(marker_directory: Path) -> None:
+    oldest_kept_time = time.time() - CLAIM_MARKER_MAXIMUM_AGE_SECONDS
+    try:
+        all_markers = list(marker_directory.iterdir())
+    except OSError:
+        return
+    for each_marker in all_markers:
+        if _is_stale_claim_marker(each_marker, oldest_kept_time):
+            each_marker.unlink(missing_ok=True)
+
+
+def claim_call(tool_use_id: str) -> bool:
+    """Return True for the first hook process to claim the call, False for any later one.
+
+    The claim is an exclusively created marker file named for the call id, so
+    two registrations of this hook that run at once cannot both pass. A marker
+    directory that cannot be used lets the call through, so the hook never
+    fails closed.
+    """
+    marker_directory = _claim_marker_directory()
+    if marker_directory is None:
+        return True
+    marker_name = CLAIM_MARKER_UNSAFE_CHARACTER_PATTERN.sub(
+        CLAIM_MARKER_REPLACEMENT_CHARACTER, tool_use_id
     )
-    window_end = window_start + MAXIMUM_QUOTE_LENGTH
-    leading_marker = TRIM_MARKER if window_start > 0 else ""
-    trailing_marker = TRIM_MARKER if window_end < len(sentence) else ""
-    return leading_marker + sentence[window_start:window_end].strip() + trailing_marker
-
-
-def first_hedge_sentence(reasoning: str) -> str | None:
-    """Return the first hedge sentence, trimmed around its hedge phrase, or None."""
-    for each_sentence in SENTENCE_SPLIT_PATTERN.split(reasoning):
-        normalized_sentence = WHITESPACE_RUN_PATTERN.sub(WORD_SEPARATOR, each_sentence).strip()
-        hedge_match = HEDGE_PATTERN.search(normalized_sentence)
-        if hedge_match is not None:
-            return _quoted_excerpt(normalized_sentence, hedge_match.start())
-    return None
+    try:
+        marker_directory.mkdir(parents=True, exist_ok=True)
+        _remove_stale_claim_markers(marker_directory)
+        marker_descriptor = os.open(
+            marker_directory / marker_name,
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+            CLAIM_MARKER_FILE_MODE,
+        )
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+    os.close(marker_descriptor)
+    return True
 
 
 def _log_decision(
-    tool_name: str, tool_use_id: object, outcome: str, hedge_sentence: str | None
+    tool_name: str, tool_use_id: object, outcome: str, hedge_phrase: str | None
 ) -> None:
     try:
         log_path = Path.home() / DECISION_LOG_RELATIVE_PATH
@@ -259,8 +309,8 @@ def _log_decision(
         LOG_TOOL_USE_ID_KEY: tool_use_id if isinstance(tool_use_id, str) else None,
         LOG_OUTCOME_KEY: outcome,
     }
-    if hedge_sentence is not None:
-        log_record[LOG_HEDGE_SENTENCE_KEY] = hedge_sentence
+    if hedge_phrase is not None:
+        log_record[LOG_HEDGE_PHRASE_KEY] = hedge_phrase
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open(LOG_APPEND_MODE, encoding=TRANSCRIPT_ENCODING) as log_file:
@@ -289,15 +339,14 @@ def _call_reasoning(all_hook_fields: dict[str, object]) -> str | None:
         time.sleep(TRANSCRIPT_POLL_INTERVAL_SECONDS)
 
 
-def _emit_block(tool_name: str, tool_use_id: object, hedge_sentence: str) -> None:
-    block_reason = BLOCK_REASON_TEMPLATE.format(tool_name=tool_name, hedge_sentence=hedge_sentence)
-    _log_decision(tool_name, tool_use_id, OUTCOME_BLOCKED, hedge_sentence)
+def _emit_block(tool_name: str, tool_use_id: object, hedge_phrase: str) -> None:
+    block_reason = BLOCK_REASON_TEMPLATE.format(tool_name=tool_name)
+    _log_decision(tool_name, tool_use_id, OUTCOME_BLOCKED, hedge_phrase)
     log_hook_block(
         Path(__file__).name,
         POST_TOOL_USE_HOOK_EVENT_NAME,
         block_reason,
         tool_name=tool_name,
-        offending_input_preview=hedge_sentence,
     )
     block_payload = {
         DECISION_KEY: BLOCK_DECISION,
@@ -307,11 +356,9 @@ def _emit_block(tool_name: str, tool_use_id: object, hedge_sentence: str) -> Non
     sys.stdout.write(json.dumps(block_payload))
 
 
-def _emit_advisory(tool_name: str, tool_use_id: object, hedge_sentence: str) -> None:
-    _log_decision(tool_name, tool_use_id, OUTCOME_ADVISED, hedge_sentence)
-    write_post_tool_use_context_to_stdout(
-        ADVISORY_CONTEXT_TEMPLATE.format(tool_name=tool_name, hedge_sentence=hedge_sentence)
-    )
+def _emit_advisory(tool_name: str, tool_use_id: object, hedge_phrase: str) -> None:
+    _log_decision(tool_name, tool_use_id, OUTCOME_ADVISED, hedge_phrase)
+    write_post_tool_use_context_to_stdout(ADVISORY_CONTEXT_TEMPLATE.format(tool_name=tool_name))
 
 
 def main() -> int:
@@ -324,18 +371,20 @@ def main() -> int:
     ):
         return ALLOW_EXIT_CODE
     tool_use_id = hook_input.get(TOOL_USE_ID_KEY)
+    if isinstance(tool_use_id, str) and tool_use_id and not claim_call(tool_use_id):
+        return ALLOW_EXIT_CODE
     reasoning = _call_reasoning(hook_input)
     if reasoning is None or not reasoning.strip():
         _log_decision(tool_name, tool_use_id, OUTCOME_REASONING_UNSEEN, None)
         return ALLOW_EXIT_CODE
-    hedge_sentence = first_hedge_sentence(reasoning)
-    if hedge_sentence is None:
+    hedge_phrase = first_hedge_phrase(reasoning)
+    if hedge_phrase is None:
         _log_decision(tool_name, tool_use_id, OUTCOME_ALLOWED_CLEAN, None)
         return ALLOW_EXIT_CODE
     if tool_name in ALL_ADVISORY_TOOL_NAMES:
-        _emit_advisory(tool_name, tool_use_id, hedge_sentence)
+        _emit_advisory(tool_name, tool_use_id, hedge_phrase)
         return ALLOW_EXIT_CODE
-    _emit_block(tool_name, tool_use_id, hedge_sentence)
+    _emit_block(tool_name, tool_use_id, hedge_phrase)
     return ALLOW_EXIT_CODE
 
 
