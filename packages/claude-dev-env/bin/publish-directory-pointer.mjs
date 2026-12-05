@@ -180,7 +180,7 @@ export function ensureLinkedSkillFolder(lookupDirectory, installDirectory, confl
     }
     mkdirSync(resolvedLookup, { recursive: true });
 
-    removeDanglingLinksInto(resolvedLookup, resolvedInstall);
+    removeDanglingLinksInto(resolvedLookup, [resolve(installDirectory), resolvedInstall]);
     const createdLinkPaths = [];
     const linkPaths = [];
     for (const eachEntry of readdirSync(resolvedInstall, { withFileTypes: true })) {
@@ -246,8 +246,8 @@ export function readPathKind(absolutePath) {
  *
  * Identical path spellings match without a read. Other spellings match when
  * both paths reach one directory, by volume and file ID. A volume that reports
- * file ID 0 has no usable ID, so its spellings match only as text. A target this account
- * may not read is reported as unreadable.
+ * file ID 0 has no usable ID, so its spellings match only as text. A target
+ * this account may not read is reported as unreadable.
  *
  * @param {string} linkPath
  * @param {string} targetPath
@@ -311,22 +311,24 @@ function readDirectoryIdentity(directoryPath) {
 }
 
 /**
- * Remove links in lookupDirectory whose target sits under installDirectory and
- * no longer exists.
+ * Remove links in lookupDirectory whose target sits under one spelling of the
+ * install folder and no longer exists.
  *
  * @param {string} lookupDirectory
- * @param {string} installDirectory
+ * @param {string[]} allInstallDirectorySpellings The path the caller named and its physical path.
  * @returns {void}
  */
-function removeDanglingLinksInto(lookupDirectory, installDirectory) {
+function removeDanglingLinksInto(lookupDirectory, allInstallDirectorySpellings) {
     for (const eachEntry of readdirSync(lookupDirectory, { withFileTypes: true })) {
         if (!eachEntry.isSymbolicLink()) continue;
         const linkPath = join(lookupDirectory, eachEntry.name);
         const linkTarget = resolve(lookupDirectory, readlinkSync(linkPath));
-        const targetOffset = relative(installDirectory, linkTarget);
-        const targetIsInside = targetOffset !== ''
-            && !isAbsolute(targetOffset)
-            && targetOffset.split(sep)[0] !== '..';
+        const targetIsInside = allInstallDirectorySpellings.some((eachSpelling) => {
+            const targetOffset = relative(eachSpelling, linkTarget);
+            return targetOffset !== ''
+                && !isAbsolute(targetOffset)
+                && targetOffset.split(sep)[0] !== '..';
+        });
         if (targetIsInside && !existsSync(linkPath)) {
             unlinkSync(linkPath);
         }
