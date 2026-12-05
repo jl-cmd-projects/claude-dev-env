@@ -28,6 +28,7 @@ from token_table_support.config.constants import (
     RESULTS_FILE_NAME,
     TEXT_ENCODING,
 )
+from token_table_support.console import escape_unencodable_stdout
 from token_table_support.records import TableBuildRunFatal, load_trials, read_utf8_text
 from token_table_support.render import drift_diff, render_table
 
@@ -45,6 +46,7 @@ def _parse_arguments() -> argparse.Namespace:
 
 
 def _configure_logging() -> None:
+    escape_unencodable_stdout()
     table_handler = logging.StreamHandler(sys.stdout)
     table_handler.terminator = ""
     table_logger.addHandler(table_handler)

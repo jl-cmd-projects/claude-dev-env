@@ -14,16 +14,16 @@ from trial_support.definitions import load_arms
 from trial_support.launcher import LaunchRequest, claude_words, launch_argv, probe_claude_version, session_launcher
 from trial_support.tests.windows_emulation import act_as_windows
 
-FAKE_CLAUDE_SOURCE = """#!{python}
-import sys, time
+FAKE_CLAUDE_SOURCE = """import sys, time
 if sys.argv[1:] == ["--version"]:
     print("9.9.9 (Claude Code)")
     sys.exit(0)
 prompt = sys.stdin.read()
 if "sleep" in prompt:
     time.sleep(30)
-print('{{"type": "result", "prompt": "' + prompt + '", "argv": ' + repr(len(sys.argv)) + '}}')
+print('{"type": "result", "prompt": "' + prompt + '", "argv": ' + repr(len(sys.argv)) + '}')
 """
+WINDOWS_SHIM_SOURCE = '@"{python}" "{script}" %*\r\n'
 
 
 def _request(
@@ -49,9 +49,15 @@ def _request(
 def fake_claude_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bin_directory = tmp_path / "bin"
     bin_directory.mkdir()
-    fake_claude = bin_directory / "claude"
-    fake_claude.write_text(FAKE_CLAUDE_SOURCE.format(python=sys.executable))
-    fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IXUSR)
+    fake_script = bin_directory / "fake_claude.py"
+    fake_script.write_text(FAKE_CLAUDE_SOURCE, encoding="utf-8")
+    if sys.platform == "win32":
+        fake_claude = bin_directory / "claude.cmd"
+        fake_claude.write_bytes(WINDOWS_SHIM_SOURCE.format(python=sys.executable, script=fake_script).encode("oem"))
+    else:
+        fake_claude = bin_directory / "claude"
+        fake_claude.write_text(f"#!{sys.executable}\n" + FAKE_CLAUDE_SOURCE, encoding="utf-8")
+        fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_directory}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "unset-by-test")
     return fake_claude
@@ -152,5 +158,7 @@ def test_direct_launch_on_windows_runs_the_resolved_command_shim(tmp_path: Path,
     )
     request = _request(tmp_path, "hi")
     direct_launcher(request)
-    assert all_launched == [[str(shim), *claude_words(request)[1:]]]
-    assert launch_argv(request, is_direct=True, claude_path=str(shim)) == all_launched[0]
+    ((launched_program, *all_launched_words),) = all_launched
+    assert os.path.normcase(launched_program) == os.path.normcase(str(shim))
+    assert all_launched_words == claude_words(request)[1:]
+    assert launch_argv(request, is_direct=True, claude_path=launched_program) == all_launched[0]

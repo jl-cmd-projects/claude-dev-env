@@ -3,7 +3,8 @@
 ::
 
     need             POSIX                  Windows
-    manifest lock    fcntl.flock            msvcrt.locking, 1 byte at WINDOWS_LOCK_OFFSET, retried
+    manifest lock    fcntl.flock            msvcrt.locking, 1 byte at WINDOWS_LOCK_OFFSET, retried;
+                                            the descriptor seeks there and back on each call
     arm run lock     flock, no waiting      msvcrt.locking, one attempt
     binary write     no flag                os.O_BINARY, so os.write keeps LF line ends
     launcher         which("claude")        which("claude"), then claude.cmd, claude.exe
@@ -53,8 +54,12 @@ def is_windows() -> bool:
 
 def _windows_locking(descriptor: int, mode_name: str) -> None:
     locking_module = importlib.import_module("msvcrt")
+    prior_position = os.lseek(descriptor, 0, os.SEEK_CUR)
     os.lseek(descriptor, WINDOWS_LOCK_OFFSET, os.SEEK_SET)
-    locking_module.locking(descriptor, getattr(locking_module, mode_name), WINDOWS_LOCK_BYTE_COUNT)
+    try:
+        locking_module.locking(descriptor, getattr(locking_module, mode_name), WINDOWS_LOCK_BYTE_COUNT)
+    finally:
+        os.lseek(descriptor, prior_position, os.SEEK_SET)
 
 
 def _took_windows_lock(descriptor: int) -> bool:

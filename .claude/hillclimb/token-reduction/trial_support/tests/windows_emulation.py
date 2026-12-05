@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import pytest
 
 WINDOWS_NEWLINE = "\r\n"
+EMULATED_BINARY_FLAG = 0x40000000
 
 
 @dataclass
@@ -44,6 +45,45 @@ def install_fake_msvcrt(monkeypatch: pytest.MonkeyPatch, fake_module: FakeLockin
 def act_as_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the trial runner's platform seam report Windows."""
     monkeypatch.setattr("trial_support.platform_seam.is_windows", lambda: True)
+
+
+def emulate_crt_text_descriptors(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Make ``os.write`` translate LF to CRLF on descriptors opened without ``os.O_BINARY``, as the Windows C runtime does.
+
+    ``os.O_BINARY`` becomes ``EMULATED_BINARY_FLAG``. Each ``os.open`` passes the
+    platform's own binary flag in its place, so a Windows host still opens in
+    binary mode.
+
+    Returns:
+        The file name and flags of every ``os.open`` call, in call order.
+    """
+    platform_binary_flag = getattr(os, "O_BINARY", 0)
+    original_open = os.open
+    original_write = os.write
+    all_binary_descriptors: set[int] = set()
+    all_opened: list[tuple[str, int]] = []
+
+    def crt_open(path: object, flags: int, mode: int = 0o777, **all_options: object) -> int:
+        all_opened.append((os.path.basename(os.fsdecode(path)), flags))
+        is_binary = bool(flags & EMULATED_BINARY_FLAG)
+        platform_flags = (flags & ~EMULATED_BINARY_FLAG) | (platform_binary_flag if is_binary else 0)
+        descriptor = original_open(path, platform_flags, mode, **all_options)
+        if is_binary or flags & platform_binary_flag:
+            all_binary_descriptors.add(descriptor)
+        else:
+            all_binary_descriptors.discard(descriptor)
+        return descriptor
+
+    def crt_write(descriptor: int, data: bytes) -> int:
+        if descriptor in all_binary_descriptors:
+            return original_write(descriptor, data)
+        original_write(descriptor, bytes(data).replace(b"\n", WINDOWS_NEWLINE.encode()))
+        return len(data)
+
+    monkeypatch.setattr(os, "O_BINARY", EMULATED_BINARY_FLAG, raising=False)
+    monkeypatch.setattr(os, "open", crt_open)
+    monkeypatch.setattr(os, "write", crt_write)
+    return all_opened
 
 
 def emulate_crlf_text_writes(monkeypatch: pytest.MonkeyPatch) -> None:

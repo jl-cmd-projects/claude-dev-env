@@ -22,8 +22,8 @@ DEEPLY_NESTED_OBJECT = '{"a": ' * 100000 + "1" + "}" * 100000
 
 
 def append_line(target_path: Path, line_text: str) -> None:
-    with target_path.open("a", encoding="utf-8") as target_file:
-        target_file.write(line_text + "\n")
+    with target_path.open("ab") as target_file:
+        target_file.write((line_text + "\n").encode("utf-8"))
 
 
 @pytest.mark.parametrize("bad_message_id", ["msg x|y", "msg a", "m\ud800", "..", "a" * 129, "msg/a"])

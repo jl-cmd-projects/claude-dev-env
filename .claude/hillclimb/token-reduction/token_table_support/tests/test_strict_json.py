@@ -24,7 +24,13 @@ def test_rejects_duplicate_key_at_any_depth(json_text: str) -> None:
         decode_strict_json(json_text)
 
 
-@pytest.mark.parametrize("json_text", ["[" * 100000 + "]" * 100000, '{"a": ' * 100000 + "1" + "}" * 100000])
+@pytest.mark.parametrize(
+    "json_text",
+    [
+        pytest.param("[" * 100000 + "]" * 100000, id="deep-array"),
+        pytest.param('{"a": ' * 100000 + "1" + "}" * 100000, id="deep-object"),
+    ],
+)
 def test_rejects_nesting_past_the_recursion_limit(json_text: str) -> None:
     with pytest.raises(StrictJsonRunFatal, match="nesting"):
         decode_strict_json(json_text)

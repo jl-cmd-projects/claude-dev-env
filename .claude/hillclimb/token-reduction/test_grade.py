@@ -215,6 +215,22 @@ def test_interpreter_absolute_path_is_accepted(tmp_path: Path) -> None:
     assert grade_edit(edit_task([sys.executable, "-c", "pass"]), tmp_path) == "pass"
 
 
+def test_interpreter_path_with_windows_characters_is_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_directory = tmp_path / "Program Files" / "C:\\Python313"
+    install_directory.mkdir(parents=True)
+    interpreter_link = install_directory / "python.exe"
+    interpreter_link.symlink_to(sys.executable)
+    monkeypatch.setattr(sys, "executable", str(interpreter_link))
+    workspace_path = tmp_path / "workspace"
+    workspace_path.mkdir()
+    assert grade_edit(edit_task([str(interpreter_link), "-c", "pass"]), workspace_path) == "pass"
+
+
+def test_other_absolute_program_with_windows_characters_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(grade.GradeInputRunFatal):
+        grade_edit(edit_task([str(tmp_path / "Program Files" / "C:\\tool.exe")]), tmp_path)
+
+
 def test_invalid_input_is_a_value_error() -> None:
     assert issubclass(grade.GradeInputRunFatal, ValueError)
 
