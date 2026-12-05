@@ -86,7 +86,8 @@ TOOL_LIST_SEPARATOR = ","
 MCP_CONFIG_FLAG = "--mcp-config"
 STRICT_MCP_CONFIG_FLAG = "--strict-mcp-config"
 EMPTY_MCP_CONFIG_BYTES = b'{"mcpServers": {}}\n'
-MCP_CONFIG_TEMPLATE = "{arm}-{task_id}-{trial_id}.mcp-config.json"
+RUN_FILE_SEPARATOR = "+"
+MCP_CONFIG_TEMPLATE = "{arm}+{task_id}+{trial_id}.mcp-config.json"
 ARM_DIGEST_LENGTH = 12
 ALL_CANONICAL_JSON_SEPARATORS = (",", ":")
 ALL_TASK_KINDS = frozenset({"answer", "edit"})
@@ -122,6 +123,7 @@ ALL_RESERVED_ARM_FLAGS = (
 FLAG_VALUE_SEPARATOR = "="
 DEFAULT_ORDER_SEED = 20261205
 MINIMUM_INTERLEAVED_ARMS = 2
+RECOLLECT_SEPARATOR = ":"
 
 SESSION_TIMEOUT_SECONDS = 1800
 VERSION_PROBE_TIMEOUT_SECONDS = 60
@@ -155,8 +157,6 @@ PLANNED_BLOCKED = "blocked"
 SUMMARY_LOGGER_NAME = "run_trials.summary"
 RUN_DIRECTORY_PREFIX = "token-reduction-run-"
 RUN_LOCK_TEMPLATE = "token-reduction-{harness}-{arm}.lock"
-PROVENANCE_DIRECTORY_NAME = "run_logs"
-PROVENANCE_SUFFIX = ".jsonl"
 DIRECT_ACCOUNT_KEY = "direct"
 ACCOUNT_KEY_LENGTH = 12
 ATTEMPT_EVENT_TYPE = "attempt"
@@ -164,8 +164,8 @@ UTC_SECONDS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 WALL_SECONDS_DIGITS = 3
 WORKSPACE_PREFIX = "token-reduction-trial-"
 RUN_LOG_FILE_NAME = "run-log.jsonl"
-STREAM_FILE_TEMPLATE = "{arm}-{task_id}-{trial_id}.stream.jsonl"
-BROKER_REPORT_TEMPLATE = "{arm}-{task_id}-{trial_id}.broker-report.json"
+STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.stream.jsonl"
+BROKER_REPORT_TEMPLATE = "{arm}+{task_id}+{trial_id}.broker-report.json"
 
 TERMINAL_EVENT_TYPE = "result"
 ASSISTANT_EVENT_TYPE = "assistant"
@@ -204,6 +204,7 @@ FAILURE_COMMIT = "commit-error"
 SUCCESS_EXIT_CODE = 0
 MISSING_TRIALS_EXIT_CODE = 1
 INVALID_INPUT_EXIT_CODE = 2
+FILESYSTEM_FATAL_EXIT_CODE = 3
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )

@@ -29,3 +29,18 @@ def test_fixture_log_files_are_not_ignored() -> None:
 def test_readme_documents_aggregate_records_and_runner_flags(expected_text: str) -> None:
     assert expected_text in README_TEXT
     assert "one record per API request" not in README_TEXT
+
+
+@pytest.mark.parametrize(
+    "expected_text",
+    [
+        "`Records digest` line just above its verdict line",
+        "--recollect <task_id>:<trial_id>",
+        "Exit 3 means a filesystem error",
+        "unittest_harness.py",
+        "share one recorded `account_digest`",
+    ],
+)
+def test_readme_documents_the_digest_line_recollect_exit_three_and_the_harness(expected_text: str) -> None:
+    assert expected_text in " ".join(README_TEXT.split())
+    assert "Each section ends with a sample checksum" not in README_TEXT

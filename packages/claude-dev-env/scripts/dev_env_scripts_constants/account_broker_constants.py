@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.machinery
 import os
+import re
 import subprocess
 import types
 from dataclasses import dataclass, field
@@ -70,10 +72,27 @@ PUBLISHED_USAGE_DIRECTORY_ENV_VAR = "CLAUDE_USAGE_READINGS_DIR"
 PUBLISHED_USAGE_FILE_PATTERN = "meters-*.json"
 PUBLISHED_USAGE_MAX_AGE_SECONDS = 1800.0
 PUBLISHED_USAGE_CLOCK_SKEW_SECONDS = 300.0
+CONFIGURATION_ERROR_EXIT_CODE = 2
 WAIT_EXIT_CODE = 3
+NO_USABLE_ACCOUNT_EXIT_CODE = 4
+COMMAND_FAILED_EXIT_CODE = 5
+UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE = 6
 COMMAND_MISSING_EXIT_CODE = 127
 TIMEOUT_EXIT_CODE = 124
-NO_USABLE_ACCOUNT_EXIT_CODE = 4
+ADVISOR_BLOCKED_STATUS = "advisor_blocked"
+WAIT_CAUSE_METER_UNREAD = "meter_unread"
+WAIT_CAUSE_NO_ROOM = "no_room"
+WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
+USAGE_LIMIT_REPORT_SEPARATOR = "\n"
+ACCOUNT_DIGEST_ARGUMENT = "--account-digest"
+ACCOUNT_DIGEST_LENGTH = 12
+ACCOUNT_DIGEST_ENCODING = "utf-8"
+ACCOUNT_DIGEST_PATTERN = re.compile(rf"[0-9a-f]{{{ACCOUNT_DIGEST_LENGTH}}}")
+UNKNOWN_ACCOUNT_DIGEST_STATUS = "unknown_account_digest"
+UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE = (
+    "no {product} account in the roster has digest {digest}; "
+    "an account digest is the first 12 hex digits of the SHA-256 of the account name"
+)
 CLOUD_SESSION_UNREAD_REASON = "cloud session: the usage meter is not read"
 CLOUD_SESSION_RUN_REASON = "cloud session: the job runs on the session's own account, and no usage meter is read"
 NO_USABLE_ACCOUNT_STATUS = "no_usable_account"
@@ -178,6 +197,25 @@ def codex_usage_limit_signatures() -> tuple[str, ...]:
     return module.ALL_USAGE_LIMIT_MARKERS
 
 
+def account_digest(account_name: str) -> str:
+    """Return the digest that names an account without its name.
+
+    ::
+
+        "main"  ->  the first 12 hex digits of sha256(b"main")
+
+    The value matches the ``account_digest`` an eval trial records, so a
+    caller pins a run to the account an earlier trial ran on.
+
+    Args:
+        account_name: The broker's routing name for the account.
+
+    Returns:
+        The first ``ACCOUNT_DIGEST_LENGTH`` hex digits of the SHA-256 of the name.
+    """
+    return hashlib.sha256(account_name.encode(ACCOUNT_DIGEST_ENCODING)).hexdigest()[:ACCOUNT_DIGEST_LENGTH]
+
+
 def meter_read_delay_seconds(attempt_index: int) -> float:
     """Seconds to wait before a meter read retry, where the first retry has index 1."""
     return min(METER_READ_FIRST_DELAY_SECONDS * METER_READ_DELAY_FACTOR ** (attempt_index - 1), METER_READ_MAX_DELAY_SECONDS)
@@ -277,6 +315,7 @@ class Decision:
     resets_at: datetime | None
     reason: str
     tier: str | None
+    wait_cause: str | None = None
 
 
 @dataclass(frozen=True)
@@ -302,6 +341,7 @@ class Report:
     final_decision: Decision | None = None
     all_readings: tuple[Reading, ...] = ()
     account_email: str | None = None
+    pinned_account_digest: str | None = None
 
 
 MeterReader = Callable[[Account], Meters | None]
@@ -458,4 +498,5 @@ def _wait_decision(
     ]
     is_every_account_unreadable = len(all_unreadable_names) == len(all_readings)
     reason = _wait_reason(all_room_texts, all_unreadable_names, is_every_account_unreadable, soonest)
-    return Decision("wait", None, soonest.at, reason, "wait")
+    wait_cause = WAIT_CAUSE_METER_UNREAD if all_unreadable_names else WAIT_CAUSE_NO_ROOM
+    return Decision("wait", None, soonest.at, reason, "wait", wait_cause)

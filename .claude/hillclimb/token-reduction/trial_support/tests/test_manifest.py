@@ -11,7 +11,15 @@ import pytest
 
 from token_table_support.records import load_records, load_trials, require_records_tree
 from trial_support.definitions import Arm, TrialItemBlocked
-from trial_support.manifest import commit_trial, is_trial_done, manifest_keys, manifest_row, records_relative_path
+from trial_support.manifest import (
+    commit_trial,
+    is_trial_done,
+    manifest_keys,
+    manifest_row,
+    provenance_line_key,
+    records_relative_path,
+    replace_file,
+)
 from trial_support.tests.windows_emulation import (
     EMULATED_BINARY_FLAG,
     FakeLockingModule,
@@ -182,3 +190,25 @@ def test_provenance_line_is_appended_with_the_row_and_removed_with_it(tmp_path: 
     assert provenance_path.read_bytes() == b'{"task_id": "task-1", "trial_id": "t1"}\n'
     assert not (root / "usage_records/claude-code/baseline/task-1/t2.jsonl").exists()
     assert len(load_trials(root)) == 1
+
+
+@pytest.mark.parametrize(
+    ("line_bytes", "expected_key"),
+    [
+        (b'{"task_id": "t-a", "trial_id": "t1", "account_digest": "x"}\n', ("t-a", "t1")),
+        (b'{"task_id": "t-a"}', ("t-a", None)),
+        (b"[1]\n", None),
+        (b"not json\n", None),
+        (b"\xff\n", None),
+    ],
+)
+def test_provenance_line_key_reads_task_and_trial(line_bytes: bytes, expected_key: tuple[object, object] | None) -> None:
+    assert provenance_line_key(line_bytes) == expected_key
+
+
+def test_replace_file_swaps_the_bytes_and_leaves_no_temporary_file(tmp_path: Path) -> None:
+    target_path = tmp_path / "log.jsonl"
+    target_path.write_bytes(b"old\n")
+    replace_file(target_path, b"new\n")
+    assert target_path.read_bytes() == b"new\n"
+    assert sorted(each.name for each in tmp_path.iterdir()) == ["log.jsonl"]

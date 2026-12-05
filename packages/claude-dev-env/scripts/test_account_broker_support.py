@@ -386,6 +386,69 @@ def test_should_use_the_newest_of_two_published_readings_for_one_account(
     assert meters.measured_at == newer_read_at
 
 
+def test_should_read_the_main_account_from_a_published_reading_named_for_the_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    readings_folder = tmp_path / "readings"
+    _write_published_reading(readings_folder, "main", datetime.now(timezone.utc))
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(readings_folder))
+    monkeypatch.setattr(support, "probe_account_meters", lambda *_: pytest.fail("probe despite a fresh published reading"))
+    main_account = Account(Product.CLAUDE, "main", tmp_path / ".claude", True, "claude")
+
+    meters = support.read_claude_meters(main_account)
+
+    assert meters.weekly_percent_left == 45.0
+
+
+def test_should_not_match_a_published_reading_on_the_name_of_an_account_other_than_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    readings_folder = tmp_path / "readings"
+    _write_published_reading(readings_folder, "beta", datetime.now(timezone.utc))
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(readings_folder))
+
+    assert support.read_published_meters(Account(Product.CLAUDE, "beta", tmp_path / "alpha")) is None
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_report"),
+    (
+        pytest.param(
+            '{"type": "assistant", "message": {"content": [{"type": "text", "text": "usage limit reached"}]}}'
+            + "\n"
+            + '{"type": "result", "subtype": "error_max_turns", "result": "done", "errors": ["max turns"]}'
+            + "\n",
+            "warning",
+            "warning" + "\n" + "done" + "\n" + "max turns",
+            id="stream-json-keeps-only-the-result-event",
+        ),
+        pytest.param(
+            '{"type": "result", "result": "Claude AI usage limit reached|1790000000"}',
+            "",
+            "\n" + "Claude AI usage limit reached|1790000000",
+            id="json-output",
+        ),
+        pytest.param(
+            '[{"type": "assistant", "text": "out of usage"}, {"type": "result", "result": "ok"}]',
+            "",
+            "\n" + "ok",
+            id="verbose-json-array",
+        ),
+        pytest.param(
+            "line one" + "\n" + "out of usage in the log" + "\n" + "last line" + "\n",
+            "",
+            "\n" + "last line",
+            id="text-output-last-line",
+        ),
+        pytest.param("", "Claude AI usage limit reached", "Claude AI usage limit reached", id="stderr-only"),
+    ),
+)
+def test_should_keep_only_stderr_and_the_final_result_for_the_usage_limit_scan(
+    stdout: str, stderr: str, expected_report: str
+) -> None:
+    assert support.claude_usage_limit_report_text(stdout, stderr) == expected_report
+
+
 def test_should_find_no_published_meters_when_no_readings_folder_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -828,7 +891,9 @@ def test_should_keep_the_earlier_good_reading_in_the_state_file_after_a_rate_lim
         == datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc).timestamp()
     )
     assert saved_entry["unread_reason"] == str(rate_limited)
-def test_should_drop_last_good_meters_older_than_the_fallback_window(
+
+
+def test_should_drop_last_good_meters_with_no_reset_time_older_than_the_fallback_window(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
@@ -836,6 +901,34 @@ def test_should_drop_last_good_meters_older_than_the_fallback_window(
 
     assert reading.meters is None
     assert reading.unread_reason == "usage probe failed: HTTP Error 429: Too Many Requests"
+
+
+def test_should_keep_last_good_meters_past_the_fallback_window_until_a_window_resets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    weekly_reset = RATE_LIMITED_AT + timedelta(days=6)
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    reading = _read_twice(
+        monkeypatch, tmp_path,
+        [Meters(None, None, 87.0, weekly_reset), rate_limited], timedelta(minutes=31),
+    )
+
+    assert reading.meters == Meters(None, None, 87.0, weekly_reset)
+    assert reading.unread_reason == str(rate_limited)
+    assert reading.measured_at == RATE_LIMITED_AT
+
+
+def test_should_drop_last_good_meters_once_the_window_they_report_resets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    weekly_reset = RATE_LIMITED_AT + timedelta(hours=3)
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    reading = _read_twice(
+        monkeypatch, tmp_path,
+        [Meters(None, None, 87.0, weekly_reset), rate_limited], timedelta(hours=4),
+    )
+
+    assert reading.meters is None
 
 
 def test_should_keep_last_good_meters_at_the_fallback_boundary(

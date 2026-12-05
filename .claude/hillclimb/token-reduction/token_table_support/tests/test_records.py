@@ -11,8 +11,10 @@ from token_table_support.records import (
     TableBuildRunFatal,
     load_records,
     load_trials,
+    read_json_lines,
     read_utf8_text,
     require_records_tree,
+    trial_order_key,
 )
 from token_table_support.tests.sample_tree import (
     add_trial,
@@ -103,7 +105,7 @@ def test_separator_inside_string_stays_in_its_line(tmp_path: Path, separator: st
     all_manifest_rows: list[dict[str, object]] = []
     records_path = add_trial(tmp_path, all_manifest_rows, [])
     record = make_record(f"m{separator}1", output=3)
-    (tmp_path / records_path).write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    (tmp_path / records_path).write_bytes((json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8"))
     write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
     assert_fails_naming(tmp_path, records_path + ":1", "message_id must match")
 
@@ -180,31 +182,31 @@ def test_unreferenced_records_file_fails(tmp_path: Path) -> None:
     assert_fails_naming(tmp_path, orphan_path, "no manifest row")
 
 
-def test_symlinked_records_file_fails(tmp_path: Path) -> None:
+def test_symlinked_records_file_fails(tmp_path: Path, make_symlink) -> None:
     build_sample_root(tmp_path)
     outside_path = tmp_path / "outside.jsonl"
     linked_path = tmp_path / SAMPLE_RECORDS_PATH
     outside_path.write_bytes(linked_path.read_bytes())
     linked_path.unlink()
-    linked_path.symlink_to(outside_path)
+    make_symlink(linked_path, outside_path)
     assert_fails_naming(tmp_path, SAMPLE_RECORDS_PATH, "symbolic link")
 
 
-def test_symlinked_directory_under_records_fails(tmp_path: Path) -> None:
+def test_symlinked_directory_under_records_fails(tmp_path: Path, make_symlink) -> None:
     build_sample_root(tmp_path)
     task_directory = tmp_path / "usage_records/harness-a/arm-zero/task-1"
     moved_directory = tmp_path / "moved-task"
     task_directory.rename(moved_directory)
-    task_directory.symlink_to(moved_directory, target_is_directory=True)
+    make_symlink(task_directory, moved_directory, True)
     assert_fails_naming(tmp_path, "usage_records/harness-a/arm-zero/task-1", "symbolic link")
 
 
-def test_symlinked_records_root_fails(tmp_path: Path) -> None:
+def test_symlinked_records_root_fails(tmp_path: Path, make_symlink) -> None:
     build_sample_root(tmp_path)
     records_root = tmp_path / "usage_records"
     moved_root = tmp_path / "moved-records"
     records_root.rename(moved_root)
-    records_root.symlink_to(moved_root, target_is_directory=True)
+    make_symlink(records_root, moved_root, True)
     assert_fails_naming(tmp_path, "usage_records", "symbolic link")
 
 
@@ -292,3 +294,21 @@ def test_require_records_tree_accepts_referenced_files_only(tmp_path: Path) -> N
     require_records_tree(tmp_path, all_trials)
     with pytest.raises(TableBuildRunFatal, match="no manifest row"):
         require_records_tree(tmp_path, all_trials[1:])
+
+
+def test_trial_order_key_compares_digit_runs_as_numbers(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    for each_trial_id in ["t10", "t2", "t1", "t01", "b-t3", "t9"]:
+        add_trial(tmp_path, all_manifest_rows, [make_record("m1")], trial_id=each_trial_id)
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    all_sorted = sorted(load_trials(tmp_path), key=trial_order_key)
+    assert [each.trial_id for each in all_sorted] == ["b-t3", "t01", "t1", "t2", "t9", "t10"]
+
+
+def test_read_json_lines_returns_number_text_and_value(tmp_path: Path) -> None:
+    lines_path = tmp_path / "lines.jsonl"
+    lines_path.write_bytes(b'{"a": 1}\n[2, "x"]\n')
+    assert read_json_lines(lines_path, "lines.jsonl") == [(1, '{"a": 1}', {"a": 1}), (2, '[2, "x"]', [2, "x"])]
+    lines_path.write_bytes(b'{"a": 1}\n{"a": 2}\r\n')
+    with pytest.raises(TableBuildRunFatal, match="lines.jsonl:2: malformed JSON .carriage return"):
+        read_json_lines(lines_path, "lines.jsonl")

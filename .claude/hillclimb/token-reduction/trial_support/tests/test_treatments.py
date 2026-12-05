@@ -41,7 +41,7 @@ TOOLS_WORDS = ["--tools", "Read,Edit,Write,Glob,Grep,Bash"]
 
 
 def _no_mcp_words(arm_name: str) -> list[str]:
-    return ["--mcp-config", str(RUN_DIRECTORY / f"{arm_name}-task-1-t1.mcp-config.json"), "--strict-mcp-config"]
+    return ["--mcp-config", str(RUN_DIRECTORY / f"{arm_name}+task-1+t1.mcp-config.json"), "--strict-mcp-config"]
 
 
 def _load(tmp_path: Path, *all_arms: dict[str, object]) -> list[Arm]:
@@ -144,7 +144,7 @@ def test_launcher_writes_the_empty_mcp_config_before_the_session_starts(tmp_path
     request = arm_launch_request(_committed_arm("no-mcp-servers"), TASK, "t1", tmp_path, tmp_path, 60)
     assert launcher(request).exit_code == 0
     assert all_seen_configs == [b'{"mcpServers": {}}\n']
-    assert request.mcp_config_path == tmp_path / "no-mcp-servers-task-1-t1.mcp-config.json"
+    assert request.mcp_config_path == tmp_path / "no-mcp-servers+task-1+t1.mcp-config.json"
 
 
 def test_default_arm_writes_no_mcp_config(tmp_path: Path) -> None:

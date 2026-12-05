@@ -18,7 +18,9 @@ from comparison_support.tests.sample_arms import (
     SEPARATED_BASELINE,
     SEPARATED_TREATMENT,
     add_arm,
+    add_provenance_line,
     build_pair_root,
+    run_pair,
     tasks_of,
 )
 from token_table_support.tests.sample_tree import add_trial, make_record, write_jsonl
@@ -107,8 +109,8 @@ def test_baseline_tasks_with_unequal_trial_counts_are_insufficient_data(tmp_path
     assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
 
 
-def test_sample_checksum_changes_with_one_token_and_with_one_outcome(tmp_path: Path) -> None:
-    all_checksums = set()
+def test_records_digest_changes_with_any_byte_the_comparison_reads(tmp_path: Path) -> None:
+    all_digests = set()
     for each_name, each_first, all_fails in (("a", 1000, {}), ("b", 1001, {}), ("c", 1000, {"task-1": 1})):
         build_pair_root(
             tmp_path / each_name,
@@ -116,8 +118,23 @@ def test_sample_checksum_changes_with_one_token_and_with_one_outcome(tmp_path: P
             tasks_of(SEPARATED_TREATMENT),
             treatment_fails=all_fails,
         )
-        all_checksums.add(compare(load_arm_pair(tmp_path / each_name, "h", "base", "treat")).sample_checksum)
-    assert len(all_checksums) == 3
+        all_digests.add(compare(load_arm_pair(tmp_path / each_name, "h", "base", "treat")).records_digest)
+    records_path = tmp_path / "a" / "usage_records" / "h" / "treat" / "task-1" / "t1.jsonl"
+    original_bytes = records_path.read_bytes()
+    for each_old, each_new in ((b'"output_tokens": 0', b'"output_tokens": 1'), (b'"m1"', b'"m2"')):
+        records_path.write_bytes(original_bytes.replace(each_old, each_new))
+        all_digests.add(compare(load_arm_pair(tmp_path / "a", "h", "base", "treat")).records_digest)
+    records_path.write_bytes(original_bytes)
+    assert len(all_digests) == 5
+    assert all(len(each) == 64 for each in all_digests)
+
+
+def test_records_digest_ignores_trials_of_a_third_arm(tmp_path: Path) -> None:
+    all_manifest_rows = build_pair_root(tmp_path, tasks_of(SEPARATED_BASELINE), tasks_of(SEPARATED_TREATMENT))
+    digest_before = _compare(tmp_path).records_digest
+    add_arm(tmp_path, all_manifest_rows, "other", tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    assert _compare(tmp_path).records_digest == digest_before
 
 
 def test_negative_pooled_difference_is_no_effect(tmp_path: Path) -> None:
@@ -185,12 +202,55 @@ def test_mixed_output_tokens_final_is_insufficient_data(tmp_path: Path) -> None:
     assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
 
 
-def test_unequal_trial_counts_per_task_are_compared(tmp_path: Path) -> None:
+def test_unequal_trial_counts_per_task_are_reported_and_insufficient_data(tmp_path: Path) -> None:
     build_pair_root(tmp_path, tasks_of(SEPARATED_BASELINE + [1500]), tasks_of(SEPARATED_TREATMENT))
-    task = _compare(tmp_path).all_tasks[0]
+    comparison = _compare(tmp_path)
+    task = comparison.all_tasks[0]
     assert (task.baseline_count, task.treatment_count) == (6, 5)
     assert task.mann_whitney_p == Fraction(1, 462)
-    assert _compare(tmp_path).verdict == SHIP_ELIGIBLE_VERDICT
+    assert not comparison.has_matched_trial_counts
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_ten_treatment_trials_passing_half_against_five_passing_baseline_trials_is_insufficient_data(
+    tmp_path: Path,
+) -> None:
+    build_pair_root(
+        tmp_path,
+        tasks_of(SEPARATED_BASELINE, SEPARATED_BASELINE),
+        tasks_of(SEPARATED_TREATMENT * 2, SEPARATED_TREATMENT * 2),
+        treatment_fails={"task-1": 5, "task-2": 5},
+    )
+    comparison = _compare(tmp_path)
+    assert (comparison.baseline_pass_count, comparison.treatment_pass_count) == (10, 10)
+    assert comparison.largest_task_pass_loss == 0
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_ten_passing_baseline_trials_against_five_passing_treatment_trials_is_insufficient_data(
+    tmp_path: Path,
+) -> None:
+    build_pair_root(
+        tmp_path,
+        tasks_of(SEPARATED_BASELINE * 2, SEPARATED_BASELINE * 2),
+        tasks_of(SEPARATED_TREATMENT, SEPARATED_TREATMENT),
+    )
+    comparison = _compare(tmp_path)
+    assert comparison.largest_task_pass_loss == 5
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_ten_trial_treatment_passing_half_reports_insufficient_data_end_to_end(tmp_path: Path) -> None:
+    build_pair_root(
+        tmp_path,
+        tasks_of(SEPARATED_BASELINE),
+        tasks_of(SEPARATED_BASELINE * 2),
+        treatment_fails={"task-1": 5},
+    )
+    completed = run_pair(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert "- Arms hold the same trial count in every task: no" in completed.stdout
+    assert completed.stdout.endswith("Verdict: **insufficient-data**\n")
 
 
 def test_aggregate_model_usage_records_count_toward_cumulative_input(tmp_path: Path) -> None:
@@ -220,4 +280,77 @@ def test_zero_treatment_mean_leaves_factor_undefined(tmp_path: Path) -> None:
     comparison = _compare(tmp_path)
     assert comparison.all_tasks[0].reduction_factor is None
     assert comparison.pooled_reduction_factor is None
+    assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+
+
+def _pair_with_accounts(root: Path, baseline_account: str | None, treatment_account: str | None) -> Comparison:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(root, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE), account_digest=baseline_account)
+    add_arm(root, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT), account_digest=treatment_account)
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    return _compare(root)
+
+
+def test_arms_on_one_shared_account_are_judged(tmp_path: Path) -> None:
+    comparison = _pair_with_accounts(tmp_path, "0d6e4079e367", "0d6e4079e367")
+    assert comparison.has_shared_account
+    assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+
+
+def test_arms_on_two_different_accounts_are_insufficient_data(tmp_path: Path) -> None:
+    comparison = _pair_with_accounts(tmp_path, "0d6e4079e367", "dc814dd1fe68")
+    assert not comparison.has_shared_account
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_arm_without_provenance_is_unrecorded_and_insufficient_data(tmp_path: Path) -> None:
+    comparison = _pair_with_accounts(tmp_path, "0d6e4079e367", None)
+    assert comparison.treatment.account_counts == (("unrecorded", 5),)
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_baseline_with_one_trial_on_a_second_account_is_insufficient_data(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE[:4]), account_digest="0d6e4079e367")
+    add_trial(tmp_path, all_manifest_rows, [make_record("m1", uncached=1400)], arm="base", task_id="task-1", trial_id="t5", outcome="pass")
+    add_provenance_line(tmp_path, "h", "base", "task-1", "t5", "dc814dd1fe68")
+    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT), account_digest="0d6e4079e367")
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    comparison = _compare(tmp_path)
+    assert comparison.baseline.account_counts == (("0d6e4079e367", 4), ("dc814dd1fe68", 1))
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+    completed = run_pair(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    assert (
+        "- Both arms ran on one recorded account_digest: no"
+        " (baseline 0d6e4079e367 (4), dc814dd1fe68 (1); treatment 0d6e4079e367 (5))"
+    ) in completed.stdout
+
+
+def test_arm_whose_definition_changed_mid_arm_is_insufficient_data(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT[:3]), account_digest=None)
+    for each_index, each_digest in ((1, "53ab9be6d6aa"), (2, "53ab9be6d6aa"), (3, "77cd00000000")):
+        add_provenance_line(tmp_path, "h", "treat", "task-1", f"t{each_index}", "a0a0a0a0a0a0", arm_digest=each_digest)
+    for each_index, each_input in ((4, 130), (5, 140)):
+        add_trial(tmp_path, all_manifest_rows, [make_record("m1", uncached=each_input)], arm="treat", task_id="task-1", trial_id=f"t{each_index}", outcome="pass")
+        add_provenance_line(tmp_path, "h", "treat", "task-1", f"t{each_index}", "a0a0a0a0a0a0")
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    comparison = _compare(tmp_path)
+    assert comparison.treatment.all_arm_digests == frozenset({"53ab9be6d6aa", "77cd00000000"})
+    assert comparison.has_shared_account
+    assert not comparison.has_one_arm_definition_per_arm
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
+
+
+def test_lines_without_an_arm_digest_beside_one_digest_keep_one_arm_definition(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE[:4]))
+    add_trial(tmp_path, all_manifest_rows, [make_record("m1", uncached=1400)], arm="base", task_id="task-1", trial_id="t5", outcome="pass")
+    add_provenance_line(tmp_path, "h", "base", "task-1", "t5", "a0a0a0a0a0a0", arm_digest="53ab9be6d6aa")
+    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    comparison = _compare(tmp_path)
+    assert comparison.has_one_arm_definition_per_arm
     assert comparison.verdict == SHIP_ELIGIBLE_VERDICT

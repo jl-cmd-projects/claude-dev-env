@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.0...claude-dev-env-v8.151.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **broker:** stop spurious exit 3 waits on meter-read rate limits, and pin runs by account digest ([#2625](https://github.com/jl-cmd-projects/claude-dev-env/issues/2625)) ([6899151](https://github.com/jl-cmd-projects/claude-dev-env/commit/68991510803265ffb2d155ea3c6f0d1bdfd25863))
+
 ## [8.151.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.9...claude-dev-env-v8.151.0) (2026-12-05)
 
 
