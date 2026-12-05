@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -251,7 +252,7 @@ func resolveHookPath(rawPath string) string {
 	return evaluated
 }
 
-func fileHasShebang(filePath string) bool {
+func fileIsNativeExecutable(filePath string) bool {
 	handle, err := os.Open(filePath)
 	if err != nil {
 		return false
@@ -259,7 +260,7 @@ func fileHasShebang(filePath string) bool {
 	defer handle.Close()
 	header := make([]byte, 2)
 	count, readErr := handle.Read(header)
-	return readErr == nil && count == 2 && header[0] == '#' && header[1] == '!'
+	return readErr == nil && count == 2 && header[0] == 'M' && header[1] == 'Z'
 }
 
 func appendChainStack(baseEnv []string, resolvedSelf string, resolvedCandidate string) []string {
@@ -326,30 +327,42 @@ func chainRepositoryHook(
 			return 0
 		}
 	}
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" && fileHasShebang(candidate) {
-		cmd = exec.Command("sh", append([]string{candidate}, hookArgs...)...)
-	} else {
-		cmd = exec.Command(candidate, hookArgs...)
+	commandLine := append([]string{candidate}, hookArgs...)
+	if runtime.GOOS == "windows" && !fileIsNativeExecutable(candidate) {
+		commandLine = append([]string{"sh"}, commandLine...)
 	}
+	environment := appendChainStack(os.Environ(), resolvedSelf, resolvedCandidate)
+	err := runChainedCommand(commandLine, cwd, environment, stdin, stdout, stderr)
+	if errors.Is(err, syscall.ENOEXEC) && commandLine[0] != "sh" {
+		err = runChainedCommand(append([]string{"sh"}, commandLine...), cwd, environment, stdin, stdout, stderr)
+	}
+	return chainedExitCode(hookName, err, stderr)
+}
+
+func runChainedCommand(commandLine []string, cwd string, environment []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error {
+	cmd := exec.Command(commandLine[0], commandLine[1:]...)
 	cmd.Dir = cwd
-	cmd.Env = appendChainStack(os.Environ(), resolvedSelf, resolvedCandidate)
+	cmd.Env = environment
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			if exitErr.ExitCode() >= 0 {
-				return exitErr.ExitCode()
-			}
-			fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s ended by a signal: %v\n", hookName, err)
-			return 1
-		}
-		fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s failed to start: %v\n", hookName, err)
-		return 126
+	return cmd.Run()
+}
+
+func chainedExitCode(hookName string, err error, stderr io.Writer) int {
+	if err == nil {
+		return 0
 	}
-	return 0
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if exitErr.ExitCode() >= 0 {
+			return exitErr.ExitCode()
+		}
+		fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s ended by a signal: %v\n", hookName, err)
+		return 1
+	}
+	fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s failed to start: %v\n", hookName, err)
+	return 126
 }
 
 func Run(hookName string, cwd string, hooksDir string, pythonExe string, stdin io.Reader, stdout io.Writer, stderr io.Writer) int {

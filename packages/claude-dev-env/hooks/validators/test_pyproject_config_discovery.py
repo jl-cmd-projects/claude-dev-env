@@ -178,13 +178,22 @@ def test_find_mypy_config_climbs_past_a_submodule_git_file(tmp_path: Path) -> No
     assert find_mypy_config(target_file) == monorepo_ini
 
 
-def test_find_mypy_config_skips_an_ini_without_a_mypy_section(tmp_path: Path) -> None:
+def test_find_mypy_config_takes_an_ini_with_only_module_sections(tmp_path: Path) -> None:
     project_root = tmp_path / "module_sections_only"
     project_root.mkdir()
     (project_root / "mypy.ini").write_text(
         "[mypy-requests.*]\nignore_missing_imports = True\n", encoding="utf-8"
     )
-    pyproject = project_root / "pyproject.toml"
-    pyproject.write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+    (project_root / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
 
-    assert find_mypy_config(project_root / "module.py") == pyproject
+    assert find_mypy_config(project_root / "module.py") == project_root / "mypy.ini"
+
+
+def test_find_ruff_config_climbs_past_the_git_root_like_ruff(tmp_path: Path) -> None:
+    workspace = tmp_path / "work"
+    repo_root = workspace / "proj"
+    (repo_root / ".git").mkdir(parents=True)
+    workspace_ruff = workspace / "ruff.toml"
+    workspace_ruff.write_text("line-length = 120\n", encoding="utf-8")
+
+    assert find_ruff_config(repo_root / "pkg" / "module.py") == workspace_ruff

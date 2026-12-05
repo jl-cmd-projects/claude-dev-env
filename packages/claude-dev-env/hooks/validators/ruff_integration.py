@@ -83,7 +83,7 @@ def find_pyproject_with_ruff_config(starting_file: Path) -> Path | None:
     """Walk up from a starting file to locate a ruff configuration file.
 
     Checks ``.ruff.toml``, ``ruff.toml``, and ``pyproject.toml`` declaring
-    ``[tool.ruff]`` in each directory up to the enclosing repository root.
+    ``[tool.ruff]`` in each directory up to the system temp boundary.
 
     Args:
         starting_file: The file (or directory) the walk begins from.

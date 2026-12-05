@@ -1516,7 +1516,8 @@ def test_should_name_the_fix_commits_route_when_an_open_pass_reports_findings(
     assert merge_review_receipt.main(["acme/tools", "open", head, "2"], verdict_stream) == 1
     assert verdict_stream.getvalue() == (
         f"REVIEWED acme/tools open {head} 2 findings (fix them in new commits on top of "
-        f"{head}, then open the pull request; the fix commits need no second pass)\n"
+        f"{head}, re-verify the new head with a fresh review pass and receipt, then open "
+        "the pull request)\n"
     )
 
 
@@ -1537,7 +1538,7 @@ def test_should_say_to_record_again_from_the_branch_checkout_when_a_pass_with_fi
     assert verdict.startswith(f"REVIEWED acme/tools open {head} 2 findings, recorded with no branch")
     assert f"counts only at {head} itself" in verdict
     assert "Run this command again from the checkout of the branch you will open" in verdict
-    assert "the fix commits need no second pass" not in verdict
+    assert "re-verify the new head" not in verdict
 
 
 def test_should_describe_only_a_same_branch_pass_as_covering_fix_commits_in_the_module_docstring() -> None:

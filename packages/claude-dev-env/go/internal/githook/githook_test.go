@@ -228,3 +228,27 @@ func TestRunWithArgsSkipsRepositoryHooksWithoutOptIn(t *testing.T) {
 		t.Fatalf("repository hook ran without opt-in")
 	}
 }
+
+func TestRunWithArgsRunsAHookWithoutAShebangThroughSh(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell hook fixture")
+	}
+	t.Setenv(TargetRepoEnvVar, "")
+	repoRoot := t.TempDir()
+	initOptedInRepository(t, repoRoot)
+	repoHooksDir := filepath.Join(repoRoot, ".githooks")
+	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoHooksDir, "pre-commit"), []byte("echo plain-shell >&2\nexit 4\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var outBuf, errBuf bytes.Buffer
+	rc := RunWithArgs("pre-commit", repoRoot, t.TempDir(), "python", "", nil, strings.NewReader(""), &outBuf, &errBuf)
+	if rc != 4 {
+		t.Fatalf("expected exit 4, got %d (stderr=%q)", rc, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "plain-shell") {
+		t.Fatalf("stderr missing hook output: %q", errBuf.String())
+	}
+}

@@ -1066,8 +1066,8 @@ def _record_open_pass(
         return 1
     stdout.write(
         f"REVIEWED {parsed.slug} {OPEN_TARGET_WORD} {parsed.head} {parsed.findings} findings "
-        f"(fix them in new commits on top of {parsed.head}, then open the pull request; "
-        "the fix commits need no second pass)\n"
+        f"(fix them in new commits on top of {parsed.head}, re-verify the new head with a "
+        "fresh review pass and receipt, then open the pull request)\n"
     )
     return 1
 

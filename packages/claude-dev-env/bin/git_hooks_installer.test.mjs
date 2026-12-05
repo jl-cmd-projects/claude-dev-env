@@ -754,3 +754,27 @@ test('native cde-hooks with prefix-arg Python forwards exact hook args and prese
     });
     assert.equal(selfLinkRun.status, 0, selfLinkRun.stderr);
 });
+
+
+test('generated shim runs a .githooks/<hook> without a shebang through sh', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'plain-shell-repo');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot);
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(join(repoHooksDirectory, 'pre-commit'), 'echo plain-shell >&2\nexit 4\n', { mode: 0o755 });
+
+        const runResult = spawnSync(shimPath, [], { cwd: repositoryRoot, encoding: 'utf8' });
+        assert.equal(runResult.status, 4, runResult.stderr);
+        assert.match(runResult.stderr, /plain-shell/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
