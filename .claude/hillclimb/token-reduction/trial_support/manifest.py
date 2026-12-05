@@ -348,15 +348,17 @@ def commit_trial(
 
     Raises:
         TrialItemBlocked: The key is already present, the manifest is unusable,
-            the table builder refuses the row or records, or a write failed; no
-            records file, provenance change or row remains.
+            or the table builder refuses the row or records; nothing was written.
+        OSError: The lock, a directory, the records file, the run log or the
+            manifest cannot be created, opened or written; no records file,
+            provenance change or row remains, and the runner stops with exit 3.
         BaseException: An interrupt during the writes, re-raised after every
             artifact was undone.
     """
     try:
         with held_manifest_lock(eval_root):
             _commit_under_lock(eval_root, all_row_fields, records_text, all_provenance_fields)
-    except (OSError, UsageExtractionRunFatal, TrialRunFatal) as error:
+    except (UsageExtractionRunFatal, TrialRunFatal) as error:
         raise TrialItemBlocked(FAILURE_COMMIT, str(error)) from error
 
 

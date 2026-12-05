@@ -10,6 +10,7 @@ from pathlib import Path
 from trial_support.config.constants import (
     DRY_RUN_RUN_DIRECTORY,
     DRY_RUN_WORKSPACE,
+    FILESYSTEM_FATAL_EXIT_CODE,
     INVALID_INPUT_EXIT_CODE,
     PLANNED_BLOCKED,
     PLANNED_RUN,
@@ -112,7 +113,8 @@ def dry_run_arms(
         account_digest: The account every brokered launch is pinned to, or None.
 
     Returns:
-        0 when every input is valid, 2 when an input or the launcher is refused.
+        0 when every input is valid, 2 when an input or the launcher is refused,
+        3 when ``trials.jsonl`` cannot be read.
     """
     settings = RunSettings(eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest)
     try:
@@ -120,6 +122,9 @@ def dry_run_arms(
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
+    except OSError as error:
+        summary_logger.error("fatal: %s: %s", error.filename or eval_root, error.strerror or error)
+        return FILESYSTEM_FATAL_EXIT_CODE
     claude_path = claude_resolver()
     if claude_path is None:
         summary_logger.error("refused: claude is not on PATH")
@@ -140,6 +145,7 @@ def dry_run_arm(
     """Validate the inputs and print one arm's planned trials and argv: ``dry_run_arms`` with one name.
 
     Returns:
-        0 when every input is valid, 2 when an input or the launcher is refused.
+        0 when every input is valid, 2 when an input or the launcher is refused,
+        3 when ``trials.jsonl`` cannot be read.
     """
     return dry_run_arms(eval_root, [arm_name], trial_count, task_id, is_direct, claude_resolver, order_seed)

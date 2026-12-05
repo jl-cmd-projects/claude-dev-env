@@ -41,12 +41,14 @@ def require_manifest_framing(eval_root: Path) -> None:
         eval_root: The eval root holding ``trials.jsonl``.
 
     Raises:
-        TrialRunFatal: The manifest is missing, unreadable or badly framed.
+        TrialRunFatal: The manifest is not UTF-8 or badly framed.
+        OSError: The manifest is missing or cannot be read.
     """
     manifest_path = eval_root / MANIFEST_FILE_NAME
+    manifest_bytes = manifest_path.read_bytes()
     try:
-        manifest_text = manifest_path.read_bytes().decode(TEXT_ENCODING)
-    except (OSError, UnicodeDecodeError) as error:
+        manifest_text = manifest_bytes.decode(TEXT_ENCODING)
+    except UnicodeDecodeError as error:
         raise TrialRunFatal(f"{MANIFEST_FILE_NAME}: cannot be read as UTF-8 ({error})") from error
     if CARRIAGE_RETURN in manifest_text:
         raise TrialRunFatal(f"{MANIFEST_FILE_NAME}: holds a carriage return; lines must end with LF only")
@@ -79,13 +81,11 @@ def held_run_lock(lock_directory: Path, arm: Arm) -> Iterator[Path]:
         The lock file path.
 
     Raises:
-        TrialRunFatal: The lock file cannot be opened, or another runner holds it.
+        TrialRunFatal: Another runner holds the lock.
+        OSError: The lock file cannot be opened, such as when its directory is missing.
     """
     lock_path = run_lock_path(lock_directory, arm)
-    try:
-        descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | binary_open_flag(), NEW_FILE_MODE_BEFORE_UMASK)
-    except OSError as error:
-        raise TrialRunFatal(f"{lock_path}: cannot open the run lock ({error})") from error
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | binary_open_flag(), NEW_FILE_MODE_BEFORE_UMASK)
     try:
         if not try_lock_exclusive(descriptor):
             raise TrialRunFatal(f"{lock_path}: another runner of arm {arm.arm!r} holds the run lock")
@@ -112,7 +112,7 @@ def remove_orphan_records(eval_root: Path, arm: Arm, all_keys: set[TrialKey]) ->
         The removed paths relative to the eval root, sorted.
 
     Raises:
-        TrialRunFatal: An orphan file cannot be removed.
+        OSError: An orphan file cannot be removed, such as one another process holds open.
     """
     arm_directory = eval_root / RECORDS_DIRECTORY_NAME / arm.harness / arm.arm
     if arm_directory.is_symlink() or not arm_directory.is_dir():
@@ -127,10 +127,7 @@ def remove_orphan_records(eval_root: Path, arm: Arm, all_keys: set[TrialKey]) ->
         relative_name = each_path.relative_to(eval_root).as_posix()
         if each_path.is_symlink() or not each_path.is_file() or relative_name in all_referenced:
             continue
-        try:
-            each_path.unlink()
-        except OSError as error:
-            raise TrialRunFatal(f"{relative_name}: cannot remove orphan records file ({error})") from error
+        each_path.unlink()
         all_removed.append(relative_name)
     return all_removed
 
@@ -147,7 +144,8 @@ def held_run_locks(lock_directory: Path, all_arms: list[Arm]) -> Iterator[list[P
         The lock file paths.
 
     Raises:
-        TrialRunFatal: A lock file cannot be opened, or another runner holds one; locks already taken are released.
+        TrialRunFatal: Another runner holds one; locks already taken are released.
+        OSError: A lock file cannot be opened; locks already taken are released.
     """
     with ExitStack() as all_held_locks:
         yield [all_held_locks.enter_context(held_run_lock(lock_directory, each_arm)) for each_arm in all_arms]

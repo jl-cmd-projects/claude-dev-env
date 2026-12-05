@@ -121,9 +121,14 @@ Run every command from this folder.
    trial is present. Exit 1 means some are missing, so run the same command
    again to resume. Exit 2 means an input was refused, or another runner
    holds the arm's lock. Wait for that runner to finish, then run again.
-   Exit 3 means a filesystem error stopped the run, such as a run log or a
-   records file that cannot be written or removed. The last line names the
-   path. Fix it, then run again. Exit 4 means a trial ran on another account
+   Exit 3 means a filesystem error stopped the run: `trials.jsonl` cannot be
+   read, or a lock file, records file or its directory, run log,
+   `trials.jsonl`, fixture hash or orphan records file cannot be created,
+   opened, locked, written, replaced or removed. A missing lock directory, a
+   run log path that is a directory and an orphan records file another
+   process holds open all end here. The last line names the path. Fix it,
+   then run again. An error inside one trial's temporary workspace or its
+   grading leaves only that trial missing, exit 1. Exit 4 means a trial ran on another account
    and was discarded, labeled `account-mismatch`. Run again with
    `--account-digest` set to the arm's account.
 

@@ -58,16 +58,21 @@ Exit codes, one meaning each::
 
     0  every requested trial is present
     1  a trial is missing; run the same command again to resume
-    2  an input file, the manifest, an arm, the task id or the fixture hash
-       is refused, or another runner holds a named arm's lock
-    3  a filesystem error stopped the run, such as a run log or records file
-       that cannot be written or removed; fix the named path, then run again
+    2  an input file, the manifest's contents, an arm, the task id or the
+       fixture hash is refused, or another runner holds a named arm's lock
+    3  a filesystem error stopped the run: an OSError while the runner reads
+       trials.jsonl, or creates, opens, locks, writes, replaces or removes a
+       file or directory it owns (a lock file, a records file or its
+       directory, a run log, trials.jsonl, the fixture hash, an orphan
+       records file); fix the named path, then run again
     4  a trial ran on an account other than --account-digest or the arm's
        established account and was discarded; it is missing, and the run
        ends 4 even when other trials are missing too
 
-An ``OSError`` outside one trial's own commit never reaches the interpreter's
-default exit 1, so exit 1 always means missing trials.
+An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
+always means missing trials. An ``OSError`` inside one trial's private
+temporary workspace, its grading or its clean room stays that trial's
+failure, exit 1, because the next run starts a fresh one.
 """
 
 from __future__ import annotations

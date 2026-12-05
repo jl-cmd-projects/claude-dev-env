@@ -102,7 +102,7 @@ def test_failed_append_removes_records_and_restores_the_manifest(
         return original_write(descriptor, line_bytes[: int(len(line_bytes) * written_fraction)])
 
     monkeypatch.setattr("trial_support.manifest.os.write", failing_write)
-    with pytest.raises(TrialItemBlocked, match="commit-error"):
+    with pytest.raises(OSError):
         commit_trial(root, manifest_row(ARM, "task-1", "t2", "pass", True), RECORDS_TEXT)
     assert (root / "trials.jsonl").read_bytes() == manifest_before
     assert not (root / "usage_records/claude-code/baseline/task-1/t2.jsonl").exists()
@@ -185,7 +185,7 @@ def test_provenance_line_is_appended_with_the_row_and_removed_with_it(tmp_path: 
         return original_write(descriptor, line_bytes)
 
     monkeypatch.setattr("trial_support.manifest.os.write", failing_row_write)
-    with pytest.raises(TrialItemBlocked, match="commit-error"):
+    with pytest.raises(OSError, match="disk full"):
         commit_trial(root, manifest_row(ARM, "task-1", "t2", "pass", True), RECORDS_TEXT, {"task_id": "task-1", "trial_id": "t2"})
     assert provenance_path.read_bytes() == b'{"task_id": "task-1", "trial_id": "t1"}\n'
     assert not (root / "usage_records/claude-code/baseline/task-1/t2.jsonl").exists()
