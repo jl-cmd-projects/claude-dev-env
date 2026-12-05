@@ -1,0 +1,7 @@
+{"message_id": "msg_011ChixZa668Kz6mAu5F7UNw", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 28263, "cache_read_input_tokens": 37060, "output_tokens": 4}
+{"message_id": "msg_011Chixa3SdsfC6s1hhqvs5X", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 5112, "cache_read_input_tokens": 65323, "output_tokens": 24}
+{"message_id": "msg_011Chixak1RNCyanpZtHy3f2", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 6369, "cache_read_input_tokens": 70435, "output_tokens": 3}
+{"message_id": "msg_011ChixbUkvFXdKoCzAeM33Y", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 3441, "cache_read_input_tokens": 76804, "output_tokens": 7}
+{"message_id": "msg_011Chixbza3tadX9YHVDuUQC", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 1706, "cache_read_input_tokens": 80245, "output_tokens": 16}
+{"message_id": "msg_011ChixcJixJksHSNVqz2P6V", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 2115, "cache_read_input_tokens": 81951, "output_tokens": 7}
+{"message_id": "msg_011ChixcUhECVegaQreDBx4j", "model": "claude-fable-5-2", "input_tokens": 2, "cache_creation_input_tokens": 174, "cache_read_input_tokens": 84066, "output_tokens": 466}
