@@ -842,3 +842,34 @@ def test_should_allow_silently_when_the_hook_input_names_no_tool(
     exit_code = verify_before_acting.main()
     assert (exit_code, capsys.readouterr().out) == (0, "")
     assert logged_outcomes(tmp_path) == []
+
+
+def test_should_still_claim_a_call_when_the_sweep_cannot_delete_a_stale_entry(
+    tmp_path: Path,
+) -> None:
+    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
+    stale_entry = marker_directory / "stale_directory"
+    stale_entry.mkdir(parents=True)
+    two_days_ago = stale_entry.stat().st_mtime - 2 * 86400
+    os.utime(stale_entry, (two_days_ago, two_days_ago))
+    assert verify_before_acting.claim_call("toolu_after_failed_sweep") is True
+    assert verify_before_acting.claim_call("toolu_after_failed_sweep") is False
+
+
+def test_should_sweep_when_the_stamp_is_dated_in_the_future(tmp_path: Path) -> None:
+    marker_directory = tmp_path / ".claude" / "state" / "verify-before-acting"
+    assert verify_before_acting.claim_call("toolu_old") is True
+    old_marker = old_claim_marker(marker_directory)
+    stamp_path = marker_directory / ".swept"
+    in_two_days = stamp_path.stat().st_mtime + 2 * 86400
+    os.utime(stamp_path, (in_two_days, in_two_days))
+    assert verify_before_acting.claim_call("toolu_new") is True
+    assert not old_marker.exists()
+
+
+def test_should_write_no_claim_marker_for_clean_reasoning(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    transcript_path = acting_transcript(tmp_path, CLEAN_SENTENCE, "Write", WRITE_INPUT)
+    run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
+    assert not (tmp_path / ".claude" / "state" / "verify-before-acting").exists()
