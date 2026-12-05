@@ -44,6 +44,28 @@ TEMP_TREE_MARKER = "marker-only-in-the-temp-install-tree"
 FLOOR_TEST_PLAN_TYPE = "team"
 
 
+def test_should_give_each_run_failure_its_own_exit_code() -> None:
+    all_failure_codes = (
+        broker_constants.CONFIGURATION_ERROR_EXIT_CODE,
+        broker_constants.WAIT_EXIT_CODE,
+        broker_constants.NO_USABLE_ACCOUNT_EXIT_CODE,
+        broker_constants.COMMAND_FAILED_EXIT_CODE,
+        broker_constants.UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
+        broker_constants.TIMEOUT_EXIT_CODE,
+        broker_constants.COMMAND_MISSING_EXIT_CODE,
+    )
+
+    assert len(set(all_failure_codes)) == len(all_failure_codes)
+    assert 0 not in all_failure_codes
+
+
+def test_should_digest_an_account_name_to_twelve_hex_digits() -> None:
+    digest = broker_constants.account_digest("main")
+
+    assert broker_constants.ACCOUNT_DIGEST_PATTERN.fullmatch(digest)
+    assert digest != broker_constants.account_digest("second")
+
+
 def test_should_report_only_a_named_claude_launcher() -> None:
     assert Account(Product.CLAUDE, "main", Path(".claude"), command="claude").launcher is None
     assert Account(Product.CLAUDE, "mel", Path("mel"), profile="mel").launcher == "claude-mel"

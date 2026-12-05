@@ -65,6 +65,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
+    USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
     meter_read_delay_seconds,
     parse_utc_time,
@@ -385,7 +386,8 @@ def read_published_meters(account: Account) -> Meters | None:
                 and the usage endpoint is not called
 
     A reading matches an account when its ``name`` equals the account home's folder name.
-    A reading older than ``PUBLISHED_USAGE_MAX_AGE_SECONDS``, or dated more than
+    The main account's home folder is ``.claude``, so a reading for it also matches on the
+    account name, ``main``. A reading older than ``PUBLISHED_USAGE_MAX_AGE_SECONDS``, or dated more than
     ``PUBLISHED_USAGE_CLOCK_SKEW_SECONDS`` ahead of now, is ignored. The newest match wins.
 
     Args:
@@ -398,11 +400,13 @@ def read_published_meters(account: Account) -> Meters | None:
     folder_text = os.environ.get(PUBLISHED_USAGE_DIRECTORY_ENV_VAR)
     if not folder_text:
         return None
-    home_name = account.home.name.casefold()
+    all_row_names = {account.home.name.casefold()}
+    if account.is_main:
+        all_row_names.add(account.name.casefold())
     all_matches = [
         (each_read_at, each_row)
         for each_read_at, each_row in _fresh_published_rows(Path(folder_text), datetime.now(timezone.utc))
-        if str(each_row.get("name", "")).casefold() == home_name
+        if str(each_row.get("name", "")).casefold() in all_row_names
     ]
     if not all_matches:
         return None
@@ -802,9 +806,11 @@ def _earlier_good_reading(all_cached_fields: dict[str, object]) -> tuple[dict[st
         good reading at 19:20, HTTP 429 at 20:00  ->  (the 19:20 meters, 19:20)
         no saved meters                           ->  None
 
-    The broker does not choose on a reading this old; the 30-minute
-    last-good check still drops it. The file keeps it so the reading is
-    not lost to a null written by the rate limit.
+    The broker does not choose on a reading that ``_last_good_meters``
+    rejects: one past a window reset, or one past
+    ``LAST_GOOD_METER_MAX_AGE_SECONDS`` with a window that has no reset
+    time. The file keeps it so the reading is not lost to a null written by
+    the rate limit.
     """
     raw_meters = all_cached_fields.get("meters")
     measured_at = all_cached_fields.get("measured_at", all_cached_fields.get("read_at"))
@@ -828,6 +834,22 @@ def _measured_timestamp(meters: Meters | None, now: datetime) -> float:
 
 
 def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tuple[Meters, float] | None:
+    """Return the saved meters a rate-limited read still chooses on, with their measurement time.
+
+    ::
+
+        HTTP 429, weekly 87% left, weekly reset in 6 days, read 31 minutes ago  ->  (the meters, read time)
+        HTTP 429, a window reset passed since the read                         ->  None
+        HTTP 429, a window with no reset time, read more than 30 minutes ago   ->  None
+        unread for a reason other than HTTP 429                                ->  None
+
+    An HTTP 429 rate-limits the usage endpoint and says nothing about the
+    account's quota, so the last good reading stays valid until one of its
+    windows resets. A window that reports room but no reset time has no such
+    bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
+    reading that proves stale ends in a usage limit, and the broker then
+    marks the account spent and moves to the next account.
+    """
     unread_reason = all_cached_fields.get("unread_reason")
     if unread_reason is not None and not (isinstance(unread_reason, str) and "HTTP Error 429" in unread_reason):
         return None
@@ -835,9 +857,17 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
     meters = _meters_from_payload(all_cached_fields.get("meters"))
     if meters is None or not isinstance(measured_at, (int, float)):
         return None
-    if not 0 <= now.timestamp() - measured_at <= LAST_GOOD_METER_MAX_AGE_SECONDS:
+    age_seconds = now.timestamp() - measured_at
+    if age_seconds < 0:
         return None
-    if any(reset is not None and reset <= now for reset in (meters.session_resets_at, meters.weekly_resets_at)):
+    all_windows = (
+        (meters.session_percent_left, meters.session_resets_at),
+        (meters.weekly_percent_left, meters.weekly_resets_at),
+    )
+    if any(reset is not None and reset <= now for _, reset in all_windows):
+        return None
+    has_unbounded_window = any(percent is not None and reset is None for percent, reset in all_windows)
+    if has_unbounded_window and age_seconds > LAST_GOOD_METER_MAX_AGE_SECONDS:
         return None
     return meters, measured_at
 
@@ -932,6 +962,68 @@ def extract_session_id_from_stdout(stdout: str) -> str | None:
         (found for line in stdout.splitlines() if (found := _session_id_from_json(line.strip())) is not None),
         None,
     )
+
+
+def _json_events(stdout: str) -> list[dict[str, object]] | None:
+    try:
+        whole_document = json.loads(stdout)
+    except ValueError:
+        whole_document = None
+    if isinstance(whole_document, dict):
+        return [whole_document]
+    if isinstance(whole_document, list):
+        return [each_entry for each_entry in whole_document if isinstance(each_entry, dict)]
+    all_events = []
+    for each_line in stdout.splitlines():
+        try:
+            parsed_line = json.loads(each_line)
+        except ValueError:
+            continue
+        if isinstance(parsed_line, dict):
+            all_events.append(parsed_line)
+    return all_events or None
+
+
+def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
+    all_errors = all_event_fields.get("errors")
+    all_texts = [all_event_fields.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
+    return [each_text for each_text in all_texts if isinstance(each_text, str)]
+
+
+def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
+    """Return the parts of a Claude run's output where the CLI reports a usage limit.
+
+    ::
+
+        stream-json stdout, result event "You've hit your session limit"  ->  stderr and that result text
+        stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
+        text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
+
+    The CLI reports a usage limit on stderr or as the final result of the run:
+    the ``result`` event of a ``json`` or ``stream-json`` transcript, or the
+    last line of ``text`` output. The rest of a transcript holds the model's
+    text and tool results, which can quote a usage-limit phrase from any file
+    or command output, so they are left out.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+
+    Returns:
+        The text to search for usage-limit signatures.
+    """
+    all_events = _json_events(stdout.strip())
+    if all_events is None:
+        all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
+        all_reported = all_lines[-1:]
+    else:
+        all_reported = [
+            each_text
+            for each_event in all_events
+            if each_event.get("type") == "result"
+            for each_text in _final_report_texts(each_event)
+        ]
+    return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
 
 
 def _resume_id(all_argv: Sequence[str]) -> str | None:
