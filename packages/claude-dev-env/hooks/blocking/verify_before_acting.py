@@ -19,11 +19,11 @@ has also already run, so a block stops nothing there; the hook adds an
 advisory as additionalContext with no decision, and asks the model to check
 the claims before it acts on the agent's result.
 
-Once a hook process has read the call's thinking, it claims the ``tool_use_id``.
-Any other process that reads the thinking of the same call exits silent, so two
-registrations of this hook send one message and write one log line per call. A
-process that never finds the record claims nothing and leaves the call to the
-other registration.
+Before a hook process sends a message, it claims the ``tool_use_id``. Any other
+process that finds a hedge in the same call exits silent, so two registrations
+of this hook send one message and write one blocked or advised line per call. A
+process that finds no record or no hedge claims nothing, so an allowed_clean or
+reasoning_unseen line can appear once per registration.
 
 A call counts as mutating when its tool is in ALL_ALWAYS_MUTATING_TOOL_NAMES
 (Write, Edit, MultiEdit, NotebookEdit, apply_patch, Agent, Task), when a
@@ -260,9 +260,17 @@ def _is_stale_claim_marker(marker_path: Path, oldest_kept_time: float) -> bool:
 
 def _sweep_is_due(sweep_stamp_path: Path) -> bool:
     try:
-        return time.time() - sweep_stamp_path.stat().st_mtime >= CLAIM_SWEEP_INTERVAL_SECONDS
+        stamp_age = time.time() - sweep_stamp_path.stat().st_mtime
     except OSError:
         return True
+    return stamp_age < 0 or stamp_age >= CLAIM_SWEEP_INTERVAL_SECONDS
+
+
+def _remove_claim_marker(marker_path: Path) -> None:
+    try:
+        marker_path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _remove_stale_claim_markers(marker_directory: Path) -> None:
@@ -277,7 +285,7 @@ def _remove_stale_claim_markers(marker_directory: Path) -> None:
         return
     for each_marker in all_markers:
         if each_marker != sweep_stamp_path and _is_stale_claim_marker(each_marker, oldest_kept_time):
-            each_marker.unlink(missing_ok=True)
+            _remove_claim_marker(each_marker)
 
 
 def claim_call(tool_use_id: str) -> bool:
@@ -389,11 +397,11 @@ def main() -> int:
     if reasoning is None or not reasoning.strip():
         _log_decision(tool_name, tool_use_id, OUTCOME_REASONING_UNSEEN, None)
         return ALLOW_EXIT_CODE
-    if isinstance(tool_use_id, str) and not claim_call(tool_use_id):
-        return ALLOW_EXIT_CODE
     hedge_phrase = first_hedge_phrase(reasoning)
     if hedge_phrase is None:
         _log_decision(tool_name, tool_use_id, OUTCOME_ALLOWED_CLEAN, None)
+        return ALLOW_EXIT_CODE
+    if isinstance(tool_use_id, str) and not claim_call(tool_use_id):
         return ALLOW_EXIT_CODE
     if tool_name in ALL_ADVISORY_TOOL_NAMES:
         _emit_advisory(tool_name, tool_use_id, hedge_phrase)
