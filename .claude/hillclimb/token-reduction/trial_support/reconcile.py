@@ -33,7 +33,12 @@ from dataclasses import dataclass
 
 import extract_usage
 from extract_usage import UsageExtractionRunFatal, UsageRecord
-from token_table_support.config.constants import CARRIAGE_RETURN, IDENTIFIER_PATTERN, LINE_TERMINATOR
+from token_table_support.config.constants import (
+    CARRIAGE_RETURN,
+    IDENTIFIER_PATTERN,
+    LINE_TERMINATOR,
+    MODEL_USAGE_RECORD_PREFIX,
+)
 from token_table_support.strict_json import decode_strict_json
 from trial_support.config.constants import (
     ALL_INPUT_FIELD_PAIRS,
@@ -47,7 +52,6 @@ from trial_support.config.constants import (
     FAILURE_UNUSABLE_STREAM,
     ALL_GENERATED_FIELD_NAMES,
     MAX_TURNS_SUBTYPE,
-    MODEL_USAGE_RECORD_PREFIX,
     NUM_TURNS_KEY,
     PARENT_TOOL_USE_KEY,
     PLACEHOLDER_MODEL,

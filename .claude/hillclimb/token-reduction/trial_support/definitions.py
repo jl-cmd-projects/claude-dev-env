@@ -17,10 +17,13 @@ model and one reasoning effort (requirement R6)::
 Arms of one harness may differ in ``setting_sources``. They share one model,
 one reasoning effort (R6) and one ``max_turns``, so a turn-cap stop means the
 same thing in every arm. ``extra_cli_arguments`` may not hold a flag the runner
-sets itself, alone or as ``--flag=value``::
+sets itself, or one that changes tools, permissions, model, settings, system
+prompt or session, alone or as ``--flag=value``::
 
-    --allowedTools --permission-mode --tools --model --effort --max-turns
-    --setting-sources --output-format
+    --allowedTools --allowed-tools --disallowedTools --disallowed-tools
+    --permission-mode --dangerously-skip-permissions --tools --model
+    --fallback-model --effort --max-turns --setting-sources --settings
+    --output-format --system-prompt --append-system-prompt --resume --continue
 
 ``tasks.json`` holds the task list and ``production_paths``, the workspace
 trees an edit task's clean-room check takes from the session.

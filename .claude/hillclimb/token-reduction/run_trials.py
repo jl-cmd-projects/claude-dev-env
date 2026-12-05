@@ -8,8 +8,10 @@ Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
 defaults to 20261205 and is logged.
 
-Before the first launch the runner checks the manifest's framing and rows and
-takes the arm's advisory lock under the system temporary directory.
+Before the first launch the runner checks the manifest's framing and rows,
+takes the arm's advisory lock under the system temporary directory, and
+removes each records file of the arm that no manifest row names, logging
+each removal.
 
 Each ``(task, trial)`` runs in a fresh temporary copy of ``fixture/`` whose
 hash must equal the run's fixture hash. A trial whose manifest row and records
@@ -71,7 +73,7 @@ from trial_support.launcher import Launcher, probe_claude_version, session_launc
 from trial_support.manifest import TrialKey, is_trial_done
 from trial_support.order import trial_order
 from trial_support.platform_seam import resolve_claude
-from trial_support.preflight import held_run_lock
+from trial_support.preflight import held_run_lock, remove_orphan_records
 from trial_support.provenance import RunContext
 from trial_support.run_inputs import RunInputs, RunSettings, read_arm, read_inputs
 from trial_support.trial import Grader, RunPlan, TrialReport, execute_trial
@@ -190,6 +192,8 @@ def _run_locked(
 ) -> int:
     log_path = run_directory / RUN_LOG_FILE_NAME
     inputs = read_inputs(settings.eval_root, arm, settings.task_id)
+    for each_removed in remove_orphan_records(settings.eval_root, arm, inputs.all_keys):
+        summary_logger.info("removed orphan records file %s", each_removed)
     context = RunContext(version_probe(), settings.order_seed, settings.is_direct)
     _append_log(log_path, _run_log_fields(inputs, context))
     plan = RunPlan(

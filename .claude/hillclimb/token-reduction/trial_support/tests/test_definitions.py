@@ -93,6 +93,16 @@ def test_arms_of_one_harness_must_share_one_turn_cap(tmp_path: Path) -> None:
         ["--setting-sources", "user"],
         ["--output-format", "json"],
         ["--append-system-prompt", "x", "--effort=low"],
+        ["--allowed-tools", "Bash"],
+        ["--disallowed-tools", "Edit"],
+        ["--disallowedTools=Edit"],
+        ["--dangerously-skip-permissions"],
+        ["--fallback-model", "claude-other"],
+        ["--settings", "settings.json"],
+        ["--system-prompt", "Be brief."],
+        ["--append-system-prompt", "Be brief."],
+        ["--resume", "session"],
+        ["--continue"],
     ],
 )
 def test_extra_arguments_that_override_runner_flags_are_refused(tmp_path: Path, all_extra: list[str]) -> None:
@@ -101,7 +111,7 @@ def test_extra_arguments_that_override_runner_flags_are_refused(tmp_path: Path, 
 
 
 def test_other_extra_arguments_are_kept(tmp_path: Path) -> None:
-    all_extra = ["--append-system-prompt", "Be brief.", "--modelx"]
+    all_extra = ["--add-dir", "notes", "--modelx"]
     (arm,) = load_arms(_write(tmp_path / "arms.json", {"arms": [{**BASE_ARM, "extra_cli_arguments": all_extra}]}))
     assert arm.extra_cli_arguments == tuple(all_extra)
 

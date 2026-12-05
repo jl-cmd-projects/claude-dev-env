@@ -10,7 +10,8 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "order_seed": 20261205, "account_digest": "direct"}
 
 ``account_digest`` is the first 12 hex digits of SHA-256 over the account name of
-the broker report's last ``attempt`` event, or ``direct``. The line holds no
+the broker report's last ``attempt`` event, or ``direct``. A brokered trial
+whose report names no account is discarded, so the key is never null. The line holds no
 stream content, no absolute path, no host name, no account name and no email.
 """
 
@@ -27,10 +28,11 @@ from trial_support.config.constants import (
     ACCOUNT_KEY_LENGTH,
     ATTEMPT_EVENT_TYPE,
     DIRECT_ACCOUNT_KEY,
+    FAILURE_BROKER_ACCOUNT,
     PROVENANCE_DIRECTORY_NAME,
     PROVENANCE_SUFFIX,
 )
-from trial_support.definitions import Arm
+from trial_support.definitions import TrialItemBlocked
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ def _attempt_account(report_path: Path) -> str | None:
     return all_accounts[-1] if all_accounts and isinstance(all_accounts[-1], str) else None
 
 
-def account_digest(report_path: Path, is_direct: bool) -> str | None:
+def account_digest(report_path: Path, is_direct: bool) -> str:
     """Return the account key of one trial.
 
     Args:
@@ -85,14 +87,16 @@ def account_digest(report_path: Path, is_direct: bool) -> str | None:
         is_direct: Whether the trial ran on the caller's account.
 
     Returns:
-        ``direct``, the 12-hex-digit key of the last attempt's account, or
-        None when the report holds no attempt account.
+        ``direct``, or the 12-hex-digit key of the last attempt's account.
+
+    Raises:
+        TrialItemBlocked: A brokered trial's report holds no attempt account.
     """
     if is_direct:
         return DIRECT_ACCOUNT_KEY
     account_name = _attempt_account(report_path)
     if account_name is None:
-        return None
+        raise TrialItemBlocked(FAILURE_BROKER_ACCOUNT, f"broker report {report_path.name} names no attempt account")
     return hashlib.sha256(account_name.encode(TEXT_ENCODING)).hexdigest()[:ACCOUNT_KEY_LENGTH]
 
 
@@ -113,6 +117,9 @@ def provenance_fields(
 
     Returns:
         The sanitized fields.
+
+    Raises:
+        TrialItemBlocked: A brokered trial's report holds no attempt account.
     """
     return {
         "task_id": stamp.task_id,
@@ -128,15 +135,3 @@ def provenance_fields(
         "account_digest": account_digest(report_path, context.is_direct),
     }
 
-
-def arm_provenance_path(eval_root: Path, arm: Arm) -> Path:
-    """Return the absolute provenance log path of one arm.
-
-    Args:
-        eval_root: The eval root.
-        arm: The arm.
-
-    Returns:
-        The path of ``run_logs/<harness>/<arm>.jsonl`` under ``eval_root``.
-    """
-    return eval_root / provenance_relative_path(arm.harness, arm.arm)

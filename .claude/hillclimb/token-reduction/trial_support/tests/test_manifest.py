@@ -125,10 +125,10 @@ def test_windows_commit_locks_with_msvcrt_and_opens_the_manifest_in_binary_mode(
     original_open = os.open
     all_manifest_flags: list[int] = []
 
-    def recording_open(path: object, flags: int, mode: int = 0o777) -> int:
+    def recording_open(path: object, flags: int, mode: int = 0o777, **all_options: object) -> int:
         if Path(str(path)).name == "trials.jsonl":
             all_manifest_flags.append(flags)
-        return original_open(path, flags & ~0x40000000, mode)
+        return original_open(path, flags & ~0x40000000, mode, **all_options)
 
     monkeypatch.setattr("trial_support.manifest.os.open", recording_open)
     commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)

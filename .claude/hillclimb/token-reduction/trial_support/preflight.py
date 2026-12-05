@@ -4,6 +4,8 @@
 
     trials.jsonl     UTF-8, LF only, every line ends with "\n", each row passes the table builder
     run lock         <system temp>/token-reduction-<harness>-<arm>.lock, taken without waiting
+    orphan records   a file under usage_records/<harness>/<arm>/ that no manifest row names
+                     is removed under the lock, so a killed commit cannot block the table builder
 
 A second runner of the same arm on the same machine finds the lock held and
 stops before its first launch.
@@ -21,10 +23,12 @@ from token_table_support.config.constants import (
     LINE_TERMINATOR,
     MANIFEST_FILE_NAME,
     NEW_FILE_MODE_BEFORE_UMASK,
+    RECORDS_DIRECTORY_NAME,
     TEXT_ENCODING,
 )
 from trial_support.config.constants import RUN_LOCK_TEMPLATE
 from trial_support.definitions import Arm, TrialRunFatal
+from trial_support.manifest import TrialKey, records_relative_path
 from trial_support.platform_seam import binary_open_flag, try_lock_exclusive, unlock
 
 
@@ -91,3 +95,41 @@ def held_run_lock(lock_directory: Path, arm: Arm) -> Iterator[Path]:
             unlock(descriptor)
     finally:
         os.close(descriptor)
+
+
+def remove_orphan_records(eval_root: Path, arm: Arm, all_keys: set[TrialKey]) -> list[str]:
+    """Remove every file under the arm's records folder that no manifest row names.
+
+    Call it only while holding the arm's run lock. Symbolic links stay for the
+    table builder to refuse.
+
+    Args:
+        eval_root: The eval root.
+        arm: The arm being run.
+        all_keys: Keys from ``manifest.manifest_keys``.
+
+    Returns:
+        The removed paths relative to the eval root, sorted.
+
+    Raises:
+        TrialRunFatal: An orphan file cannot be removed.
+    """
+    arm_directory = eval_root / RECORDS_DIRECTORY_NAME / arm.harness / arm.arm
+    if arm_directory.is_symlink() or not arm_directory.is_dir():
+        return []
+    all_referenced = {
+        records_relative_path(arm, each_task_id, each_trial_id)
+        for each_harness, each_arm_name, each_task_id, each_trial_id in all_keys
+        if (each_harness, each_arm_name) == (arm.harness, arm.arm)
+    }
+    all_removed: list[str] = []
+    for each_path in sorted(arm_directory.rglob("*")):
+        relative_name = each_path.relative_to(eval_root).as_posix()
+        if each_path.is_symlink() or not each_path.is_file() or relative_name in all_referenced:
+            continue
+        try:
+            each_path.unlink()
+        except OSError as error:
+            raise TrialRunFatal(f"{relative_name}: cannot remove orphan records file ({error})") from error
+        all_removed.append(relative_name)
+    return all_removed

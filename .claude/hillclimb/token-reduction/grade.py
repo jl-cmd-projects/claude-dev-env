@@ -22,7 +22,9 @@ shell, an environment of ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only, and
 a timeout. A session's edits to ``tests/`` or files it adds at the workspace
 root never reach the check. A leading ``python`` runs as
 the grader's own interpreter. Exit 0 passes; a non-zero exit, a timeout or a
-command that cannot start fails. The command runs in its own process group.
+command that cannot start fails. A command whose argv holds ``-m unittest``
+also needs the unittest success summary on stderr, a ``Ran N tests in`` line
+and a last line ``OK``, so production code that exits 0 at import fails. The command runs in its own process group.
 ``grade_support.check_process`` stops what it leaves on each platform.
 
 Limitation: production code still runs inside the check process, and the
