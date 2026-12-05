@@ -39,8 +39,8 @@ Each mutating call writes one JSON line to DECISION_LOG_RELATIVE_PATH under
 the home directory: blocked, advised, allowed_clean, or reasoning_unseen when the
 transcript record is missing or its thinking text is empty. A blocked or advised
 line names the matched hedge phrase from ALL_HEDGE_PHRASES and nothing else
-from the thinking. A missing or
-unreadable input always allows, so the hook never fails closed.
+from the thinking. A missing or unreadable input always allows, so the hook
+never fails closed.
 """
 
 from __future__ import annotations
@@ -386,10 +386,10 @@ def main() -> int:
         return ALLOW_EXIT_CODE
     tool_use_id = hook_input.get(TOOL_USE_ID_KEY)
     reasoning = _call_reasoning(hook_input)
-    if reasoning is not None and not claim_call(tool_use_id):
-        return ALLOW_EXIT_CODE
     if reasoning is None or not reasoning.strip():
         _log_decision(tool_name, tool_use_id, OUTCOME_REASONING_UNSEEN, None)
+        return ALLOW_EXIT_CODE
+    if isinstance(tool_use_id, str) and not claim_call(tool_use_id):
         return ALLOW_EXIT_CODE
     hedge_phrase = first_hedge_phrase(reasoning)
     if hedge_phrase is None:

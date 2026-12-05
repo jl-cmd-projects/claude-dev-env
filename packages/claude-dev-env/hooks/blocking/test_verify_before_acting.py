@@ -241,7 +241,7 @@ def test_should_send_one_message_when_the_hook_runs_twice_for_one_call(
     assert logged_outcomes(tmp_path) == ["blocked"]
 
 
-def test_should_claim_a_call_once_across_concurrent_hook_processes() -> None:
+def test_should_claim_a_call_once_across_concurrent_threads() -> None:
     all_results: list[bool] = []
     all_threads = [
         threading.Thread(target=lambda: all_results.append(verify_before_acting.claim_call("toolu_race")))

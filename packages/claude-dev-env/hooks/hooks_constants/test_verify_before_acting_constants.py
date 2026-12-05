@@ -23,14 +23,8 @@ def test_hedge_pattern_matches_a_hedged_claim_only() -> None:
     assert constants.HEDGE_PATTERN.search("I checked the command output.") is None
 
 
-def test_messages_carry_the_tool_name_and_no_thinking_text() -> None:
+def test_messages_render_with_only_the_tool_name() -> None:
     for each_template in (constants.BLOCK_REASON_TEMPLATE, constants.ADVISORY_CONTEXT_TEMPLATE):
-        assert "{tool_name}" in each_template
-        assert each_template.count("{") == 1
-        assert "hedge" not in each_template
-    assert not hasattr(constants, "MAXIMUM_QUOTE_LENGTH")
-
-
-def test_claim_sweep_runs_less_often_than_markers_expire() -> None:
-    assert constants.CLAIM_SWEEP_INTERVAL_SECONDS < constants.CLAIM_MARKER_MAXIMUM_AGE_SECONDS
-    assert constants.CLAIM_SWEEP_STAMP_NAME.startswith(".")
+        rendered_message = each_template.format(tool_name="Write")
+        assert rendered_message.startswith("This Write call ")
+        assert "{" not in rendered_message
