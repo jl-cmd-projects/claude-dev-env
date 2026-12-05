@@ -11,11 +11,11 @@ Then write one handoff, in the first person, as if I wrote it. It must be comple
 
 ## Structure
 
-1. **The goal.** The one bar the work must reach, and the constraints that hold whatever route is taken.
-2. **Open route.** The next session may reach the goal any way that works. Use the world as your oyster. It is free to rebuild, replace or question anything I built. What I built is a starting point.
-3. **Where it stands.** Current measured results, with links to the runs.
-4. **What I built and tried.** Every pull request and branch, with links, bases, heads and status, and the specific steps tried and what each measured.
-5. **Done when.** Concrete, checkable finish lines.
+Read [the handoff structure](reference/structure.md) and [the sample](reference/sample.md) before you write. The handoff has a short top for me, which is What this does and a flowchart, and one `Full detail` fold for the next session.
+
+## Language
+
+Read [the language rules](reference/language.md) before you write. The top is in plain words for me. The fold names the exact discipline of the work and is written in that discipline's expert terms.
 
 ## Rules
 
@@ -23,4 +23,4 @@ Then write one handoff, in the first person, as if I wrote it. It must be comple
 - State only work that was done.
 - Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment.
 - Leave out every out: no optional steps, "if possible", "or report why", fallbacks, or any wording that lets an agent stop short of the goal.
-- Be concise. A 12 year old should be able to read the handoff and understand it. Use no jargon.
+- Be concise. Every sentence states a fact the next session needs.
