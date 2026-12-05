@@ -139,6 +139,8 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
     on spent usage, ``no_room``, or on a spent mark for an account outside the
     roster, ``outside_roster_spent``, without parsing the reason text. It is
     None for a run. ``meter_unread`` names the accounts whose meter went unread.
+    For a wait it leaves out an account a spent mark holds, since reading that
+    meter would not end the wait, so a ``no_room`` wait lists none.
 
     Args:
         decision: Account choice.
@@ -157,8 +159,14 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
         "tier": decision.tier,
         "resets_at": _time_text(decision.resets_at),
         "wait_cause": decision.wait_cause,
-        "meter_unread": [each_reading.account.name for each_reading in all_readings if each_reading.meters is None],
+        "meter_unread": _meter_unread_names(decision, all_readings),
     }
+
+
+def _meter_unread_names(decision: Decision, all_readings: Sequence[Reading]) -> list[str]:
+    if decision.all_unread_names is not None:
+        return list(decision.all_unread_names)
+    return [each_reading.account.name for each_reading in all_readings if each_reading.meters is None]
 
 
 def readings_payload(all_readings: Sequence[Reading]) -> list[dict[str, object]]:
@@ -257,7 +265,12 @@ def _with_outside_spent_marks(decision: Decision, all_outside_resets_by_name: Ma
         return Decision("wait", None, outside_reset, f"account {outside_name} outside the roster is spent; next reset at {_time_text(outside_reset)}", "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT)
     if decision.resets_at is not None and decision.resets_at <= outside_reset:
         return decision
-    return Decision("wait", None, outside_reset, f"no account has room; next reset at {_time_text(outside_reset)}", "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT)
+    return replace(
+        decision,
+        resets_at=outside_reset,
+        reason=f"no account has room; next reset at {_time_text(outside_reset)}",
+        wait_cause=WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
+    )
 
 
 def _write_report(path: Path, report: Report) -> None:

@@ -349,6 +349,7 @@ class Decision:
     reason: str
     tier: str | None
     wait_cause: str | None = None
+    all_unread_names: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -659,4 +660,9 @@ def _wait_decision(
     is_every_account_unreadable = len(all_unreadable_names) == len(all_readings)
     reason = _wait_reason(all_room_texts, all_unreadable_names, is_every_account_unreadable, soonest)
     wait_cause = WAIT_CAUSE_METER_UNREAD if all_unreadable_names else WAIT_CAUSE_NO_ROOM
-    return Decision("wait", None, soonest.at, reason, "wait", wait_cause)
+    all_unread_names = tuple(
+        each_reading.account.name
+        for each_reading in all_readings
+        if each_reading.meters is None and each_reading.account not in all_spent_accounts
+    )
+    return Decision("wait", None, soonest.at, reason, "wait", wait_cause, all_unread_names)
