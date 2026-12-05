@@ -18,6 +18,7 @@ from handoff_checks.config.constants import (
     SAMPLE_SIZE_PATTERN_TEMPLATE,
     SUITE_ROOT,
     TERM_PATTERN_TEMPLATE,
+    VALUE_MARK_PATTERN,
 )
 from handoff_checks.short_top import sections, short_top_findings, unwrapped
 
@@ -42,8 +43,8 @@ def digest(payload_bytes: bytes) -> str:
     return hashlib.sha256(payload_bytes).hexdigest()
 
 
-def _without_digit_commas(text: str) -> str:
-    return re.sub(DIGIT_GROUP_COMMA_PATTERN, "", text)
+def _plain_number_text(text: str) -> str:
+    return re.sub(DIGIT_GROUP_COMMA_PATTERN, "", re.sub(VALUE_MARK_PATTERN, "", text))
 
 
 def _alternation(all_forms: list[str]) -> str:
@@ -57,9 +58,12 @@ def states_measured_number(each_measurement: dict, text: str) -> bool:
 
     ::
 
-        value "2281", unit "ms": "CPU 2,281 ms" -> True
-                                 "CPU 12,281 ms" -> False
-                                 "CPU 2,281"     -> False
+        value "2281", unit "ms": "CPU 2,281 ms"     -> True
+                                 "CPU **2,281** ms" -> True
+                                 "CPU 12,281 ms"    -> False
+                                 "CPU 2,281"        -> False
+
+    Asterisks and backticks around a value are left out before the match.
 
     Args:
         each_measurement: Labeled value forms and unit forms.
@@ -72,7 +76,7 @@ def states_measured_number(each_measurement: dict, text: str) -> bool:
         numbers=_alternation(each_measurement["value_forms"]),
         units=_alternation(each_measurement["unit_forms"]),
     )
-    return bool(re.search(measurement_pattern, _without_digit_commas(text)))
+    return bool(re.search(measurement_pattern, _plain_number_text(text)))
 
 
 def _is_measurement_in_block(each_measurement: dict, block_text: str) -> bool:
@@ -92,7 +96,7 @@ def _is_measurement_in_block(each_measurement: dict, block_text: str) -> bool:
 
 def _is_measurement_complete(each_measurement: dict, all_blocks: list[str]) -> bool:
     return any(
-        _is_measurement_in_block(each_measurement, _without_digit_commas(each_block))
+        _is_measurement_in_block(each_measurement, _plain_number_text(each_block))
         for each_block in all_blocks
     )
 
@@ -198,7 +202,7 @@ def grade(each_case: dict, handoff_text: object) -> dict:
         opens "## What this does", 1 to 3 plain sentences -> what_this_does True
         a mermaid fence above the fold, "flowchart TD"     -> flowchart True
         one "Full detail" fold, five sections in order     -> full_detail_fold True
-        80 words or fewer above the fold, flowchart aside  -> top_word_count True
+        80 words or fewer outside the fold, chart aside    -> top_word_count True
         the fold quotes every labeled identifier           -> identifiers True
         "412 ms over 200 runs" for each measurement        -> numbers True
         no "if possible" or "fallback" as whole words      -> no_fallback True

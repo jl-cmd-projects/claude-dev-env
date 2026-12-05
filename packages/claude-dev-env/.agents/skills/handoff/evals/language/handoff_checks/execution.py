@@ -202,6 +202,9 @@ def execute(
 
     Returns:
         Captured attempt with status, cost and scoring evidence.
+
+    Raises:
+        EvaluationRunFatal: The account broker script is not installed.
     """
     each_attempt = _attempt_header(each_case, repeat, settings, skill_text)
     started = time.monotonic()
@@ -209,6 +212,8 @@ def execute(
         each_attempt.update(
             _capture(each_case, repeat, settings, record_root, skill_text)
         )
+    except EvaluationRunFatal:
+        raise
     except subprocess.TimeoutExpired:
         each_attempt.update(status="infra_error", failure="timeout")
     except (ValueError, OSError) as error:

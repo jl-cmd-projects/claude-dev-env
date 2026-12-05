@@ -106,9 +106,12 @@ ALL_IDENTIFIER_SHAPE_PATTERNS = (
     r"\b[\w./-]+\.(?:py|ts|tsx|js|mjs|sql|json|go|md|yaml|yml)\b",
     r"(?<![\w-])--[A-Za-z]",
     r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b",
+    r"(?<![\w/])(?=[\w./-]*[A-Za-z])[\w.-]+(?:/[\w.-]+){2,}",
 )
 TERM_PATTERN_TEMPLATE = r"(?<![A-Za-z0-9_]){term}(?![A-Za-z0-9_])"
 DIGIT_GROUP_COMMA_PATTERN = r"(?<=\d),(?=\d{3})"
+VALUE_MARK_PATTERN = r"[*`]"
+SUMMARY_MARKUP_PATTERN = r"<[^>]+>|[*_`]"
 MEASUREMENT_PATTERN_TEMPLATE = (
     r"(?<![\d.])(?:{numbers})\s*(?:{units})(?![A-Za-z\d])"
 )

@@ -7,6 +7,8 @@ Two texts of the `handoff` skill wrote handoffs for the same three session recor
 | Baseline | `SKILL.md` at commit `4107597ee`, five sections, no linked file | `4dfa2b54ef9650a55ab579c275db69f357a0134208f4989b2a1e1b3b392268dc` |
 | Candidate | `SKILL.md` with `reference/structure.md` and `reference/sample.md` | `b52ed5cd7f38873311a639bb40d79670cb71aa05a0fd8d1937ff02e66e14bd52` |
 
+Each hash covers the skill text the prompt carried: `SKILL.md`, followed by one `<skill_file>` block per linked file. The baseline text links no file, so its hash is the hash of `SKILL.md` at that commit.
+
 Each arm ran `run.py live` with `--model opus --effort medium`, three cases, three repeats, no tools, one fresh call per handoff. Every call reported `claude-opus-5-5`. The session records are the same in both arms. All 18 calls were scored, with no infrastructure error and no output error.
 
 ## Passes per check

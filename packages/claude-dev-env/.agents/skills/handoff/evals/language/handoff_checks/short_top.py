@@ -26,6 +26,7 @@ from handoff_checks.config.constants import (
     PREAMBLE_TITLE_PATTERN,
     SECTION_LINE_PATTERN,
     SENTENCE_BREAK_PATTERN,
+    SUMMARY_MARKUP_PATTERN,
     TERM_PATTERN_TEMPLATE,
     WINDOWS_LINE_END,
     WORD_PATTERN,
@@ -55,9 +56,10 @@ def sections(handoff_text: str) -> tuple[str, list[tuple[str, str]]]:
         -> ("## What this does\\n\\nIt is slow.", [("goal", "p95 < 50 ms.")])
 
     A section starts at a line that carries one of the five fold titles as
-    a heading, a numbered point, or a bold lead. Text may follow the title
-    on that line after a heading mark, a bold close, a full stop or a colon,
-    so "1. Goal reached on the first try." starts no section. Title text is
+    a heading, a numbered point, a bold lead, or the title alone on its
+    line. Text may follow the title of a heading, or a numbered or bold
+    title that ends in a bold close, a full stop or a colon, so
+    "1. Goal reached on the first try." starts no section. Title text is
     lowercased.
 
     Args:
@@ -220,6 +222,10 @@ def _section_titles(text: str) -> list[str]:
     return [each_title for each_title, _ in sections(text)[1]]
 
 
+def _summary_title(summary_markup: str) -> str:
+    return re.sub(SUMMARY_MARKUP_PATTERN, "", summary_markup).strip().lower()
+
+
 def _fold_findings(
     handoff_body: str, maybe_fold: re.Match[str] | None
 ) -> tuple[bool, dict]:
@@ -238,7 +244,7 @@ def _fold_findings(
     )
     is_met = (
         fold_count == 1
-        and maybe_fold.group("summary").strip().lower() == FOLD_SUMMARY
+        and _summary_title(maybe_fold.group("summary")) == FOLD_SUMMARY
         and not re.search(
             FOLD_OPEN_ATTRIBUTE_PATTERN, maybe_fold.group("attributes"), re.IGNORECASE
         )
@@ -264,6 +270,9 @@ def short_top_findings(
         one "Full detail" fold, five sections   -> full_detail_fold True
         29 words above the fold, flowchart aside -> top_word_count True
 
+    Words after the fold count toward the same 80-word limit. A summary
+    wrapped in bold marks or tags reads as its plain text.
+
     Args:
         each_case: Controller labels for this session record.
         handoff_body: The handoff with any wrapping fence removed.
@@ -277,6 +286,9 @@ def short_top_findings(
     all_mermaid_first_lines = _mermaid_first_lines(top_text)
     is_fold_met, fold_by_key = _fold_findings(handoff_body, maybe_fold)
     top_words = _top_word_count(top_text)
+    words_after_fold = (
+        _top_word_count(handoff_body[maybe_fold.end() :]) if maybe_fold else 0
+    )
     verdict_by_check = {
         "what_this_does": is_opening_met,
         "flowchart": any(
@@ -284,11 +296,12 @@ def short_top_findings(
             for each_first_line in all_mermaid_first_lines
         ),
         "full_detail_fold": is_fold_met,
-        "top_word_count": top_words <= MAX_TOP_WORDS,
+        "top_word_count": top_words + words_after_fold <= MAX_TOP_WORDS,
     }
     return verdict_by_check, {
         **opening_by_key,
         "mermaid_first_lines": all_mermaid_first_lines,
         **fold_by_key,
         "top_words": top_words,
+        "words_after_fold": words_after_fold,
     }

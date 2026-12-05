@@ -675,3 +675,103 @@ def test_live_report_records_the_skill_hash(tmp_path: Path) -> None:
     RUN._write_report([], run_settings(tmp_path), "skill")
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
     assert summary["skill_sha256"] == hashlib.sha256(b"skill").hexdigest()
+
+
+def test_a_missing_account_broker_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_broker() -> Path:
+        raise GRADING.EvaluationRunFatal("account broker script is not installed")
+
+    monkeypatch.setattr(EXECUTION, "account_broker_path", no_broker)
+    with pytest.raises(GRADING.EvaluationRunFatal):
+        EXECUTION.execute(hook_case(), 1, run_settings(tmp_path), tmp_path, "skill")
+
+
+def test_a_call_with_no_reported_cost_counts_at_the_call_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_executed_ids: list[str] = []
+
+    def unpriced_attempt(each_case: dict, repeat: int, *all_arguments: object) -> dict:
+        all_executed_ids.append(EXECUTION.attempt_id(each_case, repeat))
+        return {
+            "id": all_executed_ids[-1],
+            "case": each_case["id"],
+            "status": "output_error",
+            "failure": "capture",
+        }
+
+    monkeypatch.setattr(RUN, "execute", unpriced_attempt)
+    all_attempts = RUN._run_attempts(RUN.cases(), run_settings(tmp_path), "skill")
+    assert all_executed_ids == ["hook-dispatcher-cpu#1", "hook-dispatcher-cpu#2"]
+    assert all_attempts[-1]["failure"] == "batch_cost_cap"
+    assert RUN._spent_usd(all_attempts) == 0
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["CPU **2,281** ms", "CPU `2281` ms", "CPU **2,281 ms**"],
+)
+def test_marks_around_a_value_do_not_hide_its_unit(line: str) -> None:
+    first_measurement = hook_case()["measurements"][0]
+    assert GRADING.states_measured_number(first_measurement, line)
+
+
+@pytest.mark.parametrize(
+    ("summary_markup", "expected_verdict"),
+    [
+        ("<b>Full detail</b>", True),
+        ("**Full detail**", True),
+        ("<b>More detail</b>", False),
+    ],
+)
+def test_summary_markup_reads_as_its_plain_text(
+    summary_markup: str, expected_verdict: bool
+) -> None:
+    handoff_text = RUN.good_control(hook_case()).replace(
+        "<summary>Full detail</summary>", f"<summary>{summary_markup}</summary>", 1
+    )
+    grade_record = RUN.grade(hook_case(), handoff_text)
+    assert grade_record["full_detail_fold"] is expected_verdict
+
+
+@pytest.mark.parametrize(
+    ("opening_text", "expected_verdict"),
+    [
+        ("I sped up src/hooks/dispatcher today.", False),
+        ("My commands start faster and/or cheaper.", True),
+        ("It is done by 12/05/2026 for sure.", True),
+    ],
+)
+def test_a_path_of_three_parts_is_a_code_term_in_the_opening(
+    opening_text: str, expected_verdict: bool
+) -> None:
+    grade_record = RUN.grade(hook_case(), handoff_with_opening(opening_text))
+    assert grade_record["what_this_does"] is expected_verdict
+
+
+def test_words_after_the_fold_count_toward_the_limit() -> None:
+    trailing_text = RUN.good_control(hook_case()) + "\n\n" + "word " * 52
+    grade_record = RUN.grade(hook_case(), trailing_text)
+    assert (grade_record["top_words"], grade_record["words_after_fold"]) == (29, 52)
+    assert grade_record["top_word_count"] is False
+    at_the_limit = RUN.grade(
+        hook_case(), RUN.good_control(hook_case()) + "\n\n" + "word " * 51
+    )
+    assert at_the_limit["top_word_count"] is True
+
+
+def test_a_missing_git_leaves_the_revision_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_git(*all_arguments: object, **all_options: object) -> None:
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(RUN.subprocess, "run", no_git)
+    assert RUN._source_revision() == ""
+
+
+def test_a_title_alone_on_its_line_starts_a_section() -> None:
+    _, all_sections = SHORT_TOP.sections("Goal\n\np95 under 50 ms.\n\nGoal: none.\n")
+    assert all_sections == [("goal", "p95 under 50 ms.\n\nGoal: none.")]

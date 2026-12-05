@@ -170,14 +170,23 @@ def _spent_usd(all_attempts: list[dict]) -> float:
     return sum(each_attempt.get("cost_usd") or 0 for each_attempt in all_attempts)
 
 
+def _committed_usd(all_attempts: list[dict], call_cost_usd: float) -> float:
+    return sum(
+        call_cost_usd
+        if each_attempt.get("cost_usd") is None
+        else each_attempt["cost_usd"]
+        for each_attempt in all_attempts
+    )
+
+
 def _fresh_attempt(
     each_case: dict,
     repeat: int,
     settings: argparse.Namespace,
     skill_text: str,
-    spent_usd: float,
+    committed_usd: float,
 ) -> dict:
-    if spent_usd + settings.call_cost_usd > settings.max_cost_usd:
+    if committed_usd + settings.call_cost_usd > settings.max_cost_usd:
         return {
             "id": attempt_id(each_case, repeat),
             "case": each_case["id"],
@@ -203,7 +212,11 @@ def _run_attempts(
     ):
         each_attempt = (
             _fresh_attempt(
-                each_case, each_repeat, settings, skill_text, _spent_usd(all_attempts)
+                each_case,
+                each_repeat,
+                settings,
+                skill_text,
+                _committed_usd(all_attempts, settings.call_cost_usd),
             )
             if settings.mode == "live"
             else replay(each_case, each_repeat, handoff_by_attempt_id)
@@ -217,14 +230,17 @@ def _run_attempts(
 
 
 def _source_revision() -> str:
-    revision_call = subprocess.run(
-        ALL_REVISION_COMMAND,
-        cwd=SUITE_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=METADATA_SECONDS,
-    )
+    try:
+        revision_call = subprocess.run(
+            ALL_REVISION_COMMAND,
+            cwd=SUITE_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=METADATA_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
     return revision_call.stdout.strip()
 
 
