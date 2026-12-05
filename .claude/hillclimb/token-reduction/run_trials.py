@@ -3,10 +3,15 @@
 ::
 
     python run_trials.py --arm baseline --trials 5 [--task-id <id>] [--direct] [--seed N] [--dry-run]
+    python run_trials.py --arm baseline --arm no-mcp-servers --trials 5 --interleave [...]
 
 Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
-defaults to 20261205 and is logged.
+defaults to 20261205 and is logged. ``--interleave`` runs two or more arms in
+one pass: inside each trial index every task runs once per arm, back to back,
+in an arm order drawn from the same seeded generator (``order.interleaved_order``),
+so the arms share time of day and service conditions. Every named arm's lock
+is taken before the first launch.
 
 Before the first launch the runner checks the manifest's framing and rows,
 takes the arm's advisory lock under the system temporary directory, and
@@ -31,8 +36,8 @@ the argv each trial starts, then exits. It launches nothing and writes
 nothing, not even the run directory.
 
 Exit codes: 0 when every requested trial is present, 1 when any is missing,
-2 when an input file, the manifest, the arm, the task id or the fixture hash
-is refused, or another runner holds the arm's lock.
+2 when an input file, the manifest, an arm, the task id or the fixture hash
+is refused, or another runner holds a named arm's lock.
 """
 
 from __future__ import annotations
@@ -57,6 +62,7 @@ from trial_support.config.constants import (
     FAILED_STATUS,
     GRADER_MODULE_NAME,
     INVALID_INPUT_EXIT_CODE,
+    MINIMUM_INTERLEAVED_ARMS,
     MISSING_TRIALS_EXIT_CODE,
     REBUILD_REMINDER,
     RUN_DIRECTORY_PREFIX,
@@ -69,19 +75,20 @@ from trial_support.config.constants import (
     WRITTEN_STATUS,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
-from trial_support.dry_run import dry_run_arm
+from trial_support.dry_run import dry_run_arm, dry_run_arms
 from trial_support.launcher import Launcher, probe_claude_version, session_launcher
 from trial_support.manifest import TrialKey, is_trial_done
-from trial_support.order import trial_order
+from trial_support.order import interleaved_order, trial_order
 from trial_support.platform_seam import resolve_claude
-from trial_support.preflight import held_run_lock, remove_orphan_records
+from trial_support.preflight import held_run_locks, remove_orphan_records
 from trial_support.provenance import RunContext
-from trial_support.run_inputs import RunInputs, RunSettings, read_arm, read_inputs
+from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
+from trial_support.treatments import arm_digest
 from trial_support.trial import Grader, RunPlan, TrialReport, execute_trial
 
 summary_logger = logging.getLogger(SUMMARY_LOGGER_NAME)
 
-__all__ = ["default_grader", "dry_run_arm", "main", "run_arm"]
+__all__ = ["default_grader", "dry_run_arm", "dry_run_arms", "main", "run_arm", "run_arms"]
 
 
 def default_grader(
@@ -122,9 +129,10 @@ def _finished_or_blocked(plan: RunPlan, all_keys: set[TrialKey], task: Task, tri
     return None
 
 
-def _trial_log_fields(report: TrialReport) -> dict[str, object]:
+def _trial_log_fields(report: TrialReport, all_arm_label_fields: dict[str, str]) -> dict[str, object]:
     return {
         "kind": "trial",
+        **all_arm_label_fields,
         "task_id": report.task_id,
         "trial_id": report.trial_id,
         "status": report.status,
@@ -134,22 +142,46 @@ def _trial_log_fields(report: TrialReport) -> dict[str, object]:
     }
 
 
-def _run_every_trial(plan: RunPlan, inputs: RunInputs, trial_count: int, log_path: Path) -> list[TrialReport]:
-    all_reports: list[TrialReport] = []
-    for each_task, each_trial_id in trial_order(inputs.all_tasks, trial_count, plan.context.order_seed):
-        each_report = _finished_or_blocked(plan, inputs.all_keys, each_task, each_trial_id)
-        each_report = each_report or execute_trial(plan, each_task, each_trial_id)
-        all_reports.append(each_report)
-        _append_log(log_path, _trial_log_fields(each_report))
+def _scheduled_trials(
+    all_prepared: list[tuple[RunPlan, RunInputs]], trial_count: int, order_seed: int, is_interleaved: bool
+) -> list[tuple[RunPlan, RunInputs, Task, str]]:
+    if not is_interleaved:
+        ((plan, inputs),) = all_prepared
+        return [
+            (plan, inputs, each_task, each_trial_id)
+            for each_task, each_trial_id in trial_order(inputs.all_tasks, trial_count, order_seed)
+        ]
+    prepared_by_name = {each_plan.arm.arm: (each_plan, each_inputs) for each_plan, each_inputs in all_prepared}
+    first_inputs = all_prepared[0][1]
+    return [
+        (*prepared_by_name[each_arm_name], each_task, each_trial_id)
+        for each_arm_name, each_task, each_trial_id in interleaved_order(
+            first_inputs.all_tasks, list(prepared_by_name), trial_count, order_seed
+        )
+    ]
+
+
+def _run_every_trial(
+    all_scheduled: list[tuple[RunPlan, RunInputs, Task, str]], log_path: Path, is_interleaved: bool
+) -> list[tuple[str, TrialReport]]:
+    all_reports: list[tuple[str, TrialReport]] = []
+    for each_plan, each_inputs, each_task, each_trial_id in all_scheduled:
+        each_report = _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id)
+        each_report = each_report or execute_trial(each_plan, each_task, each_trial_id)
+        all_reports.append((each_plan.arm.arm, each_report))
+        all_arm_label_fields = {"arm": each_plan.arm.arm} if is_interleaved else {}
+        _append_log(log_path, _trial_log_fields(each_report, all_arm_label_fields))
     return all_reports
 
 
-def _run_log_fields(inputs: RunInputs, context: RunContext) -> dict[str, object]:
+def _run_log_fields(inputs: RunInputs, context: RunContext, all_interleaved_arms: list[str]) -> dict[str, object]:
+    interleave_fields = {"interleaved_arms": sorted(all_interleaved_arms)} if all_interleaved_arms else {}
     return {
         "kind": "run",
         "started": datetime.now(timezone.utc).isoformat(),
         "harness": inputs.arm.harness,
         "arm": inputs.arm.arm,
+        "arm_digest": arm_digest(inputs.arm),
         "claude_version": context.claude_version,
         "platform_system": platform.system(),
         "platform_release": platform.release(),
@@ -158,21 +190,23 @@ def _run_log_fields(inputs: RunInputs, context: RunContext) -> dict[str, object]
         "production_paths": list(inputs.production_paths),
         "order_seed": context.order_seed,
         "is_direct": context.is_direct,
+        **interleave_fields,
     }
 
 
-def _log_summary(all_reports: list[TrialReport], log_path: Path) -> None:
-    count_by_status = Counter(each_report.status for each_report in all_reports)
+def _log_summary(all_reports: list[tuple[str, TrialReport]], log_path: Path, is_interleaved: bool) -> None:
+    count_by_status = Counter(each_report.status for _, each_report in all_reports)
     summary_logger.info(
         "trials: %d written, %d skipped, %d failed",
         count_by_status[WRITTEN_STATUS],
         count_by_status[SKIPPED_STATUS],
         count_by_status[FAILED_STATUS],
     )
-    for each_report in all_reports:
+    for each_arm_name, each_report in all_reports:
         if each_report.status == FAILED_STATUS:
             summary_logger.info(
-                "  missing %s %s: %s: %s",
+                "  missing %s%s %s: %s: %s",
+                f"{each_arm_name} " if is_interleaved else "",
                 each_report.task_id,
                 each_report.trial_id,
                 each_report.failure_label,
@@ -183,36 +217,94 @@ def _log_summary(all_reports: list[TrialReport], log_path: Path) -> None:
         summary_logger.info(REBUILD_REMINDER)
 
 
+def _prepared_plans(
+    settings: RunSettings, all_arms: list[Arm], all_inputs: list[RunInputs], all_plan_parts: tuple[RunContext, Launcher, Grader, Path]
+) -> list[tuple[RunPlan, RunInputs]]:
+    context, launcher, grader, run_directory = all_plan_parts
+    all_interleaved_arms = [each_arm.arm for each_arm in all_arms] if len(all_arms) > 1 else []
+    all_prepared: list[tuple[RunPlan, RunInputs]] = []
+    for each_arm, each_inputs in zip(all_arms, all_inputs):
+        _append_log(run_directory / RUN_LOG_FILE_NAME, _run_log_fields(each_inputs, context, all_interleaved_arms))
+        each_plan = RunPlan(
+            eval_root=settings.eval_root,
+            fixture_directory=each_inputs.fixture_directory,
+            fixture_hash=each_inputs.fixture_hash,
+            production_paths=each_inputs.production_paths,
+            run_directory=run_directory,
+            arm=each_arm,
+            context=context,
+            timeout_seconds=SESSION_TIMEOUT_SECONDS,
+            launcher=launcher,
+            grader=grader,
+        )
+        all_prepared.append((each_plan, each_inputs))
+    return all_prepared
+
+
 def _run_locked(
     settings: RunSettings,
-    arm: Arm,
+    all_arms: list[Arm],
     launcher_factory: Callable[[bool], Launcher],
     grader: Grader,
     version_probe: Callable[[], str | None],
     run_directory: Path,
 ) -> int:
-    log_path = run_directory / RUN_LOG_FILE_NAME
-    inputs = read_inputs(settings.eval_root, arm, settings.task_id)
-    for each_removed in remove_orphan_records(settings.eval_root, arm, inputs.all_keys):
-        summary_logger.info("removed orphan records file %s", each_removed)
+    is_interleaved = len(all_arms) > 1
+    all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
+    for each_arm, each_inputs in zip(all_arms, all_inputs):
+        for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
+            summary_logger.info("removed orphan records file %s", each_removed)
     context = RunContext(version_probe(), settings.order_seed, settings.is_direct)
-    _append_log(log_path, _run_log_fields(inputs, context))
-    plan = RunPlan(
-        eval_root=settings.eval_root,
-        fixture_directory=inputs.fixture_directory,
-        fixture_hash=inputs.fixture_hash,
-        production_paths=inputs.production_paths,
-        run_directory=run_directory,
-        arm=arm,
-        context=context,
-        timeout_seconds=SESSION_TIMEOUT_SECONDS,
-        launcher=launcher_factory(settings.is_direct),
-        grader=grader,
-    )
-    all_reports = _run_every_trial(plan, inputs, settings.trial_count, log_path)
-    _log_summary(all_reports, log_path)
-    is_complete = all(each_report.status != FAILED_STATUS for each_report in all_reports)
+    all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
+    all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
+    all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
+    all_reports = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
+    _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
+    is_complete = all(each_report.status != FAILED_STATUS for _, each_report in all_reports)
     return SUCCESS_EXIT_CODE if is_complete else MISSING_TRIALS_EXIT_CODE
+
+
+def run_arms(
+    eval_root: Path,
+    all_arm_names: list[str],
+    trial_count: int,
+    task_id: str | None,
+    is_direct: bool,
+    launcher_factory: Callable[[bool], Launcher],
+    grader: Grader,
+    version_probe: Callable[[], str | None],
+    run_directory: Path,
+    order_seed: int,
+    lock_directory: Path,
+) -> int:
+    """Run every missing trial of one arm, or of several arms interleaved, and report what is still missing.
+
+    Every named arm's lock is taken before any input is read past ``arms.json``.
+
+    Args:
+        eval_root: The eval root holding the arms, tasks, fixture and manifest.
+        all_arm_names: One arm, or two or more distinct arms to interleave.
+        trial_count: Trials ``t1`` to ``tN`` per task and arm.
+        task_id: One task to run, or None for every task.
+        is_direct: Whether sessions run on the caller's account.
+        launcher_factory: Builds the launcher from ``is_direct``.
+        grader: Grades one trial.
+        version_probe: Returns the ``claude --version`` text.
+        run_directory: Directory outside the repository for the log and streams.
+        order_seed: Seed of the per-trial task and arm shuffle.
+        lock_directory: Directory of the arms' advisory lock files.
+
+    Returns:
+        The exit code described in the module docstring.
+    """
+    settings = RunSettings(eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed)
+    try:
+        all_arms = read_arms(eval_root, all_arm_names)
+        with held_run_locks(lock_directory, all_arms):
+            return _run_locked(settings, all_arms, launcher_factory, grader, version_probe, run_directory)
+    except TrialRunFatal as error:
+        summary_logger.error("refused: %s", error)
+        return INVALID_INPUT_EXIT_CODE
 
 
 def run_arm(
@@ -228,7 +320,7 @@ def run_arm(
     order_seed: int,
     lock_directory: Path,
 ) -> int:
-    """Run every missing trial of one arm and report what is still missing.
+    """Run every missing trial of one arm: ``run_arms`` with one name.
 
     Args:
         eval_root: The eval root holding the arms, tasks, fixture and manifest.
@@ -246,27 +338,28 @@ def run_arm(
     Returns:
         The exit code described in the module docstring.
     """
-    settings = RunSettings(eval_root, arm_name, trial_count, task_id, is_direct, order_seed)
-    try:
-        arm = read_arm(eval_root, arm_name)
-        with held_run_lock(lock_directory, arm):
-            return _run_locked(settings, arm, launcher_factory, grader, version_probe, run_directory)
-    except TrialRunFatal as error:
-        summary_logger.error("refused: %s", error)
-        return INVALID_INPUT_EXIT_CODE
+    return run_arms(
+        eval_root, [arm_name], trial_count, task_id, is_direct, launcher_factory, grader, version_probe,
+        run_directory, order_seed, lock_directory,
+    )
 
 
 def _parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run headless trials of one arm and record their usage.")
-    parser.add_argument("--arm", required=True, help="Arm name from arms.json.")
+    parser.add_argument("--arm", action="append", required=True, help="Arm name from arms.json; repeat with --interleave.")
     parser.add_argument("--trials", type=int, required=True, help="Trials t1 to tN per task.")
     parser.add_argument("--task-id", default=None, help="Run only this task.")
     parser.add_argument("--direct", action="store_true", help="Run on the caller's account, skipping the broker.")
     parser.add_argument("--seed", type=int, default=DEFAULT_ORDER_SEED, help="Seed of the per-trial task shuffle.")
     parser.add_argument("--dry-run", action="store_true", help="Validate and print the plan; launch and write nothing.")
+    parser.add_argument("--interleave", action="store_true", help="Alternate two or more arms inside each trial index.")
     parsed = parser.parse_args()
     if parsed.trials < 1:
         parser.error("--trials must be at least 1")
+    if parsed.interleave and len(set(parsed.arm)) < MINIMUM_INTERLEAVED_ARMS:
+        parser.error("--interleave needs two or more distinct --arm names")
+    if not parsed.interleave and len(parsed.arm) > 1:
+        parser.error("several --arm names need --interleave")
     return parsed
 
 
@@ -284,10 +377,10 @@ def main() -> int:
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
     if parsed.dry_run:
-        return dry_run_arm(EVAL_ROOT, parsed.arm, parsed.trials, parsed.task_id, parsed.direct, resolve_claude, parsed.seed)
-    return run_arm(
+        return dry_run_arms(EVAL_ROOT, parsed.arm, parsed.trials, parsed.task_id, parsed.direct, resolve_claude, parsed.seed)
+    return run_arms(
         eval_root=EVAL_ROOT,
-        arm_name=parsed.arm,
+        all_arm_names=parsed.arm,
         trial_count=parsed.trials,
         task_id=parsed.task_id,
         is_direct=parsed.direct,

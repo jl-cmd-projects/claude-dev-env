@@ -19,6 +19,7 @@ from token_table_support.aggregate import build_rows
 from token_table_support.records import load_records, load_trials, require_records_tree
 from trial_support import platform_seam
 from trial_support import trial as trial_module
+from trial_support.definitions import load_arms, select_arm
 from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,
     SIDECHAIN_MODEL,
@@ -32,6 +33,7 @@ from trial_support.tests.scripted_streams import (
     terminal_event,
     two_request_events,
 )
+from trial_support.treatments import arm_digest
 
 SEED = 7
 PROVENANCE_PATH = "run_logs/claude-code/baseline.jsonl"
@@ -50,6 +52,7 @@ ALL_PROVENANCE_KEYS = {
     "python_version",
     "order_seed",
     "account_digest",
+    "arm_digest",
 }
 
 
@@ -190,6 +193,7 @@ def test_committed_trial_appends_one_sanitized_provenance_line(eval_root: Path) 
     assert line["claude_version"] == "2.5.0 (Claude Code)" and line["python_version"] == platform.python_version()
     assert (line["platform_system"], line["platform_release"]) == (platform.system(), platform.release())
     assert line["account_digest"] == account_digest_of(account_name)
+    assert line["arm_digest"] == arm_digest(select_arm(load_arms(eval_root / "arms.json"), "baseline"))
     assert account_name not in provenance_text and str(eval_root.parent) not in provenance_text
     all_trials = load_trials(eval_root)
     require_records_tree(eval_root, all_trials)

@@ -6,15 +6,18 @@ model and one reasoning effort (requirement R6)::
 
     {"arms": [{"harness": "claude-code", "arm": "baseline", "model": "m",
                "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "",
-               "setting_sources": null, "max_turns": 60}]}
+               "setting_sources": null, "max_turns": 60,
+               "built_in_tools": null, "mcp_servers": "default"}]}
 
 ::
 
     setting_sources: "project,local"   ->  --setting-sources project,local
     setting_sources: null              ->  no flag; the harness default applies
     max_turns: 60                      ->  --max-turns 60
+    built_in_tools, mcp_servers        ->  optional; see trial_support.treatments
 
-Arms of one harness may differ in ``setting_sources``. They share one model,
+Arms of one harness may differ in ``setting_sources``, ``built_in_tools`` and
+``mcp_servers``. They share one model,
 one reasoning effort (R6) and one ``max_turns``, so a turn-cap stop means the
 same thing in every arm. ``extra_cli_arguments`` may not hold a flag the runner
 sets itself, or one that changes tools, permissions, model, settings, system
@@ -24,6 +27,7 @@ prompt or session, alone or as ``--flag=value``::
     --permission-mode --dangerously-skip-permissions --tools --model
     --fallback-model --effort --max-turns --setting-sources --settings
     --output-format --system-prompt --append-system-prompt --resume --continue
+    --mcp-config --strict-mcp-config --bare --restricted --safe-mode
 
 ``tasks.json`` holds the task list and ``production_paths``, the workspace
 trees an edit task's clean-room check takes from the session.
@@ -40,13 +44,16 @@ from grade_support.input_errors import GradeInputRunFatal
 from token_table_support.strict_json import decode_strict_json
 from trial_support.config.constants import (
     ALL_ARM_KEYS,
+    ALL_OPTIONAL_ARM_KEYS,
     ALL_RESERVED_ARM_FLAGS,
     ALL_TASK_KINDS,
     ALL_TASKS_FILE_KEYS,
     FLAG_VALUE_SEPARATOR,
+    DEFAULT_MCP_SERVERS,
     PRODUCTION_PATHS_KEY,
     TASKS_LIST_KEY,
 )
+from trial_support.treatments import TreatmentRefused, parse_built_in_tools, parse_mcp_servers
 
 
 class TrialRunFatal(ValueError):
@@ -72,6 +79,8 @@ class Arm:
     prompt_prefix: str
     setting_sources: str | None
     max_turns: int
+    built_in_tools: tuple[str, ...] | None = None
+    mcp_servers: str = DEFAULT_MCP_SERVERS
 
 
 @dataclass(frozen=True)
@@ -148,8 +157,16 @@ def _extra_arguments(all_fields: dict[str, object], location: str) -> tuple[str,
 
 
 def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
-    if set(all_fields) != ALL_ARM_KEYS:
-        raise TrialRunFatal(f"{location}: keys must be {sorted(ALL_ARM_KEYS)}, got {sorted(all_fields)}")
+    if not ALL_ARM_KEYS <= set(all_fields) <= ALL_ARM_KEYS | ALL_OPTIONAL_ARM_KEYS:
+        raise TrialRunFatal(
+            f"{location}: keys must be {sorted(ALL_ARM_KEYS)} plus optional {sorted(ALL_OPTIONAL_ARM_KEYS)},"
+            f" got {sorted(all_fields)}"
+        )
+    try:
+        built_in_tools = parse_built_in_tools(all_fields)
+        mcp_servers = parse_mcp_servers(all_fields)
+    except TreatmentRefused as error:
+        raise TrialRunFatal(f"{location}: {error}") from error
     return Arm(
         harness=_identifier(all_fields, "harness", location),
         arm=_identifier(all_fields, "arm", location),
@@ -159,6 +176,8 @@ def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
         prompt_prefix=_text(all_fields, "prompt_prefix", location, is_empty_allowed=True),
         setting_sources=_setting_sources(all_fields, location),
         max_turns=_max_turns(all_fields, location),
+        built_in_tools=built_in_tools,
+        mcp_servers=mcp_servers,
     )
 
 
@@ -175,7 +194,8 @@ def load_arms(arms_path: Path) -> list[Arm]:
         TrialRunFatal: The file is malformed, an arm's extra arguments set a
             runner flag, an arm of a harness repeats, or two arms of one
             harness disagree on model, reasoning effort or ``max_turns``.
-            Setting sources may differ between arms.
+            Setting sources, built-in tools and MCP servers may differ
+            between arms.
     """
     all_arms: list[Arm] = []
     arms_document = _read_document(arms_path)

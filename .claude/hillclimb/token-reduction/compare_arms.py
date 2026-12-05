@@ -1,0 +1,140 @@
+"""Compare a baseline arm with a treatment arm of one harness under the pre-registered rule.
+
+::
+
+    python compare_arms.py --harness H --baseline B --treatment T            -> report on stdout, exit 0
+    python compare_arms.py --harness H --baseline B --treatment T --write    -> section written to comparisons.md
+    python compare_arms.py --check     -> exit 0 when every section regenerates byte for byte, exit 1 with a diff
+    any invalid input                  -> exit 2, stderr names the offending path or manifest row
+
+The rule lives in ``comparison_support.decision``. A ``comparisons.md`` that is
+a symbolic link or not a regular file is invalid input under ``--write`` and
+``--check``. Writes are UTF-8 bytes with LF line endings.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from comparison_support.arm_samples import load_arm_pair
+from comparison_support.config.constants import COMPARISONS_FILE_NAME
+from comparison_support.decision import compare
+from comparison_support.report import render_comparison
+from comparison_support.sections import SectionKey, compose_sections, drift_diff, parse_sections
+from token_table_support.config.constants import DRIFT_EXIT_CODE, INVALID_INPUT_EXIT_CODE, TEXT_ENCODING
+from token_table_support.console import escape_unencodable_stdout
+from token_table_support.records import TableBuildRunFatal, read_utf8_text
+
+report_logger = logging.getLogger("compare_arms.report")
+error_logger = logging.getLogger("compare_arms")
+
+
+def _parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Compare two arms of one harness.")
+    parser.add_argument("--harness")
+    parser.add_argument("--baseline")
+    parser.add_argument("--treatment")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--write", action="store_true", help="write this comparison's section")
+    mode_group.add_argument("--check", action="store_true", help="exit 1 with a diff on drift")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parsed = parser.parse_args()
+    all_triple = (parsed.harness, parsed.baseline, parsed.treatment)
+    if parsed.check and any(each is not None for each in all_triple):
+        parser.error("--check regenerates every section and takes no --harness, --baseline or --treatment")
+    if not parsed.check and any(each is None for each in all_triple):
+        parser.error("--harness, --baseline and --treatment are required without --check")
+    return parsed
+
+
+def _configure_logging() -> None:
+    escape_unencodable_stdout()
+    report_handler = logging.StreamHandler(sys.stdout)
+    report_handler.terminator = ""
+    report_logger.addHandler(report_handler)
+    report_logger.setLevel(logging.INFO)
+    report_logger.propagate = False
+    logging.basicConfig(format="%(name)s: %(message)s", stream=sys.stderr)
+
+
+def _regenerated_section(root: Path, key: SectionKey) -> str:
+    return render_comparison(compare(load_arm_pair(root, key.harness, key.baseline, key.treatment)))
+
+
+def _require_plain_file(comparisons_path: Path) -> None:
+    if comparisons_path.is_symlink():
+        raise TableBuildRunFatal(f"{COMPARISONS_FILE_NAME}: is a symbolic link")
+    if comparisons_path.exists() and not comparisons_path.is_file():
+        raise TableBuildRunFatal(f"{COMPARISONS_FILE_NAME}: is not a regular file")
+
+
+def _committed_text(comparisons_path: Path) -> str:
+    if not comparisons_path.is_file():
+        return ""
+    return read_utf8_text(comparisons_path, COMPARISONS_FILE_NAME)
+
+
+def _write(root: Path, comparisons_path: Path, key: SectionKey) -> int:
+    section_text = _regenerated_section(root, key)
+    text_by_key = parse_sections(_committed_text(comparisons_path))
+    text_by_key[key] = section_text
+    try:
+        comparisons_path.write_bytes(compose_sections(text_by_key).encode(TEXT_ENCODING))
+    except OSError as error:
+        raise TableBuildRunFatal(f"{COMPARISONS_FILE_NAME}: cannot be written ({error.strerror})") from error
+    return 0
+
+
+def _check(root: Path, comparisons_path: Path) -> int:
+    if not comparisons_path.is_file():
+        error_logger.error("%s: committed comparisons file is missing", COMPARISONS_FILE_NAME)
+        return DRIFT_EXIT_CODE
+    committed_text = _committed_text(comparisons_path)
+    all_keys = parse_sections(committed_text)
+    regenerated_text = compose_sections({each_key: _regenerated_section(root, each_key) for each_key in all_keys})
+    if committed_text == regenerated_text:
+        return 0
+    report_logger.info("%s", drift_diff(committed_text, regenerated_text))
+    return DRIFT_EXIT_CODE
+
+
+def _run(parsed: argparse.Namespace) -> int:
+    root: Path = parsed.root
+    comparisons_path = root / COMPARISONS_FILE_NAME
+    if parsed.write or parsed.check:
+        _require_plain_file(comparisons_path)
+    if parsed.check:
+        return _check(root, comparisons_path)
+    key = SectionKey(parsed.harness, parsed.baseline, parsed.treatment)
+    if parsed.write:
+        return _write(root, comparisons_path, key)
+    report_logger.info("%s", _regenerated_section(root, key))
+    return 0
+
+
+def _exit_code(parsed: argparse.Namespace) -> int:
+    try:
+        return _run(parsed)
+    except TableBuildRunFatal as error:
+        error_logger.error("%s", error)
+    except OSError as error:
+        error_logger.error("%s: %s", error.filename or parsed.root, error.strerror or error)
+    return INVALID_INPUT_EXIT_CODE
+
+
+def main() -> int:
+    """Print, write or check comparisons.
+
+    Returns:
+        0 on success, 1 on drift under ``--check``, 2 on invalid input.
+    """
+    parsed = _parse_arguments()
+    _configure_logging()
+    return _exit_code(parsed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

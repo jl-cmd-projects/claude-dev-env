@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from trial_support.config.constants import BROKER_REPORT_TEMPLATE, EVAL_ROOT
-from trial_support.definitions import load_arms
+from trial_support.definitions import load_arms, select_arm
 from trial_support.launcher import LaunchRequest, claude_words, launch_argv, probe_claude_version, session_launcher
 from trial_support.tests.windows_emulation import act_as_windows
 
@@ -40,7 +40,7 @@ def _request(
         setting_sources=setting_sources,
         max_turns=max_turns,
         stream_path=tmp_path / "stream.jsonl",
-        report_path=tmp_path / BROKER_REPORT_TEMPLATE.format(task_id="a", trial_id="t1"),
+        report_path=tmp_path / BROKER_REPORT_TEMPLATE.format(arm="baseline", task_id="a", trial_id="t1"),
         timeout_seconds=timeout_seconds,
     )
 
@@ -93,7 +93,7 @@ def test_claude_words_carry_the_arm_setting_sources_and_turn_cap(tmp_path: Path)
 
 
 def test_committed_baseline_keeps_user_settings_in_scope(tmp_path: Path) -> None:
-    (baseline,) = load_arms(EVAL_ROOT / "arms.json")
+    baseline = select_arm(load_arms(EVAL_ROOT / "arms.json"), "baseline")
     request = _request(tmp_path, "hi", setting_sources=baseline.setting_sources, max_turns=baseline.max_turns)
     all_words = claude_words(request)
     assert "--setting-sources" not in all_words and all_words[6:8] == ["--max-turns", "60"]

@@ -32,6 +32,63 @@ ALL_ARM_KEYS = frozenset(
         "max_turns",
     }
 )
+BUILT_IN_TOOLS_KEY = "built_in_tools"
+MCP_SERVERS_KEY = "mcp_servers"
+ALL_OPTIONAL_ARM_KEYS = frozenset({BUILT_IN_TOOLS_KEY, MCP_SERVERS_KEY})
+ALL_KNOWN_BUILT_IN_TOOLS = frozenset(
+    {
+        "Artifact",
+        "Bash",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "DesignSync",
+        "Edit",
+        "EnterWorktree",
+        "ExitWorktree",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "ListConnectors",
+        "ListPlugins",
+        "ListSkills",
+        "Monitor",
+        "NotebookEdit",
+        "PowerShell",
+        "Read",
+        "ReadNotifications",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SearchMcpRegistry",
+        "SearchPlugins",
+        "SearchSkills",
+        "SendMessage",
+        "SendUserFile",
+        "ShowOnboardingRolePicker",
+        "Skill",
+        "SuggestConnectors",
+        "SuggestPluginInstall",
+        "SuggestSkills",
+        "Task",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Workflow",
+        "Write",
+    }
+)
+DEFAULT_MCP_SERVERS = "default"
+NO_MCP_SERVERS = "none"
+ALL_MCP_SERVER_CHOICES = frozenset({DEFAULT_MCP_SERVERS, NO_MCP_SERVERS})
+TOOLS_FLAG = "--tools"
+TOOL_LIST_SEPARATOR = ","
+MCP_CONFIG_FLAG = "--mcp-config"
+STRICT_MCP_CONFIG_FLAG = "--strict-mcp-config"
+EMPTY_MCP_CONFIG_BYTES = b'{"mcpServers": {}}\n'
+MCP_CONFIG_TEMPLATE = "{arm}-{task_id}-{trial_id}.mcp-config.json"
+ARM_DIGEST_LENGTH = 12
+ALL_CANONICAL_JSON_SEPARATORS = (",", ":")
 ALL_TASK_KINDS = frozenset({"answer", "edit"})
 TASKS_LIST_KEY = "tasks"
 PRODUCTION_PATHS_KEY = "production_paths"
@@ -56,9 +113,15 @@ ALL_RESERVED_ARM_FLAGS = (
     "--append-system-prompt",
     "--resume",
     "--continue",
+    MCP_CONFIG_FLAG,
+    STRICT_MCP_CONFIG_FLAG,
+    "--bare",
+    "--restricted",
+    "--safe-mode",
 )
 FLAG_VALUE_SEPARATOR = "="
 DEFAULT_ORDER_SEED = 20261205
+MINIMUM_INTERLEAVED_ARMS = 2
 
 SESSION_TIMEOUT_SECONDS = 1800
 VERSION_PROBE_TIMEOUT_SECONDS = 60
@@ -101,8 +164,8 @@ UTC_SECONDS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 WALL_SECONDS_DIGITS = 3
 WORKSPACE_PREFIX = "token-reduction-trial-"
 RUN_LOG_FILE_NAME = "run-log.jsonl"
-STREAM_FILE_TEMPLATE = "{task_id}-{trial_id}.stream.jsonl"
-BROKER_REPORT_TEMPLATE = "{task_id}-{trial_id}.broker-report.json"
+STREAM_FILE_TEMPLATE = "{arm}-{task_id}-{trial_id}.stream.jsonl"
+BROKER_REPORT_TEMPLATE = "{arm}-{task_id}-{trial_id}.broker-report.json"
 
 TERMINAL_EVENT_TYPE = "result"
 ASSISTANT_EVENT_TYPE = "assistant"

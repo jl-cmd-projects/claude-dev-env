@@ -28,7 +28,7 @@ def _write(file_path: Path, document: object) -> Path:
 
 
 def test_committed_arms_file_defines_the_baseline() -> None:
-    (baseline,) = load_arms(EVAL_ROOT / "arms.json")
+    baseline = select_arm(load_arms(EVAL_ROOT / "arms.json"), "baseline")
     assert (baseline.harness, baseline.arm, baseline.model, baseline.reasoning_effort) == (
         "claude-code",
         "baseline",
@@ -37,6 +37,7 @@ def test_committed_arms_file_defines_the_baseline() -> None:
     )
     assert baseline.extra_cli_arguments == () and baseline.prompt_prefix == ""
     assert baseline.setting_sources is None and baseline.max_turns == 60
+    assert baseline.built_in_tools is None and baseline.mcp_servers == "default"
 
 
 def test_arms_of_another_harness_may_differ(tmp_path: Path) -> None:
@@ -103,6 +104,11 @@ def test_arms_of_one_harness_must_share_one_turn_cap(tmp_path: Path) -> None:
         ["--append-system-prompt", "Be brief."],
         ["--resume", "session"],
         ["--continue"],
+        ["--mcp-config", "servers.json"],
+        ["--strict-mcp-config"],
+        ["--bare"],
+        ["--restricted"],
+        ["--safe-mode"],
     ],
 )
 def test_extra_arguments_that_override_runner_flags_are_refused(tmp_path: Path, all_extra: list[str]) -> None:

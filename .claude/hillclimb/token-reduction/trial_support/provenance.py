@@ -7,12 +7,17 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "request_count": 9, "first_request_context_length": 21934,
      "claude_version": "2.5.0 (Claude Code)", "platform_system": "Linux",
      "platform_release": "6.8.0", "python_version": "3.13.1",
-     "order_seed": 20261205, "account_digest": "direct"}
+     "order_seed": 20261205, "account_digest": "direct", "arm_digest": "53ab9be6d6aa"}
 
 ``account_digest`` is the first 12 hex digits of SHA-256 over the account name of
 the broker report's last ``attempt`` event, or ``direct``. A brokered trial
 whose report names no account is discarded, so the key is never null. The line holds no
 stream content, no absolute path, no host name, no account name and no email.
+
+``arm_digest`` is ``trial_support.treatments.arm_digest`` of the resolved arm
+that ran the trial. Lines committed before the key existed lack it; the only
+reader, ``manifest`` replacing a killed attempt's line, keys on ``task_id``
+and ``trial_id`` and accepts either form.
 """
 
 from __future__ import annotations
@@ -32,7 +37,8 @@ from trial_support.config.constants import (
     PROVENANCE_DIRECTORY_NAME,
     PROVENANCE_SUFFIX,
 )
-from trial_support.definitions import TrialItemBlocked
+from trial_support.definitions import Arm, TrialItemBlocked
+from trial_support.treatments import arm_digest
 
 
 @dataclass(frozen=True)
@@ -105,6 +111,7 @@ def provenance_fields(
     all_session_fields: dict[str, object],
     context: RunContext,
     report_path: Path,
+    arm: Arm,
 ) -> dict[str, object]:
     """Return one trial's provenance line in its committed key order.
 
@@ -114,6 +121,7 @@ def provenance_fields(
             and ``first_request_context_length`` from the reduced stream.
         context: The run's ``claude --version`` text, order seed and account mode.
         report_path: The broker report of the trial's launch.
+        arm: The resolved arm that ran the trial.
 
     Returns:
         The sanitized fields.
@@ -133,5 +141,6 @@ def provenance_fields(
         "python_version": platform.python_version(),
         "order_seed": context.order_seed,
         "account_digest": account_digest(report_path, context.is_direct),
+        "arm_digest": arm_digest(arm),
     }
 

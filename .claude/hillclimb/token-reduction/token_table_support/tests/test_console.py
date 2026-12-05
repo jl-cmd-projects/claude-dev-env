@@ -17,7 +17,7 @@ EVAL_ROOT = Path(__file__).resolve().parents[2]
 
 def test_cp1252_stdout_escapes_a_character_outside_the_code_page(monkeypatch: pytest.MonkeyPatch) -> None:
     raw_output = io.BytesIO()
-    windows_stdout = io.TextIOWrapper(raw_output, encoding="cp1252")
+    windows_stdout = io.TextIOWrapper(raw_output, encoding="cp1252", newline="\n")
     monkeypatch.setattr(sys, "stdout", windows_stdout)
     escape_unencodable_stdout()
     sys.stdout.write("caf\u00e9 \u2713\n")

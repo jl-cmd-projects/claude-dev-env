@@ -1,0 +1,252 @@
+"""Pre-registered decision rule for one ``(harness, baseline arm, treatment arm)`` comparison (R3).
+
+The unit is the trial, blocked by task. The outcome is cumulative input tokens
+per trial. Pooled figures sum the per-task means, so each task weighs the
+same. Separation and the exact Mann-Whitney p-value are reported beside the
+rule and never change the verdict. The first matching line decides::
+
+    task with < 5 trials in either arm, output_tokens_final differs,
+        or baseline tasks hold unequal trial counts                      -> insufficient-data
+    pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
+    any task loses more than 1 pass                                      -> inferior-success
+    pooled difference > range of the baseline run totals                 -> ship-eligible
+    anything else                                                        -> no-effect
+
+A run is one pass over every task: run k sums the k-th trial of each task, in
+trial id order. Run-to-run variance of the baseline arm (R3) is the largest
+run total minus the smallest. A baseline whose tasks hold unequal trial counts
+has no run totals, so it is ``insufficient-data``. The per-task range column
+is reported and never changes the verdict.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from fractions import Fraction
+
+from comparison_support.arm_samples import ArmPair, ArmSamples
+from comparison_support.config.constants import (
+    ALL_CANONICAL_JSON_SEPARATORS,
+    ALLOWED_PASS_LOSS,
+    INFERIOR_SUCCESS_VERDICT,
+    INSUFFICIENT_DATA_VERDICT,
+    MINIMUM_TRIALS_PER_TASK_PER_ARM,
+    NO_EFFECT_VERDICT,
+    SAMPLE_CHECKSUM_LENGTH,
+    SHIP_ELIGIBLE_VERDICT,
+)
+from comparison_support.mann_whitney import exact_treatment_lower_p
+
+
+def _ratio(numerator: Fraction, denominator: Fraction) -> Fraction | None:
+    return numerator / denominator if denominator else None
+
+
+@dataclass(frozen=True)
+class TaskComparison:
+    task_id: str
+    baseline_inputs: tuple[int, ...]
+    treatment_inputs: tuple[int, ...]
+    baseline_passes: int
+    treatment_passes: int
+
+    @property
+    def baseline_count(self) -> int:
+        return len(self.baseline_inputs)
+
+    @property
+    def treatment_count(self) -> int:
+        return len(self.treatment_inputs)
+
+    @property
+    def baseline_mean(self) -> Fraction:
+        return Fraction(sum(self.baseline_inputs), self.baseline_count)
+
+    @property
+    def treatment_mean(self) -> Fraction:
+        return Fraction(sum(self.treatment_inputs), self.treatment_count)
+
+    @property
+    def baseline_min(self) -> int:
+        return min(self.baseline_inputs)
+
+    @property
+    def baseline_max(self) -> int:
+        return max(self.baseline_inputs)
+
+    @property
+    def treatment_min(self) -> int:
+        return min(self.treatment_inputs)
+
+    @property
+    def treatment_max(self) -> int:
+        return max(self.treatment_inputs)
+
+    @property
+    def baseline_range(self) -> int:
+        return self.baseline_max - self.baseline_min
+
+    @property
+    def difference(self) -> Fraction:
+        return self.baseline_mean - self.treatment_mean
+
+    @property
+    def reduction_factor(self) -> Fraction | None:
+        return _ratio(self.baseline_mean, self.treatment_mean)
+
+    @property
+    def exceeds_baseline_range(self) -> bool:
+        return self.difference > self.baseline_range
+
+    @property
+    def is_completely_separated(self) -> bool:
+        return self.treatment_max < self.baseline_min
+
+    @property
+    def mann_whitney_p(self) -> Fraction:
+        return exact_treatment_lower_p(self.treatment_inputs, self.baseline_inputs)
+
+    @property
+    def pass_loss(self) -> int:
+        return self.baseline_passes - self.treatment_passes
+
+    @property
+    def has_enough_trials(self) -> bool:
+        return min(self.baseline_count, self.treatment_count) >= MINIMUM_TRIALS_PER_TASK_PER_ARM
+
+
+@dataclass(frozen=True)
+class Comparison:
+    harness: str
+    baseline: ArmSamples
+    treatment: ArmSamples
+    all_tasks: tuple[TaskComparison, ...]
+
+    @property
+    def baseline_trial_count(self) -> int:
+        return sum(each.baseline_count for each in self.all_tasks)
+
+    @property
+    def treatment_trial_count(self) -> int:
+        return sum(each.treatment_count for each in self.all_tasks)
+
+    @property
+    def baseline_mean_sum(self) -> Fraction:
+        return sum((each.baseline_mean for each in self.all_tasks), Fraction(0))
+
+    @property
+    def treatment_mean_sum(self) -> Fraction:
+        return sum((each.treatment_mean for each in self.all_tasks), Fraction(0))
+
+    @property
+    def pooled_difference(self) -> Fraction:
+        return self.baseline_mean_sum - self.treatment_mean_sum
+
+    @property
+    def pooled_reduction_factor(self) -> Fraction | None:
+        return _ratio(self.baseline_mean_sum, self.treatment_mean_sum)
+
+    @property
+    def exceeding_task_count(self) -> int:
+        return sum(1 for each in self.all_tasks if each.exceeds_baseline_range)
+
+    @property
+    def separated_task_count(self) -> int:
+        return sum(1 for each in self.all_tasks if each.is_completely_separated)
+
+    @property
+    def has_balanced_baseline(self) -> bool:
+        return len({each.baseline_count for each in self.all_tasks}) == 1
+
+    @property
+    def baseline_run_totals(self) -> tuple[int, ...]:
+        return tuple(sum(each_run) for each_run in zip(*(each.baseline_inputs for each in self.all_tasks)))
+
+    @property
+    def baseline_run_range(self) -> int:
+        return max(self.baseline_run_totals) - min(self.baseline_run_totals)
+
+    @property
+    def exceeds_baseline_run_range(self) -> bool:
+        return self.has_balanced_baseline and self.pooled_difference > self.baseline_run_range
+
+    @property
+    def baseline_pass_count(self) -> int:
+        return sum(each.baseline_passes for each in self.all_tasks)
+
+    @property
+    def treatment_pass_count(self) -> int:
+        return sum(each.treatment_passes for each in self.all_tasks)
+
+    @property
+    def largest_task_pass_loss(self) -> int:
+        return max(each.pass_loss for each in self.all_tasks)
+
+    @property
+    def is_non_inferior(self) -> bool:
+        return (
+            self.treatment_pass_count >= self.baseline_pass_count - ALLOWED_PASS_LOSS
+            and self.largest_task_pass_loss <= ALLOWED_PASS_LOSS
+        )
+
+    @property
+    def has_enough_trials(self) -> bool:
+        return all(each.has_enough_trials for each in self.all_tasks)
+
+    @property
+    def has_matching_final_usage(self) -> bool:
+        return self.baseline.has_final_usage == self.treatment.has_final_usage
+
+    @property
+    def sample_checksum(self) -> str:
+        all_samples = [
+            [
+                each_arm.arm,
+                sorted(
+                    [each_task, list(all_inputs), each_arm.passes_by_task[each_task]]
+                    for each_task, all_inputs in each_arm.inputs_by_task.items()
+                ),
+            ]
+            for each_arm in (self.baseline, self.treatment)
+        ]
+        canonical_text = json.dumps(all_samples, separators=ALL_CANONICAL_JSON_SEPARATORS)
+        return hashlib.sha256(canonical_text.encode("utf-8")).hexdigest()[:SAMPLE_CHECKSUM_LENGTH]
+
+    @property
+    def verdict(self) -> str:
+        if not self.has_enough_trials or not self.has_matching_final_usage or not self.has_balanced_baseline:
+            return INSUFFICIENT_DATA_VERDICT
+        if not self.is_non_inferior:
+            return INFERIOR_SUCCESS_VERDICT
+        if self.exceeds_baseline_run_range:
+            return SHIP_ELIGIBLE_VERDICT
+        return NO_EFFECT_VERDICT
+
+
+def compare(arm_pair: ArmPair) -> Comparison:
+    """Apply the pre-registered rule to a loaded arm pair.
+
+    Args:
+        arm_pair: Output of ``load_arm_pair``.
+
+    Returns:
+        Per-task and pooled figures with the verdict, tasks sorted by id.
+    """
+    all_tasks = tuple(
+        TaskComparison(
+            task_id=each_task_id,
+            baseline_inputs=arm_pair.baseline.inputs_by_task[each_task_id],
+            treatment_inputs=arm_pair.treatment.inputs_by_task[each_task_id],
+            baseline_passes=arm_pair.baseline.passes_by_task[each_task_id],
+            treatment_passes=arm_pair.treatment.passes_by_task[each_task_id],
+        )
+        for each_task_id in sorted(arm_pair.baseline.inputs_by_task)
+    )
+    return Comparison(
+        harness=arm_pair.harness,
+        baseline=arm_pair.baseline,
+        treatment=arm_pair.treatment,
+        all_tasks=all_tasks,
+    )
