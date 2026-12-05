@@ -846,6 +846,7 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
         HTTP 429, a window reset passed since the read                         ->  None
         HTTP 429, a window with no reset time, read more than 30 minutes ago   ->  None
         HTTP 429, an idle window at 100% with no reset time, read 4 hours ago  ->  (the meters, read time)
+        HTTP 429, measured 5 seconds ahead of now (clock skew)                 ->  (the meters, read time)
         unread for a reason other than HTTP 429                                ->  None
 
     An HTTP 429 rate-limits the usage endpoint and says nothing about the
@@ -853,7 +854,9 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
     windows resets. A window that reports some use but no reset time has no
     such bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
     window at 100% left with no reset time is idle: its window starts with
-    the next use, so it sets no bound. A
+    the next use, so it sets no bound. A measurement up to
+    ``PUBLISHED_USAGE_CLOCK_SKEW_SECONDS`` ahead of *now* is clock skew, the
+    same skew a published reading may carry, and the reading stays. A
     reading that proves stale ends in a usage limit, and the broker then
     marks the account spent and moves to the next account.
     """
@@ -865,7 +868,7 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
     if meters is None or not isinstance(measured_at, (int, float)):
         return None
     age_seconds = now.timestamp() - measured_at
-    if age_seconds < 0:
+    if age_seconds < -PUBLISHED_USAGE_CLOCK_SKEW_SECONDS:
         return None
     all_windows = (
         (meters.session_percent_left, meters.session_resets_at),

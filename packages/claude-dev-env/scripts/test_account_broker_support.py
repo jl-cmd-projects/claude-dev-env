@@ -1072,6 +1072,27 @@ def test_should_drop_held_meters_when_a_window_resets(
     assert reading.retry_at == start + timedelta(minutes=5)
 
 
+@pytest.mark.parametrize(
+    ("measured_ahead", "is_kept"),
+    ((timedelta(seconds=5), True), (timedelta(seconds=300), True), (timedelta(seconds=301), False)),
+    ids=("five-seconds-ahead", "at-the-skew-bound", "past-the-skew-bound"),
+)
+def test_should_keep_last_good_meters_measured_within_the_clock_skew_ahead_of_now(
+    measured_ahead: timedelta, is_kept: bool
+) -> None:
+    now = datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc)
+    meters = Meters(None, None, 87.0, now + timedelta(days=6))
+    entry = {
+        "measured_at": (now + measured_ahead).timestamp(),
+        "meters": support._meter_payload(meters),
+        "unread_reason": "usage probe failed: HTTP Error 429: Too Many Requests",
+    }
+
+    kept = support._last_good_meters(entry, now)
+
+    assert (kept is not None) is is_kept
+
+
 def test_should_reject_a_last_good_entry_with_an_unrelated_failure() -> None:
     now = datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc)
     entry = {
