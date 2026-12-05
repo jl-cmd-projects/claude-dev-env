@@ -7,12 +7,12 @@ import os
 import stat
 import shutil
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 import grade
-from grade_support.clean_room import build_clean_room, discard_clean_room, paths_changed_outside, require_production_paths
+from grade_support.clean_room import build_clean_room, is_cache_path, discard_clean_room, paths_changed_outside, require_production_paths
 
 EVAL_ROOT = Path(grade.__file__).resolve().parent
 FIXTURE_ROOT = EVAL_ROOT / "fixture"
@@ -180,3 +180,17 @@ def test_overlay_replaces_a_production_tree_holding_a_read_only_file(tmp_path: P
     finally:
         discard_clean_room(clean_room)
     locked_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+@pytest.mark.parametrize(
+    ("relative_text", "is_cache"),
+    [
+        ("pkg/__pycache__/a.cpython-313.pyc", True),
+        ("pkg/stale.pyc", True),
+        (".pytest_cache/v/x", True),
+        ("pkg/module.py", False),
+        ("pkg/notes.txt", False),
+    ],
+)
+def test_is_cache_path_matches_each_interpreter_cache_part(relative_text: str, is_cache: bool) -> None:
+    assert is_cache_path(PurePosixPath(relative_text)) is is_cache

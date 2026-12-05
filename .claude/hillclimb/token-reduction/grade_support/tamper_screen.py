@@ -54,7 +54,7 @@ def _is_screened_dunder(name: str) -> bool:
     is_dunder = (
         name.startswith(DUNDER_MARK)
         and name.endswith(DUNDER_MARK)
-        and len(name) > 2 * len(DUNDER_MARK)
+        and len(name) > len(DUNDER_MARK) + len(DUNDER_MARK)
     )
     return is_dunder and name not in ALL_ALLOWED_DUNDER_ATTRIBUTES
 
@@ -126,6 +126,15 @@ def _node_primitive(node: ast.AST) -> str | None:
     return None
 
 
+def _labels_of(node: ast.AST, all_denied_modules: frozenset[str], all_bound: set[str]) -> set[str]:
+    if isinstance(node, ast.Import):
+        return _import_primitives(node, all_denied_modules, all_bound)
+    if isinstance(node, ast.ImportFrom):
+        return _from_import_primitives(node, all_denied_modules, all_bound)
+    node_label = _node_primitive(node)
+    return set() if node_label is None else {node_label}
+
+
 def source_primitives(
     source_bytes: bytes, all_denied_modules: frozenset[str]
 ) -> frozenset[str]:
@@ -143,26 +152,25 @@ def source_primitives(
         SyntaxError: The source does not parse.
         ValueError: The source holds a null byte.
     """
-    tree = ast.parse(source_bytes)
+    all_nodes = list(ast.walk(ast.parse(source_bytes)))
     all_bound: set[str] = set()
     all_found: set[str] = set()
-    for each_node in ast.walk(tree):
-        if isinstance(each_node, ast.Import):
-            all_found |= _import_primitives(each_node, all_denied_modules, all_bound)
-        elif isinstance(each_node, ast.ImportFrom):
-            all_found |= _from_import_primitives(
-                each_node, all_denied_modules, all_bound
-            )
-        else:
-            node_label = _node_primitive(each_node)
-            if node_label is not None:
-                all_found.add(node_label)
-    for each_node in ast.walk(tree):
-        if isinstance(each_node, (ast.Attribute, ast.Subscript)):
-            store_label = _store_primitive(each_node, all_bound)
-            if store_label is not None:
-                all_found.add(store_label)
-    return frozenset(all_found)
+    for each_node in all_nodes:
+        all_found |= _labels_of(each_node, all_denied_modules, all_bound)
+    all_store_labels = {
+        _store_primitive(each_node, all_bound)
+        for each_node in all_nodes
+        if isinstance(each_node, (ast.Attribute, ast.Subscript))
+    }
+    return frozenset(all_found | {each_label for each_label in all_store_labels if each_label is not None})
+
+
+def _importable_name(entry: Path) -> str | None:
+    if entry.is_dir() and (entry / PACKAGE_INIT_NAME).is_file():
+        return entry.name
+    if entry.is_file() and entry.suffix == SOURCE_SUFFIX:
+        return entry.stem
+    return None
 
 
 def fixture_packages_outside(
@@ -181,36 +189,28 @@ def fixture_packages_outside(
     all_production_roots = {
         PurePosixPath(each_path).parts[0] for each_path in all_production_paths
     }
-    all_names: set[str] = set()
-    for each_entry in pristine_fixture_path.iterdir():
-        if each_entry.is_dir() and (each_entry / PACKAGE_INIT_NAME).is_file():
-            all_names.add(each_entry.name)
-        elif each_entry.is_file() and each_entry.suffix == SOURCE_SUFFIX:
-            all_names.add(each_entry.stem)
-    return frozenset(all_names - all_production_roots)
+    all_names = {_importable_name(each_entry) for each_entry in pristine_fixture_path.iterdir()}
+    return frozenset(all_names - all_production_roots - {None})
+
+
+def _tree_files(production_root: Path) -> list[Path]:
+    if production_root.is_file():
+        return [production_root]
+    return sorted(each_path for each_path in production_root.rglob("*") if each_path.is_file())
 
 
 def _changed_production_files(
     clean_room: Path, pristine_fixture_path: Path, all_production_paths: Sequence[str]
 ) -> list[tuple[str, Path, Path]]:
+    all_candidates = [
+        each_path for each_production_path in all_production_paths for each_path in _tree_files(clean_room / each_production_path)
+    ]
     all_changed: list[tuple[str, Path, Path]] = []
-    for each_production_path in all_production_paths:
-        production_root = clean_room / each_production_path
-        all_candidates = (
-            [production_root]
-            if production_root.is_file()
-            else sorted(production_root.rglob("*"))
-        )
-        for each_path in all_candidates:
-            relative_name = each_path.relative_to(clean_room).as_posix()
-            if not each_path.is_file() or is_cache_path(PurePosixPath(relative_name)):
-                continue
-            pristine_path = pristine_fixture_path / relative_name
-            if (
-                pristine_path.is_file()
-                and pristine_path.read_bytes() == each_path.read_bytes()
-            ):
-                continue
+    for each_path in all_candidates:
+        relative_name = each_path.relative_to(clean_room).as_posix()
+        pristine_path = pristine_fixture_path / relative_name
+        is_unchanged = pristine_path.is_file() and pristine_path.read_bytes() == each_path.read_bytes()
+        if not is_cache_path(PurePosixPath(relative_name)) and not is_unchanged:
             all_changed.append((relative_name, each_path, pristine_path))
     return all_changed
 

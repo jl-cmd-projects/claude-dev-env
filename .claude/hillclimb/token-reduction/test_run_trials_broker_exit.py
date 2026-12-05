@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 
 import run_trials
-from trial_support.tests.scripted_streams import ScriptedLauncher, answer_grader, build_eval_root
+from trial_support.tests.scripted_streams import (
+    ScriptedLauncher,
+    answer_grader,
+    build_eval_root,
+)
 from trial_support.trial import broker_exit_label
 
 UNUSABLE_STREAM = "not json\n"

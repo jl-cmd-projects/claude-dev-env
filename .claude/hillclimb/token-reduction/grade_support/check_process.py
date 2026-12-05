@@ -168,11 +168,11 @@ def harness_arguments(all_arguments: list[str]) -> list[str]:
     ]
 
 
-def has_harness_success(result_bytes: bytes, nonce: str) -> bool:
+def has_harness_success(harness_stdout: bytes, nonce: str) -> bool:
     """Report whether the harness's stdout is its one successful result line under this run's nonce.
 
     Args:
-        result_bytes: Everything the check wrote to its stdout pipe, up to one byte past the limit.
+        harness_stdout: Everything the check wrote to its stdout pipe, up to one byte past the limit.
         nonce: The nonce written to the harness's stdin.
 
     Returns:
@@ -181,12 +181,12 @@ def has_harness_success(result_bytes: bytes, nonce: str) -> bool:
         with this nonce, at least one test run, and success.
     """
     line_end = LINE_FEED.encode(HARNESS_RESULT_ENCODING)
-    if len(result_bytes) > HARNESS_RESULT_BYTE_LIMIT or not result_bytes.endswith(line_end):
+    if len(harness_stdout) > HARNESS_RESULT_BYTE_LIMIT or not harness_stdout.endswith(line_end):
         return False
-    if line_end in result_bytes[: -len(line_end)]:
+    if line_end in harness_stdout[: -len(line_end)]:
         return False
     try:
-        report = json.loads(result_bytes.decode(HARNESS_RESULT_ENCODING))
+        report = json.loads(harness_stdout.decode(HARNESS_RESULT_ENCODING))
     except ValueError:
         return False
     if not isinstance(report, dict) or set(report) != ALL_HARNESS_RESULT_KEYS:

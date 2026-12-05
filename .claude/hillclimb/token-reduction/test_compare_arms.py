@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from compare_arms import required_section_keys
+from comparison_support.sections import SectionKey
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
     SEPARATED_BASELINE,
@@ -261,7 +263,7 @@ def test_check_fails_when_a_treatment_arm_with_trials_has_no_section(tmp_path: P
     (tmp_path / "comparisons.md").write_bytes(b"# Arm comparisons\n")
     completed = run_compare(tmp_path, "--check")
     assert completed.returncode == DRIFT_EXIT_CODE
-    assert "lacks the required section '## h: baseline versus lean'" in completed.stderr
+    assert "lacks the section '## h: baseline versus lean' of an arm with trials" in completed.stderr
 
 
 def test_check_fails_when_a_required_section_is_deleted(tmp_path: Path) -> None:
@@ -277,3 +279,13 @@ def test_harness_without_a_baseline_arm_requires_no_section(tmp_path: Path) -> N
     _build_two_task_root(tmp_path)
     (tmp_path / "comparisons.md").write_bytes(b"# Arm comparisons\n")
     assert run_compare(tmp_path, "--check").returncode == 0
+
+
+
+def test_required_section_keys_pair_each_treatment_with_its_harness_baseline(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "baseline", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "lean", tasks_of(SEPARATED_TREATMENT))
+    add_arm(tmp_path, all_manifest_rows, "solo", tasks_of(SEPARATED_TREATMENT), harness="other")
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    assert required_section_keys(tmp_path) == {SectionKey("h", "baseline", "lean")}

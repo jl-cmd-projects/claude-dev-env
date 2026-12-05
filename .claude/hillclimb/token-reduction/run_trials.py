@@ -42,7 +42,7 @@ the manifest must hold exactly one row for it. It takes one ``--arm`` and no
 ``--account-digest D`` (12 lowercase hex digits, the ``account_digest`` a
 provenance line records) pins every brokered launch: the broker argv gains
 ``--account-digest D``, so the broker runs only on that account and waits
-rather than switching. It takes no ``--direct``. With or without it, a trial
+when that account has no room. It takes no ``--direct``. With or without it, a trial
 is discarded before grading, labeled ``account-mismatch``, when its account
 differs from ``D`` or from the one account the arm's other committed trials
 share, or when those trials already name two accounts. It writes no row,
@@ -61,7 +61,7 @@ Exit codes, one meaning each::
     2  an input file, the manifest's contents, an arm, the task id or the
        fixture hash is refused, or another runner holds a named arm's lock
     3  a filesystem error stopped the run: an OSError while the runner reads
-       trials.jsonl, or creates, opens, locks, writes, replaces or removes a
+       trials.jsonl, or creates, opens, locks, writes, swaps in or removes a
        file or directory it owns (a lock file, a records file or its
        directory, a run log, trials.jsonl, the fixture hash, an orphan
        records file); fix the named path, then run again
@@ -95,9 +95,9 @@ from trial_support.config.constants import (
     ACCOUNT_DIGEST_PATTERN,
     ACCOUNT_MISMATCH_EXIT_CODE,
     DEFAULT_ORDER_SEED,
-    FAILURE_ACCOUNT_MISMATCH,
     EVAL_ROOT,
     FAILED_STATUS,
+    FAILURE_ACCOUNT_MISMATCH,
     FILESYSTEM_FATAL_EXIT_CODE,
     GRADER_MODULE_NAME,
     INVALID_INPUT_EXIT_CODE,

@@ -190,8 +190,8 @@ def _reduce(plan: RunPlan, stream_path: Path, report: TrialReport) -> StreamRedu
     return reduction
 
 
-def _wait_label(broker_report: dict[str, object]) -> tuple[str, str]:
-    final_decision = broker_report.get(FINAL_DECISION_KEY)
+def _wait_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
+    final_decision = all_report_fields.get(FINAL_DECISION_KEY)
     wait_cause = final_decision.get(WAIT_CAUSE_KEY) if isinstance(final_decision, dict) else None
     if wait_cause not in ALL_BROKER_WAIT_CAUSES:
         return FAILURE_BROKER_WAIT, "no known wait_cause in the broker report"
@@ -199,22 +199,22 @@ def _wait_label(broker_report: dict[str, object]) -> tuple[str, str]:
     return f"{FAILURE_BROKER_WAIT}{LABEL_WORD_SEPARATOR}{cause_words}", f"wait_cause {wait_cause}"
 
 
-def broker_exit_label(exit_code: int, broker_report: dict[str, object]) -> tuple[str, str]:
+def broker_exit_label(exit_code: int, all_report_fields: dict[str, object]) -> tuple[str, str]:
     """Return the failure label and detail of one brokered launch's non-zero exit.
 
     Args:
         exit_code: The account broker's exit code.
-        broker_report: The decoded broker report, ``{}`` when unreadable.
+        all_report_fields: The decoded broker report, ``{}`` when unreadable.
 
     Returns:
         The label and a detail naming the exit code and what the report adds,
         as the module docstring's table lists them.
     """
-    last_attempt = last_attempt_event(broker_report)
+    last_attempt = last_attempt_event(all_report_fields)
     is_advisor_blocked = last_attempt.get(ATTEMPT_STATUS_KEY) == ADVISOR_BLOCKED_STATUS
     claude_exit_detail = f"; claude exited {last_attempt.get(ATTEMPT_EXIT_CODE_KEY)}"
     if exit_code == BROKER_WAIT_EXIT_CODE:
-        wait_label, wait_detail = _wait_label(broker_report)
+        wait_label, wait_detail = _wait_label(all_report_fields)
         return wait_label, f"account broker exited {exit_code}; {wait_detail}"
     if exit_code == BROKER_ADVISOR_BLOCKED_EXIT_CODE or (
         exit_code == BROKER_NO_USABLE_ACCOUNT_EXIT_CODE and is_advisor_blocked

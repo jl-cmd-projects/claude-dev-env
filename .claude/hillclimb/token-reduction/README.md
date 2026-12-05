@@ -102,8 +102,8 @@ Run every command from this folder.
    python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
    ```
 
-   The broker then runs only on that account and waits rather than
-   switching. The flag takes no `--direct`, and the dry run prints it in each
+   The broker then runs only on that account, and it waits when that account
+   has no room. The flag takes no `--direct`, and the dry run prints it in each
    argv. With or without the flag, the runner discards a trial before grading
    when its account differs from the pinned digest, or from the one account
    the arm's other trials ran on, or when those trials already name two

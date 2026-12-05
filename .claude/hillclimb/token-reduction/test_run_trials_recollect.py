@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -15,8 +14,8 @@ from token_table_support.records import load_trials
 from trial_support import manifest
 from trial_support.config.constants import ACCOUNT_MISMATCH_EXIT_CODE
 from trial_support.definitions import Arm, TrialItemBlocked
-from trial_support.provenance import require_expected_account
 from trial_support.launcher import LaunchRequest, launch_argv
+from trial_support.provenance import require_expected_account
 from trial_support.recollect import remove_trial
 from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,

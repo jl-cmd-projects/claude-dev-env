@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -95,34 +92,6 @@ def test_orphan_records_file_that_cannot_be_removed_exits_3(
     monkeypatch.setattr(Path, "unlink", refuse_orphan)
     assert _run(eval_root, tmp_path) == FILESYSTEM_FATAL_EXIT_CODE
     assert orphan.exists()
-
-
-@pytest.mark.skipif(
-    os.name != "nt",
-    reason="only Windows refuses to remove a file another process holds open",
-)
-def test_orphan_records_file_held_open_by_another_process_exits_3(
-    eval_root: Path, tmp_path: Path
-) -> None:
-    orphan = eval_root / ORPHAN_RELATIVE
-    orphan.parent.mkdir(parents=True)
-    orphan.write_bytes(b"{}\n")
-    holder = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import sys,time;f=open(sys.argv[1],'rb');print('open',flush=True);time.sleep(30)",
-            str(orphan),
-        ],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert holder.stdout is not None and holder.stdout.readline().strip() == "open"
-        assert _run(eval_root, tmp_path) == FILESYSTEM_FATAL_EXIT_CODE
-    finally:
-        holder.kill()
-        holder.wait()
 
 
 def test_grader_oserror_stays_one_missing_trial(

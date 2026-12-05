@@ -106,16 +106,16 @@ def read_broker_report(report_path: Path) -> dict[str, object]:
     return report if isinstance(report, dict) else {}
 
 
-def last_attempt_event(report: dict[str, object]) -> dict[str, object]:
+def last_attempt_event(all_report_fields: dict[str, object]) -> dict[str, object]:
     """Return the report's last ``attempt`` event, or an empty mapping.
 
     Args:
-        report: A decoded broker report.
+        all_report_fields: A decoded broker report.
 
     Returns:
         The event, or ``{}`` when the report holds none.
     """
-    all_events = report.get("events")
+    all_events = all_report_fields.get("events")
     if not isinstance(all_events, list):
         return {}
     all_attempts = [

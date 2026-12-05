@@ -140,7 +140,7 @@ def _check(root: Path, comparisons_path: Path) -> int:
         return 0
     all_missing = sorted(required_section_keys(root) - set(parse_sections(committed_text)))
     for each_missing in all_missing:
-        error_logger.error("%s: lacks the required section %r", COMPARISONS_FILE_NAME, section_heading(each_missing))
+        error_logger.error("%s: lacks the section %r of an arm with trials", COMPARISONS_FILE_NAME, section_heading(each_missing))
     report_logger.info("%s", drift_diff(committed_text, regenerated_text))
     return DRIFT_EXIT_CODE
 

@@ -176,7 +176,7 @@ def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None
         starting with ``claude_path`` when direct. A brokered request with an
         ``account_digest`` adds ``--account-digest <digest>`` just before the
         broker's ``--``, so the broker runs only on that account and waits
-        rather than switching.
+        when that account has no room.
     """
     _, launch, _ = _support_modules()
     all_claude_words = claude_words(request)

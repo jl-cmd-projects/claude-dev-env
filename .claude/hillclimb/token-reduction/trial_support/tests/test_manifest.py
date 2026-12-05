@@ -11,10 +11,13 @@ import pytest
 
 from token_table_support.records import load_records, load_trials, require_records_tree
 from trial_support.definitions import Arm, TrialItemBlocked
+from trial_support import platform_seam
 from trial_support.manifest import (
     commit_trial,
+    held_manifest_lock,
     is_trial_done,
     manifest_keys,
+    manifest_lock_path,
     manifest_row,
     provenance_line_key,
     records_relative_path,
@@ -212,3 +215,28 @@ def test_replace_file_swaps_the_bytes_and_leaves_no_temporary_file(tmp_path: Pat
     replace_file(target_path, b"new\n")
     assert target_path.read_bytes() == b"new\n"
     assert sorted(each.name for each in tmp_path.iterdir()) == ["log.jsonl"]
+
+
+def test_manifest_lock_path_names_a_sidecar_keyed_by_the_resolved_eval_root(tmp_path: Path) -> None:
+    first_root = tmp_path / "first"
+    second_root = tmp_path / "second"
+    lock_path = manifest_lock_path(first_root)
+    assert lock_path.name.startswith("token-reduction-manifest-") and lock_path.suffix == ".lock"
+    assert lock_path.parent != first_root
+    assert lock_path == manifest_lock_path(first_root / ".." / "first")
+    assert lock_path != manifest_lock_path(second_root)
+
+
+def test_held_manifest_lock_keeps_a_second_holder_out_until_released(tmp_path: Path) -> None:
+    with held_manifest_lock(tmp_path) as lock_path:
+        descriptor = os.open(lock_path, os.O_RDWR | platform_seam.binary_open_flag())
+        try:
+            assert platform_seam.try_lock_exclusive(descriptor) is False
+        finally:
+            os.close(descriptor)
+    descriptor = os.open(lock_path, os.O_RDWR | platform_seam.binary_open_flag())
+    try:
+        assert platform_seam.try_lock_exclusive(descriptor) is True
+        platform_seam.unlock(descriptor)
+    finally:
+        os.close(descriptor)
