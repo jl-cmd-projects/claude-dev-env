@@ -138,6 +138,44 @@ def test_should_count_a_flagged_session_as_active_when_its_turn_is_older(
     assert "1 flagged of 1 fable sessions" in capsys.readouterr().out
 
 
+def test_should_count_a_flag_that_comes_before_any_named_turn(tmp_path: Path) -> None:
+    transcript_path = _write_session(
+        tmp_path,
+        "starts-flagged",
+        [
+            _flag_record("2026-12-03T09:00:00Z"),
+            _assistant_record("2026-12-03T09:05:00Z", FABLE_MODEL),
+        ],
+    )
+    session = reasoning_extraction_counts.read_session(transcript_path, "fable")
+    assert len(session.all_flag_times) == 1
+
+
+def test_should_count_a_turn_that_two_transcripts_share_once(tmp_path: Path) -> None:
+    all_records = [
+        _assistant_record("2026-12-01T10:00:00Z", FABLE_MODEL, record_id="turn-1"),
+        _flag_record("2026-12-01T10:05:00Z", record_id="flag-1"),
+    ]
+    first_path = _write_session(tmp_path, "original", all_records)
+    second_path = _write_session(tmp_path, "resumed", all_records)
+    all_seen_record_ids: set[str] = set()
+    reasoning_extraction_counts.read_session(first_path, "fable", all_seen_record_ids)
+    second_session = reasoning_extraction_counts.read_session(
+        second_path, "fable", all_seen_record_ids
+    )
+    assert second_session.all_model_times == []
+
+
+def test_should_refuse_windows_that_pass_the_last_representable_date(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = reasoning_extraction_counts.run(
+        ["--changed-at", "9999-12-30", "--days", "7", "--projects-dir", str(tmp_path)]
+    )
+    assert exit_code == 2
+    assert "YYYY-MM-DD" in capsys.readouterr().err
+
+
 def test_should_count_a_flag_record_that_two_transcripts_share_once(tmp_path: Path) -> None:
     all_records = [
         _assistant_record("2026-12-01T10:00:00Z", FABLE_MODEL),
@@ -145,10 +183,10 @@ def test_should_count_a_flag_record_that_two_transcripts_share_once(tmp_path: Pa
     ]
     first_path = _write_session(tmp_path, "original", all_records)
     second_path = _write_session(tmp_path, "resumed", all_records)
-    all_seen_flag_ids: set[str] = set()
-    first_session = reasoning_extraction_counts.read_session(first_path, "fable", all_seen_flag_ids)
+    all_seen_record_ids: set[str] = set()
+    first_session = reasoning_extraction_counts.read_session(first_path, "fable", all_seen_record_ids)
     second_session = reasoning_extraction_counts.read_session(
-        second_path, "fable", all_seen_flag_ids
+        second_path, "fable", all_seen_record_ids
     )
     assert len(first_session.all_flag_times) == 1
     assert second_session.all_flag_times == []
@@ -230,8 +268,8 @@ def test_should_read_a_change_time_with_an_offset(
     assert "flags 0 before, 1 after" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("days_text", ["0", "-3", "week", "1000000000"])
-def test_should_refuse_a_window_length_below_one_day(tmp_path: Path, days_text: str) -> None:
+@pytest.mark.parametrize("days_text", ["0", "-3", "week", "3651", "1000000000"])
+def test_should_refuse_a_window_length_outside_the_range(tmp_path: Path, days_text: str) -> None:
     with pytest.raises(SystemExit) as refusal:
         reasoning_extraction_counts.run(
             ["--changed-at", "2026-12-08", "--days", days_text, "--projects-dir", str(tmp_path)]
