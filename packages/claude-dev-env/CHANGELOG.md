@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.7...claude-dev-env-v8.150.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **install:** keep lookup pointers spelled by the owner's path across profiles ([#2613](https://github.com/jl-cmd-projects/claude-dev-env/issues/2613)) ([b71b3c4](https://github.com/jl-cmd-projects/claude-dev-env/commit/b71b3c4550e3be925d23cb4585634ca59f95938a))
+
 ## [8.150.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.6...claude-dev-env-v8.150.7) (2026-12-05)
 
 
