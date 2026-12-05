@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.4...claude-dev-env-v8.150.5) (2026-12-05)
+
+
+### Tests
+
+* **hooks:** prove the hook output at process level and add a flag counter ([#2602](https://github.com/jl-cmd-projects/claude-dev-env/issues/2602)) ([0630ef9](https://github.com/jl-cmd-projects/claude-dev-env/commit/0630ef924b77ca82092696c31d0202bb99a075bb))
+
 ## [8.150.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.3...claude-dev-env-v8.150.4) (2026-12-05)
 
 
