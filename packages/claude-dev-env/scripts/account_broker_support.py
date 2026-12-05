@@ -65,6 +65,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
+    USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
     meter_read_delay_seconds,
     parse_utc_time,
@@ -971,7 +972,7 @@ def _json_events(stdout: str) -> list[dict[str, object]] | None:
     if isinstance(whole_document, dict):
         return [whole_document]
     if isinstance(whole_document, list):
-        return [each_item for each_item in whole_document if isinstance(each_item, dict)]
+        return [each_entry for each_entry in whole_document if isinstance(each_entry, dict)]
     all_events = []
     for each_line in stdout.splitlines():
         try:
@@ -983,9 +984,9 @@ def _json_events(stdout: str) -> list[dict[str, object]] | None:
     return all_events or None
 
 
-def _result_event_texts(event: dict[str, object]) -> list[str]:
-    all_errors = event.get("errors")
-    all_texts = [event.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
+def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
+    all_errors = all_event_fields.get("errors")
+    all_texts = [all_event_fields.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
     return [each_text for each_text in all_texts if isinstance(each_text, str)]
 
 
@@ -1020,9 +1021,9 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
             each_text
             for each_event in all_events
             if each_event.get("type") == "result"
-            for each_text in _result_event_texts(each_event)
+            for each_text in _final_report_texts(each_event)
         ]
-    return "\n".join([stderr, *all_reported])
+    return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
 
 
 def _resume_id(all_argv: Sequence[str]) -> str | None:

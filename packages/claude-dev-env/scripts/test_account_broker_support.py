@@ -410,6 +410,45 @@ def test_should_not_match_a_published_reading_on_the_name_of_an_account_other_th
     assert support.read_published_meters(Account(Product.CLAUDE, "beta", tmp_path / "alpha")) is None
 
 
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_report"),
+    (
+        pytest.param(
+            '{"type": "assistant", "message": {"content": [{"type": "text", "text": "usage limit reached"}]}}'
+            + "\n"
+            + '{"type": "result", "subtype": "error_max_turns", "result": "done", "errors": ["max turns"]}'
+            + "\n",
+            "warning",
+            "warning" + "\n" + "done" + "\n" + "max turns",
+            id="stream-json-keeps-only-the-result-event",
+        ),
+        pytest.param(
+            '{"type": "result", "result": "Claude AI usage limit reached|1790000000"}',
+            "",
+            "\n" + "Claude AI usage limit reached|1790000000",
+            id="json-output",
+        ),
+        pytest.param(
+            '[{"type": "assistant", "text": "out of usage"}, {"type": "result", "result": "ok"}]',
+            "",
+            "\n" + "ok",
+            id="verbose-json-array",
+        ),
+        pytest.param(
+            "line one" + "\n" + "out of usage in the log" + "\n" + "last line" + "\n",
+            "",
+            "\n" + "last line",
+            id="text-output-last-line",
+        ),
+        pytest.param("", "Claude AI usage limit reached", "Claude AI usage limit reached", id="stderr-only"),
+    ),
+)
+def test_should_keep_only_stderr_and_the_final_result_for_the_usage_limit_scan(
+    stdout: str, stderr: str, expected_report: str
+) -> None:
+    assert support.claude_usage_limit_report_text(stdout, stderr) == expected_report
+
+
 def test_should_find_no_published_meters_when_no_readings_folder_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

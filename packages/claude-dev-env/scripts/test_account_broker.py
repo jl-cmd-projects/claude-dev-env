@@ -3395,9 +3395,7 @@ def test_should_run_on_the_pinned_account_from_the_command_line(
 
 
 @pytest.mark.parametrize("malformed_digest", ("abc", "0d16b01d9e3", "zzzzzzzzzzzz", "0d16b01d9e32e"))
-def test_should_refuse_an_account_digest_that_is_not_twelve_hex_digits(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, malformed_digest: str
-) -> None:
+def test_should_refuse_an_account_digest_that_is_not_twelve_hex_digits(tmp_path: Path, malformed_digest: str) -> None:
     with pytest.raises(SystemExit) as stopped:
         account_broker.main(
             ("run", "--product", "claude", "--report", str(tmp_path / "r.json"), "--account-digest", malformed_digest, "--", "job")
