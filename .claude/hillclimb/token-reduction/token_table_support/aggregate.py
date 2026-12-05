@@ -83,6 +83,30 @@ def _require_arm_agreement(all_arm_trials: Sequence[TrialRow]) -> None:
     )
 
 
+def require_arm_agreement(all_trials: Sequence[TrialRow]) -> None:
+    """Refuse an arm whose rows disagree on model, reasoning effort or ``output_tokens_final``.
+
+    Args:
+        all_trials: Manifest rows from ``load_trials``, any number of arms.
+
+    Raises:
+        TableBuildRunFatal: A row of an arm disagrees with that arm's first row
+            in task and trial order; the message names both rows.
+    """
+    for each_arm_trials in _trials_by_arm(all_trials).values():
+        _require_arm_agreement(each_arm_trials)
+
+
+def _trials_by_arm(all_trials: Sequence[TrialRow]) -> dict[tuple[str, str], list[TrialRow]]:
+    trials_by_arm: dict[tuple[str, str], list[TrialRow]] = {}
+    for each_trial in all_trials:
+        trials_by_arm.setdefault((each_trial.harness, each_trial.arm), []).append(each_trial)
+    return {
+        each_arm_key: sorted(trials_by_arm[each_arm_key], key=lambda each: (each.task_id, each.trial_id))
+        for each_arm_key in sorted(trials_by_arm)
+    }
+
+
 def trial_totals(all_records: Sequence[UsageRecord]) -> TrialTotals:
     """Sum one trial's records.
 
@@ -151,13 +175,9 @@ def build_rows(root: Path, all_trials: Sequence[TrialRow]) -> list[ArmRow]:
         TableBuildRunFatal: The records tree, a records file or an arm fails validation.
     """
     require_records_tree(root, all_trials)
-    trials_by_arm: dict[tuple[str, str], list[TrialRow]] = {}
-    for each_trial in all_trials:
-        trials_by_arm.setdefault((each_trial.harness, each_trial.arm), []).append(each_trial)
+    require_arm_agreement(all_trials)
     all_rows: list[ArmRow] = []
-    for each_arm_key in sorted(trials_by_arm):
-        all_arm_trials = sorted(trials_by_arm[each_arm_key], key=lambda each: (each.task_id, each.trial_id))
-        _require_arm_agreement(all_arm_trials)
+    for all_arm_trials in _trials_by_arm(all_trials).values():
         all_totals = [trial_totals(load_records(root, each)) for each in all_arm_trials]
         all_rows.append(_arm_row(all_arm_trials, all_totals))
     return all_rows

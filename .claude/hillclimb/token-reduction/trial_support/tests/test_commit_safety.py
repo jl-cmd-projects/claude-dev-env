@@ -113,3 +113,22 @@ def test_provenance_line_of_a_killed_attempt_is_replaced_and_restored_on_failure
 
 def test_provenance_module_keeps_no_uncalled_path_helper() -> None:
     assert not hasattr(provenance, "arm_provenance_path")
+
+
+def test_row_whose_final_output_flag_disagrees_with_its_arm_is_never_written(tmp_path: Path) -> None:
+    root = _committed_root(tmp_path)
+    manifest_before = (root / "trials.jsonl").read_bytes()
+    provenance_before = (root / PROVENANCE_PATH).read_bytes()
+    with pytest.raises(TrialItemBlocked, match="output_tokens_final False disagrees with True"):
+        commit_trial(root, manifest_row(ARM, "task-1", "t2", "pass", False), RECORDS_TEXT, {"task_id": "task-1", "trial_id": "t2"})
+    assert (root / "trials.jsonl").read_bytes() == manifest_before
+    assert (root / PROVENANCE_PATH).read_bytes() == provenance_before
+    assert not (root / RECORDS_PATH).exists()
+    assert len(load_trials(root)) == 1
+
+
+def test_row_of_another_arm_with_its_own_final_output_flag_is_written(tmp_path: Path) -> None:
+    root = _committed_root(tmp_path)
+    other_arm = Arm("claude-code", "no-mcp-servers", "claude-fable-5-2", "high", (), "", None, 60)
+    commit_trial(root, manifest_row(other_arm, "task-1", "t1", "pass", False), RECORDS_TEXT, {"task_id": "task-1", "trial_id": "t1"})
+    assert [each.arm for each in load_trials(root)] == ["baseline", "no-mcp-servers"]
