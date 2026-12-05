@@ -6,7 +6,24 @@
     launch       -> no exit in time      timeout
     reduce       -> exit 0               success graded; error_max_turns scored fail
                     exit not 0           error_max_turns with reconciled telemetry scored fail;
-                                         anything else: broker-wait or nonzero-exit
+                                         anything else, by the brokered exit code below,
+                                         else nonzero-exit
+
+A brokered launch's exit code is labeled from the account broker's contract
+and its report at ``request.report_path``::
+
+    3   broker-wait-meter-unread, broker-wait-no-room or
+        broker-wait-outside-roster-spent from final_decision.wait_cause;
+        broker-wait when the report names no known cause
+    4   broker-no-usable-account (every account failed sign-in); advisor-blocked
+        when the last attempt event's status is advisor_blocked, as a broker
+        from before exit 5 existed reports it
+    5   advisor-blocked: claude ran and failed; the detail names its own exit
+        code from the last attempt event
+    6   broker-unknown-account-digest: --account-digest names no roster account
+    other  nonzero-exit
+
+A direct launch labels every non-zero exit ``nonzero-exit``.
     account      -> the broker report's account (or direct) differs from --account-digest,
                     or from the one account the arm's other trials share: account-mismatch
     hash fixture/ again before grading   differs: fixture-drift
@@ -34,7 +51,21 @@ from trial_support.config.constants import (
     ALL_GRADER_ERRORS,
     ALL_INPUT_FIELD_PAIRS,
     ALL_LAUNCH_ERRORS,
+    ADVISOR_BLOCKED_STATUS,
+    ALL_BROKER_WAIT_CAUSES,
+    ATTEMPT_EXIT_CODE_KEY,
+    ATTEMPT_STATUS_KEY,
+    BROKER_ADVISOR_BLOCKED_EXIT_CODE,
+    BROKER_NO_USABLE_ACCOUNT_EXIT_CODE,
+    BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
     BROKER_WAIT_EXIT_CODE,
+    FAILURE_ADVISOR_BLOCKED,
+    FAILURE_BROKER_NO_USABLE_ACCOUNT,
+    FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST,
+    FINAL_DECISION_KEY,
+    LABEL_WORD_SEPARATOR,
+    WAIT_CAUSE_KEY,
+    WAIT_CAUSE_WORD_SEPARATOR,
     FAIL_OUTCOME,
     FAILURE_ACCOUNT_MISMATCH,
     FAILURE_BROKER_WAIT,
@@ -60,7 +91,9 @@ from trial_support.provenance import (
     TrialStamp,
     account_digest,
     established_account_digests,
+    last_attempt_event,
     provenance_fields,
+    read_broker_report,
     require_expected_account,
 )
 from trial_support.reconcile import StreamReduction, reduce_stream
@@ -157,21 +190,60 @@ def _reduce(plan: RunPlan, stream_path: Path, report: TrialReport) -> StreamRedu
     return reduction
 
 
-def _exit_failure(plan: RunPlan, exit_code: int, stream_note: str) -> TrialItemBlocked:
-    if exit_code == BROKER_WAIT_EXIT_CODE and not plan.context.is_direct:
-        return TrialItemBlocked(FAILURE_BROKER_WAIT, f"account broker exited {BROKER_WAIT_EXIT_CODE}{stream_note}")
-    return TrialItemBlocked(FAILURE_EXIT_CODE, f"session exited {exit_code}{stream_note}")
+def _wait_label(broker_report: dict[str, object]) -> tuple[str, str]:
+    final_decision = broker_report.get(FINAL_DECISION_KEY)
+    wait_cause = final_decision.get(WAIT_CAUSE_KEY) if isinstance(final_decision, dict) else None
+    if wait_cause not in ALL_BROKER_WAIT_CAUSES:
+        return FAILURE_BROKER_WAIT, "no known wait_cause in the broker report"
+    cause_words = str(wait_cause).replace(WAIT_CAUSE_WORD_SEPARATOR, LABEL_WORD_SEPARATOR)
+    return f"{FAILURE_BROKER_WAIT}{LABEL_WORD_SEPARATOR}{cause_words}", f"wait_cause {wait_cause}"
 
 
-def _reduce_after_exit(plan: RunPlan, stream_path: Path, exit_code: int, report: TrialReport) -> StreamReduction:
+def broker_exit_label(exit_code: int, broker_report: dict[str, object]) -> tuple[str, str]:
+    """Return the failure label and detail of one brokered launch's non-zero exit.
+
+    Args:
+        exit_code: The account broker's exit code.
+        broker_report: The decoded broker report, ``{}`` when unreadable.
+
+    Returns:
+        The label and a detail naming the exit code and what the report adds,
+        as the module docstring's table lists them.
+    """
+    last_attempt = last_attempt_event(broker_report)
+    is_advisor_blocked = last_attempt.get(ATTEMPT_STATUS_KEY) == ADVISOR_BLOCKED_STATUS
+    claude_exit_detail = f"; claude exited {last_attempt.get(ATTEMPT_EXIT_CODE_KEY)}"
+    if exit_code == BROKER_WAIT_EXIT_CODE:
+        wait_label, wait_detail = _wait_label(broker_report)
+        return wait_label, f"account broker exited {exit_code}; {wait_detail}"
+    if exit_code == BROKER_ADVISOR_BLOCKED_EXIT_CODE or (
+        exit_code == BROKER_NO_USABLE_ACCOUNT_EXIT_CODE and is_advisor_blocked
+    ):
+        return FAILURE_ADVISOR_BLOCKED, f"account broker exited {exit_code}{claude_exit_detail}"
+    if exit_code == BROKER_NO_USABLE_ACCOUNT_EXIT_CODE:
+        return FAILURE_BROKER_NO_USABLE_ACCOUNT, f"account broker exited {exit_code}; no account passed sign-in"
+    if exit_code == BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE:
+        return FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST, f"account broker exited {exit_code}; no roster account has that digest"
+    return FAILURE_EXIT_CODE, f"session exited {exit_code}"
+
+
+def _exit_failure(plan: RunPlan, exit_code: int, stream_note: str, report_path: Path) -> TrialItemBlocked:
+    if plan.context.is_direct:
+        return TrialItemBlocked(FAILURE_EXIT_CODE, f"session exited {exit_code}{stream_note}")
+    label, detail = broker_exit_label(exit_code, read_broker_report(report_path))
+    return TrialItemBlocked(label, f"{detail}{stream_note}")
+
+
+def _reduce_after_exit(plan: RunPlan, request: LaunchRequest, exit_code: int, report: TrialReport) -> StreamReduction:
+    stream_path = request.stream_path
     if exit_code == 0:
         return _reduce(plan, stream_path, report)
     try:
         reduction = _reduce(plan, stream_path, report)
     except TrialItemBlocked as stream_failure:
-        raise _exit_failure(plan, exit_code, f"; stream {stream_failure}") from stream_failure
+        raise _exit_failure(plan, exit_code, f"; stream {stream_failure}", request.report_path) from stream_failure
     if reduction.terminal_subtype != MAX_TURNS_SUBTYPE:
-        raise _exit_failure(plan, exit_code, f"; result subtype {reduction.terminal_subtype!r}")
+        raise _exit_failure(plan, exit_code, f"; result subtype {reduction.terminal_subtype!r}", request.report_path)
     return reduction
 
 
@@ -222,7 +294,7 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     request = _request(plan, task, trial_id, workspace)
     started_utc = datetime.now(timezone.utc).strftime(UTC_SECONDS_FORMAT)
     launch_outcome = _launch(plan, request, report)
-    reduction = _reduce_after_exit(plan, request.stream_path, int(launch_outcome.exit_code or 0), report)
+    reduction = _reduce_after_exit(plan, request, int(launch_outcome.exit_code or 0), report)
     _require_account(plan, task, trial_id, request, report)
     _log_changes_outside_production(plan, workspace, report)
     _require_fixture_hash(plan, plan.fixture_directory, "fixture")

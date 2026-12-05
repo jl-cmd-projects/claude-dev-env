@@ -127,6 +127,15 @@ Run every command from this folder.
    and was discarded, labeled `account-mismatch`. Run again with
    `--account-digest` set to the arm's account.
 
+   A missing brokered trial is labeled from the broker's exit code and its
+   report: exit 3 is `broker-wait-meter-unread`, `broker-wait-no-room` or
+   `broker-wait-outside-roster-spent` from the report's `wait_cause`, else
+   `broker-wait`; exit 4 is `broker-no-usable-account`; exit 5 is
+   `advisor-blocked`, with the exit code of the `claude` command that ran and
+   failed; exit 6 is `broker-unknown-account-digest`. A broker that still
+   returns 4 for a failed `claude` command is labeled `advisor-blocked` when
+   its last attempt event says so.
+
 4. Rebuild the table with the two `build_table.py` commands above.
 
 `tasks.json` holds the tasks and their ground truth, and `fixture/` is the

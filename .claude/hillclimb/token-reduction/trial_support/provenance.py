@@ -90,20 +90,45 @@ def provenance_relative_path(harness: str, arm_name: str) -> str:
     return PurePosixPath(PROVENANCE_DIRECTORY_NAME, harness, arm_name + PROVENANCE_SUFFIX).as_posix()
 
 
-def _attempt_account(report_path: Path) -> str | None:
+def read_broker_report(report_path: Path) -> dict[str, object]:
+    """Read a broker report, or return an empty mapping when it is missing or unreadable.
+
+    Args:
+        report_path: The report the trial's launch wrote.
+
+    Returns:
+        The decoded JSON object, or ``{}``.
+    """
     try:
         report = json.loads(report_path.read_bytes().decode(TEXT_ENCODING))
     except (OSError, UnicodeDecodeError, ValueError):
-        return None
-    all_events = report.get("events") if isinstance(report, dict) else None
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def last_attempt_event(report: dict[str, object]) -> dict[str, object]:
+    """Return the report's last ``attempt`` event, or an empty mapping.
+
+    Args:
+        report: A decoded broker report.
+
+    Returns:
+        The event, or ``{}`` when the report holds none.
+    """
+    all_events = report.get("events")
     if not isinstance(all_events, list):
-        return None
-    all_accounts = [
-        each_event.get("account")
+        return {}
+    all_attempts = [
+        each_event
         for each_event in all_events
         if isinstance(each_event, dict) and each_event.get("type") == ATTEMPT_EVENT_TYPE
     ]
-    return all_accounts[-1] if all_accounts and isinstance(all_accounts[-1], str) else None
+    return all_attempts[-1] if all_attempts else {}
+
+
+def _attempt_account(report_path: Path) -> str | None:
+    account_name = last_attempt_event(read_broker_report(report_path)).get("account")
+    return account_name if isinstance(account_name, str) else None
 
 
 def account_digest(report_path: Path, is_direct: bool) -> str:
