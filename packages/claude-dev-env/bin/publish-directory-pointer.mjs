@@ -15,8 +15,10 @@ import {
     mkdirSync,
     readlinkSync,
     readdirSync,
+    realpathSync,
     renameSync,
     rmSync,
+    statSync,
     symlinkSync,
     unlinkSync,
 } from 'node:fs';
@@ -27,6 +29,13 @@ export const DIRECTORY_POINTER_TYPE_JUNCTION = 'junction';
 export const DIRECTORY_POINTER_TYPE_DIR = 'dir';
 export const POINTER_ACTION_ALREADY_POINTING = 'already-pointing';
 export const POINTER_ACTION_CREATED = 'created';
+export const POINTER_ACTION_RESPELLED = 'respelled';
+
+const LINK_TARGET_NOT_A_LINK = 'not-a-link';
+const LINK_TARGET_SAME_DIRECTORY = 'same-directory';
+const LINK_TARGET_UNREADABLE = 'unreadable';
+const LINK_TARGET_OTHER_DIRECTORY = 'other-directory';
+const ACCESS_DENIED_ERROR_CODES = new Set(['EPERM', 'EACCES']);
 
 /**
  * Directory-pointer type this host uses.
@@ -46,38 +55,42 @@ export function directoryPointerTypeForPlatform(platform = process.platform) {
 /**
  * Report whether pointerPath is a directory pointer whose target is targetPath.
  *
+ * Two spellings of one directory, such as a path through another profile's
+ * junction onto this profile, compare equal by volume and file ID.
+ *
  * @param {string} pointerPath
  * @param {string} targetPath
  * @returns {boolean}
  */
 export function isDirectoryPointerTo(pointerPath, targetPath) {
-    const pathKind = readPathKind(pointerPath);
-    if (pathKind !== 'symlink') {
-        return false;
-    }
-    const linkTarget = readlinkSync(pointerPath);
-    const resolvedLinkTarget = resolve(dirname(pointerPath), linkTarget);
-    return normalizePathForComparison(resolvedLinkTarget)
-        === normalizePathForComparison(resolve(targetPath));
+    return classifyLinkTarget(pointerPath, targetPath) === LINK_TARGET_SAME_DIRECTORY;
 }
 
 /**
- * Report whether linkPath is a symbolic link that does not aim at targetPath.
+ * Report whether linkPath is a symbolic link that aims at a directory other
+ * than targetPath.
+ *
+ * A link whose target this account cannot read is not counted: it is broken
+ * for this account, so the installer may write it again.
  *
  * @param {string} linkPath
  * @param {string} targetPath
  * @returns {boolean}
  */
 export function isLinkToOtherDirectory(linkPath, targetPath) {
-    return readPathKind(linkPath) === 'symlink' && !isDirectoryPointerTo(linkPath, targetPath);
+    return classifyLinkTarget(linkPath, targetPath) === LINK_TARGET_OTHER_DIRECTORY;
 }
 
 /**
  * Make pointerPath a directory pointer to targetPath.
  *
- * A real directory already sitting at the lookup path is merged into the
- * target, then the pointer is written. A pointer that already aims at the
- * target is left in place.
+ * The pointer's target is written as the target's physical path, so an install
+ * from a profile whose home is a junction onto another profile writes the same
+ * target as an install from the owning profile. A plain directory already
+ * sitting at the lookup path is merged into the target, then the pointer is
+ * written. A pointer that already aims at the physical path is left in place.
+ * A pointer that reaches the same directory through another spelling is
+ * written again with the physical path.
  *
  * @param {string} pointerPath Claude Code lookup path (for example `~/.claude/skills`).
  * @param {string} targetPath Canonical directory (for example `~/.agents/skills`).
@@ -86,13 +99,23 @@ export function isLinkToOtherDirectory(linkPath, targetPath) {
  */
 export function ensureDirectoryPointer(pointerPath, targetPath, options = {}) {
     const pointerType = options.pointerType ?? directoryPointerTypeForPlatform();
-    const resolvedTarget = resolve(targetPath);
     const resolvedPointer = resolve(pointerPath);
-    mkdirSync(resolvedTarget, { recursive: true });
+    mkdirSync(resolve(targetPath), { recursive: true });
+    const resolvedTarget = realpathSync.native(resolve(targetPath));
 
-    if (isDirectoryPointerTo(resolvedPointer, resolvedTarget)) {
+    const targetClass = classifyLinkTarget(resolvedPointer, resolvedTarget);
+    if (targetClass === LINK_TARGET_SAME_DIRECTORY && isLinkSpelledAs(resolvedPointer, resolvedTarget)) {
         return {
             action: POINTER_ACTION_ALREADY_POINTING,
+            pointerPath: resolvedPointer,
+            targetPath: resolvedTarget,
+        };
+    }
+    if (targetClass === LINK_TARGET_SAME_DIRECTORY) {
+        unlinkSync(resolvedPointer);
+        symlinkSync(resolvedTarget, resolvedPointer, pointerType);
+        return {
+            action: POINTER_ACTION_RESPELLED,
             pointerPath: resolvedPointer,
             targetPath: resolvedTarget,
         };
@@ -126,7 +149,9 @@ export function ensureDirectoryPointer(pointerPath, targetPath, options = {}) {
  * A link at lookupDirectory, whether it aims at installDirectory or somewhere
  * else, is unlinked and the folder takes its place. The directory it aimed at
  * is left alone. A per-skill link that aims at another directory is left in
- * place. A link whose target under
+ * place. A per-skill link whose target this account cannot read, such as one
+ * spelled through another account's profile, is written again with the
+ * physical path. A link whose target under
  * installDirectory is gone is removed. A symbolic link inside installDirectory
  * is not linked here, which keeps plugin links out of this folder and leaves a
  * skill a user linked there without an entry. A
@@ -143,8 +168,8 @@ export function ensureDirectoryPointer(pointerPath, targetPath, options = {}) {
  */
 export function ensureLinkedSkillFolder(lookupDirectory, installDirectory, conflictBackupDirectory) {
     const resolvedLookup = resolve(lookupDirectory);
-    const resolvedInstall = resolve(installDirectory);
-    mkdirSync(resolvedInstall, { recursive: true });
+    mkdirSync(resolve(installDirectory), { recursive: true });
+    const resolvedInstall = realpathSync.native(resolve(installDirectory));
 
     const lookupKind = readPathKind(resolvedLookup);
     if (lookupKind === 'symlink') {
@@ -155,7 +180,7 @@ export function ensureLinkedSkillFolder(lookupDirectory, installDirectory, confl
     }
     mkdirSync(resolvedLookup, { recursive: true });
 
-    removeDanglingLinksInto(resolvedLookup, resolvedInstall);
+    removeDanglingLinksInto(resolvedLookup, [resolve(installDirectory), resolvedInstall]);
     const createdLinkPaths = [];
     const linkPaths = [];
     for (const eachEntry of readdirSync(resolvedInstall, { withFileTypes: true })) {
@@ -217,22 +242,91 @@ export function readPathKind(absolutePath) {
 }
 
 /**
- * Remove links in lookupDirectory whose target sits under installDirectory and
- * no longer exists.
+ * Sort a link at linkPath by where its target lands relative to targetPath.
+ *
+ * Identical path spellings match without a read. Other spellings match when
+ * both paths reach one directory, by volume and file ID. A volume that reports
+ * file ID 0 has no usable ID, so its spellings match only as text. A target
+ * this account may not read is reported as unreadable.
+ *
+ * @param {string} linkPath
+ * @param {string} targetPath
+ * @returns {typeof LINK_TARGET_NOT_A_LINK | typeof LINK_TARGET_SAME_DIRECTORY
+ *   | typeof LINK_TARGET_UNREADABLE | typeof LINK_TARGET_OTHER_DIRECTORY}
+ */
+function classifyLinkTarget(linkPath, targetPath) {
+    if (readPathKind(linkPath) !== 'symlink') {
+        return LINK_TARGET_NOT_A_LINK;
+    }
+    if (isLinkSpelledAs(linkPath, targetPath)) {
+        return LINK_TARGET_SAME_DIRECTORY;
+    }
+    const linkIdentity = readDirectoryIdentity(linkPath);
+    if (linkIdentity === LINK_TARGET_UNREADABLE) {
+        return LINK_TARGET_UNREADABLE;
+    }
+    const targetIdentity = readDirectoryIdentity(targetPath);
+    if (
+        linkIdentity
+        && targetIdentity
+        && targetIdentity !== LINK_TARGET_UNREADABLE
+        && linkIdentity.ino !== 0n
+        && linkIdentity.dev === targetIdentity.dev
+        && linkIdentity.ino === targetIdentity.ino
+    ) {
+        return LINK_TARGET_SAME_DIRECTORY;
+    }
+    return LINK_TARGET_OTHER_DIRECTORY;
+}
+
+/**
+ * @param {string} linkPath
+ * @param {string} targetPath
+ * @returns {boolean} True when the link's stored target spells targetPath.
+ */
+function isLinkSpelledAs(linkPath, targetPath) {
+    const resolvedLinkTarget = resolve(dirname(linkPath), readlinkSync(linkPath));
+    return normalizePathForComparison(resolvedLinkTarget)
+        === normalizePathForComparison(resolve(targetPath));
+}
+
+/**
+ * @param {string} directoryPath
+ * @returns {{ dev: bigint, ino: bigint } | typeof LINK_TARGET_UNREADABLE | null}
+ *   The volume and file ID, the unreadable marker, or null when nothing is
+ *   there or the read failed another way, such as a link loop or an offline share.
+ */
+function readDirectoryIdentity(directoryPath) {
+    try {
+        const stats = statSync(directoryPath, { bigint: true });
+        return { dev: stats.dev, ino: stats.ino };
+    } catch (readError) {
+        if (readError && ACCESS_DENIED_ERROR_CODES.has(readError.code)) {
+            return LINK_TARGET_UNREADABLE;
+        }
+        return null;
+    }
+}
+
+/**
+ * Remove links in lookupDirectory whose target sits under one spelling of the
+ * install folder and no longer exists.
  *
  * @param {string} lookupDirectory
- * @param {string} installDirectory
+ * @param {string[]} allInstallDirectorySpellings The path the caller named and its physical path.
  * @returns {void}
  */
-function removeDanglingLinksInto(lookupDirectory, installDirectory) {
+function removeDanglingLinksInto(lookupDirectory, allInstallDirectorySpellings) {
     for (const eachEntry of readdirSync(lookupDirectory, { withFileTypes: true })) {
         if (!eachEntry.isSymbolicLink()) continue;
         const linkPath = join(lookupDirectory, eachEntry.name);
         const linkTarget = resolve(lookupDirectory, readlinkSync(linkPath));
-        const targetOffset = relative(installDirectory, linkTarget);
-        const targetIsInside = targetOffset !== ''
-            && !isAbsolute(targetOffset)
-            && targetOffset.split(sep)[0] !== '..';
+        const targetIsInside = allInstallDirectorySpellings.some((eachSpelling) => {
+            const targetOffset = relative(eachSpelling, linkTarget);
+            return targetOffset !== ''
+                && !isAbsolute(targetOffset)
+                && targetOffset.split(sep)[0] !== '..';
+        });
         if (targetIsInside && !existsSync(linkPath)) {
             unlinkSync(linkPath);
         }
