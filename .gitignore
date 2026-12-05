@@ -39,6 +39,7 @@ eval-*
 # Shipped build-eval review suite (not disposable artifacts)
 !packages/claude-dev-env/.agents/skills/build-eval/evals/
 !packages/claude-dev-env/.agents/skills/build-eval/evals/**
+!.claude/hillclimb/token-reduction/fixture/logs/*.log
 
 # Draft prompt artifacts (file-based validation loop)
 data/prompts/.draft-prompt.xml

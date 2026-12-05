@@ -87,14 +87,16 @@ def trial_totals(all_records: Sequence[UsageRecord]) -> TrialTotals:
     """Sum one trial's records.
 
     Args:
-        all_records: The trial's records in request order, at least one.
+        all_records: The trial's records in request order, at least one request record.
 
     Returns:
-        Request count, first-request context length and the four token sums.
+        Request count and first-request context length over request records,
+        and the four token sums over every record, aggregates included.
     """
-    first_record = all_records[0]
+    all_requests = [each_record for each_record in all_records if not each_record.is_aggregate]
+    first_record = all_requests[0]
     return TrialTotals(
-        request_count=len(all_records),
+        request_count=len(all_requests),
         first_context_length=first_record.uncached_input_tokens
         + first_record.cache_write_tokens
         + first_record.cache_read_tokens,

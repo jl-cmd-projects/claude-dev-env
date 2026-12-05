@@ -46,6 +46,16 @@ ALL_RESERVED_ARM_FLAGS = (
     "--max-turns",
     "--setting-sources",
     "--output-format",
+    "--allowed-tools",
+    "--disallowed-tools",
+    "--disallowedTools",
+    "--dangerously-skip-permissions",
+    "--fallback-model",
+    "--settings",
+    "--system-prompt",
+    "--append-system-prompt",
+    "--resume",
+    "--continue",
 )
 FLAG_VALUE_SEPARATOR = "="
 DEFAULT_ORDER_SEED = 20261205
@@ -101,7 +111,6 @@ SUCCESS_SUBTYPE = "success"
 MAX_TURNS_SUBTYPE = "error_max_turns"
 PARENT_TOOL_USE_KEY = "parent_tool_use_id"
 NUM_TURNS_KEY = "num_turns"
-MODEL_USAGE_RECORD_PREFIX = "modelusage."
 FAIL_OUTCOME = "fail"
 ALL_INPUT_FIELD_PAIRS = (
     ("input_tokens", "inputTokens"),
@@ -112,6 +121,8 @@ ALL_GENERATED_FIELD_NAMES = ("output_tokens", "outputTokens")
 
 FAILURE_LAUNCH = "launch-error"
 FAILURE_BROKER_WAIT = "broker-wait"
+FAILURE_BROKER_ACCOUNT = "broker-account-missing"
+FAILURE_BUILDER_REFUSAL = "table-builder-refused"
 FAILURE_TIMEOUT = "timeout"
 FAILURE_EXIT_CODE = "nonzero-exit"
 FAILURE_NO_TERMINAL_EVENT = "no-result-event"

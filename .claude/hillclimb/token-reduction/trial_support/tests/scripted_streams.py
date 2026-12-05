@@ -96,7 +96,7 @@ class ScriptedLauncher:
     all_streams: list[str]
     exit_code: int | None = 0
     workspace_edit: Callable[[Path], None] | None = None
-    broker_account: str | None = None
+    broker_account: str | None = "scripted-account"
     all_requests: list[LaunchRequest] = field(default_factory=list)
     all_workspace_listings: list[list[str]] = field(default_factory=list)
 

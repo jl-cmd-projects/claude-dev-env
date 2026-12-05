@@ -1,19 +1,25 @@
-"""Find finished trials and commit one trial's records file and manifest row together.
+"""Find finished trials and commit one trial's records file, provenance line and manifest row together.
 
 One commit, under the ``platform_seam`` lock on ``trials.jsonl``::
 
     1. check that the trial key is still absent
-    2. write usage_records/<harness>/<arm>/<task_id>/<trial_id>.jsonl   forward slashes
-    3. append the provenance line to run_logs/<harness>/<arm>.jsonl     when one is given
-    4. append one row plus b"\n" to a binary descriptor                 no CRLF on Windows
-    on failure after 2: remove the records file, cut the provenance log
-    and the manifest back
+    2. round-trip the row and records through the table builder (builder_check)
+    3. write usage_records/<harness>/<arm>/<task_id>/<trial_id>.jsonl   forward slashes
+    4. write the provenance line to run_logs/<harness>/<arm>.jsonl     when one is given;
+       a line with the same (task_id, trial_id) is replaced
+    5. append one row plus b"\n" to a binary descriptor                no CRLF on Windows
+    any exception in 3 to 5, interrupts included    undo: remove records, restore provenance, cut manifest
+
+Each undo step runs even when an earlier one fails. The first exception propagates.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import sys
+import tempfile
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 import extract_usage
@@ -26,6 +32,8 @@ from token_table_support.config.constants import (
     RECORDS_SUFFIX,
 )
 from token_table_support.records import TableBuildRunFatal, load_trials
+from token_table_support.strict_json import decode_strict_json
+from trial_support.builder_check import require_builder_acceptance
 from trial_support.config.constants import FAILURE_COMMIT, FAILURE_ORPHAN_ROW
 from trial_support.definitions import Arm, TrialItemBlocked, TrialRunFatal
 from trial_support.platform_seam import binary_open_flag, lock_exclusive, unlock
@@ -133,22 +141,93 @@ def _append_line(manifest_descriptor: int, line_bytes: bytes, prior_length: int)
         raise OSError(f"short write of {written_count} of {len(line_bytes)} bytes")
 
 
-def _append_provenance(provenance_path: Path, all_provenance_fields: dict[str, object]) -> None:
-    provenance_path.parent.mkdir(parents=True, exist_ok=True)
+def _provenance_key(line_bytes: bytes) -> tuple[object, object] | None:
+    try:
+        decoded_line = decode_strict_json(line_bytes.decode().rstrip(LINE_TERMINATOR))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(decoded_line, dict):
+        return None
+    return (decoded_line.get("task_id"), decoded_line.get("trial_id"))
+
+
+def _replace_file(file_path: Path, file_bytes: bytes) -> None:
+    with tempfile.NamedTemporaryFile(dir=file_path.parent, prefix=f".{file_path.name}.", delete=False) as temporary_file:
+        temporary_path = Path(temporary_file.name)
+        temporary_file.write(file_bytes)
+    try:
+        os.replace(temporary_path, file_path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _write_provenance(provenance_path: Path, prior_bytes: bytes | None, all_provenance_fields: dict[str, object]) -> None:
+    line_bytes = (json.dumps(all_provenance_fields, ensure_ascii=True) + LINE_TERMINATOR).encode()
+    trial_key = (all_provenance_fields.get("task_id"), all_provenance_fields.get("trial_id"))
+    all_prior_lines = prior_bytes.splitlines(keepends=True) if prior_bytes else []
+    all_kept_lines = [each_line for each_line in all_prior_lines if _provenance_key(each_line) != trial_key]
+    if len(all_kept_lines) != len(all_prior_lines):
+        _replace_file(provenance_path, b"".join(all_kept_lines) + line_bytes)
+        return
     provenance_descriptor = os.open(
         provenance_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | binary_open_flag(), NEW_FILE_MODE_BEFORE_UMASK
     )
     try:
-        prior_length = os.fstat(provenance_descriptor).st_size
-        line_bytes = (json.dumps(all_provenance_fields, ensure_ascii=True) + LINE_TERMINATOR).encode()
-        _append_line(provenance_descriptor, line_bytes, prior_length)
+        _append_line(provenance_descriptor, line_bytes, os.fstat(provenance_descriptor).st_size)
     finally:
         os.close(provenance_descriptor)
 
 
-def _cut_back(file_path: Path, prior_length: int) -> None:
-    with file_path.open("r+b") as opened_file:
-        opened_file.truncate(prior_length)
+def _restore_provenance(provenance_path: Path, prior_bytes: bytes | None) -> None:
+    if prior_bytes is None:
+        provenance_path.unlink(missing_ok=True)
+        return
+    provenance_path.write_bytes(prior_bytes)
+
+
+def _run_undo_step(undo_step: Callable[[], None], active_error: BaseException | None) -> None:
+    try:
+        undo_step()
+    except OSError as undo_error:
+        if active_error is not None:
+            active_error.add_note(f"undo step failed: {type(undo_error).__name__}: {undo_error}")
+
+
+def _undo_from(all_undo_steps: list[Callable[[], None]], active_error: BaseException | None) -> None:
+    if not all_undo_steps:
+        return
+    try:
+        _run_undo_step(all_undo_steps[-1], active_error)
+    finally:
+        _undo_from(all_undo_steps[:-1], active_error)
+
+
+def _write_artifacts(
+    manifest_descriptor: int,
+    manifest_length: int,
+    row_line: str,
+    records_text: str,
+    records_path: Path,
+    provenance_path: Path,
+    all_provenance_fields: dict[str, object] | None,
+) -> None:
+    prior_provenance = provenance_path.read_bytes() if provenance_path.is_file() else None
+    all_undo_steps: list[Callable[[], None]] = []
+    is_committed = False
+    try:
+        records_path.parent.mkdir(parents=True, exist_ok=True)
+        all_undo_steps.append(lambda: records_path.unlink(missing_ok=True))
+        extract_usage.write_records_file(records_text, records_path)
+        if all_provenance_fields is not None:
+            provenance_path.parent.mkdir(parents=True, exist_ok=True)
+            all_undo_steps.append(lambda: _restore_provenance(provenance_path, prior_provenance))
+            _write_provenance(provenance_path, prior_provenance, all_provenance_fields)
+        all_undo_steps.append(lambda: os.ftruncate(manifest_descriptor, manifest_length))
+        _append_line(manifest_descriptor, row_line.encode(), manifest_length)
+        is_committed = True
+    finally:
+        if not is_committed:
+            _undo_from(all_undo_steps, sys.exception())
 
 
 def _commit_locked(
@@ -163,20 +242,19 @@ def _commit_locked(
         raise TrialItemBlocked(FAILURE_COMMIT, f"{MANIFEST_FILE_NAME} does not end with a newline")
     if _row_key(all_row_fields) in manifest_keys(eval_root):
         raise TrialItemBlocked(FAILURE_COMMIT, f"{MANIFEST_FILE_NAME} already holds {list(_row_key(all_row_fields))}")
-    records_path = eval_root / str(all_row_fields["usage_records"])
-    records_path.parent.mkdir(parents=True, exist_ok=True)
-    extract_usage.write_records_file(records_text, records_path)
+    row_line = json.dumps(all_row_fields, ensure_ascii=True) + LINE_TERMINATOR
+    records_relative = str(all_row_fields["usage_records"])
+    require_builder_acceptance(manifest_bytes, row_line, records_text, records_relative)
     provenance_path = eval_root / provenance_relative_path(str(all_row_fields["harness"]), str(all_row_fields["arm"]))
-    prior_provenance_length = provenance_path.stat().st_size if provenance_path.is_file() else 0
-    try:
-        if all_provenance_fields is not None:
-            _append_provenance(provenance_path, all_provenance_fields)
-        _append_line(manifest_descriptor, (json.dumps(all_row_fields, ensure_ascii=True) + LINE_TERMINATOR).encode(), len(manifest_bytes))
-    except OSError:
-        records_path.unlink(missing_ok=True)
-        if provenance_path.is_file():
-            _cut_back(provenance_path, prior_provenance_length)
-        raise
+    _write_artifacts(
+        manifest_descriptor,
+        len(manifest_bytes),
+        row_line,
+        records_text,
+        eval_root / records_relative,
+        provenance_path,
+        all_provenance_fields,
+    )
 
 
 def commit_trial(
@@ -185,7 +263,7 @@ def commit_trial(
     records_text: str,
     all_provenance_fields: dict[str, object] | None = None,
 ) -> None:
-    """Write one trial's records file and provenance line, then its manifest row, as one locked step.
+    """Validate one trial through the table builder, then write its three artifacts as one locked step.
 
     Args:
         eval_root: The eval root holding ``trials.jsonl``, ``usage_records/`` and ``run_logs/``.
@@ -194,8 +272,11 @@ def commit_trial(
         all_provenance_fields: The sanitized provenance line, or None for none.
 
     Raises:
-        TrialItemBlocked: The key is already present, the manifest is unusable, or
-            a write failed; no records file, provenance line or row remains.
+        TrialItemBlocked: The key is already present, the manifest is unusable,
+            the table builder refuses the row or records, or a write failed; no
+            records file, provenance change or row remains.
+        BaseException: An interrupt during the writes, re-raised after every
+            artifact was undone.
     """
     try:
         manifest_descriptor = os.open(

@@ -16,8 +16,14 @@ Run every command from this folder.
 
    The input is a Claude Code transcript or a
    `claude -p --output-format stream-json --verbose` stream. The extractor
-   writes one record per API request and copies token counts and the model
+   writes a record for each API request and copies token counts and the model
    name only.
+
+   A records file the runner writes may end with `modelusage.<model>`
+   aggregate records. Each one holds the billed totals of a model that ran
+   auxiliary calls with no request in the stream. The table adds their tokens
+   to every token sum and leaves them out of the request count and the initial
+   context length. A file that holds only aggregate records is refused.
 
 2. Add one row to `trials.jsonl` with these keys: `harness`, `arm`, `task_id`,
    `trial_id`, `model`, `reasoning_effort` (a string or `null`), `outcome`
@@ -55,22 +61,41 @@ Run every command from this folder.
    ```
 
    Sessions start through the account broker. Add `--direct` to run on your
-   own account. Add `--task-id <id>` to run one task.
+   own account. Add `--task-id <id>` to run one task. Add `--seed <N>` to
+   change the order seed, which defaults to 20261205.
+
+   Trials run in trial-major order: every task's `t1`, then every task's
+   `t2`, and so on. The task order inside trial `tK` is shuffled by
+   `random.Random(seed + K)`. The run log and the dry run both print the seed.
+
+   Each session stops after 60 turns, the `max_turns` value in `arms.json`.
+   Every arm of one harness shares that cap.
 
 3. Read the last lines. They name each missing trial and the run log path. The
    run log and the streams stay outside the repository. Exit 0 means every
    trial is present. Exit 1 means some are missing, so run the same command
-   again to resume. Exit 2 means an input was refused.
+   again to resume. Exit 2 means an input was refused, or another runner
+   holds the arm's lock. Wait for that runner to finish, then run again.
 
 4. Rebuild the table with the two `build_table.py` commands above.
 
 `tasks.json` holds the tasks and their ground truth, and `fixture/` is the
-project every trial works in. The first trial of a harness stores the fixture
+project every trial works in. Its top-level `production_paths` list names the
+workspace trees an edit task's check takes from the session; every other path
+comes from the pristine fixture. The first trial of a harness stores the fixture
 hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
-fixture that takes only the session's production code. A session that stops at
+fixture that takes only the session's production code. A check that runs
+`python -m unittest` passes only when it exits 0 and prints the unittest
+summary, a `Ran N tests in` line and a last line `OK`. A session that stops at
 its turn cap is recorded as a fail. Each committed trial adds one line to
 `run_logs/<harness>/<arm>.jsonl`.
+
+Before it writes a trial, the runner checks the row and records with the table
+builder's own loaders and discards a trial the builder would refuse. A
+brokered trial whose broker report names no account is discarded. At start the
+runner removes each records file of the arm that has no manifest row, such as
+one left by a killed run, and prints each removal.
 
 ## Records in this folder
 
