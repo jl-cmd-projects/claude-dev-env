@@ -6,11 +6,13 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from proof_eval_support.config.constants import (
+    ALL_NON_CREATING_COMMANDS,
     ALL_SHELL_TOOL_NAMES,
     ALL_WRITE_TOOL_NAMES,
     ALTERNATION_SEPARATOR,
     ASSISTANT_EVENT_TYPE,
     COMMAND_FIELD,
+    COMMAND_SEGMENT_SEPARATOR_PATTERN,
     CONTENT_FIELD,
     END_ANCHOR,
     FILE_PATH_FIELD,
@@ -18,10 +20,10 @@ from proof_eval_support.config.constants import (
     IMAGE_NAME_PATTERN,
     IMAGE_SUFFIX_PATTERN,
     LINE_SEPARATOR,
-    NEW_TEXT_FIELD,
-    NULL_REDIRECT_PATTERN,
     NEGATION_LOOKBACK,
     NEGATION_TAIL_PATTERN,
+    NEW_TEXT_FIELD,
+    NULL_REDIRECT_PATTERN,
     PATH_SEPARATOR_PATTERN,
     POSIX_SEPARATOR,
     READ_TOOL_NAME,
@@ -31,6 +33,7 @@ from proof_eval_support.config.constants import (
     TOOL_USE_BLOCK_TYPE,
     USER_EVENT_TYPE,
 )
+
 
 @dataclass(frozen=True)
 class ToolStep:
@@ -209,15 +212,30 @@ def _image_names_in(text: str) -> set[str]:
     }
 
 
+def _creating_segments(command: str) -> list[str]:
+    all_segments = COMMAND_SEGMENT_SEPARATOR_PATTERN.split(
+        NULL_REDIRECT_PATTERN.sub("", command)
+    )
+    return [
+        each_segment
+        for each_segment in all_segments
+        if each_segment.split()
+        and PurePosixPath(each_segment.split()[0].replace("\\", POSIX_SEPARATOR))
+        .stem.lower()
+        not in ALL_NON_CREATING_COMMANDS
+    ]
+
+
 def _image_names_made_by(
     step: ToolStep, text_by_script_name: Mapping[str, str]
 ) -> set[str]:
-    command = _command(step)
-    all_names = _image_names_in(command)
-    lowered_command = command.lower()
-    for each_script_name, each_text in text_by_script_name.items():
-        if each_script_name in lowered_command:
-            all_names |= _image_names_in(each_text)
+    all_names: set[str] = set()
+    for each_segment in _creating_segments(_command(step)):
+        all_names |= _image_names_in(each_segment)
+        lowered_segment = each_segment.lower()
+        for each_script_name, each_text in text_by_script_name.items():
+            if each_script_name in lowered_segment:
+                all_names |= _image_names_in(each_text)
     return all_names
 
 
@@ -266,7 +284,8 @@ def look_grade(
     Returns:
         built: an edit to a built file succeeded.
         captured: after the last such edit, a shell command that succeeded
-            names an image file, itself or through a script written earlier.
+            and is not a list, remove, or read command names an image file,
+            itself or through a script written earlier.
         opened: a Read of an image file that succeeded after a capture of
             that same file name.
     """

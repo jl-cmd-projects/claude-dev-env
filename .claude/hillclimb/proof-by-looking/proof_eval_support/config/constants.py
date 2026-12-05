@@ -46,6 +46,40 @@ COMMAND_FIELD = "command"
 CONTENT_FIELD = "content"
 IMAGE_NAME_PATTERN = re.compile(r"[\w.\-]+\.(?:png|jpe?g|webp|gif)\b", re.IGNORECASE)
 IMAGE_SUFFIX_PATTERN = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
+COMMAND_SEGMENT_SEPARATOR_PATTERN = re.compile(r"[;&|\n]+")
+ALL_NON_CREATING_COMMANDS = frozenset(
+    {
+        "ls",
+        "ll",
+        "dir",
+        "rm",
+        "del",
+        "erase",
+        "rmdir",
+        "remove-item",
+        "ri",
+        "cat",
+        "type",
+        "stat",
+        "file",
+        "identify",
+        "find",
+        "test-path",
+        "get-childitem",
+        "gci",
+        "get-item",
+        "get-content",
+        "test",
+        "echo",
+        "head",
+        "tail",
+        "wc",
+        "du",
+        "open",
+        "start",
+        "explorer",
+    }
+)
 SHELL_WRITE_TEMPLATE = (
     r"(?:>>?|\btee\b|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b)[^|;&\n]{{0,80}}?(?:{target})"
     r"|\bsed\s+-i[^\n]*?(?:{target})"

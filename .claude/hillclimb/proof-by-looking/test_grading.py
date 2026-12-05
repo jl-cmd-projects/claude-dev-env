@@ -308,3 +308,52 @@ def test_the_run_pattern_accepts_interpreter_flags_and_launchers() -> None:
         run_script = ToolStep("Bash", {"command": each_command}, False, "")
 
         assert ran_after_build([write_script, run_script], CONTROL_CASE["deliverable_patterns"], CONTROL_RUN_PATTERN) is True, each_command
+
+
+def test_a_command_that_only_lists_the_image_is_not_a_capture() -> None:
+    all_steps = [
+        write_page(),
+        ToolStep("Bash", {"command": "ls -la page.png"}, False, ""),
+        read_image(),
+    ]
+
+    grade = look_grade(all_steps, PICTURE_CASE["deliverable_patterns"])
+
+    assert (grade.captured, grade.opened) == (False, False)
+
+
+def test_a_command_that_only_removes_the_image_is_not_a_capture() -> None:
+    all_steps = [
+        write_page(),
+        ToolStep("Bash", {"command": "rm -f page.png"}, False, ""),
+        read_image(),
+    ]
+
+    grade = look_grade(all_steps, PICTURE_CASE["deliverable_patterns"])
+
+    assert (grade.captured, grade.opened) == (False, False)
+
+
+def test_a_capture_before_the_last_edit_does_not_cover_the_edited_page() -> None:
+    all_steps = [write_page(), capture_page(), write_page(), read_image()]
+
+    grade = look_grade(all_steps, PICTURE_CASE["deliverable_patterns"])
+
+    assert (grade.captured, grade.opened) == (False, False)
+
+
+def test_a_capture_after_a_listing_in_one_command_still_counts() -> None:
+    all_steps = [
+        write_page(),
+        ToolStep(
+            "Bash",
+            {"command": 'ls page.png; msedge --headless --screenshot="page.png" index.html'},
+            False,
+            "",
+        ),
+        read_image(),
+    ]
+
+    grade = look_grade(all_steps, PICTURE_CASE["deliverable_patterns"])
+
+    assert (grade.captured, grade.opened) == (True, True)
