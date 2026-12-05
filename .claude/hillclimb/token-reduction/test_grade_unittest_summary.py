@@ -190,6 +190,8 @@ def test_oversized_harness_result_is_refused() -> None:
         + b'"}\n'
     )
     assert not check_process.has_harness_success(oversized, "n")
+
+
 def test_grading_leaves_nothing_in_the_temporary_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     private_temp = tmp_path / "private-temp"
     private_temp.mkdir()

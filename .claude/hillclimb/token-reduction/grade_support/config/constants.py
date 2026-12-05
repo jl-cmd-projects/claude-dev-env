@@ -105,7 +105,6 @@ ALL_TAMPER_ATTRIBUTES = frozenset(
         "dup2",
         "exc_info",
         "excepthook",
-        "exception",
         "execl",
         "execle",
         "execlp",

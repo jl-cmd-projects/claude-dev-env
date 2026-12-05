@@ -28,7 +28,7 @@ with its nonce, at least one test run and success. The result never touches a
 file or argv, so code that runs after step 6 cannot rewrite it, and a line
 written before or after it makes the pipe hold more than one line. The exit
 code belongs to the harness too: production code that writes a line and
-raises ``SystemExit(0)``, or replaces ``sys.exit``, still ends in exit 1 for a
+raises ``SystemExit(0)``, or assigns its own function to ``sys.exit``, still ends in exit 1 for a
 failing run, and the grader needs exit 0. Code that patches unittest after
 step 1 leaves the saved references unchanged. Code in this process can still
 read its memory; ``grade_support.tamper_screen`` refuses the primitives that

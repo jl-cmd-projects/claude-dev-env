@@ -281,7 +281,6 @@ def test_harness_without_a_baseline_arm_requires_no_section(tmp_path: Path) -> N
     assert run_compare(tmp_path, "--check").returncode == 0
 
 
-
 def test_required_section_keys_pair_each_treatment_with_its_harness_baseline(tmp_path: Path) -> None:
     all_manifest_rows: list[dict[str, object]] = []
     add_arm(tmp_path, all_manifest_rows, "baseline", tasks_of(SEPARATED_BASELINE))
