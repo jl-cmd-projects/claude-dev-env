@@ -1,6 +1,7 @@
 """Paths, session settings, schema keys, platform values and failure labels for the trial runner."""
 
 import errno
+import re
 import subprocess
 from pathlib import Path
 
@@ -136,6 +137,9 @@ PROMPT_ENCODING = "utf-8"
 DECODE_ERROR_HANDLER = "replace"
 VERSION_FLAG = "--version"
 BROKER_WAIT_EXIT_CODE = 3
+ACCOUNT_DIGEST_FLAG = "--account-digest"
+ACCOUNT_DIGEST_PATTERN = re.compile(r"[0-9a-f]{12}")
+BROKER_COMMAND_SEPARATOR = "--"
 
 WINDOWS_PLATFORM = "win32"
 WINDOWS_LOCK_OFFSET = 0x7FFFFFF0
@@ -210,11 +214,13 @@ FAILURE_INPUT_MISMATCH = "input-mismatch"
 FAILURE_GRADER = "grader-error"
 FAILURE_ORPHAN_ROW = "manifest-row-without-records"
 FAILURE_COMMIT = "commit-error"
+FAILURE_ACCOUNT_MISMATCH = "account-mismatch"
 
 SUCCESS_EXIT_CODE = 0
 MISSING_TRIALS_EXIT_CODE = 1
 INVALID_INPUT_EXIT_CODE = 2
 FILESYSTEM_FATAL_EXIT_CODE = 3
+ACCOUNT_MISMATCH_EXIT_CODE = 4
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )

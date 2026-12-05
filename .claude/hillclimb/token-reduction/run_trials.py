@@ -5,6 +5,7 @@
     python run_trials.py --arm baseline --trials 5 [--task-id <id>] [--direct] [--seed N] [--dry-run]
     python run_trials.py --arm baseline --arm no-mcp-servers --trials 5 --interleave [...]
     python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 [--direct] [--seed N]
+    python run_trials.py --arm baseline --trials 5 [--recollect TASK:TRIAL] --account-digest 0d6e4079e367
 
 Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
@@ -38,6 +39,15 @@ and commit as any other. The trial id must be one of ``t1`` to ``tN``, and
 the manifest must hold exactly one row for it. It takes one ``--arm`` and no
 ``--interleave`` or ``--dry-run``.
 
+``--account-digest D`` (12 lowercase hex digits, the ``account_digest`` a
+provenance line records) pins every brokered launch: the broker argv gains
+``--account-digest D``, so the broker runs only on that account and waits
+rather than switching. It takes no ``--direct``. With or without it, a trial
+is discarded before grading, labeled ``account-mismatch``, when its account
+differs from ``D`` or from the one account the arm's other committed trials
+share, or when those trials already name two accounts. It writes no row,
+records or provenance line, so it stays missing.
+
 ``--dry-run`` reads the tasks, the arms, the manifest, the fixture hash guard
 and the ``claude`` launcher path, prints the seed, every planned
 ``(task, trial)`` in launch order with ``run``, ``skip`` or ``blocked``, and
@@ -52,6 +62,9 @@ Exit codes, one meaning each::
        is refused, or another runner holds a named arm's lock
     3  a filesystem error stopped the run, such as a run log or records file
        that cannot be written or removed; fix the named path, then run again
+    4  a trial ran on an account other than --account-digest or the arm's
+       established account and was discarded; it is missing, and the run
+       ends 4 even when other trials are missing too
 
 An ``OSError`` outside one trial's own commit never reaches the interpreter's
 default exit 1, so exit 1 always means missing trials.
@@ -74,7 +87,10 @@ from pathlib import Path
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
 from token_table_support.console import escape_unencodable_stdout
 from trial_support.config.constants import (
+    ACCOUNT_DIGEST_PATTERN,
+    ACCOUNT_MISMATCH_EXIT_CODE,
     DEFAULT_ORDER_SEED,
+    FAILURE_ACCOUNT_MISMATCH,
     EVAL_ROOT,
     FAILED_STATUS,
     FILESYSTEM_FATAL_EXIT_CODE,
@@ -291,12 +307,14 @@ def _run_locked(
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    context = RunContext(version_probe(), settings.order_seed, settings.is_direct)
+    context = RunContext(version_probe(), settings.order_seed, settings.is_direct, settings.account_digest)
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
     all_reports = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
     _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
+    if any(each_report.failure_label == FAILURE_ACCOUNT_MISMATCH for _, each_report in all_reports):
+        return ACCOUNT_MISMATCH_EXIT_CODE
     is_complete = all(each_report.status != FAILED_STATUS for _, each_report in all_reports)
     return SUCCESS_EXIT_CODE if is_complete else MISSING_TRIALS_EXIT_CODE
 
@@ -314,6 +332,7 @@ def run_arms(
     order_seed: int,
     lock_directory: Path,
     recollect_trial_id: str | None = None,
+    account_digest: str | None = None,
 ) -> int:
     """Run every missing trial of one arm, or of several arms interleaved, and report what is still missing.
 
@@ -333,11 +352,13 @@ def run_arms(
         lock_directory: Directory of the arms' advisory lock files.
         recollect_trial_id: A trial of ``task_id`` in the one named arm to
             remove and run again, or None.
+        account_digest: The account every brokered launch is pinned to and
+            every committed trial must carry, or None.
 
     Returns:
         The exit code described in the module docstring.
     """
-    settings = RunSettings(eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed)
+    settings = RunSettings(eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest)
     try:
         all_arms = read_arms(eval_root, all_arm_names)
         with held_run_locks(lock_directory, all_arms):
@@ -404,6 +425,11 @@ def _parse_arguments() -> argparse.Namespace:
         default=None,
         help="Remove one committed trial of the arm and run it again through the normal path.",
     )
+    parser.add_argument(
+        "--account-digest",
+        default=None,
+        help="Pin every brokered launch to the account with this 12-hex-digit digest.",
+    )
     parsed = parser.parse_args()
     if parsed.trials < 1:
         parser.error("--trials must be at least 1")
@@ -411,6 +437,11 @@ def _parse_arguments() -> argparse.Namespace:
         parser.error("--interleave needs two or more distinct --arm names")
     if not parsed.interleave and len(parsed.arm) > 1:
         parser.error("several --arm names need --interleave")
+    if parsed.account_digest is not None:
+        if ACCOUNT_DIGEST_PATTERN.fullmatch(parsed.account_digest) is None:
+            parser.error("--account-digest takes 12 lowercase hex digits, such as 0d6e4079e367")
+        if parsed.direct:
+            parser.error("--account-digest pins a brokered run and takes no --direct")
     parsed.recollect_trial_id = None
     if parsed.recollect is not None:
         _apply_recollect(parser, parsed)
@@ -443,7 +474,16 @@ def main() -> int:
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
     if parsed.dry_run:
-        return dry_run_arms(EVAL_ROOT, parsed.arm, parsed.trials, parsed.task_id, parsed.direct, resolve_claude, parsed.seed)
+        return dry_run_arms(
+            EVAL_ROOT,
+            parsed.arm,
+            parsed.trials,
+            parsed.task_id,
+            parsed.direct,
+            resolve_claude,
+            parsed.seed,
+            parsed.account_digest,
+        )
     try:
         run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
     except OSError as error:
@@ -462,6 +502,7 @@ def main() -> int:
         order_seed=parsed.seed,
         lock_directory=Path(tempfile.gettempdir()),
         recollect_trial_id=parsed.recollect_trial_id,
+        account_digest=parsed.account_digest,
     )
 
 

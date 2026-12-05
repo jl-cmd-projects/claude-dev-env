@@ -89,9 +89,25 @@ Run every command from this folder.
    missing trial. It refuses with exit 2, before it changes anything, when
    `trials.jsonl` or the arm's run log holds a carriage return. It rewrites
    both files through a temporary file and `os.replace`, in binary with LF
-   line ends, so a crash leaves either the old file or the new one. If that run fails, the trial stays missing, and the same
-   command without `--recollect` collects it. `--recollect` takes one
-   `--arm` and no `--interleave` or `--dry-run`.
+   line ends, so a crash leaves either the old file or the new one. If that
+   run fails, the trial stays missing, and the same command without
+   `--recollect` collects it. `--recollect` takes one `--arm` and no
+   `--interleave` or `--dry-run`.
+
+   To keep every trial of an arm on one account, add
+   `--account-digest <12 hex digits>`, the `account_digest` the run log
+   records:
+
+   ```
+   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
+   ```
+
+   The broker then runs only on that account and waits rather than
+   switching. The flag takes no `--direct`, and the dry run prints it in each
+   argv. With or without the flag, the runner discards a trial before grading
+   when its account differs from the pinned digest, or from the one account
+   the arm's other trials ran on, or when those trials already name two
+   accounts. The discarded trial writes nothing and stays missing.
 
    Trials run in trial-major order: every task's `t1`, then every task's
    `t2`, and so on. The task order inside trial `tK` is shuffled by
@@ -107,7 +123,9 @@ Run every command from this folder.
    holds the arm's lock. Wait for that runner to finish, then run again.
    Exit 3 means a filesystem error stopped the run, such as a run log or a
    records file that cannot be written or removed. The last line names the
-   path. Fix it, then run again.
+   path. Fix it, then run again. Exit 4 means a trial ran on another account
+   and was discarded, labeled `account-mismatch`. Run again with
+   `--account-digest` set to the arm's account.
 
 4. Rebuild the table with the two `build_table.py` commands above.
 

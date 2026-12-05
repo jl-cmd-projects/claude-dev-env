@@ -35,16 +35,19 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from token_table_support.config.constants import (
+    LINE_TERMINATOR,
     PROVENANCE_DIRECTORY_NAME,
     PROVENANCE_SUFFIX,
     TEXT_ENCODING,
 )
+from token_table_support.strict_json import decode_strict_json
 from trial_support.config.constants import (
     ACCOUNT_KEY_LENGTH,
     ALL_GRADER_EXCLUDED_PARTS,
     ATTEMPT_EVENT_TYPE,
     DIRECT_ACCOUNT_KEY,
     EVAL_ROOT,
+    FAILURE_ACCOUNT_MISMATCH,
     FAILURE_BROKER_ACCOUNT,
     GRADER_DIGEST_BYTE_ORDER,
     GRADER_DIGEST_FIELD_SEPARATOR,
@@ -71,6 +74,7 @@ class RunContext:
     claude_version: str | None
     order_seed: int
     is_direct: bool
+    pinned_account_digest: str | None = None
 
 
 def provenance_relative_path(harness: str, arm_name: str) -> str:
@@ -121,6 +125,74 @@ def account_digest(report_path: Path, is_direct: bool) -> str:
     if account_name is None:
         raise TrialItemBlocked(FAILURE_BROKER_ACCOUNT, f"broker report {report_path.name} names no attempt account")
     return hashlib.sha256(account_name.encode(TEXT_ENCODING)).hexdigest()[:ACCOUNT_KEY_LENGTH]
+
+
+def established_account_digests(eval_root: Path, arm: Arm, task_id: str, trial_id: str) -> frozenset[str]:
+    """Return the account digests the arm's other committed trials ran on.
+
+    Args:
+        eval_root: The eval root holding ``run_logs/``.
+        arm: The arm being run.
+        task_id: The trial's task, whose own line is left out.
+        trial_id: The trial's id, whose own line is left out.
+
+    Returns:
+        The ``account_digest`` of every line of ``run_logs/<harness>/<arm>.jsonl``
+        but the trial's own; empty when the log is missing.
+
+    Raises:
+        OSError: The log exists and cannot be read.
+    """
+    log_path = eval_root / provenance_relative_path(arm.harness, arm.arm)
+    if not log_path.is_file():
+        return frozenset()
+    all_digests: set[str] = set()
+    for each_line in log_path.read_bytes().decode(TEXT_ENCODING).split(LINE_TERMINATOR):
+        if not each_line:
+            continue
+        try:
+            decoded_line = decode_strict_json(each_line)
+        except ValueError:
+            continue
+        if not isinstance(decoded_line, dict) or (decoded_line.get("task_id"), decoded_line.get("trial_id")) == (task_id, trial_id):
+            continue
+        if isinstance(decoded_line.get("account_digest"), str):
+            all_digests.add(decoded_line["account_digest"])
+    return frozenset(all_digests)
+
+
+def require_expected_account(
+    trial_account: str, pinned_account_digest: str | None, all_established: frozenset[str]
+) -> None:
+    """Refuse a trial that ran on an account other than the pinned one or the arm's established one.
+
+    Args:
+        trial_account: The trial's ``account_digest``.
+        pinned_account_digest: The ``--account-digest`` the run passed, or None.
+        all_established: ``established_account_digests`` of the arm.
+
+    Raises:
+        TrialItemBlocked: ``account-mismatch``: the trial's account differs
+            from the pinned digest, from the one digest the arm's other trials
+            share, or the arm's other trials already name two accounts.
+    """
+    if pinned_account_digest is not None and trial_account != pinned_account_digest:
+        raise TrialItemBlocked(
+            FAILURE_ACCOUNT_MISMATCH,
+            f"trial ran on account {trial_account}, the run is pinned to {pinned_account_digest}; nothing written",
+        )
+    if len(all_established) > 1:
+        raise TrialItemBlocked(
+            FAILURE_ACCOUNT_MISMATCH,
+            f"the arm's trials already name accounts {sorted(all_established)}; recollect the odd ones first;"
+            " nothing written",
+        )
+    if all_established and trial_account not in all_established:
+        raise TrialItemBlocked(
+            FAILURE_ACCOUNT_MISMATCH,
+            f"trial ran on account {trial_account}, the arm's trials ran on {min(all_established)};"
+            " rerun with --account-digest; nothing written",
+        )
 
 
 def grader_source_paths(code_root: Path = EVAL_ROOT) -> list[Path]:

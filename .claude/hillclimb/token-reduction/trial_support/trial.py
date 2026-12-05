@@ -7,6 +7,8 @@
     reduce       -> exit 0               success graded; error_max_turns scored fail
                     exit not 0           error_max_turns with reconciled telemetry scored fail;
                                          anything else: broker-wait or nonzero-exit
+    account      -> the broker report's account (or direct) differs from --account-digest,
+                    or from the one account the arm's other trials share: account-mismatch
     hash fixture/ again before grading   differs: fixture-drift
     list workspace paths outside production_paths that differ from the fixture (run log)
     commit records, provenance line and manifest row together
@@ -34,6 +36,7 @@ from trial_support.config.constants import (
     ALL_LAUNCH_ERRORS,
     BROKER_WAIT_EXIT_CODE,
     FAIL_OUTCOME,
+    FAILURE_ACCOUNT_MISMATCH,
     FAILURE_BROKER_WAIT,
     FAILURE_COMMIT,
     FAILURE_EXIT_CODE,
@@ -52,7 +55,14 @@ from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.fixture_tree import copy_fixture, fixture_tree_hash, remove_workspace, store_fixture_hash
 from trial_support.launcher import Launcher, LaunchOutcome, LaunchRequest, arm_launch_request
 from trial_support.manifest import commit_trial, manifest_row
-from trial_support.provenance import RunContext, TrialStamp, provenance_fields
+from trial_support.provenance import (
+    RunContext,
+    TrialStamp,
+    account_digest,
+    established_account_digests,
+    provenance_fields,
+    require_expected_account,
+)
 from trial_support.reconcile import StreamReduction, reduce_stream
 
 Grader = Callable[[dict[str, object], str, Path, Path, tuple[str, ...]], str]
@@ -83,7 +93,25 @@ class TrialReport:
 
 
 def _request(plan: RunPlan, task: Task, trial_id: str, workspace: Path) -> LaunchRequest:
-    return arm_launch_request(plan.arm, task, trial_id, workspace, plan.run_directory, plan.timeout_seconds)
+    return arm_launch_request(
+        plan.arm,
+        task,
+        trial_id,
+        workspace,
+        plan.run_directory,
+        plan.timeout_seconds,
+        None if plan.context.is_direct else plan.context.pinned_account_digest,
+    )
+
+
+def _require_account(plan: RunPlan, task: Task, trial_id: str, request: LaunchRequest, report: TrialReport) -> None:
+    trial_account = account_digest(request.report_path, plan.context.is_direct)
+    report.log_fields["account_digest"] = trial_account
+    try:
+        all_established = established_account_digests(plan.eval_root, plan.arm, task.task_id, trial_id)
+    except UnicodeDecodeError as error:
+        raise TrialItemBlocked(FAILURE_ACCOUNT_MISMATCH, f"run log is not UTF-8: {error}") from error
+    require_expected_account(trial_account, plan.context.pinned_account_digest, all_established)
 
 
 def _launch(plan: RunPlan, request: LaunchRequest, report: TrialReport) -> LaunchOutcome:
@@ -195,6 +223,7 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     started_utc = datetime.now(timezone.utc).strftime(UTC_SECONDS_FORMAT)
     launch_outcome = _launch(plan, request, report)
     reduction = _reduce_after_exit(plan, request.stream_path, int(launch_outcome.exit_code or 0), report)
+    _require_account(plan, task, trial_id, request, report)
     _log_changes_outside_production(plan, workspace, report)
     _require_fixture_hash(plan, plan.fixture_directory, "fixture")
     outcome = _grade(plan, task, reduction, workspace, report)
