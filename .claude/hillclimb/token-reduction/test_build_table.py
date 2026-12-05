@@ -34,11 +34,11 @@ def test_prints_sorted_table_with_expected_cells(tmp_path: Path) -> None:
     assert all_lines[0] == HEADER_LINE
     assert all_lines[2] == (
         "| harness-a | arm-zero | model-z | unset | 1 | 1 | 1.0 | 11"
-        " | 7 | 3 | 1 | 11 | 11 to 11 | 1 | ungraded |"
+        " | 7 | 3 | 1 | 11 | 11 to 11 | 1 | ungraded | unrecorded (1) |"
     )
     assert all_lines[3] == (
         "| harness-b | arm-one | model-a | high | 2 | 3 | 2.0 | 1,336"
-        " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 |"
+        " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 | unrecorded (3) |"
     )
     assert all_lines[4] == ""
     assert len(all_lines) == 5
@@ -59,7 +59,7 @@ def test_rounding_is_half_up(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.split("\n")[2] == (
         "| h | a | model-a | high | 1 | 2 | 1.5 | 2"
-        " | 2 | 0 | 0 | 2 | 1 to 2 | 2,500 | ungraded |"
+        " | 2 | 0 | 0 | 2 | 1 to 2 | 2,500 | ungraded | unrecorded (2) |"
     )
 
 
@@ -211,3 +211,76 @@ def test_filesystem_error_exits_two_naming_the_path(
         assert build_table.main() == INVALID_INPUT_EXIT_CODE
     assert long_name in caplog.text
     assert os.strerror(errno.ENAMETOOLONG) in caplog.text
+
+
+def _write_provenance(root: Path, harness: str, arm: str, all_lines: list[dict[str, object]]) -> Path:
+    log_path = root / "run_logs" / harness / f"{arm}.jsonl"
+    write_jsonl(log_path, all_lines)
+    return log_path
+
+
+def test_accounts_cell_lists_every_account_digest_of_a_mixed_arm(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    _write_provenance(
+        tmp_path,
+        "harness-b",
+        "arm-one",
+        [
+            {"task_id": "task-1", "trial_id": "t1", "account_digest": "0d6e4079e367"},
+            {"task_id": "task-2", "trial_id": "t1", "account_digest": "0d6e4079e367", "arm_digest": "53ab9be6d6aa"},
+            {"task_id": "task-2", "trial_id": "t2", "account_digest": "dc814dd1fe68"},
+            {"task_id": "task-9", "trial_id": "t1", "account_digest": "ffffffffffff"},
+        ],
+    )
+    completed = run_cli(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    all_lines = completed.stdout.split("\n")
+    assert all_lines[2].endswith("| ungraded | unrecorded (1) |")
+    assert all_lines[3].endswith("| 1/2 | 0d6e4079e367 (2), dc814dd1fe68 (1) |")
+
+
+def test_check_fails_when_a_provenance_account_digest_changes(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    log_path = _write_provenance(
+        tmp_path, "harness-a", "arm-zero", [{"task_id": "task-1", "trial_id": "t1", "account_digest": "0d6e4079e367"}]
+    )
+    assert run_cli(tmp_path, "--write").returncode == 0
+    assert run_cli(tmp_path, "--check").returncode == 0
+    log_path.write_bytes(log_path.read_bytes().replace(b"0d6e4079e367", b"dc814dd1fe68"))
+    completed = run_cli(tmp_path, "--check")
+    assert completed.returncode == 1
+    assert "dc814dd1fe68 (1)" in completed.stdout
+
+
+@pytest.mark.parametrize(
+    ("log_bytes", "expected_text"),
+    [
+        (b'{"task_id": "task-1", "trial_id": "t1"}\n', "account_digest must match"),
+        (b'{"task_id": "task-1", "trial_id": "t1", "account_digest": "a b"}\n', "account_digest must match"),
+        (b'{"task_id": "task-1", "trial_id": "t1", "account_digest": "a", "arm_digest": 7}\n', "arm_digest must match"),
+        (b'{"task_id": "task-1", "trial_id": "t1", "account_digest": "a"}\r\n', "carriage return"),
+        (b"[1]\n", "must be a JSON object"),
+        (
+            (
+                b'{"task_id": "task-1", "trial_id": "t1", "account_digest": "a"}\n'
+                b'{"task_id": "task-1", "trial_id": "t1", "account_digest": "b"}\n'
+            ),
+            "repeats task 'task-1' trial 't1'",
+        ),
+    ],
+)
+def test_unusable_provenance_log_is_invalid_input(tmp_path: Path, log_bytes: bytes, expected_text: str) -> None:
+    build_sample_root(tmp_path)
+    log_path = tmp_path / "run_logs" / "harness-a" / "arm-zero.jsonl"
+    log_path.parent.mkdir(parents=True)
+    log_path.write_bytes(log_bytes)
+    assert_fails_naming(tmp_path, "run_logs/harness-a/arm-zero.jsonl", expected_text)
+
+
+def test_symlinked_provenance_log_is_invalid_input(tmp_path: Path, make_symlink) -> None:
+    build_sample_root(tmp_path)
+    target_path = tmp_path / "elsewhere.jsonl"
+    target_path.write_bytes(b'{"task_id": "task-1", "trial_id": "t1", "account_digest": "a"}\n')
+    (tmp_path / "run_logs" / "harness-a").mkdir(parents=True)
+    make_symlink(tmp_path / "run_logs" / "harness-a" / "arm-zero.jsonl", target_path)
+    assert_fails_naming(tmp_path, "run_logs/harness-a/arm-zero.jsonl", "symbolic link")

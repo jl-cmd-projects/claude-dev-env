@@ -6,6 +6,13 @@ MANIFEST_FILE_NAME = "trials.jsonl"
 RESULTS_FILE_NAME = "results.md"
 RECORDS_DIRECTORY_NAME = "usage_records"
 RECORDS_SUFFIX = ".jsonl"
+PROVENANCE_DIRECTORY_NAME = "run_logs"
+PROVENANCE_SUFFIX = ".jsonl"
+UNRECORDED_ACCOUNT = "unrecorded"
+ACCOUNT_DIGEST_KEY = "account_digest"
+ARM_DIGEST_KEY = "arm_digest"
+ALL_PROVENANCE_IDENTIFIER_KEYS = ("task_id", "trial_id", ACCOUNT_DIGEST_KEY)
+ACCOUNT_COUNT_SEPARATOR = ", "
 POSIX_SEPARATOR = "/"
 TEXT_ENCODING = "utf-8"
 LINE_TERMINATOR = "\n"
@@ -64,6 +71,7 @@ ALL_COLUMN_TITLES = (
     "cumulative input range",
     "output",
     "task success",
+    "accounts",
 )
 TEXT_COLUMN_COUNT = 4
 LEFT_ALIGNMENT = "---"

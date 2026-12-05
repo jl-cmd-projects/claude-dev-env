@@ -6,8 +6,10 @@ same. Separation and the exact Mann-Whitney p-value are reported beside the
 rule and never change the verdict. The first matching line decides::
 
     task with < 5 trials in either arm, output_tokens_final differs,
-        baseline tasks hold unequal trial counts, or a task holds
-        a different trial count in each arm                             -> insufficient-data
+        baseline tasks hold unequal trial counts, a task holds
+        a different trial count in each arm, the two arms' trials do
+        not share one recorded account_digest, or one arm's provenance
+        lines carry two arm_digest values                               -> insufficient-data
     pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
     any task loses more than 1 pass                                      -> inferior-success
     pooled difference > range of the baseline run totals                 -> ship-eligible
@@ -21,6 +23,13 @@ so the arms must hold the same number of trials in every task: 5 of 10
 treatment passes against 5 of 5 baseline passes is no loss by count. A pair
 whose counts differ in any task is ``insufficient-data``. The per-task range
 column is reported and never changes the verdict.
+
+The account broker gives each account its own configuration home, which
+changes the user-level settings and the initial context, so every trial of
+both arms must carry one ``account_digest`` in ``run_logs/``. A trial with no
+provenance line counts as ``unrecorded`` and fails that check. An arm whose
+lines name two ``arm_digest`` values changed its definition mid-arm; lines
+written before the key existed carry none and are not counted.
 """
 
 from __future__ import annotations
@@ -42,6 +51,7 @@ from comparison_support.config.constants import (
     SHIP_ELIGIBLE_VERDICT,
 )
 from comparison_support.mann_whitney import exact_treatment_lower_p
+from token_table_support.config.constants import UNRECORDED_ACCOUNT
 
 
 def _ratio(numerator: Fraction, denominator: Fraction) -> Fraction | None:
@@ -204,6 +214,16 @@ class Comparison:
         return all(each.baseline_count == each.treatment_count for each in self.all_tasks)
 
     @property
+    def has_shared_account(self) -> bool:
+        all_accounts = self.baseline.account_counts + self.treatment.account_counts
+        all_distinct = {each_account for each_account, _ in all_accounts}
+        return len(all_distinct) == 1 and UNRECORDED_ACCOUNT not in all_distinct
+
+    @property
+    def has_one_arm_definition_per_arm(self) -> bool:
+        return all(len(each_arm.all_arm_digests) <= 1 for each_arm in (self.baseline, self.treatment))
+
+    @property
     def has_matching_final_usage(self) -> bool:
         return self.baseline.has_final_usage == self.treatment.has_final_usage
 
@@ -229,6 +249,8 @@ class Comparison:
             and self.has_matching_final_usage
             and self.has_balanced_baseline
             and self.has_matched_trial_counts
+            and self.has_shared_account
+            and self.has_one_arm_definition_per_arm
         ):
             return INSUFFICIENT_DATA_VERDICT
         if not self.is_non_inferior:

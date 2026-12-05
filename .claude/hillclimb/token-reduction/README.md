@@ -41,6 +41,12 @@ Run every command from this folder.
 `build_table.py --check` exits 0 when `results.md` matches the records, exits 1
 with a diff when it differs, and exits 2 when an input is invalid.
 
+The accounts column lists every `account_digest` in the arm's
+`run_logs/<harness>/<arm>.jsonl` with its trial count, such as
+`0d6e4079e367 (34), dc814dd1fe68 (1)`. A trial with no provenance line counts
+as `unrecorded`. A mixed arm stays buildable, and `compare_arms.py` judges it
+`insufficient-data`.
+
 ## Run trials
 
 Run every command from this folder.
@@ -129,13 +135,19 @@ the first trial of each task, run 2 the second, and so on. A treatment is
 largest and smallest baseline run totals, and it loses at most one pass
 overall and at most one on any task. Pooled figures sum the per-task means.
 
-The verdict is `insufficient-data` when a task has fewer than 5 trials in
-either arm, when the baseline's tasks hold unequal trial counts, when a task
-holds a different trial count in each arm, or when the arms differ on
-`output_tokens_final`. Pass losses are counted, so the arms must match trial
-for trial: 5 passes of 10 treatment trials against 5 of 5 baseline trials is
-`insufficient-data`, never a loss of zero. The per-task range column and the
-Mann-Whitney p-value are reported and never change the verdict.
+The verdict is `insufficient-data` in any of these cases:
+
+- A task has fewer than 5 trials in either arm.
+- The baseline's tasks hold unequal trial counts.
+- A task holds a different trial count in each arm. Pass losses are counted,
+  so 5 passes of 10 treatment trials against 5 of 5 baseline trials is
+  `insufficient-data`, never a loss of zero.
+- The arms differ on `output_tokens_final`.
+- The trials of both arms do not share one recorded `account_digest`.
+- One arm's provenance lines carry two `arm_digest` values.
+
+The per-task range column and the Mann-Whitney p-value are reported and never
+change the verdict.
 
 Each section ends with a sample checksum over every trial's input token count
 and each task's pass count, so `--check` reports a one-token change in a

@@ -11,6 +11,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from token_table_support.config.constants import PASS_OUTCOME
+from token_table_support.provenance_log import ArmProvenance, arm_provenance
 from token_table_support.records import (
     TableBuildRunFatal,
     TrialRow,
@@ -55,6 +56,7 @@ class ArmRow:
     mean_generated: Fraction
     pass_count: int
     graded_count: int
+    account_counts: tuple[tuple[str, int], ...]
 
 
 def _arm_settings(trial: TrialRow) -> dict[str, object]:
@@ -136,7 +138,9 @@ def _mean(all_counts: Sequence[int]) -> Fraction:
     return Fraction(sum(all_counts), len(all_counts))
 
 
-def _arm_row(all_arm_trials: Sequence[TrialRow], all_totals: Sequence[TrialTotals]) -> ArmRow:
+def _arm_row(
+    all_arm_trials: Sequence[TrialRow], all_totals: Sequence[TrialTotals], provenance: ArmProvenance
+) -> ArmRow:
     first_trial = all_arm_trials[0]
     all_cumulative = [each.cumulative_input for each in all_totals]
     all_graded = [each for each in all_arm_trials if each.outcome is not None]
@@ -159,6 +163,7 @@ def _arm_row(all_arm_trials: Sequence[TrialRow], all_totals: Sequence[TrialTotal
         mean_generated=_mean([each.generated for each in all_totals]),
         pass_count=sum(1 for each in all_graded if each.outcome == PASS_OUTCOME),
         graded_count=len(all_graded),
+        account_counts=provenance.account_counts,
     )
 
 
@@ -170,15 +175,17 @@ def build_rows(root: Path, all_trials: Sequence[TrialRow]) -> list[ArmRow]:
         all_trials: Manifest rows from ``load_trials``.
 
     Returns:
-        Rows sorted by harness then arm, independent of manifest order.
+        Rows sorted by harness then arm, independent of manifest order, each
+        with the account digests its trials ran on from ``run_logs/``.
 
     Raises:
-        TableBuildRunFatal: The records tree, a records file or an arm fails validation.
+        TableBuildRunFatal: The records tree, a records file, an arm or an
+            arm's provenance log fails validation.
     """
     require_records_tree(root, all_trials)
     require_arm_agreement(all_trials)
     all_rows: list[ArmRow] = []
     for all_arm_trials in _trials_by_arm(all_trials).values():
         all_totals = [trial_totals(load_records(root, each)) for each in all_arm_trials]
-        all_rows.append(_arm_row(all_arm_trials, all_totals))
+        all_rows.append(_arm_row(all_arm_trials, all_totals, arm_provenance(root, all_arm_trials)))
     return all_rows

@@ -28,14 +28,16 @@ import platform
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from token_table_support.config.constants import TEXT_ENCODING
+from token_table_support.config.constants import (
+    PROVENANCE_DIRECTORY_NAME,
+    PROVENANCE_SUFFIX,
+    TEXT_ENCODING,
+)
 from trial_support.config.constants import (
     ACCOUNT_KEY_LENGTH,
     ATTEMPT_EVENT_TYPE,
     DIRECT_ACCOUNT_KEY,
     FAILURE_BROKER_ACCOUNT,
-    PROVENANCE_DIRECTORY_NAME,
-    PROVENANCE_SUFFIX,
 )
 from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.treatments import arm_digest

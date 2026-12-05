@@ -38,6 +38,7 @@ from token_table_support.config.constants import (
     UNSET_EFFORT_CELL,
     WHOLE_STEP,
 )
+from token_table_support.provenance_log import account_counts_text
 from token_table_support.render import rounded
 
 
@@ -121,15 +122,27 @@ def _rule_lines(comparison: Comparison) -> list[str]:
         f" largest task loss {comparison.largest_task_pass_loss}, allowed loss {ALLOWED_PASS_LOSS}"
     )
     return [
-        f"- Pooled difference exceeds the range of the baseline run totals:"
-        f" {_yes_no_cell(comparison.exceeds_baseline_run_range)} ({_run_detail(comparison)})",
-        f"- Tasks whose difference exceeds their own baseline range, reported only:"
-        f" {comparison.exceeding_task_count} of {len(comparison.all_tasks)}",
+        (
+            f"- Pooled difference exceeds the range of the baseline run totals:"
+            f" {_yes_no_cell(comparison.exceeds_baseline_run_range)} ({_run_detail(comparison)})"
+        ),
+        (
+            f"- Tasks whose difference exceeds their own baseline range, reported only:"
+            f" {comparison.exceeding_task_count} of {len(comparison.all_tasks)}"
+        ),
         f"- Non-inferior task success: {_yes_no_cell(comparison.is_non_inferior)} ({success_detail})",
-        f"- At least {MINIMUM_TRIALS_PER_TASK_PER_ARM} trials per arm in every task:"
-        f" {_yes_no_cell(comparison.has_enough_trials)}",
+        (
+            f"- At least {MINIMUM_TRIALS_PER_TASK_PER_ARM} trials per arm in every task:"
+            f" {_yes_no_cell(comparison.has_enough_trials)}"
+        ),
         f"- Arms hold the same trial count in every task: {_yes_no_cell(comparison.has_matched_trial_counts)}",
         f"- Arms agree on output_tokens_final: {_yes_no_cell(comparison.has_matching_final_usage)}",
+        (
+            f"- Both arms ran on one recorded account_digest: {_yes_no_cell(comparison.has_shared_account)}"
+            f" (baseline {account_counts_text(comparison.baseline.account_counts)};"
+            f" treatment {account_counts_text(comparison.treatment.account_counts)})"
+        ),
+        f"- Each arm ran one arm definition: {_yes_no_cell(comparison.has_one_arm_definition_per_arm)}",
     ]
 
 

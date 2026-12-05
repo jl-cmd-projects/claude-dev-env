@@ -1,0 +1,171 @@
+"""Read the committed provenance log of one arm and count the accounts its trials ran on.
+
+One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``, written by
+the runner. This reader needs three keys and reads one more when present::
+
+    task_id, trial_id, account_digest    identifiers, required on every line
+    arm_digest                           identifier, absent on lines written before the key existed
+
+A log that is missing leaves every trial of the arm ``unrecorded``. A log that
+is a symbolic link, holds a carriage return or malformed JSON, lacks a
+required key, or repeats a ``(task_id, trial_id)`` pair is refused with
+``TableBuildRunFatal``. A line whose trial has no manifest row is read and
+never counted.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from token_table_support.config.constants import (
+    ACCOUNT_COUNT_SEPARATOR,
+    ALL_PROVENANCE_IDENTIFIER_KEYS,
+    ARM_DIGEST_KEY,
+    IDENTIFIER_PATTERN,
+    IDENTIFIER_RULE,
+    PROVENANCE_DIRECTORY_NAME,
+    PROVENANCE_SUFFIX,
+    UNRECORDED_ACCOUNT,
+)
+from token_table_support.records import TableBuildRunFatal, TrialRow, read_json_lines
+
+
+@dataclass(frozen=True)
+class ProvenanceEntry:
+    account_digest: str
+    arm_digest: str | None
+
+
+@dataclass(frozen=True)
+class ArmProvenance:
+    account_counts: tuple[tuple[str, int], ...]
+    all_arm_digests: frozenset[str]
+
+    @property
+    def all_accounts(self) -> frozenset[str]:
+        return frozenset(each_account for each_account, _ in self.account_counts)
+
+
+def provenance_log_path(harness: str, arm: str) -> str:
+    """Return one arm's provenance log path relative to the eval root.
+
+    Args:
+        harness: The harness name.
+        arm: The arm name.
+
+    Returns:
+        ``run_logs/<harness>/<arm>.jsonl``.
+    """
+    return PurePosixPath(
+        PROVENANCE_DIRECTORY_NAME, harness, arm + PROVENANCE_SUFFIX
+    ).as_posix()
+
+
+def _identifier(all_fields: dict[str, object], field_name: str, location: str) -> str:
+    field_entry = all_fields.get(field_name)
+    if not isinstance(field_entry, str) or not IDENTIFIER_PATTERN.fullmatch(
+        field_entry
+    ):
+        raise TableBuildRunFatal(
+            f"{location}: {field_name} must match {IDENTIFIER_RULE}, got {field_entry!r}"
+        )
+    return field_entry
+
+
+def load_provenance(
+    root: Path, harness: str, arm: str
+) -> dict[tuple[str, str], ProvenanceEntry]:
+    """Read one arm's provenance log keyed by ``(task_id, trial_id)``.
+
+    Args:
+        root: Eval root holding ``run_logs/``.
+        harness: The harness name.
+        arm: The arm name.
+
+    Returns:
+        Each line's account and arm digests, or an empty mapping when the log is missing.
+
+    Raises:
+        TableBuildRunFatal: The log is a symbolic link or not a regular file,
+            a line is unreadable or lacks a required identifier, or a trial
+            key repeats.
+    """
+    display_name = provenance_log_path(harness, arm)
+    log_path = root / display_name
+    if log_path.is_symlink():
+        raise TableBuildRunFatal(f"{display_name}: is a symbolic link")
+    if not log_path.exists():
+        return {}
+    if not log_path.is_file():
+        raise TableBuildRunFatal(f"{display_name}: is not a regular file")
+    entry_by_trial: dict[tuple[str, str], ProvenanceEntry] = {}
+    for each_line_number, _, each_candidate in read_json_lines(log_path, display_name):
+        location = f"{display_name}:{each_line_number}"
+        if not isinstance(each_candidate, dict):
+            raise TableBuildRunFatal(f"{location}: line must be a JSON object")
+        task_id, trial_id, account = (
+            _identifier(each_candidate, each_key, location)
+            for each_key in ALL_PROVENANCE_IDENTIFIER_KEYS
+        )
+        arm_digest = (
+            _identifier(each_candidate, ARM_DIGEST_KEY, location)
+            if ARM_DIGEST_KEY in each_candidate
+            else None
+        )
+        if (task_id, trial_id) in entry_by_trial:
+            raise TableBuildRunFatal(
+                f"{location}: repeats task {task_id!r} trial {trial_id!r}"
+            )
+        entry_by_trial[(task_id, trial_id)] = ProvenanceEntry(account, arm_digest)
+    return entry_by_trial
+
+
+def arm_provenance(root: Path, all_arm_trials: Sequence[TrialRow]) -> ArmProvenance:
+    """Count the accounts one arm's trials ran on and collect its arm digests.
+
+    Args:
+        root: Eval root holding ``run_logs/``.
+        all_arm_trials: The manifest rows of one ``(harness, arm)``.
+
+    Returns:
+        Account digests with their trial counts, sorted by digest, with
+        ``unrecorded`` for a trial whose log line is missing, and the set of
+        ``arm_digest`` values the arm's lines carry.
+
+    Raises:
+        TableBuildRunFatal: ``load_provenance`` refuses the arm's log.
+    """
+    first_trial = all_arm_trials[0]
+    entry_by_trial = load_provenance(root, first_trial.harness, first_trial.arm)
+    all_entries = [
+        entry_by_trial.get((each.task_id, each.trial_id)) for each in all_arm_trials
+    ]
+    count_by_account = Counter(
+        each_entry.account_digest if each_entry is not None else UNRECORDED_ACCOUNT
+        for each_entry in all_entries
+    )
+    return ArmProvenance(
+        account_counts=tuple(sorted(count_by_account.items())),
+        all_arm_digests=frozenset(
+            each_entry.arm_digest
+            for each_entry in all_entries
+            if each_entry is not None and each_entry.arm_digest
+        ),
+    )
+
+
+def account_counts_text(account_counts: Sequence[tuple[str, int]]) -> str:
+    """Render account counts as ``digest (count)`` items joined by a comma.
+
+    Args:
+        account_counts: Pairs from ``ArmProvenance.account_counts``.
+
+    Returns:
+        Text such as ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
+    """
+    return ACCOUNT_COUNT_SEPARATOR.join(
+        f"{each_account} ({each_count})" for each_account, each_count in account_counts
+    )

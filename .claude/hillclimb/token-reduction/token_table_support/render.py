@@ -10,7 +10,9 @@ trial to one decimal place::
 
 Every text cell is an identifier from ``[A-Za-z0-9._-]+`` or ``unset``, so no
 cell needs escaping. The output cell ends with `` (partial)`` when the arm's
-records carry streaming-start output counts.
+records carry streaming-start output counts. The accounts cell lists each
+``account_digest`` the arm's provenance log names with its trial count, so a
+mixed arm shows every account: ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from token_table_support.config.constants import (
     UNSET_EFFORT_CELL,
     WHOLE_STEP,
 )
+from token_table_support.provenance_log import account_counts_text
 
 
 def rounded(exact_mean: Fraction, step: str) -> Decimal:
@@ -79,6 +82,7 @@ def _row_cells(row: ArmRow) -> list[str]:
         range_cell,
         _tokens_cell(row.mean_generated) + generated_suffix,
         success_cell,
+        account_counts_text(row.account_counts),
     ]
 
 

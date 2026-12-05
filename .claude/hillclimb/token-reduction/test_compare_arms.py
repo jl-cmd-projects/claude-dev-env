@@ -41,6 +41,8 @@ EXPECTED_REPORT = (
     "- At least 5 trials per arm in every task: yes\n"
     "- Arms hold the same trial count in every task: yes\n"
     "- Arms agree on output_tokens_final: yes\n"
+    "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
+    "- Each arm ran one arm definition: yes\n"
     "\n"
     "Sample checksum: `92c3a1eb69d82350`\n"
     "\n"
