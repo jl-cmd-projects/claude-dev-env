@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.5...claude-dev-env-v8.150.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **scripts:** count shared turns once and handle edge inputs in the counter ([#2604](https://github.com/jl-cmd-projects/claude-dev-env/issues/2604)) ([e4fa0e0](https://github.com/jl-cmd-projects/claude-dev-env/commit/e4fa0e036c29a8a410068f8c8156bf541de99b70))
+
 ## [8.150.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.4...claude-dev-env-v8.150.5) (2026-12-05)
 
 
