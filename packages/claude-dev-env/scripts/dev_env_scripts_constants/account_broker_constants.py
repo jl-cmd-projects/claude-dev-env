@@ -122,6 +122,12 @@ ACCOUNT_DIGEST_LENGTH = 12
 ACCOUNT_DIGEST_ENCODING = "utf-8"
 ACCOUNT_DIGEST_PATTERN = re.compile(rf"[0-9a-f]{{{ACCOUNT_DIGEST_LENGTH}}}")
 UNKNOWN_ACCOUNT_DIGEST_STATUS = "unknown_account_digest"
+AMBIGUOUS_ACCOUNT_DIGEST_STATUS = "ambiguous_account_digest"
+AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON = "pinned digest names more than one account; no meter read"
+AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE = (
+    "{count} {product} accounts in the roster have digest {digest}; "
+    "a pinned job needs a digest that names exactly one account"
+)
 UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE = (
     "no {product} account in the roster has digest {digest}; "
     "an account digest is the first 12 hex digits of the SHA-256 of the account name"

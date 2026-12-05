@@ -53,6 +53,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     ACCOUNT_DIGEST_ARGUMENT,
     ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
+    AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE,
+    AMBIGUOUS_ACCOUNT_DIGEST_STATUS,
     CLAUDE_IDENTITY_ACTION,
     COMMAND_FAILED_EXIT_CODE,
     COMMAND_MISSING_EXIT_CODE,
@@ -502,11 +504,19 @@ def _pin_choice_readings(context: _RunContext, pinned_digest: str | None) -> Job
         each_reading for each_reading in context.all_readings if account_digest(each_reading.account.name) == pinned_digest
     )
     context.report.all_readings = context.all_choice_readings
-    if context.all_choice_readings:
+    match_count = len(context.all_choice_readings)
+    if match_count == 1:
         return None
-    message = UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(product=context.product.value, digest=pinned_digest)
-    context.report.events.append({"type": UNKNOWN_ACCOUNT_DIGEST_STATUS, "account_digest": pinned_digest})
-    return JobOutcome(UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE, "", message + "\n", None, (), UNKNOWN_ACCOUNT_DIGEST_STATUS, None, None)
+    if match_count == 0:
+        status = UNKNOWN_ACCOUNT_DIGEST_STATUS
+        message = UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(product=context.product.value, digest=pinned_digest)
+    else:
+        status = AMBIGUOUS_ACCOUNT_DIGEST_STATUS
+        message = AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(
+            count=match_count, product=context.product.value, digest=pinned_digest
+        )
+    context.report.events.append({"type": status, "account_digest": pinned_digest})
+    return JobOutcome(UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE, "", message + "\n", None, (), status, None, None)
 
 
 def _execute(

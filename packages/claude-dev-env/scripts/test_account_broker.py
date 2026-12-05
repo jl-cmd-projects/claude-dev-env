@@ -3482,6 +3482,38 @@ def test_should_read_only_the_pinned_account_meter(monkeypatch: pytest.MonkeyPat
     assert [each_reading.account.name for each_reading in report.all_readings] == ["pinned"]
 
 
+def test_should_refuse_a_pinned_digest_that_names_two_roster_accounts_before_any_probe_or_attempt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    accounts = (
+        Account(Product.CLAUDE, "twin", Path("/profiles/twin-one"), False, "twin-one"),
+        Account(Product.CLAUDE, "twin", Path("/profiles/twin-two"), False, "twin-two"),
+    )
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        attempted.append(Path(options["env"]["CLAUDE_CONFIG_DIR"]).name)
+        return subprocess.CompletedProcess(command, 0, "served", "")
+
+    monkeypatch.setitem(
+        account_broker.all_product_adapters,
+        Product.CLAUDE,
+        _claude_adapter(accounts, lambda account: pytest.fail(f"meter probe for an ambiguous pin: {account.home}")),
+    )
+    monkeypatch.setattr(account_broker.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"prompt"), encoding="utf-8"))
+    report_path = tmp_path / "report.json"
+    with account_broker.override_subprocess_runner(runner):
+        exit_code = account_broker.main(
+            ("run", "--product", "claude", "--report", str(report_path), "--account-digest", account_digest("twin"), "--", "job")
+        )
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert exit_code == UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE
+    assert attempted == []
+    assert [each_event["type"] for each_event in report["events"]] == ["ambiguous_account_digest"]
+    assert "2 claude accounts in the roster have digest" in capsys.readouterr().err
+
+
 def test_should_wait_when_the_pinned_account_has_no_room_while_another_account_has_room(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

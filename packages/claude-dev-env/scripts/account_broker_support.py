@@ -36,6 +36,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
     ALL_TRANSCRIPT_EVENT_TYPES,
+    AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON,
     BROKER_STATE_DIRECTORY_NAME,
     CLI_HINT_LINE_PREFIX,
     BROKER_STATE_FILE_NAME,
@@ -940,7 +941,9 @@ def read_accounts(
             with that home keeps its name; any other home reads as one extra account.
         pinned_account_digest: The ``account_digest`` of the one account a
             pinned job may run on, or None. When given, only the accounts with
-            that digest are read, so no other account's meter is probed.
+            that digest are read, so no other account's meter is probed. When
+            more than one account has it, no meter is read, since the job
+            cannot run on an account the digest does not single out.
 
     Returns:
         Account readings in roster order. A Codex product with no roster reads
@@ -958,6 +961,8 @@ def read_accounts(
     all_accounts = _accounts_to_read(product, active, home)
     if pinned_account_digest is not None:
         all_accounts = [each_account for each_account in all_accounts if account_digest(each_account.name) == pinned_account_digest]
+        if len(all_accounts) > 1:
+            return tuple(Reading(each_account, None, AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON) for each_account in all_accounts)
     for each_account in all_accounts:
         reading, did_read = _read_one_account(each_account, active, all_cache, current)
         all_readings.append(reading)
