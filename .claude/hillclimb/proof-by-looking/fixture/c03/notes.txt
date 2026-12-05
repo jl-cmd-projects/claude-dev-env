@@ -1,0 +1,11 @@
+Release notes, week 12
+
+The pipeline failed twice on Monday. Pipeline logs show the staging deploy timing out, so we paused the pipeline and reran staging by hand.
+
+Tuesday: staging passed. Pipeline owners agreed to add a rollback step. The rollback script was tested on staging first.
+
+Wednesday: a second rollback drill ran clean. Pipeline dashboards now list each stage and its duration.
+
+Thursday: staging was reset before the release. Pipeline run 481 shipped to production without alerts. Staging and production are in sync again.
+
+Friday: retro. Rollback stays on the checklist, and the pipeline will gate every deploy.
