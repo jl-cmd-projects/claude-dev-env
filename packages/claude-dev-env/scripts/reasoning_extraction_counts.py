@@ -17,7 +17,8 @@ it, for the turns that ran a chosen model::
 read as UTC. A flag counts under the chosen model when the assistant turn
 before it names that model, or the first named turn when the flag comes first.
 Only top-level session transcripts are read. A turn or flag record that two
-transcripts share counts once, in the first transcript in name order. A transcript that cannot be
+transcripts share counts once, in the first transcript in path order (project folder, then file name)
+where it qualifies. A transcript that cannot be
 read is named on stderr and skipped. The script reads transcripts only and
 writes nothing.
 """
@@ -64,6 +65,7 @@ from dev_env_scripts_constants.reasoning_extraction_counts_constants import (
     UTC_OFFSET_SUFFIX,
     UTF8_ENCODING,
     WINDOW_DAYS_TEMPLATE,
+    WINDOW_RANGE_TEMPLATE,
     ZULU_SUFFIX,
 )
 
@@ -210,8 +212,10 @@ def read_session(
             transcripts; this call adds the ids it counts.
 
     Returns:
-        The session name, the time of every assistant turn that named the model,
-        and the time of every flag record that followed a turn of that model.
+        The session name, the time of every unseen assistant turn that named the
+        model, and the time of every unseen flag record under that model. A flag
+        under the model is one that follows a turn of that model, or one that
+        comes before every named turn when the first named turn is that model.
     """
     session = SessionRecords(SESSION_NAME_STRIP_PATTERN.sub("", transcript_path.name))
     all_record_ids = all_seen_record_ids if all_seen_record_ids is not None else set()
@@ -271,10 +275,10 @@ def _window_days(days_text: str) -> int:
 def _windows_fit(changed_at: datetime.datetime, window_days: int) -> bool:
     window = datetime.timedelta(days=window_days)
     try:
-        earliest, latest = changed_at - window, changed_at + window
+        all_edges = (changed_at - window, changed_at + window)
     except OverflowError:
         return False
-    return earliest < changed_at < latest
+    return all_edges[0] < all_edges[1]
 
 
 def _argument_parser() -> argparse.ArgumentParser:
@@ -342,8 +346,12 @@ def run(all_arguments: list[str]) -> int:
     """
     arguments = _argument_parser().parse_args(all_arguments)
     changed_at = _moment_from_text(arguments.changed_at)
-    if changed_at is None or not _windows_fit(changed_at, arguments.days):
+    if changed_at is None:
         sys.stderr.write(BAD_DATE_TEMPLATE.format(value=arguments.changed_at) + LINE_END)
+        return EXIT_BAD_INPUT
+    if not _windows_fit(changed_at, arguments.days):
+        message = WINDOW_RANGE_TEMPLATE.format(value=arguments.changed_at, days=arguments.days)
+        sys.stderr.write(message + LINE_END)
         return EXIT_BAD_INPUT
     if not arguments.projects_dir.is_dir():
         sys.stderr.write(MISSING_DIRECTORY_TEMPLATE.format(path=arguments.projects_dir) + LINE_END)
