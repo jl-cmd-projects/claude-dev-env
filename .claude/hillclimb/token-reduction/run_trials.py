@@ -50,6 +50,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
+from token_table_support.console import escape_unencodable_stdout
 from trial_support.config.constants import (
     DEFAULT_ORDER_SEED,
     EVAL_ROOT,
@@ -276,6 +277,7 @@ def main() -> int:
         The exit code described in the module docstring.
     """
     parsed = _parse_arguments()
+    escape_unencodable_stdout()
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
     summary_logger.addHandler(handler)

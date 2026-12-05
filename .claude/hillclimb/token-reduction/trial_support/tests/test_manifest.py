@@ -12,7 +12,13 @@ import pytest
 from token_table_support.records import load_records, load_trials, require_records_tree
 from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.manifest import commit_trial, is_trial_done, manifest_keys, manifest_row, records_relative_path
-from trial_support.tests.windows_emulation import FakeLockingModule, act_as_windows, install_fake_msvcrt
+from trial_support.tests.windows_emulation import (
+    EMULATED_BINARY_FLAG,
+    FakeLockingModule,
+    act_as_windows,
+    emulate_crt_text_descriptors,
+    install_fake_msvcrt,
+)
 
 ARM = Arm("claude-code", "baseline", "claude-fable-5-2", "high", (), "", None, 60)
 RECORDS_TEXT = (
@@ -48,7 +54,7 @@ def test_commit_writes_records_then_one_row(tmp_path: Path) -> None:
 
 def test_concurrent_commits_append_whole_lines(tmp_path: Path) -> None:
     root = _root(tmp_path)
-    context = multiprocessing.get_context("fork")
+    context = multiprocessing.get_context("spawn")
     all_processes = [
         context.Process(target=_commit_one, args=(str(root), each_number))
         for each_number in range(1, CONCURRENT_WRITER_COUNT + 1)
@@ -114,29 +120,48 @@ def test_row_without_records_is_a_failure_and_records_without_row_is_pending(tmp
         is_trial_done(root, manifest_keys(root), ARM, "task-1", "t1")
 
 
+def _act_as_windows_with_text_descriptors(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeLockingModule, list[tuple[str, int]]]:
+    fake_module = FakeLockingModule()
+    install_fake_msvcrt(monkeypatch, fake_module)
+    act_as_windows(monkeypatch)
+    return fake_module, emulate_crt_text_descriptors(monkeypatch)
+
+
 def test_windows_commit_locks_with_msvcrt_and_opens_the_manifest_in_binary_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _root(tmp_path)
-    fake_module = FakeLockingModule()
-    install_fake_msvcrt(monkeypatch, fake_module)
-    act_as_windows(monkeypatch)
-    monkeypatch.setattr(os, "O_BINARY", 0x40000000, raising=False)
-    original_open = os.open
-    all_manifest_flags: list[int] = []
-
-    def recording_open(path: object, flags: int, mode: int = 0o777, **all_options: object) -> int:
-        if Path(str(path)).name == "trials.jsonl":
-            all_manifest_flags.append(flags)
-        return original_open(path, flags & ~0x40000000, mode, **all_options)
-
-    monkeypatch.setattr("trial_support.manifest.os.open", recording_open)
+    fake_module, all_opened = _act_as_windows_with_text_descriptors(monkeypatch)
     commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
-    assert len(all_manifest_flags) == 1 and all_manifest_flags[0] & 0x40000000
+    all_manifest_flags = [each_flags for each_name, each_flags in all_opened if each_name == "trials.jsonl"]
+    assert len(all_manifest_flags) == 1 and all_manifest_flags[0] & EMULATED_BINARY_FLAG
     assert [each_call[1] for each_call in fake_module.all_calls] == [fake_module.LK_NBLCK, fake_module.LK_UNLCK]
     manifest_bytes = (root / "trials.jsonl").read_bytes()
     assert manifest_bytes.endswith(b"}\n") and b"\r" not in manifest_bytes
     assert b"\\" not in manifest_bytes
+
+
+def test_windows_text_descriptors_leave_every_committed_file_lf_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _root(tmp_path)
+    _act_as_windows_with_text_descriptors(monkeypatch)
+    for each_trial_id, each_provenance_trial_id in (("t1", "t1"), ("t2", "t2"), ("t3", "t1")):
+        provenance_fields = {"task_id": "task-1", "trial_id": each_provenance_trial_id}
+        commit_trial(root, manifest_row(ARM, "task-1", each_trial_id, "pass", True), RECORDS_TEXT, provenance_fields)
+    all_written = [root / "trials.jsonl", root / "run_logs/claude-code/baseline.jsonl"]
+    all_written += sorted((root / "usage_records").rglob("*.jsonl"))
+    assert len(all_written) == 5
+    for each_path in all_written:
+        assert b"\r" not in each_path.read_bytes(), each_path
+
+
+def test_text_descriptor_emulation_exposes_a_manifest_opened_without_the_binary_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root(tmp_path)
+    _act_as_windows_with_text_descriptors(monkeypatch)
+    monkeypatch.setattr("trial_support.manifest.binary_open_flag", lambda: 0)
+    commit_trial(root, manifest_row(ARM, "task-1", "t1", "pass", True), RECORDS_TEXT)
+    assert (root / "trials.jsonl").read_bytes().endswith(b"}\r\n")
 
 
 def test_provenance_line_is_appended_with_the_row_and_removed_with_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

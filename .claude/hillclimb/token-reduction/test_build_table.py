@@ -210,4 +210,4 @@ def test_filesystem_error_exits_two_naming_the_path(
     with caplog.at_level(logging.ERROR, logger="build_table"):
         assert build_table.main() == INVALID_INPUT_EXIT_CODE
     assert long_name in caplog.text
-    assert "File name too long" in caplog.text
+    assert os.strerror(errno.ENAMETOOLONG) in caplog.text

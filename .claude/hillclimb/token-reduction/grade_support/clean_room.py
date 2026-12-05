@@ -129,7 +129,7 @@ def _remove_entry(entry_path: Path) -> None:
     if entry_path.is_symlink() or entry_path.is_file():
         entry_path.unlink()
     elif entry_path.is_dir():
-        shutil.rmtree(entry_path)
+        remove_tree(entry_path)
 
 
 def _overlay(clean_room: Path, workspace_path: Path, production_path: str) -> None:

@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -71,6 +72,7 @@ from grade_support.config.constants import (
 from grade_support.check_process import run_check_command
 from grade_support.clean_room import build_clean_room, discard_clean_room, require_production_paths
 from grade_support.input_errors import GradeInputRunFatal
+from token_table_support.console import escape_unencodable_stdout
 from token_table_support.strict_json import decode_strict_json
 
 outcome_logger = logging.getLogger("grade.outcome")
@@ -141,7 +143,9 @@ def _require_accepted_answers(all_task_fields: Mapping[str, object]) -> list[str
 
 
 def _is_interpreter_path(program_text: str) -> bool:
-    return Path(program_text).resolve() == Path(sys.executable).resolve()
+    if not os.path.isabs(program_text):
+        return False
+    return os.path.normcase(os.path.realpath(program_text)) == os.path.normcase(os.path.realpath(sys.executable))
 
 
 def _require_check_command(all_task_fields: Mapping[str, object]) -> list[str]:
@@ -151,9 +155,11 @@ def _require_check_command(all_task_fields: Mapping[str, object]) -> list[str]:
     if not all(isinstance(each_argument, str) for each_argument in check_command):
         raise GradeInputRunFatal(f"{CHECK_COMMAND_KEY} must hold strings only")
     program_text: str = check_command[0]
+    if _is_interpreter_path(program_text):
+        return list(check_command)
     if not program_text or SHELL_METACHARACTER_PATTERN.search(program_text):
         raise GradeInputRunFatal(f"{CHECK_COMMAND_KEY} program {program_text!r} is a shell string")
-    if Path(program_text).is_absolute() and not _is_interpreter_path(program_text):
+    if Path(program_text).is_absolute():
         raise GradeInputRunFatal(f"{CHECK_COMMAND_KEY} program {program_text!r} is an absolute path")
     if program_text == INTERPRETER_ALIAS:
         return [sys.executable, *check_command[1:]]
@@ -311,6 +317,7 @@ def _parse_arguments() -> argparse.Namespace:
 
 
 def _configure_logging() -> None:
+    escape_unencodable_stdout()
     outcome_handler = logging.StreamHandler(sys.stdout)
     outcome_logger.addHandler(outcome_handler)
     outcome_logger.setLevel(logging.INFO)

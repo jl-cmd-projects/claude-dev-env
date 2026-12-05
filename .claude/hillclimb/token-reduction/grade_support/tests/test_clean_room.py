@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
 import shutil
 import tempfile
 from pathlib import Path
@@ -153,3 +155,28 @@ def test_discard_clean_room_removes_the_tree_and_logs_when_it_cannot(tmp_path: P
     assert not clean_room.exists()
     discard_clean_room(clean_room)
     assert "could not be removed" in caplog.text
+
+
+def test_overlay_replaces_a_production_tree_holding_a_read_only_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pristine = tmp_path / "pristine"
+    (pristine / "pkg").mkdir(parents=True)
+    locked_file = pristine / "pkg" / "locked.py"
+    locked_file.write_bytes(b"LOCKED = 1\n")
+    locked_file.chmod(stat.S_IREAD)
+    workspace = tmp_path / "workspace"
+    (workspace / "pkg").mkdir(parents=True)
+    (workspace / "pkg" / "module.py").write_bytes(b"VALUE = 2\n")
+    original_unlink = os.unlink
+
+    def windows_unlink(path: str, *, dir_fd: int | None = None) -> None:
+        if not os.stat(path, dir_fd=dir_fd, follow_symlinks=False).st_mode & stat.S_IWRITE:
+            raise PermissionError(errno.EACCES, "read-only file", path)
+        original_unlink(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "unlink", windows_unlink)
+    clean_room = build_clean_room(pristine, workspace, ["pkg"])
+    try:
+        assert sorted(each.name for each in (clean_room / "pkg").iterdir()) == ["module.py"]
+    finally:
+        discard_clean_room(clean_room)
+    locked_file.chmod(stat.S_IREAD | stat.S_IWRITE)

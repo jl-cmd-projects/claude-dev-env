@@ -26,11 +26,12 @@ from token_table_support.tests.sample_tree import (
 
 SAMPLE_RECORDS_PATH = "usage_records/harness-b/arm-one/task-1/t1.jsonl"
 OVERSIZED_INTEGER_LITERAL = "9" * 5000
+DEEP_NESTING_DEPTH = 100000
 
 
 def append_line(target_path: Path, line_text: str) -> None:
-    with target_path.open("a", encoding="utf-8") as target_file:
-        target_file.write(line_text + "\n")
+    with target_path.open("ab") as target_file:
+        target_file.write((line_text + "\n").encode("utf-8"))
 
 
 def test_missing_records_file_fails(tmp_path: Path) -> None:
@@ -52,7 +53,7 @@ def test_empty_records_file_fails(tmp_path: Path) -> None:
     [
         "not json",
         "",
-        "[" * 100000,
+        pytest.param("[" * DEEP_NESTING_DEPTH, id="deep-nesting"),
         json.dumps(["list"]),
         json.dumps({**make_record("m9"), "extra": 1}),
         json.dumps({each_key: each_entry for each_key, each_entry in make_record("m9").items() if each_key != "model"}),
@@ -66,13 +67,22 @@ def test_empty_records_file_fails(tmp_path: Path) -> None:
         json.dumps({**make_record("m9"), "model": "<synthetic>"}),
         json.dumps({**make_record("m9"), "model": "model-a\n| x | y"}),
         json.dumps({**make_record("m9"), "model": "model-a "}),
-        json.dumps(make_record("m9")).replace('"output_tokens": 0', '"output_tokens": ' + OVERSIZED_INTEGER_LITERAL),
+        pytest.param(
+            json.dumps(make_record("m9")).replace('"output_tokens": 0', '"output_tokens": ' + OVERSIZED_INTEGER_LITERAL),
+            id="oversized-integer-literal",
+        ),
     ],
 )
 def test_schema_violation_fails(tmp_path: Path, bad_line: str) -> None:
     build_sample_root(tmp_path)
     append_line(tmp_path / SAMPLE_RECORDS_PATH, bad_line)
     assert_fails_naming(tmp_path, SAMPLE_RECORDS_PATH + ":3")
+
+
+def test_deep_nesting_is_reported_as_invalid_input(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    append_line(tmp_path / SAMPLE_RECORDS_PATH, "[" * DEEP_NESTING_DEPTH)
+    assert_fails_naming(tmp_path, SAMPLE_RECORDS_PATH + ":3", "nesting exceeds the recursion limit")
 
 
 def test_count_at_bound_is_accepted(tmp_path: Path) -> None:

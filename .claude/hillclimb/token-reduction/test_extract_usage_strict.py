@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from token_table_support.tests.transcript_lines import (
 )
 
 DEEPLY_NESTED_OBJECT = '{"type": "assistant", "n": ' + '{"a": ' * 100000 + "1" + "}" * 100000 + "}"
+WINDOWS_WRITABLE_FILE_MODE = 0o666
 
 
 def _builder_accepts(eval_root: Path, records_path: Path, model: str) -> bool:
@@ -117,5 +119,6 @@ def test_records_file_takes_umask_derived_mode(tmp_path: Path, process_umask: in
         extract_usage.write_records_file("line\n", output_path)
     finally:
         os.umask(prior_umask)
-    assert stat.S_IMODE(output_path.stat().st_mode) == expected_mode
+    platform_mode = WINDOWS_WRITABLE_FILE_MODE if sys.platform == "win32" else expected_mode
+    assert stat.S_IMODE(output_path.stat().st_mode) == platform_mode
     assert output_path.read_bytes() == b"line\n"
