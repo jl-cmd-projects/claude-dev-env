@@ -3463,6 +3463,25 @@ def test_should_run_a_pinned_job_on_the_pinned_account_over_a_roomier_one(monkey
     assert report.pinned_account_digest == account_digest("pinned")
 
 
+def test_should_read_only_the_pinned_account_meter(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = (_account("other", Product.CLAUDE), _account("pinned", Product.CLAUDE))
+    probed: list[str] = []
+
+    def read_meters(account: Account) -> Meters:
+        probed.append(account.name)
+        return _meters(60, 60)
+
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CLAUDE, _claude_adapter(accounts, read_meters))
+    with account_broker.override_subprocess_runner(lambda command, **_options: subprocess.CompletedProcess(command, 0, "served", "")):
+        outcome, report = account_broker._execute(
+            Product.CLAUDE, ("job",), now=NOW, pinned_account_digest=account_digest("pinned")
+        )
+
+    assert probed == ["pinned"]
+    assert outcome.account_name == "pinned"
+    assert [each_reading.account.name for each_reading in report.all_readings] == ["pinned"]
+
+
 def test_should_wait_when_the_pinned_account_has_no_room_while_another_account_has_room(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

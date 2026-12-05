@@ -64,6 +64,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     PUBLISHED_USAGE_MAX_AGE_SECONDS,
     Reading,
     Report,
+    account_digest,
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
@@ -919,7 +920,15 @@ def _accounts_to_read(product: Product, adapter: ProductAdapter, home: Path | No
     return all_roster
 
 
-def read_accounts(product: Product, adapter: ProductAdapter | None = None, *, all_state: dict[str, object] | None = None, now: datetime | None = None, home: Path | None = None) -> tuple[Reading, ...]:
+def read_accounts(
+    product: Product,
+    adapter: ProductAdapter | None = None,
+    *,
+    all_state: dict[str, object] | None = None,
+    now: datetime | None = None,
+    home: Path | None = None,
+    pinned_account_digest: str | None = None,
+) -> tuple[Reading, ...]:
     """Read account meters with a 60-second cache.
 
     Args:
@@ -929,6 +938,9 @@ def read_accounts(product: Product, adapter: ProductAdapter | None = None, *, al
         now: Clock instant used for cache age.
         home: Codex home to read alone, not the roster. A roster account
             with that home keeps its name; any other home reads as one extra account.
+        pinned_account_digest: The ``account_digest`` of the one account a
+            pinned job may run on, or None. When given, only the accounts with
+            that digest are read, so no other account's meter is probed.
 
     Returns:
         Account readings in roster order. A Codex product with no roster reads
@@ -943,7 +955,10 @@ def read_accounts(product: Product, adapter: ProductAdapter | None = None, *, al
     all_cache = all_state.get("meters", {}) if all_state is not None else {}
     all_readings: list[Reading] = []
     is_updated = False
-    for each_account in _accounts_to_read(product, active, home):
+    all_accounts = _accounts_to_read(product, active, home)
+    if pinned_account_digest is not None:
+        all_accounts = [each_account for each_account in all_accounts if account_digest(each_account.name) == pinned_account_digest]
+    for each_account in all_accounts:
         reading, did_read = _read_one_account(each_account, active, all_cache, current)
         all_readings.append(reading)
         is_updated = is_updated or did_read

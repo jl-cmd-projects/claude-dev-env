@@ -314,11 +314,12 @@ class _RunContext:
 
 def _prepare_run(
     product: Product, all_argv: Sequence[str], now: datetime, timeout_seconds: float | None,
-    stdin_text: str | bytes | None, cwd: str | Path | None, encoding: str, errors: str
+    stdin_text: str | bytes | None, cwd: str | Path | None, encoding: str, errors: str,
+    pinned_account_digest: str | None,
 ) -> _RunContext:
     all_state = _load_state(broker_state_path())
     active = all_product_adapters[product]
-    all_readings = read_accounts(product, active, all_state=all_state, now=now)
+    all_readings = read_accounts(product, active, all_state=all_state, now=now, pinned_account_digest=pinned_account_digest)
     session_id = _resume_id(all_argv) if product is Product.CLAUDE else None
     preferred = all_state["affinity"].get(session_id) if session_id else None
     spent, all_spent_resets = _spent_for_readings(all_readings, all_state, now)
@@ -516,7 +517,7 @@ def _execute(
     should_include_account_email: bool = False,
     pinned_account_digest: str | None = None,
 ) -> tuple[JobOutcome, Report]:
-    context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors)
+    context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors, pinned_account_digest)
     context.live_log = live_log
     unknown_pin_outcome = _pin_choice_readings(context, pinned_account_digest)
     if unknown_pin_outcome is not None:
