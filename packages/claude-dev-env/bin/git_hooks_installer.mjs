@@ -135,16 +135,34 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
     const nonzeroMessage = JSON.stringify(
         `claude-dev-env: advisory hook ${pythonModuleName} returned non-zero: `,
     );
+    const chainedHookErrorMessage = JSON.stringify(
+        `claude-dev-env: chained repository hook ${gitNativeHookName} failed to start: `,
+    );
+    const quotedHookName = JSON.stringify(gitNativeHookName);
+    const stdinSetup = gitNativeHookName === 'pre-push'
+        ? 'try:\n'
+            + '    chained_stdin_bytes = sys.stdin.buffer.read()\n'
+            + '    sys.stdin = io.StringIO(chained_stdin_bytes.decode("utf-8", errors="replace"))\n'
+            + 'except OSError:\n'
+            + '    chained_stdin_bytes = b""\n'
+        : 'chained_stdin_bytes = None\n';
     return (
         shimContentHeader
         + `"""${SHIM_DOCSTRING}"""\n`
+        + 'import io\n'
+        + 'import os\n'
+        + 'import subprocess\n'
         + 'import sys\n'
         + 'from pathlib import Path\n'
         + '\n'
-        + 'shim_directory = Path(__file__).resolve().parent\n'
+        + 'shim_path = Path(__file__).resolve()\n'
+        + 'shim_directory = shim_path.parent\n'
         + 'if str(shim_directory) not in sys.path:\n'
         + '    sys.path.insert(0, str(shim_directory))\n'
         + '\n'
+        + stdinSetup
+        + '\n'
+        + 'advisory_exit_code = 0\n'
         + 'try:\n'
         + `    import ${pythonModuleName}\n`
         + `    advisory_exit_code = ${pythonModuleName}.main()\n`
@@ -153,13 +171,67 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         + '        raise\n'
         + '    if advisory_system_exit.code not in (None, 0):\n'
         + `        print(${failureMessage} + str(advisory_system_exit), file=sys.stderr)\n`
-        + '    sys.exit(0)\n'
         + 'except Exception as advisory_error:\n'
         + `    print(${failureMessage} + str(advisory_error), file=sys.stderr)\n`
-        + '    sys.exit(0)\n'
         + 'if advisory_exit_code:\n'
         + `    print(${nonzeroMessage} + str(advisory_exit_code), file=sys.stderr)\n`
-        + 'sys.exit(0)\n'
+        + '\n'
+        + 'def _chain_repository_hook(stdin_bytes):\n'
+        + '    try:\n'
+        + '        toplevel = subprocess.run(\n'
+        + '            ["git", "rev-parse", "--show-toplevel"],\n'
+        + '            capture_output=True,\n'
+        + '            text=True,\n'
+        + '            check=False,\n'
+        + '        )\n'
+        + '    except OSError:\n'
+        + '        return 0\n'
+        + '    if toplevel.returncode != 0:\n'
+        + '        return 0\n'
+        + '    repository_root_text = toplevel.stdout.strip()\n'
+        + '    if not repository_root_text:\n'
+        + '        return 0\n'
+        + '    repository_root = Path(repository_root_text).resolve()\n'
+        + `    candidate_hook = repository_root / ".githooks" / ${quotedHookName}\n`
+        + '    if not candidate_hook.is_file():\n'
+        + '        return 0\n'
+        + '    if os.name != "nt" and not os.access(candidate_hook, os.X_OK):\n'
+        + '        return 0\n'
+        + '    resolved_candidate = candidate_hook.resolve()\n'
+        + '    if resolved_candidate == shim_path:\n'
+        + '        return 0\n'
+        + '    chain_stack_variable = "CDE_GIT_HOOK_CHAIN_STACK"\n'
+        + '    prior_stack = [\n'
+        + '        entry for entry in os.environ.get(chain_stack_variable, "").split(os.pathsep) if entry\n'
+        + '    ]\n'
+        + '    if str(resolved_candidate) in prior_stack:\n'
+        + '        return 0\n'
+        + '    child_environment = os.environ.copy()\n'
+        + '    child_environment[chain_stack_variable] = os.pathsep.join(\n'
+        + '        [*prior_stack, str(shim_path), str(resolved_candidate)]\n'
+        + '    )\n'
+        + '    hook_command = [str(candidate_hook), *sys.argv[1:]]\n'
+        + '    if os.name == "nt":\n'
+        + '        try:\n'
+        + '            with candidate_hook.open("rb") as hook_handle:\n'
+        + '                has_shebang = hook_handle.read(2) == b"#!"\n'
+        + '        except OSError:\n'
+        + '            has_shebang = False\n'
+        + '        if has_shebang:\n'
+        + '            hook_command = ["sh", *hook_command]\n'
+        + '    try:\n'
+        + '        chained_result = subprocess.run(\n'
+        + '            hook_command,\n'
+        + '            input=stdin_bytes,\n'
+        + '            env=child_environment,\n'
+        + '            check=False,\n'
+        + '        )\n'
+        + '    except OSError as chain_error:\n'
+        + `        print(${chainedHookErrorMessage} + str(chain_error), file=sys.stderr)\n`
+        + '        return 126\n'
+        + '    return chained_result.returncode\n'
+        + '\n'
+        + 'sys.exit(_chain_repository_hook(chained_stdin_bytes))\n'
     );
 }
 

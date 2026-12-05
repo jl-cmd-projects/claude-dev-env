@@ -19,5 +19,6 @@ def test_host_markers_select_the_claude_plan_only_on_claude() -> None:
     )
 
     assert claude_plan["runtime"] == "claude"
-    assert claude_plan["model"] == "haiku"
+    assert claude_plan["model"] == "opus"
+    assert claude_plan["profile"] == "full"
     assert other_plan == {"runtime": "other", "model": "deferred", "profile": "deferred"}

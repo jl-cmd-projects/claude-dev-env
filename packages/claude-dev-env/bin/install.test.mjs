@@ -4128,3 +4128,42 @@ test('uninstall stops before changing anything while a profile settings.json tha
     assert.deepEqual(JSON.parse(readFileSync(profileSettingsPath, 'utf8')), { outputStyle: 'plain' });
     assert.equal(existsSync(manifestPath), false);
 });
+
+test('install reports that global git hook shims chain repository .githooks/<hook>', (context) => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cde-git-hook-chain-notice-'));
+    context.after(() => rmSync(homeDirectory, { recursive: true, force: true }));
+    writeFileSync(join(homeDirectory, '.gitconfig'), '');
+    const installation = spawnSync(
+        process.execPath,
+        [join(dirname(fileURLToPath(import.meta.url)), 'install.mjs'), '--only', 'core'],
+        {
+            cwd: dirname(dirname(fileURLToPath(import.meta.url))),
+            encoding: 'utf8',
+            env: {
+                ...process.env,
+                CLAUDE_CONFIG_DIR: undefined,
+                LLM_SETTINGS_PROFILES_ROOT: undefined,
+                CLAUDE_DEV_ENV_INSTALL_FAULT: undefined,
+                CDE_INSTALL_PSTACK: '0',
+                CDE_INSTALL_DEEPSTACK: '0',
+                CDE_INSTALL_PELE: '0',
+                CDE_INSTALL_USAGE_WRAPUP: '0',
+                CDE_INSTALL_SUBAGENT_MODELS: '0',
+                CDE_INSTALL_SECURITY_GUIDANCE: '0',
+                HOME: homeDirectory,
+                USERPROFILE: homeDirectory,
+                CODEX_HOME: join(homeDirectory, '.codex'),
+                GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
+                TEMP: homeDirectory,
+                TMP: homeDirectory,
+            },
+        },
+    );
+    assert.equal(installation.status, 0, installation.stderr);
+    assert.match(installation.stderr, /chains <repo>\/\.githooks\/<hook> when present/);
+    const installedShim = readFileSync(
+        join(homeDirectory, '.claude', 'hooks', 'git-hooks', 'pre-commit'),
+        'utf8',
+    );
+    assert.match(installedShim, /_chain_repository_hook/);
+});

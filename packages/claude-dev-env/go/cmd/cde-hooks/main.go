@@ -192,7 +192,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 			resolvedHooks = filepath.Join(*configDir, "hooks")
 		}
 		cwd, _ := os.Getwd()
-		return githook.Run(hookName, cwd, resolvedHooks, resolvePython(*pythonExe), stdin, stdout, stderr)
+		selfShimPath, hookArgs := unwrapGitHookShimInvocation(hookName, *fallbackPython, *fallbackShim, fs.Args())
+		return githook.RunWithArgs(hookName, cwd, resolvedHooks, resolvePython(*pythonExe), selfShimPath, hookArgs, stdin, stdout, stderr)
 
 	case "bridge":
 		fs := flag.NewFlagSet("bridge", flag.ContinueOnError)
@@ -242,6 +243,27 @@ func run(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) (ex
 		fmt.Fprintf(stderr, "cde-hooks: unknown subcommand %q\n", args[0])
 		return 1
 	}
+}
+
+const fallbackShellWrapperScript = `exec "$0" "$@"`
+
+func unwrapGitHookShimInvocation(
+	hookName string,
+	fallbackPython string,
+	fallbackShim string,
+	fallbackArgs []string,
+) (string, []string) {
+	if fallbackPython == "/bin/sh" &&
+		fallbackShim == "-c" &&
+		len(fallbackArgs) >= 3 &&
+		fallbackArgs[0] == fallbackShellWrapperScript {
+		for index := 2; index < len(fallbackArgs); index++ {
+			if filepath.Base(fallbackArgs[index]) == hookName {
+				return fallbackArgs[index], fallbackArgs[index+1:]
+			}
+		}
+	}
+	return fallbackShim, fallbackArgs
 }
 
 func runFallback(executable string, args []string, payload []byte, stdout io.Writer, stderr io.Writer) int {

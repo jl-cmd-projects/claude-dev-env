@@ -223,7 +223,7 @@ that carry them.
 | `e-simplify` | Cleanup pass on the current diff for reuse, simplification, and efficiency |
 | `e-swarm` | Run a swarm of parallel agents collaborating through a shared message board |
 | `e-teamwork` | Run a multi-agent team from one approved brief, with gated milestones and a final end-to-end audit |
-| `efficient-review` | Review a branch from the installed skill. On Claude the plan selects haiku and the slim profile |
+| `efficient-review` | Review a branch from the installed skill. On Claude the plan selects opus at high effort and the full profile |
 | `eli5` | Beginner-friendly presentation with large visuals and minimal text |
 | `everything-search` | Fast Windows file search through the Everything es.exe tool |
 | `fresh-branch` | Fresh branch from origin/main in an isolated worktree |

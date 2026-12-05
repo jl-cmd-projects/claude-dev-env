@@ -40,7 +40,6 @@ from hooks_constants.atomic_file_writer_constants import (  # noqa: E402
     ATOMIC_WRITE_TEMPORARY_SUFFIX,
 )
 from hooks_constants.hook_block_logger import log_hook_block  # noqa: E402
-from hooks_constants.mypy_integration_constants import PYPROJECT_FILENAME  # noqa: E402
 from hooks_constants.mypy_validator_cache_constants import (  # noqa: E402
     CACHE_FILE_ENCODING,
     CONTENT_HASH_CACHE_PASSING_EXIT_CODE,
@@ -52,6 +51,9 @@ from hooks_constants.mypy_validator_cache_constants import (  # noqa: E402
 )
 from json_file_reader import read_json_object  # noqa: E402
 
+from hooks_constants.pyproject_config_discovery_constants import (
+    ALL_MYPY_CONFIG_FILENAMES,
+)
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -130,8 +132,9 @@ def _walk_mypy_config(target_file: Path) -> Path | None:
 
 def _config_candidate_paths(target_file: Path) -> tuple[str, ...]:
     return tuple(
-        str(each_directory / PYPROJECT_FILENAME)
+        str(each_directory / each_config_name)
         for each_directory in ancestor_directories(target_file)
+        for each_config_name in ALL_MYPY_CONFIG_FILENAMES
     )
 
 
@@ -173,6 +176,18 @@ def _configuration_content_digest(
     return content_hasher.hexdigest()
 
 
+def _has_complete_candidate_coverage(all_candidate_paths: list[str]) -> bool:
+    required_filenames = set(ALL_MYPY_CONFIG_FILENAMES)
+    filenames_by_directory: dict[Path, set[str]] = {}
+    for each_candidate_path in all_candidate_paths:
+        candidate = Path(each_candidate_path)
+        filenames_by_directory.setdefault(candidate.parent, set()).add(candidate.name)
+    return bool(filenames_by_directory) and all(
+        required_filenames.issubset(each_names)
+        for each_names in filenames_by_directory.values()
+    )
+
+
 def _read_cached_config_entry(cached_entry: object) -> ConfigCacheEntry | None:
     if not isinstance(cached_entry, dict):
         return None
@@ -194,6 +209,8 @@ def _read_cached_config_entry(cached_entry: object) -> ConfigCacheEntry | None:
             return None
         all_candidate_paths.append(each_candidate_path)
     if not all_candidate_paths:
+        return None
+    if not _has_complete_candidate_coverage(all_candidate_paths):
         return None
     if cached_config_path is not None and cached_config_path not in all_candidate_paths:
         return None

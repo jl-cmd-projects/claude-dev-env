@@ -266,3 +266,60 @@ def test_run_ruff_check_emits_location_prefixed_lines(tmp_path: Path) -> None:
         for each_line in result.output.splitlines()
     ), result.output
     assert "\x1b[" not in result.output
+def test_run_ruff_check_uses_stdin_filename_and_per_file_ignores_from_ruff_toml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ruff_repo = tmp_path / "ruff_toml_ignores"
+    ruff_repo.mkdir()
+    ruff_toml = ruff_repo / "ruff.toml"
+    ruff_toml.write_text(
+        "[lint]\nselect = ['B']\n[lint.per-file-ignores]\n'tests/*.py' = ['B011']\n",
+        encoding="utf-8",
+    )
+    staged_copy = _write_detached_assert_false_copy(tmp_path)
+    recorded_commands: list[list[str]] = []
+    original_run = subprocess.run
+
+    def capture_run(
+        command: list[str], *positional: object, **keyword: object
+    ) -> subprocess.CompletedProcess[str]:
+        if command and command[0] == "ruff" and "--version" not in command:
+            recorded_commands.append(list(command))
+        return original_run(command, *positional, **keyword)
+
+    monkeypatch.chdir(tmp_path)
+    with patch("subprocess.run", side_effect=capture_run):
+        ignored_result = run_ruff_check(
+            [staged_copy], config_source_path=ruff_repo / "tests" / "asserts.py"
+        )
+        enforced_result = run_ruff_check(
+            [staged_copy], config_source_path=ruff_repo / "src" / "asserts.py"
+        )
+
+    assert ignored_result.passed
+    assert not enforced_result.passed
+    assert "B011" in enforced_result.output
+    assert len(recorded_commands) == 2
+    assert "--config" in recorded_commands[0]
+    assert recorded_commands[0][recorded_commands[0].index("--config") + 1] == str(ruff_toml)
+    assert "--stdin-filename" in recorded_commands[0]
+    assert (
+        recorded_commands[0][recorded_commands[0].index("--stdin-filename") + 1]
+        == "tests/asserts.py"
+    )
+
+
+def test_run_ruff_check_discovers_dot_ruff_toml_for_staged_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ruff_repo = tmp_path / "dot_ruff_repo"
+    ruff_repo.mkdir()
+    dot_ruff_toml = ruff_repo / ".ruff.toml"
+    dot_ruff_toml.write_text("[lint]\nselect = ['B']\n", encoding="utf-8")
+    staged_copy = _write_detached_assert_false_copy(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    result = run_ruff_check([staged_copy], config_source_path=ruff_repo / "pkg" / "asserts.py")
+
+    assert not result.passed
+    assert "B011" in result.output

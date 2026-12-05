@@ -429,3 +429,57 @@ def test_find_pyproject_handles_malformed_toml(tmp_path: Path) -> None:
     target_file = project_root / "module.py"
     target_file.write_text("a = 1\n")
     assert find_pyproject_with_mypy_config(target_file) is None
+def test_run_mypy_check_discovers_mypy_ini_and_omits_ignore_missing_imports_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strict_repo = tmp_path / "ini_repo"
+    strict_repo.mkdir()
+    (strict_repo / ".git").mkdir()
+    mypy_ini = strict_repo / "mypy.ini"
+    mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    detached_file = tmp_path / "detached" / "probe.py"
+    detached_file.parent.mkdir(parents=True)
+    detached_file.write_text(
+        "import nonexistent_missing_package_h7\n\ndef untyped(value):\n    return value\n",
+        encoding="utf-8",
+    )
+
+    recorded_commands: list[list[str]] = []
+    original_run = subprocess.run
+
+    def capture_run(
+        command: list[str], *positional: object, **keyword: object
+    ) -> subprocess.CompletedProcess[str]:
+        if command and command[0] == "mypy" and "--version" not in command:
+            recorded_commands.append(list(command))
+        return original_run(command, *positional, **keyword)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(mypy_integration_module, "MYPY_DETACHED_SUBPROCESS_TIMEOUT_SECONDS", 30)
+    monkeypatch.setattr(mypy_integration_module.subprocess, "run", capture_run)
+
+    result = run_mypy_check([detached_file], config_source_path=strict_repo / "pkg" / "probe.py")
+
+    assert len(recorded_commands) == 1
+    executed_command = recorded_commands[0]
+    assert "--config-file" in executed_command
+    assert executed_command[executed_command.index("--config-file") + 1] == str(mypy_ini)
+    assert "--ignore-missing-imports" not in executed_command
+    assert not result.passed
+    assert (
+        "import-not-found" in result.output
+        or "disallow_untyped_defs" in result.output
+        or "Function is missing" in result.output
+    )
+
+
+def test_find_pyproject_with_mypy_config_discovers_dot_mypy_ini(tmp_path: Path) -> None:
+    project_root = tmp_path / "dot_ini_repo"
+    nested_dir = project_root / "src"
+    nested_dir.mkdir(parents=True)
+    dot_mypy_ini = project_root / ".mypy.ini"
+    dot_mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    target_file = nested_dir / "module.py"
+    target_file.write_text("value: int = 1\n", encoding="utf-8")
+
+    assert find_pyproject_with_mypy_config(target_file) == dot_mypy_ini

@@ -17,16 +17,16 @@ _hooks_directory = str(Path(__file__).resolve().parent.parent)
 try:
     from project_roots import enclosing_project_root
     from pyproject_config_discovery import (
-        ancestor_directories,  # noqa: F401  re-exported for validation/mypy_validator
-        find_pyproject_configuring_tool,
+        ancestor_directories,
+        find_mypy_config,
     )
 except ModuleNotFoundError:
     if _validators_directory not in sys.path:
         sys.path.insert(0, _validators_directory)
     from project_roots import enclosing_project_root
     from pyproject_config_discovery import (
-        ancestor_directories,  # noqa: F401  re-exported for validation/mypy_validator
-        find_pyproject_configuring_tool,
+        ancestor_directories,
+        find_mypy_config,
     )
 
 try:
@@ -37,7 +37,6 @@ try:
         MYPY_DETACHED_TIMEOUT_SKIP_MESSAGE,
         PYTHON_SOURCE_SUFFIX,
     )
-    from hooks_constants.pyproject_config_discovery_constants import MYPY_TOOL_TABLE_NAME
 except ModuleNotFoundError:
     if _hooks_directory not in sys.path:
         sys.path.insert(0, _hooks_directory)
@@ -48,7 +47,17 @@ except ModuleNotFoundError:
         MYPY_DETACHED_TIMEOUT_SKIP_MESSAGE,
         PYTHON_SOURCE_SUFFIX,
     )
-    from hooks_constants.pyproject_config_discovery_constants import MYPY_TOOL_TABLE_NAME
+
+__all__ = [
+    "MypyResult",
+    "ancestor_directories",
+    "check_mypy_available",
+    "find_module_resolution_root",
+    "find_mypy_config",
+    "find_pyproject_with_mypy_config",
+    "mypy_working_directory",
+    "run_mypy_check",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -76,23 +85,18 @@ def check_mypy_available() -> bool:
 
 
 def find_pyproject_with_mypy_config(starting_file: Path) -> Path | None:
-    """Walk up from a starting file to locate a pyproject.toml that configures mypy.
+    """Walk up from a starting file to locate a mypy configuration file.
 
-    The walk skips pyproject.toml files that do not declare a [tool.mypy]
-    table so that an unrelated package config (for example, a project root
-    pyproject.toml) does not shadow a hook-tree pyproject.toml that
-    actually configures the type checker.
+    Checks ``mypy.ini``, ``.mypy.ini``, and ``pyproject.toml`` declaring
+    ``[tool.mypy]`` in each directory up to the enclosing repository root.
 
     Args:
-        starting_file: The file (or directory) the walk begins from. The walk
-            climbs through every parent directory in order.
+        starting_file: The file (or directory) the walk begins from.
 
     Returns:
-        The first ``pyproject.toml`` Path that declares a ``[tool.mypy]``
-        table, or ``None`` when no such file exists between ``starting_file``
-        and the filesystem root.
+        The nearest mypy configuration Path, or ``None`` when none exists.
     """
-    return find_pyproject_configuring_tool(starting_file, MYPY_TOOL_TABLE_NAME)
+    return find_mypy_config(starting_file)
 
 
 def find_module_resolution_root(starting_file: Path) -> Path | None:
@@ -210,6 +214,9 @@ def _run_mypy_subprocess(
     follow_imports_arguments = (
         [follow_imports_flag, follow_imports_skip_value] if is_detached_target else []
     )
+    ignore_missing_imports_arguments = (
+        [] if config_argument else ["--ignore-missing-imports"]
+    )
     timeout_seconds = detached_timeout_seconds if is_detached_target else None
     with mypy_working_directory(resolution_root) as working_directory:
         try:
@@ -218,7 +225,7 @@ def _run_mypy_subprocess(
                     "mypy",
                     *config_argument,
                     *follow_imports_arguments,
-                    "--ignore-missing-imports",
+                    *ignore_missing_imports_arguments,
                     "--no-error-summary",
                     *all_py_files,
                 ],

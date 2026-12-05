@@ -24,3 +24,7 @@ def test_deny_reason_names_the_lean_worker_subagent_type() -> None:
 
 def test_deny_reason_separates_the_route_one_and_route_two_sentences() -> None:
     assert "without the slim profile. Route 2:" in constants.SLIM_PROFILE_DENY_REASON
+
+
+def test_deny_reason_does_not_claim_efficient_review_uses_haiku_slim_profile() -> None:
+    assert "efficient-review" not in constants.SLIM_PROFILE_DENY_REASON

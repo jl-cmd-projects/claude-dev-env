@@ -2,6 +2,8 @@ package githook
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -22,6 +24,8 @@ const (
 	ZeroHexChar       = "0"
 	GitDirName        = ".git"
 	GitDirFilePrefix  = "gitdir:"
+	ChainStackEnvVar  = "CDE_GIT_HOOK_CHAIN_STACK"
+	RepoHooksDirName  = ".githooks"
 )
 
 func SupportsNativePushInput(payload []byte) bool {
@@ -231,10 +235,128 @@ func IsTargetRepository(cwd string) bool {
 	return ReadHeadCommit(gitDir, commonDir) != ""
 }
 
+func resolveHookPath(rawPath string) string {
+	if rawPath == "" {
+		return ""
+	}
+	absPath, err := filepath.Abs(rawPath)
+	if err != nil {
+		return filepath.Clean(rawPath)
+	}
+	evaluated, evalErr := filepath.EvalSymlinks(absPath)
+	if evalErr != nil {
+		return absPath
+	}
+	return evaluated
+}
+
+func fileHasShebang(filePath string) bool {
+	handle, err := os.Open(filePath)
+	if err != nil {
+		return false
+	}
+	defer handle.Close()
+	header := make([]byte, 2)
+	count, readErr := handle.Read(header)
+	return readErr == nil && count == 2 && header[0] == '#' && header[1] == '!'
+}
+
+func appendChainStack(baseEnv []string, resolvedSelf string, resolvedCandidate string) []string {
+	prefix := ChainStackEnvVar + "="
+	existing := os.Getenv(ChainStackEnvVar)
+	parts := make([]string, 0, 4)
+	for _, entry := range filepath.SplitList(existing) {
+		if entry != "" {
+			parts = append(parts, entry)
+		}
+	}
+	if resolvedSelf != "" {
+		parts = append(parts, resolvedSelf)
+	}
+	parts = append(parts, resolvedCandidate)
+	updatedValue := strings.Join(parts, string(os.PathListSeparator))
+	filtered := make([]string, 0, len(baseEnv)+1)
+	for _, item := range baseEnv {
+		if !strings.HasPrefix(item, prefix) {
+			filtered = append(filtered, item)
+		}
+	}
+	return append(filtered, prefix+updatedValue)
+}
+
+func chainRepositoryHook(
+	hookName string,
+	cwd string,
+	selfShimPath string,
+	hookArgs []string,
+	stdin io.Reader,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	repoRoot, _, _, ok := ResolveGitDirs(cwd)
+	if !ok {
+		return 0
+	}
+	candidate := filepath.Join(repoRoot, RepoHooksDirName, hookName)
+	info, statErr := os.Stat(candidate)
+	if statErr != nil || info.IsDir() {
+		return 0
+	}
+	if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+		return 0
+	}
+	resolvedCandidate := resolveHookPath(candidate)
+	resolvedSelf := resolveHookPath(selfShimPath)
+	if resolvedSelf != "" && resolvedCandidate == resolvedSelf {
+		return 0
+	}
+	for _, entry := range filepath.SplitList(os.Getenv(ChainStackEnvVar)) {
+		if entry != "" && entry == resolvedCandidate {
+			return 0
+		}
+	}
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" && fileHasShebang(candidate) {
+		cmd = exec.Command("sh", append([]string{candidate}, hookArgs...)...)
+	} else {
+		cmd = exec.Command(candidate, hookArgs...)
+	}
+	cmd.Dir = cwd
+	cmd.Env = appendChainStack(os.Environ(), resolvedSelf, resolvedCandidate)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() >= 0 {
+			return exitErr.ExitCode()
+		}
+		fmt.Fprintf(stderr, "claude-dev-env: chained repository hook %s failed to start: %v\n", hookName, err)
+		return 126
+	}
+	return 0
+}
+
 func Run(hookName string, cwd string, hooksDir string, pythonExe string, stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
+	return RunWithArgs(hookName, cwd, hooksDir, pythonExe, "", nil, stdin, stdout, stderr)
+}
+
+func RunWithArgs(
+	hookName string,
+	cwd string,
+	hooksDir string,
+	pythonExe string,
+	selfShimPath string,
+	hookArgs []string,
+	stdin io.Reader,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	chainedStdin := stdin
 	if hookName == "pre-push" {
 		rawStdin, err := io.ReadAll(stdin)
 		if err == nil {
+			chainedStdin = bytes.NewReader(rawStdin)
 			if localBranch, remoteBranch, violated := FindProtectedBranchPushViolation(string(rawStdin)); violated {
 				lineEnding := "\n"
 				if runtime.GOOS == "windows" {
@@ -250,12 +372,16 @@ func Run(hookName string, cwd string, hooksDir string, pythonExe string, stdin i
 			}
 		}
 	}
-	if !IsTargetRepository(cwd) {
-		return 0
+	if IsTargetRepository(cwd) {
+		runVerificationNotice(hookName, cwd, hooksDir, pythonExe, stdout, stderr)
 	}
+	return chainRepositoryHook(hookName, cwd, selfShimPath, hookArgs, chainedStdin, stdout, stderr)
+}
+
+func runVerificationNotice(hookName string, cwd string, hooksDir string, pythonExe string, stdout io.Writer, stderr io.Writer) {
 	noticeScript := filepath.Join(hooksDir, "git-hooks", "verification_notice.py")
 	if _, err := os.Stat(noticeScript); err != nil {
-		return 0
+		return
 	}
 	args := []string{noticeScript}
 	switch hookName {
@@ -266,12 +392,11 @@ func Run(hookName string, cwd string, hooksDir string, pythonExe string, stdin i
 	case "pre-push":
 		args = append(args, "--event", NoticeEventPush, "--repo", cwd)
 	default:
-		return 0
+		return
 	}
 	cmd := exec.Command(pythonExe, args...)
 	cmd.Dir = cwd
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	_ = cmd.Run()
-	return 0
 }

@@ -610,3 +610,148 @@ def test_project_relative_path_across_mounts_falls_back_to_absolute() -> None:
     assert validator.project_relative_path(target_file, project_root) == os.path.abspath(
         target_file
     )
+def test_discover_mypy_config_finds_mypy_ini_and_invalidates_cache_on_change(
+    tmp_path: Path,
+) -> None:
+    validator = _load_validator()
+    project_root = tmp_path / "ini_project"
+    nested_module = project_root / "package" / "module.py"
+    nested_module.parent.mkdir(parents=True)
+    nested_module.write_text(UNTYPED_DEF_MODULE_SOURCE, encoding="utf-8")
+
+    assert validator.discover_mypy_config(nested_module) is None
+
+    dot_mypy_ini = project_root / ".mypy.ini"
+    dot_mypy_ini.write_text("[mypy]\nignore_missing_imports = 1\n", encoding="utf-8")
+    discovered_dot_ini = validator.discover_mypy_config(nested_module)
+    assert discovered_dot_ini is not None
+    assert discovered_dot_ini.resolve() == dot_mypy_ini.resolve()
+
+    mypy_ini = project_root / "mypy.ini"
+    mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    discovered_ini = validator.discover_mypy_config(nested_module)
+    assert discovered_ini is not None
+    assert discovered_ini.resolve() == mypy_ini.resolve()
+
+    exit_code, output = validator.run_mypy(str(nested_module), str(project_root))
+    assert exit_code != 0
+    assert ": error:" in output
+
+    mypy_ini.unlink()
+    fallback_dot_ini = validator.discover_mypy_config(nested_module)
+    assert fallback_dot_ini is not None
+    assert fallback_dot_ini.resolve() == dot_mypy_ini.resolve()
+
+
+def _seed_legacy_pyproject_only_cache(
+    validator: ModuleType,
+    target_module: Path,
+    cached_config_path: Path | None,
+) -> Path:
+    legacy_candidates = tuple(
+        str(each_directory / "pyproject.toml")
+        for each_directory in validator.ancestor_directories(target_module)
+    )
+    config_value = str(cached_config_path) if cached_config_path is not None else None
+    cache_key = validator._config_cache_key_for(target_module)
+    cache_path = validator._session_cache_path(validator.MYPY_CONFIG_CACHE_FILENAME)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        cache_key: {
+            "signature": validator._configuration_metadata_signature(legacy_candidates),
+            "config_path": config_value,
+            "candidate_paths": list(legacy_candidates),
+            "content_digest": validator._configuration_content_digest(
+                config_value, legacy_candidates
+            ),
+        }
+    }
+    cache_path.write_text(json.dumps(payload), encoding="utf-8")
+    return cache_path
+
+
+def test_legacy_pyproject_only_cache_with_none_is_invalidated_and_discovers_mypy_ini(
+    tmp_path: Path,
+) -> None:
+    project_root = tmp_path / "legacy_none_project"
+    project_root.mkdir()
+    mypy_ini = project_root / "mypy.ini"
+    mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    target_module = project_root / "module.py"
+    target_module.write_text(CLEAN_MODULE_SOURCE, encoding="utf-8")
+
+    seeder = _load_validator()
+    cache_path = _seed_legacy_pyproject_only_cache(seeder, target_module, None)
+
+    validator = _load_validator()
+    discovered = validator.discover_mypy_config(target_module)
+
+    assert discovered is not None
+    assert discovered.resolve() == mypy_ini.resolve()
+    refreshed_cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    refreshed_entry = refreshed_cache[validator._config_cache_key_for(target_module)]
+    refreshed_names = {Path(each_path).name for each_path in refreshed_entry["candidate_paths"]}
+    assert set(validator.ALL_MYPY_CONFIG_FILENAMES).issubset(refreshed_names)
+
+
+def test_legacy_pyproject_only_cache_with_pyproject_is_invalidated_when_mypy_ini_exists(
+    tmp_path: Path,
+) -> None:
+    project_root = tmp_path / "legacy_pyproject_project"
+    project_root.mkdir()
+    pyproject = project_root / "pyproject.toml"
+    pyproject.write_text(TOOL_MYPY_PYPROJECT, encoding="utf-8")
+    mypy_ini = project_root / "mypy.ini"
+    mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    target_module = project_root / "module.py"
+    target_module.write_text(CLEAN_MODULE_SOURCE, encoding="utf-8")
+
+    seeder = _load_validator()
+    _seed_legacy_pyproject_only_cache(seeder, target_module, pyproject)
+
+    validator = _load_validator()
+    discovered = validator.discover_mypy_config(target_module)
+
+    assert discovered is not None
+    assert discovered.resolve() == mypy_ini.resolve()
+
+
+def test_post_upgrade_persisted_cache_hits_without_redundant_rescans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_root = tmp_path / "fresh_cache_project"
+    project_root.mkdir()
+    mypy_ini = project_root / "mypy.ini"
+    mypy_ini.write_text("[mypy]\ndisallow_untyped_defs = 1\n", encoding="utf-8")
+    target_module = project_root / "module.py"
+    target_module.write_text(CLEAN_MODULE_SOURCE, encoding="utf-8")
+
+    first_validator = _load_validator()
+    first_discovered = first_validator.discover_mypy_config(target_module)
+    assert first_discovered is not None
+    assert first_discovered.resolve() == mypy_ini.resolve()
+
+    second_validator = _load_validator()
+    ancestor_walk_count = 0
+    config_walk_count = 0
+    original_ancestor_directories = second_validator.ancestor_directories
+    original_config_walk = second_validator.find_pyproject_with_mypy_config
+
+    def _count_ancestor_walks(starting_file: Path) -> list[Path]:
+        nonlocal ancestor_walk_count
+        ancestor_walk_count += 1
+        return original_ancestor_directories(starting_file)
+
+    def _count_config_walks(starting_file: Path) -> Path | None:
+        nonlocal config_walk_count
+        config_walk_count += 1
+        return original_config_walk(starting_file)
+
+    monkeypatch.setattr(second_validator, "ancestor_directories", _count_ancestor_walks)
+    monkeypatch.setattr(second_validator, "find_pyproject_with_mypy_config", _count_config_walks)
+
+    second_discovered = second_validator.discover_mypy_config(target_module)
+    assert second_discovered is not None
+    assert second_discovered.resolve() == mypy_ini.resolve()
+    assert ancestor_walk_count == 0
+    assert config_walk_count == 0

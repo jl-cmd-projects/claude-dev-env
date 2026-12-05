@@ -69,6 +69,5 @@ SLIM_PROFILE_DENY_REASON = (
     'python "$HOME/.claude/scripts/account_broker.py" run --product claude --report <report.json> -- '
     f"{SLIM_PROFILE_SHELL_COMMAND}. "
     "Send the task on standard input. In a cloud session, run the same claude -p command without the broker. "
-    "Where the efficient-review skill is installed, its plan prints that claude -p command without the broker. "
     "To run any other agent in this session, spawn it on opus or sonnet."
 )

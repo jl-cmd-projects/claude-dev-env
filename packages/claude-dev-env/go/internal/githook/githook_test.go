@@ -110,3 +110,83 @@ func TestPrePushAdvisoryOutput(t *testing.T) {
 		t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
 	}
 }
+
+func TestRunWithArgsChainsRepositoryHooksAndPropagatesExitCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell hook fixture")
+	}
+	t.Setenv(TargetRepoEnvVar, "")
+	repoRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoHooksDir := filepath.Join(repoRoot, ".githooks")
+	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	preCommitHook := filepath.Join(repoHooksDir, "pre-commit")
+	if err := os.WriteFile(preCommitHook, []byte("#!/bin/sh\necho blocked >&2\nexit 9\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var outBuf, errBuf bytes.Buffer
+	rc := RunWithArgs("pre-commit", repoRoot, t.TempDir(), "python", "", nil, strings.NewReader(""), &outBuf, &errBuf)
+	if rc != 9 {
+		t.Fatalf("expected exit 9, got %d", rc)
+	}
+	if !strings.Contains(errBuf.String(), "blocked") {
+		t.Fatalf("stderr missing hook message: %q", errBuf.String())
+	}
+
+	rcSelf := RunWithArgs("pre-commit", repoRoot, t.TempDir(), "python", preCommitHook, nil, strings.NewReader(""), &outBuf, &errBuf)
+	if rcSelf != 0 {
+		t.Fatalf("expected recursion guard exit 0, got %d", rcSelf)
+	}
+}
+
+func TestRunWithArgsForwardsPrePushArgsAndStdin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell hook fixture")
+	}
+	t.Setenv(TargetRepoEnvVar, "")
+	repoRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoHooksDir := filepath.Join(repoRoot, ".githooks")
+	if err := os.MkdirAll(repoHooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	captureFile := filepath.Join(repoRoot, "captured.txt")
+	prePushHook := filepath.Join(repoHooksDir, "pre-push")
+	script := "#!/bin/sh\nprintf '%s|%s|' \"$1\" \"$2\" > '" + captureFile + "'\ncat >> '" + captureFile + "'\nexit 13\n"
+	if err := os.WriteFile(prePushHook, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := "refs/heads/topic 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n"
+	var outBuf, errBuf bytes.Buffer
+	rc := RunWithArgs(
+		"pre-push",
+		repoRoot,
+		t.TempDir(),
+		"python",
+		"",
+		[]string{"origin", "https://example.invalid/org/repo.git"},
+		strings.NewReader(payload),
+		&outBuf,
+		&errBuf,
+	)
+	if rc != 13 {
+		t.Fatalf("expected exit 13, got %d", rc)
+	}
+	if !strings.Contains(errBuf.String(), "local branch 'topic' to protected remote branch 'main'") {
+		t.Fatalf("stderr missing protected branch advisory: %q", errBuf.String())
+	}
+	capturedBytes, readErr := os.ReadFile(captureFile)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	wantCaptured := "origin|https://example.invalid/org/repo.git|" + payload
+	if string(capturedBytes) != wantCaptured {
+		t.Fatalf("captured = %q, want %q", string(capturedBytes), wantCaptured)
+	}
+}
