@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.150.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.8...claude-dev-env-v8.150.9) (2026-12-05)
+
+
+### Tests
+
+* **install:** run the unreadable profile case on POSIX only and cover the skill folder respell ([#2616](https://github.com/jl-cmd-projects/claude-dev-env/issues/2616)) ([da15beb](https://github.com/jl-cmd-projects/claude-dev-env/commit/da15beb8f17cb2a758863f1f706fc4761ca562b9))
+
 ## [8.150.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.150.7...claude-dev-env-v8.150.8) (2026-12-05)
 
 
