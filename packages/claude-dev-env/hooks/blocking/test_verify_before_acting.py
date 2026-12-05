@@ -2,6 +2,8 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -873,3 +875,58 @@ def test_should_write_no_claim_marker_for_clean_reasoning(
     transcript_path = acting_transcript(tmp_path, CLEAN_SENTENCE, "Write", WRITE_INPUT)
     run_hook(monkeypatch, capsys, "Write", WRITE_INPUT, transcript_path)
     assert not (tmp_path / ".claude" / "state" / "verify-before-acting").exists()
+
+
+def run_hook_process(
+    tmp_path: Path, tool_name: str, tool_input: dict[str, object], transcript_path: Path
+) -> subprocess.CompletedProcess[str]:
+    hook_payload = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": tool_name,
+        "tool_input": tool_input,
+        "tool_use_id": TOOL_USE_ID,
+        "transcript_path": str(transcript_path),
+    }
+    process_environment = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
+    return subprocess.run(
+        [sys.executable, verify_before_acting.__file__],
+        input=json.dumps(hook_payload),
+        capture_output=True,
+        text=True,
+        env=process_environment,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("tool_name", ["Write", "Agent"])
+def test_should_leave_the_thinking_out_of_stdout_and_stderr_of_the_hook_process(
+    tmp_path: Path, tool_name: str
+) -> None:
+    tool_input = WRITE_INPUT if tool_name == "Write" else AGENT_INPUT
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, tool_name, tool_input)
+    completed = run_hook_process(tmp_path, tool_name, tool_input, transcript_path)
+    assert completed.returncode == 0
+    assert completed.stdout
+    for each_stream in (completed.stdout, completed.stderr):
+        assert HEDGED_SENTENCE not in each_stream
+        assert "probably" not in each_stream
+        assert "The reasoning behind this" not in each_stream
+    emitted = json.loads(completed.stdout)
+    if tool_name == "Write":
+        assert emitted["decision"] == "block"
+    else:
+        assert "decision" not in emitted
+
+
+def test_should_emit_one_payload_across_two_hook_processes_for_one_call(tmp_path: Path) -> None:
+    transcript_path = acting_transcript(tmp_path, HEDGED_SENTENCE, "Write", WRITE_INPUT)
+    first_run = run_hook_process(tmp_path, "Write", WRITE_INPUT, transcript_path)
+    second_run = run_hook_process(tmp_path, "Write", WRITE_INPUT, transcript_path)
+    assert json.loads(first_run.stdout)["decision"] == "block"
+    assert second_run.stdout == ""
+    assert second_run.stderr == ""
+    assert logged_outcomes(tmp_path) == ["blocked"]
