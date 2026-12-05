@@ -1,0 +1,4 @@
+| harness | arm | model | reasoning effort | tasks | trials | requests per trial (mean) | initial context length (mean) | uncached input | cache write | cache read | cumulative input | cumulative input range | output | task success |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| claude-code-cloud | observed-post-clear | claude-fable-5-2 | high | 1 | 1 | 15.0 | 104,152 | 32 | 178,542 | 2,180,508 | 2,359,082 | 2,359,082 to 2,359,082 | 831 (partial) | ungraded |
+| claude-code-cloud | observed-pre-clear | claude-haiku-5-5 | unset | 1 | 1 | 16.0 | 97,772 | 32 | 126,589 | 1,708,670 | 1,835,291 | 1,835,291 to 1,835,291 | 106 (partial) | ungraded |

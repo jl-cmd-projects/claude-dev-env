@@ -1,0 +1,130 @@
+"""Render arm rows as a Markdown table and diff it against the committed copy.
+
+Means divide in ``decimal`` at 60 significant digits and round
+``ROUND_HALF_UP``: tokens to whole numbers with comma separators, requests per
+trial to one decimal place::
+
+    trial cumulative inputs 1 and 2      -> mean 1.5     -> "2"
+    trial outputs 2,499 and 2,500        -> mean 2,499.5 -> "2,500"
+    requests 1 and 2                     -> mean 1.5     -> "1.5"
+
+Every text cell is an identifier from ``[A-Za-z0-9._-]+`` or ``unset``, so no
+cell needs escaping. The output cell ends with `` (partial)`` when the arm's
+records carry streaming-start output counts.
+"""
+
+from __future__ import annotations
+
+import difflib
+from collections.abc import Sequence
+from decimal import ROUND_HALF_UP, Decimal, localcontext
+from fractions import Fraction
+
+from token_table_support.aggregate import ArmRow
+from token_table_support.config.constants import (
+    ALL_COLUMN_TITLES,
+    CELL_SEPARATOR,
+    DECIMAL_PRECISION,
+    DIFF_FROM_LABEL,
+    DIFF_TO_LABEL,
+    LEFT_ALIGNMENT,
+    LINE_TERMINATOR,
+    PARTIAL_OUTPUT_SUFFIX,
+    RIGHT_ALIGNMENT,
+    TENTH_STEP,
+    TEXT_COLUMN_COUNT,
+    UNGRADED_CELL,
+    UNSET_EFFORT_CELL,
+    WHOLE_STEP,
+)
+
+
+def rounded(exact_mean: Fraction, step: str) -> Decimal:
+    """Divide an exact mean in ``decimal`` and round it half up to ``step``.
+
+    Args:
+        exact_mean: The mean as an exact fraction.
+        step: Quantum to round to, such as ``"1"`` or ``"0.1"``.
+
+    Returns:
+        The rounded decimal.
+    """
+    with localcontext() as decimal_context:
+        decimal_context.prec = DECIMAL_PRECISION
+        quotient = Decimal(exact_mean.numerator) / Decimal(exact_mean.denominator)
+        return quotient.quantize(Decimal(step), rounding=ROUND_HALF_UP)
+
+
+def _tokens_cell(token_count: Fraction | int) -> str:
+    return f"{int(rounded(Fraction(token_count), WHOLE_STEP)):,}"
+
+
+def _row_cells(row: ArmRow) -> list[str]:
+    success_cell = f"{row.pass_count}/{row.graded_count}" if row.graded_count else UNGRADED_CELL
+    range_cell = f"{_tokens_cell(row.min_cumulative_input)} to {_tokens_cell(row.max_cumulative_input)}"
+    generated_suffix = "" if row.has_final_usage else PARTIAL_OUTPUT_SUFFIX
+    return [
+        row.harness,
+        row.arm,
+        row.model,
+        row.reasoning_effort or UNSET_EFFORT_CELL,
+        str(row.task_count),
+        str(row.trial_count),
+        f"{rounded(row.mean_requests, TENTH_STEP):,}",
+        _tokens_cell(row.mean_initial_context),
+        _tokens_cell(row.mean_uncached_input),
+        _tokens_cell(row.mean_cache_write),
+        _tokens_cell(row.mean_cache_read),
+        _tokens_cell(row.mean_cumulative_input),
+        range_cell,
+        _tokens_cell(row.mean_generated) + generated_suffix,
+        success_cell,
+    ]
+
+
+def _table_line(all_cells: Sequence[str]) -> str:
+    return f"| {CELL_SEPARATOR.join(all_cells)} |{LINE_TERMINATOR}"
+
+
+def render_table(all_rows: Sequence[ArmRow]) -> str:
+    """Render rows as a GitHub-flavored Markdown table.
+
+    Args:
+        all_rows: Rows from ``build_rows``.
+
+    Returns:
+        The header, the alignment line and one line per row, ending with one newline.
+    """
+    numeric_column_count = len(ALL_COLUMN_TITLES) - TEXT_COLUMN_COUNT
+    alignment = [LEFT_ALIGNMENT] * TEXT_COLUMN_COUNT + [RIGHT_ALIGNMENT] * numeric_column_count
+    all_lines = [_table_line(ALL_COLUMN_TITLES), _table_line(alignment)]
+    all_lines.extend(_table_line(_row_cells(each_row)) for each_row in all_rows)
+    return "".join(all_lines)
+
+
+def _lines_keeping_terminator(text: str) -> list[str]:
+    all_pieces = text.split(LINE_TERMINATOR)
+    all_lines = [each_piece + LINE_TERMINATOR for each_piece in all_pieces[:-1]]
+    if all_pieces[-1]:
+        all_lines.append(all_pieces[-1])
+    return all_lines
+
+
+def drift_diff(committed_text: str, regenerated_text: str) -> str:
+    """Return a unified diff from the committed table to the regenerated one.
+
+    Args:
+        committed_text: Contents of ``results.md``, or empty when it is missing.
+        regenerated_text: Output of ``render_table``.
+
+    Returns:
+        The diff text, split into lines on ``"\\n"`` only.
+    """
+    return "".join(
+        difflib.unified_diff(
+            _lines_keeping_terminator(committed_text),
+            _lines_keeping_terminator(regenerated_text),
+            fromfile=DIFF_FROM_LABEL,
+            tofile=DIFF_TO_LABEL,
+        )
+    )

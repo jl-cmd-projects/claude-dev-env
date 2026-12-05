@@ -207,6 +207,14 @@ jobs:
             -n auto \
             "${deselect_args[@]}"
 
+      - name: Token reduction results table
+        run: |
+          set -euo pipefail
+          python -m pytest .claude/hillclimb/token-reduction \
+            --basetemp="$RUNNER_TEMP/pytest-basetemp-token-reduction" \
+            -q
+          python .claude/hillclimb/token-reduction/build_table.py --check
+
       - name: Closing reply judge eval suite
         env:
           JUDGE_SUITE_COLLECT_FLOOR: "26"

@@ -1,0 +1,54 @@
+"""Check the strict JSON decoder both commands share."""
+
+from __future__ import annotations
+
+import pytest
+
+from token_table_support.config.constants import IDENTIFIER_PATTERN, MAXIMUM_IDENTIFIER_LENGTH
+from token_table_support.strict_json import StrictJsonRunFatal, decode_strict_json
+
+
+def test_decodes_nested_objects_in_key_order() -> None:
+    decoded = decode_strict_json('{"b": {"y": [1, {"z": null}]}, "a": 2}')
+    assert decoded == {"b": {"y": [1, {"z": None}]}, "a": 2}
+    assert isinstance(decoded, dict)
+    assert list(decoded) == ["b", "a"]
+
+
+@pytest.mark.parametrize(
+    "json_text",
+    ['{"a": 1, "a": 1}', '{"a": {"b": 1, "b": 2}}', '[{"c": 1}, {"d": [{"e": 1, "e": 2}]}]'],
+)
+def test_rejects_duplicate_key_at_any_depth(json_text: str) -> None:
+    with pytest.raises(StrictJsonRunFatal, match="duplicate object key"):
+        decode_strict_json(json_text)
+
+
+@pytest.mark.parametrize("json_text", ["[" * 100000 + "]" * 100000, '{"a": ' * 100000 + "1" + "}" * 100000])
+def test_rejects_nesting_past_the_recursion_limit(json_text: str) -> None:
+    with pytest.raises(StrictJsonRunFatal, match="nesting"):
+        decode_strict_json(json_text)
+
+
+def test_rejection_is_a_value_error() -> None:
+    assert issubclass(StrictJsonRunFatal, ValueError)
+    with pytest.raises(ValueError):
+        decode_strict_json("{not json")
+
+
+@pytest.mark.parametrize(
+    ("label", "is_accepted"),
+    [
+        ("a", True),
+        (".a", True),
+        ("a" * MAXIMUM_IDENTIFIER_LENGTH, True),
+        ("a" * (MAXIMUM_IDENTIFIER_LENGTH + 1), False),
+        (".", False),
+        ("..", False),
+        ("", False),
+        ("a\n", False),
+        ("a b", False),
+    ],
+)
+def test_identifier_pattern_grammar(label: str, is_accepted: bool) -> None:
+    assert (IDENTIFIER_PATTERN.fullmatch(label) is not None) == is_accepted
