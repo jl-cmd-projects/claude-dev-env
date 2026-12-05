@@ -9,7 +9,7 @@ The broker applies the main account guard and chooses an eligible extra account
 by remaining usage. On a usage-limit response, it tries another account. If no
 account has room, it reports a reset time and exits with code 3. A non-usage
 Claude failure has `JobOutcome.status == "advisor_blocked"`; the CLI exits with
-code 4. The report path receives the broker's decision and attempt events.
+code 5. The report path receives the broker's decision and attempt events.
 
 ## Tier-to-alias map
 

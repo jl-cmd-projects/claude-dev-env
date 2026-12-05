@@ -53,6 +53,9 @@ from dev_env_scripts_constants.account_broker_constants import (
     ACCOUNT_DIGEST_ARGUMENT,
     ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
+    ALL_CHILD_FAILURE_STATUSES,
+    COMMAND_FAILED_STATUS,
+    SERVED_STATUS,
     AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE,
     AMBIGUOUS_ACCOUNT_DIGEST_STATUS,
     CLAUDE_IDENTITY_ACTION,
@@ -285,6 +288,7 @@ def _write_report(path: Path, report: Report) -> None:
     if report.product is Product.CLAUDE:
         payload["account_email"] = report.account_email
     payload["pinned_account_digest"] = report.pinned_account_digest
+    payload["child_exit_code"] = report.child_exit_code
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=REPORT_INDENT_SPACES) + "\n", encoding="utf-8", newline="\n")
 
@@ -446,12 +450,19 @@ def _invoke(context: _RunContext, all_environment: dict[str, str]) -> subprocess
     )
 
 
+def _finished_status(product: Product, returncode: int) -> str:
+    if returncode == 0:
+        return SERVED_STATUS
+    return ADVISOR_BLOCKED_STATUS if product is Product.CLAUDE else COMMAND_FAILED_STATUS
+
+
 def _finish_attempt(context: _RunContext, decision: Decision, completion: subprocess.CompletedProcess[str]) -> JobOutcome:
     account = decision.account
-    status = ADVISOR_BLOCKED_STATUS if context.product is Product.CLAUDE and completion.returncode != 0 else "served"
+    status = _finished_status(context.product, completion.returncode)
     context.all_attempts.append((account.name, status))
     context.report.events.append(_attempt_event(account, status, completion.returncode))
     context.report.final_decision = decision
+    context.report.child_exit_code = completion.returncode
     session_id = extract_session_id_from_stdout(completion.stdout) if completion.returncode == 0 else None
     if context.product is Product.CLAUDE and session_id:
         context.all_state["affinity"][session_id] = account.command or account.name
@@ -694,7 +705,7 @@ def _run_cli(product: Product, parsed: argparse.Namespace, parser: argparse.Argu
     _write_report(parsed.report, report)
     sys.stdout.write(outcome.stdout)
     sys.stderr.write(outcome.stderr)
-    return COMMAND_FAILED_EXIT_CODE if outcome.status == ADVISOR_BLOCKED_STATUS else outcome.returncode
+    return COMMAND_FAILED_EXIT_CODE if outcome.status in ALL_CHILD_FAILURE_STATUSES else outcome.returncode
 
 
 def _refuse_home_misuse(product: Product, parsed: argparse.Namespace) -> None:

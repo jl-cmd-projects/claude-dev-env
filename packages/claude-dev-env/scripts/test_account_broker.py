@@ -3338,6 +3338,62 @@ def test_should_exit_with_the_command_failed_code_when_a_claude_job_fails_after_
     assert attempt["exit_code"] == 1
 
 
+@pytest.mark.parametrize("child_code", (1, 2, 3, 4, 5, 6, 124, 127))
+def test_should_exit_with_the_command_failed_code_when_a_codex_job_fails_after_it_ran(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, child_code: int
+) -> None:
+    accounts = (_account("first"),)
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CODEX, _adapter(accounts, {"first": _meters(80, 80)}))
+    monkeypatch.setattr(account_broker.sys, "stdin", io.TextIOWrapper(io.BytesIO(b""), encoding="utf-8"))
+    report_path = tmp_path / "report.json"
+
+    with account_broker.override_subprocess_runner(
+        lambda command, **_options: subprocess.CompletedProcess(command, child_code, "", "boom")
+    ):
+        exit_code = account_broker.main(("run", "--product", "codex", "--report", str(report_path), "--", "job"))
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    attempt = next(each_event for each_event in report["events"] if each_event["type"] == "attempt")
+    assert exit_code == COMMAND_FAILED_EXIT_CODE
+    assert attempt["status"] == "command_failed"
+    assert attempt["exit_code"] == child_code
+    assert report["child_exit_code"] == child_code
+
+
+@pytest.mark.parametrize("product", (Product.CLAUDE, Product.CODEX))
+def test_should_report_the_child_exit_code_of_a_served_job(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, product: Product
+) -> None:
+    accounts = (_account("first", product),)
+    adapter = _adapter(accounts, {"first": _meters(80, 80)})
+    if product is Product.CLAUDE:
+        adapter = _claude_adapter(accounts, lambda _account: _meters(80, 80))
+    monkeypatch.setitem(account_broker.all_product_adapters, product, adapter)
+    monkeypatch.setattr(account_broker.sys, "stdin", io.TextIOWrapper(io.BytesIO(b""), encoding="utf-8"))
+    report_path = tmp_path / "report.json"
+
+    with account_broker.override_subprocess_runner(lambda command, **_options: subprocess.CompletedProcess(command, 0, "ok", "")):
+        exit_code = account_broker.main(("run", "--product", product.value, "--report", str(report_path), "--", "job"))
+
+    assert exit_code == 0
+    assert json.loads(report_path.read_text(encoding="utf-8"))["child_exit_code"] == 0
+
+
+def test_should_keep_the_child_exit_code_for_an_in_process_caller_and_name_the_failure_in_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accounts = (_account("first", Product.CLAUDE),)
+    monkeypatch.setitem(
+        account_broker.all_product_adapters, Product.CLAUDE, _claude_adapter(accounts, lambda _account: _meters(80, 80))
+    )
+
+    with account_broker.override_subprocess_runner(lambda command, **_options: subprocess.CompletedProcess(command, 3, "", "boom")):
+        outcome = run_job(Product.CLAUDE, ("job",))
+
+    assert outcome.returncode == 3
+    assert outcome.status == "advisor_blocked"
+
+
 def test_should_exit_with_the_no_usable_account_code_when_every_sign_in_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

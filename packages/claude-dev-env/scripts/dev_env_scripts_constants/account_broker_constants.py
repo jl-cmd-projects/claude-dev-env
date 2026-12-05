@@ -81,6 +81,10 @@ UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE = 6
 COMMAND_MISSING_EXIT_CODE = 127
 TIMEOUT_EXIT_CODE = 124
 ADVISOR_BLOCKED_STATUS = "advisor_blocked"
+COMMAND_FAILED_STATUS = "command_failed"
+SERVED_STATUS = "served"
+ALL_CHILD_FAILURE_STATUSES = frozenset({ADVISOR_BLOCKED_STATUS, COMMAND_FAILED_STATUS})
+"""Statuses of a job that ran and exited non-zero. ``run`` exits ``COMMAND_FAILED_EXIT_CODE`` for each, and the report keeps the job's own code as ``child_exit_code``."""
 WAIT_CAUSE_METER_UNREAD = "meter_unread"
 WAIT_CAUSE_NO_ROOM = "no_room"
 WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
@@ -382,6 +386,7 @@ class Report:
     all_readings: tuple[Reading, ...] = ()
     account_email: str | None = None
     pinned_account_digest: str | None = None
+    child_exit_code: int | None = None
 
 
 MeterReader = Callable[[Account], Meters | None]
