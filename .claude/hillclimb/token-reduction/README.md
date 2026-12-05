@@ -175,6 +175,11 @@ setting sources and permission flags match the baseline. Run several arms with
 `--arm` repeated and `--interleave`, so the arms alternate on each task inside
 every trial index.
 
+The runner refuses, with exit 2 before any launch, two task ids in
+`tasks.json` or two arms of `arms.json` whose names differ only in letter
+case, such as `task-a` and `TASK-A`. On a case-insensitive filesystem they
+would share one stream, lock and records path.
+
 ## Compare two arms
 
 Run every command from this folder.

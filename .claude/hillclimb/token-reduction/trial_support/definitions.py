@@ -1,8 +1,10 @@
 """Read and validate the arms file and the tasks file.
 
 Both files decode through ``strict_json``. Every name follows the identifier
-grammar the table builder enforces, and the arms of one harness share one
-model and one reasoning effort (requirement R6)::
+grammar the table builder enforces. Two task ids, or two ``(harness, arm)``
+pairs, that differ only in letter case are refused, because they would share
+one run file, lock file and records path on a case-insensitive filesystem.
+The arms of one harness share one model and one reasoning effort (requirement R6)::
 
     {"arms": [{"harness": "claude-code", "arm": "baseline", "model": "m",
                "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "",
@@ -192,8 +194,9 @@ def load_arms(arms_path: Path) -> list[Arm]:
 
     Raises:
         TrialRunFatal: The file is malformed, an arm's extra arguments set a
-            runner flag, an arm of a harness repeats, or two arms of one
-            harness disagree on model, reasoning effort or ``max_turns``.
+            runner flag, an arm of a harness repeats, two ``(harness, arm)``
+            pairs differ only in letter case, or two arms of one harness
+            disagree on model, reasoning effort or ``max_turns``.
             Setting sources, built-in tools and MCP servers may differ
             between arms.
     """
@@ -202,11 +205,19 @@ def load_arms(arms_path: Path) -> list[Arm]:
     for each_position, each_fields in enumerate(_listed_entries(arms_document, "arms", arms_path.name, frozenset({"arms"}))):
         all_arms.append(_parse_arm(each_fields, f"{arms_path.name}: arms[{each_position}]"))
     first_arm_by_harness: dict[str, Arm] = {}
-    seen_keys: set[tuple[str, str]] = set()
+    seen_key_by_folded: dict[tuple[str, str], tuple[str, str]] = {}
     for each_arm in all_arms:
-        if (each_arm.harness, each_arm.arm) in seen_keys:
+        each_key = (each_arm.harness, each_arm.arm)
+        folded_key = (each_arm.harness.casefold(), each_arm.arm.casefold())
+        prior_key = seen_key_by_folded.get(folded_key)
+        if prior_key == each_key:
             raise TrialRunFatal(f"{arms_path.name}: arm {each_arm.arm!r} of {each_arm.harness!r} is listed twice")
-        seen_keys.add((each_arm.harness, each_arm.arm))
+        if prior_key is not None:
+            raise TrialRunFatal(
+                f"{arms_path.name}: arm {each_arm.arm!r} of {each_arm.harness!r} differs only in letter case"
+                f" from arm {prior_key[1]!r} of {prior_key[0]!r}"
+            )
+        seen_key_by_folded[folded_key] = each_key
         first_arm = first_arm_by_harness.setdefault(each_arm.harness, each_arm)
         if (first_arm.model, first_arm.reasoning_effort) != (each_arm.model, each_arm.reasoning_effort):
             raise TrialRunFatal(
@@ -251,7 +262,7 @@ def load_tasks(tasks_path: Path) -> list[Task]:
 
     Raises:
         TrialRunFatal: The file is malformed, a task lacks an id, kind or
-            prompt, or two tasks share an id.
+            prompt, or two task ids are equal or differ only in letter case.
     """
     all_tasks: list[Task] = []
     tasks_document = _read_document(tasks_path)
@@ -273,6 +284,13 @@ def load_tasks(tasks_path: Path) -> list[Task]:
     all_task_ids = [each_task.task_id for each_task in all_tasks]
     if len(set(all_task_ids)) != len(all_task_ids):
         raise TrialRunFatal(f"{tasks_path.name}: task_id values must be unique")
+    first_id_by_folded: dict[str, str] = {}
+    for each_task_id in all_task_ids:
+        prior_task_id = first_id_by_folded.setdefault(each_task_id.casefold(), each_task_id)
+        if prior_task_id != each_task_id:
+            raise TrialRunFatal(
+                f"{tasks_path.name}: task_id {each_task_id!r} differs only in letter case from {prior_task_id!r}"
+            )
     return all_tasks
 
 

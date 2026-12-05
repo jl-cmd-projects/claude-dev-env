@@ -52,6 +52,8 @@ def test_arms_of_another_harness_may_differ(tmp_path: Path) -> None:
         ({**BASE_ARM, "arm": "lean", "model": "claude-other"}, "must share one model"),
         ({**BASE_ARM, "arm": "lean", "reasoning_effort": "low"}, "must share one model"),
         (BASE_ARM, "listed twice"),
+        ({**BASE_ARM, "arm": "BASELINE"}, "differs only in letter case"),
+        ({**BASE_ARM, "harness": "Claude-Code"}, "differs only in letter case"),
         ({**BASE_ARM, "arm": "bad name"}, "arm must match"),
         ({**BASE_ARM, "arm": "lean", "extra_cli_arguments": [""]}, "extra_cli_arguments"),
         ({**BASE_ARM, "arm": "lean", "unknown": 1}, "keys must be"),
@@ -156,6 +158,15 @@ def test_tasks_keep_their_full_fields(tmp_path: Path) -> None:
         ({"tasks": [{"task_id": "a", "kind": "quiz", "prompt": "p"}]}, "kind must be"),
         ({"tasks": [{"task_id": "a", "kind": "answer", "prompt": ""}]}, "prompt must be"),
         ({"tasks": [{"task_id": "a", "kind": "answer", "prompt": "p"}] * 2}, "unique"),
+        (
+            {
+                "tasks": [
+                    {"task_id": "task-a", "kind": "answer", "prompt": "p"},
+                    {"task_id": "TASK-A", "kind": "answer", "prompt": "p"},
+                ]
+            },
+            "differs only in letter case",
+        ),
         ({"other": []}, "tasks"),
         ({"tasks": [{"task_id": "a", "kind": "answer", "prompt": "p"}], "extra": 1}, "tasks"),
     ],

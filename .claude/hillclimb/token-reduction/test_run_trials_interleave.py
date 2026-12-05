@@ -166,3 +166,41 @@ def test_command_line_refuses_inconsistent_arm_lists(monkeypatch: pytest.MonkeyP
     with pytest.raises(SystemExit) as stopped:
         run_trials.main()
     assert stopped.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("all_arm_names", "all_task_ids"),
+    [(["lean", "LEAN"], ["task-a"]), (["lean"], ["task-a", "TASK-A"])],
+    ids=["arms-differ-by-case", "tasks-differ-by-case"],
+)
+def test_ids_that_differ_only_in_letter_case_are_refused_before_any_launch(
+    tmp_path: Path, all_arm_names: list[str], all_task_ids: list[str]
+) -> None:
+    root = tmp_path / "eval"
+    root.mkdir()
+    build_eval_root(root, task_count=1)
+    arms_document = json.loads((root / "arms.json").read_text(encoding="utf-8"))
+    arms_document["arms"] = [dict(arms_document["arms"][0], arm=each_name) for each_name in all_arm_names]
+    (root / "arms.json").write_bytes(json.dumps(arms_document).encode("utf-8"))
+    tasks_document = json.loads((root / "tasks.json").read_text(encoding="utf-8"))
+    tasks_document["tasks"] = [dict(tasks_document["tasks"][0], task_id=each_id) for each_id in all_task_ids]
+    (root / "tasks.json").write_bytes(json.dumps(tasks_document).encode("utf-8"))
+    launcher = ScriptedLauncher([agreeing_stream(two_request_events())])
+    run_directory = tmp_path / "run"
+    run_directory.mkdir()
+    exit_code = run_trials.run_arms(
+        root,
+        all_arm_names,
+        1,
+        None,
+        False,
+        lambda is_direct: launcher,
+        answer_grader,
+        lambda: "2.5.0",
+        run_directory,
+        7,
+        run_directory,
+    )
+    assert exit_code == 2
+    assert launcher.all_requests == []
+    assert (root / "trials.jsonl").read_bytes() == b""
