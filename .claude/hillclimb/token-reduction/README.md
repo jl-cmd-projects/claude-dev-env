@@ -184,8 +184,15 @@ The verdict is `insufficient-data` in any of these cases:
   so 5 passes of 10 treatment trials against 5 of 5 baseline trials is
   `insufficient-data`, never a loss of zero.
 - The arms differ on `output_tokens_final`.
-- The trials of both arms do not share one recorded `account_digest`.
+- The trials of both arms do not share one recorded `account_digest`. A trial
+  with no provenance line is `unrecorded`, and `direct` names whatever account
+  the caller's session used, so neither ever counts as the shared account.
 - One arm's run log names two `arm_digest` values.
+- One arm's run log carries `arm_digest` on some lines and lacks it on a line
+  that is not a legacy line. A legacy line holds exactly the fourteen keys the
+  runner wrote before `arm_digest` existed, as all 35 committed baseline lines
+  do, so the baseline stays comparable after a trial of it is collected again
+  with the key.
 
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.

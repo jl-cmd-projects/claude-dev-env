@@ -8,8 +8,9 @@ rule and never change the verdict. The first matching line decides::
     task with < 5 trials in either arm, output_tokens_final differs,
         baseline tasks hold unequal trial counts, a task holds
         a different trial count in each arm, the two arms' trials do
-        not share one recorded account_digest, or one arm's run log
-        names two arm_digest values                                     -> insufficient-data
+        not share one recorded brokered account_digest, one arm's run
+        log names two arm_digest values, or one arm's lines carry
+        arm_digest while a line that is not legacy lacks it             -> insufficient-data
     pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
     any task loses more than 1 pass                                      -> inferior-success
     pooled difference > range of the baseline run totals                 -> ship-eligible
@@ -27,9 +28,14 @@ column is reported and never changes the verdict.
 The account broker gives each account its own configuration home, which
 changes the user-level settings and the initial context, so every trial of
 both arms must carry one ``account_digest`` in ``run_logs/``. A trial with no
-provenance line counts as ``unrecorded`` and fails that check. An arm whose
-lines name two ``arm_digest`` values changed its definition mid-arm; lines
-written before the key existed carry none and are not counted.
+provenance line counts as ``unrecorded`` and fails that check. ``direct``
+names whichever account the caller's own session used, so two ``direct``
+arms never count as one shared account. An arm whose lines name two
+``arm_digest`` values changed its definition mid-arm. Legacy lines, written
+before the key existed, carry none; an arm with no ``arm_digest`` on any line
+stays comparable, as the committed baseline is. An arm whose lines carry
+``arm_digest`` and also hold a line without it that is not a legacy line has
+a partly unrecorded definition and is ``insufficient-data``.
 """
 
 from __future__ import annotations
@@ -47,7 +53,7 @@ from comparison_support.config.constants import (
     SHIP_ELIGIBLE_VERDICT,
 )
 from comparison_support.mann_whitney import exact_treatment_lower_p
-from token_table_support.config.constants import UNRECORDED_ACCOUNT
+from token_table_support.config.constants import DIRECT_ACCOUNT, UNRECORDED_ACCOUNT
 
 
 def _ratio(numerator: Fraction, denominator: Fraction) -> Fraction | None:
@@ -214,11 +220,14 @@ class Comparison:
     def has_shared_account(self) -> bool:
         all_accounts = self.baseline.account_counts + self.treatment.account_counts
         all_distinct = {each_account for each_account, _ in all_accounts}
-        return len(all_distinct) == 1 and UNRECORDED_ACCOUNT not in all_distinct
+        return len(all_distinct) == 1 and not all_distinct & {UNRECORDED_ACCOUNT, DIRECT_ACCOUNT}
 
     @property
     def has_one_arm_definition_per_arm(self) -> bool:
-        return all(len(each_arm.all_arm_digests) <= 1 for each_arm in (self.baseline, self.treatment))
+        return all(
+            len(each_arm.all_arm_digests) <= 1 and not each_arm.has_partial_arm_digests
+            for each_arm in (self.baseline, self.treatment)
+        )
 
     @property
     def has_matching_final_usage(self) -> bool:
