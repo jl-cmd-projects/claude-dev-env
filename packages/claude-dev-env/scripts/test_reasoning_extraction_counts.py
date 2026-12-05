@@ -110,6 +110,34 @@ def test_should_not_count_a_tool_result_that_only_quotes_the_flag(tmp_path: Path
     assert session.all_flag_times == []
 
 
+def test_should_not_count_a_model_reply_that_names_the_flag(tmp_path: Path) -> None:
+    transcript_path = _write_session(
+        tmp_path,
+        "session-d",
+        [
+            _assistant_record("2026-12-01T10:00:00Z", FABLE_MODEL),
+            _assistant_record("2026-12-01T10:01:00Z", FABLE_MODEL, "the counter reads reasoning_extraction"),
+        ],
+    )
+    session = reasoning_extraction_counts.read_session(transcript_path, "fable")
+    assert session.all_flag_times == []
+
+
+def test_should_count_a_flagged_session_as_active_when_its_turn_is_older(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write_session(
+        tmp_path,
+        "older-turn",
+        [
+            _assistant_record("2026-11-20T10:00:00Z", FABLE_MODEL),
+            _flag_record("2026-12-02T10:00:00Z"),
+        ],
+    )
+    reasoning_extraction_counts.run(["--changed-at", "2026-12-08", "--projects-dir", str(tmp_path)])
+    assert "1 flagged of 1 fable sessions" in capsys.readouterr().out
+
+
 def test_should_count_a_flag_record_that_two_transcripts_share_once(tmp_path: Path) -> None:
     all_records = [
         _assistant_record("2026-12-01T10:00:00Z", FABLE_MODEL),
@@ -202,7 +230,7 @@ def test_should_read_a_change_time_with_an_offset(
     assert "flags 0 before, 1 after" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("days_text", ["0", "-3", "week"])
+@pytest.mark.parametrize("days_text", ["0", "-3", "week", "1000000000"])
 def test_should_refuse_a_window_length_below_one_day(tmp_path: Path, days_text: str) -> None:
     with pytest.raises(SystemExit) as refusal:
         reasoning_extraction_counts.run(

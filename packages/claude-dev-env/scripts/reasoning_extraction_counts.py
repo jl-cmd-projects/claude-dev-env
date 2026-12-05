@@ -3,7 +3,8 @@
 
 The model's safeguard stops a turn with the detail ``reasoning_extraction``
 when a request exposes the model's thinking. Each stop leaves an assistant
-record in the session transcript whose text holds that detail. This script
+record in the session transcript, with the synthetic model or the API-error
+mark, whose text holds that detail. This script
 counts those records in the window before a change time and in the window after
 it, for the turns that ran a chosen model::
 
@@ -30,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dev_env_scripts_constants.reasoning_extraction_counts_constants import (
+    API_ERROR_KEY,
     ASSISTANT_RECORD_TYPE,
     BAD_DATE_TEMPLATE,
     CONTENT_KEY,
@@ -42,6 +44,7 @@ from dev_env_scripts_constants.reasoning_extraction_counts_constants import (
     FLAG_DETAIL_TEXT,
     HEADER_LINE,
     LINE_END,
+    MAXIMUM_WINDOW_DAYS,
     MESSAGE_KEY,
     MINIMUM_WINDOW_DAYS,
     MISSING_DIRECTORY_TEMPLATE,
@@ -155,8 +158,15 @@ def _model_after_record(all_record_fields: dict[str, object], current_model: str
     return model_name.lower() if is_named_turn else current_model
 
 
+def _is_safeguard_stop(all_record_fields: dict[str, object]) -> bool:
+    is_synthetic = _record_model(all_record_fields).startswith(SYNTHETIC_MODEL_PREFIX)
+    return is_synthetic or all_record_fields.get(API_ERROR_KEY) is True
+
+
 def _is_new_flag(all_record_fields: dict[str, object], all_flag_ids: set[str]) -> bool:
     if FLAG_DETAIL_TEXT not in _assistant_text(all_record_fields):
+        return False
+    if not _is_safeguard_stop(all_record_fields):
         return False
     record_id = all_record_fields.get(RECORD_ID_KEY)
     return not (isinstance(record_id, str) and record_id in all_flag_ids)
@@ -230,7 +240,7 @@ def _window_days(days_text: str) -> int:
         window_days = int(days_text)
     except ValueError:
         raise argparse.ArgumentTypeError(WINDOW_DAYS_TEMPLATE.format(value=days_text)) from None
-    if window_days < MINIMUM_WINDOW_DAYS:
+    if not MINIMUM_WINDOW_DAYS <= window_days <= MAXIMUM_WINDOW_DAYS:
         raise argparse.ArgumentTypeError(WINDOW_DAYS_TEMPLATE.format(value=days_text))
     return window_days
 
@@ -252,7 +262,7 @@ def _is_active(
     window = datetime.timedelta(days=window_days)
     return any(
         changed_at - window <= each_time < changed_at + window
-        for each_time in session.all_model_times
+        for each_time in session.all_model_times + session.all_flag_times
     )
 
 
