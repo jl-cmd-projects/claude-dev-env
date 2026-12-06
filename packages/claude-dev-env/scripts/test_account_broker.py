@@ -3919,3 +3919,22 @@ def test_should_run_a_job_pinned_by_an_uppercase_digest_in_process(monkeypatch: 
 
     assert (outcome.status, outcome.returncode) == ("served", 0)
     assert attempted == ["pinned"]
+
+
+def test_should_name_the_unread_meters_in_the_reason_of_a_wait_an_outside_roster_mark_shortens() -> None:
+    readings = (
+        Reading(_account("first", Product.CLAUDE), None, "usage probe failed: timed out"),
+        Reading(_account("second", Product.CLAUDE), None, "usage probe failed: timed out"),
+    )
+    roster_wait = account_broker.choose_from_readings(Product.CLAUDE, readings, now=NOW)
+    outside_reset = NOW + timedelta(minutes=10)
+
+    held = account_broker._with_outside_spent_marks(roster_wait, {"gone": outside_reset}, ("first", "second"))
+    payload = account_broker.decision_payload(held, readings)
+
+    assert payload["meter_unread"] == ["first", "second"]
+    assert payload["wait_cause"] == "outside_roster_spent"
+    assert held.reason == (
+        "meter unreadable for first, second; account gone outside the roster is spent; "
+        f"next reset at {outside_reset.isoformat()}"
+    )

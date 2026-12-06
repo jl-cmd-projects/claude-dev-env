@@ -281,10 +281,16 @@ def _with_outside_spent_marks(
         )
     if decision.resets_at is not None and decision.resets_at <= outside_reset:
         return decision
+    all_unread_in_decision = decision.all_unread_names or ()
+    room_text = (
+        f"meter unreadable for {', '.join(all_unread_in_decision)}; account {outside_name} outside the roster is spent"
+        if all_unread_in_decision
+        else "no account has room"
+    )
     return replace(
         decision,
         resets_at=outside_reset,
-        reason=f"no account has room; next reset at {_time_text(outside_reset)}",
+        reason=f"{room_text}; next reset at {_time_text(outside_reset)}",
         wait_cause=WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     )
 
