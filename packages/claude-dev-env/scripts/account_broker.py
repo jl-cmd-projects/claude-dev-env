@@ -88,8 +88,6 @@ from dev_env_scripts_constants.account_broker_constants import (
     usage_limit_spent_until,
     utc_time_text as _time_text,
 )
-
-monotonic_clock = time.monotonic
 from dev_env_scripts_constants.codex_account_constants import (
     ALL_TIERS_BEST_FIRST,
     HOME_CODEX_ONLY_MESSAGE,
@@ -97,6 +95,8 @@ from dev_env_scripts_constants.codex_account_constants import (
     NO_ROSTER_ACCOUNT_NAME,
     REQUIRE_TIER_ARGUMENT,
 )
+
+monotonic_clock = time.monotonic
 
 
 def _holds_codex_credits(product: Product, reading: Reading) -> bool:

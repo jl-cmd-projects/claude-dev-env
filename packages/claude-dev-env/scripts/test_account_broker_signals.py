@@ -710,3 +710,35 @@ def test_should_not_count_a_codex_error_line_a_command_echoed_before_the_turn_we
     stderr = "exec\npytest -q\n succeeded in 1.2s:\nERROR: " + CODEX_QUOTA_MESSAGE + "\ncodex\nDone.\n"
 
     assert support.codex_usage_limit_message("", stderr, support.codex_usage_limit_signatures()) is None
+
+
+@pytest.mark.parametrize(
+    "last_line",
+    (
+        pytest.param("You've hit your limit, so I stopped.", id="limit-then-prose"),
+        pytest.param("Opus 4.7 requires usage credits. I stopped there.", id="model-block-then-prose"),
+    ),
+)
+def test_should_not_count_model_prose_that_opens_like_a_cli_message_as_the_last_text_line(last_line: str) -> None:
+    stdout = f"partial answer\n{last_line}\n"
+
+    assert _claude_limit_line(stdout=stdout) is None
+    assert support.claude_model_block_message(stdout, "") is None
+
+
+def test_should_read_a_cli_model_block_as_the_last_text_line() -> None:
+    last_line = "Opus 4.7 requires usage credits. Switch to another model to continue."
+
+    assert support.claude_model_block_message(f"partial answer\n{last_line}\n", "") == last_line
+
+
+def test_should_not_read_result_lines_after_a_system_line_the_model_wrote_among_its_prose() -> None:
+    stdout = (
+        "Here is a sample transcript:\n"
+        + json.dumps({"type": "system", "subtype": "init"})
+        + "\nand its last event:\n"
+        + json.dumps({"type": "result", "is_error": True, "result": f"You've hit your weekly limit {DOT} resets 5pm"})
+        + "\nThat is all.\n"
+    )
+
+    assert _claude_limit_line(stdout=stdout) is None

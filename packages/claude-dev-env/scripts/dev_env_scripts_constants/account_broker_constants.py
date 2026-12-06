@@ -142,6 +142,7 @@ CLAUDE_ACCOUNT_BLOCK_REGEX = (
     r"|this\sservice\sis\sdisabled\sfor\syour\sorg)"
 )
 CLAUDE_LIMIT_MESSAGE_END_REGEX = r"(?=\s*(?:$|[^\w\s'-]))"
+CLAUDE_LISTED_LIMIT_MESSAGE_END_REGEX = r"(?=\s*(?:$|[·.]))"
 CLAUDE_LIMIT_MESSAGE_PATTERN = re.compile(
     rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>(?:[\w'-]+\s){{0,6}}?(?:limit|budget))"
     rf"|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LIMIT_MESSAGE_END_REGEX}",
@@ -174,17 +175,23 @@ CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN = re.compile(
             reverse=True,
         )
     )
-    + rf")|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LIMIT_MESSAGE_END_REGEX}",
+    + rf")|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LISTED_LIMIT_MESSAGE_END_REGEX}",
     re.IGNORECASE,
 )
 """``CLAUDE_LIMIT_MESSAGE_PATTERN`` with only the limit names Claude Code 2.1.337 prints.
 
 The last line of ``text`` output is the model's own text unless the CLI
 stopped the run, so a line there counts only with a name the CLI prints,
-and ``You've hit your rate limit.`` written by the model does not.
+and only before the end of the line, a ``·``, or a period, as the CLI
+writes it. ``You've hit your rate limit.`` and ``You've hit your limit,
+so I stopped.`` written by the model do not count.
 """
 CLAUDE_MODEL_BLOCK_PATTERN = re.compile(r"(?:Fable|Haiku|Mythos|Opus|Sonnet)(?:\s[\w.-]+){0,3}\srequires\susage\scredits\.")
 """A Claude Code 2.1.337 refusal to run a model the account reaches only with usage credits, such as ``Opus 4.7 requires usage credits.``"""
+CLAUDE_MODEL_BLOCK_LINE_PATTERN = re.compile(
+    rf"{CLAUDE_MODEL_BLOCK_PATTERN.pattern}(?:\s(?:Switch\sto\sanother\smodel|Switch\smodels|Run\s/usage-credits|/model)\b.*)?"
+)
+"""A whole line that is only that refusal, with the CLI's own advice after it, as the last line of ``text`` output must be."""
 SUCCESS_RESULT_SUBTYPE = "success"
 CLI_HINT_LINE_PREFIX = "/"
 TYPOGRAPHIC_APOSTROPHE = "\u2019"
@@ -224,9 +231,9 @@ RESET_CLOCK_SKEW = timedelta(seconds=PUBLISHED_USAGE_CLOCK_SKEW_SECONDS)
 """How far the host clock may run ahead of the clock the CLI read, so a reset that far behind *now* has just passed and does not roll a day."""
 SIGNATURE_WORD_CONTINUATIONS = "_-"
 """Characters that continue a word, so a signature followed by one, as in ``limit_tracker``, is not a whole limit name."""
-CP1252_MIDDLE_DOT_MOJIBAKE = "Â·"
+CP1252_MIDDLE_DOT_MOJIBAKE = chr(0x00C2) + chr(0x00B7)
 """A UTF-8 middle dot read as cp1252, which a Windows console can hand the broker in place of ``·``."""
-NO_BREAK_SPACE = " "
+NO_BREAK_SPACE = chr(0x00A0)
 POST_MERIDIEM = "pm"
 UNIX_RESET_PATTERN = re.compile(r"\|(?P<seconds>\d{9,11})\s*$")
 RESET_WORD_PATTERN = re.compile(r"\bresets\s", re.IGNORECASE)
@@ -700,21 +707,28 @@ def is_claude_limit_line(line_text: str, all_signatures: Sequence[str], is_liste
     return opens_with_signature(line_text, all_signatures) or message_pattern.match(line_text) is not None
 
 
-def is_claude_model_block_line(line_text: str) -> bool:
+def is_claude_model_block_line(line_text: str, is_whole_line_only: bool = False) -> bool:
     """Report whether a compared line is a Claude Code refusal to run a model without usage credits.
 
     ::
 
-        "Opus 4.7 requires usage credits."               ->  True
-        "Fable 5 requires usage credits. Switch models"  ->  True
-        "Opus is great; it requires usage credits."      ->  False
+        "Opus 4.7 requires usage credits."                         ->  True
+        "Fable 5 requires usage credits. Switch models"            ->  True
+        "Opus is great; it requires usage credits."                ->  False
+        "Opus 4.7 requires usage credits. I stopped.", whole line  ->  False
 
     Args:
         line_text: A line from ``limit_line_text``.
+        is_whole_line_only: True for a line the model may have written, which
+            counts only as a whole ``CLAUDE_MODEL_BLOCK_LINE_PATTERN`` line.
 
     Returns:
-        True when the line opens with ``CLAUDE_MODEL_BLOCK_PATTERN``.
+        True when the line opens with ``CLAUDE_MODEL_BLOCK_PATTERN``, or with
+        *is_whole_line_only*, when the whole line matches
+        ``CLAUDE_MODEL_BLOCK_LINE_PATTERN``.
     """
+    if is_whole_line_only:
+        return CLAUDE_MODEL_BLOCK_LINE_PATTERN.fullmatch(line_text) is not None
     return CLAUDE_MODEL_BLOCK_PATTERN.match(line_text) is not None
 
 

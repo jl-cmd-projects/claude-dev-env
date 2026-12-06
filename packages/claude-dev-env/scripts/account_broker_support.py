@@ -1156,14 +1156,22 @@ def _whole_transcript_events(stdout: str) -> list[dict[str, object]] | None:
 def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
     all_parsed = (_json_object(_without_undecodable_prefix(each_line)) for each_line in all_lines)
     all_marked = [(_is_transcript_event(each_event), each_event) for each_event in all_parsed]
-    all_events = [each_event for each_is_event, each_event in all_marked if each_is_event]
     if all_marked and all_marked[0][0]:
-        return all_events
+        return [each_event for each_is_event, each_event in all_marked if each_is_event]
     opening_index = next(
-        (each_index for each_index, each_event in enumerate(all_events) if each_event.get("type") == STREAM_OPENING_EVENT_TYPE),
+        (
+            each_index
+            for each_index, (each_is_event, each_event) in enumerate(all_marked)
+            if each_is_event and each_event.get("type") == STREAM_OPENING_EVENT_TYPE
+        ),
         None,
     )
-    return all_events[opening_index:] if opening_index is not None else []
+    if opening_index is None:
+        return []
+    all_transcript = all_marked[opening_index:]
+    if not all(each_is_event for each_is_event, _ in all_transcript[:-1]):
+        return []
+    return [each_event for each_is_event, each_event in all_transcript if each_is_event]
 
 
 def _reports_an_error(all_event_fields: dict[str, object]) -> bool:
@@ -1236,10 +1244,11 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     unless that line is itself a transcript event. A result event reports an
     error when it carries ``"is_error": true``, or, without ``is_error``, when
     its ``subtype`` is not ``success``. A result event on its own line counts
-    when the output's first line is a transcript event, or from the
-    ``system`` event that opens a ``stream-json`` transcript onward, so a
-    warning line before the transcript does not hide it and a JSON line the
-    model writes into ``text`` output does not count. A final result
+    when the output's first line is a transcript event, or when a ``system``
+    event opens a ``stream-json`` transcript that runs, every line a
+    transcript event but a cut-off last one, to the end. So a warning line
+    before the transcript does not hide it, and a JSON line the model writes
+    into ``text`` output among its prose does not count. A final result
     line cut off mid-write gives the text read so far. The rest of a
     transcript holds the model's text and tool results, which can quote a
     usage-limit phrase from any file or command output, so they are left out.
@@ -1343,7 +1352,9 @@ def claude_model_block_message(stdout: str, stderr: str) -> str | None:
     The account can run other models, so this is not a usage limit: the
     broker marks nothing spent and moves the job to the next account. The
     line is read where ``claude_usage_limit_message`` reads one, and counts
-    when ``is_claude_model_block_line`` matches it.
+    when ``is_claude_model_block_line`` matches it. The last line of ``text``
+    output may be the model's own words, so there the whole line must be the
+    refusal and the CLI's advice, ``CLAUDE_MODEL_BLOCK_LINE_PATTERN``.
 
     Args:
         stdout: The run's captured stdout.
@@ -1353,8 +1364,15 @@ def claude_model_block_message(stdout: str, stderr: str) -> str | None:
         The first matching line, as compared, or None.
     """
     all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    cli_block = next((each_line for each_line in _compared_lines(all_cli_texts) if is_claude_model_block_line(each_line)), None)
+    if cli_block is not None:
+        return cli_block
     return next(
-        (each_line for each_line in _compared_lines([*all_cli_texts, *all_final_lines]) if is_claude_model_block_line(each_line)),
+        (
+            each_line
+            for each_line in _compared_lines(all_final_lines)
+            if is_claude_model_block_line(each_line, is_whole_line_only=True)
+        ),
         None,
     )
 
