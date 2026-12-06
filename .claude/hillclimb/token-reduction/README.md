@@ -115,6 +115,74 @@ written. Each file is written through a temporary file and `os.replace`,
 and when the summary write fails the records file goes back to its prior
 content, so new records never sit beside an old summary.
 
+## Codex CLI and Antigravity CLI suites and launchers
+
+`harness_suites/` holds the pre-registered eval set of each harness, and
+`harness_launchers/` runs one headless trial of one task in a fresh fixture
+copy and returns its raw telemetry. Both reuse `tasks.json`, the `fixture/`
+tree and `grade.py` unchanged, so a pass means the same thing in every
+harness. `run_trials.py` does not call them yet, and nothing here writes
+`trials.jsonl`, `usage_records/`, `run_logs/` or a table.
+
+| File | What it does |
+|---|---|
+| `harness_suites/codex.json` | Codex eval set: `gpt-6.2-sol` at `high`, broker route, 7 tasks, 5 trials per task per arm, arms `baseline`, `no-user-config` and `request-compression` |
+| `harness_suites/antigravity.json` | Antigravity eval set: `claude-opus-5-5-high` at `high`, direct route, 7 tasks, 5 trials per task per arm, arms `baseline` and `request-compression` |
+| `harness_suites/suite.py` | Loads a suite with the strict JSON decoder and refuses one that breaks its schema |
+| `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses and the flags each launcher sets itself |
+| `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, and the rollout and final-message lookup |
+| `harness_launchers/antigravity.py` | `agy` print-mode words, the Antigravity turn count and the `result` event reader |
+| `harness_launchers/process.py` | Runs one session with stdout captured byte for byte, under a turn cap and a wall-clock cap |
+| `harness_launchers/launch.py` | Launches one trial and labels how it ended |
+| `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
+| `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
+
+A suite fixes one model and one reasoning effort for every arm. It names at
+least 5 tasks from `tasks.json` and at least 5 trials per task per arm, one
+`baseline` arm with no extra words and no prompt prefix, and at least one
+treatment arm that names the hypothesis it tests. `no-user-config` adds
+`--ignore-user-config --ignore-rules`, so Codex loads no `config.toml` MCP
+servers, plugins or instruction file. `request-compression` puts the same
+prompt prefix before the task prompt on both harnesses. Antigravity has no MCP
+server configured on the measured host and no per-session switch for its
+plugins, so it has no connector-gating arm.
+
+Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
+and ends the process tree one turn past `max_turns`. A Codex turn is one tool
+item of `codex exec --json` (a command, a file change, an MCP or web call). An
+Antigravity turn is one `step_update` that carries `usage`, which is one model
+request. The wall-clock cap is `timeout_seconds`.
+
+Every Codex arm sets the model, the effort, `--sandbox danger-full-access` and
+`approval_policy=never` on the command line, so an arm that drops the user's
+config still runs with the same model, effort and permissions. Codex reads the
+prompt from stdin. Its per-request usage is in the rollout file
+`<home>/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`, where the
+thread id comes from the stream's `thread.started` event and the home is the
+one the broker chose, or `CODEX_HOME` on the direct route. Antigravity takes
+the prompt as the value of `--print`, and its stream is its telemetry.
+
+A launch ends with one label: `ok`, `turn-cap`, `timeout`, `launch-error`,
+`no-telemetry` (no rollout or no `result` event), `session-error` (an
+Antigravity status other than `SUCCESS`), `nonzero-exit` (direct route),
+`codex-command-failed` (broker exit 5), or the broker label
+`trial_support.broker_refusal` gives any other broker exit. Only `ok` and
+`turn-cap` trials hold telemetry to reduce, and a `turn-cap` trial grades as a
+fail.
+
+Run one smoke trial from this folder. Its folder holds account and machine
+names, so keep it outside the repository:
+
+```
+python -m harness_launchers.smoke --harness codex-cli --arm baseline --task-id count-limit-failures --out <folder outside the repository>
+```
+
+Cross-harness parity limits: Antigravity does not offer `claude-fable-5-2`, so
+its suite runs `claude-opus-5-5-high`. Codex reports a cache-write count that
+has read 0 so far, and Antigravity reports none. The account broker has no
+Antigravity product, so Antigravity trials record `account_digest` `direct`.
+A reduction factor compares arms inside one harness.
+
 ## Run trials
 
 Run every command from this folder.

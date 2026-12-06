@@ -1,0 +1,323 @@
+"""Launch one headless trial of one task on Codex CLI or Antigravity CLI and label how it ended.
+
+::
+
+    HarnessLaunchRequest(suite, arm, task_id, prompt, trial_id, workspace, run_directory)
+        -> run_capped(...)                  stream, stderr (and Codex's last message) in run_directory
+        -> label                            ok, timeout, turn-cap, launch-error, no-telemetry,
+                                            session-error, nonzero-exit, codex-command-failed,
+                                            or a broker label such as broker-wait-meter-unread
+        -> TrialLaunch                      the paths of the raw telemetry and the final message
+
+The caller copies the fixture into ``workspace`` first. It removes the copy
+after grading. An ``ok`` or ``turn-cap`` trial holds telemetry. The caller
+reduces it with ``harness_extractors`` and grades it. A ``turn-cap`` trial
+grades as a fail, the way ``error_max_turns`` does on Claude Code. Every other
+label leaves nothing to grade.
+
+A brokered Codex launch that exits non-zero takes the label
+``trial_support.broker_refusal.classify_broker_exit`` gives. Broker exit 5 is
+the one exception. For Codex it means ``codex`` itself exited non-zero, so its
+label is ``codex-command-failed``.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from harness_extractors.config.constants import ANTIGRAVITY_HARNESS, CODEX_HARNESS
+from harness_launchers.antigravity import (
+    antigravity_session_end,
+    antigravity_turn_key,
+    antigravity_words,
+)
+from harness_launchers.codex import (
+    brokered_words,
+    codex_final_message,
+    codex_home,
+    codex_thread_identity,
+    codex_turn_key,
+    codex_words,
+    find_rollout,
+)
+from harness_launchers.config.constants import (
+    ANTIGRAVITY_SUCCESS_STATUS,
+    BROKER_COMMAND_FAILED_EXIT_CODE,
+    BROKER_REPORT_FILE_TEMPLATE,
+    DIRECT_ACCOUNT_DIGEST,
+    LABEL_CODEX_COMMAND_FAILED,
+    LABEL_LAUNCH_ERROR,
+    LABEL_NO_TELEMETRY,
+    LABEL_NONZERO_EXIT,
+    LABEL_OK,
+    LABEL_SESSION_ERROR,
+    LAST_MESSAGE_FILE_TEMPLATE,
+    REPOSITORY_BROKER_SCRIPT,
+    STDERR_FILE_TEMPLATE,
+    STREAM_FILE_TEMPLATE,
+    TEXT_ENCODING,
+)
+from harness_launchers.process import CappedCommand, CappedRun, run_capped
+from harness_suites.config.constants import BROKER_ROUTE
+from harness_suites.suite import HarnessSuite, SuiteArm
+from trial_support.broker_refusal import classify_broker_exit
+from trial_support.definitions import TrialItemBlocked
+from trial_support.provenance import account_digest, read_broker_report
+
+
+@dataclass(frozen=True)
+class HarnessLaunchRequest:
+    suite: HarnessSuite
+    arm: SuiteArm
+    task_id: str
+    prompt: str
+    trial_id: str
+    workspace: Path
+    run_directory: Path
+    pinned_account_digest: str | None = None
+
+
+@dataclass(frozen=True)
+class TrialLaunch:
+    label: str
+    detail: str
+    exit_code: int | None
+    wall_seconds: float
+    turn_count: int
+    stream_path: Path
+    stderr_path: Path
+    telemetry_path: Path | None
+    final_message: str
+    account_digest: str | None
+
+
+@dataclass(frozen=True)
+class _TrialPaths:
+    stream_path: Path
+    stderr_path: Path
+    last_message_path: Path
+    report_path: Path
+
+
+def _trial_paths(request: HarnessLaunchRequest) -> _TrialPaths:
+    all_names = {
+        "arm": request.arm.arm,
+        "task_id": request.task_id,
+        "trial_id": request.trial_id,
+    }
+    return _TrialPaths(
+        request.run_directory / STREAM_FILE_TEMPLATE.format(**all_names),
+        request.run_directory / STDERR_FILE_TEMPLATE.format(**all_names),
+        request.run_directory / LAST_MESSAGE_FILE_TEMPLATE.format(**all_names),
+        request.run_directory / BROKER_REPORT_FILE_TEMPLATE.format(**all_names),
+    )
+
+
+def is_brokered(suite: HarnessSuite) -> bool:
+    """Report whether the suite's trials start through the account broker.
+
+    Args:
+        suite: The suite.
+
+    Returns:
+        Whether the suite is a Codex suite on the broker route.
+    """
+    return suite.harness == CODEX_HARNESS and suite.account_route == BROKER_ROUTE
+
+
+def launch_words(
+    request: HarnessLaunchRequest, all_executable_words: tuple[str, ...], all_broker_words: tuple[str, ...]
+) -> list[str]:
+    """Return the exact argv one trial starts.
+
+    Args:
+        request: The trial's suite, arm, prompt and paths.
+        all_executable_words: The words that start the harness: ``codex`` (a name the broker resolves, or a
+            resolved path on the direct route) or the resolved ``agy`` path.
+        all_broker_words: The interpreter and broker script a brokered Codex launch starts.
+
+    Returns:
+        The argv; for a brokered Codex suite, the broker's ``run`` around the ``codex exec`` words.
+    """
+    paths = _trial_paths(request)
+    if request.suite.harness == ANTIGRAVITY_HARNESS:
+        return antigravity_words(request.suite, request.arm, request.prompt, all_executable_words)
+    all_codex_words = codex_words(
+        request.suite,
+        request.arm,
+        request.workspace,
+        paths.last_message_path,
+        all_executable_words,
+    )
+    if not is_brokered(request.suite):
+        return all_codex_words
+    return brokered_words(
+        all_codex_words,
+        paths.report_path,
+        request.pinned_account_digest,
+        all_broker_words,
+    )
+
+
+def _stdin_bytes(request: HarnessLaunchRequest) -> bytes:
+    return (
+        b""
+        if request.suite.harness == ANTIGRAVITY_HARNESS
+        else request.prompt.encode(TEXT_ENCODING)
+    )
+
+
+def _launched_account(request: HarnessLaunchRequest, report_path: Path) -> str | None:
+    if not is_brokered(request.suite):
+        return DIRECT_ACCOUNT_DIGEST
+    try:
+        return account_digest(report_path, False)
+    except TrialItemBlocked:
+        return None
+
+
+def _nonzero_label(
+    request: HarnessLaunchRequest, exit_code: int, report_path: Path
+) -> tuple[str, str]:
+    if not is_brokered(request.suite):
+        return LABEL_NONZERO_EXIT, f"session exited {exit_code}"
+    if exit_code == BROKER_COMMAND_FAILED_EXIT_CODE:
+        return (
+            LABEL_CODEX_COMMAND_FAILED,
+            "the broker ran codex and codex exited non-zero",
+        )
+    refusal = classify_broker_exit(exit_code, read_broker_report(report_path))
+    return refusal.label, refusal.detail
+
+
+def _codex_outcome(
+    request: HarnessLaunchRequest, run: CappedRun, paths: _TrialPaths
+) -> TrialLaunch:
+    report_fields = (
+        read_broker_report(paths.report_path) if is_brokered(request.suite) else None
+    )
+    thread_identity = codex_thread_identity(paths.stream_path)
+    rollout_path = (
+        None
+        if thread_identity is None
+        else find_rollout(codex_home(report_fields), thread_identity)
+    )
+    label, detail = _run_label(request, run, paths.report_path)
+    if label == LABEL_OK and rollout_path is None:
+        label, detail = LABEL_NO_TELEMETRY, "no rollout file names the stream's thread"
+    return _trial_launch(
+        request,
+        run,
+        paths,
+        label,
+        detail,
+        rollout_path,
+        codex_final_message(paths.last_message_path),
+    )
+
+
+def _antigravity_outcome(
+    request: HarnessLaunchRequest, run: CappedRun, paths: _TrialPaths
+) -> TrialLaunch:
+    session_end = antigravity_session_end(paths.stream_path)
+    label, detail = _run_label(request, run, paths.report_path)
+    if label == LABEL_OK and session_end is None:
+        label, detail = LABEL_NO_TELEMETRY, "the stream holds no result event"
+    if (
+        label == LABEL_OK
+        and session_end is not None
+        and session_end.status != ANTIGRAVITY_SUCCESS_STATUS
+    ):
+        label, detail = LABEL_SESSION_ERROR, f"result status {session_end.status!r}"
+    final_message = session_end.final_text if session_end is not None else ""
+    return _trial_launch(
+        request, run, paths, label, detail, paths.stream_path, final_message
+    )
+
+
+def _run_label(
+    request: HarnessLaunchRequest, run: CappedRun, report_path: Path
+) -> tuple[str, str]:
+    if run.stop_cause is not None:
+        return (
+            run.stop_cause,
+            f"stopped after {run.wall_seconds:.0f} s and {run.turn_count} turns",
+        )
+    if run.exit_code is not None and run.exit_code != 0:
+        return _nonzero_label(request, run.exit_code, report_path)
+    return LABEL_OK, ""
+
+
+def _trial_launch(
+    request: HarnessLaunchRequest,
+    run: CappedRun,
+    paths: _TrialPaths,
+    label: str,
+    detail: str,
+    telemetry_path: Path | None,
+    final_message: str,
+) -> TrialLaunch:
+    return TrialLaunch(
+        label=label,
+        detail=detail,
+        exit_code=run.exit_code,
+        wall_seconds=run.wall_seconds,
+        turn_count=run.turn_count,
+        stream_path=paths.stream_path,
+        stderr_path=paths.stderr_path,
+        telemetry_path=telemetry_path,
+        final_message=final_message,
+        account_digest=_launched_account(request, paths.report_path),
+    )
+
+
+def launch_trial(
+    request: HarnessLaunchRequest,
+    all_executable_words: tuple[str, ...],
+    all_broker_words: tuple[str, ...] = (sys.executable, str(REPOSITORY_BROKER_SCRIPT)),
+) -> TrialLaunch:
+    """Run one trial in its workspace under the suite's caps and return its telemetry paths and label.
+
+    Args:
+        request: The trial's suite, arm, task, prompt, workspace and run directory.
+        all_executable_words: The words that start the harness, as ``launch_words`` takes them.
+        all_broker_words: The interpreter and broker script a brokered Codex launch starts,
+            the checkout's broker unless a test passes its own.
+
+    Returns:
+        The label, exit code, wall-clock seconds, turn count, stream, stderr and
+        telemetry paths, the final message, and the account digest
+        (``direct`` on the direct route, None when a brokered report names no account).
+    """
+    paths = _trial_paths(request)
+    is_codex = request.suite.harness == CODEX_HARNESS
+    command = CappedCommand(
+        all_words=tuple(launch_words(request, all_executable_words, all_broker_words)),
+        working_directory=request.workspace,
+        input_bytes=_stdin_bytes(request),
+        stream_path=paths.stream_path,
+        stderr_path=paths.stderr_path,
+        timeout_seconds=request.suite.timeout_seconds,
+        max_turns=request.suite.max_turns,
+        turn_key=codex_turn_key if is_codex else antigravity_turn_key,
+    )
+    try:
+        run = run_capped(command)
+    except OSError as error:
+        return TrialLaunch(
+            LABEL_LAUNCH_ERROR,
+            f"{type(error).__name__}: {error}",
+            None,
+            0.0,
+            0,
+            paths.stream_path,
+            paths.stderr_path,
+            None,
+            "",
+            None,
+        )
+    if is_codex:
+        return _codex_outcome(request, run, paths)
+    return _antigravity_outcome(request, run, paths)
