@@ -10,8 +10,8 @@
                                                           names a reset time only when the broker's reason names one
       any other exit, or no exit in time                  MeterPreflightRunFatal, exit 5, detailed by broker_exit_label:
                                                           6 unknown or ambiguous digest, 4 no usable sign-in token,
-                                                          3 with no known wait_cause; any other code reads
-                                                          "account broker exited N"
+                                                          3 with no known wait_cause, 5 preflight-child-failed;
+                                                          any other code reads "account broker exited N"
 
 The preflight starts the same broker command a trial starts, pinned the same
 way, so the broker reads the same meter and makes the same choice. Its child
@@ -47,7 +47,9 @@ from trial_support.config.constants import (
     DECISION_REASON_KEY,
     DECISION_RESETS_AT_KEY,
     DECODE_ERROR_HANDLER,
+    FAILURE_ADVISOR_BLOCKED,
     FAILURE_EXIT_CODE,
+    FAILURE_PREFLIGHT_CHILD,
     FINAL_DECISION_KEY,
     KNOWN_RESET_MARKER,
     METER_PREFLIGHT_DELAY_FACTOR,
@@ -250,6 +252,8 @@ def _refusal_cause(
     label, detail = broker_exit_label(broker_exit.exit_code, all_report_fields)
     if label == FAILURE_EXIT_CODE:
         detail = f"account broker exited {broker_exit.exit_code}"
+    if label == FAILURE_ADVISOR_BLOCKED:
+        label, detail = FAILURE_PREFLIGHT_CHILD, f"account broker exited {broker_exit.exit_code}; the no-op Python child failed"
     stderr_note = (
         f"; broker stderr: {broker_exit.error_text}" if broker_exit.error_text else ""
     )

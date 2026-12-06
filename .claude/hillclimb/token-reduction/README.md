@@ -89,8 +89,9 @@ Run every command from this folder.
    The broker then holds a good reading and keeps it through later
    meter-read rate limits, so no trial waits for a first reading. The
    preflight is skipped when every trial is present, and under `--direct`
-   and `--dry-run`. Under `--recollect` it runs after the runner finds the
-   committed row and before it removes the trial. The preflight child does
+   and `--dry-run`. Under `--recollect` it runs after the runner checks that
+   it can remove the trial (one manifest row, LF-only files) and before it
+   removes the trial. The preflight child does
    not start `claude`, so a `claude` sign-in failure still shows on the
    first trial.
 
