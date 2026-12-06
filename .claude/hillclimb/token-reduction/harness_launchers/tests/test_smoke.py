@@ -81,12 +81,14 @@ def should_refuse_a_trial_without_telemetry(tmp_path: Path) -> None:
 def should_let_the_broker_resolve_codex_and_resolve_agy_on_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert harness_executable(codex_suite("broker")) == "codex"
+    monkeypatch.setattr("harness_launchers.smoke.shutil.which", lambda name: None)
+    assert harness_executable(codex_suite("broker")) is None
     monkeypatch.setattr(
         "harness_launchers.smoke.shutil.which", lambda name: f"C:/bin/{name}.exe"
     )
     assert harness_executable(antigravity_suite()) == "C:/bin/agy.exe"
     assert harness_executable(codex_suite("direct")) == "C:/bin/codex.exe"
+    assert harness_executable(codex_suite("broker")) == "codex"
 
 
 def should_reduce_a_turn_capped_codex_trial_from_its_rollout_alone(tmp_path: Path) -> None:

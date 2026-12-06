@@ -45,6 +45,8 @@ def should_pin_model_effort_sandbox_and_approval_in_the_baseline_words(
         "danger-full-access",
         "--config",
         "approval_policy=never",
+        "--config",
+        "features.memories=false",
         "--output-last-message",
         str(tmp_path / "last.txt"),
         "-",

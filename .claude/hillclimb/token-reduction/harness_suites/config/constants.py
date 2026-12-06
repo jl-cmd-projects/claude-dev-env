@@ -56,6 +56,7 @@ ALL_HYPOTHESES = frozenset(
         BASELINE_HYPOTHESIS,
         "tool-schema-pruning",
         "mcp-connector-gating",
+        "user-config-gating",
         "context-compaction",
         "request-count-compression",
         "output-hygiene",

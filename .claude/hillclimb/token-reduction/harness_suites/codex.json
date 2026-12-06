@@ -28,7 +28,7 @@
     },
     {
       "arm": "no-user-config",
-      "hypothesis": "mcp-connector-gating",
+      "hypothesis": "user-config-gating",
       "extra_cli_arguments": ["--ignore-user-config", "--ignore-rules"],
       "prompt_prefix": ""
     },

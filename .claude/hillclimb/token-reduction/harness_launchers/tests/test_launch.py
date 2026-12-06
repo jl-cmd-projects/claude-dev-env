@@ -283,3 +283,25 @@ def should_ignore_a_previous_trial_report_left_in_the_run_directory(
     assert launch.telemetry_path.is_relative_to(tmp_path / "codex-home")
     assert launch.account_digest == "0d6e4079e367"
     assert launch.final_message != "ANSWER: old"
+
+
+def should_label_a_relay_that_could_not_start_codex(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    report = {"product": "codex", "final_decision": {"action": "run"}, "events": [], "child_exit_code": 127}
+    write_spec(
+        monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE), report=report, broker_exit_code=5
+    )
+    launch = launch_trial(launch_request(codex_suite("broker"), tmp_path), ("codex",), FAKE_WORDS)
+    assert launch.label == "codex-not-started"
+
+
+def should_refuse_a_brokered_batch_command_before_the_broker_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record_path = write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE), report={}, broker_exit_code=0)
+    risky_folder = tmp_path / "R&D"
+    risky_folder.mkdir()
+    launch = launch_trial(
+        launch_request(codex_suite("broker"), risky_folder), (str(tmp_path / "codex.cmd"),), FAKE_WORDS
+    )
+    assert launch.label == "launch-error"
+    assert not record_path.exists()

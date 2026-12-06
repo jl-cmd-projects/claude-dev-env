@@ -142,9 +142,13 @@ A suite fixes one model and one reasoning effort for every arm. It names at
 least 5 tasks from `tasks.json` and at least 5 trials per task per arm, one
 `baseline` arm with no extra words and no prompt prefix, and at least one
 treatment arm that names the hypothesis it tests. `no-user-config` adds
-`--ignore-user-config --ignore-rules`, so Codex loads no `config.toml` (its MCP
-servers, plugins and `model_instructions_file`) and no execpolicy `.rules`
-files. The global `AGENTS.md` in the Codex home still loads. `request-compression` puts the same
+`--ignore-user-config --ignore-rules` and tests user-config gating, the Codex
+form of the Claude Code setting-source arms. Codex then loads no `config.toml`
+and no execpolicy `.rules` files. On the measured host that drops the MCP
+servers, the plugins, `model_instructions_file`, `personality`,
+`model_verbosity`, `model_reasoning_summary` and `service_tier` together, so
+the arm measures them as one change and credits no part to MCP servers alone.
+The global `AGENTS.md` in the Codex home still loads. `request-compression` puts the same
 prompt prefix before the task prompt on both harnesses. Antigravity has no MCP
 server configured on the measured host and no per-session switch for its
 plugins, so it has no connector-gating arm.
@@ -160,16 +164,20 @@ in a process group of its own, and a stop ends that group too. It records the
 before the broker writes its report still finds its rollout. A broker retry
 on another account appends to the live file, and each `thread.started` starts
 the count again. `codex` resolves to a `.cmd` file on Windows, so the relay and
-the direct launch refuse an argument that holds a cmd.exe metacharacter. A stream that holds
+the direct launch refuse an argument that holds a cmd.exe metacharacter.
+The relay writes its stdout in ASCII, with every other character escaped, so
+the broker's console code page cannot stop it or corrupt the stream; the live
+file keeps the bytes as `codex` printed them. A stream that holds
 more than `max_turns` turns is `turn-cap` even when the session ended before
 the launcher could stop it. A Codex turn is one tool
 item of `codex exec --json` (a command, a file change, an MCP or web call). An
 Antigravity turn is one `step_update` that carries `usage`, which is one model
 request. The wall-clock cap is `timeout_seconds`.
 
-Every Codex arm sets the model, the effort, `--sandbox danger-full-access` and
-`approval_policy=never` on the command line, so an arm that drops the user's
-config still runs with the same model, effort and permissions. Codex reads the
+Every Codex arm sets the model, the effort, `--sandbox danger-full-access`,
+`approval_policy=never` and `features.memories=false` on the command line, so
+an arm that drops the user's config still runs with the same model, effort and
+permissions, and no trial reads memories an earlier trial wrote. Codex reads the
 prompt from stdin. Its per-request usage is in the rollout file
 `<home>/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`, where the
 thread id comes from the stream's `thread.started` event and the home is the

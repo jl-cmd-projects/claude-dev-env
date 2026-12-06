@@ -15,6 +15,11 @@ reduces it with ``harness_extractors`` and grades it. A ``turn-cap`` trial
 grades as a fail, the way ``error_max_turns`` does on Claude Code. Every other
 label leaves nothing to grade.
 
+A Codex command whose ``codex`` resolves to a ``.cmd`` file is checked for
+cmd.exe metacharacters before anything starts, on either route, and a refused
+one is ``launch-error``. Broker exit 5 with a child exit of 127 means the relay
+could not start ``codex``: ``codex-not-started``.
+
 A brokered Codex launch that exits non-zero takes the label
 ``trial_support.broker_refusal.classify_broker_exit`` gives. Broker exit 5 is
 the one exception. For Codex it means ``codex`` itself exited non-zero, so its
@@ -23,6 +28,7 @@ label is ``codex-command-failed``.
 
 from __future__ import annotations
 
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,10 +51,12 @@ from harness_launchers.codex import (
 )
 from harness_launchers.config.constants import (
     ANTIGRAVITY_SUCCESS_STATUS,
+    BROKER_CHILD_EXIT_KEY,
     BROKER_COMMAND_FAILED_EXIT_CODE,
     BROKER_REPORT_FILE_TEMPLATE,
     DIRECT_ACCOUNT_DIGEST,
     LABEL_CODEX_COMMAND_FAILED,
+    LABEL_CODEX_NOT_STARTED,
     LABEL_LAUNCH_ERROR,
     LABEL_NO_TELEMETRY,
     LABEL_NONZERO_EXIT,
@@ -57,6 +65,7 @@ from harness_launchers.config.constants import (
     LAST_MESSAGE_FILE_TEMPLATE,
     LIVE_STREAM_FILE_TEMPLATE,
     RELAY_SCRIPT,
+    RELAY_START_FAILED_EXIT_CODE,
     REPOSITORY_BROKER_SCRIPT,
     STDERR_FILE_TEMPLATE,
     STREAM_FILE_TEMPLATE,
@@ -182,11 +191,25 @@ def _launched_account(request: HarnessLaunchRequest, report_path: Path) -> str |
         return request.pinned_account_digest
 
 
+def _broker_child_exit(report_path: Path) -> object:
+    return read_broker_report(report_path).get(BROKER_CHILD_EXIT_KEY)
+
+
+def _start_refusal(request: HarnessLaunchRequest, all_executable_words: tuple[str, ...], paths: _TrialPaths) -> str | None:
+    if request.suite.harness != CODEX_HARNESS:
+        return None
+    all_codex_words = codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
+    resolved_command = shutil.which(all_codex_words[0]) or all_codex_words[0]
+    return batch_argument_refusal(resolved_command, all_codex_words[1:])
+
+
 def _nonzero_label(
     request: HarnessLaunchRequest, exit_code: int, report_path: Path
 ) -> tuple[str, str]:
     if not is_brokered(request.suite):
         return LABEL_NONZERO_EXIT, f"session exited {exit_code}"
+    if exit_code == BROKER_COMMAND_FAILED_EXIT_CODE and _broker_child_exit(report_path) == RELAY_START_FAILED_EXIT_CODE:
+        return LABEL_CODEX_NOT_STARTED, "the relay could not start codex, or refused its arguments"
     if exit_code == BROKER_COMMAND_FAILED_EXIT_CODE:
         return (
             LABEL_CODEX_COMMAND_FAILED,
@@ -324,7 +347,7 @@ def launch_trial(
     """
     paths = _trial_paths(request)
     all_words = launch_words(request, all_executable_words, all_broker_words)
-    refusal = batch_argument_refusal(all_words[0], all_words[1:])
+    refusal = _start_refusal(request, all_executable_words, paths)
     if refusal is not None:
         return _launch_error(paths, refusal)
     all_stale_paths = (

@@ -96,6 +96,10 @@ def should_leave_the_claude_code_arm_file_without_suite_harnesses() -> None:
     assert all_arm_harnesses == {"claude-code"}
 
 
+def should_name_user_config_gating_for_the_arm_that_drops_config() -> None:
+    assert load_suite(CODEX_SUITE_PATH).arm_named("no-user-config").hypothesis == "user-config-gating"
+
+
 def should_refuse_an_unknown_key() -> None:
     document = {**_codex_document(), "extra": 1}
     with pytest.raises(SuiteRunFatal, match="exactly the keys"):

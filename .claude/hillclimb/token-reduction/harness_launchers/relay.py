@@ -5,7 +5,8 @@
     python relay.py <live file> codex exec --json ...
         relay starts              ->  <live file>.home holds the CODEX_HOME it runs under,
                                       <live file>.pid holds the relay's process id
-        codex prints a line       ->  the line lands in <live file> and on stdout at once
+        codex prints a line       ->  the line lands in <live file> as printed, and on
+                                      stdout at once with non-ASCII characters escaped
         codex exits N             ->  relay exits N
         codex cannot start        ->  relay exits 127
 
@@ -18,7 +19,8 @@ launcher stops still names the home that holds its rollout.
 
 A retry on another account starts the relay again. It appends to the live
 file, so the byte offsets the launcher has read stay valid. Stdin and stderr
-pass straight through, so the broker reads the same stream and error lines.
+pass straight through. Stdout carries the same events in ASCII, so the broker's
+console code page cannot stop it or corrupt the stream.
 
 The relay resolves the command on PATH, as a shell would. A ``.cmd`` or
 ``.bat`` command runs through cmd.exe, which reads ``& | < > ^ % ! "`` itself,
@@ -29,6 +31,7 @@ relay process, so ``codex`` and the commands it runs never see it.
 """
 
 import importlib
+import json
 import logging
 import os
 import shutil
@@ -102,6 +105,37 @@ def batch_argument_refusal(resolved_command: str, all_arguments: list[str]) -> s
     return None
 
 
+def ascii_line(line_bytes: bytes) -> bytes:
+    """Return one stream line with every character outside ASCII escaped.
+
+    ::
+
+        a JSON line whose text holds an em dash  ->  the same event, the dash written as a u2014 escape
+        a line that is not JSON                  ->  the same text, each other character backslash-escaped
+
+    The broker decodes its child's output and writes it again through its own
+    stdout, which uses the console code page on Windows. A character outside
+    that code page stops the broker, and a character inside it reaches the
+    stream as a byte that is not UTF-8. ASCII passes through either way. A JSON
+    line keeps its meaning, because JSON reads the escape as the same character.
+
+    Args:
+        line_bytes: One line as the command printed it.
+
+    Returns:
+        The line in ASCII with its line ending kept.
+    """
+    constants = _constants()
+    line_text = line_bytes.decode(constants.TEXT_ENCODING, constants.DECODE_ERROR_HANDLER)
+    line_body = line_text.rstrip("\r\n")
+    line_ending = line_text[len(line_body) :]
+    try:
+        escaped_body = json.dumps(json.loads(line_body), ensure_ascii=True)
+    except ValueError:
+        escaped_body = line_body.encode("ascii", "backslashreplace").decode("ascii")
+    return (escaped_body + line_ending).encode("ascii")
+
+
 def relay(live_path: Path, all_command_words: list[str]) -> int:
     """Run the command and copy its stdout lines to the live file and to stdout.
 
@@ -133,7 +167,7 @@ def relay(live_path: Path, all_command_words: list[str]) -> int:
         for each_line in child.stdout:
             live_file.write(each_line)
             live_file.flush()
-            sys.stdout.buffer.write(each_line)
+            sys.stdout.buffer.write(ascii_line(each_line))
             sys.stdout.buffer.flush()
         return child.wait()
 

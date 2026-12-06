@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 from harness_launchers.config.constants import RELAY_SCRIPT
 from harness_launchers.relay import (
+    ascii_line,
     batch_argument_refusal,
     home_record_path,
     pid_record_path,
@@ -95,3 +97,12 @@ def should_record_its_own_process_id(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     )
     assert relay_process.wait(timeout=60) == 0
     assert pid_record_path(live_path).read_text(encoding="utf-8") == str(relay_process.pid)
+
+
+def should_escape_every_character_outside_ascii_and_keep_the_event() -> None:
+    event_line = json.dumps({"text": "a \u2014 b \u2192 c"}, ensure_ascii=False).encode("utf-8") + b"\n"
+    escaped_line = ascii_line(event_line)
+    assert escaped_line.decode("ascii").endswith("\n")
+    assert json.loads(escaped_line) == {"text": "a \u2014 b \u2192 c"}
+    assert ascii_line("plain \u2014\r\n".encode("utf-8")) == b"plain \\u2014\r\n"
+    assert ascii_line(b'{"type": "turn.started"}\n') == b'{"type": "turn.started"}\n'

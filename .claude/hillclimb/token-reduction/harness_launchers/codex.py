@@ -4,13 +4,14 @@
 
     codex exec --json --skip-git-repo-check --cd <workspace> --model <suite model>
                --config model_reasoning_effort=<suite effort> --sandbox danger-full-access
-               --config approval_policy=never --output-last-message <file> <arm extra words> -
+               --config approval_policy=never --config features.memories=false
+               --output-last-message <file> <arm extra words> -
     prompt                       on stdin, after the arm's prompt prefix
     brokered route               python <checkout>/packages/claude-dev-env/scripts/account_broker.py
                                  run --product codex --report R [--account-digest D] -- codex exec ...
 
-Every arm pins the model, the effort, the sandbox and the approval policy
-on the command line, so an arm that drops the user's config file
+Every arm pins the model, the effort, the sandbox, the approval policy and
+memories off on the command line, so an arm that drops the user's config file
 (``--ignore-user-config``) still runs the same model at the same effort with
 the same permissions as the baseline. The overrides carry no quote marks.
 ``codex`` resolves to a ``.cmd`` file on Windows, and cmd.exe reads quote marks
@@ -45,6 +46,7 @@ from harness_launchers.config.constants import (
     CODEX_EFFORT_OVERRIDE_TEMPLATE,
     CODEX_HOME_VARIABLE,
     CODEX_LAST_MESSAGE_FLAG,
+    CODEX_MEMORY_OVERRIDE,
     CODEX_MODEL_FLAG,
     CODEX_ROLLOUT_GLOB_TEMPLATE,
     CODEX_SESSIONS_DIRECTORY_NAME,
@@ -90,6 +92,8 @@ def codex_words(
         *ALL_CODEX_SANDBOX_WORDS,
         CODEX_CONFIG_FLAG,
         CODEX_APPROVAL_OVERRIDE,
+        CODEX_CONFIG_FLAG,
+        CODEX_MEMORY_OVERRIDE,
         CODEX_LAST_MESSAGE_FLAG,
         str(last_message_path),
         *arm.extra_cli_arguments,

@@ -69,7 +69,7 @@ def harness_executable(suite: HarnessSuite) -> str | None:
         resolved ``codex`` or ``agy`` path, or None when it is not on PATH.
     """
     if is_brokered(suite):
-        return CODEX_EXECUTABLE_NAME
+        return CODEX_EXECUTABLE_NAME if shutil.which(CODEX_EXECUTABLE_NAME) is not None else None
     executable_name = (
         CODEX_EXECUTABLE_NAME
         if suite.harness == CODEX_HARNESS
