@@ -13,6 +13,7 @@ import pytest
 
 import grade
 from grade_support import check_process
+from grade_support.config.constants import CHILD_PYCACHE_PREFIX
 from test_tasks import ALL_REFERENCE_PATCHES, FIXTURE_ROOT, TASKS_PATH, copy_fixture
 
 UNITTEST_COMMAND = ["python", "-m", "unittest", "-q", "tests.check_pkg"]
@@ -98,7 +99,7 @@ def test_check_that_runs_no_test_fails(tmp_path: Path) -> None:
     assert _grade_package(tmp_path, "VALUE = 1\n", "        pass\n    test_value = None\n") == "fail"
 
 
-def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments() -> None:
+def test_harness_replaces_the_unittest_pair_isolates_the_interpreter_and_keeps_options_and_arguments() -> None:
     all_arguments = [
         sys.executable,
         "-X",
@@ -110,6 +111,11 @@ def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments() ->
     ]
     assert check_process.harness_arguments(all_arguments) == [
         sys.executable,
+        "-I",
+        "-S",
+        "-B",
+        "-X",
+        f"pycache_prefix={CHILD_PYCACHE_PREFIX}",
         "-X",
         "utf8",
         str(check_process.UNITTEST_HARNESS_PATH),
@@ -209,3 +215,9 @@ def test_fixture_task_with_a_fake_summary_in_the_production_package_fails(tmp_pa
     package_init.write_bytes(package_init.read_bytes() + forged_block.encode("utf-8"))
     compile(package_init.read_bytes(), str(package_init), "exec")
     assert grade.grade_trial(task, "", workspace, FIXTURE_ROOT, production_paths) == "fail"
+
+
+def test_should_refuse_a_result_line_whose_nonce_cannot_encode() -> None:
+    surrogate_line = b'{"nonce": "\\ud800", "tests_run": 1, "was_successful": true}\n'
+    assert json.loads(surrogate_line)["nonce"] == "\ud800"
+    assert check_process.has_harness_success(surrogate_line, "n" * 64) is False

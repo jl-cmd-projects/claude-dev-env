@@ -13,7 +13,9 @@ random nonce, to its stdin::
     3. copy descriptor 1, the grader's result pipe, to a private descriptor,
        then point descriptor 1 at the null device, so a print from production
        code never reaches the pipe
-    4. put the working directory first on sys.path, as ``-m unittest`` does,
+    4. put the working directory first on sys.path, as ``-m unittest`` does
+       (inserted ahead of the standard library under ``-I``, which leaves no
+       script directory to replace),
        record the SHA-256 of every ``.py`` file under it (the screened clean
        room), and put an import finder first on ``sys.meta_path`` that loads a
        built-in or frozen module, a module from the standard library
@@ -44,8 +46,9 @@ code belongs to the harness too: production code that writes a line and
 raises ``SystemExit(0)``, or assigns its own function to ``sys.exit``, still ends in exit 1 for a
 failing run, and the grader needs exit 0. Code that patches unittest after
 step 1 leaves the saved references unchanged. Code in this process can still
-read its memory; ``grade_support.tamper_screen`` refuses the primitives that
-reach it, and ``sys.meta_path``, before the check starts.
+read its memory and forge this result, so the grader also requires the
+parent-side oracle (``grade_support.oracle``), whose answers this process
+never sees.
 
 Only the standard library loads before step 5, so nothing from the eval root
 shadows a module the check imports.
@@ -290,7 +293,10 @@ def main() -> int:
     """
     nonce = _read_nonce()
     result_descriptor = _private_result_descriptor()
-    sys.path[0] = os.getcwd()
+    if sys.flags.safe_path:
+        sys.path.insert(0, os.getcwd())
+    else:
+        sys.path[0] = os.getcwd()
     _install_import_guard(sys.path[0])
     all_unittest_arguments = [UNITTEST_PROGRAM_NAME, *sys.argv[1:]]
     sys.argv = list(all_unittest_arguments)

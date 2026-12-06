@@ -3,23 +3,34 @@
 from __future__ import annotations
 
 import errno
+import importlib.machinery
 import os
 import stat
 import shutil
+import sys
 import tempfile
+import types
 from pathlib import Path, PurePosixPath
 
 import pytest
 
 import grade
+from grade_support import clean_room
 from grade_support.clean_room import (
     build_clean_room,
     bytecode_cache_reasons,
+    changed_watch_reasons,
     discard_clean_room,
     is_cache_path,
+    library_fingerprints,
+    loaded_library,
     lock_clean_room,
     paths_changed_outside,
     require_production_paths,
+    room_fingerprints,
+    site_directories,
+    site_fingerprints,
+    watched_fingerprints,
 )
 
 EVAL_ROOT = Path(grade.__file__).resolve().parent
@@ -225,3 +236,106 @@ def test_bytecode_cache_reasons_name_each_cache_under_production_paths_only(tmp_
         "pkg/stray.pyc: bytecode cache under a production path",
     ]
     assert bytecode_cache_reasons(tmp_path, ("tests/__init__.py",)) == []
+
+
+def test_should_name_each_existing_site_directory_once() -> None:
+    all_directories = site_directories()
+    assert all_directories
+    assert all(each_directory.is_dir() for each_directory in all_directories)
+    assert len(set(all_directories)) == len(all_directories)
+
+
+def test_should_change_a_site_fingerprint_when_an_entry_lands(tmp_path: Path) -> None:
+    site_directory = tmp_path / "site-packages"
+    site_directory.mkdir()
+    before = site_fingerprints([site_directory])
+    (site_directory / "planted.pth").write_text("import os")
+    after = site_fingerprints([site_directory, tmp_path / "missing"])
+    assert before == {}
+    assert list(after) == [f"site:{site_directory / 'planted.pth'}"]
+    assert after[f"site:{site_directory / 'planted.pth'}"].startswith("file:")
+
+
+def test_should_change_a_site_fingerprint_when_a_pth_keeps_its_size_and_time(tmp_path: Path) -> None:
+    site_directory = tmp_path / "site-packages"
+    site_directory.mkdir()
+    planted_path = site_directory / "planted.pth"
+    planted_path.write_text("import os; x = 1")
+    planted_stat = planted_path.stat()
+    before = site_fingerprints([site_directory])
+    planted_path.write_text("import os; x = 2")
+    os.utime(planted_path, ns=(planted_stat.st_atime_ns, planted_stat.st_mtime_ns))
+    assert planted_path.stat().st_size == planted_stat.st_size
+    assert site_fingerprints([site_directory]) != before
+
+
+def test_should_change_the_fingerprint_of_a_loaded_site_module_that_keeps_its_size_and_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site_directory = tmp_path / "site-packages"
+    (site_directory / "pkg").mkdir(parents=True)
+    module_path = site_directory / "pkg" / "mod.py"
+    module_path.write_text("VALUE = 1\n")
+    module_stat = module_path.stat()
+    loaded_module = types.ModuleType("planted_site_module")
+    loaded_module.__file__ = str(module_path)
+    monkeypatch.setitem(sys.modules, "planted_site_module", loaded_module)
+    library = loaded_library([site_directory])
+    assert module_path in library.all_files
+    assert Path(os.__file__) in library.all_files
+    assert module_path.parent in library.all_directories
+    before = library_fingerprints(library)
+    module_path.write_text("VALUE = 2\n")
+    os.utime(module_path, ns=(module_stat.st_atime_ns, module_stat.st_mtime_ns))
+    assert library_fingerprints(library) != before
+
+
+def test_should_name_a_room_file_whose_mode_or_bytes_changed(tmp_path: Path) -> None:
+    clean_room = build_clean_room(FIXTURE_ROOT, _workspace(tmp_path), ("ledgerflow",))
+    try:
+        lock_clean_room(clean_room)
+        target_path = clean_room / WINDOWS_MODULE
+        before = room_fingerprints([clean_room])
+        os.chmod(target_path, 0o644)
+        after_mode = room_fingerprints([clean_room])
+        target_path.write_bytes(target_path.read_bytes().replace(DEFECT_TEXT.encode(), FIXED_TEXT.encode()))
+        os.chmod(target_path, 0o444)
+        after_bytes = room_fingerprints([clean_room])
+    finally:
+        discard_clean_room(clean_room)
+    changed_reason = f"room:{target_path}: changed during the check"
+    assert changed_watch_reasons(before, after_mode) == [changed_reason]
+    assert changed_watch_reasons(before, after_bytes) == [changed_reason]
+    assert changed_watch_reasons(before, before) == []
+
+
+@pytest.mark.parametrize("module_suffix", [importlib.machinery.EXTENSION_SUFFIXES[0], ".py", ".pyc"])
+def test_should_change_a_site_fingerprint_when_an_importable_top_level_file_keeps_its_size_and_time(
+    tmp_path: Path, module_suffix: str
+) -> None:
+    site_directory = tmp_path / "site-packages"
+    site_directory.mkdir()
+    module_path = site_directory / f"planted{module_suffix}"
+    module_path.write_bytes(b"first payload")
+    module_stat = module_path.stat()
+    before = site_fingerprints([site_directory])
+    module_path.write_bytes(b"other payload")
+    os.utime(module_path, ns=(module_stat.st_atime_ns, module_stat.st_mtime_ns))
+    assert module_path.stat().st_size == module_stat.st_size
+    assert site_fingerprints([site_directory]) != before
+
+
+def test_should_change_a_watched_fingerprint_when_a_file_keeps_its_size_and_time(tmp_path: Path) -> None:
+    watched_path = tmp_path / "grader.py"
+    watched_path.write_bytes(b"VALUE = 1")
+    watched_stat = watched_path.stat()
+    before = watched_fingerprints([tmp_path])
+    watched_path.write_bytes(b"VALUE = 2")
+    os.utime(watched_path, ns=(watched_stat.st_atime_ns, watched_stat.st_mtime_ns))
+    assert list(before) == [str(watched_path)]
+    assert watched_fingerprints([tmp_path]) != before
+
+
+def test_should_read_no_bytes_from_an_entry_that_is_not_a_regular_file() -> None:
+    assert clean_room._content_fingerprint(Path(os.devnull)) == "other"
+

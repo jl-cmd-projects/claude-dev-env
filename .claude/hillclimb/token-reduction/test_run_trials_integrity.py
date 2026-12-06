@@ -280,7 +280,7 @@ def test_seed_flag_reaches_the_dry_run(
 
 def test_grader_digest_covers_every_eval_root_module_the_grader_imports(tmp_path: Path) -> None:
     all_relative_names = {each_path.relative_to(EVAL_ROOT).as_posix() for each_path in grader_source_paths()}
-    assert {"grade.py", "grade_support/tamper_screen.py", "token_table_support/strict_json.py"} <= all_relative_names
+    assert {"grade.py", "grade_support/oracle.py", "token_table_support/strict_json.py"} <= all_relative_names
     assert "trial_support/platform_seam.py" in all_relative_names
     assert not any("/tests/" in each_name for each_name in all_relative_names)
     code_root = tmp_path / "code"
