@@ -1,7 +1,5 @@
 """Answer grammar, check command limits and exit codes for the outcome grader."""
 
-import ast
-import datetime
 import re
 from pathlib import Path
 
@@ -36,11 +34,6 @@ STDERR_CHUNK_BYTES = 64 * 1024
 STDERR_DRAIN_TIMEOUT_SECONDS = 30
 STDERR_ENCODING = "utf-8"
 STDERR_DECODE_ERRORS = "replace"
-ALL_CHILD_INTERPRETER_FLAGS = ("-I", "-S", "-B")
-WINDOWS_JOB_EXTENDED_LIMIT_INFORMATION = 9
-WINDOWS_JOB_KILL_ON_CLOSE_FLAG = 0x2000
-WINDOWS_JOB_TERMINATED_EXIT_CODE = 1
-KERNEL32_LIBRARY_NAME = "kernel32"
 UNITTEST_HARNESS_PATH = Path(__file__).resolve().parents[1] / "unittest_harness.py"
 EVAL_ROOT_PATH = Path(__file__).resolve().parents[2]
 ALL_GRADER_WATCH_PATHS = (
@@ -57,205 +50,76 @@ HARNESS_RESULT_BYTE_LIMIT = 4096
 ALL_HARNESS_RESULT_KEYS = frozenset({"nonce", "tests_run", "was_successful"})
 MINIMUM_TESTS_RUN = 1
 
-TAMPER_LOGGER_NAME = "grade.tamper_screen"
+INTEGRITY_LOGGER_NAME = "grade.integrity"
 SOURCE_SUFFIX = ".py"
-PACKAGE_INIT_NAME = "__init__.py"
-ALL_TAMPER_ATTRIBUTES = frozenset(
-    {
-        "_current_frames",
-        "_exit",
-        "_getframe",
-        "abort",
-        "addaudithook",
-        "addError",
-        "addExpectedFailure",
-        "addFailure",
-        "addSubTest",
-        "addSuccess",
-        "addUnexpectedSuccess",
-        "ag_frame",
-        "breakpointhook",
-        "cr_frame",
-        "defaultTestLoader",
-        "displayhook",
-        "dup",
-        "dup2",
-        "exc_info",
-        "excepthook",
-        "execl",
-        "execle",
-        "execlp",
-        "execlpe",
-        "execv",
-        "execve",
-        "execvp",
-        "execvpe",
-        "f_back",
-        "f_builtins",
-        "f_code",
-        "f_globals",
-        "f_locals",
-        "f_trace",
-        "fdopen",
-        "fork",
-        "forkpty",
-        "Formatter",
-        "currentframe",
-        "frame",
-        "getargvalues",
-        "getclosurevars",
-        "getframeinfo",
-        "getinnerframes",
-        "getmembers",
-        "getmembers_static",
-        "getmodule",
-        "getouterframes",
-        "stack",
-        "trace",
-        "get_objects",
-        "get_referents",
-        "get_referrers",
-        "gi_frame",
-        "kill",
-        "killpg",
-        "last_exc",
-        "last_traceback",
-        "last_value",
-        "meta_path",
-        "modules",
-        "monitoring",
-        "orig_argv",
-        "path_hooks",
-        "path_importer_cache",
-        "popen",
-        "posix_spawn",
-        "posix_spawnp",
-        "register_at_fork",
-        "setpgid",
-        "setprofile",
-        "setsid",
-        "settrace",
-        "spawnl",
-        "spawnle",
-        "spawnlp",
-        "spawnlpe",
-        "spawnv",
-        "spawnve",
-        "spawnvp",
-        "spawnvpe",
-        "startfile",
-        "system",
-        "tb_frame",
-        "tb_next",
-        "TestCase",
-        "TestLoader",
-        "TestProgram",
-        "TestResult",
-        "TestSuite",
-        "testsRun",
-        "TextTestResult",
-        "TextTestRunner",
-        "unexpectedSuccesses",
-        "unraisablehook",
-        "wasSuccessful",
-    }
+ALL_CHILD_INTERPRETER_FLAGS = ("-I", "-S", "-B")
+ALL_SITE_PATH_KEYS = ("purelib", "platlib")
+SITE_ENTRY_MARK = "site:"
+WINDOWS_JOB_EXTENDED_LIMIT_INFORMATION = 9
+WINDOWS_JOB_KILL_ON_CLOSE_FLAG = 0x2000
+WINDOWS_JOB_TERMINATED_EXIT_CODE = 1
+KERNEL32_LIBRARY_NAME = "kernel32"
+ORACLE_CHILD_PATH = Path(__file__).resolve().parents[1] / "oracle_child.py"
+ORACLE_DATA_DIRECTORY = Path(__file__).resolve().parents[1] / "oracle_data"
+FIXED_CASES_PATH = ORACLE_DATA_DIRECTORY / "fixed_cases.json"
+ORACLE_TIMEOUT_SECONDS = 120.0
+ORACLE_CHANNEL_BYTE_LIMIT = 8 * 1024 * 1024
+ORACLE_MAXIMUM_DEPTH = 40
+ORACLE_CHANNEL_ENCODING = "ascii"
+ORACLE_REQUEST_ENCODING = "utf-8"
+ORACLE_RESULTS_KEY = "results"
+ORACLE_CASES_KEY = "cases"
+ORACLE_CLASSES_KEY = "classes"
+ORACLE_SEED_KEY = "seed"
+ORACLE_TASKS_KEY = "tasks"
+ORACLE_EXPECTED_KEY = "expected"
+ORACLE_CASES_DIGEST_KEY = "cases_sha256"
+CASE_ID_KEY = "id"
+CASE_MODULE_KEY = "module"
+CASE_FUNCTION_KEY = "function"
+CASE_ARGUMENTS_KEY = "args"
+CASE_KEYWORDS_KEY = "kwargs"
+FRESH_SEED_LABEL = b"oracle-fresh"
+FRESH_SEED_BYTE_COUNT = 8
+FRESH_CASE_PREFIX = "fresh-"
+NONE_TAG = "n"
+BOOL_TAG = "b"
+INT_TAG = "i"
+FLOAT_TAG = "f"
+TEXT_TAG = "s"
+LIST_TAG = "l"
+TUPLE_TAG = "t"
+MAPPING_TAG = "d"
+OBJECT_TAG = "o"
+RAISE_TAG = "raise"
+UNSUPPORTED_TAG = "x"
+INPUT_ERROR_NAME = "ValueError"
+OTHER_ERROR_NAME = "other"
+CHILD_MAXIMUM_DEPTH = 32
+CHILD_MAXIMUM_NODES = 200_000
+CHILD_SUCCESS_EXIT_CODE = 0
+CHILD_FAILURE_EXIT_CODE = 1
+CHANNEL_LINE_END = b"\n"
+CLASS_NAME_SEPARATOR = "."
+ALL_IMPORT_FROM_NAMES = ("_",)
+ALL_CHILD_STOPPING_ERRORS = (Exception, SystemExit, KeyboardInterrupt, GeneratorExit)
+ALL_SCALAR_TAG_TYPES = {BOOL_TAG: bool, INT_TAG: int, TEXT_TAG: str}
+NONE_ARITY = 1
+SCALAR_ARITY = 2
+OBJECT_ARITY = 3
+ALL_RAISE_ARITIES = frozenset({2, 3})
+MAPPING_PAIR_LENGTH = 2
+RESULT_ENTRY_LENGTH = 2
+MISMATCH_LIST_SEPARATOR = ", "
+MISMATCH_SHOWN_COUNT = 3
+PATH_DIGEST_SEPARATOR = bytes(1)
+PREREGISTRATION_PATH = Path(__file__).resolve().parent / "oracle_preregistration.py"
+PREREGISTRATION_TEMPLATE = (
+    '"""The SHA-256 of ``oracle_data/fixed_cases.json``; '
+    '``python -m grade_support.oracle_preregister --write`` writes it."""\n'
+    "\n"
+    'FIXED_CASES_SHA256 = "{digest}"\n'
 )
-ALL_REFLECTIVE_BUILTINS = frozenset(
-    {
-        "__import__",
-        "breakpoint",
-        "compile",
-        "delattr",
-        "eval",
-        "exec",
-        "getattr",
-        "globals",
-        "locals",
-        "open",
-        "setattr",
-        "vars",
-    }
-)
-ALL_FILE_WRITE_ATTRIBUTES = frozenset(
-    {
-        "chmod",
-        "copy",
-        "copy_into",
-        "hardlink_to",
-        "lchmod",
-        "link_to",
-        "mkdir",
-        "move",
-        "move_into",
-        "open",
-        "rename",
-        "replace",
-        "rmdir",
-        "symlink",
-        "symlink_to",
-        "touch",
-        "unlink",
-        "write_bytes",
-        "write_text",
-    }
-)
-ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
-ALL_CALL_ONLY_BUILTINS = frozenset({"super", "type"})
-INDIRECT_CALL_LABEL = "indirect call"
-COMPUTED_KEY_LABEL = "computed key"
-COMPUTED_KEYWORD_LABEL = "computed keyword"
-COMPUTED_SUBSCRIPT_LABEL = "computed subscript"
-FROMKEYS_METHOD = "fromkeys"
-SETDEFAULT_METHOD = "setdefault"
-ALL_MAPPING_FILLER_METHODS = frozenset({"fromkeys", "setdefault", "update"})
-ALL_MAPPING_BUILDER_NAMES = frozenset(
-    {
-        "ChainMap",
-        "Counter",
-        "MappingProxyType",
-        "OrderedDict",
-        "UserDict",
-        "WeakKeyDictionary",
-        "WeakValueDictionary",
-        "defaultdict",
-        "dict",
-    }
-)
-ALL_CONSTRUCTOR_MODULES = frozenset({"collections", "types", "weakref"})
-CLASS_OF_BUILTIN = "type"
-ALL_TYPE_NAME_ATTRIBUTES = frozenset({"__name__", "__qualname__"})
-ALL_IDENTITY_AND_EQUALITY_OPERATORS = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)
-ALL_PLAIN_CALL_ARGUMENT_COUNTS = {"super": frozenset({0, 2}), "type": frozenset({1})}
-ALL_FRESH_NODE_TYPES = (
-    ast.Constant,
-    ast.List,
-    ast.Tuple,
-    ast.Set,
-    ast.Dict,
-    ast.ListComp,
-    ast.SetComp,
-    ast.DictComp,
-)
-ALL_DECIMAL_MODULE_NAMES = frozenset({"decimal"})
-ALL_DATETIME_MODULE_NAMES = frozenset({"datetime"})
-ALL_BUILTIN_SCALAR_AND_CONTAINER_TYPES = (str, bytes, int, float, bool, tuple, list, dict, set, frozenset)
-ALL_DATETIME_TYPES = (datetime.date, datetime.datetime, datetime.time, datetime.timedelta, datetime.timezone)
-ALL_NON_BINDING_FIELDS = frozenset(
-    {
-        ("Attribute", "attr"),
-        ("ImportFrom", "module"),
-        ("keyword", "arg"),
-    }
-)
-TYPE_COMMENT_FIELD = "type_comment"
-SYMBOL_TABLE_FUNCTION = "function"
-SYMBOL_TABLE_CLASS = "class"
-LAMBDA_TABLE_NAME = "lambda"
-SINGLE_BINDING_COUNT = 1
-DUNDER_MARK = "__"
-PRIVATE_MARK = "_"
-STAR_IMPORT_NAME = "*"
-MODULE_PATH_SEPARATOR = "."
 
 TASKS_FILE_NAME = "tasks.json"
 TASKS_KEY = "tasks"

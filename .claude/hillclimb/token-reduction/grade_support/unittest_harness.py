@@ -46,8 +46,9 @@ code belongs to the harness too: production code that writes a line and
 raises ``SystemExit(0)``, or assigns its own function to ``sys.exit``, still ends in exit 1 for a
 failing run, and the grader needs exit 0. Code that patches unittest after
 step 1 leaves the saved references unchanged. Code in this process can still
-read its memory; ``grade_support.tamper_screen`` refuses the primitives that
-reach it, and ``sys.meta_path``, before the check starts.
+read its memory and forge this result, so the grader also requires the
+parent-side oracle (``grade_support.oracle``), whose answers this process
+never sees.
 
 Only the standard library loads before step 5, so nothing from the eval root
 shadows a module the check imports.

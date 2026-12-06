@@ -182,58 +182,46 @@ workspace trees an edit task's check takes from the session; every other path
 comes from the pristine fixture. The first trial of a harness stores the fixture
 hash in `fixture_hashes/<harness>.sha256`, and the runner refuses to add
 trials once the fixture changes. Edit tasks are graded in a clean copy of the
-fixture that takes only the session's production code. Before the check
-starts, `grade_support/tamper_screen.py` reads each production file the
-session added or changed against an allowlist taken from the pristine
-fixture. A change fails the grade when it imports a module the pristine
-production files do not import (or any module or name starting with `_`),
-from-imports or loads a frame, exit, process or unittest result name such as
-`exc_info`, uses an attribute name outside the allowlist in
-`grade_support/attribute_allowlist.py` (names the pristine production files
-use or define, and builtin type attributes such as `strip` or `append`),
-uses a dunder name or defines a dunder function or class, a private
-attribute, an inspect frame helper such as `stack`, a reflective builtin
-such as `getattr`, `exec` or `open`, a name a state-changing pathlib method
-carries such as `write_text`, `rename`, `replace` or `copy` (on any
-receiver, so `text.replace` and `mapping.copy` too), `format`, `super` or
-`type` outside a plain direct call (`type(x)`, `super()`, `super(C, x)`), a
-call of anything but a name or an attribute (`type(type)(...)`), a dunder
-string as a dict key or call argument, a dict key built at run time (a
-non-constant display key, a computed subscript store, or `dict`, `update`,
-`fromkeys` or `setdefault` fed anything but a constant display), a dunder
-string anywhere, `dict` outside a direct call, `|` or `|=` on anything but
-constant-key dict displays, or `Counter`, `defaultdict`, `OrderedDict`,
-`ChainMap` or `MappingProxyType` fed computed keys, an `as` alias of a
-mapping builder, a builder name read outside a direct call, `UserDict`,
-`WeakKeyDictionary` or `WeakValueDictionary` fed computed keys (import
-aliases resolve first), a call of anything else from `collections`,
-`types` or `weakref`, or an attribute named after a standard library
-module outside the pristine imports (such as `dataclasses.inspect`) that the
-pristine file does not use, stores through anything but a fresh local bound
-once to a literal, display or comprehension (never `self`, `cls` or a class
-instance), or adds a production file
-that is not `.py`. A file the session adds never widens the allowlist. The
-screen fails closed: it reads each function's symbol
-table and counts every binding of a store's root, so a second binding of any
-form, a nested `nonlocal` or `global`, or a nested scope that reads the name
-removes the exemption. The grader logs the file and the label on
-`grade.tamper_screen`, and the check never runs. The check runs in its own
-process on the grader's clean room with every file and directory read-only.
-Its harness compiles each clean-room module from the bytes whose digest it
-took before the run, never reads or writes `__pycache__`, and refuses
-third-party site directories. A `__pycache__` directory or `.pyc` file under a
-production path before or after the run fails the grade with a named reason,
-and so does any change the check makes to the pristine fixture or to grader
-code (`grade.py`, `grade_support/`, `token_table_support/`, `trial_support/`,
-`tasks.json`), which the grader fingerprints before and after the run.
-`grade.py` states the threat model. A check that runs
-`python -m unittest` runs through `grade_support/unittest_harness.py`. It
-passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
-line and a last line `OK`, and the harness's stdout pipe holds exactly one
-result line with the random nonce the grader wrote to its stdin, at least one
-test run and success. The result never goes to a file or argv. A session that stops at
-its turn cap is recorded as a fail. Each committed trial adds one line to
-`run_logs/<harness>/<arm>.jsonl`.
+fixture that takes only the session's production code. An edit trial passes
+only when two children agree, each run on its own read-only clean room:
+
+1. The task's pre-registered unittest check, unchanged. A check that runs
+   `python -m unittest` runs through `grade_support/unittest_harness.py`. It
+   passes only when it exits 0, prints the unittest summary, a `Ran N tests
+   in` line and a last line `OK`, and the harness's stdout pipe holds exactly
+   one result line with the random nonce the grader wrote to its stdin, at
+   least one test run and success. The result never goes to a file or argv.
+2. The parent-side oracle in `grade_support/oracle.py`. Its child,
+   `grade_support/oracle_child.py`, imports the edited code and calls the
+   task's functions on 907 committed cases and on as many fresh cases drawn
+   from the production bytes. It returns plain builtin answers only, and the
+   grader compares them in its own process. The committed cases and their
+   expected answers live in `grade_support/oracle_data/fixed_cases.json`.
+   `python -m grade_support.oracle_preregister --write` builds them from the
+   reference patches in `grade_support/config/reference_patches.py` and refuses any
+   case where the reference disagrees with the task statement; `--check`
+   rebuilds and compares. The file's SHA-256 sits in
+   `grade_support/config/oracle_preregistration.py`, so `grader_digest` names the
+   answers and the grader refuses any other bytes. A reference child answers
+   the fresh cases at grade time.
+
+Both children start with `-I -S -B`, so no site-packages `.pth` file runs, and
+inside a process jail (a kill-on-close Job object on Windows, a session on
+Linux), so every process they start ends with them. Each compiles clean-room
+modules from the bytes whose digest it took before the run, never reads or
+writes `__pycache__`, and refuses site directories. A `__pycache__`
+directory or `.pyc` file under a production path before or after the run
+fails the grade with a named reason, and so does any change a child makes to
+the pristine fixture, to grader code (`grade.py`, `grade_support/` with the
+oracle data, `token_table_support/`, `trial_support/`, `tasks.json`) or to a
+top-level entry of a site directory, which the grader fingerprints before and
+after. The grader logs each reason on `grade.integrity`. No static screen of
+the source runs: the oracle carries the forge resistance, so honest fixes
+such as `str | None` hints, a dict comprehension or `defaultdict(list)` pass.
+`grade.py` states the threat model. A comparison whose two arms were not all
+graded by one recorded `grader_digest` is `insufficient-data`. A session that
+stops at its turn cap is recorded as a fail. Each committed trial adds one
+line to `run_logs/<harness>/<arm>.jsonl`.
 
 Before it writes a trial, the runner checks the row and records with the table
 builder's own loaders and discards a trial the builder would refuse. A

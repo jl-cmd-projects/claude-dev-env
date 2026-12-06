@@ -15,138 +15,83 @@ inside or outside that pair. Comparison is equality only.
 The final message splits into lines at ``\n`` only, one trailing ``\r`` removed
 per line, so U+2028 or another separator inside a line cannot add an ANSWER line.
 
-An ``edit`` task runs its ``check_command`` argv in a clean room: a fresh copy
-of the pristine fixture with only the workspace's ``production_paths`` trees
-laid over it (``grade_support.clean_room``). Before the check starts,
-``grade_support.tamper_screen`` reads every production file the session added
-or changed; a file that adds a tamper primitive fails the grade, the reason
-naming the file and the primitive is logged on ``grade.tamper_screen``, and
-the check never runs. A ``__pycache__`` directory or ``.pyc`` file under a
-production path fails the grade the same way, before the check and after it.
-The grader then makes every file and directory of the clean room read-only.
-The check runs in its own process with no
-shell, an environment of ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only, and
-a timeout. A session's edits to ``tests/`` or files it adds at the workspace
-root never reach the check. A leading ``python`` runs as
-the grader's own interpreter. Exit 0 passes; a non-zero exit, a timeout or a
-command that cannot start fails. A command whose argv holds ``-m unittest``
-runs through ``grade_support/unittest_harness.py`` and also needs the unittest
-success summary on stderr, a ``Ran N tests in`` line and a last line ``OK``,
-and the harness's stdout pipe holding exactly one result line with the nonce
-the grader wrote to its stdin, at least one test run and success. So
-production code that exits 0 at import, or prints a fake summary and exits 0,
-fails. The command runs in its own process group.
-``grade_support.check_process`` stops what it leaves on each platform.
+An ``edit`` task passes when two things hold, each in its own child process
+on its own locked clean room: a fresh copy of the pristine fixture with only
+the workspace's ``production_paths`` trees laid over it
+(``grade_support.clean_room``)::
+
+    unittest check   the task's pre-registered ``check_command``, unchanged
+    oracle           the edited functions give the expected answer on every
+                     committed case and every fresh case (``grade_support.oracle``)
+
+The grader builds every clean room, the check's, the oracle's and the
+reference patch's, before any child runs, so code the check runs cannot
+rewrite what the oracle grades. A ``__pycache__`` directory or ``.pyc`` file
+under a production path fails the grade before the children run and after.
+The grader then makes every file and directory of each clean room read-only.
+Each child runs with no shell, an environment of ``PATH`` and
+``PYTHONDONTWRITEBYTECODE=1`` only, a timeout, and ``-I -S -B`` (the ``-m
+unittest`` check through ``grade_support/unittest_harness.py``), inside a
+process jail (``grade_support.process_jail``): a kill-on-close Job object on
+Windows, a session on Linux, so every descendant ends with the child. A
+session's edits to ``tests/`` or files it adds at the workspace root never
+reach a child. A leading ``python`` runs as the grader's own interpreter. The
+check passes on exit 0 with the unittest success summary on stderr (a ``Ran N
+tests in`` line and a last line ``OK``) and the harness's stdout pipe holding
+exactly one result line with the nonce the grader wrote to its stdin, at
+least one test run and success. Every reason a grade fails on is logged on
+``grade.integrity``.
 
 Threat model. The adversary is the session under test: it writes production
 code that the check imports, and it wants a pass with the defect left in
 place. That code runs inside the check process, so nothing the harness holds
-in memory is secret from it, and no in-process nonce, frame or saved
-reference can stop code that reads frames, walks the garbage collector,
-patches unittest, registers exit handlers, starts processes or rewrites a
-result file. A denylist of such primitives always misses one, such as a
-private C module (``_winapi``, ``_posixsubprocess``, ``nt``), a store through a
-rebound module global or ``__main__``, a module reached as an attribute of an
-allowed one (``dataclasses.inspect``), or code written to disk during the run
-and imported after, as source or as a planted ``__pycache__`` file. Running
-production code in a separate process from the unittest run is not feasible,
-because the tests import it. So the defense has three layers that each fail
-closed: an allowlist of imports and attribute names anchored on the pristine
-fixture, a read-only clean room
-the check cannot add code to, and a harness that executes only digested
-source and owns its result and its exit code:
+in memory is secret from it: it can read frames, patch unittest, rewrite the
+result or build objects whose ``__eq__`` always agrees (G9: ``make_dataclass``
+with a run-time ``__eq__``, ``field(compare=False)``). A static screen of the
+source refused honest fixes (15 of 36 G9 shapes, all 5 baseline
+fix-rounding-default trials) and still missed forges, so it is gone. The
+defense moves the verdict out of the code under test:
 
-1. Allowlist screen, before execution (``grade_support.tamper_screen``). A
-   changed or added production file may (a) import only modules the pristine
-   production files already import, their package prefixes, or production
-   modules present in the screened clean room, and never a module or name
-   with a segment starting with ``_``, a from-imported name, aliased or not,
-   from the tamper or reflective sets, or a from-imported standard library
-   module outside the allowlist; (b) use no dunder name or dunder attribute
-   the pristine file of the same path does not already use; (c) load the
-   reflective and code-loading builtins getattr, setattr, delattr, exec, eval,
-   compile, __import__, globals, locals, vars, open and breakpoint, as a name
-   or an attribute, only where the pristine file already does; (d) store or
-   delete through an attribute or subscript only when its direct root is a
-   proven fresh local (one binding in the whole function and its nested
-   scopes, a literal or display node or a comprehension, never a call, and
-   no nested scope whose symbol table marks it free, nonlocal or global);
-   any binding form the screen does not recognize removes the exemption;
-   (e) use an attribute name only when the allowlist holds it (round-5
-   resolution, ``grade_support.attribute_allowlist``): a name the pristine
-   production files use or define, or a public non-dunder attribute of a
-   builtin scalar or container type the fixture uses (``format`` and
-   ``format_map`` excluded); the allowlist comes from the pristine fixture
-   only, so a file the session names after a module (``inspect.py``) or a
-   name its own classes define exempts nothing; (f) on top of the
-   allowlist, read no attribute starting with ``_``, no uncalled attribute
-   named after a standard library module outside the pristine imports and
-   module names, no match-class keyword the attribute rules refuse, and no
-   state-changing pathlib method (``open``, ``write_text``, ``rename``,
-   ``replace``, ``unlink``, ``copy``, ``move`` and the rest) the pristine
-   file does not use; (g) rest no exemption on a class (round-9 decision):
-   ``self``, ``cls``, a class instance and a submitted class's own names
-   prove nothing, a dunder def or class name the pristine file lacks is
-   refused, and ``super`` and ``type`` load only as the function of a
-   direct call with one positional argument for ``type`` and none or two
-   for ``super``, no keyword and no unpacking, so the three-argument
-   ``type`` that builds a class with dunder members is refused (round 10);
-   a call of anything but a name or an attribute (``type(type)(...)``,
-   ``(lambda: type)()(...)``) and a dunder string used as a dict key or a
-   call argument, or a dunder keyword argument, are refused (round 11);
-   a ``type(x)`` result anything but a comparison consumes, a dict key
-   that is not a constant, and ``**`` keyword unpacking are refused
-   (round 12); a subscript store or delete with a computed index, and a
-   ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call that takes
-   keys from anything but a constant display, are refused (round 13);
-   a dunder string constant in any position, a load of ``dict`` that is
-   not a direct callee, ``|`` or ``|=`` with an operand that is not a
-   constant-key dict display, and ``Counter``, ``defaultdict``,
-   ``OrderedDict``, ``ChainMap`` or ``MappingProxyType`` fed anything but
-   constant keys are refused (round 14); an ``as`` alias of a mapping
-   builder, a builder name or attribute read outside a direct call, a
-   builder reached through any import alias and fed computed keys, the
-   ``UserDict``, ``WeakKeyDictionary`` and ``WeakValueDictionary``
-   builders, and a call of anything else reached from ``collections``,
-   ``types`` or ``weakref`` are refused (rounds 15 and 16).
-   The static screen cannot be complete; the process
-   boundary below is the one that counts;
-   and (h) not add or change any production file whose suffix
-   is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
-   ``currentframe``, ``getargvalues`` and the like), exit, process and
-   unittest result attributes and names stay refused.
-2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The
-   grader makes every file and directory of its clean room read-only before
-   the check starts, and fails the grade with a named reason when any
-   ``__pycache__`` or ``.pyc`` exists under a production path before or after
-   the run, since a Windows directory's read-only bit does not stop file
-   creation. It also fingerprints every file of the pristine fixture and
-   of the grader code (``grade.py``, ``grade_support``,
-   ``token_table_support``, ``trial_support``, ``tasks.json``), caches
-   included, before and after the check, and fails the grade with a named
-   reason when the check changed any of them.
-3. Harness ownership (``grade_support/unittest_harness.py``). The harness
-   binds its unittest classes, result method, ``os.write``, ``os._exit``,
-   ``compile`` and stderr before any production import; sets
-   ``sys.dont_write_bytecode``; installs an import finder that loads only
-   built-in, frozen and standard library modules (never a third-party site
-   directory) and clean-room ``.py`` files, and compiles every ``.py`` module
-   from the bytes it reads, after checking a clean-room file against the
-   digest taken before the run, so neither code written during the run nor a
-   planted ``__pycache__`` file ever runs; counts any exception from the run
-   as a failed run; writes one result line with the nonce to its stdout
-   pipe, never to a file or argv; and ends through the saved ``os._exit``. A
-   second line from any other writer fails the check.
+1. Parent-side oracle (``grade_support.oracle``, ``oracle_child.py``,
+   ``oracle_cases.py``). The oracle child imports the edited code and calls
+   the task's functions on 907 committed cases
+   (``oracle_data/fixed_cases.json``, pinned by the SHA-256 in
+   ``oracle_preregistration.py``, which ``grader_digest`` names) and on as
+   many fresh cases drawn from ``sha256("oracle-fresh" + the production
+   bytes)``, whose expected answers a reference child computes at grade time
+   from the pristine fixture plus ``reference_patches.py``. The child returns
+   exact builtin types only, reading a pristine class field by field with
+   ``object.__getattribute__``, so no submitted ``__eq__``, ``__repr__`` or
+   ``__iter__`` runs; the trusted parent decodes one strict ASCII line and
+   compares with ``==`` on builtins. Reading the committed answers from disk
+   misses the fresh cases; a second line, an empty channel or a node outside
+   the grammar fails.
+2. Read-only clean rooms and fingerprints (``grade.py`` and
+   ``grade_support.clean_room``). The grader fingerprints every file of the
+   pristine fixture and of the grader code (``grade.py``, ``grade_support``
+   with the oracle data, ``token_table_support``, ``trial_support``,
+   ``tasks.json``), caches included, and every top-level entry of the site
+   directories (where a ``.pth`` file would land), before the children and
+   after, and fails the grade with a named reason when a child changed any
+   of them.
+3. Child ownership (``grade_support/unittest_harness.py``,
+   ``oracle_child.py``). Both children bind what they use before any
+   production import, install an import finder that loads only built-in,
+   frozen and standard library modules (never a site directory) and
+   clean-room ``.py`` files compiled from the bytes whose digest was taken
+   before the run, write one line to a private copy of their stdout pipe,
+   and end through the saved ``os._exit``. Under ``-I -S -B`` a ``.pth`` file
+   one check plants in site-packages never runs in the next.
 
 Out of scope: a change that special-cases the check's inputs, which is a
-task-validity question for ``tasks.json``, and harm outside the check. The
-check command is not sandboxed; it runs with the grader's user rights and can
-read or write any path that user can reach, outside the workspace too. Run
-only check commands from a reviewed ``tasks.json``. Production code and the
-harness share one process, so a memory-reaching primitive the screen does not
-refuse could still forge a pass; a parent-side oracle that compares the
-values of production functions outside the check process would close that,
-and needs a new pre-registration of the edit tasks' ground truth.
+task-validity question for ``tasks.json``, and harm outside the children's
+jails. The children are not sandboxed from the file system; they run with the
+grader's user rights and can read any path that user can reach, the eval
+root included, so a submission can carry a correct implementation it read
+from ``reference_patches.py`` and route around the edited function. Closing
+that needs a child that cannot read the repository (a restricted token or a
+separate user). A Linux grandchild that calls ``setsid`` leaves the jail's
+session.
 """
 
 from __future__ import annotations
@@ -158,6 +103,18 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from grade_support.check_process import child_environment, run_check_command
+from grade_support.clean_room import (
+    build_clean_room,
+    bytecode_cache_reasons,
+    changed_watch_reasons,
+    discard_clean_room,
+    lock_clean_room,
+    require_production_paths,
+    site_directories,
+    site_fingerprints,
+    watched_fingerprints,
+)
 from grade_support.config.constants import (
     ACCEPTED_ANSWERS_KEY,
     ALL_GRADER_WATCH_PATHS,
@@ -170,6 +127,7 @@ from grade_support.config.constants import (
     DEFAULT_CHECK_TIMEOUT_SECONDS,
     FAIL_OUTCOME,
     FIXTURE_DIRECTORY_NAME,
+    INTEGRITY_LOGGER_NAME,
     INTERPRETER_ALIAS,
     INVALID_INPUT_EXIT_CODE,
     KIND_KEY,
@@ -179,7 +137,6 @@ from grade_support.config.constants import (
     PRODUCTION_PATHS_KEY,
     SHELL_METACHARACTER_PATTERN,
     SINGLE_SPACE,
-    TAMPER_LOGGER_NAME,
     TASK_ID_KEY,
     TASKS_FILE_NAME,
     TASKS_KEY,
@@ -187,24 +144,14 @@ from grade_support.config.constants import (
     TRAILING_PERIOD,
     WHITESPACE_RUN_PATTERN,
 )
-from grade_support.check_process import run_check_command
-from grade_support.clean_room import (
-    build_clean_room,
-    bytecode_cache_reasons,
-    changed_watch_reasons,
-    discard_clean_room,
-    lock_clean_room,
-    require_production_paths,
-    watched_fingerprints,
-)
 from grade_support.input_errors import GradeInputRunFatal
-from grade_support.tamper_screen import screen_production_changes
+from grade_support.oracle import has_oracle, oracle_reasons, reference_clean_room
 from token_table_support.console import escape_unencodable_stdout
 from token_table_support.strict_json import decode_strict_json
 
 outcome_logger = logging.getLogger("grade.outcome")
 error_logger = logging.getLogger("grade")
-tamper_logger = logging.getLogger(TAMPER_LOGGER_NAME)
+integrity_logger = logging.getLogger(INTEGRITY_LOGGER_NAME)
 
 
 def _without_trailing_period(answer_text: str) -> tuple[str, bool]:
@@ -319,7 +266,49 @@ def _validate_task(task: object) -> None:
         _require_check_command(checked_task)
 
 
+def _all_fingerprints(pristine_fixture_path: Path) -> dict[str, str]:
+    all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)
+    return {**watched_fingerprints(all_watched_paths), **site_fingerprints(site_directories())}
+
+
+def _log_reasons(message: str, all_reasons: Sequence[str]) -> None:
+    for each_reason in all_reasons:
+        integrity_logger.warning(message, each_reason)
+
+
+def _run_children(
+    task_id: str,
+    all_arguments: list[str],
+    all_rooms: dict[str, Path],
+    all_checked_paths: tuple[str, ...],
+    timeout_seconds: float,
+) -> tuple[bool, list[str]]:
+    is_passing = run_check_command(all_arguments, all_rooms["check"], timeout_seconds)
+    if not is_passing or "oracle" not in all_rooms:
+        return is_passing, []
+    return is_passing, oracle_reasons(
+        task_id, all_rooms["oracle"], all_rooms["reference"], all_checked_paths, child_environment()
+    )
+
+
+def _build_rooms(
+    task_id: str, workspace_path: Path, pristine_fixture_path: Path, all_checked_paths: tuple[str, ...]
+) -> dict[str, Path]:
+    all_rooms: dict[str, Path] = {}
+    try:
+        all_rooms["check"] = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
+        if has_oracle(task_id):
+            all_rooms["oracle"] = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
+            all_rooms["reference"] = reference_clean_room(pristine_fixture_path, task_id, all_checked_paths)
+    except (GradeInputRunFatal, OSError, UnicodeDecodeError):
+        for each_room in all_rooms.values():
+            discard_clean_room(each_room)
+        raise
+    return all_rooms
+
+
 def _run_in_clean_room(
+    task_id: str,
     all_arguments: list[str],
     workspace_path: Path,
     pristine_fixture_path: Path | None,
@@ -331,29 +320,36 @@ def _run_in_clean_room(
     all_checked_paths = require_production_paths(all_production_paths)
     if not workspace_path.is_dir():
         return False
-    clean_room = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
+    all_rooms = _build_rooms(task_id, workspace_path, pristine_fixture_path, all_checked_paths)
     try:
-        all_tamper_reasons = [
-            *screen_production_changes(clean_room, pristine_fixture_path, all_checked_paths),
-            *bytecode_cache_reasons(clean_room, all_checked_paths),
+        all_cache_reasons = [
+            each_reason
+            for each_room in all_rooms.values()
+            for each_reason in bytecode_cache_reasons(each_room, all_checked_paths)
         ]
-        for each_reason in all_tamper_reasons:
-            tamper_logger.warning("tamper screen refused %s", each_reason)
-        if all_tamper_reasons:
+        _log_reasons("grade refused %s", all_cache_reasons)
+        if all_cache_reasons:
             return False
-        lock_clean_room(clean_room)
-        all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)
-        all_before = watched_fingerprints(all_watched_paths)
-        is_passing = run_check_command(all_arguments, clean_room, timeout_seconds)
+        for each_room in all_rooms.values():
+            lock_clean_room(each_room)
+        all_before = _all_fingerprints(pristine_fixture_path)
+        is_passing, all_oracle_reasons = _run_children(
+            task_id, all_arguments, all_rooms, all_checked_paths, timeout_seconds
+        )
         all_left_reasons = [
-            *bytecode_cache_reasons(clean_room, all_checked_paths),
-            *changed_watch_reasons(all_before, watched_fingerprints(all_watched_paths)),
+            *(
+                each_reason
+                for each_room in all_rooms.values()
+                for each_reason in bytecode_cache_reasons(each_room, all_checked_paths)
+            ),
+            *changed_watch_reasons(all_before, _all_fingerprints(pristine_fixture_path)),
         ]
-        for each_reason in all_left_reasons:
-            tamper_logger.warning("check left %s", each_reason)
-        return is_passing and not all_left_reasons
+        _log_reasons("oracle %s", all_oracle_reasons)
+        _log_reasons("check left %s", all_left_reasons)
+        return is_passing and not all_oracle_reasons and not all_left_reasons
     finally:
-        discard_clean_room(clean_room)
+        for each_room in all_rooms.values():
+            discard_clean_room(each_room)
 
 
 def grade_trial(
@@ -378,13 +374,16 @@ def grade_trial(
         timeout_seconds: The edit check's time limit.
 
     Returns:
-        ``"pass"`` or ``"fail"``; an edit task whose workspace is missing, or
-        whose production changes add a tamper primitive, fails.
+        ``"pass"`` or ``"fail"``; an edit task fails when its workspace is
+        missing, its check fails, the oracle finds a mismatched or refused
+        case, or a child left bytecode or changed a watched file.
 
     Raises:
-        GradeInputRunFatal: The task is invalid, or an edit task lacks a
-            pristine fixture directory or usable production paths.
-        OSError: The clean room could not be built.
+        GradeInputRunFatal: The task is invalid, an edit task lacks a
+            pristine fixture directory or usable production paths, the
+            committed oracle cases fail their digest, or the reference child
+            could not answer.
+        OSError: A clean room could not be built.
     """
     checked_task = _require_task(task)
     if checked_task[KIND_KEY] == ANSWER_KIND:
@@ -397,7 +396,12 @@ def grade_trial(
         return PASS_OUTCOME if is_accepted else FAIL_OUTCOME
     all_arguments = _require_check_command(checked_task)
     is_passing = _run_in_clean_room(
-        all_arguments, workspace_path, pristine_fixture_path, all_production_paths, timeout_seconds
+        str(checked_task.get(TASK_ID_KEY, "")),
+        all_arguments,
+        workspace_path,
+        pristine_fixture_path,
+        all_production_paths,
+        timeout_seconds,
     )
     return PASS_OUTCOME if is_passing else FAIL_OUTCOME
 

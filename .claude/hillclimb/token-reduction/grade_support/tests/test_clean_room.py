@@ -20,6 +20,8 @@ from grade_support.clean_room import (
     lock_clean_room,
     paths_changed_outside,
     require_production_paths,
+    site_directories,
+    site_fingerprints,
 )
 
 EVAL_ROOT = Path(grade.__file__).resolve().parent
@@ -225,3 +227,21 @@ def test_bytecode_cache_reasons_name_each_cache_under_production_paths_only(tmp_
         "pkg/stray.pyc: bytecode cache under a production path",
     ]
     assert bytecode_cache_reasons(tmp_path, ("tests/__init__.py",)) == []
+
+
+def test_should_name_each_existing_site_directory_once() -> None:
+    all_directories = site_directories()
+    assert all_directories
+    assert all(each_directory.is_dir() for each_directory in all_directories)
+    assert len(set(all_directories)) == len(all_directories)
+
+
+def test_should_change_a_site_fingerprint_when_an_entry_lands(tmp_path: Path) -> None:
+    site_directory = tmp_path / "site-packages"
+    site_directory.mkdir()
+    before = site_fingerprints([site_directory])
+    (site_directory / "planted.pth").write_text("import os")
+    after = site_fingerprints([site_directory, tmp_path / "missing"])
+    assert before == {}
+    assert list(after) == [f"site:{site_directory / 'planted.pth'}"]
+    assert after[f"site:{site_directory / 'planted.pth'}"].endswith(":file")

@@ -83,7 +83,7 @@ def test_bytecode_cache_the_check_left_fails_the_grade_with_a_named_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(grade, "lock_clean_room", lambda clean_room: None)
-    with caplog.at_level(logging.WARNING, logger="grade.tamper_screen"):
+    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
         assert _grade_package(tmp_path, LEAVES_BYTECODE_BODY) == "fail"
     assert "pkg/__pycache__: bytecode cache under a production path" in caplog.text
 
@@ -118,7 +118,7 @@ def test_check_that_writes_into_the_pristine_fixture_fails_the_grade(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     pristine_check = tmp_path / "pristine" / "tests" / "check_pkg.py"
-    with caplog.at_level(logging.WARNING, logger="grade.tamper_screen"):
+    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
         assert _grade_package(tmp_path, _write_body(pristine_check)) == "fail"
     assert "changed during the check" in caplog.text
 
@@ -130,7 +130,7 @@ def test_check_that_writes_into_a_grader_file_fails_the_grade(
     grader_copy.mkdir()
     (grader_copy / "grade.py").write_text("VALUE = 1\n")
     monkeypatch.setattr(grade, "ALL_GRADER_WATCH_PATHS", (grader_copy,))
-    with caplog.at_level(logging.WARNING, logger="grade.tamper_screen"):
+    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
         assert _grade_package(tmp_path, _write_body(grader_copy / "grade.py")) == "fail"
     assert "changed during the check" in caplog.text
 

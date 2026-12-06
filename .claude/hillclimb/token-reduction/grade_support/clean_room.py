@@ -16,18 +16,22 @@ or links files from outside the workspace cannot change what the check runs.
 ``bytecode_cache_reasons`` names each ``__pycache__`` directory and ``*.pyc``
 file under the production paths; the grader runs it before and after the check.
 ``watched_fingerprints`` and ``changed_watch_reasons`` name every pristine
-fixture or grader file the check added, removed or changed.
+fixture or grader file the check added, removed or changed;
+``site_fingerprints`` does the same for each top-level entry of the site
+directories, where a planted ``.pth`` file would land.
 """
 
 from __future__ import annotations
 
+import filecmp
 import fnmatch
 import hashlib
-import filecmp
 import logging
 import os
 import shutil
+import site
 import stat
+import sysconfig
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -36,14 +40,16 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from grade_support.config.constants import (
     ALL_BYTECODE_NAME_PATTERNS,
     ALL_CACHE_NAME_PATTERNS,
+    ALL_REFUSED_PATH_SEGMENTS,
+    ALL_SITE_PATH_KEYS,
+    CLEAN_ROOM_PREFIX,
     LINK_KIND,
     OTHER_KIND,
+    PRODUCTION_PATHS_KEY,
     READ_ONLY_DIRECTORY_MODE,
     READ_ONLY_FILE_MODE,
     REGULAR_FILE_KIND,
-    ALL_REFUSED_PATH_SEGMENTS,
-    CLEAN_ROOM_PREFIX,
-    PRODUCTION_PATHS_KEY,
+    SITE_ENTRY_MARK,
     WATCHED_LINK_MARK,
     WINDOWS_PATH_SEPARATOR,
     WRITABLE_DIRECTORY_MODE,
@@ -271,6 +277,49 @@ def watched_fingerprints(all_watched_paths: Sequence[Path]) -> dict[str, str]:
                 each_path = Path(each_directory) / each_name
                 if each_path.is_symlink() or each_path.is_file():
                     all_fingerprints[str(each_path)] = _entry_fingerprint(each_path)
+    return all_fingerprints
+
+
+def site_directories() -> tuple[Path, ...]:
+    """Return the grader interpreter's site directories that exist.
+
+    Returns:
+        ``purelib``, ``platlib`` and the user site directory, without repeats.
+    """
+    all_paths = sysconfig.get_paths()
+    all_candidates = [all_paths[each_key] for each_key in ALL_SITE_PATH_KEYS if each_key in all_paths]
+    all_candidates.append(site.getusersitepackages())
+    all_existing: list[Path] = []
+    for each_candidate in all_candidates:
+        each_path = Path(each_candidate)
+        if each_path.is_dir() and each_path not in all_existing:
+            all_existing.append(each_path)
+    return tuple(all_existing)
+
+
+def site_fingerprints(all_site_directories: Sequence[Path]) -> dict[str, str]:
+    """Return the size, modification time and kind of every top-level entry of each site directory.
+
+    ::
+
+        site:C:/Python313/Lib/site-packages/planted.pth -> "18:1733400000000000000:file"
+
+    Args:
+        all_site_directories: From ``site_directories``.
+
+    Returns:
+        Each entry path, marked ``site:``, mapped to its stat text; a missing directory adds nothing.
+    """
+    all_fingerprints: dict[str, str] = {}
+    for each_directory in all_site_directories:
+        try:
+            all_entries = list(os.scandir(each_directory))
+        except OSError:
+            continue
+        for each_entry in all_entries:
+            entry_stat = each_entry.stat(follow_symlinks=False)
+            entry_kind = "directory" if each_entry.is_dir(follow_symlinks=False) else "file"
+            all_fingerprints[SITE_ENTRY_MARK + each_entry.path] = f"{entry_stat.st_size}:{entry_stat.st_mtime_ns}:{entry_kind}"
     return all_fingerprints
 
 

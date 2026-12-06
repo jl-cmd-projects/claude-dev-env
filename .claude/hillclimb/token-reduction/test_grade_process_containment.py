@@ -1,7 +1,8 @@
-"""The check child cannot outlive the grade or load a planted .pth."""
+"""The check and oracle children cannot outlive the grade, load a planted .pth, or change a site directory unseen."""
 
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import time
 from pathlib import Path
 
 import grade
+import pytest
 from grade_support.check_process import run_check_command
 
 GRANDCHILD_MARKER_DELAY_SECONDS = 6
@@ -142,3 +144,32 @@ def test_should_never_run_a_site_packages_pth_file_inside_a_child(
     )
     assert completed.stdout.strip().splitlines()[-1] == "fail", completed.stderr[-2000:]
     assert not marker_path.exists()
+
+
+def test_should_fail_the_grade_when_the_check_changes_a_site_directory(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site_directory = tmp_path / "site-packages"
+    site_directory.mkdir()
+    monkeypatch.setattr(grade, "site_directories", lambda: (site_directory,))
+    pristine_path = tmp_path / "pristine"
+    (pristine_path / "tests").mkdir(parents=True)
+    (pristine_path / "tests" / "__init__.py").write_text("")
+    (pristine_path / "tests" / "check_pkg.py").write_text(
+        SITE_WRITE_CHECK.format(target=str(site_directory / "planted.pth"))
+    )
+    workspace_path = tmp_path / "workspace"
+    (workspace_path / "pkg").mkdir(parents=True)
+    (workspace_path / "pkg" / "__init__.py").write_text("VALUE = 1\n")
+    task = {
+        "task_id": "fix-pkg",
+        "kind": "edit",
+        "prompt": "p",
+        "check_command": ["python", "-m", "unittest", "-q", "tests.check_pkg"],
+    }
+    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
+        assert (
+            grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",))
+            == "fail"
+        )
+    assert "planted.pth: changed during the check" in caplog.text
