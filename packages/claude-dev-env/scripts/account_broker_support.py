@@ -54,6 +54,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     JobOutcome,
     ALL_LOGIN_REFRESH_ENVIRONMENT,
     LOGIN_REFRESH_TIMEOUT_SECONDS,
+    MAX_SPENT_DURATION,
     METER_CACHE_SECONDS,
     METER_READ_ATTEMPTS,
     METER_RATE_LIMIT_COOLDOWN_SECONDS,
@@ -710,18 +711,35 @@ def _read_at(entry: object) -> float:
     return float(read_at) if isinstance(read_at, (int, float)) else float("-inf")
 
 
-def _merged_state(all_saved_state: dict[str, object], all_unsaved_state: dict[str, object]) -> dict[str, object]:
+def _within_spent_ceiling(all_marks: dict[str, object], spent_ceiling: float) -> dict[str, object]:
+    return {
+        each_key: each_reset
+        for each_key, each_reset in all_marks.items()
+        if not isinstance(each_reset, (int, float)) or each_reset <= spent_ceiling
+    }
+
+
+def _merged_state(
+    all_saved_state: dict[str, object], all_unsaved_state: dict[str, object], spent_ceiling: float
+) -> dict[str, object]:
     """Combine two state documents so each writer keeps the other writer's entries.
 
+    ::
+
+        saved spent 1000, unsaved spent 2000              ->  spent 2000
+        saved spent 9999999999, past spent_ceiling, unsaved spent 2000  ->  spent 2000
+
     A spent mark keeps its latest reset, a meter entry keeps its newest read,
-    and the unsaved session bindings take their keys.
+    and the unsaved session bindings take their keys. A spent mark later than
+    *spent_ceiling* is dropped from both documents first, so a mark an older
+    broker wrote years out does not outrank a bounded one.
     """
     all_meters = dict(all_saved_state["meters"])
     for each_key, each_entry in all_unsaved_state["meters"].items():
         if _read_at(each_entry) >= _read_at(all_meters.get(each_key)):
             all_meters[each_key] = each_entry
-    all_spent = dict(all_saved_state["spent"])
-    for each_key, each_reset in all_unsaved_state["spent"].items():
+    all_spent = _within_spent_ceiling(all_saved_state["spent"], spent_ceiling)
+    for each_key, each_reset in _within_spent_ceiling(all_unsaved_state["spent"], spent_ceiling).items():
         saved_reset = all_spent.get(each_key)
         if not isinstance(saved_reset, (int, float)) or (isinstance(each_reset, (int, float)) and each_reset > saved_reset):
             all_spent[each_key] = each_reset
@@ -732,7 +750,8 @@ def _save_state(path: Path, all_state: dict[str, object]) -> None:
     """Merge the caller's state into the saved file under a lock, then refresh the caller's copy."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _state_lock(path):
-        all_state.update(_merged_state(_load_state(path), all_state))
+        spent_ceiling = (datetime.now(timezone.utc) + MAX_SPENT_DURATION).timestamp()
+        all_state.update(_merged_state(_load_state(path), all_state, spent_ceiling))
         temporary_name: str | None = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix="state-", suffix=BROKER_STATE_TEMP_SUFFIX, delete=False, newline="\n") as stream:

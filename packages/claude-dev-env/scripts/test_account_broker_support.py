@@ -1334,6 +1334,16 @@ def test_should_keep_every_concurrent_spent_mark_and_newest_meter_reading(tmp_pa
     assert saved["affinity"] == {"session": "one"}
 
 
+def test_should_replace_a_stored_spent_mark_years_out_with_a_bounded_one(tmp_path: Path) -> None:
+    state_path = tmp_path / "broker" / "state.json"
+    support._save_state(state_path, {"meters": {}, "spent": {"claude:first": 9999999999.0, "claude:second": 2000.0}, "affinity": {}})
+    bounded_reset = (datetime.now(timezone.utc) + timedelta(hours=1)).timestamp()
+
+    support._save_state(state_path, {"meters": {}, "spent": {"claude:first": bounded_reset}, "affinity": {}})
+
+    assert support._load_state(state_path)["spent"] == {"claude:first": bounded_reset, "claude:second": 2000.0}
+
+
 def test_should_retry_windows_lock_until_contention_clears(tmp_path: Path) -> None:
     lock_descriptor = os.open(tmp_path / "state.json.lock", os.O_CREAT | os.O_RDWR)
     all_calls: list[tuple[int, int, int]] = []
