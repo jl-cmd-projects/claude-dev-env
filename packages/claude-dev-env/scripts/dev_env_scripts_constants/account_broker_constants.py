@@ -24,6 +24,14 @@ from dev_env_scripts_constants.claude_account_constants import (
     SECOND_SESSION_USED_CEILING_PERCENT,
     SECOND_WEEKLY_USED_CEILING_PERCENT,
 )
+from dev_env_scripts_constants.claude_chain_constants import (
+    ALL_LIMIT_NAMES_BY_KIND,
+    CREDIT_LIMIT_KIND,
+    LIMIT_MESSAGE_OPENING,
+    OUT_OF_CREDITS_MESSAGE_OPENING,
+    SESSION_LIMIT_KIND,
+    WEEKLY_LIMIT_KIND,
+)
 from dev_env_scripts_constants.claude_chain_usage_constants import NO_ACCESS_TOKEN_ERROR_TEMPLATE
 from dev_env_scripts_constants.codex_account_constants import (
     CODEX_ACCOUNT_PROFILES_ENVIRONMENT_VARIABLE,
@@ -90,18 +98,17 @@ WAIT_CAUSE_NO_ROOM = "no_room"
 WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
 USAGE_LIMIT_REPORT_SEPARATOR = "\n"
 ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
+TRUNCATED_RESULT_EVENT_PATTERN = re.compile(r'^\{\s*"type"\s*:\s*"result"\s*,.*?"result"\s*:\s*"(?P<text>(?:[^"\\]|\\.)*)', re.DOTALL)
+SUCCESSFUL_RESULT_FIELD_PATTERN = re.compile(r'"is_error"\s*:\s*false')
+PARTIAL_ESCAPE_PATTERN = re.compile(r"\\(?:u[0-9a-fA-F]{0,3})?$")
 """Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
 SUCCESS_RESULT_SUBTYPE = "success"
 CLI_HINT_LINE_PREFIX = "/"
 TYPOGRAPHIC_APOSTROPHE = "\u2019"
-LIMIT_MESSAGE_OPENING = "you've hit your "
-SESSION_WINDOW = "session"
-WEEKLY_WINDOW = "weekly"
-ALL_LIMIT_NAMES_BY_WINDOW: dict[str, tuple[str, ...]] = {
-    SESSION_WINDOW: ("session limit", "5-hour limit"),
-    WEEKLY_WINDOW: ("weekly limit", "opus limit", "sonnet limit", "fable limit"),
-}
-"""The limit names Claude Code puts after ``You've hit your``, by the meter window that holds them."""
+BYTE_ORDER_MARK = "\ufeff"
+ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+SESSION_WINDOW = SESSION_LIMIT_KIND
+WEEKLY_WINDOW = WEEKLY_LIMIT_KIND
 ALL_WINDOW_SPANS: dict[str, timedelta] = {
     SESSION_WINDOW: timedelta(hours=5),
     WEEKLY_WINDOW: timedelta(days=7),
@@ -463,16 +470,67 @@ def _soonest_reset(meters: Meters) -> datetime | None:
     return min((reset for reset in (meters.session_resets_at, meters.weekly_resets_at) if reset is not None), default=None)
 
 
-def _limited_window(limit_message: str) -> str | None:
-    message_text = limit_message.casefold().replace(TYPOGRAPHIC_APOSTROPHE, "'")
+def limit_line_text(line: str) -> str:
+    """Return a line of CLI output the way the broker compares it with a usage-limit opening.
+
+    ::
+
+        "\\x1b[31mYou\u2019ve hit your weekly limit\\x1b[0m  "  ->  "You've hit your weekly limit"
+        "\\ufeffYou've hit your session limit"                 ->  "You've hit your session limit"
+
+    ANSI color codes and a UTF-8 byte order mark are dropped, the line is
+    stripped, and a typographic apostrophe reads as a plain one.
+
+    Args:
+        line: One line of stderr or of a run's final result.
+
+    Returns:
+        The line as compared.
+    """
+    without_codes = ANSI_ESCAPE_PATTERN.sub("", line).replace(BYTE_ORDER_MARK, "")
+    return without_codes.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
+
+
+def opens_with_signature(line_text: str, all_signatures: Sequence[str]) -> bool:
+    """Report whether a compared line opens with one whole usage-limit signature.
+
+    ::
+
+        "You've hit your weekly limit · resets 5am (UTC)"  ->  True
+        "You've hit your weekly limits page"               ->  False
+        "You've hit your target: all 12 tests pass"        ->  False
+
+    Args:
+        line_text: A line from ``limit_line_text``.
+        all_signatures: Case-insensitive line openings.
+
+    Returns:
+        True when the line opens with a signature that is not followed by a
+        letter or digit.
+    """
+    folded_text = line_text.casefold()
+    for each_signature in all_signatures:
+        folded_signature = each_signature.casefold()
+        if not folded_signature or not folded_text.startswith(folded_signature):
+            continue
+        following_text = folded_text[len(folded_signature):]
+        if not following_text or not following_text[0].isalnum():
+            return True
+    return False
+
+
+def _limit_kind(limit_message: str) -> str | None:
+    message_text = limit_line_text(limit_message).casefold()
+    if message_text.startswith(OUT_OF_CREDITS_MESSAGE_OPENING):
+        return CREDIT_LIMIT_KIND
     if not message_text.startswith(LIMIT_MESSAGE_OPENING):
         return None
     limit_text = message_text[len(LIMIT_MESSAGE_OPENING):]
     return next(
         (
-            each_window
-            for each_window, all_limit_names in ALL_LIMIT_NAMES_BY_WINDOW.items()
-            if limit_text.startswith(all_limit_names)
+            each_kind
+            for each_kind, all_limit_names in ALL_LIMIT_NAMES_BY_KIND.items()
+            if opens_with_signature(limit_text, all_limit_names)
         ),
         None,
     )
@@ -578,10 +636,10 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
     Returns:
         The time the spent mark ends, after *now*.
     """
-    window = _limited_window(limit_message)
+    window = _limit_kind(limit_message)
     meters = reading.meters
     window_reset = None
-    if meters is not None and window is not None:
+    if meters is not None and window in ALL_WINDOW_SPANS:
         window_reset = meters.session_resets_at if window == SESSION_WINDOW else meters.weekly_resets_at
     soonest_reset = _soonest_reset(meters) if meters is not None else None
     all_candidates = (limit_message_reset(limit_message, now), window_reset, soonest_reset)

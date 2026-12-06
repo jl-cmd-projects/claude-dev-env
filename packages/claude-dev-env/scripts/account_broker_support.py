@@ -74,10 +74,14 @@ from dev_env_scripts_constants.account_broker_constants import (
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
     SUCCESS_RESULT_SUBTYPE,
-    TYPOGRAPHIC_APOSTROPHE,
+    PARTIAL_ESCAPE_PATTERN,
+    SUCCESSFUL_RESULT_FIELD_PATTERN,
+    TRUNCATED_RESULT_EVENT_PATTERN,
     USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
+    limit_line_text,
     meter_read_delay_seconds,
+    opens_with_signature,
     parse_utc_time,
     utc_time_text,
 )
@@ -1078,32 +1082,18 @@ def _without_undecodable_prefix(line: str) -> str:
     return line
 
 
-def _transcript_events(stdout: str) -> list[dict[str, object]] | None:
-    """Return the events of a ``json`` or ``stream-json`` transcript, or None for ``text`` output.
-
-    ::
-
-        lines {"type": "system", ...} then {"type": "result", ...}     ->  both events
-        one document [{"type": "system", ...}, {"type": "result", ...}]  ->  both events
-        lines "Here is the config:", {"retries": 3}, "last line"         ->  None
-
-    Output is a transcript when its first line, or the whole output, is a
-    JSON event whose ``type`` names a Claude Code transcript event. A JSON
-    object on a later line of ``text`` output does not make it a transcript.
-    """
-    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
-    if not all_lines:
-        return None
-    if _is_transcript_event(_json_object(_without_undecodable_prefix(all_lines[0]))):
-        all_parsed = [_json_object(_without_undecodable_prefix(all_lines[0]))]
-        all_parsed.extend(_json_object(each_line) for each_line in all_lines[1:])
-        return [each_event for each_event in all_parsed if isinstance(each_event, dict)]
+def _whole_transcript_events(stdout: str) -> list[dict[str, object]] | None:
     whole_document = _json_object(stdout)
     if _is_transcript_event(whole_document):
         return [whole_document]
     if isinstance(whole_document, list) and whole_document and _is_transcript_event(whole_document[0]):
         return [each_entry for each_entry in whole_document if isinstance(each_entry, dict)]
     return None
+
+
+def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
+    all_parsed = (_json_object(_without_undecodable_prefix(each_line)) for each_line in all_lines)
+    return [each_event for each_event in all_parsed if _is_transcript_event(each_event)]
 
 
 def _reports_an_error(all_event_fields: dict[str, object]) -> bool:
@@ -1117,13 +1107,43 @@ def _final_text_lines(stdout: str) -> list[str]:
     all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
     while len(all_lines) > 1 and all_lines[-1].strip().startswith(CLI_HINT_LINE_PREFIX):
         all_lines.pop()
-    return all_lines[-1:]
+    all_final = all_lines[-1:]
+    if all_final and _is_transcript_event(_json_object(_without_undecodable_prefix(all_final[0].strip()))):
+        return []
+    return all_final
 
 
 def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
     all_errors = all_event_fields.get("errors")
     all_texts = [all_event_fields.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
     return [each_text for each_text in all_texts if isinstance(each_text, str)]
+
+
+def _truncated_result_texts(all_lines: Sequence[str]) -> list[str]:
+    """Return the result text of a final ``result`` event cut off before its line ends.
+
+    ::
+
+        '{"type": "result", "is_error": true, "result": "You\'ve hit your weekly limit · res'
+            ->  ["You've hit your weekly limit · res"]
+        '{"type": "result", "is_error": false, "result": "You\'ve hit'      ->  []
+        '{"type": "result", "result": "done"}'  (a whole line)              ->  []
+
+    A run stopped mid-write leaves its last ``stream-json`` line unfinished.
+    The text read so far still opens with the CLI's limit message, unless the
+    event already says ``"is_error": false``.
+    """
+    last_line = _without_undecodable_prefix(all_lines[-1]) if all_lines else ""
+    if not last_line or _json_object(last_line) is not None:
+        return []
+    truncated = TRUNCATED_RESULT_EVENT_PATTERN.match(last_line)
+    if truncated is None or SUCCESSFUL_RESULT_FIELD_PATTERN.search(last_line):
+        return []
+    escaped_text = PARTIAL_ESCAPE_PATTERN.sub("", truncated["text"])
+    try:
+        return [json.loads(f'"{escaped_text}"')]
+    except ValueError:
+        return [escaped_text]
 
 
 def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
@@ -1134,18 +1154,20 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
         stream-json stdout, result event "You've hit your session limit"  ->  stderr and that result text
         stream-json stdout, result event with "is_error": false             ->  stderr alone
         stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
+        a warning line, then a stream-json transcript with an error result  ->  stderr and that result text
+        stream-json stdout whose final result line was cut off             ->  stderr and the text read so far
         text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
         text stdout ending in a limit line, then "/upgrade ..."             ->  stderr and the limit line
 
     The CLI reports a usage limit on stderr or as the final result of the run:
-    the ``result`` event of a ``json`` or ``stream-json`` transcript that
-    reports an error, or the last line of ``text`` output before any trailing
-    slash-command hint such as ``/upgrade to increase your usage limit.``. A
-    result event reports an error when it carries ``"is_error": true``, or,
-    without ``is_error``, when its ``subtype`` is not ``success``. Output is a
-    transcript only when its first line, or the whole output, is a transcript
-    event, so a JSON object the model prints in ``text`` output leaves the
-    last line in the scan. The
+    each ``result`` event of a ``json`` or ``stream-json`` transcript that
+    reports an error, and the last line of output before any trailing
+    slash-command hint such as ``/upgrade to increase your usage limit.``,
+    unless that line is itself a transcript event. A result event reports an
+    error when it carries ``"is_error": true``, or, without ``is_error``, when
+    its ``subtype`` is not ``success``. A result event is read from any line,
+    so a warning line before a ``stream-json`` transcript does not hide it,
+    and a final result line cut off mid-write gives the text read so far. The
     rest of a transcript holds the model's text and tool results, which can
     quote a usage-limit phrase from any file or command output, so they are
     left out.
@@ -1157,16 +1179,18 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     Returns:
         The text to search for usage-limit signatures.
     """
-    all_events = _transcript_events(stdout)
-    if all_events is None:
-        all_reported = _final_text_lines(stdout)
-    else:
-        all_reported = [
-            each_text
-            for each_event in all_events
-            if each_event.get("type") == "result" and _reports_an_error(each_event)
-            for each_text in _final_report_texts(each_event)
-        ]
+    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
+    whole_events = _whole_transcript_events(stdout)
+    all_events = whole_events if whole_events is not None else _line_events(all_lines)
+    all_reported = [
+        each_text
+        for each_event in all_events
+        if each_event.get("type") == "result" and _reports_an_error(each_event)
+        for each_text in _final_report_texts(each_event)
+    ]
+    if whole_events is None:
+        all_reported.extend(_final_text_lines(stdout))
+        all_reported.extend(_truncated_result_texts(all_lines))
     return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
 
 
@@ -1176,13 +1200,17 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     ::
 
         stderr "You've hit your weekly limit · resets Dec 9, 10am (UTC)"  ->  that line
+        stderr "\\x1b[31mYou've hit your weekly limit\\x1b[0m"            ->  "You've hit your weekly limit"
         result event, "is_error": true, "You've hit your session limit"   ->  that line
         result event, "is_error": false, "You've hit your session limit"  ->  None
+        last text line "You've hit your target: all 12 tests pass"        ->  None
         last text line "the service printed usage limit reached"         ->  None
 
-    A signature matches only at the start of a line of stderr or of the run's
-    final result, which ``claude_usage_limit_report_text`` selects. A
-    typographic apostrophe reads as a plain one.
+    A signature matches only as a whole limit name at the start of a line of
+    stderr or of the run's final result, which
+    ``claude_usage_limit_report_text`` selects. ANSI color codes and a UTF-8
+    byte order mark before the message are dropped, and a typographic
+    apostrophe reads as a plain one.
 
     Args:
         stdout: The run's captured stdout.
@@ -1190,12 +1218,11 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         all_signatures: Case-insensitive line openings that mark a usage limit.
 
     Returns:
-        The first matching line, stripped, or None.
+        The first matching line, as compared, or None.
     """
-    all_openings = tuple(each_signature.casefold() for each_signature in all_signatures)
     for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
-        line = each_line.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
-        if all_openings and line.casefold().startswith(all_openings):
+        line = limit_line_text(each_line)
+        if opens_with_signature(line, all_signatures):
             return line
     return None
 

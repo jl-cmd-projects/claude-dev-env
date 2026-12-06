@@ -480,7 +480,18 @@ def _result_event(result: str, *, is_error: bool) -> str:
 
 @pytest.mark.parametrize(
     "limit_name",
-    ("session limit", "5-hour limit", "weekly limit", "Opus limit", "Sonnet limit", "Fable limit", "usage credit limit"),
+    (
+        "session limit",
+        "5-hour limit",
+        "weekly limit",
+        "Opus limit",
+        "Sonnet limit",
+        "Fable limit",
+        "usage credit limit",
+        "monthly spend limit",
+        "channel's monthly spend limit",
+        "team's pooled group budget",
+    ),
 )
 def test_should_find_each_cli_limit_message_on_stderr_and_in_an_error_result(limit_name: str) -> None:
     message = f"You've hit your {limit_name} · resets Dec 9, 10am (UTC)"
@@ -531,6 +542,56 @@ def test_should_find_each_cli_limit_message_on_stderr_and_in_an_error_result(lim
     ),
 )
 def test_should_find_a_usage_limit_only_at_the_start_of_an_anchored_line(
+    stdout: str, stderr: str, expected_message: str | None
+) -> None:
+    assert support.claude_usage_limit_message(stdout, stderr, ALL_USAGE_LIMIT_SIGNATURES) == expected_message
+
+
+WEEKLY_LIMIT_MESSAGE = "You've hit your weekly limit · resets Dec 9, 10am (UTC)"
+STREAM_INIT_LINE = json.dumps({"type": "system", "subtype": "init", "session_id": "s1"})
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_message"),
+    (
+        pytest.param("You've hit your target: all 12 tests pass\n", "", None, id="other-text-after-the-opening"),
+        pytest.param("", "You've hit your weekly limits page\n", None, id="limit-name-runs-into-a-word"),
+        pytest.param("", "Error: " + WEEKLY_LIMIT_MESSAGE + "\n", None, id="message-after-other-text"),
+        pytest.param("", "\x1b[31m" + WEEKLY_LIMIT_MESSAGE + "\x1b[0m\n", WEEKLY_LIMIT_MESSAGE, id="ansi-color"),
+        pytest.param("", "\ufeff" + WEEKLY_LIMIT_MESSAGE + "\n", WEEKLY_LIMIT_MESSAGE, id="byte-order-mark"),
+        pytest.param(
+            "",
+            "You're out of usage credits. Switch to another model to continue.\n",
+            "You're out of usage credits. Switch to another model to continue.",
+            id="out-of-credits",
+        ),
+        pytest.param(
+            "Warning: hook output\n" + STREAM_INIT_LINE + "\n" + _result_event(WEEKLY_LIMIT_MESSAGE, is_error=True),
+            "",
+            WEEKLY_LIMIT_MESSAGE,
+            id="warning-line-before-a-stream-json-transcript",
+        ),
+        pytest.param(
+            '{"type": "user", "note": "model printed this"}\n' + WEEKLY_LIMIT_MESSAGE + "\n",
+            "",
+            WEEKLY_LIMIT_MESSAGE,
+            id="text-output-whose-first-line-is-a-user-event",
+        ),
+        pytest.param(
+            STREAM_INIT_LINE + "\n" + json.dumps({"type": "result", "result": WEEKLY_LIMIT_MESSAGE, "is_error": True})[:70],
+            "",
+            WEEKLY_LIMIT_MESSAGE[:35],
+            id="final-result-line-cut-off",
+        ),
+        pytest.param(
+            STREAM_INIT_LINE + "\n" + json.dumps({"type": "result", "is_error": False, "result": WEEKLY_LIMIT_MESSAGE})[:80],
+            "",
+            None,
+            id="cut-off-result-that-reports-success",
+        ),
+    ),
+)
+def test_should_match_only_a_whole_cli_limit_message_at_the_start_of_a_reported_line(
     stdout: str, stderr: str, expected_message: str | None
 ) -> None:
     assert support.claude_usage_limit_message(stdout, stderr, ALL_USAGE_LIMIT_SIGNATURES) == expected_message
