@@ -62,9 +62,9 @@ keeps the digest, so it does not split an arm's trials across two graders. A lin
 the 35 baseline trials show `unrecorded (35)`. Each comparison section
 reports both arms' grader digests and never changes its verdict on them.
 
-## Codex CLI and Antigravity CLI telemetry
+## Codex CLI, Antigravity CLI and Claude web telemetry
 
-`harness_extractors/` reduces the telemetry of two more harnesses to records
+`harness_extractors/` reduces the telemetry of three more harnesses to records
 in the shape `extract_usage.py` writes, so `build_table.py` loads them
 unchanged. Each command also writes a one-line summary. The runner does not
 call these commands yet.
@@ -93,6 +93,10 @@ needs the signed-in page's cookie, so the page itself must fetch it. Its
 the page limit exits 1. Its non-final output counts are streamed partial
 counts, so `output_tokens_final` is `true` only when they sum to the `result`
 output.
+The command checks the main-thread sums against the `result` event's
+`usage` and each request model's sums against its `modelUsage` entry, and
+writes a `modelusage.<model>` record for a model billed with no request, as
+the runner does.
 
 Codex counts cached input inside `input_tokens`, so a record's
 `input_tokens` is input less cached input less cache-write input, and
@@ -101,7 +105,7 @@ without its cache reads and reports no cache-write count, so its records set
 `cache_creation_input_tokens` to 0. Both harnesses count reasoning or
 thinking inside `output_tokens`.
 
-The summary names the `harness` (`codex-cli` or `antigravity-cli`),
+The summary names the `harness` (`codex-cli`, `antigravity-cli` or `claude-web`),
 `output_tokens_final`, `cache_write_reported`, the request count, the models,
 the reasoning efforts the telemetry names, the session totals the per-request
 sums were checked against, and the summed record totals. A trial's manifest
@@ -110,7 +114,7 @@ reports `cache_write_input_tokens`, always 0 so far, so `cache_write_reported`
 is `true` for it. Antigravity puts the effort in the model name, such as
 `claude-sonnet-5-5-high`, and lists no separate effort.
 
-Both commands check the per-request sums against every session total the
+The Codex and Antigravity commands check the per-request sums against every session total the
 telemetry reports. For Codex that is each line's running
 `thread_token_usage`, the last `token_count` event's `total_token_usage`, and
 with `--exec-events` the `turn.completed` usage of the `codex exec --json`
