@@ -35,6 +35,7 @@ from account_broker_support import (
     _state_key,
     broker_state_path,
     claude_model_block_message,
+    claude_sign_in_failure_message,
     claude_usage_limit_message,
     codex_usage_limit_message,
     extract_session_id_from_stdout,
@@ -52,7 +53,6 @@ from dev_env_scripts_constants.account_broker_constants import (
     _choose_claude,
     _wait_decision,
     ALL_PARENT_CLAUDE_SESSION_VARIABLES,
-    ALL_SIGN_IN_FAILURE_SIGNATURES,
     ALL_CHOOSE_AND_CHECK_ACTIONS,
     ACCOUNT_DIGEST_ARGUMENT,
     ACCOUNT_NAME_SEPARATOR,
@@ -407,29 +407,9 @@ def _limit_time(context: _RunContext) -> datetime:
     return context.now + timedelta(seconds=max(0, int(monotonic_clock() - context.started_monotonic)))
 
 
-def _is_sign_in_failure(completion: subprocess.CompletedProcess[str]) -> bool:
-    if completion.returncode == 0:
-        return False
-    stderr_text = completion.stderr.casefold()
-    return any(signature in stderr_text for signature in ALL_SIGN_IN_FAILURE_SIGNATURES)
-
-
-def _sign_in_failure_text(completion: subprocess.CompletedProcess[str]) -> str:
-    all_lines = [
-        each_line.strip()
-        for each_line in f"{completion.stderr}\n{completion.stdout}".splitlines()
-        if each_line.strip()
-    ]
-    all_matching = [
-        each_line
-        for each_line in all_lines
-        if any(signature in each_line.casefold() for signature in ALL_SIGN_IN_FAILURE_SIGNATURES)
-    ]
-    return (all_matching or all_lines or ["sign-in failed"])[0]
-
-
-def _record_sign_in_failure(context: _RunContext, account: Account, completion: subprocess.CompletedProcess[str]) -> None:
-    reason = _sign_in_failure_text(completion)
+def _record_sign_in_failure(
+    context: _RunContext, account: Account, completion: subprocess.CompletedProcess[str], reason: str
+) -> None:
     context.all_skip_reasons[account.name] = reason
     context.report.events.append({"type": "sign_in_failure", "account": account.name, "reason": reason})
     _record_spent_attempt(context, account, SIGN_IN_FAILED_STATUS, completion.returncode)
@@ -575,8 +555,13 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
     if block_message is not None:
         _record_model_block(context, account, completion, block_message)
         return None
-    if context.product is Product.CLAUDE and _is_sign_in_failure(completion):
-        _record_sign_in_failure(context, account, completion)
+    sign_in_message = (
+        claude_sign_in_failure_message(completion.stdout, completion.stderr)
+        if context.product is Product.CLAUDE and completion.returncode != 0
+        else None
+    )
+    if sign_in_message is not None:
+        _record_sign_in_failure(context, account, completion, sign_in_message)
         return None
     return _finish_attempt(context, decision, completion)
 

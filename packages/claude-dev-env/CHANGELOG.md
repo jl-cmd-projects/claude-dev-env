@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.7...claude-dev-env-v8.151.8) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker:** read limits past runtime warnings, anchor sign-in, retry held state, refresh on 401; narrow grader_digest ([#2651](https://github.com/jl-cmd-projects/claude-dev-env/issues/2651)) ([24e032f](https://github.com/jl-cmd-projects/claude-dev-env/commit/24e032f6b08d9328ecc4e39ded376c880b901631))
+
 ## [8.151.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.6...claude-dev-env-v8.151.7) (2026-12-06)
 
 

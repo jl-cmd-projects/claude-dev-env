@@ -49,9 +49,13 @@ as `unrecorded`. A mixed arm stays buildable, and `compare_arms.py` judges it
 
 The graders column lists every `grader_digest` in the same log with its trial
 count. The runner writes it on each new provenance line: the first 12 hex
-digits of SHA-256 over `grade.py`, the `grade_support/` sources outside
-`tests/`, and every eval-root module they import, such as
-`token_table_support/strict_json.py`. A line written before the key existed counts as `unrecorded`, so
+digits of SHA-256 over what decides a grade: `grade.py`, every file under
+`grade_support/` outside `tests/` (the oracle data with it), `tasks.json`,
+the `fixture/` tree, and, from each other eval-root module the grader
+imports, such as `trial_support/platform_seam.py`, only the statements that
+define the names it reads. A runner-only edit, such as a constant in
+`trial_support/config/constants.py` the grader never reads, keeps the
+digest, so it does not split an arm's trials across two graders. A line written before the key existed counts as `unrecorded`, so
 the 35 baseline trials show `unrecorded (35)`. Each comparison section
 reports both arms' grader digests and never changes its verdict on them.
 
@@ -337,7 +341,8 @@ line to `run_logs/<harness>/<arm>.jsonl`.
 
 Before it writes a trial, the runner checks the row and records with the table
 builder's own loaders and discards a trial the builder would refuse. A
-brokered trial whose broker report names no account is discarded. At start the
+brokered trial whose broker report names no account, or names one that is not
+valid Unicode, is discarded and labeled `broker-account-missing`. At start the
 runner removes each records file of the arm that has no manifest row, such as
 one left by a killed run, and prints each removal.
 

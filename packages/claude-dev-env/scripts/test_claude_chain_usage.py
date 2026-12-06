@@ -280,3 +280,74 @@ def test_should_skip_the_refresh_for_a_signed_out_account(
         usage.probe_account_meters(credentials_path, all_refreshed_homes.append)
 
     assert all_refreshed_homes == []
+
+
+def _refusing_resolver(all_tokens: list[str | None], all_fetched_tokens: list[str], all_refused_tokens: set[str], status: int) -> object:
+    resolver = _expiring_resolver(all_tokens, all_fetched_tokens)
+    accepted_fetch = resolver._fetch_usage_payload
+
+    def fetch_or_refuse(access_token: str) -> dict[str, object]:
+        if access_token in all_refused_tokens:
+            all_fetched_tokens.append(access_token)
+            raise urllib.error.HTTPError("https://usage.invalid", status, "refused", Message(), None)
+        return accepted_fetch(access_token)
+
+    resolver._fetch_usage_payload = fetch_or_refuse
+    return resolver
+
+
+def test_should_refresh_once_and_read_the_meter_when_the_endpoint_refuses_an_unexpired_token_with_401(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    account_home = tmp_path / "ev"
+    account_home.mkdir()
+    credentials_path = account_home / ".credentials.json"
+    _write_credentials(credentials_path, "refresh-value")
+    all_refreshed_homes: list[Path] = []
+    all_fetched_tokens: list[str] = []
+    resolver = _refusing_resolver(["revoked-token", "fresh-token"], all_fetched_tokens, {"revoked-token"}, 401)
+    monkeypatch.setattr(usage, "_load_resolve_usage_window_module", lambda: resolver)
+
+    meters = usage.probe_account_meters(credentials_path, all_refreshed_homes.append)
+
+    assert all_refreshed_homes == [account_home]
+    assert all_fetched_tokens == ["revoked-token", "fresh-token"]
+    assert meters.weekly_utilization == 40.0
+
+
+def test_should_keep_the_401_when_the_refresh_leaves_the_same_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    credentials_path = tmp_path / ".credentials.json"
+    _write_credentials(credentials_path, "refresh-value")
+    all_refreshed_homes: list[Path] = []
+    all_fetched_tokens: list[str] = []
+    resolver = _refusing_resolver(["revoked-token", "revoked-token"], all_fetched_tokens, {"revoked-token"}, 401)
+    monkeypatch.setattr(usage, "_load_resolve_usage_window_module", lambda: resolver)
+
+    with pytest.raises(usage.WeeklyUtilizationProbeError, match="HTTP Error 401") as raised:
+        usage.probe_account_meters(credentials_path, all_refreshed_homes.append)
+
+    assert isinstance(raised.value.__cause__, urllib.error.HTTPError)
+    assert all_refreshed_homes == [tmp_path]
+    assert all_fetched_tokens == ["revoked-token"]
+
+
+@pytest.mark.parametrize(
+    ("status", "credentials_text"),
+    [
+        (403, '{"claudeAiOauth": {"accessToken": "", "refreshToken": "refresh-value", "expiresAt": 0}}'),
+        (401, '{"claudeAiOauth": {"accessToken": "", "refreshToken": "", "expiresAt": 0}}'),
+    ],
+)
+def test_should_not_refresh_for_a_403_or_without_a_refresh_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int, credentials_text: str
+) -> None:
+    credentials_path = tmp_path / ".credentials.json"
+    credentials_path.write_text(credentials_text, encoding="utf-8")
+    all_refreshed_homes: list[Path] = []
+    resolver = _refusing_resolver(["refused-token"], [], {"refused-token"}, status)
+    monkeypatch.setattr(usage, "_load_resolve_usage_window_module", lambda: resolver)
+
+    with pytest.raises(usage.WeeklyUtilizationProbeError, match=f"HTTP Error {status}"):
+        usage.probe_account_meters(credentials_path, all_refreshed_homes.append)
+
+    assert all_refreshed_homes == []
