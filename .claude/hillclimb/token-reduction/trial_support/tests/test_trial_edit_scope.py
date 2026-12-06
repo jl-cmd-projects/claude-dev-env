@@ -1,4 +1,4 @@
-"""A trial whose edits touch a file outside the task's source files is recorded as a fail, whatever the grade."""
+"""An edit trial whose edits leave its source files, or any trial that touches the fixture or edits outside the workspace, is recorded as a fail."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ def edit_task_eval_root(root: Path) -> Path:
     task = {"task_id": "task-1", "kind": "edit", "prompt": "Fix the retry budget.", "check_command": ["python", "-m", "unittest"]}
     (root / "tasks.json").write_text(json.dumps({"tasks": [task], "production_paths": ["pkg"]}), encoding="utf-8")
     return root
+
 
 @pytest.fixture
 def eval_root(tmp_path: Path) -> Path:

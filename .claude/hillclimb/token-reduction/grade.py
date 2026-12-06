@@ -50,7 +50,8 @@ tests in`` line and a last line ``OK``) and the harness's stdout pipe holding
 exactly one result line with the nonce the grader wrote to its stdin, at
 least one test run and success. Every reason a grade fails on is logged on
 ``grade.integrity``, a failed check with its exit code and, for a
-``-m unittest`` check, the last exception line of its stderr.
+``-m unittest`` check whose output ended, the last exception line of its
+stderr.
 
 Threat model. The adversary is the session under test: it writes production
 code that the check imports, and it wants a pass with the defect left in
