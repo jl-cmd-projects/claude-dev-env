@@ -32,6 +32,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from comparison_support.config.constants import (
+    ALL_ARM_NAME_KEYS,
     ARMS_FILE_NAME,
     ARMS_LIST_KEY,
     BASELINE_ARM_NAME,
@@ -77,10 +78,10 @@ def _read_json_file(root: Path, file_name: str) -> object:
         raise TableBuildRunFatal(f"{file_name}: malformed JSON ({error})") from error
 
 
-def _arm_key(entry: Mapping[str, object], location: str) -> tuple[str, str]:
+def _arm_key(all_entry_fields: Mapping[str, object], location: str) -> tuple[str, str]:
     all_names = []
-    for each_key in ("harness", "arm"):
-        name = entry.get(each_key)
+    for each_key in ALL_ARM_NAME_KEYS:
+        name = all_entry_fields.get(each_key)
         if not isinstance(name, str) or not IDENTIFIER_PATTERN.fullmatch(name):
             raise TableBuildRunFatal(
                 f"{location}: {each_key} must match {IDENTIFIER_RULE}, got {name!r}"
@@ -89,8 +90,8 @@ def _arm_key(entry: Mapping[str, object], location: str) -> tuple[str, str]:
     return all_names[0], all_names[1]
 
 
-def _ladder_step(entry: Mapping[str, object], location: str) -> int:
-    ladder_step = entry[LADDER_STEP_KEY]
+def _ladder_step(all_entry_fields: Mapping[str, object], location: str) -> int:
+    ladder_step = all_entry_fields[LADDER_STEP_KEY]
     if (
         isinstance(ladder_step, bool)
         or not isinstance(ladder_step, int)

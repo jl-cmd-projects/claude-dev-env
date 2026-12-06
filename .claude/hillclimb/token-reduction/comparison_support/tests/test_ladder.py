@@ -14,6 +14,7 @@ from comparison_support.ladder import (
     load_baseline_too_weak_thresholds,
     load_defined_arms,
     load_ladder_steps,
+    step_label,
 )
 from comparison_support.tests.sample_arms import write_arms_file, write_ladder_file
 from token_table_support.records import TableBuildRunFatal
@@ -233,3 +234,8 @@ def test_should_read_every_defined_arm_with_or_without_a_step(tmp_path: Path) ->
 
 def test_should_read_no_defined_arms_without_an_arms_file(tmp_path: Path) -> None:
     assert load_defined_arms(tmp_path) == set()
+
+
+def test_should_label_a_ladder_step_and_a_legacy_arm() -> None:
+    assert step_label(2) == "step 2"
+    assert step_label(None) == "legacy"

@@ -42,6 +42,7 @@ from comparison_support.config.constants import (
     STEP_FAILED_STATUS,
     STEP_PASSED_STATUS,
     STEP_UNDECIDED_STATUS,
+    UNCOMPARED_ARM_SEPARATOR,
     VERDICT_LINE_PATTERN,
     YES_CELL,
 )
@@ -105,7 +106,7 @@ def _step_status(all_verdicts: Sequence[str], all_uncompared: Sequence[str]) -> 
     if any(each in ALL_LADDER_FAILURE_VERDICTS for each in all_verdicts):
         return STEP_FAILED_STATUS
     if all_uncompared:
-        return f"{STEP_UNDECIDED_STATUS} (not compared yet: {', '.join(all_uncompared)})"
+        return f"{STEP_UNDECIDED_STATUS} (not compared yet: {UNCOMPARED_ARM_SEPARATOR.join(all_uncompared)})"
     if not all_verdicts:
         return f"{STEP_UNDECIDED_STATUS} (no treatment arm compared yet)"
     if INSUFFICIENT_DATA_VERDICT in all_verdicts:
@@ -113,72 +114,77 @@ def _step_status(all_verdicts: Sequence[str], all_uncompared: Sequence[str]) -> 
     return STEP_PASSED_STATUS
 
 
+def _pair_cells(key: SectionKey, ladder_step: int, section_text: str) -> tuple[str, list[str]]:
+    verdict = section_verdict(key, section_text)
+    model, reasoning_effort = section_settings(key, section_text)
+    is_failure = verdict in ALL_LADDER_FAILURE_VERDICTS
+    return verdict, [
+        key.harness,
+        str(ladder_step),
+        model,
+        reasoning_effort,
+        key.baseline,
+        key.treatment,
+        verdict,
+        YES_CELL if is_failure else NO_CELL,
+    ]
+
+
+def _table_header_lines() -> list[str]:
+    alignment = [LEFT_ALIGNMENT] * len(ALL_LADDER_SUMMARY_COLUMN_TITLES)
+    alignment[LADDER_SUMMARY_NUMERIC_COLUMN_INDEX] = RIGHT_ALIGNMENT
+    return [_table_line(ALL_LADDER_SUMMARY_COLUMN_TITLES), _table_line(alignment)]
+
+
+def _status_lines(
+    verdicts_by_step: Mapping[tuple[str, int], Sequence[str]],
+    compared_by_step: Mapping[tuple[str, int], set[str]],
+    all_planned_arms_by_step: Mapping[tuple[str, int], frozenset[str]],
+) -> list[str]:
+    all_status_lines = []
+    for each_step_key, each_step_verdicts in sorted(verdicts_by_step.items()):
+        all_planned = all_planned_arms_by_step.get(each_step_key, frozenset())
+        all_uncompared = sorted(all_planned - compared_by_step.get(each_step_key, set()))
+        status = _step_status(each_step_verdicts, all_uncompared)
+        all_status_lines.append(f"- {each_step_key[0]} step {each_step_key[1]}: {status}")
+    return all_status_lines
+
+
 def render_ladder_summary(
     text_by_key: Mapping[SectionKey, str],
     step_by_key: Mapping[SectionKey, int | None],
-    planned_arms_by_step: Mapping[tuple[str, int], frozenset[str]] | None = None,
+    all_planned_arms_by_step: Mapping[tuple[str, int], frozenset[str]] | None = None,
 ) -> str:
     """Render the ladder summary for the sections of ladder pairs and the steps that hold trials.
 
     Args:
         text_by_key: Each section's text.
         step_by_key: Each section's shared ladder step, None for a legacy pair.
-        planned_arms_by_step: ``(harness, step)`` to the treatment arms planned
-            for that step; an arm with no section keeps its step undecided.
+        all_planned_arms_by_step: ``(harness, step)`` to the treatment arms
+            planned for that step; an arm with no section keeps its step undecided.
 
     Returns:
         The summary text ending with one newline, or empty when no section is a
-        ladder pair and ``planned_arms_by_step`` names no step.
+        ladder pair and ``all_planned_arms_by_step`` names no step.
 
     Raises:
         SectionRunFatal: A ladder section holds no single verdict line or settings line.
     """
     ladder_step_by_key = {
-        each_key: each_step
-        for each_key in text_by_key
-        if (each_step := step_by_key.get(each_key)) is not None
+        each_key: each_step for each_key in text_by_key if (each_step := step_by_key.get(each_key)) is not None
     }
-    all_ladder_keys = sorted(
-        ladder_step_by_key,
-        key=lambda each: (each.harness, ladder_step_by_key[each], each.baseline, each.treatment),
-    )
-    all_planned = planned_arms_by_step or {}
-    if not all_ladder_keys and not all_planned:
+    all_planned = all_planned_arms_by_step or {}
+    if not ladder_step_by_key and not all_planned:
         return ""
-    alignment = [LEFT_ALIGNMENT] * len(ALL_LADDER_SUMMARY_COLUMN_TITLES)
-    alignment[LADDER_SUMMARY_NUMERIC_COLUMN_INDEX] = RIGHT_ALIGNMENT
-    all_table_lines = [
-        _table_line(ALL_LADDER_SUMMARY_COLUMN_TITLES),
-        _table_line(alignment),
-    ]
+    all_table_lines = _table_header_lines()
     verdicts_by_step: dict[tuple[str, int], list[str]] = {each_step: [] for each_step in all_planned}
     compared_by_step: dict[tuple[str, int], set[str]] = {}
-    for each_key in all_ladder_keys:
+    for each_key in sorted(ladder_step_by_key, key=lambda each: (each.harness, ladder_step_by_key[each], each)):
         step_key = (each_key.harness, ladder_step_by_key[each_key])
-        verdict = section_verdict(each_key, text_by_key[each_key])
-        model, reasoning_effort = section_settings(each_key, text_by_key[each_key])
+        verdict, all_cells = _pair_cells(each_key, step_key[1], text_by_key[each_key])
         verdicts_by_step.setdefault(step_key, []).append(verdict)
         compared_by_step.setdefault(step_key, set()).add(each_key.treatment)
-        is_failure = verdict in ALL_LADDER_FAILURE_VERDICTS
-        all_table_lines.append(
-            _table_line(
-                [
-                    each_key.harness,
-                    str(step_key[1]),
-                    model,
-                    reasoning_effort,
-                    each_key.baseline,
-                    each_key.treatment,
-                    verdict,
-                    YES_CELL if is_failure else NO_CELL,
-                ]
-            )
-        )
-    all_status_lines = []
-    for each_step_key, all_verdicts in sorted(verdicts_by_step.items()):
-        all_uncompared = sorted(all_planned.get(each_step_key, frozenset()) - compared_by_step.get(each_step_key, set()))
-        all_status_lines.append(
-            f"- {each_step_key[0]} step {each_step_key[1]}: {_step_status(all_verdicts, all_uncompared)}"
-        )
+        all_table_lines.append(_table_line(all_cells))
+    all_status_lines = _status_lines(verdicts_by_step, compared_by_step, all_planned)
     all_lines = [LADDER_SUMMARY_HEADING, "", *all_table_lines, "", *all_status_lines]
     return LINE_TERMINATOR.join(all_lines) + LINE_TERMINATOR

@@ -21,6 +21,8 @@ ALL_LADDER_FAILURE_VERDICTS = frozenset({INFERIOR_SUCCESS_VERDICT, BASELINE_TOO_
 
 ARMS_FILE_NAME = "arms.json"
 ARMS_LIST_KEY = "arms"
+ALL_ARM_NAME_KEYS = ("harness", "arm")
+UNCOMPARED_ARM_SEPARATOR = ", "
 LADDER_FILE_NAME = "ladder.json"
 LADDER_STEP_KEY = "ladder_step"
 LADDER_ARM_NAME_PATTERN = re.compile(r"(?P<base_arm>.+)-s(?P<ladder_step>[1-9][0-9]*)")

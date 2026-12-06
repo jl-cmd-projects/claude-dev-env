@@ -133,9 +133,9 @@ def required_section_keys(root: Path) -> set[SectionKey]:
     for each_trial in load_trials(root):
         arm_names_by_harness.setdefault(each_trial.harness, set()).add(each_trial.arm)
     all_keys: set[SectionKey] = set()
-    for each_harness, all_arm_names in arm_names_by_harness.items():
-        for each_arm in all_arm_names:
-            baseline_arm = baseline_arm_of(each_harness, each_arm, all_arm_names, step_by_arm)
+    for each_harness, each_harness_arm_names in arm_names_by_harness.items():
+        for each_arm in each_harness_arm_names:
+            baseline_arm = baseline_arm_of(each_harness, each_arm, each_harness_arm_names, step_by_arm)
             if baseline_arm is not None:
                 all_keys.add(SectionKey(each_harness, baseline_arm, each_arm))
     return all_keys

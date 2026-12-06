@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from compare_arms import required_section_keys
+from compare_arms import planned_treatment_arms, required_section_keys
 from comparison_support.sections import SectionKey
 from comparison_support.tests.sample_arms import (
     OVERLAPPING_TREATMENT,
@@ -488,3 +488,14 @@ def test_arms_file_arm_named_for_a_step_without_the_key_keeps_the_step_undecided
     assert run_compare(tmp_path, "--write").returncode == 0
     written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
     assert written.endswith("- h step 2: undecided (not compared yet: tidy-s2)\n")
+
+
+def test_planned_treatment_arms_count_every_step_arm_of_a_step_with_trials(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    (tmp_path / "arms.json").write_bytes(
+        b'{"arms": [{"harness": "h", "arm": "tidy-s2"}, {"harness": "h", "arm": "later-s3", "ladder_step": 3}]}\n'
+    )
+    assert planned_treatment_arms(tmp_path) == {
+        ("h", 1): frozenset({"lean-s1"}),
+        ("h", 2): frozenset({"lean-s2", "tidy-s2"}),
+    }
