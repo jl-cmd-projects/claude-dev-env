@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.8...claude-dev-env-v8.151.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker,evals:** close the G15 broker and provenance findings ([#2654](https://github.com/jl-cmd-projects/claude-dev-env/issues/2654)) ([f42c3bd](https://github.com/jl-cmd-projects/claude-dev-env/commit/f42c3bd8e2384e44092666c977651c9026530dab))
+
 ## [8.151.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.7...claude-dev-env-v8.151.8) (2026-12-06)
 
 
