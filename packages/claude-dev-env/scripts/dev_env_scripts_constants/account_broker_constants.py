@@ -117,6 +117,10 @@ ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result",
 """Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
 STREAM_OPENING_EVENT_TYPE = "system"
 """The event type of the first line of a Claude Code ``stream-json`` transcript, the ``init`` event."""
+CLAUDE_OUTPUT_FORMAT_OPTION = "--output-format"
+STREAM_JSON_OUTPUT_FORMAT = "stream-json"
+OPTION_VALUE_SEPARATOR = "="
+JSON_OBJECT_OPENING = "{"
 RUNTIME_DIAGNOSTIC_LINE_PATTERN = re.compile(
     r"(?:\(node:\d+\)|\(use\s`node\s|\[DEP\d+\]|(?:node|bun|npm)(?::|\s+warn\b)|[\w.]*warning:|deprecationwarning\b|deprecated\b)",
     re.IGNORECASE,
@@ -316,6 +320,7 @@ RESET_MOMENT_PATTERN = re.compile(
 ACCOUNT_DIGEST_ARGUMENT = "--account-digest"
 ACCOUNT_DIGEST_LENGTH = 12
 ACCOUNT_DIGEST_ENCODING = "utf-8"
+ACCOUNT_NAME_NOT_UNICODE_MESSAGE = "an account name holds a lone surrogate, so it has no UTF-8 form and no account digest"
 ACCOUNT_DIGEST_PATTERN = re.compile(rf"[0-9a-f]{{{ACCOUNT_DIGEST_LENGTH}}}")
 UNKNOWN_ACCOUNT_DIGEST_STATUS = "unknown_account_digest"
 AMBIGUOUS_ACCOUNT_DIGEST_STATUS = "ambiguous_account_digest"
@@ -339,7 +344,9 @@ MODEL_BLOCKED_STATUS = "model_blocked"
 CLAUDE_SIGN_IN_FAILURE_PATTERN = re.compile(
     r"(?:(?:not\slogged\sin|authentication\srequired|invalid\sapi\skey|invalid\sauth\stoken|oauth\stoken\srevoked"
     r"|login\sexpired|login\sreached\sits\stime\slimit|your\sorganization\shas\sdisabled\sapi\skey\sauthentication)\s*·"
-    r"|failed\sto\sauthenticate[.:]"
+    r"|failed\sto\sauthenticate\."
+    r"|failed\sto\sauthenticate:\s(?:your\sclaude\.ai\slogin\sexpired|oauth\ssession\sexpired|oauth\stoken\srevoked"
+    r"|this\slogin\sreached\sits\stime\slimit)\b"
     r"|(?:please\srun\s/login|run\s/status\sfor\sdetails)\s*·\s*api\serror\b"
     r"|session\sexpired\.\splease\srun\s/login\b)",
     re.IGNORECASE,
@@ -349,12 +356,17 @@ CLAUDE_SIGN_IN_FAILURE_PATTERN = re.compile(
 ``Not logged in ·``, ``Authentication required ·``, ``Invalid API key ·``,
 ``Invalid auth token ·``, ``OAuth token revoked ·``, ``Login expired ·``,
 ``Login reached its time limit ·``, ``Your organization has disabled API key
-authentication ·``, ``Failed to authenticate.`` or ``Failed to
-authenticate:`` (the 401 and 403 refusal of a run, and a login that can no
-longer renew), ``Please run /login · API Error`` or ``Run /status for details
-· API Error``, and ``Session expired. Please run /login``. The same words in
-the middle of a line, such as an MCP server's ``SSE error: authorization
-failed`` or a hook's ``stored token expired``, do not count.
+authentication ·``, ``Failed to authenticate.`` (the 401 and 403 refusal of a
+run), the four ``Failed to authenticate:`` lines the CLI prints for a login
+that can no longer renew (``your claude.ai login expired``, ``OAuth session
+expired``, ``OAuth token revoked``, ``this login reached its time limit``),
+``Please run /login · API Error`` or ``Run /status for details · API
+Error``, and ``Session expired. Please run /login``. The same words in the
+middle of a line, such as an MCP server's ``SSE error: authorization
+failed`` or a hook's ``stored token expired``, do not count, and neither
+does another ``Failed to authenticate:`` line, such as a tool's
+``Failed to authenticate: gh token missing``, so a line another program
+writes in that shape does not stop the account.
 """
 NO_USABLE_TOKEN_REASON_PREFIX = NO_ACCESS_TOKEN_ERROR_TEMPLATE.partition("{")[0]
 REPORT_INDENT_SPACES = 2
@@ -365,13 +377,31 @@ BROKER_STATE_TEMP_SUFFIX = ".json"
 BROKER_STATE_LOCK_SUFFIX = ".lock"
 WINDOWS_PLATFORM = "win32"
 STATE_FILE_SHARING_RETRY_SECONDS = 15.0
-"""How long a state file read or swap retries while another process holds the file open on Windows."""
+"""How long a state file read or swap retries on Windows while the processes that hold the file open stay the same."""
+STATE_FILE_SHARING_TOTAL_SECONDS = 120.0
+"""How long a state file read or swap retries on Windows in all, while the processes that hold the file keep changing."""
 STATE_FILE_SHARING_FIRST_DELAY_SECONDS = 0.01
 STATE_FILE_SHARING_MAX_DELAY_SECONDS = 0.25
 STATE_FILE_SHARING_DELAY_FACTOR = 2.0
+STATE_FILE_SHARING_JITTER_FLOOR = 0.5
+"""The smallest share of a retry's backoff step the broker waits; the wait is drawn evenly from this share to the whole step."""
 STATE_FILE_BUSY_MESSAGE_TEMPLATE = (
     "broker state file {path} stayed open in another process for {seconds:g} s; the state was not saved"
 )
+STATE_FILE_CHURN_MESSAGE_TEMPLATE = (
+    "broker state file {path} stayed open, held by one process after another, for {seconds:g} s; the state was not saved"
+)
+FILE_READ_ATTRIBUTES_ACCESS = 0x80
+FILE_SHARE_EVERY_MODE = 0x7
+OPEN_EXISTING_DISPOSITION = 3
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+FILE_PROCESS_IDS_USING_FILE_INFORMATION_CLASS = 47
+"""The ``NtQueryInformationFile`` class that lists the process ids holding a file open."""
+FILE_HOLDER_LIST_CAPACITY = 1024
+"""How many process ids the holder query reads at most."""
+FILE_HOLDER_COUNT_FIELD_BYTES = 8
+"""Bytes before the process id list: the 4-byte count, padded to the 8-byte alignment of the list."""
+FILE_HOLDER_COUNT_BYTES = 4
 ALL_ACCOUNT_ENVIRONMENT_VARIABLES = (
     CLAUDE_CONFIG_DIR_ENV_VAR,
     CODEX_HOME_ENVIRONMENT_VARIABLE,
@@ -486,16 +516,30 @@ def account_digest(account_name: str) -> str:
 
         "main"  ->  the first 12 hex digits of sha256(b"main")
 
+        "\\ud800alpha"  ->  AccountNameNotUnicodeError
+
     The value matches the ``account_digest`` an eval trial records, so a
-    caller pins a run to the account an earlier trial ran on.
+    caller pins a run to the account an earlier trial ran on. A name with a
+    lone surrogate, which a ``claude-chain.json`` ``command`` such as
+    ``"\\ud800alpha"`` decodes to, has no UTF-8 form; the eval refuses a trial
+    whose report names one, so the broker refuses it too, with the same exit
+    2 as any other unreadable account list, and the message leaves the name out.
 
     Args:
         account_name: The broker's routing name for the account.
 
     Returns:
         The first ``ACCOUNT_DIGEST_LENGTH`` hex digits of the SHA-256 of the name.
+
+    Raises:
+        AccountNameNotUnicodeError: The name holds a lone surrogate. It is a
+            ``BrokerConfigurationError``, so the broker exits 2.
     """
-    return hashlib.sha256(account_name.encode(ACCOUNT_DIGEST_ENCODING)).hexdigest()[:ACCOUNT_DIGEST_LENGTH]
+    try:
+        name_bytes = account_name.encode(ACCOUNT_DIGEST_ENCODING)
+    except UnicodeEncodeError as error:
+        raise AccountNameNotUnicodeError(ACCOUNT_NAME_NOT_UNICODE_MESSAGE) from error
+    return hashlib.sha256(name_bytes).hexdigest()[:ACCOUNT_DIGEST_LENGTH]
 
 
 def meter_read_delay_seconds(attempt_index: int) -> float:
@@ -536,6 +580,10 @@ class BrokerConfigurationError(Exception):
 
 class BrokerStateHeldRunFatal(BrokerConfigurationError):
     """Another process held the broker state file open past the retry window, so the broker run stops with exit 2."""
+
+
+class AccountNameNotUnicodeError(BrokerConfigurationError):
+    """An account name holds a lone surrogate, so it has no UTF-8 form and no digest; the broker run stops with exit 2."""
 
 
 @dataclass(frozen=True)
