@@ -141,7 +141,7 @@ from trial_support.launcher import Launcher, probe_claude_version, session_launc
 from trial_support.manifest import TrialKey, is_trial_done
 from trial_support.meter_preflight import (
     MeterPreflight,
-    MeterPreflightRefused,
+    MeterPreflightRunFatal,
     live_meter_preflight,
     require_meter_reading,
 )
@@ -321,7 +321,7 @@ def _require_meter(settings: RunSettings, meter_preflight: MeterPreflight, run_d
     all_log_fields: dict[str, object] = {"kind": METER_PREFLIGHT_LOG_KIND, "account_digest": settings.account_digest}
     try:
         read_count = require_meter_reading(meter_preflight, run_directory, settings.account_digest)
-    except MeterPreflightRefused as refusal:
+    except MeterPreflightRunFatal as refusal:
         _append_log(log_path, {**all_log_fields, "exit_code": refusal.exit_code, "detail": refusal.message})
         raise
     _append_log(log_path, {**all_log_fields, "exit_code": SUCCESS_EXIT_CODE, "reads": read_count})
@@ -437,7 +437,7 @@ def run_arms(
                 settings, all_arms, launcher_factory, grader, version_probe, run_directory, recollect_trial_id,
                 meter_preflight,
             )
-    except MeterPreflightRefused as refusal:
+    except MeterPreflightRunFatal as refusal:
         summary_logger.error("refused: meter preflight: %s", refusal.message)
         return refusal.exit_code
     except TrialRunFatal as error:

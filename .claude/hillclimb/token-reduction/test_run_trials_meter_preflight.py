@@ -23,7 +23,7 @@ from trial_support.config.constants import (
 from trial_support.meter_preflight import (
     BrokerExit,
     MeterPreflight,
-    MeterPreflightRefused,
+    MeterPreflightRunFatal,
     live_meter_preflight,
     require_meter_reading,
     run_broker_process,
@@ -267,7 +267,7 @@ def test_refused_digest_stops_with_exit_5_and_names_its_cause(
 
 
 @pytest.mark.parametrize(
-    ("final_decision", "all_expected_texts", "unexpected_text"),
+    ("all_decision_fields", "all_expected_texts", "unexpected_text"),
     [
         (
             {
@@ -299,11 +299,11 @@ def test_refused_digest_stops_with_exit_5_and_names_its_cause(
 def test_spent_quota_stops_with_exit_6_distinct_from_an_unread_meter(
     eval_root: Path,
     caplog: pytest.LogCaptureFixture,
-    final_decision: dict[str, object],
+    all_decision_fields: dict[str, object],
     all_expected_texts: tuple[str, ...],
     unexpected_text: str,
 ) -> None:
-    broker = ScriptedBroker([(3, {"product": "claude", "events": [], "final_decision": final_decision})])
+    broker = ScriptedBroker([(3, {"product": "claude", "events": [], "final_decision": all_decision_fields})])
     launcher = _launcher()
     assert _run(eval_root, launcher, broker, RecordingSleep()) == QUOTA_SPENT_EXIT_CODE
     assert len(broker.all_argv) == 1
@@ -315,7 +315,7 @@ def test_spent_quota_stops_with_exit_6_distinct_from_an_unread_meter(
 def test_unpinned_spent_quota_names_the_whole_roster(tmp_path: Path) -> None:
     report = {"product": "claude", "events": [], "final_decision": {"action": "wait", "wait_cause": "no_room"}}
     preflight = MeterPreflight(ScriptedBroker([(3, report)]), RecordingSleep(), lambda: NOW)
-    with pytest.raises(MeterPreflightRefused) as refusal:
+    with pytest.raises(MeterPreflightRunFatal) as refusal:
         require_meter_reading(preflight, tmp_path, None)
     assert refusal.value.exit_code == QUOTA_SPENT_EXIT_CODE
     assert refusal.value.message.startswith("no roster account has room (wait_cause no_room)")
@@ -325,7 +325,7 @@ def test_unknown_broker_exit_names_the_broker_and_its_stderr(tmp_path: Path) -> 
     preflight = MeterPreflight(
         lambda all_argv: BrokerExit(2, "unrecognized arguments: --account-digest"), RecordingSleep(), lambda: NOW
     )
-    with pytest.raises(MeterPreflightRefused) as refusal:
+    with pytest.raises(MeterPreflightRunFatal) as refusal:
         require_meter_reading(preflight, tmp_path, PINNED_DIGEST)
     assert refusal.value.exit_code == METER_PREFLIGHT_FAILED_EXIT_CODE
     assert "account broker exited 2; broker stderr: unrecognized arguments: --account-digest" in refusal.value.message
@@ -419,10 +419,10 @@ def test_recollect_of_a_trial_with_no_row_refuses_before_the_preflight(eval_root
 def test_wait_is_the_backoff_raised_to_a_rate_limit_hold_and_capped(
     wait_index: int, reason: str | None, next_check_seconds: float | None, expected_seconds: float
 ) -> None:
-    final_decision: dict[str, object] = {} if reason is None else {"reason": reason}
+    all_decision_fields: dict[str, object] = {} if reason is None else {"reason": reason}
     if next_check_seconds is not None:
-        final_decision["resets_at"] = (NOW + timedelta(seconds=next_check_seconds)).isoformat()
-    assert wait_seconds(wait_index, final_decision, NOW) == expected_seconds
+        all_decision_fields["resets_at"] = (NOW + timedelta(seconds=next_check_seconds)).isoformat()
+    assert wait_seconds(wait_index, all_decision_fields, NOW) == expected_seconds
 
 
 def test_command_line_preflight_starts_the_broker_process_and_sleeps_on_the_wall_clock() -> (
@@ -489,7 +489,7 @@ def test_repository_broker_refuses_an_unknown_digest_and_the_preflight_names_it(
     preflight = MeterPreflight(
         _repository_broker_process, sleep, lambda: datetime.now(timezone.utc)
     )
-    with pytest.raises(MeterPreflightRefused) as refusal:
+    with pytest.raises(MeterPreflightRunFatal) as refusal:
         require_meter_reading(
             preflight, run_directory, account_digest_of("no-such-account")
         )
