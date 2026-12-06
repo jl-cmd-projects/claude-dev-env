@@ -78,7 +78,7 @@ def has_oracle(task_id: str) -> bool:
     return task_id in ALL_ORACLE_TASK_IDS
 
 
-def load_fixed_cases(fixed_cases_path: Path = FIXED_CASES_PATH) -> dict[str, object]:
+def load_fixed_cases(fixed_cases_path: Path) -> dict[str, object]:
     """Read the committed cases and expected answers, refusing bytes the registered digest does not name.
 
     Args:
@@ -112,7 +112,7 @@ def fixed_task_cases(task_id: str) -> tuple[list[Case], list[object]]:
         GradeInputRunFatal: The committed file is unreadable, unregistered, or
             its cases differ from their recorded digest.
     """
-    task_document = load_fixed_cases()[ORACLE_TASKS_KEY][task_id]
+    task_document = load_fixed_cases(FIXED_CASES_PATH)[ORACLE_TASKS_KEY][task_id]
     all_cases = task_document[ORACLE_CASES_KEY]
     cases_text = json.dumps(all_cases, sort_keys=True, separators=(",", ":"))
     if hashlib.sha256(cases_text.encode(TEXT_ENCODING)).hexdigest() != task_document[ORACLE_CASES_DIGEST_KEY]:
