@@ -165,12 +165,13 @@ def arm_digest(arm: object) -> str:
 
     Returns:
         The first 12 hex digits of SHA-256 over its sorted-key canonical JSON.
-        An arm outside the model ladder leaves ``ladder_step`` out of that
-        JSON, so its digest is the one it had before ladder steps existed.
+        ``ladder_step`` stays out of that JSON: the arm's ``-s<step>`` name
+        already carries it, and each digest stays the one it had before ladder
+        steps existed, so step 1 records collected before ``ladder_step``
+        joined ``arms.json`` keep matching their arm.
     """
     all_arm_fields = dataclasses.asdict(arm)
-    if all_arm_fields.get(LADDER_STEP_KEY) is None:
-        all_arm_fields.pop(LADDER_STEP_KEY, None)
+    all_arm_fields.pop(LADDER_STEP_KEY, None)
     canonical_text = json.dumps(
         all_arm_fields, sort_keys=True, separators=ALL_CANONICAL_JSON_SEPARATORS, ensure_ascii=True
     )
