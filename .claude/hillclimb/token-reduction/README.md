@@ -463,9 +463,10 @@ A comparison pairs two arms of one step only. `no-mcp-servers-s1` pairs with
 arm pairs only with other legacy arms, and its required section is against
 the legacy `baseline`. A pair across two steps, a step arm against a legacy
 arm, or a step pair that is not the step's baseline against a treatment, such
-as `lean-s1` against `tidy-s1`, exits 2. A legacy pair named on the command
-line is not checked for which arm sits in the baseline slot, and it never gets
-the `baseline-too-weak` verdict.
+as `lean-s1` against `tidy-s1`, exits 2. No legacy pair, whether named on
+the command line or read from a committed section, is checked for which arm
+sits in the baseline slot, and no legacy pair gets the `baseline-too-weak`
+verdict.
 
 Every arm with trials needs a section against the baseline of its own step
 when that baseline has trials: `<harness>: baseline-s1 versus <arm>-s1`, or
