@@ -192,8 +192,8 @@ def _reduce_and_grade(
 def _run_smoke(parsed: argparse.Namespace, suite: HarnessSuite, task: Task, executable: str) -> dict[str, object]:
     arm = suite.arm_named(parsed.arm)
     parsed.out.mkdir(parents=True, exist_ok=True)
-    for each_output_name in (RECORDS_FILE_NAME, SUMMARY_FILE_NAME):
-        (parsed.out / each_output_name).unlink(missing_ok=True)
+    for each_extraction_file_name in (RECORDS_FILE_NAME, SUMMARY_FILE_NAME):
+        (parsed.out / each_extraction_file_name).unlink(missing_ok=True)
     workspace = copy_fixture(FIXTURE_DIRECTORY)
     try:
         request = HarnessLaunchRequest(
