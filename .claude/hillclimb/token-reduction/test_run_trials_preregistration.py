@@ -762,3 +762,13 @@ def test_a_grader_file_that_does_not_parse_is_refused_with_exit_2(
         assert _run(registered_root, launcher) == 2
     assert launcher.all_requests == []
     assert "grade.py does not parse" in caplog.text
+
+
+def test_an_unparsable_runner_file_is_named_in_the_syntax_error(tmp_path: Path) -> None:
+    code_root = tmp_path / "code"
+    code_root.mkdir()
+    (code_root / "run_trials.py").write_bytes(b"import broken_module" + bytes([10]))
+    (code_root / "broken_module.py").write_bytes(b"def broken(:" + bytes([10]))
+    with pytest.raises(SyntaxError) as raised:
+        import_closure(code_root, [code_root / "run_trials.py"])
+    assert raised.value.filename == str(code_root / "broken_module.py")

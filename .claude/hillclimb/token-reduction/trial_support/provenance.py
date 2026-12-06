@@ -376,7 +376,7 @@ def _grader_entry_files(code_root: Path) -> list[Path]:
 def _file_import_targets(code_root: Path, source_path: Path) -> set[Path]:
     return {
         each_target
-        for each_node in ast.walk(ast.parse(source_path.read_bytes()))
+        for each_node in ast.walk(ast.parse(source_path.read_bytes(), filename=str(source_path)))
         if isinstance(each_node, (ast.Import, ast.ImportFrom))
         for each_target in _import_targets(code_root, source_path, each_node)
     }
