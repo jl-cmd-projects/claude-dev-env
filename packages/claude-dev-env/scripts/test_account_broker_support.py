@@ -648,6 +648,16 @@ def test_should_find_a_codex_quota_refusal_only_in_its_error_lines_and_failure_e
     assert support.codex_usage_limit_message(stdout, stderr, signatures) == expected_message
 
 
+DEEPLY_NESTED_LINE = "[" * 200000
+
+
+def test_should_find_no_usage_limit_in_a_deeply_nested_stdout_line() -> None:
+    codex_stdout = CODEX_STREAM_START + DEEPLY_NESTED_LINE + "\n"
+
+    assert support.claude_usage_limit_message(DEEPLY_NESTED_LINE + "\n", "", ALL_USAGE_LIMIT_SIGNATURES) is None
+    assert support.codex_usage_limit_message(codex_stdout, "", support.codex_usage_limit_signatures()) is None
+
+
 def test_should_find_no_published_meters_when_no_readings_folder_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

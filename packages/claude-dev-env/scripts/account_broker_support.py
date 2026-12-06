@@ -1102,7 +1102,7 @@ def extract_session_id_from_stdout(stdout: str) -> str | None:
 def _json_object(text: str) -> object:
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
