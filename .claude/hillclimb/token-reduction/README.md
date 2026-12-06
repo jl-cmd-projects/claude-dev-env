@@ -66,7 +66,11 @@ Run every command from this folder.
    ```
 
    It lists each task and trial as run, skip or blocked, with the order seed
-   and the argv each trial starts.
+   and the argv each trial starts. It also prints each arm's model, effort and
+   model family (the word after `claude-`, such as `fable`), and for each
+   trial the prompt's character and UTF-8 byte counts, its prefix length and
+   the first 12 hex digits of its SHA-256. It reads no meter, launches
+   nothing, and finishes in well under 2 seconds.
 
 2. Run the arm:
 
@@ -74,8 +78,19 @@ Run every command from this folder.
    python run_trials.py --arm baseline --trials 5
    ```
 
-   Sessions start through the account broker. Add `--direct` to run on your
-   own account. Add `--task-id <id>` to run one task. Add `--seed <N>` to
+   Sessions start through the account broker. Before the first launch, the
+   runner runs a meter preflight: it starts the same broker command a trial
+   starts, pinned the same way, around a Python child that does nothing,
+   until the broker chooses the account. When the meter goes unread, such as
+   on an HTTP 429 from the usage endpoint, it waits and reads again, at most 4
+   reads. Each wait doubles from 60 seconds, lasts at least until the
+   broker's next meter check, and is capped at 1230 seconds. The broker then
+   holds a good reading and keeps it through later meter-read rate limits,
+   so no trial waits for a first reading. The preflight is skipped when every
+   trial is present, and under `--direct` and `--dry-run`. Under
+   `--recollect` it runs before the committed trial is removed.
+
+   Add `--direct` to run on your own account. Add `--task-id <id>` to run one task. Add `--seed <N>` to
    change the order seed, which defaults to 20261205.
 
    To collect one committed trial again, such as a trial that ran on a
@@ -131,14 +146,24 @@ Run every command from this folder.
    then run again. An error inside one trial's temporary workspace or its
    grading leaves only that trial missing, exit 1. Exit 4 means a trial ran on another account
    and was discarded, labeled `account-mismatch`. Run again with
-   `--account-digest` set to the arm's account.
+   `--account-digest` set to the arm's account. Exit 5 means the meter
+   preflight got no meter reading, and no trial started: the meter stayed
+   unread through every read, the digest names no roster account or more
+   than one, no account passed sign-in, or the broker failed. The last line
+   names the cause. Exit 6 means the preflight read the meter and the
+   account has no room: its quota is spent. No
+   trial started. Run again after the reset time the last line names.
 
    A missing brokered trial is labeled from the broker's exit code and its
    report: exit 3 is `broker-wait-meter-unread`, `broker-wait-no-room` or
    `broker-wait-outside-roster-spent` from the report's `wait_cause`, else
    `broker-wait`; exit 4 is `broker-no-usable-account`; exit 5 is
    `advisor-blocked`, with the exit code of the `claude` command that ran and
-   failed; exit 6 is `broker-unknown-account-digest`. A broker that still
+   failed; exit 6 is `broker-unknown-account-digest` when the report's
+   `unknown_account_digest` event says no roster account has the digest,
+   `broker-ambiguous-account-digest` when its `ambiguous_account_digest` event
+   says two or more roster accounts share it, and
+   `broker-account-digest-refused` when the report names neither. A broker that still
    returns 4 for a failed `claude` command is labeled `advisor-blocked` when
    its last attempt event says so.
 
