@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.152.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.9...claude-dev-env-v8.152.0) (2026-12-06)
+
+
+### Features
+
+* **install:** install curated ibelick-skills plugin by default for Claude and Codex ([#2658](https://github.com/jl-cmd-projects/claude-dev-env/issues/2658)) ([6108169](https://github.com/jl-cmd-projects/claude-dev-env/commit/610816919234ed6456c4c5afd406bb37b5895dd7))
+
 ## [8.151.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.8...claude-dev-env-v8.151.9) (2026-12-06)
 
 

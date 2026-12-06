@@ -64,6 +64,7 @@ function runInstaller(homeDirectory, extraArguments) {
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
@@ -99,6 +100,7 @@ function scanTextWithProductionPiiScanner(scannedText) {
                     CDE_INSTALL_USAGE_WRAPUP: '0',
                     CDE_INSTALL_SUBAGENT_MODELS: '0',
                     CDE_INSTALL_SECURITY_GUIDANCE: '0',
+                    CDE_INSTALL_IBELICK_SKILLS: '0',
                     PYTHONPATH: BLOCKING_HOOKS_DIRECTORY,
                     CLAUDE_LOCAL_IDENTITY_PATH: join(
                         temporaryDirectory,

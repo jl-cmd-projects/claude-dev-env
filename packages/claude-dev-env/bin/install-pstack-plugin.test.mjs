@@ -10,6 +10,10 @@ import {
     ALL_REPLACED_PLUGIN_SPECS,
     ALL_RETIRED_PLUGIN_SPECS,
     DRAWER_CORE_PLUGIN_SPEC,
+    IBELICK_SKILLS_MARKETPLACE_REPOSITORY,
+    IBELICK_SKILLS_PLUGIN_HOSTS,
+    IBELICK_SKILLS_PLUGIN_IDENTIFIER,
+    IBELICK_SKILLS_PLUGIN_SPEC,
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
     SUBAGENT_MODELS_PLUGIN_SPEC,
@@ -737,6 +741,48 @@ test('should turn off only security-guidance with its opt-out flag or variable',
     );
     assert.equal(
         shouldInstallMarketplacePlugin(PSTACK_PLUGIN_SPEC, ['--no-security-guidance'], { CDE_INSTALL_SECURITY_GUIDANCE: '0' }),
+        true,
+    );
+});
+
+test('should install ibelick-skills from jl-cmd-projects/ibelick-skills on Claude and Codex', () => {
+    const runner = recordingRunner();
+    const outcome = installMarketplacePlugins([IBELICK_SKILLS_PLUGIN_SPEC], ROOTS, runner);
+    assert.equal(outcome.status, 'installed');
+    assert.deepEqual(outcome.hosts.map(host => host.host), ['claude', 'codex']);
+    assert.deepEqual(IBELICK_SKILLS_PLUGIN_HOSTS, ['claude', 'codex']);
+    assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
+        ['claude', 'plugin', 'marketplace', 'add', IBELICK_SKILLS_MARKETPLACE_REPOSITORY],
+        ['claude', 'plugin', 'marketplace', 'update', 'ibelick-skills'],
+        ['claude', 'plugin', 'install', IBELICK_SKILLS_PLUGIN_IDENTIFIER],
+        ['claude', 'plugin', 'update', IBELICK_SKILLS_PLUGIN_IDENTIFIER, '--scope', 'user'],
+        ['codex', 'plugin', 'remove', IBELICK_SKILLS_PLUGIN_IDENTIFIER],
+        ['codex', 'plugin', 'marketplace', 'remove', 'ibelick-skills'],
+        ['codex', 'plugin', 'marketplace', 'add', IBELICK_SKILLS_MARKETPLACE_REPOSITORY],
+        ['codex', 'plugin', 'add', IBELICK_SKILLS_PLUGIN_IDENTIFIER],
+    ]);
+    assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, ROOTS.claudeRoot);
+    assert.equal(runner.calls[4].environment.CODEX_HOME, ROOTS.codexHome);
+    assert.throws(() => marketplacePluginsPlan([IBELICK_SKILLS_PLUGIN_SPEC], 'cursor'), /ibelick-skills plugin host cursor/);
+});
+
+test('should turn off only ibelick-skills with its opt-out flag or variable', () => {
+    assert.equal(shouldInstallMarketplacePlugin(IBELICK_SKILLS_PLUGIN_SPEC, [], {}), true);
+    assert.equal(shouldInstallMarketplacePlugin(IBELICK_SKILLS_PLUGIN_SPEC, ['--no-ibelick-skills'], {}), false);
+    assert.equal(
+        shouldInstallMarketplacePlugin(IBELICK_SKILLS_PLUGIN_SPEC, [], { CDE_INSTALL_IBELICK_SKILLS: '0' }),
+        false,
+    );
+    assert.equal(
+        shouldInstallMarketplacePlugin(IBELICK_SKILLS_PLUGIN_SPEC, [], { CDE_INSTALL_IBELICK_SKILLS: '1' }),
+        true,
+    );
+    assert.equal(
+        shouldInstallMarketplacePlugin(PSTACK_PLUGIN_SPEC, ['--no-ibelick-skills'], { CDE_INSTALL_IBELICK_SKILLS: '0' }),
+        true,
+    );
+    assert.equal(
+        shouldInstallMarketplacePlugin(IBELICK_SKILLS_PLUGIN_SPEC, ['--no-pstack'], { CDE_INSTALL_PSTACK: '0' }),
         true,
     );
 });
