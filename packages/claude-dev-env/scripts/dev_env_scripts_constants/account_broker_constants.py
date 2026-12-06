@@ -105,14 +105,37 @@ ALL_CODEX_QUOTA_MESSAGE_OPENINGS: tuple[str, ...] = (
 """Case-insensitive openings of the quota messages the Codex CLI 0.174.0 binary prints."""
 CODEX_ERROR_LINE_PREFIX = "error:"
 ALL_CODEX_FAILURE_EVENT_TYPES = frozenset({"error", "turn.failed"})
+"""The ``codex exec --json`` event types that carry the run's own error message."""
 CODEX_STREAM_OPENING_EVENT_TYPE = "thread.started"
 """The event type that opens ``codex exec --json`` output."""
-"""The ``codex exec --json`` event types that carry the run's own error message."""
+ALL_SIGNED_OUT_METER_READ_SIGNATURES: tuple[str, ...] = ("authentication required to read rate limits",)
+"""Case-insensitive parts of a Codex rate-limit read failure that mean the home is signed out, as Codex CLI 0.174.0 words it."""
 ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
+"""Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
 TRUNCATED_RESULT_EVENT_PATTERN = re.compile(r'^\{\s*"type"\s*:\s*"result"\s*,.*?"result"\s*:\s*"(?P<text>(?:[^"\\]|\\.)*)', re.DOTALL)
 SUCCESSFUL_RESULT_FIELD_PATTERN = re.compile(r'"is_error"\s*:\s*false')
 PARTIAL_ESCAPE_PATTERN = re.compile(r"\\(?:u[0-9a-fA-F]{0,3})?$")
-"""Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
+CLAUDE_LIMIT_MESSAGE_PATTERN = re.compile(
+    r"(?:you've (?:hit|reached) your (?P<name>(?:[\w'-]+ ){0,6}?(?:limit|budget))"
+    r"|(?P<opening>you're out of usage credits|you're out of extra usage|your org is out of usage(?=\s*·)))"
+    r"(?=\s*(?:$|[·.]))",
+    re.IGNORECASE,
+)
+"""The shape of the limit messages Claude Code 2.1.337 prints, at the start of a compared line.
+
+``You've hit your <name>`` or ``You've reached your <name>``, where the name
+is up to seven words ending in ``limit`` or ``budget``, ``You're out of usage
+credits``, ``You're out of extra usage``, or ``Your org is out of usage ·``,
+then the end of the line, a ``·``, or a period.
+"""
+ALL_EXTRA_CREDIT_LIMIT_NAMES: tuple[str, ...] = (
+    "individual usage limit",
+    "org's monthly usage limit",
+    "channel's monthly usage limit",
+    "individual spend limit",
+    "org's monthly spend limit",
+)
+"""Spend and usage cap names Claude Code 2.1.337 prints beyond ``ALL_LIMIT_NAMES_BY_KIND``; each names no meter window."""
 SUCCESS_RESULT_SUBTYPE = "success"
 CLI_HINT_LINE_PREFIX = "/"
 TYPOGRAPHIC_APOSTROPHE = "\u2019"
@@ -146,6 +169,9 @@ ALL_ZONE_ABBREVIATION_UTC_OFFSET_HOURS: dict[str, int] = {
 """United States time zone abbreviations a reset may carry, by their offset from UTC in hours."""
 ALL_MONTH_ABBREVIATIONS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 HOURS_ON_A_CLOCK_FACE = 12
+RESET_CLOCK_PRECISION = timedelta(minutes=1)
+"""The smallest step of a reset clock time, so a named reset falls within that minute."""
+SIGNATURE_WORD_CONTINUATIONS = "_-"
 POST_MERIDIEM = "pm"
 UNIX_RESET_PATTERN = re.compile(r"\|(?P<seconds>\d{9,11})\s*$")
 RESET_WORD_PATTERN = re.compile(r"\bresets\s", re.IGNORECASE)
@@ -413,7 +439,8 @@ class MeterRead:
 
     A transient failure, such as a timeout, a connection error, or a rate
     limit, says nothing about the account's quota, so the broker keeps its
-    last good reading. A signed-out account, an HTTP 401 or 403 from the
+    last good reading. A signed-out account, a Codex home whose rate-limit
+    read reports that authentication is required, an HTTP 401 or 403 from the
     usage endpoint, a missing executable, or a file error is not transient.
     """
 
@@ -550,6 +577,8 @@ def opens_with_signature(line_text: str, all_signatures: Sequence[str]) -> bool:
 
         "You've hit your weekly limit · resets 5am (UTC)"  ->  True
         "You've hit your weekly limits page"               ->  False
+        "You've hit your session limit_tracker"            ->  False
+        "You've hit your weekly limit-free tier"           ->  False
         "You've hit your target: all 12 tests pass"        ->  False
 
     Args:
@@ -558,7 +587,7 @@ def opens_with_signature(line_text: str, all_signatures: Sequence[str]) -> bool:
 
     Returns:
         True when the line opens with a signature that is not followed by a
-        letter or digit.
+        letter, a digit, an underscore, or a hyphen.
     """
     folded_text = line_text.casefold()
     for each_signature in all_signatures:
@@ -566,18 +595,54 @@ def opens_with_signature(line_text: str, all_signatures: Sequence[str]) -> bool:
         if not folded_signature or not folded_text.startswith(folded_signature):
             continue
         following_text = folded_text[len(folded_signature):]
-        if not following_text or not following_text[0].isalnum():
+        if not following_text or not _continues_a_word(following_text[0]):
             return True
     return False
 
 
+def _continues_a_word(character: str) -> bool:
+    return character.isalnum() or character in SIGNATURE_WORD_CONTINUATIONS
+
+
+def is_claude_limit_line(line_text: str, all_signatures: Sequence[str]) -> bool:
+    """Report whether a compared line is a Claude Code limit message.
+
+    ::
+
+        "You've hit your weekly limit · resets 5am (UTC)"         ->  True
+        "You've hit your org's monthly spend limit · resets 5pm"  ->  True
+        "You've hit your limit · resets 5pm (America/New_York)"   ->  True
+        "Your org is out of usage · add funds to continue"        ->  True
+        "You've hit your target limit in the tests"               ->  False
+        "You've hit your session limit_tracker threshold"         ->  False
+
+    The line opens with one of *all_signatures*, as ``opens_with_signature``
+    reads it, or has the shape ``CLAUDE_LIMIT_MESSAGE_PATTERN`` names.
+
+    Args:
+        line_text: A line from ``limit_line_text``.
+        all_signatures: Case-insensitive line openings.
+
+    Returns:
+        True when the line reports a usage limit.
+    """
+    return opens_with_signature(line_text, all_signatures) or CLAUDE_LIMIT_MESSAGE_PATTERN.match(line_text) is not None
+
+
 def _limit_kind(limit_message: str) -> str | None:
-    message_text = limit_line_text(limit_message).casefold()
-    if message_text.startswith(OUT_OF_CREDITS_MESSAGE_OPENING):
+    message_text = limit_line_text(limit_message)
+    folded_text = message_text.casefold()
+    message_shape = CLAUDE_LIMIT_MESSAGE_PATTERN.match(message_text)
+    if folded_text.startswith(OUT_OF_CREDITS_MESSAGE_OPENING) or (message_shape is not None and message_shape["opening"]):
         return CREDIT_LIMIT_KIND
-    if not message_text.startswith(LIMIT_MESSAGE_OPENING):
+    if message_shape is not None:
+        limit_text = message_shape["name"].casefold()
+    elif folded_text.startswith(LIMIT_MESSAGE_OPENING):
+        limit_text = folded_text[len(LIMIT_MESSAGE_OPENING):]
+    else:
         return None
-    limit_text = message_text[len(LIMIT_MESSAGE_OPENING):]
+    if opens_with_signature(limit_text, ALL_EXTRA_CREDIT_LIMIT_NAMES):
+        return CREDIT_LIMIT_KIND
     return next(
         (
             each_kind
@@ -588,7 +653,38 @@ def _limit_kind(limit_message: str) -> str | None:
     )
 
 
-def _reset_zone(zone_name: str | None, now: datetime) -> tzinfo:
+def _host_moment(moment: datetime) -> datetime:
+    return moment.replace(tzinfo=None).astimezone()
+
+
+class HostLocalZone(tzinfo):
+    """The host's local zone, with the UTC offset its rules give on each date.
+
+    ::
+
+        host in America/New_York, Mar 13 12:00 UTC  ->  Mar 13 07:00, UTC-5
+        the same zone, a wall time of Mar 15 10:00  ->  UTC-4
+
+    ``datetime.astimezone()`` with no zone gives a fixed offset, the one in
+    force at that instant, so a reset days away across a daylight saving
+    change would read an hour off. This zone asks the host for the offset of
+    each wall time it is given.
+    """
+
+    def utcoffset(self, moment: datetime | None) -> timedelta | None:
+        return _host_moment(moment).utcoffset() if moment is not None else None
+
+    def dst(self, moment: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, moment: datetime | None) -> str | None:
+        return _host_moment(moment).tzname() if moment is not None else None
+
+    def fromutc(self, moment: datetime) -> datetime:
+        return moment.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=self)
+
+
+def _reset_zone(zone_name: str | None) -> tzinfo:
     folded_zone_name = zone_name.strip().casefold() if zone_name is not None else None
     if folded_zone_name in ALL_UTC_ZONE_NAMES:
         return timezone.utc
@@ -600,7 +696,7 @@ def _reset_zone(zone_name: str | None, now: datetime) -> tzinfo:
             return ZoneInfo(zone_name.strip())
         except (KeyError, ValueError, OSError):
             pass
-    return now.astimezone().tzinfo
+    return HostLocalZone()
 
 
 def _clock_hour(hour_text: str, meridiem: str) -> int | None:
@@ -617,19 +713,23 @@ def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
 
         "You've hit your session limit · resets 5am (UTC)", now 2026-10-03 00:00 UTC  ->  2026-10-03 05:00 UTC
         "You've hit your weekly limit · resets Dec 9, 10am (UTC)", now in December    ->  Dec 9 10:00 UTC
+        "You've hit your session limit · resets 2:05pm (UTC)", now 14:05:14 UTC       ->  14:05 UTC
         "Claude AI usage limit reached|1790000000"                                    ->  that Unix time
         "You've hit your weekly limit"                                                ->  None
 
     Claude Code words a reset within a day as a clock time and a later reset
     as a month, day, and clock time, with the year when it differs, and adds
-    the time zone in parentheses. A clock time is the next one after *now*.
-    A month and day without a year that falls before *now* is in the next
-    year when that lands within ``MAX_SPENT_DURATION`` of *now*, as
-    ``Jan 2`` read on Dec 31; otherwise it stays in the past. A zone is UTC,
-    a United States abbreviation such as ``PST``, or a zone name such as
-    ``America/Los_Angeles``. A message without a zone, or with a zone this
-    host cannot load, reads in the host's local zone, which is the zone the
-    CLI on the same host prints. A period may end the message.
+    the time zone in parentheses. A clock time is the next one whose minute
+    has not ended by *now*, so a reset in the minute *now* falls in stays
+    that minute and does not roll a full day. A month and day without a year that falls
+    before *now* is in the next year when that lands within
+    ``MAX_SPENT_DURATION`` of *now*, as ``Jan 2`` read on Dec 31; otherwise
+    it stays in the past. A zone is UTC, a United States abbreviation such
+    as ``PST``, or a zone name such as ``America/Los_Angeles``. A message
+    without a zone, or with a zone this host cannot load, reads in the
+    host's local zone, which is the zone the CLI on the same host prints,
+    with the offset the host's rules give on the reset's own date,
+    ``HostLocalZone``. A period may end the message.
 
     Args:
         limit_message: The line that reported the usage limit.
@@ -645,7 +745,7 @@ def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
     moment = RESET_MOMENT_PATTERN.fullmatch(reset_parts[0]) if reset_parts else None
     if moment is None:
         return None
-    local_now = now.astimezone(_reset_zone(reset_parts[1], now))
+    local_now = now.astimezone(_reset_zone(reset_parts[1]))
     try:
         return _next_reset_moment(moment, local_now).astimezone(timezone.utc)
     except ValueError:
@@ -690,14 +790,43 @@ def _next_reset_moment(moment: re.Match[str], local_now: datetime) -> datetime:
     minute = int(moment["minute"] or 0)
     if moment["month"] is None:
         candidate = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        return candidate if candidate > local_now else candidate + timedelta(days=1)
+        return candidate if _has_named_minute_left(candidate, local_now) else candidate + timedelta(days=1)
     month = ALL_MONTH_ABBREVIATIONS.index(moment["month"].casefold()) + 1
     year = int(moment["year"]) if moment["year"] else local_now.year
     candidate = datetime(year, month, int(moment["day"]), hour, minute, tzinfo=local_now.tzinfo)
-    if moment["year"] or candidate > local_now:
+    if moment["year"] or _has_named_minute_left(candidate, local_now):
         return candidate
     next_year_candidate = candidate.replace(year=year + 1)
     return next_year_candidate if next_year_candidate <= local_now + MAX_SPENT_DURATION else candidate
+
+
+def _has_named_minute_left(candidate: datetime, local_now: datetime) -> bool:
+    return candidate + RESET_CLOCK_PRECISION > local_now
+
+
+def _message_reset_end(limit_message: str, now: datetime, meters: Meters | None) -> datetime | None:
+    """Return the moment the reset a limit message names has passed.
+
+    ::
+
+        "... · resets 2:05pm (UTC)", reading's session reset 14:05:42 UTC  ->  14:05:42 UTC
+        "... · resets 2:05pm (UTC)", no reset of the reading in that minute  ->  14:06 UTC
+        "Claude AI usage limit reached|1790000000"                            ->  that Unix time
+
+    A clock reset names only its minute. A reset of the reading inside that
+    minute gives the second; otherwise the end of the minute,
+    ``RESET_CLOCK_PRECISION`` after it, is the first moment the reset has
+    surely passed.
+    """
+    message_reset = limit_message_reset(limit_message, now)
+    if message_reset is None or UNIX_RESET_PATTERN.search(limit_message) is not None:
+        return message_reset
+    minute_end = message_reset + RESET_CLOCK_PRECISION
+    all_reading_resets = (meters.session_resets_at, meters.weekly_resets_at) if meters is not None else ()
+    return next(
+        (each_reset for each_reset in all_reading_resets if each_reset is not None and message_reset <= each_reset < minute_end),
+        minute_end,
+    )
 
 
 def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime) -> datetime:
@@ -705,7 +834,9 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
 
     ::
 
-        "You've hit your weekly limit · resets Dec 9, 10am (UTC)"   ->  Dec 9 10:00 UTC
+        "You've hit your weekly limit · resets Dec 9, 10am (UTC)"   ->  Dec 9 10:01 UTC
+        "You've hit your session limit · resets 2:05pm (UTC)" at 14:05:14, session reset 14:05:42  ->  14:05:42 UTC
+        "You've hit your org's monthly spend limit", weekly reset in 3 days  ->  that weekly reset
         "You've hit your session limit", session reset in 2 hours  ->  that session reset
         "You've hit your session limit", weekly-only reading       ->  at most 5 hours out
         "You've hit your weekly limit", weekly reset in 3 days     ->  that weekly reset
@@ -715,7 +846,10 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
         "Claude AI usage limit reached|9999999999"                  ->  7 days out
         a limit the reading cannot place                           ->  the soonest known reset, or one hour out
 
-    The reset the message names comes first, when it is after *now*.
+    The reset the message names comes first, when it is after *now*. A
+    clock reset names only its minute, so the mark holds to a reset of the
+    reading inside that minute, else to the end of that minute,
+    ``RESET_CLOCK_PRECISION`` after it; a Unix reset holds to that second.
     Without one, the reset of the window the message names comes from the
     reading. A credit or spend limit names no window, so it holds until the
     reading's weekly reset, or 24 hours when the reading knows none, and the
@@ -736,7 +870,7 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
     """
     kind = _limit_kind(limit_message)
     meters = reading.meters
-    message_reset = limit_message_reset(limit_message, now)
+    message_reset = _message_reset_end(limit_message, now, meters)
     if kind == CREDIT_LIMIT_KIND:
         weekly_reset = meters.weekly_resets_at if meters is not None else None
         all_candidates = (message_reset, weekly_reset, now + CREDIT_LIMIT_SPENT_DURATION)
