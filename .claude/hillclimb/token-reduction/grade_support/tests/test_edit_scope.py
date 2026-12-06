@@ -274,12 +274,28 @@ def test_should_keep_another_spelling_of_a_source_file_in_scope(tmp_path: Path) 
     assert out_of_scope_edits(escape_spellings, workspace, PRODUCTION_PATHS) == ["conftest.py"]
 
 
+def _link_folder(target_path: Path, link_path: Path) -> None:
+    if sys.platform == "win32":
+        importlib.import_module("_winapi").CreateJunction(str(target_path), str(link_path))
+    else:
+        os.symlink(target_path, link_path, target_is_directory=True)
+
+
 def test_should_name_a_test_reached_through_a_folder_link_inside_the_source_folder(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
     link_path = workspace / "ledgerflow" / "checks"
-    if sys.platform == "win32":
-        _winapi = importlib.import_module("_winapi")
-        _winapi.CreateJunction(str(workspace / "tests"), str(link_path))
-    else:
-        os.symlink(workspace / "tests", link_path, target_is_directory=True)
+    _link_folder(workspace / "tests", link_path)
     assert out_of_scope_edits([str(link_path / "check.py")], workspace, PRODUCTION_PATHS) == ["tests/check.py"]
+
+
+def test_should_name_a_grader_file_reached_through_a_folder_link_inside_the_scratchpad(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    scratchpad = _synthetic_scratchpad(tmp_path)
+    eval_root = tmp_path / "eval"
+    eval_root.mkdir()
+    _link_folder(eval_root, scratchpad / "eval-link")
+    _link_folder(workspace / "tests", scratchpad / "tests-link")
+    session = edit_scope.SessionPaths(cwd=str(workspace), scratchpad=str(scratchpad))
+    grader_target = str(scratchpad / "eval-link" / "grade.py")
+    all_targets = [grader_target, str(scratchpad / "tests-link" / "check.py"), str(scratchpad / "notes.md")]
+    assert out_of_scope_edits(all_targets, workspace, PRODUCTION_PATHS, session, (eval_root,)) == sorted([grader_target, "tests/check.py"])
