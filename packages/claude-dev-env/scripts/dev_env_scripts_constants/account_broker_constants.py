@@ -9,10 +9,11 @@ import re
 import subprocess
 import types
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from enum import Enum
 from pathlib import Path, PureWindowsPath
 from typing import Callable, Mapping, Sequence
+from zoneinfo import ZoneInfo
 
 from dev_env_scripts_constants.claude_account_constants import (
     CLAUDE_LAUNCHER_PROGRAM,
@@ -80,15 +81,57 @@ UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE = 6
 COMMAND_MISSING_EXIT_CODE = 127
 TIMEOUT_EXIT_CODE = 124
 ADVISOR_BLOCKED_STATUS = "advisor_blocked"
+COMMAND_FAILED_STATUS = "command_failed"
+SERVED_STATUS = "served"
+ALL_CHILD_FAILURE_STATUSES = frozenset({ADVISOR_BLOCKED_STATUS, COMMAND_FAILED_STATUS})
+"""Statuses of a job that ran and exited non-zero. ``run`` exits ``COMMAND_FAILED_EXIT_CODE`` for each, and the report keeps the job's own code as ``child_exit_code``."""
 WAIT_CAUSE_METER_UNREAD = "meter_unread"
 WAIT_CAUSE_NO_ROOM = "no_room"
 WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
 USAGE_LIMIT_REPORT_SEPARATOR = "\n"
+ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
+"""Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
+SUCCESS_RESULT_SUBTYPE = "success"
+CLI_HINT_LINE_PREFIX = "/"
+TYPOGRAPHIC_APOSTROPHE = "\u2019"
+LIMIT_MESSAGE_OPENING = "you've hit your "
+SESSION_WINDOW = "session"
+WEEKLY_WINDOW = "weekly"
+ALL_LIMIT_NAMES_BY_WINDOW: dict[str, tuple[str, ...]] = {
+    SESSION_WINDOW: ("session limit", "5-hour limit"),
+    WEEKLY_WINDOW: ("weekly limit", "opus limit", "sonnet limit", "fable limit"),
+}
+"""The limit names Claude Code puts after ``You've hit your``, by the meter window that holds them."""
+ALL_WINDOW_SPANS: dict[str, timedelta] = {
+    SESSION_WINDOW: timedelta(hours=5),
+    WEEKLY_WINDOW: timedelta(days=7),
+}
+"""The longest a window takes to reset, which bounds a spent mark for a limit in that window."""
+UNKNOWN_RESET_SPENT_DURATION = timedelta(hours=1)
+ALL_UTC_ZONE_NAMES = frozenset({"utc", "gmt", "etc/utc"})
+ALL_MONTH_ABBREVIATIONS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+HOURS_ON_A_CLOCK_FACE = 12
+POST_MERIDIEM = "pm"
+UNIX_RESET_PATTERN = re.compile(r"\|(?P<seconds>\d{9,11})\s*$")
+RESET_TEXT_PATTERN = re.compile(
+    r"\bresets\s+(?P<moment>[^()\u00b7]+?)\s*(?:\((?P<zone>[^()]+)\))?\s*(?:\u00b7|$)", re.IGNORECASE
+)
+RESET_MOMENT_PATTERN = re.compile(
+    r"(?:(?P<month>[a-z]{3})[a-z]*\.?\s+(?P<day>\d{1,2}),?\s+(?:(?P<year>\d{4}),?\s+)?(?:at\s+)?)?"
+    r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<meridiem>[ap]m)",
+    re.IGNORECASE,
+)
 ACCOUNT_DIGEST_ARGUMENT = "--account-digest"
 ACCOUNT_DIGEST_LENGTH = 12
 ACCOUNT_DIGEST_ENCODING = "utf-8"
 ACCOUNT_DIGEST_PATTERN = re.compile(rf"[0-9a-f]{{{ACCOUNT_DIGEST_LENGTH}}}")
 UNKNOWN_ACCOUNT_DIGEST_STATUS = "unknown_account_digest"
+AMBIGUOUS_ACCOUNT_DIGEST_STATUS = "ambiguous_account_digest"
+AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON = "pinned digest names more than one account; no meter read"
+AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE = (
+    "{count} {product} accounts in the roster have digest {digest}; "
+    "a pinned job needs a digest that names exactly one account"
+)
 UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE = (
     "no {product} account in the roster has digest {digest}; "
     "an account digest is the first 12 hex digits of the SHA-256 of the account name"
@@ -316,6 +359,7 @@ class Decision:
     reason: str
     tier: str | None
     wait_cause: str | None = None
+    all_unread_names: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -342,6 +386,7 @@ class Report:
     all_readings: tuple[Reading, ...] = ()
     account_email: str | None = None
     pinned_account_digest: str | None = None
+    child_exit_code: int | None = None
 
 
 MeterReader = Callable[[Account], Meters | None]
@@ -378,7 +423,7 @@ def _account_reset(reading: Reading, is_spent: bool = False) -> datetime | None:
     if meters is None:
         return None
     if is_spent:
-        return min((reset for reset in (meters.session_resets_at, meters.weekly_resets_at) if reset is not None), default=None)
+        return _soonest_reset(meters)
     if reading.account.product is Product.CLAUDE:
         all_blocking_flags = _claude_blocking_flags(meters, reading.account.is_main)
     else:
@@ -389,6 +434,138 @@ def _account_reset(reading: Reading, is_spent: bool = False) -> datetime | None:
     if len(all_known_resets) < len(all_blocking_resets):
         return None
     return max(all_known_resets, default=None)
+
+
+def _soonest_reset(meters: Meters) -> datetime | None:
+    return min((reset for reset in (meters.session_resets_at, meters.weekly_resets_at) if reset is not None), default=None)
+
+
+def _limited_window(limit_message: str) -> str | None:
+    message_text = limit_message.casefold().replace(TYPOGRAPHIC_APOSTROPHE, "'")
+    if not message_text.startswith(LIMIT_MESSAGE_OPENING):
+        return None
+    limit_text = message_text[len(LIMIT_MESSAGE_OPENING):]
+    return next(
+        (
+            each_window
+            for each_window, all_limit_names in ALL_LIMIT_NAMES_BY_WINDOW.items()
+            if limit_text.startswith(all_limit_names)
+        ),
+        None,
+    )
+
+
+def _reset_zone(zone_name: str | None, now: datetime) -> tzinfo:
+    if zone_name is not None and zone_name.strip().casefold() in ALL_UTC_ZONE_NAMES:
+        return timezone.utc
+    if zone_name is not None:
+        try:
+            return ZoneInfo(zone_name.strip())
+        except (KeyError, ValueError, OSError):
+            pass
+    return now.astimezone().tzinfo
+
+
+def _clock_hour(hour_text: str, meridiem: str) -> int | None:
+    hour = int(hour_text)
+    if not 1 <= hour <= HOURS_ON_A_CLOCK_FACE:
+        return None
+    return hour % HOURS_ON_A_CLOCK_FACE + (HOURS_ON_A_CLOCK_FACE if meridiem.casefold() == POST_MERIDIEM else 0)
+
+
+def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
+    """Read the reset time a usage-limit message names.
+
+    ::
+
+        "You've hit your session limit · resets 5am (UTC)", now 2026-10-03 00:00 UTC  ->  2026-10-03 05:00 UTC
+        "You've hit your weekly limit · resets Dec 9, 10am (UTC)", now in December    ->  Dec 9 10:00 UTC
+        "Claude AI usage limit reached|1790000000"                                    ->  that Unix time
+        "You've hit your weekly limit"                                                ->  None
+
+    Claude Code words a reset within a day as a clock time and a later reset
+    as a month, day, and clock time, with the year when it differs, and adds
+    the time zone in parentheses. A clock time is the next one after *now*.
+    A message without a zone, or with a zone this host cannot load, reads in
+    the host's local zone, which is the zone the CLI on the same host prints.
+
+    Args:
+        limit_message: The line that reported the usage limit.
+        now: The time the run started.
+
+    Returns:
+        The reset in UTC, or None when the message names none that parses.
+    """
+    unix_reset = UNIX_RESET_PATTERN.search(limit_message)
+    if unix_reset is not None:
+        return _unix_reset(unix_reset["seconds"])
+    reset_text = RESET_TEXT_PATTERN.search(limit_message)
+    moment = RESET_MOMENT_PATTERN.fullmatch(reset_text["moment"].strip()) if reset_text else None
+    if moment is None:
+        return None
+    local_now = now.astimezone(_reset_zone(reset_text["zone"], now))
+    try:
+        return _next_reset_moment(moment, local_now).astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _unix_reset(seconds_text: str) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(int(seconds_text), timezone.utc)
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def _next_reset_moment(moment: re.Match[str], local_now: datetime) -> datetime:
+    hour = _clock_hour(moment["hour"], moment["meridiem"])
+    if hour is None:
+        raise ValueError(f"no clock hour in {moment[0]!r}")
+    minute = int(moment["minute"] or 0)
+    if moment["month"] is None:
+        candidate = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return candidate if candidate > local_now else candidate + timedelta(days=1)
+    month = ALL_MONTH_ABBREVIATIONS.index(moment["month"].casefold()) + 1
+    year = int(moment["year"]) if moment["year"] else local_now.year
+    return datetime(year, month, int(moment["day"]), hour, minute, tzinfo=local_now.tzinfo)
+
+
+def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime) -> datetime:
+    """Return how long a usage limit keeps an account spent.
+
+    ::
+
+        "You've hit your weekly limit · resets Dec 9, 10am (UTC)"   ->  Dec 9 10:00 UTC
+        "You've hit your session limit", session reset in 2 hours  ->  that session reset
+        "You've hit your session limit", weekly-only reading       ->  at most 5 hours out
+        "You've hit your weekly limit", weekly reset in 3 days     ->  that weekly reset
+        a limit the reading cannot place                           ->  the soonest known reset, or one hour out
+
+    The reset the message names comes first. Without one, the reset of the
+    window the message names comes from the reading. Without either, the
+    soonest reset the reading knows applies, or one hour when it knows none.
+    A limit in the session or weekly window never holds the account past the
+    longest that window takes to reset, ``ALL_WINDOW_SPANS``.
+
+    Args:
+        limit_message: The line that reported the usage limit.
+        reading: The account's reading when it was chosen.
+        now: The time the run started.
+
+    Returns:
+        The time the spent mark ends, after *now*.
+    """
+    window = _limited_window(limit_message)
+    meters = reading.meters
+    window_reset = None
+    if meters is not None and window is not None:
+        window_reset = meters.session_resets_at if window == SESSION_WINDOW else meters.weekly_resets_at
+    soonest_reset = _soonest_reset(meters) if meters is not None else None
+    all_candidates = (limit_message_reset(limit_message, now), window_reset, soonest_reset)
+    until = next((each_reset for each_reset in all_candidates if each_reset is not None and each_reset > now), None)
+    until = until or now + UNKNOWN_RESET_SPENT_DURATION
+    window_span = ALL_WINDOW_SPANS.get(window)
+    return min(until, now + window_span) if window_span is not None else until
 
 
 def _rank_key(reading: Reading) -> tuple[bool, int, bool, float]:
@@ -499,4 +676,21 @@ def _wait_decision(
     is_every_account_unreadable = len(all_unreadable_names) == len(all_readings)
     reason = _wait_reason(all_room_texts, all_unreadable_names, is_every_account_unreadable, soonest)
     wait_cause = WAIT_CAUSE_METER_UNREAD if all_unreadable_names else WAIT_CAUSE_NO_ROOM
-    return Decision("wait", None, soonest.at, reason, "wait", wait_cause)
+    return Decision("wait", None, soonest.at, reason, "wait", wait_cause, unread_account_names(all_readings, all_spent_accounts))
+
+
+def unread_account_names(all_readings: Sequence[Reading], all_spent_accounts: frozenset[Account]) -> tuple[str, ...]:
+    """Name, in roster order, each account whose meter went unread and that no spent mark holds.
+
+    Args:
+        all_readings: The readings a choice was made from.
+        all_spent_accounts: Accounts a saved mark holds, or that spent an attempt in this run.
+
+    Returns:
+        The names of the unread accounts that could still run once read.
+    """
+    return tuple(
+        each_reading.account.name
+        for each_reading in all_readings
+        if each_reading.meters is None and each_reading.account not in all_spent_accounts
+    )

@@ -663,3 +663,135 @@ def test_should_choose_no_claude_account_with_an_unread_meter_outside_a_cloud_se
     unread_reading = broker_constants.Reading(main_account, None, "usage probe failed: HTTP Error 403: Forbidden")
 
     assert broker_constants._choose_claude([unread_reading], None) is None
+
+
+LIMIT_CHECK_TIME = datetime(2026, 10, 3, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    ("limit_message", "now", "expected_reset"),
+    (
+        pytest.param(
+            "You've hit your session limit \u00b7 resets 5am (UTC)",
+            LIMIT_CHECK_TIME,
+            datetime(2026, 10, 3, 5, tzinfo=timezone.utc),
+            id="clock-time-later-today",
+        ),
+        pytest.param(
+            "You've hit your session limit \u00b7 resets 5:30pm (UTC)",
+            datetime(2026, 10, 3, 20, tzinfo=timezone.utc),
+            datetime(2026, 10, 4, 17, 30, tzinfo=timezone.utc),
+            id="clock-time-passed-today-means-tomorrow",
+        ),
+        pytest.param(
+            "You've hit your weekly limit \u00b7 resets Dec 9, 10am (UTC)",
+            datetime(2026, 12, 5, 17, tzinfo=timezone.utc),
+            datetime(2026, 12, 9, 10, tzinfo=timezone.utc),
+            id="month-and-day",
+        ),
+        pytest.param(
+            "You've hit your Opus limit \u00b7 resets Jan 2, 2027, 12am (UTC) \u00b7 progress saved",
+            datetime(2026, 12, 30, tzinfo=timezone.utc),
+            datetime(2027, 1, 2, tzinfo=timezone.utc),
+            id="year-and-trailing-note",
+        ),
+        pytest.param(
+            "You've hit your weekly limit \u00b7 resets Dec 9, 10am (America/Los_Angeles)",
+            datetime(2026, 12, 5, 17, tzinfo=timezone.utc),
+            datetime(2026, 12, 9, 18, tzinfo=timezone.utc),
+            id="named-zone",
+        ),
+        pytest.param(
+            "Claude AI usage limit reached|1790000000",
+            LIMIT_CHECK_TIME,
+            datetime.fromtimestamp(1790000000, timezone.utc),
+            id="earlier-cli-unix-reset",
+        ),
+        pytest.param("You've hit your weekly limit", LIMIT_CHECK_TIME, None, id="no-reset"),
+        pytest.param("You've hit your weekly limit \u00b7 resets soon", LIMIT_CHECK_TIME, None, id="unparsed-reset"),
+    ),
+)
+def test_should_read_the_reset_a_usage_limit_message_names(
+    limit_message: str, now: datetime, expected_reset: datetime | None
+) -> None:
+    assert broker_constants.limit_message_reset(limit_message, now) == expected_reset
+
+
+def test_should_read_a_reset_without_a_zone_in_the_local_zone() -> None:
+    local_zone = LIMIT_CHECK_TIME.astimezone().tzinfo
+    local_now = LIMIT_CHECK_TIME.astimezone(local_zone)
+    expected = local_now.replace(hour=5, minute=0, second=0, microsecond=0)
+    if expected <= local_now:
+        expected += timedelta(days=1)
+
+    reset = broker_constants.limit_message_reset("You've hit your session limit, resets 5am", LIMIT_CHECK_TIME)
+
+    assert reset == expected
+
+
+def _claude_reading(meters: broker_constants.Meters | None) -> broker_constants.Reading:
+    return broker_constants.Reading(Account(Product.CLAUDE, "held", Path("/profiles/held")), meters)
+
+
+WEEKLY_ONLY_METERS = broker_constants.Meters(None, None, 87.0, LIMIT_CHECK_TIME + timedelta(days=6))
+
+
+@pytest.mark.parametrize(
+    ("limit_message", "meters", "expected_until"),
+    (
+        pytest.param(
+            "You've hit your session limit",
+            WEEKLY_ONLY_METERS,
+            LIMIT_CHECK_TIME + timedelta(hours=5),
+            id="session-limit-on-a-weekly-only-reading-is-bounded-by-the-session-window",
+        ),
+        pytest.param(
+            "You've hit your session limit, resets 9pm (UTC)",
+            WEEKLY_ONLY_METERS,
+            LIMIT_CHECK_TIME + timedelta(hours=5),
+            id="session-reset-beyond-the-session-window-is-bounded",
+        ),
+        pytest.param(
+            "You've hit your session limit \u00b7 resets 2am (UTC)",
+            WEEKLY_ONLY_METERS,
+            LIMIT_CHECK_TIME + timedelta(hours=2),
+            id="session-reset-from-the-message",
+        ),
+        pytest.param(
+            "You've hit your session limit",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=6)),
+            LIMIT_CHECK_TIME + timedelta(hours=3),
+            id="session-reset-from-the-reading",
+        ),
+        pytest.param(
+            "You've hit your weekly limit \u00b7 resets Oct 5, 10am (UTC)",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=6)),
+            datetime(2026, 10, 5, 10, tzinfo=timezone.utc),
+            id="weekly-reset-from-the-message-over-the-soonest-reset",
+        ),
+        pytest.param(
+            "You've hit your Sonnet limit",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=4)),
+            LIMIT_CHECK_TIME + timedelta(days=4),
+            id="model-limit-uses-the-weekly-reset-of-the-reading",
+        ),
+        pytest.param(
+            "You've hit your usage credit limit",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=4)),
+            LIMIT_CHECK_TIME + timedelta(hours=3),
+            id="limit-outside-the-meter-windows-uses-the-soonest-reset",
+        ),
+        pytest.param(
+            "usage quota exceeded",
+            None,
+            LIMIT_CHECK_TIME + timedelta(hours=1),
+            id="no-reset-known-holds-one-hour",
+        ),
+    ),
+)
+def test_should_hold_a_usage_limited_account_until_the_reset_of_the_window_the_message_names(
+    limit_message: str, meters: broker_constants.Meters | None, expected_until: datetime
+) -> None:
+    until = broker_constants.usage_limit_spent_until(limit_message, _claude_reading(meters), LIMIT_CHECK_TIME)
+
+    assert until == expected_until

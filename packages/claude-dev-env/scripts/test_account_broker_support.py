@@ -21,6 +21,7 @@ import account_broker_support as support
 import claude_chain_usage
 from account_broker_support import Account, Meters, Product, ProductAdapter
 from codex_account_meters import CodexAccountMeters, UsageWindow
+from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIGNATURES
 
 
 def test_session_claude_account_should_identify_the_active_config(
@@ -441,12 +442,98 @@ def test_should_not_match_a_published_reading_on_the_name_of_an_account_other_th
             id="text-output-last-line",
         ),
         pytest.param("", "Claude AI usage limit reached", "Claude AI usage limit reached", id="stderr-only"),
+        pytest.param(
+            "Here is the config:" + "\n" + '{"retries": 3}' + "\n" + "Claude AI usage limit reached|1790000000" + "\n",
+            "",
+            "\n" + "Claude AI usage limit reached|1790000000",
+            id="text-output-with-a-json-object-line",
+        ),
+        pytest.param(
+            '{"retries": 3}',
+            "",
+            "\n" + '{"retries": 3}',
+            id="text-output-that-is-one-json-object",
+        ),
+        pytest.param(
+            '{"type": ["answer"]}' + "\n" + "plain last line" + "\n",
+            "",
+            "\n" + "plain last line",
+            id="text-output-whose-first-line-has-a-list-type",
+        ),
+        pytest.param(
+            "��" + '{"type": "system", "subtype": "init"}' + "\n" + '{"type": "result", "result": "done"}' + "\n",
+            "",
+            "\n" + "done",
+            id="stream-json-after-undecodable-bytes",
+        ),
     ),
 )
 def test_should_keep_only_stderr_and_the_final_result_for_the_usage_limit_scan(
     stdout: str, stderr: str, expected_report: str
 ) -> None:
     assert support.claude_usage_limit_report_text(stdout, stderr) == expected_report
+
+
+def _result_event(result: str, *, is_error: bool) -> str:
+    return json.dumps({"type": "result", "subtype": "success", "is_error": is_error, "result": result}) + "\n"
+
+
+@pytest.mark.parametrize(
+    "limit_name",
+    ("session limit", "5-hour limit", "weekly limit", "Opus limit", "Sonnet limit", "Fable limit", "usage credit limit"),
+)
+def test_should_find_each_cli_limit_message_on_stderr_and_in_an_error_result(limit_name: str) -> None:
+    message = f"You've hit your {limit_name} · resets Dec 9, 10am (UTC)"
+
+    from_stderr = support.claude_usage_limit_message("", message, ALL_USAGE_LIMIT_SIGNATURES)
+    from_result = support.claude_usage_limit_message(_result_event(message, is_error=True), "", ALL_USAGE_LIMIT_SIGNATURES)
+
+    assert from_stderr == message
+    assert from_result == message
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_message"),
+    (
+        pytest.param("", "You’ve hit your weekly limit", "You've hit your weekly limit", id="typographic-apostrophe"),
+        pytest.param(
+            "You've hit your session limit · resets 5am (UTC)\n/upgrade to increase your usage limit.\n",
+            "",
+            "You've hit your session limit · resets 5am (UTC)",
+            id="text-limit-line-before-a-hint-line",
+        ),
+        pytest.param(
+            _result_event("You've hit your session limit", is_error=False),
+            "",
+            None,
+            id="success-result-that-opens-with-a-limit-message",
+        ),
+        pytest.param(
+            "Summary of the logs:\nthe service printed usage limit reached\n",
+            "Error: Reached max turns (5)",
+            None,
+            id="text-final-line-quotes-a-phrase-mid-line",
+        ),
+        pytest.param(
+            json.dumps(
+                {"type": "result", "subtype": "error_max_turns", "is_error": True, "errors": ["tool output: usage limit reached"]}
+            ),
+            "",
+            None,
+            id="max-turns-error-quotes-a-phrase-mid-line",
+        ),
+        pytest.param(
+            "partial answer\nClaude AI usage limit reached|1790000000\n",
+            "",
+            "Claude AI usage limit reached|1790000000",
+            id="earlier-cli-text-output",
+        ),
+    ),
+)
+def test_should_find_a_usage_limit_only_at_the_start_of_an_anchored_line(
+    stdout: str, stderr: str, expected_message: str | None
+) -> None:
+    assert support.claude_usage_limit_message(stdout, stderr, ALL_USAGE_LIMIT_SIGNATURES) == expected_message
 
 
 def test_should_find_no_published_meters_when_no_readings_folder_is_named(
@@ -918,6 +1005,17 @@ def test_should_keep_last_good_meters_past_the_fallback_window_until_a_window_re
     assert reading.measured_at == RATE_LIMITED_AT
 
 
+def test_should_keep_last_good_meters_past_the_fallback_window_when_the_window_without_a_reset_is_idle(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    idle_session = Meters(100.0, None, 87.0, RATE_LIMITED_AT + timedelta(days=6))
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    reading = _read_twice(monkeypatch, tmp_path, [idle_session, rate_limited], timedelta(hours=4))
+
+    assert reading.meters == idle_session
+    assert reading.measured_at == RATE_LIMITED_AT
+
+
 def test_should_drop_last_good_meters_once_the_window_they_report_resets(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -978,6 +1076,27 @@ def test_should_drop_held_meters_when_a_window_resets(
 
     assert reading.meters is None
     assert reading.retry_at == start + timedelta(minutes=5)
+
+
+@pytest.mark.parametrize(
+    ("measured_ahead", "is_kept"),
+    ((timedelta(seconds=5), True), (timedelta(seconds=300), True), (timedelta(seconds=301), False)),
+    ids=("five-seconds-ahead", "at-the-skew-bound", "past-the-skew-bound"),
+)
+def test_should_keep_last_good_meters_measured_within_the_clock_skew_ahead_of_now(
+    measured_ahead: timedelta, is_kept: bool
+) -> None:
+    now = datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc)
+    meters = Meters(None, None, 87.0, now + timedelta(days=6))
+    entry = {
+        "measured_at": (now + measured_ahead).timestamp(),
+        "meters": support._meter_payload(meters),
+        "unread_reason": "usage probe failed: HTTP Error 429: Too Many Requests",
+    }
+
+    kept = support._last_good_meters(entry, now)
+
+    assert (kept is not None) is is_kept
 
 
 def test_should_reject_a_last_good_entry_with_an_unrelated_failure() -> None:

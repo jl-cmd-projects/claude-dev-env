@@ -36,7 +36,10 @@ for each_import_directory in (
     if str(each_import_directory) not in sys.path:
         sys.path.insert(0, str(each_import_directory))
 
-from dev_env_scripts_constants.account_broker_constants import ALL_ACCOUNT_ENVIRONMENT_VARIABLES
+from dev_env_scripts_constants.account_broker_constants import (
+    ALL_ACCOUNT_ENVIRONMENT_VARIABLES,
+    PUBLISHED_USAGE_DIRECTORY_ENV_VAR,
+)
 from hooks_constants.cloud_session_constants import CLOUD_SESSION_ENV_VAR
 
 
@@ -64,6 +67,25 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     for each_account_variable in ALL_ACCOUNT_ENVIRONMENT_VARIABLES:
         monkeypatch.delenv(each_account_variable, raising=False)
     return isolated_home_directory
+
+
+@pytest.fixture(autouse=True)
+def empty_published_readings(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Point the published usage readings folder at an empty per-test folder.
+
+    A host that publishes meter readings exports ``CLAUDE_USAGE_READINGS_DIR``,
+    and the account broker reads that folder before it probes a meter. Each
+    test starts from an empty folder, so no test reads the host's readings. A
+    test that needs readings writes them into this folder or sets the variable
+    itself. The folder sits outside the test's ``tmp_path``, so a test that
+    checks what its own folder holds sees only what it made.
+
+    Returns:
+        The empty readings folder.
+    """
+    readings_folder = tmp_path_factory.mktemp("published-readings")
+    monkeypatch.setenv(PUBLISHED_USAGE_DIRECTORY_ENV_VAR, str(readings_folder))
+    return readings_folder
 
 
 @pytest.fixture(autouse=True)

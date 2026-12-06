@@ -35,7 +35,10 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
+    ALL_TRANSCRIPT_EVENT_TYPES,
+    AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON,
     BROKER_STATE_DIRECTORY_NAME,
+    CLI_HINT_LINE_PREFIX,
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
@@ -62,9 +65,12 @@ from dev_env_scripts_constants.account_broker_constants import (
     PUBLISHED_USAGE_MAX_AGE_SECONDS,
     Reading,
     Report,
+    account_digest,
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
+    SUCCESS_RESULT_SUBTYPE,
+    TYPOGRAPHIC_APOSTROPHE,
     USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
     meter_read_delay_seconds,
@@ -808,8 +814,8 @@ def _earlier_good_reading(all_cached_fields: dict[str, object]) -> tuple[dict[st
 
     The broker does not choose on a reading that ``_last_good_meters``
     rejects: one past a window reset, or one past
-    ``LAST_GOOD_METER_MAX_AGE_SECONDS`` with a window that has no reset
-    time. The file keeps it so the reading is not lost to a null written by
+    ``LAST_GOOD_METER_MAX_AGE_SECONDS`` with a window that reports some use
+    and has no reset time. The file keeps it so the reading is not lost to a null written by
     the rate limit.
     """
     raw_meters = all_cached_fields.get("meters")
@@ -841,12 +847,18 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
         HTTP 429, weekly 87% left, weekly reset in 6 days, read 31 minutes ago  ->  (the meters, read time)
         HTTP 429, a window reset passed since the read                         ->  None
         HTTP 429, a window with no reset time, read more than 30 minutes ago   ->  None
+        HTTP 429, an idle window at 100% with no reset time, read 4 hours ago  ->  (the meters, read time)
+        HTTP 429, measured 5 seconds ahead of now (clock skew)                 ->  (the meters, read time)
         unread for a reason other than HTTP 429                                ->  None
 
     An HTTP 429 rate-limits the usage endpoint and says nothing about the
     account's quota, so the last good reading stays valid until one of its
-    windows resets. A window that reports room but no reset time has no such
-    bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
+    windows resets. A window that reports some use but no reset time has no
+    such bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
+    window at 100% left with no reset time is idle: its window starts with
+    the next use, so it sets no bound. A measurement up to
+    ``PUBLISHED_USAGE_CLOCK_SKEW_SECONDS`` ahead of *now* is clock skew, the
+    same skew a published reading may carry, and the reading stays. A
     reading that proves stale ends in a usage limit, and the broker then
     marks the account spent and moves to the next account.
     """
@@ -858,7 +870,7 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
     if meters is None or not isinstance(measured_at, (int, float)):
         return None
     age_seconds = now.timestamp() - measured_at
-    if age_seconds < 0:
+    if age_seconds < -PUBLISHED_USAGE_CLOCK_SKEW_SECONDS:
         return None
     all_windows = (
         (meters.session_percent_left, meters.session_resets_at),
@@ -866,7 +878,9 @@ def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tu
     )
     if any(reset is not None and reset <= now for _, reset in all_windows):
         return None
-    has_unbounded_window = any(percent is not None and reset is None for percent, reset in all_windows)
+    has_unbounded_window = any(
+        percent is not None and percent < FULL_PERCENT and reset is None for percent, reset in all_windows
+    )
     if has_unbounded_window and age_seconds > LAST_GOOD_METER_MAX_AGE_SECONDS:
         return None
     return meters, measured_at
@@ -907,7 +921,15 @@ def _accounts_to_read(product: Product, adapter: ProductAdapter, home: Path | No
     return all_roster
 
 
-def read_accounts(product: Product, adapter: ProductAdapter | None = None, *, all_state: dict[str, object] | None = None, now: datetime | None = None, home: Path | None = None) -> tuple[Reading, ...]:
+def read_accounts(
+    product: Product,
+    adapter: ProductAdapter | None = None,
+    *,
+    all_state: dict[str, object] | None = None,
+    now: datetime | None = None,
+    home: Path | None = None,
+    pinned_account_digest: str | None = None,
+) -> tuple[Reading, ...]:
     """Read account meters with a 60-second cache.
 
     Args:
@@ -917,6 +939,11 @@ def read_accounts(product: Product, adapter: ProductAdapter | None = None, *, al
         now: Clock instant used for cache age.
         home: Codex home to read alone, not the roster. A roster account
             with that home keeps its name; any other home reads as one extra account.
+        pinned_account_digest: The ``account_digest`` of the one account a
+            pinned job may run on, or None. When given, only the accounts with
+            that digest are read, so no other account's meter is probed. When
+            more than one account has it, no meter is read, since the job
+            cannot run on an account the digest does not single out.
 
     Returns:
         Account readings in roster order. A Codex product with no roster reads
@@ -931,7 +958,12 @@ def read_accounts(product: Product, adapter: ProductAdapter | None = None, *, al
     all_cache = all_state.get("meters", {}) if all_state is not None else {}
     all_readings: list[Reading] = []
     is_updated = False
-    for each_account in _accounts_to_read(product, active, home):
+    all_accounts = _accounts_to_read(product, active, home)
+    if pinned_account_digest is not None:
+        all_accounts = [each_account for each_account in all_accounts if account_digest(each_account.name) == pinned_account_digest]
+        if len(all_accounts) > 1:
+            return tuple(Reading(each_account, None, AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON) for each_account in all_accounts)
+    for each_account in all_accounts:
         reading, did_read = _read_one_account(each_account, active, all_cache, current)
         all_readings.append(reading)
         is_updated = is_updated or did_read
@@ -964,24 +996,67 @@ def extract_session_id_from_stdout(stdout: str) -> str | None:
     )
 
 
-def _json_events(stdout: str) -> list[dict[str, object]] | None:
+def _json_object(text: str) -> object:
     try:
-        whole_document = json.loads(stdout)
+        return json.loads(text)
     except ValueError:
-        whole_document = None
-    if isinstance(whole_document, dict):
+        return None
+
+
+def _is_transcript_event(candidate: object) -> bool:
+    if not isinstance(candidate, dict):
+        return False
+    event_type = candidate.get("type")
+    return isinstance(event_type, str) and event_type in ALL_TRANSCRIPT_EVENT_TYPES
+
+
+def _without_undecodable_prefix(line: str) -> str:
+    prefix, brace, rest = line.partition("{")
+    if brace and all(not each_character.isascii() or each_character.isspace() for each_character in prefix):
+        return brace + rest
+    return line
+
+
+def _transcript_events(stdout: str) -> list[dict[str, object]] | None:
+    """Return the events of a ``json`` or ``stream-json`` transcript, or None for ``text`` output.
+
+    ::
+
+        lines {"type": "system", ...} then {"type": "result", ...}     ->  both events
+        one document [{"type": "system", ...}, {"type": "result", ...}]  ->  both events
+        lines "Here is the config:", {"retries": 3}, "last line"         ->  None
+
+    Output is a transcript when its first line, or the whole output, is a
+    JSON event whose ``type`` names a Claude Code transcript event. A JSON
+    object on a later line of ``text`` output does not make it a transcript.
+    """
+    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
+    if not all_lines:
+        return None
+    if _is_transcript_event(_json_object(_without_undecodable_prefix(all_lines[0]))):
+        all_parsed = [_json_object(_without_undecodable_prefix(all_lines[0]))]
+        all_parsed.extend(_json_object(each_line) for each_line in all_lines[1:])
+        return [each_event for each_event in all_parsed if isinstance(each_event, dict)]
+    whole_document = _json_object(stdout)
+    if _is_transcript_event(whole_document):
         return [whole_document]
-    if isinstance(whole_document, list):
+    if isinstance(whole_document, list) and whole_document and _is_transcript_event(whole_document[0]):
         return [each_entry for each_entry in whole_document if isinstance(each_entry, dict)]
-    all_events = []
-    for each_line in stdout.splitlines():
-        try:
-            parsed_line = json.loads(each_line)
-        except ValueError:
-            continue
-        if isinstance(parsed_line, dict):
-            all_events.append(parsed_line)
-    return all_events or None
+    return None
+
+
+def _reports_an_error(all_event_fields: dict[str, object]) -> bool:
+    is_error = all_event_fields.get("is_error")
+    if isinstance(is_error, bool):
+        return is_error
+    return all_event_fields.get("subtype") != SUCCESS_RESULT_SUBTYPE
+
+
+def _final_text_lines(stdout: str) -> list[str]:
+    all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
+    while len(all_lines) > 1 and all_lines[-1].strip().startswith(CLI_HINT_LINE_PREFIX):
+        all_lines.pop()
+    return all_lines[-1:]
 
 
 def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
@@ -996,14 +1071,23 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     ::
 
         stream-json stdout, result event "You've hit your session limit"  ->  stderr and that result text
+        stream-json stdout, result event with "is_error": false             ->  stderr alone
         stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
         text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
+        text stdout ending in a limit line, then "/upgrade ..."             ->  stderr and the limit line
 
     The CLI reports a usage limit on stderr or as the final result of the run:
-    the ``result`` event of a ``json`` or ``stream-json`` transcript, or the
-    last line of ``text`` output. The rest of a transcript holds the model's
-    text and tool results, which can quote a usage-limit phrase from any file
-    or command output, so they are left out.
+    the ``result`` event of a ``json`` or ``stream-json`` transcript that
+    reports an error, or the last line of ``text`` output before any trailing
+    slash-command hint such as ``/upgrade to increase your usage limit.``. A
+    result event reports an error when it carries ``"is_error": true``, or,
+    without ``is_error``, when its ``subtype`` is not ``success``. Output is a
+    transcript only when its first line, or the whole output, is a transcript
+    event, so a JSON object the model prints in ``text`` output leaves the
+    last line in the scan. The
+    rest of a transcript holds the model's text and tool results, which can
+    quote a usage-limit phrase from any file or command output, so they are
+    left out.
 
     Args:
         stdout: The run's captured stdout.
@@ -1012,18 +1096,47 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     Returns:
         The text to search for usage-limit signatures.
     """
-    all_events = _json_events(stdout.strip())
+    all_events = _transcript_events(stdout)
     if all_events is None:
-        all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
-        all_reported = all_lines[-1:]
+        all_reported = _final_text_lines(stdout)
     else:
         all_reported = [
             each_text
             for each_event in all_events
-            if each_event.get("type") == "result"
+            if each_event.get("type") == "result" and _reports_an_error(each_event)
             for each_text in _final_report_texts(each_event)
         ]
     return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
+
+
+def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
+    """Return the line where the Claude CLI reports a usage limit, or None.
+
+    ::
+
+        stderr "You've hit your weekly limit · resets Dec 9, 10am (UTC)"  ->  that line
+        result event, "is_error": true, "You've hit your session limit"   ->  that line
+        result event, "is_error": false, "You've hit your session limit"  ->  None
+        last text line "the service printed usage limit reached"         ->  None
+
+    A signature matches only at the start of a line of stderr or of the run's
+    final result, which ``claude_usage_limit_report_text`` selects. A
+    typographic apostrophe reads as a plain one.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+        all_signatures: Case-insensitive line openings that mark a usage limit.
+
+    Returns:
+        The first matching line, stripped, or None.
+    """
+    all_openings = tuple(each_signature.casefold() for each_signature in all_signatures)
+    for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
+        line = each_line.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
+        if all_openings and line.casefold().startswith(all_openings):
+            return line
+    return None
 
 
 def _resume_id(all_argv: Sequence[str]) -> str | None:

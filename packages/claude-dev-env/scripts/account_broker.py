@@ -33,7 +33,7 @@ from account_broker_support import (
     _save_state,
     _state_key,
     broker_state_path,
-    claude_usage_limit_report_text,
+    claude_usage_limit_message,
     extract_session_id_from_stdout,
     load_claude_accounts,
     load_codex_accounts,
@@ -53,6 +53,11 @@ from dev_env_scripts_constants.account_broker_constants import (
     ACCOUNT_DIGEST_ARGUMENT,
     ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
+    ALL_CHILD_FAILURE_STATUSES,
+    COMMAND_FAILED_STATUS,
+    SERVED_STATUS,
+    AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE,
+    AMBIGUOUS_ACCOUNT_DIGEST_STATUS,
     CLAUDE_IDENTITY_ACTION,
     COMMAND_FAILED_EXIT_CODE,
     COMMAND_MISSING_EXIT_CODE,
@@ -70,6 +75,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     UNKNOWN_ACCOUNT_DIGEST_STATUS,
     WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     WAIT_EXIT_CODE,
+    unread_account_names,
+    usage_limit_spent_until,
     utc_time_text as _time_text,
 )
 from dev_env_scripts_constants.codex_account_constants import (
@@ -138,6 +145,8 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
     on spent usage, ``no_room``, or on a spent mark for an account outside the
     roster, ``outside_roster_spent``, without parsing the reason text. It is
     None for a run. ``meter_unread`` names the accounts whose meter went unread.
+    For a wait it leaves out an account a spent mark holds, since reading that
+    meter would not end the wait, so a ``no_room`` wait lists none.
 
     Args:
         decision: Account choice.
@@ -156,8 +165,14 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
         "tier": decision.tier,
         "resets_at": _time_text(decision.resets_at),
         "wait_cause": decision.wait_cause,
-        "meter_unread": [each_reading.account.name for each_reading in all_readings if each_reading.meters is None],
+        "meter_unread": _meter_unread_names(decision, all_readings),
     }
+
+
+def _meter_unread_names(decision: Decision, all_readings: Sequence[Reading]) -> list[str]:
+    if decision.all_unread_names is not None:
+        return list(decision.all_unread_names)
+    return [each_reading.account.name for each_reading in all_readings if each_reading.meters is None]
 
 
 def readings_payload(all_readings: Sequence[Reading]) -> list[dict[str, object]]:
@@ -222,8 +237,8 @@ def _record_spent(all_state: dict[str, object], reading: Reading, now: datetime,
     return until
 
 
-def _mark_spent(all_state: dict[str, object], reading: Reading, now: datetime) -> datetime:
-    until = _record_spent(all_state, reading, now)
+def _mark_spent(all_state: dict[str, object], reading: Reading, now: datetime, limit_message: str) -> datetime:
+    until = _record_spent(all_state, reading, now, usage_limit_spent_until(limit_message, reading, now))
     _save_state(broker_state_path(), all_state)
     return until
 
@@ -248,15 +263,26 @@ def _outside_roster_resets(product: Product, all_readings: Sequence[Reading], al
     return all_resets_by_name
 
 
-def _with_outside_spent_marks(decision: Decision, all_outside_resets_by_name: Mapping[str, datetime]) -> Decision:
+def _with_outside_spent_marks(
+    decision: Decision, all_outside_resets_by_name: Mapping[str, datetime], all_unread_names: tuple[str, ...] = ()
+) -> Decision:
     if not all_outside_resets_by_name:
         return decision
     outside_name, outside_reset = min(all_outside_resets_by_name.items(), key=lambda each_item: each_item[1])
     if decision.action != "wait":
-        return Decision("wait", None, outside_reset, f"account {outside_name} outside the roster is spent; next reset at {_time_text(outside_reset)}", "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT)
+        return Decision(
+            "wait", None, outside_reset,
+            f"account {outside_name} outside the roster is spent; next reset at {_time_text(outside_reset)}",
+            "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT, all_unread_names,
+        )
     if decision.resets_at is not None and decision.resets_at <= outside_reset:
         return decision
-    return Decision("wait", None, outside_reset, f"no account has room; next reset at {_time_text(outside_reset)}", "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT)
+    return replace(
+        decision,
+        resets_at=outside_reset,
+        reason=f"no account has room; next reset at {_time_text(outside_reset)}",
+        wait_cause=WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
+    )
 
 
 def _write_report(path: Path, report: Report) -> None:
@@ -269,6 +295,7 @@ def _write_report(path: Path, report: Report) -> None:
     if report.product is Product.CLAUDE:
         payload["account_email"] = report.account_email
     payload["pinned_account_digest"] = report.pinned_account_digest
+    payload["child_exit_code"] = report.child_exit_code
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=REPORT_INDENT_SPACES) + "\n", encoding="utf-8", newline="\n")
 
@@ -300,11 +327,12 @@ class _RunContext:
 
 def _prepare_run(
     product: Product, all_argv: Sequence[str], now: datetime, timeout_seconds: float | None,
-    stdin_text: str | bytes | None, cwd: str | Path | None, encoding: str, errors: str
+    stdin_text: str | bytes | None, cwd: str | Path | None, encoding: str, errors: str,
+    pinned_account_digest: str | None,
 ) -> _RunContext:
     all_state = _load_state(broker_state_path())
     active = all_product_adapters[product]
-    all_readings = read_accounts(product, active, all_state=all_state, now=now)
+    all_readings = read_accounts(product, active, all_state=all_state, now=now, pinned_account_digest=pinned_account_digest)
     session_id = _resume_id(all_argv) if product is Product.CLAUDE else None
     preferred = all_state["affinity"].get(session_id) if session_id else None
     spent, all_spent_resets = _spent_for_readings(all_readings, all_state, now)
@@ -384,14 +412,19 @@ def _wait_outcome(context: _RunContext, decision: Decision) -> JobOutcome:
     return JobOutcome(WAIT_EXIT_CODE, "", "", None, tuple(context.all_attempts), status, None, decision.resets_at, decision.reason)
 
 
-def _record_spent_attempt(context: _RunContext, account: Account, status: str, returncode: int | None) -> None:
+def _record_spent_attempt(
+    context: _RunContext, account: Account, status: str, returncode: int | None, limit_message: str | None = None
+) -> None:
     context.all_attempts.append((account.name, status))
-    context.report.events.append(_attempt_event(account, status, returncode))
+    attempt_event = _attempt_event(account, status, returncode)
+    context.report.events.append(attempt_event)
     reading = next(each_reading for each_reading in context.all_readings if each_reading.account == account)
     context.all_spent_accounts.add(account)
     context.all_attempted_accounts.add(account)
-    if status == "usage_limited":
-        context.all_spent_resets[account] = _mark_spent(context.all_state, reading, context.now)
+    if limit_message is not None:
+        spent_until = _mark_spent(context.all_state, reading, context.now, limit_message)
+        context.all_spent_resets[account] = spent_until
+        attempt_event["spent_until"] = _time_text(spent_until)
 
 
 def _attempt_event(account: Account, status: str, returncode: int | None) -> dict[str, object]:
@@ -424,9 +457,15 @@ def _invoke(context: _RunContext, all_environment: dict[str, str]) -> subprocess
     )
 
 
+def _finished_status(product: Product, returncode: int) -> str:
+    if returncode == 0:
+        return SERVED_STATUS
+    return ADVISOR_BLOCKED_STATUS if product is Product.CLAUDE else COMMAND_FAILED_STATUS
+
+
 def _finish_attempt(context: _RunContext, decision: Decision, completion: subprocess.CompletedProcess[str]) -> JobOutcome:
     account = decision.account
-    status = ADVISOR_BLOCKED_STATUS if context.product is Product.CLAUDE and completion.returncode != 0 else "served"
+    status = _finished_status(context.product, completion.returncode)
     context.all_attempts.append((account.name, status))
     context.report.events.append(_attempt_event(account, status, completion.returncode))
     context.report.final_decision = decision
@@ -435,6 +474,20 @@ def _finish_attempt(context: _RunContext, decision: Decision, completion: subpro
         context.all_state["affinity"][session_id] = account.command or account.name
         _save_state(broker_state_path(), context.all_state)
     return JobOutcome(completion.returncode, completion.stdout, _skip_notes(context) + completion.stderr, account.name, tuple(context.all_attempts), status, session_id, None)
+
+
+def _usage_limit_message(context: _RunContext, completion: subprocess.CompletedProcess[str]) -> str | None:
+    if context.product is Product.CLAUDE:
+        return claude_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
+    casefolded_streams = f"{completion.stdout}{completion.stderr}".casefold()
+    return next(
+        (
+            each_signature
+            for each_signature in context.active.usage_limit_signatures
+            if each_signature.casefold() in casefolded_streams
+        ),
+        None,
+    )
 
 
 def _attempt_once(context: _RunContext, decision: Decision, all_environment: dict[str, str]) -> JobOutcome | None:
@@ -449,16 +502,10 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_spent_attempt(context, account, "start_failed", COMMAND_MISSING_EXIT_CODE)
         context.start_failure_text = str(error)
         return None
-    limit_report = (
-        claude_usage_limit_report_text(completion.stdout, completion.stderr)
-        if context.product is Product.CLAUDE
-        else f"{completion.stdout}{completion.stderr}"
-    ).casefold()
-    is_limited = completion.returncode != 0 and any(
-        signature.casefold() in limit_report for signature in context.active.usage_limit_signatures
-    )
-    if is_limited:
-        _record_spent_attempt(context, account, "usage_limited", completion.returncode)
+    context.report.child_exit_code = completion.returncode
+    limit_message = _usage_limit_message(context, completion) if completion.returncode != 0 else None
+    if limit_message is not None:
+        _record_spent_attempt(context, account, "usage_limited", completion.returncode, limit_message)
         return None
     if context.product is Product.CLAUDE and _is_sign_in_failure(completion):
         _record_sign_in_failure(context, account, completion)
@@ -475,11 +522,19 @@ def _pin_choice_readings(context: _RunContext, pinned_digest: str | None) -> Job
         each_reading for each_reading in context.all_readings if account_digest(each_reading.account.name) == pinned_digest
     )
     context.report.all_readings = context.all_choice_readings
-    if context.all_choice_readings:
+    match_count = len(context.all_choice_readings)
+    if match_count == 1:
         return None
-    message = UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(product=context.product.value, digest=pinned_digest)
-    context.report.events.append({"type": UNKNOWN_ACCOUNT_DIGEST_STATUS, "account_digest": pinned_digest})
-    return JobOutcome(UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE, "", message + "\n", None, (), UNKNOWN_ACCOUNT_DIGEST_STATUS, None, None)
+    if match_count == 0:
+        status = UNKNOWN_ACCOUNT_DIGEST_STATUS
+        message = UNKNOWN_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(product=context.product.value, digest=pinned_digest)
+    else:
+        status = AMBIGUOUS_ACCOUNT_DIGEST_STATUS
+        message = AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE.format(
+            count=match_count, product=context.product.value, digest=pinned_digest
+        )
+    context.report.events.append({"type": status, "account_digest": pinned_digest})
+    return JobOutcome(UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE, "", message + "\n", None, (), status, None, None)
 
 
 def _execute(
@@ -490,14 +545,16 @@ def _execute(
     should_include_account_email: bool = False,
     pinned_account_digest: str | None = None,
 ) -> tuple[JobOutcome, Report]:
-    context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors)
+    context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors, pinned_account_digest)
     context.live_log = live_log
     unknown_pin_outcome = _pin_choice_readings(context, pinned_account_digest)
     if unknown_pin_outcome is not None:
         return unknown_pin_outcome, context.report
     while True:
         picked = choose_from_readings(product, context.all_choice_readings, now=now, all_spent_accounts=frozenset(context.all_spent_accounts), all_attempted_accounts=frozenset(context.all_attempted_accounts), preferred_command=context.preferred_command, all_spent_resets=context.all_spent_resets)
-        decision = _with_outside_spent_marks(picked, _outside_roster_resets(product, context.all_readings, context.all_state, now))
+        all_outside_resets = {} if pinned_account_digest is not None else _outside_roster_resets(product, context.all_readings, context.all_state, now)
+        all_unread_names = unread_account_names(context.all_choice_readings, frozenset(context.all_spent_accounts))
+        decision = _with_outside_spent_marks(picked, all_outside_resets, all_unread_names)
         context.report.events.append({"type": "pick", "decision": decision_payload(decision, context.all_choice_readings)})
         account = decision.account
         if account is None:
@@ -537,7 +594,8 @@ def run_job(
         should_include_account_email: True to read the chosen account's email.
         pinned_account_digest: The ``account_digest`` of the one account the job
             may run on, or None for any account. A pinned job waits while that
-            account has no room and never moves to another account.
+            account has no room and never moves to another account. A spent
+            mark for an account outside the roster does not hold it.
 
     Returns:
         The job's outcome.
@@ -655,7 +713,7 @@ def _run_cli(product: Product, parsed: argparse.Namespace, parser: argparse.Argu
     _write_report(parsed.report, report)
     sys.stdout.write(outcome.stdout)
     sys.stderr.write(outcome.stderr)
-    return COMMAND_FAILED_EXIT_CODE if outcome.status == ADVISOR_BLOCKED_STATUS else outcome.returncode
+    return COMMAND_FAILED_EXIT_CODE if outcome.status in ALL_CHILD_FAILURE_STATUSES else outcome.returncode
 
 
 def _refuse_home_misuse(product: Product, parsed: argparse.Namespace) -> None:
@@ -677,7 +735,9 @@ def _choose_cli(product: Product, parsed: argparse.Namespace) -> int:
     spent, resets = _spent_for_readings(all_readings, all_state, now)
     decision = choose_from_readings(product, all_readings, now=now, all_spent_accounts=spent, all_spent_resets=resets, required_tier=parsed.require_tier, is_home_named=parsed.home is not None)
     if parsed.home is None:
-        decision = _with_outside_spent_marks(decision, _outside_roster_resets(product, all_readings, all_state, now))
+        decision = _with_outside_spent_marks(
+            decision, _outside_roster_resets(product, all_readings, all_state, now), unread_account_names(all_readings, spent)
+        )
     if parsed.action == "choose":
         print(json.dumps({"decision": decision_payload(decision, all_readings), "accounts": readings_payload(all_readings), "state_path": str(broker_state_path())}))
     return WAIT_EXIT_CODE if decision.action == "wait" else 0
