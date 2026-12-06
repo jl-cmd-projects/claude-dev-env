@@ -1,0 +1,38 @@
+{
+  "harness": "antigravity-cli",
+  "model": "claude-sonnet-5-5-medium",
+  "reasoning_effort": "medium",
+  "account_route": "direct",
+  "max_turns": 60,
+  "timeout_seconds": 1800,
+  "trials_per_task_per_arm": 5,
+  "task_ids": [
+    "resolve-retry-budget",
+    "trace-file-writer",
+    "count-limit-failures",
+    "find-most-failed-merchant",
+    "fix-window-off-by-one",
+    "fix-rounding-default",
+    "fix-chargeback-parsing"
+  ],
+  "parity_caveats": [
+    "The user's model ladder for Claude models runs Sonnet 5.5 at medium first, then Opus 5.5, then Fable 5.2 at high, stepping up only when a treatment fails non-inferiority. This suite is the first step, claude-sonnet-5-5-medium. Antigravity offers Opus 5.5 (claude-opus-5-5-high) for the second step and does not offer claude-fable-5-2, so the ladder ends there.",
+    "Both arms of a compared pair run one model and one effort, and a step up re-collects the baseline on the new model.",
+    "Antigravity reports no cache-write count, so its records carry 0 cache write and cumulative input is input plus cache read.",
+    "The account broker has no Antigravity product, so trials run on the signed-in agy account and record account_digest direct."
+  ],
+  "arms": [
+    {
+      "arm": "baseline",
+      "hypothesis": "baseline",
+      "extra_cli_arguments": [],
+      "prompt_prefix": ""
+    },
+    {
+      "arm": "request-compression",
+      "hypothesis": "request-count-compression",
+      "extra_cli_arguments": [],
+      "prompt_prefix": "Use as few model requests as you can. Plan the whole investigation first, run independent reads and searches together in one shell command, and stop as soon as the result is checked.\n\n"
+    }
+  ]
+}
