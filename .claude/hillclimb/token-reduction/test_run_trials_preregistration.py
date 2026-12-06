@@ -122,6 +122,7 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
         "fixture_sha256": fixture_tree_hash(registered_root / "fixture"),
         "grader_digest": grader_digest(),
         "harness": "claude-code",
+        "ladder": None,
         "runner_digest": runner_digest(),
         "order_seed": SEED,
         "run_arms": sorted(PAIR),

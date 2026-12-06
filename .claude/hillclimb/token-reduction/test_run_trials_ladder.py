@@ -1,0 +1,384 @@
+"""Drive the model ladder: step arms in arms.json, ladder.json, --ladder-step, and the ladder in the pre-registration."""
+
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import run_trials
+from trial_support.config.constants import EVAL_ROOT
+from trial_support.definitions import TrialRunFatal, load_arms
+from trial_support.dry_run import dry_run_arms
+from trial_support.ladder import load_ladder, require_one_step
+from trial_support.preregistration import (
+    PreregistrationTerms,
+    preregistration_path,
+    write_preregistration,
+)
+from trial_support.run_inputs import read_arms
+from trial_support.tests.scripted_streams import (
+    ScriptedLauncher,
+    account_digest_of,
+    agreeing_stream,
+    answer_grader,
+    assistant_event,
+    build_eval_root,
+)
+from trial_support.treatments import arm_digest
+
+SEED = 20261205
+PINNED_ACCOUNT = "pinned-account"
+PINNED_DIGEST = account_digest_of(PINNED_ACCOUNT)
+STEP_ONE = ["baseline-s1", "no-mcp-servers-s1"]
+ALL_ARM_NAMES = (
+    "baseline",
+    "reduced-tool-schema",
+    "no-mcp-servers",
+    "reduced-tools-no-mcp",
+)
+ALL_STEP_MODELS = {
+    1: ("claude-sonnet-5-5", "medium"),
+    2: ("claude-opus-5-5", "medium"),
+    3: ("claude-fable-5-2", "high"),
+}
+
+
+def _arms_document(root: Path) -> dict[str, Any]:
+    return json.loads((root / "arms.json").read_bytes())
+
+
+def _write_arms(root: Path, all_arms: list[dict[str, Any]]) -> None:
+    (root / "arms.json").write_bytes(json.dumps({"arms": all_arms}).encode("utf-8"))
+
+
+def _ladder_document(root: Path) -> dict[str, Any]:
+    return json.loads((root / "ladder.json").read_bytes())
+
+
+def _write_ladder(root: Path, ladder_document: dict[str, Any]) -> None:
+    (root / "ladder.json").write_bytes(json.dumps(ladder_document).encode("utf-8"))
+
+
+@pytest.fixture
+def eval_root(tmp_path: Path) -> Path:
+    root = tmp_path / "eval"
+    root.mkdir()
+    build_eval_root(root, task_count=2)
+    shutil.copyfile(EVAL_ROOT / "arms.json", root / "arms.json")
+    shutil.copyfile(EVAL_ROOT / "ladder.json", root / "ladder.json")
+    return root
+
+
+def _run(
+    root: Path,
+    launcher: ScriptedLauncher,
+    all_arm_names: list[str],
+    ladder_step: int | None,
+) -> int:
+    run_directory = root.parent / f"{root.name}-run"
+    run_directory.mkdir(exist_ok=True)
+    return run_trials.run_arms(
+        eval_root=root,
+        all_arm_names=all_arm_names,
+        trial_count=1,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        ladder_step=ladder_step,
+    )
+
+
+def _launcher(model: str) -> ScriptedLauncher:
+    return ScriptedLauncher(
+        [
+            agreeing_stream(
+                [
+                    assistant_event("msg_a", model, (10, 100, 0, 5)),
+                    assistant_event("msg_b", model, (3, 0, 100, 7)),
+                ]
+            )
+        ],
+        broker_account=PINNED_ACCOUNT,
+    )
+
+
+def test_the_committed_arms_hold_every_step_of_the_committed_ladder() -> None:
+    all_arms = load_arms(EVAL_ROOT / "arms.json")
+    ladder_document = load_ladder(EVAL_ROOT)
+    assert ladder_document is not None
+    assert ladder_document["baseline_too_weak"] == {
+        "pooled_pass_fraction_minimum": "4/5",
+        "task_pass_fraction_minimum": "3/5",
+    }
+    for each_step, (each_model, each_effort) in ALL_STEP_MODELS.items():
+        step_arms = [each for each in all_arms if each.ladder_step == each_step]
+        assert sorted(each.arm for each in step_arms) == sorted(
+            f"{each}-s{each_step}" for each in ALL_ARM_NAMES
+        )
+        assert {(each.model, each.reasoning_effort) for each in step_arms} == {
+            (each_model, each_effort)
+        }
+        assert (
+            require_one_step(EVAL_ROOT, step_arms, each_step)
+            == f"step {each_step}, model {each_model}, effort {each_effort}"
+        )
+    legacy_arms = [each for each in all_arms if each.ladder_step is None]
+    assert sorted(each.arm for each in legacy_arms) == sorted(ALL_ARM_NAMES)
+    assert {each.model for each in legacy_arms} == {"claude-fable-5-2"}
+
+
+def test_a_step_arm_differs_from_its_legacy_arm_only_in_name_model_effort_and_step() -> (
+    None
+):
+    all_arms = {each.arm: each for each in load_arms(EVAL_ROOT / "arms.json")}
+    for each_name in ALL_ARM_NAMES:
+        legacy = all_arms[each_name]
+        for each_step, (each_model, each_effort) in ALL_STEP_MODELS.items():
+            step_arm = all_arms[f"{each_name}-s{each_step}"]
+            assert step_arm == type(legacy)(
+                **{
+                    **legacy.__dict__,
+                    "arm": step_arm.arm,
+                    "model": each_model,
+                    "reasoning_effort": each_effort,
+                    "ladder_step": each_step,
+                }
+            )
+
+
+@pytest.mark.parametrize(
+    ("arm_name", "ladder_step"),
+    [
+        ("baseline-s2", 1),
+        ("baseline-s1", None),
+        ("baseline", 1),
+        ("baseline-s0", 0),
+        ("baseline-x", True),
+    ],
+)
+def test_an_arm_whose_name_suffix_and_ladder_step_disagree_is_refused(
+    eval_root: Path, arm_name: str, ladder_step: object
+) -> None:
+    all_arms = _arms_document(eval_root)["arms"]
+    edited = {**all_arms[4], "arm": arm_name}
+    if ladder_step is None:
+        edited.pop("ladder_step")
+    else:
+        edited["ladder_step"] = ladder_step
+    _write_arms(eval_root, [all_arms[0], edited])
+    with pytest.raises(TrialRunFatal):
+        load_arms(eval_root / "arms.json")
+
+
+def test_two_arms_of_one_step_must_share_a_model(eval_root: Path) -> None:
+    all_arms = _arms_document(eval_root)["arms"]
+    _write_arms(eval_root, [all_arms[4], {**all_arms[5], "model": "claude-opus-5-5"}])
+    with pytest.raises(TrialRunFatal, match="ladder step 1 must share one model"):
+        load_arms(eval_root / "arms.json")
+
+
+def test_arms_of_different_steps_may_differ_in_model(eval_root: Path) -> None:
+    assert len(load_arms(eval_root / "arms.json")) == 16
+
+
+@pytest.mark.parametrize(
+    ("all_arm_names", "ladder_step", "expected_text"),
+    [
+        (["baseline-s1", "no-mcp-servers-s2"], 1, "mix ladder steps"),
+        (["baseline-s1", "baseline"], 1, "mix ladder steps"),
+        (STEP_ONE, None, "named arms are ladder step 1"),
+        (STEP_ONE, 2, "named arms are ladder step 1"),
+        (["baseline", "no-mcp-servers"], 1, "named arms are ladder step None"),
+    ],
+)
+def test_a_run_whose_arms_are_not_the_named_step_is_refused_and_launches_nothing(
+    eval_root: Path,
+    caplog: pytest.LogCaptureFixture,
+    all_arm_names: list[str],
+    ladder_step: int | None,
+    expected_text: str,
+) -> None:
+    launcher = _launcher("claude-sonnet-5-5")
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(eval_root, launcher, all_arm_names, ladder_step) == 2
+    assert launcher.all_requests == []
+    assert expected_text in caplog.text
+    assert (eval_root / "trials.jsonl").read_bytes() == b""
+
+
+def test_a_step_arm_whose_model_differs_from_the_ladder_is_refused(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    ladder_document = _ladder_document(eval_root)
+    ladder_document["steps"][0]["by_harness"]["claude-code"]["model"] = (
+        "claude-sonnet-9-9"
+    )
+    _write_ladder(eval_root, ladder_document)
+    launcher = _launcher("claude-sonnet-5-5")
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(eval_root, launcher, STEP_ONE, 1) == 2
+    assert launcher.all_requests == []
+    assert "claude-sonnet-9-9" in caplog.text
+
+
+def test_a_step_run_without_a_ladder_file_is_refused(eval_root: Path) -> None:
+    (eval_root / "ladder.json").unlink()
+    launcher = _launcher("claude-sonnet-5-5")
+    assert _run(eval_root, launcher, STEP_ONE, 1) == 2
+    assert launcher.all_requests == []
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda doc: doc.pop("baseline_too_weak"),
+        lambda doc: doc["baseline_too_weak"].update(
+            {"pooled_pass_fraction_minimum": "5/4"}
+        ),
+        lambda doc: doc["baseline_too_weak"].update(
+            {"task_pass_fraction_minimum": True}
+        ),
+        lambda doc: doc["steps"].reverse(),
+        lambda doc: doc["steps"][0]["by_harness"]["claude-code"].pop(
+            "reasoning_effort"
+        ),
+        lambda doc: doc.update({"step_up_verdicts": []}),
+        lambda doc: doc.update({"extra": 1}),
+    ],
+)
+def test_a_malformed_ladder_is_refused(eval_root: Path, damage: Any) -> None:
+    ladder_document = _ladder_document(eval_root)
+    damage(ladder_document)
+    _write_ladder(eval_root, ladder_document)
+    with pytest.raises(TrialRunFatal):
+        load_ladder(eval_root)
+
+
+def test_a_step_run_launches_the_step_model_and_keeps_its_records_apart(
+    eval_root: Path,
+) -> None:
+    launcher = _launcher("claude-sonnet-5-5")
+    assert _run(eval_root, launcher, STEP_ONE, 1) == 0
+    assert {(each.model, each.reasoning_effort) for each in launcher.all_requests} == {("claude-sonnet-5-5", "medium")}
+    all_rows = [
+        json.loads(each)
+        for each in (eval_root / "trials.jsonl")
+        .read_bytes()
+        .decode("utf-8")
+        .splitlines()
+    ]
+    assert {each["arm"] for each in all_rows} == set(STEP_ONE)
+    assert {(each["model"], each["reasoning_effort"]) for each in all_rows} == {
+        ("claude-sonnet-5-5", "medium")
+    }
+    assert (eval_root / "usage_records/claude-code/baseline-s1").is_dir()
+    assert not (eval_root / "usage_records/claude-code/baseline").exists()
+
+
+def test_the_preregistration_names_the_ladder_and_every_step_arm(
+    eval_root: Path,
+) -> None:
+    write_preregistration(
+        eval_root,
+        read_arms(eval_root, STEP_ONE),
+        PreregistrationTerms(1, SEED, PINNED_DIGEST),
+    )
+    registered = json.loads(preregistration_path(eval_root, "claude-code").read_bytes())
+    assert registered["ladder"] == _ladder_document(eval_root)
+    all_step_arms = [
+        each
+        for each in load_arms(eval_root / "arms.json")
+        if each.ladder_step is not None
+    ]
+    assert registered["arm_digests"] == {
+        each.arm: arm_digest(each) for each in all_step_arms
+    }
+    launcher = _launcher("claude-sonnet-5-5")
+    assert _run(eval_root, launcher, STEP_ONE, 1) == 0
+
+
+def test_a_ladder_changed_after_the_preregistration_is_refused(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    write_preregistration(
+        eval_root,
+        read_arms(eval_root, STEP_ONE),
+        PreregistrationTerms(1, SEED, PINNED_DIGEST),
+    )
+    ladder_document = _ladder_document(eval_root)
+    ladder_document["baseline_too_weak"]["pooled_pass_fraction_minimum"] = "3/5"
+    _write_ladder(eval_root, ladder_document)
+    launcher = _launcher("claude-sonnet-5-5")
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(eval_root, launcher, STEP_ONE, 1) == 2
+    assert launcher.all_requests == []
+    assert "ladder pre-registered" in caplog.text
+
+
+def test_a_dry_run_names_the_step_model_and_effort(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="run_trials.summary"):
+        assert (
+            dry_run_arms(
+                eval_root,
+                STEP_ONE,
+                1,
+                None,
+                False,
+                lambda: "/opt/bin/claude",
+                SEED,
+                PINNED_DIGEST,
+                ladder_step=1,
+            )
+            == 0
+        )
+    assert "ladder: step 1, model claude-sonnet-5-5, effort medium" in caplog.messages
+    assert (
+        dry_run_arms(
+            eval_root,
+            STEP_ONE,
+            1,
+            None,
+            False,
+            lambda: "/opt/bin/claude",
+            SEED,
+            PINNED_DIGEST,
+        )
+        == 2
+    )
+
+
+def test_command_line_passes_the_ladder_step(
+    monkeypatch: pytest.MonkeyPatch, eval_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_trials.py",
+            "--arm",
+            "baseline-s2",
+            "--trials",
+            "1",
+            "--ladder-step",
+            "2",
+            "--dry-run",
+        ],
+    )
+    monkeypatch.setattr(run_trials, "resolve_claude", lambda: "/opt/bin/claude")
+    monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
+    assert run_trials.main(eval_root=eval_root, checkout=lambda root: "c" * 40) == 0
+    assert "ladder: step 2, model claude-opus-5-5, effort medium" in capsys.readouterr().out
