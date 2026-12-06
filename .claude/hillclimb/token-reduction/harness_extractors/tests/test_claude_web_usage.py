@@ -23,6 +23,8 @@ from harness_extractors.tests.telemetry_samples import (
 
 CLAUDE_WEB_EVENTS_FIXTURE = FIXTURES_DIRECTORY / "claude_web_session_events.json"
 FIXTURE_MODEL = "claude-fable-5-2"
+AUXILIARY_MODEL = "claude-haiku-5-5"
+RESULT_SEQUENCE = 30
 EXPECTED_RECORD_COUNTS = [
     ("msg_fixture_01", 2, 22864, 138914, 8),
     ("msg_fixture_02", 2, 1000, 161778, 2),
@@ -87,7 +89,7 @@ def _payload(page: dict[str, object], sequence_number: int) -> dict[str, object]
 
 
 def _result_payload(page: dict[str, object]) -> dict[str, object]:
-    return _payload(page, len(_entries(page)))
+    return _payload(page, RESULT_SEQUENCE)
 
 
 def _extract(page: dict[str, object]) -> HarnessExtraction:
@@ -164,15 +166,106 @@ def test_a_model_usage_count_that_differs_from_the_model_sum_fails(
         _extract(page)
 
 
-def test_a_model_billed_without_a_request_fails() -> None:
-    page = _page()
-    nested_object(_result_payload(page), "modelUsage")["claude-haiku-5-5"] = {
-        "inputTokens": 1,
-        "cacheCreationInputTokens": 0,
-        "cacheReadInputTokens": 0,
-        "outputTokens": 1,
+def _billed_entry(
+    input_tokens: int,
+    cache_write_tokens: int,
+    cache_read_tokens: int,
+    output_tokens: int,
+) -> dict[str, int]:
+    return {
+        "inputTokens": input_tokens,
+        "cacheCreationInputTokens": cache_write_tokens,
+        "cacheReadInputTokens": cache_read_tokens,
+        "outputTokens": output_tokens,
     }
-    with pytest.raises(UsageExtractionRunFatal, match="but the requests use models"):
+
+
+def test_a_model_billed_without_a_request_becomes_one_aggregate_record(
+    tmp_path: Path,
+) -> None:
+    page = _page()
+    nested_object(_result_payload(page), "modelUsage")[AUXILIARY_MODEL] = _billed_entry(
+        40, 3, 7, 11
+    )
+    extraction = _extract(page)
+    assert [each_record.message_id for each_record in extraction.all_records][
+        -1
+    ] == f"modelusage.{AUXILIARY_MODEL}"
+    assert json.loads(extraction.all_records[-1].to_json_line()) == {
+        "message_id": f"modelusage.{AUXILIARY_MODEL}",
+        "model": AUXILIARY_MODEL,
+        "input_tokens": 40,
+        "cache_creation_input_tokens": 3,
+        "cache_read_input_tokens": 7,
+        "output_tokens": 11,
+    }
+    capture_path = tmp_path / "events.json"
+    capture_path.write_text(json.dumps(page), encoding="utf-8")
+    records_path = tmp_path / "records.jsonl"
+    completed = run_extractor_module(
+        "claude_web_usage",
+        str(capture_path),
+        "--output",
+        str(records_path),
+        "--summary",
+        str(tmp_path / "summary.json"),
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert builder_loads(tmp_path / "root", records_path, "claude-web", FIXTURE_MODEL)
+
+
+def test_a_billed_model_that_cannot_name_a_record_fails() -> None:
+    page = _page()
+    nested_object(_result_payload(page), "modelUsage")["model with spaces"] = (
+        _billed_entry(1, 0, 0, 1)
+    )
+    with pytest.raises(UsageExtractionRunFatal, match="cannot name a record"):
+        _extract(page)
+
+
+def test_a_request_model_without_a_model_usage_entry_fails() -> None:
+    page = _page()
+    all_model_usage = nested_object(_result_payload(page), "modelUsage")
+    all_model_usage[AUXILIARY_MODEL] = all_model_usage.pop(FIXTURE_MODEL)
+    with pytest.raises(
+        UsageExtractionRunFatal,
+        match=f"no entry for request models \\['{FIXTURE_MODEL}'\\]",
+    ):
+        _extract(page)
+
+
+def _with_sidechain_request(page: dict[str, object]) -> dict[str, object]:
+    sidechain_entry = json.loads(json.dumps(_entry(page, FIRST_ASSISTANT_SEQUENCE)))
+    sidechain_entry["sequence_num"] = str(len(_entries(page)) + 1)
+    sidechain_payload = nested_object(sidechain_entry, "payload")
+    sidechain_payload["parent_tool_use_id"] = "toolu_fixture_parent"
+    sidechain_message = nested_object(sidechain_payload, "message")
+    sidechain_message["id"] = "msg_fixture_sidechain"
+    sidechain_message["usage"] = {
+        "input_tokens": 5,
+        "cache_creation_input_tokens": 6,
+        "cache_read_input_tokens": 7,
+        "output_tokens": 8,
+    }
+    _entries(page).insert(0, sidechain_entry)
+    model_usage = nested_object(_result_payload(page), "modelUsage", FIXTURE_MODEL)
+    for each_key, each_added in (
+        ("inputTokens", 5),
+        ("cacheCreationInputTokens", 6),
+        ("cacheReadInputTokens", 7),
+    ):
+        model_usage[each_key] = int(str(model_usage[each_key])) + each_added
+    return page
+
+
+def test_a_sidechain_request_counts_toward_model_usage_and_not_result_usage() -> None:
+    extraction = _extract(_with_sidechain_request(_page()))
+    assert extraction.all_records[-1].message_id == "msg_fixture_sidechain"
+    page = _with_sidechain_request(_page())
+    nested_object(_result_payload(page), "usage")["input_tokens"] = 15
+    with pytest.raises(
+        UsageExtractionRunFatal, match="result.usage: input_tokens is 15"
+    ):
         _extract(page)
 
 

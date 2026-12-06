@@ -22,15 +22,19 @@ reducer the Claude Code trials use, so each message id keeps its last
 snapshot at its first position and the record fields match the Claude Code
 records. The stream must hold one ``system`` event of subtype ``init`` and one
 ``result`` event, and the init, assistant and result events must name one
-``session_id``; other events may name another. The per-request sums of
-``input_tokens``, ``cache_creation_input_tokens`` and
-``cache_read_input_tokens`` must equal the ``result`` event's ``usage``, and
-each model's sums must equal its ``modelUsage`` entry; the models in the
-records and in ``modelUsage`` must be the same set. Any difference exits 1.
-Output counts on non-final snapshots are streamed partial counts, so the
-summary sets ``output_tokens_final`` to ``true`` only when the summed output
-equals ``result.usage.output_tokens`` and every model's ``modelUsage`` output
-count. The summary's reasoning efforts are the distinct ``effortLevel``
+``session_id``; other events may name another. The main-thread requests,
+whose assistant events carry a null ``parent_tool_use_id``, must sum to the
+``result`` event's ``usage`` in ``input_tokens``,
+``cache_creation_input_tokens`` and ``cache_read_input_tokens``. Every
+request model, subagent requests included, needs a ``modelUsage`` entry whose
+input-side counts equal that model's sums. Any difference exits 1. A model
+``modelUsage`` bills with no request in the stream gets one aggregate record,
+``modelusage.<model>``, after the request records, as the Claude Code runner
+writes, and the summary's ``request_count`` counts that record too. Output
+counts on non-final snapshots are streamed partial counts, so the summary
+sets ``output_tokens_final`` to ``true`` only when the main-thread output
+equals ``result.usage.output_tokens`` and each request model's output equals
+its ``modelUsage`` output. The summary's reasoning efforts are the distinct ``effortLevel``
 values of the ``control_request`` events whose request subtype is
 ``apply_flag_settings``, in first-occurrence order. An unusable input exits 1
 before either output file is written, and a failed write exits 1 and leaves
@@ -69,7 +73,10 @@ from harness_extractors.config.claude_web_constants import (
     FLAG_SETTINGS_KEY,
     FLAG_SETTINGS_SUBTYPE,
     INIT_SUBTYPE,
+    MESSAGE_ID_KEY,
+    MESSAGE_KEY,
     MODEL_USAGE_KEY_BY_RECORD_KEY,
+    PARENT_TOOL_USE_KEY,
     PAYLOAD_SESSION_KEY,
     PAYLOAD_SUBTYPE_KEY,
     PAYLOAD_TYPE_KEY,
@@ -95,7 +102,11 @@ from harness_extractors.telemetry_lines import (
     require_text,
     write_extraction,
 )
-from token_table_support.config.constants import LINE_TERMINATOR
+from token_table_support.config.constants import (
+    IDENTIFIER_PATTERN,
+    LINE_TERMINATOR,
+    MODEL_USAGE_RECORD_PREFIX,
+)
 from token_table_support.strict_json import decode_strict_json
 
 logger = logging.getLogger("claude_web_usage")
@@ -293,14 +304,58 @@ def _input_side(all_counts: Mapping[str, int]) -> dict[str, int]:
     return {each_key: all_counts[each_key] for each_key in ALL_INPUT_SIDE_RECORD_KEYS}
 
 
+def _main_thread_message_ids(all_payloads: list[dict[str, object]]) -> set[object]:
+    all_message_ids: set[object] = set()
+    for each_payload in all_payloads:
+        if each_payload.get(PAYLOAD_TYPE_KEY) != ASSISTANT_EVENT_TYPE:
+            continue
+        if each_payload.get(PARENT_TOOL_USE_KEY) is not None:
+            continue
+        message = each_payload.get(MESSAGE_KEY)
+        if isinstance(message, dict):
+            all_message_ids.add(message.get(MESSAGE_ID_KEY))
+    return all_message_ids
+
+
+def _aggregate_records(
+    all_records: list[UsageRecord], all_billed_by_model: dict[str, dict[str, int]]
+) -> list[UsageRecord]:
+    all_stream_models = {each_record.model for each_record in all_records}
+    all_message_ids = {each_record.message_id for each_record in all_records}
+    all_aggregates: list[UsageRecord] = []
+    for each_model in sorted(set(all_billed_by_model) - all_stream_models):
+        message_id = MODEL_USAGE_RECORD_PREFIX + each_model
+        if (
+            IDENTIFIER_PATTERN.fullmatch(message_id) is None
+            or message_id in all_message_ids
+        ):
+            raise UsageExtractionRunFatal(
+                f"{RESULT_MODEL_USAGE_SOURCE} model {each_model!r} cannot name a record"
+            )
+        each_counts = all_billed_by_model[each_model]
+        all_aggregates.append(
+            UsageRecord(
+                message_id=message_id,
+                model=each_model,
+                uncached_input_tokens=each_counts[RECORD_INPUT],
+                cache_write_tokens=each_counts[RECORD_CACHE_WRITE],
+                cache_read_tokens=each_counts[RECORD_CACHE_READ],
+                generated_tokens=each_counts[RECORD_OUTPUT],
+            )
+        )
+    return all_aggregates
+
+
 def _reconcile_with_result(
     all_records: list[UsageRecord],
+    all_main_message_ids: set[object],
     all_result_fields: Mapping[str, object],
     line_number: int,
-) -> bool:
-    all_session_counts: dict[str, int] = {}
+) -> tuple[bool, list[UsageRecord]]:
+    all_main_thread_counts: dict[str, int] = {}
     for each_record in all_records:
-        add_counts(all_session_counts, _record_counts(each_record))
+        if each_record.message_id in all_main_message_ids:
+            add_counts(all_main_thread_counts, _record_counts(each_record))
     all_result_usage = require_object(
         all_result_fields.get(RESULT_USAGE_KEY), RESULT_USAGE_SOURCE, line_number
     )
@@ -311,30 +366,34 @@ def _reconcile_with_result(
         for each_key in (*ALL_INPUT_SIDE_RECORD_KEYS, RECORD_OUTPUT)
     }
     reconcile_counts(
-        all_session_counts, _input_side(all_reported_counts), RESULT_USAGE_SOURCE
+        all_main_thread_counts, _input_side(all_reported_counts), RESULT_USAGE_SOURCE
     )
     all_summed_by_model = _summed_counts_by_model(all_records)
     all_billed_by_model = _billed_counts_by_model(all_result_fields, line_number)
-    if set(all_summed_by_model) != set(all_billed_by_model):
+    all_unbilled_models = sorted(set(all_summed_by_model) - set(all_billed_by_model))
+    if all_unbilled_models:
         raise UsageExtractionRunFatal(
-            f"{RESULT_MODEL_USAGE_SOURCE}: models {sorted(all_billed_by_model)},"
-            f" but the requests use models {sorted(all_summed_by_model)}"
+            f"{RESULT_MODEL_USAGE_SOURCE}: no entry for request models {all_unbilled_models}"
         )
-    for each_model, each_billed_counts in all_billed_by_model.items():
+    for each_model, each_summed_counts in all_summed_by_model.items():
         reconcile_counts(
-            all_summed_by_model[each_model],
-            _input_side(each_billed_counts),
+            each_summed_counts,
+            _input_side(all_billed_by_model[each_model]),
             f"{RESULT_MODEL_USAGE_SOURCE}.{each_model}",
         )
-    is_session_output_final = (
-        all_session_counts[RECORD_OUTPUT] == all_reported_counts[RECORD_OUTPUT]
+    is_main_thread_output_final = (
+        all_main_thread_counts.get(RECORD_OUTPUT, 0)
+        == all_reported_counts[RECORD_OUTPUT]
     )
     is_each_model_output_final = all(
-        all_summed_by_model[each_model][RECORD_OUTPUT]
-        == each_billed_counts[RECORD_OUTPUT]
-        for each_model, each_billed_counts in all_billed_by_model.items()
+        each_summed_counts[RECORD_OUTPUT]
+        == all_billed_by_model[each_model][RECORD_OUTPUT]
+        for each_model, each_summed_counts in all_summed_by_model.items()
     )
-    return is_session_output_final and is_each_model_output_final
+    return (
+        is_main_thread_output_final and is_each_model_output_final,
+        _aggregate_records(all_records, all_billed_by_model),
+    )
 
 
 def _reasoning_efforts(all_payloads: list[dict[str, object]]) -> tuple[str, ...]:
@@ -371,13 +430,16 @@ def extract_claude_web_usage(capture_text: str) -> HarnessExtraction:
         capture_text: The events page response body.
 
     Returns:
-        The records in first-occurrence order with the summary fields.
+        The request records in first-occurrence order, then one aggregate
+        record per model billed without a request, with the summary fields.
 
     Raises:
         UsageExtractionRunFatal: The page or a payload is malformed, the
             capture is incomplete, the init or result event is missing or
-            repeats, a second session appears, or an input-side sum differs
-            from ``result.usage`` or a ``modelUsage`` entry.
+            repeats, a second session appears, a request model has no
+            ``modelUsage`` entry, a billed model cannot name a record, or an
+            input-side sum differs from ``result.usage`` or a ``modelUsage``
+            entry.
     """
     all_payloads = _ordered_payloads(capture_text)
     _only_event(all_payloads, SYSTEM_EVENT_TYPE, INIT_SUBTYPE)
@@ -385,13 +447,16 @@ def extract_claude_web_usage(capture_text: str) -> HarnessExtraction:
         all_payloads, RESULT_EVENT_TYPE, None
     )
     _require_one_session(all_payloads)
-    all_records = extract_records(_stream_text(all_payloads))
-    has_final_output = _reconcile_with_result(
-        all_records, all_result_fields, result_line_number
+    all_request_records = extract_records(_stream_text(all_payloads))
+    has_final_output, all_aggregate_records = _reconcile_with_result(
+        all_request_records,
+        _main_thread_message_ids(all_payloads),
+        all_result_fields,
+        result_line_number,
     )
     return HarnessExtraction(
         harness=CLAUDE_WEB_HARNESS,
-        all_records=tuple(all_records),
+        all_records=(*all_request_records, *all_aggregate_records),
         has_final_generation_counts=has_final_output,
         is_cache_write_reported=True,
         all_reasoning_efforts=_reasoning_efforts(all_payloads),
