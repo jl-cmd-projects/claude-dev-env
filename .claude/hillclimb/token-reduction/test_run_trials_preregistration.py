@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 import run_trials
 from trial_support import provenance, trial
 from trial_support.config.constants import EVAL_ROOT
@@ -632,28 +633,33 @@ def test_a_dry_run_refuses_a_stale_record_the_live_run_refuses(registered_root: 
     )
 
 
-def test_a_claude_version_change_during_the_run_stops_it_and_keeps_what_was_written(registered_root: Path) -> None:
+def test_a_claude_version_change_during_the_run_stops_it_and_keeps_what_was_written(
+    registered_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     all_answers = iter(["2.5.0 (Claude Code)"] * 4 + ["2.6.0 (Claude Code)"])
     launcher = _launcher()
     run_directory = registered_root.parent / "changing-version-run"
     run_directory.mkdir()
-    exit_code = run_trials.run_arms(
-        eval_root=registered_root,
-        all_arm_names=PAIR,
-        trial_count=2,
-        task_id=None,
-        is_direct=False,
-        launcher_factory=lambda is_direct: launcher,
-        grader=answer_grader,
-        version_probe=lambda: next(all_answers),
-        run_directory=run_directory,
-        order_seed=SEED,
-        lock_directory=run_directory,
-        account_digest=PINNED_DIGEST,
-    )
+    with caplog.at_level(logging.INFO, logger="run_trials.summary"):
+        exit_code = run_trials.run_arms(
+            eval_root=registered_root,
+            all_arm_names=PAIR,
+            trial_count=2,
+            task_id=None,
+            is_direct=False,
+            launcher_factory=lambda is_direct: launcher,
+            grader=answer_grader,
+            version_probe=lambda: next(all_answers),
+            run_directory=run_directory,
+            order_seed=SEED,
+            lock_directory=run_directory,
+            account_digest=PINNED_DIGEST,
+        )
     assert exit_code == 2
     assert len(launcher.all_requests) == 2
     assert len((registered_root / "trials.jsonl").read_bytes().decode("utf-8").splitlines()) == 2
+    assert "trials: 2 written, 0 skipped, 0 failed" in caplog.messages
+    assert any(each.startswith("stopped at ") and "launch-inputs-changed" in each for each in caplog.messages)
 
 
 def test_a_relaunch_after_a_broker_wait_checks_the_claude_version_again(registered_root: Path) -> None:
@@ -772,3 +778,12 @@ def test_an_unparsable_runner_file_is_named_in_the_syntax_error(tmp_path: Path) 
     with pytest.raises(SyntaxError) as raised:
         import_closure(code_root, [code_root / "run_trials.py"])
     assert raised.value.filename == str(code_root / "broken_module.py")
+
+
+def test_writer_does_not_count_trials_from_another_claude_version(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    preregistration_path(registered_root, "claude-code").unlink()
+    with pytest.raises(TrialRunFatal, match="already holds 4 trials"):
+        write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.5.0 (Claude Code)")
+    write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.6.0 (Claude Code)")
+    assert preregistration_path(registered_root, "claude-code").is_file()

@@ -205,10 +205,14 @@ def preregistration_bytes(all_fields: dict[str, object]) -> bytes:
     return (canonical_text + LINE_TERMINATOR).encode(TEXT_ENCODING)
 
 
-def _require_no_countable_trials(eval_root: Path, all_arms: list[Arm], account_digest: str) -> None:
+def _require_no_countable_trials(
+    eval_root: Path, all_arms: list[Arm], account_digest: str, claude_version: str | None
+) -> None:
     current_grader_digest = grader_digest()
     for each_arm in all_arms:
-        countable_count = countable_trial_count(eval_root, each_arm, account_digest, current_grader_digest)
+        countable_count = countable_trial_count(
+            eval_root, each_arm, account_digest, current_grader_digest, claude_version
+        )
         if countable_count:
             raise TrialRunFatal(
                 f"arm {each_arm.arm} already holds {countable_count} trials that this pre-registration would count;"
@@ -246,14 +250,18 @@ def governed_arms(eval_root: Path, harness: str) -> tuple[list[Arm], str | None]
     return all_governed, registered_account if isinstance(registered_account, str) else None
 
 
-def _require_no_governed_trials(eval_root: Path, harness: str) -> None:
+def _require_no_governed_trials(eval_root: Path, harness: str, claude_version: str | None) -> None:
     all_governed, registered_account = governed_arms(eval_root, harness)
     if registered_account is not None:
-        _require_no_countable_trials(eval_root, all_governed, registered_account)
+        _require_no_countable_trials(eval_root, all_governed, registered_account, claude_version)
 
 
 def write_preregistration(
-    eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, source_commit: str | None = None
+    eval_root: Path,
+    all_arms: list[Arm],
+    terms: PreregistrationTerms,
+    source_commit: str | None = None,
+    claude_version: str | None = None,
 ) -> Path:
     """Write the pre-registration of the named arms of one harness, replacing any earlier one.
 
@@ -263,6 +271,9 @@ def write_preregistration(
         terms: The trials per task, order seed and pinned account digest.
         source_commit: The checkout commit the file is written from, kept as
             ``written_from_commit`` and never compared, or None.
+        claude_version: The ``claude --version`` text a run would compare
+            records with, so a record from another version does not count,
+            or None to leave versions out.
 
     Returns:
         The written file.
@@ -280,8 +291,8 @@ def write_preregistration(
             "a pre-registration pins one account; pass --account-digest"
         )
     harness = _one_harness(all_arms)
-    _require_no_countable_trials(eval_root, all_arms, terms.account_digest)
-    _require_no_governed_trials(eval_root, harness)
+    _require_no_countable_trials(eval_root, all_arms, terms.account_digest, claude_version)
+    _require_no_governed_trials(eval_root, harness, claude_version)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
         ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},

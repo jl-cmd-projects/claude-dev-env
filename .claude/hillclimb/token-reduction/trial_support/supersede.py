@@ -44,7 +44,6 @@ from token_table_support.config.constants import (
     TEXT_ENCODING,
 )
 from token_table_support.strict_json import decode_strict_json
-
 from trial_support.config.run_guard_constants import (
     ALL_KEYS_ABSENT_ON_OLDER_LINES,
     ALL_SUPERSEDE_DIGEST_KEYS,
@@ -228,7 +227,9 @@ def _remove_records_files(eval_root: Path, arm: Arm, all_stale: list[StaleTrial]
     return all_present
 
 
-def countable_trial_count(eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str) -> int:
+def countable_trial_count(
+    eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str, current_claude_version: str | None = None
+) -> int:
     """Return how many of the arm's manifest rows are not stale, the trials a run on these digests keeps.
 
     Args:
@@ -236,6 +237,7 @@ def countable_trial_count(eval_root: Path, arm: Arm, account_digest: str, curren
         arm: The arm.
         account_digest: The pinned ``--account-digest``.
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
+        current_claude_version: As ``stale_trials``.
 
     Returns:
         The arm's row count less its ``stale_trials``.
@@ -244,7 +246,9 @@ def countable_trial_count(eval_root: Path, arm: Arm, account_digest: str, curren
         TrialRunFatal: As ``stale_trials``.
         OSError: A file cannot be read.
     """
-    state = _arm_state(eval_root, arm, _current_digests(arm, account_digest, current_grader_digest))
+    state = _arm_state(
+        eval_root, arm, _current_digests(arm, account_digest, current_grader_digest, current_claude_version)
+    )
     return state.arm_row_count - len(state.all_stale)
 
 

@@ -256,6 +256,7 @@ from trial_support.config.constants import (
     WRITTEN_STATUS,
 )
 from trial_support.config.run_guard_constants import (
+    FAILURE_LAUNCH_INPUTS_CHANGED,
     SOURCE_COMMIT_KEY,
     SUPERSEDE_LOG_KIND,
 )
@@ -471,9 +472,15 @@ def _run_every_trial(
     for each_index, (each_plan, each_inputs, each_task, each_trial_id) in enumerate(all_scheduled):
         all_arm_label_fields = {"arm": each_plan.arm.arm} if is_interleaved else {}
         each_report = _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id)
-        each_report = each_report or _execute_with_broker_waits(
-            each_plan, each_task, each_trial_id, waits, log_path, all_arm_label_fields, launch_check
-        )
+        try:
+            each_report = each_report or _execute_with_broker_waits(
+                each_plan, each_task, each_trial_id, waits, log_path, all_arm_label_fields, launch_check
+            )
+        except GraderRunStop:
+            raise
+        except TrialRunFatal as changed_inputs:
+            stopped_report = TrialReport(each_task.task_id, each_trial_id, FAILED_STATUS, FAILURE_LAUNCH_INPUTS_CHANGED, str(changed_inputs))
+            return all_reports, RunStop(each_plan.arm.arm, stopped_report, INVALID_INPUT_EXIT_CODE, len(all_scheduled) - each_index)
         is_refused = each_report.status == REFUSED_STATUS
         if not is_refused:
             all_reports.append((each_plan.arm.arm, each_report))
@@ -938,7 +945,7 @@ def _write_checked_preregistration(
 ) -> Path:
     for each_arm in all_arms:
         read_inputs(eval_root, each_arm, None)
-    return write_preregistration(eval_root, all_arms, terms, source_commit)
+    return write_preregistration(eval_root, all_arms, terms, source_commit, probe_claude_version())
 
 
 def _write_preregistration(
