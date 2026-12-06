@@ -462,7 +462,6 @@ def _finish_attempt(context: _RunContext, decision: Decision, completion: subpro
     context.all_attempts.append((account.name, status))
     context.report.events.append(_attempt_event(account, status, completion.returncode))
     context.report.final_decision = decision
-    context.report.child_exit_code = completion.returncode
     session_id = extract_session_id_from_stdout(completion.stdout) if completion.returncode == 0 else None
     if context.product is Product.CLAUDE and session_id:
         context.all_state["affinity"][session_id] = account.command or account.name
@@ -496,6 +495,7 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_spent_attempt(context, account, "start_failed", COMMAND_MISSING_EXIT_CODE)
         context.start_failure_text = str(error)
         return None
+    context.report.child_exit_code = completion.returncode
     limit_message = _usage_limit_message(context, completion) if completion.returncode != 0 else None
     if limit_message is not None:
         _record_spent_attempt(context, account, "usage_limited", completion.returncode, limit_message)

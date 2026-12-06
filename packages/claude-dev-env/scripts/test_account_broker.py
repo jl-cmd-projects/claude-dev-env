@@ -3379,6 +3379,20 @@ def test_should_report_the_child_exit_code_of_a_served_job(
     assert json.loads(report_path.read_text(encoding="utf-8"))["child_exit_code"] == 0
 
 
+def test_should_report_the_child_exit_code_when_every_attempt_hits_a_usage_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+
+    exit_code, report = _run_claude_cli(
+        monkeypatch, tmp_path, accounts, lambda _account: _meters(80, 80),
+        {"first": (1, "", "rate limit"), "second": (1, "", "rate limit")},
+    )
+
+    assert exit_code == WAIT_EXIT_CODE
+    assert report["child_exit_code"] == 1
+
+
 def test_should_keep_the_child_exit_code_for_an_in_process_caller_and_name_the_failure_in_the_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

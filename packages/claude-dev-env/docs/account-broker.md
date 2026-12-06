@@ -57,7 +57,7 @@ JSON report includes the email.
 | `124` | The job timed out. |
 | `127` | The command could not start on any account, or on the default Codex home when no Codex roster is configured. |
 
-`run` exits only with the codes above, so a command's own exit code never reads as a broker code; the command's code is in the report. `run` writes a JSON report with `product`, `command`, `events`, `final_decision`, `pinned_account_digest`, and `child_exit_code`, the exit code of the command when an attempt ran to its end, or null when none did.
+`run` exits only with the codes above, so a command's own exit code never reads as a broker code; the command's code is in the report. `run` writes a JSON report with `product`, `command`, `events`, `final_decision`, `pinned_account_digest`, and `child_exit_code`, the exit code of the last attempt whose command ran to its end, including one that hit a usage limit or a sign-in failure, or null when no command did.
 
 A caller that imports the broker and calls `run_job` gets a `JobOutcome`. Its `status` tells the outcomes apart, and its `returncode` is the command's own code when an attempt ran to its end, with status `served`, `advisor_blocked`, or `command_failed`; for every other status it is the broker code from the table, such as 3 for `wait` and `exhausted`. Branch on `status`, never on `returncode` alone: a command that exits 3 and a broker wait both carry 3 there. `claude_account_worker.py` keeps the command's code as its own exit code and report `exit_code`, and names the broker status in its report `reason`. A wait report has `final_decision.action` equal to `wait` and a UTC `final_decision.resets_at`.
 
