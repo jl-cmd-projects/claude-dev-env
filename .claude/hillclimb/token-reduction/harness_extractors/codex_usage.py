@@ -264,7 +264,7 @@ def _reconcile_session_totals(reader: _RolloutReader, exec_events_text: str | No
     return tuple(all_sources)
 
 
-def extract_codex_usage(rollout_text: str, exec_events_text: str | None = None) -> HarnessExtraction:
+def extract_codex_usage(rollout_text: str, exec_events_text: str | None) -> HarnessExtraction:
     """Reduce a rollout to one record per model request and reconcile its totals.
 
     Args:
@@ -320,7 +320,7 @@ def main() -> int:
     try:
         refuse_overlapping_paths(all_source_paths, [parsed.output, parsed.summary])
         exec_events_text = read_transcript(parsed.exec_events) if parsed.exec_events is not None else None
-        extraction = extract_codex_usage(read_transcript(parsed.rollout), exec_events_text)
+        extraction = extract_codex_usage(read_transcript(parsed.rollout), exec_events_text=exec_events_text)
         write_extraction(extraction, parsed.output, parsed.summary)
     except UsageExtractionRunFatal as error:
         logger.error("%s: %s", parsed.rollout, error)

@@ -97,7 +97,7 @@ def test_fixture_command_writes_the_expected_records_and_summary(
 
 
 def test_records_sum_to_the_session_total_in_contract_terms() -> None:
-    extraction = extract_codex_usage(CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8"))
+    extraction = extract_codex_usage(CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8"), None)
     session_total = nested_object(
         payload_of(_rollout_lines()[TOKEN_COUNT_LINE_INDEX]),
         "info",
@@ -228,7 +228,7 @@ def test_a_missing_required_count_fails() -> None:
 def test_rollouts_without_a_cache_write_field_report_none() -> None:
     rollout_text = CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8").replace('"cache_write_input_tokens": 0, ', "")
     assert "cache_write_input_tokens" not in rollout_text
-    extraction = extract_codex_usage(rollout_text)
+    extraction = extract_codex_usage(rollout_text, None)
     assert extraction.is_cache_write_reported is False
     assert all(each_record.cache_write_tokens == 0 for each_record in extraction.all_records)
 
@@ -314,10 +314,11 @@ def test_a_rollout_with_no_request_line_fails() -> None:
 
 def test_crlf_lines_decode_and_a_lone_interior_carriage_return_fails() -> None:
     lf_text = CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8")
-    assert extract_codex_usage(lf_text.replace("\n", "\r\n")).all_records == extract_codex_usage(lf_text).all_records
+    crlf_records = extract_codex_usage(lf_text.replace("\n", "\r\n"), None).all_records
+    assert crlf_records == extract_codex_usage(lf_text, None).all_records
     first_line, remainder = lf_text.split("\n", 1)
     with pytest.raises(UsageExtractionRunFatal, match="line 1: malformed JSON"):
-        extract_codex_usage(first_line[:10] + "\r" + first_line[10:] + "\n" + remainder)
+        extract_codex_usage(first_line[:10] + "\r" + first_line[10:] + "\n" + remainder, None)
 
 
 def test_a_duplicate_key_fails() -> None:
@@ -326,7 +327,9 @@ def test_a_duplicate_key_fails() -> None:
         UsageExtractionRunFatal,
         match="line 2: unusable JSON: duplicate object key 'type'",
     ):
-        extract_codex_usage(CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8").split("\n", 1)[0] + "\n" + duplicated)
+        extract_codex_usage(
+            CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8").split("\n", 1)[0] + "\n" + duplicated, None
+        )
 
 
 def test_command_exits_one_and_keeps_prior_outputs_on_a_bad_line(
