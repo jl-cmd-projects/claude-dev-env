@@ -8,6 +8,7 @@
     python run_trials.py --arm baseline --trials 5 [--recollect TASK:TRIAL] --account-digest 0d6e4079e367
     python run_trials.py --arm baseline --arm no-mcp-servers --interleave --trials 5 --account-digest 0d6e4079e367 --supersede-stale [--dry-run]
     python run_trials.py --arm baseline --arm no-mcp-servers --interleave --trials 5 --account-digest 0d6e4079e367 --write-preregistration
+    python run_trials.py --arm baseline-s1 --arm no-mcp-servers-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367
 
 Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
@@ -93,6 +94,14 @@ remove and the trials it would run. A fixture change makes every record
 stale through ``grader_digest``, but the fixture hash guard refuses such a run
 first (exit 2): grading inputs stay frozen for a comparison.
 
+``--ladder-step K`` names the model-ladder step of the run
+(``trial_support.ladder``). An arm with ``ladder_step`` K in ``arms.json`` is
+named ``<arm>-sK``. A run of ladder arms needs ``--ladder-step`` equal to their
+step, and every arm's model and effort must equal what ``ladder.json`` names
+for that step and harness. A run whose arms mix steps, or mix ladder arms with
+other arms, is refused with exit 2. Each step's arms keep their own records,
+so ``--supersede-stale`` on one step never touches another step's records.
+
 A brokered launch runs the account broker of this checkout,
 ``packages/claude-dev-env/scripts/account_broker.py``, and each committed
 trial's provenance line records its ``broker_digest``.
@@ -163,7 +172,8 @@ digest, ``runner exit 6`` is spent quota)::
        the checkout differs from HEAD in a run input or is no checkout,
        claude --version changed during the run (trials written stay), the
        run differs from its harness's pre-registration, or
-       --supersede-stale has no pinned account or no pre-registration
+       --supersede-stale has no pinned account or no pre-registration, or
+       the arms are not one model-ladder step that --ladder-step names
     3  a filesystem error stopped the run: an OSError while the runner reads
        trials.jsonl, or creates, opens, locks, writes, swaps in or removes a
        file or directory it owns (a lock file, a records file or its
@@ -264,6 +274,7 @@ from trial_support.config.run_guard_constants import (
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.dry_run import dry_run_arm, dry_run_arms
+from trial_support.ladder import require_one_step
 from trial_support.launcher import Launcher, probe_claude_version, session_launcher
 from trial_support.manifest import TrialKey, is_trial_done
 from trial_support.meter_preflight import (
@@ -674,6 +685,9 @@ def _require_run_terms(
 ) -> str | None:
     if settings.is_superseding:
         require_pinned_account(settings.account_digest, settings.is_direct)
+    ladder_line = require_one_step(settings.eval_root, all_arms, settings.ladder_step)
+    if ladder_line is not None:
+        summary_logger.info("ladder: %s", ladder_line)
     source_commit = None if source_check is None else source_check(settings.eval_root)
     terms = PreregistrationTerms(
         settings.trial_count,
@@ -774,6 +788,7 @@ def run_arms(
     meter_preflight: MeterPreflight | None = None,
     is_superseding: bool = False,
     source_check: Callable[[Path], str] | None = None,
+    ladder_step: int | None = None,
 ) -> int:
     """Run every missing trial of one arm, or of several arms interleaved, and report what is still missing.
 
@@ -816,12 +831,15 @@ def run_arms(
             ``source_commit``, or raises ``TrialRunFatal`` to refuse the
             checkout; the command line passes ``clean_checkout_commit``.
             None records no commit.
+        ladder_step: The model-ladder step every named arm belongs to, or
+            None for arms outside the ladder.
 
     Returns:
         The exit code described in the module docstring.
     """
     settings = RunSettings(
-        eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest, is_superseding
+        eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest, is_superseding,
+        ladder_step,
     )
     try:
         all_arms = read_arms(eval_root, all_arm_names)
@@ -905,6 +923,12 @@ def _parse_arguments() -> argparse.Namespace:
         help="Pin every brokered launch to the account with this 12-hex-digit digest.",
     )
     parser.add_argument(
+        "--ladder-step",
+        type=int,
+        default=None,
+        help="The model-ladder step of the named arms, such as 1 for the -s1 arms.",
+    )
+    parser.add_argument(
         "--supersede-stale",
         action="store_true",
         help="Remove the named arms' records whose digests differ from this run's, then collect them again.",
@@ -973,6 +997,7 @@ def _write_preregistration(
     try:
         source_commit = checkout(eval_root)
         all_arms = read_arms(eval_root, parsed.arm)
+        require_one_step(eval_root, all_arms, parsed.ladder_step)
         all_governed, _ = governed_arms(eval_root, all_arms[0].harness)
         all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
         with held_run_locks(lock_directory, all_locked):
@@ -1022,6 +1047,7 @@ def _run_command_line(
         meter_preflight=live_meter_preflight(broker_script, sleep),
         is_superseding=parsed.supersede_stale,
         source_check=checkout,
+        ladder_step=parsed.ladder_step,
     )
 
 
@@ -1069,6 +1095,7 @@ def main(
             parsed.account_digest,
             parsed.supersede_stale,
             checkout,
+            parsed.ladder_step,
         )
     return _run_command_line(parsed, eval_root, broker_script, sleep, checkout)
 

@@ -54,6 +54,7 @@ from trial_support.config.constants import (
     TOOL_LIST_SEPARATOR,
     TOOLS_FLAG,
 )
+from trial_support.config.ladder_constants import LADDER_STEP_KEY
 
 
 class TreatmentRefused(ValueError):
@@ -164,8 +165,13 @@ def arm_digest(arm: object) -> str:
 
     Returns:
         The first 12 hex digits of SHA-256 over its sorted-key canonical JSON.
+        An arm outside the model ladder leaves ``ladder_step`` out of that
+        JSON, so its digest is the one it had before ladder steps existed.
     """
+    all_arm_fields = dataclasses.asdict(arm)
+    if all_arm_fields.get(LADDER_STEP_KEY) is None:
+        all_arm_fields.pop(LADDER_STEP_KEY, None)
     canonical_text = json.dumps(
-        dataclasses.asdict(arm), sort_keys=True, separators=ALL_CANONICAL_JSON_SEPARATORS, ensure_ascii=True
+        all_arm_fields, sort_keys=True, separators=ALL_CANONICAL_JSON_SEPARATORS, ensure_ascii=True
     )
     return hashlib.sha256(canonical_text.encode(TEXT_ENCODING)).hexdigest()[:ARM_DIGEST_LENGTH]

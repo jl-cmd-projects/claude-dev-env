@@ -42,6 +42,7 @@ class RunSettings:
     order_seed: int
     account_digest: str | None = None
     is_superseding: bool = False
+    ladder_step: int | None = None
 
 
 @dataclass(frozen=True)

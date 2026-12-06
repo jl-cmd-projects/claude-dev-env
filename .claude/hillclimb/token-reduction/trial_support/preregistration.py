@@ -5,16 +5,19 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
 
     {
       "account_digest": "0d6e4079e367",        the --account-digest the arms are pinned to
-      "arm_digests": {"baseline": "...", ...},  treatments.arm_digest of each pre-registered arm
+      "arm_digests": {"baseline": "...", ...},  treatments.arm_digest of each named arm and, with a
+                                                ladder, of every ladder-step arm of the harness
       "decision_digest": "...",                 first 12 hex digits of framed SHA-256 over decision_rule_paths
       "decision_rule_paths": [...],             comparison_support/decision.py and every eval-root file
                                                 its imports load (decision_rule_paths)
       "fixture_sha256": "...",                  fixture_tree.fixture_tree_hash of fixture/
       "grader_digest": "...",                   provenance.grader_digest()
       "harness": "claude-code",
+      "ladder": {...},                          ladder.json as decoded, or null when the eval root has none
       "runner_digest": "...",                   provenance.runner_digest(): run_trials.py and what it imports
       "order_seed": 20261205,
-      "run_arms": ["baseline", ...],            the arm names a run must name, sorted
+      "run_arms": ["baseline", ...],            the arm names a run must name, sorted, each
+                                                ladder arm's -s<step> ending left out
       "tasks_sha256": "...",                    SHA-256 over the bytes of tasks.json
       "trials_per_task": 5,
       "written_from_commit": "..."              the checkout commit the writer ran from; never compared
@@ -53,6 +56,7 @@ from trial_support.config.constants import (
     FIXTURE_DIRECTORY_NAME,
     TASKS_FILE_NAME,
 )
+from trial_support.config.ladder_constants import LADDER_DOCUMENT_KEY, LADDER_STEP_SUFFIX_TEMPLATE
 from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
     ARM_DIGESTS_KEY,
@@ -72,6 +76,7 @@ from trial_support.config.run_guard_constants import (
 )
 from trial_support.definitions import Arm, TrialRunFatal, load_arms
 from trial_support.fixture_tree import fixture_tree_hash
+from trial_support.ladder import load_ladder
 from trial_support.manifest import replace_file
 from trial_support.provenance import (
     framed_sha256,
@@ -160,6 +165,24 @@ def decision_digest(code_root: Path = EVAL_ROOT) -> str:
     return framed_sha256(all_inputs)[:DECISION_DIGEST_LENGTH]
 
 
+def run_arm_name(arm: Arm) -> str:
+    """Return the name ``run_arms`` lists for an arm: a ladder arm's name without its step ending.
+
+    ::
+
+        baseline-s1 (ladder_step 1) -> baseline        baseline (no step) -> baseline
+
+    Args:
+        arm: An arm of ``arms.json``.
+
+    Returns:
+        The arm name, less ``-s<step>`` when the arm has a ``ladder_step``.
+    """
+    if arm.ladder_step is None:
+        return arm.arm
+    return arm.arm.removesuffix(LADDER_STEP_SUFFIX_TEMPLATE.format(ladder_step=arm.ladder_step))
+
+
 def _one_harness(all_arms: list[Arm]) -> str:
     all_harnesses = sorted({each_arm.harness for each_arm in all_arms})
     if len(all_harnesses) != 1:
@@ -177,10 +200,11 @@ def _frozen_fields(
         "decision_digest": decision_digest(),
         "decision_rule_paths": decision_rule_paths(),
         RUNNER_DIGEST_KEY: terms.run_runner_digest or runner_digest(),
-        RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in all_harness_arms),
+        RUN_ARMS_KEY: sorted(run_arm_name(each_arm) for each_arm in all_harness_arms),
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
         GRADER_DIGEST_KEY: terms.run_grader_digest or grader_digest(),
         HARNESS_KEY: _one_harness(all_harness_arms),
+        LADDER_DOCUMENT_KEY: load_ladder(eval_root),
         ORDER_SEED_KEY: terms.order_seed,
         "tasks_sha256": hashlib.sha256(
             (eval_root / TASKS_FILE_NAME).read_bytes()
@@ -265,7 +289,11 @@ def write_preregistration(
     source_commit: str | None = None,
     claude_version: str | None = None,
 ) -> Path:
-    """Write the pre-registration of the named arms of one harness, replacing any earlier one.
+    """Write the pre-registration of the named arms of one harness, and of its ladder, replacing any earlier one.
+
+    When the eval root holds ``ladder.json``, the file also names every
+    ladder-step arm of the harness in ``arms.json``, so one file covers
+    every step before the first trial of step 1.
 
     Args:
         eval_root: The eval root holding ``arms.json``, ``tasks.json`` and ``fixture/``.
@@ -293,11 +321,21 @@ def write_preregistration(
             "a pre-registration pins one account; pass --account-digest"
         )
     harness = _one_harness(all_arms)
-    _require_no_countable_trials(eval_root, all_arms, terms.account_digest, claude_version)
+    all_ladder_arms = (
+        []
+        if load_ladder(eval_root) is None
+        else [
+            each_arm
+            for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
+            if each_arm.harness == harness and each_arm.ladder_step is not None
+        ]
+    )
+    all_registered_arms = all_arms + [each_arm for each_arm in all_ladder_arms if each_arm not in all_arms]
+    _require_no_countable_trials(eval_root, all_registered_arms, terms.account_digest, claude_version)
     _require_no_governed_trials(eval_root, harness, claude_version)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
-        ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},
+        ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_registered_arms},
         WRITTEN_FROM_COMMIT_KEY: source_commit,
     }
     file_path = preregistration_path(eval_root, harness)
@@ -331,7 +369,7 @@ def _differences(
     all_registered: dict[str, object], all_frozen: dict[str, object], all_arms: list[Arm], is_recollect: bool
 ) -> list[str]:
     registered_run_arms = all_registered.get(RUN_ARMS_KEY)
-    run_arm_names = {each_arm.arm for each_arm in all_arms}
+    run_arm_names = {run_arm_name(each_arm) for each_arm in all_arms}
     if is_recollect and isinstance(registered_run_arms, list) and run_arm_names <= set(registered_run_arms):
         all_frozen = {**all_frozen, RUN_ARMS_KEY: registered_run_arms}
     all_differences = [
