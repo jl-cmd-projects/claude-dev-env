@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-
 import run_trials
 from token_table_support.aggregate import build_rows
 from token_table_support.records import load_trials
@@ -536,3 +535,25 @@ def test_runner_code_changed_during_the_meter_wait_removes_no_record(stale_root:
     assert exit_code == 2
     assert launcher.all_requests == []
     assert _tree_snapshot(stale_root) == before
+
+
+def test_a_line_from_before_source_commit_and_runner_digest_survives_a_pinned_resume(eval_root: Path) -> None:
+    _preregister(eval_root, PAIR)
+    assert _run(eval_root, _launcher(), PAIR) == 0
+    _rewrite_provenance(
+        eval_root,
+        {
+            (each_task, each_trial): {"source_commit": None, "runner_digest": None}
+            for each_task in ("task-1", "task-2")
+            for each_trial in ("t1", "t2")
+        },
+    )
+    all_older_lines = _lines(eval_root, BASELINE_LOG)
+    assert all("runner_digest" not in each and "source_commit" not in each for each in all_older_lines)
+    assert {each["grader_digest"] for each in all_older_lines} == {grader_digest()}
+    before = _records_snapshot(eval_root)
+    for each_is_superseding in (True, False):
+        launcher = _launcher()
+        assert _run(eval_root, launcher, PAIR, is_superseding=each_is_superseding) == 0
+        assert launcher.all_requests == []
+        assert _records_snapshot(eval_root) == before

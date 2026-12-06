@@ -77,9 +77,10 @@ first trial it governs.
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
 (``trial_support.supersede``): a manifest row whose provenance line is
-missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest``,
-``runner_digest`` or ``claude_version``, or holds one that differs from the
-pinned digest, the arm's current ``arm_digest``, the runner's
+missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest`` or
+``claude_version`` (an older line may lack ``runner_digest`` and
+``source_commit``), or holds one of those or ``runner_digest`` that differs
+from the pinned digest, the arm's current ``arm_digest``, the runner's
 ``grader_digest`` or ``runner_digest``, or this run's ``claude --version``
 (left out by the dry run, which starts no ``claude``). After the meter preflight
 and before the first launch, under the arms' locks, the runner removes each

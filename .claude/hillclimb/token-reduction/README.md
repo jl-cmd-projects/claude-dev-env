@@ -391,10 +391,12 @@ Run every command from this folder.
    ```
 
    A record is stale when its trial has no provenance line, or its line lacks
-   `account_digest`, `arm_digest`, `grader_digest`, `runner_digest` or
-   `claude_version`, or one of them differs from the pinned digest, the arm's
+   `account_digest`, `arm_digest`, `grader_digest` or `claude_version`, or
+   one of those or `runner_digest` differs from the pinned digest, the arm's
    current `arm_digest`, the runner's `grader_digest` or `runner_digest`, or
-   this run's `claude --version`. The dry run does
+   this run's `claude --version`. A line written before the runner recorded
+   `runner_digest` and `source_commit` stays valid without them, so the step 1
+   records collected before this change keep counting. The dry run does
    not start `claude`, so it leaves the version out of its list. After the meter preflight and before the first launch,
    under the arms' locks, the runner removes each arm's stale rows, records
    files and run log lines, through a temporary file and `os.replace` in

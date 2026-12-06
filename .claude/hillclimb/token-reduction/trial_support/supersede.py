@@ -1,7 +1,9 @@
 """Find and remove an arm's stale records, so a pinned run collects them again through its normal path.
 
-A provenance line of ``run_logs/<harness>/<arm>.jsonl`` is stale when it lacks
-one of the keys below, or when one differs from the run's value::
+A provenance line of ``run_logs/<harness>/<arm>.jsonl`` is stale when one of
+the keys below differs from the run's value, or when it lacks one of them
+other than ``runner_digest``: lines the runner wrote before it recorded
+``runner_digest`` stay valid without it::
 
     account_digest   the run's --account-digest
     arm_digest       treatments.arm_digest of the arm as arms.json defines it now
@@ -42,7 +44,9 @@ from token_table_support.config.constants import (
     TEXT_ENCODING,
 )
 from token_table_support.strict_json import decode_strict_json
+
 from trial_support.config.run_guard_constants import (
+    ALL_KEYS_ABSENT_ON_OLDER_LINES,
     ALL_SUPERSEDE_DIGEST_KEYS,
     CLAUDE_VERSION_KEY,
     NO_PROVENANCE_LINE_REASON,
@@ -100,7 +104,7 @@ def _require_line_feed_only(file_bytes: bytes, display_name: str) -> None:
 
 def _digest_reason(key: str, recorded: object, current: str) -> str | None:
     if recorded is None:
-        return f"no {key}"
+        return None if key in ALL_KEYS_ABSENT_ON_OLDER_LINES else f"no {key}"
     return None if recorded == current else f"{key} {recorded}, current {current}"
 
 
