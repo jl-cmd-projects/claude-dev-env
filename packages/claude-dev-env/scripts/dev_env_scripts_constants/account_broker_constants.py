@@ -358,7 +358,7 @@ CLAUDE_SIGN_IN_FAILURE_PATTERN = re.compile(
 ``Login reached its time limit ·``, ``Your organization has disabled API key
 authentication ·``, ``Failed to authenticate.`` (the 401 and 403 refusal of a
 run), the four ``Failed to authenticate:`` lines the CLI prints for a login
-that can no longer renew (``your claude.ai login expired``, ``OAuth session
+that cannot renew (``your claude.ai login expired``, ``OAuth session
 expired``, ``OAuth token revoked``, ``this login reached its time limit``),
 ``Please run /login · API Error`` or ``Run /status for details · API
 Error``, and ``Session expired. Please run /login``. The same words in the

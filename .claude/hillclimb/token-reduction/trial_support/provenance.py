@@ -350,18 +350,22 @@ def _grader_entry_files(code_root: Path) -> list[Path]:
     ]
 
 
+def _file_import_targets(code_root: Path, source_path: Path) -> set[Path]:
+    return {
+        each_target
+        for each_node in ast.walk(ast.parse(source_path.read_bytes()))
+        if isinstance(each_node, (ast.Import, ast.ImportFrom))
+        for each_target in _import_targets(code_root, source_path, each_node)
+    }
+
+
 def _grader_closure(code_root: Path) -> set[Path]:
     all_closure = set(_grader_entry_files(code_root))
     all_pending = [each_path for each_path in all_closure if each_path.suffix == PYTHON_SOURCE_SUFFIX]
     while all_pending:
-        source_path = all_pending.pop()
-        for each_node in ast.walk(ast.parse(source_path.read_bytes())):
-            if not isinstance(each_node, (ast.Import, ast.ImportFrom)):
-                continue
-            for each_target in _import_targets(code_root, source_path, each_node):
-                if each_target not in all_closure:
-                    all_closure.add(each_target)
-                    all_pending.append(each_target)
+        all_new_targets = _file_import_targets(code_root, all_pending.pop()) - all_closure
+        all_closure |= all_new_targets
+        all_pending.extend(all_new_targets)
     return all_closure
 
 

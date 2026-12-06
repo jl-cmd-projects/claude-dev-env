@@ -177,11 +177,7 @@ def test_should_list_no_holders_of_a_file_nothing_holds_open(tmp_path: Path) -> 
     assert support.state_file_holders(state_path) in (frozenset(), None)
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32",
-    reason="only Windows lists the processes that hold a file open",
-)
-def test_should_list_a_process_that_holds_the_file_open(tmp_path: Path) -> None:
+def test_should_list_a_process_that_holds_the_file_open_on_windows_and_none_elsewhere(tmp_path: Path) -> None:
     state_path = tmp_path / "state.json"
     state_path.write_text("{}", encoding="utf-8")
     holder = subprocess.Popen(
@@ -191,7 +187,8 @@ def test_should_list_a_process_that_holds_the_file_open(tmp_path: Path) -> None:
     )
     try:
         assert holder.stdout.readline().strip() == "held"
-        assert support.state_file_holders(state_path) == frozenset({holder.pid})
+        expected_holders = frozenset({holder.pid}) if sys.platform == "win32" else None
+        assert support.state_file_holders(state_path) == expected_holders
     finally:
         holder.kill()
         holder.wait(timeout=30)
@@ -236,28 +233,27 @@ def test_should_save_state_while_eight_broker_readers_keep_reading_it(
         )
         for _ in range(READER_COUNT)
     ]
-    all_failures: list[str] = []
     try:
         time.sleep(2.0)
-        for each_index in range(SAVE_COUNT):
-            try:
-                support._save_state(
-                    state_path,
-                    {
-                        "meters": {},
-                        "spent": {f"claude:a{each_index}:home": NOW.timestamp()},
-                        "affinity": {},
-                    },
-                )
-            except BrokerStateHeldRunFatal as error:
-                all_failures.append(str(error))
+        all_failures = [_save_failure(state_path, each_index) for each_index in range(SAVE_COUNT)]
     finally:
         for each_reader in all_readers:
             each_reader.kill()
             each_reader.wait(timeout=30)
 
-    assert all_failures == []
+    assert [each_failure for each_failure in all_failures if each_failure] == []
     assert len(support._load_state(state_path)["spent"]) == SAVE_COUNT
+
+
+def _save_failure(state_path: Path, save_index: int) -> str:
+    try:
+        support._save_state(
+            state_path,
+            {"meters": {}, "spent": {f"claude:a{save_index}:home": NOW.timestamp()}, "affinity": {}},
+        )
+    except BrokerStateHeldRunFatal as error:
+        return str(error)
+    return ""
 
 
 def _roomy_meters(_account: Account) -> Meters:

@@ -1372,13 +1372,13 @@ def requests_stream_json(all_argv: Sequence[str]) -> bool:
     Returns:
         True when the command's last ``--output-format`` is ``stream-json``.
     """
-    output_format: str | None = None
-    for each_index, each_argument in enumerate(all_argv):
-        if each_argument == CLAUDE_OUTPUT_FORMAT_OPTION and each_index + 1 < len(all_argv):
-            output_format = all_argv[each_index + 1]
+    requested_format: str | None = None
+    for each_argument, each_following in zip(all_argv, [*all_argv[1:], None]):
+        if each_argument == CLAUDE_OUTPUT_FORMAT_OPTION:
+            requested_format = each_following
         elif each_argument.startswith(CLAUDE_OUTPUT_FORMAT_OPTION + OPTION_VALUE_SEPARATOR):
-            output_format = each_argument.partition(OPTION_VALUE_SEPARATOR)[2]
-    return output_format == STREAM_JSON_OUTPUT_FORMAT
+            requested_format = each_argument.partition(OPTION_VALUE_SEPARATOR)[2]
+    return requested_format == STREAM_JSON_OUTPUT_FORMAT
 
 
 def _line_events(all_lines: Sequence[str], is_stream_json: bool) -> list[dict[str, object]]:
