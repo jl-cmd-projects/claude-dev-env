@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 import run_trials
 from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal, load_arms
@@ -20,6 +21,7 @@ from trial_support.preregistration import (
     preregistration_path,
     write_preregistration,
 )
+from trial_support.provenance import grader_digest
 from trial_support.run_inputs import read_arms
 from trial_support.tests.scripted_streams import (
     ScriptedLauncher,
@@ -85,6 +87,7 @@ def _run(
     launcher: ScriptedLauncher,
     all_arm_names: list[str],
     ladder_step: int | None,
+    is_superseding: bool = False,
 ) -> int:
     run_directory = root.parent / f"{root.name}-run"
     run_directory.mkdir(exist_ok=True)
@@ -102,6 +105,7 @@ def _run(
         lock_directory=run_directory,
         account_digest=PINNED_DIGEST,
         ladder_step=ladder_step,
+        is_superseding=is_superseding,
     )
 
 
@@ -425,3 +429,36 @@ def test_loading_arms_refuses_a_step_the_ladder_does_not_list(eval_root: Path) -
 def test_step_one_arm_digests_equal_the_digests_main_gives_the_step_one_records() -> None:
     all_arms = {each.arm: each for each in load_arms(EVAL_ROOT / "arms.json")}
     assert {each_name: arm_digest(all_arms[each_name]) for each_name in STEP_ONE_DIGESTS} == STEP_ONE_DIGESTS
+
+
+ALL_STEP_ONE_ARMS = [f"{each}-s1" for each in ALL_ARM_NAMES]
+STEP_ONE_GRADER_DIGEST = "965dbd267294"
+
+
+def test_step_one_records_without_the_new_provenance_keys_survive_a_pinned_interleaved_resume(eval_root: Path) -> None:
+    assert grader_digest() == STEP_ONE_GRADER_DIGEST
+    assert _run(eval_root, _launcher("claude-sonnet-5-5"), ALL_STEP_ONE_ARMS, 1) == 0
+    all_arms = {each.arm: each for each in load_arms(eval_root / "arms.json")}
+    for each_arm_name in ALL_STEP_ONE_ARMS:
+        log_path = eval_root / f"run_logs/claude-code/{each_arm_name}.jsonl"
+        all_lines = [json.loads(each) for each in log_path.read_bytes().decode("utf-8").splitlines()]
+        for each_line in all_lines:
+            each_line.pop("runner_digest")
+            each_line.pop("source_commit", None)
+            assert each_line["grader_digest"] == STEP_ONE_GRADER_DIGEST
+            assert each_line["account_digest"] == PINNED_DIGEST
+            assert each_line["arm_digest"] == STEP_ONE_DIGESTS[each_arm_name] == arm_digest(all_arms[each_arm_name])
+        log_path.write_bytes("".join(json.dumps(each, ensure_ascii=True) + chr(10) for each in all_lines).encode("utf-8"))
+    before = {
+        each.relative_to(eval_root).as_posix(): each.read_bytes()
+        for each in sorted(eval_root.rglob("*"))
+        if each.is_file() and each.relative_to(eval_root).parts[0] in {"trials.jsonl", "usage_records", "run_logs"}
+    }
+    resumed = _launcher("claude-sonnet-5-5")
+    assert _run(eval_root, resumed, ALL_STEP_ONE_ARMS, 1) == 0
+    assert resumed.all_requests == []
+    superseding = _launcher("claude-sonnet-5-5")
+    assert _run(eval_root, superseding, ALL_STEP_ONE_ARMS, 1, is_superseding=True) == 2
+    assert superseding.all_requests == []
+    after = {each_name: (eval_root / each_name).read_bytes() for each_name in before}
+    assert after == before
