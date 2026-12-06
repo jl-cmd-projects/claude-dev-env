@@ -104,7 +104,9 @@ They read input the way `extract_usage.py` does: strict UTF-8, lines split on
 models in the shared identifier grammar under the shared token bound. A usage
 key outside the set the harness is known to write also exits 1, so a telemetry change
 stops the extraction. An unusable input exits 1 before either file is
-written. Each file is written through a temporary file and `os.replace`.
+written. Each file is written through a temporary file and `os.replace`,
+and when the summary write fails the records file goes back to its prior
+content, so new records never sit beside an old summary.
 
 ## Run trials
 

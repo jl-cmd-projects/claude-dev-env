@@ -25,7 +25,7 @@ total. The summary sets ``cache_write_reported`` to ``false``, lists no reasonin
 effort, and sets ``output_tokens_final`` to ``true``, because each step's usage
 arrives once the step is done and the session total reconciles with them.
 An unusable input exits 1 before either output file is written, and a
-failed write exits 1 and leaves the file it was replacing unchanged::
+failed write exits 1 and leaves both files as they were::
 
     python -m harness_extractors.antigravity_usage stream.jsonl --output records.jsonl --summary summary.json
 """

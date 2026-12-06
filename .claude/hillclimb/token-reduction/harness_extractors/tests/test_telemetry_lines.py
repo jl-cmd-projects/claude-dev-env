@@ -23,6 +23,7 @@ from harness_extractors.telemetry_lines import (
 )
 from token_table_support.config.constants import MAXIMUM_TOKEN_COUNT
 
+PRIOR_RECORDS_BYTES = b"prior records \xff\n"
 ALL_ALLOWED_KEYS = frozenset({"input_tokens", "output_tokens", "optional_tokens"})
 
 
@@ -129,13 +130,20 @@ def test_both_files_are_written_with_lf_and_no_temporary_file_remains(
     ]
 
 
-def test_a_summary_write_into_a_missing_folder_fails_and_keeps_the_records(
-    tmp_path: Path,
-) -> None:
+def test_a_failed_summary_write_removes_records_that_did_not_exist_before(tmp_path: Path) -> None:
     records_path = tmp_path / "records.jsonl"
     with pytest.raises(UsageExtractionRunFatal, match="cannot write"):
         write_extraction(_sample_extraction(), records_path, tmp_path / "missing" / "summary.json")
-    assert len(records_path.read_bytes().splitlines()) == 3
+    assert sorted(each_path.name for each_path in tmp_path.iterdir()) == []
+
+
+def test_a_failed_summary_write_puts_the_prior_records_back(tmp_path: Path) -> None:
+    records_path = tmp_path / "records.jsonl"
+    records_path.write_bytes(PRIOR_RECORDS_BYTES)
+    with pytest.raises(UsageExtractionRunFatal, match="cannot write"):
+        write_extraction(_sample_extraction(), records_path, tmp_path / "missing" / "summary.json")
+    assert records_path.read_bytes() == PRIOR_RECORDS_BYTES
+    assert sorted(each_path.name for each_path in tmp_path.iterdir()) == ["records.jsonl"]
 
 
 def test_object_and_text_checks_return_valid_values_and_name_the_field() -> None:

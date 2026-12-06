@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import combinations
@@ -284,8 +285,38 @@ def refuse_overlapping_paths(all_source_paths: Iterable[Path], all_destination_p
             raise UsageExtractionRunFatal(f"{each_destination} and {each_other_path} are the same file")
 
 
+def _read_prior_bytes(file_path: Path) -> bytes | None:
+    try:
+        return file_path.read_bytes() if file_path.exists() else None
+    except OSError as error:
+        raise UsageExtractionRunFatal(f"cannot read {file_path} before replacing it: {error}") from error
+
+
+def _restore_prior_bytes(file_path: Path, prior_bytes: bytes | None) -> None:
+    if prior_bytes is None:
+        file_path.unlink(missing_ok=True)
+        return
+    restore_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=file_path.parent, prefix=f".{file_path.name}.", delete=False
+        ) as restore_file:
+            restore_path = Path(restore_file.name)
+            restore_file.write(prior_bytes)
+        os.replace(restore_path, file_path)
+    except OSError:
+        if restore_path is not None:
+            restore_path.unlink(missing_ok=True)
+        raise
+
+
 def write_extraction(extraction: HarnessExtraction, records_path: Path, summary_path: Path) -> None:
-    """Write the records file, then the summary file, each through its own atomic replace.
+    """Write the records file, then the summary file, so both change or neither does.
+
+    Each file is written through a temporary file and ``os.replace``. When the
+    summary write fails, the records file goes back to its prior bytes, or is
+    removed when it did not exist, so new records never sit beside an old
+    summary.
 
     Args:
         extraction: The records and summary fields to write.
@@ -293,8 +324,18 @@ def write_extraction(extraction: HarnessExtraction, records_path: Path, summary_
         summary_path: The summary file to create or replace.
 
     Raises:
-        UsageExtractionRunFatal: Either file cannot be encoded or written; the
-            file being written keeps its prior content.
+        UsageExtractionRunFatal: A file cannot be read, encoded or written, or
+            the records file cannot be put back after a failed summary write.
     """
+    prior_records_bytes = _read_prior_bytes(records_path)
     write_records_file(render_records(list(extraction.all_records)), records_path)
-    write_records_file(extraction.summary_line(), summary_path)
+    try:
+        write_records_file(extraction.summary_line(), summary_path)
+    except UsageExtractionRunFatal:
+        try:
+            _restore_prior_bytes(records_path, prior_records_bytes)
+        except OSError as restore_error:
+            raise UsageExtractionRunFatal(
+                f"cannot write {summary_path}, and cannot put {records_path} back: {restore_error}"
+            ) from restore_error
+        raise

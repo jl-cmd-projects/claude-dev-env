@@ -29,7 +29,7 @@ stream, summed over its turns, must equal the full sum. Lines must name one
 ``thread_id``, a ``response_id`` may not repeat, and a rollout with no request
 line fails. ``turn_context`` lines supply the reasoning efforts the summary
 lists. An unusable input exits 1 before either output file is written, and a
-failed write exits 1 and leaves the file it was replacing unchanged::
+failed write exits 1 and leaves both files as they were::
 
     python -m harness_extractors.codex_usage rollout.jsonl --output records.jsonl --summary summary.json
 """
@@ -286,7 +286,8 @@ def extract_codex_usage(rollout_text: str, exec_events_text: str | None = None) 
         CODEX_REQUEST_LINE_TYPE: reader.read_request,
     }
     for each_line_number, each_line_fields in iter_telemetry_objects(rollout_text):
-        line_reader = all_line_readers.get(each_line_fields.get("type"))
+        line_type = each_line_fields.get("type")
+        line_reader = all_line_readers.get(line_type) if isinstance(line_type, str) else None
         if line_reader is not None:
             line_reader(each_line_fields, each_line_number)
     if not reader.all_records:

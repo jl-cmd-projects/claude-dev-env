@@ -384,3 +384,10 @@ def test_fixture_holds_no_session_data() -> None:
     for each_marker in ("@", "\\\\", "/Users/", "/home/", "C:", "account", "email"):
         assert each_marker not in fixture_text
     assert json.dumps(EXPECTED_SUMMARY).isascii()
+
+
+@pytest.mark.parametrize("line_type", [[], {}, 7, None])
+def test_a_line_whose_type_is_not_a_string_is_skipped(line_type: object) -> None:
+    all_lines = _rollout_lines()
+    all_lines.insert(1, {"type": line_type, "payload": {}})
+    assert len(_extract(all_lines).all_records) == 2
