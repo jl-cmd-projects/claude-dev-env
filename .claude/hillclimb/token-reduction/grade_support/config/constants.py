@@ -39,6 +39,15 @@ STDERR_DRAIN_TIMEOUT_SECONDS = 30
 STDERR_ENCODING = "utf-8"
 STDERR_DECODE_ERRORS = "replace"
 UNITTEST_HARNESS_PATH = Path(__file__).resolve().parents[1] / "unittest_harness.py"
+EVAL_ROOT_PATH = Path(__file__).resolve().parents[2]
+ALL_GRADER_WATCH_PATHS = (
+    EVAL_ROOT_PATH / "grade.py",
+    EVAL_ROOT_PATH / "grade_support",
+    EVAL_ROOT_PATH / "token_table_support",
+    EVAL_ROOT_PATH / "trial_support",
+    EVAL_ROOT_PATH / "tasks.json",
+)
+WATCHED_LINK_MARK = b"link:"
 HARNESS_NONCE_BYTE_COUNT = 32
 HARNESS_RESULT_ENCODING = "utf-8"
 HARNESS_RESULT_BYTE_LIMIT = 4096

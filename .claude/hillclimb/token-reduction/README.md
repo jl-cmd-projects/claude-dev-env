@@ -181,7 +181,10 @@ process on the grader's clean room with every file and directory read-only.
 Its harness compiles each clean-room module from the bytes whose digest it
 took before the run, never reads or writes `__pycache__`, and refuses
 third-party site directories. A `__pycache__` directory or `.pyc` file under a
-production path before or after the run fails the grade with a named reason.
+production path before or after the run fails the grade with a named reason,
+and so does any change the check makes to the pristine fixture or to grader
+code (`grade.py`, `grade_support/`, `token_table_support/`, `trial_support/`,
+`tasks.json`), which the grader fingerprints before and after the run.
 `grade.py` states the threat model. A check that runs
 `python -m unittest` runs through `grade_support/unittest_harness.py`. It
 passes only when it exits 0, prints the unittest summary, a `Ran N tests in`

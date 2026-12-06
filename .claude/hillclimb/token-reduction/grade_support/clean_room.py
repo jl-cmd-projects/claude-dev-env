@@ -15,11 +15,14 @@ So a session that rewrites ``tests/``, adds a package at the workspace root,
 or links files from outside the workspace cannot change what the check runs.
 ``bytecode_cache_reasons`` names each ``__pycache__`` directory and ``*.pyc``
 file under the production paths; the grader runs it before and after the check.
+``watched_fingerprints`` and ``changed_watch_reasons`` name every pristine
+fixture or grader file the check added, removed or changed.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import filecmp
 import logging
 import os
@@ -41,6 +44,7 @@ from grade_support.config.constants import (
     ALL_REFUSED_PATH_SEGMENTS,
     CLEAN_ROOM_PREFIX,
     PRODUCTION_PATHS_KEY,
+    WATCHED_LINK_MARK,
     WINDOWS_PATH_SEPARATOR,
     WRITABLE_DIRECTORY_MODE,
     WRITABLE_FILE_MODE,
@@ -233,6 +237,58 @@ def bytecode_cache_reasons(clean_room: Path, all_production_paths: Sequence[str]
         for each_path in _bytecode_paths(clean_room / each_production_path)
     ]
     return sorted(all_reasons)
+
+
+def _entry_fingerprint(entry_path: Path) -> str:
+    if entry_path.is_symlink():
+        return hashlib.sha256(WATCHED_LINK_MARK + os.fsencode(os.readlink(entry_path))).hexdigest()
+    return hashlib.sha256(entry_path.read_bytes()).hexdigest()
+
+
+def watched_fingerprints(all_watched_paths: Sequence[Path]) -> dict[str, str]:
+    """Return a SHA-256 for every file and link under the watched paths, caches included.
+
+    The grader takes one before the check and one after. Any difference
+    means the check wrote to the pristine fixture or to grader code, which
+    the read-only clean room does not cover::
+
+        before {"…/fixture/tests/check_pkg.py": "ab12…"}
+        after  {"…/fixture/tests/check_pkg.py": "9f0c…"}   changed: the grade fails
+
+    Args:
+        all_watched_paths: Files and directories to fingerprint; a missing one is skipped.
+
+    Returns:
+        Each file or link path, as text, mapped to its digest.
+    """
+    all_fingerprints: dict[str, str] = {}
+    for each_watched in all_watched_paths:
+        if each_watched.is_file() or each_watched.is_symlink():
+            all_fingerprints[str(each_watched)] = _entry_fingerprint(each_watched)
+            continue
+        for each_directory, each_directory_names, each_file_names in os.walk(each_watched, followlinks=False):
+            for each_name in [*each_file_names, *each_directory_names]:
+                each_path = Path(each_directory) / each_name
+                if each_path.is_symlink() or each_path.is_file():
+                    all_fingerprints[str(each_path)] = _entry_fingerprint(each_path)
+    return all_fingerprints
+
+
+def changed_watch_reasons(all_before: dict[str, str], all_after: dict[str, str]) -> list[str]:
+    """Name every watched path the check added, removed or changed.
+
+    Args:
+        all_before: Fingerprints from before the check.
+        all_after: Fingerprints from after the check.
+
+    Returns:
+        Sorted reasons ``<path>: changed during the check``; empty when nothing changed.
+    """
+    return sorted(
+        f"{each_path}: changed during the check"
+        for each_path in set(all_before) | set(all_after)
+        if all_before.get(each_path) != all_after.get(each_path)
+    )
 
 
 def discard_clean_room(clean_room: Path) -> None:

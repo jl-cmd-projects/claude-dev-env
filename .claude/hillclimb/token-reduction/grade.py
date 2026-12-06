@@ -94,6 +94,10 @@ source and owns its result and its exit code:
    a call of anything but a name or an attribute (``type(type)(...)``,
    ``(lambda: type)()(...)``) and a dunder string used as a dict key or a
    call argument, or a dunder keyword argument, are refused (round 11);
+   a ``type(x)`` result anything but a comparison consumes, a dict key
+   that is not a constant, and ``**`` keyword unpacking are refused
+   (round 12). The static screen cannot be complete; the process
+   boundary below is the one that counts;
    and (h) not add or change any production file whose suffix
    is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
    ``currentframe``, ``getargvalues`` and the like), exit, process and
@@ -103,7 +107,11 @@ source and owns its result and its exit code:
    the check starts, and fails the grade with a named reason when any
    ``__pycache__`` or ``.pyc`` exists under a production path before or after
    the run, since a Windows directory's read-only bit does not stop file
-   creation.
+   creation. It also fingerprints every file of the pristine fixture and
+   of the grader code (``grade.py``, ``grade_support``,
+   ``token_table_support``, ``trial_support``, ``tasks.json``), caches
+   included, before and after the check, and fails the grade with a named
+   reason when the check changed any of them.
 3. Harness ownership (``grade_support/unittest_harness.py``). The harness
    binds its unittest classes, result method, ``os.write``, ``os._exit``,
    ``compile`` and stderr before any production import; sets
@@ -139,6 +147,7 @@ from pathlib import Path
 
 from grade_support.config.constants import (
     ACCEPTED_ANSWERS_KEY,
+    ALL_GRADER_WATCH_PATHS,
     ALL_TASK_KINDS,
     ALL_WRAPPING_MARKS,
     ANSWER_KIND,
@@ -169,9 +178,11 @@ from grade_support.check_process import run_check_command
 from grade_support.clean_room import (
     build_clean_room,
     bytecode_cache_reasons,
+    changed_watch_reasons,
     discard_clean_room,
     lock_clean_room,
     require_production_paths,
+    watched_fingerprints,
 )
 from grade_support.input_errors import GradeInputRunFatal
 from grade_support.tamper_screen import screen_production_changes
@@ -318,8 +329,13 @@ def _run_in_clean_room(
         if all_tamper_reasons:
             return False
         lock_clean_room(clean_room)
+        all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)
+        all_before = watched_fingerprints(all_watched_paths)
         is_passing = run_check_command(all_arguments, clean_room, timeout_seconds)
-        all_left_reasons = bytecode_cache_reasons(clean_room, all_checked_paths)
+        all_left_reasons = [
+            *bytecode_cache_reasons(clean_room, all_checked_paths),
+            *changed_watch_reasons(all_before, watched_fingerprints(all_watched_paths)),
+        ]
         for each_reason in all_left_reasons:
             tamper_logger.warning("check left %s", each_reason)
         return is_passing and not all_left_reasons
