@@ -150,8 +150,33 @@ ALL_REFLECTIVE_BUILTINS = frozenset(
         "vars",
     }
 )
+ALL_FILE_WRITE_ATTRIBUTES = frozenset(
+    {
+        "chmod",
+        "hardlink_to",
+        "lchmod",
+        "mkdir",
+        "open",
+        "symlink_to",
+        "touch",
+        "write_bytes",
+        "write_text",
+    }
+)
 ALL_STORE_ROOT_NAMES = frozenset({"self", "cls"})
 ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
+ALL_NON_BINDING_FIELDS = frozenset(
+    {
+        ("Attribute", "attr"),
+        ("ImportFrom", "module"),
+        ("keyword", "arg"),
+    }
+)
+TYPE_COMMENT_FIELD = "type_comment"
+SYMBOL_TABLE_FUNCTION = "function"
+SYMBOL_TABLE_CLASS = "class"
+LAMBDA_TABLE_NAME = "lambda"
+SINGLE_BINDING_COUNT = 1
 DUNDER_MARK = "__"
 PRIVATE_MARK = "_"
 STAR_IMPORT_NAME = "*"
