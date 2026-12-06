@@ -1,16 +1,34 @@
-"""Hold a child and every process it starts, and end them all when the grader is done with the child.
+"""Hold a child and every process it starts, restricted, and end them all when the grader is done with the child.
 
-::
+Every child starts through ``grade_support/restricted_launcher.py``, run as
+``python -I -S -B``, in a jail::
 
     platform  start option                after Popen, before the child reads stdin   stop
     Windows   new process group flag      assign to a kill-on-close Job object         TerminateJobObject, close
     Linux     start_new_session=True      nothing                                      os.killpg(pid, SIGKILL)
 
+On Windows the launcher lowers its own token to Low
+integrity. The child and everything it starts then cannot write a Medium
+path: a clean room, the repository, the interpreter, the temporary folder
+or the profile. Nor can it start a process outside the job through WMI or a
+COM server. The launcher writes one ready byte, then waits for one go byte on
+stdin. The grader writes the go byte only after the jail holds the launcher,
+so the child starts inside the job::
+
+    grader                              launcher (trusted)
+    Popen(launcher, child argv)    ->   lower token to Low, write "+"
+    jail(launcher)                      block on one stdin byte
+    write "g" + request, close     ->   start the child on the same pipes, wait, exit with its code
+    read "+", then the child's stdout
+
 A Windows grandchild stays in the job. Stopping the jail ends it and
 closes every pipe handle it inherited. A pipe read then reaches its end, so
 the grader never waits on a descendant. The child runs no production code
-before it reads its stdin. The parent writes stdin only after the jail holds
-the child. A Linux grandchild that calls ``setsid`` leaves the session.
+before it reads its stdin. A launcher that cannot be jailed or cannot lower
+its token, or a pipe that does not start with the ready byte, raises
+``GradeIntegrityRunStop``: no grade comes from an unrestricted child. A Linux
+child keeps the grader's rights, and a Linux grandchild that calls ``setsid``
+leaves the session.
 """
 
 from __future__ import annotations
@@ -22,11 +40,16 @@ import signal
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import BinaryIO
 
 from grade_support.config.constants import (
+    ALL_CHILD_INTERPRETER_FLAGS,
     KERNEL32_LIBRARY_NAME,
+    LAUNCHER_GO_BYTE,
+    LAUNCHER_READY_BYTE,
+    LAUNCHER_STATUS_BYTE_COUNT,
+    RESTRICTED_LAUNCHER_PATH,
     STDERR_CHUNK_BYTES,
     WINDOWS_JOB_EXTENDED_LIMIT_INFORMATION,
     WINDOWS_JOB_KILL_ON_CLOSE_FLAG,
@@ -35,6 +58,7 @@ from grade_support.config.constants import (
     WINDOWS_NEW_PROCESS_GROUP_NAME,
     WINDOWS_PLATFORM,
 )
+from grade_support.input_errors import GradeIntegrityRunStop
 
 
 class _ExtendedLimitInformation(ctypes.Structure):
@@ -184,26 +208,89 @@ def jail(child: subprocess.Popen[bytes]) -> ProcessJail:
         raise
 
 
-def _read_head(stream: BinaryIO, retained: bytearray, byte_limit: int) -> None:
+def restricted_arguments(all_arguments: list[str]) -> list[str]:
+    """Return the argv that starts a child through the restricted launcher.
+
+    Args:
+        all_arguments: The child's own argv.
+
+    Returns:
+        The grader's interpreter, ``-I -S -B`` and the bytecode prefix, the
+        launcher script, then the child's argv unchanged.
+    """
+    return [sys.executable, *ALL_CHILD_INTERPRETER_FLAGS, str(RESTRICTED_LAUNCHER_PATH), *all_arguments]
+
+
+@dataclass
+class _PipeRead:
+    status: bytes = b""
+    retained: bytearray = field(default_factory=bytearray)
+
+
+def _read_head(stream: BinaryIO, pipe_read: _PipeRead, byte_limit: int) -> None:
+    pipe_read.status = stream.read(LAUNCHER_STATUS_BYTE_COUNT)
     while each_chunk := stream.read(STDERR_CHUNK_BYTES):
-        if len(retained) <= byte_limit:
-            retained.extend(each_chunk[: byte_limit + 1 - len(retained)])
+        if len(pipe_read.retained) <= byte_limit:
+            pipe_read.retained.extend(each_chunk[: byte_limit + 1 - len(pipe_read.retained)])
+
+
+def _read_tail(stream: BinaryIO, pipe_read: _PipeRead, byte_limit: int) -> None:
+    while each_chunk := stream.read(STDERR_CHUNK_BYTES):
+        pipe_read.retained.extend(each_chunk)
+        del pipe_read.retained[:-byte_limit]
 
 
 def _write_all(stream: BinaryIO, request_bytes: bytes) -> None:
     with contextlib.suppress(OSError, ValueError):
-        stream.write(request_bytes)
+        stream.write(LAUNCHER_GO_BYTE + request_bytes)
     with contextlib.suppress(OSError, ValueError):
         stream.close()
 
 
 @dataclass(frozen=True)
 class JailedRun:
-    """What one jailed child left: its exit code when it ended in time, and the head of its stdout."""
+    """What one jailed child left: its exit code when it ended in time, the head of its stdout and the tail of its stderr."""
 
     exit_code: int | None
     stdout_head: bytes
     is_stdout_complete: bool
+    stderr_tail: bytes = b""
+    is_stderr_complete: bool = False
+
+
+def _started_reader(stream: BinaryIO | None, target: object, pipe_read: _PipeRead, byte_limit: int) -> threading.Thread | None:
+    if stream is None:
+        return None
+    reader = threading.Thread(target=target, args=(stream, pipe_read, byte_limit), daemon=True)
+    reader.start()
+    return reader
+
+
+def _finished_reader(reader: threading.Thread | None, stream: BinaryIO | None, timeout_seconds: float) -> bool:
+    if reader is None or stream is None:
+        return False
+    reader.join(timeout_seconds)
+    if reader.is_alive():
+        return False
+    with contextlib.suppress(OSError):
+        stream.close()
+    return True
+
+
+def _started_jail(all_arguments: list[str], working_directory: os.PathLike[str] | str, all_environment: dict[str, str], should_keep_stderr: bool) -> ProcessJail:
+    try:
+        child = subprocess.Popen(
+            restricted_arguments(all_arguments),
+            cwd=working_directory,
+            env=all_environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if should_keep_stderr else subprocess.DEVNULL,
+            **jail_start_options(),
+        )
+        return jail(child)
+    except OSError as error:
+        raise GradeIntegrityRunStop([f"a grading child could not start in its jail: {error}"]) from error
 
 
 def run_jailed(
@@ -213,13 +300,15 @@ def run_jailed(
     request_bytes: bytes,
     timeout_seconds: float,
     stdout_byte_limit: int,
+    stderr_byte_limit: int | None = None,
 ) -> JailedRun:
-    """Run one child in a jail: write its request, read its stdout head, then stop the jail.
+    """Run one child restricted in a jail: write its request, read its stdout head, then stop the jail.
 
     ::
 
-        start (stderr to the null device) -> jail -> write request -> wait up to the timeout
-        -> stop the jail (ends every descendant, closes every inherited pipe) -> join the reader
+        start the launcher -> jail -> write the go byte and the request -> wait up to the timeout
+        -> stop the jail (ends every descendant, closes every inherited pipe) -> join the readers
+        -> the stdout pipe must start with the launcher's ready byte
 
     Args:
         all_arguments: The child's argv.
@@ -227,33 +316,27 @@ def run_jailed(
         all_environment: The child's whole environment.
         request_bytes: Everything the child reads on stdin.
         timeout_seconds: Seconds before the child and its descendants are stopped.
-        stdout_byte_limit: Bytes of stdout kept; one more is kept to show an overflow.
+        stdout_byte_limit: Bytes of stdout kept after the ready byte; one more is kept to show an overflow.
+        stderr_byte_limit: Bytes of stderr kept from its end, or None to send stderr to the null device.
 
     Returns:
-        The exit code (None after a timeout), the stdout head, and whether
-        the reader reached the end of the pipe.
+        The exit code (None after a timeout), the stdout head without the
+        ready byte, the stderr tail, and whether each reader reached the end
+        of its pipe.
 
     Raises:
-        OSError: The child could not start or could not be jailed.
+        GradeIntegrityRunStop: The launcher could not start, could not be
+            jailed, or its stdout did not start with the ready byte, so the
+            child may not have run restricted.
     """
-    child = subprocess.Popen(
-        all_arguments,
-        cwd=working_directory,
-        env=all_environment,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        **jail_start_options(),
-    )
-    process_jail = jail(child)
-    retained = bytearray()
-    reader = threading.Thread(
-        target=_read_head, args=(child.stdout, retained, stdout_byte_limit), daemon=True
-    )
-    writer = threading.Thread(
-        target=_write_all, args=(child.stdin, request_bytes), daemon=True
-    )
-    reader.start()
+    should_keep_stderr = stderr_byte_limit is not None
+    process_jail = _started_jail(all_arguments, working_directory, all_environment, should_keep_stderr)
+    child = process_jail.child
+    stdout_read = _PipeRead()
+    stderr_read = _PipeRead()
+    stdout_reader = _started_reader(child.stdout, _read_head, stdout_read, stdout_byte_limit)
+    stderr_reader = _started_reader(child.stderr, _read_tail, stderr_read, stderr_byte_limit or 0)
+    writer = threading.Thread(target=_write_all, args=(child.stdin, request_bytes), daemon=True)
     writer.start()
     try:
         exit_code: int | None = child.wait(timeout=timeout_seconds)
@@ -261,11 +344,17 @@ def run_jailed(
         exit_code = None
     finally:
         process_jail.stop()
-    reader.join(timeout_seconds)
+    is_stdout_complete = _finished_reader(stdout_reader, child.stdout, timeout_seconds)
+    is_stderr_complete = _finished_reader(stderr_reader, child.stderr, timeout_seconds)
     writer.join(timeout_seconds)
-    is_complete = not reader.is_alive()
-    with contextlib.suppress(OSError):
-        child.stdout.close()
+    if stdout_read.status != LAUNCHER_READY_BYTE:
+        raise GradeIntegrityRunStop(
+            [f"a grading child's launcher wrote {stdout_read.status!r}, not its ready byte: it may not have run restricted"]
+        )
     return JailedRun(
-        exit_code=exit_code, stdout_head=bytes(retained), is_stdout_complete=is_complete
+        exit_code=exit_code,
+        stdout_head=bytes(stdout_read.retained),
+        is_stdout_complete=is_stdout_complete,
+        stderr_tail=bytes(stderr_read.retained),
+        is_stderr_complete=is_stderr_complete,
     )

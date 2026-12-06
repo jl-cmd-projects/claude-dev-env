@@ -339,3 +339,82 @@ def test_should_change_a_watched_fingerprint_when_a_file_keeps_its_size_and_time
 def test_should_read_no_bytes_from_an_entry_that_is_not_a_regular_file() -> None:
     assert clean_room._content_fingerprint(Path(os.devnull)) == "other"
 
+
+
+def test_should_name_the_standard_library_and_the_interpreter_files_a_child_can_load() -> None:
+    tree = clean_room.interpreter_tree()
+    assert tree.all_file_directories == (Path(sys.base_prefix),)
+    assert Path(sys.executable) in tree.all_single_files
+    assert any((each_root / "unittest" / "__init__.py").is_file() for each_root in tree.all_tree_roots)
+    all_fingerprints = clean_room.interpreter_fingerprints(tree)
+    unittest_key = next(each_key for each_key in all_fingerprints if each_key.endswith(os.path.join("unittest", "__init__.py")))
+    assert unittest_key.startswith("interpreter:")
+    assert not any(f"{os.sep}site-packages{os.sep}" in each_key for each_key in all_fingerprints)
+    assert not any(f"{os.sep}__pycache__{os.sep}" in each_key for each_key in all_fingerprints)
+
+
+def test_should_change_the_interpreter_fingerprint_when_a_nested_file_changes_with_its_size_and_time_kept(tmp_path: Path) -> None:
+    library_root = tmp_path / "Lib"
+    (library_root / "unittest").mkdir(parents=True)
+    (library_root / "site-packages").mkdir()
+    (library_root / "__pycache__").mkdir()
+    nested = library_root / "unittest" / "__init__.py"
+    nested.write_bytes(b"VALUE = 1\n")
+    (library_root / "site-packages" / "skipped.py").write_bytes(b"")
+    (library_root / "__pycache__" / "skipped.pyc").write_bytes(b"")
+    tree = clean_room.InterpreterTree(
+        all_tree_roots=(library_root,),
+        all_file_directories=(),
+        all_single_files=(tmp_path / "pyvenv.cfg",),
+        all_skipped_directories=(),
+    )
+    before = clean_room.interpreter_fingerprints(tree)
+    assert set(before) == {f"interpreter:{nested}", f"interpreter:{tmp_path / 'pyvenv.cfg'}"}
+    assert before[f"interpreter:{tmp_path / 'pyvenv.cfg'}"] == "absent"
+    stamp = nested.stat()
+    nested.write_bytes(b"VALUE = 2\n")
+    os.utime(nested, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    (tmp_path / "pyvenv.cfg").write_bytes(b"home = elsewhere\n")
+    after = clean_room.interpreter_fingerprints(tree)
+    assert changed_watch_reasons(before, after) == sorted(
+        [f"interpreter:{nested}: changed during the check", f"interpreter:{tmp_path / 'pyvenv.cfg'}: changed during the check"]
+    )
+
+
+def test_should_hash_only_the_named_files_beside_an_executable_whose_folder_holds_other_programs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system_bin = tmp_path / "usr" / "bin"
+    system_bin.mkdir(parents=True)
+    executable = system_bin / "python3"
+    executable.write_bytes(b"interpreter")
+    (system_bin / "unrelated-program").write_bytes(b"other")
+    monkeypatch.setattr(clean_room.sys, "executable", str(executable))
+    monkeypatch.setattr(clean_room.sys, "prefix", str(tmp_path / "usr"))
+    monkeypatch.setattr(clean_room.sys, "base_prefix", str(tmp_path / "usr"))
+    tree = clean_room.interpreter_tree()
+    all_keys = set(clean_room.interpreter_fingerprints(tree))
+    assert f"interpreter:{executable}" in all_keys
+    assert not any(each_key.endswith("unrelated-program") for each_key in all_keys)
+
+
+def test_should_raise_a_plain_os_error_when_a_write_into_the_clean_room_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pristine = tmp_path / "pristine"
+    pristine.mkdir()
+    workspace = tmp_path / "workspace"
+    (workspace / "pkg").mkdir(parents=True)
+    (workspace / "pkg" / "module.py").write_text("VALUE = 1\n")
+    real_write = Path.write_bytes
+
+    def refuse_room_writes(target: Path, data: bytes) -> int:
+        if target.name == "module.py" and workspace not in target.parents:
+            raise OSError(errno.ENOSPC, "no space left on the device")
+        return real_write(target, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_room_writes)
+    with pytest.raises(OSError) as raised:
+        build_clean_room(pristine, workspace, ("pkg",))
+    assert not isinstance(raised.value, clean_room.WorkspaceUnreadable)
+    assert raised.value.errno == errno.ENOSPC

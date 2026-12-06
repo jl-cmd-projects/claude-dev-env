@@ -12,7 +12,12 @@ import pytest
 
 import grade
 from grade_support.config.constants import INVALID_INPUT_EXIT_CODE
-from grade_support.tests.grading_helpers import edit_task, grade_edit, python_check
+from grade_support.tests.grading_helpers import (
+    child_writable_directory,
+    edit_task,
+    grade_edit,
+    python_check,
+)
 
 SCRIPT_PATH = Path(grade.__file__).resolve()
 FENCE = "`" * 3
@@ -127,12 +132,13 @@ def test_check_command_nonzero_exit_fails(tmp_path: Path) -> None:
 
 
 def test_check_command_runs_under_grader_interpreter_with_reduced_environment(tmp_path: Path) -> None:
+    report_path = child_writable_directory(tmp_path / "outbox") / "report.json"
     source = (
-        f"import os, sys, pathlib; pathlib.Path({str(tmp_path / 'report.json')!r}).write_text("
+        f"import os, sys, pathlib; pathlib.Path({str(report_path)!r}).write_text("
         "__import__('json').dumps([sys.executable, sorted(os.environ)]))"
     )
     assert grade_edit(edit_task(python_check(source)), tmp_path) == "pass"
-    interpreter_path, all_environment_names = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    interpreter_path, all_environment_names = json.loads(report_path.read_text(encoding="utf-8"))
     assert interpreter_path == sys.executable
     assert set(all_environment_names) - {"LC_CTYPE"} == {"PATH", "PYTHONDONTWRITEBYTECODE"}
 
@@ -145,28 +151,36 @@ def test_missing_workspace_fails(tmp_path: Path) -> None:
     assert grade_edit(edit_task(python_check("pass")), tmp_path / "absent") == "fail"
 
 
-def test_check_command_writing_outside_workspace_is_not_sandboxed(tmp_path: Path) -> None:
+def test_check_command_writing_outside_workspace_is_refused_on_windows_and_keeps_the_grader_rights_elsewhere(
+    tmp_path: Path,
+) -> None:
     workspace_path = tmp_path / "workspace"
     workspace_path.mkdir()
     outside_path = tmp_path / "outside.txt"
     source = f"import pathlib; pathlib.Path({str(outside_path)!r}).write_text('escaped')"
-    assert grade_edit(edit_task(python_check(source)), workspace_path) == "pass"
+    outcome = grade_edit(edit_task(python_check(source)), workspace_path)
+    if sys.platform == "win32":
+        assert outcome == "fail"
+        assert not outside_path.exists()
+        return
+    assert outcome == "pass"
     assert outside_path.read_text(encoding="utf-8") == "escaped"
-    assert "not sandboxed" in (grade.__doc__ or "")
+    assert "Linux child keeps the grader's write rights" in " ".join((grade.__doc__ or "").split())
 
 
 def test_hanging_check_command_fails_and_leaves_no_process(tmp_path: Path) -> None:
+    pids_path = child_writable_directory(tmp_path / "outbox") / "pids.txt"
     source = (
         "import pathlib, subprocess, sys, time;"
         "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
-        f"pathlib.Path({str(tmp_path / 'pids.txt')!r}).write_text(f'{{helper.pid}} {{__import__(\"os\").getpid()}}');"
+        f"pathlib.Path({str(pids_path)!r}).write_text(f'{{helper.pid}} {{__import__(\"os\").getpid()}}');"
         "time.sleep(60)"
     )
     started_at = time.monotonic()
     outcome = grade_edit(edit_task(python_check(source)), tmp_path, timeout_seconds=2)
     assert outcome == "fail"
     assert time.monotonic() - started_at < 30
-    all_process_ids = [int(each_text) for each_text in (tmp_path / "pids.txt").read_text(encoding="utf-8").split()]
+    all_process_ids = [int(each_text) for each_text in pids_path.read_text(encoding="utf-8").split()]
     deadline = time.monotonic() + 5
     while any(is_process_alive(each_id) for each_id in all_process_ids) and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -174,13 +188,14 @@ def test_hanging_check_command_fails_and_leaves_no_process(tmp_path: Path) -> No
 
 
 def test_background_child_of_passing_check_is_stopped(tmp_path: Path) -> None:
+    pids_path = child_writable_directory(tmp_path / "outbox") / "pids.txt"
     source = (
         "import pathlib, subprocess, sys;"
         "helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
-        f"pathlib.Path({str(tmp_path / 'pids.txt')!r}).write_text(str(helper.pid))"
+        f"pathlib.Path({str(pids_path)!r}).write_text(str(helper.pid))"
     )
     assert grade_edit(edit_task(python_check(source)), tmp_path) == "pass"
-    helper_id = int((tmp_path / "pids.txt").read_text(encoding="utf-8"))
+    helper_id = int(pids_path.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 5
     while is_process_alive(helper_id) and time.monotonic() < deadline:
         time.sleep(0.05)

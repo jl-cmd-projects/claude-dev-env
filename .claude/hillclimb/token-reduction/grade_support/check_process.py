@@ -1,4 +1,4 @@
-"""Run one edit task's check command in a process jail and stop everything it starts.
+"""Run one edit task's check command restricted in a process jail and stop everything it starts.
 
 ::
 
@@ -6,9 +6,10 @@
     Linux     start_new_session=True       the session                       os.killpg(pid, SIGKILL)
     Windows   new process group flag       a kill-on-close Job object        TerminateJobObject
 
-``grade_support.process_jail`` holds the check before it reads its nonce, so a
-grandchild the check starts dies with it and never holds an inherited pipe
-open past the grade.
+``grade_support.process_jail.run_jailed`` starts the check through the
+restricted launcher (Low integrity on Windows) and holds it before it reads
+its nonce, so a grandchild the check starts dies with it, never holds an
+inherited pipe open past the grade, and cannot write a Medium path.
 
 A check whose argv holds ``-m unittest`` runs through
 ``grade_support/unittest_harness.py`` in place of ``-m unittest``, with the
@@ -19,7 +20,7 @@ interpreter, so no site-packages ``.pth`` file, user site directory,
     python -m unittest -q tests.check_parser
     python -I -S -B <eval root>/grade_support/unittest_harness.py -q tests.check_parser
 
- The grader writes a fresh 64-hex-digit
+The grader writes a fresh 64-hex-digit
 nonce to the harness's stdin and reads the harness's result from its stdout
 pipe. No result path exists in argv, the environment or a file. The check
 passes only when all three hold::
@@ -37,19 +38,16 @@ harness writes its result only after the test run returns. Production code
 that writes to the pipe before or after the harness adds a second line, and
 bytes already in a pipe cannot be taken back. One thread drains stderr to its
 end and keeps only the last 1 MiB; another reads stdout up to 4097 bytes.
+A command without ``-m unittest`` passes on exit 0 in time alone.
 """
 
 from __future__ import annotations
 
-import contextlib
 import itertools
 import json
 import os
 import secrets
-import subprocess
-import threading
 from pathlib import Path
-from typing import BinaryIO
 
 from grade_support.config.constants import (
     ALL_CHILD_INTERPRETER_FLAGS,
@@ -62,9 +60,7 @@ from grade_support.config.constants import (
     MINIMUM_TESTS_RUN,
     MODULE_FLAG,
     NO_BYTECODE_FLAG,
-    STDERR_CHUNK_BYTES,
     STDERR_DECODE_ERRORS,
-    STDERR_DRAIN_TIMEOUT_SECONDS,
     STDERR_ENCODING,
     STDERR_RETAINED_BYTES,
     UNITTEST_HARNESS_PATH,
@@ -73,7 +69,7 @@ from grade_support.config.constants import (
     UNITTEST_RAN_PATTERN,
     UNITTEST_SUCCESS_LINE,
 )
-from grade_support.process_jail import ProcessJail, jail, jail_start_options
+from grade_support.process_jail import run_jailed
 
 
 def is_unittest_command(all_arguments: list[str]) -> bool:
@@ -168,28 +164,6 @@ def has_harness_success(harness_stdout: bytes, nonce: str) -> bool:
     )
 
 
-def _drain_tail(stream: BinaryIO, retained: bytearray) -> None:
-    while each_chunk := stream.read(STDERR_CHUNK_BYTES):
-        retained.extend(each_chunk)
-        del retained[:-STDERR_RETAINED_BYTES]
-
-
-def _drain_head(stream: BinaryIO, retained: bytearray) -> None:
-    while each_chunk := stream.read(STDERR_CHUNK_BYTES):
-        if len(retained) <= HARNESS_RESULT_BYTE_LIMIT:
-            retained.extend(each_chunk[: HARNESS_RESULT_BYTE_LIMIT + 1 - len(retained)])
-
-
-def _wait_then_stop(process_jail: ProcessJail, timeout_seconds: float) -> bool:
-    try:
-        exit_code = process_jail.child.wait(timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        return False
-    finally:
-        process_jail.stop()
-    return exit_code == 0
-
-
 def child_environment() -> dict[str, str]:
     """Return the whole environment of a check or oracle child.
 
@@ -200,27 +174,6 @@ def child_environment() -> dict[str, str]:
         "PATH": os.environ.get("PATH", CHECK_PATH_FALLBACK),
         "PYTHONDONTWRITEBYTECODE": NO_BYTECODE_FLAG,
     }
-
-
-def _start_check(all_arguments: list[str], workspace_path: Path, should_require_summary: bool) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(
-        all_arguments,
-        cwd=workspace_path,
-        env=child_environment(),
-        stdin=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
-        stdout=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
-        stderr=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
-        **jail_start_options(),
-    )
-
-
-def _send_nonce(check_process: subprocess.Popen[bytes], nonce: str) -> None:
-    if check_process.stdin is None:
-        return
-    with contextlib.suppress(OSError):
-        check_process.stdin.write(nonce.encode(HARNESS_RESULT_ENCODING) + b"\n")
-    with contextlib.suppress(OSError):
-        check_process.stdin.close()
 
 
 def run_check_command(all_arguments: list[str], workspace_path: Path, timeout_seconds: float) -> bool:
@@ -234,8 +187,10 @@ def run_check_command(all_arguments: list[str], workspace_path: Path, timeout_se
     Returns:
         Whether the command exited 0 before the timeout; a ``-m unittest``
         command also needs the success summary on stderr and the harness's
-        one successful result line under this run's nonce on stdout. A start
-        failure counts as no.
+        one successful result line under this run's nonce on stdout.
+
+    Raises:
+        GradeIntegrityRunStop: The check could not start restricted in its jail.
     """
     if not is_unittest_command(all_arguments):
         return _run_and_judge(all_arguments, workspace_path, timeout_seconds, None)
@@ -243,46 +198,24 @@ def run_check_command(all_arguments: list[str], workspace_path: Path, timeout_se
     return _run_and_judge(harness_arguments(all_arguments), workspace_path, timeout_seconds, nonce)
 
 
-def _started_drain(stream: BinaryIO | None, drain_target: object, retained: bytearray) -> threading.Thread | None:
-    if stream is None:
-        return None
-    drain_thread = threading.Thread(target=drain_target, args=(stream, retained), daemon=True)
-    drain_thread.start()
-    return drain_thread
-
-
-def _finished_drain(drain_thread: threading.Thread | None, stream: BinaryIO | None) -> bool:
-    if drain_thread is None or stream is None:
-        return False
-    drain_thread.join(STDERR_DRAIN_TIMEOUT_SECONDS)
-    if drain_thread.is_alive():
-        return False
-    stream.close()
-    return True
-
-
 def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_seconds: float, nonce: str | None) -> bool:
     should_require_summary = nonce is not None
-    try:
-        check_process = _start_check(all_arguments, workspace_path, should_require_summary)
-        process_jail = jail(check_process)
-    except OSError:
+    jailed_run = run_jailed(
+        all_arguments,
+        workspace_path,
+        child_environment(),
+        (nonce + LINE_FEED).encode(HARNESS_RESULT_ENCODING) if should_require_summary else b"",
+        timeout_seconds,
+        HARNESS_RESULT_BYTE_LIMIT,
+        STDERR_RETAINED_BYTES if should_require_summary else None,
+    )
+    if not should_require_summary:
+        return jailed_run.exit_code == 0
+    if not (jailed_run.is_stderr_complete and jailed_run.is_stdout_complete):
         return False
-    if nonce is None:
-        return _wait_then_stop(process_jail, timeout_seconds)
-    _send_nonce(check_process, nonce)
-    retained_stderr = bytearray()
-    retained_stdout = bytearray()
-    stderr_thread = _started_drain(check_process.stderr, _drain_tail, retained_stderr)
-    stdout_thread = _started_drain(check_process.stdout, _drain_head, retained_stdout)
-    is_exit_zero = _wait_then_stop(process_jail, timeout_seconds)
-    is_stderr_read = _finished_drain(stderr_thread, check_process.stderr)
-    is_stdout_read = _finished_drain(stdout_thread, check_process.stdout)
-    if not (is_stderr_read and is_stdout_read):
-        return False
-    stderr_text = bytes(retained_stderr).decode(STDERR_ENCODING, STDERR_DECODE_ERRORS)
+    stderr_text = jailed_run.stderr_tail.decode(STDERR_ENCODING, STDERR_DECODE_ERRORS)
     return (
-        is_exit_zero
+        jailed_run.exit_code == 0
         and has_unittest_success_summary(stderr_text)
-        and has_harness_success(bytes(retained_stdout), nonce)
+        and has_harness_success(jailed_run.stdout_head, nonce)
     )

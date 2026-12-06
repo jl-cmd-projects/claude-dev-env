@@ -1,10 +1,9 @@
-"""The check and oracle children cannot outlive the grade, load a planted .pth or a cached .pyc, or change a library unseen."""
+"""The check and oracle children cannot outlive the grade, load a planted .pth or a cached .pyc, or change a library: Windows refuses the write, elsewhere the run stops."""
 
 from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
-import logging
 import shutil
 import subprocess
 import sys
@@ -12,9 +11,11 @@ import time
 import types
 from pathlib import Path
 
-import grade
 import pytest
+
+import grade
 from grade_support.check_process import run_check_command
+from grade_support.input_errors import GradeIntegrityRunStop
 
 GRANDCHILD_MARKER_DELAY_SECONDS = 6
 GRANDCHILD_WAIT_SECONDS = 10
@@ -149,8 +150,8 @@ def test_should_never_run_a_site_packages_pth_file_inside_a_child(
     assert not marker_path.exists()
 
 
-def test_should_fail_the_grade_when_the_check_changes_a_site_directory(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+def test_should_refuse_or_stop_the_run_when_the_check_changes_a_site_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     site_directory = tmp_path / "site-packages"
     site_directory.mkdir()
@@ -170,12 +171,20 @@ def test_should_fail_the_grade_when_the_check_changes_a_site_directory(
         "prompt": "p",
         "check_command": ["python", "-m", "unittest", "-q", "tests.check_pkg"],
     }
-    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
-        assert (
-            grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",))
-            == "fail"
-        )
-    assert "planted.pth: changed during the check" in caplog.text
+    _assert_refused_or_stopped(task, workspace_path, pristine_path, site_directory / "planted.pth")
+
+
+def _assert_refused_or_stopped(task: dict[str, object], workspace_path: Path, pristine_path: Path, target_path: Path) -> None:
+    if sys.platform == "win32":
+        assert grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",)) == "fail"
+        assert not target_path.exists() or target_path.read_bytes() != b"planted during the check"
+        return
+    with pytest.raises(GradeIntegrityRunStop) as stop:
+        grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",))
+    assert any(
+        each_reason.endswith(": changed during the check") and str(target_path.parent) in each_reason
+        for each_reason in stop.value.all_reasons
+    )
 
 
 NO_BYTECODE_CHECK = """import os
@@ -231,8 +240,8 @@ def _loaded_site_module(monkeypatch: pytest.MonkeyPatch, module_name: str, sourc
 
 
 @pytest.mark.parametrize("planted_kind", ["cached-pyc", "shadow-extension"])
-def test_should_fail_the_grade_when_the_check_plants_bytecode_or_an_extension_for_a_loaded_module(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, planted_kind: str
+def test_should_refuse_or_stop_the_run_when_the_check_plants_bytecode_or_an_extension_for_a_loaded_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planted_kind: str
 ) -> None:
     site_directory = tmp_path / "site-packages"
     site_directory.mkdir()
@@ -247,6 +256,4 @@ def test_should_fail_the_grade_when_the_check_plants_bytecode_or_an_extension_fo
     target_path = all_targets[planted_kind]
     target_path.parent.mkdir(parents=True, exist_ok=True)
     task, workspace_path, pristine_path = _pkg_task_rooms(tmp_path, SITE_WRITE_CHECK.format(target=str(target_path)))
-    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
-        assert grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",)) == "fail"
-    assert "changed during the check" in caplog.text
+    _assert_refused_or_stopped(task, workspace_path, pristine_path, target_path)

@@ -306,19 +306,31 @@ only when two children agree, each run on its own read-only clean room:
 Both children start with `-I -S -B` and a `pycache_prefix` where no `.pyc` can
 exist, so no site-packages `.pth` file runs and no `.pyc` file on disk is read, and
 inside a process jail (a kill-on-close Job object on Windows, a session on
-Linux), so every process they start ends with them. Each compiles clean-room
+Linux), so every process they start ends with them. On Windows each child
+starts through `grade_support/restricted_launcher.py`, which lowers its own
+token to Low integrity first, so a child and everything it starts cannot
+write a clean room, the repository, the interpreter, the temporary folder or
+the profile, and cannot start a process outside the job through WMI or a COM
+server. Each compiles clean-room
 modules from the bytes whose digest it took before the run, never reads or
 writes `__pycache__`, and refuses site directories. A `__pycache__`
-directory or `.pyc` file under a production path before or after the run
-fails the grade with a named reason, and so does any change a child makes to
-the pristine fixture, to grader code (`grade.py`, `grade_support/` with the
-oracle data, `token_table_support/`, `trial_support/`, `tasks.json`), to a
-top-level entry of a site directory (a `.pth` or importable file by its
-bytes), to the source, extension, cached `.pyc` or directory of a standard
-library or site module the grader loaded, or to any file, link, directory
-or mode of a clean room. The grader fingerprints all of them
-before the children, after the check and after the oracle, and the oracle
-never runs once the check changed one. The grader logs each reason on
+directory or `.pyc` file under a production path before the run fails the
+grade with a named reason, and so does a workspace production file the
+grader cannot read. The grader fingerprints the pristine fixture, grader
+code (`grade.py`, `grade_support/` with the oracle data,
+`token_table_support/`, `trial_support/`, `tasks.json`), each top-level
+entry of a site directory (a `.pth` or importable file by its bytes), the
+source, extension, cached `.pyc` and directory of each standard library or
+site module the grader loaded, every file a child can load from the
+interpreter (the standard library and `DLLs` trees and the interpreter's own
+files, `pyvenv.cfg` included) by its bytes, and every file, link, directory
+and mode of every clean room, before the children and after each child. A
+change, a file that turns unreadable, or a child that could not start
+restricted raises `GradeIntegrityRunStop`: the runner records no pass or
+fail, stops with exit 2 and prints `grader-integrity: <reasons>`. A
+`GradeInputRunFatal` from the grader stops the run the same way, as
+`grader-input: <reason>`. Every clean room is removed when the grade ends.
+The grader logs each reason on
 `grade.integrity`. No static screen of
 the source runs: the oracle carries the forge resistance, so honest fixes
 such as `str | None` hints, a dict comprehension or `defaultdict(list)` pass.

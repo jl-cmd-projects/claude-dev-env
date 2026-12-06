@@ -72,9 +72,9 @@ class ParentRaise:
     all_names: tuple[str, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ParentUnsupported:
-    """A returned answer the child could not tag; it equals no expected answer the reference gives."""
+    """A returned answer the child could not tag; it equals nothing but itself, so no expected answer matches it."""
 
     reason: str
 
