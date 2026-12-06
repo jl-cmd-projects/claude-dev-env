@@ -500,3 +500,39 @@ def test_m2_shaped_dry_run_lists_35_stale_records_and_140_trials_writes_nothing_
         for each in caplog.messages
     )
     assert _tree_snapshot(m2_shaped_root.parent) == before
+
+
+def test_runner_code_changed_during_the_meter_wait_removes_no_record(stale_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def served_broker(all_argv: list[str]) -> BrokerExit:
+        report_path = Path(all_argv[all_argv.index("--report") + 1])
+        report_path.write_text(
+            json.dumps({"events": [{"type": "attempt", "account": PINNED_ACCOUNT, "status": "served", "exit_code": 0}]}),
+            encoding="utf-8",
+        )
+        return BrokerExit(0, "")
+
+    all_digests = iter(["a" * 12])
+    monkeypatch.setattr(run_trials, "runner_digest", lambda: next(all_digests, "b" * 12))
+    run_directory = stale_root.parent / "changed-code-run"
+    run_directory.mkdir()
+    before = _tree_snapshot(stale_root)
+    launcher = _launcher()
+    exit_code = run_trials.run_arms(
+        eval_root=stale_root,
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        meter_preflight=MeterPreflight(served_broker, lambda seconds: None, lambda: NOW),
+        is_superseding=True,
+    )
+    assert exit_code == 2
+    assert launcher.all_requests == []
+    assert _tree_snapshot(stale_root) == before

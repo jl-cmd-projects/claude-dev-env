@@ -162,12 +162,16 @@ def _arm_state(eval_root: Path, arm: Arm, all_current: dict[str, str]) -> _ArmSt
 
 
 def _current_digests(
-    arm: Arm, account_digest: str, current_grader_digest: str, current_claude_version: str | None = None
+    arm: Arm,
+    account_digest: str,
+    current_grader_digest: str,
+    current_claude_version: str | None = None,
+    current_runner_digest: str | None = None,
 ) -> dict[str, str]:
     all_current = dict(
         zip(
             ALL_SUPERSEDE_DIGEST_KEYS,
-            (account_digest, arm_digest(arm), current_grader_digest, runner_digest()),
+            (account_digest, arm_digest(arm), current_grader_digest, current_runner_digest or runner_digest()),
             strict=True,
         )
     )
@@ -182,6 +186,7 @@ def stale_trials(
     account_digest: str,
     current_grader_digest: str,
     current_claude_version: str | None = None,
+    current_runner_digest: str | None = None,
 ) -> list[StaleTrial]:
     """Return the arm's stale manifest rows in manifest order, changing nothing.
 
@@ -193,6 +198,8 @@ def stale_trials(
         current_claude_version: The run's ``claude --version`` text, which
             makes a line with another ``claude_version`` stale too, or None
             to leave versions out, as the dry run does.
+        current_runner_digest: The run-start ``provenance.runner_digest()``,
+            or None to read it from the files on disk now.
 
     Returns:
         Each stale row's task id, trial id and every reason it is stale, joined by ``; ``.
@@ -203,7 +210,9 @@ def stale_trials(
         OSError: A file cannot be read.
     """
     return _arm_state(
-        eval_root, arm, _current_digests(arm, account_digest, current_grader_digest, current_claude_version)
+        eval_root,
+        arm,
+        _current_digests(arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest),
     ).all_stale
 
 
@@ -241,6 +250,7 @@ def require_no_stale(
     account_digest: str,
     current_grader_digest: str,
     current_claude_version: str | None = None,
+    current_runner_digest: str | None = None,
 ) -> None:
     """Refuse a run whose arms hold a stale record, the check a pre-registered run without a supersede makes.
 
@@ -250,6 +260,7 @@ def require_no_stale(
         account_digest: The pinned ``--account-digest``.
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
         current_claude_version: As ``stale_trials``.
+        current_runner_digest: As ``stale_trials``.
 
     Raises:
         TrialRunFatal: An arm holds a stale record; the message names the
@@ -257,7 +268,9 @@ def require_no_stale(
         OSError: A file cannot be read.
     """
     for each_arm in all_arms:
-        all_stale = stale_trials(eval_root, each_arm, account_digest, current_grader_digest, current_claude_version)
+        all_stale = stale_trials(
+            eval_root, each_arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest
+        )
         if all_stale:
             first_stale = all_stale[0]
             raise TrialRunFatal(
@@ -272,6 +285,7 @@ def remove_stale(
     account_digest: str,
     current_grader_digest: str,
     current_claude_version: str | None = None,
+    current_runner_digest: str | None = None,
 ) -> tuple[list[StaleTrial], list[str]]:
     """Remove the arm's stale rows, their records files and every stale run log line.
 
@@ -283,6 +297,7 @@ def remove_stale(
         account_digest: The run's pinned ``--account-digest``.
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
         current_claude_version: As ``stale_trials``.
+        current_runner_digest: As ``stale_trials``.
 
     Returns:
         The removed rows, and the changed paths relative to the eval root in removal order.
@@ -292,7 +307,9 @@ def remove_stale(
         OSError: A file cannot be read, replaced or removed; a failed replace
             leaves that file's prior bytes.
     """
-    all_current = _current_digests(arm, account_digest, current_grader_digest, current_claude_version)
+    all_current = _current_digests(
+        arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest
+    )
     provenance_relative = provenance_relative_path(arm.harness, arm.arm)
     all_changed: list[str] = []
     with held_manifest_lock(eval_root):

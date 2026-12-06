@@ -442,20 +442,19 @@ def _stop_exit_code(report: TrialReport) -> int | None:
     return report.refusal.runner_exit_code
 
 
-def _require_unchanged_launch_inputs(
-    version_probe: Callable[[], str | None], run_claude_version: str | None, run_runner_digest: str
-) -> None:
+def _require_unchanged_launch_inputs(version_probe: Callable[[], str | None], run_start: RunStart) -> None:
     current_claude_version = version_probe()
-    if current_claude_version != run_claude_version:
+    if current_claude_version != run_start.claude_version:
         raise TrialRunFatal(
-            f"claude --version changed during the run from {run_claude_version!r} to {current_claude_version!r};"
+            f"claude --version changed during the run from {run_start.claude_version!r} to {current_claude_version!r};"
             " the trials written so far stay; run again"
         )
-    current_runner_digest = runner_digest()
-    if current_runner_digest != run_runner_digest:
+    current_digests = (runner_digest(), grader_digest())
+    if current_digests != (run_start.runner_digest, run_start.grader_digest):
         raise TrialRunFatal(
-            f"the runner code on disk changed during the run (runner_digest {run_runner_digest} to"
-            f" {current_runner_digest}); the trials written so far stay; run again"
+            f"the runner or grader code on disk changed during the run (runner_digest, grader_digest"
+            f" {run_start.runner_digest} {run_start.grader_digest} to {current_digests[0]} {current_digests[1]});"
+            " the trials written so far stay; run again"
         )
 
 
@@ -603,26 +602,36 @@ def _recollect(
         summary_logger.info("recollect %s %s: removed from %s", settings.task_id, recollect_trial_id, each_changed)
 
 
-def _planned_inputs(settings: RunSettings, all_arms: list[Arm], claude_version: str | None) -> list[RunInputs]:
+@dataclass(frozen=True)
+class RunStart:
+    claude_version: str | None
+    runner_digest: str
+    grader_digest: str
+
+
+def _planned_inputs(settings: RunSettings, all_arms: list[Arm], run_start: RunStart) -> list[RunInputs]:
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
     if not settings.is_superseding:
         return all_inputs
     pinned_digest = require_pinned_account(settings.account_digest, settings.is_direct)
-    current_grader_digest = grader_digest()
     return [
         without_stale(
-            each_inputs, stale_trials(settings.eval_root, each_arm, pinned_digest, current_grader_digest, claude_version)
+            each_inputs,
+            stale_trials(
+                settings.eval_root, each_arm, pinned_digest, run_start.grader_digest, run_start.claude_version,
+                run_start.runner_digest,
+            ),
         )
         for each_arm, each_inputs in zip(all_arms, all_inputs)
     ]
 
 
-def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path, claude_version: str | None) -> None:
+def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path, run_start: RunStart) -> None:
     pinned_digest = require_pinned_account(settings.account_digest, settings.is_direct)
-    current_grader_digest = grader_digest()
     for each_arm in all_arms:
         all_removed, all_changed = remove_stale(
-            settings.eval_root, each_arm, pinned_digest, current_grader_digest, claude_version
+            settings.eval_root, each_arm, pinned_digest, run_start.grader_digest, run_start.claude_version,
+            run_start.runner_digest,
         )
         for each_stale in all_removed:
             summary_logger.info(
@@ -652,15 +661,18 @@ def _require_run_terms(
     return source_commit
 
 
-def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], claude_version: str | None) -> None:
+def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], run_start: RunStart) -> None:
     is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
     if not is_preregistered or settings.account_digest is None:
         return
-    if claude_version is None:
+    if run_start.claude_version is None:
         raise TrialRunFatal("claude --version gave no answer; a pre-registered run records the Claude Code version")
     if settings.is_superseding:
         return
-    require_no_stale(settings.eval_root, all_arms, settings.account_digest, grader_digest(), claude_version)
+    require_no_stale(
+        settings.eval_root, all_arms, settings.account_digest, run_start.grader_digest, run_start.claude_version,
+        run_start.runner_digest,
+    )
 
 
 def _run_locked(
@@ -675,10 +687,10 @@ def _run_locked(
     source_check: Callable[[Path], str] | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
-    run_runner_digest = runner_digest()
+    run_runner_digest, run_grader_digest = runner_digest(), grader_digest()
     source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None)
-    claude_version = version_probe()
-    _require_no_stale_records(settings, all_arms, claude_version)
+    run_start = RunStart(version_probe(), run_runner_digest, run_grader_digest)
+    _require_no_stale_records(settings, all_arms, run_start)
     waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
     meter_check = (
         None
@@ -687,23 +699,25 @@ def _run_locked(
     )
     if recollect_trial_id is not None:
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
-        _require_unchanged_launch_inputs(version_probe, claude_version, run_runner_digest)
+        _require_unchanged_launch_inputs(version_probe, run_start)
         meter_check = None
-    all_inputs = _planned_inputs(settings, all_arms, claude_version)
+    all_inputs = _planned_inputs(settings, all_arms, run_start)
     context = RunContext(
-        claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit, run_runner_digest
+        run_start.claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit,
+        run_start.runner_digest,
     )
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
     if meter_check is not None and _has_pending_trial(all_scheduled):
         meter_check()
+    _require_unchanged_launch_inputs(version_probe, run_start)
     if settings.is_superseding:
-        _supersede(settings, all_arms, run_directory / RUN_LOG_FILE_NAME, claude_version)
+        _supersede(settings, all_arms, run_directory / RUN_LOG_FILE_NAME, run_start)
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    launch_check = partial(_require_unchanged_launch_inputs, version_probe, claude_version, run_runner_digest)
+    launch_check = partial(_require_unchanged_launch_inputs, version_probe, run_start)
     all_reports, run_stop = _run_every_trial(
         all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits, launch_check
     )
@@ -754,8 +768,9 @@ def run_arms(
         grader: Grades one trial.
         version_probe: Returns the ``claude --version`` text; called at the
             start and again before each launch, relaunches included; a
-            changed answer, or runner code changed on disk, stops the run
-            with exit 2.
+            changed answer, or runner or grader code changed on disk, stops
+            the run with exit 2, checked again after the meter preflight and
+            before any stale record is removed.
         run_directory: Directory outside the repository for the log and streams.
         order_seed: Seed of the per-trial task and arm shuffle.
         lock_directory: Directory of the arms' advisory lock files.

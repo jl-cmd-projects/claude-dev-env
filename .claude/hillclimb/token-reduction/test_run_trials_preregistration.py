@@ -633,7 +633,7 @@ def test_a_dry_run_refuses_a_stale_record_the_live_run_refuses(registered_root: 
 
 
 def test_a_claude_version_change_during_the_run_stops_it_and_keeps_what_was_written(registered_root: Path) -> None:
-    all_answers = iter(["2.5.0 (Claude Code)", "2.5.0 (Claude Code)", "2.5.0 (Claude Code)", "2.6.0 (Claude Code)"])
+    all_answers = iter(["2.5.0 (Claude Code)"] * 4 + ["2.6.0 (Claude Code)"])
     launcher = _launcher()
     run_directory = registered_root.parent / "changing-version-run"
     run_directory.mkdir()
