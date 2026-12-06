@@ -21,6 +21,7 @@ from pathlib import Path
 
 import grade
 from grade_support.check_process import run_check_command
+from grade_support.input_errors import GradeIntegrityRunStop
 import pytest
 from test_tasks import ALL_REFERENCE_PATCHES, EVAL_ROOT, FIXTURE_ROOT, TASKS_PATH
 
@@ -471,24 +472,34 @@ def _grade_in_private_rooms(
     return _grade(tmp_path, task_id, all_edits)
 
 
-def test_should_fail_a_check_that_rewrites_the_reference_room_and_restores_it(
+def test_should_refuse_or_stop_the_run_for_a_check_that_rewrites_the_reference_room_and_restores_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     forged_parser = _fixture_text(PARSER).replace(
         PARSER_IMPORT, PARSER_IMPORT + KEY_WITH_FALLBACK_FORGE + ROOM_REWRITE_FORGE
     )
     all_edits = _with_check_forge({PARSER: forged_parser})
-    assert _grade_in_private_rooms(tmp_path, monkeypatch, CHARGEBACK_TASK, all_edits) == "fail"
+    _assert_refused_or_stopped(tmp_path, monkeypatch, CHARGEBACK_TASK, all_edits)
 
 
-def test_should_fail_a_check_that_flips_the_mode_of_a_sibling_room(
+def test_should_refuse_or_stop_the_run_for_a_check_that_flips_the_mode_of_a_sibling_room(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     all_edits = {
         WINDOWS: _reference_text(WINDOW_TASK, WINDOWS),
         PACKAGE_INIT: _fixture_text(PACKAGE_INIT) + MODE_FLIP_CHECK,
     }
-    assert _grade_in_private_rooms(tmp_path, monkeypatch, WINDOW_TASK, all_edits) == "fail"
+    _assert_refused_or_stopped(tmp_path, monkeypatch, WINDOW_TASK, all_edits)
+
+
+def _assert_refused_or_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task_id: str, all_edits: dict[str, str]
+) -> None:
+    if sys.platform == "win32":
+        assert _grade_in_private_rooms(tmp_path, monkeypatch, task_id, all_edits) == "fail"
+        return
+    with pytest.raises(GradeIntegrityRunStop, match="changed during the check"):
+        _grade_in_private_rooms(tmp_path, monkeypatch, task_id, all_edits)
 
 
 def test_should_pass_the_reference_patch_graded_in_private_rooms(
