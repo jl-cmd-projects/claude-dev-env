@@ -13,8 +13,8 @@ fix that uses ``tempfile`` fails its grade. Each child gets one::
                        removed needs nothing;
     stopped            on Windows a refused removal gives the owner full access to
                        each entry that is not a link and removes again; any refused
-                       removal is tried again
-                       up to 20 times 0.25 s apart while a dying process holds a file
+                       removal is tried up to 20 times in all, 0.25 s apart,
+                       while a dying process holds a file
 
 A new folder per child means nothing one child writes there reaches the
 check, the oracle, the reference child or another trial. The folder sits
@@ -131,9 +131,9 @@ def discard_child_folder(folder: Path) -> None:
     """Remove a child's temporary folder without following any link or junction inside it.
 
     A process of the stopped jail can hold a file open for a moment after
-    ``TerminateJobObject`` returns, so a refused removal is tried again, up to
-    ``CHILD_TEMP_REMOVAL_ATTEMPTS`` times, ``CHILD_TEMP_REMOVAL_DELAY_SECONDS``
-    apart. On Windows each attempt gives the owner full access to every entry
+    ``TerminateJobObject`` returns, so the removal is tried up to
+    ``CHILD_TEMP_REMOVAL_ATTEMPTS`` times in all,
+    ``CHILD_TEMP_REMOVAL_DELAY_SECONDS`` apart. On Windows each attempt gives the owner full access to every entry
     that is not a link and removes again after a plain removal is refused.
 
     Args:
