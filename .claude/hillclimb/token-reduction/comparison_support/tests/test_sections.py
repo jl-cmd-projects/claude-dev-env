@@ -58,3 +58,11 @@ def test_drift_diff_labels_both_sides_and_splits_on_newline_only() -> None:
 
 def test_drift_diff_of_identical_text_is_empty() -> None:
     assert drift_diff("same\n", "same\n") == ""
+
+
+def test_parse_drops_the_ladder_summary_and_compose_appends_it_last() -> None:
+    all_sections = {FIRST_KEY: _section(FIRST_KEY, "one")}
+    summary_text = "## Ladder summary\n\nsummary\n"
+    composed = compose_sections(all_sections, summary_text)
+    assert composed == "# Arm comparisons\n\n## h: base versus treat\n\none\n\n## Ladder summary\n\nsummary\n"
+    assert parse_sections(composed) == all_sections
