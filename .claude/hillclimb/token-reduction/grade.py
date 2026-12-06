@@ -104,8 +104,9 @@ defense moves the verdict out of the code under test:
    one check plants in site-packages never runs in the next, and under the
    ``pycache_prefix`` no ``.pyc`` file on disk is read.
 
-A workspace production file the grader cannot read or copy is the
-session's own content, so the grade fails. Every clean room is removed when
+A workspace production file the grader cannot read is the session's own
+content, so the grade fails. A failed write into a clean room is the host's
+fault, so it raises ``OSError`` and the trial is blocked. Every clean room is removed when
 the grade ends, its access lists reset on Windows when a plain removal is
 refused.
 
@@ -380,6 +381,13 @@ def _run_children(
     return is_passing, all_oracle_reasons
 
 
+def _reference_room(pristine_fixture_path: Path, task_id: str, all_checked_paths: tuple[str, ...]) -> Path:
+    try:
+        return reference_clean_room(pristine_fixture_path, task_id, all_checked_paths)
+    except WorkspaceUnreadable as error:
+        raise GradeInputRunFatal(f"{task_id}: the pristine fixture could not be read for the reference room ({error})") from error
+
+
 def _build_rooms(
     task_id: str, workspace_path: Path, pristine_fixture_path: Path, all_checked_paths: tuple[str, ...]
 ) -> dict[str, Path]:
@@ -388,7 +396,7 @@ def _build_rooms(
         all_rooms["check"] = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
         if has_oracle(task_id):
             all_rooms["oracle"] = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
-            all_rooms["reference"] = reference_clean_room(pristine_fixture_path, task_id, all_checked_paths)
+            all_rooms["reference"] = _reference_room(pristine_fixture_path, task_id, all_checked_paths)
     except (GradeInputRunFatal, OSError, UnicodeDecodeError):
         for each_room in all_rooms.values():
             discard_clean_room(each_room)
@@ -458,7 +466,7 @@ def grade_trial(
 
     Returns:
         ``"pass"`` or ``"fail"``; an edit task fails when its workspace is
-        missing, a production file in it cannot be read or copied, its check
+        missing, a production file in it cannot be read, its check
         fails, or the oracle finds a mismatched or refused case.
 
     Raises:
@@ -469,7 +477,8 @@ def grade_trial(
         GradeIntegrityRunStop: A child changed or made unreadable a watched
             file, a room or the interpreter, left bytecode under a production
             path, or could not start restricted in its jail.
-        OSError: A clean room could not be built from the pristine fixture.
+        OSError: A clean room could not be built from the pristine fixture,
+            or a write into a clean room failed.
     """
     checked_task = _require_task(task)
     if checked_task[KIND_KEY] == ANSWER_KIND:

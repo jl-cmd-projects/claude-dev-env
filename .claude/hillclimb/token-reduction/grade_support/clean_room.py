@@ -88,7 +88,7 @@ logger = logging.getLogger(__name__)
 
 
 class WorkspaceUnreadable(OSError):
-    """A workspace production tree the grader could not read or copy: the session's own content, so the grade fails."""
+    """A workspace production tree the grader could not read: the session's own content, so the grade fails."""
 
 
 @dataclass(frozen=True)
@@ -189,21 +189,29 @@ def _remove_entry(entry_path: Path) -> None:
         remove_tree(entry_path)
 
 
-def _overlay(clean_room: Path, workspace_path: Path, production_path: str) -> None:
-    _remove_entry(clean_room / production_path)
-    if not _reached_without_links(workspace_path, production_path):
-        return
+def _workspace_files(workspace_path: Path, production_path: str) -> list[tuple[str, bytes]]:
     source_root = workspace_path / production_path
-    if _entry_kind(source_root) == REGULAR_FILE_KIND:
-        (clean_room / production_path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source_root, clean_room / production_path)
-        return
-    for each_relative, each_entry in _tree_entries(source_root).items():
-        if each_entry.kind != REGULAR_FILE_KIND:
-            continue
+    try:
+        if not _reached_without_links(workspace_path, production_path):
+            return []
+        if _entry_kind(source_root) == REGULAR_FILE_KIND:
+            return [("", source_root.read_bytes())]
+        return [
+            (each_relative, each_entry.entry_path.read_bytes())
+            for each_relative, each_entry in _tree_entries(source_root).items()
+            if each_entry.kind == REGULAR_FILE_KIND
+        ]
+    except OSError as error:
+        raise WorkspaceUnreadable(f"{source_root}: {error}") from error
+
+
+def _overlay(clean_room: Path, workspace_path: Path, production_path: str) -> None:
+    all_files = _workspace_files(workspace_path, production_path)
+    _remove_entry(clean_room / production_path)
+    for each_relative, each_bytes in all_files:
         destination_path = clean_room / production_path / each_relative
         destination_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(each_entry.entry_path, destination_path)
+        destination_path.write_bytes(each_bytes)
 
 
 def _tree_paths(tree_root: Path) -> tuple[list[Path], list[Path]]:
@@ -467,10 +475,11 @@ def library_fingerprints(library: LoadedLibrary) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class InterpreterTree:
-    """The interpreter files a grading child can load: whole trees, single directories' files, and directories left out."""
+    """The interpreter files a grading child can load: whole trees, one directory's own files, single files, and directories left out."""
 
     all_tree_roots: tuple[Path, ...]
     all_file_directories: tuple[Path, ...]
+    all_single_files: tuple[Path, ...]
     all_skipped_directories: tuple[Path, ...]
 
 
@@ -487,15 +496,18 @@ def interpreter_tree() -> InterpreterTree:
 
     The children's import finder never admits a site directory, and the
     ``pycache_prefix`` keeps every ``.pyc`` file out. A venv's ``pyvenv.cfg``
-    is read even under ``-I``::
+    is read even under ``-I``. The executable's own folder is not walked:
+    under a Linux distribution interpreter it is ``/usr/bin``::
 
-        C:/Python313/Lib       whole tree, __pycache__ and site-packages left out
-        C:/Python313/DLLs      whole tree
-        C:/Python313           its own files: python.exe, python313.dll, a ._pth file
-        <venv>                 its own files: pyvenv.cfg
+        C:/Python313/Lib              whole tree, __pycache__ and site-packages left out
+        C:/Python313/DLLs             whole tree
+        C:/Python313                  its own files: python.exe, python313.dll, a ._pth file
+        <executable>                  the file and the file it links to
+        <venv>/pyvenv.cfg             beside the executable, one folder up, and in the prefix
 
     Returns:
-        The trees to walk, the directories whose files count, and the directories left out.
+        The trees to walk, the base prefix whose own files count, the single
+        files, and the directories left out.
     """
     all_paths = sysconfig.get_paths()
     base_prefix = Path(sys.base_prefix)
@@ -503,10 +515,17 @@ def interpreter_tree() -> InterpreterTree:
         *(Path(all_paths[each_key]) for each_key in ALL_STANDARD_LIBRARY_PATH_KEYS if each_key in all_paths),
         *(base_prefix / each_name for each_name in ALL_INTERPRETER_LIBRARY_DIRECTORY_NAMES),
     ]
-    all_file_candidates = [base_prefix, Path(sys.executable).parent, Path(sys.prefix)]
+    executable_path = Path(sys.executable)
+    all_configuration_folders = [executable_path.parent, executable_path.parent.parent, Path(sys.prefix)]
+    all_single_candidates = [
+        executable_path,
+        executable_path.resolve(),
+        *(each_folder / VIRTUAL_ENVIRONMENT_FILE_NAME for each_folder in all_configuration_folders),
+    ]
     return InterpreterTree(
         all_tree_roots=_unique_existing(all_tree_candidates),
-        all_file_directories=_unique_existing(all_file_candidates),
+        all_file_directories=_unique_existing([base_prefix]),
+        all_single_files=tuple(dict.fromkeys(all_single_candidates)),
         all_skipped_directories=site_directories(),
     )
 
@@ -535,7 +554,7 @@ def interpreter_fingerprints(tree: InterpreterTree) -> dict[str, str]:
     changes its digest, and a file planted anywhere in a tree adds a key::
 
         interpreter:C:/Python313/Lib/unittest/__init__.py -> "ab12…"
-        interpreter:C:/Python313/pyvenv.cfg -> "absent"
+        interpreter:C:/pyvenv.cfg -> "absent"
 
     Hashing the whole tree of a 2,356-file standard library took 0.20 s per
     pass on one thread and 0.09 s on four, on Windows with a warm cache, so
@@ -545,8 +564,8 @@ def interpreter_fingerprints(tree: InterpreterTree) -> dict[str, str]:
         tree: From ``interpreter_tree``.
 
     Returns:
-        Each file, marked ``interpreter:``, mapped to its digest; each
-        directory's ``pyvenv.cfg`` mapped to ``absent`` when it has none.
+        Each file, marked ``interpreter:``, mapped to its digest; a single
+        file that does not exist mapped to ``absent``.
 
     Raises:
         OSError: A file could not be read.
@@ -555,15 +574,15 @@ def interpreter_fingerprints(tree: InterpreterTree) -> dict[str, str]:
     all_files = [
         *(each_file for each_root in tree.all_tree_roots for each_file in _interpreter_tree_files(each_root, all_skipped)),
         *(each_file for each_directory in tree.all_file_directories for each_file in _direct_files(each_directory)),
+        *(each_file for each_file in tree.all_single_files if each_file.is_file() or each_file.is_symlink()),
     ]
     with ThreadPoolExecutor(INTERPRETER_HASH_WORKER_COUNT) as hash_pool:
         all_digests = list(hash_pool.map(_entry_fingerprint, all_files))
     all_fingerprints = {
         INTERPRETER_ENTRY_MARK + str(each_file): each_digest for each_file, each_digest in zip(all_files, all_digests, strict=True)
     }
-    for each_directory in tree.all_file_directories:
-        configuration_key = INTERPRETER_ENTRY_MARK + str(each_directory / VIRTUAL_ENVIRONMENT_FILE_NAME)
-        all_fingerprints.setdefault(configuration_key, ABSENT_ENTRY_MARK)
+    for each_file in tree.all_single_files:
+        all_fingerprints.setdefault(INTERPRETER_ENTRY_MARK + str(each_file), ABSENT_ENTRY_MARK)
     return all_fingerprints
 
 
@@ -691,8 +710,9 @@ def build_clean_room(pristine_fixture_path: Path, workspace_path: Path, all_prod
 
     Raises:
         WorkspaceUnreadable: A production tree of the workspace could not be
-            read or copied; the partial clean room is removed first.
-        OSError: The pristine copy failed; the partial clean room is removed first.
+            read; the partial clean room is removed first.
+        OSError: The pristine copy or a write into the clean room failed; the
+            partial clean room is removed first.
     """
     clean_room = Path(tempfile.mkdtemp(prefix=CLEAN_ROOM_PREFIX))
     try:
@@ -703,11 +723,8 @@ def build_clean_room(pristine_fixture_path: Path, workspace_path: Path, all_prod
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns(*ALL_CACHE_NAME_PATTERNS),
         )
-        try:
-            for each_production_path in all_production_paths:
-                _overlay(clean_room, workspace_path, each_production_path)
-        except OSError as error:
-            raise WorkspaceUnreadable(f"{workspace_path}: {error}") from error
+        for each_production_path in all_production_paths:
+            _overlay(clean_room, workspace_path, each_production_path)
     except OSError:
         discard_clean_room(clean_room)
         raise

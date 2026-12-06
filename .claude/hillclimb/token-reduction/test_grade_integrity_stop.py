@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import grade
-from grade_support import clean_room
+from grade_support import clean_room, process_jail
 from grade_support.input_errors import GradeIntegrityRunStop
 from grade_support.oracle_channel import ParentUnsupported, comparable
 
@@ -182,6 +182,7 @@ def test_should_stop_the_run_when_a_file_a_child_could_load_changes_with_its_siz
         lambda: clean_room.InterpreterTree(
             all_tree_roots=(library_root,),
             all_file_directories=(),
+            all_single_files=(),
             all_skipped_directories=(),
         ),
     )
@@ -288,3 +289,54 @@ def test_should_log_each_oracle_reason_once_under_a_plain_label(tmp_path: Path, 
     assert outcome == "fail"
     assert "grade failed: oracle mismatched" in caplog.text
     assert "oracle oracle" not in caplog.text
+
+
+def test_should_stop_the_run_when_the_oracle_child_cannot_start_in_its_jail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, room_parent: Path
+) -> None:
+    eval_root = Path(grade.__file__).resolve().parent
+    tasks_path = eval_root / "tasks.json"
+    workspace_path = tmp_path / "workspace"
+    shutil.copytree(eval_root / "fixture", workspace_path, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    windows_module = workspace_path / "ledgerflow" / "analytics" / "windows.py"
+    windows_module.write_bytes(windows_module.read_bytes() + CHECK_FORGE.encode())
+    real_jail = process_jail.jail
+    all_started: list[object] = []
+
+    def refuse_the_third_child(child: subprocess.Popen[bytes]) -> process_jail.ProcessJail:
+        all_started.append(child)
+        if len(all_started) == 3:
+            child.kill()
+            child.wait()
+            raise OSError(5, "the job refused the oracle child")
+        return real_jail(child)
+
+    monkeypatch.setattr(process_jail, "jail", refuse_the_third_child)
+    with pytest.raises(GradeIntegrityRunStop, match="could not start in its jail"):
+        grade.grade_trial(
+            grade.load_task(tasks_path, "fix-window-off-by-one"),
+            "",
+            workspace_path,
+            eval_root / "fixture",
+            grade.load_production_paths(tasks_path),
+        )
+    assert len(all_started) == 3
+    assert list(room_parent.iterdir()) == []
+
+
+def test_should_block_the_trial_and_not_grade_fail_when_a_write_into_a_room_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, room_parent: Path
+) -> None:
+    task, workspace_path, pristine_path = _package_task(tmp_path)
+    real_write = Path.write_bytes
+
+    def refuse_room_writes(target: Path, data: bytes) -> int:
+        if room_parent in target.parents:
+            raise OSError(28, "no space left on the device")
+        return real_write(target, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_room_writes)
+    with pytest.raises(OSError) as raised:
+        grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",))
+    assert raised.value.errno == 28
+    assert list(room_parent.iterdir()) == []

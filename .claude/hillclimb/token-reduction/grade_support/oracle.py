@@ -194,7 +194,7 @@ def child_answers(clean_room: Path, all_cases: Sequence[Case], all_environment: 
 
     Raises:
         OracleChannelRefused: The child timed out, its stdout never ended, or the channel broke the frame.
-        OSError: The child could not start or could not be jailed.
+        GradeIntegrityRunStop: The child could not start restricted in its jail.
     """
     request = {ORACLE_CASES_KEY: list(all_cases), ORACLE_CLASSES_KEY: ALL_PRISTINE_CLASS_FIELDS}
     jailed_run = run_jailed(
@@ -303,12 +303,13 @@ def prepare_oracle(
     Raises:
         GradeInputRunFatal: The committed cases fail their digests, or the
             reference child could not answer the fresh cases.
+        GradeIntegrityRunStop: The reference child could not start restricted in its jail.
     """
     all_fixed_cases, all_fixed_expected = fixed_task_cases(task_id)
     all_fresh_cases = fresh_cases(task_id, fresh_seed(oracle_room, all_production_paths))
     try:
         all_fresh_expected = child_answers(reference_room, all_fresh_cases, all_environment)
-    except (OracleChannelRefused, OSError) as error:
+    except OracleChannelRefused as error:
         raise GradeInputRunFatal(f"{task_id}: the reference oracle child failed ({error})") from error
     return OracleQuestions(
         all_cases=[*all_fixed_cases, *all_fresh_cases],
@@ -326,11 +327,12 @@ def oracle_reasons(questions: OracleQuestions, oracle_room: Path, all_environmen
 
     Returns:
         Empty when every case matches; else one reason naming the refusal or the mismatched cases.
+
+    Raises:
+        GradeIntegrityRunStop: The oracle child could not start restricted in its jail.
     """
     try:
         all_answers = child_answers(oracle_room, questions.all_cases, all_environment)
         return mismatch_reasons(questions.all_cases, all_answers, questions.all_expected)
     except OracleChannelRefused as error:
         return [f"oracle refused the child's channel: {error}"]
-    except OSError as error:
-        return [f"oracle child could not run: {error}"]
