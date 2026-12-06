@@ -12,7 +12,7 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
       "fixture_sha256": "...",                  fixture_tree.fixture_tree_hash of fixture/
       "grader_digest": "...",                   provenance.grader_digest()
       "harness": "claude-code",
-      "launch_digest": "...",                   framed SHA-256 over trial_support/launcher.py and its imports
+      "launch_digest": "...",                   provenance.launch_digest(): the code that builds the claude argv
       "order_seed": 20261205,
       "run_arms": ["baseline", ...],            the arm names a run must name, sorted
       "tasks_sha256": "...",                    SHA-256 over the bytes of tasks.json
@@ -62,7 +62,6 @@ from trial_support.config.run_guard_constants import (
     GRADER_DIGEST_KEY,
     HARNESS_KEY,
     LAUNCH_DIGEST_KEY,
-    LAUNCH_ENTRY_PATH,
     ORDER_SEED_KEY,
     PREREGISTRATION_DIRECTORY_NAME,
     PREREGISTRATION_JSON_INDENT,
@@ -74,7 +73,12 @@ from trial_support.config.run_guard_constants import (
 from trial_support.definitions import Arm, TrialRunFatal, load_arms
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.manifest import replace_file
-from trial_support.provenance import framed_sha256, grader_digest, import_closure
+from trial_support.provenance import (
+    framed_sha256,
+    grader_digest,
+    import_closure,
+    launch_digest,
+)
 from trial_support.supersede import countable_trial_count
 from trial_support.treatments import arm_digest
 
@@ -152,25 +156,6 @@ def decision_digest(code_root: Path = EVAL_ROOT) -> str:
         (each_relative, (code_root / each_relative).read_bytes()) for each_relative in decision_rule_paths(code_root)
     ]
     return framed_sha256(all_inputs)[:DECISION_DIGEST_LENGTH]
-
-
-def launch_digest(code_root: Path = EVAL_ROOT) -> str:
-    """Return the digest of the code that builds a trial's launch: ``trial_support/launcher.py`` and its imports.
-
-    Args:
-        code_root: The eval root holding ``trial_support/``.
-
-    Returns:
-        The first 12 hex digits of ``framed_sha256`` over the launcher's
-        ``provenance.import_closure``, each file named by its relative POSIX path.
-
-    Raises:
-        OSError: A source file cannot be read.
-        SyntaxError: A source file does not parse.
-    """
-    all_paths = sorted(import_closure(code_root, [code_root / LAUNCH_ENTRY_PATH]))
-    all_inputs = [(each_path.relative_to(code_root).as_posix(), each_path.read_bytes()) for each_path in all_paths]
-    return framed_sha256(sorted(all_inputs))[:DECISION_DIGEST_LENGTH]
 
 
 def _one_harness(all_arms: list[Arm]) -> str:

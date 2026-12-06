@@ -8,8 +8,12 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "claude_version": "2.5.0 (Claude Code)", "platform_system": "Linux",
      "platform_release": "6.8.0", "python_version": "3.13.1",
      "order_seed": 20261205, "account_digest": "direct", "arm_digest": "53ab9be6d6aa",
-     "grader_digest": "9f1c2e0b7a44", "broker_digest": "direct",
+     "grader_digest": "9f1c2e0b7a44", "launch_digest": "4b0e19a2c7d3", "broker_digest": "direct",
      "source_commit": "7b698b4a732811c913f8c4c17c4059ba86578ac6"}
+
+``launch_digest`` is ``launch_digest()``: the code that builds the trial's
+``claude`` command line, ``trial_support/launcher.py`` with its imports and
+the session and launch modules it loads from beside the eval root.
 
 ``source_commit`` is the 40-hex-digit HEAD of the checkout the run started
 from (``trial_support.checkout.clean_checkout_commit``), present when the run
@@ -74,14 +78,23 @@ from trial_support.config.constants import (
     GRADER_DIGEST_LENGTH_BYTES,
     GRADER_ENTRY_FILE_NAME,
     GRADER_SUPPORT_DIRECTORY_NAME,
+    LAUNCH_SUPPORT_ROOT,
     MODULE_NAME_SEPARATOR,
     PACKAGE_INIT_FILE_NAME,
     PACKAGE_ROOT,
     PYTHON_SOURCE_SUFFIX,
+    SESSION_SUPPORT_ROOT,
     STAR_IMPORT_NAME,
     TASKS_FILE_NAME,
 )
-from trial_support.config.run_guard_constants import SOURCE_COMMIT_KEY
+from trial_support.config.run_guard_constants import (
+    ALL_RULES_LAUNCH_ENTRY_PATHS,
+    LAUNCH_DIGEST_KEY,
+    LAUNCH_DIGEST_LENGTH,
+    LAUNCH_ENTRY_PATH,
+    SESSION_ENTRY_PATH,
+    SOURCE_COMMIT_KEY,
+)
 from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.treatments import arm_digest
@@ -488,6 +501,44 @@ def grader_digest(code_root: Path = EVAL_ROOT) -> str:
     return framed_sha256(_grader_inputs(code_root))[:GRADER_DIGEST_LENGTH]
 
 
+def _labeled_closure(label_root: Path, code_root: Path, all_entry_paths: Sequence[Path]) -> list[tuple[str, bytes]]:
+    return [
+        (each_path.relative_to(label_root).as_posix(), each_path.read_bytes())
+        for each_path in import_closure(code_root, all_entry_paths)
+    ]
+
+
+def launch_digest(code_root: Path = EVAL_ROOT) -> str:
+    """Return the digest of the code that builds a trial's ``claude`` command line.
+
+    Each file is named relative to the folder holding the eval root::
+
+        token-reduction/trial_support/launcher.py          and every eval-root file it imports
+        features-start-with-an-eval/session_eval_support/session.py   loaded with importlib
+        rules-index/rules_eval_support/launch.py           loaded with importlib
+        rules-index/rules_eval_support/config/constants.py loaded with importlib
+
+    Args:
+        code_root: The eval root holding ``trial_support/``.
+
+    Returns:
+        The first 12 hex digits of the digest.
+
+    Raises:
+        OSError: A source file cannot be read.
+        SyntaxError: A source file does not parse.
+    """
+    label_root = code_root.parent
+    session_root = label_root / SESSION_SUPPORT_ROOT.name
+    rules_root = label_root / LAUNCH_SUPPORT_ROOT.name
+    all_inputs = [
+        *_labeled_closure(label_root, code_root, [code_root / LAUNCH_ENTRY_PATH]),
+        *_labeled_closure(label_root, session_root, [session_root / SESSION_ENTRY_PATH]),
+        *_labeled_closure(label_root, rules_root, [rules_root / each for each in ALL_RULES_LAUNCH_ENTRY_PATHS]),
+    ]
+    return framed_sha256(sorted(all_inputs))[:LAUNCH_DIGEST_LENGTH]
+
+
 def broker_digest(package_root: Path = PACKAGE_ROOT) -> str:
     """Return the digest of the account broker code this checkout launches.
 
@@ -547,6 +598,7 @@ def provenance_fields(
         "account_digest": account_digest(report_path, context.is_direct),
         "arm_digest": arm_digest(arm),
         "grader_digest": grader_digest(),
+        LAUNCH_DIGEST_KEY: launch_digest(),
         "broker_digest": DIRECT_ACCOUNT_KEY if context.is_direct else broker_digest(),
         **({SOURCE_COMMIT_KEY: context.source_commit} if context.source_commit is not None else {}),
     }

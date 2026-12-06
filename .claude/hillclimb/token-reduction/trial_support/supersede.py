@@ -6,6 +6,7 @@ one of the keys below, or when one differs from the run's value::
     account_digest   the run's --account-digest
     arm_digest       treatments.arm_digest of the arm as arms.json defines it now
     grader_digest    provenance.grader_digest() of the runner's eval root
+    launch_digest    provenance.launch_digest(), the code that builds the claude argv
     claude_version   the run's claude --version text, on a live run only; the
                      dry run cannot probe it and leaves it out
 
@@ -54,7 +55,7 @@ from trial_support.manifest import (
     records_relative_path,
     replace_file,
 )
-from trial_support.provenance import provenance_relative_path
+from trial_support.provenance import launch_digest, provenance_relative_path
 from trial_support.run_inputs import RunInputs
 from trial_support.treatments import arm_digest
 
@@ -164,7 +165,11 @@ def _current_digests(
     arm: Arm, account_digest: str, current_grader_digest: str, current_claude_version: str | None = None
 ) -> dict[str, str]:
     all_current = dict(
-        zip(ALL_SUPERSEDE_DIGEST_KEYS, (account_digest, arm_digest(arm), current_grader_digest), strict=True)
+        zip(
+            ALL_SUPERSEDE_DIGEST_KEYS,
+            (account_digest, arm_digest(arm), current_grader_digest, launch_digest()),
+            strict=True,
+        )
     )
     if current_claude_version is not None:
         all_current[CLAUDE_VERSION_KEY] = current_claude_version
@@ -228,30 +233,6 @@ def countable_trial_count(eval_root: Path, arm: Arm, account_digest: str, curren
     """
     state = _arm_state(eval_root, arm, _current_digests(arm, account_digest, current_grader_digest))
     return state.arm_row_count - len(state.all_stale)
-
-
-def kept_claude_versions(eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str) -> list[str]:
-    """Return the distinct ``claude_version`` values of the arm's run log lines that are not stale.
-
-    Args:
-        eval_root: The eval root holding ``trials.jsonl`` and ``run_logs/``.
-        arm: The arm.
-        account_digest: The pinned ``--account-digest``.
-        current_grader_digest: ``provenance.grader_digest()`` of the runner.
-
-    Returns:
-        The versions, sorted; a line with no version adds ``"None"``.
-
-    Raises:
-        TrialRunFatal: As ``stale_trials``.
-        OSError: A file cannot be read.
-    """
-    state = _arm_state(eval_root, arm, _current_digests(arm, account_digest, current_grader_digest))
-    all_versions = {
-        str(_decoded_object(each_line, provenance_relative_path(arm.harness, arm.arm)).get(CLAUDE_VERSION_KEY))
-        for each_line in state.all_kept_lines
-    }
-    return sorted(all_versions)
 
 
 def remove_stale(

@@ -9,7 +9,8 @@ ACCOUNT_DIGEST_KEY = "account_digest"
 ARM_DIGEST_KEY = "arm_digest"
 GRADER_DIGEST_KEY = "grader_digest"
 SOURCE_COMMIT_KEY = "source_commit"
-ALL_SUPERSEDE_DIGEST_KEYS = (ACCOUNT_DIGEST_KEY, ARM_DIGEST_KEY, GRADER_DIGEST_KEY)
+LAUNCH_DIGEST_KEY = "launch_digest"
+ALL_SUPERSEDE_DIGEST_KEYS = (ACCOUNT_DIGEST_KEY, ARM_DIGEST_KEY, GRADER_DIGEST_KEY, LAUNCH_DIGEST_KEY)
 NO_PROVENANCE_LINE_REASON = "no provenance line"
 STALE_REASON_SEPARATOR = "; "
 SUPERSEDE_LOG_KIND = "supersede"
@@ -31,6 +32,10 @@ ALL_GUARDED_CHECKOUT_PATHS = (
     "token_table_support",
     "trial_support",
 )
+ALL_GUARDED_REPOSITORY_PATHS = (
+    ":(top).claude/hillclimb/features-start-with-an-eval/session_eval_support",
+    ":(top).claude/hillclimb/rules-index/rules_eval_support",
+)
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 GIT_TIMEOUT_SECONDS = 120
 GIT_OUTPUT_ENCODING = "utf-8"
@@ -47,7 +52,10 @@ PREREGISTRATION_SUFFIX = ".json"
 PREREGISTRATION_JSON_INDENT = 2
 DECISION_RULE_ENTRY_PATH = "comparison_support/decision.py"
 LAUNCH_ENTRY_PATH = "trial_support/launcher.py"
-LAUNCH_DIGEST_KEY = "launch_digest"
+SESSION_ENTRY_PATH = "session_eval_support/session.py"
+ALL_RULES_LAUNCH_ENTRY_PATHS = ("rules_eval_support/launch.py", "rules_eval_support/config/constants.py")
+LAUNCH_DIGEST_LENGTH = 12
+TOP_PATHSPEC_PREFIX = ":(top)"
 RUN_ARMS_KEY = "run_arms"
 WRITTEN_FROM_COMMIT_KEY = "written_from_commit"
 CLAUDE_VERSION_KEY = "claude_version"

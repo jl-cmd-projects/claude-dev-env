@@ -100,6 +100,8 @@ def test_a_clean_checkout_returns_its_head_commit(checkout_root: Path) -> None:
         "preregistration/claude-code.json",
         "run_trials.py",
         "extract_usage.py",
+        ".claude/hillclimb/features-start-with-an-eval/session_eval_support/session.py",
+        ".claude/hillclimb/rules-index/rules_eval_support/launch.py",
     ],
 )
 def test_a_change_to_a_run_input_is_refused_with_its_path(

@@ -22,11 +22,10 @@ from trial_support.preregistration import (
     PreregistrationTerms,
     decision_digest,
     decision_rule_paths,
-    launch_digest,
     preregistration_path,
     write_preregistration,
 )
-from trial_support.provenance import grader_digest, import_closure
+from trial_support.provenance import grader_digest, import_closure, launch_digest
 from trial_support.run_inputs import read_arms
 from trial_support.tests.scripted_streams import (
     ScriptedLauncher,
@@ -568,3 +567,37 @@ def test_command_line_writer_also_locks_the_arms_the_existing_preregistration_li
     with held_run_lock(lock_directory, baseline_arm):
         assert run_trials.main(eval_root=registered_root, checkout=lambda root: "f" * 40) == 2
     assert preregistration_path(registered_root, "claude-code").read_bytes() == before
+
+
+def test_launch_digest_covers_the_session_and_launch_modules_beside_the_eval_root(tmp_path: Path) -> None:
+    hillclimb_copy = tmp_path / "hillclimb"
+    for each_relative in (
+        "token-reduction/trial_support",
+        "token-reduction/token_table_support",
+        "token-reduction/grade_support",
+        "features-start-with-an-eval/session_eval_support",
+        "rules-index/rules_eval_support",
+    ):
+        shutil.copytree(
+            EVAL_ROOT.parent / each_relative, hillclimb_copy / each_relative, ignore=shutil.ignore_patterns("__pycache__")
+        )
+    code_root = hillclimb_copy / "token-reduction"
+    assert launch_digest(code_root) == launch_digest()
+    session_path = hillclimb_copy / "features-start-with-an-eval/session_eval_support/session.py"
+    session_path.write_bytes(session_path.read_bytes() + b"VALUE = 1" + bytes([10]))
+    assert launch_digest(code_root) != launch_digest()
+
+
+def test_a_preregistered_run_refuses_a_stale_record_without_supersede(
+    registered_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    log_path = registered_root / "run_logs/claude-code/baseline.jsonl"
+    all_lines = [json.loads(each) for each in log_path.read_bytes().decode("utf-8").splitlines()]
+    all_lines[0]["grader_digest"] = "000000000000"
+    log_path.write_bytes("".join(json.dumps(each) + chr(10) for each in all_lines).encode("utf-8"))
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(registered_root, launcher) == 2
+    assert launcher.all_requests == []
+    assert "--supersede-stale collects them again" in caplog.text

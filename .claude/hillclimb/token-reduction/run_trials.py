@@ -64,8 +64,9 @@ it lists in ``run_arms``. A difference, an unlisted arm, or a missing file
 under ``--supersede-stale``, refuses the run with exit 2 before any record
 changes. Such a pre-registered run also refuses, exit 2, when
 ``claude --version`` gives no answer, or, without ``--supersede-stale``, when
-a record it keeps ran on another version, so a compared pair never mixes
-Claude Code versions. ``--write-preregistration`` writes that file for the named
+a named arm holds a stale record (see below), such as one from another Claude
+Code version, so a compared pair never counts a trial the pre-registration
+does not govern. ``--write-preregistration`` writes that file for the named
 arms from a clean checkout (``--account-digest`` required) and exits; it
 refuses, exit 2, when a named arm already holds a trial the file would count
 (a record whose digests match), since a pre-registration comes before the
@@ -276,7 +277,6 @@ from trial_support.provenance import RunContext, broker_digest, grader_digest
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.supersede import (
-    kept_claude_versions,
     remove_stale,
     require_pinned_account,
     stale_trials,
@@ -613,7 +613,7 @@ def _require_run_terms(
     return source_commit
 
 
-def _require_one_claude_version(settings: RunSettings, all_arms: list[Arm], claude_version: str | None) -> None:
+def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], claude_version: str | None) -> None:
     is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
     if not is_preregistered or settings.account_digest is None:
         return
@@ -623,11 +623,12 @@ def _require_one_claude_version(settings: RunSettings, all_arms: list[Arm], clau
         return
     current_grader_digest = grader_digest()
     for each_arm in all_arms:
-        all_versions = kept_claude_versions(settings.eval_root, each_arm, settings.account_digest, current_grader_digest)
-        if any(each_version != str(claude_version) for each_version in all_versions):
+        all_stale = stale_trials(settings.eval_root, each_arm, settings.account_digest, current_grader_digest, claude_version)
+        if all_stale:
+            first_stale = all_stale[0]
             raise TrialRunFatal(
-                f"arm {each_arm.arm} keeps trials run on claude {all_versions}, and this run has {claude_version!r};"
-                " a pre-registered comparison runs on one Claude Code version; --supersede-stale collects them again"
+                f"arm {each_arm.arm} holds {len(all_stale)} records this pre-registered run would not count, such as"
+                f" {first_stale.task_id} {first_stale.trial_id} ({first_stale.reason}); --supersede-stale collects them again"
             )
 
 
@@ -645,7 +646,7 @@ def _run_locked(
     is_interleaved = len(all_arms) > 1
     source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None)
     claude_version = version_probe()
-    _require_one_claude_version(settings, all_arms, claude_version)
+    _require_no_stale_records(settings, all_arms, claude_version)
     waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
     meter_check = (
         None

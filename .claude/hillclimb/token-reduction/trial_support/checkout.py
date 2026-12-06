@@ -13,7 +13,10 @@ The guarded paths, relative to the eval root, are what decides a trial's
 launch, grade and verdict: ``arms.json``, ``tasks.json``, ``fixture/``,
 ``grade.py``, ``grade_support/``, ``token_table_support/``,
 ``trial_support/``, ``comparison_support/``, ``preregistration/``,
-``run_trials.py`` and ``extract_usage.py``. A modified, staged, deleted or
+``run_trials.py`` and ``extract_usage.py``, and, relative to the repository
+top, the two modules the launcher loads from beside the eval root:
+``.claude/hillclimb/features-start-with-an-eval/session_eval_support/`` and
+``.claude/hillclimb/rules-index/rules_eval_support/``. A modified, staged, deleted or
 untracked file under one of them is refused. The records and tables the
 runner and the table builders write (``trials.jsonl``, ``usage_records/``,
 ``run_logs/``, ``fixture_hashes/``, ``results.md``, ``comparisons.md``) are
@@ -29,6 +32,7 @@ from pathlib import Path
 
 from trial_support.config.run_guard_constants import (
     ALL_GUARDED_CHECKOUT_PATHS,
+    ALL_GUARDED_REPOSITORY_PATHS,
     ALL_HEAD_COMMIT_ARGUMENTS,
     ALL_STATUS_ARGUMENTS,
     ALL_TWO_PATH_STATUS_LETTERS,
@@ -103,7 +107,9 @@ def clean_checkout_commit(eval_root: Path) -> str:
             f"cannot read the eval root's checkout: HEAD is {head_commit!r}, not a commit"
         )
     all_changed = _changed_paths(
-        _git_stdout_text(eval_root, (*ALL_STATUS_ARGUMENTS, *ALL_GUARDED_CHECKOUT_PATHS))
+        _git_stdout_text(
+            eval_root, (*ALL_STATUS_ARGUMENTS, *ALL_GUARDED_CHECKOUT_PATHS, *ALL_GUARDED_REPOSITORY_PATHS)
+        )
     )
     if all_changed:
         shown = DIRTY_PATH_SEPARATOR.join(all_changed[:DIRTY_PATHS_SHOWN])
