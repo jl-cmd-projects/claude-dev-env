@@ -487,7 +487,7 @@ def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
 
     Args:
         limit_message: The line that reported the usage limit.
-        now: The time the run ended.
+        now: The time the run started.
 
     Returns:
         The reset in UTC, or None when the message names none that parses.
@@ -546,7 +546,7 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
     Args:
         limit_message: The line that reported the usage limit.
         reading: The account's reading when it was chosen.
-        now: The time the run ended.
+        now: The time the run started.
 
     Returns:
         The time the spent mark ends, after *now*.
