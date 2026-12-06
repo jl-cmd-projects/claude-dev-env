@@ -44,7 +44,8 @@ A check that fails logs why on ``grade.integrity``. A ``-m unittest`` check
 whose output ended logs its exit code and the last exception line and last
 line of its stderr, each cut to 400 characters and then ASCII-escaped, so a
 production module that crashed on its environment names the exception.
-Another failed check logs its exit code alone::
+A ``-m unittest`` check whose output never ended logs its exit code and
+that fact; any other failed check logs its exit code alone::
 
     check failed: exit code 1, stderr ends 'OSError: ...' | 'FAILED (errors=1)'
 """
@@ -180,10 +181,13 @@ def has_harness_success(harness_stdout: bytes, nonce: str) -> bool:
 
 
 def child_environment() -> dict[str, str]:
-    """Return the whole environment of a check or oracle child.
+    """Return the base environment of a check or oracle child.
+
+    ``run_jailed`` adds ``TEMP`` and ``TMP``, naming the child's own temporary
+    folder, so the child sees those four variables only.
 
     Returns:
-        ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only.
+        ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1``.
     """
     return {
         "PATH": os.environ.get("PATH", CHECK_PATH_FALLBACK),
@@ -243,7 +247,7 @@ def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_secon
 
 
 def failure_summary(stderr_text: str) -> str:
-    """Name what a failed check's stderr ends with, escaped to ASCII and cut to a bounded length.
+    """Name what a failed check's stderr ends with, each line cut to 400 characters and then ASCII-escaped.
 
     Args:
         stderr_text: The retained tail of the check's stderr.

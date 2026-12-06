@@ -130,13 +130,13 @@ def test_should_retry_removing_a_child_temporary_folder_while_a_dying_process_ho
     remove_folder = child_temp._remove_folder
     all_attempts: list[str] = []
 
-    def refuse_twice(folder_text: str) -> None:
+    def refuse_four_removals(folder_text: str) -> None:
         all_attempts.append(folder_text)
         if len(all_attempts) <= 4:
             raise PermissionError(32, "The process cannot access the file because it is being used by another process")
         remove_folder(folder_text)
 
-    monkeypatch.setattr(child_temp, "_remove_folder", refuse_twice)
+    monkeypatch.setattr(child_temp, "_remove_folder", refuse_four_removals)
     monkeypatch.setattr(child_temp, "CHILD_TEMP_REMOVAL_DELAY_SECONDS", 0)
     child_temp.discard_child_folder(folder)
     assert not folder.exists()

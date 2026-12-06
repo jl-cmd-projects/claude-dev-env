@@ -341,8 +341,8 @@ Low on Windows so the child can write it while every other write stays
 refused, and removed when the child ends without following a link or
 junction inside it, so an honest fix that uses `tempfile` passes and
 nothing one child writes there reaches another child or trial. A check that
-fails logs its exit code, and a `-m unittest` check also logs the last
-exception line of its stderr.
+fails logs its exit code, and a `-m unittest` check whose output ended
+also logs the last exception line of its stderr.
 The grader logs each reason on
 `grade.integrity`. No static screen of
 the source runs: the oracle carries the forge resistance, so honest fixes
