@@ -104,4 +104,4 @@ Ladder failure: no
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | reduced-tool-schema-s1 | no-effect | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | reduced-tools-no-mcp-s1 | ship-eligible | no |
 
-- claude-code step 1: passed
+- claude-code step 1: undecided (not compared yet: batched-turns-s1, lean-prefix-s1, output-hygiene-s1, tool-output-compaction-s1)
