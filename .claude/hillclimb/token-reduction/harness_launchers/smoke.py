@@ -49,7 +49,7 @@ from harness_launchers.launch import (
     launch_trial,
 )
 from harness_suites.config.constants import ALL_SUITE_PATHS_BY_HARNESS
-from harness_suites.suite import HarnessSuite, load_suite
+from harness_suites.suite import HarnessSuite, SuiteRunFatal, load_suite
 from trial_support.config.constants import FAIL_OUTCOME
 from trial_support.definitions import Task, load_production_paths, load_tasks
 from trial_support.fixture_tree import copy_fixture, remove_workspace
@@ -219,7 +219,11 @@ def main() -> int:
     summary_logger.addHandler(logging.StreamHandler(sys.stdout))
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
-    suite = load_suite(ALL_SUITE_PATHS_BY_HARNESS[parsed.harness])
+    try:
+        suite = load_suite(ALL_SUITE_PATHS_BY_HARNESS[parsed.harness])
+    except SuiteRunFatal as error:
+        logger.error("suite refused: %s", error)
+        return 2
     all_tasks_by_id = {each_task.task_id: each_task for each_task in load_tasks(TASKS_PATH)}
     executable = harness_executable(suite)
     all_arm_names = {each_arm.arm for each_arm in suite.arms}

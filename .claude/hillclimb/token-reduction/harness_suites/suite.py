@@ -144,6 +144,8 @@ def _require_keys(
 
 def _flag_name(word: str, harness: str) -> str:
     flag_text = word.split(FLAG_VALUE_SEPARATOR, 1)[0]
+    if not flag_text.startswith(SHORT_FLAG_PREFIX):
+        return flag_text
     if harness == ANTIGRAVITY_HARNESS:
         return LONG_FLAG_PREFIX + flag_text.lstrip(SHORT_FLAG_PREFIX)
     is_attached_short_flag = not flag_text.startswith(LONG_FLAG_PREFIX) and flag_text.startswith(SHORT_FLAG_PREFIX)

@@ -172,6 +172,12 @@ def should_refuse_an_antigravity_flag_the_launcher_sets(reserved_word: str) -> N
         parse_suite(document, "antigravity.json")
 
 
+def should_accept_an_antigravity_flag_value_that_spells_a_reserved_name() -> None:
+    document = _antigravity_document()
+    document["arms"][1]["extra_cli_arguments"] = ["--add-dir", "settings", "--log-file", "p"]
+    assert parse_suite(document, "antigravity.json").arms[1].extra_cli_arguments[1] == "settings"
+
+
 def should_accept_a_treatment_flag_the_launcher_leaves_alone() -> None:
     document = _codex_document()
     document["arms"][1]["extra_cli_arguments"] = ["--ignore-user-config", "--disable=apps"]

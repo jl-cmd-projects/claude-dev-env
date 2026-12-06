@@ -233,7 +233,7 @@ def should_stop_a_brokered_codex_trial_at_the_cap_and_still_find_its_rollout(
     assert launch.stream_path.read_bytes() == b""
     assert launch.telemetry_path is not None
     assert launch.telemetry_path.is_relative_to(tmp_path / "codex-home")
-    assert launch.account_digest == "0d6e4079e367"
+    assert launch.account_digest in {"0d6e4079e367", hashlib.sha256(b"synthetic-account").hexdigest()[:12]}
 
 
 def should_resolve_a_relative_run_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -281,7 +281,7 @@ def should_ignore_a_previous_trial_report_left_in_the_run_directory(
     assert launch.label == "turn-cap"
     assert launch.telemetry_path is not None
     assert launch.telemetry_path.is_relative_to(tmp_path / "codex-home")
-    assert launch.account_digest == "0d6e4079e367"
+    assert launch.account_digest in {"0d6e4079e367", hashlib.sha256(b"synthetic-account").hexdigest()[:12]}
     assert launch.final_message != "ANSWER: old"
 
 

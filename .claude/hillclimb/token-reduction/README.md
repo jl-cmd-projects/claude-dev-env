@@ -187,7 +187,11 @@ the prompt as the value of `--print`, and its stream is its telemetry.
 A launch ends with one label: `ok`, `turn-cap`, `timeout`, `launch-error`,
 `no-telemetry` (no rollout or no `result` event), `session-error` (an
 Antigravity status other than `SUCCESS`), `nonzero-exit` (direct route),
-`codex-command-failed` (broker exit 5), or the broker label
+`codex-command-failed` (broker exit 5), `codex-not-started` (broker exit 5
+with child exit 127: the relay could not start `codex` or refused its
+arguments), `broker-retried` (two `thread.started` events in the live file:
+the broker moved the trial to another account in the same workspace), or the
+broker label
 `trial_support.broker_refusal` gives any other broker exit. Only `ok` and
 `turn-cap` trials hold telemetry to reduce, and a `turn-cap` trial grades as a
 fail. A capped Codex trial has no `turn.completed` event, so its rollout is
