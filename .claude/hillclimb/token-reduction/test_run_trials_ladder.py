@@ -131,7 +131,7 @@ def test_the_committed_arms_hold_every_step_of_the_committed_ladder() -> None:
             (each_model, each_effort)
         }
         assert (
-            require_one_step(EVAL_ROOT, step_arms, each_step)
+            require_one_step(step_arms, each_step)
             == f"step {each_step}, model {each_model}, effort {each_effort}"
         )
     legacy_arms = [each for each in all_arms if each.ladder_step is None]
@@ -382,3 +382,36 @@ def test_command_line_passes_the_ladder_step(
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
     assert run_trials.main(eval_root=eval_root, checkout=lambda root: "c" * 40) == 0
     assert "ladder: step 2, model claude-opus-5-5, effort medium" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_text"),
+    [("model", "claude-opus-5-5"), ("reasoning_effort", "high")],
+)
+def test_loading_arms_refuses_a_step_arm_that_differs_from_the_ladder_plan(
+    eval_root: Path, field_name: str, field_text: str
+) -> None:
+    all_arms = _arms_document(eval_root)["arms"]
+    _write_arms(
+        eval_root,
+        [{**each, field_name: field_text} if each.get("ladder_step") == 1 else each for each in all_arms],
+    )
+    with pytest.raises(TrialRunFatal, match="ladder.json"):
+        load_arms(eval_root / "arms.json")
+    launcher = _launcher("claude-sonnet-5-5")
+    assert _run(eval_root, launcher, STEP_ONE, 1) == 2
+    assert launcher.all_requests == []
+
+
+def test_loading_arms_refuses_step_arms_without_a_ladder_file(eval_root: Path) -> None:
+    (eval_root / "ladder.json").unlink()
+    with pytest.raises(TrialRunFatal, match="ladder.json"):
+        load_arms(eval_root / "arms.json")
+
+
+def test_loading_arms_refuses_a_step_the_ladder_does_not_list(eval_root: Path) -> None:
+    ladder_document = _ladder_document(eval_root)
+    ladder_document["steps"] = ladder_document["steps"][:2]
+    _write_ladder(eval_root, ladder_document)
+    with pytest.raises(TrialRunFatal, match="step 3"):
+        load_arms(eval_root / "arms.json")
