@@ -61,20 +61,30 @@ ALL_ACCOUNT_ROOT_VARIABLES = (
 )
 
 
-def _unread_report(
-    next_check_seconds: float,
-    reason: str = RATE_LIMIT_REASON,
-) -> dict[str, object]:
+def _rate_limit_fields(retry_seconds: float) -> dict[str, object]:
+    retry_text = (NOW + timedelta(seconds=retry_seconds)).isoformat()
+    return {
+        "reason": RATE_LIMIT_REASON,
+        "resets_at": retry_text,
+        "meter_unread": ["pinned-account"],
+        "meter_unread_details": [
+            {
+                "account": "pinned-account",
+                "unread_reason": "usage probe failed: HTTP Error 429: Too Many Requests",
+                "http_status": 429,
+                "retry_at": retry_text,
+                "signed_out": False,
+            }
+        ],
+        "retry_at": retry_text,
+    }
+
+
+def _unread_report(next_check_seconds: float) -> dict[str, object]:
     return {
         "product": "claude",
         "events": [{"type": "pick"}],
-        "final_decision": {
-            "action": "wait",
-            "wait_cause": "meter_unread",
-            "reason": reason,
-            "resets_at": (NOW + timedelta(seconds=next_check_seconds)).isoformat(),
-            "meter_unread": ["pinned-account"],
-        },
+        "final_decision": {"action": "wait", "wait_cause": "meter_unread", **_rate_limit_fields(next_check_seconds)},
     }
 
 
@@ -286,8 +296,8 @@ def test_refused_digest_stops_with_exit_5_and_names_its_cause(
                 "reason": "no account has room (pinned-account spent); next check at 2026-12-06T13:00:00+00:00",
                 "resets_at": "2026-12-06T13:00:00+00:00",
             },
-            (f"account {PINNED_DIGEST} has no room (wait_cause no_room)",),
-            "run again after",
+            (f"account {PINNED_DIGEST} has no room (wait_cause no_room)", "run again after 2026-12-06T13:00:00+00:00"),
+            "outside the roster",
         ),
         (
             {"action": "wait", "wait_cause": "outside_roster_spent"},
@@ -424,24 +434,32 @@ def test_failed_preflight_child_is_named_apart_from_claude(tmp_path: Path) -> No
     assert "claude exited" not in refusal.value.message
 
 
-@pytest.mark.parametrize(
-    ("wait_index", "reason", "next_check_seconds", "expected_seconds"),
-    [
-        (0, None, None, 60.0),
-        (2, None, None, 240.0),
-        (0, RATE_LIMIT_REASON, 300.0, 305.0),
-        (1, RATE_LIMIT_REASON, 30.0, 120.0),
-        (0, RATE_LIMIT_REASON, 7200.0, 1230.0),
-        (5, None, None, 1230.0),
-        (0, "no account meter could be read (pinned-account (The read operation timed out))", 3600.0, 60.0),
+TIMED_OUT_FIELDS = {
+    "resets_at": (NOW + timedelta(seconds=3600)).isoformat(),
+    "meter_unread_details": [
+        {"account": "pinned-account", "unread_reason": "timed out", "http_status": None, "retry_at": None, "signed_out": False}
     ],
+    "retry_at": (NOW + timedelta(seconds=3600)).isoformat(),
+}
+
+
+@pytest.mark.parametrize(
+    ("wait_index", "all_decision_fields", "expected_seconds"),
+    [
+        (0, {}, 60.0),
+        (2, {}, 240.0),
+        (0, _rate_limit_fields(300.0), 305.0),
+        (1, _rate_limit_fields(30.0), 120.0),
+        (0, _rate_limit_fields(7200.0), 1230.0),
+        (5, {}, 1230.0),
+        (0, TIMED_OUT_FIELDS, 60.0),
+        (0, {"reason": RATE_LIMIT_REASON, "resets_at": (NOW + timedelta(seconds=300)).isoformat()}, 60.0),
+    ],
+    ids=["first", "third", "hold-300", "hold-30", "hold-capped", "backoff-capped", "timeout-no-hold", "reason-text-only"],
 )
 def test_wait_is_the_backoff_raised_to_a_rate_limit_hold_and_capped(
-    wait_index: int, reason: str | None, next_check_seconds: float | None, expected_seconds: float
+    wait_index: int, all_decision_fields: dict[str, object], expected_seconds: float
 ) -> None:
-    all_decision_fields: dict[str, object] = {} if reason is None else {"reason": reason}
-    if next_check_seconds is not None:
-        all_decision_fields["resets_at"] = (NOW + timedelta(seconds=next_check_seconds)).isoformat()
     assert wait_seconds(wait_index, all_decision_fields, NOW) == expected_seconds
 
 

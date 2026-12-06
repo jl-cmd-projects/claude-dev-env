@@ -65,6 +65,31 @@ records file changes, so no trial is recorded as
 preflight runs after the runner checks that it can remove the trial (one
 manifest row, LF-only files) and before it removes the trial.
 
+Each brokered trial's non-zero broker exit is labeled by its cause
+(``trial_support.broker_refusal``) from the report's structured fields, never
+its reason text::
+
+    the broker refused before claude started (no attempt event ran claude):
+      broker-wait-meter-unread       wait broker_refusal.wait_seconds (after an HTTP 429, until the
+                                     broker's retry_at plus a margin), then launch the same trial
+                                     again, up to METER_PREFLIGHT_READ_ATTEMPTS launches; then stop, exit 5
+      broker-sign-in-refused         stop at once, exit 7
+      broker-wait-no-room,
+      broker-wait-outside-roster-spent  stop at once, exit 6
+      any other refusal              stop at once, exit 5
+    claude ran:
+      broker-model-blocked           record the failed trial, then stop, exit 8
+      broker-sign-in-refused         record the failed trial, then stop, exit 7
+      broker-usage-limited           record the failed trial, then stop, exit 6 (a usage limit, or an
+                                     account block, which the broker records the same way)
+      any other label                record the failed trial and go on
+
+A refused launch writes no trial entry in the run log and nothing in the
+eval root: the run log gets a ``broker_refusal`` entry for each refused
+launch instead, and the summary names the trial the run stopped at and how
+many scheduled trials it did not launch. A stop ends every arm of an
+interleaved run. Trials written before the stop stay.
+
 ``--dry-run`` reads the tasks, the arms, the manifest, the fixture hash guard
 and the ``claude`` launcher path, prints the seed, every planned
 ``(task, trial)`` in launch order with ``run``, ``skip`` or ``blocked``, the
@@ -89,19 +114,26 @@ digest, ``runner exit 6`` is spent quota)::
     4  a trial ran on an account other than --account-digest or the arm's
        established account and was discarded; it is missing, and the run
        ends 4 even when other trials are missing too
-    5  RUNNER_NO_METER_READING_EXIT_CODE: the meter preflight got no meter
-       reading: the meter stayed unread (such as an HTTP 429 rate limit)
-       through every read, the digest names no roster account or more than
-       one (broker exit 6), no account holds a usable sign-in token, the
-       broker report is malformed, or the broker failed or ran past its
-       timeout; no trial started
-    6  RUNNER_QUOTA_SPENT_EXIT_CODE: the meter preflight read the meter and
-       the account has no room (quota spent); no trial started; run again
-       after the reset it names, when the broker knows one
-    7  RUNNER_SIGN_IN_REJECTED_EXIT_CODE: the usage endpoint rejected the
-       account's sign-in (HTTP 401 or 403 on every unread read) on any
-       preflight read, with no further read; no trial started; sign the
-       account in again
+    5  RUNNER_NO_METER_READING_EXIT_CODE: no meter reading, at the meter
+       preflight or before a trial's claude started: the meter stayed
+       unread (such as an HTTP 429 rate limit) through every read or
+       launch, the digest names no roster account or more than one (broker
+       exit 6), every account was unusable for no reported cause, the broker
+       report is malformed, or the broker failed or ran past its timeout
+    6  RUNNER_QUOTA_SPENT_EXIT_CODE: the account has no room (quota spent), at
+       the preflight or at a trial's launch, or claude hit a usage limit or
+       an account block; run again after the reset the last line names, when
+       the broker knows one
+    7  RUNNER_SIGN_IN_REJECTED_EXIT_CODE: the broker reports the account signed
+       out (``signed_out`` on every unread meter: HTTP 401 or 403, or no
+       usable token) or claude reported a sign-in failure, at the preflight
+       or at a trial's launch; the run stopped at once; sign the account in
+       again
+    8  RUNNER_MODEL_BLOCKED_EXIT_CODE: the account refused the arm's model
+       without usage credits (``model_blocked``); the run stopped at once
+
+Runner exits 5 to 8 stop the run: no further trial launches, and each
+outranks exits 4 and 1. Trials written before the stop stay.
 
 An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
 always means missing trials. An ``OSError`` inside one trial's private
@@ -118,18 +150,22 @@ import logging
 import platform
 import sys
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
 from token_table_support.console import escape_unencodable_stdout
+from trial_support.broker_refusal import wait_seconds
 from trial_support.config.constants import (
     ACCOUNT_DIGEST_PATTERN,
     ACCOUNT_MISMATCH_EXIT_CODE,
     BROKER_DIGEST_KEY,
+    BROKER_REFUSAL_LOG_KIND,
     DEFAULT_ORDER_SEED,
     DIRECT_ACCOUNT_KEY,
     EVAL_ROOT,
@@ -139,12 +175,16 @@ from trial_support.config.constants import (
     GRADER_MODULE_NAME,
     INVALID_INPUT_EXIT_CODE,
     METER_PREFLIGHT_LOG_KIND,
+    METER_PREFLIGHT_READ_ATTEMPTS,
     MINIMUM_INTERLEAVED_ARMS,
     MISSING_TRIALS_EXIT_CODE,
     REBUILD_REMINDER,
     RECOLLECT_SEPARATOR,
+    REFUSED_STATUS,
+    REPOSITORY_BROKER_SCRIPT,
     RUN_DIRECTORY_PREFIX,
     RUN_LOG_FILE_NAME,
+    RUNNER_NO_METER_READING_EXIT_CODE,
     SESSION_TIMEOUT_SECONDS,
     SKIPPED_STATUS,
     SUCCESS_EXIT_CODE,
@@ -247,17 +287,83 @@ def _scheduled_trials(
     ]
 
 
+@dataclass(frozen=True)
+class RunStop:
+    arm_name: str
+    report: TrialReport
+    exit_code: int
+    unlaunched_count: int
+
+
+def _refusal_log_fields(
+    report: TrialReport, all_arm_label_fields: dict[str, str], launch_number: int, wait_seconds_planned: float | None
+) -> dict[str, object]:
+    return {
+        "kind": BROKER_REFUSAL_LOG_KIND,
+        **all_arm_label_fields,
+        "task_id": report.task_id,
+        "trial_id": report.trial_id,
+        "launch": launch_number,
+        "failure": report.failure_label,
+        "detail": report.failure_detail,
+        "exit_code": report.log_fields.get("exit_code"),
+        "wait_seconds": wait_seconds_planned,
+    }
+
+
+def _execute_with_broker_waits(
+    plan: RunPlan, task: Task, trial_id: str, waits: MeterPreflight, log_path: Path, all_arm_label_fields: dict[str, str]
+) -> TrialReport:
+    launch_number = 1
+    report = execute_trial(plan, task, trial_id)
+    while (
+        report.status == REFUSED_STATUS
+        and report.refusal is not None
+        and report.refusal.is_waitable
+        and launch_number < METER_PREFLIGHT_READ_ATTEMPTS
+    ):
+        delay_seconds = wait_seconds(launch_number - 1, report.refusal.all_decision_fields, waits.clock())
+        _append_log(log_path, _refusal_log_fields(report, all_arm_label_fields, launch_number, delay_seconds))
+        summary_logger.info(
+            "%s %s: launch %d of %d refused: %s: %s; launching again in %.0f s",
+            task.task_id, trial_id, launch_number, METER_PREFLIGHT_READ_ATTEMPTS,
+            report.failure_label, report.failure_detail, delay_seconds,
+        )
+        waits.sleep(delay_seconds)
+        launch_number += 1
+        report = execute_trial(plan, task, trial_id)
+    if report.status == REFUSED_STATUS:
+        _append_log(log_path, _refusal_log_fields(report, all_arm_label_fields, launch_number, None))
+    return report
+
+
+def _stop_exit_code(report: TrialReport) -> int | None:
+    if report.refusal is None:
+        return None
+    if report.status == REFUSED_STATUS:
+        return report.refusal.runner_exit_code or RUNNER_NO_METER_READING_EXIT_CODE
+    return report.refusal.runner_exit_code
+
+
 def _run_every_trial(
-    all_scheduled: list[tuple[RunPlan, RunInputs, Task, str]], log_path: Path, is_interleaved: bool
-) -> list[tuple[str, TrialReport]]:
+    all_scheduled: list[tuple[RunPlan, RunInputs, Task, str]], log_path: Path, is_interleaved: bool, waits: MeterPreflight
+) -> tuple[list[tuple[str, TrialReport]], RunStop | None]:
     all_reports: list[tuple[str, TrialReport]] = []
-    for each_plan, each_inputs, each_task, each_trial_id in all_scheduled:
-        each_report = _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id)
-        each_report = each_report or execute_trial(each_plan, each_task, each_trial_id)
-        all_reports.append((each_plan.arm.arm, each_report))
+    for each_index, (each_plan, each_inputs, each_task, each_trial_id) in enumerate(all_scheduled):
         all_arm_label_fields = {"arm": each_plan.arm.arm} if is_interleaved else {}
-        _append_log(log_path, _trial_log_fields(each_report, all_arm_label_fields))
-    return all_reports
+        each_report = _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id)
+        each_report = each_report or _execute_with_broker_waits(
+            each_plan, each_task, each_trial_id, waits, log_path, all_arm_label_fields
+        )
+        is_refused = each_report.status == REFUSED_STATUS
+        if not is_refused:
+            all_reports.append((each_plan.arm.arm, each_report))
+            _append_log(log_path, _trial_log_fields(each_report, all_arm_label_fields))
+        stop_exit_code = _stop_exit_code(each_report)
+        if stop_exit_code is not None:
+            unlaunched_count = len(all_scheduled) - each_index - (0 if is_refused else 1)
+            return all_reports, RunStop(each_plan.arm.arm, each_report, stop_exit_code, unlaunched_count)
+    return all_reports, None
 
 
 def _run_log_fields(inputs: RunInputs, context: RunContext, all_interleaved_arms: list[str]) -> dict[str, object]:
@@ -281,7 +387,9 @@ def _run_log_fields(inputs: RunInputs, context: RunContext, all_interleaved_arms
     }
 
 
-def _log_summary(all_reports: list[tuple[str, TrialReport]], log_path: Path, is_interleaved: bool) -> None:
+def _log_summary(
+    all_reports: list[tuple[str, TrialReport]], log_path: Path, is_interleaved: bool, run_stop: RunStop | None
+) -> None:
     count_by_status = Counter(each_report.status for _, each_report in all_reports)
     summary_logger.info(
         "trials: %d written, %d skipped, %d failed",
@@ -299,6 +407,17 @@ def _log_summary(all_reports: list[tuple[str, TrialReport]], log_path: Path, is_
                 each_report.failure_label,
                 each_report.failure_detail,
             )
+    if run_stop is not None:
+        summary_logger.info(
+            "stopped at %s%s %s: %s: %s; %d scheduled trials not launched; exit %d",
+            f"{run_stop.arm_name} " if is_interleaved else "",
+            run_stop.report.task_id,
+            run_stop.report.trial_id,
+            run_stop.report.failure_label,
+            run_stop.report.failure_detail,
+            run_stop.unlaunched_count,
+            run_stop.exit_code,
+        )
     summary_logger.info("run log: %s", log_path)
     if count_by_status[WRITTEN_STATUS]:
         summary_logger.info(REBUILD_REMINDER)
@@ -375,6 +494,7 @@ def _run_locked(
     meter_preflight: MeterPreflight | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
+    waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
     meter_check = (
         None
         if settings.is_direct or meter_preflight is None
@@ -393,8 +513,10 @@ def _run_locked(
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    all_reports = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
-    _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
+    all_reports, run_stop = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits)
+    _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved, run_stop)
+    if run_stop is not None:
+        return run_stop.exit_code
     if any(each_report.failure_label == FAILURE_ACCOUNT_MISMATCH for _, each_report in all_reports):
         return ACCOUNT_MISMATCH_EXIT_CODE
     is_complete = all(each_report.status != FAILED_STATUS for _, each_report in all_reports)
@@ -422,7 +544,10 @@ def run_arms(
     Every named arm's lock is taken before any input is read past ``arms.json``.
     A brokered run with ``meter_preflight`` and at least one trial to launch
     runs the meter preflight before the first launch, and before a
-    ``--recollect`` removal.
+    ``--recollect`` removal. A brokered launch the broker refuses before
+    claude starts waits on ``meter_preflight``'s sleep and clock (the wall
+    clock and ``time.sleep`` when it is None) or stops the run, as the module
+    docstring lists.
 
     Args:
         eval_root: The eval root holding the arms, tasks, fixture and manifest.
@@ -443,6 +568,7 @@ def run_arms(
         meter_preflight: The broker process, sleep and clock the meter
             preflight uses, or None to launch without it. The command line
             passes ``live_meter_preflight()``; a direct run never uses it.
+            Its sleep and clock also time the waits after a refused launch.
 
     Returns:
         The exit code described in the module docstring.
@@ -553,8 +679,47 @@ def _apply_recollect(parser: argparse.ArgumentParser, parsed: argparse.Namespace
     parsed.recollect_trial_id = trial_id
 
 
-def main() -> int:
+def _run_command_line(
+    parsed: argparse.Namespace, eval_root: Path, broker_script: Path, sleep: Callable[[float], None]
+) -> int:
+    try:
+        run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
+    except OSError as error:
+        summary_logger.error("fatal: cannot create the run directory: %s", error.strerror or error)
+        return FILESYSTEM_FATAL_EXIT_CODE
+    return run_arms(
+        eval_root=eval_root,
+        all_arm_names=parsed.arm,
+        trial_count=parsed.trials,
+        task_id=parsed.task_id,
+        is_direct=parsed.direct,
+        launcher_factory=partial(session_launcher, broker_script=broker_script),
+        grader=default_grader,
+        version_probe=probe_claude_version,
+        run_directory=run_directory,
+        order_seed=parsed.seed,
+        lock_directory=Path(tempfile.gettempdir()),
+        recollect_trial_id=parsed.recollect_trial_id,
+        account_digest=parsed.account_digest,
+        meter_preflight=live_meter_preflight(broker_script, sleep),
+    )
+
+
+def main(
+    eval_root: Path = EVAL_ROOT,
+    broker_script: Path = REPOSITORY_BROKER_SCRIPT,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
     """Run the command line.
+
+    The arguments are the seam a test drives the command line through; the
+    command line itself passes none of them.
+
+    Args:
+        eval_root: The eval root to run, this script's folder by default.
+        broker_script: The broker script the preflight and every brokered
+            launch start, the checkout's broker by default.
+        sleep: The wait between broker reads and refused launches.
 
     Returns:
         The exit code described in the module docstring.
@@ -568,7 +733,7 @@ def main() -> int:
     summary_logger.propagate = False
     if parsed.dry_run:
         return dry_run_arms(
-            EVAL_ROOT,
+            eval_root,
             parsed.arm,
             parsed.trials,
             parsed.task_id,
@@ -577,28 +742,7 @@ def main() -> int:
             parsed.seed,
             parsed.account_digest,
         )
-    try:
-        run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
-    except OSError as error:
-        summary_logger.error("fatal: cannot create the run directory: %s", error.strerror or error)
-        return FILESYSTEM_FATAL_EXIT_CODE
-    return run_arms(
-        eval_root=EVAL_ROOT,
-        all_arm_names=parsed.arm,
-        trial_count=parsed.trials,
-        task_id=parsed.task_id,
-        is_direct=parsed.direct,
-        launcher_factory=session_launcher,
-        grader=default_grader,
-        version_probe=probe_claude_version,
-        run_directory=run_directory,
-        order_seed=parsed.seed,
-        lock_directory=Path(tempfile.gettempdir()),
-        recollect_trial_id=parsed.recollect_trial_id,
-        account_digest=parsed.account_digest,
-        meter_preflight=live_meter_preflight(),
-    )
-
+    return _run_command_line(parsed, eval_root, broker_script, sleep)
 
 if __name__ == "__main__":
     sys.exit(main())
