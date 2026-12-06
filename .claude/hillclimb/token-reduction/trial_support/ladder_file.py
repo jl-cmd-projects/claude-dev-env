@@ -82,8 +82,9 @@ def _require_harness_steps(harness: str, all_steps: object) -> None:
 
 
 def _require_ladder(document: object) -> dict[str, object]:
-    is_framed = isinstance(document, dict) and ALL_REQUIRED_LADDER_KEYS <= set(document)
-    if not is_framed or not set(document) <= ALL_REQUIRED_LADDER_KEYS | ALL_OPTIONAL_LADDER_KEYS:
+    all_document_keys = set(document) if isinstance(document, dict) else set()
+    is_framed = ALL_REQUIRED_LADDER_KEYS <= all_document_keys <= ALL_REQUIRED_LADDER_KEYS | ALL_OPTIONAL_LADDER_KEYS
+    if not isinstance(document, dict) or not is_framed:
         raise LadderFileRunFatal(
             f"{LADDER_FILE_NAME}: must be an object with keys {sorted(ALL_REQUIRED_LADDER_KEYS)}"
             f" and optional {sorted(ALL_OPTIONAL_LADDER_KEYS)}"
