@@ -3899,3 +3899,23 @@ def test_should_move_a_codex_job_to_the_next_account_after_a_codex_quota_message
     assert outcome.status == "served"
     assert attempted == ["first", "second"]
     assert outcome.attempts == (("first", "usage_limited"), ("second", "served"))
+
+
+def test_should_run_a_job_pinned_by_an_uppercase_digest_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = (_account("roomy", Product.CLAUDE), _account("pinned", Product.CLAUDE))
+    monkeypatch.setitem(
+        account_broker.all_product_adapters,
+        Product.CLAUDE,
+        _claude_adapter(accounts, lambda account: _meters(95, 95) if account.name == "roomy" else _meters(40, 40)),
+    )
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        attempted.append(Path(options["env"]["CLAUDE_CONFIG_DIR"]).name)
+        return subprocess.CompletedProcess(command, 0, "served", "")
+
+    with account_broker.override_subprocess_runner(runner):
+        outcome = run_job(Product.CLAUDE, ("job",), pinned_account_digest=f" {account_digest('pinned').upper()} ")
+
+    assert (outcome.status, outcome.returncode) == ("served", 0)
+    assert attempted == ["pinned"]

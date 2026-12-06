@@ -46,6 +46,7 @@ from account_broker_support import (
 from dev_env_scripts_constants.account_broker_constants import (
     _account_reset,
     account_digest,
+    normalize_account_digest,
     _choose_claude,
     _wait_decision,
     ALL_PARENT_CLAUDE_SESSION_VARIABLES,
@@ -540,6 +541,8 @@ def _execute(
     should_include_account_email: bool = False,
     pinned_account_digest: str | None = None,
 ) -> tuple[JobOutcome, Report]:
+    if pinned_account_digest is not None:
+        pinned_account_digest = normalize_account_digest(pinned_account_digest)
     context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors, pinned_account_digest)
     context.live_log = live_log
     unknown_pin_outcome = _pin_choice_readings(context, pinned_account_digest)
@@ -588,7 +591,7 @@ def run_job(
         live_log: File that receives the command's stdout as it runs.
         should_include_account_email: True to read the chosen account's email.
         pinned_account_digest: The ``account_digest`` of the one account the job
-            may run on, or None for any account. A pinned job waits while that
+            may run on, in either digit case, or None for any account. A pinned job waits while that
             account has no room and never moves to another account. A spent
             mark for an account outside the roster does not hold it.
 
@@ -605,7 +608,7 @@ def run_job(
 
 
 def _account_digest_argument(text: str) -> str:
-    digest = text.strip().casefold()
+    digest = normalize_account_digest(text)
     if not ACCOUNT_DIGEST_PATTERN.fullmatch(digest):
         raise argparse.ArgumentTypeError(f"{text!r} is not 12 hex digits")
     return digest

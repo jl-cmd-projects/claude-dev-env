@@ -271,6 +271,26 @@ def codex_usage_limit_signatures() -> tuple[str, ...]:
     return ALL_CODEX_QUOTA_MESSAGE_OPENINGS
 
 
+def normalize_account_digest(digest_text: str) -> str:
+    """Return a pinned account digest in the form the broker compares.
+
+    ::
+
+        " 0A1B2C3D4E5F "  ->  "0a1b2c3d4e5f"
+
+    ``account_digest`` gives lowercase hex digits, so the command line and
+    ``run_job`` both pass a caller's digest through here before they compare
+    it, and the digit case does not matter.
+
+    Args:
+        digest_text: The digest a caller gave.
+
+    Returns:
+        The digest without padding, in lowercase.
+    """
+    return digest_text.strip().casefold()
+
+
 def account_digest(account_name: str) -> str:
     """Return the digest that names an account without its name.
 

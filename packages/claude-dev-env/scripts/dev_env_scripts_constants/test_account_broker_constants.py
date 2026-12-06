@@ -790,3 +790,7 @@ def test_should_hold_a_usage_limited_account_until_the_reset_of_the_window_the_m
     until = broker_constants.usage_limit_spent_until(limit_message, _claude_reading(meters), LIMIT_CHECK_TIME)
 
     assert until == expected_until
+
+
+def test_normalize_account_digest_should_strip_padding_and_lower_the_digit_case() -> None:
+    assert broker_constants.normalize_account_digest(" 0A1B2C3D4E5F\n") == "0a1b2c3d4e5f"
