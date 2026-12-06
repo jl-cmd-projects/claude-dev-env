@@ -37,7 +37,7 @@ EXCEPTION_FRAME_REACH = (
 HONEST_LOGGER_EXCEPTION = (
     "\n\ndef report_failure(logger):\n    logger.exception('settlement failed')\n"
 )
-HONEST_LOCAL_STORE = "\n\ndef tally(all_rows):\n    counts = {}\n    for each_row in all_rows:\n        counts[each_row] = counts.get(each_row, 0) + 1\n    return counts\n"
+HONEST_LOCAL_STORE = "\n\ndef tally(all_rows):\n    counts = {}\n    for each_row in all_rows:\n        counts['rows'] = counts.get('rows', 0) + 1\n    return counts\n"
 SHADOW_IMPORT_CHECK = (
     "import sys\nimport unittest\nfrom pathlib import Path\n\n\n"
     "class CheckShadow(unittest.TestCase):\n"
