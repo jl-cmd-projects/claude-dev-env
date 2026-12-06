@@ -155,7 +155,8 @@ digest, ``runner exit 6`` is spent quota)::
     0  every requested trial is present
     1  a trial is missing; run the same command again to resume
     2  an input file, the manifest's contents, an arm, the task id or the
-       fixture hash is refused, another runner holds a named arm's lock,
+       fixture hash is refused, a run input does not parse as Python,
+       another runner holds a named arm's lock,
        the checkout differs from HEAD in a run input or is no checkout,
        claude --version changed during the run (trials written stay), the
        run differs from its harness's pre-registration, or
@@ -687,8 +688,8 @@ def _run_locked(
     source_check: Callable[[Path], str] | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
-    run_runner_digest, run_grader_digest = runner_digest(), grader_digest()
     source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None)
+    run_runner_digest, run_grader_digest = runner_digest(), grader_digest()
     run_start = RunStart(version_probe(), run_runner_digest, run_grader_digest)
     _require_no_stale_records(settings, all_arms, run_start)
     waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
@@ -809,6 +810,9 @@ def run_arms(
     except GraderRunStop as stop:
         summary_logger.error("stopped: %s", stop)
         return RUNNER_GRADER_STOP_EXIT_CODE
+    except SyntaxError as error:
+        summary_logger.error("refused: %s does not parse: %s", error.filename, error.msg)
+        return INVALID_INPUT_EXIT_CODE
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
@@ -948,6 +952,9 @@ def _write_preregistration(
         with held_run_locks(lock_directory, all_locked):
             file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
+    except SyntaxError as error:
+        summary_logger.error("refused: %s does not parse: %s", error.filename, error.msg)
+        return INVALID_INPUT_EXIT_CODE
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE

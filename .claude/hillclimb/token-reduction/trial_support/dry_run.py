@@ -261,6 +261,9 @@ def dry_run_arms(
     )
     try:
         all_inputs, all_stale_by_arm = _planned_inputs(settings, all_arm_names)
+    except SyntaxError as error:
+        summary_logger.error("refused: %s does not parse: %s", error.filename, error.msg)
+        return INVALID_INPUT_EXIT_CODE
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE

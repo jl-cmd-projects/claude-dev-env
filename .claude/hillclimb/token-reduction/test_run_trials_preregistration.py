@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 import run_trials
 from trial_support import provenance, trial
 from trial_support.config.constants import EVAL_ROOT
@@ -749,3 +748,17 @@ def test_grader_code_changed_during_a_session_stops_the_run_and_writes_nothing(
     assert _run(registered_root, launcher) == 9
     assert len(launcher.all_requests) == 1
     assert (registered_root / "trials.jsonl").read_bytes() == b""
+
+
+def test_a_grader_file_that_does_not_parse_is_refused_with_exit_2(
+    registered_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken_digest() -> str:
+        raise SyntaxError("invalid syntax", ("grade.py", 1, 1, "def broken(:"))
+
+    monkeypatch.setattr(run_trials, "grader_digest", broken_digest)
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(registered_root, launcher) == 2
+    assert launcher.all_requests == []
+    assert "grade.py does not parse" in caplog.text
