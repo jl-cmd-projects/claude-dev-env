@@ -522,3 +522,36 @@ def test_find_pyproject_with_mypy_config_discovers_dot_mypy_ini(tmp_path: Path) 
     target_file.write_text("value: int = 1\n", encoding="utf-8")
 
     assert find_pyproject_with_mypy_config(target_file) == dot_mypy_ini
+
+
+def test_run_mypy_check_keeps_ignore_missing_imports_when_files_span_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured_repo = tmp_path / "configured_repo"
+    (configured_repo / ".git").mkdir(parents=True)
+    (configured_repo / "mypy.ini").write_text("[mypy]\nwarn_unused_ignores = 1\n", encoding="utf-8")
+    configured_file = configured_repo / "a.py"
+    configured_file.write_text("value: int = 1\n", encoding="utf-8")
+    plain_repo = tmp_path / "plain_repo"
+    (plain_repo / ".git").mkdir(parents=True)
+    plain_file = plain_repo / "b.py"
+    plain_file.write_text("import nonexistent_missing_package_q4\n", encoding="utf-8")
+
+    recorded_commands: list[list[str]] = []
+    original_run = subprocess.run
+
+    def capture_run(
+        command: list[str], *positional: object, **keyword: object
+    ) -> subprocess.CompletedProcess[str]:
+        if command and command[0] == "mypy" and "--version" not in command:
+            recorded_commands.append(list(command))
+        return original_run(command, *positional, **keyword)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(mypy_integration_module.subprocess, "run", capture_run)
+
+    result = run_mypy_check([configured_file, plain_file])
+
+    assert len(recorded_commands) == 1
+    assert "--ignore-missing-imports" in recorded_commands[0]
+    assert result.passed, result.output

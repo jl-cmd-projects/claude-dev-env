@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strings"
 
 	"cdehooks/internal/bridge"
 	"cdehooks/internal/dispatch"
@@ -253,7 +254,8 @@ func unwrapGitHookShimInvocation(
 	fallbackShim string,
 	fallbackArgs []string,
 ) (string, []string) {
-	if fallbackPython == "/bin/sh" &&
+	shellName := strings.ToLower(fallbackPython[strings.LastIndexAny(fallbackPython, `/\`)+1:])
+	if (shellName == "sh" || shellName == "sh.exe") &&
 		fallbackShim == "-c" &&
 		len(fallbackArgs) >= 3 &&
 		fallbackArgs[0] == fallbackShellWrapperScript {

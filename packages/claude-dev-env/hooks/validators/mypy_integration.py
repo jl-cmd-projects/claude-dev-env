@@ -189,6 +189,40 @@ def _mypy_config_argument(
     return _native_mypy_config_argument(all_py_files)
 
 
+def _config_decides_missing_imports(
+    all_py_files: list[str],
+    config_source_path: Path | None,
+    config_argument: list[str],
+    is_detached_target: bool,
+) -> bool:
+    """Report whether the resolved config, and no flag, should decide missing imports.
+
+    ::
+
+        repo/a.py, repo/b.py, both under repo/mypy.ini -> True
+        projA/a.py (mypy.ini), projB/b.py (no config) -> False
+        detached staging copy                         -> False
+
+    Args:
+        all_py_files: The resolved paths mypy will check.
+        config_source_path: The original target path a staged copy stands in
+            for, or ``None`` for a native multi-file run.
+        config_argument: The ``--config-file`` argument vector for the run.
+        is_detached_target: True when no file has a project root.
+
+    Returns:
+        True only when one config covers every file in the run.
+    """
+    if not config_argument or is_detached_target:
+        return False
+    if config_source_path is not None:
+        return True
+    all_discovered_configs = {
+        find_pyproject_with_mypy_config(Path(each_py_file)) for each_py_file in all_py_files
+    }
+    return len(all_discovered_configs) == 1 and None not in all_discovered_configs
+
+
 def _run_mypy_subprocess(
     all_py_files: list[str], config_source_path: Path | None
 ) -> subprocess.CompletedProcess[str]:
@@ -198,8 +232,9 @@ def _run_mypy_subprocess(
     staging copy. Following imports there loads site-packages and sibling
     modules and blows the 30-second hook budget, so that path skips followed
     imports and bounds the subprocess. A detached copy also cannot resolve its
-    project's imports, so it keeps ``--ignore-missing-imports``. A rooted file
-    with a resolved config lets that config decide import handling.
+    project's imports, so it keeps ``--ignore-missing-imports``. A rooted run
+    whose files all share one resolved config lets that config decide import
+    handling.
 
     ::
 
@@ -218,7 +253,11 @@ def _run_mypy_subprocess(
         [follow_imports_flag, follow_imports_skip_value] if is_detached_target else []
     )
     ignore_missing_imports_arguments = (
-        [] if config_argument and not is_detached_target else ["--ignore-missing-imports"]
+        []
+        if _config_decides_missing_imports(
+            all_py_files, config_source_path, config_argument, is_detached_target
+        )
+        else ["--ignore-missing-imports"]
     )
     timeout_seconds = detached_timeout_seconds if is_detached_target else None
     with mypy_working_directory(resolution_root) as working_directory:

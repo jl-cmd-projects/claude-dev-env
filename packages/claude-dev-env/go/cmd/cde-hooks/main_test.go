@@ -52,6 +52,24 @@ func TestUnwrapGitHookShimInvocation(t *testing.T) {
 	if len(multiPrefixArgs) != 0 {
 		t.Fatalf("multiPrefixArgs = %v, want empty", multiPrefixArgs)
 	}
+
+	for _, convertedShell := range []string{
+		"C:/Program Files/Git/usr/bin/sh",
+		`C:\Program Files\Git\usr\bin\sh.exe`,
+	} {
+		windowsShim, windowsArgs := unwrapGitHookShimInvocation(
+			"pre-push",
+			convertedShell,
+			"-c",
+			[]string{fallbackShellWrapperScript, "py", "-3", "C:/hooks/pre-push", "origin", "https://example.invalid/repo.git"},
+		)
+		if windowsShim != "C:/hooks/pre-push" {
+			t.Fatalf("shell %q: windowsShim = %q, want %q", convertedShell, windowsShim, "C:/hooks/pre-push")
+		}
+		if !slices.Equal(windowsArgs, []string{"origin", "https://example.invalid/repo.git"}) {
+			t.Fatalf("shell %q: windowsArgs = %v", convertedShell, windowsArgs)
+		}
+	}
 }
 
 func TestRunGitHookUnwrapsPrefixPythonWrapperForChainedArgsAndSelfSymlink(t *testing.T) {
