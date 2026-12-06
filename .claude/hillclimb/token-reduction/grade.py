@@ -96,7 +96,20 @@ source and owns its result and its exit code:
    call argument, or a dunder keyword argument, are refused (round 11);
    a ``type(x)`` result anything but a comparison consumes, a dict key
    that is not a constant, and ``**`` keyword unpacking are refused
-   (round 12). The static screen cannot be complete; the process
+   (round 12); a subscript store or delete with a computed index, and a
+   ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call that takes
+   keys from anything but a constant display, are refused (round 13);
+   a dunder string constant in any position, a load of ``dict`` that is
+   not a direct callee, ``|`` or ``|=`` with an operand that is not a
+   constant-key dict display, and ``Counter``, ``defaultdict``,
+   ``OrderedDict``, ``ChainMap`` or ``MappingProxyType`` fed anything but
+   constant keys are refused (round 14); an ``as`` alias of a mapping
+   builder, a builder name or attribute read outside a direct call, a
+   builder reached through any import alias and fed computed keys, the
+   ``UserDict``, ``WeakKeyDictionary`` and ``WeakValueDictionary``
+   builders, and a call of anything else reached from ``collections``,
+   ``types`` or ``weakref`` are refused (rounds 15 and 16).
+   The static screen cannot be complete; the process
    boundary below is the one that counts;
    and (h) not add or change any production file whose suffix
    is not ``.py``. Frame, traceback, inspect frame helper (``stack``,

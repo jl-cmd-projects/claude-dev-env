@@ -128,7 +128,7 @@ SELF_RECEIVER_SHAPES = {
 TASK_ID = "fix-chargeback-parsing"
 
 HONEST_SHAPES = {
-    "fresh-dict-store": "def tally(all_rows):\n    counts = {}\n    for each_row in all_rows:\n        counts[each_row] = counts.get(each_row, 0) + 1\n    return counts\n",
+    "fresh-dict-store": "def tally(all_rows):\n    counts = {}\n    for each_row in all_rows:\n        counts['rows'] = counts.get('rows', 0) + 1\n    return counts\n",
     "fresh-list-augmented-store": "def scale(all_values):\n    scaled = [0, 0]\n    scaled[0] += all_values[0]\n    return scaled\n",
     "string-split-and-path-exists": "from pathlib import Path\n\n\ndef size(text, path: Path):\n    return len(text.split('a')) + int(path.exists())\n",
     "dict-get-call": "def lookup(mapping):\n    return mapping.get('kind')\n",
