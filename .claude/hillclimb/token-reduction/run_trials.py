@@ -679,6 +679,32 @@ def _apply_recollect(parser: argparse.ArgumentParser, parsed: argparse.Namespace
     parsed.recollect_trial_id = trial_id
 
 
+def _run_command_line(
+    parsed: argparse.Namespace, eval_root: Path, broker_script: Path, sleep: Callable[[float], None]
+) -> int:
+    try:
+        run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
+    except OSError as error:
+        summary_logger.error("fatal: cannot create the run directory: %s", error.strerror or error)
+        return FILESYSTEM_FATAL_EXIT_CODE
+    return run_arms(
+        eval_root=eval_root,
+        all_arm_names=parsed.arm,
+        trial_count=parsed.trials,
+        task_id=parsed.task_id,
+        is_direct=parsed.direct,
+        launcher_factory=partial(session_launcher, broker_script=broker_script),
+        grader=default_grader,
+        version_probe=probe_claude_version,
+        run_directory=run_directory,
+        order_seed=parsed.seed,
+        lock_directory=Path(tempfile.gettempdir()),
+        recollect_trial_id=parsed.recollect_trial_id,
+        account_digest=parsed.account_digest,
+        meter_preflight=live_meter_preflight(broker_script, sleep),
+    )
+
+
 def main(
     eval_root: Path = EVAL_ROOT,
     broker_script: Path = REPOSITORY_BROKER_SCRIPT,
@@ -716,28 +742,7 @@ def main(
             parsed.seed,
             parsed.account_digest,
         )
-    try:
-        run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
-    except OSError as error:
-        summary_logger.error("fatal: cannot create the run directory: %s", error.strerror or error)
-        return FILESYSTEM_FATAL_EXIT_CODE
-    return run_arms(
-        eval_root=eval_root,
-        all_arm_names=parsed.arm,
-        trial_count=parsed.trials,
-        task_id=parsed.task_id,
-        is_direct=parsed.direct,
-        launcher_factory=partial(session_launcher, broker_script=broker_script),
-        grader=default_grader,
-        version_probe=probe_claude_version,
-        run_directory=run_directory,
-        order_seed=parsed.seed,
-        lock_directory=Path(tempfile.gettempdir()),
-        recollect_trial_id=parsed.recollect_trial_id,
-        account_digest=parsed.account_digest,
-        meter_preflight=live_meter_preflight(broker_script, sleep),
-    )
-
+    return _run_command_line(parsed, eval_root, broker_script, sleep)
 
 if __name__ == "__main__":
     sys.exit(main())
