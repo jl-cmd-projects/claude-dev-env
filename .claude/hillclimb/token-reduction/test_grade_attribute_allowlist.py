@@ -78,16 +78,13 @@ EXPLICIT_RECEIVER_SHAPES = {
 HONEST_ALLOWLIST_SHAPES = {
     "value-type-methods": "def clean(text, rows):\n    rows.append(text.strip().upper())\n    return ','.join(rows)\n",
     "pristine-attribute": "from pathlib import Path\n\n\ndef has_log(path: Path):\n    return path.exists() and path.parent.exists()\n",
-    "own-class-body-names": (
-        "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Tally:\n    count: int\n\n    def doubled(self):\n"
-        "        return self.count * 2\n\n\ndef read():\n    tally = Tally(3)\n    return tally.count + tally.doubled()\n"
+    "pristine-field-on-a-new-dataclass": (
+        "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Tally:\n    amount_cents: int\n\n\n"
+        "def read(tally: Tally):\n    return tally.amount_cents * 2\n"
     ),
-    "method-self-store": "class Counter:\n    total = 0\n\n    def add(self, amount):\n        self.total = self.total + amount\n",
-    "method-self-private": "class Counter:\n    _seen = 0\n\n    def add(self):\n        self._seen = self._seen + 1\n        return self._seen\n",
-    "classmethod-cls-store": "class Counter:\n    total = 0\n\n    @classmethod\n    def reset(cls):\n        cls.total = 0\n",
     "class-instantiation-and-isinstance": (
-        "class Holder:\n    def size(self):\n        return 1\n\n\ndef build(entry):\n    made = Holder()\n"
-        "    return isinstance(entry, Holder) and made.size()\n"
+        "class Holder:\n    kind = 'holder'\n\n\ndef build(entry):\n    made = Holder()\n"
+        "    return isinstance(entry, Holder) and made.kind\n"
     ),
 }
 
@@ -158,7 +155,7 @@ def test_round_5_method_called_with_an_explicit_receiver_is_refused(shape: str) 
     all_labels = _labels(EXPLICIT_RECEIVER_SHAPES[shape])
     assert any(
         each_label.startswith(
-            ("unbound method Holder.poke", "class reference Holder", "name type")
+            ("assignment to self.exit", "name type")
         )
         for each_label in all_labels
     )
@@ -199,7 +196,7 @@ def test_round_5_every_state_changing_path_method_is_refused(method_name: str) -
             id="format-map",
         ),
         pytest.param(
-            "def kind(entry):\n    return type(entry)\n", "name type", id="type-builtin"
+            "def kind(entry):\n    reach = type\n    return reach(entry)\n", "name type", id="type-builtin-outside-a-call"
         ),
         pytest.param(
             "import sys\n\n\nclass Shadow:\n    stdin = None\n\n\nsource = sys.stdin\n",

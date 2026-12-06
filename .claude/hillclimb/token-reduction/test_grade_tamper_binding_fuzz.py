@@ -16,7 +16,7 @@ FRESH_ASSIGNMENTS = (
     "alias = []",
     "alias: dict = {}",
     "alias = other = {}",
-    "alias = dict()",
+    "alias = {each: 0 for each in 'ab'}",
 )
 REBINDING_FORMS = (
     "for alias in [sys]:\n    pass",
@@ -269,7 +269,7 @@ def test_a_method_cannot_be_handed_an_explicit_receiver(call: str) -> None:
     )
     all_labels = _all_labels(source)
     assert any(
-        each_label.startswith(("unbound method", "class reference", "name type"))
+        each_label.startswith(("assignment to self.exit", "name type"))
         for each_label in all_labels
     )
 

@@ -69,32 +69,27 @@ source and owns its result and its exit code:
    or an attribute, only where the pristine file already does; (d) store or
    delete through an attribute or subscript only when its direct root is a
    proven fresh local (one binding in the whole function and its nested
-   scopes, a fresh constant, literal or empty container, and no nested scope
-   whose symbol table marks it free, nonlocal or global) or a proven
-   ``self`` or ``cls`` (below); any binding form the screen does not
-   recognize removes the exemption; (e) use an attribute name only when the
-   allowlist holds it (round-5 resolution, ``grade_support.
-   attribute_allowlist``): a name the pristine production files use or
-   define, a public non-dunder method of a value type or plain container
-   the fixture uses (``format`` and ``format_map`` excluded), or a name the
-   same file's own class bodies define, read on a proven ``self``, ``cls``,
-   fresh local or local bound once to an instance of a plain class the
-   file defines; the allowlist comes from the
-   pristine fixture only, so a file the session names after a module
-   (``inspect.py``) exempts nothing; (f) on top of the allowlist, read no
-   attribute starting with ``_`` except a same-file class-body name on a
-   proven ``self`` or ``cls``, no uncalled attribute named after a standard
-   library module outside the pristine imports and module names, and no
+   scopes, a literal or display node or a comprehension, never a call, and
+   no nested scope whose symbol table marks it free, nonlocal or global);
+   any binding form the screen does not recognize removes the exemption;
+   (e) use an attribute name only when the allowlist holds it (round-5
+   resolution, ``grade_support.attribute_allowlist``): a name the pristine
+   production files use or define, or a public non-dunder attribute of a
+   builtin scalar or container type the fixture uses (``format`` and
+   ``format_map`` excluded); the allowlist comes from the pristine fixture
+   only, so a file the session names after a module (``inspect.py``) or a
+   name its own classes define exempts nothing; (f) on top of the
+   allowlist, read no attribute starting with ``_``, no uncalled attribute
+   named after a standard library module outside the pristine imports and
+   module names, no match-class keyword the attribute rules refuse, and no
    state-changing pathlib method (``open``, ``write_text``, ``rename``,
    ``replace``, ``unlink``, ``copy``, ``move`` and the rest) the pristine
-   file does not use; (g) prove ``self`` or ``cls`` only as the first
-   parameter of a def placed directly in a class body, with no decorator
-   but ``classmethod`` or ``property``, in a class with no decorator but
-   ``dataclass``, not renamed or rewrapped in the class body; and never read
-   a plain method through a class or subclass (``Holder.poke(sys)``), load a
-   production class where it could reach a caller as a value, or load
-   ``type``; and (h) not add or change any production file whose suffix is
-   not ``.py``. Frame, traceback, inspect frame helper (``stack``,
+   file does not use; (g) rest no exemption on a class (round-9 decision):
+   ``self``, ``cls``, a class instance and a submitted class's own names
+   prove nothing, a dunder def or class name the pristine file lacks is
+   refused, and ``super`` and ``type`` load only as the function of a
+   direct call; and (h) not add or change any production file whose suffix
+   is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
    ``currentframe``, ``getargvalues`` and the like), exit, process and
    unittest result attributes and names stay refused.
 2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The

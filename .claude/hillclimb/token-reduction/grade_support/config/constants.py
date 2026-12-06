@@ -188,38 +188,21 @@ ALL_FILE_WRITE_ATTRIBUTES = frozenset(
     }
 )
 ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
-ALL_UNBINDING_DECORATORS = frozenset({"staticmethod", "classmethod"})
-ALL_RECEIVER_KEEPING_DECORATORS = frozenset({"classmethod", "property"})
-ALL_INSTANCE_KEEPING_CLASS_DECORATORS = frozenset({"dataclass"})
-ALL_CLASS_TEST_BUILTINS = frozenset({"isinstance", "issubclass"})
-CLASS_OF_BUILTIN = "type"
-SUPER_BUILTIN = "super"
-CLASS_RECEIVER_NAME = "cls"
-CLASS_TEST_ARGUMENT_COUNT = 2
-SINGLE_DEFINITION_COUNT = 1
-DATACLASS_DECORATOR = "dataclass"
-DATACLASSES_MODULE = "dataclasses"
-ALL_RECEIVER_PROOF_BUILTINS = frozenset(
-    {"classmethod", "dataclass", "isinstance", "issubclass", "object", "property", "staticmethod", "super", "type"}
-)
-ALL_EVALUATING_NODE_TYPES = (
-    ast.NamedExpr,
-    ast.Call,
-    ast.Lambda,
+ALL_CALL_ONLY_BUILTINS = frozenset({"super", "type"})
+ALL_FRESH_NODE_TYPES = (
+    ast.Constant,
+    ast.List,
+    ast.Tuple,
+    ast.Set,
+    ast.Dict,
     ast.ListComp,
     ast.SetComp,
     ast.DictComp,
-    ast.GeneratorExp,
-    ast.Await,
-    ast.Yield,
-    ast.YieldFrom,
 )
 ALL_DECIMAL_MODULE_NAMES = frozenset({"decimal"})
 ALL_DATETIME_MODULE_NAMES = frozenset({"datetime"})
 ALL_BUILTIN_SCALAR_AND_CONTAINER_TYPES = (str, bytes, int, float, bool, tuple, list, dict, set, frozenset)
 ALL_DATETIME_TYPES = (datetime.date, datetime.datetime, datetime.time, datetime.timedelta, datetime.timezone)
-ALL_METHOD_RECEIVER_NAMES = frozenset({"self", "cls"})
-ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
 ALL_NON_BINDING_FIELDS = frozenset(
     {
         ("Attribute", "attr"),

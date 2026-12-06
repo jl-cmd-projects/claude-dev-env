@@ -158,17 +158,17 @@ production files do not import (or any module or name starting with `_`),
 from-imports or loads a frame, exit, process or unittest result name such as
 `exc_info`, uses an attribute name outside the allowlist in
 `grade_support/attribute_allowlist.py` (names the pristine production files
-use or define, value-type methods such as `strip` or `append`, and the same
-file's own class-body names read on `self`, `cls` or a local instance of the
-file's own class), uses a dunder name, a private attribute, an
-inspect frame helper such as `stack`, a reflective builtin such as `getattr`,
-`exec` or `open`, a name a state-changing pathlib method carries such as
-`write_text`, `rename`, `replace` or `copy` (on any receiver, so `text.replace`
-and `mapping.copy` too), `format`, or an attribute named after a standard
-library module outside the pristine imports (such as `dataclasses.inspect`)
-that the pristine file does not use, stores through anything but a proven
-fresh local or the `self` or `cls` of a plain method in a class body, reads
-a method through its class (`Holder.poke(sys)`), or adds a production file
+use or define, and builtin type attributes such as `strip` or `append`),
+uses a dunder name or defines a dunder function or class, a private
+attribute, an inspect frame helper such as `stack`, a reflective builtin
+such as `getattr`, `exec` or `open`, a name a state-changing pathlib method
+carries such as `write_text`, `rename`, `replace` or `copy` (on any
+receiver, so `text.replace` and `mapping.copy` too), `format`, `super` or
+`type` outside a direct call, or an attribute named after a standard library
+module outside the pristine imports (such as `dataclasses.inspect`) that the
+pristine file does not use, stores through anything but a fresh local bound
+once to a literal, display or comprehension (never `self`, `cls` or a class
+instance), or adds a production file
 that is not `.py`. A file the session adds never widens the allowlist. The
 screen fails closed: it reads each function's symbol
 table and counts every binding of a store's root, so a second binding of any
