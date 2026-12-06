@@ -1,13 +1,14 @@
 """Summarize every model-ladder comparison of ``comparisons.md``: each pair's verdict and each step's status.
 
-The summary reads each section's verdict line, so it always matches the
-sections written beside it, and lists ladder pairs only::
+The summary reads each section's model line and verdict line, so it always
+matches the sections written beside it, shows the model each pair ran on, and
+lists ladder pairs only::
 
     ## Ladder summary
 
-    | harness | ladder step | baseline | treatment | verdict | ladder failure |
-    | --- | ---: | --- | --- | --- | --- |
-    | claude-code | 1 | baseline-s1 | no-mcp-servers-s1 | inferior-success | yes |
+    | harness | ladder step | model | reasoning effort | baseline | treatment | verdict | ladder failure |
+    | --- | ---: | --- | --- | --- | --- | --- | --- |
+    | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | no-mcp-servers-s1 | inferior-success | yes |
 
     - claude-code step 1: failed
 
@@ -18,6 +19,7 @@ failed and any pair is ``insufficient-data``, and ``passed`` otherwise.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 
 from comparison_support.config.constants import (
@@ -28,6 +30,7 @@ from comparison_support.config.constants import (
     LADDER_SUMMARY_HEADING,
     LADDER_SUMMARY_NUMERIC_COLUMN_INDEX,
     NO_CELL,
+    SETTINGS_LINE_PATTERN,
     STEP_FAILED_STATUS,
     STEP_PASSED_STATUS,
     STEP_UNDECIDED_STATUS,
@@ -47,6 +50,16 @@ def _table_line(all_cells: Sequence[str]) -> str:
     return f"| {CELL_SEPARATOR.join(all_cells)} |"
 
 
+def _single_match(key: SectionKey, section_text: str, pattern: re.Pattern[str], line_name: str) -> re.Match[str]:
+    all_matches = list(pattern.finditer(section_text))
+    if len(all_matches) != 1:
+        raise SectionRunFatal(
+            f"{COMPARISONS_FILE_NAME}: section {section_heading(key)!r} must hold one {line_name} line,"
+            f" holds {len(all_matches)}"
+        )
+    return all_matches[0]
+
+
 def section_verdict(key: SectionKey, section_text: str) -> str:
     """Return the verdict a section's ``Verdict: **...**`` line names.
 
@@ -60,13 +73,24 @@ def section_verdict(key: SectionKey, section_text: str) -> str:
     Raises:
         SectionRunFatal: The section holds no verdict line or more than one.
     """
-    all_verdicts = VERDICT_LINE_PATTERN.findall(section_text)
-    if len(all_verdicts) != 1:
-        raise SectionRunFatal(
-            f"{COMPARISONS_FILE_NAME}: section {section_heading(key)!r} must hold one verdict line,"
-            f" holds {len(all_verdicts)}"
-        )
-    return str(all_verdicts[0])
+    return _single_match(key, section_text, VERDICT_LINE_PATTERN, "verdict")["verdict"]
+
+
+def section_settings(key: SectionKey, section_text: str) -> tuple[str, str]:
+    """Return the model and reasoning effort a section's settings line names.
+
+    Args:
+        key: The section's key, named in a refusal.
+        section_text: The section's text.
+
+    Returns:
+        The model and the reasoning effort cell, ``unset`` when the arms set none.
+
+    Raises:
+        SectionRunFatal: The section holds no settings line or more than one.
+    """
+    settings_match = _single_match(key, section_text, SETTINGS_LINE_PATTERN, "settings")
+    return settings_match["model"], settings_match["reasoning_effort"]
 
 
 def _step_status(all_verdicts: Sequence[str]) -> str:
@@ -90,7 +114,7 @@ def render_ladder_summary(
         The summary text ending with one newline, or empty when no section is a ladder pair.
 
     Raises:
-        SectionRunFatal: A ladder section holds no single verdict line.
+        SectionRunFatal: A ladder section holds no single verdict line or settings line.
     """
     ladder_step_by_key = {
         each_key: each_step
@@ -113,6 +137,7 @@ def render_ladder_summary(
     for each_key in all_ladder_keys:
         ladder_step = ladder_step_by_key[each_key]
         verdict = section_verdict(each_key, text_by_key[each_key])
+        model, reasoning_effort = section_settings(each_key, text_by_key[each_key])
         verdicts_by_step.setdefault((each_key.harness, ladder_step), []).append(verdict)
         is_failure = verdict in ALL_LADDER_FAILURE_VERDICTS
         all_table_lines.append(
@@ -120,6 +145,8 @@ def render_ladder_summary(
                 [
                     each_key.harness,
                     str(ladder_step),
+                    model,
+                    reasoning_effort,
                     each_key.baseline,
                     each_key.treatment,
                     verdict,

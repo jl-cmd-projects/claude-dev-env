@@ -343,10 +343,10 @@ def test_write_adds_a_ladder_summary_naming_each_step_and_check_passes(tmp_path:
     assert written.endswith(
         "## Ladder summary\n"
         "\n"
-        "| harness | ladder step | baseline | treatment | verdict | ladder failure |\n"
-        "| --- | ---: | --- | --- | --- | --- |\n"
-        "| h | 1 | baseline-s1 | lean-s1 | baseline-too-weak | yes |\n"
-        "| h | 2 | baseline-s2 | lean-s2 | ship-eligible | no |\n"
+        "| harness | ladder step | model | reasoning effort | baseline | treatment | verdict | ladder failure |\n"
+        "| --- | ---: | --- | --- | --- | --- | --- | --- |\n"
+        "| h | 1 | claude-sonnet-5-5 | medium | baseline-s1 | lean-s1 | baseline-too-weak | yes |\n"
+        "| h | 2 | claude-opus-5-5 | medium | baseline-s2 | lean-s2 | ship-eligible | no |\n"
         "\n"
         "- h step 1: failed\n"
         "- h step 2: passed\n"
@@ -432,5 +432,5 @@ def test_model_mismatch_inside_a_step_writes_an_insufficient_data_section(tmp_pa
         "- Both arms ran on one model and reasoning effort: no"
         " (baseline claude-sonnet-5-5 high; treatment claude-opus-5-5 high)"
     ) in written
-    assert "| h | 1 | baseline-s1 | lean-s1 | insufficient-data | no |" in written
+    assert "| h | 1 | claude-sonnet-5-5 | high | baseline-s1 | lean-s1 | insufficient-data | no |" in written
     assert written.endswith("- h step 1: undecided\n")

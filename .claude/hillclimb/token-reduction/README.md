@@ -456,7 +456,7 @@ names each required section the file lacks, so a treatment arm committed
 without its section, or a deleted section, fails CI.
 
 When any section compares two step arms, `comparisons.md` ends with a
-`Ladder summary`. It lists each step pair's verdict and says, per step,
+`Ladder summary`. It lists each step pair's model, reasoning effort and verdict, and says, per step,
 `failed`, `undecided` or `passed`. A step fails when any of its pairs is
 `inferior-success` or `baseline-too-weak`. It is `undecided` when none failed
 and a pair is `insufficient-data`. `--write` rebuilds the summary every time,

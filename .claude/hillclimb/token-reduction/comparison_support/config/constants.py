@@ -31,7 +31,17 @@ LEGACY_STEP_LABEL = "legacy"
 
 LADDER_SUMMARY_HEADING = "## Ladder summary"
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$", re.MULTILINE)
-ALL_LADDER_SUMMARY_COLUMN_TITLES = ("harness", "ladder step", "baseline", "treatment", "verdict", "ladder failure")
+SETTINGS_LINE_PATTERN = re.compile(r"Model `(?P<model>[^`]+)`, reasoning effort `(?P<reasoning_effort>[^`]+)`\.")
+ALL_LADDER_SUMMARY_COLUMN_TITLES = (
+    "harness",
+    "ladder step",
+    "model",
+    "reasoning effort",
+    "baseline",
+    "treatment",
+    "verdict",
+    "ladder failure",
+)
 LADDER_SUMMARY_NUMERIC_COLUMN_INDEX = 1
 STEP_FAILED_STATUS = "failed"
 STEP_UNDECIDED_STATUS = "undecided"
