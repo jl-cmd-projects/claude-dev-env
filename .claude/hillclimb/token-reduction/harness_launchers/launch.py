@@ -1,4 +1,4 @@
-"""Launch one headless trial of one task on Codex CLI or Antigravity CLI and label how it ended.
+"""Launch one headless trial of one task on Codex CLI (the codex-cli and ChatGPT suites) or Antigravity CLI and label how it ended.
 
 ::
 
@@ -6,7 +6,8 @@
         -> run_capped(...)                  stream, stderr (and Codex's last message) in run_directory
         -> label                            ok, timeout, turn-cap, launch-error, no-telemetry,
                                             session-error, nonzero-exit, codex-command-failed,
-                                            or a broker label such as broker-wait-meter-unread
+                                            account-mismatch, or a broker label such as
+                                            broker-wait-meter-unread
         -> TrialLaunch                      the paths of the raw telemetry and the final message
 
 The caller copies the fixture into ``workspace`` first. It removes the copy
@@ -24,6 +25,10 @@ after a usage limit, in the same workspace the first attempt edited. That
 trial is ``broker-retried`` and holds nothing to grade. A pinned run never
 retries, because the broker waits instead.
 
+An Antigravity trial records the digest of the account its own ``agy`` log
+names. A trial whose request declares an account digest and whose log names
+another account is ``account-mismatch`` and holds nothing to grade.
+
 A brokered Codex launch that exits non-zero takes the label
 ``trial_support.broker_refusal.classify_broker_exit`` gives. Broker exit 5 is
 the one exception. For Codex it means ``codex`` itself exited non-zero, so its
@@ -37,8 +42,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness_extractors.config.constants import ANTIGRAVITY_HARNESS, CODEX_HARNESS
 from harness_launchers.antigravity import (
+    antigravity_account_digest,
     antigravity_session_end,
     antigravity_turn_key,
     antigravity_words,
@@ -60,6 +65,8 @@ from harness_launchers.config.constants import (
     BROKER_COMMAND_FAILED_EXIT_CODE,
     BROKER_REPORT_FILE_TEMPLATE,
     DIRECT_ACCOUNT_DIGEST,
+    HARNESS_LOG_FILE_TEMPLATE,
+    LABEL_ACCOUNT_MISMATCH,
     LABEL_BROKER_RETRIED,
     LABEL_CODEX_COMMAND_FAILED,
     LABEL_CODEX_NOT_STARTED,
@@ -83,7 +90,7 @@ from harness_launchers.relay import (
     home_record_path,
     pid_record_path,
 )
-from harness_suites.config.constants import BROKER_ROUTE
+from harness_suites.config.constants import ANTIGRAVITY_CLI, BROKER_ROUTE, CODEX_CLI
 from harness_suites.suite import HarnessSuite, SuiteArm
 from trial_support.broker_refusal import classify_broker_exit
 from trial_support.definitions import TrialItemBlocked
@@ -123,6 +130,7 @@ class _TrialPaths:
     last_message_path: Path
     report_path: Path
     live_path: Path
+    log_path: Path
 
 
 def _trial_paths(request: HarnessLaunchRequest) -> _TrialPaths:
@@ -134,6 +142,7 @@ def _trial_paths(request: HarnessLaunchRequest) -> _TrialPaths:
         run_directory / LAST_MESSAGE_FILE_TEMPLATE.format(**all_names),
         run_directory / BROKER_REPORT_FILE_TEMPLATE.format(**all_names),
         run_directory / LIVE_STREAM_FILE_TEMPLATE.format(**all_names),
+        run_directory / HARNESS_LOG_FILE_TEMPLATE.format(**all_names),
     )
 
 
@@ -144,9 +153,9 @@ def is_brokered(suite: HarnessSuite) -> bool:
         suite: The suite.
 
     Returns:
-        Whether the suite is a Codex suite on the broker route.
+        Whether the suite runs ``codex`` on the broker route.
     """
-    return suite.harness == CODEX_HARNESS and suite.account_route == BROKER_ROUTE
+    return suite.cli == CODEX_CLI and suite.account_route == BROKER_ROUTE
 
 
 def launch_words(
@@ -166,8 +175,8 @@ def launch_words(
         while the broker holds the stream.
     """
     paths = _trial_paths(request)
-    if request.suite.harness == ANTIGRAVITY_HARNESS:
-        return antigravity_words(request.suite, request.arm, request.prompt, all_executable_words)
+    if request.suite.cli == ANTIGRAVITY_CLI:
+        return antigravity_words(request.suite, request.arm, request.prompt, paths.log_path, all_executable_words)
     if not is_brokered(request.suite):
         return codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
     all_relayed_words = (sys.executable, str(RELAY_SCRIPT), str(paths.live_path), *all_executable_words)
@@ -183,16 +192,18 @@ def launch_words(
 def _stdin_bytes(request: HarnessLaunchRequest) -> bytes:
     return (
         b""
-        if request.suite.harness == ANTIGRAVITY_HARNESS
+        if request.suite.cli == ANTIGRAVITY_CLI
         else request.prompt.encode(TEXT_ENCODING)
     )
 
 
-def _launched_account(request: HarnessLaunchRequest, report_path: Path) -> str | None:
+def _launched_account(request: HarnessLaunchRequest, paths: _TrialPaths) -> str | None:
+    if request.suite.cli == ANTIGRAVITY_CLI:
+        return antigravity_account_digest(paths.log_path)
     if not is_brokered(request.suite):
         return DIRECT_ACCOUNT_DIGEST
     try:
-        return account_digest(report_path, False)
+        return account_digest(paths.report_path, False)
     except TrialItemBlocked:
         return request.pinned_account_digest
 
@@ -202,7 +213,7 @@ def _broker_child_exit(report_path: Path) -> object:
 
 
 def _start_refusal(request: HarnessLaunchRequest, all_executable_words: tuple[str, ...], paths: _TrialPaths) -> str | None:
-    if request.suite.harness != CODEX_HARNESS:
+    if request.suite.cli != CODEX_CLI:
         return None
     all_codex_words = codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
     resolved_command = shutil.which(all_codex_words[0]) or all_codex_words[0]
@@ -271,6 +282,10 @@ def _antigravity_outcome(
         and session_end.status != ANTIGRAVITY_SUCCESS_STATUS
     ):
         label, detail = LABEL_SESSION_ERROR, f"result status {session_end.status!r}"
+    signed_in_digest = antigravity_account_digest(paths.log_path)
+    declared_digest = request.pinned_account_digest
+    if declared_digest is not None and signed_in_digest is not None and signed_in_digest != declared_digest:
+        label, detail = LABEL_ACCOUNT_MISMATCH, f"agy signed in as account {signed_in_digest}, not {declared_digest}"
     final_message = session_end.final_text if session_end is not None else ""
     return _trial_launch(
         request, run, paths, label, detail, paths.stream_path, final_message
@@ -309,12 +324,12 @@ def _trial_launch(
         stderr_path=paths.stderr_path,
         telemetry_path=telemetry_path,
         final_message=final_message,
-        account_digest=_launched_account(request, paths.report_path),
+        account_digest=_launched_account(request, paths),
     )
 
 
 def _capped_command(request: HarnessLaunchRequest, paths: _TrialPaths, all_words: list[str]) -> CappedCommand:
-    is_codex = request.suite.harness == CODEX_HARNESS
+    is_codex = request.suite.cli == CODEX_CLI
     return CappedCommand(
         all_words=tuple(all_words),
         working_directory=request.workspace,
@@ -352,7 +367,8 @@ def launch_trial(
     Returns:
         The label, exit code, wall-clock seconds, turn count, stream, stderr and
         telemetry paths, the final message, and the account digest
-        (``direct`` on the direct route, None when a brokered report names no account).
+        (``direct`` on the Codex direct route; None when a brokered report or
+        an ``agy`` log names no account).
     """
     paths = _trial_paths(request)
     all_words = launch_words(request, all_executable_words, all_broker_words)
@@ -365,6 +381,7 @@ def launch_trial(
         pid_record_path(paths.live_path),
         paths.report_path,
         paths.last_message_path,
+        paths.log_path,
     )
     for each_stale_path in all_stale_paths:
         each_stale_path.unlink(missing_ok=True)
@@ -372,6 +389,6 @@ def launch_trial(
         run = run_capped(_capped_command(request, paths, all_words))
     except OSError as error:
         return _launch_error(paths, f"{type(error).__name__}: {error}")
-    if request.suite.harness == CODEX_HARNESS:
+    if request.suite.cli == CODEX_CLI:
         return _codex_outcome(request, run, paths)
     return _antigravity_outcome(request, run, paths)

@@ -10,7 +10,11 @@ from pathlib import Path
 import pytest
 
 from harness_launchers.launch import HarnessLaunchRequest
-from harness_suites.config.constants import ANTIGRAVITY_SUITE_PATH, CODEX_SUITE_PATH
+from harness_suites.config.constants import (
+    ANTIGRAVITY_SUITE_PATH,
+    CHATGPT_SUITE_PATH,
+    CODEX_SUITE_PATH,
+)
 from harness_suites.suite import HarnessSuite, load_suite
 
 FIXTURE_FOLDER = Path(__file__).resolve().parent / "fixtures"
@@ -28,13 +32,27 @@ FIXTURE_THREAD = "thread-fixture-1"
 FAKE_WORDS = (sys.executable, str(FAKE_HARNESS_SCRIPT))
 
 
+SYNTHETIC_SIGNED_IN_ACCOUNT = "synthetic-agy@example.invalid"
+
+
 def codex_suite(account_route: str = "direct") -> HarnessSuite:
-    suite = load_suite(CODEX_SUITE_PATH)
+    suite = load_suite(CODEX_SUITE_PATH, 1)
     return dataclasses.replace(suite, account_route=account_route)
 
 
-def antigravity_suite() -> HarnessSuite:
-    return load_suite(ANTIGRAVITY_SUITE_PATH)
+def chatgpt_suite() -> HarnessSuite:
+    return load_suite(CHATGPT_SUITE_PATH, 1)
+
+
+def antigravity_suite(ladder_step: int = 1) -> HarnessSuite:
+    return load_suite(ANTIGRAVITY_SUITE_PATH, ladder_step)
+
+
+def agy_log_text(account_name: str) -> str:
+    return (
+        "I1206 00:00:00.000000       1 server.go:1] starting\n"
+        f"I1206 00:00:01.000000       1 server_oauth.go:221] applyAuthResult: email={account_name}, authMethod=consumer, quotaProject=\n"
+    )
 
 
 def with_caps(

@@ -9,7 +9,8 @@ to the path after ``--report``, then exits with the broker code. With
 ``broker_home``, holds their stdout until they end, and writes the report only
 then, as the broker does. Otherwise, on broker code 0, it acts as the child
 itself. With ``live_copy_path`` it writes each line to that file as it
-goes and prints the whole stream only at the end.
+goes and prints the whole stream only at the end. With ``harness_log_text`` it
+writes that text to the path after ``--log-file``, as ``agy`` writes its log.
 """
 
 import json
@@ -65,6 +66,9 @@ def main() -> int:
         Path(report_path).write_text(json.dumps(spec["report"]), encoding="utf-8")
         if int(spec["broker_exit_code"]) != 0:
             return int(spec["broker_exit_code"])
+    harness_log_path = _value_after("--log-file")
+    if harness_log_path is not None and "harness_log_text" in spec:
+        Path(harness_log_path).write_text(spec["harness_log_text"], encoding="utf-8")
     last_message_path = _value_after("--output-last-message")
     if last_message_path is not None and "last_message" in spec:
         Path(last_message_path).write_text(spec["last_message"], encoding="utf-8")

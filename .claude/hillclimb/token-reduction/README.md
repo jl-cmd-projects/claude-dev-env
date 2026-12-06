@@ -141,7 +141,7 @@ written. Each file is written through a temporary file and `os.replace`,
 and when the summary write fails the records file goes back to its prior
 content, so new records never sit beside an old summary.
 
-## Codex CLI and Antigravity CLI suites and launchers
+## Codex, ChatGPT, Antigravity and Claude web suites and launchers
 
 `harness_suites/` holds the pre-registered eval set of each harness, and
 `harness_launchers/` runs one headless trial of one task in a fresh fixture
@@ -152,10 +152,17 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 
 | File | What it does |
 |---|---|
-| `harness_suites/codex.json` | Codex eval set: `gpt-6.2-sol` at `high`, broker route, 7 tasks, 5 trials per task per arm, arms `baseline`, `no-user-config` and `request-compression` |
-| `harness_suites/antigravity.json` | Antigravity eval set: `claude-sonnet-5-5-medium` at `medium` (the first step of the model ladder), direct route, 7 tasks, 5 trials per task per arm, arms `baseline` and `request-compression` |
-| `harness_suites/suite.py` | Loads a suite with the strict JSON decoder and refuses one that breaks its schema |
-| `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses and the flags each launcher sets itself |
+| `harness_suites/codex.json` | Codex eval set: ladder `gpt-6.2-sol` at `medium`, then at `high`; broker route; 7 tasks, 5 trials per task per arm; arms `baseline`, `no-user-config` and `request-compression` |
+| `harness_suites/chatgpt.json` | ChatGPT eval set, run through `codex exec` on the user's ChatGPT sign-in: the same ladder and broker route as Codex; 7 tasks, 5 trials per task per arm; arms `baseline`, `no-apps-plugins` and `request-compression` |
+| `harness_suites/antigravity.json` | Antigravity eval set: ladder `claude-sonnet-5-5-medium`, `claude-opus-5-5-medium`, `claude-opus-5-5-high`; signed-in route; 7 tasks, 5 trials per task per arm; arms `baseline` and `request-compression` |
+| `harness_suites/claude_web.json` | Claude web eval set: ladder Sonnet 5.5 medium, Opus 5.5 medium, Fable 5.2 high; 5 answer tasks, 5 trials per task per arm; arms `baseline` and `all-off` run now, `no-memory`, `no-web-search` and `no-connectors` wait for approval |
+| `harness_suites/claude_web_tasks.json` | The web-only answer task `sum-settled-cents` and its ground truth, outside the grader's files |
+| `harness_suites/suite.py` | Loads a Codex, ChatGPT or Antigravity suite at one ladder step with the strict JSON decoder and refuses one that breaks its schema |
+| `harness_suites/web_suite.py` | Loads the Claude web suite at one ladder step and refuses one that breaks its schema |
+| `harness_suites/ladder.py` | Reads a suite's model ladder and selects one step |
+| `harness_suites/fields.py` | The suite refusal and the field readers both loaders share |
+| `harness_suites/fixture_archive.py` | Builds the fixture zip a Claude web trial uploads, the same bytes on every machine |
+| `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses, web settings and the flags each launcher sets itself |
 | `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, and the rollout and final-message lookup |
 | `harness_launchers/antigravity.py` | `agy` print-mode words, the Antigravity turn count and the `result` event reader |
 | `harness_launchers/process.py` | Runs one session with stdout captured byte for byte, under a turn cap and a wall-clock cap |
@@ -164,7 +171,13 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
 
-A suite fixes one model and one reasoning effort for every arm. It names at
+A suite lists its model ladder, cheapest step first, and a run loads it at
+one step, so every arm of that run uses one model and one reasoning effort.
+A harness steps up only when a step fails: the treatment is inferior, or the
+step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on
+any task. `codex debug models` on codex-cli 0.174.0 lists no smaller model of
+the gpt-6.2 generation, so the Codex and ChatGPT ladders start at
+`gpt-6.2-sol` at `medium`. A CLI suite names at
 least 5 tasks from `tasks.json` and at least 5 trials per task per arm, one
 `baseline` arm with no extra words and no prompt prefix, and at least one
 treatment arm that names the hypothesis it tests. `no-user-config` adds
@@ -175,9 +188,20 @@ servers, the plugins, `model_instructions_file`, `personality`,
 `model_verbosity`, `model_reasoning_summary` and `service_tier` together, so
 the arm measures them as one change and credits no part to MCP servers alone.
 The global `AGENTS.md` in the Codex home still loads. `request-compression` puts the same
-prompt prefix before the task prompt on both harnesses. Antigravity has no MCP
+prompt prefix before the task prompt on every CLI harness. The ChatGPT suite
+runs the same `codex exec` command as the Codex suite, so its arms test what a
+ChatGPT sign-in adds: `no-apps-plugins` adds `--disable apps --disable plugins`
+and tests connector gating. Antigravity has no MCP
 server configured on the measured host and no per-session switch for its
 plugins, so it has no connector-gating arm.
+
+The Claude web suite sends answer tasks only, one chat per trial, since a chat
+reply cannot edit the fixture. It runs the four answer tasks of `tasks.json`
+and `sum-settled-cents` from `claude_web_tasks.json`. Each trial uploads the
+fixture zip that `fixture_archive.py` builds; its sha256 starts with the
+suite's `fixture_archive_sha256_prefix`. A treatment arm turns `memory`,
+`web_search` or `connectors` off in the claude.ai settings, and the baseline
+keeps the account's settings.
 
 Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
 and ends the process tree one turn past `max_turns`. The account broker holds
@@ -208,11 +232,15 @@ prompt from stdin. Its per-request usage is in the rollout file
 `<home>/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`, where the
 thread id comes from the stream's `thread.started` event and the home is the
 one the broker chose, or `CODEX_HOME` on the direct route. Antigravity takes
-the prompt as the value of `--print`, and its stream is its telemetry.
+the prompt as the value of `--print`, and its stream is its telemetry. Each
+Antigravity trial writes its own `agy` log with `--log-file`; the log names the
+signed-in account, and the trial records the first 12 hex digits of its
+sha256 as its account digest.
 
 A launch ends with one label: `ok`, `turn-cap`, `timeout`, `launch-error`,
 `no-telemetry` (no rollout or no `result` event), `session-error` (an
-Antigravity status other than `SUCCESS`), `nonzero-exit` (direct route),
+Antigravity status other than `SUCCESS`), `account-mismatch` (the `agy` log
+names another account than the one the trial declared), `nonzero-exit` (direct route),
 `codex-command-failed` (broker exit 5), `codex-not-started` (broker exit 5
 with child exit 127: the relay could not start `codex` or refused its
 arguments), `broker-retried` (two `thread.started` events in the live file:
@@ -231,16 +259,18 @@ Run one smoke trial from this folder. Its folder holds account and machine
 names, so keep it outside the repository:
 
 ```
-python -m harness_launchers.smoke --harness codex-cli --arm baseline --task-id count-limit-failures --out <folder outside the repository>
+python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --out <folder outside the repository>
 ```
 
 Cross-harness parity limits: Claude models follow the model ladder, Sonnet 5.5
 at medium first, then Opus 5.5, then Fable 5.2 at high, one step up only when a
-treatment fails non-inferiority. The Antigravity suite holds the first step,
-`claude-sonnet-5-5-medium`. Antigravity does not offer `claude-fable-5-2`, so
+treatment fails non-inferiority. Antigravity does not offer `claude-fable-5-2`, so
 its ladder ends at `claude-opus-5-5-high`. Codex reports a cache-write count that
 has read 0 so far, and Antigravity reports none. The account broker has no
-Antigravity product, so Antigravity trials record `account_digest` `direct`.
+Antigravity product, so Antigravity trials record the digest of the account
+their `agy` log names, never `direct`, and a pair that mixes accounts is
+refused. The ChatGPT records come from the Codex extractor and carry harness
+`codex-cli`; the suite harness `chatgpt-codex-exec` names the row.
 A reduction factor compares arms inside one harness.
 
 ## Run trials

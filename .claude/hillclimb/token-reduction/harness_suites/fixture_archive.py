@@ -1,0 +1,65 @@
+"""Build the zip of the ledgerflow fixture that each Claude web trial uploads, byte for byte the same on every machine.
+
+::
+
+    fixture/ledgerflow/cli.py, fixture/logs/dispatch.log, ...   (every file, no __pycache__)
+        ->  one deflated zip; entries named fixture/<path>, in the order of their
+            letter-case-folded paths, each dated 2026-01-01 00:00:00
+        ->  sha256 5c947656d07b... (claude_web.json fixture_archive_sha256_prefix)
+
+The entry order, names, dates and compression are fixed, so the archive and
+its digest depend on the fixture bytes alone.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import zipfile
+from pathlib import Path
+
+from harness_suites.config.constants import (
+    ALL_FIXTURE_ARCHIVE_SKIPPED_PARTS,
+    FIXTURE_ARCHIVE_DATE_TIME,
+    FIXTURE_ARCHIVE_ROOT_NAME,
+)
+
+
+def _archived_files(fixture_directory: Path) -> list[Path]:
+    all_files = [
+        each_path
+        for each_path in fixture_directory.rglob("*")
+        if each_path.is_file() and not ALL_FIXTURE_ARCHIVE_SKIPPED_PARTS.intersection(each_path.parts)
+    ]
+    return sorted(all_files, key=lambda each_path: each_path.relative_to(fixture_directory).as_posix().casefold())
+
+
+def build_fixture_archive(fixture_directory: Path) -> bytes:
+    """Return the zip of every fixture file.
+
+    Args:
+        fixture_directory: The ``fixture`` folder.
+
+    Returns:
+        The archive bytes.
+    """
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for each_path in _archived_files(fixture_directory):
+            entry_name = FIXTURE_ARCHIVE_ROOT_NAME + each_path.relative_to(fixture_directory).as_posix()
+            entry = zipfile.ZipInfo(entry_name, FIXTURE_ARCHIVE_DATE_TIME)
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(entry, each_path.read_bytes())
+    return archive_buffer.getvalue()
+
+
+def fixture_archive_sha256(fixture_directory: Path) -> str:
+    """Return the sha256 hex digest of the fixture archive.
+
+    Args:
+        fixture_directory: The ``fixture`` folder.
+
+    Returns:
+        The 64 hex digits.
+    """
+    return hashlib.sha256(build_fixture_archive(fixture_directory)).hexdigest()
