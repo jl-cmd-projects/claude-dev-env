@@ -67,17 +67,20 @@ source and owns its result and its exit code:
    compile, __import__, globals, locals, vars, open and breakpoint, as a name
    or an attribute, only where the pristine file already does; (d) store or
    delete through an attribute or subscript only when its direct root is a
-   proven ``self`` or ``cls`` (the first parameter, bound nowhere else) or a
    proven fresh local (one binding in the whole function and its nested
    scopes, a fresh constant, literal or empty container, and no nested scope
    whose symbol table marks it free, nonlocal or global); any binding form
-   the screen does not recognize removes the exemption; (e) read no
+   the screen does not recognize removes the exemption, and ``self`` and
+   ``cls`` prove nothing, since any function can receive a module as its
+   first argument; (e) read no attribute starting with ``_`` and no
    attribute named after a standard library module outside the allowlist,
-   except on a proven ``self`` or ``cls`` or as a direct call; (f) use no
+   on any receiver, except such a module name called directly; (f) use no
    file-writing attribute (``open``, ``write_text``, ``write_bytes``,
    ``mkdir`` and the like) the pristine file does not use; and (g) not add or
    change any production file whose suffix is not ``.py``. Frame, traceback,
-   exit, process and unittest result attributes and names stay refused.
+   inspect frame helper (``stack``, ``currentframe``, ``getargvalues`` and
+   the like), exit, process and unittest result attributes and names stay
+   refused.
 2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The
    grader makes every file and directory of its clean room read-only before
    the check starts, and fails the grade with a named reason when any

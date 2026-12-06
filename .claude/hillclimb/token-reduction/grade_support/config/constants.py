@@ -86,6 +86,18 @@ ALL_TAMPER_ATTRIBUTES = frozenset(
         "fork",
         "forkpty",
         "Formatter",
+        "currentframe",
+        "frame",
+        "getargvalues",
+        "getclosurevars",
+        "getframeinfo",
+        "getinnerframes",
+        "getmembers",
+        "getmembers_static",
+        "getmodule",
+        "getouterframes",
+        "stack",
+        "trace",
         "get_objects",
         "get_referents",
         "get_referrers",
@@ -163,7 +175,6 @@ ALL_FILE_WRITE_ATTRIBUTES = frozenset(
         "write_text",
     }
 )
-ALL_STORE_ROOT_NAMES = frozenset({"self", "cls"})
 ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
 ALL_NON_BINDING_FIELDS = frozenset(
     {

@@ -27,32 +27,27 @@ Labels, read from the abstract syntax tree and the symbol table::
     "name B"              a load of a reflective or code-loading builtin in ALL_REFLECTIVE_BUILTINS
                           (getattr, setattr, delattr, exec, eval, compile, __import__, globals,
                           locals, vars, open, breakpoint), or of a name in ALL_TAMPER_ATTRIBUTES
-    "attribute A"         an attribute in ALL_TAMPER_ATTRIBUTES (frame, traceback, exit, process
-                          and unittest result names), ALL_REFLECTIVE_BUILTINS or
-                          ALL_FILE_WRITE_ATTRIBUTES (open, write_text, write_bytes, touch, mkdir,
-                          symlink_to, hardlink_to, chmod, lchmod); an attribute starting with "_"
-                          on anything but a proven ``self`` or ``cls``; or a load of an attribute
-                          named after a standard library module that no allowed module names, read
-                          on anything but a proven ``self`` or ``cls`` and not called, so
-                          ``dataclasses.inspect`` or ``Path.parser.os`` cannot reach a module
-                          the allowlist leaves out
+    "attribute A"         an attribute in ALL_TAMPER_ATTRIBUTES (frame, traceback, inspect frame
+                          helper, exit, process and unittest result names), ALL_REFLECTIVE_BUILTINS
+                          or ALL_FILE_WRITE_ATTRIBUTES (open, write_text, write_bytes, touch, mkdir,
+                          symlink_to, hardlink_to, chmod, lchmod); any attribute starting with "_";
+                          or a load, not called, of an attribute named after a standard library
+                          module that no allowed module names, so ``dataclasses.inspect`` or
+                          ``Path.parser.os`` cannot reach a module the allowlist leaves out
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
 
-A store or delete through ``T.attr`` or ``T[key]`` is exempt only when ``T``
-is a proven root, directly. A longer chain such as ``holder[0].exit`` or
-``self.module.exit`` is refused, except ``self.attr[key]`` on a proven
-``self`` or ``cls``. A root is proven in one function at a time:
-
-    fresh local    its one binding in the function, counted over every node of the function
-                   and of the scopes nested in it, is the plain name target of an Assign or
-                   AnnAssign whose value is a constant, a literal of constants, or dict(),
-                   list() or set() with no argument where the module never binds that
-                   constructor name; the symbol table marks it local, not a parameter, not
-                   imported, not global, not nonlocal and not free; and no nested scope's
-                   symbol table marks it free, nonlocal or global
-    self or cls    the first positional parameter of a def, bound nowhere else in the
-                   function or the scopes nested in it, and no nested scope's symbol table
-                   marks it nonlocal or global
+No receiver is exempt from the attribute labels, ``self`` and ``cls`` included,
+because any function can receive a module as its first argument. A store or
+delete through ``T.attr`` or ``T[key]`` is exempt only when ``T`` is a proven
+fresh local of the enclosing function, directly; a longer chain such as
+``holder[0].exit`` is refused, and so is every store through ``self`` or
+``cls``. A fresh local is proven when its one binding in the function,
+counted over every node of the function and of the scopes nested in it, is
+the plain name target of an Assign or AnnAssign whose value is a constant, a
+literal of constants, or dict(), list() or set() with no argument where the
+module never binds that constructor name; the symbol table marks it local,
+not a parameter, not imported, not global, not nonlocal and not free; and no
+nested scope's symbol table marks it free, nonlocal or global.
 
 The count is fail closed: every identifier a node carries counts as a binding
 except a loaded name, an attribute name, a keyword argument name, a constant
@@ -85,7 +80,6 @@ from grade_support.config.constants import (
     ALL_FRESH_CONSTRUCTOR_NAMES,
     ALL_NON_BINDING_FIELDS,
     ALL_REFLECTIVE_BUILTINS,
-    ALL_STORE_ROOT_NAMES,
     ALL_TAMPER_ATTRIBUTES,
     DUNDER_MARK,
     LAMBDA_TABLE_NAME,
@@ -196,10 +190,6 @@ def _from_import_labels(node: ast.ImportFrom, context: ScreenContext, module_nam
     return all_labels
 
 
-def _is_proven_own_root(node: ast.expr, all_roots: frozenset[str]) -> bool:
-    return isinstance(node, ast.Name) and node.id in ALL_STORE_ROOT_NAMES and node.id in all_roots
-
-
 def _name_label(node: ast.Name) -> str | None:
     if _is_dunder(node.id):
         return f"dunder {node.id}"
@@ -209,20 +199,17 @@ def _name_label(node: ast.Name) -> str | None:
     return f"name {node.id}" if is_refused else None
 
 
-def _is_module_reach(node: ast.Attribute, all_roots: frozenset[str], context: ScreenContext, all_called: frozenset[int]) -> bool:
-    if not isinstance(node.ctx, ast.Load) or id(node) in all_called or _is_proven_own_root(node.value, all_roots):
+def _is_module_reach(node: ast.Attribute, context: ScreenContext, all_called: frozenset[int]) -> bool:
+    if not isinstance(node.ctx, ast.Load) or id(node) in all_called:
         return False
     return node.attr in sys.stdlib_module_names and node.attr not in context.allowed_segments()
 
 
-def _attribute_label(
-    node: ast.Attribute, all_roots: frozenset[str], context: ScreenContext, all_called: frozenset[int]
-) -> str | None:
+def _attribute_label(node: ast.Attribute, context: ScreenContext, all_called: frozenset[int]) -> str | None:
     if _is_dunder(node.attr):
         return f"dunder {node.attr}"
     is_listed = node.attr in ALL_TAMPER_ATTRIBUTES or node.attr in ALL_REFLECTIVE_BUILTINS or node.attr in ALL_FILE_WRITE_ATTRIBUTES
-    is_foreign_private = node.attr.startswith(PRIVATE_MARK) and not _is_proven_own_root(node.value, all_roots)
-    if is_listed or is_foreign_private or _is_module_reach(node, all_roots, context, all_called):
+    if is_listed or node.attr.startswith(PRIVATE_MARK) or _is_module_reach(node, context, all_called):
         return f"attribute {node.attr}"
     return None
 
@@ -233,8 +220,6 @@ def _store_label(node: ast.Attribute | ast.Subscript, all_roots: frozenset[str])
     holder = node.value
     if isinstance(holder, ast.Name) and holder.id in all_roots:
         return None
-    if isinstance(node, ast.Subscript) and isinstance(holder, ast.Attribute) and _is_proven_own_root(holder.value, all_roots):
-        return None
     return f"assignment to {ast.unparse(node)}"
 
 
@@ -244,7 +229,7 @@ def _node_labels(node: ast.AST, all_roots: frozenset[str], context: ScreenContex
         return set() if name_label is None else {name_label}
     all_labels: set[str] = set()
     if isinstance(node, ast.Attribute):
-        attribute_label = _attribute_label(node, all_roots, context, all_called)
+        attribute_label = _attribute_label(node, context, all_called)
         if attribute_label is not None:
             all_labels.add(attribute_label)
     if isinstance(node, (ast.Attribute, ast.Subscript)):
@@ -374,15 +359,13 @@ def _fresh_assigned_names(function_node: FunctionNode, scopes: ModuleScopes) -> 
     }
 
 
-def _is_marked_in_nested_scope(table: symtable.SymbolTable, name: str, should_count_free: bool) -> bool:
+def _is_marked_in_nested_scope(table: symtable.SymbolTable, name: str) -> bool:
     for each_table in _all_tables(table):
         try:
             symbol = each_table.lookup(name)
         except KeyError:
             continue
-        if symbol.is_nonlocal() or symbol.is_declared_global() or symbol.is_global():
-            return True
-        if should_count_free and symbol.is_free():
+        if symbol.is_nonlocal() or symbol.is_declared_global() or symbol.is_global() or symbol.is_free():
             return True
     return False
 
@@ -396,22 +379,6 @@ def _is_plain_local(table: symtable.SymbolTable, name: str) -> bool:
     return symbol.is_local() and not symbol.is_parameter() and not symbol.is_imported() and not is_outside_reference
 
 
-def _first_positional_parameter(function_node: FunctionNode) -> str | None:
-    if isinstance(function_node, ast.Lambda):
-        return None
-    all_positional = [*function_node.args.posonlyargs, *function_node.args.args]
-    return all_positional[0].arg if all_positional else None
-
-
-def _is_unbound_parameter(table: symtable.SymbolTable, name: str) -> bool:
-    try:
-        symbol = table.lookup(name)
-    except KeyError:
-        return False
-    is_outside_reference = symbol.is_global() or symbol.is_declared_global() or symbol.is_nonlocal() or symbol.is_free()
-    return symbol.is_parameter() and not is_outside_reference
-
-
 def proven_roots(function_node: FunctionNode, scopes: ModuleScopes) -> frozenset[str]:
     """Return the names a store in this function may go through.
 
@@ -420,8 +387,8 @@ def proven_roots(function_node: FunctionNode, scopes: ModuleScopes) -> frozenset
         scopes: The module's paired symbol tables and binding counts.
 
     Returns:
-        The proven fresh locals and the proven ``self`` or ``cls``; empty when
-        the function has no one-to-one symbol table.
+        The proven fresh locals; empty when the function has no one-to-one
+        symbol table.
     """
     scope_key = _scope_key(function_node)
     table = scopes.table_by_key.get(scope_key) if scope_key is not None else None
@@ -433,16 +400,8 @@ def proven_roots(function_node: FunctionNode, scopes: ModuleScopes) -> frozenset
         for each_name in _fresh_assigned_names(function_node, scopes)
         if all_bindings[each_name] == SINGLE_BINDING_COUNT
         and _is_plain_local(table, each_name)
-        and not _is_marked_in_nested_scope(table, each_name, should_count_free=True)
+        and not _is_marked_in_nested_scope(table, each_name)
     }
-    own_name = _first_positional_parameter(function_node)
-    if (
-        own_name in ALL_STORE_ROOT_NAMES
-        and all_bindings[own_name] == SINGLE_BINDING_COUNT
-        and _is_unbound_parameter(table, own_name)
-        and not _is_marked_in_nested_scope(table, own_name, should_count_free=False)
-    ):
-        all_roots.add(own_name)
     return frozenset(all_roots)
 
 
