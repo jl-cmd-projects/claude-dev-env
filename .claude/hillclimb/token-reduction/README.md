@@ -520,11 +520,13 @@ is SHA-256 over the exact bytes of the records the comparison read: each of its 
 `trials.jsonl`, each records file of both arms, and both arms' provenance
 logs. So `--check` reports any byte change in those files, including one that
 leaves every rounded figure unchanged. Trials of a third arm leave the section
-unchanged. The digest leaves out `arms.json` and `ladder.json`. The comparison
-reads only the `ladder_step` keys of the one and the two thresholds of the
-other, and those reach the section as its step line and its baseline-strength
-line, which `--check` compares. `results.md` ends with the same kind of line over `trials.jsonl`,
-every records file and every provenance log. The readers refuse a carriage
+unchanged. The digest leaves out `arms.json` and `ladder.json`. From
+`arms.json` the comparison reads each entry's harness, arm name and
+`ladder_step`; from `ladder.json` it reads the two thresholds. Those reach the
+file as each section's step line and baseline-strength line and as the ladder
+summary's rows and step lines, which `--check` compares. `results.md` ends
+with the same kind of line over `trials.jsonl`, every records file and every
+provenance log. The readers refuse a carriage
 return in any line, so a CRLF copy of a file exits 2.
 
 ## Records in this folder
