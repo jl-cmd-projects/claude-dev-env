@@ -8,7 +8,13 @@ shape and the atomic write come from ``extract_usage.py`` and
               "cache_read_input_tokens": 3, "output_tokens": 2}
     summary  {"harness": "codex-cli", "output_tokens_final": true, "cache_write_reported": true,
               "request_count": 1, "models": ["m"], "reasoning_efforts": ["high"],
-              "reconciled_against": ["thread_token_usage"], "totals": {...the summed record counts...}}
+              "reconciled_against": ["thread_token_usage"], "stopped_before_result": false,
+              "totals": {...the summed record counts...}}
+
+``stopped_before_result`` is ``true`` only for a session the launcher stopped at
+a turn or time cap before the harness wrote its session total. Its records hold
+every request the stream finished, nothing reconciles them, and the trial grades
+as a fail.
 """
 
 from __future__ import annotations
@@ -46,6 +52,7 @@ class HarnessExtraction:
     is_cache_write_reported: bool
     all_reasoning_efforts: tuple[str, ...]
     all_reconciliation_sources: tuple[str, ...]
+    is_stopped_before_result: bool = False
 
     def summary_line(self) -> str:
         """Render the extraction summary as one ASCII JSON object.
@@ -68,6 +75,7 @@ class HarnessExtraction:
             "models": list(all_models),
             "reasoning_efforts": list(self.all_reasoning_efforts),
             "reconciled_against": list(self.all_reconciliation_sources),
+            "stopped_before_result": self.is_stopped_before_result,
             "totals": dict(zip(ALL_SUMMARY_TOTAL_KEYS, all_summed_columns, strict=True)),
         }
         return json.dumps(summary, ensure_ascii=True) + LINE_TERMINATOR

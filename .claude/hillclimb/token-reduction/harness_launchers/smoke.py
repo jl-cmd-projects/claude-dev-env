@@ -25,7 +25,10 @@ import sys
 from pathlib import Path
 
 from extract_usage import UsageExtractionRunFatal, read_transcript
-from harness_extractors.antigravity_usage import extract_antigravity_usage
+from harness_extractors.antigravity_usage import (
+    extract_antigravity_usage,
+    read_antigravity_stream,
+)
 from harness_extractors.codex_usage import extract_codex_usage
 from harness_extractors.config.constants import ALL_SUMMARY_TOTAL_KEYS, CODEX_HARNESS
 from harness_extractors.telemetry_lines import HarnessExtraction, write_extraction
@@ -88,6 +91,8 @@ def extract_trial(suite: HarnessSuite, launch: TrialLaunch) -> HarnessExtraction
     A Codex trial that ran to its end is checked against its ``codex exec --json``
     stream as well. A ``turn-cap`` trial was stopped mid-turn, so its stream has
     no ``turn.completed`` event, and only the rollout's own totals check it.
+    A ``turn-cap`` Antigravity trial can end before its ``result`` event, so its
+    finished steps are counted and the extraction is marked stopped.
 
     Returns:
         The extraction.
@@ -102,7 +107,8 @@ def extract_trial(suite: HarnessSuite, launch: TrialLaunch) -> HarnessExtraction
     if suite.harness == CODEX_HARNESS:
         exec_events_text = None if launch.label == LABEL_TURN_CAP else read_transcript(launch.stream_path)
         return extract_codex_usage(read_transcript(launch.telemetry_path), exec_events_text)
-    return extract_antigravity_usage(read_transcript(launch.telemetry_path))
+    was_stopped = launch.label == LABEL_TURN_CAP
+    return extract_antigravity_usage(read_antigravity_stream(launch.telemetry_path, was_stopped), was_stopped)
 
 
 def smoke_summary(

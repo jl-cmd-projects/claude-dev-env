@@ -52,6 +52,7 @@ EXPECTED_SUMMARY = {
         "token_count.total_token_usage",
         "exec turn.completed usage",
     ],
+    "stopped_before_result": False,
     "totals": {
         "input_tokens": 35675,
         "cache_creation_input_tokens": 0,

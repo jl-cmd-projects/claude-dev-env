@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from extract_usage import UsageExtractionRunFatal
-from harness_extractors.antigravity_usage import extract_antigravity_usage
+from harness_extractors.antigravity_usage import (
+    extract_antigravity_usage,
+    read_antigravity_stream,
+)
 from harness_extractors.tests.telemetry_samples import (
     ANTIGRAVITY_STREAM_FIXTURE,
     builder_loads,
@@ -44,6 +49,7 @@ EXPECTED_SUMMARY = {
     "models": ["claude-sonnet-5-5-low"],
     "reasoning_efforts": [],
     "reconciled_against": ["result.usage"],
+    "stopped_before_result": False,
     "totals": {
         "input_tokens": 39278,
         "cache_creation_input_tokens": 0,
@@ -306,3 +312,75 @@ def test_fixture_holds_no_session_data() -> None:
     fixture_text = ANTIGRAVITY_STREAM_FIXTURE.read_text(encoding="utf-8")
     for each_marker in ("@", "\\\\", "/Users/", "/home/", "C:", "account", "email"):
         assert each_marker not in fixture_text
+
+
+def _stopped_stream_bytes() -> bytes:
+    cut_line = '{"event": "step_update", "step_update": {"text_delta": "\u00e9t\u00e9'.encode("utf-8")
+    return jsonl_text(_stream_lines()[:RESULT_LINE_INDEX]).encode("utf-8") + cut_line[:-1]
+
+
+def _run_on_stopped_stream(tmp_path: Path, *all_flags: str) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    stream_path = tmp_path / "stopped.jsonl"
+    stream_path.write_bytes(_stopped_stream_bytes())
+    records_path = tmp_path / "records.jsonl"
+    summary_path = tmp_path / "summary.json"
+    completed = run_extractor_module(
+        "antigravity_usage", str(stream_path), "--output", str(records_path), "--summary", str(summary_path), *all_flags
+    )
+    return completed, records_path, summary_path
+
+
+def test_a_stopped_stream_without_a_result_counts_its_finished_steps_and_is_marked_stopped() -> None:
+    extraction = extract_antigravity_usage(jsonl_text(_stream_lines()[:RESULT_LINE_INDEX]), was_stopped=True)
+    summary = json.loads(extraction.summary_line())
+    assert summary == {
+        **EXPECTED_SUMMARY,
+        "reconciled_against": [],
+        "stopped_before_result": True,
+    }
+    assert extraction.is_stopped_before_result
+
+
+def test_a_stopped_stream_that_holds_its_result_still_reconciles() -> None:
+    all_lines = _stream_lines()
+    assert json.loads(extract_antigravity_usage(jsonl_text(all_lines), was_stopped=True).summary_line()) == EXPECTED_SUMMARY
+    result_usage = _result_usage(all_lines)
+    result_usage["cache_read_tokens"] = int(str(result_usage["cache_read_tokens"])) + 1
+    with pytest.raises(UsageExtractionRunFatal, match="result.usage: cache_read_tokens is"):
+        extract_antigravity_usage(jsonl_text(all_lines), was_stopped=True)
+
+
+def test_a_stopped_stream_drops_only_its_cut_last_line() -> None:
+    stopped_text = jsonl_text(_stream_lines()[:SECOND_USAGE_LINE_INDEX]) + '{"event": "step_upd'
+    extraction = extract_antigravity_usage(stopped_text, was_stopped=True)
+    assert [each_record.message_id for each_record in extraction.all_records] == ["step-1"]
+    with pytest.raises(UsageExtractionRunFatal, match="malformed JSON"):
+        extract_antigravity_usage(stopped_text)
+
+
+def test_a_stopped_stream_without_step_usage_still_fails() -> None:
+    with pytest.raises(UsageExtractionRunFatal, match="stream has no step_update usage"):
+        extract_antigravity_usage(jsonl_text(_stream_lines()[:FIRST_USAGE_LINE_INDEX]), was_stopped=True)
+
+
+def test_reading_a_stopped_stream_drops_a_line_cut_inside_a_character(tmp_path: Path) -> None:
+    stream_path = tmp_path / "stopped.jsonl"
+    stream_path.write_bytes(_stopped_stream_bytes())
+    assert read_antigravity_stream(stream_path, True) == jsonl_text(_stream_lines()[:RESULT_LINE_INDEX])
+    with pytest.raises(UsageExtractionRunFatal, match="cannot read"):
+        read_antigravity_stream(stream_path, False)
+
+
+def test_command_with_stopped_writes_the_finished_steps_of_a_cut_stream(tmp_path: Path) -> None:
+    completed, records_path, summary_path = _run_on_stopped_stream(tmp_path, "--stopped")
+    assert completed.returncode == 0, completed.stderr
+    assert read_jsonl(records_path) == EXPECTED_RECORDS
+    assert read_jsonl(summary_path) == [{**EXPECTED_SUMMARY, "reconciled_against": [], "stopped_before_result": True}]
+    assert builder_loads(tmp_path / "root", records_path, "antigravity-cli", "claude-sonnet-5-5-low")
+
+
+def test_command_without_stopped_refuses_a_cut_stream(tmp_path: Path) -> None:
+    completed, records_path, summary_path = _run_on_stopped_stream(tmp_path)
+    assert completed.returncode == 1
+    assert not records_path.exists()
+    assert not summary_path.exists()
