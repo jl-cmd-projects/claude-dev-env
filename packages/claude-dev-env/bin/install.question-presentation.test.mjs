@@ -30,6 +30,7 @@ function installInScratchHome(homeDirectory, argumentsList = [], extraEnvironmen
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -189,6 +190,7 @@ test('a successful pstack install omits the retired skill block and gains the qu
         CDE_INSTALL_USAGE_WRAPUP: '0',
         CDE_INSTALL_SUBAGENT_MODELS: '0',
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
+        CDE_INSTALL_IBELICK_SKILLS: '0',
         CDE_CODEX_EXECUTABLE: commandPath,
         CDE_CLAUDE_EXECUTABLE: commandPath,
     });
@@ -220,6 +222,7 @@ test('enabling pstack after a pstack-off install preserves question guidance', (
         CDE_INSTALL_USAGE_WRAPUP: '0',
         CDE_INSTALL_SUBAGENT_MODELS: '0',
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
+        CDE_INSTALL_IBELICK_SKILLS: '0',
         CDE_CODEX_EXECUTABLE: commandPath,
         CDE_CLAUDE_EXECUTABLE: commandPath,
     });
@@ -252,6 +255,7 @@ test('a failed pstack transition restores question-only guidance and removes its
         CDE_INSTALL_USAGE_WRAPUP: '0',
         CDE_INSTALL_SUBAGENT_MODELS: '0',
         CDE_INSTALL_SECURITY_GUIDANCE: '0',
+        CDE_INSTALL_IBELICK_SKILLS: '0',
         CDE_CODEX_EXECUTABLE: commandPath,
         CDE_CLAUDE_EXECUTABLE: commandPath,
         CLAUDE_DEV_ENV_INSTALL_FAULT: 'after_file_staging',
