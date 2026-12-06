@@ -12,9 +12,9 @@ shape and the atomic write come from ``extract_usage.py`` and
               "totals": {...the summed record counts...}}
 
 ``stopped_before_result`` is ``true`` only for a session the launcher stopped at
-a turn or time cap before the harness wrote its session total. Its records hold
-every request the stream finished, nothing reconciles them, and the trial grades
-as a fail.
+a cap before the harness wrote its session total. Its records hold every
+request the stream finished, and nothing reconciles them. The smoke reads a
+``turn-cap`` trial this way and grades it as a fail.
 """
 
 from __future__ import annotations

@@ -117,9 +117,9 @@ The summary names the `harness` (`codex-cli`, `antigravity-cli` or `claude-web`)
 the reasoning efforts the telemetry names, the session totals the per-request
 sums were checked against, `stopped_before_result`, and the summed record
 totals. `stopped_before_result` is `true` only for an Antigravity stream read
-with `--stopped` that ends before its `result` event: the launcher stopped the
-session at its turn or time cap, nothing reconciles its records, and the trial
-grades as a fail with its tokens counted. A trial's manifest
+with `--stopped` that ends before its `result` event, and nothing reconciles
+its records. The smoke reads a `turn-cap` trial this way and grades it as a
+fail with its tokens counted; it reduces no `timeout` trial. A trial's manifest
 row takes `harness` and `output_tokens_final` from it. Codex CLI 0.174
 reports `cache_write_input_tokens`, always 0 so far, so `cache_write_reported`
 is `true` for it. Antigravity puts the effort in the model name, such as
