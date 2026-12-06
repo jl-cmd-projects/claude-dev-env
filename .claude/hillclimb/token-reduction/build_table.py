@@ -21,8 +21,8 @@ read: ``trials.jsonl``, each records file and each provenance log
 (``token_table_support.records_digest``), so ``--check`` exits 1 on any byte
 change in one of them. ``arms.json`` stays out of the digest: the build reads
 its ``arms`` list and, from each entry that carries ``ladder_step``, the
-harness, the arm name and the step. Those reach the table only as the
-``ladder step`` cells, which ``--check`` compares. A change to any other key
+harness, the arm name and the step. Those reach the table as the
+``ladder step`` cells and the row order, which ``--check`` compares. A change to any other key
 of an entry, such as ``max_turns``, leaves the table as it is.
 """
 
