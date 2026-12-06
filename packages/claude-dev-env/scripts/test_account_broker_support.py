@@ -1756,3 +1756,35 @@ def test_should_read_the_codex_roster_as_usual_in_a_cloud_session(monkeypatch: p
     assert [each_reading.account.name for each_reading in all_readings] == ["codex-1"]
     assert all_readings[0].meters == codex_meters
     assert not all_readings[0].is_cloud_session_account
+
+
+@pytest.mark.parametrize(
+    ("status", "has_cause"),
+    ((401, True), (403, False), (429, True)),
+)
+def test_should_keep_the_usage_endpoint_http_status_of_a_failed_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int, has_cause: bool
+) -> None:
+    _recorded_sleeps(monkeypatch)
+    http_error = urllib.error.HTTPError("https://usage.invalid", status, "refused", Message(), None)
+
+    def refused_reader(_account: Account) -> Meters:
+        error = support.WeeklyUtilizationProbeError(f"usage probe failed: {http_error}")
+        if has_cause:
+            error.__cause__ = http_error
+        raise error
+
+    meter_read = support.read_meters_with_backoff(refused_reader, Account(Product.CLAUDE, "main", tmp_path))
+
+    assert meter_read.http_status == status
+
+
+def test_should_keep_no_http_status_for_a_read_that_carries_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _recorded_sleeps(monkeypatch)
+
+    def timed_out_reader(_account: Account) -> Meters:
+        raise support.WeeklyUtilizationProbeError("usage probe failed: timed out")
+
+    meter_read = support.read_meters_with_backoff(timed_out_reader, Account(Product.CLAUDE, "main", tmp_path))
+
+    assert meter_read.http_status is None

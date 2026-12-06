@@ -799,3 +799,22 @@ def test_should_read_a_limit_line_padded_with_spaces_before_an_open_parenthesis_
 
     assert reset is None
     assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("unread_reason", "is_signed_out"),
+    (
+        ("rate-limit read failed: {'code': -32600, 'message': 'codex account authentication required to read rate limits'}", True),
+        ("RATE-LIMIT READ FAILED: CHATGPT AUTHENTICATION REQUIRED TO READ RATE LIMITS", True),
+        ("codex app-server failed: timed out", False),
+        (None, False),
+    ),
+)
+def test_should_read_a_signed_out_meter_read_from_its_failure_text(unread_reason: str | None, is_signed_out: bool) -> None:
+    assert broker_constants.is_signed_out_meter_read(unread_reason) is is_signed_out
+
+
+def test_should_compare_a_no_break_space_and_a_cp1252_middle_dot_as_plain_text() -> None:
+    line = "You\u2019ve hit your\u00a0limit \u00c2\u00b7 resets 5pm"
+
+    assert broker_constants.limit_line_text(line) == "You've hit your limit \u00b7 resets 5pm"

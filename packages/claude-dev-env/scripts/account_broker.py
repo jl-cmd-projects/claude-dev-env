@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -33,6 +34,7 @@ from account_broker_support import (
     _save_state,
     _state_key,
     broker_state_path,
+    claude_model_block_message,
     claude_usage_limit_message,
     codex_usage_limit_message,
     extract_session_id_from_stdout,
@@ -79,6 +81,9 @@ from dev_env_scripts_constants.account_broker_constants import (
     UNKNOWN_ACCOUNT_DIGEST_STATUS,
     WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     WAIT_EXIT_CODE,
+    ALL_REJECTED_SIGN_IN_HTTP_STATUSES,
+    MODEL_BLOCKED_STATUS,
+    is_signed_out_meter_read,
     unread_account_names,
     usage_limit_spent_until,
     utc_time_text as _time_text,
@@ -90,6 +95,8 @@ from dev_env_scripts_constants.codex_account_constants import (
     NO_ROSTER_ACCOUNT_NAME,
     REQUIRE_TIER_ARGUMENT,
 )
+
+monotonic_clock = time.monotonic
 
 
 def _holds_codex_credits(product: Product, reading: Reading) -> bool:
@@ -144,6 +151,9 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
 
         wait, main unread (HTTP 429), ev unread  ->  {..., "wait_cause": "meter_unread", "meter_unread": ["main", "ev"]}
         wait, every meter read, none has room    ->  {..., "wait_cause": "no_room", "meter_unread": []}
+        wait, main held by HTTP 429 for 900 s    ->  {..., "meter_unread_details": [{"account": "main",
+                                                      "http_status": 429, "retry_at": "<in 900 s>", ...}],
+                                                      "retry_at": "<in 900 s>"}
 
     ``wait_cause`` tells a wait on unread meters, ``meter_unread``, from a wait
     on spent usage, ``no_room``, or on a spent mark for an account outside the
@@ -152,6 +162,15 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
     For a wait it leaves out an account a spent mark holds, since reading that
     meter would not end the wait, so a ``no_room`` wait lists none.
 
+    ``meter_unread_details`` gives one entry per ``meter_unread`` name, in the
+    same order: ``account``, ``unread_reason``, ``http_status`` (the usage
+    endpoint's HTTP status, such as 429, 401, or 403, or None), ``retry_at``
+    (UTC time the broker holds the next probe until, or None), and
+    ``signed_out`` (True for no usable token, an HTTP 401 or 403, or a Codex
+    home that reports authentication required). ``retry_at`` is the soonest
+    of the entries' ``retry_at``, or None. A caller reads these fields, so it
+    parses no reason text.
+
     Args:
         decision: Account choice.
         all_readings: The readings the choice was made from.
@@ -159,6 +178,8 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
     Returns:
         JSON-compatible decision fields.
     """
+    all_unread_details = _meter_unread_details(_meter_unread_names(decision, all_readings), all_readings)
+    all_retry_texts = [each_detail["retry_at"] for each_detail in all_unread_details if each_detail["retry_at"] is not None]
     return {
         "action": decision.action,
         "account": decision.account.name if decision.account else None,
@@ -170,6 +191,8 @@ def decision_payload(decision: Decision, all_readings: Sequence[Reading]) -> dic
         "resets_at": _time_text(decision.resets_at),
         "wait_cause": decision.wait_cause,
         "meter_unread": _meter_unread_names(decision, all_readings),
+        "meter_unread_details": all_unread_details,
+        "retry_at": min(all_retry_texts, default=None),
     }
 
 
@@ -177,6 +200,28 @@ def _meter_unread_names(decision: Decision, all_readings: Sequence[Reading]) -> 
     if decision.all_unread_names is not None:
         return list(decision.all_unread_names)
     return [each_reading.account.name for each_reading in all_readings if each_reading.meters is None]
+
+
+def _is_signed_out_reading(reading: Reading) -> bool:
+    return (
+        _is_no_token_reading(reading)
+        or reading.http_status in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
+    )
+
+
+def _meter_unread_details(all_unread_names: Sequence[str], all_readings: Sequence[Reading]) -> list[dict[str, object]]:
+    all_readings_by_name = {each_reading.account.name: each_reading for each_reading in all_readings}
+    return [
+        {
+            "account": each_name,
+            "unread_reason": reading.unread_reason,
+            "http_status": reading.http_status,
+            "retry_at": _time_text(reading.retry_at),
+            "signed_out": _is_signed_out_reading(reading),
+        }
+        for each_name in all_unread_names
+        if (reading := all_readings_by_name.get(each_name)) is not None
+    ]
 
 
 def readings_payload(all_readings: Sequence[Reading]) -> list[dict[str, object]]:
@@ -331,9 +376,10 @@ class _RunContext:
     all_spent_resets: dict[Account, datetime]
     start_failure_text: str = ""
     live_log: Path | None = None
-    all_sign_in_failures: dict[str, str] = field(default_factory=dict)
+    all_skip_reasons: dict[str, str] = field(default_factory=dict)
     all_attempted_accounts: set[Account] = field(default_factory=set)
     all_choice_readings: tuple[Reading, ...] = ()
+    started_monotonic: float = 0.0
 
 
 def _prepare_run(
@@ -341,6 +387,7 @@ def _prepare_run(
     stdin_text: str | bytes | None, cwd: str | Path | None, encoding: str, errors: str,
     pinned_account_digest: str | None,
 ) -> _RunContext:
+    started_monotonic = monotonic_clock()
     all_state = _load_state(broker_state_path())
     active = all_product_adapters[product]
     all_readings = read_accounts(product, active, all_state=all_state, now=now, pinned_account_digest=pinned_account_digest)
@@ -350,8 +397,14 @@ def _prepare_run(
     stdin_bytes = stdin_text.encode(encoding, errors) if isinstance(stdin_text, str) else stdin_text
     return _RunContext(
         product, list(all_argv), active, now, all_state, all_readings, Report(product, list(all_argv), all_readings=all_readings),
-        stdin_bytes, timeout_seconds, cwd, encoding, errors, preferred, [], set(spent), all_spent_resets
+        stdin_bytes, timeout_seconds, cwd, encoding, errors, preferred, [], set(spent), all_spent_resets,
+        started_monotonic=started_monotonic,
     )
+
+
+def _limit_time(context: _RunContext) -> datetime:
+    """Return when the run hit its limit: the run's start plus the whole seconds it ran, so a clock reset reads from that moment."""
+    return context.now + timedelta(seconds=max(0, int(monotonic_clock() - context.started_monotonic)))
 
 
 def _is_sign_in_failure(completion: subprocess.CompletedProcess[str]) -> bool:
@@ -377,31 +430,35 @@ def _sign_in_failure_text(completion: subprocess.CompletedProcess[str]) -> str:
 
 def _record_sign_in_failure(context: _RunContext, account: Account, completion: subprocess.CompletedProcess[str]) -> None:
     reason = _sign_in_failure_text(completion)
-    context.all_sign_in_failures[account.name] = reason
+    context.all_skip_reasons[account.name] = reason
     context.report.events.append({"type": "sign_in_failure", "account": account.name, "reason": reason})
     _record_spent_attempt(context, account, SIGN_IN_FAILED_STATUS, completion.returncode)
 
 
 def _skip_notes(context: _RunContext) -> str:
     return "".join(
-        f"skipped {each_name}: {each_reason}\n" for each_name, each_reason in context.all_sign_in_failures.items()
+        f"skipped {each_name}: {each_reason}\n" for each_name, each_reason in context.all_skip_reasons.items()
     )
+
+
+def _record_model_block(context: _RunContext, account: Account, completion: subprocess.CompletedProcess[str], block_message: str) -> None:
+    context.all_skip_reasons[account.name] = block_message
+    context.report.events.append({"type": MODEL_BLOCKED_STATUS, "account": account.name, "reason": block_message})
+    _record_spent_attempt(context, account, MODEL_BLOCKED_STATUS, completion.returncode)
 
 
 def _is_no_token_reading(reading: Reading) -> bool:
-    return (
-        reading.meters is None
-        and reading.unread_reason is not None
-        and reading.unread_reason.startswith(NO_USABLE_TOKEN_REASON_PREFIX)
-    )
+    if reading.meters is not None or reading.unread_reason is None:
+        return False
+    return reading.unread_reason.startswith(NO_USABLE_TOKEN_REASON_PREFIX) or is_signed_out_meter_read(reading.unread_reason)
 
 
 def _no_usable_account_reasons(context: _RunContext) -> list[str]:
     all_reasons: list[str] = []
     for each_reading in context.all_choice_readings:
         name = each_reading.account.name
-        if name in context.all_sign_in_failures:
-            reason = context.all_sign_in_failures[name]
+        if name in context.all_skip_reasons:
+            reason = context.all_skip_reasons[name]
         elif _is_no_token_reading(each_reading):
             reason = each_reading.unread_reason
         else:
@@ -433,7 +490,7 @@ def _record_spent_attempt(
     context.all_spent_accounts.add(account)
     context.all_attempted_accounts.add(account)
     if limit_message is not None:
-        spent_until = _mark_spent(context.all_state, reading, context.now, limit_message)
+        spent_until = _mark_spent(context.all_state, reading, _limit_time(context), limit_message)
         context.all_spent_resets[account] = spent_until
         attempt_event["spent_until"] = _time_text(spent_until)
 
@@ -509,6 +566,14 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
     limit_message = _usage_limit_message(context, completion) if completion.returncode != 0 else None
     if limit_message is not None:
         _record_spent_attempt(context, account, "usage_limited", completion.returncode, limit_message)
+        return None
+    block_message = (
+        claude_model_block_message(completion.stdout, completion.stderr)
+        if context.product is Product.CLAUDE and completion.returncode != 0
+        else None
+    )
+    if block_message is not None:
+        _record_model_block(context, account, completion, block_message)
         return None
     if context.product is Product.CLAUDE and _is_sign_in_failure(completion):
         _record_sign_in_failure(context, account, completion)
