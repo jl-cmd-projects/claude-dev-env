@@ -170,6 +170,7 @@ CLOUD_SESSION_UNREAD_REASON = "cloud session: the usage meter is not read"
 CLOUD_SESSION_RUN_REASON = "cloud session: the job runs on the session's own account, and no usage meter is read"
 NO_USABLE_ACCOUNT_STATUS = "no_usable_account"
 NO_USABLE_REASON_SEPARATOR = "; "
+ACCOUNT_NAME_SEPARATOR = ", "
 SIGN_IN_FAILED_STATUS = "sign_in_failed"
 ALL_SIGN_IN_FAILURE_SIGNATURES: tuple[str, ...] = (
     "stored token expired",

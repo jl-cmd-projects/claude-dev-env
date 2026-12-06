@@ -1121,7 +1121,7 @@ def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
     return [each_text for each_text in all_texts if isinstance(each_text, str)]
 
 
-def _truncated_result_texts(all_lines: Sequence[str]) -> list[str]:
+def _cut_off_report_texts(all_lines: Sequence[str]) -> list[str]:
     """Return the result text of a final ``result`` event cut off before its line ends.
 
     ::
@@ -1192,7 +1192,7 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     ]
     if whole_events is None:
         all_reported.extend(_final_text_lines(stdout))
-        all_reported.extend(_truncated_result_texts(all_lines))
+        all_reported.extend(_cut_off_report_texts(all_lines))
     return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
 
 

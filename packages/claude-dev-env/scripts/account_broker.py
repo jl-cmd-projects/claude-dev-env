@@ -53,6 +53,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_SIGN_IN_FAILURE_SIGNATURES,
     ALL_CHOOSE_AND_CHECK_ACTIONS,
     ACCOUNT_DIGEST_ARGUMENT,
+    ACCOUNT_NAME_SEPARATOR,
     ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
     ALL_CHILD_FAILURE_STATUSES,
@@ -283,7 +284,7 @@ def _with_outside_spent_marks(
         return decision
     all_unread_in_decision = decision.all_unread_names or ()
     room_text = (
-        f"meter unreadable for {', '.join(all_unread_in_decision)}; account {outside_name} outside the roster is spent"
+        f"meter unreadable for {ACCOUNT_NAME_SEPARATOR.join(all_unread_in_decision)}; account {outside_name} outside the roster is spent"
         if all_unread_in_decision
         else "no account has room"
     )
