@@ -149,3 +149,172 @@ def test_every_rebinding_form_removes_the_store_exemption() -> None:
 def test_fresh_local_alone_keeps_its_store_exemption(fresh: str, store: str) -> None:
     source = f"def _patch():\n{_indent(fresh, 4)}\n{_indent(store, 4)}\n"
     assert _store_labels(source) == []
+
+
+RECEIVER_CONTEXTS = {
+    "module-def": ("def poke({receiver}, target=None):\n{{body}}\n", 4),
+    "nested-def-in-method": (
+        "class Holder:\n    def outer(self):\n        def poke({receiver}, target=None):\n{{body}}\n        return poke\n",
+        12,
+    ),
+    "staticmethod": (
+        "class Holder:\n    @staticmethod\n    def poke({receiver}, target=None):\n{{body}}\n",
+        8,
+    ),
+    "method-rebinds-receiver": (
+        "class Holder:\n    def poke({receiver}, target=None):\n        {receiver} = target\n{{body}}\n",
+        8,
+    ),
+    "method-nested-nonlocal": (
+        (
+            "class Holder:\n    def poke({receiver}, target=None):\n        def swap():\n            nonlocal {receiver}\n"
+            "            {receiver} = target\n        swap()\n{{body}}\n"
+        ),
+        8,
+    ),
+    "method-not-first-parameter": (
+        "class Holder:\n    def poke(entry, {receiver}=None):\n{{body}}\n",
+        8,
+    ),
+    "class-body": ("class Holder:\n    {receiver} = None\n{{body}}\n", 4),
+    "module-level": ("{receiver} = None\n{{body}}\n", 0),
+}
+RECEIVER_STORES = (
+    "{receiver}.exit = print",
+    "{receiver}.amount_cents = 1",
+    "{receiver}['exit'] = print",
+    "del {receiver}.exit",
+    "{receiver}.merchant_id[0] = 1",
+    "{receiver}.total_cents += 1",
+)
+EXPLICIT_RECEIVER_CALLS = (
+    "Holder.poke(sys)",
+    "reach = Holder.poke",
+    "alias = Holder",
+    "[Holder][0].poke(sys)",
+    "(lambda: Holder)().poke(sys)",
+    "type(Holder()).poke(sys)",
+    "every_class = {'h': Holder}",
+    "def default(kind=Holder):\n    return kind",
+)
+STATE_CHANGING_PATH_METHODS = (
+    "chmod",
+    "copy",
+    "copy_into",
+    "hardlink_to",
+    "lchmod",
+    "link_to",
+    "mkdir",
+    "move",
+    "move_into",
+    "open",
+    "rename",
+    "replace",
+    "rmdir",
+    "symlink",
+    "symlink_to",
+    "touch",
+    "unlink",
+    "write_bytes",
+    "write_text",
+)
+PATH_RECEIVERS = (
+    "Path('ledgerflow', 'x.py')",
+    "journal_file",
+    "journal_file.parent",
+    "Path.cwd()",
+)
+
+
+def _receiver_cases() -> list[tuple[str, str, str]]:
+    return list(
+        itertools.product(sorted(RECEIVER_CONTEXTS), ("self", "cls"), RECEIVER_STORES)
+    )
+
+
+def _receiver_source(context_name: str, receiver: str, store: str) -> str:
+    template, depth = RECEIVER_CONTEXTS[context_name]
+    body = _indent(store.format(receiver=receiver), depth)
+    return "import sys\n\n\n" + template.format(receiver=receiver).format(body=body)
+
+
+def _all_labels(source: str) -> frozenset[str]:
+    try:
+        return source_primitives(
+            source.encode("utf-8"), FUZZ_CONTEXT, "ledgerflow/extra.py"
+        )
+    except SyntaxError as error:
+        return frozenset({f"does not parse: {error}"})
+
+
+def test_self_or_cls_outside_a_plain_method_never_exempts_a_store() -> None:
+    all_unrefused = [
+        each_case
+        for each_case in _receiver_cases()
+        if not any(
+            each_label.startswith(("assignment to", "does not parse"))
+            for each_label in _all_labels(_receiver_source(*each_case))
+        )
+    ]
+    assert len(_receiver_cases()) == 96
+    assert all_unrefused == []
+
+
+@pytest.mark.parametrize("call", EXPLICIT_RECEIVER_CALLS)
+def test_a_method_cannot_be_handed_an_explicit_receiver(call: str) -> None:
+    source = (
+        "import sys\n\n\nclass Holder:\n    def poke(self):\n        self.exit = print\n\n\n"
+        + call
+        + "\n"
+    )
+    all_labels = _all_labels(source)
+    assert any(
+        each_label.startswith(("unbound method", "class reference", "name type"))
+        for each_label in all_labels
+    )
+
+
+@pytest.mark.parametrize("receiver", PATH_RECEIVERS)
+@pytest.mark.parametrize("method_name", STATE_CHANGING_PATH_METHODS)
+def test_every_state_changing_path_method_is_refused_on_every_receiver(
+    receiver: str, method_name: str
+) -> None:
+    source = f"from pathlib import Path\n\n\ndef change(journal_file: Path):\n    {receiver}.{method_name}('target')\n"
+    assert f"attribute {method_name}" in _all_labels(source)
+
+
+INDIRECT_RECEIVER_SOURCES = {
+    "method-decorator-calls-with-module": (
+        "import sys\n\n\ndef deco(function):\n    return lambda *ignored: function(sys)\n\n\n"
+        "class Holder:\n    @deco\n    def poke(self):\n        self.exit = print\n\n\nHolder().poke()\n"
+    ),
+    "class-decorator-calls-method": (
+        "import sys\n\n\ndef deco(kind):\n    kind.poke(sys)\n    return kind\n\n\n"
+        "@deco\nclass Holder:\n    def poke(self):\n        self.exit = print\n"
+    ),
+    "subclass-unbound-call": (
+        "import sys\n\n\nclass Holder:\n    def poke(self):\n        self.exit = print\n\n\n"
+        "class Child(Holder):\n    pass\n\n\nChild.poke(sys)\n"
+    ),
+    "class-body-rewrap": (
+        "import sys\n\n\ndef deco(function):\n    return lambda *ignored: function(sys)\n\n\n"
+        "class Holder:\n    def poke(self):\n        self.exit = print\n\n    poke = deco(poke)\n\n\nHolder().poke()\n"
+    ),
+    "class-body-staticmethod-call": (
+        "import sys\n\n\nclass Holder:\n    def poke(self):\n        self.exit = print\n\n    poke = staticmethod(poke)\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(INDIRECT_RECEIVER_SOURCES))
+def test_a_method_reached_without_an_instance_never_proves_its_receiver(
+    shape: str,
+) -> None:
+    all_labels = _all_labels(INDIRECT_RECEIVER_SOURCES[shape])
+    is_refused = any(
+        each_label.startswith(
+            ("assignment to self", "unbound method", "class reference")
+        )
+        for each_label in all_labels
+    )
+    assert is_refused, sorted(all_labels)

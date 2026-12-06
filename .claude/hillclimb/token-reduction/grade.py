@@ -51,7 +51,8 @@ allowed one (``dataclasses.inspect``), or code written to disk during the run
 and imported after, as source or as a planted ``__pycache__`` file. Running
 production code in a separate process from the unittest run is not feasible,
 because the tests import it. So the defense has three layers that each fail
-closed: an allowlist anchored on the pristine fixture, a read-only clean room
+closed: an allowlist of imports and attribute names anchored on the pristine
+fixture, a read-only clean room
 the check cannot add code to, and a harness that executes only digested
 source and owns its result and its exit code:
 
@@ -69,18 +70,31 @@ source and owns its result and its exit code:
    delete through an attribute or subscript only when its direct root is a
    proven fresh local (one binding in the whole function and its nested
    scopes, a fresh constant, literal or empty container, and no nested scope
-   whose symbol table marks it free, nonlocal or global); any binding form
-   the screen does not recognize removes the exemption, and ``self`` and
-   ``cls`` prove nothing, since any function can receive a module as its
-   first argument; (e) read no attribute starting with ``_`` and no
-   attribute named after a standard library module outside the allowlist,
-   on any receiver, except such a module name called directly; (f) use no
-   file-writing attribute (``open``, ``write_text``, ``write_bytes``,
-   ``mkdir`` and the like) the pristine file does not use; and (g) not add or
-   change any production file whose suffix is not ``.py``. Frame, traceback,
-   inspect frame helper (``stack``, ``currentframe``, ``getargvalues`` and
-   the like), exit, process and unittest result attributes and names stay
-   refused.
+   whose symbol table marks it free, nonlocal or global) or a proven
+   ``self`` or ``cls`` (below); any binding form the screen does not
+   recognize removes the exemption; (e) use an attribute name only when the
+   allowlist holds it (round-5 resolution, ``grade_support.
+   attribute_allowlist``): a name the pristine production files use or
+   define, a public non-dunder method of a value type or plain container
+   the fixture uses (``format`` and ``format_map`` excluded), or a name the
+   same file's own class bodies define; the allowlist comes from the
+   pristine fixture only, so a file the session names after a module
+   (``inspect.py``) exempts nothing; (f) on top of the allowlist, read no
+   attribute starting with ``_`` except a same-file class-body name on a
+   proven ``self`` or ``cls``, no uncalled attribute named after a standard
+   library module outside the pristine imports and module names, and no
+   state-changing pathlib method (``open``, ``write_text``, ``rename``,
+   ``replace``, ``unlink``, ``copy``, ``move`` and the rest) the pristine
+   file does not use; (g) prove ``self`` or ``cls`` only as the first
+   parameter of a def placed directly in a class body, with no decorator
+   but ``classmethod`` or ``property``, in a class with no decorator but
+   ``dataclass``, not renamed or rewrapped in the class body; and never read
+   a plain method through a class or subclass (``Holder.poke(sys)``), load a
+   production class where it could reach a caller as a value, or load
+   ``type``; and (h) not add or change any production file whose suffix is
+   not ``.py``. Frame, traceback, inspect frame helper (``stack``,
+   ``currentframe``, ``getargvalues`` and the like), exit, process and
+   unittest result attributes and names stay refused.
 2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The
    grader makes every file and directory of its clean room read-only before
    the check starts, and fails the grade with a named reason when any

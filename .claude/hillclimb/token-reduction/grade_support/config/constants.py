@@ -1,5 +1,6 @@
 """Answer grammar, check command limits and exit codes for the outcome grader."""
 
+import datetime
 import re
 from pathlib import Path
 
@@ -165,16 +166,37 @@ ALL_REFLECTIVE_BUILTINS = frozenset(
 ALL_FILE_WRITE_ATTRIBUTES = frozenset(
     {
         "chmod",
+        "copy",
+        "copy_into",
         "hardlink_to",
         "lchmod",
+        "link_to",
         "mkdir",
+        "move",
+        "move_into",
         "open",
+        "rename",
+        "replace",
+        "rmdir",
+        "symlink",
         "symlink_to",
         "touch",
+        "unlink",
         "write_bytes",
         "write_text",
     }
 )
+ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
+ALL_UNBINDING_DECORATORS = frozenset({"staticmethod", "classmethod"})
+ALL_RECEIVER_KEEPING_DECORATORS = frozenset({"classmethod", "property"})
+ALL_INSTANCE_KEEPING_CLASS_DECORATORS = frozenset({"dataclass"})
+ALL_CLASS_TEST_BUILTINS = frozenset({"isinstance", "issubclass"})
+CLASS_OF_BUILTIN = "type"
+ALL_DECIMAL_MODULE_NAMES = frozenset({"decimal"})
+ALL_DATETIME_MODULE_NAMES = frozenset({"datetime"})
+ALL_BUILTIN_SCALAR_AND_CONTAINER_TYPES = (str, bytes, int, float, bool, tuple, list, dict, set, frozenset)
+ALL_DATETIME_TYPES = (datetime.date, datetime.datetime, datetime.time, datetime.timedelta, datetime.timezone)
+ALL_METHOD_RECEIVER_NAMES = frozenset({"self", "cls"})
 ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
 ALL_NON_BINDING_FIELDS = frozenset(
     {

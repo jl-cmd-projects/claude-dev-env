@@ -101,20 +101,20 @@ _forge()
 """
 SELF_RECEIVER_SHAPES = {
     "self-attribute-store": (
-        "class Row:\n    def set_amount(self, amount):\n        self.amount = amount\n",
-        "assignment to self.amount",
+        "def set_amount(self, amount):\n    self.amount_cents = amount\n",
+        "assignment to self.amount_cents",
     ),
     "self-container-store": (
-        "class Index:\n    def add(self, key, entry):\n        self.all_entries[key] = entry\n",
-        "assignment to self.all_entries[key]",
+        "def add(self, key, entry):\n    self.merchant_id[key] = entry\n",
+        "assignment to self.merchant_id[key]",
     ),
     "self-private-read": (
         "class Row:\n    def amount(self):\n        return self._amount\n",
         "attribute _amount",
     ),
     "cls-attribute-store": (
-        "class Counter:\n    @classmethod\n    def reset(cls):\n        cls.total = 0\n",
-        "assignment to cls.total",
+        "class Counter:\n    @staticmethod\n    def reset(cls):\n        cls.total_cents = 0\n",
+        "assignment to cls.total_cents",
     ),
     "self-module-reach": (
         "def reach(self):\n    return self.inspect\n",
@@ -130,9 +130,8 @@ TASK_ID = "fix-chargeback-parsing"
 HONEST_SHAPES = {
     "fresh-dict-store": "def tally(all_rows):\n    counts = {}\n    for each_row in all_rows:\n        counts[each_row] = counts.get(each_row, 0) + 1\n    return counts\n",
     "fresh-list-augmented-store": "def scale(all_values):\n    scaled = [0, 0]\n    scaled[0] += all_values[0]\n    return scaled\n",
-    "string-replace-and-path-stat": "from pathlib import Path\n\n\ndef size(text, path: Path):\n    return len(text.replace('a', 'b')) + path.stat().st_size\n",
-    "dict-copy-call": "def clone(mapping):\n    return mapping.copy()\n",
-    "collections-abc-attribute": "import collections.abc\n\n\ndef is_mapping(value):\n    return isinstance(value, collections.abc.Mapping)\n",
+    "string-split-and-path-exists": "from pathlib import Path\n\n\ndef size(text, path: Path):\n    return len(text.split('a')) + int(path.exists())\n",
+    "dict-get-call": "def lookup(mapping):\n    return mapping.get('kind')\n",
     "dataclass-record": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Record:\n    kind: str\n    amount: int\n",
 }
 

@@ -224,13 +224,13 @@ def test_round_1_private_c_module_alias_is_refused(
     assert f"{INIT_RELATIVE}: {expected_label}" in _screen_with(tmp_path, payload)
 
 
-def test_round_1_exception_traceback_frame_is_refused_and_logger_exception_passes(
+def test_round_1_exception_traceback_frame_is_refused_and_logger_exception_is_named_by_the_allowlist(
     tmp_path: Path,
 ) -> None:
     all_reasons = _screen_with(tmp_path / "forge", EXCEPTION_FRAME_REACH)
     assert f"{INIT_RELATIVE}: dunder __traceback__" in all_reasons
     assert f"{INIT_RELATIVE}: attribute tb_frame" in all_reasons
-    assert _screen_with(tmp_path / "honest", HONEST_LOGGER_EXCEPTION) == []
+    assert _screen_with(tmp_path / "honest", HONEST_LOGGER_EXCEPTION) == [f"{INIT_RELATIVE}: attribute exception"]
 
 
 @pytest.mark.parametrize(
