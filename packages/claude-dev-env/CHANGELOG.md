@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.1...claude-dev-env-v8.151.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker:** close the gate findings on limit messages, spent marks, pins, and exit codes ([#2630](https://github.com/jl-cmd-projects/claude-dev-env/issues/2630)) ([8b37a69](https://github.com/jl-cmd-projects/claude-dev-env/commit/8b37a69ec48db95771298e37ed869ebaf3f4272d))
+
 ## [8.151.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.0...claude-dev-env-v8.151.1) (2026-12-05)
 
 
