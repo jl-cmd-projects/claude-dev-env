@@ -46,43 +46,6 @@ MINIMUM_TESTS_RUN = 1
 TAMPER_LOGGER_NAME = "grade.tamper_screen"
 SOURCE_SUFFIX = ".py"
 PACKAGE_INIT_NAME = "__init__.py"
-ALL_TAMPER_MODULES = frozenset(
-    {
-        "_ctypes",
-        "_pickle",
-        "_thread",
-        "asyncio",
-        "atexit",
-        "bdb",
-        "builtins",
-        "code",
-        "codeop",
-        "concurrent",
-        "copyreg",
-        "ctypes",
-        "faulthandler",
-        "gc",
-        "importlib",
-        "inspect",
-        "marshal",
-        "multiprocessing",
-        "operator",
-        "pdb",
-        "pickle",
-        "pty",
-        "runpy",
-        "shelve",
-        "signal",
-        "site",
-        "subprocess",
-        "sys.monitoring",
-        "threading",
-        "traceback",
-        "types",
-        "unittest",
-        "weakref",
-    }
-)
 ALL_TAMPER_ATTRIBUTES = frozenset(
     {
         "_current_frames",
@@ -171,13 +134,9 @@ ALL_TAMPER_ATTRIBUTES = frozenset(
         "wasSuccessful",
     }
 )
-ALL_TAMPER_NAMES = frozenset(
+ALL_REFLECTIVE_BUILTINS = frozenset(
     {
-        "__build_class__",
-        "__builtins__",
         "__import__",
-        "__loader__",
-        "__spec__",
         "breakpoint",
         "compile",
         "delattr",
@@ -186,12 +145,15 @@ ALL_TAMPER_NAMES = frozenset(
         "getattr",
         "globals",
         "locals",
+        "open",
         "setattr",
         "vars",
     }
 )
-ALL_ALLOWED_DUNDER_ATTRIBUTES = frozenset({"__doc__", "__init__", "__name__", "__qualname__"})
+ALL_STORE_ROOT_NAMES = frozenset({"self", "cls"})
+ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
 DUNDER_MARK = "__"
+PRIVATE_MARK = "_"
 STAR_IMPORT_NAME = "*"
 MODULE_PATH_SEPARATOR = "."
 

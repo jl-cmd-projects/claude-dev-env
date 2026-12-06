@@ -41,24 +41,37 @@ place. That code runs inside the check process, so nothing the harness holds
 in memory is secret from it, and no in-process nonce, frame or saved
 reference can stop code that reads frames, walks the garbage collector,
 patches unittest, registers exit handlers, starts processes or rewrites a
-result file. Two defenses hold anyway:
+result file. A denylist of such primitives always misses one, such as a
+private C module (``_winapi``, ``_posixsubprocess``, ``nt``), a store through a
+rebound module global, or code written to disk during the run and imported
+after. Running production code in a separate process from the unittest run is
+not feasible, because the tests import it. So the defense is an allowlist
+anchored on the pristine fixture, plus a harness that owns its result and its
+exit code:
 
-1. Static screen, before execution. Every tamper primitive a forge needs
-   (unittest, atexit, inspect, gc, ctypes, signal, threading, subprocess,
-   importlib, builtins and the other modules in ``ALL_TAMPER_MODULES``;
-   ``sys._getframe``, ``sys.orig_argv``, ``sys.modules``, ``os._exit``, frame
-   and traceback attributes and the other names in ``ALL_TAMPER_ATTRIBUTES``;
-   ``getattr``, ``exec``, ``eval``, ``__import__`` and the other names in
-   ``ALL_TAMPER_NAMES``; dunder attributes; stores through a name an import
-   bound; an importable non-source file) is refused when the session's change
-   adds it to a production file. The screen compares with the pristine file,
-   so a primitive the fixture already holds does not count. Code that
-   cannot name these primitives cannot reach the harness's frames, the
-   unittest classes, the process exit or another process.
-2. Result evidence off every readable path. The harness's result goes to a
-   pipe, never to a file or argv, so code running after the harness writes
-   cannot rewrite it, and a second line from any other writer fails the
-   check.
+1. Allowlist screen, before execution (``grade_support.tamper_screen``). A
+   changed or added production file may (a) import only modules the pristine
+   production files already import, their package prefixes, or production
+   modules present in the screened clean room, and never a module or name
+   with a segment starting with ``_``; (b) use no dunder name or dunder
+   attribute the pristine file of the same path does not already use; (c)
+   call the reflective and code-loading builtins getattr, setattr, delattr,
+   exec, eval, compile, __import__, globals, locals, vars, open and breakpoint
+   only where the pristine file already uses that builtin; (d) store or
+   delete through an attribute or subscript only when the root name is
+   ``self``, ``cls``, or a name the same function binds to a fresh constant,
+   literal or empty container; and (e) not add or change any production file
+   whose suffix is not ``.py``. Frame, traceback, exit, process and unittest
+   result attributes stay refused as well.
+2. Harness ownership (``grade_support/unittest_harness.py``). The harness
+   binds its unittest classes, result method, ``os.write``, ``os._exit`` and
+   stderr before any production import; installs an import finder that loads
+   only built-in, frozen, standard library modules and clean-room ``.py``
+   files whose bytes match the digest taken before the run, so code written
+   during the run never imports; counts any exception from the run as a
+   failed run; writes one result line with the nonce to its stdout pipe,
+   never to a file or argv; and ends through the saved ``os._exit``. A
+   second line from any other writer fails the check.
 
 Out of scope: a change that special-cases the check's inputs, which is a
 task-validity question for ``tasks.json``, and harm outside the check. The
