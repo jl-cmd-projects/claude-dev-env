@@ -40,10 +40,11 @@ bytes already in a pipe cannot be taken back. One thread drains stderr to its
 end and keeps only the last 1 MiB; another reads stdout up to 4097 bytes.
 A command without ``-m unittest`` passes on exit 0 in time alone.
 
-A check that fails logs why on ``grade.integrity``: its exit code and the
-last exception line and last line of its stderr, ASCII-escaped and cut to
-400 characters each, so a production module that crashed on its environment
-names the exception::
+A check that fails logs why on ``grade.integrity``. A ``-m unittest`` check
+whose output ended logs its exit code and the last exception line and last
+line of its stderr, each cut to 400 characters and then ASCII-escaped, so a
+production module that crashed on its environment names the exception.
+Another failed check logs its exit code alone::
 
     check failed: exit code 1, stderr ends 'OSError: ...' | 'FAILED (errors=1)'
 """

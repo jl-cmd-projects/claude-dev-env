@@ -11,8 +11,9 @@ fix that uses ``tempfile`` fails its grade. Each child gets one::
     after the jail     remove it, read-only folders inside included; a link or junction
                        inside is unlinked, never followed; a folder the child already
                        removed needs nothing;
-    stopped            a refused removal gives the owner full access to each entry
-                       that is not a link and removes again, and is tried again
+    stopped            on Windows a refused removal gives the owner full access to
+                       each entry that is not a link and removes again; any refused
+                       removal is tried again
                        up to 20 times 0.25 s apart while a dying process holds a file
 
 A new folder per child means nothing one child writes there reaches the
