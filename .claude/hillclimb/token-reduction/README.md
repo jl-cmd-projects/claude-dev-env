@@ -510,11 +510,14 @@ The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.
 
 Each section carries a `Records digest` line just above its verdict line. It
-is SHA-256 over the exact bytes the comparison read: each of its rows in
+is SHA-256 over the exact bytes of the records the comparison read: each of its rows in
 `trials.jsonl`, each records file of both arms, and both arms' provenance
 logs. So `--check` reports any byte change in those files, including one that
 leaves every rounded figure unchanged. Trials of a third arm leave the section
-unchanged. `results.md` ends with the same kind of line over `trials.jsonl`,
+unchanged. The digest leaves out `arms.json` and `ladder.json`. The comparison
+reads only the `ladder_step` keys of the one and the two thresholds of the
+other, and those reach the section as its step line and its baseline-strength
+line, which `--check` compares. `results.md` ends with the same kind of line over `trials.jsonl`,
 every records file and every provenance log. The readers refuse a carriage
 return in any line, so a CRLF copy of a file exits 2.
 

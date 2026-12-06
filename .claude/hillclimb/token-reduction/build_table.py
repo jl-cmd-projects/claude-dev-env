@@ -14,10 +14,15 @@ symbolic link or anything other than a regular file under ``--write`` or
 Each row names its model-ladder step (``comparison_support.ladder``: the
 ``ladder_step`` of ``arms.json``, else the ``-s<k>`` arm-name suffix), its
 model and its reasoning effort, so every step's arms show as their own rows;
-legacy arms show ``-``. The rounding rule lives in ``token_table_support.render``. The table ends
-with a digest over the exact bytes of every file it read
+legacy arms show ``-``. The rounding rule lives in ``token_table_support.render``.
+
+The table ends with a digest over the exact bytes of every records input it
+read: ``trials.jsonl``, each records file and each provenance log
 (``token_table_support.records_digest``), so ``--check`` exits 1 on any byte
-change in an input.
+change in one of them. ``arms.json`` stays out of the digest: the build reads
+only its ``ladder_step`` keys, and those reach the table as the
+``ladder step`` cells, which ``--check`` compares. A change to any other key
+of ``arms.json``, such as ``max_turns``, leaves the table as it is.
 """
 
 from __future__ import annotations
