@@ -33,6 +33,7 @@ from cloud_session_access import is_cloud_session
 from claude_chain_usage import ClaudeSignedOutError, WeeklyUtilizationProbeError, probe_account_meters
 from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
+    ALL_REJECTED_SIGN_IN_HTTP_STATUSES,
     ALL_CODEX_FAILURE_EVENT_TYPES,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
@@ -50,6 +51,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     CLAUDE_BINARY_NAME,
     CLOUD_SESSION_UNREAD_REASON,
     CMD_SHELL_METACHARACTERS,
+    HTTP_ERROR_TEXT_TEMPLATE,
     Decision,
     JobOutcome,
     ALL_LOGIN_REFRESH_ENVIRONMENT,
@@ -545,6 +547,16 @@ def _rate_limit_hold_seconds(
     )
 
 
+def _is_rejected_sign_in(error: BaseException, unread_reason: str) -> bool:
+    cause = error.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        return cause.code in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
+    return any(
+        HTTP_ERROR_TEXT_TEMPLATE.format(status=each_status) in unread_reason
+        for each_status in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
+    )
+
+
 def _read_meter_attempt(
     read_meters: Callable[[Account], Meters | None], account: Account, now: datetime
 ) -> tuple[bool, MeterRead]:
@@ -565,9 +577,12 @@ def _read_meter_attempt(
     ) as error:
         unread_reason = str(error) or type(error).__name__
         rate_limit_hold_seconds = _rate_limit_hold_seconds(error, unread_reason, now)
-        is_transient = rate_limit_hold_seconds is not None or isinstance(
-            error,
-            (codex_account_meters.CodexMeterUnreadError, WeeklyUtilizationProbeError, subprocess.SubprocessError),
+        is_transient = rate_limit_hold_seconds is not None or (
+            isinstance(
+                error,
+                (codex_account_meters.CodexMeterUnreadError, WeeklyUtilizationProbeError, subprocess.SubprocessError),
+            )
+            and not _is_rejected_sign_in(error, unread_reason)
         )
         return (
             rate_limit_hold_seconds is not None,
@@ -604,7 +619,8 @@ def read_meters_with_backoff(
         The meters from the first read that succeeds, or no meters with the
         last failure text once every attempt failed. A failure is transient
         when a usage probe, a Codex meter read, or a subprocess failed, or the
-        usage endpoint rate-limited the read. A rate limit also carries the
+        usage endpoint rate-limited the read, and not when the usage endpoint
+        answered HTTP 401 or 403. A rate limit also carries the
         seconds to hold the next probe: the reply's Retry-After, in seconds or
         as a date, bounded to METER_RATE_LIMIT_COOLDOWN_SECONDS through
         METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS, and the lower bound when the

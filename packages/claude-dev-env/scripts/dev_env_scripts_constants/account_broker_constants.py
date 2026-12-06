@@ -68,6 +68,9 @@ METER_CACHE_SECONDS = 60.0
 METER_RATE_LIMIT_COOLDOWN_SECONDS = 300.0
 METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS = 1200.0
 RETRY_AFTER_HEADER_NAME = "Retry-After"
+ALL_REJECTED_SIGN_IN_HTTP_STATUSES = frozenset({401, 403})
+"""Usage endpoint replies that refuse the account's token, so a failed read with one keeps no reading."""
+HTTP_ERROR_TEXT_TEMPLATE = "HTTP Error {status}"
 PUBLISHED_USAGE_DIRECTORY_ENV_VAR = "CLAUDE_USAGE_READINGS_DIR"
 PUBLISHED_USAGE_FILE_PATTERN = "meters-*.json"
 PUBLISHED_USAGE_MAX_AGE_SECONDS = 1800.0
@@ -408,8 +411,8 @@ class MeterRead:
 
     A transient failure, such as a timeout, a connection error, or a rate
     limit, says nothing about the account's quota, so the broker keeps its
-    last good reading. A signed-out account, a missing executable, or a file
-    error is not transient.
+    last good reading. A signed-out account, an HTTP 401 or 403 from the
+    usage endpoint, a missing executable, or a file error is not transient.
     """
 
     meters: Meters | None

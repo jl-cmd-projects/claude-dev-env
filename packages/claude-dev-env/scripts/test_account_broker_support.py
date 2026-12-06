@@ -1109,6 +1109,28 @@ def test_should_keep_the_last_good_meters_when_every_read_attempt_times_out(
     assert reading.retry_at is None
 
 
+def _usage_endpoint_refusal(status: int) -> support.WeeklyUtilizationProbeError:
+    http_error = urllib.error.HTTPError("https://usage.invalid", status, "Refused", Message(), None)
+    error = support.WeeklyUtilizationProbeError(f"usage probe failed: {http_error}")
+    error.__cause__ = http_error
+    return error
+
+
+@pytest.mark.parametrize("status", (401, 403))
+def test_should_keep_no_reading_when_the_usage_endpoint_refuses_the_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
+) -> None:
+    refused = _usage_endpoint_refusal(status)
+    reading = _read_twice(
+        monkeypatch, tmp_path,
+        [Meters(60.0, RATE_LIMITED_AT + timedelta(hours=3), 70.0, RATE_LIMITED_AT + timedelta(days=4)), refused, refused, refused],
+        timedelta(minutes=2),
+    )
+
+    assert reading.meters is None
+    assert reading.unread_reason == str(refused)
+
+
 def test_should_keep_the_good_reading_when_a_rate_limit_follows_a_timeout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
