@@ -90,7 +90,7 @@ Run every command from this folder:
 
 ```
 python -m harness_extractors.codex_usage <rollout.jsonl> [--exec-events <codex-exec-stdout.jsonl>] --output <records.jsonl> --summary <summary.json>
-python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json>
+python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json> [--stopped]
 python -m harness_extractors.claude_web_usage <events.json> --output <records.jsonl> --summary <summary.json>
 ```
 
@@ -115,7 +115,11 @@ thinking inside `output_tokens`.
 The summary names the `harness` (`codex-cli`, `antigravity-cli` or `claude-web`),
 `output_tokens_final`, `cache_write_reported`, the request count, the models,
 the reasoning efforts the telemetry names, the session totals the per-request
-sums were checked against, and the summed record totals. A trial's manifest
+sums were checked against, `stopped_before_result`, and the summed record
+totals. `stopped_before_result` is `true` only for an Antigravity stream read
+with `--stopped` that ends before its `result` event: the launcher stopped the
+session at its turn or time cap, nothing reconciles its records, and the trial
+grades as a fail with its tokens counted. A trial's manifest
 row takes `harness` and `output_tokens_final` from it. Codex CLI 0.174
 reports `cache_write_input_tokens`, always 0 so far, so `cache_write_reported`
 is `true` for it. Antigravity puts the effort in the model name, such as
@@ -217,10 +221,11 @@ broker label
 `trial_support.broker_refusal` gives any other broker exit. Only `ok` and
 `turn-cap` trials hold telemetry to reduce, and a `turn-cap` trial grades as a
 fail. A capped Codex trial has no `turn.completed` event, so its rollout is
-checked against the rollout's own totals only. A capped Antigravity trial has
-no `result` event, and the Antigravity extractor refuses a stream without one,
-so a capped Antigravity trial grades as a fail with no token counts until the
-extractor accepts a stopped stream.
+checked against the rollout's own totals only. A capped Antigravity trial can
+end before its `result` event, so the smoke reads it as a stopped stream: the
+extractor keeps every finished step, drops a last line the stop cut short, and
+marks the summary `stopped_before_result`. The trial grades as a fail with its
+tokens counted.
 
 Run one smoke trial from this folder. Its folder holds account and machine
 names, so keep it outside the repository:
