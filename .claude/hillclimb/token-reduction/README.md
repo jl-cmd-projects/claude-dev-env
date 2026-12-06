@@ -637,8 +637,9 @@ every trial index.
 
 Those four arms run `claude-fable-5-2` at effort `high` and hold the first
 baseline records. The model ladder adds the same four arms once per step, named
-`<arm>-s<step>` with `"ladder_step": <step>`. `ladder.json` lists the steps in
-climbing order and the model and effort of each step per harness:
+`<arm>-s<step>` with `"ladder_step": <step>`. `ladder.json` lists, under
+`steps`, each harness's steps in climbing order with each step's model and
+effort, so a harness whose model names differ keeps its own list:
 
 | Step | Arms | Claude Code model | Effort |
 |---|---|---|---|
@@ -650,8 +651,15 @@ The model ids are the full names in the model table of the installed
 `claude` 2.1.337. `ladder.json` also holds `baseline_too_weak`, the pass
 floors `compare_arms.py` reads: a step's baseline is too weak when it passes
 fewer than 4/5 of its graded trials pooled, or fewer than 3/5 of the trials of
-any task. `step_up_verdicts` names the verdicts that move the work to the next
-step: `inferior-success` and `baseline-too-weak`.
+any task. The work moves to the next step when the comparison says
+`inferior-success` or the baseline is too weak. An optional
+`step_up_verdicts` list of verdict names may record that in the file.
+
+Loading `arms.json` refuses, with exit 2, a ladder arm whose model or effort
+differs from what `ladder.json` lists for its harness and step, or a ladder
+arm with no `ladder.json` or no such step. `arm_digest` leaves `ladder_step`
+out, since the `-s<step>` name already carries it, so the step 1 records
+collected before `ladder_step` joined `arms.json` keep matching their arms.
 
 Arms of one harness and one step share one model, one effort and one turn cap.
 An arm's `-s<step>` name ending and its `ladder_step` must agree, and an arm

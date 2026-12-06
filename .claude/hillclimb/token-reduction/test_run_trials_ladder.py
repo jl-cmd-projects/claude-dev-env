@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 import run_trials
 from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal, load_arms
@@ -228,7 +227,7 @@ def test_a_step_arm_whose_model_differs_from_the_ladder_is_refused(
     eval_root: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     ladder_document = _ladder_document(eval_root)
-    ladder_document["steps"][0]["by_harness"]["claude-code"]["model"] = (
+    ladder_document["steps"]["claude-code"][0]["model"] = (
         "claude-sonnet-9-9"
     )
     _write_ladder(eval_root, ladder_document)
@@ -256,8 +255,8 @@ def test_a_step_run_without_a_ladder_file_is_refused(eval_root: Path) -> None:
         lambda doc: doc["baseline_too_weak"].update(
             {"task_pass_fraction_minimum": True}
         ),
-        lambda doc: doc["steps"].reverse(),
-        lambda doc: doc["steps"][0]["by_harness"]["claude-code"].pop(
+        lambda doc: doc["steps"]["claude-code"].reverse(),
+        lambda doc: doc["steps"]["claude-code"][0].pop(
             "reasoning_effort"
         ),
         lambda doc: doc.update({"step_up_verdicts": []}),
@@ -417,7 +416,7 @@ def test_loading_arms_refuses_step_arms_without_a_ladder_file(eval_root: Path) -
 
 def test_loading_arms_refuses_a_step_the_ladder_does_not_list(eval_root: Path) -> None:
     ladder_document = _ladder_document(eval_root)
-    ladder_document["steps"] = ladder_document["steps"][:2]
+    ladder_document["steps"]["claude-code"] = ladder_document["steps"]["claude-code"][:2]
     _write_ladder(eval_root, ladder_document)
     with pytest.raises(TrialRunFatal, match="step 3"):
         load_arms(eval_root / "arms.json")
