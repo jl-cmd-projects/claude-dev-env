@@ -14,20 +14,19 @@ _hooks_directory = str(Path(__file__).resolve().parent.parent)
 try:
     from pyproject_config_discovery import (
         ancestor_directories,
-        find_pyproject_configuring_tool,
+        find_ruff_config,
     )
 except ModuleNotFoundError:
     if _validators_directory not in sys.path:
         sys.path.insert(0, _validators_directory)
     from pyproject_config_discovery import (
         ancestor_directories,
-        find_pyproject_configuring_tool,
+        find_ruff_config,
     )
 
 try:
     from hooks_constants.blocking_check_limits import RUFF_STDIN_ENCODING
     from hooks_constants.mypy_integration_constants import PYTHON_SOURCE_SUFFIX
-    from hooks_constants.pyproject_config_discovery_constants import RUFF_TOOL_TABLE_NAME
     from hooks_constants.ruff_integration_constants import (
         FORCE_COLOR_ENVIRONMENT_VARIABLE_NAME,
         NO_COLOR_ENABLED_VALUE,
@@ -38,7 +37,6 @@ except ModuleNotFoundError:
         sys.path.insert(0, _hooks_directory)
     from hooks_constants.blocking_check_limits import RUFF_STDIN_ENCODING
     from hooks_constants.mypy_integration_constants import PYTHON_SOURCE_SUFFIX
-    from hooks_constants.pyproject_config_discovery_constants import RUFF_TOOL_TABLE_NAME
     from hooks_constants.ruff_integration_constants import (
         FORCE_COLOR_ENVIRONMENT_VARIABLE_NAME,
         NO_COLOR_ENABLED_VALUE,
@@ -82,19 +80,18 @@ def _ruff_subprocess_environment() -> dict[str, str]:
 
 
 def find_pyproject_with_ruff_config(starting_file: Path) -> Path | None:
-    """Walk up from a starting file to a pyproject.toml that configures ruff.
+    """Walk up from a starting file to locate a ruff configuration file.
 
-    The walk skips a pyproject.toml with no [tool.ruff] table, so a mypy-only
-    config is not handed to ``ruff --config``, which errors on the missing table.
+    Checks ``.ruff.toml``, ``ruff.toml``, and ``pyproject.toml`` declaring
+    ``[tool.ruff]`` in each directory up to the system temp boundary.
 
     Args:
         starting_file: The file (or directory) the walk begins from.
 
     Returns:
-        The first ``pyproject.toml`` Path declaring a ``[tool.ruff]`` table, or
-        ``None`` when none exists up to the filesystem root.
+        The nearest ruff configuration Path, or ``None`` when none exists.
     """
-    return find_pyproject_configuring_tool(starting_file, RUFF_TOOL_TABLE_NAME)
+    return find_ruff_config(starting_file)
 
 
 def _ruff_config_argument(config_source_path: Path | None) -> list[str]:
@@ -104,7 +101,8 @@ def _ruff_config_argument(config_source_path: Path | None) -> list[str]:
 
         config_source_path resolves .../hooks/pyproject.toml
             -> ["--config", ".../hooks/pyproject.toml"]
-        config_source_path given, no [tool.ruff] up-tree -> [] (native discovery)
+        config_source_path given, no .ruff.toml, ruff.toml or [tool.ruff] up-tree
+            -> [] (native discovery)
         config_source_path None -> [] (native discovery)
 
     Args:

@@ -21,7 +21,7 @@ The checks live in `python_style_checks.py`. Shared source-line splitting, funct
 | `output_formatter.py` | Colored, diff, progress, and JSON validator output |
 | `pr_reference_checks.py` | PR and commit reference checks in comments |
 | `project_roots.py` | Project-root resolution from a path |
-| `pyproject_config_discovery.py` | Walk-up discovery of tool pyproject tables |
+| `pyproject_config_discovery.py` | Walk-up discovery of mypy and ruff config files (pyproject tables, mypy.ini, .mypy.ini, ruff.toml, .ruff.toml) |
 | `python_antipattern_checks.py` | Mutable defaults, bare except, and print checks |
 | `python_style_checks.py` | Import placement, decorator spacing, blank lines, and view naming |
 | `python_style_helpers.py` | Source-line splitting and function-discovery helpers |

@@ -11,6 +11,7 @@ import {
     writeAllGitHookShims,
     configureGlobalGitHooksPath,
     GIT_HOOKS_OPT_OUT_FLAG,
+    REPOSITORY_HOOK_CHAIN_CONFIG_KEY,
     KNOWN_GIT_HOOK_NAMES,
     renameSyncRetryingWhileBusy,
     shouldInstallGitHooks,
@@ -473,4 +474,309 @@ test('shouldInstallGitHooks is true without the opt-out flag', () => {
 test('shouldInstallGitHooks is false when the opt-out flag is present', () => {
     assert.equal(shouldInstallGitHooks(['--no-git-hooks']), false);
     assert.equal(shouldInstallGitHooks(['--only', 'core', '--no-git-hooks']), false);
+});
+
+
+
+function initializeGitRepository(repositoryRoot, { optIntoHookChain = true } = {}) {
+    mkdirSync(repositoryRoot, { recursive: true });
+    execFileSync('git', ['init', '--initial-branch=main', '--quiet'], { cwd: repositoryRoot });
+    execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: repositoryRoot });
+    execFileSync('git', ['config', 'user.name', 'Verification Test'], { cwd: repositoryRoot });
+    if (optIntoHookChain) {
+        execFileSync('git', ['config', REPOSITORY_HOOK_CHAIN_CONFIG_KEY, 'true'], { cwd: repositoryRoot });
+    }
+}
+
+
+test('generated shim skips .githooks/<hook> in a repository that has not set cde.chainRepoHooks, even with a global opt-in', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'cloned-repo');
+    const markerPath = join(temporaryRoot, 'untrusted-ran.txt');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot, { optIntoHookChain: false });
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(
+            join(repoHooksDirectory, 'pre-commit'),
+            `#!/bin/sh\nprintf "ran" > "${markerPath}"\nexit 5\n`,
+            { mode: 0o755 },
+        );
+
+        const globalConfigPath = join(temporaryRoot, 'global-gitconfig');
+        writeFileSync(globalConfigPath, '[cde]\n\tchainRepoHooks = true\n');
+        const runResult = spawnSync(shimPath, [], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+            env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfigPath },
+        });
+        assert.equal(runResult.status, 0, runResult.stderr);
+        assert.equal(existsSync(markerPath), false);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated shim chains failing .githooks/pre-commit and propagates exact non-zero exit code', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'repo with spaces');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot);
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(
+            join(repoHooksDirectory, 'pre-commit'),
+            '#!/bin/sh\necho "repo-gate-blocked" >&2\nexit 7\n',
+            { mode: 0o755 },
+        );
+        const nestedSubdirectory = join(repositoryRoot, 'nested', 'dir');
+        mkdirSync(nestedSubdirectory, { recursive: true });
+
+        const directRun = spawnSync(shimPath, [], {
+            cwd: nestedSubdirectory,
+            encoding: 'utf8',
+        });
+        assert.equal(directRun.status, 7, directRun.stderr);
+        assert.match(directRun.stderr, /repo-gate-blocked/);
+
+        execFileSync('git', ['config', 'core.hooksPath', gitHooksDirectory], { cwd: repositoryRoot });
+        writeFileSync(join(repositoryRoot, 'file.txt'), 'content\n');
+        execFileSync('git', ['add', 'file.txt'], { cwd: repositoryRoot });
+        const commitRun = spawnSync('git', ['commit', '-m', 'blocked commit'], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+        });
+        assert.notEqual(commitRun.status, 0, commitRun.stderr);
+        assert.match(commitRun.stderr, /repo-gate-blocked/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated shim chains passing .githooks/pre-commit and exits zero', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'passing-repo');
+    const markerPath = join(temporaryRoot, 'chained-ran.txt');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot);
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(
+            join(repoHooksDirectory, 'pre-commit'),
+            `#!/bin/sh\nprintf "chained-ok" > "${markerPath}"\nexit 0\n`,
+            { mode: 0o755 },
+        );
+        execFileSync('git', ['config', 'core.hooksPath', gitHooksDirectory], { cwd: repositoryRoot });
+        writeFileSync(join(repositoryRoot, 'file.txt'), 'content\n');
+        execFileSync('git', ['add', 'file.txt'], { cwd: repositoryRoot });
+        const commitRun = spawnSync('git', ['commit', '-m', 'passing commit'], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+        });
+        assert.equal(commitRun.status, 0, commitRun.stderr);
+        assert.equal(readFileSync(markerPath, 'utf8'), 'chained-ok');
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated pre-push shim forwards argv and stdin to .githooks/pre-push while keeping advisory check', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'push-repo');
+    const capturedArgsPath = join(temporaryRoot, 'captured-args.txt');
+    const capturedStdinPath = join(temporaryRoot, 'captured-stdin.txt');
+    try {
+        writeFileSync(
+            join(gitHooksDirectory, 'pre_push.py'),
+            'import sys\n\ndef main():\n    payload = sys.stdin.read()\n    sys.stderr.write("advisory-saw:" + payload.strip() + "\\n")\n    return 0\n',
+        );
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-push',
+            pythonModuleName: 'pre_push',
+        });
+        initializeGitRepository(repositoryRoot);
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(
+            join(repoHooksDirectory, 'pre-push'),
+            `#!/bin/sh\nprintf "%s|%s" "$1" "$2" > "${capturedArgsPath}"\ncat > "${capturedStdinPath}"\nexit 17\n`,
+            { mode: 0o755 },
+        );
+
+        const refLine = 'refs/heads/feature 1111111111111111111111111111111111111111 refs/heads/feature 2222222222222222222222222222222222222222\n';
+        const pushRun = spawnSync(shimPath, ['origin', 'https://example.invalid/org/repo.git'], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+            input: refLine,
+        });
+        assert.equal(pushRun.status, 17, pushRun.stderr);
+        assert.match(pushRun.stderr, /advisory-saw:refs\/heads\/feature/);
+        assert.equal(readFileSync(capturedArgsPath, 'utf8'), 'origin|https://example.invalid/org/repo.git');
+        assert.equal(readFileSync(capturedStdinPath, 'utf8'), refLine);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated shim recursion guard skips self-invocation when .githooks/<hook> resolves to the shim', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'self-ref-repo');
+    const counterPath = join(temporaryRoot, 'run-count.txt');
+    try {
+        writeFileSync(
+            join(gitHooksDirectory, 'pre_commit.py'),
+            `def main():\n    with open(${JSON.stringify(counterPath)}, "a", encoding="utf-8") as handle:\n        handle.write("x")\n    return 0\n`,
+        );
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot);
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        symlinkSync(shimPath, join(repoHooksDirectory, 'pre-commit'));
+
+        const runResult = spawnSync(shimPath, [], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+        });
+        assert.equal(runResult.status, 0, runResult.stderr);
+        assert.equal(readFileSync(counterPath, 'utf8'), 'x');
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('native cde-hooks with prefix-arg Python forwards exact hook args and preserves self-symlink guard', { skip: process.platform === 'win32' }, t => {
+    const goCheck = spawnSync('go', ['version'], { encoding: 'utf8' });
+    if (goCheck.status !== 0) {
+        t.skip('go toolchain unavailable');
+        return;
+    }
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    t.after(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+    const binary = join(temporaryRoot, 'cde-hooks');
+    const goModuleRoot = new URL('../go', import.meta.url);
+    const buildResult = spawnSync('go', ['build', '-o', binary, './cmd/cde-hooks'], {
+        cwd: goModuleRoot,
+        encoding: 'utf8',
+    });
+    assert.equal(buildResult.status, 0, buildResult.stderr);
+    const digest = createHash('sha256').update(readFileSync(binary)).digest('hex');
+    copyFileSync(
+        new URL('../hooks/managed_native_hook_launcher.sh', import.meta.url),
+        join(temporaryRoot, 'managed_native_hook_launcher.sh'),
+    );
+    const pythonExecutable = join(temporaryRoot, 'py-launcher');
+    writeFileSync(
+        pythonExecutable,
+        '#!/bin/sh\nif [ "$1" = -3 ]; then shift; fi\nexec python3 "$@"\n',
+        { mode: 0o755 },
+    );
+    writeFileSync(join(gitHooksDirectory, 'pre_push.py'), 'import sys\n\ndef main():\n    sys.stdin.read()\n    return 0\n');
+    writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+    const prePushShim = writeGitHookShim({
+        gitHooksDirectory,
+        gitNativeHookName: 'pre-push',
+        pythonModuleName: 'pre_push',
+        nativeHookBinary: { path: binary, digest },
+        python: { file: pythonExecutable, prefixArguments: ['-3'] },
+    });
+    const preCommitShim = writeGitHookShim({
+        gitHooksDirectory,
+        gitNativeHookName: 'pre-commit',
+        pythonModuleName: 'pre_commit',
+        nativeHookBinary: { path: binary, digest },
+        python: { file: pythonExecutable, prefixArguments: ['-3'] },
+    });
+
+    const repositoryRoot = join(temporaryRoot, 'native-prefix-repo');
+    initializeGitRepository(repositoryRoot);
+    const repoHooksDirectory = join(repositoryRoot, '.githooks');
+    mkdirSync(repoHooksDirectory, { recursive: true });
+    const capturedArgsPath = join(temporaryRoot, 'native-prefix-args.txt');
+    const capturedStdinPath = join(temporaryRoot, 'native-prefix-stdin.txt');
+    writeFileSync(
+        join(repoHooksDirectory, 'pre-push'),
+        `#!/bin/sh\nprintf "%d|%s|%s" "$#" "$1" "$2" > "${capturedArgsPath}"\ncat > "${capturedStdinPath}"\nexit 13\n`,
+        { mode: 0o755 },
+    );
+    const cleanRefLine = 'refs/heads/feature 1111111111111111111111111111111111111111 refs/heads/feature 2222222222222222222222222222222222222222\n';
+    const pushRun = spawnSync(prePushShim, ['origin', 'https://example.invalid/org/repo.git'], {
+        cwd: repositoryRoot,
+        encoding: 'utf8',
+        input: cleanRefLine,
+        env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: '' },
+    });
+    assert.equal(pushRun.status, 13, pushRun.stderr);
+    assert.equal(readFileSync(capturedArgsPath, 'utf8'), '2|origin|https://example.invalid/org/repo.git');
+    assert.equal(readFileSync(capturedStdinPath, 'utf8'), cleanRefLine);
+
+    const quotedRefLine = "refs/heads/it's-branch 1111111111111111111111111111111111111111 refs/heads/feature 2222222222222222222222222222222222222222\n";
+    const fallbackPushRun = spawnSync(prePushShim, ['origin', 'https://example.invalid/org/repo.git'], {
+        cwd: repositoryRoot,
+        encoding: 'utf8',
+        input: quotedRefLine,
+        env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: '' },
+    });
+    assert.equal(fallbackPushRun.status, 13, fallbackPushRun.stderr);
+    assert.equal(readFileSync(capturedArgsPath, 'utf8'), '2|origin|https://example.invalid/org/repo.git');
+    assert.equal(readFileSync(capturedStdinPath, 'utf8'), quotedRefLine);
+
+    symlinkSync(preCommitShim, join(repoHooksDirectory, 'pre-commit'));
+    const selfLinkRun = spawnSync(preCommitShim, [], {
+        cwd: repositoryRoot,
+        encoding: 'utf8',
+        env: { ...process.env, CLAUDE_VERIFICATION_TARGET_REPOSITORY: '' },
+    });
+    assert.equal(selfLinkRun.status, 0, selfLinkRun.stderr);
+});
+
+
+test('generated shim runs a .githooks/<hook> without a shebang through sh', { skip: process.platform === 'win32' }, () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'plain-shell-repo');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-commit',
+            pythonModuleName: 'pre_commit',
+        });
+        initializeGitRepository(repositoryRoot);
+        const repoHooksDirectory = join(repositoryRoot, '.githooks');
+        mkdirSync(repoHooksDirectory, { recursive: true });
+        writeFileSync(join(repoHooksDirectory, 'pre-commit'), 'echo plain-shell >&2\nexit 4\n', { mode: 0o755 });
+
+        const runResult = spawnSync(shimPath, [], { cwd: repositoryRoot, encoding: 'utf8' });
+        assert.equal(runResult.status, 4, runResult.stderr);
+        assert.match(runResult.stderr, /plain-shell/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
 });

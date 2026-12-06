@@ -1,0 +1,8 @@
+{
+  "rule_id": "package-inventory",
+  "file_path": ".claude/hillclimb/token-reduction/compare_arms.py",
+  "message": "production file is absent from package inventory",
+  "check_id": "package-inventory",
+  "severity": "smell",
+  "origin_commit": "345a1472666f2c2d8dc1e05ddea4c3afa92de970"
+}

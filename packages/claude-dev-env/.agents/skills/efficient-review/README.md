@@ -12,11 +12,9 @@ From the skill directory:
 python -m tools.efficient_review plan
 ```
 
-On Claude, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set and Cursor and Codex markers are absent. The plan selects haiku and the slim profile from `hooks_constants.haiku_spawn_slim_gate_constants`, and prints the headless command and its environment. Run that command. Send the review task on standard input. The criteria are in [reference/criteria.md](reference/criteria.md).
+On Claude, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set and Cursor and Codex markers are absent. The plan selects `opus` at `high` effort with the `full` profile, and prints the headless command without disabling repository `CLAUDE.md` rules. Run that command. Send the review task on standard input. The criteria are in [reference/criteria.md](reference/criteria.md).
 
-On any other platform, including a plain shell, the plan defers the model. The running agent follows [SKILL.md](SKILL.md) and picks the model.
-
-The constants module is the copy installed with this package's hooks, at `hooks/hooks_constants/haiku_spawn_slim_gate_constants.py` next to the skills directory, or inside a checkout of this package. The plan does not carry a second profile.
+On any other platform, including a plain shell, the plan defers the model. The running agent follows [SKILL.md](SKILL.md) and picks a strong model.
 
 ## A local job in another repository
 

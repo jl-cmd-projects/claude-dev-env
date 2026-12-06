@@ -504,7 +504,8 @@ NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE = (
     + " {slug} "
     + OPEN_TARGET_WORD
     + " <reviewed head sha> <finding count>`. Fix each valid finding in a new commit on top "
-    "of the reviewed head, then open the pull request: the fix commits need no second pass. "
+    "of the reviewed head, re-verify the new head with a fresh review pass and receipt, then "
+    "open the pull request. "
     "A pass with zero findings opens at the reviewed head itself, and so does a pass whose "
     "every finding is ruled out with `--ruled-out <finding count> --rulings <path:line for "
     "each finding, comma separated>`, each path:line a line this head holds. A merge pinned "
@@ -513,9 +514,10 @@ NO_CLEAN_OPEN_REVIEW_REASON_TEMPLATE = (
 FINDINGS_AT_HEAD_REASON_TEMPLATE = (
     "{slug} has no clean review for head {head}, which this pull request would open with. "
     "A review pass on {head}, this head itself, is recorded with {finding_count} findings, so "
-    "the fixes come next. Fix each valid finding in a new commit on top of {head}, push the "
-    "branch with `git push origin HEAD:refs/heads/{branch}`, then open the pull request again: "
-    "the fix commits need no second pass. When the fix commits are already made, push them: "
+    "the fixes come next. Fix each valid finding in a new commit on top of {head}, re-verify "
+    "the new head with a fresh review pass and receipt, push the branch with "
+    "`git push origin HEAD:refs/heads/{branch}`, then open the pull request again. When the "
+    "fix commits are already made, push them: "
     "gh and the create pull request tool open the pull request at the head GitHub holds, and "
     "the gate reads that head."
 )

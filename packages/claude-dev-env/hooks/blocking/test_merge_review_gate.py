@@ -1702,7 +1702,7 @@ def test_should_name_one_review_pass_then_fixes_when_an_open_is_denied(
     folder, _head = branch_checkout
     reason = _deny_reason(_create_tool(folder))
     assert "one review pass" in reason
-    assert "no second pass" in reason
+    assert "re-verify the new head with a fresh review pass" in reason
     assert "until a pass reports zero findings" not in reason
 
 
