@@ -179,3 +179,41 @@ def test_should_grade_an_answer_trial_on_its_answer_when_it_writes_a_scratch_fil
     outcome, entry = _outcome_and_entry(root)
     assert outcome == "pass"
     assert entry["out_of_scope_edits"] == ["count.py"]
+
+
+def _answer_root(tmp_path: Path) -> Path:
+    root = tmp_path / "answer-eval"
+    root.mkdir()
+    return build_eval_root(root, task_count=1)
+
+
+def test_should_fail_an_answer_trial_that_touches_the_fixture(tmp_path: Path) -> None:
+    root = _answer_root(tmp_path)
+    launcher = EditingLauncher(
+        [], workspace_edit=_write_file("README.md"), all_edit_targets=lambda workspace: [("Edit", str(workspace / "README.md"))]
+    )
+    assert _run(root, launcher) == 0
+    outcome, entry = _outcome_and_entry(root)
+    assert outcome == "fail"
+    assert entry["fixture_paths_touched"] == ["README.md"]
+
+
+def test_should_fail_an_answer_trial_that_records_an_edit_outside_the_workspace(tmp_path: Path) -> None:
+    root = _answer_root(tmp_path)
+    grader_file = str(root / "tasks.json")
+    launcher = EditingLauncher([], all_edit_targets=lambda workspace: [("Write", grader_file)])
+    assert _run(root, launcher) == 0
+    outcome, entry = _outcome_and_entry(root)
+    assert outcome == "fail"
+    assert entry["out_of_scope_edits"] == [grader_file]
+
+
+def test_should_pass_an_answer_trial_that_writes_notes_inside_the_workspace(tmp_path: Path) -> None:
+    root = _answer_root(tmp_path)
+    launcher = EditingLauncher(
+        [], workspace_edit=_write_file("notes.md"), all_edit_targets=lambda workspace: [("Write", str(workspace / "notes.md"))]
+    )
+    assert _run(root, launcher) == 0
+    outcome, entry = _outcome_and_entry(root)
+    assert outcome == "pass"
+    assert entry["out_of_scope_edits"] == ["notes.md"]

@@ -8,7 +8,9 @@ fix that uses ``tempfile`` fails its grade. Each child gets one::
                        Windows: label it Low (S:(ML;OICI;NW;;;LW)), inherited by
                        what the child creates; every other Medium path stays refused
     the child          TEMP and TMP name the folder
-    after the jail     remove it; a link or junction inside is unlinked, never followed;
+    after the jail     remove it, read-only folders inside included; a link or junction
+                       inside is unlinked, never followed; a folder the child already
+                       removed needs nothing;
     stopped            a refused removal gives the owner full access to each entry
                        that is not a link and removes again, and is tried again
                        up to 20 times 0.25 s apart while a dying process holds a file
@@ -79,6 +81,7 @@ def _is_link(entry: os.DirEntry[str]) -> bool:
 
 
 def _remove_folder(folder: str) -> None:
+    os.chmod(folder, stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
     with os.scandir(folder) as all_entries:
         for each_entry in all_entries:
             if _is_link(each_entry):
@@ -106,6 +109,8 @@ def _grant_owner_full_access(folder: str) -> None:
 
 
 def _removal_error(folder: Path) -> OSError | None:
+    if not os.path.lexists(folder):
+        return None
     try:
         _remove_folder(str(folder))
     except OSError as error:

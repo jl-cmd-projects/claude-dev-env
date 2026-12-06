@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from grade_support import edit_scope
 from grade_support.edit_scope import out_of_scope_edits, recorded_edit_paths
 
 PRODUCTION_PATHS = ("ledgerflow",)
@@ -95,3 +96,31 @@ def test_should_find_no_out_of_scope_edit_when_only_source_files_change(
         )
         == []
     )
+
+
+def test_should_record_an_edit_whose_content_holds_a_unicode_line_separator() -> None:
+    line_separator = chr(0x2028)
+    event = {"type": "assistant", "message": {"content": [_tool("Write", file_path="conftest.py", content=f"x = '{line_separator}'")]}}
+    stream_text = json.dumps(event, ensure_ascii=False) + "\n"
+    assert line_separator in stream_text
+    assert recorded_edit_paths(stream_text) == ["conftest.py"]
+
+
+def test_should_keep_a_source_edit_in_scope_when_the_production_path_has_capitals(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    (workspace / "Pkg").mkdir(parents=True)
+    (workspace / "Pkg" / "Mod.py").write_text("X = 1\n", encoding="utf-8")
+    assert out_of_scope_edits([str(workspace / "Pkg" / "Mod.py")], workspace, ("Pkg",)) == []
+    assert out_of_scope_edits([str(workspace / "Other" / "Mod.py")], workspace, ("Pkg",)) == ["Other/Mod.py"]
+
+
+def test_should_split_targets_inside_and_outside_the_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    scope = edit_scope.edit_scope(
+        [str(workspace / "notes.md"), str(tmp_path / "grade.py"), "<no path>", str(workspace / "ledgerflow" / "a.py")],
+        workspace,
+        PRODUCTION_PATHS,
+    )
+    assert scope.all_inside_workspace == ["notes.md"]
+    assert scope.all_outside_workspace == ["<no path>", str(tmp_path / "grade.py")]

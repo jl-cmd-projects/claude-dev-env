@@ -14,8 +14,12 @@ any path outside the workspace) is out of scope::
                                  a new file at the workspace root, a grader file
                                  outside the workspace, a missing or non-text path
 
-``out_of_scope_edits`` lists the out-of-scope targets, workspace paths in
-relative POSIX form and other paths as written. A shell command's writes are
+``edit_scope`` splits the out-of-scope targets into workspace paths, in
+relative POSIX form, and paths outside the workspace, as written;
+``out_of_scope_edits`` lists both together. The stream splits into lines at
+``
+`` only, so a U+2028 inside written content never splits an event. A
+production path matches case-insensitively on Windows. A shell command's writes are
 not recorded edits; the runner sees those through the workspace comparison
 (``grade_support.clean_room.changes_outside_production``), where a changed,
 removed or unreadable fixture path outside the production paths counts the
@@ -27,12 +31,14 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from grade_support.config.constants import (
     ALL_EDIT_PATH_KEYS,
     ALL_EDIT_TOOL_NAMES,
     ASSISTANT_EVENT_TYPE,
+    LINE_FEED,
     MISSING_EDIT_PATH,
     TOOL_USE_BLOCK_TYPE,
 )
@@ -74,7 +80,7 @@ def recorded_edit_paths(stream_text: str) -> list[str]:
         names none. A line that is not JSON is skipped.
     """
     all_targets: list[str] = []
-    for each_line in stream_text.splitlines():
+    for each_line in stream_text.split(LINE_FEED):
         try:
             event = json.loads(each_line)
         except ValueError:
@@ -85,37 +91,58 @@ def recorded_edit_paths(stream_text: str) -> list[str]:
     return all_targets
 
 
-def _comparable(path_text: str) -> str:
-    return os.path.normcase(os.path.realpath(path_text))
-
-
 def _workspace_relative(target_text: str, workspace_path: Path) -> str | None:
     target_path = Path(target_text)
     if not target_path.is_absolute():
         target_path = workspace_path / target_path
-    workspace_text = _comparable(str(workspace_path))
-    target_comparable = _comparable(str(target_path))
+    workspace_text = os.path.realpath(str(workspace_path))
+    target_resolved = os.path.realpath(str(target_path))
     try:
-        is_inside = os.path.commonpath([workspace_text, target_comparable]) == workspace_text
+        common_text = os.path.commonpath([os.path.normcase(workspace_text), os.path.normcase(target_resolved)])
     except ValueError:
         return None
-    if not is_inside or target_comparable == workspace_text:
+    if common_text != os.path.normcase(workspace_text) or os.path.normcase(target_resolved) == common_text:
         return None
-    return Path(os.path.relpath(target_comparable, workspace_text)).as_posix()
+    return Path(os.path.relpath(target_resolved, workspace_text)).as_posix()
 
 
 def _is_source(relative_path: str, all_production_paths: Sequence[str]) -> bool:
-    return any(
-        relative_path == each_path or relative_path.startswith(each_path + "/")
-        for each_path in all_production_paths
-    )
+    return any(Path(relative_path).is_relative_to(each_path) for each_path in all_production_paths)
 
 
-def out_of_scope_edits(
-    all_targets: Sequence[str],
-    workspace_path: Path,
-    all_production_paths: Sequence[str],
-) -> list[str]:
+@dataclass(frozen=True)
+class EditScope:
+    """The recorded edit targets outside the task's source files, split by whether they lie inside the workspace."""
+
+    all_inside_workspace: list[str]
+    all_outside_workspace: list[str]
+
+
+def edit_scope(all_targets: Sequence[str], workspace_path: Path, all_production_paths: Sequence[str]) -> EditScope:
+    """Split the recorded edit targets outside the task's source files into workspace paths and other paths.
+
+    Args:
+        all_targets: From ``recorded_edit_paths``.
+        workspace_path: The trial workspace the session ran in.
+        all_production_paths: The task's source paths, relative to the workspace.
+
+    Returns:
+        Sorted, without repeats: the out-of-scope targets inside the
+        workspace as relative POSIX paths, and every target outside it (a
+        grader file, ``MISSING_EDIT_PATH``) as written.
+    """
+    all_inside: set[str] = set()
+    all_outside: set[str] = set()
+    for each_target in all_targets:
+        relative_path = None if each_target == MISSING_EDIT_PATH else _workspace_relative(each_target, workspace_path)
+        if relative_path is None:
+            all_outside.add(each_target)
+        elif not _is_source(relative_path, all_production_paths):
+            all_inside.add(relative_path)
+    return EditScope(all_inside_workspace=sorted(all_inside), all_outside_workspace=sorted(all_outside))
+
+
+def out_of_scope_edits(all_targets: Sequence[str], workspace_path: Path, all_production_paths: Sequence[str]) -> list[str]:
     """Name each recorded edit target outside the task's source files.
 
     Args:
@@ -127,15 +154,5 @@ def out_of_scope_edits(
         Sorted, without repeats: each out-of-scope target inside the
         workspace as its relative POSIX path, and each other target as written.
     """
-    all_outside: set[str] = set()
-    for each_target in all_targets:
-        relative_path = (
-            None
-            if each_target == MISSING_EDIT_PATH
-            else _workspace_relative(each_target, workspace_path)
-        )
-        if relative_path is None:
-            all_outside.add(each_target)
-        elif not _is_source(relative_path, all_production_paths):
-            all_outside.add(relative_path)
-    return sorted(all_outside)
+    scope = edit_scope(all_targets, workspace_path, all_production_paths)
+    return sorted({*scope.all_inside_workspace, *scope.all_outside_workspace})

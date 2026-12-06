@@ -29,10 +29,11 @@ so a malformed report gets the label of a report that names no cause.
     hash fixture/ again before grading   differs: fixture-drift
     edit scope   -> list workspace paths outside production_paths that differ from the
                     fixture, and the recorded Edit, Write, MultiEdit and NotebookEdit
-                    targets outside them (run log); in an edit task, an out-of-scope
-                    recorded edit, a changed or removed fixture path outside
-                    production_paths, or a path the session made unreadable scores the
-                    trial fail whatever the grade; an answer task is graded on its answer
+                    targets outside them (run log); a changed, removed or unreadable
+                    fixture path outside production_paths, or a recorded edit outside
+                    the workspace, scores any trial fail whatever the grade; a recorded
+                    edit inside the workspace outside production_paths (a scratch file)
+                    fails an edit trial and is allowed in an answer trial
     commit records, provenance line and manifest row together
 
     grade        -> GradeIntegrityRunStop (a watched file changed, or a child
@@ -55,7 +56,7 @@ from pathlib import Path
 import extract_usage
 from extract_usage import UsageExtractionRunFatal
 from grade_support.clean_room import changes_outside_production
-from grade_support.edit_scope import out_of_scope_edits, recorded_edit_paths
+from grade_support.edit_scope import edit_scope, recorded_edit_paths
 from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
 from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
@@ -298,13 +299,14 @@ def _is_outside_edit_scope(plan: RunPlan, task: Task, stream_path: Path, workspa
         all_recorded = recorded_edit_paths(extract_usage.read_transcript(stream_path))
     except UsageExtractionRunFatal as error:
         raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
-    all_out_of_scope = out_of_scope_edits(all_recorded, workspace, plan.production_paths)
+    scope = edit_scope(all_recorded, workspace, plan.production_paths)
     report.log_fields["changed_outside_production"] = changes.all_changed
     report.log_fields["unreadable_outside_production"] = changes.all_unreadable
     report.log_fields["fixture_paths_touched"] = changes.all_fixture_touched
-    report.log_fields["out_of_scope_edits"] = all_out_of_scope
+    report.log_fields["out_of_scope_edits"] = sorted({*scope.all_inside_workspace, *scope.all_outside_workspace})
     is_edit_task = task.kind == EDIT_TASK_KIND
-    return is_edit_task and bool(changes.all_unreadable or changes.all_fixture_touched or all_out_of_scope)
+    has_scratch_failure = is_edit_task and bool(scope.all_inside_workspace)
+    return bool(changes.all_unreadable or changes.all_fixture_touched or scope.all_outside_workspace or has_scratch_failure)
 
 
 def _session_fields(reduction: StreamReduction) -> dict[str, object]:

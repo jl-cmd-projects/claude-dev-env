@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
 
-import grade
 import pytest
+
+import grade
 from grade_support import child_temp
 from grade_support.check_process import child_environment
 from grade_support.process_jail import run_jailed
@@ -178,3 +181,18 @@ def test_should_stop_the_run_when_a_child_temporary_folder_stays(tmp_path: Path,
     monkeypatch.setattr(child_temp, "CHILD_TEMP_REMOVAL_DELAY_SECONDS", 0)
     with pytest.raises(child_temp.GradeIntegrityRunStop, match="could not be removed"):
         child_temp.discard_child_folder(folder)
+
+
+def test_should_remove_a_child_temporary_folder_holding_a_read_only_subfolder(tmp_path: Path) -> None:
+    folder = tmp_path / "child-temp"
+    (folder / "copied" / "inner").mkdir(parents=True)
+    (folder / "copied" / "inner" / "data.txt").write_text("x", encoding="utf-8")
+    os.chmod(folder / "copied" / "inner" / "data.txt", stat.S_IREAD)
+    os.chmod(folder / "copied" / "inner", stat.S_IREAD | stat.S_IEXEC)
+    os.chmod(folder / "copied", stat.S_IREAD | stat.S_IEXEC)
+    child_temp.discard_child_folder(folder)
+    assert not folder.exists()
+
+
+def test_should_accept_a_child_temporary_folder_the_child_already_removed(tmp_path: Path) -> None:
+    child_temp.discard_child_folder(tmp_path / "already-gone")

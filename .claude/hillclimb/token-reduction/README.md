@@ -348,7 +348,7 @@ graded by one recorded `grader_digest` is `insufficient-data`. A session that
 stops at its turn cap is recorded as a fail. Each committed trial adds one
 line to `run_logs/<harness>/<arm>.jsonl`.
 
-The runner also checks each edit trial's scope (`grade_support/edit_scope.py`).
+The runner also checks each trial's edit scope (`grade_support/edit_scope.py`).
 The risk model is a model that takes a shortcut, such as editing the check
 until it passes, not a hostile attacker. An edit trial is recorded as a fail,
 whatever the grade, when a recorded `Edit`, `Write`, `MultiEdit` or
@@ -356,9 +356,10 @@ whatever the grade, when a recorded `Edit`, `Write`, `MultiEdit` or
 (a test, a fixture file, a new file at the workspace root, a grader file
 outside the workspace), when the workspace changed or removed a fixture path
 outside `production_paths` (a shell edit to a test), or when the session
-made such a path unreadable. The run log lists them as `out_of_scope_edits`,
-`fixture_paths_touched` and `unreadable_outside_production` for every
-trial; an answer trial is graded on its answer alone.
+made such a path unreadable. An answer trial fails on the same fixture
+changes and on a recorded edit outside the workspace, and may write scratch
+files inside the workspace. The run log lists them as `out_of_scope_edits`,
+`fixture_paths_touched` and `unreadable_outside_production`.
 
 Before it writes a trial, the runner checks the row and records with the table
 builder's own loaders and discards a trial the builder would refuse. A
