@@ -202,11 +202,23 @@ INDIRECT_CALL_LABEL = "indirect call"
 COMPUTED_KEY_LABEL = "computed key"
 COMPUTED_KEYWORD_LABEL = "computed keyword"
 COMPUTED_SUBSCRIPT_LABEL = "computed subscript"
-DICT_BUILTIN = "dict"
 FROMKEYS_METHOD = "fromkeys"
 SETDEFAULT_METHOD = "setdefault"
 ALL_MAPPING_FILLER_METHODS = frozenset({"fromkeys", "setdefault", "update"})
-ALL_MAPPING_BUILDER_NAMES = frozenset({"ChainMap", "Counter", "OrderedDict", "MappingProxyType", "defaultdict", "dict"})
+ALL_MAPPING_BUILDER_NAMES = frozenset(
+    {
+        "ChainMap",
+        "Counter",
+        "MappingProxyType",
+        "OrderedDict",
+        "UserDict",
+        "WeakKeyDictionary",
+        "WeakValueDictionary",
+        "defaultdict",
+        "dict",
+    }
+)
+ALL_CONSTRUCTOR_MODULES = frozenset({"collections", "types", "weakref"})
 CLASS_OF_BUILTIN = "type"
 ALL_TYPE_NAME_ATTRIBUTES = frozenset({"__name__", "__qualname__"})
 ALL_IDENTITY_AND_EQUALITY_OPERATORS = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)

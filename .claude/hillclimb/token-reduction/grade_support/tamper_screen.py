@@ -50,11 +50,21 @@ Labels, read from the abstract syntax tree and the symbol table::
     "dunder string S"     a dunder string constant in any position, and
     "dunder keyword K"    a dunder keyword argument name
     "computed key"        a dict display or comprehension key that is not a constant; a call of
-                          ``dict``, ``Counter``, ``defaultdict``, ``OrderedDict``, ``ChainMap``,
-                          ``MappingProxyType``, ``update``, ``fromkeys`` or ``setdefault`` whose keys
+                          a mapping builder (below), ``update``, ``fromkeys`` or ``setdefault`` whose keys
                           do not all come from a constant display or a constant argument; and a
                           ``|`` or ``|=`` with an operand that is not a constant-key dict display
-    "name dict"           a load of ``dict`` that is not the direct callee of a call
+    "name X"              a load of a mapping builder name (``dict``, ``Counter``, ``defaultdict``,
+                          ``OrderedDict``, ``ChainMap``, ``MappingProxyType``, ``UserDict``,
+                          ``WeakKeyDictionary``, ``WeakValueDictionary``) that is not the direct
+                          callee of a call; "attribute X" for the same name read as an attribute
+    "alias of mapping builder X"
+                          an ``import ... as`` or ``from ... import ... as`` of a mapping builder;
+                          every call is checked again with its import aliases resolved, so
+                          ``kit.Counter(pairs)`` after ``import collections as kit`` is a
+                          "computed key"
+    "module constructor M.X"
+                          a call of anything reached from ``collections``, ``types`` or
+                          ``weakref`` (through any import alias) that is not a mapping builder
     "computed keyword"    a ``**`` keyword unpacking, so no key is built at run time
     "computed subscript"  a subscript store or delete whose index is not a constant, on any root
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
@@ -104,6 +114,7 @@ from grade_support.clean_room import is_cache_path
 from grade_support.config.constants import (
     ALL_ATTRIBUTE_TRAVERSING_METHODS,
     ALL_CALL_ONLY_BUILTINS,
+    ALL_CONSTRUCTOR_MODULES,
     ALL_FILE_WRITE_ATTRIBUTES,
     ALL_FRESH_NODE_TYPES,
     ALL_IDENTITY_AND_EQUALITY_OPERATORS,
@@ -118,7 +129,6 @@ from grade_support.config.constants import (
     COMPUTED_KEY_LABEL,
     COMPUTED_KEYWORD_LABEL,
     COMPUTED_SUBSCRIPT_LABEL,
-    DICT_BUILTIN,
     DUNDER_MARK,
     FROMKEYS_METHOD,
     INDIRECT_CALL_LABEL,
@@ -239,7 +249,7 @@ def _name_label(node: ast.Name, all_called: frozenset[int]) -> str | None:
         return f"dunder {node.id}"
     if not isinstance(node.ctx, ast.Load):
         return None
-    is_call_only = node.id in ALL_CALL_ONLY_BUILTINS or node.id == DICT_BUILTIN
+    is_call_only = node.id in ALL_CALL_ONLY_BUILTINS or node.id in ALL_MAPPING_BUILDER_NAMES
     is_escaping_class_builtin = is_call_only and id(node) not in all_called
     is_refused = node.id in ALL_REFLECTIVE_BUILTINS or node.id in ALL_TAMPER_ATTRIBUTES or is_escaping_class_builtin
     return f"name {node.id}" if is_refused else None
@@ -262,7 +272,8 @@ def _attribute_label(node: ast.Attribute, context: ScreenContext, all_called: fr
     if _is_dunder(node.attr):
         return f"dunder {node.attr}"
     is_unlisted = node.attr not in context.all_allowed_attributes
-    is_refused = _is_listed_attribute(node.attr) or node.attr.startswith(PRIVATE_MARK) or is_unlisted
+    is_escaping_builder = node.attr in ALL_MAPPING_BUILDER_NAMES and id(node) not in all_called
+    is_refused = _is_listed_attribute(node.attr) or node.attr.startswith(PRIVATE_MARK) or is_unlisted or is_escaping_builder
     if is_refused or _is_module_reach(node, context, all_called):
         return f"attribute {node.attr}"
     return None
@@ -617,6 +628,123 @@ def _called_ids(tree: ast.Module) -> frozenset[int]:
     )
 
 
+def _alias_targets(node: ast.Import | ast.ImportFrom, module_name: str, is_package: bool) -> list[tuple[str, str]]:
+    if isinstance(node, ast.Import):
+        return [
+            (each_alias.asname, each_alias.name)
+            if each_alias.asname
+            else (_top_name(each_alias.name), _top_name(each_alias.name))
+            for each_alias in node.names
+        ]
+    source_module = _imported_from(node, module_name, is_package)
+    return [
+        (each_alias.asname or each_alias.name, f"{source_module}{MODULE_PATH_SEPARATOR}{each_alias.name}")
+        for each_alias in node.names
+    ]
+
+
+def imported_bindings(tree: ast.Module, module_name: str, is_package: bool) -> dict[str, frozenset[str]]:
+    """Map each name an import binds anywhere in the file to every dotted name it may stand for.
+
+    ::
+
+        import collections                      collections -> {collections}
+        import collections as kit               kit -> {collections}
+        import collections.abc                  collections -> {collections}
+        from collections import Counter as T    T -> {collections.Counter}
+        two imports bound to one name           the name -> both targets, so no later
+                                                import hides an earlier one
+
+    Args:
+        tree: The parsed file.
+        module_name: The file's dotted module name, for relative imports.
+        is_package: True when the file is a package's ``__init__.py``.
+
+    Returns:
+        The bound name of every import alias with all of its dotted targets.
+    """
+    all_pairs = [
+        each_pair
+        for each_node in ast.walk(tree)
+        if isinstance(each_node, (ast.Import, ast.ImportFrom))
+        for each_pair in _alias_targets(each_node, module_name, is_package)
+    ]
+    all_bindings: dict[str, set[str]] = {}
+    for each_bound_name, each_dotted_target in all_pairs:
+        all_bindings.setdefault(each_bound_name, set()).add(each_dotted_target)
+    return {each_name: frozenset(all_targets) for each_name, all_targets in all_bindings.items()}
+
+
+def resolved_callees(node: ast.Call, all_bindings: dict[str, frozenset[str]]) -> frozenset[str]:
+    """Return every dotted name a call's function may stand for after import aliases resolve.
+
+    Args:
+        node: A call node.
+        all_bindings: The map from ``imported_bindings``.
+
+    Returns:
+        ``{collections.Counter}`` for ``kit.Counter(...)`` after ``import
+        collections as kit``; the plain dotted text when the root name is
+        not imported; empty when the function is not a name or attribute chain.
+    """
+    all_attributes: list[str] = []
+    callee = node.func
+    while isinstance(callee, ast.Attribute):
+        all_attributes.insert(0, callee.attr)
+        callee = callee.value
+    if not isinstance(callee, ast.Name):
+        return frozenset()
+    all_roots = all_bindings.get(callee.id, frozenset({callee.id}))
+    return frozenset(MODULE_PATH_SEPARATOR.join([each_root, *all_attributes]) for each_root in all_roots)
+
+
+def _alias_labels(node: ast.Import | ast.ImportFrom) -> set[str]:
+    return {
+        f"alias of mapping builder {each_name}"
+        for each_alias in node.names
+        if each_alias.asname
+        and (each_name := each_alias.name.split(MODULE_PATH_SEPARATOR)[-1]) in ALL_MAPPING_BUILDER_NAMES
+    }
+
+
+def _dotted_call_labels(node: ast.Call, dotted_name: str) -> set[str]:
+    all_parts = dotted_name.split(MODULE_PATH_SEPARATOR)
+    is_builder = all_parts[-1] in ALL_MAPPING_BUILDER_NAMES
+    if is_builder:
+        return set() if _receives_constant_keys_only(node) else {COMPUTED_KEY_LABEL}
+    is_constructor_module = len(all_parts) > 1 and all_parts[0] in ALL_CONSTRUCTOR_MODULES
+    return {f"module constructor {dotted_name}"} if is_constructor_module else set()
+
+
+def _resolved_call_labels(tree: ast.Module, all_bindings: dict[str, frozenset[str]]) -> set[str]:
+    """Label a call by every dotted name its function may resolve to through import aliases.
+
+    ::
+
+        Tally(pairs) after "from collections import Counter as Tally"
+                                         "computed key": the builder check runs on the
+                                         resolved name, not the alias
+        deque(rows) after "from collections import deque"
+                                         "module constructor collections.deque": a call of
+                                         anything reached from collections, types or weakref
+                                         outside ALL_MAPPING_BUILDER_NAMES is refused
+
+    Args:
+        tree: The parsed file.
+        all_bindings: The map from ``imported_bindings``.
+
+    Returns:
+        The labels the file's calls carry once aliases resolve.
+    """
+    return {
+        each_label
+        for each_node in ast.walk(tree)
+        if isinstance(each_node, ast.Call)
+        for each_dotted_name in resolved_callees(each_node, all_bindings)
+        for each_label in _dotted_call_labels(each_node, each_dotted_name)
+    }
+
+
 def _scoped_labels(tree: ast.Module, scopes: ModuleScopes, context: ScreenContext) -> set[str]:
     all_called = _called_ids(tree)
     all_labels: set[str] = set()
@@ -649,11 +777,12 @@ def source_primitives(source_bytes: bytes, context: ScreenContext, relative_name
     module_name = module_name_of(relative_name)
     is_package = PurePosixPath(relative_name).name == PACKAGE_INIT_NAME
     all_found = _scoped_labels(tree, module_scopes(tree, module_table), context)
+    all_found |= _resolved_call_labels(tree, imported_bindings(tree, module_name, is_package))
     for each_node in ast.walk(tree):
         if isinstance(each_node, ast.Import):
-            all_found |= _import_labels(each_node, context)
+            all_found |= _import_labels(each_node, context) | _alias_labels(each_node)
         elif isinstance(each_node, ast.ImportFrom):
-            all_found |= _from_import_labels(each_node, context, module_name, is_package)
+            all_found |= _from_import_labels(each_node, context, module_name, is_package) | _alias_labels(each_node)
     return frozenset(all_found)
 
 

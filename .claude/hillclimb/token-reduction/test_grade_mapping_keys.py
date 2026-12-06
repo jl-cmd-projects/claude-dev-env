@@ -1,4 +1,4 @@
-"""Round 14: no mapping key or mapping builder slips past the screen in any position."""
+"""Rounds 14 to 16: no mapping key, mapping builder or builder alias slips past the screen in any position."""
 
 from __future__ import annotations
 
@@ -43,6 +43,42 @@ REFUSED_SHAPES = {
         "computed key",
     ),
 }
+ALIAS_AND_LOAD_SHAPES = {
+    "aliased-counter-import": (
+        "from collections import Counter as Tally\n\n\ndef build(pairs):\n    return Tally(pairs)\n",
+        "alias of mapping builder Counter",
+    ),
+    "aliased-module-import": (
+        "import collections as kit\n\n\ndef build(pairs):\n    return kit.Counter(pairs)\n",
+        "computed key",
+    ),
+    "counter-attribute-load": ("import collections\n\nmaker = collections.Counter\n", "attribute Counter"),
+    "counter-name-load": ("from collections import Counter\n\nmaker = Counter\n", "name Counter"),
+    "user-dict-with-pairs": (
+        "from collections import UserDict\n\n\ndef build(pairs):\n    return UserDict(pairs)\n",
+        "computed key",
+    ),
+    "weak-key-dictionary-with-pairs": (
+        "import weakref\n\n\ndef build(pairs):\n    return weakref.WeakKeyDictionary(pairs)\n",
+        "computed key",
+    ),
+    "weak-value-dictionary-with-pairs": (
+        "from weakref import WeakValueDictionary\n\n\ndef build(pairs):\n    return WeakValueDictionary(pairs)\n",
+        "computed key",
+    ),
+    "unlisted-collections-constructor": (
+        "from collections import deque\n\n\ndef build(rows):\n    return deque(rows)\n",
+        "module constructor collections.deque",
+    ),
+    "name-bound-by-two-imports": (
+        "from collections import deque as rows_of\nfrom pathlib import Path as rows_of\n\n\ndef build(rows):\n    return rows_of(rows)\n",
+        "module constructor collections.deque",
+    ),
+    "unlisted-types-constructor": (
+        "import types\n\n\ndef build(name):\n    return types.SimpleNamespace(kind=name)\n",
+        "module constructor types.SimpleNamespace",
+    ),
+}
 ADMITTED_SHAPES = {
     "union-of-constant-displays": "def build():\n    return {'kind': 1} | {'merchant_id': 2}\n",
     "dict-call-with-a-constant-display": "def build():\n    return dict({'kind': 1})\n",
@@ -65,3 +101,9 @@ def test_mapping_key_or_builder_shape_is_refused(shape: str) -> None:
 @pytest.mark.parametrize("shape", sorted(ADMITTED_SHAPES))
 def test_constant_mapping_shape_carries_no_label(shape: str) -> None:
     assert _labels(ADMITTED_SHAPES[shape]) == frozenset()
+
+
+@pytest.mark.parametrize("shape", sorted(ALIAS_AND_LOAD_SHAPES))
+def test_aliased_or_loaded_mapping_builder_is_refused(shape: str) -> None:
+    source, expected_label = ALIAS_AND_LOAD_SHAPES[shape]
+    assert expected_label in _labels(source)
