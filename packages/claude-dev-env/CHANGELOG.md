@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.6...claude-dev-env-v8.151.7) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker:** read every CLI model block and org credit line, drop rate limits, exit 4 on a refused token ([#2647](https://github.com/jl-cmd-projects/claude-dev-env/issues/2647)) ([ebba32d](https://github.com/jl-cmd-projects/claude-dev-env/commit/ebba32dc78a17052319561bfc2177560e70e5157))
+
 ## [8.151.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.5...claude-dev-env-v8.151.6) (2026-12-06)
 
 
