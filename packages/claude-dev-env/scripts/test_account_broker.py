@@ -2992,6 +2992,34 @@ def test_should_exit_four_when_a_signed_out_account_and_a_failed_sign_in_leave_n
     assert "second: " + NO_ACCESS_TOKEN_ERROR_TEMPLATE.format(credentials_path=signed_out_path) in outcome.stderr
 
 
+def test_should_exit_four_when_a_failed_sign_in_and_a_refused_usage_token_leave_no_usable_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(account_broker_support.time, "sleep", lambda _seconds: None)
+    accounts = (_account("first", Product.CLAUDE), _account("second", Product.CLAUDE))
+    attempted: list[str] = []
+
+    def read_meters(account: Account) -> Meters | None:
+        if account.name == "second":
+            http_error = urllib.error.HTTPError("https://usage.invalid", 401, "refused", Message(), None)
+            error = account_broker_support.WeeklyUtilizationProbeError(f"usage probe failed: {http_error}")
+            error.__cause__ = http_error
+            raise error
+        return _meters(90, 90)
+
+    outcome, _ = _execute_claude(
+        monkeypatch,
+        accounts,
+        read_meters,
+        {"first": (1, "", "stored token expired")},
+        attempted,
+    )
+
+    assert (outcome.returncode, outcome.status) == (NO_USABLE_ACCOUNT_EXIT_CODE, "no_usable_account")
+    assert attempted == ["first"]
+    assert "second: usage probe failed: HTTP Error 401" in outcome.stderr
+
+
 def test_should_wait_with_exit_three_when_a_failed_sign_in_leaves_a_usage_limited_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

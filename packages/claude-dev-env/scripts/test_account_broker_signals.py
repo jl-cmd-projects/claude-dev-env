@@ -607,13 +607,21 @@ def test_should_read_a_model_credit_block_as_a_model_block_and_not_a_limit(
 @pytest.mark.parametrize(
     "text",
     (
-        "Opus is great; it requires usage credits.",
         "The Opus model requires usage credits for this org",
         "note: Opus 4.7 requires usage credits.",
+        "Opus 4.7 requires usage credits",
+        f"Opus 4.7 {DOT} requires usage credits.",
     ),
 )
 def test_should_not_read_ordinary_text_as_a_model_block(text: str) -> None:
     assert support.claude_model_block_message("", text + "\n") is None
+
+
+def test_should_read_a_model_block_on_stderr_by_the_cli_rule_and_not_as_the_last_text_line() -> None:
+    text = "Opus is great; it requires usage credits."
+
+    assert support.claude_model_block_message("", text + "\n") == text
+    assert support.claude_model_block_message(f"partial answer\n{text}\n", "") is None
 
 
 @pytest.mark.parametrize(
@@ -742,3 +750,101 @@ def test_should_not_read_result_lines_after_a_system_line_the_model_wrote_among_
     )
 
     assert _claude_limit_line(stdout=stdout) is None
+
+
+ALL_CLI_MODEL_BLOCK_LINES = (
+    "Opus 4.7 (1M context) requires usage credits.",
+    "Sonnet 5.5 [1m] requires usage credits.",
+    "claude-fable-5-2 requires usage credits.",
+    "claude-opus-4-7[1m] requires usage credits. Switch models to continue.",
+    "Claude stopped here because Fable 5 now requires usage credits. Switch models with /model, or send a message to choose again.",
+    "Claude stopped here because Fable 5 now requires usage credits. To keep this agent going, switch models or continue with usage credits.",
+)
+
+
+@pytest.mark.parametrize("message", ALL_CLI_MODEL_BLOCK_LINES)
+def test_should_read_each_cli_model_block_form_on_every_cli_channel(message: str) -> None:
+    assert support.claude_model_block_message("", message + "\n") == message
+    assert support.claude_model_block_message(_error_result(message), "") == message
+    assert support.claude_model_block_message(f"partial answer\n{message}\n", "") == message
+    assert _claude_limit_line(stderr=message + "\n", stdout=_error_result(message)) is None
+
+
+ALL_ORGANIZATION_CREDIT_LINES = (
+    f"Your organization is out of usage credits for Claude Code {DOT} Add credits",
+    f"Your organization is out of usage credits for Claude Code {DOT} Ask your billing team to add credits",
+    f"Out of usage credits for Claude Code {DOT} Whoever manages billing can add credits",
+    "Your organization's usage credit cap is reached for this period. Contact your admin to raise it.",
+)
+
+
+@pytest.mark.parametrize("message", ALL_ORGANIZATION_CREDIT_LINES)
+def test_should_read_each_organization_credit_line_as_a_credit_limit(message: str) -> None:
+    now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+    weekly_reset = now + timedelta(days=3)
+    reading = Reading(
+        Account(Product.CLAUDE, "alpha", Path("/profiles/alpha")),
+        Meters(40.0, now + timedelta(hours=2), 60.0, weekly_reset),
+    )
+
+    assert _claude_limit_line(stderr=message + "\n") == message
+    assert _claude_limit_line(stdout=_error_result(message)) == message
+    assert usage_limit_spent_until(message, reading, now) == weekly_reset
+
+
+ALL_CLI_PRINTED_LIMIT_NAMES = (
+    "session limit",
+    "5-hour limit",
+    "weekly limit",
+    "Opus limit",
+    "Sonnet limit",
+    "Fable limit",
+    "usage credit limit",
+    "monthly spend limit",
+    "channel's monthly spend limit",
+    "channel's monthly usage limit",
+    "team's pooled group budget",
+    "individual spend limit",
+    "individual usage limit",
+    "org's monthly spend limit",
+    "org's monthly usage limit",
+    "usage limit",
+    "limit",
+    "fast limit",
+    "monthly limit",
+)
+
+
+@pytest.mark.parametrize("limit_name", ALL_CLI_PRINTED_LIMIT_NAMES)
+def test_should_count_every_limit_name_the_cli_binary_prints(limit_name: str) -> None:
+    message = f"You've hit your {limit_name} — resets 5pm (UTC)"
+
+    assert _claude_limit_line(stderr=message + "\n") == message
+    assert _claude_limit_line(stdout=_error_result(message)) == message
+
+
+@pytest.mark.parametrize(
+    "message",
+    (
+        f"You've hit your rate limit {DOT} try again in 1m",
+        "You've hit your rate limit.",
+        f"You've reached your request rate limit {DOT} retry later",
+        f"You've hit your API rate limit {DOT} slow down",
+        f"You've hit your daily limit {DOT} resets 5pm",
+    ),
+)
+def test_should_not_count_a_limit_name_the_cli_never_prints(message: str) -> None:
+    assert _claude_limit_line(stderr=message + "\n") is None
+    assert _claude_limit_line(stdout=_error_result(message)) is None
+
+
+def test_should_not_count_an_echoed_codex_quota_line_before_the_runs_own_error_line() -> None:
+    stderr = "user\nfix it\nexec\nbash -lc 'cat log.txt'\nERROR: " + CODEX_QUOTA_MESSAGE + "\nERROR: stream disconnected before completion\n"
+
+    assert support.codex_usage_limit_message("", stderr, support.codex_usage_limit_signatures()) is None
+
+
+def test_should_count_a_codex_quota_line_that_is_the_runs_last_error_line() -> None:
+    stderr = "user\nfix it\ncodex\nworking on it\nERROR: stream disconnected - retrying\nERROR: " + CODEX_QUOTA_MESSAGE + "\n"
+
+    assert support.codex_usage_limit_message("", stderr, support.codex_usage_limit_signatures()) == CODEX_QUOTA_MESSAGE

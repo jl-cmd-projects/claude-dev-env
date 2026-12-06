@@ -1309,16 +1309,19 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         stderr "Your seat type doesn't include usage credits"            ->  that line
         last text line "You've hit your target: all 12 tests pass"        ->  None
         last text line "You've hit your rate limit."                     ->  None
+        result event, "is_error": true, "You've hit your rate limit · try again in 1m"  ->  None
+        stderr "Your organization is out of usage credits for Claude Code · Add credits"  ->  that line
         stderr "You've hit your session limit_tracker threshold"          ->  None
         last text line "the service printed usage limit reached"         ->  None
 
     A line counts only at the start of a line of stderr or of the run's
     final result, which ``claude_usage_limit_report_text`` selects, and only
     when ``is_claude_limit_line`` reads it as a limit message: one of
-    *all_signatures* as a whole limit name, or the shape of a Claude Code
-    limit message, ``CLAUDE_LIMIT_MESSAGE_PATTERN``. The last line of
-    ``text`` output may be the model's own words, so there the limit name
-    must be one the CLI prints, ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
+    *all_signatures* as a whole limit name, or a Claude Code limit message
+    with a limit name the CLI prints, ``CLAUDE_LIMIT_MESSAGE_PATTERN``, so a
+    rate limit never counts. The last line of ``text`` output may be the
+    model's own words, so there the message must end the line or meet a
+    ``·`` or a period, ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
     ANSI color codes and a UTF-8 byte order mark before the message are
     dropped, and a typographic apostrophe reads as a plain one.
 
@@ -1335,7 +1338,7 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         if is_claude_limit_line(each_line, all_signatures):
             return each_line
     for each_line in _compared_lines(all_final_lines):
-        if is_claude_limit_line(each_line, all_signatures, is_listed_name_only=True):
+        if is_claude_limit_line(each_line, all_signatures, is_model_written=True):
             return each_line
     return None
 
@@ -1347,12 +1350,16 @@ def claude_model_block_message(stdout: str, stderr: str) -> str | None:
 
         stderr "Opus 4.7 requires usage credits."                          ->  that line
         result event, "is_error": true, "Fable 5 requires usage credits."  ->  that line
-        stderr "Opus is great; it requires usage credits."                 ->  None
+        stderr "Opus 4.7 (1M context) requires usage credits."             ->  that line
+        stderr "Claude stopped here because Fable 5 now requires usage credits. ..."  ->  that line
+        stderr "The Opus model requires usage credits for this org"        ->  None
+        last text line "Opus is great; it requires usage credits."         ->  None
 
     The account can run other models, so this is not a usage limit: the
     broker marks nothing spent and moves the job to the next account. The
     line is read where ``claude_usage_limit_message`` reads one, and counts
-    when ``is_claude_model_block_line`` matches it. The last line of ``text``
+    when ``is_claude_model_block_line`` matches it, by the CLI's own rule,
+    ``CLAUDE_MODEL_BLOCK_PATTERN``. The last line of ``text``
     output may be the model's own words, so there the whole line must be the
     refusal and the CLI's advice, ``CLAUDE_MODEL_BLOCK_LINE_PATTERN``.
 
@@ -1429,6 +1436,7 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
                                                                              ->  "You're out of credits. ..."
         stderr "ERROR: exceeded retry limit, last status: 429 Too Many Requests"  ->  None
         stderr "You've hit your usage limit." without "ERROR:"              ->  None
+        stderr "ERROR: You've hit your usage limit.", then "ERROR: stream disconnected"  ->  None
         stdout text "I added a rate limit to the API handler."              ->  None
 
     Codex reports a run's failure on stderr, as ``ERROR: <message>``, and in
@@ -1438,8 +1446,14 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
     to stderr. Only the lines after the last transcript section header,
     such as ``codex`` or ``exec`` alone on a line, are read, so a command's
     output the transcript echoes, followed by more of the model's turn, does
-    not count. Stdout is read as events only when its first line is the
-    ``thread.started`` event that opens ``--json`` output, since other stdout
+    not count. Of those lines, only the last ``ERROR:`` line is the run's
+    own failure, so an ``ERROR:`` quota line a command printed, followed by
+    the CLI's ``ERROR:`` line for a different failure, does not count. An
+    echoed quota line that is itself the last ``ERROR:`` line, when the run
+    ends without an ``ERROR:`` line of its own, still counts: the text format
+    gives no mark that tells it from the CLI's own line. Stdout is read as
+    events only when its first line is the ``thread.started`` event that
+    opens ``--json`` output, since other stdout
     is the model's final message. A signature matches only at the start of
     such an error line, after its prefix, or of such an event message. The
     model's own text is never scanned, so a run whose model writes about a
@@ -1454,10 +1468,14 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
     Returns:
         The first matching line, as compared, or None.
     """
-    all_error_lines = (_codex_error_line_message(each_line) for each_line in _codex_lines_after_transcript(stderr))
+    all_error_lines = [
+        each_message
+        for each_line in _codex_lines_after_transcript(stderr)
+        if (each_message := _codex_error_line_message(each_line)) is not None
+    ]
     all_event_messages = (_codex_failure_message(each_event) for each_event in _codex_stream_events(stdout))
     all_reported = [
-        *(each_message for each_message in all_error_lines if each_message is not None),
+        *all_error_lines[-1:],
         *(_without_codex_error_prefix(limit_line_text(each_message)) for each_message in all_event_messages if each_message),
     ]
     for each_line in all_reported:

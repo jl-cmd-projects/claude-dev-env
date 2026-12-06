@@ -16,6 +16,7 @@ from account_broker import Account, Meters, Product, ProductAdapter
 from dev_env_scripts_constants.account_broker_constants import (
     CLOUD_SESSION_RUN_REASON,
     CLOUD_SESSION_UNREAD_REASON,
+    NO_USABLE_ACCOUNT_EXIT_CODE,
     WAIT_EXIT_CODE,
 )
 from hooks_constants.cloud_session_constants import CLOUD_SESSION_ENV_TRUE_VALUE, CLOUD_SESSION_ENV_VAR
@@ -159,5 +160,5 @@ def test_should_keep_probing_each_account_outside_a_cloud_session(
         outcome, report = account_broker._execute(Product.CLAUDE, ("claude", "-p", "task"), now=NOW)
 
     assert sorted(set(probed_names)) == ["ev", "main"]
-    assert outcome.returncode == WAIT_EXIT_CODE
+    assert outcome.returncode == NO_USABLE_ACCOUNT_EXIT_CODE
     assert report.final_decision.reason.startswith(f"no account meter could be read (main ({PROBE_FAILURE_TEXT})")

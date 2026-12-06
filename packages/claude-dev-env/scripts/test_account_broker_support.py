@@ -1788,3 +1788,13 @@ def test_should_keep_no_http_status_for_a_read_that_carries_none(monkeypatch: py
     meter_read = support.read_meters_with_backoff(timed_out_reader, Account(Product.CLAUDE, "main", tmp_path))
 
     assert meter_read.http_status is None
+
+
+def test_should_read_only_the_last_codex_error_line_after_the_transcript() -> None:
+    quota_line = "You've hit your usage limit. Try again at 3:05 PM."
+    echoed_then_failed = f"exec\ncat log.txt\nERROR: {quota_line}\nERROR: stream disconnected before completion\n"
+    failed_on_quota = f"codex\nworking\nERROR: stream disconnected before completion\nERROR: {quota_line}\n"
+    signatures = support.codex_usage_limit_signatures()
+
+    assert support.codex_usage_limit_message("", echoed_then_failed, signatures) is None
+    assert support.codex_usage_limit_message("", failed_on_quota, signatures) == quota_line

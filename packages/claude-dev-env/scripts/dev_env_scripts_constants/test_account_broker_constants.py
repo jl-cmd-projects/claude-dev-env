@@ -818,3 +818,33 @@ def test_should_compare_a_no_break_space_and_a_cp1252_middle_dot_as_plain_text()
     line = "You\u2019ve hit your\u00a0limit \u00c2\u00b7 resets 5pm"
 
     assert broker_constants.limit_line_text(line) == "You've hit your limit \u00b7 resets 5pm"
+
+
+@pytest.mark.parametrize(
+    ("line_text", "is_limit"),
+    (
+        ("You've hit your org's monthly usage limit · resets 5pm", True),
+        ("You've hit your usage limit · resets 5pm", True),
+        ("You've hit your rate limit · try again in 1m", False),
+        ("You've reached your rate limit.", False),
+    ),
+)
+def test_should_read_only_a_limit_name_the_cli_prints_as_a_limit_line(line_text: str, is_limit: bool) -> None:
+    assert broker_constants.is_claude_limit_line(line_text, ()) is is_limit
+
+
+@pytest.mark.parametrize(
+    ("line_text", "is_whole_line_only", "is_block"),
+    (
+        ("Opus 4.7 (1M context) requires usage credits.", False, True),
+        ("Opus 4.7 (1M context) requires usage credits. Switch models to continue.", True, True),
+        ("Opus is great; it requires usage credits.", False, True),
+        ("Opus is great; it requires usage credits.", True, False),
+        ("Claude stopped here because claude-fable-5-2 now requires usage credits.", True, True),
+        ("Opus 4.7 · requires usage credits.", False, False),
+    ),
+)
+def test_should_read_a_model_block_by_the_cli_rule_and_a_whole_line_by_model_name_words(
+    line_text: str, is_whole_line_only: bool, is_block: bool
+) -> None:
+    assert broker_constants.is_claude_model_block_line(line_text, is_whole_line_only) is is_block
