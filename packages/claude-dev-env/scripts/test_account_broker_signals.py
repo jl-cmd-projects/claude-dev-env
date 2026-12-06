@@ -6,6 +6,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -403,6 +404,25 @@ def test_should_still_read_a_clock_reset_from_an_earlier_minute_as_the_next_day(
     )
 
 
+@contextmanager
+def _process_zone(zone_name: str) -> Iterator[None]:
+    previous_zone = os.environ.get("TZ")
+    os.environ["TZ"] = zone_name
+    time.tzset()
+    try:
+        yield
+    finally:
+        _restore_process_zone(previous_zone)
+
+
+def _restore_process_zone(previous_zone: str | None) -> None:
+    if previous_zone is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = previous_zone
+    time.tzset()
+
+
 def _host_changes_offset_within_the_year() -> bool:
     winter = datetime(2027, 1, 15, 12, tzinfo=timezone.utc).astimezone().utcoffset()
     summer = datetime(2027, 7, 15, 12, tzinfo=timezone.utc).astimezone().utcoffset()
@@ -414,17 +434,8 @@ def host_zone_with_a_daylight_saving_change(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Callable[[datetime], datetime]]:
     if hasattr(time, "tzset"):
-        previous_zone = os.environ.get("TZ")
-        os.environ["TZ"] = DAYLIGHT_SAVING_ZONE_NAME
-        time.tzset()
-        try:
+        with _process_zone(DAYLIGHT_SAVING_ZONE_NAME):
             yield account_broker_constants.host_moment_at
-        finally:
-            if previous_zone is None:
-                os.environ.pop("TZ", None)
-            else:
-                os.environ["TZ"] = previous_zone
-            time.tzset()
         return
     if _host_changes_offset_within_the_year():
         yield account_broker_constants.host_moment_at
