@@ -404,6 +404,26 @@ def test_recollect_of_a_trial_with_no_row_refuses_before_the_preflight(eval_root
     assert broker.all_argv == []
 
 
+def test_recollect_with_a_carriage_return_in_the_run_log_refuses_before_the_preflight(eval_root: Path) -> None:
+    assert _run(eval_root, _launcher(), ScriptedBroker([(0, _served_report())]), RecordingSleep()) == 0
+    run_log_path = eval_root / "run_logs" / "claude-code" / "baseline.jsonl"
+    run_log_path.write_bytes(run_log_path.read_bytes().replace(b"\n", b"\r\n"))
+    broker = ScriptedBroker([(0, _served_report())])
+    assert _run(eval_root, _launcher(), broker, RecordingSleep(), recollect_trial_id="t1") == INVALID_INPUT_EXIT_CODE
+    assert broker.all_argv == []
+
+
+def test_failed_preflight_child_is_named_apart_from_claude(tmp_path: Path) -> None:
+    attempt = {"type": "attempt", "account": ACCOUNT_NAME, "status": "advisor_blocked", "exit_code": 1}
+    report = {"product": "claude", "events": [{"type": "pick"}, attempt], "final_decision": {"action": "run"}}
+    preflight = MeterPreflight(ScriptedBroker([(5, report)]), RecordingSleep(), lambda: NOW)
+    with pytest.raises(MeterPreflightRunFatal) as refusal:
+        require_meter_reading(preflight, tmp_path, PINNED_DIGEST)
+    assert refusal.value.exit_code == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert "preflight-child-failed: account broker exited 5; the no-op Python child failed" in refusal.value.message
+    assert "claude exited" not in refusal.value.message
+
+
 @pytest.mark.parametrize(
     ("wait_index", "reason", "next_check_seconds", "expected_seconds"),
     [

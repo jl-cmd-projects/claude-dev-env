@@ -10,6 +10,10 @@ One removal, under the manifest lock (``manifest.held_manifest_lock``) and the a
     4. remove usage_records/<harness>/<arm>/<task_id>/<trial_id>.jsonl
     5. replace run_logs/<harness>/<arm>.jsonl without the trial's line, the same way as step 3
 
+``require_removable`` runs steps 1 and 2 alone, under the manifest lock, and
+changes nothing, so a caller can refuse before slow work such as the meter
+preflight. ``remove_trial`` runs them again before it changes anything.
+
 After step 3 the trial is missing, so the next commit of that key goes through
 the builder check and the normal commit. A failure in step 4 or 5 leaves what
 the runner already recovers from: an orphan records file it removes at start,
@@ -78,6 +82,35 @@ def _provenance_without_line(prior_bytes: bytes | None, task_id: str, trial_id: 
     return None if len(all_kept) == len(all_lines) else b"".join(all_kept)
 
 
+def _checked_files(eval_root: Path, arm: Arm, trial_key: TrialKey) -> tuple[bytes, bytes | None]:
+    provenance_relative = provenance_relative_path(arm.harness, arm.arm)
+    provenance_path = eval_root / provenance_relative
+    manifest_bytes = (eval_root / MANIFEST_FILE_NAME).read_bytes()
+    prior_provenance = provenance_path.read_bytes() if provenance_path.is_file() else None
+    _require_line_feed_only(manifest_bytes, MANIFEST_FILE_NAME)
+    _require_line_feed_only(prior_provenance or b"", provenance_relative)
+    _manifest_without_row(manifest_bytes, trial_key)
+    return manifest_bytes, prior_provenance
+
+
+def require_removable(eval_root: Path, arm: Arm, task_id: str, trial_id: str) -> None:
+    """Refuse a re-collect that ``remove_trial`` would refuse, and change nothing.
+
+    Args:
+        eval_root: The eval root holding ``trials.jsonl`` and ``run_logs/``.
+        arm: The arm the trial belongs to.
+        task_id: The task id.
+        trial_id: The trial id.
+
+    Raises:
+        TrialRunFatal: ``trials.jsonl`` or the arm's run log holds a carriage
+            return, or the manifest holds no row, or more than one, for the trial.
+        OSError: A file cannot be read.
+    """
+    with held_manifest_lock(eval_root):
+        _checked_files(eval_root, arm, (arm.harness, arm.arm, task_id, trial_id))
+
+
 def remove_trial(eval_root: Path, arm: Arm, task_id: str, trial_id: str) -> list[str]:
     """Remove one trial's manifest row, records file and provenance line.
 
@@ -105,10 +138,7 @@ def remove_trial(eval_root: Path, arm: Arm, task_id: str, trial_id: str) -> list
     provenance_path = eval_root / provenance_relative
     records_relative = records_relative_path(arm, task_id, trial_id)
     with held_manifest_lock(eval_root):
-        manifest_bytes = manifest_path.read_bytes()
-        prior_provenance = provenance_path.read_bytes() if provenance_path.is_file() else None
-        _require_line_feed_only(manifest_bytes, MANIFEST_FILE_NAME)
-        _require_line_feed_only(prior_provenance or b"", provenance_relative)
+        manifest_bytes, prior_provenance = _checked_files(eval_root, arm, trial_key)
         replace_file(manifest_path, _manifest_without_row(manifest_bytes, trial_key))
         all_changed = [MANIFEST_FILE_NAME]
         if (eval_root / records_relative).is_file():
