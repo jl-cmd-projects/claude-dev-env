@@ -3,7 +3,7 @@
 ::
 
     python relay.py <live file> codex exec --json ...
-        relay starts              ->  <live file>.home holds the CODEX_HOME it runs under,
+        relay starts              ->  <live file>.home holds the Codex home it runs under,
                                       <live file>.pid holds the relay's process id
         codex prints a line       ->  the line lands in <live file> as printed, and on
                                       stdout at once with non-ASCII characters escaped
@@ -13,7 +13,7 @@
 The account broker holds its child's stdout until the child ends. The launcher
 puts this relay between the broker and ``codex``, so the live file grows while
 the session runs and the launcher can count turns from it. The broker sets
-``CODEX_HOME`` for each attempt and writes its report only when the child
+the Codex home variable for each attempt and writes its report only when the child
 ends. So the relay records that home beside the live file, and a trial the
 launcher stops still names the home that holds its rollout.
 
