@@ -96,6 +96,7 @@ LABEL_NO_TELEMETRY = "no-telemetry"
 LABEL_SESSION_ERROR = "session-error"
 LABEL_CODEX_COMMAND_FAILED = "codex-command-failed"
 LABEL_CODEX_NOT_STARTED = "codex-not-started"
+LABEL_BROKER_RETRIED = "broker-retried"
 BROKER_CHILD_EXIT_KEY = "child_exit_code"
 CODEX_MEMORY_OVERRIDE = "features.memories=false"
 BROKER_COMMAND_FAILED_EXIT_CODE = 5

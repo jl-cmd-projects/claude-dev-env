@@ -42,6 +42,14 @@ def main() -> int:
         if spec.get("broker_runs_child"):
             all_child_words = sys.argv[sys.argv.index("--") + 1 :]
             child_environment = {**os.environ, "CODEX_HOME": spec["broker_home"]}
+            for _ in range(int(spec.get("broker_attempts", 1)) - 1):
+                subprocess.run(
+                    all_child_words,
+                    input=stdin_text.encode("utf-8"),
+                    stdout=subprocess.DEVNULL,
+                    env=child_environment,
+                    check=False,
+                )
             child = subprocess.run(
                 all_child_words,
                 input=stdin_text.encode("utf-8"),

@@ -305,3 +305,19 @@ def should_refuse_a_brokered_batch_command_before_the_broker_starts(
     )
     assert launch.label == "launch-error"
     assert not record_path.exists()
+
+
+def should_label_a_trial_the_broker_moved_to_another_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    write_spec(
+        monkeypatch,
+        tmp_path,
+        **codex_home_spec(tmp_path),
+        report=_broker_report(tmp_path / "codex-home", "synthetic-account"),
+        broker_exit_code=0,
+        broker_runs_child=True,
+        broker_attempts=2,
+        broker_home=str(tmp_path / "codex-home"),
+    )
+    launch = launch_trial(launch_request(codex_suite("broker"), tmp_path), FAKE_WORDS, FAKE_WORDS)
+    assert launch.label == "broker-retried"
+    assert "2 times" in launch.detail

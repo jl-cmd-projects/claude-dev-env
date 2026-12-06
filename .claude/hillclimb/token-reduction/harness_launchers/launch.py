@@ -18,7 +18,11 @@ label leaves nothing to grade.
 A Codex command whose ``codex`` resolves to a ``.cmd`` file is checked for
 cmd.exe metacharacters before anything starts, on either route, and a refused
 one is ``launch-error``. Broker exit 5 with a child exit of 127 means the relay
-could not start ``codex``: ``codex-not-started``.
+could not start ``codex``: ``codex-not-started``. A live file with two
+``thread.started`` events means the broker moved the trial to another account
+after a usage limit, in the same workspace the first attempt edited. That
+trial is ``broker-retried`` and holds nothing to grade. A pinned run never
+retries, because the broker waits instead.
 
 A brokered Codex launch that exits non-zero takes the label
 ``trial_support.broker_refusal.classify_broker_exit`` gives. Broker exit 5 is
@@ -43,6 +47,7 @@ from harness_launchers.codex import (
     brokered_words,
     codex_final_message,
     codex_home,
+    codex_thread_count,
     codex_thread_identity,
     codex_turn_key,
     codex_words,
@@ -55,6 +60,7 @@ from harness_launchers.config.constants import (
     BROKER_COMMAND_FAILED_EXIT_CODE,
     BROKER_REPORT_FILE_TEMPLATE,
     DIRECT_ACCOUNT_DIGEST,
+    LABEL_BROKER_RETRIED,
     LABEL_CODEX_COMMAND_FAILED,
     LABEL_CODEX_NOT_STARTED,
     LABEL_LAUNCH_ERROR,
@@ -236,6 +242,9 @@ def _codex_outcome(
     home = codex_home(report_fields, _recorded_home(paths.live_path))
     rollout_path = None if thread_identity is None else find_rollout(home, thread_identity)
     label, detail = _run_label(request, run, paths.report_path)
+    thread_count = codex_thread_count(paths.live_path)
+    if is_brokered(request.suite) and thread_count > 1:
+        label, detail = LABEL_BROKER_RETRIED, f"the broker ran codex {thread_count} times in one workspace"
     if label == LABEL_OK and rollout_path is None:
         label, detail = LABEL_NO_TELEMETRY, "no rollout file names the stream's thread"
     return _trial_launch(

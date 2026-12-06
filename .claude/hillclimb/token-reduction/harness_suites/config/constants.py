@@ -86,6 +86,7 @@ ALL_CODEX_RESERVED_FLAGS = frozenset(
         "--remote",
         "--oss",
         "--worktree",
+        "--enable",
     }
 )
 ALL_ANTIGRAVITY_RESERVED_FLAGS = frozenset(

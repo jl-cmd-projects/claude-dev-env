@@ -152,7 +152,7 @@ def should_refuse_two_arms_that_differ_only_in_letter_case() -> None:
 
 @pytest.mark.parametrize(
     "reserved_word",
-    ["--model", "-m", "--sandbox=read-only", "-c", "--json", "-mgpt-5.5", "-sread-only", "-cmodel_reasoning_effort=low"],
+    ["--model", "-m", "--sandbox=read-only", "-c", "--json", "-mgpt-5.5", "-sread-only", "-cmodel_reasoning_effort=low", "--enable"],
 )
 def should_refuse_a_codex_flag_the_launcher_sets(reserved_word: str) -> None:
     document = _codex_document()

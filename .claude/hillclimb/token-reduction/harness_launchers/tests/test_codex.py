@@ -10,6 +10,7 @@ from harness_launchers.codex import (
     brokered_words,
     codex_final_message,
     codex_home,
+    codex_thread_count,
     codex_thread_identity,
     codex_turn_key,
     codex_words,
@@ -204,3 +205,11 @@ def should_read_the_last_thread_of_a_retried_live_file(tmp_path: Path) -> None:
     assert codex_thread_identity(live_path) == "thread-retry-2"
     assert is_thread_start({"type": "thread.started"})
     assert not is_thread_start({"type": "turn.started"})
+
+
+def should_count_the_threads_of_a_retried_live_file(tmp_path: Path) -> None:
+    live_path = tmp_path / "live.jsonl"
+    live_path.write_bytes(CODEX_STREAM_FIXTURE.read_bytes() * 2)
+    assert codex_thread_count(live_path) == 2
+    assert codex_thread_count(CODEX_STREAM_FIXTURE) == 1
+    assert codex_thread_count(tmp_path / "absent.jsonl") == 0

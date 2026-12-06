@@ -187,6 +187,30 @@ def codex_thread_identity(stream_path: Path) -> str | None:
     return last_thread_identity
 
 
+def codex_thread_count(stream_path: Path) -> int:
+    """Return how many ``thread.started`` events a stream or live file holds.
+
+    Args:
+        stream_path: The captured stdout, or the relay's live file.
+
+    Returns:
+        The count, 0 when the file is missing.
+    """
+    try:
+        all_lines = stream_path.read_bytes().decode(TEXT_ENCODING, DECODE_ERROR_HANDLER).splitlines()
+    except OSError:
+        return 0
+    thread_count = 0
+    for each_line in all_lines:
+        try:
+            all_line_fields = json.loads(each_line)
+        except ValueError:
+            continue
+        if isinstance(all_line_fields, dict) and is_thread_start(all_line_fields):
+            thread_count += 1
+    return thread_count
+
+
 def is_thread_start(all_line_fields: dict[str, object]) -> bool:
     """Report whether a ``codex exec --json`` event opens a session.
 
