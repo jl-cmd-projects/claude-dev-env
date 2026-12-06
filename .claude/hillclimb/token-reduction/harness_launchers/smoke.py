@@ -2,7 +2,7 @@
 
 ::
 
-    python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --out <folder>
+    python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --account-digest <12 hex digits> --out <folder>
 
     copy fixture -> launch_trial -> harness_extractors (records.jsonl, summary.json) -> grade.grade_trial
     stdout: one JSON line with the label, turn count, request count, token totals,
@@ -240,6 +240,9 @@ def main() -> int:
     is_account_declarable = is_brokered(suite) or suite.account_route == SIGNED_IN_ROUTE
     if parsed.account_digest is not None and not is_account_declarable:
         logger.error("--account-digest needs a brokered or signed-in suite; %s runs on the direct route", parsed.harness)
+        return 2
+    if parsed.account_digest is None and is_brokered(suite):
+        logger.error("%s runs pinned to one account; pass --account-digest", parsed.harness)
         return 2
     all_arm_names = {each_arm.arm for each_arm in suite.arms}
     if parsed.task_id not in suite.task_ids or parsed.arm not in all_arm_names or executable is None:

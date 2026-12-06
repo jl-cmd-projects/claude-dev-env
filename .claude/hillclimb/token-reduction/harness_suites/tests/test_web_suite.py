@@ -21,6 +21,7 @@ from harness_suites.fixture_archive import build_fixture_archive, fixture_archiv
 from harness_suites.suite import SuiteRunFatal
 from harness_suites.web_suite import load_answer_tasks, load_web_suite, parse_web_suite
 from trial_support.definitions import load_tasks
+from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.provenance import grader_source_paths
 
 SETTLEMENT_LINE_PATTERN = re.compile(
@@ -154,13 +155,23 @@ def should_build_the_same_fixture_archive_on_every_platform(
     assert fixture_archive_sha256(FIXTURE_DIRECTORY).startswith(suite.fixture_archive_sha256_prefix)
 
 
-def should_leave_pycache_out_of_the_fixture_archive(tmp_path: Path) -> None:
+def should_leave_what_the_fixture_hash_skips_out_of_the_fixture_archive(tmp_path: Path) -> None:
     fixture_copy = tmp_path / "fixture"
     (fixture_copy / "pkg" / "__pycache__").mkdir(parents=True)
+    (fixture_copy / ".pytest_cache").mkdir()
     (fixture_copy / "pkg" / "a.py").write_bytes(b"x = 1\n")
     (fixture_copy / "pkg" / "__pycache__" / "a.cpython-313.pyc").write_bytes(b"\x00")
+    (fixture_copy / "pkg" / "b.pyc").write_bytes(b"\x00")
+    (fixture_copy / ".pytest_cache" / "README.md").write_bytes(b"cache\n")
     with zipfile.ZipFile(io.BytesIO(build_fixture_archive(fixture_copy))) as archive:
         assert archive.namelist() == ["fixture/pkg/a.py"]
+    assert fixture_tree_hash(fixture_copy) == fixture_tree_hash(_only_tracked_copy(tmp_path / "plain", b"x = 1\n"))
+
+
+def _only_tracked_copy(fixture_copy: Path, module_bytes: bytes) -> Path:
+    (fixture_copy / "pkg").mkdir(parents=True)
+    (fixture_copy / "pkg" / "a.py").write_bytes(module_bytes)
+    return fixture_copy
 
 
 def should_refuse_an_edit_task() -> None:

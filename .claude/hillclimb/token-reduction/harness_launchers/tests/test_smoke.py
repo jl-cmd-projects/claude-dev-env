@@ -119,6 +119,20 @@ def should_refuse_a_run_without_a_step_of_the_suite_ladder(all_step_words: list[
     assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()
 
 
+@pytest.mark.parametrize("harness", ["codex-cli", "chatgpt-codex-exec"])
+def should_refuse_a_brokered_run_without_an_account_pin(harness: str) -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "harness_launchers.smoke", "--harness", harness, "--ladder-step", "1", "--arm",
+         "baseline", "--task-id", "count-limit-failures", "--out", "unused-folder"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert b"pass --account-digest" in completed.stderr
+    assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()
+
+
 def should_refuse_an_arm_the_suite_lacks() -> None:
     completed = subprocess.run(
         [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--ladder-step", "1", "--arm",

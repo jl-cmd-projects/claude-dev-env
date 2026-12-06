@@ -259,7 +259,7 @@ Run one smoke trial from this folder. Its folder holds account and machine
 names, so keep it outside the repository:
 
 ```
-python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --out <folder outside the repository>
+python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --account-digest <12 hex digits> --out <folder outside the repository>
 ```
 
 Cross-harness parity limits: Claude models follow the model ladder, Sonnet 5.5
