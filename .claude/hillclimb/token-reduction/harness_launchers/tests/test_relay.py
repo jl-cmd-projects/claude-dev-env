@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from harness_launchers.config.constants import RELAY_SCRIPT
-from harness_launchers.relay import relay
+from harness_launchers.relay import batch_argument_refusal, home_record_path, relay
 from harness_launchers.tests.fake_runs import (
     CODEX_STREAM_FIXTURE,
     FAKE_HARNESS_SCRIPT,
@@ -41,3 +41,40 @@ def should_return_the_command_exit_code(monkeypatch: pytest.MonkeyPatch, tmp_pat
 def should_refuse_missing_words() -> None:
     completed = subprocess.run([sys.executable, str(RELAY_SCRIPT), "live.jsonl"], capture_output=True, check=False)
     assert completed.returncode == 2
+
+
+def should_append_a_retry_and_record_the_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "account-home"))
+    live_path = tmp_path / "live.jsonl"
+    for _ in range(2):
+        subprocess.run(
+            [sys.executable, str(RELAY_SCRIPT), str(live_path), sys.executable, str(FAKE_HARNESS_SCRIPT)],
+            input=b"", capture_output=True, check=True,
+        )
+    assert live_path.read_bytes() == CODEX_STREAM_FIXTURE.read_bytes() * 2
+    assert home_record_path(live_path).read_text(encoding="utf-8") == str(tmp_path / "account-home")
+
+
+def should_exit_127_when_the_command_cannot_start(tmp_path: Path) -> None:
+    live_path = tmp_path / "live.jsonl"
+    assert relay(live_path, [str(tmp_path / "no-such-codex.exe")]) == 127
+
+
+@pytest.mark.parametrize(
+    ("command", "all_arguments", "expected_mark"),
+    [
+        ("C:/npm/codex.cmd", ["--cd", "C:/R&D"], "'&'"),
+        ("C:/npm/codex.BAT", ["-c", 'a="b"'], "'\"'"),
+        ("C:/npm/codex.exe", ["--cd", "C:/R&D"], None),
+        ("C:/npm/codex.cmd", ["--cd", "C:/w"], None),
+    ],
+)
+def should_refuse_only_batch_commands_with_cmd_metacharacters(
+    command: str, all_arguments: list[str], expected_mark: str | None
+) -> None:
+    refusal = batch_argument_refusal(command, all_arguments)
+    if expected_mark is None:
+        assert refusal is None
+    else:
+        assert refusal is not None and expected_mark in refusal

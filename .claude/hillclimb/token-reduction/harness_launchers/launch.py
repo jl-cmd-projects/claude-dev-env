@@ -41,6 +41,7 @@ from harness_launchers.codex import (
     codex_turn_key,
     codex_words,
     find_rollout,
+    is_thread_start,
 )
 from harness_launchers.config.constants import (
     ANTIGRAVITY_SUCCESS_STATUS,
@@ -62,6 +63,7 @@ from harness_launchers.config.constants import (
     TEXT_ENCODING,
 )
 from harness_launchers.process import CappedCommand, CappedRun, run_capped
+from harness_launchers.relay import batch_argument_refusal, home_record_path
 from harness_suites.config.constants import BROKER_ROUTE
 from harness_suites.suite import HarnessSuite, SuiteArm
 from trial_support.broker_refusal import classify_broker_exit
@@ -105,17 +107,14 @@ class _TrialPaths:
 
 
 def _trial_paths(request: HarnessLaunchRequest) -> _TrialPaths:
-    all_names = {
-        "arm": request.arm.arm,
-        "task_id": request.task_id,
-        "trial_id": request.trial_id,
-    }
+    all_names = {"arm": request.arm.arm, "task_id": request.task_id, "trial_id": request.trial_id}
+    run_directory = request.run_directory.resolve()
     return _TrialPaths(
-        request.run_directory / STREAM_FILE_TEMPLATE.format(**all_names),
-        request.run_directory / STDERR_FILE_TEMPLATE.format(**all_names),
-        request.run_directory / LAST_MESSAGE_FILE_TEMPLATE.format(**all_names),
-        request.run_directory / BROKER_REPORT_FILE_TEMPLATE.format(**all_names),
-        request.run_directory / LIVE_STREAM_FILE_TEMPLATE.format(**all_names),
+        run_directory / STREAM_FILE_TEMPLATE.format(**all_names),
+        run_directory / STDERR_FILE_TEMPLATE.format(**all_names),
+        run_directory / LAST_MESSAGE_FILE_TEMPLATE.format(**all_names),
+        run_directory / BROKER_REPORT_FILE_TEMPLATE.format(**all_names),
+        run_directory / LIVE_STREAM_FILE_TEMPLATE.format(**all_names),
     )
 
 
@@ -176,7 +175,7 @@ def _launched_account(request: HarnessLaunchRequest, report_path: Path) -> str |
     try:
         return account_digest(report_path, False)
     except TrialItemBlocked:
-        return None
+        return request.pinned_account_digest
 
 
 def _nonzero_label(
@@ -193,18 +192,22 @@ def _nonzero_label(
     return refusal.label, refusal.detail
 
 
+def _recorded_home(live_path: Path) -> str:
+    try:
+        return home_record_path(live_path).read_bytes().decode(TEXT_ENCODING)
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def _codex_outcome(
     request: HarnessLaunchRequest, run: CappedRun, paths: _TrialPaths
 ) -> TrialLaunch:
     report_fields = (
         read_broker_report(paths.report_path) if is_brokered(request.suite) else None
     )
-    thread_identity = codex_thread_identity(paths.stream_path)
-    rollout_path = (
-        None
-        if thread_identity is None
-        else find_rollout(codex_home(report_fields), thread_identity)
-    )
+    thread_identity = codex_thread_identity(paths.stream_path) or codex_thread_identity(paths.live_path)
+    home = codex_home(report_fields, _recorded_home(paths.live_path))
+    rollout_path = None if thread_identity is None else find_rollout(home, thread_identity)
     label, detail = _run_label(request, run, paths.report_path)
     if label == LABEL_OK and rollout_path is None:
         label, detail = LABEL_NO_TELEMETRY, "no rollout file names the stream's thread"
@@ -274,6 +277,28 @@ def _trial_launch(
     )
 
 
+def _capped_command(request: HarnessLaunchRequest, paths: _TrialPaths, all_words: list[str]) -> CappedCommand:
+    is_codex = request.suite.harness == CODEX_HARNESS
+    return CappedCommand(
+        all_words=tuple(all_words),
+        working_directory=request.workspace,
+        input_bytes=_stdin_bytes(request),
+        stream_path=paths.stream_path,
+        stderr_path=paths.stderr_path,
+        timeout_seconds=request.suite.timeout_seconds,
+        max_turns=request.suite.max_turns,
+        turn_key=codex_turn_key if is_codex else antigravity_turn_key,
+        live_turn_path=paths.live_path if is_brokered(request.suite) else None,
+        session_start=is_thread_start if is_codex else None,
+    )
+
+
+def _launch_error(paths: _TrialPaths, detail: str) -> TrialLaunch:
+    return TrialLaunch(
+        LABEL_LAUNCH_ERROR, detail, None, 0.0, 0, paths.stream_path, paths.stderr_path, None, "", None
+    )
+
+
 def launch_trial(
     request: HarnessLaunchRequest,
     all_executable_words: tuple[str, ...],
@@ -293,33 +318,16 @@ def launch_trial(
         (``direct`` on the direct route, None when a brokered report names no account).
     """
     paths = _trial_paths(request)
-    is_codex = request.suite.harness == CODEX_HARNESS
-    command = CappedCommand(
-        all_words=tuple(launch_words(request, all_executable_words, all_broker_words)),
-        working_directory=request.workspace,
-        input_bytes=_stdin_bytes(request),
-        stream_path=paths.stream_path,
-        stderr_path=paths.stderr_path,
-        timeout_seconds=request.suite.timeout_seconds,
-        max_turns=request.suite.max_turns,
-        turn_key=codex_turn_key if is_codex else antigravity_turn_key,
-        live_turn_path=paths.live_path if is_brokered(request.suite) else None,
-    )
+    all_words = launch_words(request, all_executable_words, all_broker_words)
+    refusal = batch_argument_refusal(all_words[0], all_words[1:])
+    if refusal is not None:
+        return _launch_error(paths, refusal)
+    for each_stale_path in (paths.live_path, home_record_path(paths.live_path)):
+        each_stale_path.unlink(missing_ok=True)
     try:
-        run = run_capped(command)
+        run = run_capped(_capped_command(request, paths, all_words))
     except OSError as error:
-        return TrialLaunch(
-            LABEL_LAUNCH_ERROR,
-            f"{type(error).__name__}: {error}",
-            None,
-            0.0,
-            0,
-            paths.stream_path,
-            paths.stderr_path,
-            None,
-            "",
-            None,
-        )
-    if is_codex:
+        return _launch_error(paths, f"{type(error).__name__}: {error}")
+    if request.suite.harness == CODEX_HARNESS:
         return _codex_outcome(request, run, paths)
     return _antigravity_outcome(request, run, paths)

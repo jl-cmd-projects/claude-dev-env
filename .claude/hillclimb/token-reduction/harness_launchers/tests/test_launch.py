@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
@@ -210,23 +211,46 @@ def should_label_a_command_that_cannot_start(tmp_path: Path) -> None:
     assert launch.telemetry_path is None
 
 
-def should_stop_a_brokered_codex_trial_at_the_cap_while_the_broker_holds_stdout(
+def should_stop_a_brokered_codex_trial_at_the_cap_and_still_find_its_rollout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     write_spec(
         monkeypatch,
         tmp_path,
-        stdout_source=str(CODEX_STREAM_FIXTURE),
+        **codex_home_spec(tmp_path),
         seconds_per_line=0.2,
         seconds_after_stream=30,
         report=_broker_report(tmp_path / "codex-home", "synthetic-account"),
         broker_exit_code=0,
         broker_runs_child=True,
+        broker_home=str(tmp_path / "codex-home"),
     )
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "elsewhere"))
     suite = with_caps(codex_suite("broker"), 1, 60)
-    launch = launch_trial(launch_request(suite, tmp_path), FAKE_WORDS, FAKE_WORDS)
+    launch = launch_trial(launch_request(suite, tmp_path, pin="0d6e4079e367"), FAKE_WORDS, FAKE_WORDS)
     assert launch.label == "turn-cap"
     assert launch.wall_seconds < 30
-    assert (tmp_path / "run" / "baseline+count-limit-failures+t1.live.jsonl").read_bytes().startswith(
-        CODEX_STREAM_FIXTURE.read_bytes()[:40]
-    )
+    assert launch.stream_path.read_bytes() == b""
+    assert launch.telemetry_path is not None
+    assert launch.telemetry_path.is_relative_to(tmp_path / "codex-home")
+    assert launch.account_digest == "0d6e4079e367"
+
+
+def should_resolve_a_relative_run_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    write_spec(monkeypatch, tmp_path, **codex_home_spec(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    monkeypatch.chdir(tmp_path)
+    request = dataclasses.replace(launch_request(codex_suite("direct"), tmp_path), run_directory=Path("run"))
+    launch = launch_trial(request, FAKE_WORDS)
+    assert (launch.label, launch.final_message) == ("ok", "ANSWER: 7")
+    assert launch.stream_path == tmp_path / "run" / "baseline+count-limit-failures+t1.stream.jsonl"
+
+
+def should_refuse_a_batch_command_whose_argument_cmd_would_split(tmp_path: Path) -> None:
+    risky_folder = tmp_path / "R&D"
+    risky_folder.mkdir()
+    request = launch_request(codex_suite("direct"), risky_folder)
+    launch = launch_trial(request, (str(tmp_path / "codex.cmd"),))
+    assert launch.label == "launch-error"
+    assert "'&'" in launch.detail
+    assert not launch.stream_path.exists()

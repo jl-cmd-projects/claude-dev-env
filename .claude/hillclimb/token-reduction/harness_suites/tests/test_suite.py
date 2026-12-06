@@ -147,7 +147,8 @@ def should_refuse_two_arms_that_differ_only_in_letter_case() -> None:
 
 
 @pytest.mark.parametrize(
-    "reserved_word", ["--model", "-m", "--sandbox=read-only", "-c", "--json"]
+    "reserved_word",
+    ["--model", "-m", "--sandbox=read-only", "-c", "--json", "-mgpt-5.5", "-sread-only", "-cmodel_reasoning_effort=low"],
 )
 def should_refuse_a_codex_flag_the_launcher_sets(reserved_word: str) -> None:
     document = _codex_document()
@@ -158,13 +159,19 @@ def should_refuse_a_codex_flag_the_launcher_sets(reserved_word: str) -> None:
 
 @pytest.mark.parametrize(
     "reserved_word",
-    ["--model", "--effort", "--print", "--output-format=json", "--settings"],
+    ["--model", "--effort", "--print", "--output-format=json", "--settings", "-model", "-effort=low"],
 )
 def should_refuse_an_antigravity_flag_the_launcher_sets(reserved_word: str) -> None:
     document = _antigravity_document()
     document["arms"][1]["extra_cli_arguments"] = [reserved_word]
     with pytest.raises(SuiteRunFatal, match="launcher sets"):
         parse_suite(document, "antigravity.json")
+
+
+def should_accept_a_treatment_flag_the_launcher_leaves_alone() -> None:
+    document = _codex_document()
+    document["arms"][1]["extra_cli_arguments"] = ["--ignore-user-config", "--disable=apps"]
+    assert parse_suite(document, "codex.json").arms[1].extra_cli_arguments == ("--ignore-user-config", "--disable=apps")
 
 
 def should_refuse_an_antigravity_model_whose_name_names_another_effort() -> None:

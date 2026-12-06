@@ -12,9 +12,10 @@
 Every arm pins the model, the effort, the sandbox and the approval policy
 on the command line, so an arm that drops the user's config file
 (``--ignore-user-config``) still runs the same model at the same effort with
-the same permissions as the baseline. The overrides carry no quote marks,
-because the broker refuses a cmd.exe metacharacter when ``codex`` resolves to
-a ``.cmd`` file. A value that is not valid TOML reaches Codex as a string.
+the same permissions as the baseline. The overrides carry no quote marks.
+``codex`` resolves to a ``.cmd`` file on Windows, and cmd.exe reads quote marks
+itself, so the relay and the direct launch refuse an argument that holds one.
+A value that is not valid TOML reaches Codex as a string.
 
 Codex writes its per-request usage to a rollout file, not to the ``--json``
 stream. The stream's ``thread.started`` event names the thread, and the
@@ -155,64 +156,70 @@ def codex_turn_key(all_line_fields: dict[str, object]) -> str | None:
 
 
 def codex_thread_identity(stream_path: Path) -> str | None:
-    """Return the thread id the stream's first ``thread.started`` event names.
+    """Return the thread id the stream's last ``thread.started`` event names.
+
+    A live file can hold two attempts after a broker retry. The last attempt is
+    the one whose rollout the trial keeps.
 
     Args:
-        stream_path: The captured ``codex exec --json`` stdout.
+        stream_path: The captured ``codex exec --json`` stdout, or the relay's live file.
 
     Returns:
-        The thread id, or None when the stream is missing or holds no such event.
+        The thread id, or None when the file is missing or holds no such event.
     """
     try:
-        all_lines = (
-            stream_path.read_bytes()
-            .decode(TEXT_ENCODING, DECODE_ERROR_HANDLER)
-            .splitlines()
-        )
+        all_lines = stream_path.read_bytes().decode(TEXT_ENCODING, DECODE_ERROR_HANDLER).splitlines()
     except OSError:
         return None
+    last_thread_identity = None
     for each_line in all_lines:
         try:
             all_line_fields = json.loads(each_line)
         except ValueError:
             continue
-        if (
-            isinstance(all_line_fields, dict)
-            and all_line_fields.get("type") == CODEX_THREAD_STARTED_TYPE
-        ):
+        if isinstance(all_line_fields, dict) and is_thread_start(all_line_fields):
             thread_identity = all_line_fields.get("thread_id")
-            return (
-                thread_identity
-                if isinstance(thread_identity, str) and thread_identity
-                else None
-            )
-    return None
+            last_thread_identity = thread_identity if isinstance(thread_identity, str) and thread_identity else None
+    return last_thread_identity
 
 
-def codex_home(all_report_fields: dict[str, object] | None) -> Path:
+def is_thread_start(all_line_fields: dict[str, object]) -> bool:
+    """Report whether a ``codex exec --json`` event opens a session.
+
+    Args:
+        all_line_fields: One decoded stream line.
+
+    Returns:
+        True for a ``thread.started`` event.
+    """
+    return all_line_fields.get("type") == CODEX_THREAD_STARTED_TYPE
+
+
+def codex_home(all_report_fields: dict[str, object] | None, recorded_home: str = "") -> Path:
     """Return the Codex home whose ``sessions`` folder holds the trial's rollout.
+
+    ::
+
+        report final_decision.home   ->  that home
+        no report, relay recorded    ->  the home the relay ran under
+        neither                      ->  CODEX_HOME when set and not blank, else ~/.codex
 
     Args:
         all_report_fields: The broker report of a brokered trial, or None on the direct route.
+        recorded_home: The ``CODEX_HOME`` the relay recorded, or "" when it recorded none.
 
     Returns:
-        The broker's chosen home; else ``CODEX_HOME`` when set and not blank; else ``~/.codex``.
+        The home.
     """
     if all_report_fields is not None:
         final_decision = all_report_fields.get(BROKER_FINAL_DECISION_KEY)
-        chosen_home = (
-            final_decision.get(BROKER_HOME_KEY)
-            if isinstance(final_decision, dict)
-            else None
-        )
+        chosen_home = final_decision.get(BROKER_HOME_KEY) if isinstance(final_decision, dict) else None
         if isinstance(chosen_home, str) and chosen_home:
             return Path(chosen_home)
+    if recorded_home.strip():
+        return Path(recorded_home.strip())
     environment_home = os.environ.get(CODEX_HOME_VARIABLE, "").strip()
-    return (
-        Path(environment_home)
-        if environment_home
-        else Path.home() / DEFAULT_CODEX_HOME_NAME
-    )
+    return Path(environment_home) if environment_home else Path.home() / DEFAULT_CODEX_HOME_NAME
 
 
 def find_rollout(home: Path, thread_identity: str) -> Path | None:

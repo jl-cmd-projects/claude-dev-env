@@ -20,7 +20,9 @@ refuses a suite that breaks any of these rules:
 - It has at least one treatment arm.
 - Its reasoning effort is one the harness offers.
 - An Antigravity model name ends with that effort, as ``claude-opus-5-5-high`` does.
-- No extra word is a flag the launcher sets itself.
+- No extra word is a flag the launcher sets itself, in any spelling the
+  harness parses: ``--flag=value``, a Codex short flag with its value
+  attached (``-mgpt``), or an Antigravity flag with one dash (``-model``).
 """
 
 from __future__ import annotations
@@ -40,8 +42,11 @@ from harness_suites.config.constants import (
     BASELINE_ARM,
     BASELINE_HYPOTHESIS,
     FLAG_VALUE_SEPARATOR,
+    LONG_FLAG_PREFIX,
     MINIMUM_SUITE_TASKS,
     MODEL_EFFORT_SEPARATOR,
+    SHORT_FLAG_LENGTH,
+    SHORT_FLAG_PREFIX,
     TASKS_PATH,
 )
 from token_table_support.config.constants import (
@@ -137,8 +142,21 @@ def _require_keys(
     return all_fields
 
 
-def _is_reserved(word: str, all_reserved_flags: frozenset[str]) -> bool:
-    return word.split(FLAG_VALUE_SEPARATOR, 1)[0] in all_reserved_flags
+def _flag_name(word: str, harness: str) -> str:
+    flag_text = word.split(FLAG_VALUE_SEPARATOR, 1)[0]
+    if harness == ANTIGRAVITY_HARNESS:
+        return LONG_FLAG_PREFIX + flag_text.lstrip(SHORT_FLAG_PREFIX)
+    is_attached_short_flag = not flag_text.startswith(LONG_FLAG_PREFIX) and flag_text.startswith(SHORT_FLAG_PREFIX)
+    return flag_text[:SHORT_FLAG_LENGTH] if is_attached_short_flag else flag_text
+
+
+def _is_reserved(word: str, harness: str) -> bool:
+    if harness == ANTIGRAVITY_HARNESS:
+        all_reserved_names = {
+            LONG_FLAG_PREFIX + each_flag.lstrip(SHORT_FLAG_PREFIX) for each_flag in ALL_RESERVED_FLAGS_BY_HARNESS[harness]
+        }
+        return _flag_name(word, harness) in all_reserved_names
+    return _flag_name(word, harness) in ALL_RESERVED_FLAGS_BY_HARNESS[harness]
 
 
 def _parse_arm(all_fields: object, harness: str, location: str) -> SuiteArm:
@@ -155,7 +173,7 @@ def _parse_arm(all_fields: object, harness: str, location: str) -> SuiteArm:
     all_reserved = [
         each_word
         for each_word in all_extra_words
-        if _is_reserved(each_word, ALL_RESERVED_FLAGS_BY_HARNESS[harness])
+        if _is_reserved(each_word, harness)
     ]
     if all_reserved:
         raise SuiteRunFatal(

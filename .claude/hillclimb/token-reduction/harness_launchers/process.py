@@ -12,6 +12,10 @@ harness's turn-key function reads each line, and a line whose key is new
 counts as a turn. Stderr goes to its own file, so the stream holds only the
 harness's JSONL. The prompt bytes go to stdin from a separate thread.
 
+A line that ``session_start`` accepts, such as Codex's ``thread.started``,
+starts the count again, so a broker retry on another account counts its own
+turns.
+
 A wrapper such as the account broker can hold the session's stdout until the
 session ends. Then ``live_turn_path`` names a file a relay writes each line to
 as the session prints it, and the turns are counted from that file instead.
@@ -48,6 +52,7 @@ from harness_launchers.config.constants import (
 )
 
 TurnKey = Callable[[dict[str, object]], str | None]
+SessionStart = Callable[[dict[str, object]], bool]
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,7 @@ class CappedCommand:
     max_turns: int
     turn_key: TurnKey
     live_turn_path: Path | None = None
+    session_start: SessionStart | None = None
 
 
 @dataclass(frozen=True)
@@ -98,9 +104,13 @@ class _TurnCounter:
             line_bytes: One stream line.
         """
         all_line_fields = _decoded_line(line_bytes)
-        turn_key = (
-            None if all_line_fields is None else self.command.turn_key(all_line_fields)
-        )
+        if all_line_fields is None:
+            return
+        session_start = self.command.session_start
+        if session_start is not None and session_start(all_line_fields):
+            self.all_turn_keys.clear()
+            return
+        turn_key = self.command.turn_key(all_line_fields)
         if turn_key is None:
             return
         self.all_turn_keys.add(turn_key)

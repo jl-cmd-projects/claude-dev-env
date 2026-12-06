@@ -152,7 +152,12 @@ Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
 and ends the process tree one turn past `max_turns`. The account broker holds
 its child's output until the child ends, so a brokered Codex launch runs
 `relay.py <live file> codex exec ...` under the broker, and the launcher
-counts turns from the live file while the session runs. A stream that holds
+counts turns from the live file while the session runs. The relay also
+records the `CODEX_HOME` the broker gave it, so a trial the launcher stops
+before the broker writes its report still finds its rollout. A broker retry
+on another account appends to the live file, and each `thread.started` starts
+the count again. `codex` resolves to a `.cmd` file on Windows, so the relay and
+the direct launch refuse an argument that holds a cmd.exe metacharacter. A stream that holds
 more than `max_turns` turns is `turn-cap` even when the session ended before
 the launcher could stop it. A Codex turn is one tool
 item of `codex exec --json` (a command, a file change, an MCP or web call). An

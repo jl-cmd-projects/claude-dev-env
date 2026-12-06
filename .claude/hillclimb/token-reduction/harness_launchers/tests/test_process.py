@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from harness_launchers.codex import codex_turn_key
+from harness_launchers.codex import codex_turn_key, is_thread_start
 from harness_launchers.process import CappedCommand, run_capped
 from harness_launchers.tests.fake_runs import (
     CODEX_STREAM_FIXTURE,
@@ -111,3 +111,13 @@ def should_count_turns_from_the_live_file_while_stdout_is_held(monkeypatch: pyte
     assert run.stop_cause == "turn-cap"
     assert run.wall_seconds < 30
     assert (tmp_path / "stream.jsonl").read_bytes() == b""
+
+
+def should_count_each_session_from_its_own_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    two_sessions = tmp_path / "two.jsonl"
+    first_session = CODEX_STREAM_FIXTURE.read_bytes()
+    two_sessions.write_bytes(first_session + first_session.replace(b"item_", b"retry_item_"))
+    write_spec(monkeypatch, tmp_path, stdout_source=str(two_sessions))
+    command = dataclasses.replace(_command(tmp_path, max_turns=3, timeout_seconds=60), session_start=is_thread_start)
+    run = run_capped(command)
+    assert (run.stop_cause, run.exit_code, run.turn_count) == (None, 0, 3)

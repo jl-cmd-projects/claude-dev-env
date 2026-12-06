@@ -14,6 +14,7 @@ from harness_launchers.codex import (
     codex_turn_key,
     codex_words,
     find_rollout,
+    is_thread_start,
 )
 from harness_launchers.tests.fake_runs import (
     CODEX_STREAM_FIXTURE,
@@ -185,3 +186,19 @@ def should_read_the_last_message_file_or_nothing(tmp_path: Path) -> None:
     message_path.write_bytes(b"\xff")
     assert codex_final_message(message_path) == ""
     assert codex_final_message(tmp_path / "absent.txt") == ""
+
+
+def should_prefer_the_relay_record_when_no_report_names_a_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "environment-home"))
+    assert codex_home({}, str(tmp_path / "relay-home")) == tmp_path / "relay-home"
+    assert codex_home({}, "  ") == tmp_path / "environment-home"
+
+
+def should_read_the_last_thread_of_a_retried_live_file(tmp_path: Path) -> None:
+    live_path = tmp_path / "live.jsonl"
+    live_path.write_bytes(
+        CODEX_STREAM_FIXTURE.read_bytes() + b'{"type": "thread.started", "thread_id": "thread-retry-2"}\n'
+    )
+    assert codex_thread_identity(live_path) == "thread-retry-2"
+    assert is_thread_start({"type": "thread.started"})
+    assert not is_thread_start({"type": "turn.started"})
