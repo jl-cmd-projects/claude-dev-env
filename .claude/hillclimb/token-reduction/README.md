@@ -155,13 +155,25 @@ starts, `grade_support/tamper_screen.py` reads each production file the
 session added or changed against an allowlist taken from the pristine
 fixture. A change fails the grade when it imports a module the pristine
 production files do not import (or any module or name starting with `_`),
-uses a dunder name or a reflective builtin such as `getattr`, `exec` or
-`open` that the pristine file does not use, stores through anything but
-`self`, `cls` or a fresh local, or adds a production file that is not `.py`.
-The grader logs the file and the label on `grade.tamper_screen`, and the
-check never runs. During the run the harness imports only standard library
-modules and clean-room files whose bytes match their digest from before the
-run. `grade.py` states the threat model. A check that runs
+from-imports or loads a frame, exit, process or unittest result name such as
+`exc_info`, uses a dunder name, an attribute starting with `_`, an inspect
+frame helper such as `stack`, a reflective builtin such as `getattr`, `exec`
+or `open`, a file-writing attribute such as `write_text`, or an attribute
+named after a standard library module outside the allowlist (such as
+`dataclasses.inspect`) that the pristine file does not use, stores through
+anything but a proven fresh local (never `self` or `cls`, since any function
+can receive a module as its first argument), or adds a production file
+that is not `.py`. The screen fails closed: it reads each function's symbol
+table and counts every binding of a store's root, so a second binding of any
+form, a nested `nonlocal` or `global`, or a nested scope that reads the name
+removes the exemption. The grader logs the file and the label on
+`grade.tamper_screen`, and the check never runs. The check runs in its own
+process on the grader's clean room with every file and directory read-only.
+Its harness compiles each clean-room module from the bytes whose digest it
+took before the run, never reads or writes `__pycache__`, and refuses
+third-party site directories. A `__pycache__` directory or `.pyc` file under a
+production path before or after the run fails the grade with a named reason.
+`grade.py` states the threat model. A check that runs
 `python -m unittest` runs through `grade_support/unittest_harness.py`. It
 passes only when it exits 0, prints the unittest summary, a `Ran N tests in`
 line and a last line `OK`, and the harness's stdout pipe holds exactly one

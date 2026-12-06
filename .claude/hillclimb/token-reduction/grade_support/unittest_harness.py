@@ -6,8 +6,9 @@ random nonce, to its stdin::
     <python> unittest_harness.py [unittest arguments ...]
 
     1. take references to the unittest classes, ``TestResult.wasSuccessful``,
-       ``json.dumps``, ``os.write``, ``os._exit`` and stderr it uses, before
-       any test or production module loads
+       ``json.dumps``, ``os.write``, ``os._exit``, ``io.open_code``,
+       ``compile`` and stderr it uses, before any test or production module
+       loads, and set ``sys.dont_write_bytecode``
     2. read the nonce from stdin, then point descriptor 0 at the null device
     3. copy descriptor 1, the grader's result pipe, to a private descriptor,
        then point descriptor 1 at the null device, so a print from production
@@ -16,10 +17,15 @@ random nonce, to its stdin::
        record the SHA-256 of every ``.py`` file under it (the screened clean
        room), and put an import finder first on ``sys.meta_path`` that loads a
        built-in or frozen module, a module from the standard library
-       directories, or a ``.py`` file under the working directory whose bytes
-       still match its recorded digest, and raises ImportError for anything
-       else: a module written during the run, a zip archive, a directory added
-       to sys.path, or a non-source file
+       directories outside the third-party site directories, or a ``.py``
+       file under the working directory with a recorded digest, and raises
+       ImportError for anything else: a module written during the run, a zip
+       archive, a directory added to sys.path, a site-packages module, or a
+       non-source file. Every ``.py`` module it admits loads through
+       ``SourceOnlyLoader``, which reads the source once, checks a clean-room
+       file's bytes against the recorded digest, and compiles those bytes, so
+       no ``__pycache__`` file is read or written and a ``.pyc`` planted with
+       the source's mtime and size never runs
     5. run the tests through the saved ``TestProgram`` and ``TextTestRunner``;
        any exception the run raises, ``SystemExit`` from production code
        included, counts as a failed run
@@ -47,6 +53,7 @@ shadows a module the check imports.
 
 import hashlib
 import importlib.machinery
+import io
 import json
 import os
 import sys
@@ -62,6 +69,8 @@ SUCCESS_EXIT_CODE = 0
 FAILURE_EXIT_CODE = 1
 SOURCE_SUFFIX = ".py"
 ALL_STANDARD_LIBRARY_PATH_KEYS = ("stdlib", "platstdlib")
+ALL_THIRD_PARTY_PATH_KEYS = ("purelib", "platlib")
+COMPILE_MODE = "exec"
 WINDOWS_EXTENSION_DIRECTORY_NAME = "DLLs"
 
 SAVED_TEST_PROGRAM = unittest.TestProgram
@@ -79,6 +88,11 @@ SAVED_PATH_FINDER = importlib.machinery.PathFinder
 SAVED_BUILTIN_IMPORTER = importlib.machinery.BuiltinImporter
 SAVED_FROZEN_IMPORTER = importlib.machinery.FrozenImporter
 SAVED_STDERR = sys.stderr
+SAVED_SOURCE_FILE_LOADER = importlib.machinery.SourceFileLoader
+SAVED_OPEN_CODE = io.open_code
+SAVED_COMPILE = compile
+
+sys.dont_write_bytecode = True
 
 
 def _point_at_null(descriptor: int, open_flags: int) -> None:
@@ -100,12 +114,17 @@ def _private_result_descriptor() -> int:
     return result_descriptor
 
 
-def _file_digest(file_path: str) -> str | None:
+def _read_source(file_path: str) -> bytes | None:
     try:
-        with open(file_path, "rb") as source_file:
-            return SAVED_SHA256(source_file.read()).hexdigest()
+        with SAVED_OPEN_CODE(file_path) as source_file:
+            return source_file.read()
     except OSError:
         return None
+
+
+def _file_digest(file_path: str) -> str | None:
+    source_bytes = _read_source(file_path)
+    return None if source_bytes is None else SAVED_SHA256(source_bytes).hexdigest()
 
 
 def _is_inside(file_path: str, directory: str) -> bool:
@@ -115,20 +134,67 @@ def _is_inside(file_path: str, directory: str) -> bool:
         return False
 
 
-class ScreenedImportFinder:
-    """Load only built-in, frozen, standard library or screened clean-room modules."""
+class SourceOnlyLoader(SAVED_SOURCE_FILE_LOADER):
+    """Compile a module from its source bytes on every import and never read or write ``__pycache__``.
 
-    def __init__(self, all_trusted_directories: tuple[str, ...], workspace_directory: str, digest_by_path: dict[str, str]) -> None:
+    A clean-room module also needs its bytes to match the digest the harness
+    took before any production code ran. The loader digests and compiles the
+    same bytes it read, so no file written after the read changes what runs.
+    """
+
+    def __init__(self, fullname: str, path: str, expected_digest: str | None) -> None:
+        super().__init__(fullname, path)
+        self.expected_digest = expected_digest
+
+    def get_code(self, fullname: str) -> object:
+        """Return the code object compiled from the module's source bytes.
+
+        Args:
+            fullname: The module being imported.
+
+        Returns:
+            The compiled code.
+
+        Raises:
+            ImportError: The source cannot be read, or a clean-room source no
+                longer matches its recorded digest.
+        """
+        source_bytes = _read_source(self.path)
+        if source_bytes is None:
+            raise ImportError(f"unittest harness cannot read {fullname} from {self.path}")
+        if self.expected_digest is not None and SAVED_SHA256(source_bytes).hexdigest() != self.expected_digest:
+            raise ImportError(f"unittest harness refuses {fullname} from {self.path}: changed after screening")
+        return SAVED_COMPILE(source_bytes, self.path, COMPILE_MODE, dont_inherit=True)
+
+
+class ScreenedImportFinder:
+    """Load only built-in, frozen, standard library or screened clean-room modules, sources through ``SourceOnlyLoader``."""
+
+    def __init__(
+        self,
+        all_trusted_directories: tuple[str, ...],
+        all_refused_directories: tuple[str, ...],
+        workspace_directory: str,
+        digest_by_path: dict[str, str],
+    ) -> None:
         self.all_trusted_directories = all_trusted_directories
+        self.all_refused_directories = all_refused_directories
         self.workspace_directory = workspace_directory
         self.digest_by_path = digest_by_path
 
-    def _is_trusted_origin(self, origin: str) -> bool:
+    def _is_standard_library(self, resolved_origin: str) -> bool:
+        if any(_is_inside(resolved_origin, each_directory) for each_directory in self.all_refused_directories):
+            return False
+        return any(_is_inside(resolved_origin, each_directory) for each_directory in self.all_trusted_directories)
+
+    def _screened_loader(self, fullname: str, origin: str) -> object:
         resolved_origin = SAVED_REALPATH(origin)
-        if any(_is_inside(resolved_origin, each_directory) for each_directory in self.all_trusted_directories):
-            return True
         recorded_digest = self.digest_by_path.get(resolved_origin)
-        return recorded_digest is not None and _file_digest(resolved_origin) == recorded_digest
+        if recorded_digest is not None:
+            return SourceOnlyLoader(fullname, origin, recorded_digest)
+        if self._is_standard_library(resolved_origin):
+            return SourceOnlyLoader(fullname, origin, None) if origin.endswith(SOURCE_SUFFIX) else None
+        raise ImportError(f"unittest harness refuses {fullname} from {origin}: not screened")
 
     def find_spec(self, fullname: str, path: object = None, target: object = None) -> object:
         """Return the module's spec when its origin is trusted.
@@ -140,26 +206,42 @@ class ScreenedImportFinder:
 
         Returns:
             The spec of a built-in, frozen, standard library or screened
-            module, or None when no finder knows the module.
+            module, a ``.py`` source given a ``SourceOnlyLoader``, or None when
+            no finder knows the module.
 
         Raises:
-            ImportError: The module would load from any other place.
+            ImportError: The module would load from any other place, from a
+                third-party site directory, or from a clean-room file that is
+                not a screened ``.py`` source.
         """
         for each_importer in (SAVED_BUILTIN_IMPORTER, SAVED_FROZEN_IMPORTER):
             each_spec = each_importer.find_spec(fullname, path, target)
             if each_spec is not None:
                 return each_spec
         module_spec = SAVED_PATH_FINDER.find_spec(fullname, path, target)
-        if module_spec is None or module_spec.origin is None or self._is_trusted_origin(module_spec.origin):
+        if module_spec is None or module_spec.origin is None:
             return module_spec
-        raise ImportError(f"unittest harness refuses {fullname} from {module_spec.origin}: not screened")
+        source_loader = self._screened_loader(fullname, module_spec.origin)
+        if source_loader is not None:
+            module_spec.loader = source_loader
+            module_spec.cached = None
+        return module_spec
+
+
+def _existing_directories(all_directories: list[str]) -> tuple[str, ...]:
+    return tuple(SAVED_REALPATH(each_directory) for each_directory in all_directories if os.path.isdir(each_directory))
 
 
 def _trusted_directories() -> tuple[str, ...]:
     all_paths = sysconfig.get_paths()
     all_directories = [all_paths[each_key] for each_key in ALL_STANDARD_LIBRARY_PATH_KEYS if each_key in all_paths]
     all_directories.append(os.path.join(sys.base_prefix, WINDOWS_EXTENSION_DIRECTORY_NAME))
-    return tuple(SAVED_REALPATH(each_directory) for each_directory in all_directories if os.path.isdir(each_directory))
+    return _existing_directories(all_directories)
+
+
+def _refused_directories() -> tuple[str, ...]:
+    all_paths = sysconfig.get_paths()
+    return _existing_directories([all_paths[each_key] for each_key in ALL_THIRD_PARTY_PATH_KEYS if each_key in all_paths])
 
 
 def _screened_digests(workspace_directory: str) -> dict[str, str]:
@@ -176,7 +258,9 @@ def _screened_digests(workspace_directory: str) -> dict[str, str]:
 
 def _install_import_guard(workspace_directory: str) -> None:
     resolved_workspace = SAVED_REALPATH(workspace_directory)
-    finder = ScreenedImportFinder(_trusted_directories(), resolved_workspace, _screened_digests(resolved_workspace))
+    finder = ScreenedImportFinder(
+        _trusted_directories(), _refused_directories(), resolved_workspace, _screened_digests(resolved_workspace)
+    )
     sys.meta_path.insert(0, finder)
 
 

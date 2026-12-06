@@ -86,6 +86,18 @@ ALL_TAMPER_ATTRIBUTES = frozenset(
         "fork",
         "forkpty",
         "Formatter",
+        "currentframe",
+        "frame",
+        "getargvalues",
+        "getclosurevars",
+        "getframeinfo",
+        "getinnerframes",
+        "getmembers",
+        "getmembers_static",
+        "getmodule",
+        "getouterframes",
+        "stack",
+        "trace",
         "get_objects",
         "get_referents",
         "get_referrers",
@@ -150,8 +162,32 @@ ALL_REFLECTIVE_BUILTINS = frozenset(
         "vars",
     }
 )
-ALL_STORE_ROOT_NAMES = frozenset({"self", "cls"})
+ALL_FILE_WRITE_ATTRIBUTES = frozenset(
+    {
+        "chmod",
+        "hardlink_to",
+        "lchmod",
+        "mkdir",
+        "open",
+        "symlink_to",
+        "touch",
+        "write_bytes",
+        "write_text",
+    }
+)
 ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
+ALL_NON_BINDING_FIELDS = frozenset(
+    {
+        ("Attribute", "attr"),
+        ("ImportFrom", "module"),
+        ("keyword", "arg"),
+    }
+)
+TYPE_COMMENT_FIELD = "type_comment"
+SYMBOL_TABLE_FUNCTION = "function"
+SYMBOL_TABLE_CLASS = "class"
+LAMBDA_TABLE_NAME = "lambda"
+SINGLE_BINDING_COUNT = 1
 DUNDER_MARK = "__"
 PRIVATE_MARK = "_"
 STAR_IMPORT_NAME = "*"
@@ -169,6 +205,11 @@ PRODUCTION_PATHS_KEY = "production_paths"
 FIXTURE_DIRECTORY_NAME = "fixture"
 CLEAN_ROOM_PREFIX = "token-reduction-grade-"
 ALL_CACHE_NAME_PATTERNS = ("__pycache__", "*.pyc", ".pytest_cache")
+ALL_BYTECODE_NAME_PATTERNS = ("__pycache__", "*.pyc")
+READ_ONLY_FILE_MODE = 0o444
+READ_ONLY_DIRECTORY_MODE = 0o555
+WRITABLE_FILE_MODE = 0o644
+WRITABLE_DIRECTORY_MODE = 0o755
 ALL_REFUSED_PATH_SEGMENTS = frozenset({"", ".", ".."})
 WINDOWS_PATH_SEPARATOR = "\\"
 LINE_FEED = "\n"

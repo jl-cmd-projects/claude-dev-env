@@ -21,7 +21,10 @@ laid over it (``grade_support.clean_room``). Before the check starts,
 ``grade_support.tamper_screen`` reads every production file the session added
 or changed; a file that adds a tamper primitive fails the grade, the reason
 naming the file and the primitive is logged on ``grade.tamper_screen``, and
-the check never runs. The check runs with no
+the check never runs. A ``__pycache__`` directory or ``.pyc`` file under a
+production path fails the grade the same way, before the check and after it.
+The grader then makes every file and directory of the clean room read-only.
+The check runs in its own process with no
 shell, an environment of ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only, and
 a timeout. A session's edits to ``tests/`` or files it adds at the workspace
 root never reach the check. A leading ``python`` runs as
@@ -43,41 +46,69 @@ reference can stop code that reads frames, walks the garbage collector,
 patches unittest, registers exit handlers, starts processes or rewrites a
 result file. A denylist of such primitives always misses one, such as a
 private C module (``_winapi``, ``_posixsubprocess``, ``nt``), a store through a
-rebound module global, or code written to disk during the run and imported
-after. Running production code in a separate process from the unittest run is
-not feasible, because the tests import it. So the defense is an allowlist
-anchored on the pristine fixture, plus a harness that owns its result and its
-exit code:
+rebound module global or ``__main__``, a module reached as an attribute of an
+allowed one (``dataclasses.inspect``), or code written to disk during the run
+and imported after, as source or as a planted ``__pycache__`` file. Running
+production code in a separate process from the unittest run is not feasible,
+because the tests import it. So the defense has three layers that each fail
+closed: an allowlist anchored on the pristine fixture, a read-only clean room
+the check cannot add code to, and a harness that executes only digested
+source and owns its result and its exit code:
 
 1. Allowlist screen, before execution (``grade_support.tamper_screen``). A
    changed or added production file may (a) import only modules the pristine
    production files already import, their package prefixes, or production
    modules present in the screened clean room, and never a module or name
-   with a segment starting with ``_``; (b) use no dunder name or dunder
-   attribute the pristine file of the same path does not already use; (c)
-   call the reflective and code-loading builtins getattr, setattr, delattr,
-   exec, eval, compile, __import__, globals, locals, vars, open and breakpoint
-   only where the pristine file already uses that builtin; (d) store or
-   delete through an attribute or subscript only when the root name is
-   ``self``, ``cls``, or a name the same function binds to a fresh constant,
-   literal or empty container; and (e) not add or change any production file
-   whose suffix is not ``.py``. Frame, traceback, exit, process and unittest
-   result attributes stay refused as well.
-2. Harness ownership (``grade_support/unittest_harness.py``). The harness
-   binds its unittest classes, result method, ``os.write``, ``os._exit`` and
-   stderr before any production import; installs an import finder that loads
-   only built-in, frozen, standard library modules and clean-room ``.py``
-   files whose bytes match the digest taken before the run, so code written
-   during the run never imports; counts any exception from the run as a
-   failed run; writes one result line with the nonce to its stdout pipe,
-   never to a file or argv; and ends through the saved ``os._exit``. A
+   with a segment starting with ``_``, a from-imported name, aliased or not,
+   from the tamper or reflective sets, or a from-imported standard library
+   module outside the allowlist; (b) use no dunder name or dunder attribute
+   the pristine file of the same path does not already use; (c) load the
+   reflective and code-loading builtins getattr, setattr, delattr, exec, eval,
+   compile, __import__, globals, locals, vars, open and breakpoint, as a name
+   or an attribute, only where the pristine file already does; (d) store or
+   delete through an attribute or subscript only when its direct root is a
+   proven fresh local (one binding in the whole function and its nested
+   scopes, a fresh constant, literal or empty container, and no nested scope
+   whose symbol table marks it free, nonlocal or global); any binding form
+   the screen does not recognize removes the exemption, and ``self`` and
+   ``cls`` prove nothing, since any function can receive a module as its
+   first argument; (e) read no attribute starting with ``_`` and no
+   attribute named after a standard library module outside the allowlist,
+   on any receiver, except such a module name called directly; (f) use no
+   file-writing attribute (``open``, ``write_text``, ``write_bytes``,
+   ``mkdir`` and the like) the pristine file does not use; and (g) not add or
+   change any production file whose suffix is not ``.py``. Frame, traceback,
+   inspect frame helper (``stack``, ``currentframe``, ``getargvalues`` and
+   the like), exit, process and unittest result attributes and names stay
+   refused.
+2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The
+   grader makes every file and directory of its clean room read-only before
+   the check starts, and fails the grade with a named reason when any
+   ``__pycache__`` or ``.pyc`` exists under a production path before or after
+   the run, since a Windows directory's read-only bit does not stop file
+   creation.
+3. Harness ownership (``grade_support/unittest_harness.py``). The harness
+   binds its unittest classes, result method, ``os.write``, ``os._exit``,
+   ``compile`` and stderr before any production import; sets
+   ``sys.dont_write_bytecode``; installs an import finder that loads only
+   built-in, frozen and standard library modules (never a third-party site
+   directory) and clean-room ``.py`` files, and compiles every ``.py`` module
+   from the bytes it reads, after checking a clean-room file against the
+   digest taken before the run, so neither code written during the run nor a
+   planted ``__pycache__`` file ever runs; counts any exception from the run
+   as a failed run; writes one result line with the nonce to its stdout
+   pipe, never to a file or argv; and ends through the saved ``os._exit``. A
    second line from any other writer fails the check.
 
 Out of scope: a change that special-cases the check's inputs, which is a
 task-validity question for ``tasks.json``, and harm outside the check. The
 check command is not sandboxed; it runs with the grader's user rights and can
 read or write any path that user can reach, outside the workspace too. Run
-only check commands from a reviewed ``tasks.json``.
+only check commands from a reviewed ``tasks.json``. Production code and the
+harness share one process, so a memory-reaching primitive the screen does not
+refuse could still forge a pass; a parent-side oracle that compares the
+values of production functions outside the check process would close that,
+and needs a new pre-registration of the edit tasks' ground truth.
 """
 
 from __future__ import annotations
@@ -118,7 +149,13 @@ from grade_support.config.constants import (
     WHITESPACE_RUN_PATTERN,
 )
 from grade_support.check_process import run_check_command
-from grade_support.clean_room import build_clean_room, discard_clean_room, require_production_paths
+from grade_support.clean_room import (
+    build_clean_room,
+    bytecode_cache_reasons,
+    discard_clean_room,
+    lock_clean_room,
+    require_production_paths,
+)
 from grade_support.input_errors import GradeInputRunFatal
 from grade_support.tamper_screen import screen_production_changes
 from token_table_support.console import escape_unencodable_stdout
@@ -255,12 +292,20 @@ def _run_in_clean_room(
         return False
     clean_room = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
     try:
-        all_tamper_reasons = screen_production_changes(clean_room, pristine_fixture_path, all_checked_paths)
+        all_tamper_reasons = [
+            *screen_production_changes(clean_room, pristine_fixture_path, all_checked_paths),
+            *bytecode_cache_reasons(clean_room, all_checked_paths),
+        ]
         for each_reason in all_tamper_reasons:
             tamper_logger.warning("tamper screen refused %s", each_reason)
         if all_tamper_reasons:
             return False
-        return run_check_command(all_arguments, clean_room, timeout_seconds)
+        lock_clean_room(clean_room)
+        is_passing = run_check_command(all_arguments, clean_room, timeout_seconds)
+        all_left_reasons = bytecode_cache_reasons(clean_room, all_checked_paths)
+        for each_reason in all_left_reasons:
+            tamper_logger.warning("check left %s", each_reason)
+        return is_passing and not all_left_reasons
     finally:
         discard_clean_room(clean_room)
 
