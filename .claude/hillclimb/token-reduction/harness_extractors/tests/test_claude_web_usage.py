@@ -50,6 +50,7 @@ EXPECTED_SUMMARY = {
     "models": [FIXTURE_MODEL],
     "reasoning_efforts": ["high"],
     "reconciled_against": ["result.usage", "result.modelUsage"],
+    "stopped_before_result": False,
     "totals": {
         "input_tokens": 10,
         "cache_creation_input_tokens": 34053,
