@@ -198,6 +198,10 @@ def _account_text(account_digest: str | None) -> str:
     return f"account {account_digest}" if account_digest is not None else "any roster account"
 
 
+def _signed_out_subject(account_digest: str | None) -> str:
+    return f"account {account_digest}" if account_digest is not None else "every roster account"
+
+
 def unread_text(all_decision_fields: dict[str, object]) -> str:
     """Return what kept the meter unread, from the structured report fields.
 
@@ -249,7 +253,7 @@ def _refusal_cause(broker_exit: BrokerExit, refusal: BrokerRefusal, account_dige
         return (
             RUNNER_SIGN_IN_REJECTED_EXIT_CODE,
             (
-                f"the broker reports {_account_text(account_digest)} signed out: {refusal.detail};"
+                f"the broker reports {_signed_out_subject(account_digest)} signed out: {refusal.detail};"
                 " no trial started; sign the account in again"
             ),
         )
