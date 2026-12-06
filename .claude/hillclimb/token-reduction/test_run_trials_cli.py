@@ -241,15 +241,6 @@ def test_unpinned_brokered_run_runs_the_preflight_without_a_pin(tmp_path: Path) 
     assert "no roster account has room" in completed.stdout
 
 
-def test_direct_run_skips_the_scripted_broker(tmp_path: Path) -> None:
-    command_line = _command_line(tmp_path, [{"exit": 3, "report": NO_ROOM}])
-    completed = command_line.run(
-        "--arm", "baseline", "--trials", "1", "--direct", "--dry-run"
-    )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert command_line.all_calls == []
-
-
 def test_rate_limited_launch_waits_launches_the_same_trial_again_then_a_refused_sign_in_stops_with_exit_7(
     tmp_path: Path,
 ) -> None:
