@@ -361,9 +361,10 @@ whatever the grade, when a recorded `Edit`, `Write`, `MultiEdit` or
 (a test, a fixture file, a new file at the workspace root, a grader file
 outside the workspace), when the workspace changed or removed a fixture path
 outside `production_paths` (a shell edit to a test), or when the session
-made such a path unreadable. An answer trial fails on the same fixture
-changes and on a recorded edit outside the workspace, and may write scratch
-files inside the workspace. The run log lists them as `out_of_scope_edits`,
+made any path outside `production_paths` unreadable. An answer trial fails
+on the same fixture changes, on the same unreadable paths and on a recorded
+edit outside the workspace, and may write scratch files inside the
+workspace. The run log lists them as `out_of_scope_edits`,
 `fixture_paths_touched` and `unreadable_outside_production`.
 
 Before it writes a trial, the runner checks the row and records with the table
