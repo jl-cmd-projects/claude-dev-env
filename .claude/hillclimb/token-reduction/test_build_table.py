@@ -414,3 +414,20 @@ def test_table_layout_stays_outside_the_grader_import_closure() -> None:
         "token_table_support/render.py",
         "comparison_support/ladder.py",
     }
+
+
+def test_names_the_first_request_column_apart_from_the_uncached_input_column(tmp_path: Path) -> None:
+    build_sample_root(tmp_path)
+    all_lines = run_cli(tmp_path).stdout.split("\n")
+    all_titles = [each.strip() for each in all_lines[0].strip("|").split("|")]
+    all_cells = [each.strip() for each in all_lines[3].strip("|").split("|")]
+    cell_by_title = dict(zip(all_titles, all_cells))
+    assert "initial context length (mean)" not in all_titles
+    assert "uncached input" not in all_titles
+    assert cell_by_title["first request input (mean)"] == "1,336"
+    assert cell_by_title["uncached input per trial (mean)"] == "4"
+    assert cell_by_title["cache write per trial (mean)"] == "907"
+    assert cell_by_title["cache read per trial (mean)"] == "1,333"
+    assert cell_by_title["cumulative input per trial (mean)"] == "2,244"
+    assert cell_by_title["cumulative input per trial (range)"] == "1,505 to 3,023"
+    assert cell_by_title["output per trial (mean)"] == "22"

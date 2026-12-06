@@ -145,3 +145,44 @@ def build_ladder_pair_root(
 
 def one_fail_per_task(task_count: int) -> dict[str, int]:
     return {f"task-{each_index + 1}": 1 for each_index in range(task_count)}
+
+
+REFERENCE_INPUTS = [500, 510, 520, 530, 540]
+STACKED_INPUTS = [450, 455, 460, 465, 470]
+
+
+def build_reference_root(
+    root: Path,
+    *,
+    reference_fails: Mapping[str, int] | None = None,
+    stacked_fails: Mapping[str, int] | None = None,
+    all_stacked_fields: Mapping[str, object] | None = None,
+) -> None:
+    """Write a step-1 root with ``ladder.json`` and ``arms.json``.
+
+    The arms are baseline-s1, lean-prefix-s1, batched-turns-s1 declaring
+    lean-prefix-s1 as its reference, and output-hygiene-s1 declaring none.
+    """
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(root, all_manifest_rows, "baseline-s1", tasks_of(SEPARATED_BASELINE))
+    add_arm(root, all_manifest_rows, "lean-prefix-s1", tasks_of(REFERENCE_INPUTS), fails_by_task=reference_fails)
+    add_arm(
+        root,
+        all_manifest_rows,
+        "batched-turns-s1",
+        tasks_of(STACKED_INPUTS),
+        fails_by_task=stacked_fails,
+        **dict(all_stacked_fields or {}),
+    )
+    add_arm(root, all_manifest_rows, "output-hygiene-s1", tasks_of(STACKED_INPUTS))
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(root)
+    write_arms_file(
+        root,
+        [
+            {"harness": "h", "arm": "baseline-s1", "ladder_step": 1},
+            {"harness": "h", "arm": "lean-prefix-s1", "ladder_step": 1},
+            {"harness": "h", "arm": "batched-turns-s1", "ladder_step": 1, "reference_arm": "lean-prefix-s1"},
+            {"harness": "h", "arm": "output-hygiene-s1", "ladder_step": 1},
+        ],
+    )
