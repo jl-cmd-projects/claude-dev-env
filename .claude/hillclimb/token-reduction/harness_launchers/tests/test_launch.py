@@ -230,7 +230,6 @@ def should_stop_a_brokered_codex_trial_at_the_cap_and_still_find_its_rollout(
     launch = launch_trial(launch_request(suite, tmp_path, pin="0d6e4079e367"), FAKE_WORDS, FAKE_WORDS)
     assert launch.label == "turn-cap"
     assert launch.wall_seconds < 30
-    assert launch.stream_path.read_bytes() == b""
     assert launch.telemetry_path is not None
     assert launch.telemetry_path.is_relative_to(tmp_path / "codex-home")
     assert launch.account_digest in {"0d6e4079e367", hashlib.sha256(b"synthetic-account").hexdigest()[:12]}

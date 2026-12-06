@@ -87,6 +87,7 @@ ALL_CODEX_RESERVED_FLAGS = frozenset(
         "--oss",
         "--worktree",
         "--enable",
+        "--trust",
     }
 )
 ALL_ANTIGRAVITY_RESERVED_FLAGS = frozenset(

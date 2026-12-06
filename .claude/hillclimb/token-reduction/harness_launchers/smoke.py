@@ -226,6 +226,9 @@ def main() -> int:
         return 2
     all_tasks_by_id = {each_task.task_id: each_task for each_task in load_tasks(TASKS_PATH)}
     executable = harness_executable(suite)
+    if parsed.account_digest is not None and not is_brokered(suite):
+        logger.error("--account-digest needs a brokered suite; %s runs on the signed-in account", parsed.harness)
+        return 2
     all_arm_names = {each_arm.arm for each_arm in suite.arms}
     if parsed.task_id not in suite.task_ids or parsed.arm not in all_arm_names or executable is None:
         logger.error(

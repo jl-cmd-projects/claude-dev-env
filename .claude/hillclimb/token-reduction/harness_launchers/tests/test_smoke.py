@@ -102,6 +102,18 @@ def should_reduce_a_turn_capped_codex_trial_from_its_rollout_alone(tmp_path: Pat
     assert smoke_summary(launch, extraction, "fail")["cumulative_input_tokens"] == 79195
 
 
+def should_refuse_an_account_pin_for_a_direct_suite() -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--arm", "baseline",
+         "--task-id", "count-limit-failures", "--account-digest", "0d6e4079e367", "--out", "unused-folder"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert b"needs a brokered suite" in completed.stderr
+
+
 def should_refuse_an_arm_the_suite_lacks() -> None:
     completed = subprocess.run(
         [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--arm", "no-user-config",
