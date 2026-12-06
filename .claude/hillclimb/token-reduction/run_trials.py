@@ -675,6 +675,7 @@ def _run_locked(
     source_check: Callable[[Path], str] | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
+    run_runner_digest = runner_digest()
     source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None)
     claude_version = version_probe()
     _require_no_stale_records(settings, all_arms, claude_version)
@@ -686,9 +687,9 @@ def _run_locked(
     )
     if recollect_trial_id is not None:
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
+        _require_unchanged_launch_inputs(version_probe, claude_version, run_runner_digest)
         meter_check = None
     all_inputs = _planned_inputs(settings, all_arms, claude_version)
-    run_runner_digest = runner_digest()
     context = RunContext(
         claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit, run_runner_digest
     )

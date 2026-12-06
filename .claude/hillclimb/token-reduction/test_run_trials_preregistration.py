@@ -714,3 +714,12 @@ def test_runner_code_changed_on_disk_during_the_run_stops_it(registered_root: Pa
     launcher = _launcher()
     assert _run(registered_root, launcher) == 2
     assert len(launcher.all_requests) <= 1
+
+
+def test_a_recollect_takes_the_runner_digest_before_its_meter_wait(registered_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    all_digests = iter(["a" * 12])
+    monkeypatch.setattr(run_trials, "runner_digest", lambda: next(all_digests, "b" * 12))
+    launcher = _launcher()
+    assert _recollect(registered_root, launcher, "2.5.0 (Claude Code)") == 2
+    assert launcher.all_requests == []
