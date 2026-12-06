@@ -59,7 +59,8 @@ run starts from a checkout holding the records the last run wrote.
 
 Then, when ``preregistration/<harness>.json`` exists for a harness of the run
 (``trial_support.preregistration``), every frozen input must equal it: the
-grader digest, the decision-rule digest, the SHA-256 of ``tasks.json``, the
+runner and grader digests (read once at run start, before the checkout
+check, and recorded on each trial), the decision-rule digest, the SHA-256 of ``tasks.json``, the
 fixture hash, ``--trials``, ``--seed``, ``--account-digest``, and each arm's
 ``arm_digest``, the arm listed, and the run's arm names equal to the ones
 it lists in ``run_arms``. A difference, an unlisted arm, or a missing file
@@ -156,7 +157,8 @@ digest, ``runner exit 6`` is spent quota)::
     0  every requested trial is present
     1  a trial is missing; run the same command again to resume
     2  an input file, the manifest's contents, an arm, the task id or the
-       fixture hash is refused, a run input does not parse as Python,
+       fixture hash is refused, a run input does not parse as Python
+       (between launches too; trials written stay),
        another runner holds a named arm's lock,
        the checkout differs from HEAD in a run input or is no checkout,
        claude --version changed during the run (trials written stay), the
@@ -452,7 +454,12 @@ def _require_unchanged_launch_inputs(version_probe: Callable[[], str | None], ru
             f"claude --version changed during the run from {run_start.claude_version!r} to {current_claude_version!r};"
             " the trials written so far stay; run again"
         )
-    current_digests = (runner_digest(), grader_digest())
+    try:
+        current_digests = (runner_digest(), grader_digest())
+    except SyntaxError as error:
+        raise TrialRunFatal(
+            f"{error.filename} does not parse during the run: {error.msg}; the trials written so far stay; run again"
+        ) from error
     if current_digests != (run_start.runner_digest, run_start.grader_digest):
         raise TrialRunFatal(
             f"the runner or grader code on disk changed during the run (runner_digest, grader_digest"
@@ -659,12 +666,23 @@ def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path, run_s
 
 
 def _require_run_terms(
-    settings: RunSettings, all_arms: list[Arm], source_check: Callable[[Path], str] | None, is_recollect: bool
+    settings: RunSettings,
+    all_arms: list[Arm],
+    source_check: Callable[[Path], str] | None,
+    is_recollect: bool,
+    run_start: RunStart,
 ) -> str | None:
     if settings.is_superseding:
         require_pinned_account(settings.account_digest, settings.is_direct)
     source_commit = None if source_check is None else source_check(settings.eval_root)
-    terms = PreregistrationTerms(settings.trial_count, settings.order_seed, settings.account_digest, is_recollect)
+    terms = PreregistrationTerms(
+        settings.trial_count,
+        settings.order_seed,
+        settings.account_digest,
+        is_recollect,
+        run_start.runner_digest,
+        run_start.grader_digest,
+    )
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, settings.is_superseding):
         summary_logger.info("pre-registration: %s", each_line)
     return source_commit
@@ -696,9 +714,9 @@ def _run_locked(
     source_check: Callable[[Path], str] | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
-    source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None)
     run_runner_digest, run_grader_digest = runner_digest(), grader_digest()
     run_start = RunStart(version_probe(), run_runner_digest, run_grader_digest)
+    source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None, run_start)
     _require_no_stale_records(settings, all_arms, run_start)
     waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
     meter_check = (

@@ -787,3 +787,34 @@ def test_writer_does_not_count_trials_from_another_claude_version(registered_roo
         write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.5.0 (Claude Code)")
     write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.6.0 (Claude Code)")
     assert preregistration_path(registered_root, "claude-code").is_file()
+
+
+def test_a_run_checks_its_preregistration_against_the_runner_digest_its_trials_record(
+    registered_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_trials, "runner_digest", lambda: "b" * 64)
+    launcher = _launcher()
+    assert _run(registered_root, launcher) == 2
+    assert launcher.all_requests == []
+    assert (registered_root / "trials.jsonl").read_bytes() == b""
+
+
+def test_a_runner_file_that_stops_parsing_mid_run_stops_it_with_the_summary(
+    registered_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    run_start_digest = runner_digest()
+    all_calls: list[int] = []
+
+    def digest_until_a_broken_save() -> str:
+        all_calls.append(len(all_calls))
+        if len(all_calls) >= 4:
+            raise SyntaxError("invalid syntax", ("trial_support/order.py", 1, 1, "def broken(:"))
+        return run_start_digest
+
+    monkeypatch.setattr(run_trials, "runner_digest", digest_until_a_broken_save)
+    launcher = _launcher()
+    with caplog.at_level(logging.INFO, logger="run_trials.summary"):
+        assert _run(registered_root, launcher) == 2
+    assert len(launcher.all_requests) == 1
+    assert any(each.startswith("trials: 1 written") for each in caplog.messages)
+    assert any(each.startswith("stopped at ") and "order.py does not parse" in each for each in caplog.messages)

@@ -89,6 +89,8 @@ class PreregistrationTerms:
     order_seed: int
     account_digest: str | None
     is_recollect: bool = False
+    run_runner_digest: str | None = None
+    run_grader_digest: str | None = None
 
 
 def preregistration_relative_path(harness: str) -> str:
@@ -174,10 +176,10 @@ def _frozen_fields(
         ACCOUNT_DIGEST_KEY: terms.account_digest,
         "decision_digest": decision_digest(),
         "decision_rule_paths": decision_rule_paths(),
-        RUNNER_DIGEST_KEY: runner_digest(),
+        RUNNER_DIGEST_KEY: terms.run_runner_digest or runner_digest(),
         RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in all_harness_arms),
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
-        GRADER_DIGEST_KEY: grader_digest(),
+        GRADER_DIGEST_KEY: terms.run_grader_digest or grader_digest(),
         HARNESS_KEY: _one_harness(all_harness_arms),
         ORDER_SEED_KEY: terms.order_seed,
         "tasks_sha256": hashlib.sha256(
