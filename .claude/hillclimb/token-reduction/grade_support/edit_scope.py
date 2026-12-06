@@ -17,13 +17,12 @@ root's grader files, and any path outside the workspace::
 ``edit_scope`` splits the out-of-scope targets into two lists. Workspace
 paths come in relative POSIX form. Paths outside the workspace come as
 written. ``out_of_scope_edits`` lists both together. The stream splits into
-lines at ``
-`` only, so a U+2028 inside written content never splits an
+lines at the line feed only, so a U+2028 inside written content never splits an
 event. A production path matches case-insensitively on Windows. A shell
 command's writes are not recorded edits. The runner sees those through the
 workspace comparison (``grade_support.clean_room.changes_outside_production``).
-There a changed, removed or unreadable fixture path outside the production
-paths counts the same way.
+There a changed or removed fixture path outside the production paths, or
+any unreadable path outside them, counts the same way.
 """
 
 from __future__ import annotations
