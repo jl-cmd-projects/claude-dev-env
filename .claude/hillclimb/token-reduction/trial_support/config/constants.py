@@ -324,6 +324,7 @@ RUNNER_NO_METER_READING_EXIT_CODE = 5
 RUNNER_QUOTA_SPENT_EXIT_CODE = 6
 RUNNER_SIGN_IN_REJECTED_EXIT_CODE = 7
 RUNNER_MODEL_BLOCKED_EXIT_CODE = 8
+RUNNER_GRADER_STOP_EXIT_CODE = 9
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )

@@ -1,4 +1,4 @@
-"""Build edit tasks, grade them in a clean room whose pristine fixture is an empty sibling directory, and give a child a folder it may write."""
+"""Build edit tasks, grade them in a clean room whose pristine fixture is an empty sibling directory, give a child a folder it may write, and deny reads on a path."""
 
 from __future__ import annotations
 
@@ -40,3 +40,19 @@ def child_writable_directory(directory_path: Path) -> Path:
     if sys.platform == WINDOWS_PLATFORM:
         subprocess.run(["icacls", str(directory_path), *ALL_LOW_LABEL_ARGUMENTS], capture_output=True, check=True)
     return directory_path
+
+
+def deny_reads(entry_path: Path) -> None:
+    """Make a file unreadable, or a folder unlistable, to the user that owns it, as a session can."""
+    if sys.platform == WINDOWS_PLATFORM:
+        subprocess.run(["icacls", str(entry_path), "/deny", "*S-1-1-0:(RD)"], capture_output=True, check=True)
+    else:
+        entry_path.chmod(0)
+
+
+def allow_reads(entry_path: Path) -> None:
+    """Undo ``deny_reads`` so the test can clean up."""
+    if sys.platform == WINDOWS_PLATFORM:
+        subprocess.run(["icacls", str(entry_path), "/reset"], capture_output=True, check=True)
+    else:
+        entry_path.chmod(0o755)

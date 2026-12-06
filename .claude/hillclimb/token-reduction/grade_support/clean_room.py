@@ -31,7 +31,6 @@ full access to every entry of a room when Windows refuses a plain removal.
 from __future__ import annotations
 
 import ctypes
-import filecmp
 import fnmatch
 import hashlib
 import logging
@@ -46,6 +45,8 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from trial_support.platform_seam import is_windows, remove_tree
 
 from grade_support.config.constants import (
     ABSENT_ENTRY_MARK,
@@ -82,7 +83,6 @@ from grade_support.config.constants import (
     WRITABLE_FILE_MODE,
 )
 from grade_support.input_errors import GradeInputRunFatal
-from trial_support.platform_seam import is_windows, remove_tree
 
 logger = logging.getLogger(__name__)
 
@@ -737,16 +737,60 @@ def _is_production(relative_path: str, all_production_paths: Sequence[str]) -> b
     )
 
 
-def _differs(workspace_entry: TreeEntry | None, fixture_entry: TreeEntry | None) -> bool:
-    if workspace_entry is None or fixture_entry is None:
-        return True
-    if workspace_entry.kind != REGULAR_FILE_KIND or fixture_entry.kind != REGULAR_FILE_KIND:
-        return True
-    return not filecmp.cmp(workspace_entry.entry_path, fixture_entry.entry_path, shallow=False)
+@dataclass(frozen=True)
+class OutsideChanges:
+    """Workspace paths outside the production paths that differ from the fixture, the fixture's own paths among them, and the unreadable ones."""
+
+    all_changed: list[str]
+    all_unreadable: list[str]
+    all_fixture_touched: list[str]
 
 
-def paths_changed_outside(workspace_path: Path, pristine_fixture_path: Path, all_production_paths: Sequence[str]) -> list[str]:
-    """List workspace paths outside the production paths that differ from the fixture.
+def _readable_entries(workspace_path: Path, all_unreadable: list[str]) -> dict[str, TreeEntry]:
+    def note_unreadable(error: OSError) -> None:
+        all_unreadable.append(Path(error.filename).relative_to(workspace_path).as_posix())
+
+    all_entries: dict[str, TreeEntry] = {}
+    for each_directory, each_directory_names, each_file_names in os.walk(workspace_path, onerror=note_unreadable):
+        directory_path = Path(each_directory)
+        each_directory_names[:] = [
+            each_name for each_name in each_directory_names if not is_cache_path(PurePosixPath(each_name))
+        ]
+        all_linked_directories = [
+            each_name for each_name in each_directory_names if (directory_path / each_name).is_symlink()
+        ]
+        for each_name in [*all_linked_directories, *each_file_names]:
+            entry_path = directory_path / each_name
+            relative_path = PurePosixPath(entry_path.relative_to(workspace_path).as_posix())
+            if is_cache_path(relative_path):
+                continue
+            try:
+                all_entries[relative_path.as_posix()] = TreeEntry(_entry_kind(entry_path), entry_path)
+            except OSError:
+                all_unreadable.append(relative_path.as_posix())
+    return all_entries
+
+
+def _workspace_bytes(entry_path: Path) -> bytes | None:
+    try:
+        return entry_path.read_bytes()
+    except OSError:
+        return None
+
+
+def _is_under_any(relative_path: str, all_roots: Sequence[str]) -> bool:
+    return any(relative_path.startswith(each_root + "/") for each_root in all_roots)
+
+
+def changes_outside_production(
+    workspace_path: Path, pristine_fixture_path: Path, all_production_paths: Sequence[str]
+) -> OutsideChanges:
+    """List workspace paths outside the production paths that differ from the fixture, and the ones the grader could not read.
+
+    The session owns every workspace path, so a file it made unreadable or a
+    folder it made unlistable is its own content: it is listed in both lists
+    and never raises. The fixture's paths under an unlistable folder are not
+    listed one by one.
 
     Args:
         workspace_path: The trial workspace.
@@ -754,14 +798,39 @@ def paths_changed_outside(workspace_path: Path, pristine_fixture_path: Path, all
         all_production_paths: Relative paths the session is expected to change.
 
     Returns:
-        Sorted relative POSIX paths of files added, removed or changed, and of
-        any symbolic link or special file, interpreter caches left out.
+        Sorted relative POSIX paths of files added, removed, changed or
+        unreadable, and of any symbolic link or special file, interpreter
+        caches left out; sorted, the fixture paths among them that the
+        session changed or removed; and, sorted, the unreadable ones alone.
+
+    Raises:
+        OSError: A file of the pristine fixture could not be read.
     """
-    all_workspace_entries = _tree_entries(workspace_path)
+    all_unreadable: list[str] = []
+    all_workspace_entries = _readable_entries(workspace_path, all_unreadable)
     all_fixture_entries = _tree_entries(pristine_fixture_path)
-    return sorted(
-        each_path
-        for each_path in set(all_workspace_entries) | set(all_fixture_entries)
-        if not _is_production(each_path, all_production_paths)
-        and _differs(all_workspace_entries.get(each_path), all_fixture_entries.get(each_path))
+    all_changed = set(all_unreadable)
+    all_fixture_touched: set[str] = set()
+    for each_path in set(all_workspace_entries) | set(all_fixture_entries):
+        if _is_production(each_path, all_production_paths) or _is_under_any(each_path, all_unreadable):
+            continue
+        workspace_entry = all_workspace_entries.get(each_path)
+        fixture_entry = all_fixture_entries.get(each_path)
+        workspace_bytes = None
+        if workspace_entry is not None and workspace_entry.kind == REGULAR_FILE_KIND:
+            workspace_bytes = _workspace_bytes(workspace_entry.entry_path)
+            if workspace_bytes is None:
+                all_unreadable.append(each_path)
+                all_changed.add(each_path)
+                continue
+        if workspace_bytes is None or fixture_entry is None or fixture_entry.kind != REGULAR_FILE_KIND or workspace_bytes != fixture_entry.entry_path.read_bytes():
+            all_changed.add(each_path)
+            if fixture_entry is not None:
+                all_fixture_touched.add(each_path)
+    all_production_unreadable = [each_path for each_path in all_unreadable if _is_production(each_path, all_production_paths)]
+    all_outside_unreadable = sorted(set(all_unreadable) - set(all_production_unreadable))
+    return OutsideChanges(
+        all_changed=sorted(all_changed - set(all_production_unreadable)),
+        all_unreadable=all_outside_unreadable,
+        all_fixture_touched=sorted(all_fixture_touched),
     )

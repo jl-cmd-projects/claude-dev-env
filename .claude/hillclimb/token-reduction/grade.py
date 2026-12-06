@@ -31,8 +31,10 @@ the oracle room's bytes and runs the reference child, which runs no
 submitted code, before the check. A ``__pycache__`` directory or ``.pyc`` file
 under a production path fails the grade before the children run and after.
 The grader then makes every file and directory of each clean room read-only.
-Each child runs with no shell, an environment of ``PATH`` and
-``PYTHONDONTWRITEBYTECODE=1`` only, a timeout, ``-I -S -B`` and a
+Each child runs with no shell, an environment of ``PATH``,
+``PYTHONDONTWRITEBYTECODE=1`` and ``TEMP`` and ``TMP`` naming a fresh
+temporary folder of its own (``grade_support.child_temp``: Low-labeled on
+Windows, removed when the child ends) only, a timeout, ``-I -S -B`` and a
 ``pycache_prefix`` below the interpreter file, where no ``.pyc`` can exist (the ``-m
 unittest`` check through ``grade_support/unittest_harness.py``), inside a
 process jail (``grade_support.process_jail``): a kill-on-close Job object on
@@ -47,7 +49,8 @@ check passes on exit 0 with the unittest success summary on stderr (a ``Ran N
 tests in`` line and a last line ``OK``) and the harness's stdout pipe holding
 exactly one result line with the nonce the grader wrote to its stdin, at
 least one test run and success. Every reason a grade fails on is logged on
-``grade.integrity``.
+``grade.integrity``, a failed check with its exit code and the last
+exception line of its stderr.
 
 Threat model. The adversary is the session under test: it writes production
 code that the check imports, and it wants a pass with the defect left in

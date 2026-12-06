@@ -30,7 +30,9 @@ random nonce, to its stdin::
        the source's mtime and size never runs
     5. run the tests through the saved ``TestProgram`` and ``TextTestRunner``;
        any exception the run raises, ``SystemExit`` from production code
-       included, counts as a failed run
+       included, counts as a failed run, and its last line, such as
+       ``OSError: ...`` from a production module that crashed on import,
+       goes to the saved stderr for the grader's log
     6. write one line {"nonce", "tests_run", "was_successful"} to the private
        descriptor, ``was_successful`` from the saved method on a result whose
        type is the saved ``TextTestResult``; a failed write counts as a failed run
@@ -61,6 +63,7 @@ import json
 import os
 import sys
 import sysconfig
+import traceback
 import unittest
 
 UNITTEST_PROGRAM_NAME = "python -m unittest"
@@ -94,6 +97,7 @@ SAVED_STDERR = sys.stderr
 SAVED_SOURCE_FILE_LOADER = importlib.machinery.SourceFileLoader
 SAVED_OPEN_CODE = io.open_code
 SAVED_COMPILE = compile
+SAVED_FORMAT_EXCEPTION_ONLY = traceback.format_exception_only
 
 sys.dont_write_bytecode = True
 
@@ -279,8 +283,13 @@ def _run_tests(all_unittest_arguments: list[str]) -> object:
         return SAVED_TEST_PROGRAM(
             module=None, argv=all_unittest_arguments, exit=False, testRunner=SAVED_TEXT_RUNNER
         ).result
-    except BaseException:
+    except BaseException as error:
+        _report_run_error(error)
         return None
+
+
+def _report_run_error(error: BaseException) -> None:
+    SAVED_STDERR.write("".join(SAVED_FORMAT_EXCEPTION_ONLY(error)))
 
 
 def main() -> int:

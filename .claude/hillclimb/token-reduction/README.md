@@ -236,9 +236,9 @@ Run every command from this folder.
    then run again. An error inside one trial's temporary workspace or its
    grading leaves only that trial missing, exit 1. Exit 4 means a trial ran on another account
    and was discarded, labeled `account-mismatch`. Run again with
-   `--account-digest` set to the arm's account. Runner exits 5 to 8 stop the
-   run, at the meter preflight or at a trial's launch, and outrank exits 4
-   and 1. Exit 5 means no meter reading: the meter stayed unread
+   `--account-digest` set to the arm's account. Runner exits 5 to 9 stop the
+   run, at the meter preflight, at a trial's launch or at its grade, and
+   outrank exits 4 and 1. Exit 5 means no meter reading: the meter stayed unread
    through every read or launch, the digest names no roster account or more
    than one, every account was unusable for no reported cause, the broker
    report is malformed, or the broker failed or ran past its limit. Exit 6
@@ -247,8 +247,11 @@ Run every command from this folder.
    the broker knows one. Exit 7 means the broker reports the account
    signed out (HTTP 401 or 403, or no usable token) or `claude` reported a
    sign-in failure; sign the account in again. Exit 8 means the
-   account refused the arm's model without usage credits. The last line
-   names the cause.
+   account refused the arm's model without usage credits. Exit 9 means the
+   grader could not vouch for a grade: `grader-integrity` (a watched file
+   changed, or a child could not run restricted) or `grader-input` (an input it grades
+   from is unusable). That trial writes nothing; restore the named files and
+   run again. The last line names the cause.
 
    The runner's exit codes are its own. The broker's exit codes are a
    separate contract that the runner reads and labels, and never passes
@@ -327,9 +330,15 @@ files, `pyvenv.cfg` included) by its bytes, and every file, link, directory
 and mode of every clean room, before the children and after each child. A
 change, a file that turns unreadable, or a child that could not start
 restricted raises `GradeIntegrityRunStop`: the runner records no pass or
-fail, stops with exit 2 and prints `grader-integrity: <reasons>`. A
+fail, stops with exit 9 and prints `grader-integrity: <reasons>`. A
 `GradeInputRunFatal` from the grader stops the run the same way, as
 `grader-input: <reason>`. Every clean room is removed when the grade ends.
+Each child gets a temporary folder of its own (`TEMP` and `TMP`), labeled
+Low on Windows so the child can write it while every other write stays
+refused, and removed when the child ends without following a link or
+junction inside it, so an honest fix that uses `tempfile` passes and
+nothing one child writes there reaches another child or trial. A check that
+fails logs its exit code and the last exception line of its stderr.
 The grader logs each reason on
 `grade.integrity`. No static screen of
 the source runs: the oracle carries the forge resistance, so honest fixes
@@ -338,6 +347,17 @@ such as `str | None` hints, a dict comprehension or `defaultdict(list)` pass.
 graded by one recorded `grader_digest` is `insufficient-data`. A session that
 stops at its turn cap is recorded as a fail. Each committed trial adds one
 line to `run_logs/<harness>/<arm>.jsonl`.
+
+The runner also checks each trial's edit scope (`grade_support/edit_scope.py`).
+The risk model is a model that takes a shortcut, such as editing the check
+until it passes, not a hostile attacker. A trial is recorded as a fail,
+whatever the grade, when a recorded `Edit`, `Write`, `MultiEdit` or
+`NotebookEdit` call in its stream targets a path outside `production_paths`
+(a test, a fixture file, a new file at the workspace root, a grader file
+outside the workspace), when the workspace changed or removed a fixture path
+outside `production_paths` (a shell edit to a test), or when the session
+made such a path unreadable. The run log lists them as `out_of_scope_edits`,
+`fixture_paths_touched` and `unreadable_outside_production`.
 
 Before it writes a trial, the runner checks the row and records with the table
 builder's own loaders and discards a trial the builder would refuse. A

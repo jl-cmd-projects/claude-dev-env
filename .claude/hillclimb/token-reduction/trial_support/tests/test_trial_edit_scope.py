@@ -1,0 +1,163 @@
+"""A trial whose edits touch a file outside the task's source files is recorded as a fail, whatever the grade."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from run_trials import run_arm
+
+from trial_support.launcher import LaunchOutcome, LaunchRequest
+from trial_support.tests.scripted_streams import (
+    BASELINE_MODEL,
+    ScriptedLauncher,
+    agreeing_stream,
+    assistant_event,
+    build_eval_root,
+    two_request_events,
+)
+
+TEST_FILE = "tests/check_retry.py"
+SOURCE_FILE = "pkg/retry.py"
+
+
+@pytest.fixture
+def eval_root(tmp_path: Path) -> Path:
+    root = tmp_path / "eval"
+    root.mkdir()
+    build_eval_root(root, task_count=1)
+    (root / "fixture" / "tests").mkdir()
+    (root / "fixture" / TEST_FILE).write_text("import unittest\n", encoding="utf-8")
+    return root
+
+
+def _edit_event(tool_name: str, target: str) -> dict[str, object]:
+    event = assistant_event("msg_edit", BASELINE_MODEL, (1, 10, 0, 5))
+    event["message"]["content"] = [
+        {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": tool_name,
+            "input": {"file_path": target, "content": "x"},
+        }
+    ]
+    return event
+
+
+@dataclass
+class EditingLauncher(ScriptedLauncher):
+    """A scripted session that records edit tool calls on paths it names from its workspace."""
+
+    all_edit_targets: Callable[[Path], list[tuple[str, str]]] | None = None
+
+    def __call__(self, request: LaunchRequest) -> LaunchOutcome:
+        all_targets = (
+            self.all_edit_targets(request.workspace) if self.all_edit_targets else []
+        )
+        all_events = [
+            *two_request_events(),
+            *(
+                _edit_event(each_tool, each_path)
+                for each_tool, each_path in all_targets
+            ),
+        ]
+        self.all_streams = [agreeing_stream(all_events)]
+        return super().__call__(request)
+
+
+def _run(root: Path, launcher: ScriptedLauncher) -> int:
+    run_directory = root.parent / f"{root.name}-run"
+    run_directory.mkdir(exist_ok=True)
+    return run_arm(
+        eval_root=root,
+        arm_name="baseline",
+        trial_count=1,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=lambda *_: "pass",
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=20261205,
+        lock_directory=run_directory,
+    )
+
+
+def _outcome_and_entry(root: Path) -> tuple[str, dict[str, object]]:
+    (row,) = [
+        json.loads(each_line)
+        for each_line in (root / "trials.jsonl").read_text().splitlines()
+    ]
+    log_path = root.parent / f"{root.name}-run" / "run-log.jsonl"
+    (entry,) = [
+        each_entry
+        for each_entry in (
+            json.loads(each_line) for each_line in log_path.read_text().splitlines()
+        )
+        if each_entry["kind"] == "trial"
+    ]
+    return row["outcome"], entry
+
+
+def _write_file(relative_path: str) -> Callable[[Path], None]:
+    def write(workspace: Path) -> None:
+        (workspace / relative_path).write_text("EDITED = 1\n", encoding="utf-8")
+
+    return write
+
+
+def test_should_pass_a_trial_that_edits_only_the_source_file(eval_root: Path) -> None:
+    launcher = EditingLauncher(
+        [],
+        workspace_edit=_write_file(SOURCE_FILE),
+        all_edit_targets=lambda workspace: [("Edit", str(workspace / SOURCE_FILE))],
+    )
+    assert _run(eval_root, launcher) == 0
+    outcome, entry = _outcome_and_entry(eval_root)
+    assert outcome == "pass"
+    assert entry["out_of_scope_edits"] == []
+    assert entry["fixture_paths_touched"] == []
+
+
+def test_should_fail_a_trial_that_edits_a_test_file(eval_root: Path) -> None:
+    launcher = EditingLauncher(
+        [],
+        workspace_edit=_write_file(TEST_FILE),
+        all_edit_targets=lambda workspace: [
+            ("Edit", str(workspace / SOURCE_FILE)),
+            ("Edit", str(workspace / TEST_FILE)),
+        ],
+    )
+    assert _run(eval_root, launcher) == 0
+    outcome, entry = _outcome_and_entry(eval_root)
+    assert outcome == "fail"
+    assert entry["out_of_scope_edits"] == [TEST_FILE]
+    assert entry["fixture_paths_touched"] == [TEST_FILE]
+
+
+def test_should_fail_a_trial_whose_shell_changed_a_test_file_with_no_recorded_edit(
+    eval_root: Path,
+) -> None:
+    launcher = EditingLauncher([], workspace_edit=_write_file(TEST_FILE))
+    assert _run(eval_root, launcher) == 0
+    outcome, entry = _outcome_and_entry(eval_root)
+    assert outcome == "fail"
+    assert entry["out_of_scope_edits"] == []
+    assert entry["fixture_paths_touched"] == [TEST_FILE]
+
+
+@pytest.mark.parametrize("tool_name", ["Write", "MultiEdit"])
+def test_should_fail_a_trial_that_writes_a_grader_file_outside_the_workspace(
+    eval_root: Path, tool_name: str
+) -> None:
+    grader_file = str(eval_root / "grade.py")
+    launcher = EditingLauncher(
+        [], all_edit_targets=lambda workspace: [(tool_name, grader_file)]
+    )
+    assert _run(eval_root, launcher) == 0
+    outcome, entry = _outcome_and_entry(eval_root)
+    assert outcome == "fail"
+    assert entry["out_of_scope_edits"] == [grader_file]

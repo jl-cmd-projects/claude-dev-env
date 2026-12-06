@@ -39,12 +39,20 @@ that writes to the pipe before or after the harness adds a second line, and
 bytes already in a pipe cannot be taken back. One thread drains stderr to its
 end and keeps only the last 1 MiB; another reads stdout up to 4097 bytes.
 A command without ``-m unittest`` passes on exit 0 in time alone.
+
+A check that fails logs why on ``grade.integrity``: its exit code and the
+last exception line and last line of its stderr, ASCII-escaped and cut to
+400 characters each, so a production module that crashed on its environment
+names the exception::
+
+    check failed: exit code 1, stderr ends 'OSError: ...' | 'FAILED (errors=1)'
 """
 
 from __future__ import annotations
 
 import itertools
 import json
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -52,10 +60,13 @@ from pathlib import Path
 from grade_support.config.constants import (
     ALL_CHILD_INTERPRETER_FLAGS,
     ALL_HARNESS_RESULT_KEYS,
+    CHECK_FAILURE_TEXT_LIMIT,
     CHECK_PATH_FALLBACK,
+    EXCEPTION_LINE_PATTERN,
     HARNESS_NONCE_BYTE_COUNT,
     HARNESS_RESULT_BYTE_LIMIT,
     HARNESS_RESULT_ENCODING,
+    INTEGRITY_LOGGER_NAME,
     LINE_FEED,
     MINIMUM_TESTS_RUN,
     MODULE_FLAG,
@@ -70,6 +81,8 @@ from grade_support.config.constants import (
     UNITTEST_SUCCESS_LINE,
 )
 from grade_support.process_jail import run_jailed
+
+integrity_logger = logging.getLogger(INTEGRITY_LOGGER_NAME)
 
 
 def is_unittest_command(all_arguments: list[str]) -> bool:
@@ -210,12 +223,37 @@ def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_secon
         STDERR_RETAINED_BYTES if should_require_summary else None,
     )
     if not should_require_summary:
+        if jailed_run.exit_code != 0:
+            integrity_logger.warning("check failed: exit code %s", jailed_run.exit_code)
         return jailed_run.exit_code == 0
     if not (jailed_run.is_stderr_complete and jailed_run.is_stdout_complete):
+        integrity_logger.warning("check failed: exit code %s, its output never ended", jailed_run.exit_code)
         return False
     stderr_text = jailed_run.stderr_tail.decode(STDERR_ENCODING, STDERR_DECODE_ERRORS)
-    return (
+    is_passing = (
         jailed_run.exit_code == 0
         and has_unittest_success_summary(stderr_text)
         and has_harness_success(jailed_run.stdout_head, nonce)
     )
+    if not is_passing:
+        integrity_logger.warning("check failed: exit code %s, stderr ends %s", jailed_run.exit_code, failure_summary(stderr_text))
+    return is_passing
+
+
+def failure_summary(stderr_text: str) -> str:
+    """Name what a failed check's stderr ends with, escaped to ASCII and cut to a bounded length.
+
+    Args:
+        stderr_text: The retained tail of the check's stderr.
+
+    Returns:
+        The last exception line, such as ``OSError: ...`` from a production
+        module that crashed on its environment, then the last line with text,
+        each as an ASCII ``repr``; ``''`` for an empty stderr.
+    """
+    all_text_lines = [each_line.strip() for each_line in stderr_text.splitlines() if each_line.strip()]
+    if not all_text_lines:
+        return repr("")
+    all_exception_lines = [each_line for each_line in all_text_lines if EXCEPTION_LINE_PATTERN.fullmatch(each_line)]
+    all_shown = [*all_exception_lines[-1:], all_text_lines[-1]]
+    return " | ".join(ascii(each_line[:CHECK_FAILURE_TEXT_LIMIT]) for each_line in dict.fromkeys(all_shown))
