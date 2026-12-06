@@ -118,10 +118,10 @@ def test_a_match_class_keyword_is_screened_as_an_attribute(shape: str) -> None:
     "deep_source",
     [
         pytest.param(
-            "import sys\n\n\ndef patch():\n    sys" + "[0]" * 3000 + " = 1\n",
+            "import sys\n\n\ndef patch():\n    sys" + "[0]" * 10000 + " = 1\n",
             id="deep-subscript",
         ),
-        pytest.param("made = " + "-" * 5000 + "1\n", id="deep-unary"),
+        pytest.param("made = " + "-" * 10000 + "1\n", id="deep-unary"),
     ],
 )
 def test_a_file_too_deep_to_screen_is_refused(tmp_path: Path, deep_source: str) -> None:

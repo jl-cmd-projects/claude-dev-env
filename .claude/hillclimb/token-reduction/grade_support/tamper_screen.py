@@ -581,7 +581,7 @@ def _production_files(tree_root: Path, all_production_paths: Sequence[str]) -> d
 def _parsed_or_none(source_path: Path) -> ast.Module | None:
     try:
         return ast.parse(source_path.read_bytes())
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
 
 
@@ -656,7 +656,7 @@ def _pristine_primitives(pristine_path: Path, context: ScreenContext, relative_n
         return frozenset()
     try:
         return source_primitives(pristine_path.read_bytes(), context, relative_name)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return frozenset()
 
 
@@ -665,7 +665,7 @@ def _file_reasons(relative_name: str, changed_path: Path, pristine_path: Path, c
         return [f"{relative_name}: not a .py source file"]
     try:
         all_new = source_primitives(changed_path.read_bytes(), context, relative_name)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return [f"{relative_name}: does not parse"]
     all_prior = _pristine_primitives(pristine_path, context, relative_name)
     return [f"{relative_name}: {each_label}" for each_label in sorted(all_new - all_prior)]
