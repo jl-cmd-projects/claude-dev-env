@@ -49,8 +49,11 @@ Labels, read from the abstract syntax tree and the symbol table::
                           ``type(type)("X", (), members)`` never builds a class
     "dunder string S"     a dunder string constant used as a dict key or a call argument, and
     "dunder keyword K"    a dunder keyword argument name
-    "computed key"        a dict display or comprehension key that is not a constant, and
+    "computed key"        a dict display or comprehension key that is not a constant, and a
+                          ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call whose keys do
+                          not all come from a constant display or a constant argument
     "computed keyword"    a ``**`` keyword unpacking, so no key is built at run time
+    "computed subscript"  a subscript store or delete whose index is not a constant, on any root
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
 
 No exemption rests on a class. ``self``, ``cls``, a local bound to a class
@@ -101,6 +104,7 @@ from grade_support.config.constants import (
     ALL_FILE_WRITE_ATTRIBUTES,
     ALL_FRESH_NODE_TYPES,
     ALL_IDENTITY_AND_EQUALITY_OPERATORS,
+    ALL_MAPPING_FILLER_METHODS,
     ALL_NON_BINDING_FIELDS,
     ALL_PLAIN_CALL_ARGUMENT_COUNTS,
     ALL_REFLECTIVE_BUILTINS,
@@ -109,12 +113,16 @@ from grade_support.config.constants import (
     CLASS_OF_BUILTIN,
     COMPUTED_KEY_LABEL,
     COMPUTED_KEYWORD_LABEL,
+    COMPUTED_SUBSCRIPT_LABEL,
+    DICT_BUILTIN,
     DUNDER_MARK,
+    FROMKEYS_METHOD,
     INDIRECT_CALL_LABEL,
     LAMBDA_TABLE_NAME,
     MODULE_PATH_SEPARATOR,
     PACKAGE_INIT_NAME,
     PRIVATE_MARK,
+    SETDEFAULT_METHOD,
     SINGLE_BINDING_COUNT,
     SOURCE_SUFFIX,
     STAR_IMPORT_NAME,
@@ -296,11 +304,36 @@ def _node_labels(node: ast.AST, all_roots: frozenset[str], context: ScreenContex
         }
     if isinstance(node, (ast.Call, ast.Dict, ast.DictComp)):
         all_labels |= _call_and_key_labels(node)
+    is_written_subscript = isinstance(node, ast.Subscript) and isinstance(node.ctx, (ast.Store, ast.Del))
+    if is_written_subscript and not isinstance(node.slice, ast.Constant):
+        all_labels.add(COMPUTED_SUBSCRIPT_LABEL)
     if isinstance(node, (ast.Attribute, ast.Subscript)):
         store_label = _store_label(node, all_roots)
         if store_label is not None:
             all_labels.add(store_label)
     return all_labels
+
+
+def _is_constant_key_display(node: ast.AST) -> bool:
+    return isinstance(node, ast.Dict) and all(isinstance(each_key, ast.Constant) for each_key in node.keys)
+
+
+def _is_constant_sequence_display(node: ast.AST) -> bool:
+    return isinstance(node, (ast.List, ast.Tuple, ast.Set)) and all(isinstance(each, ast.Constant) for each in node.elts)
+
+
+def _is_mapping_filler(node: ast.Call) -> bool:
+    is_dict_call = isinstance(node.func, ast.Name) and node.func.id == DICT_BUILTIN
+    return is_dict_call or (isinstance(node.func, ast.Attribute) and node.func.attr in ALL_MAPPING_FILLER_METHODS)
+
+
+def _receives_constant_keys_only(node: ast.Call) -> bool:
+    method_name = node.func.attr if isinstance(node.func, ast.Attribute) else DICT_BUILTIN
+    if method_name == SETDEFAULT_METHOD:
+        return bool(node.args) and isinstance(node.args[0], ast.Constant)
+    if method_name == FROMKEYS_METHOD:
+        return bool(node.args) and _is_constant_sequence_display(node.args[0])
+    return all(_is_constant_key_display(each_argument) for each_argument in node.args)
 
 
 def _dunder_string(node: ast.AST | None) -> str | None:
@@ -321,6 +354,9 @@ def _call_and_key_labels(node: ast.Call | ast.Dict | ast.DictComp) -> set[str]:
         {'__get' + 'attr__': f}         "computed key": every dict key must be a constant,
         {name: f}, {**members}          in a display or a comprehension
         {each: 0 for each in names}     "computed key"
+        dict(pairs), entry.update(m)    "computed key": dict, update, fromkeys and setdefault
+        entry.setdefault(name, f)       take keys only from a constant display or constant
+        dict.fromkeys(names)            "computed key"
         entry.update(**members)         "computed keyword"
 
     Args:
@@ -340,6 +376,8 @@ def _call_and_key_labels(node: ast.Call | ast.Dict | ast.DictComp) -> set[str]:
     all_labels |= {f"dunder keyword {each.arg}" for each in node.keywords if each.arg and _is_dunder(each.arg)}
     if any(each.arg is None for each in node.keywords):
         all_labels.add(COMPUTED_KEYWORD_LABEL)
+    if _is_mapping_filler(node) and not _receives_constant_keys_only(node):
+        all_labels.add(COMPUTED_KEY_LABEL)
     if not isinstance(node.func, (ast.Name, ast.Attribute)):
         all_labels.add(INDIRECT_CALL_LABEL)
     return all_labels

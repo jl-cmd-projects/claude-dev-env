@@ -128,9 +128,49 @@ REFUSED_SHAPES = {
         "def build(entry, members):\n    return entry.update(**members)\n",
         "computed keyword",
     ),
+    "subscript-store-with-a-name-key": (
+        "def build(f, name):\n    holder = {}\n    holder[name] = f\n    return holder\n",
+        "computed subscript",
+    ),
+    "subscript-store-with-a-built-key": (
+        "def build(f):\n    holder = {}\n    holder['__get' + 'attr__'] = f\n    return holder\n",
+        "computed subscript",
+    ),
+    "subscript-delete-with-a-name-key": (
+        "def build(name):\n    holder = {'kind': 1}\n    del holder[name]\n    return holder\n",
+        "computed subscript",
+    ),
+    "dict-call-with-pairs": (
+        "def build(f, name):\n    return dict([(name, f)])\n",
+        "computed key",
+    ),
+    "dict-call-with-a-name": (
+        "def build(members):\n    return dict(members)\n",
+        "computed key",
+    ),
+    "fromkeys-with-names": (
+        "def build(all_names):\n    return dict.fromkeys(all_names)\n",
+        "computed key",
+    ),
+    "update-with-a-name": (
+        "def build(entry, members):\n    entry.update(members)\n    return entry\n",
+        "computed key",
+    ),
+    "update-with-pairs": (
+        "def build(entry, name, f):\n    entry.update([(name, f)])\n    return entry\n",
+        "computed key",
+    ),
+    "setdefault-with-a-name-key": (
+        "def build(entry, name, f):\n    return entry.setdefault(name, f)\n",
+        "computed key",
+    ),
 }
 ADMITTED_SHAPES = {
     "list-display": "def tally():\n    counts = [0, 0]\n    counts[0] = 1\n    return counts\n",
+    "dict-call-with-a-constant-display": "def build():\n    return dict({'kind': 1})\n",
+    "update-with-a-constant-display": "def build(entry):\n    entry.update({'kind': 1}, merchant_id=2)\n    return entry\n",
+    "setdefault-with-a-constant-key": "def build(entry):\n    return entry.setdefault('kind', 1)\n",
+    "fromkeys-with-a-constant-display": "def build():\n    return dict.fromkeys(('kind', 'merchant_id'))\n",
     "dict-display-with-constant-keys": "def tally(kind):\n    counts = {'kind': kind}\n    counts['kind'] = 1\n    return counts\n",
     "list-comprehension": "def tally(all_rows):\n    counts = [0 for each_row in all_rows]\n    counts[0] = 1\n    return counts\n",
     "type-call-in-a-comparison": "def kind(entry):\n    return type(entry) is int\n",

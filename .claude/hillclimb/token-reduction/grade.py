@@ -96,7 +96,10 @@ source and owns its result and its exit code:
    call argument, or a dunder keyword argument, are refused (round 11);
    a ``type(x)`` result anything but a comparison consumes, a dict key
    that is not a constant, and ``**`` keyword unpacking are refused
-   (round 12). The static screen cannot be complete; the process
+   (round 12); a subscript store or delete with a computed index, and a
+   ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call that takes
+   keys from anything but a constant display, are refused (round 13).
+   The static screen cannot be complete; the process
    boundary below is the one that counts;
    and (h) not add or change any production file whose suffix
    is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
