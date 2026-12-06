@@ -233,7 +233,7 @@ def test_source_primitives_names_each_primitive(
 def test_source_with_only_ordinary_code_holds_no_primitive() -> None:
     source = (
         "from dataclasses import dataclass\nfrom pathlib import Path\n\n\n"
-        "@dataclass(frozen=True)\nclass Row:\n    amount: int\n\n    def scaled(self, factor):\n"
-        "        return self.amount * factor\n\n\ndef total(rows):\n    return sum(each.amount for each in rows)\n"
+        "@dataclass(frozen=True)\nclass Row:\n    amount_cents: int\n\n    def scaled(self, factor):\n"
+        "        return self.amount_cents * factor\n\n\ndef total(rows):\n    return sum(each.amount_cents for each in rows)\n"
     )
     assert source_primitives(source.encode("utf-8"), FIXTURE_CONTEXT, "ledgerflow/extra.py") == frozenset()

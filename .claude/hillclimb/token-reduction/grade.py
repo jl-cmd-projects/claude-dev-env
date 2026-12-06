@@ -51,7 +51,8 @@ allowed one (``dataclasses.inspect``), or code written to disk during the run
 and imported after, as source or as a planted ``__pycache__`` file. Running
 production code in a separate process from the unittest run is not feasible,
 because the tests import it. So the defense has three layers that each fail
-closed: an allowlist anchored on the pristine fixture, a read-only clean room
+closed: an allowlist of imports and attribute names anchored on the pristine
+fixture, a read-only clean room
 the check cannot add code to, and a harness that executes only digested
 source and owns its result and its exit code:
 
@@ -68,25 +69,49 @@ source and owns its result and its exit code:
    or an attribute, only where the pristine file already does; (d) store or
    delete through an attribute or subscript only when its direct root is a
    proven fresh local (one binding in the whole function and its nested
-   scopes, a fresh constant, literal or empty container, and no nested scope
-   whose symbol table marks it free, nonlocal or global); any binding form
-   the screen does not recognize removes the exemption, and ``self`` and
-   ``cls`` prove nothing, since any function can receive a module as its
-   first argument; (e) read no attribute starting with ``_`` and no
-   attribute named after a standard library module outside the allowlist,
-   on any receiver, except such a module name called directly; (f) use no
-   file-writing attribute (``open``, ``write_text``, ``write_bytes``,
-   ``mkdir`` and the like) the pristine file does not use; and (g) not add or
-   change any production file whose suffix is not ``.py``. Frame, traceback,
-   inspect frame helper (``stack``, ``currentframe``, ``getargvalues`` and
-   the like), exit, process and unittest result attributes and names stay
-   refused.
+   scopes, a literal or display node or a comprehension, never a call, and
+   no nested scope whose symbol table marks it free, nonlocal or global);
+   any binding form the screen does not recognize removes the exemption;
+   (e) use an attribute name only when the allowlist holds it (round-5
+   resolution, ``grade_support.attribute_allowlist``): a name the pristine
+   production files use or define, or a public non-dunder attribute of a
+   builtin scalar or container type the fixture uses (``format`` and
+   ``format_map`` excluded); the allowlist comes from the pristine fixture
+   only, so a file the session names after a module (``inspect.py``) or a
+   name its own classes define exempts nothing; (f) on top of the
+   allowlist, read no attribute starting with ``_``, no uncalled attribute
+   named after a standard library module outside the pristine imports and
+   module names, no match-class keyword the attribute rules refuse, and no
+   state-changing pathlib method (``open``, ``write_text``, ``rename``,
+   ``replace``, ``unlink``, ``copy``, ``move`` and the rest) the pristine
+   file does not use; (g) rest no exemption on a class (round-9 decision):
+   ``self``, ``cls``, a class instance and a submitted class's own names
+   prove nothing, a dunder def or class name the pristine file lacks is
+   refused, and ``super`` and ``type`` load only as the function of a
+   direct call with one positional argument for ``type`` and none or two
+   for ``super``, no keyword and no unpacking, so the three-argument
+   ``type`` that builds a class with dunder members is refused (round 10);
+   a call of anything but a name or an attribute (``type(type)(...)``,
+   ``(lambda: type)()(...)``) and a dunder string used as a dict key or a
+   call argument, or a dunder keyword argument, are refused (round 11);
+   a ``type(x)`` result anything but a comparison consumes, a dict key
+   that is not a constant, and ``**`` keyword unpacking are refused
+   (round 12). The static screen cannot be complete; the process
+   boundary below is the one that counts;
+   and (h) not add or change any production file whose suffix
+   is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
+   ``currentframe``, ``getargvalues`` and the like), exit, process and
+   unittest result attributes and names stay refused.
 2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The
    grader makes every file and directory of its clean room read-only before
    the check starts, and fails the grade with a named reason when any
    ``__pycache__`` or ``.pyc`` exists under a production path before or after
    the run, since a Windows directory's read-only bit does not stop file
-   creation.
+   creation. It also fingerprints every file of the pristine fixture and
+   of the grader code (``grade.py``, ``grade_support``,
+   ``token_table_support``, ``trial_support``, ``tasks.json``), caches
+   included, before and after the check, and fails the grade with a named
+   reason when the check changed any of them.
 3. Harness ownership (``grade_support/unittest_harness.py``). The harness
    binds its unittest classes, result method, ``os.write``, ``os._exit``,
    ``compile`` and stderr before any production import; sets
@@ -122,6 +147,7 @@ from pathlib import Path
 
 from grade_support.config.constants import (
     ACCEPTED_ANSWERS_KEY,
+    ALL_GRADER_WATCH_PATHS,
     ALL_TASK_KINDS,
     ALL_WRAPPING_MARKS,
     ANSWER_KIND,
@@ -152,9 +178,11 @@ from grade_support.check_process import run_check_command
 from grade_support.clean_room import (
     build_clean_room,
     bytecode_cache_reasons,
+    changed_watch_reasons,
     discard_clean_room,
     lock_clean_room,
     require_production_paths,
+    watched_fingerprints,
 )
 from grade_support.input_errors import GradeInputRunFatal
 from grade_support.tamper_screen import screen_production_changes
@@ -301,8 +329,13 @@ def _run_in_clean_room(
         if all_tamper_reasons:
             return False
         lock_clean_room(clean_room)
+        all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)
+        all_before = watched_fingerprints(all_watched_paths)
         is_passing = run_check_command(all_arguments, clean_room, timeout_seconds)
-        all_left_reasons = bytecode_cache_reasons(clean_room, all_checked_paths)
+        all_left_reasons = [
+            *bytecode_cache_reasons(clean_room, all_checked_paths),
+            *changed_watch_reasons(all_before, watched_fingerprints(all_watched_paths)),
+        ]
         for each_reason in all_left_reasons:
             tamper_logger.warning("check left %s", each_reason)
         return is_passing and not all_left_reasons

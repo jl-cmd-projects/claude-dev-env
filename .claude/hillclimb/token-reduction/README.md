@@ -156,14 +156,23 @@ session added or changed against an allowlist taken from the pristine
 fixture. A change fails the grade when it imports a module the pristine
 production files do not import (or any module or name starting with `_`),
 from-imports or loads a frame, exit, process or unittest result name such as
-`exc_info`, uses a dunder name, an attribute starting with `_`, an inspect
-frame helper such as `stack`, a reflective builtin such as `getattr`, `exec`
-or `open`, a file-writing attribute such as `write_text`, or an attribute
-named after a standard library module outside the allowlist (such as
-`dataclasses.inspect`) that the pristine file does not use, stores through
-anything but a proven fresh local (never `self` or `cls`, since any function
-can receive a module as its first argument), or adds a production file
-that is not `.py`. The screen fails closed: it reads each function's symbol
+`exc_info`, uses an attribute name outside the allowlist in
+`grade_support/attribute_allowlist.py` (names the pristine production files
+use or define, and builtin type attributes such as `strip` or `append`),
+uses a dunder name or defines a dunder function or class, a private
+attribute, an inspect frame helper such as `stack`, a reflective builtin
+such as `getattr`, `exec` or `open`, a name a state-changing pathlib method
+carries such as `write_text`, `rename`, `replace` or `copy` (on any
+receiver, so `text.replace` and `mapping.copy` too), `format`, `super` or
+`type` outside a plain direct call (`type(x)`, `super()`, `super(C, x)`), a
+call of anything but a name or an attribute (`type(type)(...)`), a dunder
+string as a dict key or call argument, or an attribute named after a standard library
+module outside the pristine imports (such as `dataclasses.inspect`) that the
+pristine file does not use, stores through anything but a fresh local bound
+once to a literal, display or comprehension (never `self`, `cls` or a class
+instance), or adds a production file
+that is not `.py`. A file the session adds never widens the allowlist. The
+screen fails closed: it reads each function's symbol
 table and counts every binding of a store's root, so a second binding of any
 form, a nested `nonlocal` or `global`, or a nested scope that reads the name
 removes the exemption. The grader logs the file and the label on
@@ -172,7 +181,10 @@ process on the grader's clean room with every file and directory read-only.
 Its harness compiles each clean-room module from the bytes whose digest it
 took before the run, never reads or writes `__pycache__`, and refuses
 third-party site directories. A `__pycache__` directory or `.pyc` file under a
-production path before or after the run fails the grade with a named reason.
+production path before or after the run fails the grade with a named reason,
+and so does any change the check makes to the pristine fixture or to grader
+code (`grade.py`, `grade_support/`, `token_table_support/`, `trial_support/`,
+`tasks.json`), which the grader fingerprints before and after the run.
 `grade.py` states the threat model. A check that runs
 `python -m unittest` runs through `grade_support/unittest_harness.py`. It
 passes only when it exits 0, prints the unittest summary, a `Ran N tests in`

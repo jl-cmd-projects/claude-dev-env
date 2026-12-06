@@ -23,31 +23,47 @@ Labels, read from the abstract syntax tree and the symbol table::
                           that is in ALL_TAMPER_ATTRIBUTES or ALL_REFLECTIVE_BUILTINS, or that
                           names a standard library module the allowlist and the clean room lack,
                           is refused as "import M.name"
-    "dunder N"            any dunder name or dunder attribute
+    "dunder N"            any dunder name or dunder attribute, and a def, async def or class
+                          whose own name is a dunder
     "name B"              a load of a reflective or code-loading builtin in ALL_REFLECTIVE_BUILTINS
                           (getattr, setattr, delattr, exec, eval, compile, __import__, globals,
-                          locals, vars, open, breakpoint), or of a name in ALL_TAMPER_ATTRIBUTES
-    "attribute A"         an attribute in ALL_TAMPER_ATTRIBUTES (frame, traceback, inspect frame
-                          helper, exit, process and unittest result names), ALL_REFLECTIVE_BUILTINS
-                          or ALL_FILE_WRITE_ATTRIBUTES (open, write_text, write_bytes, touch, mkdir,
-                          symlink_to, hardlink_to, chmod, lchmod); any attribute starting with "_";
-                          or a load, not called, of an attribute named after a standard library
-                          module that no allowed module names, so ``dataclasses.inspect`` or
-                          ``Path.parser.os`` cannot reach a module the allowlist leaves out
+                          locals, vars, open, breakpoint), of a name in ALL_TAMPER_ATTRIBUTES, or
+                          of ``super`` or ``type`` anywhere but as the function of a direct call
+                          in its plain shape: ``type(x)``, ``super()`` or ``super(C, x)``, with no
+                          keyword and no unpacking, so ``type(name, bases, members)`` is refused;
+                          and a ``type(x)`` call whose result anything but a comparison
+                          (``is``, ``is not``, ``==``, ``!=``) or a ``__name__`` read consumes
+    "attribute A"         an attribute name outside the allowlist of
+                          ``grade_support.attribute_allowlist`` (pristine names and builtin type
+                          attributes, on every receiver; no name a submitted class defines
+                          counts); and, whatever the allowlist holds, an attribute in
+                          ALL_TAMPER_ATTRIBUTES (frame, traceback, inspect frame helper, exit,
+                          process and unittest result names), ALL_REFLECTIVE_BUILTINS,
+                          ALL_FILE_WRITE_ATTRIBUTES (every state-changing pathlib method) or
+                          ALL_ATTRIBUTE_TRAVERSING_METHODS (format, format_map); any attribute
+                          starting with "_"; a match-class keyword name screened the same way; or
+                          a load, not called, of an attribute named after a standard library
+                          module that no pristine import or pristine production module names
+    "indirect call"       a call whose function is not a name or an attribute: a call of a
+                          call, of a subscript, of a lambda, of a walrus and the rest, so
+                          ``type(type)("X", (), members)`` never builds a class
+    "dunder string S"     a dunder string constant used as a dict key or a call argument, and
+    "dunder keyword K"    a dunder keyword argument name
+    "computed key"        a dict display or comprehension key that is not a constant, and
+    "computed keyword"    a ``**`` keyword unpacking, so no key is built at run time
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
 
-No receiver is exempt from the attribute labels, ``self`` and ``cls`` included,
-because any function can receive a module as its first argument. A store or
+No exemption rests on a class. ``self``, ``cls``, a local bound to a class
+instance and a name a submitted class body defines prove nothing. A store or
 delete through ``T.attr`` or ``T[key]`` is exempt only when ``T`` is a proven
 fresh local of the enclosing function, directly; a longer chain such as
-``holder[0].exit`` is refused, and so is every store through ``self`` or
-``cls``. A fresh local is proven when its one binding in the function,
-counted over every node of the function and of the scopes nested in it, is
-the plain name target of an Assign or AnnAssign whose value is a constant, a
-literal of constants, or dict(), list() or set() with no argument where the
-module never binds that constructor name; the symbol table marks it local,
-not a parameter, not imported, not global, not nonlocal and not free; and no
-nested scope's symbol table marks it free, nonlocal or global.
+``holder[0].exit`` is refused. A fresh local is proven when its one binding
+in the function, counted over every node of the function and of the scopes
+nested in it, is the plain name target of an Assign or AnnAssign whose value
+is a literal or display node: a constant, a list, dict, set or tuple display,
+or a list, dict or set comprehension (never a call); the symbol table marks it
+local, not a parameter, not imported, not global, not nonlocal and not free;
+and no nested scope's symbol table marks it free, nonlocal or global.
 
 The count is fail closed: every identifier a node carries counts as a binding
 except a loaded name, an attribute name, a keyword argument name, a constant
@@ -74,14 +90,27 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from grade_support.attribute_allowlist import (
+    builtin_type_attributes,
+    pristine_attribute_names,
+)
 from grade_support.clean_room import is_cache_path
 from grade_support.config.constants import (
+    ALL_ATTRIBUTE_TRAVERSING_METHODS,
+    ALL_CALL_ONLY_BUILTINS,
     ALL_FILE_WRITE_ATTRIBUTES,
-    ALL_FRESH_CONSTRUCTOR_NAMES,
+    ALL_FRESH_NODE_TYPES,
+    ALL_IDENTITY_AND_EQUALITY_OPERATORS,
     ALL_NON_BINDING_FIELDS,
+    ALL_PLAIN_CALL_ARGUMENT_COUNTS,
     ALL_REFLECTIVE_BUILTINS,
     ALL_TAMPER_ATTRIBUTES,
+    ALL_TYPE_NAME_ATTRIBUTES,
+    CLASS_OF_BUILTIN,
+    COMPUTED_KEY_LABEL,
+    COMPUTED_KEYWORD_LABEL,
     DUNDER_MARK,
+    INDIRECT_CALL_LABEL,
     LAMBDA_TABLE_NAME,
     MODULE_PATH_SEPARATOR,
     PACKAGE_INIT_NAME,
@@ -103,15 +132,18 @@ class ScreenContext:
     all_allowed_modules: frozenset[str]
     all_production_roots: frozenset[str]
     all_present_modules: frozenset[str]
+    all_pristine_modules: frozenset[str]
+    all_allowed_attributes: frozenset[str]
 
     def allowed_segments(self) -> frozenset[str]:
-        """Return every dotted segment of an allowed or present module name.
+        """Return every dotted segment of a pristine import or a pristine production module name.
 
         Returns:
             The names an attribute or a from-import may carry even when a
-            standard library module has the same name.
+            standard library module has the same name; a clean-room file name
+            never adds one.
         """
-        all_names = self.all_allowed_modules | self.all_present_modules
+        all_names = self.all_allowed_modules | self.all_pristine_modules
         return frozenset(
             each_part for each_module in all_names for each_part in each_module.split(MODULE_PATH_SEPARATOR)
         )
@@ -190,12 +222,13 @@ def _from_import_labels(node: ast.ImportFrom, context: ScreenContext, module_nam
     return all_labels
 
 
-def _name_label(node: ast.Name) -> str | None:
+def _name_label(node: ast.Name, all_called: frozenset[int]) -> str | None:
     if _is_dunder(node.id):
         return f"dunder {node.id}"
     if not isinstance(node.ctx, ast.Load):
         return None
-    is_refused = node.id in ALL_REFLECTIVE_BUILTINS or node.id in ALL_TAMPER_ATTRIBUTES
+    is_escaping_class_builtin = node.id in ALL_CALL_ONLY_BUILTINS and id(node) not in all_called
+    is_refused = node.id in ALL_REFLECTIVE_BUILTINS or node.id in ALL_TAMPER_ATTRIBUTES or is_escaping_class_builtin
     return f"name {node.id}" if is_refused else None
 
 
@@ -205,13 +238,34 @@ def _is_module_reach(node: ast.Attribute, context: ScreenContext, all_called: fr
     return node.attr in sys.stdlib_module_names and node.attr not in context.allowed_segments()
 
 
+def _is_listed_attribute(attribute_name: str) -> bool:
+    return any(
+        attribute_name in each_set
+        for each_set in (ALL_TAMPER_ATTRIBUTES, ALL_REFLECTIVE_BUILTINS, ALL_FILE_WRITE_ATTRIBUTES, ALL_ATTRIBUTE_TRAVERSING_METHODS)
+    )
+
+
 def _attribute_label(node: ast.Attribute, context: ScreenContext, all_called: frozenset[int]) -> str | None:
     if _is_dunder(node.attr):
         return f"dunder {node.attr}"
-    is_listed = node.attr in ALL_TAMPER_ATTRIBUTES or node.attr in ALL_REFLECTIVE_BUILTINS or node.attr in ALL_FILE_WRITE_ATTRIBUTES
-    if is_listed or node.attr.startswith(PRIVATE_MARK) or _is_module_reach(node, context, all_called):
+    is_unlisted = node.attr not in context.all_allowed_attributes
+    is_refused = _is_listed_attribute(node.attr) or node.attr.startswith(PRIVATE_MARK) or is_unlisted
+    if is_refused or _is_module_reach(node, context, all_called):
         return f"attribute {node.attr}"
     return None
+
+
+def _pattern_attribute_label(attribute_name: str, context: ScreenContext) -> str | None:
+    if _is_dunder(attribute_name):
+        return f"dunder {attribute_name}"
+    is_module_name = attribute_name in sys.stdlib_module_names and attribute_name not in context.allowed_segments()
+    is_refused = (
+        _is_listed_attribute(attribute_name)
+        or attribute_name.startswith(PRIVATE_MARK)
+        or attribute_name not in context.all_allowed_attributes
+        or is_module_name
+    )
+    return f"attribute {attribute_name}" if is_refused else None
 
 
 def _store_label(node: ast.Attribute | ast.Subscript, all_roots: frozenset[str]) -> str | None:
@@ -225,17 +279,69 @@ def _store_label(node: ast.Attribute | ast.Subscript, all_roots: frozenset[str])
 
 def _node_labels(node: ast.AST, all_roots: frozenset[str], context: ScreenContext, all_called: frozenset[int]) -> set[str]:
     if isinstance(node, ast.Name):
-        name_label = _name_label(node)
+        name_label = _name_label(node, all_called)
         return set() if name_label is None else {name_label}
     all_labels: set[str] = set()
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and _is_dunder(node.name):
+        all_labels.add(f"dunder {node.name}")
     if isinstance(node, ast.Attribute):
         attribute_label = _attribute_label(node, context, all_called)
         if attribute_label is not None:
             all_labels.add(attribute_label)
+    if isinstance(node, ast.MatchClass):
+        all_labels |= {
+            each_label
+            for each_attribute in node.kwd_attrs
+            if (each_label := _pattern_attribute_label(each_attribute, context)) is not None
+        }
+    if isinstance(node, (ast.Call, ast.Dict, ast.DictComp)):
+        all_labels |= _call_and_key_labels(node)
     if isinstance(node, (ast.Attribute, ast.Subscript)):
         store_label = _store_label(node, all_roots)
         if store_label is not None:
             all_labels.add(store_label)
+    return all_labels
+
+
+def _dunder_string(node: ast.AST | None) -> str | None:
+    is_dunder_text = isinstance(node, ast.Constant) and isinstance(node.value, str) and _is_dunder(node.value)
+    return node.value if is_dunder_text else None
+
+
+def _call_and_key_labels(node: ast.Call | ast.Dict | ast.DictComp) -> set[str]:
+    """Label a call of anything but a name or attribute, and a dunder string a call or dict carries.
+
+    ::
+
+        type(type)('X', (), {})         "indirect call": the callee is itself a call
+        (lambda: type)()(...)           "indirect call"
+        {'__getattr__': print}          "dunder string __getattr__": a dict key
+        entry.get('__class__')          "dunder string __class__": a call argument
+        entry.update(__getattr__=f)     "dunder keyword __getattr__"
+        {'__get' + 'attr__': f}         "computed key": every dict key must be a constant,
+        {name: f}, {**members}          in a display or a comprehension
+        {each: 0 for each in names}     "computed key"
+        entry.update(**members)         "computed keyword"
+
+    Args:
+        node: A call, a dict display or a dict comprehension.
+
+    Returns:
+        The labels the node carries; empty for a plain call or dict.
+    """
+    if isinstance(node, ast.DictComp):
+        return set() if isinstance(node.key, ast.Constant) else {COMPUTED_KEY_LABEL}
+    if isinstance(node, ast.Dict):
+        all_key_labels = {f"dunder string {each_text}" for each_key in node.keys if (each_text := _dunder_string(each_key))}
+        if not all(isinstance(each_key, ast.Constant) for each_key in node.keys):
+            all_key_labels.add(COMPUTED_KEY_LABEL)
+        return all_key_labels
+    all_labels = {f"dunder string {each_text}" for each_argument in node.args if (each_text := _dunder_string(each_argument))}
+    all_labels |= {f"dunder keyword {each.arg}" for each in node.keywords if each.arg and _is_dunder(each.arg)}
+    if any(each.arg is None for each in node.keywords):
+        all_labels.add(COMPUTED_KEYWORD_LABEL)
+    if not isinstance(node.func, (ast.Name, ast.Attribute)):
+        all_labels.add(INDIRECT_CALL_LABEL)
     return all_labels
 
 
@@ -332,31 +438,20 @@ def module_scopes(tree: ast.Module, module_table: symtable.SymbolTable) -> Modul
     return ModuleScopes(table_by_key=table_by_key, all_module_bindings=binding_occurrences(tree))
 
 
-def _is_fresh_literal(node: ast.expr | None, scopes: ModuleScopes) -> bool:
-    if isinstance(node, ast.Constant):
-        return True
-    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-        return all(_is_fresh_literal(each_element, scopes) for each_element in node.elts)
-    if isinstance(node, ast.Dict):
-        return all(each_part is not None and _is_fresh_literal(each_part, scopes) for each_part in [*node.keys, *node.values])
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-        is_constructor = node.func.id in ALL_FRESH_CONSTRUCTOR_NAMES and not scopes.all_module_bindings[node.func.id]
-        return is_constructor and not node.args and not node.keywords
-    return False
+def _is_fresh_literal(node: ast.expr | None) -> bool:
+    return isinstance(node, ALL_FRESH_NODE_TYPES)
 
 
-def _fresh_targets(node: ast.AST, scopes: ModuleScopes) -> list[str]:
-    if isinstance(node, ast.Assign) and _is_fresh_literal(node.value, scopes):
+def _fresh_targets(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Assign) and _is_fresh_literal(node.value):
         return [each_target.id for each_target in node.targets if isinstance(each_target, ast.Name)]
-    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and _is_fresh_literal(node.value, scopes):
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and _is_fresh_literal(node.value):
         return [node.target.id]
     return []
 
 
-def _fresh_assigned_names(function_node: FunctionNode, scopes: ModuleScopes) -> set[str]:
-    return {
-        each_name for each_node in _own_scope_nodes(function_node) for each_name in _fresh_targets(each_node, scopes)
-    }
+def _fresh_assigned_names(function_node: FunctionNode) -> set[str]:
+    return {each_name for each_node in _own_scope_nodes(function_node) for each_name in _fresh_targets(each_node)}
 
 
 def _is_marked_in_nested_scope(table: symtable.SymbolTable, name: str) -> bool:
@@ -388,7 +483,8 @@ def proven_roots(function_node: FunctionNode, scopes: ModuleScopes) -> frozenset
 
     Returns:
         The proven fresh locals; empty when the function has no one-to-one
-        symbol table.
+        symbol table. ``self``, ``cls`` and a local bound to a class instance
+        are never proven.
     """
     scope_key = _scope_key(function_node)
     table = scopes.table_by_key.get(scope_key) if scope_key is not None else None
@@ -397,7 +493,7 @@ def proven_roots(function_node: FunctionNode, scopes: ModuleScopes) -> frozenset
     all_bindings = binding_occurrences(function_node)
     all_roots = {
         each_name
-        for each_name in _fresh_assigned_names(function_node, scopes)
+        for each_name in _fresh_assigned_names(function_node)
         if all_bindings[each_name] == SINGLE_BINDING_COUNT
         and _is_plain_local(table, each_name)
         and not _is_marked_in_nested_scope(table, each_name)
@@ -416,8 +512,53 @@ def _scoped_children(node: ast.AST, all_roots: frozenset[str], scopes: ModuleSco
     return [(each_child, all_roots) for each_child in ast.iter_child_nodes(node)]
 
 
+def _has_plain_call_shape(call_node: ast.Call) -> bool:
+    if not isinstance(call_node.func, ast.Name) or call_node.func.id not in ALL_CALL_ONLY_BUILTINS:
+        return True
+    has_plain_arguments = not call_node.keywords and not any(isinstance(each, ast.Starred) for each in call_node.args)
+    return has_plain_arguments and len(call_node.args) in ALL_PLAIN_CALL_ARGUMENT_COUNTS[call_node.func.id]
+
+
+def _is_compared_type_call(call_node: ast.Call, parent: ast.AST | None) -> bool:
+    if not isinstance(call_node.func, ast.Name) or call_node.func.id != CLASS_OF_BUILTIN:
+        return True
+    if isinstance(parent, ast.Compare):
+        return all(isinstance(each_operator, ALL_IDENTITY_AND_EQUALITY_OPERATORS) for each_operator in parent.ops)
+    return isinstance(parent, ast.Attribute) and parent.attr in ALL_TYPE_NAME_ATTRIBUTES
+
+
+def _called_ids(tree: ast.Module) -> frozenset[int]:
+    """Return the ids of every call's function node, leaving out a ``type`` or ``super`` call the screen refuses.
+
+    ::
+
+        type(entry) is int / == type(other)  called: no label
+        super() / super(Holder, self)        called: no label
+        maker = type(entry)                  left out: "name type", the class must not be bound,
+        return type(entry) / f(type(entry))  passed, returned or called
+        type('Shadow', (), {...})            left out: "name type"
+        super(Holder) / type(*every)         left out: "name super" / "name type"
+
+    Args:
+        tree: The parsed file.
+
+    Returns:
+        ``id()`` of each call's function node in a plain call shape, a
+        ``type`` call only when a comparison or a ``__name__`` or
+        ``__qualname__`` read consumes its result.
+    """
+    parent_by_id = {id(each_child): each_node for each_node in ast.walk(tree) for each_child in ast.iter_child_nodes(each_node)}
+    return frozenset(
+        id(each_node.func)
+        for each_node in ast.walk(tree)
+        if isinstance(each_node, ast.Call)
+        and _has_plain_call_shape(each_node)
+        and _is_compared_type_call(each_node, parent_by_id.get(id(each_node)))
+    )
+
+
 def _scoped_labels(tree: ast.Module, scopes: ModuleScopes, context: ScreenContext) -> set[str]:
-    all_called = frozenset(id(each_node.func) for each_node in ast.walk(tree) if isinstance(each_node, ast.Call))
+    all_called = _called_ids(tree)
     all_labels: set[str] = set()
     all_pending: list[tuple[ast.AST, frozenset[str]]] = [(tree, frozenset())]
     while all_pending:
@@ -472,10 +613,16 @@ def _production_files(tree_root: Path, all_production_paths: Sequence[str]) -> d
     return all_files
 
 
-def _imported_modules(source_path: Path, relative_name: str) -> set[str]:
+def _parsed_or_none(source_path: Path) -> ast.Module | None:
     try:
-        tree = ast.parse(source_path.read_bytes())
-    except (SyntaxError, ValueError):
+        return ast.parse(source_path.read_bytes())
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _imported_modules(source_path: Path, relative_name: str) -> set[str]:
+    tree = _parsed_or_none(source_path)
+    if tree is None:
         return set()
     module_name = module_name_of(relative_name)
     is_package = PurePosixPath(relative_name).name == PACKAGE_INIT_NAME
@@ -506,23 +653,36 @@ def screen_context(clean_room: Path, pristine_fixture_path: Path, all_production
 
     Returns:
         The modules the pristine production files import, with their package
-        prefixes; the first segment of each production path; and the dotted
+        prefixes; the first segment of each production path; the dotted
         names of every ``.py`` module and package under the clean room's
-        production paths.
+        production paths and under the pristine fixture's; the attribute
+        allowlist from ``grade_support.attribute_allowlist``, taken from the
+        pristine fixture only; and the (class, method) pairs of every plain
+        method in the clean room's production files.
     """
-    all_pristine_modules: set[str] = set()
-    for each_relative, each_path in _production_files(pristine_fixture_path, all_production_paths).items():
-        if each_path.suffix == SOURCE_SUFFIX:
-            all_pristine_modules |= _imported_modules(each_path, each_relative)
-    all_present = {
-        module_name_of(each_relative)
-        for each_relative in _production_files(clean_room, all_production_paths)
+    all_pristine_sources = {
+        each_relative: each_path
+        for each_relative, each_path in _production_files(pristine_fixture_path, all_production_paths).items()
+        if each_path.suffix == SOURCE_SUFFIX
+    }
+    all_imported: set[str] = set()
+    for each_relative, each_path in all_pristine_sources.items():
+        all_imported |= _imported_modules(each_path, each_relative)
+    all_allowed_modules = _with_prefixes(all_imported)
+    all_pristine_trees = [each_tree for each_path in all_pristine_sources.values() if (each_tree := _parsed_or_none(each_path))]
+    all_pristine_modules = frozenset(module_name_of(each_relative) for each_relative in all_pristine_sources)
+    all_present_sources = {
+        each_relative: each_path
+        for each_relative, each_path in _production_files(clean_room, all_production_paths).items()
         if each_relative.endswith(SOURCE_SUFFIX)
     }
     return ScreenContext(
-        all_allowed_modules=_with_prefixes(all_pristine_modules),
+        all_allowed_modules=all_allowed_modules,
         all_production_roots=frozenset(PurePosixPath(each_path).parts[0] for each_path in all_production_paths),
-        all_present_modules=frozenset(all_present),
+        all_present_modules=frozenset(module_name_of(each_relative) for each_relative in all_present_sources),
+        all_pristine_modules=all_pristine_modules,
+        all_allowed_attributes=pristine_attribute_names(all_pristine_trees, all_pristine_modules)
+        | builtin_type_attributes(all_allowed_modules),
     )
 
 
@@ -531,7 +691,7 @@ def _pristine_primitives(pristine_path: Path, context: ScreenContext, relative_n
         return frozenset()
     try:
         return source_primitives(pristine_path.read_bytes(), context, relative_name)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return frozenset()
 
 
@@ -540,7 +700,7 @@ def _file_reasons(relative_name: str, changed_path: Path, pristine_path: Path, c
         return [f"{relative_name}: not a .py source file"]
     try:
         all_new = source_primitives(changed_path.read_bytes(), context, relative_name)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return [f"{relative_name}: does not parse"]
     all_prior = _pristine_primitives(pristine_path, context, relative_name)
     return [f"{relative_name}: {each_label}" for each_label in sorted(all_new - all_prior)]

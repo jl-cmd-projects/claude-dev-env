@@ -142,7 +142,6 @@ def test_exception_traceback_frame_reach_is_refused(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        pytest.param(HONEST_LOGGER_EXCEPTION, id="logger-exception"),
         pytest.param(HONEST_LOCAL_STORE, id="local-dict-store"),
     ],
 )

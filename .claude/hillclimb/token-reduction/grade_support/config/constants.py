@@ -1,5 +1,7 @@
 """Answer grammar, check command limits and exit codes for the outcome grader."""
 
+import ast
+import datetime
 import re
 from pathlib import Path
 
@@ -37,6 +39,15 @@ STDERR_DRAIN_TIMEOUT_SECONDS = 30
 STDERR_ENCODING = "utf-8"
 STDERR_DECODE_ERRORS = "replace"
 UNITTEST_HARNESS_PATH = Path(__file__).resolve().parents[1] / "unittest_harness.py"
+EVAL_ROOT_PATH = Path(__file__).resolve().parents[2]
+ALL_GRADER_WATCH_PATHS = (
+    EVAL_ROOT_PATH / "grade.py",
+    EVAL_ROOT_PATH / "grade_support",
+    EVAL_ROOT_PATH / "token_table_support",
+    EVAL_ROOT_PATH / "trial_support",
+    EVAL_ROOT_PATH / "tasks.json",
+)
+WATCHED_LINK_MARK = b"link:"
 HARNESS_NONCE_BYTE_COUNT = 32
 HARNESS_RESULT_ENCODING = "utf-8"
 HARNESS_RESULT_BYTE_LIMIT = 4096
@@ -165,17 +176,49 @@ ALL_REFLECTIVE_BUILTINS = frozenset(
 ALL_FILE_WRITE_ATTRIBUTES = frozenset(
     {
         "chmod",
+        "copy",
+        "copy_into",
         "hardlink_to",
         "lchmod",
+        "link_to",
         "mkdir",
+        "move",
+        "move_into",
         "open",
+        "rename",
+        "replace",
+        "rmdir",
+        "symlink",
         "symlink_to",
         "touch",
+        "unlink",
         "write_bytes",
         "write_text",
     }
 )
-ALL_FRESH_CONSTRUCTOR_NAMES = frozenset({"dict", "list", "set"})
+ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
+ALL_CALL_ONLY_BUILTINS = frozenset({"super", "type"})
+INDIRECT_CALL_LABEL = "indirect call"
+COMPUTED_KEY_LABEL = "computed key"
+COMPUTED_KEYWORD_LABEL = "computed keyword"
+CLASS_OF_BUILTIN = "type"
+ALL_TYPE_NAME_ATTRIBUTES = frozenset({"__name__", "__qualname__"})
+ALL_IDENTITY_AND_EQUALITY_OPERATORS = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)
+ALL_PLAIN_CALL_ARGUMENT_COUNTS = {"super": frozenset({0, 2}), "type": frozenset({1})}
+ALL_FRESH_NODE_TYPES = (
+    ast.Constant,
+    ast.List,
+    ast.Tuple,
+    ast.Set,
+    ast.Dict,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+)
+ALL_DECIMAL_MODULE_NAMES = frozenset({"decimal"})
+ALL_DATETIME_MODULE_NAMES = frozenset({"datetime"})
+ALL_BUILTIN_SCALAR_AND_CONTAINER_TYPES = (str, bytes, int, float, bool, tuple, list, dict, set, frozenset)
+ALL_DATETIME_TYPES = (datetime.date, datetime.datetime, datetime.time, datetime.timedelta, datetime.timezone)
 ALL_NON_BINDING_FIELDS = frozenset(
     {
         ("Attribute", "attr"),

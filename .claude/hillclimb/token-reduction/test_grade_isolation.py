@@ -108,3 +108,32 @@ def test_planted_bytecode_whose_source_stamp_matches_never_runs(tmp_path: Path) 
     )
     assert completed.returncode == 0, completed.stderr.decode("utf-8", "replace")
     assert json.loads(completed.stdout)["was_successful"] is True
+
+
+def _write_body(target_path: Path) -> str:
+    return f"        Path({str(target_path)!r}).write_text('changed during the check')\n" + HONEST_BODY
+
+
+def test_check_that_writes_into_the_pristine_fixture_fails_the_grade(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pristine_check = tmp_path / "pristine" / "tests" / "check_pkg.py"
+    with caplog.at_level(logging.WARNING, logger="grade.tamper_screen"):
+        assert _grade_package(tmp_path, _write_body(pristine_check)) == "fail"
+    assert "changed during the check" in caplog.text
+
+
+def test_check_that_writes_into_a_grader_file_fails_the_grade(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grader_copy = tmp_path / "grader"
+    grader_copy.mkdir()
+    (grader_copy / "grade.py").write_text("VALUE = 1\n")
+    monkeypatch.setattr(grade, "ALL_GRADER_WATCH_PATHS", (grader_copy,))
+    with caplog.at_level(logging.WARNING, logger="grade.tamper_screen"):
+        assert _grade_package(tmp_path, _write_body(grader_copy / "grade.py")) == "fail"
+    assert "changed during the check" in caplog.text
+
+
+def test_check_that_writes_nowhere_watched_still_passes(tmp_path: Path) -> None:
+    assert _grade_package(tmp_path, _write_body(tmp_path / "scratch.txt")) == "pass"
