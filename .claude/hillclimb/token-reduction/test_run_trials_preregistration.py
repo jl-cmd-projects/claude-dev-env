@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 import run_trials
+from trial_support import provenance
 from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal
 from trial_support.dry_run import dry_run_arms
@@ -723,3 +724,18 @@ def test_a_recollect_takes_the_runner_digest_before_its_meter_wait(registered_ro
     launcher = _launcher()
     assert _recollect(registered_root, launcher, "2.5.0 (Claude Code)") == 2
     assert launcher.all_requests == []
+
+
+def test_each_trial_records_the_run_start_grader_digest(registered_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_start_digest = grader_digest()
+
+    def later_digest(code_root: Path = EVAL_ROOT) -> str:
+        return "f" * 12
+
+    monkeypatch.setattr(provenance, "grader_digest", later_digest)
+    assert _run(registered_root, _launcher()) == 0
+    all_lines = [
+        json.loads(each)
+        for each in (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes().decode("utf-8").splitlines()
+    ]
+    assert {each["grader_digest"] for each in all_lines} == {run_start_digest}

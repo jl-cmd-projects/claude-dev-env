@@ -704,7 +704,7 @@ def _run_locked(
     all_inputs = _planned_inputs(settings, all_arms, run_start)
     context = RunContext(
         run_start.claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit,
-        run_start.runner_digest,
+        run_start.runner_digest, run_start.grader_digest,
     )
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
