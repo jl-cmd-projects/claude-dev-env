@@ -956,6 +956,30 @@ def test_should_read_a_signed_out_claude_account_once(monkeypatch: pytest.Monkey
     assert all_delays == []
 
 
+@pytest.mark.parametrize(
+    "unread_reason",
+    (
+        "rate-limit read failed: {'code': -32600, 'message': 'codex account authentication required to read rate limits'}",
+        "rate-limit read failed: {'code': -32600, 'message': 'chatgpt authentication required to read rate limits'}",
+    ),
+)
+def test_should_read_a_signed_out_codex_home_once_and_keep_no_room(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unread_reason: str
+) -> None:
+    all_delays = _recorded_sleeps(monkeypatch)
+    all_reads: list[Account] = []
+
+    def signed_out_reader(account: Account) -> Meters:
+        all_reads.append(account)
+        raise support.codex_account_meters.CodexMeterUnreadError(unread_reason)
+
+    meter_read = support.read_meters_with_backoff(signed_out_reader, Account(Product.CODEX, "signedout", tmp_path))
+
+    assert meter_read == support.MeterRead(None, unread_reason)
+    assert len(all_reads) == 1
+    assert all_delays == []
+
+
 def test_should_cache_account_reading_under_injected_state_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -980,7 +980,7 @@ def test_should_try_next_account_after_usage_limit(tmp_path: Path, monkeypatch: 
         selected = Path(options["env"]["CODEX_HOME"]).name
         attempted.append(selected)
         if selected == "first":
-            return subprocess.CompletedProcess(command, 1, "", "rate limit")
+            return subprocess.CompletedProcess(command, 1, "", "ERROR: rate limit")
         return subprocess.CompletedProcess(command, 0, "served", "")
 
     report_path = tmp_path / "report.json"
@@ -1445,7 +1445,7 @@ def test_should_replay_stdin_bytes_and_only_print_served_stdout(
     def runner(argv: object, **options: object) -> subprocess.CompletedProcess[str]:
         received.append(options["input"])
         if len(received) == 1:
-            return subprocess.CompletedProcess(argv, 1, "discard this", "rate limit")
+            return subprocess.CompletedProcess(argv, 1, "discard this", "ERROR: rate limit")
         return subprocess.CompletedProcess(argv, 0, "command output", "")
 
     monkeypatch.setattr(account_broker.sys, "stdin", io.TextIOWrapper(io.BytesIO(original), encoding="utf-8"))
@@ -1624,7 +1624,7 @@ def test_should_report_exhausted_when_start_failure_meets_usage_limit(
     def runner(argv: object, **options: object) -> subprocess.CompletedProcess[str]:
         if Path(options["env"]["CODEX_HOME"]).name == "first":
             raise OSError("missing command")
-        return subprocess.CompletedProcess(argv, 1, "", "rate limit")
+        return subprocess.CompletedProcess(argv, 1, "", "ERROR: rate limit")
 
     with account_broker.override_subprocess_runner(runner):
         outcome, _ = account_broker._execute(Product.CODEX, ("job",), now=datetime.now(timezone.utc))
@@ -1701,7 +1701,7 @@ def test_should_keep_usage_limited_account_spent_for_later_choices(
 
     def runner(argv: object, **options: object) -> subprocess.CompletedProcess[str]:
         if Path(options["env"]["CODEX_HOME"]).name == "first":
-            return subprocess.CompletedProcess(argv, 1, "", "rate limit")
+            return subprocess.CompletedProcess(argv, 1, "", "ERROR: rate limit")
         return subprocess.CompletedProcess(argv, 0, "served", "")
 
     with account_broker.override_subprocess_runner(runner):
@@ -1727,7 +1727,7 @@ def test_should_not_retry_a_credit_account_that_reports_a_usage_limit_in_the_sam
         if len(all_invoked_homes) > 3:
             pytest.fail("the same run kept retrying a usage-limited account")
         if home_name == "pro":
-            return subprocess.CompletedProcess(argv, 1, "", "rate limit")
+            return subprocess.CompletedProcess(argv, 1, "", "ERROR: rate limit")
         return subprocess.CompletedProcess(argv, 0, "served", "")
 
     with account_broker.override_subprocess_runner(runner):
@@ -3279,7 +3279,7 @@ def test_should_never_choose_again_an_account_whose_kept_reading_ends_in_the_cli
         pytest.param("You've hit your session limit, resets 5am", NOW + timedelta(hours=5), id="session-limit"),
         pytest.param(
             "You've hit your weekly limit · resets Oct 5, 10am (UTC)",
-            datetime(2026, 10, 5, 10, tzinfo=timezone.utc),
+            datetime(2026, 10, 5, 10, 1, tzinfo=timezone.utc),
             id="weekly-limit",
         ),
     ),

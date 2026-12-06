@@ -34,6 +34,7 @@ from claude_chain_usage import ClaudeSignedOutError, WeeklyUtilizationProbeError
 from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
     ALL_REJECTED_SIGN_IN_HTTP_STATUSES,
+    ALL_SIGNED_OUT_METER_READ_SIGNATURES,
     ALL_CODEX_FAILURE_EVENT_TYPES,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
@@ -85,6 +86,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     TRUNCATED_RESULT_EVENT_PATTERN,
     USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
+    is_claude_limit_line,
     limit_line_text,
     meter_read_delay_seconds,
     opens_with_signature,
@@ -558,6 +560,11 @@ def _is_rejected_sign_in(error: BaseException, unread_reason: str) -> bool:
     )
 
 
+def _is_signed_out_read(unread_reason: str) -> bool:
+    folded_reason = unread_reason.casefold()
+    return any(each_signature in folded_reason for each_signature in ALL_SIGNED_OUT_METER_READ_SIGNATURES)
+
+
 def _read_meter_attempt(
     read_meters: Callable[[Account], Meters | None], account: Account, now: datetime
 ) -> tuple[bool, MeterRead]:
@@ -577,6 +584,8 @@ def _read_meter_attempt(
         subprocess.SubprocessError,
     ) as error:
         unread_reason = str(error) or type(error).__name__
+        if _is_signed_out_read(unread_reason):
+            return True, MeterRead(None, unread_reason)
         rate_limit_hold_seconds = _rate_limit_hold_seconds(error, unread_reason, now)
         is_transient = rate_limit_hold_seconds is not None or (
             isinstance(
@@ -606,9 +615,11 @@ def read_meters_with_backoff(
         HTTP 429 with Retry-After: 30, or none   ->  MeterRead(None, "...HTTP Error 429...", 300.0, is_transient=True)
         HTTP 429 with Retry-After: 7200          ->  MeterRead(None, "...HTTP Error 429...", 1200.0, is_transient=True)
         account signed out                       ->  MeterRead(None, "no usable bearer token")
+        Codex home signed out                    ->  MeterRead(None, "rate-limit read failed: {... authentication required to read rate limits'}")
 
     A rate limit stops the retries at once. So does a missing Codex
-    executable or a signed-out Claude account.
+    executable, a signed-out Claude account, or a Codex home whose
+    rate-limit read fails with one of ``ALL_SIGNED_OUT_METER_READ_SIGNATURES``.
 
     Args:
         read_meters: The product's meter reader.
@@ -621,7 +632,7 @@ def read_meters_with_backoff(
         last failure text once every attempt failed. A failure is transient
         when a usage probe, a Codex meter read, or a subprocess failed, or the
         usage endpoint rate-limited the read, and not when the usage endpoint
-        answered HTTP 401 or 403. A rate limit also carries the
+        answered HTTP 401 or 403 or the Codex home is signed out. A rate limit also carries the
         seconds to hold the next probe: the reply's Retry-After, in seconds or
         as a date, bounded to METER_RATE_LIMIT_COOLDOWN_SECONDS through
         METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS, and the lower bound when the
@@ -851,6 +862,7 @@ def _cache_entry(account: Account, meter_read: MeterRead, all_cached_fields: dic
         good reading at 19:20, timeout at 20:00         ->  the 19:20 meters, measured 19:20, the timeout's reason
         good reading at 19:20, HTTP 429 at 20:00        ->  the 19:20 meters, measured 19:20, retry_at 20:05
         good reading at 19:20, signed out at 20:00      ->  no meters, measured 20:00
+        good Codex reading at 19:20, authentication required at 20:00  ->  no meters, measured 20:00
 
     A transient failure keeps the last good reading, so a timeout or a rate
     limit never erases it. A rate-limited Claude read also holds the next
@@ -1241,13 +1253,18 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         stderr "\\x1b[31mYou've hit your weekly limit\\x1b[0m"            ->  "You've hit your weekly limit"
         result event, "is_error": true, "You've hit your session limit"   ->  that line
         result event, "is_error": false, "You've hit your session limit"  ->  None
+        stderr "You've hit your org's monthly spend limit · resets 5pm"   ->  that line
+        stderr "Your org is out of usage · add funds to continue"         ->  that line
         last text line "You've hit your target: all 12 tests pass"        ->  None
+        stderr "You've hit your session limit_tracker threshold"          ->  None
         last text line "the service printed usage limit reached"         ->  None
 
-    A signature matches only as a whole limit name at the start of a line of
-    stderr or of the run's final result, which
-    ``claude_usage_limit_report_text`` selects. ANSI color codes and a UTF-8
-    byte order mark before the message are dropped, and a typographic
+    A line counts only at the start of a line of stderr or of the run's
+    final result, which ``claude_usage_limit_report_text`` selects, and only
+    when ``is_claude_limit_line`` reads it as a limit message: one of
+    *all_signatures* as a whole limit name, or the shape of a Claude Code
+    limit message, ``CLAUDE_LIMIT_MESSAGE_PATTERN``. ANSI color codes and a
+    UTF-8 byte order mark before the message are dropped, and a typographic
     apostrophe reads as a plain one.
 
     Args:
@@ -1260,7 +1277,7 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     """
     for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
         line = limit_line_text(each_line)
-        if opens_with_signature(line, all_signatures):
+        if is_claude_limit_line(line, all_signatures):
             return line
     return None
 
@@ -1277,6 +1294,13 @@ def _without_codex_error_prefix(line_text: str) -> str:
     if line_text.casefold().startswith(CODEX_ERROR_LINE_PREFIX):
         return line_text[len(CODEX_ERROR_LINE_PREFIX):].strip()
     return line_text
+
+
+def _codex_error_line_message(line: str) -> str | None:
+    line_text = limit_line_text(line)
+    if not line_text.casefold().startswith(CODEX_ERROR_LINE_PREFIX):
+        return None
+    return _without_codex_error_prefix(line_text)
 
 
 def _codex_stream_events(stdout: str) -> list[dict[str, object]]:
@@ -1296,16 +1320,20 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
         stdout event {"type": "turn.failed", "error": {"message": "You're out of credits. ..."}}
                                                                              ->  "You're out of credits. ..."
         stderr "ERROR: exceeded retry limit, last status: 429 Too Many Requests"  ->  None
+        stderr "You've hit your usage limit." without "ERROR:"              ->  None
         stdout text "I added a rate limit to the API handler."              ->  None
 
     Codex reports a run's failure on stderr, as ``ERROR: <message>``, and in
-    ``--json`` output as an ``error`` or ``turn.failed`` event. Stdout is read
-    as events only when its first line is the ``thread.started`` event that
-    opens ``--json`` output, since other stdout is the model's final message.
-    A signature matches only at the start of such a line or message, after
-    any ``ERROR:`` prefix, ANSI color codes, or byte order mark. The model's
-    own text on stdout is never scanned, so a run whose model writes about a
-    rate limit, or prints a line shaped like an event, is not a quota refusal.
+    ``--json`` output as an ``error`` or ``turn.failed`` event. A stderr line
+    counts only when it opens with ``ERROR:``, after any ANSI color codes or
+    byte order mark, since ``codex exec`` also writes the model's transcript
+    to stderr. Stdout is read as events only when its first line is the
+    ``thread.started`` event that opens ``--json`` output, since other stdout
+    is the model's final message. A signature matches only at the start of
+    such an error line, after its prefix, or of such an event message. The
+    model's own text is never scanned, so a run whose model writes about a
+    rate limit or a quota, or prints a line shaped like an event, is not a
+    quota refusal.
 
     Args:
         stdout: The run's captured stdout.
@@ -1315,12 +1343,15 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
     Returns:
         The first matching line, as compared, or None.
     """
+    all_error_lines = (_codex_error_line_message(each_line) for each_line in stderr.splitlines())
     all_event_messages = (_codex_failure_message(each_event) for each_event in _codex_stream_events(stdout))
-    all_reported = [*stderr.splitlines(), *(each_message for each_message in all_event_messages if each_message)]
+    all_reported = [
+        *(each_message for each_message in all_error_lines if each_message is not None),
+        *(_without_codex_error_prefix(limit_line_text(each_message)) for each_message in all_event_messages if each_message),
+    ]
     for each_line in all_reported:
-        line = _without_codex_error_prefix(limit_line_text(each_line))
-        if opens_with_signature(line, all_signatures):
-            return line
+        if opens_with_signature(each_line, all_signatures):
+            return each_line
     return None
 
 

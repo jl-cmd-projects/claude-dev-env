@@ -708,7 +708,7 @@ WEEKLY_ONLY_METERS = broker_constants.Meters(None, None, 87.0, LIMIT_CHECK_TIME 
         pytest.param(
             "You've hit your session limit \u00b7 resets 2am (UTC)",
             WEEKLY_ONLY_METERS,
-            LIMIT_CHECK_TIME + timedelta(hours=2),
+            LIMIT_CHECK_TIME + timedelta(hours=2, minutes=1),
             id="session-reset-from-the-message",
         ),
         pytest.param(
@@ -720,7 +720,7 @@ WEEKLY_ONLY_METERS = broker_constants.Meters(None, None, 87.0, LIMIT_CHECK_TIME 
         pytest.param(
             "You've hit your weekly limit \u00b7 resets Oct 5, 10am (UTC)",
             broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=6)),
-            datetime(2026, 10, 5, 10, tzinfo=timezone.utc),
+            datetime(2026, 10, 5, 10, 1, tzinfo=timezone.utc),
             id="weekly-reset-from-the-message-over-the-soonest-reset",
         ),
         pytest.param(
