@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.machinery
-import os
 import re
 import subprocess
-import types
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from enum import Enum
@@ -43,14 +40,8 @@ from dev_env_scripts_constants.codex_account_constants import (
     NORMAL_TIER_MINIMUM_PERCENT_LEFT,
     TIER_NORMAL,
 )
-from dev_env_scripts_constants.shared_tree_constants import (
-    CLAUDE_CONFIG_DIR_ENV_VAR,
-    CODEX_CLASSIFIER_CONSTANTS_RELATIVE_PATH,
-    CONSTANTS_PACKAGE_ANCHOR_DEPTH,
-    PR_LOOP_DIRECTORY_NAME,
-)
+from dev_env_scripts_constants.shared_tree_constants import CLAUDE_CONFIG_DIR_ENV_VAR
 from codex_plan_rules import codex_blocking_flags, is_pro_plan, refusal_text
-from shared_tree_paths import resolve_shared_scripts_directory
 
 ALL_CHOOSE_AND_CHECK_ACTIONS = ("choose", "check")
 CLAUDE_IDENTITY_ACTION = "identity"
@@ -97,6 +88,21 @@ WAIT_CAUSE_METER_UNREAD = "meter_unread"
 WAIT_CAUSE_NO_ROOM = "no_room"
 WAIT_CAUSE_OUTSIDE_ROSTER_SPENT = "outside_roster_spent"
 USAGE_LIMIT_REPORT_SEPARATOR = "\n"
+ALL_CODEX_QUOTA_MESSAGE_OPENINGS: tuple[str, ...] = (
+    "you've hit your usage limit",
+    "you're out of credits",
+    "your workspace is out of credits",
+    "usage limit reached. you've reached your usage limit",
+    "quota exceeded. check your plan and billing details",
+    "you hit your spend cap",
+    "your api key has reached its spend limit",
+    "your api project has reached its spend limit",
+    "your api organization has reached its spend limit",
+)
+"""Case-insensitive openings of the quota messages the Codex CLI 0.174.0 binary prints."""
+CODEX_ERROR_LINE_PREFIX = "error:"
+ALL_CODEX_FAILURE_EVENT_TYPES = frozenset({"error", "turn.failed"})
+"""The ``codex exec --json`` event types that carry the run's own error message."""
 ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
 TRUNCATED_RESULT_EVENT_PATTERN = re.compile(r'^\{\s*"type"\s*:\s*"result"\s*,.*?"result"\s*:\s*"(?P<text>(?:[^"\\]|\\.)*)', re.DOTALL)
 SUCCESSFUL_RESULT_FIELD_PATTERN = re.compile(r'"is_error"\s*:\s*false')
@@ -246,22 +252,23 @@ ALL_PARENT_CLAUDE_SESSION_VARIABLES: frozenset[str] = frozenset({
 
 
 def codex_usage_limit_signatures() -> tuple[str, ...]:
-    """Load usage limit markers.
+    """Return the line openings that mark a Codex quota refusal.
+
+    ::
+
+        "ERROR: You've hit your usage limit. Upgrade to Plus ..."            ->  a quota refusal
+        "ERROR: exceeded retry limit, last status: 429 Too Many Requests"  ->  a job failure
+        "I added a rate limit to the API handler."                          ->  a job failure
+
+    The openings are the quota messages the Codex CLI 0.174.0 binary
+    prints, ``ALL_CODEX_QUOTA_MESSAGE_OPENINGS``. A rate limit is not quota
+    exhaustion: Codex retries an HTTP 429 itself and, once its retries run
+    out, fails the run, which the broker reports as a job failure.
 
     Returns:
-        Markers that identify usage limit responses.
-
-    Raises:
-        ImportError: The marker module cannot be loaded.
+        Case-insensitive line openings.
     """
-    constants_path = resolve_shared_scripts_directory(__file__, os.environ, PR_LOOP_DIRECTORY_NAME, CODEX_CLASSIFIER_CONSTANTS_RELATIVE_PATH, CONSTANTS_PACKAGE_ANCHOR_DEPTH) / CODEX_CLASSIFIER_CONSTANTS_RELATIVE_PATH
-    loader = importlib.machinery.SourceFileLoader("account_broker_codex_classifier_constants", str(constants_path))
-    module = types.ModuleType(loader.name)
-    try:
-        loader.exec_module(module)
-    except OSError as error:
-        raise ImportError(f"cannot load usage markers from {constants_path}") from error
-    return module.ALL_USAGE_LIMIT_MARKERS
+    return ALL_CODEX_QUOTA_MESSAGE_OPENINGS
 
 
 def account_digest(account_name: str) -> str:

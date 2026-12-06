@@ -33,12 +33,14 @@ from cloud_session_access import is_cloud_session
 from claude_chain_usage import ClaudeSignedOutError, WeeklyUtilizationProbeError, probe_account_meters
 from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
+    ALL_CODEX_FAILURE_EVENT_TYPES,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
     ALL_TRANSCRIPT_EVENT_TYPES,
     AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON,
     BROKER_STATE_DIRECTORY_NAME,
     CLI_HINT_LINE_PREFIX,
+    CODEX_ERROR_LINE_PREFIX,
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
@@ -1222,6 +1224,59 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     """
     for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
         line = limit_line_text(each_line)
+        if opens_with_signature(line, all_signatures):
+            return line
+    return None
+
+
+def _codex_failure_message(all_event_fields: dict[str, object]) -> str | None:
+    if all_event_fields.get("type") not in ALL_CODEX_FAILURE_EVENT_TYPES:
+        return None
+    error_fields = all_event_fields.get("error")
+    message = error_fields.get("message") if isinstance(error_fields, dict) else all_event_fields.get("message")
+    return message if isinstance(message, str) else None
+
+
+def _without_codex_error_prefix(line_text: str) -> str:
+    if line_text.casefold().startswith(CODEX_ERROR_LINE_PREFIX):
+        return line_text[len(CODEX_ERROR_LINE_PREFIX):].strip()
+    return line_text
+
+
+def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
+    """Return the line where the Codex CLI reports quota exhaustion, or None.
+
+    ::
+
+        stderr "ERROR: You've hit your usage limit. Try again at 3:00 PM."  ->  "You've hit your usage limit. Try again at 3:00 PM."
+        stdout event {"type": "turn.failed", "error": {"message": "You're out of credits. ..."}}
+                                                                             ->  "You're out of credits. ..."
+        stderr "ERROR: exceeded retry limit, last status: 429 Too Many Requests"  ->  None
+        stdout text "I added a rate limit to the API handler."              ->  None
+
+    Codex reports a run's failure on stderr, as ``ERROR: <message>``, and in
+    ``--json`` output as an ``error`` or ``turn.failed`` event. A signature
+    matches only at the start of such a line or message, after any
+    ``ERROR:`` prefix, ANSI color codes, or byte order mark. The model's own
+    text on stdout is never scanned, so a run whose model writes about a
+    rate limit is not a quota refusal.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+        all_signatures: Case-insensitive line openings that mark a quota refusal.
+
+    Returns:
+        The first matching line, as compared, or None.
+    """
+    all_event_messages = (
+        _codex_failure_message(each_event)
+        for each_event in (_json_object(each_line.strip()) for each_line in stdout.splitlines())
+        if isinstance(each_event, dict)
+    )
+    all_reported = [*stderr.splitlines(), *(each_message for each_message in all_event_messages if each_message)]
+    for each_line in all_reported:
+        line = _without_codex_error_prefix(limit_line_text(each_line))
         if opens_with_signature(line, all_signatures):
             return line
     return None

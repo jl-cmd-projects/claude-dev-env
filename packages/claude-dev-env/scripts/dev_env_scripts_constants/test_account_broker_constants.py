@@ -40,7 +40,6 @@ from dev_env_scripts_constants.codex_account_constants import (
     NORMAL_TIER_MINIMUM_PERCENT_LEFT,
 )
 
-TEMP_TREE_MARKER = "marker-only-in-the-temp-install-tree"
 FLOOR_TEST_PLAN_TYPE = "team"
 
 
@@ -110,23 +109,23 @@ def test_should_freeze_job_outcome() -> None:
         outcome.status = "wait"
 
 
-def test_codex_usage_limit_signatures_loads_classifier_markers() -> None:
-    signatures = broker_constants.codex_usage_limit_signatures()
+@pytest.mark.parametrize(
+    "message",
+    (
+        "You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus).",
+        "You're out of credits. Your workspace is out of credits. Add credits to continue using Codex.",
+        "Quota exceeded. Check your plan and billing details.",
+    ),
+)
+def test_codex_usage_limit_signatures_should_open_each_codex_quota_message(message: str) -> None:
+    folded_message = message.casefold()
 
-    assert "rate limit" in signatures
-    assert "http 429" in signatures
+    assert any(folded_message.startswith(each_opening) for each_opening in broker_constants.codex_usage_limit_signatures())
 
 
-def test_codex_usage_limit_signatures_raises_import_error_when_markers_are_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(broker_constants, "__file__", str(tmp_path / "scripts" / "constants" / "module.py"))
-
-    with pytest.raises(ImportError, match="cannot load usage markers from") as raised:
-        broker_constants.codex_usage_limit_signatures()
-
-    assert str(tmp_path) in str(raised.value)
-    assert isinstance(raised.value.__cause__, FileNotFoundError)
+@pytest.mark.parametrize("transient_text", ("rate limit", "too many requests", "http 429", " (429)"))
+def test_codex_usage_limit_signatures_should_leave_out_rate_limit_wording(transient_text: str) -> None:
+    assert not any(transient_text in each_opening for each_opening in broker_constants.codex_usage_limit_signatures())
 
 
 def test_utc_time_text_converts_an_offset_timestamp() -> None:
@@ -155,70 +154,6 @@ def test_parse_utc_time_converts_an_offset_timestamp() -> None:
 
     assert parsed is not None
     assert parsed.isoformat() == "2026-10-03T11:30:00+00:00"
-
-
-def _build_install_layout(
-    home: Path, create_directory_link: Callable[..., None]
-) -> tuple[Path, Path]:
-    agents_constants_directory = (
-        home / ".agents" / "scripts" / "dev_env_scripts_constants"
-    )
-    agents_constants_directory.mkdir(parents=True)
-    shutil.copy(
-        Path(broker_constants.__file__),
-        agents_constants_directory / "account_broker_constants.py",
-    )
-    classifier_directory = (
-        home
-        / ".claude"
-        / "_shared"
-        / "pr-loop"
-        / "scripts"
-        / "codex_review_scripts_constants"
-    )
-    classifier_directory.mkdir(parents=True)
-    (classifier_directory / "classifier_constants.py").write_text(
-        f"ALL_USAGE_LIMIT_MARKERS = ({TEMP_TREE_MARKER!r},)\n", encoding="utf-8"
-    )
-    create_directory_link(
-        from_link=home / ".claude" / "scripts", to_target=home / ".agents" / "scripts"
-    )
-    linked_module = (
-        home
-        / ".claude"
-        / "scripts"
-        / "dev_env_scripts_constants"
-        / "account_broker_constants.py"
-    )
-    agents_module = agents_constants_directory / "account_broker_constants.py"
-    return linked_module, agents_module
-
-
-def _load_module_from(
-    module_file: Path, module_name: str, monkeypatch: pytest.MonkeyPatch
-) -> types.ModuleType:
-    specification = importlib.util.spec_from_file_location(module_name, module_file)
-    assert specification is not None and specification.loader is not None
-    module = importlib.util.module_from_spec(specification)
-    monkeypatch.setitem(sys.modules, module_name, module)
-    specification.loader.exec_module(module)
-    return module
-
-
-@pytest.mark.parametrize("entry_point", ("through_scripts_link", "through_agents_path"))
-def test_codex_usage_limit_signatures_finds_shared_tree_beside_the_scripts_link(
-    entry_point: str, tmp_path: Path, create_directory_link: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    linked_module, agents_module = _build_install_layout(tmp_path / "home", create_directory_link)
-    module_file = (
-        linked_module if entry_point == "through_scripts_link" else agents_module
-    )
-    installed_constants = _load_module_from(
-        module_file, f"installed_account_broker_constants_{entry_point}", monkeypatch
-    )
-
-    assert installed_constants.codex_usage_limit_signatures() == (TEMP_TREE_MARKER,)
 
 
 def test_parent_session_variables_name_the_session_link_and_leave_the_account_home() -> None:

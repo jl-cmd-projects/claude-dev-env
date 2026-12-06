@@ -597,6 +597,44 @@ def test_should_match_only_a_whole_cli_limit_message_at_the_start_of_a_reported_
     assert support.claude_usage_limit_message(stdout, stderr, ALL_USAGE_LIMIT_SIGNATURES) == expected_message
 
 
+CODEX_QUOTA_MESSAGE = "You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus)."
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_message"),
+    (
+        pytest.param("", "ERROR: " + CODEX_QUOTA_MESSAGE + "\n", CODEX_QUOTA_MESSAGE, id="stderr-error-line"),
+        pytest.param(
+            json.dumps({"type": "turn.failed", "error": {"message": "You're out of credits. Add credits to continue."}}) + "\n",
+            "",
+            "You're out of credits. Add credits to continue.",
+            id="turn-failed-event",
+        ),
+        pytest.param(
+            json.dumps({"type": "error", "message": "Quota exceeded. Check your plan and billing details."}) + "\n",
+            "",
+            "Quota exceeded. Check your plan and billing details.",
+            id="error-event",
+        ),
+        pytest.param("", "ERROR: exceeded retry limit, last status: 429 Too Many Requests\n", None, id="transient-429"),
+        pytest.param("", "stream error: 429 Too Many Requests; retrying later\n", None, id="retrying-429"),
+        pytest.param("I added a rate limit to the API handler.\n" + CODEX_QUOTA_MESSAGE + "\n", "tests failed\n", None, id="model-text-on-stdout"),
+        pytest.param(
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": CODEX_QUOTA_MESSAGE}}) + "\n",
+            "",
+            None,
+            id="agent-message-event",
+        ),
+    ),
+)
+def test_should_find_a_codex_quota_refusal_only_in_its_error_lines_and_failure_events(
+    stdout: str, stderr: str, expected_message: str | None
+) -> None:
+    signatures = support.codex_usage_limit_signatures()
+
+    assert support.codex_usage_limit_message(stdout, stderr, signatures) == expected_message
+
+
 def test_should_find_no_published_meters_when_no_readings_folder_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

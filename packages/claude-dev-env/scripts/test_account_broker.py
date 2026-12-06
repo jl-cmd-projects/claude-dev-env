@@ -3840,3 +3840,62 @@ def test_should_serve_every_launch_of_a_pinned_arm_through_transient_meter_read_
     assert not {11, 12, 13, 14} & set(all_probed_launches)
     assert (session_left_by_launch[11], session_left_by_launch[13]) == (55.0, 100.0)
     assert set(ARM_TIMEOUT_LAUNCHES) <= set(all_probed_launches)
+
+
+def _execute_codex_with_quota_signatures(
+    monkeypatch: pytest.MonkeyPatch, completions_by_name: dict[str, tuple[int, str, str]]
+) -> tuple[account_broker.JobOutcome, list[str]]:
+    accounts = (_account("first"), _account("second"))
+    monkeypatch.setitem(
+        account_broker.all_product_adapters,
+        Product.CODEX,
+        ProductAdapter(
+            lambda: accounts,
+            lambda account: _meters(80, 80) if account.name == "first" else _meters(70, 70),
+            "CODEX_HOME",
+            account_broker_support.codex_usage_limit_signatures(),
+        ),
+    )
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        selected = Path(options["env"]["CODEX_HOME"]).name
+        attempted.append(selected)
+        returncode, stdout, stderr = completions_by_name[selected]
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    with account_broker.override_subprocess_runner(runner):
+        outcome, _ = account_broker._execute(Product.CODEX, ("job",), now=NOW)
+    return outcome, attempted
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr"),
+    (
+        pytest.param("", "ERROR: exceeded retry limit, last status: 429 Too Many Requests\n", id="transient-429"),
+        pytest.param("I added a rate limit to the API handler.\n", "tests failed\n", id="model-text-names-a-rate-limit"),
+    ),
+)
+def test_should_fail_a_codex_job_without_a_spent_mark_when_it_names_a_rate_limit(
+    monkeypatch: pytest.MonkeyPatch, stdout: str, stderr: str
+) -> None:
+    outcome, attempted = _execute_codex_with_quota_signatures(
+        monkeypatch, {"first": (1, stdout, stderr), "second": (0, "served", "")}
+    )
+
+    assert (outcome.status, outcome.returncode) == ("command_failed", 1)
+    assert attempted == ["first"]
+    assert account_broker._load_state(account_broker.broker_state_path())["spent"] == {}
+
+
+def test_should_move_a_codex_job_to_the_next_account_after_a_codex_quota_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, attempted = _execute_codex_with_quota_signatures(
+        monkeypatch,
+        {"first": (1, "", "ERROR: You've hit your usage limit. Try again at 3:00 PM.\n"), "second": (0, "served", "")},
+    )
+
+    assert outcome.status == "served"
+    assert attempted == ["first", "second"]
+    assert outcome.attempts == (("first", "usage_limited"), ("second", "served"))

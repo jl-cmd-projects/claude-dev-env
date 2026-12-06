@@ -34,6 +34,7 @@ from account_broker_support import (
     _state_key,
     broker_state_path,
     claude_usage_limit_message,
+    codex_usage_limit_message,
     extract_session_id_from_stdout,
     load_claude_accounts,
     load_codex_accounts,
@@ -481,15 +482,7 @@ def _finish_attempt(context: _RunContext, decision: Decision, completion: subpro
 def _usage_limit_message(context: _RunContext, completion: subprocess.CompletedProcess[str]) -> str | None:
     if context.product is Product.CLAUDE:
         return claude_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
-    casefolded_streams = f"{completion.stdout}{completion.stderr}".casefold()
-    return next(
-        (
-            each_signature
-            for each_signature in context.active.usage_limit_signatures
-            if each_signature.casefold() in casefolded_streams
-        ),
-        None,
-    )
+    return codex_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
 
 
 def _attempt_once(context: _RunContext, decision: Decision, all_environment: dict[str, str]) -> JobOutcome | None:
