@@ -224,7 +224,7 @@ def extract_antigravity_usage(stream_text: str, was_stopped: bool = False) -> Ha
     Returns:
         The records in first-occurrence order with the summary fields. A
         stopped stream with no ``result`` event reconciles against nothing and
-        is marked ``is_stopped_before_result``.
+        is marked ``is_stopped_before_session_total``.
 
     Raises:
         UsageExtractionRunFatal: A line is malformed, an event repeats or is
@@ -237,13 +237,13 @@ def extract_antigravity_usage(stream_text: str, was_stopped: bool = False) -> Ha
         reader.read_event(each_event_fields, each_line_number)
     if not reader.all_counts_by_step or reader.model is None:
         raise UsageExtractionRunFatal("stream has no step_update usage")
-    is_stopped_before_result = was_stopped and reader.all_session_totals is None
+    is_stopped_before_session_total = was_stopped and reader.all_session_totals is None
     if reader.all_session_totals is not None:
         all_summed_counts: dict[str, int] = {}
         for each_step_counts in reader.all_counts_by_step.values():
             add_counts(all_summed_counts, each_step_counts)
         reconcile_counts(all_summed_counts, reader.all_session_totals, ANTIGRAVITY_RESULT_SOURCE)
-    elif not is_stopped_before_result:
+    elif not is_stopped_before_session_total:
         raise UsageExtractionRunFatal("stream has no result event, so no session total to reconcile against")
     return HarnessExtraction(
         harness=ANTIGRAVITY_HARNESS,
@@ -251,8 +251,8 @@ def extract_antigravity_usage(stream_text: str, was_stopped: bool = False) -> Ha
         has_final_generation_counts=True,
         is_cache_write_reported=False,
         all_reasoning_efforts=(),
-        all_reconciliation_sources=() if is_stopped_before_result else (ANTIGRAVITY_RESULT_SOURCE,),
-        is_stopped_before_result=is_stopped_before_result,
+        all_reconciliation_sources=() if is_stopped_before_session_total else (ANTIGRAVITY_RESULT_SOURCE,),
+        is_stopped_before_session_total=is_stopped_before_session_total,
     )
 
 

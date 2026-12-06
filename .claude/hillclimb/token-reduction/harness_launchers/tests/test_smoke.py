@@ -134,6 +134,6 @@ def should_count_the_finished_steps_of_a_turn_capped_antigravity_trial(tmp_path:
         "turn-cap", "stopped", None, 1.0, 61, capped_stream, tmp_path / "e.txt", capped_stream, "", "direct"
     )
     extraction = extract_trial(antigravity_suite(), launch)
-    assert extraction.is_stopped_before_result
+    assert extraction.is_stopped_before_session_total
     assert extraction.all_reconciliation_sources == ()
     assert smoke_summary(launch, extraction, "fail")["cumulative_input_tokens"] == 39278 + 38543

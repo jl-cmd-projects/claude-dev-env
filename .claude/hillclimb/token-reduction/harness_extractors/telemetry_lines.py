@@ -52,7 +52,7 @@ class HarnessExtraction:
     is_cache_write_reported: bool
     all_reasoning_efforts: tuple[str, ...]
     all_reconciliation_sources: tuple[str, ...]
-    is_stopped_before_result: bool = False
+    is_stopped_before_session_total: bool = False
 
     def summary_line(self) -> str:
         """Render the extraction summary as one ASCII JSON object.
@@ -75,7 +75,7 @@ class HarnessExtraction:
             "models": list(all_models),
             "reasoning_efforts": list(self.all_reasoning_efforts),
             "reconciled_against": list(self.all_reconciliation_sources),
-            "stopped_before_result": self.is_stopped_before_result,
+            "stopped_before_result": self.is_stopped_before_session_total,
             "totals": dict(zip(ALL_SUMMARY_TOTAL_KEYS, all_summed_columns, strict=True)),
         }
         return json.dumps(summary, ensure_ascii=True) + LINE_TERMINATOR

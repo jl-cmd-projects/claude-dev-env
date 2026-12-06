@@ -338,7 +338,7 @@ def test_a_stopped_stream_without_a_result_counts_its_finished_steps_and_is_mark
         "reconciled_against": [],
         "stopped_before_result": True,
     }
-    assert extraction.is_stopped_before_result
+    assert extraction.is_stopped_before_session_total
 
 
 def test_a_stopped_stream_that_holds_its_result_still_reconciles() -> None:
