@@ -42,6 +42,12 @@ ALL_ARM_NAMES = (
     "no-mcp-servers",
     "reduced-tools-no-mcp",
 )
+STEP_ONE_DIGESTS = {
+    "baseline-s1": "53621c8fb9e3",
+    "reduced-tool-schema-s1": "191aa774a880",
+    "no-mcp-servers-s1": "8672f6a61493",
+    "reduced-tools-no-mcp-s1": "a3a85bf4bbc3",
+}
 ALL_STEP_MODELS = {
     1: ("claude-sonnet-5-5", "medium"),
     2: ("claude-opus-5-5", "medium"),
@@ -415,3 +421,8 @@ def test_loading_arms_refuses_a_step_the_ladder_does_not_list(eval_root: Path) -
     _write_ladder(eval_root, ladder_document)
     with pytest.raises(TrialRunFatal, match="step 3"):
         load_arms(eval_root / "arms.json")
+
+
+def test_step_one_arm_digests_equal_the_digests_main_gives_the_step_one_records() -> None:
+    all_arms = {each.arm: each for each in load_arms(EVAL_ROOT / "arms.json")}
+    assert {each_name: arm_digest(all_arms[each_name]) for each_name in STEP_ONE_DIGESTS} == STEP_ONE_DIGESTS
