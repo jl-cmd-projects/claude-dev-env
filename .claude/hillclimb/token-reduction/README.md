@@ -243,7 +243,8 @@ Run every command from this folder.
    pinned `account_digest`, the arm names a run must name (`run_arms`), each
    arm's `arm_digest`, and the commit it was written from. Once it exists,
    every run of that harness must match it, the run's `--trials`, `--seed`,
-   `--account-digest` and arm names included. A difference refuses the run
+   `--account-digest` and arm names included; a `--recollect` run of one listed
+   arm passes. A difference refuses the run
    with exit 2 before any record changes, and the last line names each
    differing field. Such a run also refuses, exit 2, when a record it keeps
    ran on another `claude --version` than this run, so a compared pair never

@@ -594,11 +594,13 @@ def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path) -> No
             )
 
 
-def _require_run_terms(settings: RunSettings, all_arms: list[Arm], source_check: Callable[[Path], str] | None) -> str | None:
+def _require_run_terms(
+    settings: RunSettings, all_arms: list[Arm], source_check: Callable[[Path], str] | None, is_recollect: bool
+) -> str | None:
     if settings.is_superseding:
         require_pinned_account(settings.account_digest, settings.is_direct)
     source_commit = None if source_check is None else source_check(settings.eval_root)
-    terms = PreregistrationTerms(settings.trial_count, settings.order_seed, settings.account_digest)
+    terms = PreregistrationTerms(settings.trial_count, settings.order_seed, settings.account_digest, is_recollect)
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, settings.is_superseding):
         summary_logger.info("pre-registration: %s", each_line)
     return source_commit
@@ -630,7 +632,9 @@ def _run_locked(
     source_check: Callable[[Path], str] | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
-    source_commit = _require_run_terms(settings, all_arms, source_check)
+    source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None)
+    claude_version = version_probe()
+    _require_one_claude_version(settings, all_arms, claude_version)
     waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
     meter_check = (
         None
@@ -641,8 +645,7 @@ def _run_locked(
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
         meter_check = None
     all_inputs = _planned_inputs(settings, all_arms)
-    context = RunContext(version_probe(), settings.order_seed, settings.is_direct, settings.account_digest, source_commit)
-    _require_one_claude_version(settings, all_arms, context.claude_version)
+    context = RunContext(claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit)
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
@@ -857,14 +860,23 @@ def _apply_recollect(parser: argparse.ArgumentParser, parsed: argparse.Namespace
     parsed.recollect_trial_id = trial_id
 
 
-def _write_preregistration(parsed: argparse.Namespace, eval_root: Path, checkout: Callable[[Path], str]) -> int:
+def _write_checked_preregistration(
+    eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, source_commit: str
+) -> Path:
+    for each_arm in all_arms:
+        read_inputs(eval_root, each_arm, None)
+    return write_preregistration(eval_root, all_arms, terms, source_commit)
+
+
+def _write_preregistration(
+    parsed: argparse.Namespace, eval_root: Path, checkout: Callable[[Path], str], lock_directory: Path
+) -> int:
     terms = PreregistrationTerms(parsed.trials, parsed.seed, parsed.account_digest)
     try:
         source_commit = checkout(eval_root)
         all_arms = read_arms(eval_root, parsed.arm)
-        for each_arm in all_arms:
-            read_inputs(eval_root, each_arm, None)
-        file_path = write_preregistration(eval_root, all_arms, terms, source_commit)
+        with held_run_locks(lock_directory, all_arms):
+            file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
@@ -941,7 +953,7 @@ def main(
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
     if parsed.write_preregistration:
-        return _write_preregistration(parsed, eval_root, checkout)
+        return _write_preregistration(parsed, eval_root, checkout, Path(tempfile.gettempdir()))
     if parsed.dry_run:
         return dry_run_arms(
             eval_root,

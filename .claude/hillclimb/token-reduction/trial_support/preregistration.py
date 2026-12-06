@@ -29,7 +29,8 @@ count, one whose account, arm and grader digests match.
                                      current value, --trials, --seed, --account-digest and the arm
                                      names included, and every arm of the run listed with its
                                      current arm_digest; else TrialRunFatal naming each differing
-                                     field (runner exit 2)
+                                     field (runner exit 2); a --recollect run of one arm passes
+                                     when run_arms lists that arm
 
 ``grader_digest`` and ``decision_digest`` hash the runner's own eval root.
 The arms, ``tasks.json`` and ``fixture/`` come from the eval root the run names.
@@ -46,6 +47,7 @@ from pathlib import Path, PurePosixPath
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
 from token_table_support.strict_json import decode_strict_json
 from trial_support.config.constants import (
+    ARMS_FILE_NAME,
     EVAL_ROOT,
     FIXTURE_DIRECTORY_NAME,
     TASKS_FILE_NAME,
@@ -66,7 +68,7 @@ from trial_support.config.run_guard_constants import (
     TRIALS_PER_TASK_KEY,
     WRITTEN_FROM_COMMIT_KEY,
 )
-from trial_support.definitions import Arm, TrialRunFatal
+from trial_support.definitions import Arm, TrialRunFatal, load_arms
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.manifest import replace_file
 from trial_support.provenance import framed_sha256, grader_digest, import_closure
@@ -79,6 +81,7 @@ class PreregistrationTerms:
     trial_count: int
     order_seed: int
     account_digest: str | None
+    is_recollect: bool = False
 
 
 def preregistration_relative_path(harness: str) -> str:
@@ -205,6 +208,23 @@ def _require_no_countable_trials(eval_root: Path, all_arms: list[Arm], account_d
             )
 
 
+def _require_no_governed_trials(eval_root: Path, harness: str) -> None:
+    file_path = preregistration_path(eval_root, harness)
+    if not file_path.is_file():
+        return
+    all_registered = _registered_fields(file_path, preregistration_relative_path(harness))
+    registered_arms = all_registered.get(ARM_DIGESTS_KEY)
+    registered_account = all_registered.get(ACCOUNT_DIGEST_KEY)
+    if not isinstance(registered_arms, dict) or not isinstance(registered_account, str):
+        return
+    all_governed_arms = [
+        each_arm
+        for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
+        if each_arm.harness == harness and each_arm.arm in registered_arms
+    ]
+    _require_no_countable_trials(eval_root, all_governed_arms, registered_account)
+
+
 def write_preregistration(
     eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, source_commit: str | None = None
 ) -> Path:
@@ -222,8 +242,10 @@ def write_preregistration(
 
     Raises:
         TrialRunFatal: The account digest is missing, the arms span two
-            harnesses, or a named arm already holds a trial whose account,
-            arm and grader digests match, one the pre-registration would count.
+            harnesses, a named arm already holds a trial whose account, arm
+            and grader digests match (one the pre-registration would count),
+            or an arm the existing pre-registration lists holds such a trial
+            under that file's account.
         OSError: A frozen input cannot be read or the file cannot be written.
     """
     if terms.account_digest is None:
@@ -232,6 +254,7 @@ def write_preregistration(
         )
     harness = _one_harness(all_arms)
     _require_no_countable_trials(eval_root, all_arms, terms.account_digest)
+    _require_no_governed_trials(eval_root, harness)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
         ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},
@@ -265,8 +288,12 @@ def _arm_difference(arm: Arm, all_arm_digest_by_name: dict[object, object]) -> s
 
 
 def _differences(
-    all_registered: dict[str, object], all_frozen: dict[str, object], all_arms: list[Arm]
+    all_registered: dict[str, object], all_frozen: dict[str, object], all_arms: list[Arm], is_recollect: bool
 ) -> list[str]:
+    registered_run_arms = all_registered.get(RUN_ARMS_KEY)
+    run_arm_names = {each_arm.arm for each_arm in all_arms}
+    if is_recollect and isinstance(registered_run_arms, list) and run_arm_names <= set(registered_run_arms):
+        all_frozen = {**all_frozen, RUN_ARMS_KEY: registered_run_arms}
     all_differences = [
         f"{each_key} pre-registered {all_registered.get(each_key)!r}, current {each_frozen!r}"
         for each_key, each_frozen in all_frozen.items()
@@ -289,7 +316,7 @@ def _harness_status(
         return f"{display_name} is missing; a live --supersede-stale run refuses"
     harness_arms = [each_arm for each_arm in all_arms if each_arm.harness == harness]
     all_differences = _differences(
-        _registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms
+        _registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms, terms.is_recollect
     )
     if all_differences:
         raise TrialRunFatal(

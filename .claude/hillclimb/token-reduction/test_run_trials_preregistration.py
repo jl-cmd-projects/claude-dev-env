@@ -17,6 +17,7 @@ from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal
 from trial_support.dry_run import dry_run_arms
 from trial_support.fixture_tree import fixture_tree_hash
+from trial_support.preflight import held_run_lock
 from trial_support.preregistration import (
     PreregistrationTerms,
     decision_digest,
@@ -425,3 +426,67 @@ def test_command_line_refuses_an_unusable_writer(
     with pytest.raises(SystemExit) as stopped:
         run_trials.main()
     assert stopped.value.code == 2
+
+
+def _recollect(root: Path, launcher: ScriptedLauncher, claude_version: str) -> int:
+    run_directory = root.parent / f"{root.name}-recollect"
+    run_directory.mkdir(exist_ok=True)
+    return run_trials.run_arms(
+        eval_root=root,
+        all_arm_names=["baseline"],
+        trial_count=2,
+        task_id="task-1",
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: claude_version,
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        recollect_trial_id="t1",
+        account_digest=PINNED_DIGEST,
+    )
+
+
+def test_a_recollect_of_one_preregistered_arm_proceeds(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    launcher = _launcher()
+    assert _recollect(registered_root, launcher, "2.5.0 (Claude Code)") == 0
+    assert [each.stream_path.name for each in launcher.all_requests] == ["baseline+task-1+t1.stream.jsonl"]
+
+
+def test_a_recollect_on_a_second_claude_version_is_refused_before_it_removes_anything(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    before = (registered_root / "trials.jsonl").read_bytes(), (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes()
+    launcher = _launcher()
+    assert _recollect(registered_root, launcher, "2.6.0 (Claude Code)") == 2
+    assert launcher.all_requests == []
+    after = (registered_root / "trials.jsonl").read_bytes(), (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes()
+    assert after == before
+
+
+def test_writer_refuses_to_replace_a_preregistration_that_governs_collected_trials(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    before = preregistration_path(registered_root, "claude-code").read_bytes()
+    other_arms = read_arms(registered_root, ["reduced-tool-schema", "reduced-tools-no-mcp"])
+    with pytest.raises(TrialRunFatal, match="arm baseline already holds 4 trials"):
+        write_preregistration(registered_root, other_arms, TERMS)
+    assert preregistration_path(registered_root, "claude-code").read_bytes() == before
+
+
+def test_command_line_writer_waits_for_no_runner_and_refuses_while_an_arm_lock_is_held(
+    eval_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lock_directory = tmp_path / "locks"
+    lock_directory.mkdir()
+    monkeypatch.setattr(run_trials.tempfile, "gettempdir", lambda: str(lock_directory))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_trials.py", "--arm", "baseline", "--trials", "2", "--account-digest", PINNED_DIGEST, "--write-preregistration"],
+    )
+    monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
+    (baseline_arm,) = read_arms(eval_root, ["baseline"])
+    with held_run_lock(lock_directory, baseline_arm):
+        assert run_trials.main(eval_root=eval_root, checkout=lambda root: "e" * 40) == 2
+    assert not preregistration_path(eval_root, "claude-code").exists()
