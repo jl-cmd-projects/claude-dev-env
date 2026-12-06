@@ -91,6 +91,9 @@ source and owns its result and its exit code:
    direct call with one positional argument for ``type`` and none or two
    for ``super``, no keyword and no unpacking, so the three-argument
    ``type`` that builds a class with dunder members is refused (round 10);
+   a call of anything but a name or an attribute (``type(type)(...)``,
+   ``(lambda: type)()(...)``) and a dunder string used as a dict key or a
+   call argument, or a dunder keyword argument, are refused (round 11);
    and (h) not add or change any production file whose suffix
    is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
    ``currentframe``, ``getargvalues`` and the like), exit, process and

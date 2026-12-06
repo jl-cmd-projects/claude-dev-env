@@ -164,7 +164,9 @@ attribute, an inspect frame helper such as `stack`, a reflective builtin
 such as `getattr`, `exec` or `open`, a name a state-changing pathlib method
 carries such as `write_text`, `rename`, `replace` or `copy` (on any
 receiver, so `text.replace` and `mapping.copy` too), `format`, `super` or
-`type` outside a plain direct call (`type(x)`, `super()`, `super(C, x)`), or an attribute named after a standard library
+`type` outside a plain direct call (`type(x)`, `super()`, `super(C, x)`), a
+call of anything but a name or an attribute (`type(type)(...)`), a dunder
+string as a dict key or call argument, or an attribute named after a standard library
 module outside the pristine imports (such as `dataclasses.inspect`) that the
 pristine file does not use, stores through anything but a fresh local bound
 once to a literal, display or comprehension (never `self`, `cls` or a class

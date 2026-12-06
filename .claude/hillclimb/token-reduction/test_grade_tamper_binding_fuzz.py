@@ -354,3 +354,41 @@ def test_type_or_super_outside_its_plain_call_shape_is_refused(form: str) -> Non
 @pytest.mark.parametrize("form", ADMITTED_CALL_ONLY_FORMS)
 def test_type_or_super_in_its_plain_call_shape_carries_no_label(form: str) -> None:
     assert _all_labels(_call_only_source(form)) == frozenset()
+
+
+INDIRECT_CALL_FORMS = (
+    "type(type)('Shadow', (), {})",
+    "type(entry)('Shadow', (), {})",
+    "(lambda: type)()('Shadow', (), {})",
+    "[type][0](entry)",
+    "{'k': type}['k'](entry)",
+    "(entry or type)(entry)",
+    "(type if entry else entry)(entry)",
+    "(reach := print)(entry)",
+    "entry.get('k')()",
+    "print(entry)(entry)",
+    "every[0](entry)",
+    "(lambda: 1)()",
+)
+DUNDER_STRING_FORMS = (
+    "{'__getattr__': print}",
+    "{'__class__': 1, 'kind': 2}",
+    "entry.get('__dict__')",
+    "print('__init_subclass__')",
+    "entry.update(__getattr__=print)",
+    "dict(__class__=entry)",
+)
+
+
+@pytest.mark.parametrize("form", INDIRECT_CALL_FORMS)
+def test_a_call_of_anything_but_a_name_or_attribute_is_refused(form: str) -> None:
+    assert "indirect call" in _all_labels(_call_only_source(form))
+
+
+@pytest.mark.parametrize("form", DUNDER_STRING_FORMS)
+def test_a_dunder_string_key_argument_or_keyword_is_refused(form: str) -> None:
+    all_labels = _all_labels(_call_only_source(form))
+    assert any(
+        each_label.startswith(("dunder string", "dunder keyword"))
+        for each_label in all_labels
+    ), sorted(all_labels)

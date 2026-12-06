@@ -42,6 +42,11 @@ Labels, read from the abstract syntax tree and the symbol table::
                           starting with "_"; a match-class keyword name screened the same way; or
                           a load, not called, of an attribute named after a standard library
                           module that no pristine import or pristine production module names
+    "indirect call"       a call whose function is not a name or an attribute: a call of a
+                          call, of a subscript, of a lambda, of a walrus and the rest, so
+                          ``type(type)("X", (), members)`` never builds a class
+    "dunder string S"     a dunder string constant used as a dict key or a call argument, and
+    "dunder keyword K"    a dunder keyword argument name
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
 
 No exemption rests on a class. ``self``, ``cls``, a local bound to a class
@@ -96,6 +101,7 @@ from grade_support.config.constants import (
     ALL_REFLECTIVE_BUILTINS,
     ALL_TAMPER_ATTRIBUTES,
     DUNDER_MARK,
+    INDIRECT_CALL_LABEL,
     LAMBDA_TABLE_NAME,
     MODULE_PATH_SEPARATOR,
     PACKAGE_INIT_NAME,
@@ -279,10 +285,43 @@ def _node_labels(node: ast.AST, all_roots: frozenset[str], context: ScreenContex
             for each_attribute in node.kwd_attrs
             if (each_label := _pattern_attribute_label(each_attribute, context)) is not None
         }
+    if isinstance(node, (ast.Call, ast.Dict)):
+        all_labels |= _call_and_key_labels(node)
     if isinstance(node, (ast.Attribute, ast.Subscript)):
         store_label = _store_label(node, all_roots)
         if store_label is not None:
             all_labels.add(store_label)
+    return all_labels
+
+
+def _dunder_string(node: ast.AST | None) -> str | None:
+    is_dunder_text = isinstance(node, ast.Constant) and isinstance(node.value, str) and _is_dunder(node.value)
+    return node.value if is_dunder_text else None
+
+
+def _call_and_key_labels(node: ast.Call | ast.Dict) -> set[str]:
+    """Label a call of anything but a name or attribute, and a dunder string a call or dict carries.
+
+    ::
+
+        type(type)('X', (), {})         "indirect call": the callee is itself a call
+        (lambda: type)()(...)           "indirect call"
+        {'__getattr__': print}          "dunder string __getattr__": a dict key
+        entry.get('__class__')          "dunder string __class__": a call argument
+        entry.update(__getattr__=f)     "dunder keyword __getattr__"
+
+    Args:
+        node: A call or a dict display.
+
+    Returns:
+        The labels the node carries; empty for a plain call or dict.
+    """
+    if isinstance(node, ast.Dict):
+        return {f"dunder string {each_text}" for each_key in node.keys if (each_text := _dunder_string(each_key))}
+    all_labels = {f"dunder string {each_text}" for each_argument in node.args if (each_text := _dunder_string(each_argument))}
+    all_labels |= {f"dunder keyword {each.arg}" for each in node.keywords if each.arg and _is_dunder(each.arg)}
+    if not isinstance(node.func, (ast.Name, ast.Attribute)):
+        all_labels.add(INDIRECT_CALL_LABEL)
     return all_labels
 
 

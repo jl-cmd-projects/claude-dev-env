@@ -63,6 +63,30 @@ REFUSED_SHAPES = {
         "class Holder:\n    def poke(self):\n        return super(Holder)\n",
         "name super",
     ),
+    "call-of-type-of-type": (
+        "Shadow = type(type)('Shadow', (), {'__getattr__': print})\n",
+        "indirect call",
+    ),
+    "call-of-type-of-object-with-dunder-dict": (
+        "def build(entry):\n    return type(entry)('Shadow', (), {'__getattr__': print})\n",
+        "indirect call",
+    ),
+    "dunder-string-dict-key": (
+        "def build(entry):\n    return type(entry)('Shadow', (), {'__getattr__': print})\n",
+        "dunder string __getattr__",
+    ),
+    "dunder-string-call-argument": (
+        "def build(entry):\n    return entry.get('__class__')\n",
+        "dunder string __class__",
+    ),
+    "dunder-keyword-argument": (
+        "def build(entry):\n    return entry.update(__getattr__=print)\n",
+        "dunder keyword __getattr__",
+    ),
+    "call-of-lambda-returning-type": (
+        "Shadow = (lambda: type)()('Shadow', (), {})\n",
+        "indirect call",
+    ),
 }
 ADMITTED_SHAPES = {
     "list-display": "def tally():\n    counts = [0, 0]\n    counts[0] = 1\n    return counts\n",
