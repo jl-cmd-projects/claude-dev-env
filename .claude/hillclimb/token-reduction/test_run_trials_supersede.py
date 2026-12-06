@@ -263,6 +263,7 @@ def test_second_supersede_run_removes_nothing_it_wrote_and_launches_nothing(
     assert _run(stale_root, _launcher(), PAIR) == 0
     before = _records_snapshot(stale_root)
     again = _launcher()
+    caplog.clear()
     with caplog.at_level(logging.INFO, logger="run_trials.summary"):
         assert _run(stale_root, again, PAIR) == 0
     assert again.all_requests == []
@@ -283,6 +284,7 @@ def test_kill_between_the_removal_and_the_first_launch_resumes_without_removing_
         (stale_root / "usage_records" / "claude-code" / "baseline").rglob("*.jsonl")
     )
     resumed = _launcher()
+    caplog.clear()
     with caplog.at_level(logging.INFO, logger="run_trials.summary"):
         assert _run(stale_root, resumed, PAIR) == 0
     assert not any("supersede: removed" in each for each in caplog.messages)
