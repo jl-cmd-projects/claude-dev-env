@@ -144,6 +144,29 @@ export const SECURITY_GUIDANCE_PLUGIN_SPEC = Object.freeze({
     sharesMarketplace: true,
 });
 
+export const IBELICK_SKILLS_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/ibelick-skills';
+export const IBELICK_SKILLS_MARKETPLACE_NAME = 'ibelick-skills';
+export const IBELICK_SKILLS_PLUGIN_IDENTIFIER = `ibelick-skills@${IBELICK_SKILLS_MARKETPLACE_NAME}`;
+export const IBELICK_SKILLS_PLUGIN_HOSTS = Object.freeze(['claude', 'codex']);
+export const IBELICK_SKILLS_PLUGIN_OPT_OUT_FLAG = '--no-ibelick-skills';
+export const IBELICK_SKILLS_PLUGIN_OPT_OUT_VARIABLE = 'CDE_INSTALL_IBELICK_SKILLS';
+
+/**
+ * Curated subset of Julien Thibeaut's UI skills, auto-synced nightly into
+ * `jl-cmd-projects/ibelick-skills` for Claude Code and Codex.
+ */
+export const IBELICK_SKILLS_PLUGIN_SPEC = Object.freeze({
+    name: 'ibelick-skills',
+    label: 'Ibelick-skills',
+    marketplaceRepository: IBELICK_SKILLS_MARKETPLACE_REPOSITORY,
+    marketplaceName: IBELICK_SKILLS_MARKETPLACE_NAME,
+    sparsePaths: Object.freeze([]),
+    pluginIdentifier: IBELICK_SKILLS_PLUGIN_IDENTIFIER,
+    hosts: IBELICK_SKILLS_PLUGIN_HOSTS,
+    optOutFlag: IBELICK_SKILLS_PLUGIN_OPT_OUT_FLAG,
+    optOutVariable: IBELICK_SKILLS_PLUGIN_OPT_OUT_VARIABLE,
+});
+
 const HOST_DEFINITIONS = Object.freeze({
     claude: Object.freeze({
         executable: 'claude',

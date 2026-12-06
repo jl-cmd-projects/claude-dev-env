@@ -243,6 +243,7 @@ test('a full install adds Pele once, skips it on a rerun, and --uninstall remove
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
         };
         const peleDirectory = join(homeDirectory, '.claude', 'tools', 'pele');
         const firstRun = spawnSync(process.execPath, [INSTALLER_PATH], { encoding: 'utf8', env: environment });

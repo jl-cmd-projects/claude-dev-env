@@ -3251,6 +3251,7 @@ test('a failed update preserves an existing skills lookup folder of links', () =
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
         };
         const argumentsForCoreInstall = [PSTACK_TEST_INSTALLER_PATH, '--only', 'core'];
         const firstRun = spawnSync(process.execPath, argumentsForCoreInstall, {
@@ -3314,6 +3315,7 @@ function runPstackInstaller(homeDirectory, extraArguments, environmentOverrides 
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             ...environmentOverrides,
         },
     });
@@ -3809,6 +3811,59 @@ test('should name the security-guidance opt-out in the help output', () => {
     assert.match(helpRun.stdout, /--no-security-guidance .*CDE_INSTALL_SECURITY_GUIDANCE=0/);
 });
 
+test('should install ibelick-skills for Claude and Codex on a full install', t => {
+    const sandbox = pstackPluginSandbox(t);
+
+    const installerOutput = runPstackInstaller(sandbox.homeDirectory, ['--no-pstack'], {
+        ...sandbox.environment,
+        CDE_INSTALL_IBELICK_SKILLS: '1',
+    });
+
+    assert.deepEqual(sandbox.recordedCommands(), [
+        'claude plugin marketplace add jl-cmd-projects/ibelick-skills',
+        'claude plugin marketplace update ibelick-skills',
+        'claude plugin install ibelick-skills@ibelick-skills',
+        'claude plugin update ibelick-skills@ibelick-skills --scope user',
+        'codex plugin remove ibelick-skills@ibelick-skills',
+        'codex plugin marketplace remove ibelick-skills',
+        'codex plugin marketplace add jl-cmd-projects/ibelick-skills',
+        'codex plugin add ibelick-skills@ibelick-skills',
+    ]);
+    assert.match(installerOutput, /Ibelick-skills \(claude\): installed/);
+    assert.match(installerOutput, /Ibelick-skills \(codex\): installed/);
+});
+
+for (const [caseName, extraArguments, environmentOverrides] of [
+    ['--no-ibelick-skills', ['--no-ibelick-skills'], { CDE_INSTALL_IBELICK_SKILLS: '1' }],
+    ['CDE_INSTALL_IBELICK_SKILLS=0', [], { CDE_INSTALL_IBELICK_SKILLS: '0' }],
+    ['an --only run', ['--only', 'core'], { CDE_INSTALL_IBELICK_SKILLS: '1' }],
+]) {
+    test(`should skip ibelick-skills on ${caseName}`, t => {
+        const sandbox = pstackPluginSandbox(t);
+
+        const installerOutput = runPstackInstaller(sandbox.homeDirectory, extraArguments, {
+            ...sandbox.environment,
+            ...environmentOverrides,
+        });
+
+        assert.equal(
+            sandbox.recordedCommands().some(eachCommand => eachCommand.includes('ibelick-skills')),
+            false,
+        );
+        assert.doesNotMatch(installerOutput, /Ibelick-skills \(/);
+    });
+}
+
+test('should name the ibelick-skills opt-out in the help output', () => {
+    const helpRun = spawnSync(process.execPath, [PSTACK_TEST_INSTALLER_PATH, '--help'], {
+        encoding: 'utf8',
+        env: process.env,
+    });
+
+    assert.equal(helpRun.status, 0, helpRun.stderr);
+    assert.match(helpRun.stdout, /--no-ibelick-skills .*CDE_INSTALL_IBELICK_SKILLS=0/);
+});
+
 test('should name the subagent-models opt-out in the help output', () => {
     const helpRun = spawnSync(process.execPath, [PSTACK_TEST_INSTALLER_PATH, '--help'], {
         encoding: 'utf8',
@@ -3930,6 +3985,7 @@ function installWithGlobalPrefix(context, globalPrefix) {
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             APPDATA: join(homeDirectory, 'AppData', 'Roaming'),
@@ -3997,6 +4053,7 @@ test('install adds the open tasks Stop gate to every profile with its own settin
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -4050,6 +4107,7 @@ test('a profile settings.json that is not valid JSON is left alone and named und
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -4097,6 +4155,7 @@ test('uninstall stops before changing anything while a profile settings.json tha
             CDE_INSTALL_USAGE_WRAPUP: '0',
             CDE_INSTALL_SUBAGENT_MODELS: '0',
             CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
             HOME: homeDirectory,
             USERPROFILE: homeDirectory,
             CODEX_HOME: join(homeDirectory, '.codex'),
@@ -4150,6 +4209,7 @@ test('install reports that global git hook shims chain an opted-in repository .g
                 CDE_INSTALL_USAGE_WRAPUP: '0',
                 CDE_INSTALL_SUBAGENT_MODELS: '0',
                 CDE_INSTALL_SECURITY_GUIDANCE: '0',
+                CDE_INSTALL_IBELICK_SKILLS: '0',
                 HOME: homeDirectory,
                 USERPROFILE: homeDirectory,
                 CODEX_HOME: join(homeDirectory, '.codex'),

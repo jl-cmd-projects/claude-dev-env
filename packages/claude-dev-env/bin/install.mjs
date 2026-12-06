@@ -70,6 +70,7 @@ import {
 import {
     ALL_REPLACED_PLUGIN_SPECS,
     ALL_RETIRED_PLUGIN_SPECS,
+    IBELICK_SKILLS_PLUGIN_SPEC,
     PSTACK_PLUGIN_SPEC,
     SECURITY_GUIDANCE_PLUGIN_SPEC,
     installMarketplacePlugins,
@@ -3345,6 +3346,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.securityGuidancePlugin = securityGuidancePlugin;
         printPluginHostOutcomes([SECURITY_GUIDANCE_PLUGIN_SPEC], securityGuidancePlugin);
     }
+    if (!selectedGroups && shouldInstallMarketplacePlugin(IBELICK_SKILLS_PLUGIN_SPEC)) {
+        const ibelickSkillsPlugin = installMarketplacePlugins([IBELICK_SKILLS_PLUGIN_SPEC], {
+            claudeRoot: CLAUDE_HOME,
+            codexHome: INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
+        });
+        summary.ibelickSkillsPlugin = ibelickSkillsPlugin;
+        printPluginHostOutcomes([IBELICK_SKILLS_PLUGIN_SPEC], ibelickSkillsPlugin);
+    }
     if (shouldRefreshCodexGuidance) {
         const packageGuidancePath = writeCodexPackageGuidance(
             INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
@@ -3999,6 +4008,7 @@ Usage:
   npx ${PACKAGE_NAME} --no-subagent-models  Full install without the subagent-models plugin (also CDE_INSTALL_SUBAGENT_MODELS=0)
   npx ${PACKAGE_NAME} --no-security-guidance  Full install without Anthropic's security-guidance plugin (also CDE_INSTALL_SECURITY_GUIDANCE=0)
   npx ${PACKAGE_NAME} --no-pele  Full install without the Pele Mermaid renderer npm package (also CDE_INSTALL_PELE=0)
+  npx ${PACKAGE_NAME} --no-ibelick-skills  Full install without the curated ibelick-skills plugin (also CDE_INSTALL_IBELICK_SKILLS=0)
   npx ${PACKAGE_NAME} --no-git-hooks  Install without the git hook shims and without setting the global core.hooksPath; unset it when it points at this install's git-hooks folder
   npx ${PACKAGE_NAME} --uninstall  Remove installed files from the selected root
   npx ${PACKAGE_NAME} --help       Show this help
