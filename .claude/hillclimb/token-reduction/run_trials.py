@@ -50,7 +50,9 @@ git checkout holding the eval root, refused with exit 2 when a run input
 (``arms.json``, ``tasks.json``, ``fixture/``, ``grade.py``,
 ``grade_support/``, ``token_table_support/``, ``trial_support/``,
 ``comparison_support/``, ``preregistration/``, ``run_trials.py``,
-``extract_usage.py``) is modified, staged, deleted or untracked. Each
+``extract_usage.py``, and the launcher's session and launch modules beside
+the eval root, ``session_eval_support/`` and ``rules_eval_support/``) is
+modified, staged, deleted or untracked. Each
 committed trial's provenance line and the run log's ``run`` entry record that
 commit as ``source_commit``. Records and tables are not guarded, so a resumed
 run starts from a checkout holding the records the last run wrote.
@@ -75,10 +77,11 @@ first trial it governs.
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
 (``trial_support.supersede``): a manifest row whose provenance line is
-missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest`` or
-``claude_version``, or holds one that differs from the pinned digest, the
-arm's current ``arm_digest``, the runner's ``grader_digest`` or this run's
-``claude --version`` (left out by the dry run, which starts no ``claude``). After the meter preflight
+missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest``,
+``launch_digest`` or ``claude_version``, or holds one that differs from the
+pinned digest, the arm's current ``arm_digest``, the runner's
+``grader_digest`` or ``launch_digest``, or this run's ``claude --version``
+(left out by the dry run, which starts no ``claude``). After the meter preflight
 and before the first launch, under the arms' locks, the runner removes each
 arm's stale rows, records files and run log lines, logging each, then runs
 every missing trial through the normal path. A record whose digests match is
@@ -278,6 +281,7 @@ from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.supersede import (
     remove_stale,
+    require_no_stale,
     require_pinned_account,
     stale_trials,
     without_stale,
@@ -621,15 +625,7 @@ def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], claude
         raise TrialRunFatal("claude --version gave no answer; a pre-registered run records the Claude Code version")
     if settings.is_superseding:
         return
-    current_grader_digest = grader_digest()
-    for each_arm in all_arms:
-        all_stale = stale_trials(settings.eval_root, each_arm, settings.account_digest, current_grader_digest, claude_version)
-        if all_stale:
-            first_stale = all_stale[0]
-            raise TrialRunFatal(
-                f"arm {each_arm.arm} holds {len(all_stale)} records this pre-registered run would not count, such as"
-                f" {first_stale.task_id} {first_stale.trial_id} ({first_stale.reason}); --supersede-stale collects them again"
-            )
+    require_no_stale(settings.eval_root, all_arms, settings.account_digest, grader_digest(), claude_version)
 
 
 def _run_locked(

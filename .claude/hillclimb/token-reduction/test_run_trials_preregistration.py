@@ -601,3 +601,18 @@ def test_a_preregistered_run_refuses_a_stale_record_without_supersede(
         assert _run(registered_root, launcher) == 2
     assert launcher.all_requests == []
     assert "--supersede-stale collects them again" in caplog.text
+
+
+def test_a_dry_run_refuses_a_stale_record_the_live_run_refuses(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    log_path = registered_root / "run_logs/claude-code/baseline.jsonl"
+    all_lines = [json.loads(each) for each in log_path.read_bytes().decode("utf-8").splitlines()]
+    all_lines[0].pop("launch_digest")
+    log_path.write_bytes("".join(json.dumps(each) + chr(10) for each in all_lines).encode("utf-8"))
+    assert dry_run_arms(registered_root, PAIR, 2, None, False, lambda: "/opt/bin/claude", SEED, PINNED_DIGEST) == 2
+    assert (
+        dry_run_arms(
+            registered_root, PAIR, 2, None, False, lambda: "/opt/bin/claude", SEED, PINNED_DIGEST, is_superseding=True
+        )
+        == 0
+    )

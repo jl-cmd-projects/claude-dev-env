@@ -53,11 +53,16 @@ from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.launcher import LaunchRequest, arm_launch_request, launch_argv
 from trial_support.manifest import is_trial_done
 from trial_support.order import interleaved_order, trial_order
-from trial_support.preregistration import PreregistrationTerms, require_preregistration
+from trial_support.preregistration import (
+    PreregistrationTerms,
+    preregistration_path,
+    require_preregistration,
+)
 from trial_support.provenance import grader_digest
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.supersede import (
     StaleTrial,
+    require_no_stale,
     require_pinned_account,
     stale_trials,
     without_stale,
@@ -192,6 +197,9 @@ def _planned_inputs(settings: RunSettings, all_arm_names: list[str]) -> tuple[li
     terms = PreregistrationTerms(settings.trial_count, settings.order_seed, settings.account_digest)
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, is_required=False):
         summary_logger.info("pre-registration: %s", each_line)
+    is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
+    if not settings.is_superseding and is_preregistered and settings.account_digest is not None:
+        require_no_stale(settings.eval_root, all_arms, settings.account_digest, grader_digest())
     if not settings.is_superseding:
         return all_inputs, [[] for _ in all_inputs]
     pinned_digest = require_pinned_account(settings.account_digest, settings.is_direct)

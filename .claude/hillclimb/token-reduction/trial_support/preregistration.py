@@ -21,7 +21,7 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
     }
 
 The writer refuses a named arm that already holds a trial the file would
-count, one whose account, arm and grader digests match.
+count, one whose account, arm, grader and launch digests match.
 
 ``require_preregistration`` runs before any record changes::
 
@@ -269,8 +269,8 @@ def write_preregistration(
 
     Raises:
         TrialRunFatal: The account digest is missing, the arms span two
-            harnesses, a named arm already holds a trial whose account, arm
-            and grader digests match (one the pre-registration would count),
+            harnesses, a named arm already holds a trial whose account, arm,
+            grader and launch digests match (one the pre-registration would count),
             or an arm the existing pre-registration lists holds such a trial
             under that file's account.
         OSError: A frozen input cannot be read or the file cannot be written.

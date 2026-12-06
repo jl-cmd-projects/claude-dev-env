@@ -235,6 +235,37 @@ def countable_trial_count(eval_root: Path, arm: Arm, account_digest: str, curren
     return state.arm_row_count - len(state.all_stale)
 
 
+def require_no_stale(
+    eval_root: Path,
+    all_arms: list[Arm],
+    account_digest: str,
+    current_grader_digest: str,
+    current_claude_version: str | None = None,
+) -> None:
+    """Refuse a run whose arms hold a stale record, the check a pre-registered run without a supersede makes.
+
+    Args:
+        eval_root: The eval root holding ``trials.jsonl`` and ``run_logs/``.
+        all_arms: The arms of the run.
+        account_digest: The pinned ``--account-digest``.
+        current_grader_digest: ``provenance.grader_digest()`` of the runner.
+        current_claude_version: As ``stale_trials``.
+
+    Raises:
+        TrialRunFatal: An arm holds a stale record; the message names the
+            count, the first record and its reason, and ``--supersede-stale``.
+        OSError: A file cannot be read.
+    """
+    for each_arm in all_arms:
+        all_stale = stale_trials(eval_root, each_arm, account_digest, current_grader_digest, current_claude_version)
+        if all_stale:
+            first_stale = all_stale[0]
+            raise TrialRunFatal(
+                f"arm {each_arm.arm} holds {len(all_stale)} records this pre-registered run would not count, such as"
+                f" {first_stale.task_id} {first_stale.trial_id} ({first_stale.reason}); --supersede-stale collects them again"
+            )
+
+
 def remove_stale(
     eval_root: Path,
     arm: Arm,

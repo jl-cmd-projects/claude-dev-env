@@ -221,8 +221,10 @@ Run every command from this folder.
    A live run starts only from a checkout whose run inputs equal its HEAD
    commit: `arms.json`, `tasks.json`, `fixture/`, `grade.py`,
    `grade_support/`, `token_table_support/`, `trial_support/`,
-   `comparison_support/`, `preregistration/`, `run_trials.py` and
-   `extract_usage.py`. A modified, staged, deleted or untracked file under one
+   `comparison_support/`, `preregistration/`, `run_trials.py`,
+   `extract_usage.py`, and the two modules the launcher loads from beside
+   the eval root, `features-start-with-an-eval/session_eval_support/` and
+   `rules-index/rules_eval_support/`. A modified, staged, deleted or untracked file under one
    of them refuses the run with exit 2 and names the path. Records and tables
    are not checked, so a resumed run starts from the records the last run
    wrote. Each new provenance line, and the run log's `run` entry, records
@@ -239,7 +241,9 @@ Run every command from this folder.
    `preregistration/<harness>.json` holds the `grader_digest`, a
    `decision_digest` over `comparison_support/decision.py` and every
    eval-root file its imports load (`decision_rule_paths`), a `launch_digest`
-   over `trial_support/launcher.py` and its imports, the SHA-256 of
+   over the code that builds the `claude` command line (`trial_support/launcher.py`
+   with its imports, and the session and launch modules it loads from beside
+   the eval root), the SHA-256 of
    `tasks.json`, the fixture hash, the order seed, the trials per task, the
    pinned `account_digest`, the arm names a run must name (`run_arms`), each
    arm's `arm_digest`, and the commit it was written from. Once it exists,
@@ -262,9 +266,10 @@ Run every command from this folder.
    ```
 
    A record is stale when its trial has no provenance line, or its line lacks
-   `account_digest`, `arm_digest`, `grader_digest` or `claude_version`, or one
-   of them differs from the pinned digest, the arm's current `arm_digest`, the
-   runner's `grader_digest` or this run's `claude --version`. The dry run does
+   `account_digest`, `arm_digest`, `grader_digest`, `launch_digest` or
+   `claude_version`, or one of them differs from the pinned digest, the arm's
+   current `arm_digest`, the runner's `grader_digest` or `launch_digest`, or
+   this run's `claude --version`. The dry run does
    not start `claude`, so it leaves the version out of its list. After the meter preflight and before the first launch,
    under the arms' locks, the runner removes each arm's stale rows, records
    files and run log lines, through a temporary file and `os.replace` in
