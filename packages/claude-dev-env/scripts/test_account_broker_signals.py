@@ -5,14 +5,16 @@ import json
 import os
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import account_broker
 import account_broker_support as support
 import pytest
 from account_broker_support import Account, Meters, Product, ProductAdapter, Reading
+from dev_env_scripts_constants import account_broker_constants
 from dev_env_scripts_constants.account_broker_constants import (
     account_digest,
     limit_message_reset,
@@ -23,6 +25,7 @@ from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIG
 DOT = "·"
 CODEX_SIGNED_OUT_REASON = "rate-limit read failed: {'code': -32600, 'message': 'codex account authentication required to read rate limits'}"
 START = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+DAYLIGHT_SAVING_ZONE_NAME = "America/New_York"
 ALL_UNLISTED_CLI_LIMIT_NAMES = (
     "limit",
     "usage limit",
@@ -400,25 +403,61 @@ def test_should_still_read_a_clock_reset_from_an_earlier_minute_as_the_next_day(
     )
 
 
+def _host_changes_offset_within_the_year() -> bool:
+    winter = datetime(2027, 1, 15, 12, tzinfo=timezone.utc).astimezone().utcoffset()
+    summer = datetime(2027, 7, 15, 12, tzinfo=timezone.utc).astimezone().utcoffset()
+    return winter != summer
+
+
 @pytest.fixture
-def host_zone_with_a_daylight_saving_change() -> Iterator[None]:
-    if not hasattr(time, "tzset"):
-        yield
-        return
-    previous_zone = os.environ.get("TZ")
-    os.environ["TZ"] = "America/New_York"
-    time.tzset()
-    try:
-        yield
-    finally:
-        if previous_zone is None:
-            os.environ.pop("TZ", None)
-        else:
-            os.environ["TZ"] = previous_zone
+def host_zone_with_a_daylight_saving_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[Callable[[datetime], datetime]]:
+    if hasattr(time, "tzset"):
+        previous_zone = os.environ.get("TZ")
+        os.environ["TZ"] = DAYLIGHT_SAVING_ZONE_NAME
         time.tzset()
+        try:
+            yield account_broker_constants.host_moment_at
+        finally:
+            if previous_zone is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = previous_zone
+            time.tzset()
+        return
+    if _host_changes_offset_within_the_year():
+        yield account_broker_constants.host_moment_at
+        return
+    _use_host_zone_rules_of(monkeypatch, DAYLIGHT_SAVING_ZONE_NAME)
+    yield account_broker_constants.host_moment_at
 
 
-@pytest.mark.usefixtures("host_zone_with_a_daylight_saving_change")
+def _use_host_zone_rules_of(monkeypatch: pytest.MonkeyPatch, zone_name: str) -> None:
+    zone = ZoneInfo(zone_name)
+    monkeypatch.setattr(
+        account_broker_constants,
+        "host_wall_moment",
+        lambda wall_time: wall_time.replace(tzinfo=zone),
+    )
+    monkeypatch.setattr(
+        account_broker_constants,
+        "host_moment_at",
+        lambda instant: instant.astimezone(zone),
+    )
+
+
+def test_should_read_a_zone_less_reset_by_the_rules_of_the_zone_the_host_reports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_host_zone_rules_of(monkeypatch, "Europe/London")
+    message = f"You've hit your weekly limit {DOT} resets Mar 30, 10am"
+
+    assert limit_message_reset(
+        message, datetime(2027, 3, 26, 12, tzinfo=timezone.utc)
+    ) == datetime(2027, 3, 30, 9, tzinfo=timezone.utc)
+
+
 @pytest.mark.parametrize(
     ("now", "reset"),
     (
@@ -435,15 +474,18 @@ def host_zone_with_a_daylight_saving_change() -> Iterator[None]:
     ),
 )
 def test_should_read_a_reset_without_a_zone_by_the_host_zone_rules_on_its_own_date(
-    now: datetime, reset: datetime
+    host_zone_with_a_daylight_saving_change: Callable[[datetime], datetime],
+    now: datetime,
+    reset: datetime,
 ) -> None:
-    local_reset = reset.astimezone()
+    host_moment_at = host_zone_with_a_daylight_saving_change
+    local_reset = host_moment_at(reset)
     clock_text = (
         f"{local_reset.hour % 12 or 12}{'pm' if local_reset.hour >= 12 else 'am'}"
     )
     message = f"You've hit your weekly limit {DOT} resets {local_reset.strftime('%b')} {local_reset.day}, {clock_text}"
 
-    assert now.astimezone().utcoffset() != local_reset.utcoffset()
+    assert host_moment_at(now).utcoffset() != local_reset.utcoffset()
     assert limit_message_reset(message, now) == reset
 
 

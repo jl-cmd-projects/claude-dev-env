@@ -653,8 +653,14 @@ def _limit_kind(limit_message: str) -> str | None:
     )
 
 
-def _host_moment(moment: datetime) -> datetime:
-    return moment.replace(tzinfo=None).astimezone()
+def host_wall_moment(wall_time: datetime) -> datetime:
+    """Return a wall time of the host's local zone as an aware moment, by the host's rules for that date."""
+    return wall_time.replace(tzinfo=None).astimezone()
+
+
+def host_moment_at(instant: datetime) -> datetime:
+    """Return an aware UTC instant as the host's local wall time, with the offset in force then."""
+    return instant.astimezone()
 
 
 class HostLocalZone(tzinfo):
@@ -662,8 +668,8 @@ class HostLocalZone(tzinfo):
 
     ::
 
-        host in America/New_York, Mar 13 12:00 UTC  ->  Mar 13 07:00, UTC-5
-        the same zone, a wall time of Mar 15 10:00  ->  UTC-4
+        host in America/New_York, 2027-03-13 12:00 UTC  ->  2027-03-13 07:00, UTC-5
+        the same zone, a wall time of 2027-03-15 10:00  ->  UTC-4
 
     ``datetime.astimezone()`` with no zone gives a fixed offset, the one in
     force at that instant, so a reset days away across a daylight saving
@@ -672,16 +678,16 @@ class HostLocalZone(tzinfo):
     """
 
     def utcoffset(self, moment: datetime | None) -> timedelta | None:
-        return _host_moment(moment).utcoffset() if moment is not None else None
+        return host_wall_moment(moment).utcoffset() if moment is not None else None
 
     def dst(self, moment: datetime | None) -> timedelta | None:
         return None
 
     def tzname(self, moment: datetime | None) -> str | None:
-        return _host_moment(moment).tzname() if moment is not None else None
+        return host_wall_moment(moment).tzname() if moment is not None else None
 
     def fromutc(self, moment: datetime) -> datetime:
-        return moment.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=self)
+        return host_moment_at(moment.replace(tzinfo=timezone.utc)).replace(tzinfo=self)
 
 
 def _reset_zone(zone_name: str | None) -> tzinfo:
