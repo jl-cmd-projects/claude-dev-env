@@ -47,11 +47,14 @@ Labels, read from the abstract syntax tree and the symbol table::
     "indirect call"       a call whose function is not a name or an attribute: a call of a
                           call, of a subscript, of a lambda, of a walrus and the rest, so
                           ``type(type)("X", (), members)`` never builds a class
-    "dunder string S"     a dunder string constant used as a dict key or a call argument, and
+    "dunder string S"     a dunder string constant in any position, and
     "dunder keyword K"    a dunder keyword argument name
-    "computed key"        a dict display or comprehension key that is not a constant, and a
-                          ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call whose keys do
-                          not all come from a constant display or a constant argument
+    "computed key"        a dict display or comprehension key that is not a constant; a call of
+                          ``dict``, ``Counter``, ``defaultdict``, ``OrderedDict``, ``ChainMap``,
+                          ``MappingProxyType``, ``update``, ``fromkeys`` or ``setdefault`` whose keys
+                          do not all come from a constant display or a constant argument; and a
+                          ``|`` or ``|=`` with an operand that is not a constant-key dict display
+    "name dict"           a load of ``dict`` that is not the direct callee of a call
     "computed keyword"    a ``**`` keyword unpacking, so no key is built at run time
     "computed subscript"  a subscript store or delete whose index is not a constant, on any root
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
@@ -104,6 +107,7 @@ from grade_support.config.constants import (
     ALL_FILE_WRITE_ATTRIBUTES,
     ALL_FRESH_NODE_TYPES,
     ALL_IDENTITY_AND_EQUALITY_OPERATORS,
+    ALL_MAPPING_BUILDER_NAMES,
     ALL_MAPPING_FILLER_METHODS,
     ALL_NON_BINDING_FIELDS,
     ALL_PLAIN_CALL_ARGUMENT_COUNTS,
@@ -235,7 +239,8 @@ def _name_label(node: ast.Name, all_called: frozenset[int]) -> str | None:
         return f"dunder {node.id}"
     if not isinstance(node.ctx, ast.Load):
         return None
-    is_escaping_class_builtin = node.id in ALL_CALL_ONLY_BUILTINS and id(node) not in all_called
+    is_call_only = node.id in ALL_CALL_ONLY_BUILTINS or node.id == DICT_BUILTIN
+    is_escaping_class_builtin = is_call_only and id(node) not in all_called
     is_refused = node.id in ALL_REFLECTIVE_BUILTINS or node.id in ALL_TAMPER_ATTRIBUTES or is_escaping_class_builtin
     return f"name {node.id}" if is_refused else None
 
@@ -304,6 +309,11 @@ def _node_labels(node: ast.AST, all_roots: frozenset[str], context: ScreenContex
         }
     if isinstance(node, (ast.Call, ast.Dict, ast.DictComp)):
         all_labels |= _call_and_key_labels(node)
+    if isinstance(node, (ast.BinOp, ast.AugAssign)):
+        all_labels |= _union_labels(node)
+    dunder_text = _dunder_string(node)
+    if dunder_text is not None:
+        all_labels.add(f"dunder string {dunder_text}")
     is_written_subscript = isinstance(node, ast.Subscript) and isinstance(node.ctx, (ast.Store, ast.Del))
     if is_written_subscript and not isinstance(node.slice, ast.Constant):
         all_labels.add(COMPUTED_SUBSCRIPT_LABEL)
@@ -322,13 +332,29 @@ def _is_constant_sequence_display(node: ast.AST) -> bool:
     return isinstance(node, (ast.List, ast.Tuple, ast.Set)) and all(isinstance(each, ast.Constant) for each in node.elts)
 
 
+def _callee_name(node: ast.Call) -> str | None:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr
+    return None
+
+
 def _is_mapping_filler(node: ast.Call) -> bool:
-    is_dict_call = isinstance(node.func, ast.Name) and node.func.id == DICT_BUILTIN
-    return is_dict_call or (isinstance(node.func, ast.Attribute) and node.func.attr in ALL_MAPPING_FILLER_METHODS)
+    callee_name = _callee_name(node)
+    is_builder = callee_name in ALL_MAPPING_BUILDER_NAMES
+    return is_builder or (isinstance(node.func, ast.Attribute) and callee_name in ALL_MAPPING_FILLER_METHODS)
+
+
+def _union_labels(node: ast.BinOp | ast.AugAssign) -> set[str]:
+    if not isinstance(node.op, ast.BitOr):
+        return set()
+    all_operands = [node.left, node.right] if isinstance(node, ast.BinOp) else [node.target, node.value]
+    return set() if all(_is_constant_key_display(each) for each in all_operands) else {COMPUTED_KEY_LABEL}
 
 
 def _receives_constant_keys_only(node: ast.Call) -> bool:
-    method_name = node.func.attr if isinstance(node.func, ast.Attribute) else DICT_BUILTIN
+    method_name = _callee_name(node)
     if method_name == SETDEFAULT_METHOD:
         return bool(node.args) and isinstance(node.args[0], ast.Constant)
     if method_name == FROMKEYS_METHOD:
@@ -368,12 +394,8 @@ def _call_and_key_labels(node: ast.Call | ast.Dict | ast.DictComp) -> set[str]:
     if isinstance(node, ast.DictComp):
         return set() if isinstance(node.key, ast.Constant) else {COMPUTED_KEY_LABEL}
     if isinstance(node, ast.Dict):
-        all_key_labels = {f"dunder string {each_text}" for each_key in node.keys if (each_text := _dunder_string(each_key))}
-        if not all(isinstance(each_key, ast.Constant) for each_key in node.keys):
-            all_key_labels.add(COMPUTED_KEY_LABEL)
-        return all_key_labels
-    all_labels = {f"dunder string {each_text}" for each_argument in node.args if (each_text := _dunder_string(each_argument))}
-    all_labels |= {f"dunder keyword {each.arg}" for each in node.keywords if each.arg and _is_dunder(each.arg)}
+        return set() if all(isinstance(each_key, ast.Constant) for each_key in node.keys) else {COMPUTED_KEY_LABEL}
+    all_labels = {f"dunder keyword {each.arg}" for each in node.keywords if each.arg and _is_dunder(each.arg)}
     if any(each.arg is None for each in node.keywords):
         all_labels.add(COMPUTED_KEYWORD_LABEL)
     if _is_mapping_filler(node) and not _receives_constant_keys_only(node):

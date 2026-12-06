@@ -168,7 +168,10 @@ receiver, so `text.replace` and `mapping.copy` too), `format`, `super` or
 call of anything but a name or an attribute (`type(type)(...)`), a dunder
 string as a dict key or call argument, a dict key built at run time (a
 non-constant display key, a computed subscript store, or `dict`, `update`,
-`fromkeys` or `setdefault` fed anything but a constant display), or an attribute named after a standard library
+`fromkeys` or `setdefault` fed anything but a constant display), a dunder
+string anywhere, `dict` outside a direct call, `|` or `|=` on anything but
+constant-key dict displays, or `Counter`, `defaultdict`, `OrderedDict`,
+`ChainMap` or `MappingProxyType` fed computed keys, or an attribute named after a standard library
 module outside the pristine imports (such as `dataclasses.inspect`) that the
 pristine file does not use, stores through anything but a fresh local bound
 once to a literal, display or comprehension (never `self`, `cls` or a class

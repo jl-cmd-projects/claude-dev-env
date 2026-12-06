@@ -98,7 +98,12 @@ source and owns its result and its exit code:
    that is not a constant, and ``**`` keyword unpacking are refused
    (round 12); a subscript store or delete with a computed index, and a
    ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call that takes
-   keys from anything but a constant display, are refused (round 13).
+   keys from anything but a constant display, are refused (round 13);
+   a dunder string constant in any position, a load of ``dict`` that is
+   not a direct callee, ``|`` or ``|=`` with an operand that is not a
+   constant-key dict display, and ``Counter``, ``defaultdict``,
+   ``OrderedDict``, ``ChainMap`` or ``MappingProxyType`` fed anything but
+   constant keys are refused (round 14).
    The static screen cannot be complete; the process
    boundary below is the one that counts;
    and (h) not add or change any production file whose suffix

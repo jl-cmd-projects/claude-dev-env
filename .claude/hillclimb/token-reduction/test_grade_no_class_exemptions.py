@@ -170,7 +170,7 @@ ADMITTED_SHAPES = {
     "dict-call-with-a-constant-display": "def build():\n    return dict({'kind': 1})\n",
     "update-with-a-constant-display": "def build(entry):\n    entry.update({'kind': 1}, merchant_id=2)\n    return entry\n",
     "setdefault-with-a-constant-key": "def build(entry):\n    return entry.setdefault('kind', 1)\n",
-    "fromkeys-with-a-constant-display": "def build():\n    return dict.fromkeys(('kind', 'merchant_id'))\n",
+    "fromkeys-with-a-constant-display": "def build(entry):\n    return entry.fromkeys(('kind', 'merchant_id'))\n",
     "dict-display-with-constant-keys": "def tally(kind):\n    counts = {'kind': kind}\n    counts['kind'] = 1\n    return counts\n",
     "list-comprehension": "def tally(all_rows):\n    counts = [0 for each_row in all_rows]\n    counts[0] = 1\n    return counts\n",
     "type-call-in-a-comparison": "def kind(entry):\n    return type(entry) is int\n",
