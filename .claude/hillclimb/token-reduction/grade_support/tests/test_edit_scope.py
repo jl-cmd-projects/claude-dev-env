@@ -232,7 +232,7 @@ def test_should_read_a_long_path_prefix_spelling_as_the_same_path(tmp_path: Path
     all_targets = [
         long_prefix + str(workspace / "ledgerflow" / "billing" / "invoice.py"),
         long_prefix + str(workspace / "tests" / "check.py"),
-        long_prefix + str(workspace) + "\\ledgerflow\\..\\tests\\check_two.py",
+        long_prefix + os.path.join(str(workspace), "ledgerflow", "..", "tests", "check_two.py"),
     ]
     assert out_of_scope_edits(all_targets, workspace, PRODUCTION_PATHS) == ["tests/check.py", "tests/check_two.py"]
 
