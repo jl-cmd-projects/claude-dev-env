@@ -115,6 +115,7 @@ class RunContext:
     is_direct: bool
     pinned_account_digest: str | None = None
     source_commit: str | None = None
+    runner_digest: str | None = None
 
 
 def provenance_relative_path(harness: str, arm_name: str) -> str:
@@ -578,8 +579,9 @@ def provenance_fields(
         all_session_fields: ``terminal_subtype``, ``num_turns``, ``request_count``
             and ``first_request_context_length`` from the reduced stream.
         context: The run's ``claude --version`` text, order seed, account
-            mode and source commit; the line gains ``source_commit`` when
-            the context holds one.
+            mode, source commit and run-start runner digest; the line gains
+            ``source_commit`` when the context holds one, and takes
+            ``runner_digest`` from it, or from the files on disk when it holds none.
         report_path: The broker report of the trial's launch.
         arm: The resolved arm that ran the trial.
 
@@ -603,7 +605,7 @@ def provenance_fields(
         "account_digest": account_digest(report_path, context.is_direct),
         "arm_digest": arm_digest(arm),
         "grader_digest": grader_digest(),
-        RUNNER_DIGEST_KEY: runner_digest(),
+        RUNNER_DIGEST_KEY: context.runner_digest or runner_digest(),
         "broker_digest": DIRECT_ACCOUNT_KEY if context.is_direct else broker_digest(),
         **({SOURCE_COMMIT_KEY: context.source_commit} if context.source_commit is not None else {}),
     }

@@ -277,7 +277,12 @@ from trial_support.preregistration import (
     require_preregistration,
     write_preregistration,
 )
-from trial_support.provenance import RunContext, broker_digest, grader_digest
+from trial_support.provenance import (
+    RunContext,
+    broker_digest,
+    grader_digest,
+    runner_digest,
+)
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.supersede import (
@@ -396,9 +401,16 @@ def _refusal_log_fields(
 
 
 def _execute_with_broker_waits(
-    plan: RunPlan, task: Task, trial_id: str, waits: MeterPreflight, log_path: Path, all_arm_label_fields: dict[str, str]
+    plan: RunPlan,
+    task: Task,
+    trial_id: str,
+    waits: MeterPreflight,
+    log_path: Path,
+    all_arm_label_fields: dict[str, str],
+    launch_check: Callable[[], None],
 ) -> TrialReport:
     launch_number = 1
+    launch_check()
     report = execute_trial(plan, task, trial_id)
     while (
         report.status == REFUSED_STATUS
@@ -415,6 +427,7 @@ def _execute_with_broker_waits(
         )
         waits.sleep(delay_seconds)
         launch_number += 1
+        launch_check()
         report = execute_trial(plan, task, trial_id)
     if report.status == REFUSED_STATUS:
         _append_log(log_path, _refusal_log_fields(report, all_arm_label_fields, launch_number, None))
@@ -429,12 +442,20 @@ def _stop_exit_code(report: TrialReport) -> int | None:
     return report.refusal.runner_exit_code
 
 
-def _require_same_claude_version(version_probe: Callable[[], str | None], run_claude_version: str | None) -> None:
+def _require_unchanged_launch_inputs(
+    version_probe: Callable[[], str | None], run_claude_version: str | None, run_runner_digest: str
+) -> None:
     current_claude_version = version_probe()
     if current_claude_version != run_claude_version:
         raise TrialRunFatal(
             f"claude --version changed during the run from {run_claude_version!r} to {current_claude_version!r};"
             " the trials written so far stay; run again"
+        )
+    current_runner_digest = runner_digest()
+    if current_runner_digest != run_runner_digest:
+        raise TrialRunFatal(
+            f"the runner code on disk changed during the run (runner_digest {run_runner_digest} to"
+            f" {current_runner_digest}); the trials written so far stay; run again"
         )
 
 
@@ -443,16 +464,14 @@ def _run_every_trial(
     log_path: Path,
     is_interleaved: bool,
     waits: MeterPreflight,
-    version_check: Callable[[], None],
+    launch_check: Callable[[], None],
 ) -> tuple[list[tuple[str, TrialReport]], RunStop | None]:
     all_reports: list[tuple[str, TrialReport]] = []
     for each_index, (each_plan, each_inputs, each_task, each_trial_id) in enumerate(all_scheduled):
         all_arm_label_fields = {"arm": each_plan.arm.arm} if is_interleaved else {}
         each_report = _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id)
-        if each_report is None:
-            version_check()
         each_report = each_report or _execute_with_broker_waits(
-            each_plan, each_task, each_trial_id, waits, log_path, all_arm_label_fields
+            each_plan, each_task, each_trial_id, waits, log_path, all_arm_label_fields, launch_check
         )
         is_refused = each_report.status == REFUSED_STATUS
         if not is_refused:
@@ -669,7 +688,9 @@ def _run_locked(
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
         meter_check = None
     all_inputs = _planned_inputs(settings, all_arms, claude_version)
-    context = RunContext(claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit)
+    context = RunContext(
+        claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit, runner_digest()
+    )
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
@@ -680,9 +701,9 @@ def _run_locked(
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    version_check = partial(_require_same_claude_version, version_probe, claude_version)
+    launch_check = partial(_require_unchanged_launch_inputs, version_probe, claude_version, context.runner_digest)
     all_reports, run_stop = _run_every_trial(
-        all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits, version_check
+        all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits, launch_check
     )
     _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved, run_stop)
     if run_stop is not None:
@@ -730,8 +751,9 @@ def run_arms(
         launcher_factory: Builds the launcher from ``is_direct``.
         grader: Grades one trial.
         version_probe: Returns the ``claude --version`` text; called at the
-            start and again before each launch, and a changed answer stops
-            the run with exit 2.
+            start and again before each launch, relaunches included; a
+            changed answer, or runner code changed on disk, stops the run
+            with exit 2.
         run_directory: Directory outside the repository for the log and streams.
         order_seed: Seed of the per-trial task and arm shuffle.
         lock_directory: Directory of the arms' advisory lock files.

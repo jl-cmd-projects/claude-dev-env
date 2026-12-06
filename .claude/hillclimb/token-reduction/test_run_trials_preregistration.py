@@ -7,6 +7,7 @@ import json
 import logging
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal
 from trial_support.dry_run import dry_run_arms
 from trial_support.fixture_tree import fixture_tree_hash
+from trial_support.meter_preflight import BrokerExit, MeterPreflight
 from trial_support.preflight import held_run_lock
 from trial_support.preregistration import (
     PreregistrationTerms,
@@ -28,7 +30,9 @@ from trial_support.preregistration import (
 from trial_support.provenance import grader_digest, import_closure, runner_digest
 from trial_support.run_inputs import read_arms
 from trial_support.tests.scripted_streams import (
+    ScriptedLaunch,
     ScriptedLauncher,
+    SequencedLauncher,
     account_digest_of,
     agreeing_stream,
     answer_grader,
@@ -650,3 +654,63 @@ def test_a_claude_version_change_during_the_run_stops_it_and_keeps_what_was_writ
     assert exit_code == 2
     assert len(launcher.all_requests) == 2
     assert len((registered_root / "trials.jsonl").read_bytes().decode("utf-8").splitlines()) == 2
+
+
+def test_a_relaunch_after_a_broker_wait_checks_the_claude_version_again(registered_root: Path) -> None:
+    all_versions = ["2.5.0 (Claude Code)"]
+    unread_report = {
+        "events": [{"type": "pick"}],
+        "final_decision": {
+            "action": "wait",
+            "wait_cause": "meter_unread",
+            "meter_unread_details": [
+                {"account": PINNED_ACCOUNT, "unread_reason": "HTTP Error 429", "http_status": 429, "retry_at": None, "signed_out": False}
+            ],
+            "retry_at": None,
+        },
+    }
+    served_report = {"events": [{"type": "attempt", "account": PINNED_ACCOUNT, "status": "served", "exit_code": 0}]}
+    launcher = SequencedLauncher(
+        [
+            ScriptedLaunch(3, "", unread_report),
+            ScriptedLaunch(0, agreeing_stream(two_request_events()), served_report),
+        ]
+    )
+
+    def served_broker(all_argv: list[str]) -> BrokerExit:
+        Path(all_argv[all_argv.index("--report") + 1]).write_text(json.dumps(served_report), encoding="utf-8")
+        return BrokerExit(0, "")
+
+    def update_during_the_wait(seconds: float) -> None:
+        all_versions.append("2.6.0 (Claude Code)")
+
+    run_directory = registered_root.parent / "wait-run"
+    run_directory.mkdir()
+    exit_code = run_trials.run_arms(
+        eval_root=registered_root,
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: all_versions[-1],
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        meter_preflight=MeterPreflight(
+            served_broker, update_during_the_wait, lambda: datetime(2026, 12, 6, tzinfo=timezone.utc)
+        ),
+    )
+    assert exit_code == 2
+    assert len(launcher.all_requests) == 1
+    assert (registered_root / "trials.jsonl").read_bytes() == b""
+
+
+def test_runner_code_changed_on_disk_during_the_run_stops_it(registered_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    all_digests = iter(["a" * 12, "a" * 12, "b" * 12])
+    monkeypatch.setattr(run_trials, "runner_digest", lambda: next(all_digests, "b" * 12))
+    launcher = _launcher()
+    assert _run(registered_root, launcher) == 2
+    assert len(launcher.all_requests) <= 1
