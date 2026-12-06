@@ -25,8 +25,9 @@ the workspace's ``production_paths`` trees laid over it
                      committed case and every fresh case (``grade_support.oracle``)
 
 The grader builds every clean room, the check's, the oracle's and the
-reference patch's, before any child runs, so code the check runs cannot
-rewrite what the oracle grades. A ``__pycache__`` directory or ``.pyc`` file
+reference patch's, before any child runs, draws the fresh oracle cases from
+the oracle room's bytes and runs the reference child, which runs no
+submitted code, before the check. A ``__pycache__`` directory or ``.pyc`` file
 under a production path fails the grade before the children run and after.
 The grader then makes every file and directory of each clean room read-only.
 Each child runs with no shell, an environment of ``PATH`` and
@@ -70,10 +71,14 @@ defense moves the verdict out of the code under test:
    ``grade_support.clean_room``). The grader fingerprints every file of the
    pristine fixture and of the grader code (``grade.py``, ``grade_support``
    with the oracle data, ``token_table_support``, ``trial_support``,
-   ``tasks.json``), caches included, and every top-level entry of the site
-   directories (where a ``.pth`` file would land), before the children and
-   after, and fails the grade with a named reason when a child changed any
-   of them.
+   ``tasks.json``), caches included, every file, directory and mode of
+   every clean room, every top-level entry of the site directories (where a
+   ``.pth`` file would land, a ``.pth`` or ``.py`` file by its bytes) and
+   every standard library or site module the grader loaded. It takes them
+   before the children, after the check and after the oracle, and fails the
+   grade with a named reason when a child changed any of them. A read-only
+   mode bit does not stop a child running as the grader's user, so a check
+   that rewrites a sibling room fails here, and the oracle never runs.
 3. Child ownership (``grade_support/unittest_harness.py``,
    ``oracle_child.py``). Both children bind what they use before any
    production import, install an import finder that loads only built-in,
@@ -109,8 +114,10 @@ from grade_support.clean_room import (
     bytecode_cache_reasons,
     changed_watch_reasons,
     discard_clean_room,
+    loaded_library_sources,
     lock_clean_room,
     require_production_paths,
+    room_fingerprints,
     site_directories,
     site_fingerprints,
     watched_fingerprints,
@@ -145,7 +152,13 @@ from grade_support.config.constants import (
     WHITESPACE_RUN_PATTERN,
 )
 from grade_support.input_errors import GradeInputRunFatal
-from grade_support.oracle import has_oracle, oracle_reasons, reference_clean_room
+from grade_support.oracle import (
+    OracleQuestions,
+    has_oracle,
+    oracle_reasons,
+    prepare_oracle,
+    reference_clean_room,
+)
 from token_table_support.console import escape_unencodable_stdout
 from token_table_support.strict_json import decode_strict_json
 
@@ -266,14 +279,26 @@ def _validate_task(task: object) -> None:
         _require_check_command(checked_task)
 
 
-def _all_fingerprints(pristine_fixture_path: Path) -> dict[str, str]:
-    all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)
-    return {**watched_fingerprints(all_watched_paths), **site_fingerprints(site_directories())}
+def _all_fingerprints(
+    pristine_fixture_path: Path, all_rooms: dict[str, Path], all_library_sources: tuple[Path, ...]
+) -> dict[str, str]:
+    all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS, *all_library_sources)
+    return {
+        **watched_fingerprints(all_watched_paths),
+        **site_fingerprints(site_directories()),
+        **room_fingerprints(tuple(all_rooms.values())),
+    }
 
 
 def _log_reasons(message: str, all_reasons: Sequence[str]) -> None:
     for each_reason in all_reasons:
         integrity_logger.warning(message, each_reason)
+
+
+def _prepared_questions(task_id: str, all_rooms: dict[str, Path], all_checked_paths: tuple[str, ...]) -> OracleQuestions | None:
+    if "oracle" not in all_rooms:
+        return None
+    return prepare_oracle(task_id, all_rooms["oracle"], all_rooms["reference"], all_checked_paths, child_environment())
 
 
 def _run_children(
@@ -282,13 +307,22 @@ def _run_children(
     all_rooms: dict[str, Path],
     all_checked_paths: tuple[str, ...],
     timeout_seconds: float,
-) -> tuple[bool, list[str]]:
+    pristine_fixture_path: Path,
+) -> tuple[bool, list[str], list[str]]:
+    all_library_sources = loaded_library_sources(site_directories())
+    all_before = _all_fingerprints(pristine_fixture_path, all_rooms, all_library_sources)
+    questions = _prepared_questions(task_id, all_rooms, all_checked_paths)
     is_passing = run_check_command(all_arguments, all_rooms["check"], timeout_seconds)
-    if not is_passing or "oracle" not in all_rooms:
-        return is_passing, []
-    return is_passing, oracle_reasons(
-        task_id, all_rooms["oracle"], all_rooms["reference"], all_checked_paths, child_environment()
+    all_check_left = changed_watch_reasons(
+        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, all_library_sources)
     )
+    all_oracle_reasons: list[str] = []
+    if is_passing and questions is not None and not all_check_left:
+        all_oracle_reasons = oracle_reasons(questions, all_rooms["oracle"], child_environment())
+    all_oracle_left = changed_watch_reasons(
+        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, all_library_sources)
+    )
+    return is_passing, all_oracle_reasons, sorted({*all_check_left, *all_oracle_left})
 
 
 def _build_rooms(
@@ -332,9 +366,8 @@ def _run_in_clean_room(
             return False
         for each_room in all_rooms.values():
             lock_clean_room(each_room)
-        all_before = _all_fingerprints(pristine_fixture_path)
-        is_passing, all_oracle_reasons = _run_children(
-            task_id, all_arguments, all_rooms, all_checked_paths, timeout_seconds
+        is_passing, all_oracle_reasons, all_changed_reasons = _run_children(
+            task_id, all_arguments, all_rooms, all_checked_paths, timeout_seconds, pristine_fixture_path
         )
         all_left_reasons = [
             *(
@@ -342,7 +375,7 @@ def _run_in_clean_room(
                 for each_room in all_rooms.values()
                 for each_reason in bytecode_cache_reasons(each_room, all_checked_paths)
             ),
-            *changed_watch_reasons(all_before, _all_fingerprints(pristine_fixture_path)),
+            *all_changed_reasons,
         ]
         _log_reasons("oracle %s", all_oracle_reasons)
         _log_reasons("check left %s", all_left_reasons)

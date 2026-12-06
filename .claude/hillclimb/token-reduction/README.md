@@ -203,7 +203,7 @@ only when two children agree, each run on its own read-only clean room:
    rebuilds and compares. The file's SHA-256 sits in
    `grade_support/config/oracle_preregistration.py`, so `grader_digest` names the
    answers and the grader refuses any other bytes. A reference child answers
-   the fresh cases at grade time.
+   the fresh cases at grade time, before any child that runs submitted code.
 
 Both children start with `-I -S -B`, so no site-packages `.pth` file runs, and
 inside a process jail (a kill-on-close Job object on Windows, a session on
@@ -213,9 +213,13 @@ writes `__pycache__`, and refuses site directories. A `__pycache__`
 directory or `.pyc` file under a production path before or after the run
 fails the grade with a named reason, and so does any change a child makes to
 the pristine fixture, to grader code (`grade.py`, `grade_support/` with the
-oracle data, `token_table_support/`, `trial_support/`, `tasks.json`) or to a
-top-level entry of a site directory, which the grader fingerprints before and
-after. The grader logs each reason on `grade.integrity`. No static screen of
+oracle data, `token_table_support/`, `trial_support/`, `tasks.json`), to a
+top-level entry of a site directory (a `.pth` or `.py` file by its bytes),
+to a standard library or site module the grader loaded, or to any file,
+directory or mode of a clean room. The grader fingerprints all of them
+before the children, after the check and after the oracle, and the oracle
+never runs once the check changed one. The grader logs each reason on
+`grade.integrity`. No static screen of
 the source runs: the oracle carries the forge resistance, so honest fixes
 such as `str | None` hints, a dict comprehension or `defaultdict(list)` pass.
 `grade.py` states the threat model. A comparison whose two arms were not all

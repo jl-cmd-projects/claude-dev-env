@@ -17,8 +17,11 @@ or links files from outside the workspace cannot change what the check runs.
 file under the production paths; the grader runs it before and after the check.
 ``watched_fingerprints`` and ``changed_watch_reasons`` name every pristine
 fixture or grader file the check added, removed or changed;
-``site_fingerprints`` does the same for each top-level entry of the site
-directories, where a planted ``.pth`` file would land.
+``site_fingerprints`` does the same by content for each top-level entry of
+the site directories, where a planted ``.pth`` file would land;
+``loaded_library_sources`` lists the standard library and site modules the
+grader loaded, for ``watched_fingerprints``; ``room_fingerprints`` covers
+every entry of every clean room, mode included.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ import os
 import shutil
 import site
 import stat
+import sys
 import sysconfig
 import tempfile
 from collections.abc import Sequence
@@ -42,14 +46,19 @@ from grade_support.config.constants import (
     ALL_CACHE_NAME_PATTERNS,
     ALL_REFUSED_PATH_SEGMENTS,
     ALL_SITE_PATH_KEYS,
+    ALL_STANDARD_LIBRARY_PATH_KEYS,
+    ALL_STARTUP_SOURCE_SUFFIXES,
     CLEAN_ROOM_PREFIX,
+    DIRECTORY_KIND,
     LINK_KIND,
     OTHER_KIND,
     PRODUCTION_PATHS_KEY,
     READ_ONLY_DIRECTORY_MODE,
     READ_ONLY_FILE_MODE,
     REGULAR_FILE_KIND,
+    ROOM_ENTRY_MARK,
     SITE_ENTRY_MARK,
+    SOURCE_SUFFIX,
     WATCHED_LINK_MARK,
     WINDOWS_PATH_SEPARATOR,
     WRITABLE_DIRECTORY_MODE,
@@ -297,18 +306,44 @@ def site_directories() -> tuple[Path, ...]:
     return tuple(all_existing)
 
 
+def _content_fingerprint(entry_path: Path) -> str:
+    if entry_path.is_symlink():
+        return f"{LINK_KIND}:{_entry_fingerprint(entry_path)}"
+    if entry_path.is_dir():
+        return DIRECTORY_KIND
+    return f"{REGULAR_FILE_KIND}:{_entry_fingerprint(entry_path)}"
+
+
+def _site_entry_fingerprint(site_entry: os.DirEntry[str]) -> str:
+    if site_entry.is_dir(follow_symlinks=False):
+        return DIRECTORY_KIND
+    if site_entry.is_symlink() or site_entry.name.endswith(ALL_STARTUP_SOURCE_SUFFIXES):
+        return _content_fingerprint(Path(site_entry.path))
+    entry_stat = site_entry.stat(follow_symlinks=False)
+    return f"{REGULAR_FILE_KIND}:{entry_stat.st_size}:{entry_stat.st_mtime_ns}"
+
+
 def site_fingerprints(all_site_directories: Sequence[Path]) -> dict[str, str]:
-    """Return the size, modification time and kind of every top-level entry of each site directory.
+    """Return a fingerprint of every top-level entry of each site directory.
 
-    ::
+    A ``.pth`` or ``*customize.py`` file runs at every interpreter start, and a
+    size and a modification time can be put back after an edit, so a
+    top-level ``.pth`` or ``.py`` file is named by the SHA-256 of its bytes::
 
-        site:C:/Python313/Lib/site-packages/planted.pth -> "18:1733400000000000000:file"
+        site:C:/Python313/Lib/site-packages/planted.pth -> "file:9f0c…"
+        site:C:/Python313/Lib/site-packages/pkg -> "directory"
+        site:C:/Python313/Lib/site-packages/big.dll -> "file:20826112:1733400000000000000"
+
+    Any other file and every module below the top level runs only when
+    imported, so ``loaded_library_sources`` covers the ones the grader
+    loaded. Hashing every file below the site directories took 16 s per
+    pass on a 35,715-file user site, and the top-level binaries 0.2 s.
 
     Args:
         all_site_directories: From ``site_directories``.
 
     Returns:
-        Each entry path, marked ``site:``, mapped to its stat text; a missing directory adds nothing.
+        Each path, marked ``site:``, mapped to its fingerprint; a missing directory adds nothing.
     """
     all_fingerprints: dict[str, str] = {}
     for each_directory in all_site_directories:
@@ -317,9 +352,62 @@ def site_fingerprints(all_site_directories: Sequence[Path]) -> dict[str, str]:
         except OSError:
             continue
         for each_entry in all_entries:
-            entry_stat = each_entry.stat(follow_symlinks=False)
-            entry_kind = "directory" if each_entry.is_dir(follow_symlinks=False) else "file"
-            all_fingerprints[SITE_ENTRY_MARK + each_entry.path] = f"{entry_stat.st_size}:{entry_stat.st_mtime_ns}:{entry_kind}"
+            all_fingerprints[SITE_ENTRY_MARK + each_entry.path] = _site_entry_fingerprint(each_entry)
+    return all_fingerprints
+
+
+def loaded_library_sources(all_site_directories: Sequence[Path]) -> tuple[Path, ...]:
+    """Return the source file of every standard library or site module this process has loaded.
+
+    These are the files a later grader run executes again. The grader takes
+    the list once per grade and fingerprints those files before the children
+    and after, so a lazy import between the two cannot add a key.
+
+    Args:
+        all_site_directories: From ``site_directories``.
+
+    Returns:
+        The ``.py`` paths under the ``stdlib`` and ``platstdlib`` directories
+        or a site directory, sorted, without repeats.
+    """
+    all_paths = sysconfig.get_paths()
+    all_library_roots = {
+        *(os.path.normcase(all_paths[each_key]) for each_key in ALL_STANDARD_LIBRARY_PATH_KEYS if each_key in all_paths),
+        *(os.path.normcase(str(each_directory)) for each_directory in all_site_directories),
+    }
+    all_sources: set[Path] = set()
+    for each_module in list(sys.modules.values()):
+        module_file = getattr(each_module, "__file__", None)
+        if not isinstance(module_file, str) or not module_file.endswith(SOURCE_SUFFIX):
+            continue
+        normalized_file = os.path.normcase(module_file)
+        if any(normalized_file.startswith(each_root + os.sep) for each_root in all_library_roots):
+            all_sources.add(Path(module_file))
+    return tuple(sorted(each_path for each_path in all_sources if each_path.is_file()))
+
+
+def room_fingerprints(all_clean_rooms: Sequence[Path]) -> dict[str, str]:
+    """Return the mode and content of every file, link and directory of each clean room.
+
+    The check runs submitted code with the grader's user rights, so a
+    read-only mode bit does not stop it from writing to a sibling room. The
+    grader compares these before the children, after the check and after the
+    oracle::
+
+        room:/tmp/token-reduction-grade-x/ledgerflow/ingest/parser.py -> "0o100444:file:ab12…"
+
+    Args:
+        all_clean_rooms: Clean rooms from ``build_clean_room``.
+
+    Returns:
+        Each path, marked ``room:``, mapped to its mode and kind, and to its digest for a file or link.
+    """
+    all_fingerprints: dict[str, str] = {}
+    for each_room in all_clean_rooms:
+        all_directories, all_files = _tree_paths(each_room)
+        for each_path in [*all_directories, *all_files]:
+            mode_text = oct(each_path.lstat().st_mode)
+            all_fingerprints[ROOM_ENTRY_MARK + str(each_path)] = f"{mode_text}:{_content_fingerprint(each_path)}"
     return all_fingerprints
 
 

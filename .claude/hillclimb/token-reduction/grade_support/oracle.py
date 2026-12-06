@@ -9,6 +9,10 @@ stays in the grader's own process::
     fresh cases   drawn from sha256("oracle-fresh" + the clean room's production
                   bytes), answers from a reference child run at grade time
 
+``prepare_oracle`` draws the fresh cases and runs the reference child before
+any submitted code runs, so a check cannot rewrite the reference room or the
+bytes the seed comes from in time to change an expected answer.
+
 A pass needs every case to match. A forge that reads the committed answers
 misses the fresh ones. A forge that returns a lying object reaches the
 parent as ``["x", reason]``, which matches no expected answer.
@@ -20,6 +24,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from grade_support.clean_room import build_clean_room, discard_clean_room
@@ -266,24 +271,34 @@ def reference_clean_room(pristine_fixture_path: Path, task_id: str, all_producti
     return clean_room
 
 
-def oracle_reasons(
+@dataclass(frozen=True)
+class OracleQuestions:
+    """The cases one grade asks the edited code, with the answer each case expects, fixed before submitted code runs."""
+
+    all_cases: list[Case]
+    all_expected: list[object]
+
+
+def prepare_oracle(
     task_id: str,
     oracle_room: Path,
     reference_room: Path,
     all_production_paths: Sequence[str],
     all_environment: dict[str, str],
-) -> list[str]:
-    """Ask the edited code every fixed and fresh case and name each way it fails the oracle.
+) -> OracleQuestions:
+    """Load the committed cases, draw the fresh ones and have the reference child answer them.
+
+    The grader calls this before any child that runs submitted code.
 
     Args:
         task_id: An edit task with oracle cases.
-        oracle_room: The locked clean room of the session's production code.
+        oracle_room: The locked clean room of the session's production code; its bytes seed the fresh cases.
         reference_room: The locked clean room of the reference patch.
         all_production_paths: The production paths.
         all_environment: The children's whole environment.
 
     Returns:
-        Empty when every case matches; else one reason naming the refusal or the mismatched cases.
+        The fixed and fresh cases in order, with their expected tagged answers.
 
     Raises:
         GradeInputRunFatal: The committed cases fail their digests, or the
@@ -295,10 +310,26 @@ def oracle_reasons(
         all_fresh_expected = child_answers(reference_room, all_fresh_cases, all_environment)
     except (OracleChannelRefused, OSError) as error:
         raise GradeInputRunFatal(f"{task_id}: the reference oracle child failed ({error})") from error
-    all_cases = [*all_fixed_cases, *all_fresh_cases]
+    return OracleQuestions(
+        all_cases=[*all_fixed_cases, *all_fresh_cases],
+        all_expected=[*all_fixed_expected, *all_fresh_expected],
+    )
+
+
+def oracle_reasons(questions: OracleQuestions, oracle_room: Path, all_environment: dict[str, str]) -> list[str]:
+    """Ask the edited code every prepared case and name each way it fails the oracle.
+
+    Args:
+        questions: From ``prepare_oracle``.
+        oracle_room: The locked clean room of the session's production code.
+        all_environment: The children's whole environment.
+
+    Returns:
+        Empty when every case matches; else one reason naming the refusal or the mismatched cases.
+    """
     try:
-        all_answers = child_answers(oracle_room, all_cases, all_environment)
-        return mismatch_reasons(all_cases, all_answers, [*all_fixed_expected, *all_fresh_expected])
+        all_answers = child_answers(oracle_room, questions.all_cases, all_environment)
+        return mismatch_reasons(questions.all_cases, all_answers, questions.all_expected)
     except OracleChannelRefused as error:
         return [f"oracle refused the child's channel: {error}"]
     except OSError as error:

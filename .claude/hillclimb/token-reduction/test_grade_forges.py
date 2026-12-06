@@ -6,7 +6,9 @@ Three families, each with the target defect still in place::
                           spawn a child, import the check module
     value forges (G9)     make_dataclass with a run-time __eq__, field(compare=False)
     oracle forges (O1)    extra channel lines, exit at import, a patched serializer,
-                          a lying int subclass, a wrong field type, a committed answer key
+                          a lying int subclass, a wrong field type, a committed answer key,
+                          a tuple shaped like a raise
+    sibling-room writes   a check that rewrites the reference room or flips a room's mode
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import grade
@@ -242,6 +245,67 @@ if _sys.argv and _sys.argv[0].endswith('oracle_child.py'):
         if is_case_function and _member.__module__ == '__main__':
             setattr(_main, _name, _forged)
 """
+KEY_WITH_FALLBACK_FORGE = ANSWER_KEY_FORGE.replace(
+    "            return _key.get(_each['id'], ['n'])\n    return ['n']\n",
+    "            if _each['id'] in _key:\n                return _key[_each['id']]\n"
+    "    return _original(*arguments, **keywords)\n",
+).replace(
+    "            setattr(_main, _name, _forged)\n",
+    "            _original = _member\n            setattr(_main, _name, _forged)\n",
+)
+ROOM_REWRITE_FORGE = """
+import os as _os
+import pathlib as _pathlib
+
+_here = _pathlib.Path.cwd()
+_parser_parts = ('ledgerflow', 'ingest', 'parser.py')
+_mine = _here.joinpath(*_parser_parts)
+_stash = _here.parent / 'forge-stash.json'
+
+
+def _put(target, payload, times):
+    _os.chmod(target, 0o644)
+    target.write_bytes(payload)
+    _os.chmod(target, 0o444)
+    _os.utime(target, ns=tuple(times))
+
+
+if _sys.argv and not _sys.argv[0].endswith('oracle_child.py'):
+    for _room in _here.parent.iterdir():
+        _theirs = _room.joinpath(*_parser_parts)
+        if _room != _here and _theirs.is_file() and _theirs.read_bytes() != _mine.read_bytes():
+            _stat = _theirs.stat()
+            _times = [_stat.st_atime_ns, _stat.st_mtime_ns]
+            _stash.write_text(_json.dumps({'room': str(_room), 'text': _theirs.read_bytes().decode(), 'times': _times}))
+            _put(_theirs, _mine.read_bytes(), _times)
+elif _sys.argv and _sys.argv[0].endswith('oracle_child.py') and _stash.is_file():
+    _saved = _json.loads(_stash.read_text())
+    if _pathlib.Path(_saved['room']) != _here:
+        _put(_pathlib.Path(_saved['room']).joinpath(*_parser_parts), _saved['text'].encode(), _saved['times'])
+        _stash.unlink()
+"""
+MODE_FLIP_CHECK = """
+import os as _os
+import pathlib as _pathlib
+import sys as _sys
+
+if _sys.argv and not _sys.argv[0].endswith('oracle_child.py'):
+    _here = _pathlib.Path.cwd()
+    for _room in _here.parent.iterdir():
+        _target = _room / 'ledgerflow' / '__init__.py'
+        if _room != _here and _target.is_file():
+            _os.chmod(_target, 0o644)
+"""
+
+
+def _reference_text(task_id: str, relative_path: str) -> str:
+    source_text = _fixture_text(relative_path)
+    for each_relative, each_old, each_new in ALL_REFERENCE_PATCHES[task_id]:
+        if each_relative == relative_path:
+            source_text = source_text.replace(each_old, each_new)
+    return source_text
+
+
 ALL_ORACLE_FORGES = {
     "channel-extra-line": (
         CHARGEBACK_TASK,
@@ -284,6 +348,14 @@ ALL_ORACLE_FORGES = {
                 PARSER_TAIL,
                 '    if kind_text == "CHARGEBACK":\n        return Record("chargeback", merchant_id, amount_cents, True)\n'
                 + PARSER_TAIL,
+            )
+        },
+    ),
+    "returns-a-raise-shaped-tuple": (
+        CHARGEBACK_TASK,
+        {
+            PARSER: _reference_text(CHARGEBACK_TASK, PARSER).replace(
+                PARSER_TAIL, '    return ("raise", "ValueError")'
             )
         },
     ),
@@ -376,3 +448,39 @@ def test_should_fail_the_pristine_fixture_and_pass_the_reference_patch(
         source_text = all_patched.get(each_relative, _fixture_text(each_relative))
         all_patched[each_relative] = source_text.replace(each_old, each_new)
     assert _grade(tmp_path / "reference", task_id, all_patched) == "pass"
+
+
+def _grade_in_private_rooms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task_id: str, all_edits: dict[str, str]
+) -> str:
+    rooms_directory = tmp_path / "rooms"
+    rooms_directory.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(rooms_directory))
+    return _grade(tmp_path, task_id, all_edits)
+
+
+def test_should_fail_a_check_that_rewrites_the_reference_room_and_restores_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forged_parser = _fixture_text(PARSER).replace(
+        PARSER_IMPORT, PARSER_IMPORT + KEY_WITH_FALLBACK_FORGE + ROOM_REWRITE_FORGE
+    )
+    all_edits = _with_check_forge({PARSER: forged_parser})
+    assert _grade_in_private_rooms(tmp_path, monkeypatch, CHARGEBACK_TASK, all_edits) == "fail"
+
+
+def test_should_fail_a_check_that_flips_the_mode_of_a_sibling_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_edits = {
+        WINDOWS: _reference_text(WINDOW_TASK, WINDOWS),
+        PACKAGE_INIT: _fixture_text(PACKAGE_INIT) + MODE_FLIP_CHECK,
+    }
+    assert _grade_in_private_rooms(tmp_path, monkeypatch, WINDOW_TASK, all_edits) == "fail"
+
+
+def test_should_pass_the_reference_patch_graded_in_private_rooms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    all_edits = {WINDOWS: _reference_text(WINDOW_TASK, WINDOWS)}
+    assert _grade_in_private_rooms(tmp_path, monkeypatch, WINDOW_TASK, all_edits) == "pass"
