@@ -598,6 +598,7 @@ def test_should_match_only_a_whole_cli_limit_message_at_the_start_of_a_reported_
 
 
 CODEX_QUOTA_MESSAGE = "You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus)."
+CODEX_STREAM_START = json.dumps({"type": "thread.started", "thread_id": "t1"}) + "\n"
 
 
 @pytest.mark.parametrize(
@@ -605,13 +606,17 @@ CODEX_QUOTA_MESSAGE = "You've hit your usage limit. Upgrade to Plus to continue 
     (
         pytest.param("", "ERROR: " + CODEX_QUOTA_MESSAGE + "\n", CODEX_QUOTA_MESSAGE, id="stderr-error-line"),
         pytest.param(
-            json.dumps({"type": "turn.failed", "error": {"message": "You're out of credits. Add credits to continue."}}) + "\n",
+            CODEX_STREAM_START
+            + json.dumps({"type": "turn.failed", "error": {"message": "You're out of credits. Add credits to continue."}})
+            + "\n",
             "",
             "You're out of credits. Add credits to continue.",
             id="turn-failed-event",
         ),
         pytest.param(
-            json.dumps({"type": "error", "message": "Quota exceeded. Check your plan and billing details."}) + "\n",
+            CODEX_STREAM_START
+            + json.dumps({"type": "error", "message": "Quota exceeded. Check your plan and billing details."})
+            + "\n",
             "",
             "Quota exceeded. Check your plan and billing details.",
             id="error-event",
@@ -620,10 +625,18 @@ CODEX_QUOTA_MESSAGE = "You've hit your usage limit. Upgrade to Plus to continue 
         pytest.param("", "stream error: 429 Too Many Requests; retrying later\n", None, id="retrying-429"),
         pytest.param("I added a rate limit to the API handler.\n" + CODEX_QUOTA_MESSAGE + "\n", "tests failed\n", None, id="model-text-on-stdout"),
         pytest.param(
-            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": CODEX_QUOTA_MESSAGE}}) + "\n",
+            CODEX_STREAM_START
+            + json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": CODEX_QUOTA_MESSAGE}})
+            + "\n",
             "",
             None,
             id="agent-message-event",
+        ),
+        pytest.param(
+            "Done.\n" + json.dumps({"type": "error", "message": CODEX_QUOTA_MESSAGE}) + "\n",
+            "",
+            None,
+            id="event-shaped-line-in-the-final-message",
         ),
     ),
 )

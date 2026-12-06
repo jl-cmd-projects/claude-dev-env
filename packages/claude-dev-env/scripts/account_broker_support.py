@@ -42,6 +42,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     BROKER_STATE_DIRECTORY_NAME,
     CLI_HINT_LINE_PREFIX,
     CODEX_ERROR_LINE_PREFIX,
+    CODEX_STREAM_OPENING_EVENT_TYPE,
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
@@ -1278,6 +1279,14 @@ def _without_codex_error_prefix(line_text: str) -> str:
     return line_text
 
 
+def _codex_stream_events(stdout: str) -> list[dict[str, object]]:
+    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
+    all_events = [_json_object(each_line) for each_line in all_lines]
+    if not all_events or not isinstance(all_events[0], dict) or all_events[0].get("type") != CODEX_STREAM_OPENING_EVENT_TYPE:
+        return []
+    return [each_event for each_event in all_events if isinstance(each_event, dict)]
+
+
 def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
     """Return the line where the Codex CLI reports quota exhaustion, or None.
 
@@ -1290,11 +1299,13 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
         stdout text "I added a rate limit to the API handler."              ->  None
 
     Codex reports a run's failure on stderr, as ``ERROR: <message>``, and in
-    ``--json`` output as an ``error`` or ``turn.failed`` event. A signature
-    matches only at the start of such a line or message, after any
-    ``ERROR:`` prefix, ANSI color codes, or byte order mark. The model's own
-    text on stdout is never scanned, so a run whose model writes about a
-    rate limit is not a quota refusal.
+    ``--json`` output as an ``error`` or ``turn.failed`` event. Stdout is read
+    as events only when its first line is the ``thread.started`` event that
+    opens ``--json`` output, since other stdout is the model's final message.
+    A signature matches only at the start of such a line or message, after
+    any ``ERROR:`` prefix, ANSI color codes, or byte order mark. The model's
+    own text on stdout is never scanned, so a run whose model writes about a
+    rate limit, or prints a line shaped like an event, is not a quota refusal.
 
     Args:
         stdout: The run's captured stdout.
@@ -1304,11 +1315,7 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
     Returns:
         The first matching line, as compared, or None.
     """
-    all_event_messages = (
-        _codex_failure_message(each_event)
-        for each_event in (_json_object(each_line.strip()) for each_line in stdout.splitlines())
-        if isinstance(each_event, dict)
-    )
+    all_event_messages = (_codex_failure_message(each_event) for each_event in _codex_stream_events(stdout))
     all_reported = [*stderr.splitlines(), *(each_message for each_message in all_event_messages if each_message)]
     for each_line in all_reported:
         line = _without_codex_error_prefix(limit_line_text(each_line))

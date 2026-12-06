@@ -105,6 +105,8 @@ ALL_CODEX_QUOTA_MESSAGE_OPENINGS: tuple[str, ...] = (
 """Case-insensitive openings of the quota messages the Codex CLI 0.174.0 binary prints."""
 CODEX_ERROR_LINE_PREFIX = "error:"
 ALL_CODEX_FAILURE_EVENT_TYPES = frozenset({"error", "turn.failed"})
+CODEX_STREAM_OPENING_EVENT_TYPE = "thread.started"
+"""The event type that opens ``codex exec --json`` output."""
 """The ``codex exec --json`` event types that carry the run's own error message."""
 ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
 TRUNCATED_RESULT_EVENT_PATTERN = re.compile(r'^\{\s*"type"\s*:\s*"result"\s*,.*?"result"\s*:\s*"(?P<text>(?:[^"\\]|\\.)*)', re.DOTALL)
