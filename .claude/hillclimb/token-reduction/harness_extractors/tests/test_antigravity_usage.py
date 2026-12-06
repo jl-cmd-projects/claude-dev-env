@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from extract_usage import UsageExtractionRunFatal
 
+from extract_usage import UsageExtractionRunFatal
 from harness_extractors.antigravity_usage import extract_antigravity_usage
 from harness_extractors.tests.telemetry_samples import (
     ANTIGRAVITY_STREAM_FIXTURE,
@@ -298,7 +298,7 @@ def test_command_refuses_one_path_for_both_outputs(tmp_path: Path) -> None:
         str(shared_path),
     )
     assert completed.returncode == 1
-    assert "is the same file as" in completed.stderr
+    assert "are the same file" in completed.stderr
     assert not shared_path.exists()
 
 

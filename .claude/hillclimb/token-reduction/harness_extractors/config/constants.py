@@ -5,7 +5,7 @@ ANTIGRAVITY_HARNESS = "antigravity-cli"
 
 CODEX_REQUEST_LINE_TYPE = "token_usage_record"
 CODEX_EVENT_LINE_TYPE = "event_msg"
-CODEX_TOKEN_COUNT_TYPE = "token_count"
+CODEX_COUNT_EVENT_TYPE = "token_count"
 CODEX_TURN_CONTEXT_TYPE = "turn_context"
 CODEX_EXEC_TURN_COMPLETED_TYPE = "turn.completed"
 CODEX_INPUT = "input_tokens"
@@ -30,7 +30,7 @@ ALL_CODEX_EXEC_REQUIRED_USAGE_KEYS = (
 )
 ALL_CODEX_EXEC_USAGE_KEYS = frozenset({*ALL_CODEX_EXEC_REQUIRED_USAGE_KEYS, CODEX_CACHE_WRITE_INPUT})
 CODEX_THREAD_SOURCE = "thread_token_usage"
-CODEX_TOKEN_COUNT_SOURCE = "token_count.total_token_usage"
+CODEX_COUNT_EVENT_SOURCE = "token_count.total_token_usage"
 CODEX_EXEC_SOURCE = "exec turn.completed usage"
 
 ANTIGRAVITY_INIT_EVENT = "init"
@@ -51,10 +51,12 @@ ALL_ANTIGRAVITY_USAGE_KEYS = (
 )
 ANTIGRAVITY_REQUEST_ID_PREFIX = "step-"
 ANTIGRAVITY_RESULT_SOURCE = "result.usage"
+ALL_ANTIGRAVITY_READ_EVENTS = (ANTIGRAVITY_INIT_EVENT, ANTIGRAVITY_STEP_EVENT, ANTIGRAVITY_RESULT_EVENT)
 
-SUMMARY_TOTAL_KEYS = (
+ALL_SUMMARY_TOTAL_KEYS = (
     "input_tokens",
     "cache_creation_input_tokens",
     "cache_read_input_tokens",
     "output_tokens",
 )
+PATH_PAIR_SIZE = 2

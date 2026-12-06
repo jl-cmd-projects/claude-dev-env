@@ -1,13 +1,14 @@
 """Frame and validate harness telemetry lines, reconcile sums, and write records and a summary.
 
 Framing, strict JSON, the identifier grammar, the token bound, the record
-shape and the atomic write all come from ``extract_usage.py`` and
-``token_table_support``, so a records file an extractor here writes loads in
-the table builder unchanged. Each extractor also writes a one-line summary
-that names the harness, whether output counts are final, whether the harness
-reports a cache-write count, the request count, the models and reasoning
-efforts the telemetry names, the session totals each request sum was
-reconciled against, and the summed contract totals.
+shape and the atomic write come from ``extract_usage.py`` and
+``token_table_support``, so the table builder loads every records file::
+
+    records  {"message_id": "resp_a", "model": "m", "input_tokens": 9, "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 3, "output_tokens": 2}
+    summary  {"harness": "codex-cli", "output_tokens_final": true, "cache_write_reported": true,
+              "request_count": 1, "models": ["m"], "reasoning_efforts": ["high"],
+              "reconciled_against": ["thread_token_usage"], "totals": {...the summed record counts...}}
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import os
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
 from extract_usage import (
@@ -24,6 +26,7 @@ from extract_usage import (
     render_records,
     write_records_file,
 )
+from harness_extractors.config.constants import ALL_SUMMARY_TOTAL_KEYS, PATH_PAIR_SIZE
 from token_table_support.config.constants import (
     CARRIAGE_RETURN,
     IDENTIFIER_PATTERN,
@@ -33,14 +36,12 @@ from token_table_support.config.constants import (
 )
 from token_table_support.strict_json import decode_strict_json
 
-from harness_extractors.config.constants import SUMMARY_TOTAL_KEYS
-
 
 @dataclass(frozen=True)
 class HarnessExtraction:
     harness: str
     all_records: tuple[UsageRecord, ...]
-    is_output_final: bool
+    has_final_generation_counts: bool
     is_cache_write_reported: bool
     all_reasoning_efforts: tuple[str, ...]
     all_reconciliation_sources: tuple[str, ...]
@@ -58,23 +59,20 @@ class HarnessExtraction:
             sum(each_record.cache_read_tokens for each_record in self.all_records),
             sum(each_record.generated_tokens for each_record in self.all_records),
         )
-        all_totals = dict(zip(SUMMARY_TOTAL_KEYS, all_summed_columns, strict=True))
         summary = {
             "harness": self.harness,
-            "output_tokens_final": self.is_output_final,
+            "output_tokens_final": self.has_final_generation_counts,
             "cache_write_reported": self.is_cache_write_reported,
             "request_count": len(self.all_records),
             "models": list(all_models),
             "reasoning_efforts": list(self.all_reasoning_efforts),
             "reconciled_against": list(self.all_reconciliation_sources),
-            "totals": all_totals,
+            "totals": dict(zip(ALL_SUMMARY_TOTAL_KEYS, all_summed_columns, strict=True)),
         }
         return json.dumps(summary, ensure_ascii=True) + LINE_TERMINATOR
 
 
-def iter_telemetry_objects(
-    telemetry_text: str,
-) -> Iterator[tuple[int, dict[str, object]]]:
+def iter_telemetry_objects(telemetry_text: str) -> Iterator[tuple[int, dict[str, object]]]:
     """Decode each nonblank line of a JSONL telemetry text as one strict JSON object.
 
     Args:
@@ -98,14 +96,19 @@ def iter_telemetry_objects(
             raise UsageExtractionRunFatal(f"line {each_line_number}: malformed JSON: {error.msg}") from error
         except ValueError as error:
             raise UsageExtractionRunFatal(f"line {each_line_number}: unusable JSON: {error}") from error
-        yield (
-            each_line_number,
-            require_object(decoded_line, "telemetry line", each_line_number),
-        )
+        yield each_line_number, require_object(decoded_line, "telemetry line", each_line_number)
 
 
 def require_object(candidate: object, field_path: str, line_number: int) -> dict[str, object]:
     """Return the candidate when it is a JSON object.
+
+    Args:
+        candidate: The decoded value.
+        field_path: Dotted path for the failure message.
+        line_number: One-based line number for the failure message.
+
+    Returns:
+        The candidate.
 
     Raises:
         UsageExtractionRunFatal: The candidate is not an object.
@@ -118,6 +121,14 @@ def require_object(candidate: object, field_path: str, line_number: int) -> dict
 def require_text(candidate: object, field_path: str, line_number: int) -> str:
     """Return the candidate when it is a nonempty string.
 
+    Args:
+        candidate: The decoded value.
+        field_path: Dotted path for the failure message.
+        line_number: One-based line number for the failure message.
+
+    Returns:
+        The candidate.
+
     Raises:
         UsageExtractionRunFatal: The candidate is not a nonempty string.
     """
@@ -127,10 +138,19 @@ def require_text(candidate: object, field_path: str, line_number: int) -> str:
 
 
 def require_identifier(candidate: object, field_path: str, line_number: int) -> str:
-    """Return the candidate when it is a string matching the shared identifier grammar.
+    """Return the candidate when it is a string in the shared identifier grammar.
+
+    Args:
+        candidate: The decoded value.
+        field_path: Dotted path for the failure message.
+        line_number: One-based line number for the failure message.
+
+    Returns:
+        The candidate.
 
     Raises:
-        UsageExtractionRunFatal: The candidate is not a string, or breaks the grammar.
+        UsageExtractionRunFatal: The candidate is not a nonempty string, or
+            breaks the grammar.
     """
     label = require_text(candidate, field_path, line_number)
     if IDENTIFIER_PATTERN.fullmatch(label) is None:
@@ -140,6 +160,15 @@ def require_identifier(candidate: object, field_path: str, line_number: int) -> 
 
 def require_count(all_fields: Mapping[str, object], field_name: str, field_path: str, line_number: int) -> int:
     """Return one token count when it is a nonnegative integer within the shared bound.
+
+    Args:
+        all_fields: The object that holds the count.
+        field_name: The count's key.
+        field_path: Dotted path of the object for the failure message.
+        line_number: One-based line number for the failure message.
+
+    Returns:
+        The count.
 
     Raises:
         UsageExtractionRunFatal: The count is missing, not an integer, a
@@ -183,25 +212,26 @@ def read_usage_counts(
     all_unknown_keys = sorted(set(all_usage_fields) - all_allowed_keys)
     if all_unknown_keys:
         raise UsageExtractionRunFatal(f"line {line_number}: {field_path} holds unknown keys {all_unknown_keys}")
-    all_counts = {
-        each_key: require_count(all_usage_fields, each_key, field_path, line_number) for each_key in all_required_keys
+    all_present_keys = set(all_required_keys) | set(all_usage_fields)
+    return {
+        each_key: require_count(all_usage_fields, each_key, field_path, line_number)
+        for each_key in sorted(all_present_keys)
     }
-    for each_key in sorted(all_allowed_keys - set(all_counts)):
-        if each_key in all_usage_fields:
-            all_counts[each_key] = require_count(all_usage_fields, each_key, field_path, line_number)
-    return all_counts
 
 
 def add_counts(all_running_counts: dict[str, int], all_request_counts: Mapping[str, int]) -> None:
-    """Add one request's counts into the running sums, key by key."""
+    """Add one request's counts into the running sums, key by key.
+
+    Args:
+        all_running_counts: The sums so far, updated in place.
+        all_request_counts: The counts to add.
+    """
     for each_key, each_count in all_request_counts.items():
         all_running_counts[each_key] = all_running_counts.get(each_key, 0) + each_count
 
 
 def reconcile_counts(
-    all_summed_counts: Mapping[str, int],
-    all_reported_counts: Mapping[str, int],
-    source_name: str,
+    all_summed_counts: Mapping[str, int], all_reported_counts: Mapping[str, int], source_name: str
 ) -> None:
     """Require every count a session total reports to equal the per-request sum.
 
@@ -211,7 +241,8 @@ def reconcile_counts(
         source_name: Names the total in the failure message.
 
     Raises:
-        UsageExtractionRunFatal: A reported count differs from its sum.
+        UsageExtractionRunFatal: A reported count differs from its sum; the
+            first differing key in sorted order is named.
     """
     for each_key in sorted(all_reported_counts):
         summed_count = all_summed_counts.get(each_key, 0)
@@ -222,32 +253,48 @@ def reconcile_counts(
             )
 
 
-def refuse_overlapping_paths(all_input_paths: Iterable[Path], all_output_paths: Iterable[Path]) -> None:
-    """Refuse an output path that names an input or another output.
+def _is_same_file(first_path: Path, second_path: Path) -> bool:
+    try:
+        if first_path.resolve() == second_path.resolve():
+            return True
+        return first_path.exists() and second_path.exists() and os.path.samefile(first_path, second_path)
+    except OSError as error:
+        raise UsageExtractionRunFatal(f"cannot compare {first_path} with {second_path}: {error}") from error
+
+
+def refuse_overlapping_paths(all_source_paths: Iterable[Path], all_destination_paths: Iterable[Path]) -> None:
+    """Refuse a destination path that names a source or another destination.
+
+    Args:
+        all_source_paths: Telemetry files the command reads.
+        all_destination_paths: Files the command writes.
 
     Raises:
-        UsageExtractionRunFatal: Two paths resolve to one file, or a path
-            cannot be compared.
+        UsageExtractionRunFatal: A destination and another path resolve to
+            one file, or two paths cannot be compared.
     """
-    all_inputs = list(all_input_paths)
-    all_outputs = list(all_output_paths)
-    for each_output_index, each_output in enumerate(all_outputs):
-        for each_other in all_inputs + all_outputs[:each_output_index]:
-            try:
-                is_same_path = each_output.resolve() == each_other.resolve()
-                if not is_same_path and each_output.exists() and each_other.exists():
-                    is_same_path = os.path.samefile(each_output, each_other)
-            except OSError as error:
-                raise UsageExtractionRunFatal(f"cannot compare {each_output} with {each_other}: {error}") from error
-            if is_same_path:
-                raise UsageExtractionRunFatal(f"output {each_output} is the same file as {each_other}")
+    all_sources = list(all_source_paths)
+    all_destinations = list(all_destination_paths)
+    all_pairs = [
+        (each_destination, each_source) for each_destination in all_destinations for each_source in all_sources
+    ]
+    all_pairs.extend(combinations(all_destinations, PATH_PAIR_SIZE))
+    for each_destination, each_other_path in all_pairs:
+        if _is_same_file(each_destination, each_other_path):
+            raise UsageExtractionRunFatal(f"{each_destination} and {each_other_path} are the same file")
 
 
 def write_extraction(extraction: HarnessExtraction, records_path: Path, summary_path: Path) -> None:
     """Write the records file, then the summary file, each through its own atomic replace.
 
+    Args:
+        extraction: The records and summary fields to write.
+        records_path: The records JSONL file to create or replace.
+        summary_path: The summary file to create or replace.
+
     Raises:
-        UsageExtractionRunFatal: Either file cannot be encoded or written.
+        UsageExtractionRunFatal: Either file cannot be encoded or written; the
+            file being written keeps its prior content.
     """
     write_records_file(render_records(list(extraction.all_records)), records_path)
     write_records_file(extraction.summary_line(), summary_path)

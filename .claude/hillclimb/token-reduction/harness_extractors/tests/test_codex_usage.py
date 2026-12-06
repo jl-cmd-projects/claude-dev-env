@@ -6,9 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from extract_usage import UsageExtractionRunFatal
-from token_table_support.config.constants import MAXIMUM_TOKEN_COUNT
 
+from extract_usage import UsageExtractionRunFatal
 from harness_extractors.codex_usage import extract_codex_usage
 from harness_extractors.tests.telemetry_samples import (
     CODEX_EXEC_FIXTURE,
@@ -21,6 +20,7 @@ from harness_extractors.tests.telemetry_samples import (
     read_jsonl,
     run_extractor_module,
 )
+from token_table_support.config.constants import MAXIMUM_TOKEN_COUNT
 
 EXPECTED_RECORDS = [
     {
@@ -226,32 +226,11 @@ def test_a_missing_required_count_fails() -> None:
 
 
 def test_rollouts_without_a_cache_write_field_report_none() -> None:
-    all_lines = _rollout_lines()
-    for each_index in (*REQUEST_LINE_INDEXES, 6, TOKEN_COUNT_LINE_INDEX):
-        for each_usage_key in (
-            "usage",
-            "turn_token_usage",
-            "thread_token_usage",
-            "info",
-        ):
-            all_payload_fields = payload_of(all_lines[each_index])
-            if each_usage_key not in all_payload_fields:
-                continue
-            for each_usage in _usage_blocks(all_payload_fields[each_usage_key]):
-                each_usage.pop("cache_write_input_tokens", None)
-    extraction = _extract(all_lines)
+    rollout_text = CODEX_ROLLOUT_FIXTURE.read_text(encoding="utf-8").replace('"cache_write_input_tokens": 0, ', "")
+    assert "cache_write_input_tokens" not in rollout_text
+    extraction = extract_codex_usage(rollout_text)
     assert extraction.is_cache_write_reported is False
     assert all(each_record.cache_write_tokens == 0 for each_record in extraction.all_records)
-
-
-def _usage_blocks(candidate: object) -> list[dict[str, object]]:
-    assert isinstance(candidate, dict)
-    if "total_token_usage" in candidate:
-        return [
-            nested_object(candidate, "total_token_usage"),
-            nested_object(candidate, "last_token_usage"),
-        ]
-    return [candidate]
 
 
 def test_a_rollout_that_reports_cache_write_on_some_requests_only_fails() -> None:
@@ -396,7 +375,7 @@ def test_command_refuses_an_output_on_the_rollout(tmp_path: Path, colliding_flag
         all_paths["--summary"],
     )
     assert completed.returncode == 1
-    assert "is the same file as" in completed.stderr
+    assert "are the same file" in completed.stderr
     assert rollout_path.read_bytes() == CODEX_ROLLOUT_FIXTURE.read_bytes()
 
 
