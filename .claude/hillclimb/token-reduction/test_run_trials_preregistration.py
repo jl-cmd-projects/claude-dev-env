@@ -38,6 +38,7 @@ from trial_support.tests.scripted_streams import (
     agreeing_stream,
     answer_grader,
     build_eval_root,
+    copy_arms_outside_the_ladder,
     two_request_events,
 )
 from trial_support.treatments import arm_digest
@@ -54,7 +55,7 @@ def eval_root(tmp_path: Path) -> Path:
     root = tmp_path / "eval"
     root.mkdir()
     build_eval_root(root, task_count=2)
-    shutil.copyfile(EVAL_ROOT / "arms.json", root / "arms.json")
+    copy_arms_outside_the_ladder(EVAL_ROOT / "arms.json", root)
     return root
 
 

@@ -196,7 +196,7 @@ def _planned_inputs(settings: RunSettings, all_arm_names: list[str]) -> tuple[li
     all_arms = read_arms(settings.eval_root, all_arm_names)
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
     terms = PreregistrationTerms(settings.trial_count, settings.order_seed, settings.account_digest)
-    ladder_line = require_one_step(settings.eval_root, all_arms, settings.ladder_step)
+    ladder_line = require_one_step(all_arms, settings.ladder_step)
     if ladder_line is not None:
         summary_logger.info("ladder: %s", ladder_line)
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, is_required=False):

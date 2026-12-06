@@ -685,7 +685,7 @@ def _require_run_terms(
 ) -> str | None:
     if settings.is_superseding:
         require_pinned_account(settings.account_digest, settings.is_direct)
-    ladder_line = require_one_step(settings.eval_root, all_arms, settings.ladder_step)
+    ladder_line = require_one_step(all_arms, settings.ladder_step)
     if ladder_line is not None:
         summary_logger.info("ladder: %s", ladder_line)
     source_commit = None if source_check is None else source_check(settings.eval_root)
@@ -997,7 +997,7 @@ def _write_preregistration(
     try:
         source_commit = checkout(eval_root)
         all_arms = read_arms(eval_root, parsed.arm)
-        require_one_step(eval_root, all_arms, parsed.ladder_step)
+        require_one_step(all_arms, parsed.ladder_step)
         all_governed, _ = governed_arms(eval_root, all_arms[0].harness)
         all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
         with held_run_locks(lock_directory, all_locked):

@@ -63,8 +63,16 @@ from trial_support.config.constants import (
     TASKS_LIST_KEY,
 )
 from trial_support.config.ladder_constants import (
+    LADDER_EFFORT_KEY,
+    LADDER_FILE_NAME,
+    LADDER_MODEL_KEY,
     LADDER_STEP_KEY,
     LADDER_STEP_SUFFIX_PATTERN,
+)
+from trial_support.ladder_file import (
+    LadderFileRunFatal,
+    ladder_step_entry,
+    load_ladder_document,
 )
 from trial_support.treatments import (
     TreatmentRefused,
@@ -216,6 +224,28 @@ def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
     )
 
 
+def _require_step_plan(arm: Arm, ladder_step: int, all_ladder_fields: dict[str, object] | None) -> None:
+    entry = ladder_step_entry(all_ladder_fields, ladder_step, arm.harness)
+    if (arm.model, arm.reasoning_effort) != (entry[LADDER_MODEL_KEY], entry[LADDER_EFFORT_KEY]):
+        raise LadderFileRunFatal(
+            f"arm {arm.arm} runs {arm.model} at {arm.reasoning_effort}; {LADDER_FILE_NAME}"
+            f" step {ladder_step} names {entry[LADDER_MODEL_KEY]} at {entry[LADDER_EFFORT_KEY]}"
+            f" for {arm.harness}"
+        )
+
+
+def _require_ladder_plan(arms_path: Path, all_arms: list[Arm]) -> None:
+    all_ladder_arms = [(each_arm, each_arm.ladder_step) for each_arm in all_arms if each_arm.ladder_step is not None]
+    if not all_ladder_arms:
+        return
+    try:
+        all_ladder_fields = load_ladder_document(arms_path.parent)
+        for each_arm, each_step in all_ladder_arms:
+            _require_step_plan(each_arm, each_step, all_ladder_fields)
+    except LadderFileRunFatal as error:
+        raise TrialRunFatal(f"{arms_path.name}: {error}") from error
+
+
 def load_arms(arms_path: Path) -> list[Arm]:
     """Read every arm and check that each harness and ladder step keeps one model and one effort.
 
@@ -230,7 +260,10 @@ def load_arms(arms_path: Path) -> list[Arm]:
             runner flag, an arm of a harness repeats, two ``(harness, arm)``
             pairs differ only in letter case, an arm's ``ladder_step`` and
             ``-s<step>`` name suffix disagree, or two arms of one harness and
-            one ladder step disagree on model, reasoning effort or ``max_turns``.
+            one ladder step disagree on model, reasoning effort or ``max_turns``,
+            or a ladder arm's model or reasoning effort differs from what
+            ``ladder.json`` beside ``arms.json`` names for its step and
+            harness, the file or that entry missing.
             Setting sources, built-in tools and MCP servers may differ
             between arms.
     """
@@ -263,6 +296,7 @@ def load_arms(arms_path: Path) -> list[Arm]:
                 f"{arms_path.name}: arms {first_arm.arm!r} and {each_arm.arm!r} of {each_arm.harness!r}"
                 f" ladder step {each_arm.ladder_step!r} must share one max_turns"
             )
+    _require_ladder_plan(arms_path, all_arms)
     return all_arms
 
 
