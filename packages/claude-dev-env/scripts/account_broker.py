@@ -45,6 +45,7 @@ from account_broker_support import (
     read_accounts,
     read_claude_meters,
     read_codex_account_meters,
+    requests_stream_json,
 )
 from dev_env_scripts_constants.account_broker_constants import (
     _account_reset,
@@ -526,7 +527,10 @@ def _finish_attempt(context: _RunContext, decision: Decision, completion: subpro
 
 def _usage_limit_message(context: _RunContext, completion: subprocess.CompletedProcess[str]) -> str | None:
     if context.product is Product.CLAUDE:
-        return claude_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
+        return claude_usage_limit_message(
+            completion.stdout, completion.stderr, context.active.usage_limit_signatures,
+            is_stream_json=requests_stream_json(context.all_argv),
+        )
     return codex_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
 
 
@@ -548,7 +552,7 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_spent_attempt(context, account, "usage_limited", completion.returncode, limit_message)
         return None
     block_message = (
-        claude_model_block_message(completion.stdout, completion.stderr)
+        claude_model_block_message(completion.stdout, completion.stderr, is_stream_json=requests_stream_json(context.all_argv))
         if context.product is Product.CLAUDE and completion.returncode != 0
         else None
     )
@@ -556,7 +560,7 @@ def _attempt_once(context: _RunContext, decision: Decision, all_environment: dic
         _record_model_block(context, account, completion, block_message)
         return None
     sign_in_message = (
-        claude_sign_in_failure_message(completion.stdout, completion.stderr)
+        claude_sign_in_failure_message(completion.stdout, completion.stderr, is_stream_json=requests_stream_json(context.all_argv))
         if context.product is Product.CLAUDE and completion.returncode != 0
         else None
     )

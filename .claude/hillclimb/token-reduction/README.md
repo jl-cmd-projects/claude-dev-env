@@ -49,13 +49,16 @@ as `unrecorded`. A mixed arm stays buildable, and `compare_arms.py` judges it
 
 The graders column lists every `grader_digest` in the same log with its trial
 count. The runner writes it on each new provenance line: the first 12 hex
-digits of SHA-256 over what decides a grade: `grade.py`, every file under
-`grade_support/` outside `tests/` (the oracle data with it), `tasks.json`,
-the `fixture/` tree, and, from each other eval-root module the grader
-imports, such as `trial_support/platform_seam.py`, only the statements that
-define the names it reads. A runner-only edit, such as a constant in
-`trial_support/config/constants.py` the grader never reads, keeps the
-digest, so it does not split an arm's trials across two graders. A line written before the key existed counts as `unrecorded`, so
+digits of SHA-256 over the whole bytes of what decides a grade: `grade.py`,
+every file under `grade_support/` outside `tests/` (the oracle data with it),
+`tasks.json`, the `fixture/` tree, and every other eval-root module an import
+in those files loads, such as `trial_support/platform_seam.py` and the
+`trial_support/config/constants.py` it imports. Any byte change in one of
+those files changes the digest, a statement that rebinds a grader name as a
+side effect among them, and so does a runner constant in
+`trial_support/config/constants.py`. An edit to a file the grader's imports
+never load, such as `run_trials.py`, `trial_support/trial.py`, or a test,
+keeps the digest, so it does not split an arm's trials across two graders. A line written before the key existed counts as `unrecorded`, so
 the 35 baseline trials show `unrecorded (35)`. Each comparison section
 reports both arms' grader digests and never changes its verdict on them.
 

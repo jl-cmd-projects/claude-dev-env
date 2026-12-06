@@ -17,12 +17,12 @@ stream content, no absolute path, no host name, no account name and no email.
 
 ``arm_digest`` is ``trial_support.treatments.arm_digest`` of the resolved arm
 that ran the trial. ``grader_digest`` is ``grader_digest()``: the first 12 hex
-digits of SHA-256 over ``grade.py``, every file under ``grade_support/``
-outside ``tests/`` (the oracle data with it), ``tasks.json``, the
-``fixture/`` tree, and the statements of each other eval-root module that
-define the names those files import (``grader_source_paths``), read from the
-runner's own eval root, so a trial names what graded it, and a runner-only
-edit leaves the digest as it was. ``broker_digest`` is
+digits of SHA-256 over the whole bytes of ``grade.py``, every file under
+``grade_support/`` outside ``tests/`` (the oracle data with it),
+``tasks.json``, every other eval-root module those files' imports load
+(``grader_source_paths``), and the ``fixture/`` tree, read from the
+runner's own eval root, so a trial names what graded it, and an edit to a
+file the grader never loads leaves the digest as it was. ``broker_digest`` is
 ``broker_digest()`` for a brokered trial: the first 12 hex digits of SHA-256
 over the account broker's source files in this checkout
 (``ALL_BROKER_SOURCE_PATHS``, the import closure of
@@ -297,252 +297,48 @@ def _module_file(code_root: Path, all_parts: Sequence[str]) -> Path | None:
     return package_path if package_path.is_file() else None
 
 
-def _bound_alias_name(statement: ast.Import | ast.ImportFrom, alias: ast.alias) -> str:
-    if alias.asname:
-        return alias.asname
-    return alias.name if isinstance(statement, ast.ImportFrom) else alias.name.split(MODULE_NAME_SEPARATOR)[0]
+def _package_parts(code_root: Path, source_path: Path) -> list[str]:
+    return list(source_path.relative_to(code_root).parts[:-1])
 
 
-def _statement_names(node: ast.AST) -> set[str]:
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return {node.name}
-    if isinstance(node, (ast.Import, ast.ImportFrom)):
-        return {_bound_alias_name(node, each_alias) for each_alias in node.names}
-    if isinstance(node, ast.Name):
-        return {node.id} if isinstance(node.ctx, ast.Store) else set()
-    if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-        return set()
-    return {each_name for each_child in ast.iter_child_nodes(node) for each_name in _statement_names(each_child)}
-
-
-def _is_bare_constant(statement: ast.stmt) -> bool:
-    return isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
-
-
-@dataclass(frozen=True)
-class _ParsedModule:
-    module_parts: tuple[str, ...]
-    is_package: bool
-    all_source_lines: tuple[bytes, ...]
-    all_statements: tuple[ast.stmt, ...]
-    all_names_by_statement: tuple[frozenset[str], ...]
-
-
-def _parse_module(code_root: Path, source_path: Path) -> _ParsedModule:
-    source_bytes = source_path.read_bytes()
-    all_statements = tuple(ast.parse(source_bytes).body)
-    relative_parts = source_path.relative_to(code_root).with_suffix("").parts
-    is_package = source_path.name == PACKAGE_INIT_FILE_NAME
-    return _ParsedModule(
-        relative_parts[:-1] if is_package else relative_parts,
-        is_package,
-        tuple(source_bytes.splitlines(keepends=True)),
-        all_statements,
-        tuple(frozenset(_statement_names(each_statement)) for each_statement in all_statements),
-    )
-
-
-def _absolute_module_parts(parsed: _ParsedModule, node: ast.ImportFrom) -> list[str]:
+def _from_module_parts(code_root: Path, source_path: Path, node: ast.ImportFrom) -> list[str]:
     all_module_parts = node.module.split(MODULE_NAME_SEPARATOR) if node.module else []
     if node.level == 0:
         return all_module_parts
-    package_parts = list(parsed.module_parts if parsed.is_package else parsed.module_parts[:-1])
+    package_parts = _package_parts(code_root, source_path)
     return package_parts[: len(package_parts) - (node.level - 1)] + all_module_parts
 
 
-def _import_targets(
-    code_root: Path, parsed: _ParsedModule, node: ast.Import | ast.ImportFrom, all_alias_names: Sequence[str] | None = None
-) -> list[tuple[Path, str | None]]:
-    """Return the eval-root files an import reaches, each whole (None) or as one name it reads.
+def _import_targets(code_root: Path, source_path: Path, node: ast.Import | ast.ImportFrom) -> list[Path]:
+    """Return the eval-root files one import statement loads.
 
     ::
 
-        import trial_support.platform_seam                  ->  (__init__.py files, None), (platform_seam.py, None)
-        from trial_support.platform_seam import remove_tree  ->  (__init__.py files, None), (platform_seam.py, "remove_tree")
-        from trial_support import platform_seam              ->  (__init__.py files, None), (platform_seam.py, None)
-        from trial_support.platform_seam import *            ->  (__init__.py files, None), (platform_seam.py, None)
+        import trial_support.platform_seam                  ->  __init__.py files, platform_seam.py
+        from trial_support.platform_seam import remove_tree  ->  __init__.py files, platform_seam.py
+        from trial_support import platform_seam              ->  __init__.py files, platform_seam.py
         import json                                          ->  []
     """
-    all_targets: list[tuple[Path, str | None]] = []
     if isinstance(node, ast.Import):
+        all_targets: list[Path] = []
         for each_alias in node.names:
             all_parts = each_alias.name.split(MODULE_NAME_SEPARATOR)
-            all_targets.extend((each_path, None) for each_path in _package_init_files(code_root, all_parts))
+            all_targets.extend(_package_init_files(code_root, all_parts))
             module_path = _module_file(code_root, all_parts)
-            if module_path is not None:
-                all_targets.append((module_path, None))
+            all_targets.extend([module_path] if module_path is not None else [])
         return all_targets
-    all_module_parts = _absolute_module_parts(parsed, node)
+    all_module_parts = _from_module_parts(code_root, source_path, node)
     if not all_module_parts:
-        return all_targets
-    all_targets.extend((each_path, None) for each_path in _package_init_files(code_root, all_module_parts))
+        return []
+    all_targets = _package_init_files(code_root, all_module_parts)
     module_path = _module_file(code_root, all_module_parts)
+    all_targets.extend([module_path] if module_path is not None else [])
     for each_alias in node.names:
-        if all_alias_names is not None and _bound_alias_name(node, each_alias) not in all_alias_names:
+        if each_alias.name == STAR_IMPORT_NAME:
             continue
         submodule_path = _module_file(code_root, [*all_module_parts, each_alias.name])
-        if submodule_path is not None:
-            all_targets.append((submodule_path, None))
-        elif module_path is not None:
-            all_targets.append((module_path, None if each_alias.name == STAR_IMPORT_NAME else each_alias.name))
+        all_targets.extend([submodule_path] if submodule_path is not None else [])
     return all_targets
-
-
-def _nested_import_targets(code_root: Path, parsed: _ParsedModule, statement: ast.stmt) -> list[tuple[Path, str | None]]:
-    return [
-        each_target
-        for each_node in ast.walk(statement)
-        if isinstance(each_node, (ast.Import, ast.ImportFrom)) and each_node is not statement
-        for each_target in _import_targets(code_root, parsed, each_node)
-    ]
-
-
-def _needed_import_text(statement: ast.Import | ast.ImportFrom, all_needed: set[str]) -> bytes:
-    """Return an import statement reduced to the names a slice needs, one alias per line.
-
-    ::
-
-        from pkg.settings import (runner_name, grader_name), needing grader_name
-            ->  b"from pkg.settings import grader_name\\n"
-
-    So adding or dropping a name the grader never reads in that import leaves
-    the digest as it was.
-    """
-    all_kept_aliases = [
-        each_alias for each_alias in statement.names if _bound_alias_name(statement, each_alias) in all_needed
-    ]
-    all_lines = [
-        ast.unparse(
-            ast.ImportFrom(module=statement.module, names=[each_alias], level=statement.level)
-            if isinstance(statement, ast.ImportFrom)
-            else ast.Import(names=[each_alias])
-        )
-        for each_alias in all_kept_aliases
-    ]
-    return "".join(each_line + LINE_TERMINATOR for each_line in all_lines).encode(TEXT_ENCODING)
-
-
-def _read_names(statement: ast.stmt) -> set[str]:
-    return {
-        each_node.id
-        for each_node in ast.walk(statement)
-        if isinstance(each_node, ast.Name) and isinstance(each_node.ctx, ast.Load)
-    }
-
-
-@dataclass
-class _GraderClosure:
-    code_root: Path
-    all_parsed: dict[Path, _ParsedModule]
-    all_whole: set[Path]
-    all_needed_names: dict[Path, set[str]]
-
-    def parsed(self, source_path: Path) -> _ParsedModule:
-        """Return one module's parsed statements, parsing it once.
-
-        Args:
-            source_path: The module file.
-
-        Returns:
-            The module's statements and the names each binds.
-        """
-        if source_path not in self.all_parsed:
-            self.all_parsed[source_path] = _parse_module(self.code_root, source_path)
-        return self.all_parsed[source_path]
-
-    def statement_targets(
-        self, source_path: Path, statement_index: int, all_alias_names: Sequence[str] | None
-    ) -> list[tuple[Path, str | None]]:
-        """Return what one kept statement reaches: the module names it reads and the files its imports name.
-
-        Args:
-            source_path: The module file.
-            statement_index: The statement's index among the module's top-level statements.
-            all_alias_names: For a top-level import, the bound names to follow, or None for all.
-
-        Returns:
-            Each reached file, whole (None) or with one name it must define.
-        """
-        parsed = self.parsed(source_path)
-        statement = parsed.all_statements[statement_index]
-        all_module_names = set().union(*parsed.all_names_by_statement)
-        all_targets = [(source_path, each_name) for each_name in _read_names(statement) & all_module_names]
-        if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            all_targets.extend(_import_targets(self.code_root, parsed, statement, all_alias_names))
-        all_targets.extend(_nested_import_targets(self.code_root, parsed, statement))
-        return all_targets
-
-    def visit(self, source_path: Path, name: str | None) -> list[tuple[Path, str | None]]:
-        """Take one file whole, or one name it defines, into the closure.
-
-        Args:
-            source_path: The module file.
-            name: The name the grader reads from it, or None for the whole file.
-
-        Returns:
-            The further files and names the newly kept statements reach.
-        """
-        if source_path in self.all_whole:
-            return []
-        if name is None:
-            self.all_whole.add(source_path)
-            return [
-                each_target
-                for each_index in range(len(self.parsed(source_path).all_statements))
-                for each_target in self.statement_targets(source_path, each_index, None)
-            ]
-        return self._visit_name(source_path, name)
-
-    def _visit_name(self, source_path: Path, name: str) -> list[tuple[Path, str | None]]:
-        parsed = self.parsed(source_path)
-        all_needed = self.all_needed_names.setdefault(source_path, set())
-        all_kept_indexes = [] if all_needed else [
-            each_index
-            for each_index, each_statement in enumerate(parsed.all_statements)
-            if not parsed.all_names_by_statement[each_index] and not _is_bare_constant(each_statement)
-        ]
-        all_targets = [
-            each_target for each_index in all_kept_indexes for each_target in self.statement_targets(source_path, each_index, None)
-        ]
-        if name in all_needed:
-            return all_targets
-        all_needed.add(name)
-        return all_targets + [
-            each_target
-            for each_index, each_statement_names in enumerate(parsed.all_names_by_statement)
-            if name in each_statement_names
-            for each_target in self.statement_targets(source_path, each_index, [name])
-        ]
-
-    def content(self, source_path: Path) -> bytes:
-        """Return the bytes one closure file adds to the digest.
-
-        Args:
-            source_path: A file the closure holds.
-
-        Returns:
-            The whole file, or, for a file only some names of which are
-            read, the statements that define them, each import reduced to
-            those names, and any top-level statement that binds no name.
-        """
-        if source_path in self.all_whole:
-            return source_path.read_bytes()
-        parsed = self.parsed(source_path)
-        all_needed = self.all_needed_names[source_path]
-        all_kept: list[bytes] = []
-        for each_statement, each_statement_names in zip(parsed.all_statements, parsed.all_names_by_statement):
-            is_kept = bool(each_statement_names & all_needed) or (
-                not each_statement_names and not _is_bare_constant(each_statement)
-            )
-            if not is_kept:
-                continue
-            if isinstance(each_statement, (ast.Import, ast.ImportFrom)):
-                all_kept.append(_needed_import_text(each_statement, all_needed))
-                continue
-            all_decorator_lines = [each_node.lineno for each_node in getattr(each_statement, "decorator_list", ())]
-            first_line = min([each_statement.lineno, *all_decorator_lines])
-            all_kept.extend(parsed.all_source_lines[first_line - 1 : each_statement.end_lineno])
-        return b"".join(all_kept)
 
 
 def _grader_entry_files(code_root: Path) -> list[Path]:
@@ -554,17 +350,23 @@ def _grader_entry_files(code_root: Path) -> list[Path]:
     ]
 
 
-def _grader_closure(code_root: Path) -> _GraderClosure:
-    closure = _GraderClosure(code_root, {}, set(), {})
-    all_entry_files = _grader_entry_files(code_root)
-    closure.all_whole.update(each_path for each_path in all_entry_files if each_path.suffix != PYTHON_SOURCE_SUFFIX)
-    all_pending: list[tuple[Path, str | None]] = [
-        (each_path, None) for each_path in all_entry_files if each_path.suffix == PYTHON_SOURCE_SUFFIX
-    ]
+def _file_import_targets(code_root: Path, source_path: Path) -> set[Path]:
+    return {
+        each_target
+        for each_node in ast.walk(ast.parse(source_path.read_bytes()))
+        if isinstance(each_node, (ast.Import, ast.ImportFrom))
+        for each_target in _import_targets(code_root, source_path, each_node)
+    }
+
+
+def _grader_closure(code_root: Path) -> set[Path]:
+    all_closure = set(_grader_entry_files(code_root))
+    all_pending = [each_path for each_path in all_closure if each_path.suffix == PYTHON_SOURCE_SUFFIX]
     while all_pending:
-        source_path, name = all_pending.pop()
-        all_pending.extend(closure.visit(source_path, name))
-    return closure
+        all_new_targets = _file_import_targets(code_root, all_pending.pop()) - all_closure
+        all_closure |= all_new_targets
+        all_pending.extend(all_new_targets)
+    return all_closure
 
 
 def _relative_name(code_root: Path, source_path: Path) -> str:
@@ -582,34 +384,29 @@ def grader_source_paths(code_root: Path = EVAL_ROOT) -> list[Path]:
         ``grade.py``; every file under ``grade_support/`` outside ``tests/``
         and ``__pycache__``, which takes in the oracle data under
         ``grade_support/oracle_data/``; ``tasks.json``; and every ``.py``
-        file under ``code_root`` the grader's import closure reaches, with
-        each imported package's ``__init__.py``, such as
-        ``token_table_support/strict_json.py`` and
-        ``trial_support/platform_seam.py``; sorted by their POSIX path
-        relative to ``code_root``. The closure follows each import to the
-        names it reads: ``from trial_support.platform_seam import
-        remove_tree`` reaches ``remove_tree`` and the names that definition
-        reads, so ``grader_digest`` takes only those statements of a module
-        outside ``grade_support/``. A new grader module and what it imports
-        join the closure with no change here. ``fixture/`` enters
+        file under ``code_root`` that an import statement anywhere in those
+        files, or in a file they reach, loads, with each imported package's
+        ``__init__.py``, such as ``token_table_support/strict_json.py``,
+        ``trial_support/platform_seam.py`` and the
+        ``trial_support/config/constants.py`` it imports; sorted by their
+        POSIX path relative to ``code_root``. Each file is taken whole, so a
+        statement that changes what the grader reads as a side effect is in
+        the digest wherever it sits in the file. A new grader module and what
+        it imports join the closure with no change here. ``fixture/`` enters
         ``grader_digest`` as its ``fixture_tree_hash``.
 
     Raises:
         OSError: A source file cannot be read.
         SyntaxError: A source file does not parse.
     """
-    closure = _grader_closure(code_root)
-    all_paths = {*closure.all_whole, *closure.all_needed_names, code_root / TASKS_FILE_NAME}
+    all_paths = {*_grader_closure(code_root), code_root / TASKS_FILE_NAME}
     return sorted(all_paths, key=lambda each_path: _relative_name(code_root, each_path))
 
 
 def _grader_inputs(code_root: Path) -> list[tuple[str, bytes]]:
-    closure = _grader_closure(code_root)
     all_inputs = [
-        (_relative_name(code_root, each_path), closure.content(each_path))
-        for each_path in {*closure.all_whole, *closure.all_needed_names}
+        (_relative_name(code_root, each_path), each_path.read_bytes()) for each_path in grader_source_paths(code_root)
     ]
-    all_inputs.append((TASKS_FILE_NAME, (code_root / TASKS_FILE_NAME).read_bytes()))
     fixture_hash = fixture_tree_hash(code_root / FIXTURE_DIRECTORY_NAME)
     all_inputs.append((FIXTURE_DIRECTORY_NAME, fixture_hash.encode(TEXT_ENCODING)))
     return sorted(all_inputs)
@@ -618,12 +415,14 @@ def _grader_inputs(code_root: Path) -> list[tuple[str, bytes]]:
 def grader_digest(code_root: Path = EVAL_ROOT) -> str:
     """Return the digest of what a trial is graded with.
 
-    The inputs are ``grader_source_paths``: each grader file whole, the
-    statements of each other eval-root module that define the names the
-    grader reads, ``tasks.json``, and the ``fixture_tree_hash`` of
-    ``fixture/``. A runner-only edit, such as a constant in
-    ``trial_support/config/constants.py`` the grader never reads, leaves the
-    digest as it was. Each input adds its relative POSIX name, a zero byte,
+    The inputs are ``grader_source_paths``, each file's whole bytes:
+    ``grade.py``, ``grade_support/``, ``tasks.json``, and every eval-root
+    module the grader's imports load; then the ``fixture_tree_hash`` of
+    ``fixture/``. Any byte change in one of those files changes the digest,
+    a runner constant in ``trial_support/config/constants.py`` among them,
+    since the grader imports that module. An edit to a file the grader's
+    imports never load, such as ``run_trials.py``, ``trial_support/trial.py``
+    or a test, leaves the digest as it was. Each input adds its relative POSIX name, a zero byte,
     its byte length as 8 big-endian bytes, then its bytes, so no two input
     sets share a stream.
 
