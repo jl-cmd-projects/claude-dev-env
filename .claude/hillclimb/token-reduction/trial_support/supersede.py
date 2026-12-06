@@ -6,7 +6,7 @@ one of the keys below, or when one differs from the run's value::
     account_digest   the run's --account-digest
     arm_digest       treatments.arm_digest of the arm as arms.json defines it now
     grader_digest    provenance.grader_digest() of the runner's eval root
-    launch_digest    provenance.launch_digest(), the code that builds the claude argv
+    runner_digest    provenance.runner_digest(): run_trials.py and what it imports
     claude_version   the run's claude --version text, on a live run only; the
                      dry run cannot probe it and leaves it out
 
@@ -55,7 +55,7 @@ from trial_support.manifest import (
     records_relative_path,
     replace_file,
 )
-from trial_support.provenance import launch_digest, provenance_relative_path
+from trial_support.provenance import provenance_relative_path, runner_digest
 from trial_support.run_inputs import RunInputs
 from trial_support.treatments import arm_digest
 
@@ -167,7 +167,7 @@ def _current_digests(
     all_current = dict(
         zip(
             ALL_SUPERSEDE_DIGEST_KEYS,
-            (account_digest, arm_digest(arm), current_grader_digest, launch_digest()),
+            (account_digest, arm_digest(arm), current_grader_digest, runner_digest()),
             strict=True,
         )
     )

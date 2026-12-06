@@ -12,7 +12,7 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
       "fixture_sha256": "...",                  fixture_tree.fixture_tree_hash of fixture/
       "grader_digest": "...",                   provenance.grader_digest()
       "harness": "claude-code",
-      "launch_digest": "...",                   provenance.launch_digest(): the code that builds the claude argv
+      "runner_digest": "...",                   provenance.runner_digest(): run_trials.py and what it imports
       "order_seed": 20261205,
       "run_arms": ["baseline", ...],            the arm names a run must name, sorted
       "tasks_sha256": "...",                    SHA-256 over the bytes of tasks.json
@@ -61,12 +61,12 @@ from trial_support.config.run_guard_constants import (
     DIFFERENCE_SEPARATOR,
     GRADER_DIGEST_KEY,
     HARNESS_KEY,
-    LAUNCH_DIGEST_KEY,
     ORDER_SEED_KEY,
     PREREGISTRATION_DIRECTORY_NAME,
     PREREGISTRATION_JSON_INDENT,
     PREREGISTRATION_SUFFIX,
     RUN_ARMS_KEY,
+    RUNNER_DIGEST_KEY,
     TRIALS_PER_TASK_KEY,
     WRITTEN_FROM_COMMIT_KEY,
 )
@@ -77,7 +77,7 @@ from trial_support.provenance import (
     framed_sha256,
     grader_digest,
     import_closure,
-    launch_digest,
+    runner_digest,
 )
 from trial_support.supersede import countable_trial_count
 from trial_support.treatments import arm_digest
@@ -174,7 +174,7 @@ def _frozen_fields(
         ACCOUNT_DIGEST_KEY: terms.account_digest,
         "decision_digest": decision_digest(),
         "decision_rule_paths": decision_rule_paths(),
-        LAUNCH_DIGEST_KEY: launch_digest(),
+        RUNNER_DIGEST_KEY: runner_digest(),
         RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in all_harness_arms),
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
         GRADER_DIGEST_KEY: grader_digest(),

@@ -78,9 +78,9 @@ first trial it governs.
 ``--task-id``) re-collects every stale record of the named arms
 (``trial_support.supersede``): a manifest row whose provenance line is
 missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest``,
-``launch_digest`` or ``claude_version``, or holds one that differs from the
+``runner_digest`` or ``claude_version``, or holds one that differs from the
 pinned digest, the arm's current ``arm_digest``, the runner's
-``grader_digest`` or ``launch_digest``, or this run's ``claude --version``
+``grader_digest`` or ``runner_digest``, or this run's ``claude --version``
 (left out by the dry run, which starts no ``claude``). After the meter preflight
 and before the first launch, under the arms' locks, the runner removes each
 arm's stale rows, records files and run log lines, logging each, then runs
@@ -156,7 +156,8 @@ digest, ``runner exit 6`` is spent quota)::
     1  a trial is missing; run the same command again to resume
     2  an input file, the manifest's contents, an arm, the task id or the
        fixture hash is refused, another runner holds a named arm's lock,
-       the checkout differs from HEAD in a run input or is no checkout, the
+       the checkout differs from HEAD in a run input or is no checkout,
+       claude --version changed during the run (trials written stay), the
        run differs from its harness's pre-registration, or
        --supersede-stale has no pinned account or no pre-registration
     3  a filesystem error stopped the run: an OSError while the runner reads
@@ -428,13 +429,28 @@ def _stop_exit_code(report: TrialReport) -> int | None:
     return report.refusal.runner_exit_code
 
 
+def _require_same_claude_version(version_probe: Callable[[], str | None], run_claude_version: str | None) -> None:
+    current_claude_version = version_probe()
+    if current_claude_version != run_claude_version:
+        raise TrialRunFatal(
+            f"claude --version changed during the run from {run_claude_version!r} to {current_claude_version!r};"
+            " the trials written so far stay; run again"
+        )
+
+
 def _run_every_trial(
-    all_scheduled: list[tuple[RunPlan, RunInputs, Task, str]], log_path: Path, is_interleaved: bool, waits: MeterPreflight
+    all_scheduled: list[tuple[RunPlan, RunInputs, Task, str]],
+    log_path: Path,
+    is_interleaved: bool,
+    waits: MeterPreflight,
+    version_check: Callable[[], None],
 ) -> tuple[list[tuple[str, TrialReport]], RunStop | None]:
     all_reports: list[tuple[str, TrialReport]] = []
     for each_index, (each_plan, each_inputs, each_task, each_trial_id) in enumerate(all_scheduled):
         all_arm_label_fields = {"arm": each_plan.arm.arm} if is_interleaved else {}
         each_report = _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id)
+        if each_report is None:
+            version_check()
         each_report = each_report or _execute_with_broker_waits(
             each_plan, each_task, each_trial_id, waits, log_path, all_arm_label_fields
         )
@@ -664,7 +680,10 @@ def _run_locked(
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    all_reports, run_stop = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits)
+    version_check = partial(_require_same_claude_version, version_probe, claude_version)
+    all_reports, run_stop = _run_every_trial(
+        all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits, version_check
+    )
     _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved, run_stop)
     if run_stop is not None:
         return run_stop.exit_code
@@ -710,7 +729,9 @@ def run_arms(
         is_direct: Whether sessions run on the caller's account.
         launcher_factory: Builds the launcher from ``is_direct``.
         grader: Grades one trial.
-        version_probe: Returns the ``claude --version`` text.
+        version_probe: Returns the ``claude --version`` text; called at the
+            start and again before each launch, and a changed answer stops
+            the run with exit 2.
         run_directory: Directory outside the repository for the log and streams.
         order_seed: Seed of the per-trial task and arm shuffle.
         lock_directory: Directory of the arms' advisory lock files.

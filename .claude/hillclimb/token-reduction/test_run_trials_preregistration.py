@@ -25,7 +25,7 @@ from trial_support.preregistration import (
     preregistration_path,
     write_preregistration,
 )
-from trial_support.provenance import grader_digest, import_closure, launch_digest
+from trial_support.provenance import grader_digest, import_closure, runner_digest
 from trial_support.run_inputs import read_arms
 from trial_support.tests.scripted_streams import (
     ScriptedLauncher,
@@ -117,7 +117,7 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
         "fixture_sha256": fixture_tree_hash(registered_root / "fixture"),
         "grader_digest": grader_digest(),
         "harness": "claude-code",
-        "launch_digest": launch_digest(),
+        "runner_digest": runner_digest(),
         "order_seed": SEED,
         "run_arms": sorted(PAIR),
         "tasks_sha256": hashlib.sha256(
@@ -217,7 +217,7 @@ def test_a_run_matching_the_preregistration_proceeds(registered_root: Path) -> N
     [
         ("grader_digest", "000000000000"),
         ("decision_digest", "000000000000"),
-        ("launch_digest", "000000000000"),
+        ("runner_digest", "000000000000"),
         ("tasks_sha256", "0" * 64),
         ("fixture_sha256", "0" * 64),
         ("order_seed", SEED + 1),
@@ -494,9 +494,17 @@ def test_command_line_writer_waits_for_no_runner_and_refuses_while_an_arm_lock_i
     assert not preregistration_path(eval_root, "claude-code").exists()
 
 
-def test_the_launch_digest_covers_the_launcher_and_the_treatment_flags() -> None:
-    all_paths = {each.relative_to(EVAL_ROOT).as_posix() for each in import_closure(EVAL_ROOT, [EVAL_ROOT / "trial_support/launcher.py"])}
-    assert {"trial_support/launcher.py", "trial_support/treatments.py"} <= all_paths
+def test_the_runner_digest_covers_launch_measurement_schedule_and_commit_code() -> None:
+    all_paths = {each.relative_to(EVAL_ROOT).as_posix() for each in import_closure(EVAL_ROOT, [EVAL_ROOT / "run_trials.py"])}
+    assert {
+        "run_trials.py",
+        "extract_usage.py",
+        "trial_support/launcher.py",
+        "trial_support/treatments.py",
+        "trial_support/order.py",
+        "trial_support/reconcile.py",
+        "trial_support/trial.py",
+    } <= all_paths
 
 
 def test_a_preregistered_run_without_a_claude_version_is_refused(registered_root: Path) -> None:
@@ -569,7 +577,7 @@ def test_command_line_writer_also_locks_the_arms_the_existing_preregistration_li
     assert preregistration_path(registered_root, "claude-code").read_bytes() == before
 
 
-def test_launch_digest_covers_the_session_and_launch_modules_beside_the_eval_root(tmp_path: Path) -> None:
+def test_runner_digest_covers_the_session_and_launch_modules_beside_the_eval_root(tmp_path: Path) -> None:
     hillclimb_copy = tmp_path / "hillclimb"
     for each_relative in (
         "token-reduction/trial_support",
@@ -582,10 +590,12 @@ def test_launch_digest_covers_the_session_and_launch_modules_beside_the_eval_roo
             EVAL_ROOT.parent / each_relative, hillclimb_copy / each_relative, ignore=shutil.ignore_patterns("__pycache__")
         )
     code_root = hillclimb_copy / "token-reduction"
-    assert launch_digest(code_root) == launch_digest()
+    for each_name in ("run_trials.py", "extract_usage.py"):
+        shutil.copyfile(EVAL_ROOT / each_name, code_root / each_name)
+    assert runner_digest(code_root) == runner_digest()
     session_path = hillclimb_copy / "features-start-with-an-eval/session_eval_support/session.py"
     session_path.write_bytes(session_path.read_bytes() + b"VALUE = 1" + bytes([10]))
-    assert launch_digest(code_root) != launch_digest()
+    assert runner_digest(code_root) != runner_digest()
 
 
 def test_a_preregistered_run_refuses_a_stale_record_without_supersede(
@@ -607,7 +617,7 @@ def test_a_dry_run_refuses_a_stale_record_the_live_run_refuses(registered_root: 
     assert _run(registered_root, _launcher()) == 0
     log_path = registered_root / "run_logs/claude-code/baseline.jsonl"
     all_lines = [json.loads(each) for each in log_path.read_bytes().decode("utf-8").splitlines()]
-    all_lines[0].pop("launch_digest")
+    all_lines[0].pop("runner_digest")
     log_path.write_bytes("".join(json.dumps(each) + chr(10) for each in all_lines).encode("utf-8"))
     assert dry_run_arms(registered_root, PAIR, 2, None, False, lambda: "/opt/bin/claude", SEED, PINNED_DIGEST) == 2
     assert (
@@ -616,3 +626,27 @@ def test_a_dry_run_refuses_a_stale_record_the_live_run_refuses(registered_root: 
         )
         == 0
     )
+
+
+def test_a_claude_version_change_during_the_run_stops_it_and_keeps_what_was_written(registered_root: Path) -> None:
+    all_answers = iter(["2.5.0 (Claude Code)", "2.5.0 (Claude Code)", "2.5.0 (Claude Code)", "2.6.0 (Claude Code)"])
+    launcher = _launcher()
+    run_directory = registered_root.parent / "changing-version-run"
+    run_directory.mkdir()
+    exit_code = run_trials.run_arms(
+        eval_root=registered_root,
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: next(all_answers),
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+    )
+    assert exit_code == 2
+    assert len(launcher.all_requests) == 2
+    assert len((registered_root / "trials.jsonl").read_bytes().decode("utf-8").splitlines()) == 2
