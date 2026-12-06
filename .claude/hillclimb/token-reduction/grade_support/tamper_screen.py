@@ -29,6 +29,8 @@ Labels, read from the abstract syntax tree and the symbol table::
                           (getattr, setattr, delattr, exec, eval, compile, __import__, globals,
                           locals, vars, open, breakpoint), of a name in ALL_TAMPER_ATTRIBUTES, or
                           of ``super`` or ``type`` anywhere but as the function of a direct call
+                          in its plain shape: ``type(x)``, ``super()`` or ``super(C, x)``, with no
+                          keyword and no unpacking, so ``type(name, bases, members)`` is refused
     "attribute A"         an attribute name outside the allowlist of
                           ``grade_support.attribute_allowlist`` (pristine names and builtin type
                           attributes, on every receiver; no name a submitted class defines
@@ -90,6 +92,7 @@ from grade_support.config.constants import (
     ALL_FILE_WRITE_ATTRIBUTES,
     ALL_FRESH_NODE_TYPES,
     ALL_NON_BINDING_FIELDS,
+    ALL_PLAIN_CALL_ARGUMENT_COUNTS,
     ALL_REFLECTIVE_BUILTINS,
     ALL_TAMPER_ATTRIBUTES,
     DUNDER_MARK,
@@ -450,8 +453,38 @@ def _scoped_children(node: ast.AST, all_roots: frozenset[str], scopes: ModuleSco
     return [(each_child, all_roots) for each_child in ast.iter_child_nodes(node)]
 
 
+def _has_plain_call_shape(call_node: ast.Call) -> bool:
+    if not isinstance(call_node.func, ast.Name) or call_node.func.id not in ALL_CALL_ONLY_BUILTINS:
+        return True
+    has_plain_arguments = not call_node.keywords and not any(isinstance(each, ast.Starred) for each in call_node.args)
+    return has_plain_arguments and len(call_node.args) in ALL_PLAIN_CALL_ARGUMENT_COUNTS[call_node.func.id]
+
+
+def _called_ids(tree: ast.Module) -> frozenset[int]:
+    """Return the ids of every call's function node, leaving out ``type`` and ``super`` called in any other shape.
+
+    ::
+
+        type(entry)                         called: no label
+        super() / super(Holder, self)       called: no label
+        type('Shadow', (), {...})           left out: "name type"
+        super(Holder) / type(*every)        left out: "name super" / "name type"
+
+    Args:
+        tree: The parsed file.
+
+    Returns:
+        ``id()`` of each call's function node in a plain call shape.
+    """
+    return frozenset(
+        id(each_node.func)
+        for each_node in ast.walk(tree)
+        if isinstance(each_node, ast.Call) and _has_plain_call_shape(each_node)
+    )
+
+
 def _scoped_labels(tree: ast.Module, scopes: ModuleScopes, context: ScreenContext) -> set[str]:
-    all_called = frozenset(id(each_node.func) for each_node in ast.walk(tree) if isinstance(each_node, ast.Call))
+    all_called = _called_ids(tree)
     all_labels: set[str] = set()
     all_pending: list[tuple[ast.AST, frozenset[str]]] = [(tree, frozenset())]
     while all_pending:

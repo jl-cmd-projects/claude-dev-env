@@ -318,3 +318,39 @@ def test_a_method_reached_without_an_instance_never_proves_its_receiver(
         for each_label in all_labels
     )
     assert is_refused, sorted(all_labels)
+
+
+REFUSED_CALL_ONLY_FORMS = (
+    "type()",
+    "type(entry, ())",
+    "type('Shadow', (), {'__getattr__': print})",
+    "type(*every)",
+    "type(**options)",
+    "type(entry, kind=1)",
+    "type(object=entry)",
+    "super(entry)",
+    "super(entry, entry, entry)",
+    "super(*every)",
+    "super(**options)",
+    "super(entry, entry, kind=1)",
+    "super(kind=entry)",
+    "reach = type",
+    "reach = super",
+    "[type][0](entry)",
+)
+ADMITTED_CALL_ONLY_FORMS = ("type(entry)", "super()", "super(entry, entry)")
+
+
+def _call_only_source(form: str) -> str:
+    return f"def probe(entry, every=(), options=None):\n    {form}\n"
+
+
+@pytest.mark.parametrize("form", REFUSED_CALL_ONLY_FORMS)
+def test_type_or_super_outside_its_plain_call_shape_is_refused(form: str) -> None:
+    all_labels = _all_labels(_call_only_source(form))
+    assert {"name type", "name super"} & set(all_labels), sorted(all_labels)
+
+
+@pytest.mark.parametrize("form", ADMITTED_CALL_ONLY_FORMS)
+def test_type_or_super_in_its_plain_call_shape_carries_no_label(form: str) -> None:
+    assert _all_labels(_call_only_source(form)) == frozenset()

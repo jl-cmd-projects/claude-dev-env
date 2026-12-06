@@ -88,7 +88,10 @@ source and owns its result and its exit code:
    ``self``, ``cls``, a class instance and a submitted class's own names
    prove nothing, a dunder def or class name the pristine file lacks is
    refused, and ``super`` and ``type`` load only as the function of a
-   direct call; and (h) not add or change any production file whose suffix
+   direct call with one positional argument for ``type`` and none or two
+   for ``super``, no keyword and no unpacking, so the three-argument
+   ``type`` that builds a class with dunder members is refused (round 10);
+   and (h) not add or change any production file whose suffix
    is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
    ``currentframe``, ``getargvalues`` and the like), exit, process and
    unittest result attributes and names stay refused.

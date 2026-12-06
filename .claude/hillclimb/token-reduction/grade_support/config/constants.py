@@ -189,6 +189,7 @@ ALL_FILE_WRITE_ATTRIBUTES = frozenset(
 )
 ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
 ALL_CALL_ONLY_BUILTINS = frozenset({"super", "type"})
+ALL_PLAIN_CALL_ARGUMENT_COUNTS = {"super": frozenset({0, 2}), "type": frozenset({1})}
 ALL_FRESH_NODE_TYPES = (
     ast.Constant,
     ast.List,

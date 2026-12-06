@@ -55,6 +55,14 @@ REFUSED_SHAPES = {
         "def kind():\n    reach = type\n    return reach\n",
         "name type",
     ),
+    "type-three-argument-call-with-dunder-key": (
+        "Shadow = type('Shadow', (), {'__getattr__': print})\n",
+        "name type",
+    ),
+    "super-one-argument-call": (
+        "class Holder:\n    def poke(self):\n        return super(Holder)\n",
+        "name super",
+    ),
 }
 ADMITTED_SHAPES = {
     "list-display": "def tally():\n    counts = [0, 0]\n    counts[0] = 1\n    return counts\n",
