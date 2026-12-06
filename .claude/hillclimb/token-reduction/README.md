@@ -127,7 +127,7 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | File | What it does |
 |---|---|
 | `harness_suites/codex.json` | Codex eval set: `gpt-6.2-sol` at `high`, broker route, 7 tasks, 5 trials per task per arm, arms `baseline`, `no-user-config` and `request-compression` |
-| `harness_suites/antigravity.json` | Antigravity eval set: `claude-opus-5-5-high` at `high`, direct route, 7 tasks, 5 trials per task per arm, arms `baseline` and `request-compression` |
+| `harness_suites/antigravity.json` | Antigravity eval set: `claude-sonnet-5-5-medium` at `medium` (the first step of the model ladder), direct route, 7 tasks, 5 trials per task per arm, arms `baseline` and `request-compression` |
 | `harness_suites/suite.py` | Loads a suite with the strict JSON decoder and refuses one that breaks its schema |
 | `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses and the flags each launcher sets itself |
 | `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, and the rollout and final-message lookup |
@@ -177,8 +177,11 @@ names, so keep it outside the repository:
 python -m harness_launchers.smoke --harness codex-cli --arm baseline --task-id count-limit-failures --out <folder outside the repository>
 ```
 
-Cross-harness parity limits: Antigravity does not offer `claude-fable-5-2`, so
-its suite runs `claude-opus-5-5-high`. Codex reports a cache-write count that
+Cross-harness parity limits: Claude models follow the model ladder, Sonnet 5.5
+at medium first, then Opus 5.5, then Fable 5.2 at high, one step up only when a
+treatment fails non-inferiority. The Antigravity suite holds the first step,
+`claude-sonnet-5-5-medium`. Antigravity does not offer `claude-fable-5-2`, so
+its ladder ends at `claude-opus-5-5-high`. Codex reports a cache-write count that
 has read 0 so far, and Antigravity reports none. The account broker has no
 Antigravity product, so Antigravity trials record `account_digest` `direct`.
 A reduction factor compares arms inside one harness.

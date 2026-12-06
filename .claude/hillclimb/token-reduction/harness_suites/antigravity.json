@@ -1,7 +1,7 @@
 {
   "harness": "antigravity-cli",
-  "model": "claude-opus-5-5-high",
-  "reasoning_effort": "high",
+  "model": "claude-sonnet-5-5-medium",
+  "reasoning_effort": "medium",
   "account_route": "direct",
   "max_turns": 60,
   "timeout_seconds": 1800,
@@ -16,7 +16,8 @@
     "fix-chargeback-parsing"
   ],
   "parity_caveats": [
-    "Antigravity offers Claude Opus 5.5 and Sonnet 5.5 at low, medium and high only and does not offer claude-fable-5-2, so this suite runs claude-opus-5-5-high and its rows never compare with the claude-code rows on model.",
+    "The user's model ladder for Claude models runs Sonnet 5.5 at medium first, then Opus 5.5, then Fable 5.2 at high, stepping up only when a treatment fails non-inferiority. This suite is the first step, claude-sonnet-5-5-medium. Antigravity offers Opus 5.5 (claude-opus-5-5-high) for the second step and does not offer claude-fable-5-2, so the ladder ends there.",
+    "Both arms of a compared pair run one model and one effort, and a step up re-collects the baseline on the new model.",
     "Antigravity reports no cache-write count, so its records carry 0 cache write and cumulative input is input plus cache read.",
     "The account broker has no Antigravity product, so trials run on the signed-in agy account and record account_digest direct."
   ],

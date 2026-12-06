@@ -63,7 +63,7 @@ def should_load_each_committed_suite_with_the_pre_registered_floor(
     assert suite.trials_per_task_per_arm >= MINIMUM_TRIALS_PER_TASK_PER_ARM
     assert suite.arm_named("baseline").extra_cli_arguments == ()
     assert len(suite.arms) >= 2
-    assert suite.reasoning_effort == "high"
+    assert suite.harness == CODEX_HARNESS or suite.model.endswith(suite.reasoning_effort)
 
 
 def should_run_every_ledgerflow_task_in_both_suites() -> None:
@@ -74,7 +74,9 @@ def should_run_every_ledgerflow_task_in_both_suites() -> None:
 
 def should_fix_the_named_models_per_harness() -> None:
     assert load_suite(CODEX_SUITE_PATH).model == "gpt-6.2-sol"
-    assert load_suite(ANTIGRAVITY_SUITE_PATH).model == "claude-opus-5-5-high"
+    assert load_suite(ANTIGRAVITY_SUITE_PATH).model == "claude-sonnet-5-5-medium"
+    assert load_suite(ANTIGRAVITY_SUITE_PATH).reasoning_effort == "medium"
+    assert load_suite(CODEX_SUITE_PATH).reasoning_effort == "high"
 
 
 def should_give_one_hypothesis_one_prompt_prefix_across_harnesses() -> None:
@@ -167,8 +169,8 @@ def should_refuse_an_antigravity_flag_the_launcher_sets(reserved_word: str) -> N
 
 def should_refuse_an_antigravity_model_whose_name_names_another_effort() -> None:
     document = _antigravity_document()
-    document["model"] = "claude-opus-5-5-low"
-    with pytest.raises(SuiteRunFatal, match="must end with -high"):
+    document["model"] = "claude-sonnet-5-5-low"
+    with pytest.raises(SuiteRunFatal, match="must end with -medium"):
         parse_suite(document, "antigravity.json")
 
 
