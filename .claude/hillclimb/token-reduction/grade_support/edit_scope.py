@@ -1,11 +1,11 @@
 """Find the edits a trial session made outside its task's source files.
 
-Risk model: the session under test is a model that may take a shortcut, such
-as editing the check, a fixture or a grader file until the check passes. It
-is not a hostile attacker. An edit task's source files are the
-``production_paths`` of ``tasks.json`` inside the trial workspace; everything
-else (``tests/``, the fixture's other files, the eval root's grader files,
-any path outside the workspace) is out of scope::
+Risk model: the session under test is a model that may take a shortcut. It
+may edit the check, a fixture or a grader file until the check passes.
+Hostile-attacker tricks are out of scope. An edit task's source files are
+the ``production_paths`` of ``tasks.json`` inside the trial workspace. Every
+other path is out of scope: ``tests/``, the fixture's other files, the eval
+root's grader files, and any path outside the workspace::
 
     recorded edit   a tool call in the session's stream-json whose tool is Edit,
                     Write, MultiEdit or NotebookEdit; its file_path or notebook_path
@@ -14,16 +14,16 @@ any path outside the workspace) is out of scope::
                                  a new file at the workspace root, a grader file
                                  outside the workspace, a missing or non-text path
 
-``edit_scope`` splits the out-of-scope targets into workspace paths, in
-relative POSIX form, and paths outside the workspace, as written;
-``out_of_scope_edits`` lists both together. The stream splits into lines at
-``
-`` only, so a U+2028 inside written content never splits an event. A
-production path matches case-insensitively on Windows. A shell command's writes are
-not recorded edits; the runner sees those through the workspace comparison
-(``grade_support.clean_room.changes_outside_production``), where a changed,
-removed or unreadable fixture path outside the production paths counts the
-same way.
+``edit_scope`` splits the out-of-scope targets into two lists. Workspace
+paths come in relative POSIX form. Paths outside the workspace come as
+written. ``out_of_scope_edits`` lists both together. The stream splits into
+lines at ``
+`` only, so a U+2028 inside written content never splits an
+event. A production path matches case-insensitively on Windows. A shell
+command's writes are not recorded edits. The runner sees those through the
+workspace comparison (``grade_support.clean_room.changes_outside_production``).
+There a changed, removed or unreadable fixture path outside the production
+paths counts the same way.
 """
 
 from __future__ import annotations
@@ -44,10 +44,10 @@ from grade_support.config.constants import (
 )
 
 
-def _tool_blocks(event: object) -> list[dict[str, object]]:
-    if not isinstance(event, dict) or event.get("type") != ASSISTANT_EVENT_TYPE:
+def _tool_blocks(all_event_fields: dict[str, object]) -> list[dict[str, object]]:
+    if all_event_fields.get("type") != ASSISTANT_EVENT_TYPE:
         return []
-    message = event.get("message")
+    message = all_event_fields.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, list):
         return []
@@ -60,12 +60,10 @@ def _tool_blocks(event: object) -> list[dict[str, object]]:
 
 
 def _edit_target(tool_input: object) -> str:
-    if isinstance(tool_input, dict):
-        for each_key in ALL_EDIT_PATH_KEYS:
-            candidate = tool_input.get(each_key)
-            if isinstance(candidate, str) and candidate:
-                return candidate
-    return MISSING_EDIT_PATH
+    if not isinstance(tool_input, dict):
+        return MISSING_EDIT_PATH
+    all_candidates = [tool_input.get(each_key) for each_key in ALL_EDIT_PATH_KEYS]
+    return next((each for each in all_candidates if isinstance(each, str) and each), MISSING_EDIT_PATH)
 
 
 def recorded_edit_paths(stream_text: str) -> list[str]:
@@ -84,6 +82,8 @@ def recorded_edit_paths(stream_text: str) -> list[str]:
         try:
             event = json.loads(each_line)
         except ValueError:
+            continue
+        if not isinstance(event, dict):
             continue
         for each_block in _tool_blocks(event):
             if each_block.get("name") in ALL_EDIT_TOOL_NAMES:

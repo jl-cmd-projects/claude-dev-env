@@ -63,6 +63,7 @@ from grade_support.config.constants import (
     CHECK_FAILURE_TEXT_LIMIT,
     CHECK_PATH_FALLBACK,
     EXCEPTION_LINE_PATTERN,
+    FAILURE_SUMMARY_SEPARATOR,
     HARNESS_NONCE_BYTE_COUNT,
     HARNESS_RESULT_BYTE_LIMIT,
     HARNESS_RESULT_ENCODING,
@@ -256,4 +257,4 @@ def failure_summary(stderr_text: str) -> str:
         return repr("")
     all_exception_lines = [each_line for each_line in all_text_lines if EXCEPTION_LINE_PATTERN.fullmatch(each_line)]
     all_shown = [*all_exception_lines[-1:], all_text_lines[-1]]
-    return " | ".join(ascii(each_line[:CHECK_FAILURE_TEXT_LIMIT]) for each_line in dict.fromkeys(all_shown))
+    return FAILURE_SUMMARY_SEPARATOR.join(ascii(each_line[:CHECK_FAILURE_TEXT_LIMIT]) for each_line in dict.fromkeys(all_shown))

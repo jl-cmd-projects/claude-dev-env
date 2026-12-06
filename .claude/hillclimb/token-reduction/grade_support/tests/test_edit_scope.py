@@ -123,4 +123,4 @@ def test_should_split_targets_inside_and_outside_the_workspace(tmp_path: Path) -
         PRODUCTION_PATHS,
     )
     assert scope.all_inside_workspace == ["notes.md"]
-    assert scope.all_outside_workspace == ["<no path>", str(tmp_path / "grade.py")]
+    assert scope.all_outside_workspace == sorted(["<no path>", str(tmp_path / "grade.py")])

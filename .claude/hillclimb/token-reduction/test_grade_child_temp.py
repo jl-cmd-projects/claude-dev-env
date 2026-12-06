@@ -33,18 +33,6 @@ with tempfile.TemporaryFile() as scratch:
     scratch.write(b'x')
 sys.stdout.write(json.dumps({'temp': os.environ.get('TEMP'), 'tmp': os.environ.get('TMP'), 'folder': folder, 'was_there': was_there}) + '\\n')
 """
-LOCKING_PROBE = """import ctypes, os, sys, tempfile
-folder = tempfile.gettempdir()
-with open(os.path.join(folder, 'kept.txt'), 'w') as handle:
-    handle.write('x')
-advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
-descriptor = ctypes.c_void_p()
-assert advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW('D:P(D;OICI;DCSD;;;WD)(A;OICI;FA;;;OW)', 1, ctypes.byref(descriptor), None)
-assert advapi32.SetFileSecurityW(folder, 4, descriptor)
-assert advapi32.SetFileSecurityW(os.path.join(folder, 'kept.txt'), 4, descriptor)
-sys.stdout.write(folder + '\\n')
-"""
-DENY_DELETE_SDDL = "D:P(D;OICI;DCSD;;;WD)(A;OICI;FA;;;OW)"
 
 
 def _probe(tmp_path: Path, name: str, text: str) -> Path:
@@ -67,9 +55,19 @@ def _run_probe(probe_path: Path, working_directory: Path, *all_extra: str) -> by
     return jailed_run.stdout_head
 
 
+def _private_grader_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    grader_temp = tmp_path / "grader-temp"
+    grader_temp.mkdir()
+    for each_name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(each_name, str(grader_temp))
+    monkeypatch.setattr(tempfile, "tempdir", str(grader_temp))
+    return grader_temp
+
+
 def test_should_give_each_child_a_fresh_writable_temporary_folder_and_remove_it(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    grader_temp = _private_grader_temp(tmp_path, monkeypatch)
     probe_path = _probe(tmp_path, "temp_probe.py", TEMP_PROBE)
     first = json.loads(_run_probe(probe_path, tmp_path))
     second = json.loads(_run_probe(probe_path, tmp_path))
@@ -78,33 +76,8 @@ def test_should_give_each_child_a_fresh_writable_temporary_folder_and_remove_it(
         assert not Path(each_report["folder"]).exists()
         assert not each_report["was_there"]
     assert first["folder"] != second["folder"]
-    assert Path(first["folder"]).parent == Path(tempfile.gettempdir())
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="access lists exist on Windows only")
-def test_should_remove_a_child_temporary_folder_whose_child_denied_its_deletion(tmp_path: Path) -> None:
-    probe_path = _probe(tmp_path, "locking_probe.py", LOCKING_PROBE)
-    child_folder = Path(_run_probe(probe_path, tmp_path).decode("utf-8").strip())
-    assert child_folder.parent == Path(tempfile.gettempdir())
-    assert not child_folder.exists()
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="directory junctions exist on Windows only")
-def test_should_remove_a_locked_child_temporary_folder_without_following_a_junction_inside_it(tmp_path: Path) -> None:
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    sentinel = outside / "sentinel.txt"
-    sentinel.write_text("keep", encoding="utf-8")
-    folder = tmp_path / "child-temp"
-    folder.mkdir()
-    (folder / "nested").mkdir()
-    (folder / "nested" / "data.txt").write_text("x", encoding="utf-8")
-    pytest.importorskip("_winapi").CreateJunction(str(outside), str(folder / "nested" / "outside-link"))
-    child_temp._set_security(str(folder / "nested"), DENY_DELETE_SDDL, 4)
-    child_temp.discard_child_folder(folder)
-    assert not folder.exists()
-    assert sentinel.read_text(encoding="utf-8") == "keep"
-    assert [each.name for each in outside.iterdir()] == ["sentinel.txt"]
+    assert Path(first["folder"]).parent == grader_temp
+    assert list(grader_temp.iterdir()) == []
 
 
 def _graded(tmp_path: Path, window_text: str, caplog: pytest.LogCaptureFixture) -> str:

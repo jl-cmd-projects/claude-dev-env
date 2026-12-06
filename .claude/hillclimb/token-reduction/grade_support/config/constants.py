@@ -92,6 +92,7 @@ CHILD_TEMP_REMOVAL_DELAY_SECONDS = 0.25
 ALL_CHILD_TEMP_VARIABLES = ("TEMP", "TMP")
 EXCEPTION_LINE_PATTERN = re.compile(r"[A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt)\b.*")
 CHECK_FAILURE_TEXT_LIMIT = 400
+FAILURE_SUMMARY_SEPARATOR = " | "
 ALL_EDIT_TOOL_NAMES = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 ALL_EDIT_PATH_KEYS = ("file_path", "notebook_path")
 ASSISTANT_EVENT_TYPE = "assistant"
