@@ -254,3 +254,32 @@ def should_refuse_a_batch_command_whose_argument_cmd_would_split(tmp_path: Path)
     assert launch.label == "launch-error"
     assert "'&'" in launch.detail
     assert not launch.stream_path.exists()
+
+
+def should_ignore_a_previous_trial_report_left_in_the_run_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run_directory = tmp_path / "run"
+    run_directory.mkdir()
+    (run_directory / "baseline+count-limit-failures+t1.broker-report.json").write_text(
+        json.dumps(_broker_report(tmp_path / "old-home", "old-account")), encoding="utf-8"
+    )
+    (run_directory / "baseline+count-limit-failures+t1.last-message.txt").write_text("ANSWER: old", encoding="utf-8")
+    write_spec(
+        monkeypatch,
+        tmp_path,
+        **codex_home_spec(tmp_path),
+        seconds_per_line=0.2,
+        seconds_after_stream=30,
+        report=_broker_report(tmp_path / "codex-home", "synthetic-account"),
+        broker_exit_code=0,
+        broker_runs_child=True,
+        broker_home=str(tmp_path / "codex-home"),
+    )
+    suite = with_caps(codex_suite("broker"), 1, 60)
+    launch = launch_trial(launch_request(suite, tmp_path, pin="0d6e4079e367"), FAKE_WORDS, FAKE_WORDS)
+    assert launch.label == "turn-cap"
+    assert launch.telemetry_path is not None
+    assert launch.telemetry_path.is_relative_to(tmp_path / "codex-home")
+    assert launch.account_digest == "0d6e4079e367"
+    assert launch.final_message != "ANSWER: old"

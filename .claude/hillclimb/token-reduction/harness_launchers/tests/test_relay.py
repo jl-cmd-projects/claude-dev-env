@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from harness_launchers.config.constants import RELAY_SCRIPT
-from harness_launchers.relay import batch_argument_refusal, home_record_path, relay
+from harness_launchers.relay import (
+    batch_argument_refusal,
+    home_record_path,
+    pid_record_path,
+    relay,
+)
 from harness_launchers.tests.fake_runs import (
     CODEX_STREAM_FIXTURE,
     FAKE_HARNESS_SCRIPT,
@@ -78,3 +83,15 @@ def should_refuse_only_batch_commands_with_cmd_metacharacters(
         assert refusal is None
     else:
         assert refusal is not None and expected_mark in refusal
+
+
+def should_record_its_own_process_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE))
+    live_path = tmp_path / "live.jsonl"
+    relay_process = subprocess.Popen(
+        [sys.executable, str(RELAY_SCRIPT), str(live_path), sys.executable, str(FAKE_HARNESS_SCRIPT)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+    )
+    assert relay_process.wait(timeout=60) == 0
+    assert pid_record_path(live_path).read_text(encoding="utf-8") == str(relay_process.pid)

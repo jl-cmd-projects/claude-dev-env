@@ -20,6 +20,11 @@ A wrapper such as the account broker can hold the session's stdout until the
 session ends. Then ``live_turn_path`` names a file a relay writes each line to
 as the session prints it, and the turns are counted from that file instead.
 
+A wrapper can also start the session in a process group of its own, as the
+account broker does on Linux and macOS, so a tree kill of the wrapper misses
+it. Then ``group_leader_pid_path`` names a file holding the pid of the process
+that leads that group, and a stop ends that group too.
+
 The verdict comes from the whole stream once it is read. A stream with more
 than ``max_turns`` turns is ``turn-cap`` even when the session ended before the
 runner could stop it, so the label never depends on thread timing.
@@ -66,6 +71,7 @@ class CappedCommand:
     max_turns: int
     turn_key: TurnKey
     live_turn_path: Path | None = None
+    group_leader_pid_path: Path | None = None
     session_start: SessionStart | None = None
 
 
@@ -186,15 +192,26 @@ def _start(
     return process
 
 
-def _join_readers(
-    all_readers: list[threading.Thread],
-    process: subprocess.Popen[bytes],
-    process_tree: ModuleType,
-) -> None:
+def _recorded_pid(pid_path: Path | None) -> int | None:
+    if pid_path is None:
+        return None
+    try:
+        return int(pid_path.read_bytes().decode(TEXT_ENCODING).strip())
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+
+
+def _stop_group_leader(command: CappedCommand, process_tree: ModuleType) -> None:
+    leader_pid = _recorded_pid(command.group_leader_pid_path)
+    if leader_pid is not None:
+        process_tree.kill_process_tree_by_identifier(leader_pid)
+
+
+def _join_readers(all_readers: list[threading.Thread], command: CappedCommand, process_tree: ModuleType) -> None:
     for each_reader in all_readers:
         each_reader.join(READER_GRACE_SECONDS)
         if each_reader.is_alive():
-            process_tree.kill_process_tree_by_identifier(process.pid)
+            _stop_group_leader(command, process_tree)
             each_reader.join(READER_GRACE_SECONDS)
 
 
@@ -245,14 +262,14 @@ def run_capped(command: CappedCommand) -> CappedRun:
         stop_cause = _watch(process, counter, started + command.timeout_seconds)
         if stop_cause is not None:
             process_tree.kill_process_tree_by_identifier(process.pid)
+            _stop_group_leader(command, process_tree)
             with contextlib.suppress(OSError):
                 process.kill()
         process.wait()
+        wall_seconds = time.monotonic() - started
         session_ended.set()
-        _join_readers(all_readers, process, process_tree)
+        _join_readers(all_readers, command, process_tree)
     if stop_cause is None and counter.turn_cap_reached.is_set():
         stop_cause = LABEL_TURN_CAP
     exit_code = None if stop_cause is not None else process.returncode
-    return CappedRun(
-        exit_code, time.monotonic() - started, stop_cause, len(counter.all_turn_keys)
-    )
+    return CappedRun(exit_code, wall_seconds, stop_cause, len(counter.all_turn_keys))

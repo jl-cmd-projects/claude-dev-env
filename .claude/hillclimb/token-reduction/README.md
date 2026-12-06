@@ -142,8 +142,9 @@ A suite fixes one model and one reasoning effort for every arm. It names at
 least 5 tasks from `tasks.json` and at least 5 trials per task per arm, one
 `baseline` arm with no extra words and no prompt prefix, and at least one
 treatment arm that names the hypothesis it tests. `no-user-config` adds
-`--ignore-user-config --ignore-rules`, so Codex loads no `config.toml` MCP
-servers, plugins or instruction file. `request-compression` puts the same
+`--ignore-user-config --ignore-rules`, so Codex loads no `config.toml` (its MCP
+servers, plugins and `model_instructions_file`) and no execpolicy `.rules`
+files. The global `AGENTS.md` in the Codex home still loads. `request-compression` puts the same
 prompt prefix before the task prompt on both harnesses. Antigravity has no MCP
 server configured on the measured host and no per-session switch for its
 plugins, so it has no connector-gating arm.
@@ -153,7 +154,9 @@ and ends the process tree one turn past `max_turns`. The account broker holds
 its child's output until the child ends, so a brokered Codex launch runs
 `relay.py <live file> codex exec ...` under the broker, and the launcher
 counts turns from the live file while the session runs. The relay also
-records the `CODEX_HOME` the broker gave it, so a trial the launcher stops
+records its own process id, because on Linux and macOS the broker starts it
+in a process group of its own, and a stop ends that group too. It records the
+`CODEX_HOME` the broker gave it, so a trial the launcher stops
 before the broker writes its report still finds its rollout. A broker retry
 on another account appends to the live file, and each `thread.started` starts
 the count again. `codex` resolves to a `.cmd` file on Windows, so the relay and

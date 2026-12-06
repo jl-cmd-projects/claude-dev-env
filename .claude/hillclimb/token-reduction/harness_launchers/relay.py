@@ -3,7 +3,8 @@
 ::
 
     python relay.py <live file> codex exec --json ...
-        relay starts              ->  <live file>.home holds the CODEX_HOME it runs under
+        relay starts              ->  <live file>.home holds the CODEX_HOME it runs under,
+                                      <live file>.pid holds the relay's process id
         codex prints a line       ->  the line lands in <live file> and on stdout at once
         codex exits N             ->  relay exits N
         codex cannot start        ->  relay exits 127
@@ -58,6 +59,21 @@ def home_record_path(live_path: Path) -> Path:
     return live_path.with_name(live_path.name + _constants().RELAY_HOME_SUFFIX)
 
 
+def pid_record_path(live_path: Path) -> Path:
+    """Return the file beside the live file that records the relay's own process id.
+
+    The broker starts the relay in a process group of its own on Linux and
+    macOS, so the launcher ends that group by this id when it stops a trial.
+
+    Args:
+        live_path: The live file.
+
+    Returns:
+        ``<live file>.pid``.
+    """
+    return live_path.with_name(live_path.name + _constants().RELAY_PID_SUFFIX)
+
+
 def batch_argument_refusal(resolved_command: str, all_arguments: list[str]) -> str | None:
     """Return why cmd.exe would misread the arguments of a batch-file command, or None.
 
@@ -98,6 +114,7 @@ def relay(live_path: Path, all_command_words: list[str]) -> int:
     """
     constants = _constants()
     start_failed_exit_code = int(constants.RELAY_START_FAILED_EXIT_CODE)
+    pid_record_path(live_path).write_text(str(os.getpid()), encoding="utf-8")
     home_record_path(live_path).write_text(os.environ.get(constants.CODEX_HOME_VARIABLE, ""), encoding="utf-8")
     resolved_command = shutil.which(all_command_words[0]) or all_command_words[0]
     refusal = batch_argument_refusal(resolved_command, all_command_words[1:])

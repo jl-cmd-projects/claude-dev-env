@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -121,3 +123,19 @@ def should_count_each_session_from_its_own_start(monkeypatch: pytest.MonkeyPatch
     command = dataclasses.replace(_command(tmp_path, max_turns=3, timeout_seconds=60), session_start=is_thread_start)
     run = run_capped(command)
     assert (run.stop_cause, run.exit_code, run.turn_count) == (None, 0, 3)
+
+
+def should_stop_the_recorded_group_leader_with_the_session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE), seconds_after_stream=60)
+    detached = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=sys.platform != "win32"
+    )
+    pid_path = tmp_path / "leader.pid"
+    pid_path.write_text(str(detached.pid), encoding="utf-8")
+    command = dataclasses.replace(_command(tmp_path, max_turns=60, timeout_seconds=2), group_leader_pid_path=pid_path)
+    try:
+        run = run_capped(command)
+        assert run.stop_cause == "timeout"
+        assert detached.wait(timeout=30) is not None
+    finally:
+        detached.kill()

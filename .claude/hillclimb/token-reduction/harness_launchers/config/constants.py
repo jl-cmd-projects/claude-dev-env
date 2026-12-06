@@ -49,6 +49,7 @@ BROKER_REPORT_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.broker-report.json"
 LIVE_STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.live.jsonl"
 RELAY_SCRIPT = EVAL_ROOT / "harness_launchers" / "relay.py"
 RELAY_HOME_SUFFIX = ".home"
+RELAY_PID_SUFFIX = ".pid"
 ALL_BATCH_FILE_SUFFIXES = (".cmd", ".bat")
 CMD_METACHARACTERS = '&|<>^%!"\r\n'
 RELAY_START_FAILED_EXIT_CODE = 127

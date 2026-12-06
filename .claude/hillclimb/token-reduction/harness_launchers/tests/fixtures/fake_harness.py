@@ -43,7 +43,12 @@ def main() -> int:
             all_child_words = sys.argv[sys.argv.index("--") + 1 :]
             child_environment = {**os.environ, "CODEX_HOME": spec["broker_home"]}
             child = subprocess.run(
-                all_child_words, input=stdin_text.encode("utf-8"), stdout=subprocess.PIPE, env=child_environment, check=False
+                all_child_words,
+                input=stdin_text.encode("utf-8"),
+                stdout=subprocess.PIPE,
+                env=child_environment,
+                start_new_session=sys.platform != "win32",
+                check=False,
             )
             Path(report_path).write_text(json.dumps(spec["report"]), encoding="utf-8")
             sys.stdout.buffer.write(child.stdout)

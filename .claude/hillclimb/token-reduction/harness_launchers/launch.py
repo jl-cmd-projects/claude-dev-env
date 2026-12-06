@@ -63,7 +63,11 @@ from harness_launchers.config.constants import (
     TEXT_ENCODING,
 )
 from harness_launchers.process import CappedCommand, CappedRun, run_capped
-from harness_launchers.relay import batch_argument_refusal, home_record_path
+from harness_launchers.relay import (
+    batch_argument_refusal,
+    home_record_path,
+    pid_record_path,
+)
 from harness_suites.config.constants import BROKER_ROUTE
 from harness_suites.suite import HarnessSuite, SuiteArm
 from trial_support.broker_refusal import classify_broker_exit
@@ -289,6 +293,7 @@ def _capped_command(request: HarnessLaunchRequest, paths: _TrialPaths, all_words
         max_turns=request.suite.max_turns,
         turn_key=codex_turn_key if is_codex else antigravity_turn_key,
         live_turn_path=paths.live_path if is_brokered(request.suite) else None,
+        group_leader_pid_path=pid_record_path(paths.live_path) if is_brokered(request.suite) else None,
         session_start=is_thread_start if is_codex else None,
     )
 
@@ -322,7 +327,14 @@ def launch_trial(
     refusal = batch_argument_refusal(all_words[0], all_words[1:])
     if refusal is not None:
         return _launch_error(paths, refusal)
-    for each_stale_path in (paths.live_path, home_record_path(paths.live_path)):
+    all_stale_paths = (
+        paths.live_path,
+        home_record_path(paths.live_path),
+        pid_record_path(paths.live_path),
+        paths.report_path,
+        paths.last_message_path,
+    )
+    for each_stale_path in all_stale_paths:
         each_stale_path.unlink(missing_ok=True)
     try:
         run = run_capped(_capped_command(request, paths, all_words))
