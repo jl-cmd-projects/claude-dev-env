@@ -126,14 +126,35 @@ ALL_EXTRA_CREDIT_LIMIT_NAMES: tuple[str, ...] = (
     "channel's monthly usage limit",
     "individual spend limit",
     "org's monthly spend limit",
+    "monthly limit",
 )
 """Spend and usage cap names Claude Code 2.1.337 prints beyond ``ALL_LIMIT_NAMES_BY_KIND``; each names no meter window."""
 ALL_GENERIC_CLI_LIMIT_NAMES: tuple[str, ...] = ("limit", "usage limit", "fast limit")
 """Limit names Claude Code 2.1.337 prints that name neither a meter window nor a spend cap."""
+ALL_CLI_LIMIT_NAMES: tuple[str, ...] = tuple(
+    sorted(
+        {
+            *(each_name for all_names in ALL_LIMIT_NAMES_BY_KIND.values() for each_name in all_names),
+            *ALL_EXTRA_CREDIT_LIMIT_NAMES,
+            *ALL_GENERIC_CLI_LIMIT_NAMES,
+        },
+        key=lambda each_name: (-len(each_name), each_name),
+    )
+)
+"""Every name Claude Code 2.1.337 puts after ``You've hit your`` or ``You've reached your``, longest first.
+
+The binary builds each limit line as ``You've hit your <name>`` from these
+names alone, so a name outside the list, such as ``rate limit``, is never a
+CLI limit line.
+"""
+CLAUDE_LIMIT_NAME_REGEX = "|".join(re.escape(each_name).replace(r"\ ", r"\s") for each_name in ALL_CLI_LIMIT_NAMES)
 CLAUDE_LIMIT_OPENING_REGEX = r"you've\s(?:hit|reached)\syour\s"
 CLAUDE_OUT_OF_USAGE_REGEX = (
     r"(?P<opening>you're\sout\sof\susage\scredits|you're\sout\sof\sextra\susage"
-    r"|your\sorganization\sis\sout\sof\susage\scredits|your\sorg\sis\sout\sof\susage(?=\s*[^\w\s'-]))"
+    r"|your\sorganization\sis\sout\sof\susage\scredits(?:\sfor\sclaude\scode)?"
+    r"|out\sof\susage\scredits\sfor\sclaude\scode"
+    r"|your\sorganization's\susage\scredit\scap\sis\sreached(?:\sfor\sthis\speriod)?"
+    r"|your\sorg\sis\sout\sof\susage(?=\s*[^\w\s'-]))"
 )
 CLAUDE_ACCOUNT_BLOCK_REGEX = (
     r"(?P<block>your\sseat\stype\sdoesn't\sinclude\s(?:extra\susage|usage\scredits|usage)"
@@ -144,54 +165,80 @@ CLAUDE_ACCOUNT_BLOCK_REGEX = (
 CLAUDE_LIMIT_MESSAGE_END_REGEX = r"(?=\s*(?:$|[^\w\s'-]))"
 CLAUDE_LISTED_LIMIT_MESSAGE_END_REGEX = r"(?=\s*(?:$|[·.]))"
 CLAUDE_LIMIT_MESSAGE_PATTERN = re.compile(
-    rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>(?:[\w'-]+\s){{0,6}}?(?:limit|budget))"
+    rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>{CLAUDE_LIMIT_NAME_REGEX})"
     rf"|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LIMIT_MESSAGE_END_REGEX}",
     re.IGNORECASE,
 )
-"""The shape of the limit messages Claude Code 2.1.337 prints, at the start of a compared line.
+"""The limit messages Claude Code 2.1.337 prints, at the start of a compared line.
 
 ``You've hit your <name>`` or ``You've reached your <name>``, where the name
-is up to seven words ending in ``limit`` or ``budget``; ``You're out of usage
-credits``, ``You're out of extra usage``, ``Your organization is out of usage
-credits``, or ``Your org is out of usage`` before a separator; or one of the
-account blocks: ``Your seat type doesn't include usage`` (or ``extra usage``
-or ``usage credits``), ``Your usage allocation has been disabled by your
+is one of ``ALL_CLI_LIMIT_NAMES``, so ``You've hit your rate limit`` does
+not count; ``You're out of usage credits``, ``You're out of extra usage``,
+``Your organization is out of usage credits`` (with or without ``for Claude
+Code``), ``Out of usage credits for Claude Code``, ``Your organization's
+usage credit cap is reached`` (with or without ``for this period``), or
+``Your org is out of usage`` before a separator; or one of the account
+blocks: ``Your seat type doesn't include usage`` (or ``extra usage`` or
+``usage credits``), ``Your usage allocation has been disabled by your
 admin``, ``Your group's usage limit is set to $0``, ``This service is
 disabled for your org``. Then the end of the line, or any separator that is
 not a letter, digit, underscore, apostrophe, hyphen, or space, such as ``·``,
 ``•``, ``|``, ``—``, or a period.
 """
 CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN = re.compile(
-    rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>"
-    + "|".join(
-        re.escape(each_name).replace(r"\ ", r"\s")
-        for each_name in sorted(
-            {
-                *(each_name for all_names in ALL_LIMIT_NAMES_BY_KIND.values() for each_name in all_names),
-                *ALL_EXTRA_CREDIT_LIMIT_NAMES,
-                *ALL_GENERIC_CLI_LIMIT_NAMES,
-            },
-            key=len,
-            reverse=True,
-        )
-    )
-    + rf")|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LISTED_LIMIT_MESSAGE_END_REGEX}",
+    rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>{CLAUDE_LIMIT_NAME_REGEX})"
+    rf"|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LISTED_LIMIT_MESSAGE_END_REGEX}",
     re.IGNORECASE,
 )
-"""``CLAUDE_LIMIT_MESSAGE_PATTERN`` with only the limit names Claude Code 2.1.337 prints.
+"""``CLAUDE_LIMIT_MESSAGE_PATTERN`` with only the separators Claude Code 2.1.337 writes after a limit name.
 
 The last line of ``text`` output is the model's own text unless the CLI
-stopped the run, so a line there counts only with a name the CLI prints,
-and only before the end of the line, a ``·``, or a period, as the CLI
-writes it. ``You've hit your rate limit.`` and ``You've hit your limit,
-so I stopped.`` written by the model do not count.
+stopped the run, so a line there counts only before the end of the line, a
+``·``, or a period, as the CLI writes it. ``You've hit your rate limit.``
+and ``You've hit your limit, so I stopped.`` written by the model do not
+count.
 """
-CLAUDE_MODEL_BLOCK_PATTERN = re.compile(r"(?:Fable|Haiku|Mythos|Opus|Sonnet)(?:\s[\w.-]+){0,3}\srequires\susage\scredits\.")
-"""A Claude Code 2.1.337 refusal to run a model the account reaches only with usage credits, such as ``Opus 4.7 requires usage credits.``"""
-CLAUDE_MODEL_BLOCK_LINE_PATTERN = re.compile(
-    rf"{CLAUDE_MODEL_BLOCK_PATTERN.pattern}(?:\s(?:Switch\sto\sanother\smodel|Switch\smodels|Run\s/usage-credits|/model)\b.*)?"
+CLAUDE_MODEL_DISPLAY_NAME_REGEX = r"(?:Fable|Haiku|Mythos|Opus|Sonnet)"
+CLAUDE_MODEL_ID_REGEX = r"claude-[\w.-]{1,40}(?:\[1m\])?"
+CLAUDE_CLI_MODEL_NAME_REGEX = rf"(?:{CLAUDE_MODEL_DISPLAY_NAME_REGEX}(?:\s[^·\n]{{1,40}})?|{CLAUDE_MODEL_ID_REGEX})"
+CLAUDE_WORD_MODEL_NAME_REGEX = (
+    rf"(?:{CLAUDE_MODEL_DISPLAY_NAME_REGEX}"
+    r"(?:\s(?:[\w.-]+|\([^()·\n]{1,30}\)|\[[^\[\]·\n]{1,10}\])){0,3}"
+    rf"|{CLAUDE_MODEL_ID_REGEX})"
 )
-"""A whole line that is only that refusal, with the CLI's own advice after it, as the last line of ``text`` output must be."""
+
+
+def _model_block_regex(model_name_regex: str) -> str:
+    return (
+        rf"(?:{model_name_regex}\srequires|Claude\sstopped\shere\sbecause\s{model_name_regex}\snow\srequires)"
+        r"\susage\scredits\."
+    )
+
+
+CLAUDE_MODEL_BLOCK_PATTERN = re.compile(_model_block_regex(CLAUDE_CLI_MODEL_NAME_REGEX))
+"""A Claude Code 2.1.337 refusal to run a model the account reaches only with usage credits.
+
+The CLI's own rule for the line: a model display name (``Fable``,
+``Haiku``, ``Mythos``, ``Opus``, or ``Sonnet``), then optionally a space and
+up to 40 characters that are not ``·`` or a line break, then ``requires usage
+credits.``, such as ``Opus 4.7 (1M context) requires usage credits.`` or
+``Sonnet 5.5 [1m] requires usage credits.``. A model id in place of the
+display name, such as ``claude-fable-5-2 requires usage credits.``, also
+counts, and so does the line the CLI writes when the prompt to confirm went
+unanswered: ``Claude stopped here because Fable 5 now requires usage
+credits.``.
+"""
+CLAUDE_MODEL_BLOCK_LINE_PATTERN = re.compile(
+    rf"{_model_block_regex(CLAUDE_WORD_MODEL_NAME_REGEX)}"
+    r"(?:\s(?:Switch\sto\sanother\smodel|Switch\smodels|Run\s/usage-credits|/model|To\skeep\sthis\sagent\sgoing)\b.*)?"
+)
+"""A whole line that is only that refusal, with the CLI's own advice after it, as the last line of ``text`` output must be.
+
+Here the model name is a display name with up to three version words,
+parenthesized parts, or bracketed parts, such as ``Opus 4.7 (1M context)``,
+or a model id, so prose such as ``Opus is great; it requires usage
+credits.`` the model wrote does not count.
+"""
 SUCCESS_RESULT_SUBTYPE = "success"
 CLI_HINT_LINE_PREFIX = "/"
 TYPOGRAPHIC_APOSTROPHE = "\u2019"
@@ -676,34 +723,37 @@ def _continues_a_word(character: str) -> bool:
     return character.isalnum() or character in SIGNATURE_WORD_CONTINUATIONS
 
 
-def is_claude_limit_line(line_text: str, all_signatures: Sequence[str], is_listed_name_only: bool = False) -> bool:
+def is_claude_limit_line(line_text: str, all_signatures: Sequence[str], is_model_written: bool = False) -> bool:
     """Report whether a compared line is a Claude Code limit message.
 
     ::
 
-        "You've hit your weekly limit · resets 5am (UTC)"         ->  True
-        "You've hit your org's monthly spend limit · resets 5pm"  ->  True
-        "You've hit your limit · resets 5pm (America/New_York)"   ->  True
-        "Your org is out of usage · add funds to continue"        ->  True
-        "You've hit your target limit in the tests"               ->  False
-        "You've hit your session limit_tracker threshold"         ->  False
-        "Your seat type doesn't include usage credits"            ->  True
-        "You've hit your rate limit.", names only listed          ->  False
+        "You've hit your weekly limit · resets 5am (UTC)"                        ->  True
+        "You've hit your org's monthly spend limit · resets 5pm"                 ->  True
+        "You've hit your limit · resets 5pm (America/New_York)"                  ->  True
+        "Your org is out of usage · add funds to continue"                       ->  True
+        "Your organization is out of usage credits for Claude Code · Add credits"  ->  True
+        "You've hit your rate limit · try again in 1m"                           ->  False
+        "You've hit your target limit in the tests"                              ->  False
+        "You've hit your session limit_tracker threshold"                        ->  False
+        "Your seat type doesn't include usage credits"                           ->  True
+        "You've hit your limit — resets 5pm", model written                      ->  False
 
     The line opens with one of *all_signatures*, as ``opens_with_signature``
-    reads it, or has the shape ``CLAUDE_LIMIT_MESSAGE_PATTERN`` names. With
-    *is_listed_name_only*, the shape takes only the limit names the CLI
-    prints, ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
+    reads it, or matches ``CLAUDE_LIMIT_MESSAGE_PATTERN``, which takes only
+    the limit names the CLI prints. With *is_model_written*, the message
+    must end the line or meet a ``·`` or a period,
+    ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
 
     Args:
         line_text: A line from ``limit_line_text``.
         all_signatures: Case-insensitive line openings.
-        is_listed_name_only: True for a line the model may have written.
+        is_model_written: True for a line the model may have written.
 
     Returns:
         True when the line reports a usage limit.
     """
-    message_pattern = CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN if is_listed_name_only else CLAUDE_LIMIT_MESSAGE_PATTERN
+    message_pattern = CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN if is_model_written else CLAUDE_LIMIT_MESSAGE_PATTERN
     return opens_with_signature(line_text, all_signatures) or message_pattern.match(line_text) is not None
 
 
@@ -712,10 +762,14 @@ def is_claude_model_block_line(line_text: str, is_whole_line_only: bool = False)
 
     ::
 
-        "Opus 4.7 requires usage credits."                         ->  True
-        "Fable 5 requires usage credits. Switch models"            ->  True
-        "Opus is great; it requires usage credits."                ->  False
-        "Opus 4.7 requires usage credits. I stopped.", whole line  ->  False
+        "Opus 4.7 requires usage credits."                                       ->  True
+        "Opus 4.7 (1M context) requires usage credits."                          ->  True
+        "claude-fable-5-2 requires usage credits."                               ->  True
+        "Claude stopped here because Fable 5 now requires usage credits. ..."    ->  True
+        "Fable 5 requires usage credits. Switch models"                          ->  True
+        "The Opus model requires usage credits for this org"                     ->  False
+        "Opus is great; it requires usage credits.", whole line                  ->  False
+        "Opus 4.7 requires usage credits. I stopped.", whole line                ->  False
 
     Args:
         line_text: A line from ``limit_line_text``.

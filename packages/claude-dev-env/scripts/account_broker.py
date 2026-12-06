@@ -459,7 +459,7 @@ def _no_usable_account_reasons(context: _RunContext) -> list[str]:
         name = each_reading.account.name
         if name in context.all_skip_reasons:
             reason = context.all_skip_reasons[name]
-        elif _is_no_token_reading(each_reading):
+        elif each_reading.meters is None and _is_signed_out_reading(each_reading):
             reason = each_reading.unread_reason
         else:
             return []
@@ -665,7 +665,10 @@ def run_job(
         pinned_account_digest: The ``account_digest`` of the one account the job
             may run on, in either digit case, or None for any account. A pinned job waits while that
             account has no room and never moves to another account. A spent
-            mark for an account outside the roster does not hold it.
+            mark for an account outside the roster does not hold it. A pinned
+            account with no usable token, a token the usage endpoint refuses
+            with HTTP 401 or 403, a signed-out Codex home, a sign-in failure,
+            or a model block gives ``NO_USABLE_ACCOUNT_STATUS``.
 
     Returns:
         The job's outcome.

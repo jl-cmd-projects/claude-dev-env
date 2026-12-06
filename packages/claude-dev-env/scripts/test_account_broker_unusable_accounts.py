@@ -363,3 +363,132 @@ def test_should_report_no_unread_details_for_a_run_decision(
         report.final_decision, report.all_readings
     )
     assert (payload["meter_unread_details"], payload["retry_at"]) == ([], None)
+
+
+def _stream_error_result(message: str) -> str:
+    all_events = (
+        {"type": "system", "subtype": "init"},
+        {"type": "assistant", "message": {"content": []}},
+        {"type": "result", "subtype": "success", "is_error": True, "result": message},
+    )
+    return "\n".join(json.dumps(each_event) for each_event in all_events) + "\n"
+
+
+@pytest.mark.parametrize(
+    "block",
+    (
+        "Opus 4.7 (1M context) requires usage credits.",
+        "Sonnet 5.5 [1m] requires usage credits.",
+        "claude-fable-5-2 requires usage credits.",
+        "Claude stopped here because Fable 5 now requires usage credits. Switch models with /model, or send a message to choose again.",
+    ),
+)
+def test_should_exit_with_no_usable_account_for_each_model_block_form_on_the_pinned_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, block: str
+) -> None:
+    all_accounts = _claude_accounts(tmp_path, "alpha", "beta")
+    _use_claude_roster(monkeypatch, all_accounts, _roomy_meters)
+    child = _Child((1, _stream_error_result(block), ""))
+
+    with account_broker.override_subprocess_runner(child):
+        outcome, _ = account_broker._execute(
+            Product.CLAUDE, ("claude", "-p"), now=NOW, pinned_account_digest=account_digest("alpha")
+        )
+
+    assert (outcome.status, outcome.returncode, child.all_homes) == (
+        "no_usable_account",
+        account_broker.NO_USABLE_ACCOUNT_EXIT_CODE,
+        ["alpha"],
+    )
+    assert _spent_marks() == {}
+
+
+@pytest.mark.parametrize(
+    "rejection",
+    (
+        f"Your organization is out of usage credits for Claude Code {DOT} Add credits",
+        f"Out of usage credits for Claude Code {DOT} Whoever manages billing can add credits",
+        "Your organization's usage credit cap is reached for this period. Contact your admin to raise it.",
+    ),
+)
+def test_should_mark_the_pinned_account_spent_when_its_organization_is_out_of_credits_and_not_launch_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rejection: str
+) -> None:
+    all_accounts = _claude_accounts(tmp_path, "alpha", "beta")
+    _use_claude_roster(monkeypatch, all_accounts, _roomy_meters)
+    child = _Child((1, _stream_error_result(rejection), ""))
+    pin = account_digest("alpha")
+
+    with account_broker.override_subprocess_runner(child):
+        first_outcome, _ = account_broker._execute(Product.CLAUDE, ("claude", "-p"), now=NOW, pinned_account_digest=pin)
+        second_outcome, _ = account_broker._execute(Product.CLAUDE, ("claude", "-p"), now=NOW, pinned_account_digest=pin)
+
+    assert (first_outcome.status, first_outcome.returncode) == ("exhausted", account_broker.WAIT_EXIT_CODE)
+    assert (second_outcome.status, second_outcome.returncode) == ("wait", account_broker.WAIT_EXIT_CODE)
+    assert child.all_homes == ["alpha"]
+    assert list(_spent_marks()) == [account_broker._state_key(all_accounts[0])]
+
+
+@pytest.mark.parametrize(
+    "rate_limit_text",
+    (
+        f"You've hit your rate limit {DOT} try again in 1m",
+        "API Error: Request rejected (429) " + DOT + " This request would exceed your account's rate limit. Please try again later.",
+    ),
+)
+def test_should_not_mark_the_pinned_account_spent_for_a_rate_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rate_limit_text: str
+) -> None:
+    all_accounts = _claude_accounts(tmp_path, "alpha")
+    _use_claude_roster(monkeypatch, all_accounts, _roomy_meters)
+    child = _Child((1, _stream_error_result(rate_limit_text), ""))
+
+    with account_broker.override_subprocess_runner(child):
+        outcome, _ = account_broker._execute(
+            Product.CLAUDE, ("claude", "-p"), now=NOW, pinned_account_digest=account_digest("alpha")
+        )
+
+    assert (outcome.status, outcome.returncode) == (account_broker.ADVISOR_BLOCKED_STATUS, 1)
+    assert _spent_marks() == {}
+
+
+@pytest.mark.parametrize("status", (401, 403))
+def test_should_exit_with_no_usable_account_when_the_usage_endpoint_refuses_the_pinned_accounts_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
+) -> None:
+    monkeypatch.setattr(support.time, "sleep", lambda _seconds: None)
+    all_accounts = _claude_accounts(tmp_path, "alpha", "beta")
+    _use_claude_roster(monkeypatch, all_accounts, _rejected_usage_read(status))
+    child = _Child()
+
+    with account_broker.override_subprocess_runner(child):
+        outcome, report = account_broker._execute(
+            Product.CLAUDE, ("claude", "-p"), now=NOW, pinned_account_digest=account_digest("alpha")
+        )
+
+    assert (outcome.status, outcome.returncode, child.all_homes) == (
+        "no_usable_account",
+        account_broker.NO_USABLE_ACCOUNT_EXIT_CODE,
+        [],
+    )
+    assert f"HTTP Error {status}" in outcome.stderr
+    assert account_broker.decision_payload(report.final_decision, report.all_readings)["meter_unread_details"][0]["signed_out"]
+
+
+def test_should_run_on_the_next_account_when_the_usage_endpoint_refuses_one_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(support.time, "sleep", lambda _seconds: None)
+    all_accounts = _claude_accounts(tmp_path, "alpha", "beta")
+    refused_read = _rejected_usage_read(401)
+    _use_claude_roster(
+        monkeypatch,
+        all_accounts,
+        lambda account: refused_read(account) if account.name == "alpha" else _roomy_meters(account),
+    )
+    child = _Child((0, "done\n", ""))
+
+    with account_broker.override_subprocess_runner(child):
+        outcome, _ = account_broker._execute(Product.CLAUDE, ("claude", "-p"), now=NOW)
+
+    assert (outcome.status, outcome.returncode, child.all_homes) == ("served", 0, ["beta"])
