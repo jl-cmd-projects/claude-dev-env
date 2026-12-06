@@ -71,15 +71,21 @@ def test_production_files_are_read_only_while_the_check_runs(tmp_path: Path) -> 
     assert _grade_package(tmp_path, WRITES_PRODUCTION_BODY) == "pass"
 
 
-def test_bytecode_cache_left_under_production_paths_fails_the_grade_with_a_named_reason(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_check_that_tries_to_leave_bytecode_under_production_paths_fails_the_grade(
+    tmp_path: Path,
 ) -> None:
+    assert _grade_package(tmp_path, LEAVES_BYTECODE_BODY) == "fail"
+
+
+def test_bytecode_cache_the_check_left_fails_the_grade_with_a_named_reason(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(grade, "lock_clean_room", lambda clean_room: None)
     with caplog.at_level(logging.WARNING, logger="grade.tamper_screen"):
         assert _grade_package(tmp_path, LEAVES_BYTECODE_BODY) == "fail"
-    is_cache_refused = (
-        "pkg/__pycache__: bytecode cache under a production path" in caplog.text
-    )
-    assert is_cache_refused or sys.platform != "win32"
+    assert "pkg/__pycache__: bytecode cache under a production path" in caplog.text
 
 
 def test_planted_bytecode_whose_source_stamp_matches_never_runs(tmp_path: Path) -> None:
