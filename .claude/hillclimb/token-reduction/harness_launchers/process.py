@@ -7,11 +7,18 @@
     session runs past timeout_seconds              ->  tree ended; CappedRun(None, stop_cause="timeout")
 
 Neither Codex CLI nor Antigravity CLI offers a turn-cap flag, so the cap is
-enforced here. Each stdout line goes to the stream file byte for byte, then
-the harness's turn-key function reads it. A line whose key is new counts as a
-turn. Stderr goes to its own file, so the stream holds only the harness's
-JSONL. The prompt bytes go to stdin from a separate thread, and stdin closes
-after them.
+enforced here. Each stdout line goes to the stream file byte for byte. The
+harness's turn-key function reads each line, and a line whose key is new
+counts as a turn. Stderr goes to its own file, so the stream holds only the
+harness's JSONL. The prompt bytes go to stdin from a separate thread.
+
+A wrapper such as the account broker can hold the session's stdout until the
+session ends. Then ``live_turn_path`` names a file a relay writes each line to
+as the session prints it, and the turns are counted from that file instead.
+
+The verdict comes from the whole stream once it is read. A stream with more
+than ``max_turns`` turns is ``turn-cap`` even when the session ended before the
+runner could stop it, so the label never depends on thread timing.
 """
 
 from __future__ import annotations
@@ -53,6 +60,7 @@ class CappedCommand:
     timeout_seconds: float
     max_turns: int
     turn_key: TurnKey
+    live_turn_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -77,35 +85,57 @@ def _decoded_line(line_bytes: bytes) -> dict[str, object] | None:
     return decoded if isinstance(decoded, dict) else None
 
 
-class _StreamCopier:
-    def __init__(
-        self, source: IO[bytes], stream_file: IO[bytes], command: CappedCommand
-    ) -> None:
-        self.source = source
-        self.stream_file = stream_file
+class _TurnCounter:
+    def __init__(self, command: CappedCommand) -> None:
         self.command = command
         self.all_turn_keys: set[str] = set()
         self.turn_cap_reached = threading.Event()
 
-    def copy_lines(self) -> None:
-        """Copy every stdout line to the stream file and count the distinct turn keys.
+    def count_line(self, line_bytes: bytes) -> None:
+        """Add the line's turn key, and flag the cap once the distinct keys pass ``max_turns``.
 
-        Sets ``turn_cap_reached`` once the count passes ``max_turns``.
+        Args:
+            line_bytes: One stream line.
         """
-        for each_line in self.source:
-            self.stream_file.write(each_line)
-            self.stream_file.flush()
-            all_line_fields = _decoded_line(each_line)
-            turn_key = (
-                None
-                if all_line_fields is None
-                else self.command.turn_key(all_line_fields)
-            )
-            if turn_key is None:
-                continue
-            self.all_turn_keys.add(turn_key)
-            if len(self.all_turn_keys) > self.command.max_turns:
-                self.turn_cap_reached.set()
+        all_line_fields = _decoded_line(line_bytes)
+        turn_key = (
+            None if all_line_fields is None else self.command.turn_key(all_line_fields)
+        )
+        if turn_key is None:
+            return
+        self.all_turn_keys.add(turn_key)
+        if len(self.all_turn_keys) > self.command.max_turns:
+            self.turn_cap_reached.set()
+
+
+def _copy_stdout(
+    source: IO[bytes], stream_file: IO[bytes], counter: _TurnCounter, is_counting: bool
+) -> None:
+    for each_line in source:
+        stream_file.write(each_line)
+        stream_file.flush()
+        if is_counting:
+            counter.count_line(each_line)
+
+
+def _tail_live_file(
+    live_path: Path, counter: _TurnCounter, session_ended: threading.Event
+) -> None:
+    read_position = 0
+    pending_bytes = b""
+    while True:
+        is_last_pass = session_ended.is_set()
+        with contextlib.suppress(OSError), live_path.open("rb") as live_file:
+            live_file.seek(read_position)
+            fresh_bytes = live_file.read()
+            read_position += len(fresh_bytes)
+            pending_bytes += fresh_bytes
+        *all_complete_lines, pending_bytes = pending_bytes.split(b"\n")
+        for each_line in all_complete_lines:
+            counter.count_line(each_line)
+        if is_last_pass:
+            return
+        time.sleep(EXIT_POLL_SECONDS)
 
 
 def _write_input(process: subprocess.Popen[bytes], input_bytes: bytes) -> None:
@@ -117,66 +147,102 @@ def _write_input(process: subprocess.Popen[bytes], input_bytes: bytes) -> None:
         process.stdin.close()
 
 
-def _stop_cause(
-    process: subprocess.Popen[bytes], copier: _StreamCopier, deadline: float
+def _watch(
+    process: subprocess.Popen[bytes], counter: _TurnCounter, deadline: float
 ) -> str | None:
     while process.poll() is None:
-        if copier.turn_cap_reached.is_set():
+        if counter.turn_cap_reached.is_set():
             return LABEL_TURN_CAP
         if time.monotonic() >= deadline:
             return LABEL_TIMEOUT
         time.sleep(EXIT_POLL_SECONDS)
-    return LABEL_TURN_CAP if copier.turn_cap_reached.is_set() else None
+    return None
+
+
+def _start(
+    command: CappedCommand, stderr_file: IO[bytes], process_tree: ModuleType
+) -> subprocess.Popen[bytes]:
+    process = subprocess.Popen(
+        list(command.all_words),
+        cwd=command.working_directory,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=stderr_file,
+        start_new_session=process_tree.should_start_new_session(),
+    )
+    if process.stdout is None:
+        process.kill()
+        raise OSError("the session started without a stdout pipe")
+    return process
+
+
+def _join_readers(
+    all_readers: list[threading.Thread],
+    process: subprocess.Popen[bytes],
+    process_tree: ModuleType,
+) -> None:
+    for each_reader in all_readers:
+        each_reader.join(READER_GRACE_SECONDS)
+        if each_reader.is_alive():
+            process_tree.kill_process_tree_by_identifier(process.pid)
+            each_reader.join(READER_GRACE_SECONDS)
 
 
 def run_capped(command: CappedCommand) -> CappedRun:
     """Run one session and stop its whole process tree at the first cap it reaches.
 
     Args:
-        command: The words, working directory, stdin bytes, capture paths and caps.
+        command: The words, working directory, stdin bytes, capture paths, caps
+            and the optional live file to count turns from.
 
     Returns:
-        The exit code (None when a cap stopped the session), the wall-clock
-        seconds, the cap that stopped it (``"timeout"``, ``"turn-cap"`` or
-        None) and the distinct turns counted.
+        The exit code (None when a cap applies), the wall-clock seconds, the cap
+        (``"timeout"``, ``"turn-cap"`` or None) and the distinct turns counted.
 
     Raises:
         OSError: The command could not start, or a capture file could not be opened.
     """
     process_tree = _process_tree_module()
     started = time.monotonic()
+    counter = _TurnCounter(command)
+    session_ended = threading.Event()
     with (
         command.stream_path.open("wb") as stream_file,
         command.stderr_path.open("wb") as stderr_file,
     ):
-        process = subprocess.Popen(
-            list(command.all_words),
-            cwd=command.working_directory,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=stderr_file,
-            start_new_session=process_tree.should_start_new_session(),
-        )
-        if process.stdout is None:
-            process.kill()
-            raise OSError("the session started without a stdout pipe")
-        copier = _StreamCopier(process.stdout, stream_file, command)
-        reader = threading.Thread(target=copier.copy_lines, daemon=True)
-        reader.start()
+        process = _start(command, stderr_file, process_tree)
+        is_counting_stdout = command.live_turn_path is None
+        all_readers = [
+            threading.Thread(
+                target=_copy_stdout,
+                args=(process.stdout, stream_file, counter, is_counting_stdout),
+                daemon=True,
+            )
+        ]
+        if command.live_turn_path is not None:
+            all_readers.append(
+                threading.Thread(
+                    target=_tail_live_file,
+                    args=(command.live_turn_path, counter, session_ended),
+                    daemon=True,
+                )
+            )
+        for each_reader in all_readers:
+            each_reader.start()
         threading.Thread(
             target=_write_input, args=(process, command.input_bytes), daemon=True
         ).start()
-        stop_cause = _stop_cause(process, copier, started + command.timeout_seconds)
+        stop_cause = _watch(process, counter, started + command.timeout_seconds)
         if stop_cause is not None:
             process_tree.kill_process_tree_by_identifier(process.pid)
             with contextlib.suppress(OSError):
                 process.kill()
         process.wait()
-        reader.join(READER_GRACE_SECONDS)
-        if reader.is_alive():
-            process_tree.kill_process_tree_by_identifier(process.pid)
-            reader.join(READER_GRACE_SECONDS)
+        session_ended.set()
+        _join_readers(all_readers, process, process_tree)
+    if stop_cause is None and counter.turn_cap_reached.is_set():
+        stop_cause = LABEL_TURN_CAP
     exit_code = None if stop_cause is not None else process.returncode
     return CappedRun(
-        exit_code, time.monotonic() - started, stop_cause, len(copier.all_turn_keys)
+        exit_code, time.monotonic() - started, stop_cause, len(counter.all_turn_keys)
     )

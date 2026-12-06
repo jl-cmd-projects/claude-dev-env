@@ -85,6 +85,10 @@ def extract_trial(suite: HarnessSuite, launch: TrialLaunch) -> HarnessExtraction
         suite: The suite whose harness ran.
         launch: The launched trial, with its telemetry path.
 
+    A Codex trial that ran to its end is checked against its ``codex exec --json``
+    stream as well. A ``turn-cap`` trial was stopped mid-turn, so its stream has
+    no ``turn.completed`` event, and only the rollout's own totals check it.
+
     Returns:
         The extraction.
 
@@ -96,9 +100,8 @@ def extract_trial(suite: HarnessSuite, launch: TrialLaunch) -> HarnessExtraction
             f"{launch.label}: the trial has no telemetry file"
         )
     if suite.harness == CODEX_HARNESS:
-        return extract_codex_usage(
-            read_transcript(launch.telemetry_path), read_transcript(launch.stream_path)
-        )
+        exec_events_text = None if launch.label == LABEL_TURN_CAP else read_transcript(launch.stream_path)
+        return extract_codex_usage(read_transcript(launch.telemetry_path), exec_events_text)
     return extract_antigravity_usage(read_transcript(launch.telemetry_path))
 
 
@@ -181,7 +184,7 @@ def _reduce_and_grade(
         extraction = extract_trial(suite, launch)
     except UsageExtractionRunFatal as error:
         logger.error("telemetry refused: %s", error)
-        return None, None
+        return None, FAIL_OUTCOME if launch.label == LABEL_TURN_CAP else None
     write_extraction(extraction, out_directory / RECORDS_FILE_NAME, out_directory / SUMMARY_FILE_NAME)
     return extraction, _grade(task, launch, workspace)
 
@@ -217,12 +220,16 @@ def main() -> int:
     suite = load_suite(ALL_SUITE_PATHS_BY_HARNESS[parsed.harness])
     all_tasks_by_id = {each_task.task_id: each_task for each_task in load_tasks(TASKS_PATH)}
     executable = harness_executable(suite)
-    if parsed.task_id not in suite.task_ids or executable is None:
-        logger.error("task %s is not in the suite, or the harness command is not on PATH", parsed.task_id)
+    all_arm_names = {each_arm.arm for each_arm in suite.arms}
+    if parsed.task_id not in suite.task_ids or parsed.arm not in all_arm_names or executable is None:
+        logger.error(
+            "task %s or arm %s is not in the suite, or the harness command is not on PATH", parsed.task_id, parsed.arm
+        )
         return 2
     summary = _run_smoke(parsed, suite, all_tasks_by_id[parsed.task_id], executable)
     summary_logger.info("%s", json.dumps(summary))
-    return 0 if summary["outcome"] is not None else 1
+    is_recordable = summary["outcome"] is not None and summary["request_count"] != 0
+    return 0 if is_recordable else 1
 
 
 if __name__ == "__main__":

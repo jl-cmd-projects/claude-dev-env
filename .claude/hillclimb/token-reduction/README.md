@@ -134,6 +134,7 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | `harness_launchers/antigravity.py` | `agy` print-mode words, the Antigravity turn count and the `result` event reader |
 | `harness_launchers/process.py` | Runs one session with stdout captured byte for byte, under a turn cap and a wall-clock cap |
 | `harness_launchers/launch.py` | Launches one trial and labels how it ended |
+| `harness_launchers/relay.py` | Sits between the broker and `codex` and copies each stream line to a live file as it arrives |
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
 
@@ -148,7 +149,12 @@ server configured on the measured host and no per-session switch for its
 plugins, so it has no connector-gating arm.
 
 Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
-and ends the process tree one turn past `max_turns`. A Codex turn is one tool
+and ends the process tree one turn past `max_turns`. The account broker holds
+its child's output until the child ends, so a brokered Codex launch runs
+`relay.py <live file> codex exec ...` under the broker, and the launcher
+counts turns from the live file while the session runs. A stream that holds
+more than `max_turns` turns is `turn-cap` even when the session ended before
+the launcher could stop it. A Codex turn is one tool
 item of `codex exec --json` (a command, a file change, an MCP or web call). An
 Antigravity turn is one `step_update` that carries `usage`, which is one model
 request. The wall-clock cap is `timeout_seconds`.
@@ -168,7 +174,11 @@ Antigravity status other than `SUCCESS`), `nonzero-exit` (direct route),
 `codex-command-failed` (broker exit 5), or the broker label
 `trial_support.broker_refusal` gives any other broker exit. Only `ok` and
 `turn-cap` trials hold telemetry to reduce, and a `turn-cap` trial grades as a
-fail.
+fail. A capped Codex trial has no `turn.completed` event, so its rollout is
+checked against the rollout's own totals only. A capped Antigravity trial has
+no `result` event, and the Antigravity extractor refuses a stream without one,
+so a capped Antigravity trial grades as a fail with no token counts until the
+extractor accepts a stopped stream.
 
 Run one smoke trial from this folder. Its folder holds account and machine
 names, so keep it outside the repository:

@@ -208,3 +208,25 @@ def should_label_a_command_that_cannot_start(tmp_path: Path) -> None:
     )
     assert launch.label == "launch-error"
     assert launch.telemetry_path is None
+
+
+def should_stop_a_brokered_codex_trial_at_the_cap_while_the_broker_holds_stdout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write_spec(
+        monkeypatch,
+        tmp_path,
+        stdout_source=str(CODEX_STREAM_FIXTURE),
+        seconds_per_line=0.2,
+        seconds_after_stream=30,
+        report=_broker_report(tmp_path / "codex-home", "synthetic-account"),
+        broker_exit_code=0,
+        broker_runs_child=True,
+    )
+    suite = with_caps(codex_suite("broker"), 1, 60)
+    launch = launch_trial(launch_request(suite, tmp_path), FAKE_WORDS, FAKE_WORDS)
+    assert launch.label == "turn-cap"
+    assert launch.wall_seconds < 30
+    assert (tmp_path / "run" / "baseline+count-limit-failures+t1.live.jsonl").read_bytes().startswith(
+        CODEX_STREAM_FIXTURE.read_bytes()[:40]
+    )

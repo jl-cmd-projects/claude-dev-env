@@ -54,6 +54,8 @@ from harness_launchers.config.constants import (
     LABEL_OK,
     LABEL_SESSION_ERROR,
     LAST_MESSAGE_FILE_TEMPLATE,
+    LIVE_STREAM_FILE_TEMPLATE,
+    RELAY_SCRIPT,
     REPOSITORY_BROKER_SCRIPT,
     STDERR_FILE_TEMPLATE,
     STREAM_FILE_TEMPLATE,
@@ -99,6 +101,7 @@ class _TrialPaths:
     stderr_path: Path
     last_message_path: Path
     report_path: Path
+    live_path: Path
 
 
 def _trial_paths(request: HarnessLaunchRequest) -> _TrialPaths:
@@ -112,6 +115,7 @@ def _trial_paths(request: HarnessLaunchRequest) -> _TrialPaths:
         request.run_directory / STDERR_FILE_TEMPLATE.format(**all_names),
         request.run_directory / LAST_MESSAGE_FILE_TEMPLATE.format(**all_names),
         request.run_directory / BROKER_REPORT_FILE_TEMPLATE.format(**all_names),
+        request.run_directory / LIVE_STREAM_FILE_TEMPLATE.format(**all_names),
     )
 
 
@@ -139,20 +143,17 @@ def launch_words(
         all_broker_words: The interpreter and broker script a brokered Codex launch starts.
 
     Returns:
-        The argv; for a brokered Codex suite, the broker's ``run`` around the ``codex exec`` words.
+        The argv. For a brokered Codex suite it is the broker's ``run`` around
+        ``relay.py <live file> codex exec ...``, so the live file shows each line
+        while the broker holds the stream.
     """
     paths = _trial_paths(request)
     if request.suite.harness == ANTIGRAVITY_HARNESS:
         return antigravity_words(request.suite, request.arm, request.prompt, all_executable_words)
-    all_codex_words = codex_words(
-        request.suite,
-        request.arm,
-        request.workspace,
-        paths.last_message_path,
-        all_executable_words,
-    )
     if not is_brokered(request.suite):
-        return all_codex_words
+        return codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
+    all_relayed_words = (sys.executable, str(RELAY_SCRIPT), str(paths.live_path), *all_executable_words)
+    all_codex_words = codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_relayed_words)
     return brokered_words(
         all_codex_words,
         paths.report_path,
@@ -302,6 +303,7 @@ def launch_trial(
         timeout_seconds=request.suite.timeout_seconds,
         max_turns=request.suite.max_turns,
         turn_key=codex_turn_key if is_codex else antigravity_turn_key,
+        live_turn_path=paths.live_path if is_brokered(request.suite) else None,
     )
     try:
         run = run_capped(command)

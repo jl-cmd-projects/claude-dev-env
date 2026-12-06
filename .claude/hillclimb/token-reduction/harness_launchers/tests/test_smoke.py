@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,8 @@ from harness_launchers.launch import TrialLaunch, launch_trial
 from harness_launchers.smoke import extract_trial, harness_executable, smoke_summary
 from harness_launchers.tests.fake_runs import (
     ANTIGRAVITY_STREAM_FIXTURE,
+    CODEX_ROLLOUT_FIXTURE,
+    CODEX_STREAM_FIXTURE,
     FAKE_WORDS,
     antigravity_suite,
     codex_home_spec,
@@ -83,3 +87,26 @@ def should_let_the_broker_resolve_codex_and_resolve_agy_on_path(
     )
     assert harness_executable(antigravity_suite()) == "C:/bin/agy.exe"
     assert harness_executable(codex_suite("direct")) == "C:/bin/codex.exe"
+
+
+def should_reduce_a_turn_capped_codex_trial_from_its_rollout_alone(tmp_path: Path) -> None:
+    capped_stream = tmp_path / "capped.jsonl"
+    capped_stream.write_bytes(b"".join(CODEX_STREAM_FIXTURE.read_bytes().splitlines(keepends=True)[:5]))
+    launch = TrialLaunch(
+        "turn-cap", "stopped", None, 1.0, 61, capped_stream, tmp_path / "e.txt", CODEX_ROLLOUT_FIXTURE, "", "direct"
+    )
+    extraction = extract_trial(codex_suite("direct"), launch)
+    assert "exec turn.completed usage" not in extraction.all_reconciliation_sources
+    assert smoke_summary(launch, extraction, "fail")["cumulative_input_tokens"] == 79195
+
+
+def should_refuse_an_arm_the_suite_lacks() -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--arm", "no-user-config",
+         "--task-id", "count-limit-failures", "--out", "unused-folder"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()

@@ -4,13 +4,17 @@ The spec path comes from the ``FAKE_HARNESS_SPEC`` environment variable. The
 script records its argv and stdin, writes the recorded stream to stdout line
 by line, writes the final message and a rollout copy where the spec says, and
 exits with the spec's code. Run as the broker, it first writes the spec's report
-to the path after ``--report``, then exits with the broker code or, on 0, acts
-as the child.
+to the path after ``--report``, then exits with the broker code. On 0 it runs
+the words after ``--`` with their stdout held until they end, as the broker
+does, when the spec sets ``broker_runs_child``, and otherwise acts as the
+child itself. With ``live_copy_path`` it writes each line to that file as it
+goes and prints the whole stream only at the end.
 """
 
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -37,6 +41,12 @@ def main() -> int:
         Path(report_path).write_text(json.dumps(spec["report"]), encoding="utf-8")
         if int(spec["broker_exit_code"]) != 0:
             return int(spec["broker_exit_code"])
+        if spec.get("broker_runs_child"):
+            all_child_words = sys.argv[sys.argv.index("--") + 1 :]
+            child = subprocess.run(all_child_words, input=stdin_text.encode("utf-8"), stdout=subprocess.PIPE, check=False)
+            sys.stdout.buffer.write(child.stdout)
+            sys.stdout.buffer.flush()
+            return child.returncode
     last_message_path = _value_after("--output-last-message")
     if last_message_path is not None and "last_message" in spec:
         Path(last_message_path).write_text(spec["last_message"], encoding="utf-8")
@@ -46,11 +56,19 @@ def main() -> int:
         shutil.copyfile(
             spec["rollout_source"], rollout_directory / spec["rollout_name"]
         )
-    for each_line in Path(spec["stdout_source"]).read_bytes().splitlines(keepends=True):
-        sys.stdout.buffer.write(each_line)
-        sys.stdout.buffer.flush()
+    all_lines = Path(spec["stdout_source"]).read_bytes().splitlines(keepends=True)
+    live_copy_path = spec.get("live_copy_path")
+    for each_line in all_lines:
+        if live_copy_path is None:
+            sys.stdout.buffer.write(each_line)
+            sys.stdout.buffer.flush()
+        else:
+            with Path(live_copy_path).open("ab") as live_file:
+                live_file.write(each_line)
         time.sleep(float(spec.get("seconds_per_line", 0)))
     time.sleep(float(spec.get("seconds_after_stream", 0)))
+    if live_copy_path is not None:
+        sys.stdout.buffer.write(b"".join(all_lines))
     return int(spec.get("exit_code", 0))
 
 

@@ -46,6 +46,8 @@ STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.stream.jsonl"
 STDERR_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.stderr.txt"
 LAST_MESSAGE_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.last-message.txt"
 BROKER_REPORT_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.broker-report.json"
+LIVE_STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.live.jsonl"
+RELAY_SCRIPT = EVAL_ROOT / "harness_launchers" / "relay.py"
 
 CODEX_HOME_VARIABLE = "CODEX_HOME"
 DEFAULT_CODEX_HOME_NAME = ".codex"

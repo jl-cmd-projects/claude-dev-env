@@ -84,3 +84,30 @@ def should_raise_when_the_command_cannot_start(tmp_path: Path) -> None:
     missing = dataclasses.replace(command, all_words=(str(tmp_path / "no-such-program.exe"),))
     with pytest.raises(OSError):
         run_capped(missing)
+
+
+def should_label_a_stream_past_the_cap_turn_cap_even_when_the_session_ends_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE))
+    run = run_capped(_command(tmp_path, max_turns=1, timeout_seconds=60))
+    assert run.stop_cause == "turn-cap"
+    assert run.exit_code is None
+    assert run.turn_count == 3
+
+
+def should_count_turns_from_the_live_file_while_stdout_is_held(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    live_path = tmp_path / "live.jsonl"
+    write_spec(
+        monkeypatch,
+        tmp_path,
+        stdout_source=str(CODEX_STREAM_FIXTURE),
+        live_copy_path=str(live_path),
+        seconds_per_line=0.2,
+        seconds_after_stream=30,
+    )
+    command = dataclasses.replace(_command(tmp_path, max_turns=1, timeout_seconds=60), live_turn_path=live_path)
+    run = run_capped(command)
+    assert run.stop_cause == "turn-cap"
+    assert run.wall_seconds < 30
+    assert (tmp_path / "stream.jsonl").read_bytes() == b""
