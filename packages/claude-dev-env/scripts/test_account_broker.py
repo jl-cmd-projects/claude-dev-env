@@ -2712,8 +2712,13 @@ def test_should_serialize_a_run_and_a_wait_decision() -> None:
     run_payload = account_broker.decision_payload(account_broker.Decision("run", account, None, "first has 80% left", "normal"), (Reading(account, _meters(80, 80)),))
     wait_payload = account_broker.decision_payload(account_broker.Decision("wait", None, reset, "no account has room", "wait"), (Reading(account, None),))
 
-    assert run_payload == {"action": "run", "account": "first", "profile": None, "home": str(Path("/profiles/first")), "reason": "first has 80% left", "tier": "normal", "resets_at": None, "wait_cause": None, "meter_unread": []}
-    assert wait_payload == {"action": "wait", "account": None, "profile": None, "home": None, "reason": "no account has room", "tier": "wait", "resets_at": reset.isoformat(), "wait_cause": None, "meter_unread": ["first"]}
+    assert run_payload == {"action": "run", "account": "first", "profile": None, "home": str(Path("/profiles/first")), "reason": "first has 80% left", "tier": "normal", "resets_at": None, "wait_cause": None, "meter_unread": [], "meter_unread_details": [], "retry_at": None}
+    assert wait_payload == {
+        "action": "wait", "account": None, "profile": None, "home": None, "reason": "no account has room", "tier": "wait",
+        "resets_at": reset.isoformat(), "wait_cause": None, "meter_unread": ["first"],
+        "meter_unread_details": [{"account": "first", "unread_reason": None, "http_status": None, "retry_at": None, "signed_out": False}],
+        "retry_at": None,
+    }
 
 
 def test_should_print_the_whole_rate_limit_result_for_one_home(
@@ -2844,6 +2849,8 @@ def test_decision_payload_should_name_the_chosen_account_and_its_home() -> None:
         "resets_at": None,
         "wait_cause": None,
         "meter_unread": [],
+        "meter_unread_details": [],
+        "retry_at": None,
     }
 
 

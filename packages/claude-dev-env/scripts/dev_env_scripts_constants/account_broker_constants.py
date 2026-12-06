@@ -71,6 +71,7 @@ RETRY_AFTER_HEADER_NAME = "Retry-After"
 ALL_REJECTED_SIGN_IN_HTTP_STATUSES = frozenset({401, 403})
 """Usage endpoint replies that refuse the account's token, so a failed read with one keeps no reading."""
 HTTP_ERROR_TEXT_TEMPLATE = "HTTP Error {status}"
+HTTP_ERROR_STATUS_PATTERN = re.compile(r"HTTP Error (?P<status>\d{3})")
 PUBLISHED_USAGE_DIRECTORY_ENV_VAR = "CLAUDE_USAGE_READINGS_DIR"
 PUBLISHED_USAGE_FILE_PATTERN = "meters-*.json"
 PUBLISHED_USAGE_MAX_AGE_SECONDS = 1800.0
@@ -108,26 +109,17 @@ ALL_CODEX_FAILURE_EVENT_TYPES = frozenset({"error", "turn.failed"})
 """The ``codex exec --json`` event types that carry the run's own error message."""
 CODEX_STREAM_OPENING_EVENT_TYPE = "thread.started"
 """The event type that opens ``codex exec --json`` output."""
+ALL_CODEX_TRANSCRIPT_SECTION_HEADERS = frozenset({"user", "codex", "exec", "thinking"})
+"""Lines ``codex exec`` writes alone on stderr to open each part of the model's turn, as Codex CLI 0.174.0 prints them."""
 ALL_SIGNED_OUT_METER_READ_SIGNATURES: tuple[str, ...] = ("authentication required to read rate limits",)
 """Case-insensitive parts of a Codex rate-limit read failure that mean the home is signed out, as Codex CLI 0.174.0 words it."""
 ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result", "stream_event", "rate_limit_event"})
 """Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
+STREAM_OPENING_EVENT_TYPE = "system"
+"""The event type of the first line of a Claude Code ``stream-json`` transcript, the ``init`` event."""
 TRUNCATED_RESULT_EVENT_PATTERN = re.compile(r'^\{\s*"type"\s*:\s*"result"\s*,.*?"result"\s*:\s*"(?P<text>(?:[^"\\]|\\.)*)', re.DOTALL)
 SUCCESSFUL_RESULT_FIELD_PATTERN = re.compile(r'"is_error"\s*:\s*false')
 PARTIAL_ESCAPE_PATTERN = re.compile(r"\\(?:u[0-9a-fA-F]{0,3})?$")
-CLAUDE_LIMIT_MESSAGE_PATTERN = re.compile(
-    r"(?:you've (?:hit|reached) your (?P<name>(?:[\w'-]+ ){0,6}?(?:limit|budget))"
-    r"|(?P<opening>you're out of usage credits|you're out of extra usage|your org is out of usage(?=\s*·)))"
-    r"(?=\s*(?:$|[·.]))",
-    re.IGNORECASE,
-)
-"""The shape of the limit messages Claude Code 2.1.337 prints, at the start of a compared line.
-
-``You've hit your <name>`` or ``You've reached your <name>``, where the name
-is up to seven words ending in ``limit`` or ``budget``, ``You're out of usage
-credits``, ``You're out of extra usage``, or ``Your org is out of usage ·``,
-then the end of the line, a ``·``, or a period.
-"""
 ALL_EXTRA_CREDIT_LIMIT_NAMES: tuple[str, ...] = (
     "individual usage limit",
     "org's monthly usage limit",
@@ -136,6 +128,63 @@ ALL_EXTRA_CREDIT_LIMIT_NAMES: tuple[str, ...] = (
     "org's monthly spend limit",
 )
 """Spend and usage cap names Claude Code 2.1.337 prints beyond ``ALL_LIMIT_NAMES_BY_KIND``; each names no meter window."""
+ALL_GENERIC_CLI_LIMIT_NAMES: tuple[str, ...] = ("limit", "usage limit", "fast limit")
+"""Limit names Claude Code 2.1.337 prints that name neither a meter window nor a spend cap."""
+CLAUDE_LIMIT_OPENING_REGEX = r"you've\s(?:hit|reached)\syour\s"
+CLAUDE_OUT_OF_USAGE_REGEX = (
+    r"(?P<opening>you're\sout\sof\susage\scredits|you're\sout\sof\sextra\susage"
+    r"|your\sorganization\sis\sout\sof\susage\scredits|your\sorg\sis\sout\sof\susage(?=\s*[^\w\s'-]))"
+)
+CLAUDE_ACCOUNT_BLOCK_REGEX = (
+    r"(?P<block>your\sseat\stype\sdoesn't\sinclude\s(?:extra\susage|usage\scredits|usage)"
+    r"|your\susage\sallocation\shas\sbeen\sdisabled\sby\syour\sadmin"
+    r"|your\sgroup's\susage\slimit\sis\sset\sto\s\$0"
+    r"|this\sservice\sis\sdisabled\sfor\syour\sorg)"
+)
+CLAUDE_LIMIT_MESSAGE_END_REGEX = r"(?=\s*(?:$|[^\w\s'-]))"
+CLAUDE_LIMIT_MESSAGE_PATTERN = re.compile(
+    rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>(?:[\w'-]+\s){{0,6}}?(?:limit|budget))"
+    rf"|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LIMIT_MESSAGE_END_REGEX}",
+    re.IGNORECASE,
+)
+"""The shape of the limit messages Claude Code 2.1.337 prints, at the start of a compared line.
+
+``You've hit your <name>`` or ``You've reached your <name>``, where the name
+is up to seven words ending in ``limit`` or ``budget``; ``You're out of usage
+credits``, ``You're out of extra usage``, ``Your organization is out of usage
+credits``, or ``Your org is out of usage`` before a separator; or one of the
+account blocks: ``Your seat type doesn't include usage`` (or ``extra usage``
+or ``usage credits``), ``Your usage allocation has been disabled by your
+admin``, ``Your group's usage limit is set to $0``, ``This service is
+disabled for your org``. Then the end of the line, or any separator that is
+not a letter, digit, underscore, apostrophe, hyphen, or space, such as ``·``,
+``•``, ``|``, ``—``, or a period.
+"""
+CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN = re.compile(
+    rf"(?:{CLAUDE_LIMIT_OPENING_REGEX}(?P<name>"
+    + "|".join(
+        re.escape(each_name).replace(r"\ ", r"\s")
+        for each_name in sorted(
+            {
+                *(each_name for all_names in ALL_LIMIT_NAMES_BY_KIND.values() for each_name in all_names),
+                *ALL_EXTRA_CREDIT_LIMIT_NAMES,
+                *ALL_GENERIC_CLI_LIMIT_NAMES,
+            },
+            key=len,
+            reverse=True,
+        )
+    )
+    + rf")|{CLAUDE_OUT_OF_USAGE_REGEX}|{CLAUDE_ACCOUNT_BLOCK_REGEX}){CLAUDE_LIMIT_MESSAGE_END_REGEX}",
+    re.IGNORECASE,
+)
+"""``CLAUDE_LIMIT_MESSAGE_PATTERN`` with only the limit names Claude Code 2.1.337 prints.
+
+The last line of ``text`` output is the model's own text unless the CLI
+stopped the run, so a line there counts only with a name the CLI prints,
+and ``You've hit your rate limit.`` written by the model does not.
+"""
+CLAUDE_MODEL_BLOCK_PATTERN = re.compile(r"(?:Fable|Haiku|Mythos|Opus|Sonnet)(?:\s[\w.-]+){0,3}\srequires\susage\scredits\.")
+"""A Claude Code 2.1.337 refusal to run a model the account reaches only with usage credits, such as ``Opus 4.7 requires usage credits.``"""
 SUCCESS_RESULT_SUBTYPE = "success"
 CLI_HINT_LINE_PREFIX = "/"
 TYPOGRAPHIC_APOSTROPHE = "\u2019"
@@ -171,7 +220,13 @@ ALL_MONTH_ABBREVIATIONS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug
 HOURS_ON_A_CLOCK_FACE = 12
 RESET_CLOCK_PRECISION = timedelta(minutes=1)
 """The smallest step of a reset clock time, so a named reset falls within that minute."""
+RESET_CLOCK_SKEW = timedelta(seconds=PUBLISHED_USAGE_CLOCK_SKEW_SECONDS)
+"""How far the host clock may run ahead of the clock the CLI read, so a reset that far behind *now* has just passed and does not roll a day."""
 SIGNATURE_WORD_CONTINUATIONS = "_-"
+"""Characters that continue a word, so a signature followed by one, as in ``limit_tracker``, is not a whole limit name."""
+CP1252_MIDDLE_DOT_MOJIBAKE = "Â·"
+"""A UTF-8 middle dot read as cp1252, which a Windows console can hand the broker in place of ``·``."""
+NO_BREAK_SPACE = " "
 POST_MERIDIEM = "pm"
 UNIX_RESET_PATTERN = re.compile(r"\|(?P<seconds>\d{9,11})\s*$")
 RESET_WORD_PATTERN = re.compile(r"\bresets\s", re.IGNORECASE)
@@ -205,6 +260,8 @@ NO_USABLE_ACCOUNT_STATUS = "no_usable_account"
 NO_USABLE_REASON_SEPARATOR = "; "
 ACCOUNT_NAME_SEPARATOR = ", "
 SIGN_IN_FAILED_STATUS = "sign_in_failed"
+MODEL_BLOCKED_STATUS = "model_blocked"
+"""The attempt status of an account whose CLI refused the job's model without usage credits; no spent mark is saved."""
 ALL_SIGN_IN_FAILURE_SIGNATURES: tuple[str, ...] = (
     "stored token expired",
     "authorization failed",
@@ -434,7 +491,8 @@ class MeterRead:
 
         read succeeds                         ->  MeterRead(meters)
         read times out on every attempt       ->  MeterRead(None, "usage probe failed: timed out", None, True)
-        HTTP 429 with Retry-After: 900        ->  MeterRead(None, "...HTTP Error 429...", 900.0, True)
+        HTTP 429 with Retry-After: 900        ->  MeterRead(None, "...HTTP Error 429...", 900.0, True, 429)
+        HTTP 401 from the usage endpoint      ->  MeterRead(None, "...HTTP Error 401...", None, False, 401)
         account signed out                    ->  MeterRead(None, "no usable bearer token")
 
     A transient failure, such as a timeout, a connection error, or a rate
@@ -442,12 +500,15 @@ class MeterRead:
     last good reading. A signed-out account, a Codex home whose rate-limit
     read reports that authentication is required, an HTTP 401 or 403 from the
     usage endpoint, a missing executable, or a file error is not transient.
+    ``http_status`` is the usage endpoint's HTTP status when the failure
+    carries one.
     """
 
     meters: Meters | None
     unread_reason: str | None = None
     rate_limit_hold_seconds: float | None = None
     is_transient: bool = False
+    http_status: int | None = None
 
 
 @dataclass(frozen=True)
@@ -458,6 +519,7 @@ class Reading:
     measured_at: datetime | None = None
     retry_at: datetime | None = None
     is_cloud_session_account: bool = False
+    http_status: int | None = None
 
 
 @dataclass(frozen=True)
@@ -556,9 +618,11 @@ def limit_line_text(line: str) -> str:
 
         "\\x1b[31mYou\u2019ve hit your weekly limit\\x1b[0m  "  ->  "You've hit your weekly limit"
         "\\ufeffYou've hit your session limit"                 ->  "You've hit your session limit"
+        "You've hit your\\u00a0limit \\u00c2\\u00b7 resets 5pm"     ->  "You've hit your limit · resets 5pm"
 
     ANSI color codes and a UTF-8 byte order mark are dropped, the line is
-    stripped, and a typographic apostrophe reads as a plain one.
+    stripped, a typographic apostrophe reads as a plain one, a no-break
+    space reads as a space, and a middle dot read as cp1252 reads as ``·``.
 
     Args:
         line: One line of stderr or of a run's final result.
@@ -567,7 +631,8 @@ def limit_line_text(line: str) -> str:
         The line as compared.
     """
     without_codes = ANSI_ESCAPE_PATTERN.sub("", line).replace(BYTE_ORDER_MARK, "")
-    return without_codes.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
+    plain_text = without_codes.replace(NO_BREAK_SPACE, " ").replace(CP1252_MIDDLE_DOT_MOJIBAKE, MESSAGE_PART_SEPARATOR)
+    return plain_text.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
 
 
 def opens_with_signature(line_text: str, all_signatures: Sequence[str]) -> bool:
@@ -604,7 +669,7 @@ def _continues_a_word(character: str) -> bool:
     return character.isalnum() or character in SIGNATURE_WORD_CONTINUATIONS
 
 
-def is_claude_limit_line(line_text: str, all_signatures: Sequence[str]) -> bool:
+def is_claude_limit_line(line_text: str, all_signatures: Sequence[str], is_listed_name_only: bool = False) -> bool:
     """Report whether a compared line is a Claude Code limit message.
 
     ::
@@ -615,25 +680,68 @@ def is_claude_limit_line(line_text: str, all_signatures: Sequence[str]) -> bool:
         "Your org is out of usage · add funds to continue"        ->  True
         "You've hit your target limit in the tests"               ->  False
         "You've hit your session limit_tracker threshold"         ->  False
+        "Your seat type doesn't include usage credits"            ->  True
+        "You've hit your rate limit.", names only listed          ->  False
 
     The line opens with one of *all_signatures*, as ``opens_with_signature``
-    reads it, or has the shape ``CLAUDE_LIMIT_MESSAGE_PATTERN`` names.
+    reads it, or has the shape ``CLAUDE_LIMIT_MESSAGE_PATTERN`` names. With
+    *is_listed_name_only*, the shape takes only the limit names the CLI
+    prints, ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
 
     Args:
         line_text: A line from ``limit_line_text``.
         all_signatures: Case-insensitive line openings.
+        is_listed_name_only: True for a line the model may have written.
 
     Returns:
         True when the line reports a usage limit.
     """
-    return opens_with_signature(line_text, all_signatures) or CLAUDE_LIMIT_MESSAGE_PATTERN.match(line_text) is not None
+    message_pattern = CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN if is_listed_name_only else CLAUDE_LIMIT_MESSAGE_PATTERN
+    return opens_with_signature(line_text, all_signatures) or message_pattern.match(line_text) is not None
+
+
+def is_claude_model_block_line(line_text: str) -> bool:
+    """Report whether a compared line is a Claude Code refusal to run a model without usage credits.
+
+    ::
+
+        "Opus 4.7 requires usage credits."               ->  True
+        "Fable 5 requires usage credits. Switch models"  ->  True
+        "Opus is great; it requires usage credits."      ->  False
+
+    Args:
+        line_text: A line from ``limit_line_text``.
+
+    Returns:
+        True when the line opens with ``CLAUDE_MODEL_BLOCK_PATTERN``.
+    """
+    return CLAUDE_MODEL_BLOCK_PATTERN.match(line_text) is not None
+
+
+def is_signed_out_meter_read(unread_reason: str | None) -> bool:
+    """Report whether a meter read failure says the account is signed out.
+
+    ::
+
+        "rate-limit read failed: {... 'codex account authentication required to read rate limits'}"  ->  True
+        "codex app-server failed: timed out"                                                             ->  False
+
+    Args:
+        unread_reason: The failure text of the read, or None.
+
+    Returns:
+        True when the text holds one of ``ALL_SIGNED_OUT_METER_READ_SIGNATURES``.
+    """
+    folded_reason = (unread_reason or "").casefold()
+    return any(each_signature in folded_reason for each_signature in ALL_SIGNED_OUT_METER_READ_SIGNATURES)
 
 
 def _limit_kind(limit_message: str) -> str | None:
     message_text = limit_line_text(limit_message)
     folded_text = message_text.casefold()
     message_shape = CLAUDE_LIMIT_MESSAGE_PATTERN.match(message_text)
-    if folded_text.startswith(OUT_OF_CREDITS_MESSAGE_OPENING) or (message_shape is not None and message_shape["opening"]):
+    is_credit_shape = message_shape is not None and (message_shape["opening"] or message_shape["block"])
+    if folded_text.startswith(OUT_OF_CREDITS_MESSAGE_OPENING) or is_credit_shape:
         return CREDIT_LIMIT_KIND
     if message_shape is not None:
         limit_text = message_shape["name"].casefold()
@@ -674,7 +782,9 @@ class HostLocalZone(tzinfo):
     ``datetime.astimezone()`` with no zone gives a fixed offset, the one in
     force at that instant, so a reset days away across a daylight saving
     change would read an hour off. This zone asks the host for the offset of
-    each wall time it is given.
+    each wall time it is given. In the hour a fall-back change repeats, a
+    moment on the second pass carries ``fold=1``, so its wall time keeps the
+    later offset.
     """
 
     def utcoffset(self, moment: datetime | None) -> timedelta | None:
@@ -687,7 +797,11 @@ class HostLocalZone(tzinfo):
         return host_wall_moment(moment).tzname() if moment is not None else None
 
     def fromutc(self, moment: datetime) -> datetime:
-        return host_moment_at(moment.replace(tzinfo=timezone.utc)).replace(tzinfo=self)
+        local_moment = host_moment_at(moment.replace(tzinfo=timezone.utc))
+        wall_moment = local_moment.replace(tzinfo=self, fold=0)
+        if wall_moment.utcoffset() == local_moment.utcoffset():
+            return wall_moment
+        return wall_moment.replace(fold=1)
 
 
 def _reset_zone(zone_name: str | None) -> tzinfo:
@@ -726,8 +840,9 @@ def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
     Claude Code words a reset within a day as a clock time and a later reset
     as a month, day, and clock time, with the year when it differs, and adds
     the time zone in parentheses. A clock time is the next one whose minute
-    has not ended by *now*, so a reset in the minute *now* falls in stays
-    that minute and does not roll a full day. A month and day without a year that falls
+    had not ended ``RESET_CLOCK_SKEW`` before *now*, so a reset in the minute
+    *now* falls in, or just behind a host clock that runs ahead, stays that
+    minute and does not roll a full day. A month and day without a year that falls
     before *now* is in the next year when that lands within
     ``MAX_SPENT_DURATION`` of *now*, as ``Jan 2`` read on Dec 31; otherwise
     it stays in the past. A zone is UTC, a United States abbreviation such
@@ -807,20 +922,35 @@ def _next_reset_moment(moment: re.Match[str], local_now: datetime) -> datetime:
 
 
 def _has_named_minute_left(candidate: datetime, local_now: datetime) -> bool:
-    return candidate + RESET_CLOCK_PRECISION > local_now
+    return candidate + RESET_CLOCK_PRECISION + RESET_CLOCK_SKEW > local_now
 
 
-def _message_reset_end(limit_message: str, now: datetime, meters: Meters | None) -> datetime | None:
+def _is_clock_only_reset(limit_message: str) -> bool:
+    reset_parts = _reset_parts(limit_message)
+    moment = RESET_MOMENT_PATTERN.fullmatch(reset_parts[0]) if reset_parts else None
+    return moment is not None and moment["month"] is None
+
+
+def _window_reset(meters: Meters | None, kind: str | None) -> datetime | None:
+    if meters is None or kind not in ALL_WINDOW_SPANS:
+        return None
+    return meters.session_resets_at if kind == SESSION_WINDOW else meters.weekly_resets_at
+
+
+def _message_reset_end(limit_message: str, now: datetime, meters: Meters | None, kind: str | None) -> datetime | None:
     """Return the moment the reset a limit message names has passed.
 
     ::
 
-        "... · resets 2:05pm (UTC)", reading's session reset 14:05:42 UTC  ->  14:05:42 UTC
-        "... · resets 2:05pm (UTC)", no reset of the reading in that minute  ->  14:06 UTC
-        "Claude AI usage limit reached|1790000000"                            ->  that Unix time
+        "... · resets 2:05pm (UTC)", reading's session reset 14:05:42 UTC     ->  14:05:42 UTC
+        "... · resets 2:05pm (UTC)", no reset of the reading in that minute   ->  14:06 UTC
+        weekly "... · resets 1:30pm (UTC)" from 13:00, weekly reset tomorrow 13:30  ->  tomorrow 13:30 UTC
+        "Claude AI usage limit reached|1790000000"                               ->  that Unix time
 
     A clock reset names only its minute. A reset of the reading inside that
-    minute gives the second; otherwise the end of the minute,
+    minute gives the second. A clock reset also names no day, so when the
+    reading's reset of the window the message names falls on that minute of
+    the next day, that reset is the one. Otherwise the end of the minute,
     ``RESET_CLOCK_PRECISION`` after it, is the first moment the reset has
     surely passed.
     """
@@ -829,10 +959,18 @@ def _message_reset_end(limit_message: str, now: datetime, meters: Meters | None)
         return message_reset
     minute_end = message_reset + RESET_CLOCK_PRECISION
     all_reading_resets = (meters.session_resets_at, meters.weekly_resets_at) if meters is not None else ()
-    return next(
+    reset_in_minute = next(
         (each_reset for each_reset in all_reading_resets if each_reset is not None and message_reset <= each_reset < minute_end),
-        minute_end,
+        None,
     )
+    if reset_in_minute is not None:
+        return reset_in_minute
+    window_reset = _window_reset(meters, kind)
+    next_day_reset = message_reset + timedelta(days=1)
+    is_next_day_window_reset = window_reset is not None and next_day_reset <= window_reset < next_day_reset + RESET_CLOCK_PRECISION
+    if is_next_day_window_reset and _is_clock_only_reset(limit_message):
+        return window_reset
+    return minute_end
 
 
 def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime) -> datetime:
@@ -854,8 +992,12 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
 
     The reset the message names comes first, when it is after *now*. A
     clock reset names only its minute, so the mark holds to a reset of the
-    reading inside that minute, else to the end of that minute,
-    ``RESET_CLOCK_PRECISION`` after it; a Unix reset holds to that second.
+    reading inside that minute, else to the reading's reset of the window
+    the message names when that falls on the same minute of the next day,
+    else to the end of that minute, ``RESET_CLOCK_PRECISION`` after it; a
+    Unix reset holds to that second. A named reset at most
+    ``RESET_CLOCK_SKEW`` behind *now* has just passed, as a host clock that
+    runs ahead sees it, so the mark holds one ``RESET_CLOCK_PRECISION``.
     Without one, the reset of the window the message names comes from the
     reading. A credit or spend limit names no window, so it holds until the
     reading's weekly reset, or 24 hours when the reading knows none, and the
@@ -868,7 +1010,7 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
     Args:
         limit_message: The line that reported the usage limit.
         reading: The account's reading when it was chosen.
-        now: The time the run started.
+        now: The time the run hit the limit.
 
     Returns:
         The time the spent mark ends, after *now* and at most
@@ -876,18 +1018,17 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
     """
     kind = _limit_kind(limit_message)
     meters = reading.meters
-    message_reset = _message_reset_end(limit_message, now, meters)
+    message_reset = _message_reset_end(limit_message, now, meters, kind)
+    window_span = ALL_WINDOW_SPANS.get(kind, MAX_SPENT_DURATION)
+    if message_reset is not None and now - RESET_CLOCK_SKEW < message_reset <= now:
+        return now + RESET_CLOCK_PRECISION
     if kind == CREDIT_LIMIT_KIND:
         weekly_reset = meters.weekly_resets_at if meters is not None else None
         all_candidates = (message_reset, weekly_reset, now + CREDIT_LIMIT_SPENT_DURATION)
     else:
-        window_reset = None
-        if meters is not None and kind in ALL_WINDOW_SPANS:
-            window_reset = meters.session_resets_at if kind == SESSION_WINDOW else meters.weekly_resets_at
         soonest_reset = _soonest_reset(meters) if meters is not None else None
-        all_candidates = (message_reset, window_reset, soonest_reset, now + UNKNOWN_RESET_SPENT_DURATION)
+        all_candidates = (message_reset, _window_reset(meters, kind), soonest_reset, now + UNKNOWN_RESET_SPENT_DURATION)
     until = next(each_reset for each_reset in all_candidates if each_reset is not None and each_reset > now)
-    window_span = ALL_WINDOW_SPANS.get(kind, MAX_SPENT_DURATION)
     return min(until, now + window_span, now + MAX_SPENT_DURATION)
 
 

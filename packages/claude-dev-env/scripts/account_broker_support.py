@@ -34,8 +34,8 @@ from claude_chain_usage import ClaudeSignedOutError, WeeklyUtilizationProbeError
 from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
     ALL_REJECTED_SIGN_IN_HTTP_STATUSES,
-    ALL_SIGNED_OUT_METER_READ_SIGNATURES,
     ALL_CODEX_FAILURE_EVENT_TYPES,
+    ALL_CODEX_TRANSCRIPT_SECTION_HEADERS,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
     ALL_TRANSCRIPT_EVENT_TYPES,
@@ -53,6 +53,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     CLAUDE_BINARY_NAME,
     CLOUD_SESSION_UNREAD_REASON,
     CMD_SHELL_METACHARACTERS,
+    HTTP_ERROR_STATUS_PATTERN,
     HTTP_ERROR_TEXT_TEMPLATE,
     Decision,
     JobOutcome,
@@ -75,6 +76,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     Report,
     ALL_WINDOW_SPANS,
     SESSION_WINDOW,
+    STREAM_OPENING_EVENT_TYPE,
     WEEKLY_WINDOW,
     account_digest,
     REPORT_INDENT_SPACES,
@@ -87,6 +89,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
     is_claude_limit_line,
+    is_claude_model_block_line,
+    is_signed_out_meter_read,
     limit_line_text,
     meter_read_delay_seconds,
     opens_with_signature,
@@ -560,9 +564,12 @@ def _is_rejected_sign_in(error: BaseException, unread_reason: str) -> bool:
     )
 
 
-def _is_signed_out_read(unread_reason: str) -> bool:
-    folded_reason = unread_reason.casefold()
-    return any(each_signature in folded_reason for each_signature in ALL_SIGNED_OUT_METER_READ_SIGNATURES)
+def _http_status(error: BaseException, unread_reason: str) -> int | None:
+    cause = error.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        return cause.code
+    status_text = HTTP_ERROR_STATUS_PATTERN.search(unread_reason)
+    return int(status_text["status"]) if status_text is not None else None
 
 
 def _read_meter_attempt(
@@ -584,7 +591,7 @@ def _read_meter_attempt(
         subprocess.SubprocessError,
     ) as error:
         unread_reason = str(error) or type(error).__name__
-        if _is_signed_out_read(unread_reason):
+        if is_signed_out_meter_read(unread_reason):
             return True, MeterRead(None, unread_reason)
         rate_limit_hold_seconds = _rate_limit_hold_seconds(error, unread_reason, now)
         is_transient = rate_limit_hold_seconds is not None or (
@@ -596,7 +603,7 @@ def _read_meter_attempt(
         )
         return (
             rate_limit_hold_seconds is not None,
-            MeterRead(None, unread_reason, rate_limit_hold_seconds, is_transient),
+            MeterRead(None, unread_reason, rate_limit_hold_seconds, is_transient, _http_status(error, unread_reason)),
         )
 
 
@@ -866,7 +873,8 @@ def _cache_entry(account: Account, meter_read: MeterRead, all_cached_fields: dic
 
     A transient failure keeps the last good reading, so a timeout or a rate
     limit never erases it. A rate-limited Claude read also holds the next
-    probe until ``retry_at``.
+    probe until ``retry_at``. A failure that carries an HTTP status keeps it
+    as ``http_status``.
     """
     kept = _earlier_good_reading(all_cached_fields) if meter_read.meters is None and meter_read.is_transient else None
     if kept is not None:
@@ -881,6 +889,8 @@ def _cache_entry(account: Account, meter_read: MeterRead, all_cached_fields: dic
     }
     if account.product is Product.CLAUDE and meter_read.rate_limit_hold_seconds is not None:
         entry["retry_at"] = now.timestamp() + meter_read.rate_limit_hold_seconds
+    if meter_read.http_status is not None:
+        entry["http_status"] = meter_read.http_status
     return entry
 
 
@@ -897,12 +907,14 @@ def _reading_from_entry(account: Account, all_cached_fields: dict[str, object], 
         if isinstance(retry_at, (int, float)) and now.timestamp() < retry_at
         else None
     )
+    http_status = all_cached_fields.get("http_status")
     return Reading(
         account,
         chosen_meters,
         unread_reason if isinstance(unread_reason, str) else None,
         measured,
         next_probe,
+        http_status=http_status if isinstance(http_status, int) and not isinstance(http_status, bool) else None,
     )
 
 
@@ -1143,7 +1155,15 @@ def _whole_transcript_events(stdout: str) -> list[dict[str, object]] | None:
 
 def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
     all_parsed = (_json_object(_without_undecodable_prefix(each_line)) for each_line in all_lines)
-    return [each_event for each_event in all_parsed if _is_transcript_event(each_event)]
+    all_marked = [(_is_transcript_event(each_event), each_event) for each_event in all_parsed]
+    all_events = [each_event for each_is_event, each_event in all_marked if each_is_event]
+    if all_marked and all_marked[0][0]:
+        return all_events
+    opening_index = next(
+        (each_index for each_index, each_event in enumerate(all_events) if each_event.get("type") == STREAM_OPENING_EVENT_TYPE),
+        None,
+    )
+    return all_events[opening_index:] if opening_index is not None else []
 
 
 def _reports_an_error(all_event_fields: dict[str, object]) -> bool:
@@ -1215,12 +1235,14 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     slash-command hint such as ``/upgrade to increase your usage limit.``,
     unless that line is itself a transcript event. A result event reports an
     error when it carries ``"is_error": true``, or, without ``is_error``, when
-    its ``subtype`` is not ``success``. A result event is read from any line,
-    so a warning line before a ``stream-json`` transcript does not hide it,
-    and a final result line cut off mid-write gives the text read so far. The
-    rest of a transcript holds the model's text and tool results, which can
-    quote a usage-limit phrase from any file or command output, so they are
-    left out.
+    its ``subtype`` is not ``success``. A result event on its own line counts
+    when the output's first line is a transcript event, or from the
+    ``system`` event that opens a ``stream-json`` transcript onward, so a
+    warning line before the transcript does not hide it and a JSON line the
+    model writes into ``text`` output does not count. A final result
+    line cut off mid-write gives the text read so far. The rest of a
+    transcript holds the model's text and tool results, which can quote a
+    usage-limit phrase from any file or command output, so they are left out.
 
     Args:
         stdout: The run's captured stdout.
@@ -1229,19 +1251,39 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     Returns:
         The text to search for usage-limit signatures.
     """
+    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    return USAGE_LIMIT_REPORT_SEPARATOR.join([*all_cli_texts, *all_final_lines])
+
+
+def _claude_reported_texts(stdout: str, stderr: str) -> tuple[list[str], list[str]]:
+    """Split the text ``claude_usage_limit_report_text`` reads into the CLI's own and the last ``text`` line.
+
+    The first list holds stderr, each error result, and a cut-off final
+    result, which only the CLI writes. The second holds the last line of
+    ``text`` output, which is the model's own text unless the CLI stopped the run.
+    """
     all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
     whole_events = _whole_transcript_events(stdout)
     all_events = whole_events if whole_events is not None else _line_events(all_lines)
-    all_reported = [
-        each_text
-        for each_event in all_events
-        if each_event.get("type") == "result" and _reports_an_error(each_event)
-        for each_text in _final_report_texts(each_event)
+    all_cli_texts = [
+        stderr,
+        *(
+            each_text
+            for each_event in all_events
+            if each_event.get("type") == "result" and _reports_an_error(each_event)
+            for each_text in _final_report_texts(each_event)
+        ),
     ]
-    if whole_events is None:
-        all_reported.extend(_final_text_lines(stdout))
-        all_reported.extend(_cut_off_report_texts(all_lines))
-    return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
+    if whole_events is not None:
+        return all_cli_texts, []
+    all_cli_texts.extend(_cut_off_report_texts(all_lines))
+    return all_cli_texts, _final_text_lines(stdout)
+
+
+def _compared_lines(all_texts: Sequence[str]) -> Iterator[str]:
+    for each_text in all_texts:
+        for each_line in each_text.splitlines():
+            yield limit_line_text(each_line)
 
 
 def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
@@ -1255,7 +1297,9 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         result event, "is_error": false, "You've hit your session limit"  ->  None
         stderr "You've hit your org's monthly spend limit · resets 5pm"   ->  that line
         stderr "Your org is out of usage · add funds to continue"         ->  that line
+        stderr "Your seat type doesn't include usage credits"            ->  that line
         last text line "You've hit your target: all 12 tests pass"        ->  None
+        last text line "You've hit your rate limit."                     ->  None
         stderr "You've hit your session limit_tracker threshold"          ->  None
         last text line "the service printed usage limit reached"         ->  None
 
@@ -1263,9 +1307,11 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     final result, which ``claude_usage_limit_report_text`` selects, and only
     when ``is_claude_limit_line`` reads it as a limit message: one of
     *all_signatures* as a whole limit name, or the shape of a Claude Code
-    limit message, ``CLAUDE_LIMIT_MESSAGE_PATTERN``. ANSI color codes and a
-    UTF-8 byte order mark before the message are dropped, and a typographic
-    apostrophe reads as a plain one.
+    limit message, ``CLAUDE_LIMIT_MESSAGE_PATTERN``. The last line of
+    ``text`` output may be the model's own words, so there the limit name
+    must be one the CLI prints, ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
+    ANSI color codes and a UTF-8 byte order mark before the message are
+    dropped, and a typographic apostrophe reads as a plain one.
 
     Args:
         stdout: The run's captured stdout.
@@ -1275,11 +1321,42 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     Returns:
         The first matching line, as compared, or None.
     """
-    for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
-        line = limit_line_text(each_line)
-        if is_claude_limit_line(line, all_signatures):
-            return line
+    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    for each_line in _compared_lines(all_cli_texts):
+        if is_claude_limit_line(each_line, all_signatures):
+            return each_line
+    for each_line in _compared_lines(all_final_lines):
+        if is_claude_limit_line(each_line, all_signatures, is_listed_name_only=True):
+            return each_line
     return None
+
+
+def claude_model_block_message(stdout: str, stderr: str) -> str | None:
+    """Return the line where the Claude CLI refuses a model the account reaches only with usage credits.
+
+    ::
+
+        stderr "Opus 4.7 requires usage credits."                          ->  that line
+        result event, "is_error": true, "Fable 5 requires usage credits."  ->  that line
+        stderr "Opus is great; it requires usage credits."                 ->  None
+
+    The account can run other models, so this is not a usage limit: the
+    broker marks nothing spent and moves the job to the next account. The
+    line is read where ``claude_usage_limit_message`` reads one, and counts
+    when ``is_claude_model_block_line`` matches it.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+
+    Returns:
+        The first matching line, as compared, or None.
+    """
+    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    return next(
+        (each_line for each_line in _compared_lines([*all_cli_texts, *all_final_lines]) if is_claude_model_block_line(each_line)),
+        None,
+    )
 
 
 def _codex_failure_message(all_event_fields: dict[str, object]) -> str | None:
@@ -1301,6 +1378,19 @@ def _codex_error_line_message(line: str) -> str | None:
     if not line_text.casefold().startswith(CODEX_ERROR_LINE_PREFIX):
         return None
     return _without_codex_error_prefix(line_text)
+
+
+def _codex_lines_after_transcript(stderr: str) -> list[str]:
+    all_lines = stderr.splitlines()
+    last_header_index = max(
+        (
+            each_index
+            for each_index, each_line in enumerate(all_lines)
+            if limit_line_text(each_line).casefold() in ALL_CODEX_TRANSCRIPT_SECTION_HEADERS
+        ),
+        default=-1,
+    )
+    return all_lines[last_header_index + 1:]
 
 
 def _codex_stream_events(stdout: str) -> list[dict[str, object]]:
@@ -1327,7 +1417,10 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
     ``--json`` output as an ``error`` or ``turn.failed`` event. A stderr line
     counts only when it opens with ``ERROR:``, after any ANSI color codes or
     byte order mark, since ``codex exec`` also writes the model's transcript
-    to stderr. Stdout is read as events only when its first line is the
+    to stderr. Only the lines after the last transcript section header,
+    such as ``codex`` or ``exec`` alone on a line, are read, so a command's
+    output the transcript echoes, followed by more of the model's turn, does
+    not count. Stdout is read as events only when its first line is the
     ``thread.started`` event that opens ``--json`` output, since other stdout
     is the model's final message. A signature matches only at the start of
     such an error line, after its prefix, or of such an event message. The
@@ -1343,7 +1436,7 @@ def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence
     Returns:
         The first matching line, as compared, or None.
     """
-    all_error_lines = (_codex_error_line_message(each_line) for each_line in stderr.splitlines())
+    all_error_lines = (_codex_error_line_message(each_line) for each_line in _codex_lines_after_transcript(stderr))
     all_event_messages = (_codex_failure_message(each_event) for each_event in _codex_stream_events(stdout))
     all_reported = [
         *(each_message for each_message in all_error_lines if each_message is not None),
