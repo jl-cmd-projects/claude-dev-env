@@ -90,10 +90,10 @@ Run every command from this folder.
    endpoint, it waits and reads again, at most 4 reads. Each wait doubles
    from 60 seconds. After an HTTP 429 it lasts at least until the broker's
    next meter check. It is capped at 1230 seconds. An HTTP 401 or 403 stops
-   the run at once. The broker runs with no pipes and a 600-second limit,
-   after which its whole process tree is ended. No records file changes
-   before the preflight passes; orphan records files are removed only
-   after it.
+   the run at once, on whichever read it arrives. The broker runs with no
+   pipes and a 600-second limit, after which its whole process tree is
+   ended. Orphan records files are removed only after the preflight, so a
+   preflight refusal changes no records file.
    The broker then holds a good reading and keeps it through later
    meter-read rate limits, so no trial waits for a first reading. The
    preflight is skipped when every trial is present, and under `--direct`

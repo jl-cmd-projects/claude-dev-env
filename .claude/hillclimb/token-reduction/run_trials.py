@@ -18,8 +18,9 @@ is taken before the first launch.
 Before the first launch the runner checks the manifest's framing and rows,
 takes the arm's advisory lock under the system temporary directory, runs the
 meter preflight of a brokered run, and then removes each records file of the
-arm that no manifest row names, logging each removal. No records file changes
-before the preflight passes.
+arm that no manifest row names, logging each removal. A preflight refusal
+therefore changes no records file. A run with no preflight (direct, or every
+trial present) removes orphan records files the same way.
 
 Each ``(task, trial)`` runs in a fresh temporary copy of ``fixture/`` whose
 hash must equal the run's fixture hash. A trial whose manifest row and records
@@ -98,8 +99,9 @@ digest, ``runner exit 6`` is spent quota)::
        the account has no room (quota spent); no trial started; run again
        after the reset it names, when the broker knows one
     7  RUNNER_SIGN_IN_REJECTED_EXIT_CODE: the usage endpoint rejected the
-       account's sign-in (HTTP 401 or 403) on the first read; no trial
-       started; sign the account in again
+       account's sign-in (HTTP 401 or 403 on every unread read) on any
+       preflight read, with no further read; no trial started; sign the
+       account in again
 
 An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
 always means missing trials. An ``OSError`` inside one trial's private
