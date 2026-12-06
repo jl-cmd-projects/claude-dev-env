@@ -1,19 +1,25 @@
-"""Run one edit task's check command in its own process group and stop what it leaves.
+"""Run one edit task's check command in a process jail and stop everything it starts.
 
 ::
 
-    platform  start option                 on timeout                       after a timely exit
-    Linux     start_new_session=True       os.killpg(pid, SIGKILL)          os.killpg(pid, SIGKILL)
-    Windows   new process group flag       taskkill /T /F /PID <pid>,       nothing
-                                           else Popen.kill
+    platform  start option                 jail                              stop, on timeout or after exit
+    Linux     start_new_session=True       the session                       os.killpg(pid, SIGKILL)
+    Windows   new process group flag       a kill-on-close Job object        TerminateJobObject
 
-``taskkill`` runs as an argv list with no shell. It cannot find the children
-of a process that has exited, so no tree kill runs after a timely exit.
-Tests replace ``is_windows`` to drive the Windows branch on Linux.
+``grade_support.process_jail`` holds the check before it reads its nonce, so a
+grandchild the check starts dies with it and never holds an inherited pipe
+open past the grade.
 
 A check whose argv holds ``-m unittest`` runs through
 ``grade_support/unittest_harness.py`` in place of ``-m unittest``, with the
-same arguments and working directory. The grader writes a fresh 64-hex-digit
+same arguments and working directory, and with ``-I -S -B`` right after the
+interpreter, so no site-packages ``.pth`` file, user site directory,
+``PYTHON*`` variable or bytecode write reaches the check::
+
+    python -m unittest -q tests.check_parser
+    python -I -S -B <eval root>/grade_support/unittest_harness.py -q tests.check_parser
+
+ The grader writes a fresh 64-hex-digit
 nonce to the harness's stdin and reads the harness's result from its stdout
 pipe. No result path exists in argv, the environment or a file. The check
 passes only when all three hold::
@@ -40,16 +46,14 @@ import itertools
 import json
 import os
 import secrets
-import signal
 import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import BinaryIO
 
 from grade_support.config.constants import (
+    ALL_CHILD_INTERPRETER_FLAGS,
     ALL_HARNESS_RESULT_KEYS,
-    ALL_TREE_KILL_WORDS,
     CHECK_PATH_FALLBACK,
     HARNESS_NONCE_BYTE_COUNT,
     HARNESS_RESULT_BYTE_LIMIT,
@@ -63,57 +67,13 @@ from grade_support.config.constants import (
     STDERR_DRAIN_TIMEOUT_SECONDS,
     STDERR_ENCODING,
     STDERR_RETAINED_BYTES,
-    TREE_KILL_TIMEOUT_SECONDS,
     UNITTEST_HARNESS_PATH,
     UNITTEST_MODULE,
     UNITTEST_PAIR_LENGTH,
     UNITTEST_RAN_PATTERN,
     UNITTEST_SUCCESS_LINE,
-    WINDOWS_NEW_PROCESS_GROUP_FLAG,
-    WINDOWS_NEW_PROCESS_GROUP_NAME,
-    WINDOWS_PLATFORM,
 )
-
-
-def is_windows() -> bool:
-    """Report whether the interpreter runs on Windows.
-
-    Returns:
-        True when ``sys.platform`` is ``win32``.
-    """
-    return sys.platform == WINDOWS_PLATFORM
-
-
-def _group_options() -> dict[str, object]:
-    if is_windows():
-        return {
-            "creationflags": getattr(subprocess, WINDOWS_NEW_PROCESS_GROUP_NAME, WINDOWS_NEW_PROCESS_GROUP_FLAG),
-        }
-    return {"start_new_session": True}
-
-
-def _stop_process_group(process_group_id: int) -> None:
-    try:
-        os.killpg(process_group_id, signal.SIGKILL)
-    except ProcessLookupError:
-        return
-
-
-def _stop_windows_tree(check_process: subprocess.Popen[bytes]) -> None:
-    try:
-        completed = subprocess.run(
-            [*ALL_TREE_KILL_WORDS, str(check_process.pid)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=TREE_KILL_TIMEOUT_SECONDS,
-            check=False,
-        )
-        is_stopped = completed.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        is_stopped = False
-    if not is_stopped:
-        check_process.kill()
+from grade_support.process_jail import ProcessJail, jail, jail_start_options
 
 
 def is_unittest_command(all_arguments: list[str]) -> bool:
@@ -148,13 +108,14 @@ def has_unittest_success_summary(stderr_text: str) -> bool:
 
 
 def harness_arguments(all_arguments: list[str]) -> list[str]:
-    """Replace the first ``-m unittest`` pair with the harness script.
+    """Replace the first ``-m unittest`` pair with the harness script and isolate the interpreter.
 
     Args:
         all_arguments: The check command argv, holding ``-m unittest``.
 
     Returns:
-        The argv with interpreter options before the pair and unittest arguments after it kept.
+        The interpreter, then ``-I -S -B``, then the other interpreter options
+        before the pair, the harness script, and the unittest arguments after it.
     """
     pair_index = next(
         each_index
@@ -162,7 +123,9 @@ def harness_arguments(all_arguments: list[str]) -> list[str]:
         if each_flag == MODULE_FLAG and each_module == UNITTEST_MODULE
     )
     return [
-        *all_arguments[:pair_index],
+        all_arguments[0],
+        *ALL_CHILD_INTERPRETER_FLAGS,
+        *all_arguments[1:pair_index],
         str(UNITTEST_HARNESS_PATH),
         *all_arguments[pair_index + UNITTEST_PAIR_LENGTH :],
     ]
@@ -216,34 +179,37 @@ def _drain_head(stream: BinaryIO, retained: bytearray) -> None:
             retained.extend(each_chunk[: HARNESS_RESULT_BYTE_LIMIT + 1 - len(retained)])
 
 
-def _wait_then_stop(check_process: subprocess.Popen[bytes], timeout_seconds: float) -> bool:
+def _wait_then_stop(process_jail: ProcessJail, timeout_seconds: float) -> bool:
     try:
-        exit_code = check_process.wait(timeout=timeout_seconds)
+        exit_code = process_jail.child.wait(timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
-        if is_windows():
-            _stop_windows_tree(check_process)
-        else:
-            _stop_process_group(check_process.pid)
-        check_process.wait()
         return False
-    if not is_windows():
-        _stop_process_group(check_process.pid)
+    finally:
+        process_jail.stop()
     return exit_code == 0
 
 
-def _start_check(all_arguments: list[str], workspace_path: Path, should_require_summary: bool) -> subprocess.Popen[bytes]:
-    check_environment = {
+def child_environment() -> dict[str, str]:
+    """Return the whole environment of a check or oracle child.
+
+    Returns:
+        ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only.
+    """
+    return {
         "PATH": os.environ.get("PATH", CHECK_PATH_FALLBACK),
         "PYTHONDONTWRITEBYTECODE": NO_BYTECODE_FLAG,
     }
+
+
+def _start_check(all_arguments: list[str], workspace_path: Path, should_require_summary: bool) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         all_arguments,
         cwd=workspace_path,
-        env=check_environment,
+        env=child_environment(),
         stdin=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
         stdout=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
         stderr=subprocess.PIPE if should_require_summary else subprocess.DEVNULL,
-        **_group_options(),
+        **jail_start_options(),
     )
 
 
@@ -298,16 +264,17 @@ def _run_and_judge(all_arguments: list[str], workspace_path: Path, timeout_secon
     should_require_summary = nonce is not None
     try:
         check_process = _start_check(all_arguments, workspace_path, should_require_summary)
+        process_jail = jail(check_process)
     except OSError:
         return False
     if nonce is None:
-        return _wait_then_stop(check_process, timeout_seconds)
+        return _wait_then_stop(process_jail, timeout_seconds)
     _send_nonce(check_process, nonce)
     retained_stderr = bytearray()
     retained_stdout = bytearray()
     stderr_thread = _started_drain(check_process.stderr, _drain_tail, retained_stderr)
     stdout_thread = _started_drain(check_process.stdout, _drain_head, retained_stdout)
-    is_exit_zero = _wait_then_stop(check_process, timeout_seconds)
+    is_exit_zero = _wait_then_stop(process_jail, timeout_seconds)
     is_stderr_read = _finished_drain(stderr_thread, check_process.stderr)
     is_stdout_read = _finished_drain(stdout_thread, check_process.stdout)
     if not (is_stderr_read and is_stdout_read):

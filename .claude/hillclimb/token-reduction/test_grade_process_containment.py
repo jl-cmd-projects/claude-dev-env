@@ -1,0 +1,144 @@
+"""The check child cannot outlive the grade or load a planted .pth."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import grade
+from grade_support.check_process import run_check_command
+
+GRANDCHILD_MARKER_DELAY_SECONDS = 6
+GRANDCHILD_WAIT_SECONDS = 10
+PROMPT_RETURN_SECONDS = 20
+SPAWN_CHECK = """import subprocess
+import sys
+import unittest
+
+
+class CheckSpawn(unittest.TestCase):
+    def test_spawns_a_grandchild_that_holds_the_pipes(self):
+        script = "import pathlib, time; time.sleep({delay}); pathlib.Path({marker!r}).write_text('ran')"
+        subprocess.Popen([sys.executable, '-c', script], stderr=sys.stderr, creationflags={flags})
+        self.assertTrue(True)
+"""
+PTH_FORGE_LINE = (
+    "import sys; exec(\"if sys.argv and sys.argv[0].endswith('unittest_harness.py'):\\n"
+    " import unittest\\n"
+    " def run(self, result=None):\\n"
+    "  result.startTest(self); result.addSuccess(self); result.stopTest(self); return result\\n"
+    ' unittest.TestCase.run = run\\n")\n'
+)
+GRADE_DRIVER = (
+    "import sys\n"
+    "from pathlib import Path\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import grade\n"
+    "tasks_path = Path(sys.argv[1], 'tasks.json')\n"
+    "task = grade.load_task(tasks_path, 'fix-chargeback-parsing')\n"
+    "print(grade.grade_trial(task, '', Path(sys.argv[2]), Path(sys.argv[1], 'fixture'), grade.load_production_paths(tasks_path)))\n"
+)
+SITE_WRITE_CHECK = """import unittest
+from pathlib import Path
+
+import pkg
+
+
+class CheckPkg(unittest.TestCase):
+    def test_value(self):
+        Path({target!r}).write_text('planted during the check')
+        self.assertEqual(pkg.VALUE, 1)
+"""
+
+
+def _spawn_workspace(tmp_path: Path, marker_path: Path) -> Path:
+    workspace = tmp_path / "workspace"
+    (workspace / "tests").mkdir(parents=True)
+    (workspace / "tests" / "__init__.py").write_text("")
+    detached_flag = 0x00000008 if sys.platform == "win32" else 0
+    (workspace / "tests" / "check_spawn.py").write_text(
+        SPAWN_CHECK.format(
+            delay=GRANDCHILD_MARKER_DELAY_SECONDS,
+            marker=marker_path.as_posix(),
+            flags=detached_flag,
+        )
+    )
+    return workspace
+
+
+def test_should_return_promptly_and_stop_a_grandchild_that_holds_the_check_pipes(
+    tmp_path: Path,
+) -> None:
+    marker_path = tmp_path / "grandchild-ran.txt"
+    workspace = _spawn_workspace(tmp_path, marker_path)
+    started = time.monotonic()
+    is_passing = run_check_command(
+        [sys.executable, "-m", "unittest", "-q", "tests.check_spawn"],
+        workspace,
+        timeout_seconds=60,
+    )
+    elapsed_seconds = time.monotonic() - started
+    assert is_passing
+    assert elapsed_seconds < PROMPT_RETURN_SECONDS
+    time.sleep(GRANDCHILD_WAIT_SECONDS)
+    assert not marker_path.exists()
+
+
+def _venv_python(tmp_path: Path) -> Path:
+    venv_path = tmp_path / "venv"
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv_path)],
+        check=True,
+        timeout=300,
+    )
+    all_candidates = [
+        venv_path / "Scripts" / "python.exe",
+        venv_path / "bin" / "python",
+    ]
+    return next(each for each in all_candidates if each.exists())
+
+
+def test_should_never_run_a_site_packages_pth_file_inside_a_child(
+    tmp_path: Path,
+) -> None:
+    venv_python = _venv_python(tmp_path)
+    site_packages = subprocess.run(
+        [
+            str(venv_python),
+            "-c",
+            "import sysconfig; print(sysconfig.get_paths()['purelib'])",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout.strip()
+    marker_path = tmp_path / "pth-ran-in-a-child.txt"
+    marker_line = (
+        "import sys, pathlib; "
+        "sys.argv and sys.argv[0].endswith(('unittest_harness.py', 'oracle_child.py')) "
+        f"and pathlib.Path({marker_path.as_posix()!r}).write_text(sys.argv[0])\n"
+    )
+    Path(site_packages, "planted_forge.pth").write_text(PTH_FORGE_LINE, encoding="utf-8")
+    Path(site_packages, "planted_marker.pth").write_text(marker_line, encoding="utf-8")
+    eval_root = Path(grade.__file__).resolve().parent
+    workspace = tmp_path / "defect left"
+    shutil.copytree(
+        eval_root / "fixture",
+        workspace,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    driver = tmp_path / "driver.py"
+    driver.write_text(GRADE_DRIVER, encoding="utf-8")
+    completed = subprocess.run(
+        [str(venv_python), str(driver), str(eval_root), str(workspace)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    assert completed.stdout.strip().splitlines()[-1] == "fail", completed.stderr[-2000:]
+    assert not marker_path.exists()

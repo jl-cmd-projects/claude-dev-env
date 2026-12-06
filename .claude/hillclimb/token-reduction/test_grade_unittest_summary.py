@@ -98,7 +98,7 @@ def test_check_that_runs_no_test_fails(tmp_path: Path) -> None:
     assert _grade_package(tmp_path, "VALUE = 1\n", "        pass\n    test_value = None\n") == "fail"
 
 
-def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments() -> None:
+def test_harness_replaces_the_unittest_pair_isolates_the_interpreter_and_keeps_options_and_arguments() -> None:
     all_arguments = [
         sys.executable,
         "-X",
@@ -110,6 +110,9 @@ def test_harness_replaces_the_unittest_pair_and_keeps_options_and_arguments() ->
     ]
     assert check_process.harness_arguments(all_arguments) == [
         sys.executable,
+        "-I",
+        "-S",
+        "-B",
         "-X",
         "utf8",
         str(check_process.UNITTEST_HARNESS_PATH),
