@@ -85,8 +85,9 @@ def _require(is_held: bool, reason: str) -> None:
 
 
 def _scalar(tag_name: str, all_node_parts: list[object]) -> object:
+    _require(len(all_node_parts) == SCALAR_ARITY, f"{tag_name} arity")
     is_exact = type(all_node_parts[1]) is ALL_SCALAR_TAG_TYPES[tag_name]
-    _require(len(all_node_parts) == SCALAR_ARITY and is_exact, f"{tag_name} payload")
+    _require(is_exact, f"{tag_name} payload")
     return all_node_parts[1]
 
 

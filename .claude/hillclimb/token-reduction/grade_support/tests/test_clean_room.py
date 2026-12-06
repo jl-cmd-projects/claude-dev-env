@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 import grade
+from grade_support import clean_room
 from grade_support.clean_room import (
     build_clean_room,
     bytecode_cache_reasons,
@@ -333,3 +334,8 @@ def test_should_change_a_watched_fingerprint_when_a_file_keeps_its_size_and_time
     os.utime(watched_path, ns=(watched_stat.st_atime_ns, watched_stat.st_mtime_ns))
     assert list(before) == [str(watched_path)]
     assert watched_fingerprints([tmp_path]) != before
+
+
+def test_should_read_no_bytes_from_an_entry_that_is_not_a_regular_file() -> None:
+    assert clean_room._content_fingerprint(Path(os.devnull)) == "other"
+

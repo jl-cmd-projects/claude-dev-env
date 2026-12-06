@@ -167,7 +167,8 @@ def jail(child: subprocess.Popen[bytes]) -> ProcessJail:
         The jail; call ``stop`` once the child's answer is read or its time is up.
 
     Raises:
-        OSError: Windows refused to create or assign the job; the child is killed first.
+        OSError: Windows refused to create or assign the job; the child is
+            killed and its pipes closed first.
     """
     if not is_windows():
         return ProcessJail(child=child)
@@ -176,6 +177,10 @@ def jail(child: subprocess.Popen[bytes]) -> ProcessJail:
     except OSError:
         child.kill()
         child.wait()
+        for each_stream in (child.stdin, child.stdout, child.stderr):
+            if each_stream is not None:
+                with contextlib.suppress(OSError):
+                    each_stream.close()
         raise
 
 

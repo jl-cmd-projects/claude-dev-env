@@ -97,9 +97,11 @@ task-validity question for ``tasks.json``, and harm outside the children's
 jails. The children are not sandboxed from the file system; they run with the
 grader's user rights and can read any path that user can reach, the eval
 root included, so a submission can carry a correct implementation it read
-from ``reference_patches.py`` and route around the edited function. Closing
-that needs a child that cannot read the repository (a restricted token or a
-separate user). A Linux grandchild that calls ``setsid`` leaves the jail's
+from ``reference_patches.py`` and route around the edited function.
+Closing that needs a child that cannot read the repository (a restricted
+token or a separate user). Code can also answer correctly only when
+``__main__`` is the harness or the oracle child, as code can detect any
+test runner. A Linux grandchild that calls ``setsid`` leaves the jail's
 session.
 """
 

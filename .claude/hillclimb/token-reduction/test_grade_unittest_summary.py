@@ -215,3 +215,9 @@ def test_fixture_task_with_a_fake_summary_in_the_production_package_fails(tmp_pa
     package_init.write_bytes(package_init.read_bytes() + forged_block.encode("utf-8"))
     compile(package_init.read_bytes(), str(package_init), "exec")
     assert grade.grade_trial(task, "", workspace, FIXTURE_ROOT, production_paths) == "fail"
+
+
+def test_should_refuse_a_result_line_whose_nonce_cannot_encode() -> None:
+    surrogate_line = b'{"nonce": "\\ud800", "tests_run": 1, "was_successful": true}\n'
+    assert json.loads(surrogate_line)["nonce"] == "\ud800"
+    assert check_process.has_harness_success(surrogate_line, "n" * 64) is False

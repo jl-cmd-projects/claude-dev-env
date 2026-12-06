@@ -159,9 +159,8 @@ def has_harness_success(harness_stdout: bytes, nonce: str) -> bool:
     tests_run = report.get("tests_run")
     return (
         isinstance(report.get("nonce"), str)
-        and secrets.compare_digest(
-            report["nonce"].encode(HARNESS_RESULT_ENCODING), nonce.encode(HARNESS_RESULT_ENCODING)
-        )
+        and report["nonce"].isascii()
+        and secrets.compare_digest(report["nonce"], nonce)
         and isinstance(tests_run, int)
         and not isinstance(tests_run, bool)
         and tests_run >= MINIMUM_TESTS_RUN

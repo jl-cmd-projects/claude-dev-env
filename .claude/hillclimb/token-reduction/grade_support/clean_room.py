@@ -309,10 +309,13 @@ def site_directories() -> tuple[Path, ...]:
 
 
 def _content_fingerprint(entry_path: Path) -> str:
-    if entry_path.is_symlink():
+    entry_mode = entry_path.lstat().st_mode
+    if stat.S_ISLNK(entry_mode):
         return f"{LINK_KIND}:{_entry_fingerprint(entry_path)}"
-    if entry_path.is_dir():
+    if stat.S_ISDIR(entry_mode):
         return DIRECTORY_KIND
+    if not stat.S_ISREG(entry_mode):
+        return OTHER_KIND
     return f"{REGULAR_FILE_KIND}:{_entry_fingerprint(entry_path)}"
 
 

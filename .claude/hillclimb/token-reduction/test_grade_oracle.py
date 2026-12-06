@@ -44,6 +44,9 @@ ALL_REFUSED_NODES = {
     "unknown-class": ["o", "ledgerflow.ingest.records.Shadow", []],
     "wrong-field-count": ["o", RECORD_NAME, [["s", "sale"]]],
     "not-a-list": {"i": 1},
+    "int-without-payload": ["i"],
+    "bool-without-payload": ["b"],
+    "text-without-payload": ["s"],
 }
 
 
@@ -135,3 +138,12 @@ def test_should_cover_every_edit_task_with_oracle_cases() -> None:
     assert all_edit_ids
     assert all(has_oracle(each_task_id) for each_task_id in all_edit_ids)
     assert not has_oracle("fix-pkg")
+
+
+def test_should_give_every_committed_edit_task_an_oracle_and_a_unittest_check() -> None:
+    all_tasks = json.loads(TASKS_PATH.read_text(encoding="utf-8"))["tasks"]
+    all_edit_tasks = [each_task for each_task in all_tasks if each_task["kind"] == "edit"]
+    assert all_edit_tasks
+    for each_task in all_edit_tasks:
+        assert has_oracle(each_task["task_id"]), each_task["task_id"]
+        assert each_task["check_command"][1:3] == ["-m", "unittest"], each_task["task_id"]

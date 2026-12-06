@@ -14,6 +14,22 @@ from grade_support.tests.grading_helpers import edit_task, grade_edit, python_ch
 FAKE_JOB_HANDLE = 7
 
 
+class FakeStream:
+    """Stand in for one child pipe and record whether the grader closed it."""
+
+    def __init__(self) -> None:
+        self.is_closed = False
+
+    def write(self, payload: bytes) -> int:
+        return len(payload)
+
+    def read(self, byte_count: int = -1) -> bytes:
+        return b""
+
+    def close(self) -> None:
+        self.is_closed = True
+
+
 class FakeCheckProcess:
     """Stand in for ``subprocess.Popen`` and record how the grader starts and stops it."""
 
@@ -25,6 +41,9 @@ class FakeCheckProcess:
         self.pid = 4242
         self.kill_count = 0
         self.has_exited = False
+        self.stdin = FakeStream()
+        self.stdout = FakeStream()
+        self.stderr = FakeStream()
         FakeCheckProcess.all_instances.append(self)
 
     def wait(self, timeout: float | None = None) -> int:
@@ -104,3 +123,4 @@ def test_should_fail_the_check_when_windows_refuses_the_job(
     assert grade_edit(edit_task(python_check("pass")), tmp_path) == "fail"
     (started,) = FakeCheckProcess.all_instances
     assert started.kill_count == 1
+    assert started.stdin.is_closed and started.stdout.is_closed and started.stderr.is_closed
