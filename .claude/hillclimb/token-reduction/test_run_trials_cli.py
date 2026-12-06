@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import run_trials
+from trial_support.checkout import clean_checkout_commit
 from trial_support.config.constants import (
     EVAL_ROOT,
     REPOSITORY_BROKER_SCRIPT,
@@ -21,6 +22,7 @@ from trial_support.config.constants import (
     RUNNER_QUOTA_SPENT_EXIT_CODE,
     RUNNER_SIGN_IN_REJECTED_EXIT_CODE,
 )
+from trial_support.tests.git_checkout import commit_all
 from trial_support.tests.scripted_streams import account_digest_of, build_eval_root
 
 PINNED_DIGEST = "0123456789ab"
@@ -171,6 +173,7 @@ def _command_line(
     ):
         each_folder.mkdir(parents=True)
     eval_root = build_eval_root(tmp_path / "eval")
+    commit_all(eval_root)
     environment = {
         **os.environ,
         "HOME": str(home),
@@ -311,7 +314,23 @@ def test_default_broker_is_the_checkout_broker_and_never_the_installed_copy(
 
 @pytest.mark.parametrize(
     ("seam_name", "expected_default"),
-    [("eval_root", EVAL_ROOT), ("broker_script", REPOSITORY_BROKER_SCRIPT), ("sleep", time.sleep)],
+    [
+        ("eval_root", EVAL_ROOT),
+        ("broker_script", REPOSITORY_BROKER_SCRIPT),
+        ("sleep", time.sleep),
+        ("checkout", clean_checkout_commit),
+    ],
 )
 def test_main_seams_default_to_what_the_command_line_runs(seam_name: str, expected_default: object) -> None:
     assert inspect.signature(run_trials.main).parameters[seam_name].default == expected_default
+
+
+def test_a_checkout_differing_from_head_in_a_run_input_exits_2_before_the_broker_runs(tmp_path: Path) -> None:
+    command_line = _command_line(tmp_path, [{"exit": 3, "report": NO_ROOM}])
+    arms_path = command_line.eval_root / "arms.json"
+    arms_path.write_bytes(arms_path.read_bytes() + b"\n")
+    completed = command_line.run("--arm", "baseline", "--trials", "1", "--account-digest", PINNED_DIGEST)
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert "the checkout differs from HEAD" in completed.stdout and "arms.json" in completed.stdout
+    assert command_line.all_calls == []
+    assert command_line.records_are_unchanged()

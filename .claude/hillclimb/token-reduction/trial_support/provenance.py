@@ -8,7 +8,13 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "claude_version": "2.5.0 (Claude Code)", "platform_system": "Linux",
      "platform_release": "6.8.0", "python_version": "3.13.1",
      "order_seed": 20261205, "account_digest": "direct", "arm_digest": "53ab9be6d6aa",
-     "grader_digest": "9f1c2e0b7a44", "broker_digest": "direct"}
+     "grader_digest": "9f1c2e0b7a44", "broker_digest": "direct",
+     "source_commit": "7b698b4a732811c913f8c4c17c4059ba86578ac6"}
+
+``source_commit`` is the 40-hex-digit HEAD of the checkout the run started
+from (``trial_support.checkout.clean_checkout_commit``), present when the run
+read it, as the command line always does; a run whose ``RunContext`` holds no
+commit writes no such key.
 
 ``account_digest`` is the first 12 hex digits of SHA-256 over the account name of
 the broker report's last ``attempt`` event, or ``direct``. A brokered trial
@@ -40,7 +46,7 @@ import ast
 import hashlib
 import json
 import platform
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -75,6 +81,7 @@ from trial_support.config.constants import (
     STAR_IMPORT_NAME,
     TASKS_FILE_NAME,
 )
+from trial_support.config.run_guard_constants import SOURCE_COMMIT_KEY
 from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.treatments import arm_digest
@@ -94,6 +101,7 @@ class RunContext:
     order_seed: int
     is_direct: bool
     pinned_account_digest: str | None = None
+    source_commit: str | None = None
 
 
 def provenance_relative_path(harness: str, arm_name: str) -> str:
@@ -412,6 +420,27 @@ def _grader_inputs(code_root: Path) -> list[tuple[str, bytes]]:
     return sorted(all_inputs)
 
 
+def framed_sha256(all_named_inputs: Iterable[tuple[str, bytes]]) -> str:
+    """Return the SHA-256 of named byte inputs, framed so no two input sets share a stream.
+
+    Each input adds its name as UTF-8, a zero byte, its byte length as 8
+    big-endian bytes, then its bytes, in the order given.
+
+    Args:
+        all_named_inputs: ``(name, bytes)`` pairs.
+
+    Returns:
+        The 64 hex digits of the digest.
+    """
+    hasher = hashlib.sha256()
+    for each_name, each_bytes in all_named_inputs:
+        hasher.update(each_name.encode(TEXT_ENCODING))
+        hasher.update(GRADER_DIGEST_FIELD_SEPARATOR)
+        hasher.update(len(each_bytes).to_bytes(GRADER_DIGEST_LENGTH_BYTES, GRADER_DIGEST_BYTE_ORDER))
+        hasher.update(each_bytes)
+    return hasher.hexdigest()
+
+
 def grader_digest(code_root: Path = EVAL_ROOT) -> str:
     """Return the digest of what a trial is graded with.
 
@@ -437,21 +466,15 @@ def grader_digest(code_root: Path = EVAL_ROOT) -> str:
         OSError: A grader file cannot be read.
         TrialRunFatal: ``fixture/`` is missing or holds a symbolic link.
     """
-    hasher = hashlib.sha256()
-    for each_name, each_bytes in _grader_inputs(code_root):
-        hasher.update(each_name.encode(TEXT_ENCODING))
-        hasher.update(GRADER_DIGEST_FIELD_SEPARATOR)
-        hasher.update(len(each_bytes).to_bytes(GRADER_DIGEST_LENGTH_BYTES, GRADER_DIGEST_BYTE_ORDER))
-        hasher.update(each_bytes)
-    return hasher.hexdigest()[:GRADER_DIGEST_LENGTH]
+    return framed_sha256(_grader_inputs(code_root))[:GRADER_DIGEST_LENGTH]
 
 
 def broker_digest(package_root: Path = PACKAGE_ROOT) -> str:
     """Return the digest of the account broker code this checkout launches.
 
     Each file of ``ALL_BROKER_SOURCE_PATHS`` adds its relative POSIX path, a
-    zero byte, its byte length as 8 big-endian bytes, then its bytes, as
-    ``grader_digest`` does.
+    zero byte, its byte length as 8 big-endian bytes, then its bytes
+    (``framed_sha256``), as ``grader_digest`` does.
 
     Args:
         package_root: The ``packages/claude-dev-env`` folder of the checkout.
@@ -462,14 +485,8 @@ def broker_digest(package_root: Path = PACKAGE_ROOT) -> str:
     Raises:
         OSError: A broker source file cannot be read.
     """
-    hasher = hashlib.sha256()
-    for each_relative in ALL_BROKER_SOURCE_PATHS:
-        file_bytes = (package_root / each_relative).read_bytes()
-        hasher.update(each_relative.encode(TEXT_ENCODING))
-        hasher.update(GRADER_DIGEST_FIELD_SEPARATOR)
-        hasher.update(len(file_bytes).to_bytes(GRADER_DIGEST_LENGTH_BYTES, GRADER_DIGEST_BYTE_ORDER))
-        hasher.update(file_bytes)
-    return hasher.hexdigest()[:BROKER_DIGEST_LENGTH]
+    all_inputs = [(each_relative, (package_root / each_relative).read_bytes()) for each_relative in ALL_BROKER_SOURCE_PATHS]
+    return framed_sha256(all_inputs)[:BROKER_DIGEST_LENGTH]
 
 
 def provenance_fields(
@@ -485,7 +502,9 @@ def provenance_fields(
         stamp: The task id, trial id, UTC start and wall-clock seconds.
         all_session_fields: ``terminal_subtype``, ``num_turns``, ``request_count``
             and ``first_request_context_length`` from the reduced stream.
-        context: The run's ``claude --version`` text, order seed and account mode.
+        context: The run's ``claude --version`` text, order seed, account
+            mode and source commit; the line gains ``source_commit`` when
+            the context holds one.
         report_path: The broker report of the trial's launch.
         arm: The resolved arm that ran the trial.
 
@@ -510,5 +529,6 @@ def provenance_fields(
         "arm_digest": arm_digest(arm),
         "grader_digest": grader_digest(),
         "broker_digest": DIRECT_ACCOUNT_KEY if context.is_direct else broker_digest(),
+        **({SOURCE_COMMIT_KEY: context.source_commit} if context.source_commit is not None else {}),
     }
 
