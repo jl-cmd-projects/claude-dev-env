@@ -423,7 +423,7 @@ def _account_reset(reading: Reading, is_spent: bool = False) -> datetime | None:
     if meters is None:
         return None
     if is_spent:
-        return min((reset for reset in (meters.session_resets_at, meters.weekly_resets_at) if reset is not None), default=None)
+        return _soonest_reset(meters)
     if reading.account.product is Product.CLAUDE:
         all_blocking_flags = _claude_blocking_flags(meters, reading.account.is_main)
     else:
@@ -434,6 +434,10 @@ def _account_reset(reading: Reading, is_spent: bool = False) -> datetime | None:
     if len(all_known_resets) < len(all_blocking_resets):
         return None
     return max(all_known_resets, default=None)
+
+
+def _soonest_reset(meters: Meters) -> datetime | None:
+    return min((reset for reset in (meters.session_resets_at, meters.weekly_resets_at) if reset is not None), default=None)
 
 
 def _limited_window(limit_message: str) -> str | None:
@@ -556,7 +560,8 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
     window_reset = None
     if meters is not None and window is not None:
         window_reset = meters.session_resets_at if window == SESSION_WINDOW else meters.weekly_resets_at
-    all_candidates = (limit_message_reset(limit_message, now), window_reset, _account_reset(reading, is_spent=True))
+    soonest_reset = _soonest_reset(meters) if meters is not None else None
+    all_candidates = (limit_message_reset(limit_message, now), window_reset, soonest_reset)
     until = next((each_reset for each_reset in all_candidates if each_reset is not None and each_reset > now), None)
     until = until or now + UNKNOWN_RESET_SPENT_DURATION
     window_span = ALL_WINDOW_SPANS.get(window)
