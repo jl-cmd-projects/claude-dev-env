@@ -1,0 +1,13 @@
+{
+  "baseline_too_weak": {
+    "pooled_pass_fraction_minimum": "4/5",
+    "task_pass_fraction_minimum": "3/5"
+  },
+  "steps": {
+    "claude-code": [
+      {"ladder_step": 1, "model": "claude-sonnet-5-5", "reasoning_effort": "medium"},
+      {"ladder_step": 2, "model": "claude-opus-5-5", "reasoning_effort": "medium"},
+      {"ladder_step": 3, "model": "claude-fable-5-2", "reasoning_effort": "high"}
+    ]
+  }
+}
