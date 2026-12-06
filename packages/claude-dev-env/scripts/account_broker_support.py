@@ -47,6 +47,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
+    BrokerStateHeldRunFatal,
     CLAUDE_SIGN_IN_FAILURE_PATTERN,
     Account,
     BrokerConfigurationError,
@@ -132,7 +133,7 @@ if str(_shared_process_tree_scripts_directory) not in sys.path:
     sys.path.insert(0, str(_shared_process_tree_scripts_directory))
 
 _process_tree_kill = importlib.import_module("process_tree_kill")
-SharedResult = TypeVar("SharedResult")
+StateFileReturn = TypeVar("StateFileReturn")
 
 
 def _read_list(path: Path) -> object:
@@ -681,13 +682,13 @@ def _sharing_delay_seconds(attempt_index: int) -> float:
     )
 
 
-def retry_while_shared(path: Path, operation: Callable[[], SharedResult]) -> SharedResult:
+def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> StateFileReturn:
     """Run one state file read or swap, retrying while another process holds the file open.
 
     ::
 
         reader holds state.json open, os.replace raises PermissionError twice  ->  third try swaps it in
-        state.json stays open for STATE_FILE_SHARING_RETRY_SECONDS             ->  BrokerConfigurationError
+        state.json stays open for STATE_FILE_SHARING_RETRY_SECONDS             ->  BrokerStateHeldRunFatal
 
     Windows refuses to replace or open a file another process holds open
     without delete sharing, and reports it as ``PermissionError``. Each retry
@@ -702,9 +703,9 @@ def retry_while_shared(path: Path, operation: Callable[[], SharedResult]) -> Sha
         What *operation* returns.
 
     Raises:
-        BrokerConfigurationError: The file stayed held for
-            ``STATE_FILE_SHARING_RETRY_SECONDS``, so the broker exits with its
-            configuration error code instead of a traceback.
+        BrokerStateHeldRunFatal: The file stayed held for
+            ``STATE_FILE_SHARING_RETRY_SECONDS``. It is a
+            ``BrokerConfigurationError``, so the broker exits 2 and names the file.
     """
     deadline = time.monotonic() + STATE_FILE_SHARING_RETRY_SECONDS
     attempt_index = 0
@@ -713,7 +714,7 @@ def retry_while_shared(path: Path, operation: Callable[[], SharedResult]) -> Sha
             return operation()
         except PermissionError as error:
             if time.monotonic() >= deadline:
-                raise BrokerConfigurationError(
+                raise BrokerStateHeldRunFatal(
                     STATE_FILE_BUSY_MESSAGE_TEMPLATE.format(path=path, seconds=STATE_FILE_SHARING_RETRY_SECONDS)
                 ) from error
         time.sleep(_sharing_delay_seconds(attempt_index))

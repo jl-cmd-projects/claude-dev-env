@@ -533,6 +533,10 @@ class BrokerConfigurationError(Exception):
     """An account list cannot be read."""
 
 
+class BrokerStateHeldRunFatal(BrokerConfigurationError):
+    """Another process held the broker state file open past the retry window, so the broker run stops with exit 2."""
+
+
 @dataclass(frozen=True)
 class Account:
     product: Product

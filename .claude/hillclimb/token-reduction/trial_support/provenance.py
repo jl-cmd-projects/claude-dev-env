@@ -400,8 +400,8 @@ def _needed_import_text(statement: ast.Import | ast.ImportFrom, all_needed: set[
 
     ::
 
-        from trial_support.config.constants import (LOCK_RETRY_SECONDS, ONEXC_PARAMETER_NAME), needing ONEXC_PARAMETER_NAME
-            ->  b"from trial_support.config.constants import ONEXC_PARAMETER_NAME\\n"
+        from pkg.settings import (runner_name, grader_name), needing grader_name
+            ->  b"from pkg.settings import grader_name\\n"
 
     So adding or dropping a name the grader never reads in that import leaves
     the digest as it was.
@@ -436,11 +436,31 @@ class _GraderClosure:
     all_needed_names: dict[Path, set[str]]
 
     def parsed(self, source_path: Path) -> _ParsedModule:
+        """Return one module's parsed statements, parsing it once.
+
+        Args:
+            source_path: The module file.
+
+        Returns:
+            The module's statements and the names each binds.
+        """
         if source_path not in self.all_parsed:
             self.all_parsed[source_path] = _parse_module(self.code_root, source_path)
         return self.all_parsed[source_path]
 
-    def statement_targets(self, source_path: Path, statement_index: int, all_alias_names: Sequence[str] | None) -> list[tuple[Path, str | None]]:
+    def statement_targets(
+        self, source_path: Path, statement_index: int, all_alias_names: Sequence[str] | None
+    ) -> list[tuple[Path, str | None]]:
+        """Return what one kept statement reaches: the module names it reads and the files its imports name.
+
+        Args:
+            source_path: The module file.
+            statement_index: The statement's index among the module's top-level statements.
+            all_alias_names: For a top-level import, the bound names to follow, or None for all.
+
+        Returns:
+            Each reached file, whole (None) or with one name it must define.
+        """
         parsed = self.parsed(source_path)
         statement = parsed.all_statements[statement_index]
         all_module_names = set().union(*parsed.all_names_by_statement)
@@ -451,45 +471,67 @@ class _GraderClosure:
         return all_targets
 
     def visit(self, source_path: Path, name: str | None) -> list[tuple[Path, str | None]]:
+        """Take one file whole, or one name it defines, into the closure.
+
+        Args:
+            source_path: The module file.
+            name: The name the grader reads from it, or None for the whole file.
+
+        Returns:
+            The further files and names the newly kept statements reach.
+        """
         if source_path in self.all_whole:
             return []
-        parsed = self.parsed(source_path)
-        all_indexes = range(len(parsed.all_statements))
         if name is None:
             self.all_whole.add(source_path)
             return [
                 each_target
-                for each_index in all_indexes
+                for each_index in range(len(self.parsed(source_path).all_statements))
                 for each_target in self.statement_targets(source_path, each_index, None)
             ]
+        return self._visit_name(source_path, name)
+
+    def _visit_name(self, source_path: Path, name: str) -> list[tuple[Path, str | None]]:
+        parsed = self.parsed(source_path)
         all_needed = self.all_needed_names.setdefault(source_path, set())
-        all_targets: list[tuple[Path, str | None]] = []
-        if not all_needed:
-            all_targets.extend(
-                each_target
-                for each_index in all_indexes
-                if not parsed.all_names_by_statement[each_index] and not _is_bare_constant(parsed.all_statements[each_index])
-                for each_target in self.statement_targets(source_path, each_index, None)
-            )
+        all_kept_indexes = [] if all_needed else [
+            each_index
+            for each_index, each_statement in enumerate(parsed.all_statements)
+            if not parsed.all_names_by_statement[each_index] and not _is_bare_constant(each_statement)
+        ]
+        all_targets = [
+            each_target for each_index in all_kept_indexes for each_target in self.statement_targets(source_path, each_index, None)
+        ]
         if name in all_needed:
             return all_targets
         all_needed.add(name)
-        all_targets.extend(
+        return all_targets + [
             each_target
-            for each_index in all_indexes
-            if name in parsed.all_names_by_statement[each_index]
+            for each_index, each_statement_names in enumerate(parsed.all_names_by_statement)
+            if name in each_statement_names
             for each_target in self.statement_targets(source_path, each_index, [name])
-        )
-        return all_targets
+        ]
 
     def content(self, source_path: Path) -> bytes:
+        """Return the bytes one closure file adds to the digest.
+
+        Args:
+            source_path: A file the closure holds.
+
+        Returns:
+            The whole file, or, for a file only some names of which are
+            read, the statements that define them, each import reduced to
+            those names, and any top-level statement that binds no name.
+        """
         if source_path in self.all_whole:
             return source_path.read_bytes()
         parsed = self.parsed(source_path)
         all_needed = self.all_needed_names[source_path]
         all_kept: list[bytes] = []
-        for each_statement, all_names in zip(parsed.all_statements, parsed.all_names_by_statement):
-            is_kept = bool(all_names & all_needed) or (not all_names and not _is_bare_constant(each_statement))
+        for each_statement, each_statement_names in zip(parsed.all_statements, parsed.all_names_by_statement):
+            is_kept = bool(each_statement_names & all_needed) or (
+                not each_statement_names and not _is_bare_constant(each_statement)
+            )
             if not is_kept:
                 continue
             if isinstance(each_statement, (ast.Import, ast.ImportFrom)):

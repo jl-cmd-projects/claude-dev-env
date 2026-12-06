@@ -196,7 +196,7 @@ def _token_after_refused_read(
         HTTP 401, no refresh token on file                                ->  None, no refresh_login call
         HTTP 403                                                          ->  None, no refresh_login call
 
-    A 401 says the token itself is no longer accepted, such as one revoked
+    A 401 says the endpoint refuses the token itself, such as one revoked
     before its expiry, so one refresh can fix it. A 403 says the account may
     not read the meter, which a new token does not change, so it is left to
     the caller as a refused sign-in.
