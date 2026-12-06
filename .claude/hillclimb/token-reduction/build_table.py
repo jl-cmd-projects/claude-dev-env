@@ -20,9 +20,10 @@ The table ends with a digest over the exact bytes of every records input it
 read: ``trials.jsonl``, each records file and each provenance log
 (``token_table_support.records_digest``), so ``--check`` exits 1 on any byte
 change in one of them. ``arms.json`` stays out of the digest: the build reads
-only its ``ladder_step`` keys, and those reach the table as the
+its ``arms`` list and, from each entry that carries ``ladder_step``, the
+harness, the arm name and the step. Those reach the table only as the
 ``ladder step`` cells, which ``--check`` compares. A change to any other key
-of ``arms.json``, such as ``max_turns``, leaves the table as it is.
+of an entry, such as ``max_turns``, leaves the table as it is.
 """
 
 from __future__ import annotations
