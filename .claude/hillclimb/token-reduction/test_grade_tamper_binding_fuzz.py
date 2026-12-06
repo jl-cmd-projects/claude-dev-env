@@ -338,7 +338,7 @@ REFUSED_CALL_ONLY_FORMS = (
     "reach = super",
     "[type][0](entry)",
 )
-ADMITTED_CALL_ONLY_FORMS = ("type(entry)", "super()", "super(entry, entry)")
+ADMITTED_CALL_ONLY_FORMS = ("type(entry) is int", "super()", "super(entry, entry)")
 
 
 def _call_only_source(form: str) -> str:

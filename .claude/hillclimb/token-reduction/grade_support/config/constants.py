@@ -190,6 +190,11 @@ ALL_FILE_WRITE_ATTRIBUTES = frozenset(
 ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
 ALL_CALL_ONLY_BUILTINS = frozenset({"super", "type"})
 INDIRECT_CALL_LABEL = "indirect call"
+COMPUTED_KEY_LABEL = "computed key"
+COMPUTED_KEYWORD_LABEL = "computed keyword"
+CLASS_OF_BUILTIN = "type"
+ALL_TYPE_NAME_ATTRIBUTES = frozenset({"__name__", "__qualname__"})
+ALL_IDENTITY_AND_EQUALITY_OPERATORS = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)
 ALL_PLAIN_CALL_ARGUMENT_COUNTS = {"super": frozenset({0, 2}), "type": frozenset({1})}
 ALL_FRESH_NODE_TYPES = (
     ast.Constant,

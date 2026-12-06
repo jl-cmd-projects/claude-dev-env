@@ -30,7 +30,9 @@ Labels, read from the abstract syntax tree and the symbol table::
                           locals, vars, open, breakpoint), of a name in ALL_TAMPER_ATTRIBUTES, or
                           of ``super`` or ``type`` anywhere but as the function of a direct call
                           in its plain shape: ``type(x)``, ``super()`` or ``super(C, x)``, with no
-                          keyword and no unpacking, so ``type(name, bases, members)`` is refused
+                          keyword and no unpacking, so ``type(name, bases, members)`` is refused;
+                          and a ``type(x)`` call whose result anything but a comparison
+                          (``is``, ``is not``, ``==``, ``!=``) or a ``__name__`` read consumes
     "attribute A"         an attribute name outside the allowlist of
                           ``grade_support.attribute_allowlist`` (pristine names and builtin type
                           attributes, on every receiver; no name a submitted class defines
@@ -47,6 +49,8 @@ Labels, read from the abstract syntax tree and the symbol table::
                           ``type(type)("X", (), members)`` never builds a class
     "dunder string S"     a dunder string constant used as a dict key or a call argument, and
     "dunder keyword K"    a dunder keyword argument name
+    "computed key"        a dict display or comprehension key that is not a constant, and
+    "computed keyword"    a ``**`` keyword unpacking, so no key is built at run time
     "assignment to T"     an attribute or subscript store or delete the screen cannot prove safe
 
 No exemption rests on a class. ``self``, ``cls``, a local bound to a class
@@ -96,10 +100,15 @@ from grade_support.config.constants import (
     ALL_CALL_ONLY_BUILTINS,
     ALL_FILE_WRITE_ATTRIBUTES,
     ALL_FRESH_NODE_TYPES,
+    ALL_IDENTITY_AND_EQUALITY_OPERATORS,
     ALL_NON_BINDING_FIELDS,
     ALL_PLAIN_CALL_ARGUMENT_COUNTS,
     ALL_REFLECTIVE_BUILTINS,
     ALL_TAMPER_ATTRIBUTES,
+    ALL_TYPE_NAME_ATTRIBUTES,
+    CLASS_OF_BUILTIN,
+    COMPUTED_KEY_LABEL,
+    COMPUTED_KEYWORD_LABEL,
     DUNDER_MARK,
     INDIRECT_CALL_LABEL,
     LAMBDA_TABLE_NAME,
@@ -285,7 +294,7 @@ def _node_labels(node: ast.AST, all_roots: frozenset[str], context: ScreenContex
             for each_attribute in node.kwd_attrs
             if (each_label := _pattern_attribute_label(each_attribute, context)) is not None
         }
-    if isinstance(node, (ast.Call, ast.Dict)):
+    if isinstance(node, (ast.Call, ast.Dict, ast.DictComp)):
         all_labels |= _call_and_key_labels(node)
     if isinstance(node, (ast.Attribute, ast.Subscript)):
         store_label = _store_label(node, all_roots)
@@ -299,7 +308,7 @@ def _dunder_string(node: ast.AST | None) -> str | None:
     return node.value if is_dunder_text else None
 
 
-def _call_and_key_labels(node: ast.Call | ast.Dict) -> set[str]:
+def _call_and_key_labels(node: ast.Call | ast.Dict | ast.DictComp) -> set[str]:
     """Label a call of anything but a name or attribute, and a dunder string a call or dict carries.
 
     ::
@@ -309,17 +318,28 @@ def _call_and_key_labels(node: ast.Call | ast.Dict) -> set[str]:
         {'__getattr__': print}          "dunder string __getattr__": a dict key
         entry.get('__class__')          "dunder string __class__": a call argument
         entry.update(__getattr__=f)     "dunder keyword __getattr__"
+        {'__get' + 'attr__': f}         "computed key": every dict key must be a constant,
+        {name: f}, {**members}          in a display or a comprehension
+        {each: 0 for each in names}     "computed key"
+        entry.update(**members)         "computed keyword"
 
     Args:
-        node: A call or a dict display.
+        node: A call, a dict display or a dict comprehension.
 
     Returns:
         The labels the node carries; empty for a plain call or dict.
     """
+    if isinstance(node, ast.DictComp):
+        return set() if isinstance(node.key, ast.Constant) else {COMPUTED_KEY_LABEL}
     if isinstance(node, ast.Dict):
-        return {f"dunder string {each_text}" for each_key in node.keys if (each_text := _dunder_string(each_key))}
+        all_key_labels = {f"dunder string {each_text}" for each_key in node.keys if (each_text := _dunder_string(each_key))}
+        if not all(isinstance(each_key, ast.Constant) for each_key in node.keys):
+            all_key_labels.add(COMPUTED_KEY_LABEL)
+        return all_key_labels
     all_labels = {f"dunder string {each_text}" for each_argument in node.args if (each_text := _dunder_string(each_argument))}
     all_labels |= {f"dunder keyword {each.arg}" for each in node.keywords if each.arg and _is_dunder(each.arg)}
+    if any(each.arg is None for each in node.keywords):
+        all_labels.add(COMPUTED_KEYWORD_LABEL)
     if not isinstance(node.func, (ast.Name, ast.Attribute)):
         all_labels.add(INDIRECT_CALL_LABEL)
     return all_labels
@@ -499,26 +519,41 @@ def _has_plain_call_shape(call_node: ast.Call) -> bool:
     return has_plain_arguments and len(call_node.args) in ALL_PLAIN_CALL_ARGUMENT_COUNTS[call_node.func.id]
 
 
+def _is_compared_type_call(call_node: ast.Call, parent: ast.AST | None) -> bool:
+    if not isinstance(call_node.func, ast.Name) or call_node.func.id != CLASS_OF_BUILTIN:
+        return True
+    if isinstance(parent, ast.Compare):
+        return all(isinstance(each_operator, ALL_IDENTITY_AND_EQUALITY_OPERATORS) for each_operator in parent.ops)
+    return isinstance(parent, ast.Attribute) and parent.attr in ALL_TYPE_NAME_ATTRIBUTES
+
+
 def _called_ids(tree: ast.Module) -> frozenset[int]:
-    """Return the ids of every call's function node, leaving out ``type`` and ``super`` called in any other shape.
+    """Return the ids of every call's function node, leaving out a ``type`` or ``super`` call the screen refuses.
 
     ::
 
-        type(entry)                         called: no label
-        super() / super(Holder, self)       called: no label
-        type('Shadow', (), {...})           left out: "name type"
-        super(Holder) / type(*every)        left out: "name super" / "name type"
+        type(entry) is int / == type(other)  called: no label
+        super() / super(Holder, self)        called: no label
+        maker = type(entry)                  left out: "name type", the class must not be bound,
+        return type(entry) / f(type(entry))  passed, returned or called
+        type('Shadow', (), {...})            left out: "name type"
+        super(Holder) / type(*every)         left out: "name super" / "name type"
 
     Args:
         tree: The parsed file.
 
     Returns:
-        ``id()`` of each call's function node in a plain call shape.
+        ``id()`` of each call's function node in a plain call shape, a
+        ``type`` call only when a comparison or a ``__name__`` or
+        ``__qualname__`` read consumes its result.
     """
+    parent_by_id = {id(each_child): each_node for each_node in ast.walk(tree) for each_child in ast.iter_child_nodes(each_node)}
     return frozenset(
         id(each_node.func)
         for each_node in ast.walk(tree)
-        if isinstance(each_node, ast.Call) and _has_plain_call_shape(each_node)
+        if isinstance(each_node, ast.Call)
+        and _has_plain_call_shape(each_node)
+        and _is_compared_type_call(each_node, parent_by_id.get(id(each_node)))
     )
 
 

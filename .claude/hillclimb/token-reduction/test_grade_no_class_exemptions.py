@@ -87,13 +87,54 @@ REFUSED_SHAPES = {
         "Shadow = (lambda: type)()('Shadow', (), {})\n",
         "indirect call",
     ),
+    "type-result-bound-then-called": (
+        "def build(entry):\n    maker = type(entry)\n    return maker('Shadow', (), {'__get' + 'attr__': print})\n",
+        "name type",
+    ),
+    "type-result-returned": (
+        "def build(entry):\n    return type(entry)\n",
+        "name type",
+    ),
+    "type-result-passed": (
+        "def build(entry):\n    return print(type(entry))\n",
+        "name type",
+    ),
+    "key-built-by-concatenation": (
+        "def build(f):\n    return {'__get' + 'attr__': f}\n",
+        "computed key",
+    ),
+    "key-built-by-f-string": (
+        "def build(f, part):\n    return {f'__{part}__': f}\n",
+        "computed key",
+    ),
+    "key-built-by-join": (
+        "def build(f):\n    return {''.join(['__get', 'attr__']): f}\n",
+        "computed key",
+    ),
+    "key-built-by-percent": (
+        "def build(f):\n    return {'__%s__' % 'getattr': f}\n",
+        "computed key",
+    ),
+    "key-from-a-name": ("def build(f, name):\n    return {name: f}\n", "computed key"),
+    "key-unpacked-from-a-mapping": (
+        "def build(f, members):\n    return {**members}\n",
+        "computed key",
+    ),
+    "comprehension-key": (
+        "def build(all_names):\n    return {each: 0 for each in all_names}\n",
+        "computed key",
+    ),
+    "keyword-unpacking": (
+        "def build(entry, members):\n    return entry.update(**members)\n",
+        "computed keyword",
+    ),
 }
 ADMITTED_SHAPES = {
     "list-display": "def tally():\n    counts = [0, 0]\n    counts[0] = 1\n    return counts\n",
-    "dict-display-with-names": "def tally(kind):\n    counts = {kind: 0}\n    counts[kind] = 1\n    return counts\n",
+    "dict-display-with-constant-keys": "def tally(kind):\n    counts = {'kind': kind}\n    counts['kind'] = 1\n    return counts\n",
     "list-comprehension": "def tally(all_rows):\n    counts = [0 for each_row in all_rows]\n    counts[0] = 1\n    return counts\n",
-    "dict-comprehension": "def tally(all_rows):\n    counts = {each_row: 0 for each_row in all_rows}\n    counts['a'] = 1\n    return counts\n",
-    "type-call": "def kind(entry):\n    return type(entry) is int\n",
+    "type-call-in-a-comparison": "def kind(entry):\n    return type(entry) is int\n",
+    "type-call-compared-for-equality": "def kind(entry, other):\n    return type(entry) == type(other)\n",
 }
 
 
