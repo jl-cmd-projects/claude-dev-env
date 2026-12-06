@@ -71,6 +71,27 @@ def test_should_compare_like_assert_equal_on_builtins() -> None:
     assert comparable(["x", "unsupported type"]) != comparable(record)
 
 
+ALL_TAG_SHAPED_TUPLES = {
+    "raise": (["raise", "ValueError"], ["t", [["s", "raise"], ["s", "ValueError"]]]),
+    "raise-other": (
+        ["raise", "other", "KeyError"],
+        ["t", [["s", "raise"], ["s", "other"], ["s", "KeyError"]]],
+    ),
+    "mapping": (
+        ["d", [[["s", "a"], ["i", 1]]]],
+        ["t", [["s", "d"], ["t", [["t", [["s", "a"], ["i", 1]]]]]]],
+    ),
+    "unsupported": (["x", "too large"], ["t", [["s", "x"], ["s", "too large"]]]),
+}
+
+
+@pytest.mark.parametrize("node_name", sorted(ALL_TAG_SHAPED_TUPLES))
+def test_should_never_match_a_returned_tuple_shaped_like_another_node(node_name: str) -> None:
+    tagged_node, shaped_tuple = ALL_TAG_SHAPED_TUPLES[node_name]
+    assert comparable(tagged_node) != comparable(shaped_tuple)
+    assert comparable(tagged_node) == comparable(json.loads(json.dumps(tagged_node)))
+
+
 def _copy_fixture(tmp_path: Path) -> Path:
     workspace = tmp_path / "work space"
     shutil.copytree(

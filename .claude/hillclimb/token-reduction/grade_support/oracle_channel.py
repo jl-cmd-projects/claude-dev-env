@@ -7,9 +7,11 @@ The child writes one ASCII line::
 ``decode_channel`` checks the frame: one line, strict JSON with no duplicate
 key, exactly the key ``results``, and the request's case ids in order.
 ``comparable`` checks each node against the grammar and rebuilds it from
-builtins and ``ParentObject`` only. So ``==`` on two answers runs no
-submitted code and agrees with ``assertEqual`` on builtins: ``1 == True``,
-and a list never equals a tuple. Anything outside the grammar raises
+builtins and the frozen ``Parent*`` node classes only. So ``==`` on two
+answers runs no submitted code and agrees with ``assertEqual`` on builtins:
+``1 == True``, and a list never equals a tuple. A raise, a mapping or an
+unsupported node is its own class, so a returned tuple shaped like one
+never equals it. Anything outside the grammar raises
 ``OracleChannelRefused``, and the trial fails.
 """
 
@@ -56,6 +58,27 @@ class ParentObject:
     all_fields: tuple[object, ...]
 
 
+@dataclass(frozen=True)
+class ParentMapping:
+    """A mapping answer rebuilt in the parent as its key and answer pairs in channel order."""
+
+    all_pairs: tuple[tuple[object, object], ...]
+
+
+@dataclass(frozen=True)
+class ParentRaise:
+    """A raised exception: ``ValueError``, or ``other`` with the class name."""
+
+    all_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ParentUnsupported:
+    """A returned answer the child could not tag; it equals no expected answer the reference gives."""
+
+    reason: str
+
+
 def _require(is_held: bool, reason: str) -> None:
     if not is_held:
         raise OracleChannelRefused(reason)
@@ -95,7 +118,7 @@ def _sequence(
 
 def _mapping(
     all_node_parts: list[object], depth: int
-) -> tuple[str, tuple[tuple[object, object], ...]]:
+) -> ParentMapping:
     _require(
         len(all_node_parts) == SCALAR_ARITY and type(all_node_parts[1]) is list,
         "d payload",
@@ -108,7 +131,7 @@ def _mapping(
         all_pairs.append(
             (comparable(each_pair[0], depth + 1), comparable(each_pair[1], depth + 1))
         )
-    return (MAPPING_TAG, tuple(all_pairs))
+    return ParentMapping(all_pairs=tuple(all_pairs))
 
 
 def _object(all_node_parts: list[object], depth: int) -> ParentObject:
@@ -129,16 +152,16 @@ def _object(all_node_parts: list[object], depth: int) -> ParentObject:
     return ParentObject(class_name=all_node_parts[1], all_fields=all_fields)
 
 
-def _tail(all_node_parts: list[object], tag_name: str) -> tuple[object, ...]:
+def _tail(all_node_parts: list[object], tag_name: str) -> ParentRaise | ParentUnsupported:
     if tag_name == RAISE_TAG:
         is_text = all(type(each_part) is str for each_part in all_node_parts[1:])
         _require(len(all_node_parts) in ALL_RAISE_ARITIES and is_text, "raise payload")
-        return (RAISE_TAG, *all_node_parts[1:])
+        return ParentRaise(all_names=tuple(all_node_parts[1:]))
     _require(
         len(all_node_parts) == SCALAR_ARITY and type(all_node_parts[1]) is str,
         "x payload",
     )
-    return (UNSUPPORTED_TAG, all_node_parts[1])
+    return ParentUnsupported(reason=all_node_parts[1])
 
 
 def comparable(node: object, depth: int = 0) -> object:
@@ -148,15 +171,16 @@ def comparable(node: object, depth: int = 0) -> object:
 
         ["i", 3] -> 3        ["t", [["i", 1]]] -> (1,)        ["n"] -> None
         ["o", "ledgerflow.ingest.records.Record", [...]] -> ParentObject(...)
-        ["raise", "ValueError"] -> ("raise", "ValueError")
-        ["x", "unsupported type"] -> ("x", "unsupported type"), equal to no expected answer
+        ["raise", "ValueError"] -> ParentRaise(("ValueError",))
+        ["d", [[["s", "a"], ["i", 1]]]] -> ParentMapping((('a', 1),))
+        ["x", "unsupported type"] -> ParentUnsupported("unsupported type")
 
     Args:
         node: One decoded node from the channel or from the expected answers.
         depth: How deep the node sits; past ORACLE_MAXIMUM_DEPTH it is refused.
 
     Returns:
-        An answer built from builtins and ``ParentObject`` only.
+        An answer built from builtins and the frozen ``Parent*`` classes only.
 
     Raises:
         OracleChannelRefused: The node breaks the grammar.
