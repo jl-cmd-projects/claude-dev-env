@@ -41,6 +41,13 @@ Run every command from this folder.
 `build_table.py --check` exits 0 when `results.md` matches the records, exits 1
 with a diff when it differs, and exits 2 when an input is invalid.
 
+`results.md` has one row per arm. Each row shows the arm's model-ladder step,
+model and reasoning effort, so each step's arms show as their own rows. Rows
+sort by harness, then step, then arm. Legacy arms come first and show `-` in
+the `ladder step` column. The column layout lives in
+`token_table_support/config/table_layout.py`, outside the files the grader
+imports, so a table change leaves `grader_digest` as it is.
+
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
 `0d6e4079e367 (34), dc814dd1fe68 (1)`. A trial with no provenance line counts
@@ -62,9 +69,9 @@ keeps the digest, so it does not split an arm's trials across two graders. A lin
 the 35 baseline trials show `unrecorded (35)`. Each comparison section
 reports both arms' grader digests and never changes its verdict on them.
 
-## Codex CLI and Antigravity CLI telemetry
+## Codex CLI, Antigravity CLI and Claude web telemetry
 
-`harness_extractors/` reduces the telemetry of two more harnesses to records
+`harness_extractors/` reduces the telemetry of three more harnesses to records
 in the shape `extract_usage.py` writes, so `build_table.py` loads them
 unchanged. Each command also writes a one-line summary. The runner does not
 call these commands yet.
@@ -75,13 +82,28 @@ call these commands yet.
 | `harness_extractors/antigravity_usage.py` | Reduces the stdout of `agy -p ... --output-format stream-json` to one record per `step_update` that carries usage |
 | `harness_extractors/telemetry_lines.py` | Shared line framing, count and grammar checks, sum reconciliation, and the atomic writes of both files |
 | `harness_extractors/config/constants.py` | Harness names, telemetry field names and summary keys |
+| `harness_extractors/claude_web_usage.py` | Reduces a saved claude.ai `/v1/code/sessions/<id>/events` page, a cloud Claude Code session, to the records `extract_usage.py` writes, and checks the input-side sums against the `result` event's `usage` and `modelUsage` |
+| `harness_extractors/claude_web_events.py` | Checks a saved events page's envelopes and sequence numbers, returns its payloads as stream-json in sequence order, and reads the session, main-thread and effort facts the Claude web extractor needs |
+| `harness_extractors/config/claude_web_constants.py` | The Claude web harness name, events-page field names and reconciliation sources |
 
 Run every command from this folder:
 
 ```
 python -m harness_extractors.codex_usage <rollout.jsonl> [--exec-events <codex-exec-stdout.jsonl>] --output <records.jsonl> --summary <summary.json>
 python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json>
+python -m harness_extractors.claude_web_usage <events.json> --output <records.jsonl> --summary <summary.json>
 ```
+
+The Claude web capture is the body of an internal claude.ai endpoint that
+needs the signed-in page's cookie, so the page itself must fetch it. Its
+`sequence_num` values must run from 1 with no gap, so a capture cut short by
+the page limit exits 1. Its non-final output counts are streamed partial
+counts, so `output_tokens_final` is `true` only when they sum to the `result`
+output.
+The command checks the main-thread sums against the `result` event's
+`usage` and each request model's sums against its `modelUsage` entry, and
+writes a `modelusage.<model>` record for a model billed with no request, as
+the runner does.
 
 Codex counts cached input inside `input_tokens`, so a record's
 `input_tokens` is input less cached input less cache-write input, and
@@ -90,7 +112,7 @@ without its cache reads and reports no cache-write count, so its records set
 `cache_creation_input_tokens` to 0. Both harnesses count reasoning or
 thinking inside `output_tokens`.
 
-The summary names the `harness` (`codex-cli` or `antigravity-cli`),
+The summary names the `harness` (`codex-cli`, `antigravity-cli` or `claude-web`),
 `output_tokens_final`, `cache_write_reported`, the request count, the models,
 the reasoning efforts the telemetry names, the session totals the per-request
 sums were checked against, and the summed record totals. A trial's manifest
@@ -99,7 +121,7 @@ reports `cache_write_input_tokens`, always 0 so far, so `cache_write_reported`
 is `true` for it. Antigravity puts the effort in the model name, such as
 `claude-sonnet-5-5-high`, and lists no separate effort.
 
-Both commands check the per-request sums against every session total the
+The Codex and Antigravity commands check the per-request sums against every session total the
 telemetry reports. For Codex that is each line's running
 `thread_token_usage`, the last `token_count` event's `total_token_usage`, and
 with `--exec-events` the `turn.completed` usage of the `codex exec --json`
@@ -529,10 +551,37 @@ Run every command from this folder.
 4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
    Exit 1 prints a diff. Exit 2 means an input was refused.
 
-Every arm with trials in a harness whose `baseline` arm also has trials needs
-the section `<harness>: baseline versus <arm>`. `--check` exits 1 and names
-each required section the file lacks, so a treatment arm committed without its
-section, or a deleted section, fails CI.
+Arms run on a model ladder. Step 1 runs every arm on Sonnet 5.5 at medium
+effort, step 2 on Opus 5.5 at medium, step 3 on Fable 5.2 at high. The team
+moves up a step only when a step fails. Each step's arms carry the step in
+their name, such as `baseline-s1` and `no-mcp-servers-s1`, or in the
+`ladder_step` key of their `arms.json` entry, which wins over the name. A
+name and a key that disagree exit 2. Arms with neither, such as the 35
+committed Fable `baseline` trials, are legacy arms.
+
+A comparison pairs two arms of one step only. `no-mcp-servers-s1` pairs with
+`baseline-s1` and never with `baseline-s2` or the legacy `baseline`. A legacy
+arm pairs only with the legacy `baseline`. A pair across two steps, a step
+arm against a legacy arm, or a step pair that is not the step's baseline
+against a treatment, such as `lean-s1` against `tidy-s1`, exits 2.
+
+Every arm with trials needs a section against the baseline of its own step
+when that baseline has trials: `<harness>: baseline-s1 versus <arm>-s1`, or
+`<harness>: baseline versus <arm>` for a legacy arm. `--check` exits 1 and
+names each required section the file lacks, so a treatment arm committed
+without its section, or a deleted section, fails CI.
+
+When any step holds a trial, `comparisons.md` ends with a
+`Ladder summary`. It lists each step pair's model, reasoning effort and verdict, and says, per step,
+`failed`, `undecided` or `passed`. A step fails when any of its pairs is
+`inferior-success` or `baseline-too-weak`. It is `undecided` when none failed
+and a pair is `insufficient-data`, or when a treatment arm of the step has no
+section yet, or when the step has no section at all. Once a step holds any
+trial, its treatment arms are its arms with trials and every `arms.json` arm
+of that step, by key or by name, so a step reads `passed` only after every one
+of them is compared. The line then names the arms still waiting, such as
+`undecided (not compared yet: tidy-s1)`. `--write` rebuilds the summary every time,
+and `--check` fails when it is edited or deleted.
 
 The decision rule in `comparison_support/decision.py` was fixed ahead of the
 first run of a treatment arm. A run is one pass over every task: run 1 sums
@@ -541,9 +590,16 @@ the first trial of each task, run 2 the second, and so on. A treatment is
 largest and smallest baseline run totals, and it loses at most one pass
 overall and at most one on any task. Pooled figures sum the per-task means.
 
+The rules are checked in this order, and the first match decides:
+`insufficient-data`, then `baseline-too-weak`, then `inferior-success`, then
+`ship-eligible`, then `no-effect`.
+
 The verdict is `insufficient-data` in any of these cases:
 
 - A task has fewer than 5 trials in either arm.
+- The arms ran on two models or two reasoning efforts, as their rows in
+  `trials.jsonl` record them. The table builder already refuses a trial whose
+  usage records hold no request on its row's model.
 - The baseline's tasks hold unequal trial counts.
 - A task holds a different trial count in each arm. Pass losses are counted,
   so 5 passes of 10 treatment trials against 5 of 5 baseline trials is
@@ -559,16 +615,34 @@ The verdict is `insufficient-data` in any of these cases:
   do, so the baseline stays comparable after a trial of it is collected again
   with the key.
 
+A pair of step arms is `baseline-too-weak` when the baseline passes too few
+trials for a lost pass to show. With at most one lost pass allowed, a weak
+baseline cannot show a loss. The limits come from `ladder.json`, the
+pre-registered ladder file, under `baseline_too_weak`:
+`pooled_pass_fraction_minimum` (4/5) and `task_pass_fraction_minimum` (3/5).
+Each limit is a JSON number or a fraction string such as `"4/5"`, read
+exactly. So 28 passes of 35 is strong enough and 27 is not; 20 of 25 is
+strong enough and 19 is not; and 3 of 5 on one task is strong enough and 2 is
+not. A step pair with no `ladder.json` exits 2. A legacy pair never reads the
+file and keeps its old verdicts. Each step section names its step above the
+table, adds a baseline-strength line to the rule lines, and ends with
+`Ladder failure: yes` or `no`.
+
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.
 
 Each section carries a `Records digest` line just above its verdict line. It
-is SHA-256 over the exact bytes the comparison read: each of its rows in
+is SHA-256 over the exact bytes of the records the comparison read: each of its rows in
 `trials.jsonl`, each records file of both arms, and both arms' provenance
 logs. So `--check` reports any byte change in those files, including one that
 leaves every rounded figure unchanged. Trials of a third arm leave the section
-unchanged. `results.md` ends with the same kind of line over `trials.jsonl`,
-every records file and every provenance log. The readers refuse a carriage
+unchanged. The digest leaves out `arms.json` and `ladder.json`. From
+`arms.json` the comparison reads each entry's harness, arm name and
+`ladder_step`; from `ladder.json` it reads the two thresholds. Those reach the
+file as each section's step line and baseline-strength line and as the ladder
+summary's rows and step lines, which `--check` compares. `results.md` ends
+with the same kind of line over `trials.jsonl`, every records file and every
+provenance log. The readers refuse a carriage
 return in any line, so a CRLF copy of a file exits 2.
 
 ## Records in this folder

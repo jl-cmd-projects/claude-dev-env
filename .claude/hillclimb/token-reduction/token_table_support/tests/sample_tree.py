@@ -12,7 +12,7 @@ from token_table_support.config.constants import INVALID_INPUT_EXIT_CODE
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "build_table.py"
 
 HEADER_LINE = (
-    "| harness | arm | model | reasoning effort | tasks | trials"
+    "| harness | arm | ladder step | model | reasoning effort | tasks | trials"
     " | requests per trial (mean) | initial context length (mean)"
     " | uncached input | cache write | cache read | cumulative input"
     " | cumulative input range | output | task success | accounts | graders |"
