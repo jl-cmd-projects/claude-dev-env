@@ -435,13 +435,18 @@ def host_zone_with_a_daylight_saving_change(
 ) -> Iterator[Callable[[datetime], datetime]]:
     if hasattr(time, "tzset"):
         with _process_zone(DAYLIGHT_SAVING_ZONE_NAME):
-            yield account_broker_constants.host_moment_at
+            yield _host_local_moment
         return
     if _host_changes_offset_within_the_year():
-        yield account_broker_constants.host_moment_at
+        yield _host_local_moment
         return
+    zone = ZoneInfo(DAYLIGHT_SAVING_ZONE_NAME)
     _use_host_zone_rules_of(monkeypatch, DAYLIGHT_SAVING_ZONE_NAME)
-    yield account_broker_constants.host_moment_at
+    yield lambda instant: instant.astimezone(zone)
+
+
+def _host_local_moment(instant: datetime) -> datetime:
+    return instant.astimezone()
 
 
 def _use_host_zone_rules_of(monkeypatch: pytest.MonkeyPatch, zone_name: str) -> None:
