@@ -688,8 +688,9 @@ def _run_locked(
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
         meter_check = None
     all_inputs = _planned_inputs(settings, all_arms, claude_version)
+    run_runner_digest = runner_digest()
     context = RunContext(
-        claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit, runner_digest()
+        claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit, run_runner_digest
     )
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
@@ -701,7 +702,7 @@ def _run_locked(
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    launch_check = partial(_require_unchanged_launch_inputs, version_probe, claude_version, context.runner_digest)
+    launch_check = partial(_require_unchanged_launch_inputs, version_probe, claude_version, run_runner_digest)
     all_reports, run_stop = _run_every_trial(
         all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits, launch_check
     )

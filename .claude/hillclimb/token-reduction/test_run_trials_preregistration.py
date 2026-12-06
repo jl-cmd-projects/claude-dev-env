@@ -658,7 +658,7 @@ def test_a_claude_version_change_during_the_run_stops_it_and_keeps_what_was_writ
 
 def test_a_relaunch_after_a_broker_wait_checks_the_claude_version_again(registered_root: Path) -> None:
     all_versions = ["2.5.0 (Claude Code)"]
-    unread_report = {
+    unread_report: dict[str, object] = {
         "events": [{"type": "pick"}],
         "final_decision": {
             "action": "wait",
@@ -669,7 +669,7 @@ def test_a_relaunch_after_a_broker_wait_checks_the_claude_version_again(register
             "retry_at": None,
         },
     }
-    served_report = {"events": [{"type": "attempt", "account": PINNED_ACCOUNT, "status": "served", "exit_code": 0}]}
+    served_report: dict[str, object] = {"events": [{"type": "attempt", "account": PINNED_ACCOUNT, "status": "served", "exit_code": 0}]}
     launcher = SequencedLauncher(
         [
             ScriptedLaunch(3, "", unread_report),
