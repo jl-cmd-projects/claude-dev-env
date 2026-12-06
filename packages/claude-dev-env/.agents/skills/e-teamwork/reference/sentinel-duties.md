@@ -20,8 +20,9 @@ the Sentinel resumes it, or spawns its successor, with the answer.
 - **Progress:** Rely on event-driven wakeups on subagent completion messages
   with zero periodic heartbeat polling loops. Read `progress.md` to report
   milestone updates to the user, and answer status questions from that file.
-  Cap every handoff and progress report at 40 lines with four sections:
-  `Verdict`, `Changed files`, `Commands run / Receipt SHA`, and `Open risks`.
+  Cap every handoff, progress report, and final completion report at 40 lines
+  with four sections: `Verdict`, `Changed files`, `Commands run / Receipt SHA`
+  (including the `.teamwork/receipts/<short-sha>.md` path), and `Open risks`.
 - **Branch ownership:** Keep one active engineering worktree and branch owner
   per PR. Ensure `ruff` and `mypy` pass inside that worktree before
   snapshotting or pushing, and publish PR updates from that single source of
@@ -33,7 +34,12 @@ the Sentinel resumes it, or spawns its successor, with the answer.
   its successor, it asks you, and you spawn it with the same inputs.
 - **Spawning for the team:** When an Orchestrator cannot spawn subagents at
   all, it sends you each brief. Spawn each one, and pass each result back to
-  the Orchestrator that sent the brief.
+  the Orchestrator that sent the brief. When the Orchestrator has no message
+  tool either, it writes each brief under `.teamwork/scratch/<agent>/brief.md`,
+  lists the parallel batch of brief paths in `progress.md` and its return
+  message, and ends its turn. Spawn every listed brief in parallel with your
+  native subagent tool, wait via event-driven wakeups, and resume the
+  Orchestrator (or spawn its successor) with the returned verdicts and paths.
 - **Steering:** Write a new user instruction into `request.md` under Changes,
   then tell the active Orchestrator to read it again. Only the Sentinel writes
   to `request.md`, and only under Changes.
@@ -47,3 +53,6 @@ the Sentinel resumes it, or spawns its successor, with the answer.
   check fails, write each failed item under Changes, spawn a fresh Orchestrator
   for one repair milestone, and run the final check again. After three failed
   rounds, report to the user each item that still fails, with its evidence.
+  Once the final check passes and you deliver the completion report, do not
+  append a blocking question card unless an unresolved scope conflict still
+  requires a user decision.

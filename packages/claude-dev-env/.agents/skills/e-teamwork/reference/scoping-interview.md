@@ -2,7 +2,10 @@
 
 The Sentinel runs this interview before the team starts. Ask what the user
 wants, and leave the build method to the team. Ask one short set of questions,
-and skip each topic the request already settles.
+and skip each topic the request already settles. Outside `[skip-interview]` and
+the do-not-block path, do not skip the interview when Scope and purpose,
+Acceptance criteria, or Off-limits shortcuts are not explicitly stated in the
+request; ask about every unsettled topic before writing `request.md`.
 
 ## Topics
 
@@ -20,7 +23,10 @@ and skip each topic the request already settles.
   `git rev-parse --git-path info/exclude` prints, so no team file is
   committed. Assign one active engineering worktree and branch owner per PR as
   the single source of truth, and initialize `.teamwork/ENV_QUIRKS.md` from any
-  repo-level quirks doc when present. Otherwise use
+  repo-level quirks doc when present (or create a short header listing known
+  repo lint/test commands and runtime quirks, including running Python checks
+  with `PYTHONDONTWRITEBYTECODE=1` so `__pycache__/` stays out of the worktree,
+  when no quirks doc exists). Otherwise use
   `~/teamwork_projects/<project-name>`.
 - **Off-limits shortcuts:** Which of the four shortcuts below the user rules
   out. The answer sets the integrity mode.
@@ -77,4 +83,6 @@ Write it in `<working directory>/.teamwork/request.md`:
 ```
 
 Show it to the user and get one approval before Phase 2, except on the
-`[skip-interview]` and do-not-block paths in `SKILL.md` step 4.
+`[skip-interview]` and do-not-block paths in `SKILL.md` step 4. Paste the full
+contents of `request.md` inline in the approval message rather than only naming
+its file path.

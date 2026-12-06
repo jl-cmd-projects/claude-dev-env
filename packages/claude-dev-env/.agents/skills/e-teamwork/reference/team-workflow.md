@@ -123,8 +123,16 @@ Sentinel's side is in [the Sentinel duties](sentinel-duties.md).
   safest default, add it to Assumptions in `progress.md`, and go on. When you
   have no message tool, write the question to `progress.md` and end your turn,
   so the Sentinel reads it and resumes you with the answer.
-- When you cannot spawn subagents at all, send the Sentinel each brief instead,
-  and wait for the Sentinel to pass each result back.
+- When you cannot spawn subagents at all (for example, nested subagents on
+  Claude Code lack the `Agent` tool), never shell out to nested `claude -p` or
+  CLI agent subprocesses in Bash. Shelling out triggers permission refusals,
+  hangs finished processes, loses stdout logs, and forces polling loops.
+  Instead, write each specialist brief to `.teamwork/scratch/<agent>/brief.md`
+  (with `.teamwork/ENV_QUIRKS.md` attached), send the Sentinel each brief (or
+  list the parallel batch of brief paths in `progress.md` and in your return
+  message when no message tool exists), end your turn cleanly, and wait for the
+  Sentinel to spawn them in parallel with its native subagent tool and pass
+  each result back.
 - After the last milestone, report to the Sentinel: each milestone, its gate
   results with evidence, what is still open, and the Assumptions from both
   `request.md` and `progress.md`.

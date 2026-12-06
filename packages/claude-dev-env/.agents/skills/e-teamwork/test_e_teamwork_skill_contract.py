@@ -239,3 +239,34 @@ def test_single_branch_owner_and_pre_snapshot_lint_gate() -> None:
     assert "`ruff`" in loaded_text
     assert "`mypy`" in loaded_text
     assert "single source of truth" in loaded_text
+
+
+def test_interview_required_when_core_topics_are_unset() -> None:
+    loaded_text = _loaded_text()
+    assert "never silently default them" in loaded_text
+    assert "do not skip the interview when Scope and purpose" in loaded_text
+
+
+def test_approval_displays_full_request_inline() -> None:
+    loaded_text = _loaded_text()
+    assert "Display the full\n   contents of `request.md` inline" in loaded_text
+    assert "rather than only naming\nits file path" in loaded_text
+
+
+def test_orchestrator_forbids_nested_claude_cli_shellout_and_uses_sentinel_proxy() -> None:
+    loaded_text = _loaded_text()
+    assert "never shell out to nested `claude -p`" in loaded_text
+    assert ".teamwork/scratch/<agent>/brief.md" in loaded_text
+    assert "Spawn every listed brief in parallel with your\n  native subagent tool" in loaded_text
+
+
+def test_sentinel_completion_report_keeps_four_sections_and_no_trailing_block() -> None:
+    loaded_text = _loaded_text()
+    assert "final completion report at 40 lines" in loaded_text
+    assert "do not\n  append a blocking question card" in loaded_text
+
+
+def test_env_quirks_initialized_even_without_repo_quirks_doc() -> None:
+    loaded_text = _loaded_text()
+    assert "PYTHONDONTWRITEBYTECODE=1" in loaded_text
+    assert "when no quirks doc exists" in loaded_text
