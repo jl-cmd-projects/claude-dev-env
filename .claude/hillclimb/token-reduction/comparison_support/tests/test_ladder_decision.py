@@ -253,3 +253,20 @@ def test_should_refuse_a_ladder_pair_without_a_ladder_file(tmp_path: Path) -> No
     (tmp_path / "ladder.json").unlink()
     with pytest.raises(TableBuildRunFatal, match=r"ladder\.json: is missing"):
         load_arm_pair(tmp_path, "h", "baseline-s1", "lean-s1")
+
+
+@pytest.mark.parametrize(
+    ("baseline", "treatment"),
+    [("tidy-s1", "lean-s1"), ("lean-s1", "baseline-s1")],
+    ids=["treatment-versus-treatment", "reversed"],
+)
+def test_should_refuse_a_ladder_pair_that_is_not_the_step_baseline_against_a_treatment(
+    tmp_path: Path, baseline: str, treatment: str
+) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    for each_arm in ("baseline-s1", "lean-s1", "tidy-s1"):
+        add_arm(tmp_path, all_manifest_rows, each_arm, tasks_of(SEPARATED_BASELINE))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(tmp_path)
+    with pytest.raises(ComparisonRunFatal, match="comparison pairs the step's baseline arm with a treatment arm"):
+        load_arm_pair(tmp_path, "h", baseline, treatment)

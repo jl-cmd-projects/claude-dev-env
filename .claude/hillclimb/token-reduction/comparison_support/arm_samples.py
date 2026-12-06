@@ -9,6 +9,9 @@ manifest row behind each refusal::
     an arm with no row for the harness           refused
     the arms sit on two ladder steps, or one
         is a ladder arm and one is legacy        refused, names both steps
+    a ladder pair whose baseline slot is not
+        the step's baseline arm, or whose
+        treatment slot is a baseline arm         refused, names both arms
     a ladder pair with no ladder.json            refused
     treatment model or effort differs (R6)       loaded; the rule says insufficient-data
     a task in one arm only                       refused, names that task's first row
@@ -93,12 +96,19 @@ def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[
 
 def _shared_ladder_step(root: Path, harness: str, baseline: str, treatment: str) -> int | None:
     step_by_arm = load_ladder_steps(root)
-    baseline_step = arm_step(harness, baseline, step_by_arm).ladder_step
-    treatment_step = arm_step(harness, treatment, step_by_arm).ladder_step
+    baseline_identity = arm_step(harness, baseline, step_by_arm)
+    treatment_identity = arm_step(harness, treatment, step_by_arm)
+    baseline_step = baseline_identity.ladder_step
+    treatment_step = treatment_identity.ladder_step
     if baseline_step != treatment_step:
         raise ComparisonRunFatal(
             f"harness {harness!r}: arm {treatment!r} is {step_label(treatment_step)} and arm {baseline!r}"
             f" is {step_label(baseline_step)}; a comparison pairs arms of one ladder step only"
+        )
+    if baseline_step is not None and (not baseline_identity.is_baseline or treatment_identity.is_baseline):
+        raise ComparisonRunFatal(
+            f"harness {harness!r}: a {step_label(baseline_step)} comparison pairs the step's baseline arm"
+            f" with a treatment arm; got baseline {baseline!r} and treatment {treatment!r}"
         )
     return baseline_step
 
