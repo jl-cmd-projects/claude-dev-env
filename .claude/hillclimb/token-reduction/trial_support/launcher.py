@@ -11,6 +11,7 @@
     arms.json extra_cli_arguments                appended last
     rules_eval_support.launch.launch_words       broker wrapper, or the resolved claude path when direct
     run_trials.py --account-digest D             --account-digest D before the broker's "--", brokered only
+    meter_preflight_argv                         the same broker words around a no-op Python child
     session.run_until_timeout                    cwd = workspace, prompt on stdin as UTF-8, stream to a file
 
 Baseline fidelity: the baseline arm sets ``setting_sources`` to null. The
@@ -38,6 +39,7 @@ from types import ModuleType
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import (
     ACCOUNT_DIGEST_FLAG,
+    ALL_NO_OP_CHILD_ARGUMENTS,
     ALL_PERMISSION_WORDS,
     BROKER_COMMAND_SEPARATOR,
     BROKER_REPORT_TEMPLATE,
@@ -183,11 +185,43 @@ def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None
     if is_direct and claude_path is not None:
         all_claude_words[0] = claude_path
     all_words = launch.launch_words(request.report_path, all_claude_words, is_direct)
-    if is_direct or request.account_digest is None:
+    if is_direct:
         return all_words
-    separator_position = all_words.index(BROKER_COMMAND_SEPARATOR)
-    all_words[separator_position:separator_position] = [ACCOUNT_DIGEST_FLAG, request.account_digest]
-    return all_words
+    return _pinned_broker_words(all_words, request.account_digest)
+
+
+def _pinned_broker_words(all_broker_words: list[str], account_digest: str | None) -> list[str]:
+    if account_digest is None:
+        return all_broker_words
+    separator_position = all_broker_words.index(BROKER_COMMAND_SEPARATOR)
+    return [
+        *all_broker_words[:separator_position],
+        ACCOUNT_DIGEST_FLAG,
+        account_digest,
+        *all_broker_words[separator_position:],
+    ]
+
+
+def meter_preflight_argv(report_path: Path, account_digest: str | None) -> list[str]:
+    """Return the broker command that reads the account's meter before any trial launches.
+
+    ::
+
+        [python, account_broker.py, "run", "--product", "claude", "--report", r,
+         "--account-digest", D, "--", python, "-c", ""]
+
+    Args:
+        report_path: Where the broker writes its report.
+        account_digest: The 12-hex-digit account the broker must use, or None to let it choose.
+
+    Returns:
+        The same broker words a trial's launch starts, pinned the same way,
+        around a Python child that does nothing and exits 0. The broker reads
+        the meter and chooses exactly as it does for a trial.
+    """
+    _, launch, _ = _support_modules()
+    all_child_words = [sys.executable, *ALL_NO_OP_CHILD_ARGUMENTS]
+    return _pinned_broker_words(launch.launch_words(report_path, all_child_words, False), account_digest)
 
 
 def session_launcher(is_direct: bool) -> Launcher:

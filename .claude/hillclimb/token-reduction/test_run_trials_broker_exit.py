@@ -62,6 +62,13 @@ def _failure_entry(root: Path) -> dict[str, object]:
         (4, _attempt_report("advisor_blocked", 2), "advisor-blocked", "claude exited 2"),
         (5, _attempt_report("advisor_blocked", 7), "advisor-blocked", "claude exited 7"),
         (6, {"product": "claude", "events": [{"type": "unknown_account_digest"}]}, "broker-unknown-account-digest", "no roster account"),
+        (
+            6,
+            {"product": "claude", "events": [{"type": "ambiguous_account_digest", "account_digest": "0d6e4079e367"}]},
+            "broker-ambiguous-account-digest",
+            "two or more roster accounts",
+        ),
+        (6, {}, "broker-account-digest-refused", "neither an unknown nor an ambiguous digest"),
         (1, {}, "nonzero-exit", "session exited 1"),
     ],
 )

@@ -23,6 +23,7 @@ from trial_support.launcher import (
     arm_launch_request,
     claude_words,
     launch_argv,
+    meter_preflight_argv,
     probe_claude_version,
     session_launcher,
 )
@@ -205,3 +206,17 @@ def test_run_file_separator_is_outside_the_identifier_grammar() -> None:
     assert IDENTIFIER_PATTERN.fullmatch(RUN_FILE_SEPARATOR) is None
     for each_template in (STREAM_FILE_TEMPLATE, BROKER_REPORT_TEMPLATE, MCP_CONFIG_TEMPLATE):
         assert each_template.startswith(RUN_FILE_SEPARATOR.join(("{arm}", "{task_id}", "{trial_id}")))
+
+
+@pytest.mark.parametrize(("account_digest", "all_expected_pin_words"), [("0d6e4079e367", ["--account-digest", "0d6e4079e367"]), (None, [])])
+def test_meter_preflight_argv_is_the_pinned_broker_run_around_a_no_op_child(
+    tmp_path: Path, account_digest: str | None, all_expected_pin_words: list[str]
+) -> None:
+    report_path = tmp_path / "meter-preflight+read1.broker-report.json"
+    all_words = meter_preflight_argv(report_path, account_digest)
+    separator_position = all_words.index("--")
+    assert all_words[1].endswith("account_broker.py")
+    assert all_words[2:6] == ["run", "--product", "claude", "--report"]
+    assert all_words[6] == str(report_path)
+    assert all_words[7:separator_position] == all_expected_pin_words
+    assert all_words[separator_position + 1 :] == [sys.executable, "-c", ""]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import platform
@@ -15,6 +16,7 @@ import run_trials
 from run_trials import default_grader, dry_run_arm, run_arm
 from token_table_support.aggregate import build_rows
 from token_table_support.records import load_records, load_trials, require_records_tree
+from trial_support.dry_run import model_family
 from trial_support.fixture_tree import fixture_hash_path, fixture_tree_hash
 from trial_support.launcher import LaunchRequest, launch_argv
 from trial_support.tests.scripted_streams import (
@@ -304,6 +306,27 @@ def test_dry_run_prints_the_matrix_and_argv_and_writes_nothing(eval_root: Path, 
     )
     assert f"argv: {json.dumps(launch_argv(request, False, '/opt/bin/claude'))}" in caplog.text
     assert "--setting-sources" not in caplog.text
+
+
+def test_dry_run_prints_the_model_family_and_prompt_metadata(eval_root: Path, caplog: pytest.LogCaptureFixture) -> None:
+    prompt_bytes = b"Find the retry budget."
+    with caplog.at_level(logging.INFO, logger="run_trials.summary"):
+        assert _dry_run(eval_root) == 0
+    assert f"model {BASELINE_MODEL}, effort high, family fable," in caplog.text
+    expected_prompt_line = (
+        f"prompt: {len(prompt_bytes)} chars, {len(prompt_bytes)} UTF-8 bytes, prefix 0 chars,"
+        f" sha256 {hashlib.sha256(prompt_bytes).hexdigest()[:12]}"
+    )
+    assert caplog.text.count(expected_prompt_line) == 2
+    assert "Find the retry budget." not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("model", "expected_family"),
+    [("claude-fable-5-2", "fable"), ("claude-fable", "fable"), ("claude-haiku-5-5", "haiku"), ("gpt-5", "unknown")],
+)
+def test_model_family_is_the_word_after_claude(model: str, expected_family: str) -> None:
+    assert model_family(model) == expected_family
 
 
 def test_dry_run_marks_finished_trials_as_skipped(eval_root: Path, caplog: pytest.LogCaptureFixture) -> None:

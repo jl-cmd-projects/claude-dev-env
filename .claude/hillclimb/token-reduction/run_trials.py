@@ -48,11 +48,22 @@ differs from ``D`` or from the one account the arm's other committed trials
 share, or when those trials already name two accounts. It writes no row,
 records or provenance line, so it stays missing.
 
+A brokered run (no ``--direct``) with a trial to launch first runs the meter
+preflight (``trial_support.meter_preflight``): it starts the same broker
+command a trial starts, pinned the same way, around a child that does
+nothing, until the broker chooses the account. A meter the broker could not
+read is read again after a bounded backoff. When no read succeeds, the run
+stops with exit 5 or 6 before any trial starts, so no trial is recorded as
+``broker-wait`` for want of a first meter reading. Under ``--recollect`` the
+preflight runs after the runner finds the trial's manifest row and before it
+removes the trial.
+
 ``--dry-run`` reads the tasks, the arms, the manifest, the fixture hash guard
 and the ``claude`` launcher path, prints the seed, every planned
-``(task, trial)`` in launch order with ``run``, ``skip`` or ``blocked``, and
-the argv each trial starts, then exits. It launches nothing and writes
-nothing, not even the run directory.
+``(task, trial)`` in launch order with ``run``, ``skip`` or ``blocked``, the
+argv each trial starts, and each trial's resolved model, effort, model family
+and assembled prompt size and digest, then exits. It launches nothing, runs
+no meter preflight and writes nothing, not even the run directory.
 
 Exit codes, one meaning each::
 
@@ -68,6 +79,13 @@ Exit codes, one meaning each::
     4  a trial ran on an account other than --account-digest or the arm's
        established account and was discarded; it is missing, and the run
        ends 4 even when other trials are missing too
+    5  the meter preflight got no meter reading: the meter stayed unread
+       (such as an HTTP 429 rate limit) through every read, the digest names
+       no roster account or more than one, no account holds a usable sign-in
+       token, or the broker failed; no trial started
+    6  the meter preflight read the meter and the account has no room (quota
+       spent); no trial started; run again after the reset it names, when the
+       broker knows one
 
 An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
 always means missing trials. An ``OSError`` inside one trial's private
@@ -87,6 +105,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
@@ -101,6 +120,7 @@ from trial_support.config.constants import (
     FILESYSTEM_FATAL_EXIT_CODE,
     GRADER_MODULE_NAME,
     INVALID_INPUT_EXIT_CODE,
+    METER_PREFLIGHT_LOG_KIND,
     MINIMUM_INTERLEAVED_ARMS,
     MISSING_TRIALS_EXIT_CODE,
     REBUILD_REMINDER,
@@ -119,6 +139,12 @@ from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.dry_run import dry_run_arm, dry_run_arms
 from trial_support.launcher import Launcher, probe_claude_version, session_launcher
 from trial_support.manifest import TrialKey, is_trial_done
+from trial_support.meter_preflight import (
+    MeterPreflight,
+    MeterPreflightRunFatal,
+    live_meter_preflight,
+    require_meter_reading,
+)
 from trial_support.order import interleaved_order, trial_order
 from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
@@ -283,15 +309,39 @@ def _prepared_plans(
     return all_prepared
 
 
-def _recollect(settings: RunSettings, all_arms: list[Arm], recollect_trial_id: str) -> None:
+def _has_pending_trial(all_scheduled: list[tuple[RunPlan, RunInputs, Task, str]]) -> bool:
+    return any(
+        _finished_or_blocked(each_plan, each_inputs.all_keys, each_task, each_trial_id) is None
+        for each_plan, each_inputs, each_task, each_trial_id in all_scheduled
+    )
+
+
+def _require_meter(settings: RunSettings, meter_preflight: MeterPreflight, run_directory: Path) -> None:
+    log_path = run_directory / RUN_LOG_FILE_NAME
+    all_log_fields: dict[str, object] = {"kind": METER_PREFLIGHT_LOG_KIND, "account_digest": settings.account_digest}
+    try:
+        read_count = require_meter_reading(meter_preflight, run_directory, settings.account_digest)
+    except MeterPreflightRunFatal as refusal:
+        _append_log(log_path, {**all_log_fields, "exit_code": refusal.exit_code, "detail": refusal.message})
+        raise
+    _append_log(log_path, {**all_log_fields, "exit_code": SUCCESS_EXIT_CODE, "reads": read_count})
+
+
+def _recollect(
+    settings: RunSettings, all_arms: list[Arm], recollect_trial_id: str, meter_check: Callable[[], None] | None
+) -> None:
     (arm,) = all_arms
-    read_inputs(settings.eval_root, arm, settings.task_id)
+    inputs = read_inputs(settings.eval_root, arm, settings.task_id)
     all_planned_ids = {f"{TRIAL_ID_PREFIX}{each_index}" for each_index in range(1, settings.trial_count + 1)}
     if settings.task_id is None or recollect_trial_id not in all_planned_ids:
         raise TrialRunFatal(
             f"--recollect needs a task and a trial id from {TRIAL_ID_PREFIX}1 to"
             f" {TRIAL_ID_PREFIX}{settings.trial_count}, got {settings.task_id!r} {recollect_trial_id!r}"
         )
+    if (arm.harness, arm.arm, settings.task_id, recollect_trial_id) not in inputs.all_keys:
+        raise TrialRunFatal(f"--recollect: the manifest holds no row for {settings.task_id} {recollect_trial_id}")
+    if meter_check is not None:
+        meter_check()
     for each_changed in remove_trial(settings.eval_root, arm, settings.task_id, recollect_trial_id):
         summary_logger.info("recollect %s %s: removed from %s", settings.task_id, recollect_trial_id, each_changed)
 
@@ -304,10 +354,17 @@ def _run_locked(
     version_probe: Callable[[], str | None],
     run_directory: Path,
     recollect_trial_id: str | None,
+    meter_preflight: MeterPreflight | None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
+    meter_check = (
+        None
+        if settings.is_direct or meter_preflight is None
+        else partial(_require_meter, settings, meter_preflight, run_directory)
+    )
     if recollect_trial_id is not None:
-        _recollect(settings, all_arms, recollect_trial_id)
+        _recollect(settings, all_arms, recollect_trial_id, meter_check)
+        meter_check = None
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
@@ -316,6 +373,8 @@ def _run_locked(
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
+    if meter_check is not None and _has_pending_trial(all_scheduled):
+        meter_check()
     all_reports = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
     _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
     if any(each_report.failure_label == FAILURE_ACCOUNT_MISMATCH for _, each_report in all_reports):
@@ -338,10 +397,14 @@ def run_arms(
     lock_directory: Path,
     recollect_trial_id: str | None = None,
     account_digest: str | None = None,
+    meter_preflight: MeterPreflight | None = None,
 ) -> int:
     """Run every missing trial of one arm, or of several arms interleaved, and report what is still missing.
 
     Every named arm's lock is taken before any input is read past ``arms.json``.
+    A brokered run with ``meter_preflight`` and at least one trial to launch
+    runs the meter preflight before the first launch, and before a
+    ``--recollect`` removal.
 
     Args:
         eval_root: The eval root holding the arms, tasks, fixture and manifest.
@@ -359,6 +422,9 @@ def run_arms(
             remove and run again, or None.
         account_digest: The account every brokered launch is pinned to and
             every committed trial must carry, or None.
+        meter_preflight: The broker process, sleep and clock the meter
+            preflight uses, or None to launch without it. The command line
+            passes ``live_meter_preflight()``; a direct run never uses it.
 
     Returns:
         The exit code described in the module docstring.
@@ -368,8 +434,12 @@ def run_arms(
         all_arms = read_arms(eval_root, all_arm_names)
         with held_run_locks(lock_directory, all_arms):
             return _run_locked(
-                settings, all_arms, launcher_factory, grader, version_probe, run_directory, recollect_trial_id
+                settings, all_arms, launcher_factory, grader, version_probe, run_directory, recollect_trial_id,
+                meter_preflight,
             )
+    except MeterPreflightRunFatal as refusal:
+        summary_logger.error("refused: meter preflight: %s", refusal.message)
+        return refusal.exit_code
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
@@ -508,6 +578,7 @@ def main() -> int:
         lock_directory=Path(tempfile.gettempdir()),
         recollect_trial_id=parsed.recollect_trial_id,
         account_digest=parsed.account_digest,
+        meter_preflight=live_meter_preflight(),
     )
 
 

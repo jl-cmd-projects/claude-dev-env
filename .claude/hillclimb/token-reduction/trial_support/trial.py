@@ -20,7 +20,11 @@ and its report at ``request.report_path``::
         from before exit 5 existed reports it
     5   advisor-blocked: claude ran and failed; the detail names its own exit
         code from the last attempt event
-    6   broker-unknown-account-digest: --account-digest names no roster account
+    6   broker-unknown-account-digest when the report's unknown_account_digest
+        event says --account-digest names no roster account;
+        broker-ambiguous-account-digest when its ambiguous_account_digest event
+        says two or more roster accounts share the digest;
+        broker-account-digest-refused when the report names neither
     other  nonzero-exit
 
 A direct launch labels every non-zero exit ``nonzero-exit``.
@@ -59,9 +63,15 @@ from trial_support.config.constants import (
     BROKER_NO_USABLE_ACCOUNT_EXIT_CODE,
     BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
     BROKER_WAIT_EXIT_CODE,
+    AMBIGUOUS_ACCOUNT_DIGEST_EVENT,
+    EVENT_TYPE_KEY,
+    EVENTS_KEY,
     FAILURE_ADVISOR_BLOCKED,
+    FAILURE_BROKER_ACCOUNT_DIGEST_REFUSED,
+    FAILURE_BROKER_AMBIGUOUS_ACCOUNT_DIGEST,
     FAILURE_BROKER_NO_USABLE_ACCOUNT,
     FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST,
+    UNKNOWN_ACCOUNT_DIGEST_EVENT,
     FINAL_DECISION_KEY,
     LABEL_WORD_SEPARATOR,
     WAIT_CAUSE_KEY,
@@ -199,6 +209,20 @@ def _wait_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
     return f"{FAILURE_BROKER_WAIT}{LABEL_WORD_SEPARATOR}{cause_words}", f"wait_cause {wait_cause}"
 
 
+def _digest_refusal_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
+    all_events = all_report_fields.get(EVENTS_KEY)
+    all_event_types = (
+        {each_event.get(EVENT_TYPE_KEY) for each_event in all_events if isinstance(each_event, dict)}
+        if isinstance(all_events, list)
+        else set()
+    )
+    if AMBIGUOUS_ACCOUNT_DIGEST_EVENT in all_event_types:
+        return FAILURE_BROKER_AMBIGUOUS_ACCOUNT_DIGEST, "two or more roster accounts have that digest"
+    if UNKNOWN_ACCOUNT_DIGEST_EVENT in all_event_types:
+        return FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST, "no roster account has that digest"
+    return FAILURE_BROKER_ACCOUNT_DIGEST_REFUSED, "the report names neither an unknown nor an ambiguous digest"
+
+
 def broker_exit_label(exit_code: int, all_report_fields: dict[str, object]) -> tuple[str, str]:
     """Return the failure label and detail of one brokered launch's non-zero exit.
 
@@ -223,7 +247,8 @@ def broker_exit_label(exit_code: int, all_report_fields: dict[str, object]) -> t
     if exit_code == BROKER_NO_USABLE_ACCOUNT_EXIT_CODE:
         return FAILURE_BROKER_NO_USABLE_ACCOUNT, f"account broker exited {exit_code}; no account passed sign-in"
     if exit_code == BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE:
-        return FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST, f"account broker exited {exit_code}; no roster account has that digest"
+        digest_label, digest_detail = _digest_refusal_label(all_report_fields)
+        return digest_label, f"account broker exited {exit_code}; {digest_detail}"
     return FAILURE_EXIT_CODE, f"session exited {exit_code}"
 
 

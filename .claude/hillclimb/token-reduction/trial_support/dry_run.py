@@ -1,7 +1,20 @@
-"""Print a run's plan, seed and argv in launch order without launching or writing anything."""
+"""Print a run's plan, seed, argv, model and prompt metadata in launch order without launching or writing anything.
+
+::
+
+    dry run: arm baseline of claude-code, model claude-fable-5-2, effort high, family fable, 7 tasks x 5 trials
+    plan: fix-chargeback-parsing t1 run
+    argv: [...]
+    prompt: 412 chars, 412 UTF-8 bytes, prefix 0 chars, sha256 3f1c0a9e5b27
+
+The model family is the letters-only word right after ``claude-`` in the
+arm's model id, or ``unknown``. The prompt line describes the stdin a trial sends: the arm's
+prompt prefix and the task prompt, with the first 12 hex digits of its SHA-256.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Callable
@@ -12,12 +25,16 @@ from trial_support.config.constants import (
     DRY_RUN_WORKSPACE,
     FILESYSTEM_FATAL_EXIT_CODE,
     INVALID_INPUT_EXIT_CODE,
+    MODEL_FAMILY_PATTERN,
     PLANNED_BLOCKED,
     PLANNED_RUN,
     PLANNED_SKIP,
+    PROMPT_DIGEST_LENGTH,
+    PROMPT_ENCODING,
     SESSION_TIMEOUT_SECONDS,
     SUCCESS_EXIT_CODE,
     SUMMARY_LOGGER_NAME,
+    UNKNOWN_MODEL_FAMILY,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.launcher import LaunchRequest, arm_launch_request, launch_argv
@@ -42,12 +59,51 @@ def _planned_request(arm: Arm, task: Task, trial_id: str, account_digest: str | 
     )
 
 
+def model_family(model: str) -> str:
+    """Return the family word of a Claude model id.
+
+    ::
+
+        "claude-fable-5-2" -> "fable"     "claude-haiku-5-5" -> "haiku"     "claude-fable" -> "fable"
+        "gpt-5" -> "unknown"              "claude-3-5-sonnet" -> "unknown"
+
+    Args:
+        model: The arm's model id.
+
+    Returns:
+        The letters-only word right after ``claude-``, or ``unknown`` when
+        the id has no such word.
+    """
+    family_match = MODEL_FAMILY_PATTERN.match(model)
+    return family_match.group(1) if family_match else UNKNOWN_MODEL_FAMILY
+
+
+def prompt_metadata(request: LaunchRequest, arm: Arm) -> str:
+    """Describe the stdin one trial sends, without printing the prompt.
+
+    Args:
+        request: The trial's launch request, whose prompt is the arm's prefix and the task prompt.
+        arm: The arm, for the prefix length.
+
+    Returns:
+        The prompt's character count, UTF-8 byte count, prefix character
+        count and the first 12 hex digits of its SHA-256.
+    """
+    prompt_bytes = request.prompt.encode(PROMPT_ENCODING)
+    prompt_digest = hashlib.sha256(prompt_bytes).hexdigest()[:PROMPT_DIGEST_LENGTH]
+    return (
+        f"{len(request.prompt)} chars, {len(prompt_bytes)} UTF-8 bytes,"
+        f" prefix {len(arm.prompt_prefix)} chars, sha256 {prompt_digest}"
+    )
+
+
 def _log_header(settings: RunSettings, all_inputs: list[RunInputs], claude_path: str) -> None:
     for each_inputs in all_inputs:
         arm = each_inputs.arm
         summary_logger.info(
-            "dry run: arm %s of %s, model %s, effort %s, %d tasks x %d trials",
-            arm.arm, arm.harness, arm.model, arm.reasoning_effort, len(each_inputs.all_tasks), settings.trial_count,
+            "dry run: arm %s of %s, model %s, effort %s, family %s, %d tasks x %d trials",
+            arm.arm, arm.harness, arm.model, arm.reasoning_effort, model_family(arm.model),
+            len(each_inputs.all_tasks), settings.trial_count,
         )
     summary_logger.info("fixture sha256: %s", all_inputs[0].fixture_hash)
     summary_logger.info("claude: %s", claude_path)
@@ -83,6 +139,7 @@ def _log_plan(settings: RunSettings, all_inputs: list[RunInputs], claude_path: s
         each_request = _planned_request(arm, each_task, each_trial_id, settings.account_digest)
         each_argv = launch_argv(each_request, settings.is_direct, claude_path)
         summary_logger.info("argv: %s", json.dumps(each_argv))
+        summary_logger.info("prompt: %s", prompt_metadata(each_request, arm))
     summary_logger.info("stdin: the arm's prompt prefix and the task prompt, UTF-8; nothing launched, nothing written")
 
 
