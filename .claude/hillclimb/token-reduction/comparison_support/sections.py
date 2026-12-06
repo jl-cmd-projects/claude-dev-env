@@ -10,7 +10,10 @@ separated by one blank line::
     Verdict: **no-effect**
 
 Every line starting with ``## `` opens a section and must match the heading
-grammar. A section runs to the next heading or the end of the file.
+grammar, except ``## Ladder summary``, which opens the ladder summary that
+follows every keyed section. A section runs to the next heading or the end of
+the file. The summary is derived from the sections, so ``parse_sections``
+drops it and ``compose_sections`` appends the regenerated one.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from comparison_support.config.constants import (
     COMPARISONS_TITLE_LINE,
     DIFF_FROM_LABEL,
     DIFF_TO_LABEL,
+    LADDER_SUMMARY_HEADING,
     SECTION_HEADING_PATTERN,
     SECTION_HEADING_PREFIX,
     SECTION_HEADING_TEMPLATE,
@@ -71,20 +75,22 @@ def parse_sections(file_text: str) -> dict[SectionKey, str]:
 
     Returns:
         Each section's text, heading line first, trailing blank lines dropped,
-        ending with one newline.
+        ending with one newline; the ladder summary is left out.
 
     Raises:
         SectionRunFatal: A heading does not match the grammar or repeats a key.
     """
     all_lines = file_text.split(LINE_TERMINATOR)
     all_starts = [
-        (each_index, _heading_key(each_line, each_index + 1))
+        (each_index, None if each_line == LADDER_SUMMARY_HEADING else _heading_key(each_line, each_index + 1))
         for each_index, each_line in enumerate(all_lines)
         if each_line.startswith(SECTION_HEADING_PREFIX)
     ]
     all_ends = [each_start for each_start, _ in all_starts[1:]] + [len(all_lines)]
     text_by_key: dict[SectionKey, str] = {}
     for (each_start, each_key), each_end in zip(all_starts, all_ends):
+        if each_key is None:
+            continue
         if each_key in text_by_key:
             raise SectionRunFatal(
                 f"{COMPARISONS_FILE_NAME}:{each_start + 1}: repeats heading {all_lines[each_start]!r}"
@@ -93,17 +99,20 @@ def parse_sections(file_text: str) -> dict[SectionKey, str]:
     return text_by_key
 
 
-def compose_sections(text_by_key: Mapping[SectionKey, str]) -> str:
-    """Join sections under the title, sorted by key.
+def compose_sections(text_by_key: Mapping[SectionKey, str], ladder_summary_text: str = "") -> str:
+    """Join sections under the title, sorted by key, then the ladder summary when there is one.
 
     Args:
         text_by_key: Each section's text ending with one newline.
+        ladder_summary_text: The summary ending with one newline, or empty for none.
 
     Returns:
         The full ``comparisons.md`` text.
     """
     all_parts = [COMPARISONS_TITLE_LINE + LINE_TERMINATOR]
     all_parts.extend(text_by_key[each_key] for each_key in sorted(text_by_key))
+    if ladder_summary_text:
+        all_parts.append(ladder_summary_text)
     return LINE_TERMINATOR.join(all_parts)
 
 

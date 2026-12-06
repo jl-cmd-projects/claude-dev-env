@@ -11,7 +11,10 @@ Invalid input includes any filesystem error, and a ``results.md`` that is a
 symbolic link or anything other than a regular file under ``--write`` or
 ``--check``.
 
-The rounding rule lives in ``token_table_support.render``. The table ends
+Each row names its model-ladder step (``comparison_support.ladder``: the
+``ladder_step`` of ``arms.json``, else the ``-s<k>`` arm-name suffix), its
+model and its reasoning effort, so every step's arms show as their own rows;
+legacy arms show ``-``. The rounding rule lives in ``token_table_support.render``. The table ends
 with a digest over the exact bytes of every file it read
 (``token_table_support.records_digest``), so ``--check`` exits 1 on any byte
 change in an input.
@@ -24,6 +27,7 @@ import logging
 import sys
 from pathlib import Path
 
+from comparison_support.ladder import arm_step, load_ladder_steps
 from token_table_support.aggregate import build_rows
 from token_table_support.config.constants import (
     DRIFT_EXIT_CODE,
@@ -88,7 +92,13 @@ def _check_drift(committed_table_path: Path, regenerated_text: str) -> int:
 def _run(parsed: argparse.Namespace) -> int:
     root: Path = parsed.root
     all_trials = load_trials(root)
-    regenerated_text = render_table(build_rows(root, all_trials), table_records_digest(root, all_trials))
+    all_rows = build_rows(root, all_trials)
+    step_by_arm = load_ladder_steps(root)
+    regenerated_text = render_table(
+        all_rows,
+        table_records_digest(root, all_trials),
+        {(each.harness, each.arm): arm_step(each.harness, each.arm, step_by_arm).ladder_step for each in all_rows},
+    )
     committed_table_path = root / RESULTS_FILE_NAME
     if parsed.write or parsed.check:
         _require_plain_table_file(committed_table_path)

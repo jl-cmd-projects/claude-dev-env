@@ -41,6 +41,13 @@ Run every command from this folder.
 `build_table.py --check` exits 0 when `results.md` matches the records, exits 1
 with a diff when it differs, and exits 2 when an input is invalid.
 
+`results.md` has one row per arm. Each row shows the arm's model-ladder step,
+model and reasoning effort, so each step's arms show as their own rows. Rows
+sort by harness, then step, then arm. Legacy arms come first and show `-` in
+the `ladder step` column. The column layout lives in
+`token_table_support/config/table_layout.py`, outside the files the grader
+imports, so a table change leaves `grader_digest` as it is.
+
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
 `0d6e4079e367 (34), dc814dd1fe68 (1)`. A trial with no provenance line counts
@@ -428,10 +435,31 @@ Run every command from this folder.
 4. Run `python compare_arms.py --check`. Exit 0 means every section matches.
    Exit 1 prints a diff. Exit 2 means an input was refused.
 
-Every arm with trials in a harness whose `baseline` arm also has trials needs
-the section `<harness>: baseline versus <arm>`. `--check` exits 1 and names
-each required section the file lacks, so a treatment arm committed without its
-section, or a deleted section, fails CI.
+Arms run on a model ladder. Step 1 runs every arm on Sonnet 5.5 at medium
+effort, step 2 on Opus 5.5 at medium, step 3 on Fable 5.2 at high. The team
+moves up a step only when a step fails. Each step's arms carry the step in
+their name, such as `baseline-s1` and `no-mcp-servers-s1`, or in the
+`ladder_step` key of their `arms.json` entry, which wins over the name. A
+name and a key that disagree exit 2. Arms with neither, such as the 35
+committed Fable `baseline` trials, are legacy arms.
+
+A comparison pairs two arms of one step only. `no-mcp-servers-s1` pairs with
+`baseline-s1` and never with `baseline-s2` or the legacy `baseline`. A legacy
+arm pairs only with the legacy `baseline`. A pair across two steps, or a step
+arm against a legacy arm, exits 2.
+
+Every arm with trials needs a section against the baseline of its own step
+when that baseline has trials: `<harness>: baseline-s1 versus <arm>-s1`, or
+`<harness>: baseline versus <arm>` for a legacy arm. `--check` exits 1 and
+names each required section the file lacks, so a treatment arm committed
+without its section, or a deleted section, fails CI.
+
+When any section compares two step arms, `comparisons.md` ends with a
+`Ladder summary`. It lists each step pair's verdict and says, per step,
+`failed`, `undecided` or `passed`. A step fails when any of its pairs is
+`inferior-success` or `baseline-too-weak`. It is `undecided` when none failed
+and a pair is `insufficient-data`. `--write` rebuilds the summary every time,
+and `--check` fails when it is edited or deleted.
 
 The decision rule in `comparison_support/decision.py` was fixed ahead of the
 first run of a treatment arm. A run is one pass over every task: run 1 sums
@@ -440,9 +468,16 @@ the first trial of each task, run 2 the second, and so on. A treatment is
 largest and smallest baseline run totals, and it loses at most one pass
 overall and at most one on any task. Pooled figures sum the per-task means.
 
+The rules are checked in this order, and the first match decides:
+`insufficient-data`, then `baseline-too-weak`, then `inferior-success`, then
+`ship-eligible`, then `no-effect`.
+
 The verdict is `insufficient-data` in any of these cases:
 
 - A task has fewer than 5 trials in either arm.
+- The arms ran on two models or two reasoning efforts, as their rows in
+  `trials.jsonl` record them. The table builder already refuses a trial whose
+  usage records hold no request on its row's model.
 - The baseline's tasks hold unequal trial counts.
 - A task holds a different trial count in each arm. Pass losses are counted,
   so 5 passes of 10 treatment trials against 5 of 5 baseline trials is
@@ -457,6 +492,19 @@ The verdict is `insufficient-data` in any of these cases:
   runner wrote before `arm_digest` existed, as all 35 committed baseline lines
   do, so the baseline stays comparable after a trial of it is collected again
   with the key.
+
+A pair of step arms is `baseline-too-weak` when the baseline passes too few
+trials for a lost pass to show. With at most one lost pass allowed, a weak
+baseline cannot show a loss. The limits come from `ladder.json`, the
+pre-registered ladder file, under `baseline_too_weak`:
+`pooled_pass_fraction_minimum` (4/5) and `task_pass_fraction_minimum` (3/5).
+Each limit is a JSON number or a fraction string such as `"4/5"`, read
+exactly. So 28 passes of 35 is strong enough and 27 is not; 20 of 25 is
+strong enough and 19 is not; and 3 of 5 on one task is strong enough and 2 is
+not. A step pair with no `ladder.json` exits 2. A legacy pair never reads the
+file and keeps its old verdicts. Each step section names its step above the
+table, adds a baseline-strength line to the rule lines, and ends with
+`Ladder failure: yes` or `no`.
 
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.

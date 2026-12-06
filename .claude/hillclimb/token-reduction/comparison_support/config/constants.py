@@ -16,6 +16,26 @@ SHIP_ELIGIBLE_VERDICT = "ship-eligible"
 NO_EFFECT_VERDICT = "no-effect"
 INFERIOR_SUCCESS_VERDICT = "inferior-success"
 INSUFFICIENT_DATA_VERDICT = "insufficient-data"
+BASELINE_TOO_WEAK_VERDICT = "baseline-too-weak"
+ALL_LADDER_FAILURE_VERDICTS = frozenset({INFERIOR_SUCCESS_VERDICT, BASELINE_TOO_WEAK_VERDICT})
+
+ARMS_FILE_NAME = "arms.json"
+ARMS_LIST_KEY = "arms"
+LADDER_FILE_NAME = "ladder.json"
+LADDER_STEP_KEY = "ladder_step"
+LADDER_ARM_NAME_PATTERN = re.compile(r"(?P<base_arm>.+)-s(?P<ladder_step>[1-9][0-9]*)")
+BASELINE_TOO_WEAK_KEY = "baseline_too_weak"
+POOLED_PASS_FRACTION_MINIMUM_KEY = "pooled_pass_fraction_minimum"
+TASK_PASS_FRACTION_MINIMUM_KEY = "task_pass_fraction_minimum"
+LEGACY_STEP_LABEL = "legacy"
+
+LADDER_SUMMARY_HEADING = "## Ladder summary"
+VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$", re.MULTILINE)
+ALL_LADDER_SUMMARY_COLUMN_TITLES = ("harness", "ladder step", "baseline", "treatment", "verdict", "ladder failure")
+LADDER_SUMMARY_NUMERIC_COLUMN_INDEX = 1
+STEP_FAILED_STATUS = "failed"
+STEP_UNDECIDED_STATUS = "undecided"
+STEP_PASSED_STATUS = "passed"
 
 SECTION_HEADING_PREFIX = "## "
 SECTION_HEADING_TEMPLATE = "## {harness}: {baseline} versus {treatment}"

@@ -25,6 +25,7 @@ from token_table_support.tests.sample_tree import (
     run_cli,
     write_jsonl,
 )
+from trial_support.provenance import grader_source_paths
 
 
 def test_prints_sorted_table_with_expected_cells(tmp_path: Path) -> None:
@@ -34,11 +35,11 @@ def test_prints_sorted_table_with_expected_cells(tmp_path: Path) -> None:
     all_lines = completed.stdout.split("\n")
     assert all_lines[0] == HEADER_LINE
     assert all_lines[2] == (
-        "| harness-a | arm-zero | model-z | unset | 1 | 1 | 1.0 | 11"
+        "| harness-a | arm-zero | - | model-z | unset | 1 | 1 | 1.0 | 11"
         " | 7 | 3 | 1 | 11 | 11 to 11 | 1 | ungraded | unrecorded (1) | unrecorded (1) |"
     )
     assert all_lines[3] == (
-        "| harness-b | arm-one | model-a | high | 2 | 3 | 2.0 | 1,336"
+        "| harness-b | arm-one | - | model-a | high | 2 | 3 | 2.0 | 1,336"
         " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 | unrecorded (3) | unrecorded (3) |"
     )
     assert all_lines[4] == ""
@@ -61,7 +62,7 @@ def test_rounding_is_half_up(tmp_path: Path) -> None:
     completed = run_cli(tmp_path)
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.split("\n")[2] == (
-        "| h | a | model-a | high | 1 | 2 | 1.5 | 2"
+        "| h | a | - | model-a | high | 1 | 2 | 1.5 | 2"
         " | 2 | 0 | 0 | 2 | 1 to 2 | 2,500 | ungraded | unrecorded (2) | unrecorded (2) |"
     )
 
@@ -336,3 +337,80 @@ def test_check_fails_on_a_record_change_that_keeps_every_rounded_cell(
     assert "-Records digest: `" in completed.stdout and "+Records digest: `" in completed.stdout
     records_path.write_bytes(original_bytes)
     assert run_cli(tmp_path, "--check").returncode == 0
+
+
+def _add_ladder_arm(
+    root: Path, all_manifest_rows: list[dict[str, object]], arm: str, model: str, reasoning_effort: str
+) -> None:
+    add_trial(
+        root,
+        all_manifest_rows,
+        [make_record("m1", model=model, uncached=10, write=20, read=30, output=4)],
+        harness="claude-code",
+        arm=arm,
+        task_id="task-1",
+        model=model,
+        reasoning_effort=reasoning_effort,
+        outcome="pass",
+    )
+
+
+def _build_ladder_table_root(root: Path) -> list[dict[str, object]]:
+    all_manifest_rows: list[dict[str, object]] = []
+    _add_ladder_arm(root, all_manifest_rows, "lean-s2", "claude-opus-5-5", "medium")
+    _add_ladder_arm(root, all_manifest_rows, "baseline-s2", "claude-opus-5-5", "medium")
+    _add_ladder_arm(root, all_manifest_rows, "lean-s1", "claude-sonnet-5-5", "medium")
+    _add_ladder_arm(root, all_manifest_rows, "baseline-s1", "claude-sonnet-5-5", "medium")
+    _add_ladder_arm(root, all_manifest_rows, "baseline", "claude-fable-5-2", "high")
+    _add_ladder_arm(root, all_manifest_rows, "plain", "claude-fable-5-2", "high")
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    (root / "arms.json").write_bytes(
+        b'{"arms": [{"harness": "claude-code", "arm": "plain", "ladder_step": 3}]}\n'
+    )
+    return all_manifest_rows
+
+
+def test_shows_one_row_per_arm_per_ladder_step_with_its_model_and_effort(tmp_path: Path) -> None:
+    _build_ladder_table_root(tmp_path)
+    completed = run_cli(tmp_path)
+    assert completed.returncode == 0, completed.stderr
+    all_leading_cells = [each_line.split(" | ")[:5] for each_line in completed.stdout.split("\n")[2:8]]
+    assert all_leading_cells == [
+        ["| claude-code", "baseline", "-", "claude-fable-5-2", "high"],
+        ["| claude-code", "baseline-s1", "1", "claude-sonnet-5-5", "medium"],
+        ["| claude-code", "lean-s1", "1", "claude-sonnet-5-5", "medium"],
+        ["| claude-code", "baseline-s2", "2", "claude-opus-5-5", "medium"],
+        ["| claude-code", "lean-s2", "2", "claude-opus-5-5", "medium"],
+        ["| claude-code", "plain", "3", "claude-fable-5-2", "high"],
+    ]
+
+
+def test_check_fails_on_a_one_token_change_in_a_ladder_record(tmp_path: Path) -> None:
+    _build_ladder_table_root(tmp_path)
+    assert run_cli(tmp_path, "--write").returncode == 0
+    assert run_cli(tmp_path, "--check").returncode == 0
+    records_path = tmp_path / "usage_records/claude-code/lean-s1/task-1/t1.jsonl"
+    records_path.write_bytes(records_path.read_bytes().replace(b'"output_tokens": 4', b'"output_tokens": 5'))
+    check_result = run_cli(tmp_path, "--check")
+    assert check_result.returncode == 1
+    assert "-| claude-code | lean-s1 | 1 |" in check_result.stdout
+    assert "+| claude-code | lean-s1 | 1 |" in check_result.stdout
+
+
+def test_arms_file_step_that_disagrees_with_the_arm_name_is_invalid_input(tmp_path: Path) -> None:
+    _build_ladder_table_root(tmp_path)
+    (tmp_path / "arms.json").write_bytes(
+        b'{"arms": [{"harness": "claude-code", "arm": "lean-s1", "ladder_step": 2}]}\n'
+    )
+    assert_fails_naming(tmp_path, "arms.json", "has ladder_step 2 while its name ends in step 1")
+
+
+def test_table_layout_stays_outside_the_grader_import_closure() -> None:
+    eval_root = Path(__file__).resolve().parent
+    all_names = {each_path.relative_to(eval_root).as_posix() for each_path in grader_source_paths(eval_root)}
+    assert "token_table_support/config/constants.py" in all_names
+    assert not all_names & {
+        "token_table_support/config/table_layout.py",
+        "token_table_support/render.py",
+        "comparison_support/ladder.py",
+    }

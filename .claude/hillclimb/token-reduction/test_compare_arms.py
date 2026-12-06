@@ -17,6 +17,7 @@ from comparison_support.tests.sample_arms import (
     run_compare,
     run_pair,
     tasks_of,
+    write_ladder_file,
 )
 from token_table_support.config.constants import (
     DRIFT_EXIT_CODE,
@@ -49,6 +50,7 @@ EXPECTED_REPORT = (
     "- At least 5 trials per arm in every task: yes\n"
     "- Arms hold the same trial count in every task: yes\n"
     "- Arms agree on output_tokens_final: yes\n"
+    "- Both arms ran on one model and reasoning effort: yes (baseline model-a high; treatment model-a high)\n"
     "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
     "- Each arm ran one arm definition: yes\n"
     "- Both arms ran on one recorded grader_digest: yes (baseline c0c0c0c0c0c0 (10); treatment c0c0c0c0c0c0 (10))\n"
@@ -288,3 +290,147 @@ def test_required_section_keys_pair_each_treatment_with_its_harness_baseline(tmp
     add_arm(tmp_path, all_manifest_rows, "solo", tasks_of(SEPARATED_TREATMENT), harness="other")
     write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
     assert required_section_keys(tmp_path) == {SectionKey("h", "baseline", "lean")}
+
+
+def _build_three_step_root(root: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(root, all_manifest_rows, "baseline", tasks_of(SEPARATED_BASELINE))
+    add_arm(root, all_manifest_rows, "lean", tasks_of(SEPARATED_TREATMENT))
+    add_arm(
+        root,
+        all_manifest_rows,
+        "baseline-s1",
+        tasks_of(SEPARATED_BASELINE),
+        fails_by_task={"task-1": 3},
+        model="claude-sonnet-5-5",
+        reasoning_effort="medium",
+    )
+    add_arm(
+        root,
+        all_manifest_rows,
+        "lean-s1",
+        tasks_of(SEPARATED_TREATMENT),
+        fails_by_task={"task-1": 3},
+        model="claude-sonnet-5-5",
+        reasoning_effort="medium",
+    )
+    for each_arm in ("baseline-s2", "lean-s2"):
+        add_arm(
+            root,
+            all_manifest_rows,
+            each_arm,
+            tasks_of(SEPARATED_BASELINE if each_arm.startswith("baseline") else SEPARATED_TREATMENT),
+            model="claude-opus-5-5",
+            reasoning_effort="medium",
+        )
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(root)
+
+
+def test_required_section_keys_pair_each_ladder_arm_with_its_own_step_baseline(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    assert required_section_keys(tmp_path) == {
+        SectionKey("h", "baseline", "lean"),
+        SectionKey("h", "baseline-s1", "lean-s1"),
+        SectionKey("h", "baseline-s2", "lean-s2"),
+    }
+
+
+def test_write_adds_a_ladder_summary_naming_each_step_and_check_passes(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert written.endswith(
+        "## Ladder summary\n"
+        "\n"
+        "| harness | ladder step | baseline | treatment | verdict | ladder failure |\n"
+        "| --- | ---: | --- | --- | --- | --- |\n"
+        "| h | 1 | baseline-s1 | lean-s1 | baseline-too-weak | yes |\n"
+        "| h | 2 | baseline-s2 | lean-s2 | ship-eligible | no |\n"
+        "\n"
+        "- h step 1: failed\n"
+        "- h step 2: passed\n"
+    )
+    assert "Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`." in written
+    assert (
+        "- Baseline passes enough trials to test non-inferiority: no"
+        " (pooled passes 2 of 5, minimum 4/5; weakest task task-1 2 of 5, minimum 3/5)"
+    ) in written
+    assert "Verdict: **baseline-too-weak**\nLadder failure: yes\n" in written
+    legacy_section = written[written.index("## h: baseline versus lean") : written.index("## h: baseline-s1")]
+    assert "Ladder" not in legacy_section
+    assert "Baseline passes enough" not in legacy_section
+    check_result = run_compare(tmp_path, "--check")
+    assert check_result.returncode == 0, check_result.stdout + check_result.stderr
+
+
+def test_check_fails_on_a_one_token_change_in_a_ladder_record(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    records_path = tmp_path / "usage_records/h/lean-s2/task-1/t1.jsonl"
+    original_bytes = records_path.read_bytes()
+    records_path.write_bytes(original_bytes.replace(b'"output_tokens": 0', b'"output_tokens": 1', 1))
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == DRIFT_EXIT_CODE, completed.stderr
+    assert "-Records digest: `" in completed.stdout
+    records_path.write_bytes(original_bytes)
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_check_fails_when_a_ladder_section_is_deleted(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    comparisons_path = tmp_path / "comparisons.md"
+    written = comparisons_path.read_text(encoding="utf-8")
+    section_start = written.index("## h: baseline-s2 versus lean-s2")
+    section_end = written.index("## Ladder summary")
+    comparisons_path.write_bytes((written[:section_start] + written[section_end:]).encode("utf-8"))
+    completed = run_compare(tmp_path, "--check")
+    assert completed.returncode == DRIFT_EXIT_CODE
+    assert "lacks the section '## h: baseline-s2 versus lean-s2' of an arm with trials" in completed.stderr
+
+
+def test_check_fails_when_the_ladder_summary_is_deleted_or_edited(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    comparisons_path = tmp_path / "comparisons.md"
+    written = comparisons_path.read_text(encoding="utf-8")
+    comparisons_path.write_bytes(written[: written.index("\n## Ladder summary")].encode("utf-8") + b"\n")
+    assert run_compare(tmp_path, "--check").returncode == DRIFT_EXIT_CODE
+    comparisons_path.write_bytes(written.replace("- h step 1: failed", "- h step 1: passed").encode("utf-8"))
+    assert run_compare(tmp_path, "--check").returncode == DRIFT_EXIT_CODE
+
+
+def test_cross_step_pair_on_the_command_line_exits_two(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    for each_baseline, each_treatment in (("baseline-s1", "lean-s2"), ("baseline", "lean-s1")):
+        completed = run_compare(tmp_path, "--harness", "h", "--baseline", each_baseline, "--treatment", each_treatment)
+        assert completed.returncode == INVALID_INPUT_EXIT_CODE
+        assert "a comparison pairs arms of one ladder step only" in completed.stderr
+        assert "Traceback" not in completed.stderr
+
+
+def test_model_mismatch_inside_a_step_writes_an_insufficient_data_section(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "baseline-s1", tasks_of(SEPARATED_BASELINE), model="claude-sonnet-5-5")
+    for each_index, each_input in enumerate(SEPARATED_TREATMENT):
+        add_trial(
+            tmp_path,
+            all_manifest_rows,
+            [make_record("m1", model="claude-opus-5-5", uncached=each_input)],
+            arm="lean-s1",
+            task_id="task-1",
+            trial_id=f"t{each_index + 1}",
+            model="claude-opus-5-5",
+            outcome="pass",
+        )
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert (
+        "- Both arms ran on one model and reasoning effort: no"
+        " (baseline claude-sonnet-5-5 high; treatment claude-opus-5-5 high)"
+    ) in written
+    assert "| h | 1 | baseline-s1 | lean-s1 | insufficient-data | no |" in written
+    assert written.endswith("- h step 1: undecided\n")
