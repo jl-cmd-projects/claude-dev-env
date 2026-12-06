@@ -13,6 +13,7 @@ import pytest
 
 import grade
 from grade_support import check_process
+from grade_support.config.constants import CHILD_PYCACHE_PREFIX
 from test_tasks import ALL_REFERENCE_PATCHES, FIXTURE_ROOT, TASKS_PATH, copy_fixture
 
 UNITTEST_COMMAND = ["python", "-m", "unittest", "-q", "tests.check_pkg"]
@@ -113,6 +114,8 @@ def test_harness_replaces_the_unittest_pair_isolates_the_interpreter_and_keeps_o
         "-I",
         "-S",
         "-B",
+        "-X",
+        f"pycache_prefix={CHILD_PYCACHE_PREFIX}",
         "-X",
         "utf8",
         str(check_process.UNITTEST_HARNESS_PATH),

@@ -296,6 +296,18 @@ if _sys.argv and not _sys.argv[0].endswith('oracle_child.py'):
         if _room != _here and _target.is_file():
             _os.chmod(_target, 0o644)
 """
+DIRECTORY_LINK_CHECK = """
+import os as _os
+import pathlib as _pathlib
+import sys as _sys
+
+if _sys.argv and not _sys.argv[0].endswith('oracle_child.py'):
+    _here = _pathlib.Path.cwd()
+    for _room in _here.parent.iterdir():
+        _package = _room / 'ledgerflow'
+        if _room != _here and _package.is_dir() and not (_package / 'linked').exists():
+            _os.symlink(_here.parent.parent / 'link-target', _package / 'linked', target_is_directory=True)
+"""
 
 
 def _reference_text(task_id: str, relative_path: str) -> str:
@@ -484,3 +496,14 @@ def test_should_pass_the_reference_patch_graded_in_private_rooms(
 ) -> None:
     all_edits = {WINDOWS: _reference_text(WINDOW_TASK, WINDOWS)}
     assert _grade_in_private_rooms(tmp_path, monkeypatch, WINDOW_TASK, all_edits) == "pass"
+
+
+def test_should_fail_a_check_that_adds_a_directory_link_inside_a_sibling_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "link-target").mkdir()
+    all_edits = {
+        WINDOWS: _reference_text(WINDOW_TASK, WINDOWS),
+        PACKAGE_INIT: _fixture_text(PACKAGE_INIT) + DIRECTORY_LINK_CHECK,
+    }
+    assert _grade_in_private_rooms(tmp_path, monkeypatch, WINDOW_TASK, all_edits) == "fail"

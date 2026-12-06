@@ -114,8 +114,10 @@ def harness_arguments(all_arguments: list[str]) -> list[str]:
         all_arguments: The check command argv, holding ``-m unittest``.
 
     Returns:
-        The interpreter, then ``-I -S -B``, then the other interpreter options
-        before the pair, the harness script, and the unittest arguments after it.
+        The interpreter, then ``-I -S -B`` and a ``pycache_prefix`` below the
+        interpreter file, where no directory can exist, so no ``.pyc`` file is
+        read or written; then the other interpreter options before the pair,
+        the harness script, and the unittest arguments after it.
     """
     pair_index = next(
         each_index

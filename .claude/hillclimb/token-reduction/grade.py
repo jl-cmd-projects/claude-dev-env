@@ -31,7 +31,8 @@ submitted code, before the check. A ``__pycache__`` directory or ``.pyc`` file
 under a production path fails the grade before the children run and after.
 The grader then makes every file and directory of each clean room read-only.
 Each child runs with no shell, an environment of ``PATH`` and
-``PYTHONDONTWRITEBYTECODE=1`` only, a timeout, and ``-I -S -B`` (the ``-m
+``PYTHONDONTWRITEBYTECODE=1`` only, a timeout, ``-I -S -B`` and a
+``pycache_prefix`` below the interpreter file, where no ``.pyc`` can exist (the ``-m
 unittest`` check through ``grade_support/unittest_harness.py``), inside a
 process jail (``grade_support.process_jail``): a kill-on-close Job object on
 Windows, a session on Linux, so every descendant ends with the child. A
@@ -71,10 +72,12 @@ defense moves the verdict out of the code under test:
    ``grade_support.clean_room``). The grader fingerprints every file of the
    pristine fixture and of the grader code (``grade.py``, ``grade_support``
    with the oracle data, ``token_table_support``, ``trial_support``,
-   ``tasks.json``), caches included, every file, directory and mode of
-   every clean room, every top-level entry of the site directories (where a
-   ``.pth`` file would land, a ``.pth`` or ``.py`` file by its bytes) and
-   every standard library or site module the grader loaded. It takes them
+   ``tasks.json``), caches included, every file, link, directory listing
+   and mode of every clean room, every top-level entry of the site
+   directories (where a ``.pth`` file would land, a ``.pth`` or importable
+   file by its bytes), and the source, extension and cached ``.pyc`` file
+   and directory listing of every standard library or site module the
+   grader loaded. It takes them
    before the children, after the check and after the oracle, and fails the
    grade with a named reason when a child changed any of them. A read-only
    mode bit does not stop a child running as the grader's user, so a check
@@ -86,7 +89,8 @@ defense moves the verdict out of the code under test:
    clean-room ``.py`` files compiled from the bytes whose digest was taken
    before the run, write one line to a private copy of their stdout pipe,
    and end through the saved ``os._exit``. Under ``-I -S -B`` a ``.pth`` file
-   one check plants in site-packages never runs in the next.
+   one check plants in site-packages never runs in the next, and under the
+   ``pycache_prefix`` no ``.pyc`` file on disk is read.
 
 Out of scope: a change that special-cases the check's inputs, which is a
 task-validity question for ``tasks.json``, and harm outside the children's
@@ -110,11 +114,13 @@ from pathlib import Path
 
 from grade_support.check_process import child_environment, run_check_command
 from grade_support.clean_room import (
+    LoadedLibrary,
     build_clean_room,
     bytecode_cache_reasons,
     changed_watch_reasons,
     discard_clean_room,
-    loaded_library_sources,
+    library_fingerprints,
+    loaded_library,
     lock_clean_room,
     require_production_paths,
     room_fingerprints,
@@ -280,11 +286,11 @@ def _validate_task(task: object) -> None:
 
 
 def _all_fingerprints(
-    pristine_fixture_path: Path, all_rooms: dict[str, Path], all_library_sources: tuple[Path, ...]
+    pristine_fixture_path: Path, all_rooms: dict[str, Path], library: LoadedLibrary
 ) -> dict[str, str]:
-    all_watched_paths = (pristine_fixture_path, *ALL_GRADER_WATCH_PATHS, *all_library_sources)
     return {
-        **watched_fingerprints(all_watched_paths),
+        **watched_fingerprints((pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)),
+        **library_fingerprints(library),
         **site_fingerprints(site_directories()),
         **room_fingerprints(tuple(all_rooms.values())),
     }
@@ -309,18 +315,18 @@ def _run_children(
     timeout_seconds: float,
     pristine_fixture_path: Path,
 ) -> tuple[bool, list[str], list[str]]:
-    all_library_sources = loaded_library_sources(site_directories())
-    all_before = _all_fingerprints(pristine_fixture_path, all_rooms, all_library_sources)
+    library = loaded_library(site_directories())
+    all_before = _all_fingerprints(pristine_fixture_path, all_rooms, library)
     questions = _prepared_questions(task_id, all_rooms, all_checked_paths)
     is_passing = run_check_command(all_arguments, all_rooms["check"], timeout_seconds)
     all_check_left = changed_watch_reasons(
-        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, all_library_sources)
+        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, library)
     )
     all_oracle_reasons: list[str] = []
     if is_passing and questions is not None and not all_check_left:
         all_oracle_reasons = oracle_reasons(questions, all_rooms["oracle"], child_environment())
     all_oracle_left = changed_watch_reasons(
-        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, all_library_sources)
+        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, library)
     )
     return is_passing, all_oracle_reasons, sorted({*all_check_left, *all_oracle_left})
 

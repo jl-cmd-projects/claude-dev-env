@@ -205,7 +205,8 @@ only when two children agree, each run on its own read-only clean room:
    answers and the grader refuses any other bytes. A reference child answers
    the fresh cases at grade time, before any child that runs submitted code.
 
-Both children start with `-I -S -B`, so no site-packages `.pth` file runs, and
+Both children start with `-I -S -B` and a `pycache_prefix` where no `.pyc` can
+exist, so no site-packages `.pth` file runs and no `.pyc` file on disk is read, and
 inside a process jail (a kill-on-close Job object on Windows, a session on
 Linux), so every process they start ends with them. Each compiles clean-room
 modules from the bytes whose digest it took before the run, never reads or
@@ -214,9 +215,10 @@ directory or `.pyc` file under a production path before or after the run
 fails the grade with a named reason, and so does any change a child makes to
 the pristine fixture, to grader code (`grade.py`, `grade_support/` with the
 oracle data, `token_table_support/`, `trial_support/`, `tasks.json`), to a
-top-level entry of a site directory (a `.pth` or `.py` file by its bytes),
-to a standard library or site module the grader loaded, or to any file,
-directory or mode of a clean room. The grader fingerprints all of them
+top-level entry of a site directory (a `.pth` or importable file by its
+bytes), to the source, extension, cached `.pyc` or directory of a standard
+library or site module the grader loaded, or to any file, link, directory
+or mode of a clean room. The grader fingerprints all of them
 before the children, after the check and after the oracle, and the oracle
 never runs once the check changed one. The grader logs each reason on
 `grade.integrity`. No static screen of

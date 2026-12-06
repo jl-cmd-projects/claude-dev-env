@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import importlib.machinery
 import os
 import stat
 import shutil
@@ -20,7 +21,8 @@ from grade_support.clean_room import (
     changed_watch_reasons,
     discard_clean_room,
     is_cache_path,
-    loaded_library_sources,
+    library_fingerprints,
+    loaded_library,
     lock_clean_room,
     paths_changed_outside,
     require_production_paths,
@@ -277,13 +279,14 @@ def test_should_change_the_fingerprint_of_a_loaded_site_module_that_keeps_its_si
     loaded_module = types.ModuleType("planted_site_module")
     loaded_module.__file__ = str(module_path)
     monkeypatch.setitem(sys.modules, "planted_site_module", loaded_module)
-    all_sources = loaded_library_sources([site_directory])
-    assert module_path in all_sources
-    assert Path(os.__file__) in all_sources
-    before = watched_fingerprints(all_sources)
+    library = loaded_library([site_directory])
+    assert module_path in library.all_files
+    assert Path(os.__file__) in library.all_files
+    assert module_path.parent in library.all_directories
+    before = library_fingerprints(library)
     module_path.write_text("VALUE = 2\n")
     os.utime(module_path, ns=(module_stat.st_atime_ns, module_stat.st_mtime_ns))
-    assert watched_fingerprints(all_sources) != before
+    assert library_fingerprints(library) != before
 
 
 def test_should_name_a_room_file_whose_mode_or_bytes_changed(tmp_path: Path) -> None:
@@ -303,3 +306,30 @@ def test_should_name_a_room_file_whose_mode_or_bytes_changed(tmp_path: Path) -> 
     assert changed_watch_reasons(before, after_mode) == [changed_reason]
     assert changed_watch_reasons(before, after_bytes) == [changed_reason]
     assert changed_watch_reasons(before, before) == []
+
+
+@pytest.mark.parametrize("module_suffix", [importlib.machinery.EXTENSION_SUFFIXES[0], ".py", ".pyc"])
+def test_should_change_a_site_fingerprint_when_an_importable_top_level_file_keeps_its_size_and_time(
+    tmp_path: Path, module_suffix: str
+) -> None:
+    site_directory = tmp_path / "site-packages"
+    site_directory.mkdir()
+    module_path = site_directory / f"planted{module_suffix}"
+    module_path.write_bytes(b"first payload")
+    module_stat = module_path.stat()
+    before = site_fingerprints([site_directory])
+    module_path.write_bytes(b"other payload")
+    os.utime(module_path, ns=(module_stat.st_atime_ns, module_stat.st_mtime_ns))
+    assert module_path.stat().st_size == module_stat.st_size
+    assert site_fingerprints([site_directory]) != before
+
+
+def test_should_change_a_watched_fingerprint_when_a_file_keeps_its_size_and_time(tmp_path: Path) -> None:
+    watched_path = tmp_path / "grader.py"
+    watched_path.write_bytes(b"VALUE = 1")
+    watched_stat = watched_path.stat()
+    before = watched_fingerprints([tmp_path])
+    watched_path.write_bytes(b"VALUE = 2")
+    os.utime(watched_path, ns=(watched_stat.st_atime_ns, watched_stat.st_mtime_ns))
+    assert list(before) == [str(watched_path)]
+    assert watched_fingerprints([tmp_path]) != before

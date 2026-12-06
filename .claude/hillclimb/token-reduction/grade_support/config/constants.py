@@ -1,6 +1,8 @@
 """Answer grammar, check command limits and exit codes for the outcome grader."""
 
+import importlib.machinery
 import re
+import sys
 from pathlib import Path
 
 PASS_OUTCOME = "pass"
@@ -52,10 +54,13 @@ MINIMUM_TESTS_RUN = 1
 
 INTEGRITY_LOGGER_NAME = "grade.integrity"
 SOURCE_SUFFIX = ".py"
-ALL_CHILD_INTERPRETER_FLAGS = ("-I", "-S", "-B")
+CHILD_PYCACHE_PREFIX = Path(sys.executable) / "no-bytecode-cache"
+ALL_CHILD_INTERPRETER_FLAGS = ("-I", "-S", "-B", "-X", f"pycache_prefix={CHILD_PYCACHE_PREFIX}")
 ALL_SITE_PATH_KEYS = ("purelib", "platlib")
 ALL_STANDARD_LIBRARY_PATH_KEYS = ("stdlib", "platstdlib")
-ALL_STARTUP_SOURCE_SUFFIXES = (".pth", ".py")
+ALL_IMPORTABLE_SUFFIXES = (".pth", *importlib.machinery.all_suffixes())
+LISTING_MARK = "listing:"
+LISTING_SEPARATOR = bytes(1)
 SITE_ENTRY_MARK = "site:"
 ROOM_ENTRY_MARK = "room:"
 DIRECTORY_KIND = "directory"
