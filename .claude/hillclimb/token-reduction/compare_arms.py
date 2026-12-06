@@ -141,12 +141,45 @@ def _regenerated_sections(root: Path, comparisons_path: Path) -> dict[SectionKey
     return {each_key: _regenerated_section(root, each_key) for each_key in all_keys}
 
 
+def planned_treatment_arms(root: Path) -> dict[tuple[str, int], frozenset[str]]:
+    """Return the treatment arms planned for each ladder step that holds a trial.
+
+    Args:
+        root: Eval root holding ``trials.jsonl`` and, when the ladder runs, ``arms.json``.
+
+    Returns:
+        ``(harness, step)`` to every arm of that step that is not a baseline:
+        the step's arms with trials and its ``arms.json`` arms, for each step
+        with at least one trial.
+
+    Raises:
+        TableBuildRunFatal: The manifest fails the table builder's checks, or
+            ``comparison_support.ladder`` refuses an arm's step.
+    """
+    step_by_arm = load_ladder_steps(root)
+    all_arm_keys = {(each.harness, each.arm) for each in load_trials(root)}
+    all_active_steps = {
+        (each_harness, each_step)
+        for each_harness, each_arm in all_arm_keys
+        if (each_step := arm_step(each_harness, each_arm, step_by_arm).ladder_step) is not None
+    }
+    planned_by_step: dict[tuple[str, int], set[str]] = {each_step: set() for each_step in all_active_steps}
+    for each_harness, each_arm in all_arm_keys | set(step_by_arm):
+        identity = arm_step(each_harness, each_arm, step_by_arm)
+        step_key = (each_harness, identity.ladder_step)
+        if identity.ladder_step is not None and not identity.is_baseline and step_key in planned_by_step:
+            planned_by_step[(each_harness, identity.ladder_step)].add(each_arm)
+    return {each_step: frozenset(all_arms) for each_step, all_arms in planned_by_step.items()}
+
+
 def _composed_text(root: Path, text_by_key: dict[SectionKey, str]) -> str:
     step_by_arm = load_ladder_steps(root)
     step_by_key = {
         each_key: arm_step(each_key.harness, each_key.baseline, step_by_arm).ladder_step for each_key in text_by_key
     }
-    return compose_sections(text_by_key, render_ladder_summary(text_by_key, step_by_key))
+    return compose_sections(
+        text_by_key, render_ladder_summary(text_by_key, step_by_key, planned_treatment_arms(root))
+    )
 
 
 def _write(root: Path, comparisons_path: Path, key: SectionKey | None) -> int:

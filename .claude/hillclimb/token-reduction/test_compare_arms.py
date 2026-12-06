@@ -434,3 +434,38 @@ def test_model_mismatch_inside_a_step_writes_an_insufficient_data_section(tmp_pa
     ) in written
     assert "| h | 1 | claude-sonnet-5-5 | high | baseline-s1 | lean-s1 | insufficient-data | no |" in written
     assert written.endswith("- h step 1: undecided\n")
+
+
+def test_step_with_a_planned_arm_that_has_no_trials_is_undecided(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    (tmp_path / "arms.json").write_bytes(
+        b'{"arms": [{"harness": "h", "arm": "tidy-s2", "ladder_step": 2},'
+        b' {"harness": "h", "arm": "later-s3", "ladder_step": 3}]}\n'
+    )
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert written.endswith("- h step 1: failed\n- h step 2: undecided (not compared yet: tidy-s2)\n")
+    assert "step 3" not in written
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_step_arm_whose_step_baseline_has_no_trials_keeps_its_step_undecided(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "lean-s2", tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert written.endswith("- h step 2: undecided (not compared yet: lean-s2)\n")
+    assert "| h | 2 |" not in written
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_arms_file_listing_step_arms_without_trials_leaves_the_file_unchanged(tmp_path: Path) -> None:
+    _build_baseline_and_treatment_root(tmp_path)
+    (tmp_path / "arms.json").write_bytes(
+        b'{"arms": [{"harness": "h", "arm": "baseline-s1", "ladder_step": 1},'
+        b' {"harness": "h", "arm": "lean-s1", "ladder_step": 1}]}\n'
+    )
+    assert run_compare(tmp_path, "--write").returncode == 0
+    assert "Ladder summary" not in (tmp_path / "comparisons.md").read_text(encoding="utf-8")

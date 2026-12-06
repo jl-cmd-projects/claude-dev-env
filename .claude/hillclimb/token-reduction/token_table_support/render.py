@@ -11,8 +11,9 @@ trial to one decimal place::
 Every text cell is an identifier from ``[A-Za-z0-9._-]+`` or ``unset``, so no
 cell needs escaping. Rows sort by harness, then model-ladder step, then arm,
 so each step's arms sit together after the legacy arms, whose ``ladder step``
-cell is ``-``; the model and reasoning effort cells show what each step ran on. The output cell ends with `` (partial)`` when the arm's
-records carry streaming-start output counts. The accounts cell lists each
+cell is ``-``; the model and reasoning effort cells show what each step ran
+on. The output cell ends with `` (partial)`` when the arm's records carry
+streaming-start output counts. The accounts cell lists each
 ``account_digest`` the arm's provenance log names with its trial count, so a
 mixed arm shows every account: ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
 The graders cell lists each ``grader_digest`` the same way, ``unrecorded`` for
