@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 import run_trials
-from trial_support import provenance
+from trial_support import provenance, trial
 from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal
 from trial_support.dry_run import dry_run_arms
@@ -739,3 +739,13 @@ def test_each_trial_records_the_run_start_grader_digest(registered_root: Path, m
         for each in (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes().decode("utf-8").splitlines()
     ]
     assert {each["grader_digest"] for each in all_lines} == {run_start_digest}
+
+
+def test_grader_code_changed_during_a_session_stops_the_run_and_writes_nothing(
+    registered_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(trial, "grader_digest", lambda: "e" * 12)
+    launcher = _launcher()
+    assert _run(registered_root, launcher) == 9
+    assert len(launcher.all_requests) == 1
+    assert (registered_root / "trials.jsonl").read_bytes() == b""

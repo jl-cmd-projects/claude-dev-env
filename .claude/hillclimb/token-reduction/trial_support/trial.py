@@ -40,6 +40,8 @@ so a malformed report gets the label of a report that names no cause.
 
     grade        -> GradeIntegrityRunStop (a watched file changed, or a child
                     could not run restricted): GraderRunStop "grader-integrity: <reasons>";
+                    grader_digest on disk after the grade differs from the run-start
+                    digest in RunContext: GraderRunStop "grader-integrity: ...";
                     GradeInputRunFatal: GraderRunStop "grader-input: <reason>";
                     the run stops (runner exit 9) and this trial writes nothing
 
@@ -105,6 +107,7 @@ from trial_support.provenance import (
     TrialStamp,
     account_digest,
     established_account_digests,
+    grader_digest,
     provenance_fields,
     read_broker_report,
     require_expected_account,
@@ -317,6 +320,18 @@ def _is_outside_edit_scope(plan: RunPlan, task: Task, stream_path: Path, workspa
     return bool(changes.all_unreadable or changes.all_fixture_touched or scope.all_outside_workspace or has_scratch_failure)
 
 
+def _require_run_start_grader(plan: RunPlan) -> None:
+    run_start_digest = plan.context.grader_digest
+    if run_start_digest is None:
+        return
+    graded_digest = grader_digest()
+    if graded_digest != run_start_digest:
+        raise GraderRunStop(
+            f"{FAILURE_GRADER_INTEGRITY}: the grader code on disk changed during the run"
+            f" (grader_digest {run_start_digest} to {graded_digest}); this trial writes nothing"
+        )
+
+
 def _session_fields(reduction: StreamReduction) -> dict[str, object]:
     return {
         "terminal_subtype": reduction.terminal_subtype,
@@ -337,6 +352,7 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     is_out_of_scope = _is_outside_edit_scope(plan, task, request.stream_path, workspace, report)
     _require_fixture_hash(plan, plan.fixture_directory, "fixture")
     outcome = _grade(plan, task, reduction, workspace, report, is_out_of_scope)
+    _require_run_start_grader(plan)
     row = manifest_row(plan.arm, task.task_id, trial_id, outcome, reduction.has_final_generated_counts)
     stamp = TrialStamp(task.task_id, trial_id, started_utc, round(launch_outcome.wall_seconds, WALL_SECONDS_DIGITS))
     all_provenance = provenance_fields(stamp, _session_fields(reduction), plan.context, request.report_path, plan.arm)
