@@ -105,10 +105,10 @@ class ClaudeWebSuite:
 def _parse_settings(candidate: object, location: str) -> tuple[tuple[str, str], ...]:
     if not isinstance(candidate, dict):
         raise SuiteRunFatal(f"{location}: must be an object")
-    for each_name, each_value in candidate.items():
-        if each_name not in ALL_WEB_SETTING_NAMES or each_value != WEB_SETTING_OFF:
+    for each_name, each_setting_state in candidate.items():
+        if each_name not in ALL_WEB_SETTING_NAMES or each_setting_state != WEB_SETTING_OFF:
             raise SuiteRunFatal(
-                f"{location}: each key must be one of {sorted(ALL_WEB_SETTING_NAMES)} set to {WEB_SETTING_OFF!r}, got {each_name!r}: {each_value!r}"
+                f"{location}: each key must be one of {sorted(ALL_WEB_SETTING_NAMES)} set to {WEB_SETTING_OFF!r}, got {each_name!r}: {each_setting_state!r}"
             )
     return tuple(sorted(candidate.items()))
 

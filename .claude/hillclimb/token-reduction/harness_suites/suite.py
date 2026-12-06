@@ -175,17 +175,7 @@ def _require_arm_set(all_arms: tuple[SuiteArm, ...], location: str) -> None:
         )
 
 
-def require_tasks(all_task_ids: tuple[str, ...], tasks_path: Path, location: str) -> None:
-    """Refuse a task list shorter than the floor, with a repeat, or naming a task the tasks file lacks.
-
-    Args:
-        all_task_ids: The suite's task ids.
-        tasks_path: The tasks file the ids must name.
-        location: Where the list sits, for failure messages.
-
-    Raises:
-        SuiteRunFatal: Any of those rules is broken, or the tasks file is unusable.
-    """
+def _require_tasks(all_task_ids: tuple[str, ...], tasks_path: Path, location: str) -> None:
     if len(all_task_ids) < MINIMUM_SUITE_TASKS or len(set(all_task_ids)) != len(all_task_ids):
         raise SuiteRunFatal(f"{location}.task_ids: needs at least {MINIMUM_SUITE_TASKS} distinct tasks")
     try:
@@ -233,7 +223,7 @@ def parse_suite(
             f"{location}.account_route: {harness_name} runs through {sorted(ALL_ROUTES_BY_HARNESS[harness_name])}, got {account_route!r}"
         )
     all_task_ids = text_list(all_suite_fields["task_ids"], f"{location}.task_ids")
-    require_tasks(all_task_ids, tasks_path, location)
+    _require_tasks(all_task_ids, tasks_path, location)
     all_arm_entries = all_suite_fields["arms"]
     if not isinstance(all_arm_entries, list):
         raise SuiteRunFatal(f"{location}.arms: must be a list")

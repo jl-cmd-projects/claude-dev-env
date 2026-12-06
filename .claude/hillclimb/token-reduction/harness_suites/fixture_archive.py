@@ -4,11 +4,14 @@
 
     fixture/ledgerflow/cli.py, fixture/logs/dispatch.log, ...   (every file, no __pycache__)
         ->  one deflated zip; entries named fixture/<path>, in the order of their
-            letter-case-folded paths, each dated 2026-01-01 00:00:00
+            letter-case-folded paths, each dated 2026-01-01 00:00:00, each
+            marked as made on system 0 with no file attributes
         ->  sha256 5c947656d07b... (claude_web.json fixture_archive_sha256_prefix)
 
-The entry order, names, dates and compression are fixed, so the archive and
-its digest depend on the fixture bytes alone.
+The entry order, names, dates, compression, creating system and attributes are
+fixed, so the archive and its digest depend on the fixture bytes alone.
+``zipfile`` would mark an entry as made on system 0 on Windows and 3 elsewhere,
+so the system is set on every entry.
 """
 
 from __future__ import annotations
@@ -19,8 +22,10 @@ import zipfile
 from pathlib import Path
 
 from harness_suites.config.constants import (
+    ALL_FIXTURE_ARCHIVE_DATE_TIME_PARTS,
     ALL_FIXTURE_ARCHIVE_SKIPPED_PARTS,
-    FIXTURE_ARCHIVE_DATE_TIME,
+    FIXTURE_ARCHIVE_CREATE_SYSTEM,
+    FIXTURE_ARCHIVE_EXTERNAL_ATTRIBUTES,
     FIXTURE_ARCHIVE_ROOT_NAME,
 )
 
@@ -47,8 +52,10 @@ def build_fixture_archive(fixture_directory: Path) -> bytes:
     with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for each_path in _archived_files(fixture_directory):
             entry_name = FIXTURE_ARCHIVE_ROOT_NAME + each_path.relative_to(fixture_directory).as_posix()
-            entry = zipfile.ZipInfo(entry_name, FIXTURE_ARCHIVE_DATE_TIME)
+            entry = zipfile.ZipInfo(entry_name, ALL_FIXTURE_ARCHIVE_DATE_TIME_PARTS)
             entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.create_system = FIXTURE_ARCHIVE_CREATE_SYSTEM
+            entry.external_attr = FIXTURE_ARCHIVE_EXTERNAL_ATTRIBUTES
             archive.writestr(entry, each_path.read_bytes())
     return archive_buffer.getvalue()
 

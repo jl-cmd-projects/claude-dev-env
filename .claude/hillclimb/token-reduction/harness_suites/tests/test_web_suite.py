@@ -142,6 +142,15 @@ def should_build_the_fixture_archive_the_suite_pre_registers() -> None:
         }
 
 
+@pytest.mark.parametrize("platform_name", ["win32", "linux", "darwin"])
+def should_build_the_same_fixture_archive_on_every_platform(
+    monkeypatch: pytest.MonkeyPatch, platform_name: str
+) -> None:
+    monkeypatch.setattr(zipfile.sys, "platform", platform_name)
+    suite = load_web_suite(CLAUDE_WEB_SUITE_PATH, 1)
+    assert fixture_archive_sha256(FIXTURE_DIRECTORY).startswith(suite.fixture_archive_sha256_prefix)
+
+
 def should_leave_pycache_out_of_the_fixture_archive(tmp_path: Path) -> None:
     fixture_copy = tmp_path / "fixture"
     (fixture_copy / "pkg" / "__pycache__").mkdir(parents=True)

@@ -19,7 +19,12 @@ from harness_suites.config.constants import (
     CODEX_SUITE_PATH,
     TASKS_PATH,
 )
-from harness_suites.suite import SuiteRunFatal, load_suite, parse_suite
+from harness_suites.suite import (
+    SuiteRunFatal,
+    load_suite,
+    parse_suite,
+    read_suite_document,
+)
 from trial_support.definitions import load_tasks
 
 ARMS_PATH = TASKS_PATH.parent / "arms.json"
@@ -303,3 +308,10 @@ def should_refuse_a_file_with_a_repeated_key(tmp_path: Path) -> None:
 def should_name_a_missing_arm() -> None:
     with pytest.raises(SuiteRunFatal, match="no arm named"):
         load_suite(CODEX_SUITE_PATH, 1).arm_named("absent")
+
+
+def should_decode_a_suite_document_strictly(tmp_path: Path) -> None:
+    assert read_suite_document(CODEX_SUITE_PATH) == json.loads(CODEX_SUITE_PATH.read_text(encoding="utf-8"))
+    missing_path = tmp_path / "absent.json"
+    with pytest.raises(SuiteRunFatal, match="absent.json: cannot be read as strict JSON"):
+        read_suite_document(missing_path)

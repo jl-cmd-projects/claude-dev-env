@@ -27,7 +27,8 @@ retries, because the broker waits instead.
 
 An Antigravity trial records the digest of the account its own ``agy`` log
 names. A trial whose request declares an account digest and whose log names
-another account is ``account-mismatch`` and holds nothing to grade.
+another account, or no single account, is ``account-mismatch`` and holds
+nothing to grade.
 
 A brokered Codex launch that exits non-zero takes the label
 ``trial_support.broker_refusal.classify_broker_exit`` gives. Broker exit 5 is
@@ -284,8 +285,9 @@ def _antigravity_outcome(
         label, detail = LABEL_SESSION_ERROR, f"result status {session_end.status!r}"
     signed_in_digest = antigravity_account_digest(paths.log_path)
     declared_digest = request.pinned_account_digest
-    if declared_digest is not None and signed_in_digest is not None and signed_in_digest != declared_digest:
-        label, detail = LABEL_ACCOUNT_MISMATCH, f"agy signed in as account {signed_in_digest}, not {declared_digest}"
+    if declared_digest is not None and signed_in_digest != declared_digest:
+        signed_in_name = "no single account" if signed_in_digest is None else f"account {signed_in_digest}"
+        label, detail = LABEL_ACCOUNT_MISMATCH, f"the agy log names {signed_in_name}, not {declared_digest}"
     final_message = session_end.final_text if session_end is not None else ""
     return _trial_launch(
         request, run, paths, label, detail, paths.stream_path, final_message

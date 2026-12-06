@@ -240,7 +240,7 @@ sha256 as its account digest.
 A launch ends with one label: `ok`, `turn-cap`, `timeout`, `launch-error`,
 `no-telemetry` (no rollout or no `result` event), `session-error` (an
 Antigravity status other than `SUCCESS`), `account-mismatch` (the `agy` log
-names another account than the one the trial declared), `nonzero-exit` (direct route),
+names another account than the one the trial declared, or no single account), `nonzero-exit` (direct route),
 `codex-command-failed` (broker exit 5), `codex-not-started` (broker exit 5
 with child exit 127: the relay could not start `codex` or refused its
 arguments), `broker-retried` (two `thread.started` events in the live file:
