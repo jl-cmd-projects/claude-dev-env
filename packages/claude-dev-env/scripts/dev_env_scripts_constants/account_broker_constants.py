@@ -143,9 +143,11 @@ ALL_MONTH_ABBREVIATIONS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug
 HOURS_ON_A_CLOCK_FACE = 12
 POST_MERIDIEM = "pm"
 UNIX_RESET_PATTERN = re.compile(r"\|(?P<seconds>\d{9,11})\s*$")
-RESET_TEXT_PATTERN = re.compile(
-    r"\bresets\s+(?P<moment>[^()\u00b7]+?)\s*(?:\((?P<zone>[^()]+)\))?\s*\.?\s*(?:\u00b7|$)", re.IGNORECASE
-)
+RESET_WORD_PATTERN = re.compile(r"\bresets\s", re.IGNORECASE)
+RESET_ZONE_PATTERN = re.compile(r"\((?P<zone>[^()]*)\)$")
+MESSAGE_PART_SEPARATOR = "\u00b7"
+SENTENCE_END = "."
+ALL_PARENTHESES = ("(", ")")
 RESET_MOMENT_PATTERN = re.compile(
     r"(?:(?P<month>[a-z]{3})[a-z]*\.?\s+(?P<day>\d{1,2}),?\s+(?:(?P<year>\d{4}),?\s+)?(?:at\s+)?)?"
     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<meridiem>[ap]m)",
@@ -634,15 +636,39 @@ def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
     unix_reset = UNIX_RESET_PATTERN.search(limit_message)
     if unix_reset is not None:
         return _unix_reset(unix_reset["seconds"])
-    reset_text = RESET_TEXT_PATTERN.search(limit_message)
-    moment = RESET_MOMENT_PATTERN.fullmatch(reset_text["moment"].strip()) if reset_text else None
+    reset_parts = _reset_parts(limit_message)
+    moment = RESET_MOMENT_PATTERN.fullmatch(reset_parts[0]) if reset_parts else None
     if moment is None:
         return None
-    local_now = now.astimezone(_reset_zone(reset_text["zone"], now))
+    local_now = now.astimezone(_reset_zone(reset_parts[1], now))
     try:
         return _next_reset_moment(moment, local_now).astimezone(timezone.utc)
     except ValueError:
         return None
+
+
+def _reset_parts(limit_message: str) -> tuple[str, str | None] | None:
+    """Split the reset a limit message names into its moment and its zone.
+
+    ::
+
+        "... · resets Dec 9, 10am (UTC) · progress saved"  ->  ("Dec 9, 10am", "UTC")
+        "... It resets Jan 5, 10am."                        ->  ("Jan 5, 10am", None)
+        "... · resets (UTC"                                 ->  None
+
+    The split uses plain string steps, so its time grows with the length of
+    the line and no run of spaces slows it down.
+    """
+    reset_word = RESET_WORD_PATTERN.search(limit_message)
+    if reset_word is None:
+        return None
+    reset_text = limit_message[reset_word.end():].split(MESSAGE_PART_SEPARATOR, 1)[0].strip()
+    reset_text = reset_text.removesuffix(SENTENCE_END).strip()
+    zone = RESET_ZONE_PATTERN.search(reset_text)
+    moment_text = reset_text[:zone.start()].strip() if zone else reset_text
+    if any(each_parenthesis in moment_text for each_parenthesis in ALL_PARENTHESES):
+        return None
+    return moment_text, zone["zone"] if zone else None
 
 
 def _unix_reset(seconds_text: str) -> datetime | None:

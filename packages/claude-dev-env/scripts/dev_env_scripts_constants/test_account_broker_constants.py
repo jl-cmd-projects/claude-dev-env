@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -788,3 +789,13 @@ def test_should_hold_a_usage_limited_account_until_the_reset_of_the_window_the_m
 
 def test_normalize_account_digest_should_strip_padding_and_lower_the_digit_case() -> None:
     assert broker_constants.normalize_account_digest(" 0A1B2C3D4E5F\n") == "0a1b2c3d4e5f"
+
+
+def test_should_read_a_limit_line_padded_with_spaces_before_an_open_parenthesis_in_linear_time() -> None:
+    padded_message = "You've hit your weekly limit \u00b7 resets " + " " * 5000 + "("
+
+    started = time.perf_counter()
+    reset = broker_constants.limit_message_reset(padded_message, LIMIT_CHECK_TIME)
+
+    assert reset is None
+    assert time.perf_counter() - started < 1.0
