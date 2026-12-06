@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.3...claude-dev-env-v8.151.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker:** keep meter readings through transient failures, anchor limit messages, and bound spent marks ([#2636](https://github.com/jl-cmd-projects/claude-dev-env/issues/2636)) ([c9b6235](https://github.com/jl-cmd-projects/claude-dev-env/commit/c9b623595144888c2e57a94376ef70e63bcd8e8e))
+
 ## [8.151.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.2...claude-dev-env-v8.151.3) (2026-12-06)
 
 
