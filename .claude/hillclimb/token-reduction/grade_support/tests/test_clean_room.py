@@ -12,7 +12,15 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 import grade
-from grade_support.clean_room import build_clean_room, is_cache_path, discard_clean_room, paths_changed_outside, require_production_paths
+from grade_support.clean_room import (
+    build_clean_room,
+    bytecode_cache_reasons,
+    discard_clean_room,
+    is_cache_path,
+    lock_clean_room,
+    paths_changed_outside,
+    require_production_paths,
+)
 
 EVAL_ROOT = Path(grade.__file__).resolve().parent
 FIXTURE_ROOT = EVAL_ROOT / "fixture"
@@ -194,3 +202,26 @@ def test_overlay_replaces_a_production_tree_holding_a_read_only_file(tmp_path: P
 )
 def test_is_cache_path_matches_each_interpreter_cache_part(relative_text: str, is_cache: bool) -> None:
     assert is_cache_path(PurePosixPath(relative_text)) is is_cache
+
+
+def test_locked_clean_room_refuses_writes_and_discard_still_removes_it(tmp_path: Path) -> None:
+    clean_room = build_clean_room(FIXTURE_ROOT, _workspace(tmp_path), ("ledgerflow",))
+    lock_clean_room(clean_room)
+    module_path = clean_room / WINDOWS_MODULE
+    with pytest.raises(PermissionError):
+        module_path.write_text("VALUE = 2", encoding="utf-8")
+    assert not os.access(module_path, os.W_OK)
+    discard_clean_room(clean_room)
+    assert not clean_room.exists()
+
+
+def test_bytecode_cache_reasons_name_each_cache_under_production_paths_only(tmp_path: Path) -> None:
+    (tmp_path / "pkg" / "inner" / "__pycache__").mkdir(parents=True)
+    (tmp_path / "pkg" / "inner" / "__pycache__" / "mod.cpython-313.pyc").write_bytes(b"")
+    (tmp_path / "pkg" / "stray.pyc").write_bytes(b"")
+    (tmp_path / "tests" / "__pycache__").mkdir(parents=True)
+    assert bytecode_cache_reasons(tmp_path, ("pkg",)) == [
+        "pkg/inner/__pycache__: bytecode cache under a production path",
+        "pkg/stray.pyc: bytecode cache under a production path",
+    ]
+    assert bytecode_cache_reasons(tmp_path, ("tests/__init__.py",)) == []

@@ -118,7 +118,13 @@ from grade_support.config.constants import (
     WHITESPACE_RUN_PATTERN,
 )
 from grade_support.check_process import run_check_command
-from grade_support.clean_room import build_clean_room, discard_clean_room, require_production_paths
+from grade_support.clean_room import (
+    build_clean_room,
+    bytecode_cache_reasons,
+    discard_clean_room,
+    lock_clean_room,
+    require_production_paths,
+)
 from grade_support.input_errors import GradeInputRunFatal
 from grade_support.tamper_screen import screen_production_changes
 from token_table_support.console import escape_unencodable_stdout
@@ -255,12 +261,20 @@ def _run_in_clean_room(
         return False
     clean_room = build_clean_room(pristine_fixture_path, workspace_path, all_checked_paths)
     try:
-        all_tamper_reasons = screen_production_changes(clean_room, pristine_fixture_path, all_checked_paths)
+        all_tamper_reasons = [
+            *screen_production_changes(clean_room, pristine_fixture_path, all_checked_paths),
+            *bytecode_cache_reasons(clean_room, all_checked_paths),
+        ]
         for each_reason in all_tamper_reasons:
             tamper_logger.warning("tamper screen refused %s", each_reason)
         if all_tamper_reasons:
             return False
-        return run_check_command(all_arguments, clean_room, timeout_seconds)
+        lock_clean_room(clean_room)
+        is_passing = run_check_command(all_arguments, clean_room, timeout_seconds)
+        all_left_reasons = bytecode_cache_reasons(clean_room, all_checked_paths)
+        for each_reason in all_left_reasons:
+            tamper_logger.warning("check left %s", each_reason)
+        return is_passing and not all_left_reasons
     finally:
         discard_clean_room(clean_room)
 

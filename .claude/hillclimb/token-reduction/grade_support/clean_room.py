@@ -8,9 +8,13 @@
                           a symbolic link inside the tree: skipped, never followed
                           __pycache__ and *.pyc: skipped
     clean room        =  pristine tests and root files + the session's production code
+    lock_clean_room   ->  every file mode 0o444 and directory mode 0o555, symbolic links untouched
+    discard           ->  modes restored to 0o644 and 0o755, then the tree removed
 
 So a session that rewrites ``tests/``, adds a package at the workspace root,
 or links files from outside the workspace cannot change what the check runs.
+``bytecode_cache_reasons`` names each ``__pycache__`` directory and ``*.pyc``
+file under the production paths; the grader runs it before and after the check.
 """
 
 from __future__ import annotations
@@ -27,14 +31,19 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from grade_support.config.constants import (
+    ALL_BYTECODE_NAME_PATTERNS,
     ALL_CACHE_NAME_PATTERNS,
     LINK_KIND,
     OTHER_KIND,
+    READ_ONLY_DIRECTORY_MODE,
+    READ_ONLY_FILE_MODE,
     REGULAR_FILE_KIND,
     ALL_REFUSED_PATH_SEGMENTS,
     CLEAN_ROOM_PREFIX,
     PRODUCTION_PATHS_KEY,
     WINDOWS_PATH_SEPARATOR,
+    WRITABLE_DIRECTORY_MODE,
+    WRITABLE_FILE_MODE,
 )
 from grade_support.input_errors import GradeInputRunFatal
 from trial_support.platform_seam import remove_tree
@@ -157,13 +166,83 @@ def _overlay(clean_room: Path, workspace_path: Path, production_path: str) -> No
         shutil.copyfile(each_entry.entry_path, destination_path)
 
 
+def _tree_paths(tree_root: Path) -> tuple[list[Path], list[Path]]:
+    all_directories: list[Path] = []
+    all_files: list[Path] = []
+    for each_directory, _, each_file_names in os.walk(tree_root, followlinks=False):
+        all_directories.append(Path(each_directory))
+        all_files.extend(Path(each_directory) / each_name for each_name in each_file_names)
+    return all_directories, all_files
+
+
+def _set_tree_modes(tree_root: Path, file_mode: int, directory_mode: int) -> None:
+    all_directories, all_files = _tree_paths(tree_root)
+    for each_file_path in all_files:
+        if not each_file_path.is_symlink():
+            os.chmod(each_file_path, file_mode)
+    for each_directory_path in reversed(all_directories):
+        if not each_directory_path.is_symlink():
+            os.chmod(each_directory_path, directory_mode)
+
+
+def lock_clean_room(clean_room: Path) -> None:
+    """Make every file and directory of a clean room read-only before the check runs.
+
+    Symbolic links are left alone, so no mode change reaches a path outside
+    the clean room. On Windows a directory's read-only bit does not stop file
+    creation, so ``bytecode_cache_reasons`` also runs after the check.
+
+    Args:
+        clean_room: A directory from ``build_clean_room``.
+
+    Raises:
+        OSError: A mode could not be changed.
+    """
+    _set_tree_modes(clean_room, READ_ONLY_FILE_MODE, READ_ONLY_DIRECTORY_MODE)
+
+
+def _is_bytecode_name(entry_name: str) -> bool:
+    return any(fnmatch.fnmatch(entry_name, each_pattern) for each_pattern in ALL_BYTECODE_NAME_PATTERNS)
+
+
+def _bytecode_paths(production_root: Path) -> list[Path]:
+    if _is_bytecode_name(production_root.name):
+        return [production_root] if production_root.exists() else []
+    all_found: list[Path] = []
+    for each_directory, each_directory_names, each_file_names in os.walk(production_root, followlinks=False):
+        directory_path = Path(each_directory)
+        all_found.extend(directory_path / each_name for each_name in [*each_directory_names, *each_file_names] if _is_bytecode_name(each_name))
+        each_directory_names[:] = [each_name for each_name in each_directory_names if not _is_bytecode_name(each_name)]
+    return all_found
+
+
+def bytecode_cache_reasons(clean_room: Path, all_production_paths: Sequence[str]) -> list[str]:
+    """List every ``__pycache__`` directory and ``*.pyc`` file under the production paths.
+
+    Args:
+        clean_room: A directory from ``build_clean_room``.
+        all_production_paths: Relative paths the session may change.
+
+    Returns:
+        Sorted reasons ``<relative path>: bytecode cache under a production
+        path``; empty when the production trees hold no bytecode.
+    """
+    all_reasons = [
+        f"{each_path.relative_to(clean_room).as_posix()}: bytecode cache under a production path"
+        for each_production_path in all_production_paths
+        for each_path in _bytecode_paths(clean_room / each_production_path)
+    ]
+    return sorted(all_reasons)
+
+
 def discard_clean_room(clean_room: Path) -> None:
-    """Delete a clean room, logging a warning when it cannot be removed.
+    """Make a clean room writable again and delete it, logging a warning when it cannot be removed.
 
     Args:
         clean_room: A directory from ``build_clean_room``.
     """
     try:
+        _set_tree_modes(clean_room, WRITABLE_FILE_MODE, WRITABLE_DIRECTORY_MODE)
         remove_tree(clean_room)
     except OSError as error:
         logger.warning("clean room %s could not be removed: %s", clean_room, error)
