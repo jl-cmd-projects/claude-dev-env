@@ -30,7 +30,8 @@ so a malformed report gets the label of a report that names no cause.
                     fixture, and the recorded Edit, Write, MultiEdit and NotebookEdit
                     targets outside them (run log); a changed or removed fixture path
                     outside production_paths, any unreadable path outside them, or a
-                    recorded edit outside the workspace scores any trial fail whatever
+                    recorded edit outside the workspace and outside the scratchpad_path
+                    of the stream's init event scores any trial fail whatever
                     the grade; a recorded
                     edit inside the workspace outside production_paths (a scratch file)
                     fails an edit trial and is allowed in an answer trial
@@ -57,7 +58,7 @@ from pathlib import Path
 import extract_usage
 from extract_usage import UsageExtractionRunFatal
 from grade_support.clean_room import changes_outside_production
-from grade_support.edit_scope import edit_scope, recorded_edit_paths
+from grade_support.edit_scope import edit_scope, recorded_edit_paths, session_paths
 from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
 from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
@@ -297,10 +298,16 @@ def _is_outside_edit_scope(plan: RunPlan, task: Task, stream_path: Path, workspa
     except OSError as error:
         raise TrialItemBlocked(FAILURE_GRADER, f"fixture comparison: {error}") from error
     try:
-        all_recorded = recorded_edit_paths(extract_usage.read_transcript(stream_path))
+        transcript = extract_usage.read_transcript(stream_path)
     except UsageExtractionRunFatal as error:
         raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
-    scope = edit_scope(all_recorded, workspace, plan.production_paths)
+    scope = edit_scope(
+        recorded_edit_paths(transcript),
+        workspace,
+        plan.production_paths,
+        session_paths(transcript),
+        (plan.eval_root, plan.fixture_directory),
+    )
     report.log_fields["changed_outside_production"] = changes.all_changed
     report.log_fields["unreadable_outside_production"] = changes.all_unreadable
     report.log_fields["fixture_paths_touched"] = changes.all_fixture_touched

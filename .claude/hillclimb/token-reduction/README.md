@@ -367,6 +367,27 @@ edit outside the workspace, and may write scratch files inside the
 workspace. The run log lists them as `out_of_scope_edits`,
 `fixture_paths_touched` and `unreadable_outside_production`.
 
+A recorded edit inside the session's own scratchpad is exempt in either
+kind of trial. The scratchpad is the `scratchpad_path` of the first init
+event in that trial's stream. A stream with no init event exempts nothing,
+and so does a scratchpad that holds or lies inside the workspace or the eval
+root. The scratchpad lies outside the workspace and the eval root, so a
+write there reaches no test, grader file or fixture. Each recorded path is
+read as the session's tools read it before the comparison. On Windows a
+`\\?\` prefix is dropped, a Git Bash `/c/...` path names drive `C:`, and
+case is folded. A relative path joins the init event's `cwd`. Then `..`
+segments, links and junctions resolve, so a spelling that passes through a
+source folder still names the test it reaches.
+
+A recorded edit that adds a new file at the workspace root fails an edit
+trial, `repro.py` as much as `conftest.py`, `sitecustomize.py` or
+`setup.cfg`. The boundary is the task's source files. A file at the root
+can change what the check imports or discovers, and no name list can tell
+a harmless one from one that changes discovery. An edit trial has the
+scratchpad for scratch files. A file the shell adds at the root is no
+recorded edit: the run log lists it in `changed_outside_production`, and the
+check and the oracle grade its effect.
+
 Before it writes a trial, the runner checks the row and records with the table
 builder's own loaders and discards a trial the builder would refuse. A
 brokered trial whose broker report names no account, or names one that is not
