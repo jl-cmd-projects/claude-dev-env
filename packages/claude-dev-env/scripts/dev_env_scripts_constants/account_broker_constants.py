@@ -399,9 +399,8 @@ FILE_PROCESS_IDS_USING_FILE_INFORMATION_CLASS = 47
 """The ``NtQueryInformationFile`` class that lists the process ids holding a file open."""
 FILE_HOLDER_LIST_CAPACITY = 1024
 """How many process ids the holder query reads at most."""
-FILE_HOLDER_COUNT_FIELD_BYTES = 8
-"""Bytes before the process id list: the 4-byte count, padded to the 8-byte alignment of the list."""
 FILE_HOLDER_COUNT_BYTES = 4
+"""The width of the process id count, which the list follows at the alignment of one pointer-sized id."""
 ALL_ACCOUNT_ENVIRONMENT_VARIABLES = (
     CLAUDE_CONFIG_DIR_ENV_VAR,
     CODEX_HOME_ENVIRONMENT_VARIABLE,

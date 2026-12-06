@@ -54,7 +54,6 @@ from dev_env_scripts_constants.account_broker_constants import (
     BrokerStateHeldRunFatal,
     FILE_FLAG_BACKUP_SEMANTICS,
     FILE_HOLDER_COUNT_BYTES,
-    FILE_HOLDER_COUNT_FIELD_BYTES,
     FILE_HOLDER_LIST_CAPACITY,
     FILE_PROCESS_IDS_USING_FILE_INFORMATION_CLASS,
     FILE_READ_ATTRIBUTES_ACCESS,
@@ -737,7 +736,7 @@ if sys.platform == "win32":
             return None
         try:
             pointer_bytes = ctypes.sizeof(ctypes.c_size_t)
-            holder_buffer = ctypes.create_string_buffer(FILE_HOLDER_COUNT_FIELD_BYTES + pointer_bytes * FILE_HOLDER_LIST_CAPACITY)
+            holder_buffer = ctypes.create_string_buffer(pointer_bytes + pointer_bytes * FILE_HOLDER_LIST_CAPACITY)
             status = _ntdll.NtQueryInformationFile(
                 attributes_handle, ctypes.byref(_IoStatusBlock()), holder_buffer, len(holder_buffer),
                 FILE_PROCESS_IDS_USING_FILE_INFORMATION_CLASS,
@@ -749,7 +748,7 @@ if sys.platform == "win32":
         holder_count = min(int.from_bytes(holder_buffer.raw[:FILE_HOLDER_COUNT_BYTES], "little"), FILE_HOLDER_LIST_CAPACITY)
         all_process_ids = (
             int.from_bytes(holder_buffer.raw[each_start : each_start + pointer_bytes], "little")
-            for each_start in range(FILE_HOLDER_COUNT_FIELD_BYTES, FILE_HOLDER_COUNT_FIELD_BYTES + pointer_bytes * holder_count, pointer_bytes)
+            for each_start in range(pointer_bytes, pointer_bytes + pointer_bytes * holder_count, pointer_bytes)
         )
         return frozenset(all_process_ids) - {os.getpid()}
 
