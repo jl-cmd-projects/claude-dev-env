@@ -397,10 +397,10 @@ def test_should_hold_a_unix_reset_to_its_second() -> None:
 def test_should_still_read_a_clock_reset_from_an_earlier_minute_as_the_next_day() -> (
     None
 ):
-    message = f"You've hit your session limit {DOT} resets 2:04pm (UTC)"
+    message = f"You've hit your session limit {DOT} resets 1:55pm (UTC)"
 
     assert limit_message_reset(message, MINUTE_START) == datetime(
-        2026, 12, 8, 14, 4, tzinfo=timezone.utc
+        2026, 12, 8, 13, 55, tzinfo=timezone.utc
     )
 
 
@@ -550,3 +550,195 @@ def test_should_place_each_constant_docstring_right_after_its_constant() -> None
         in all_following["ALL_CODEX_FAILURE_EVENT_TYPES"].value.value
     )
     assert "Claude Code" in all_following["ALL_TRANSCRIPT_EVENT_TYPES"].value.value
+
+
+def test_should_place_the_word_continuation_docstring_after_its_constant() -> None:
+    all_following = _statement_after_each_constant(
+        ast.parse(CONSTANTS_PATH.read_text(encoding="utf-8"))
+    )
+
+    assert _is_docstring(all_following["SIGNATURE_WORD_CONTINUATIONS"])
+
+
+ALL_ACCOUNT_BLOCK_MESSAGES = (
+    f"Your usage allocation has been disabled by your admin {DOT} ask your admin for a higher limit",
+    f"Your group's usage limit is set to $0 {DOT} ask your admin for a higher limit",
+    "Your seat type doesn't include usage",
+    "Your seat type doesn't include extra usage",
+    "Your seat type doesn't include usage credits",
+    "This service is disabled for your org",
+)
+
+
+@pytest.mark.parametrize("message", ALL_ACCOUNT_BLOCK_MESSAGES)
+def test_should_find_each_cli_account_block_on_stderr_and_in_an_error_result(
+    message: str,
+) -> None:
+    assert _claude_limit_line(stderr=message + "\n") == message
+    assert _claude_limit_line(stdout=_error_result(message)) == message
+
+
+@pytest.mark.parametrize("message", ALL_ACCOUNT_BLOCK_MESSAGES)
+def test_should_hold_an_account_block_until_the_weekly_reset(message: str) -> None:
+    now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+    weekly_reset = now + timedelta(days=3)
+    meters = Meters(40.0, now + timedelta(hours=2), 60.0, weekly_reset)
+    reading = Reading(Account(Product.CLAUDE, "alpha", Path("/profiles/alpha")), meters)
+
+    assert usage_limit_spent_until(message, reading, now) == weekly_reset
+
+
+@pytest.mark.parametrize(
+    "message",
+    (
+        "Opus 4.7 requires usage credits.",
+        "Fable 5 requires usage credits. Switch models to continue.",
+        "Sonnet requires usage credits. Run /usage-credits to continue or switch models with /model.",
+    ),
+)
+def test_should_read_a_model_credit_block_as_a_model_block_and_not_a_limit(
+    message: str,
+) -> None:
+    assert support.claude_model_block_message("", message + "\n") == message
+    assert support.claude_model_block_message(_error_result(message), "") == message
+    assert _claude_limit_line(stderr=message + "\n") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "Opus is great; it requires usage credits.",
+        "The Opus model requires usage credits for this org",
+        "note: Opus 4.7 requires usage credits.",
+    ),
+)
+def test_should_not_read_ordinary_text_as_a_model_block(text: str) -> None:
+    assert support.claude_model_block_message("", text + "\n") is None
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    (
+        pytest.param("Summary of the change.\nYou've hit your rate limit.\n", id="rate-limit"),
+        pytest.param("Done.\nYou've reached your token budget.\n", id="token-budget"),
+        pytest.param(
+            "Here is an example event:\n"
+            + json.dumps({"type": "result", "is_error": True, "result": f"You've hit your weekly limit {DOT} resets 5pm"})
+            + "\nThat is all.\n",
+            id="result-shaped-line-in-text",
+        ),
+    ),
+)
+def test_should_not_count_a_model_last_line_in_text_output(stdout: str) -> None:
+    assert _claude_limit_line(stdout=stdout) is None
+
+
+@pytest.mark.parametrize(
+    "last_line",
+    (
+        pytest.param(f"You've hit your limit {DOT} resets 5pm (UTC)", id="generic-limit"),
+        pytest.param("You've hit your org's monthly spend limit.", id="org-spend"),
+        pytest.param("Your seat type doesn't include usage credits", id="seat"),
+    ),
+)
+def test_should_count_a_cli_limit_name_as_the_last_line_of_text_output(last_line: str) -> None:
+    assert _claude_limit_line(stdout=f"partial answer\n{last_line}\n") == last_line
+
+
+@pytest.mark.parametrize(
+    "separator",
+    (
+        pytest.param("\u2022", id="bullet"),
+        pytest.param("\u22c5", id="dot-operator"),
+        pytest.param("\u30fb", id="katakana-middle-dot"),
+        pytest.param("\u00c2\u00b7", id="utf8-read-as-cp1252"),
+        pytest.param("\ufffd", id="replacement-character"),
+        pytest.param("\u2014", id="em-dash"),
+        pytest.param("|", id="pipe"),
+    ),
+)
+def test_should_count_a_limit_message_with_another_separator(separator: str) -> None:
+    message = f"You've hit your limit {separator} resets 5pm (America/New_York)"
+    compared_message = message.replace("\u00c2\u00b7", DOT)
+
+    assert _claude_limit_line(stderr=message + "\n") == compared_message
+
+
+def test_should_count_a_limit_message_with_a_no_break_space() -> None:
+    assert _claude_limit_line(stderr="You've hit your\u00a0limit\n") == "You've hit your limit"
+
+
+@pytest.mark.parametrize(
+    "now",
+    (
+        pytest.param(datetime(2027, 11, 7, 5, 30, tzinfo=timezone.utc), id="first-pass"),
+        pytest.param(datetime(2027, 11, 7, 6, 30, tzinfo=timezone.utc), id="second-pass"),
+    ),
+)
+def test_should_read_a_clock_reset_in_the_repeated_fall_back_hour_on_the_pass_now_is_in(
+    host_zone_with_a_daylight_saving_change: Callable[[datetime], datetime],
+    now: datetime,
+) -> None:
+    reset = now + timedelta(minutes=15)
+    local_reset = host_zone_with_a_daylight_saving_change(reset)
+    clock_text = f"{local_reset.hour % 12 or 12}:{local_reset.minute:02d}{'pm' if local_reset.hour >= 12 else 'am'}"
+    message = f"You've hit your session limit {DOT} resets {clock_text}"
+
+    assert limit_message_reset(message, now) == reset
+
+
+def test_should_take_the_day_of_a_clock_reset_from_the_reading_reset_at_that_clock_time() -> None:
+    run_start = datetime(2026, 12, 5, 13, 0, tzinfo=timezone.utc)
+    weekly_reset = datetime(2026, 12, 6, 13, 30, tzinfo=timezone.utc)
+    meters = Meters(60.0, datetime(2026, 12, 5, 17, tzinfo=timezone.utc), 0.0, weekly_reset)
+    reading = Reading(Account(Product.CLAUDE, "alpha", Path("/profiles/alpha")), meters)
+    message = f"You've hit your weekly limit {DOT} resets 1:30pm (UTC)"
+
+    assert usage_limit_spent_until(message, reading, run_start) == weekly_reset
+
+
+def test_should_hold_a_reset_a_fast_host_clock_already_passed_for_one_minute() -> None:
+    host_now = datetime(2026, 12, 5, 14, 6, 10, tzinfo=timezone.utc)
+    meters = Meters(60.0, datetime(2026, 12, 5, 17, tzinfo=timezone.utc), 0.0, datetime(2026, 12, 12, 14, 5, tzinfo=timezone.utc))
+    reading = Reading(Account(Product.CLAUDE, "alpha", Path("/profiles/alpha")), meters)
+    message = f"You've hit your weekly limit {DOT} resets 2:05pm (UTC)"
+
+    assert usage_limit_spent_until(message, reading, host_now) == host_now + timedelta(minutes=1)
+
+
+def test_should_not_count_a_codex_error_line_a_command_echoed_before_the_turn_went_on() -> None:
+    stderr = "exec\npytest -q\n succeeded in 1.2s:\nERROR: " + CODEX_QUOTA_MESSAGE + "\ncodex\nDone.\n"
+
+    assert support.codex_usage_limit_message("", stderr, support.codex_usage_limit_signatures()) is None
+
+
+@pytest.mark.parametrize(
+    "last_line",
+    (
+        pytest.param("You've hit your limit, so I stopped.", id="limit-then-prose"),
+        pytest.param("Opus 4.7 requires usage credits. I stopped there.", id="model-block-then-prose"),
+    ),
+)
+def test_should_not_count_model_prose_that_opens_like_a_cli_message_as_the_last_text_line(last_line: str) -> None:
+    stdout = f"partial answer\n{last_line}\n"
+
+    assert _claude_limit_line(stdout=stdout) is None
+    assert support.claude_model_block_message(stdout, "") is None
+
+
+def test_should_read_a_cli_model_block_as_the_last_text_line() -> None:
+    last_line = "Opus 4.7 requires usage credits. Switch to another model to continue."
+
+    assert support.claude_model_block_message(f"partial answer\n{last_line}\n", "") == last_line
+
+
+def test_should_not_read_result_lines_after_a_system_line_the_model_wrote_among_its_prose() -> None:
+    stdout = (
+        "Here is a sample transcript:\n"
+        + json.dumps({"type": "system", "subtype": "init"})
+        + "\nand its last event:\n"
+        + json.dumps({"type": "result", "is_error": True, "result": f"You've hit your weekly limit {DOT} resets 5pm"})
+        + "\nThat is all.\n"
+    )
+
+    assert _claude_limit_line(stdout=stdout) is None

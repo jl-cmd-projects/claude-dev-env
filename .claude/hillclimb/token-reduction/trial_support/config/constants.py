@@ -9,6 +9,41 @@ EVAL_ROOT = Path(__file__).resolve().parents[2]
 HILLCLIMB_ROOT = EVAL_ROOT.parent
 SESSION_SUPPORT_ROOT = HILLCLIMB_ROOT / "features-start-with-an-eval"
 LAUNCH_SUPPORT_ROOT = HILLCLIMB_ROOT / "rules-index"
+REPOSITORY_ROOT = EVAL_ROOT.parents[2]
+PACKAGE_ROOT = REPOSITORY_ROOT / "packages" / "claude-dev-env"
+REPOSITORY_BROKER_SCRIPT = PACKAGE_ROOT / "scripts" / "account_broker.py"
+PROCESS_TREE_SUPPORT_ROOT = PACKAGE_ROOT / "_shared" / "process-tree" / "scripts"
+PROCESS_TREE_MODULE_NAME = "process_tree_kill"
+ALL_BROKER_SOURCE_PATHS = (
+    "_shared/process-tree/scripts/config/process_tree_scripts_constants/__init__.py",
+    "_shared/process-tree/scripts/config/process_tree_scripts_constants/process_tree_kill_constants.py",
+    "_shared/process-tree/scripts/process_tree_kill.py",
+    "_shared/process-tree/scripts/subprocess_window_access.py",
+    "hooks/hooks_constants/__init__.py",
+    "hooks/hooks_constants/cloud_session.py",
+    "hooks/hooks_constants/cloud_session_constants.py",
+    "hooks/hooks_constants/subprocess_window.py",
+    "hooks/hooks_constants/subprocess_window_constants.py",
+    "scripts/account_broker.py",
+    "scripts/account_broker_support.py",
+    "scripts/claude_account_profile.py",
+    "scripts/claude_chain_usage.py",
+    "scripts/cloud_session_access.py",
+    "scripts/codex_account_choice.py",
+    "scripts/codex_account_chooser.py",
+    "scripts/codex_account_meters.py",
+    "scripts/codex_plan_rules.py",
+    "scripts/dev_env_scripts_constants/__init__.py",
+    "scripts/dev_env_scripts_constants/account_broker_constants.py",
+    "scripts/dev_env_scripts_constants/claude_account_constants.py",
+    "scripts/dev_env_scripts_constants/claude_chain_constants.py",
+    "scripts/dev_env_scripts_constants/claude_chain_usage_constants.py",
+    "scripts/dev_env_scripts_constants/codex_account_constants.py",
+    "scripts/dev_env_scripts_constants/shared_tree_constants.py",
+    "scripts/shared_tree_paths.py",
+)
+BROKER_DIGEST_LENGTH = 12
+BROKER_DIGEST_KEY = "broker_digest"
 SESSION_MODULE_NAME = "session_eval_support.session"
 LAUNCH_MODULE_NAME = "rules_eval_support.launch"
 LAUNCH_CONSTANTS_MODULE_NAME = "rules_eval_support.config.constants"
@@ -157,11 +192,15 @@ DECISION_REASON_KEY = "reason"
 METER_UNREAD_WAIT_CAUSE = "meter_unread"
 OUTSIDE_ROSTER_SPENT_WAIT_CAUSE = "outside_roster_spent"
 ALL_QUOTA_WAIT_CAUSES = frozenset({"no_room", OUTSIDE_ROSTER_SPENT_WAIT_CAUSE})
-METER_RATE_LIMIT_MARKER = "HTTP Error 429"
+UNREAD_HTTP_STATUS_PATTERN = re.compile(r"\((?:usage probe failed: )?HTTP Error (\d{3}):")
+RATE_LIMITED_HTTP_STATUS = 429
+HTTP_STATUS_SEPARATOR = ", "
+ALL_REJECTED_SIGN_IN_HTTP_STATUSES = frozenset({401, 403})
 KNOWN_RESET_MARKER = "next reset at"
 ACCOUNT_DIGEST_FLAG = "--account-digest"
 ACCOUNT_DIGEST_PATTERN = re.compile(r"[0-9a-f]{12}")
 BROKER_COMMAND_SEPARATOR = "--"
+ALL_BROKER_RUN_WORDS = ("run", "--product", "claude", "--report")
 
 WINDOWS_PLATFORM = "win32"
 WINDOWS_LOCK_OFFSET = 0x7FFFFFF0
@@ -216,6 +255,7 @@ METER_PREFLIGHT_DELAY_FACTOR = 2.0
 METER_PREFLIGHT_MAX_DELAY_SECONDS = 1230.0
 METER_PREFLIGHT_NEXT_CHECK_MARGIN_SECONDS = 5.0
 METER_PREFLIGHT_TIMEOUT_SECONDS = 600
+METER_PREFLIGHT_KILL_WAIT_SECONDS = 10
 METER_PREFLIGHT_LOG_KIND = "meter_preflight"
 
 TERMINAL_EVENT_TYPE = "result"
@@ -264,8 +304,9 @@ MISSING_TRIALS_EXIT_CODE = 1
 INVALID_INPUT_EXIT_CODE = 2
 FILESYSTEM_FATAL_EXIT_CODE = 3
 ACCOUNT_MISMATCH_EXIT_CODE = 4
-METER_PREFLIGHT_FAILED_EXIT_CODE = 5
-QUOTA_SPENT_EXIT_CODE = 6
+RUNNER_NO_METER_READING_EXIT_CODE = 5
+RUNNER_QUOTA_SPENT_EXIT_CODE = 6
+RUNNER_SIGN_IN_REJECTED_EXIT_CODE = 7
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )

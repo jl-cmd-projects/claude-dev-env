@@ -8,7 +8,7 @@ One line per committed trial in ``run_logs/<harness>/<arm>.jsonl``::
      "claude_version": "2.5.0 (Claude Code)", "platform_system": "Linux",
      "platform_release": "6.8.0", "python_version": "3.13.1",
      "order_seed": 20261205, "account_digest": "direct", "arm_digest": "53ab9be6d6aa",
-     "grader_digest": "9f1c2e0b7a44"}
+     "grader_digest": "9f1c2e0b7a44", "broker_digest": "direct"}
 
 ``account_digest`` is the first 12 hex digits of SHA-256 over the account name of
 the broker report's last ``attempt`` event, or ``direct``. A brokered trial
@@ -20,8 +20,13 @@ that ran the trial. ``grader_digest`` is ``grader_digest()``: the first 12 hex
 digits of SHA-256 over ``grade.py``, every ``.py`` file under
 ``grade_support/`` outside ``tests/``, and every eval-root module those
 files import (``grader_source_paths``), read from the runner's own eval
-root, so a trial names the grader code that graded it. Lines committed before
-either key existed lack it; ``manifest`` replacing a killed attempt's line
+root, so a trial names the grader code that graded it. ``broker_digest`` is
+``broker_digest()`` for a brokered trial: the first 12 hex digits of SHA-256
+over the account broker's source files in this checkout
+(``ALL_BROKER_SOURCE_PATHS``, the import closure of
+``packages/claude-dev-env/scripts/account_broker.py``), the copy the runner
+launches; a direct trial records ``direct``. Lines committed before
+a key existed lack it; ``manifest`` replacing a killed attempt's line
 keys on ``task_id`` and ``trial_id`` and accepts every form, and
 ``token_table_support.provenance_log`` counts a missing ``grader_digest`` as
 ``unrecorded``.
@@ -45,8 +50,10 @@ from token_table_support.config.constants import (
 from token_table_support.strict_json import decode_strict_json
 from trial_support.config.constants import (
     ACCOUNT_KEY_LENGTH,
+    ALL_BROKER_SOURCE_PATHS,
     ALL_GRADER_EXCLUDED_PARTS,
     ATTEMPT_EVENT_TYPE,
+    BROKER_DIGEST_LENGTH,
     DIRECT_ACCOUNT_KEY,
     EVAL_ROOT,
     FAILURE_ACCOUNT_MISMATCH,
@@ -60,6 +67,7 @@ from trial_support.config.constants import (
     GRADER_SUPPORT_DIRECTORY_NAME,
     MODULE_NAME_SEPARATOR,
     PACKAGE_INIT_FILE_NAME,
+    PACKAGE_ROOT,
     PYTHON_SOURCE_SUFFIX,
 )
 from trial_support.definitions import Arm, TrialItemBlocked
@@ -102,13 +110,48 @@ def read_broker_report(report_path: Path) -> dict[str, object]:
         report_path: The report the trial's launch wrote.
 
     Returns:
-        The decoded JSON object, or ``{}``.
+        The decoded JSON object, or ``{}`` when the file is missing, is not
+        UTF-8, is not JSON, nests too deep to decode, or holds no object.
     """
     try:
         report = json.loads(report_path.read_bytes().decode(TEXT_ENCODING))
-    except (OSError, UnicodeDecodeError, ValueError):
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return {}
     return report if isinstance(report, dict) else {}
+
+
+def report_text(all_report_fields: dict[str, object], key: str) -> str | None:
+    """Return one report value when it is text, so a malformed value reads as absent.
+
+    ::
+
+        {"wait_cause": "no_room"}       -> "no_room"
+        {"wait_cause": ["no_room"]}     -> None
+        {}                              -> None
+
+    Args:
+        all_report_fields: A decoded broker report, or one mapping inside it.
+        key: The key to read.
+
+    Returns:
+        The value, or None when it is missing or not a string.
+    """
+    report_entry = all_report_fields.get(key)
+    return report_entry if isinstance(report_entry, str) else None
+
+
+def report_mapping(all_report_fields: dict[str, object], key: str) -> dict[str, object]:
+    """Return one report value when it is a JSON object, or an empty mapping.
+
+    Args:
+        all_report_fields: A decoded broker report, or one mapping inside it.
+        key: The key to read, such as ``final_decision``.
+
+    Returns:
+        The mapping, or ``{}`` when it is missing or not an object.
+    """
+    report_entry = all_report_fields.get(key)
+    return report_entry if isinstance(report_entry, dict) else {}
 
 
 def last_attempt_event(all_report_fields: dict[str, object]) -> dict[str, object]:
@@ -308,6 +351,32 @@ def grader_digest(code_root: Path = EVAL_ROOT) -> str:
     return hasher.hexdigest()[:GRADER_DIGEST_LENGTH]
 
 
+def broker_digest(package_root: Path = PACKAGE_ROOT) -> str:
+    """Return the digest of the account broker code this checkout launches.
+
+    Each file of ``ALL_BROKER_SOURCE_PATHS`` adds its relative POSIX path, a
+    zero byte, its byte length as 8 big-endian bytes, then its bytes, as
+    ``grader_digest`` does.
+
+    Args:
+        package_root: The ``packages/claude-dev-env`` folder of the checkout.
+
+    Returns:
+        The first 12 hex digits of SHA-256 over the broker's source files.
+
+    Raises:
+        OSError: A broker source file cannot be read.
+    """
+    hasher = hashlib.sha256()
+    for each_relative in ALL_BROKER_SOURCE_PATHS:
+        file_bytes = (package_root / each_relative).read_bytes()
+        hasher.update(each_relative.encode(TEXT_ENCODING))
+        hasher.update(GRADER_DIGEST_FIELD_SEPARATOR)
+        hasher.update(len(file_bytes).to_bytes(GRADER_DIGEST_LENGTH_BYTES, GRADER_DIGEST_BYTE_ORDER))
+        hasher.update(file_bytes)
+    return hasher.hexdigest()[:BROKER_DIGEST_LENGTH]
+
+
 def provenance_fields(
     stamp: TrialStamp,
     all_session_fields: dict[str, object],
@@ -345,5 +414,6 @@ def provenance_fields(
         "account_digest": account_digest(report_path, context.is_direct),
         "arm_digest": arm_digest(arm),
         "grader_digest": grader_digest(),
+        "broker_digest": DIRECT_ACCOUNT_KEY if context.is_direct else broker_digest(),
     }
 

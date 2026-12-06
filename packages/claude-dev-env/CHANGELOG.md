@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.5...claude-dev-env-v8.151.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker:** mark account blocks spent, skip model blocks, exit 4 for signed-out Codex homes, and report structured meter fields ([#2644](https://github.com/jl-cmd-projects/claude-dev-env/issues/2644)) ([d014f0d](https://github.com/jl-cmd-projects/claude-dev-env/commit/d014f0de965a777ae2903724615a9f8859278feb))
+
 ## [8.151.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.4...claude-dev-env-v8.151.5) (2026-12-06)
 
 
