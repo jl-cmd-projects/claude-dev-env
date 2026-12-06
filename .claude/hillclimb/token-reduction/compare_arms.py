@@ -22,7 +22,7 @@ regenerates every committed section and adds every required one; with none,
 as before any treatment arm holds data, it writes the title line alone, so
 ``--check`` exits 0 on that file.
 
-When any section is a ladder pair, the file ends with a ladder summary
+When any ladder step holds a trial, the file ends with a ladder summary
 (``comparison_support.ladder_summary``) regenerated on every write: each
 pair's verdict and whether its step failed.
 
@@ -41,7 +41,12 @@ from pathlib import Path
 from comparison_support.arm_samples import load_arm_pair
 from comparison_support.config.constants import COMPARISONS_FILE_NAME
 from comparison_support.decision import compare
-from comparison_support.ladder import arm_step, baseline_arm_of, load_ladder_steps
+from comparison_support.ladder import (
+    arm_step,
+    baseline_arm_of,
+    load_defined_arms,
+    load_ladder_steps,
+)
 from comparison_support.ladder_summary import render_ladder_summary
 from comparison_support.report import render_comparison
 from comparison_support.sections import (
@@ -149,8 +154,9 @@ def planned_treatment_arms(root: Path) -> dict[tuple[str, int], frozenset[str]]:
 
     Returns:
         ``(harness, step)`` to every arm of that step that is not a baseline:
-        the step's arms with trials and its ``arms.json`` arms, for each step
-        with at least one trial.
+        the step's arms with trials and every ``arms.json`` arm of that step,
+        whether its step comes from ``ladder_step`` or from its name, for each
+        step with at least one trial.
 
     Raises:
         TableBuildRunFatal: The manifest fails the table builder's checks, or
@@ -164,7 +170,7 @@ def planned_treatment_arms(root: Path) -> dict[tuple[str, int], frozenset[str]]:
         if (each_step := arm_step(each_harness, each_arm, step_by_arm).ladder_step) is not None
     }
     planned_by_step: dict[tuple[str, int], set[str]] = {each_step: set() for each_step in all_active_steps}
-    for each_harness, each_arm in all_arm_keys | set(step_by_arm):
+    for each_harness, each_arm in all_arm_keys | load_defined_arms(root):
         identity = arm_step(each_harness, each_arm, step_by_arm)
         step_key = (each_harness, identity.ladder_step)
         if identity.ladder_step is not None and not identity.is_baseline and step_key in planned_by_step:

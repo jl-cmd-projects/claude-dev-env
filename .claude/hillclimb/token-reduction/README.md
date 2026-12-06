@@ -460,8 +460,9 @@ When any step holds a trial, `comparisons.md` ends with a
 `failed`, `undecided` or `passed`. A step fails when any of its pairs is
 `inferior-success` or `baseline-too-weak`. It is `undecided` when none failed
 and a pair is `insufficient-data`, or when a treatment arm of the step has no
-section yet. Once a step holds any trial, its treatment arms are its arms with
-trials and its `arms.json` arms, so a step reads `passed` only after every one
+section yet, or when the step has no section at all. Once a step holds any
+trial, its treatment arms are its arms with trials and every `arms.json` arm
+of that step, by key or by name, so a step reads `passed` only after every one
 of them is compared. The line then names the arms still waiting, such as
 `undecided (not compared yet: tidy-s1)`. `--write` rebuilds the summary every time,
 and `--check` fails when it is edited or deleted.

@@ -469,3 +469,22 @@ def test_arms_file_listing_step_arms_without_trials_leaves_the_file_unchanged(tm
     )
     assert run_compare(tmp_path, "--write").returncode == 0
     assert "Ladder summary" not in (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+
+
+def test_step_with_only_baseline_trials_is_undecided(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "baseline-s1", tasks_of(SEPARATED_BASELINE))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert written.endswith("- h step 1: undecided (no treatment arm compared yet)\n")
+    assert run_compare(tmp_path, "--check").returncode == 0
+
+
+def test_arms_file_arm_named_for_a_step_without_the_key_keeps_the_step_undecided(tmp_path: Path) -> None:
+    _build_three_step_root(tmp_path)
+    (tmp_path / "arms.json").write_bytes(b'{"arms": [{"harness": "h", "arm": "tidy-s2", "model": "m"}]}\n')
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = (tmp_path / "comparisons.md").read_text(encoding="utf-8")
+    assert written.endswith("- h step 2: undecided (not compared yet: tidy-s2)\n")

@@ -14,11 +14,12 @@ lists ladder pairs only::
 
 A step is ``failed`` when any of its pairs is a ladder failure
 (``inferior-success`` or ``baseline-too-weak``). Otherwise it is
-``undecided`` when any pair is ``insufficient-data`` or a treatment arm
-planned for the step has no section yet, and ``passed`` only when every
-planned treatment arm has a section and none of them failed. The planned arms
-of a step are its arms with trials and the ``arms.json`` arms of that step,
-counted once the step holds a trial, so a step whose baseline or treatment
+``undecided`` when any pair is ``insufficient-data``, a treatment arm
+planned for the step has no section yet, or the step has no section at all,
+and ``passed`` only when at least one pair was compared, every planned
+treatment arm has a section, and none of them failed. The planned arms
+of a step are its arms with trials and every ``arms.json`` arm of that step,
+by ``ladder_step`` key or by name, counted once the step holds a trial, so a step whose baseline or treatment
 has not run reads::
 
     - claude-code step 1: undecided (not compared yet: tidy-s1)
@@ -105,6 +106,8 @@ def _step_status(all_verdicts: Sequence[str], all_uncompared: Sequence[str]) -> 
         return STEP_FAILED_STATUS
     if all_uncompared:
         return f"{STEP_UNDECIDED_STATUS} (not compared yet: {', '.join(all_uncompared)})"
+    if not all_verdicts:
+        return f"{STEP_UNDECIDED_STATUS} (no treatment arm compared yet)"
     if INSUFFICIENT_DATA_VERDICT in all_verdicts:
         return STEP_UNDECIDED_STATUS
     return STEP_PASSED_STATUS
@@ -125,7 +128,7 @@ def render_ladder_summary(
 
     Returns:
         The summary text ending with one newline, or empty when no section is a
-        ladder pair and no step plans an arm.
+        ladder pair and ``planned_arms_by_step`` names no step.
 
     Raises:
         SectionRunFatal: A ladder section holds no single verdict line or settings line.

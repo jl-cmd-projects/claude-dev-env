@@ -77,9 +77,7 @@ def _read_json_file(root: Path, file_name: str) -> object:
         raise TableBuildRunFatal(f"{file_name}: malformed JSON ({error})") from error
 
 
-def _ladder_step_entry(
-    entry: Mapping[str, object], location: str
-) -> tuple[tuple[str, str], int]:
+def _arm_key(entry: Mapping[str, object], location: str) -> tuple[str, str]:
     all_names = []
     for each_key in ("harness", "arm"):
         name = entry.get(each_key)
@@ -88,6 +86,10 @@ def _ladder_step_entry(
                 f"{location}: {each_key} must match {IDENTIFIER_RULE}, got {name!r}"
             )
         all_names.append(name)
+    return all_names[0], all_names[1]
+
+
+def _ladder_step(entry: Mapping[str, object], location: str) -> int:
     ladder_step = entry[LADDER_STEP_KEY]
     if (
         isinstance(ladder_step, bool)
@@ -97,7 +99,43 @@ def _ladder_step_entry(
         raise TableBuildRunFatal(
             f"{location}: {LADDER_STEP_KEY} must be a positive integer, got {ladder_step!r}"
         )
-    return (all_names[0], all_names[1]), ladder_step
+    return ladder_step
+
+
+def _arm_entries(root: Path) -> list[tuple[str, dict[str, object]]]:
+    if not (root / ARMS_FILE_NAME).is_file():
+        return []
+    arms_document = _read_json_file(root, ARMS_FILE_NAME)
+    all_entries = (
+        arms_document.get(ARMS_LIST_KEY) if isinstance(arms_document, dict) else None
+    )
+    if not isinstance(all_entries, list):
+        raise TableBuildRunFatal(
+            f"{ARMS_FILE_NAME}: must be an object whose {ARMS_LIST_KEY!r} is a list"
+        )
+    all_located: list[tuple[str, dict[str, object]]] = []
+    for each_index, each_entry in enumerate(all_entries):
+        location = f"{ARMS_FILE_NAME}: {ARMS_LIST_KEY}[{each_index}]"
+        if not isinstance(each_entry, dict):
+            raise TableBuildRunFatal(f"{location}: must be an object")
+        all_located.append((location, each_entry))
+    return all_located
+
+
+def load_defined_arms(root: Path) -> set[tuple[str, str]]:
+    """Read the ``(harness, arm)`` of every entry of ``arms.json``.
+
+    Args:
+        root: Eval root that may hold ``arms.json``.
+
+    Returns:
+        Every defined arm, with or without ``ladder_step``; empty when the file is missing.
+
+    Raises:
+        TableBuildRunFatal: The file is unreadable or malformed, or an entry's
+            harness or arm is not an identifier.
+    """
+    return {_arm_key(each_entry, each_location) for each_location, each_entry in _arm_entries(root)}
 
 
 def load_ladder_steps(root: Path) -> dict[tuple[str, str], int]:
@@ -114,27 +152,15 @@ def load_ladder_steps(root: Path) -> dict[tuple[str, str], int]:
         TableBuildRunFatal: The file is unreadable or malformed, an entry's
             step is not a positive integer, or one arm is listed twice with a step.
     """
-    if not (root / ARMS_FILE_NAME).is_file():
-        return {}
-    arms_document = _read_json_file(root, ARMS_FILE_NAME)
-    all_entries = (
-        arms_document.get(ARMS_LIST_KEY) if isinstance(arms_document, dict) else None
-    )
-    if not isinstance(all_entries, list):
-        raise TableBuildRunFatal(
-            f"{ARMS_FILE_NAME}: must be an object whose {ARMS_LIST_KEY!r} is a list"
-        )
     step_by_arm: dict[tuple[str, str], int] = {}
-    for each_index, each_entry in enumerate(all_entries):
-        location = f"{ARMS_FILE_NAME}: {ARMS_LIST_KEY}[{each_index}]"
-        if not isinstance(each_entry, dict):
-            raise TableBuildRunFatal(f"{location}: must be an object")
+    for each_location, each_entry in _arm_entries(root):
         if LADDER_STEP_KEY not in each_entry:
             continue
-        arm_key, ladder_step = _ladder_step_entry(each_entry, location)
+        arm_key = _arm_key(each_entry, each_location)
+        ladder_step = _ladder_step(each_entry, each_location)
         if arm_key in step_by_arm:
             raise TableBuildRunFatal(
-                f"{location}: harness {arm_key[0]!r} arm {arm_key[1]!r} is listed twice"
+                f"{each_location}: harness {arm_key[0]!r} arm {arm_key[1]!r} is listed twice"
             )
         step_by_arm[arm_key] = ladder_step
     return step_by_arm

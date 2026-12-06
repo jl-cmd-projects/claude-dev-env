@@ -12,6 +12,7 @@ from comparison_support.ladder import (
     arm_step,
     baseline_arm_of,
     load_baseline_too_weak_thresholds,
+    load_defined_arms,
     load_ladder_steps,
 )
 from comparison_support.tests.sample_arms import write_arms_file, write_ladder_file
@@ -212,3 +213,23 @@ def test_should_refuse_a_ladder_file_without_both_thresholds(
     (tmp_path / "ladder.json").write_bytes(file_bytes)
     with pytest.raises(TableBuildRunFatal, match=r"^ladder\.json"):
         load_baseline_too_weak_thresholds(tmp_path)
+
+
+def test_should_read_every_defined_arm_with_or_without_a_step(tmp_path: Path) -> None:
+    write_arms_file(
+        tmp_path,
+        [
+            {"harness": "claude-code", "arm": "baseline"},
+            {"harness": "claude-code", "arm": "tidy-s1"},
+            {"harness": "claude-code", "arm": "plain", "ladder_step": 2},
+        ],
+    )
+    assert load_defined_arms(tmp_path) == {
+        ("claude-code", "baseline"),
+        ("claude-code", "tidy-s1"),
+        ("claude-code", "plain"),
+    }
+
+
+def test_should_read_no_defined_arms_without_an_arms_file(tmp_path: Path) -> None:
+    assert load_defined_arms(tmp_path) == set()
