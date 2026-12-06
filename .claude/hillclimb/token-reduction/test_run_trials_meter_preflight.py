@@ -48,6 +48,7 @@ REPOSITORY_BROKER = (
     / "account_broker.py"
 )
 MAIN_ACCOUNT_DIGEST = account_digest_of("main")
+RATE_LIMIT_REASON = "no account meter could be read (pinned-account (HTTP Error 429: Too Many Requests))"
 ALL_ACCOUNT_ROOT_VARIABLES = (
     "CLAUDE_CONFIG_DIR",
     "LLM_SETTINGS_PROFILES_ROOT",
@@ -61,7 +62,7 @@ ALL_ACCOUNT_ROOT_VARIABLES = (
 
 def _unread_report(
     next_check_seconds: float,
-    reason: str = "no account meter could be read (HTTP Error 429: Too Many Requests)",
+    reason: str = RATE_LIMIT_REASON,
 ) -> dict[str, object]:
     return {
         "product": "claude",
@@ -264,27 +265,35 @@ def test_refused_digest_stops_with_exit_5_and_names_its_cause(
     assert expected_label in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("final_decision", "all_expected_texts", "unexpected_text"),
+    [
+        (
+            {"action": "wait", "wait_cause": "no_room", "resets_at": "2026-12-06T17:00:00+00:00"},
+            (f"account {PINNED_DIGEST} has no room (wait_cause no_room)", "run again after 2026-12-06T17:00:00+00:00"),
+            "outside the roster",
+        ),
+        (
+            {"action": "wait", "wait_cause": "outside_roster_spent"},
+            ("an account outside the roster is spent (wait_cause outside_roster_spent)",),
+            "run again after None",
+        ),
+    ],
+)
 def test_spent_quota_stops_with_exit_6_distinct_from_an_unread_meter(
-    eval_root: Path, caplog: pytest.LogCaptureFixture
+    eval_root: Path,
+    caplog: pytest.LogCaptureFixture,
+    final_decision: dict[str, object],
+    all_expected_texts: tuple[str, ...],
+    unexpected_text: str,
 ) -> None:
-    report = {
-        "product": "claude",
-        "events": [],
-        "final_decision": {
-            "action": "wait",
-            "wait_cause": "no_room",
-            "resets_at": "2026-12-06T17:00:00+00:00",
-        },
-    }
-    broker = ScriptedBroker([(3, report)])
+    broker = ScriptedBroker([(3, {"product": "claude", "events": [], "final_decision": final_decision})])
     launcher = _launcher()
     assert _run(eval_root, launcher, broker, RecordingSleep()) == QUOTA_SPENT_EXIT_CODE
     assert len(broker.all_argv) == 1
     assert launcher.all_requests == []
-    assert (
-        "no room (wait_cause no_room)" in caplog.text
-        and "2026-12-06T17:00:00+00:00" in caplog.text
-    )
+    assert all(each_text in caplog.text for each_text in all_expected_texts)
+    assert unexpected_text not in caplog.text
 
 
 def test_broker_that_never_finishes_stops_with_exit_5(eval_root: Path) -> None:
@@ -354,24 +363,23 @@ def test_refused_preflight_under_recollect_keeps_the_committed_trial(
 
 
 @pytest.mark.parametrize(
-    ("wait_index", "next_check_seconds", "expected_seconds"),
+    ("wait_index", "reason", "next_check_seconds", "expected_seconds"),
     [
-        (0, None, 60.0),
-        (2, None, 240.0),
-        (0, 300.0, 305.0),
-        (1, 30.0, 120.0),
-        (0, 7200.0, 1230.0),
-        (5, None, 1230.0),
+        (0, None, None, 60.0),
+        (2, None, None, 240.0),
+        (0, RATE_LIMIT_REASON, 300.0, 305.0),
+        (1, RATE_LIMIT_REASON, 30.0, 120.0),
+        (0, RATE_LIMIT_REASON, 7200.0, 1230.0),
+        (5, None, None, 1230.0),
+        (0, "no account meter could be read (pinned-account (The read operation timed out))", 3600.0, 60.0),
     ],
 )
-def test_wait_is_the_backoff_raised_to_the_broker_check_and_capped(
-    wait_index: int, next_check_seconds: float | None, expected_seconds: float
+def test_wait_is_the_backoff_raised_to_a_rate_limit_hold_and_capped(
+    wait_index: int, reason: str | None, next_check_seconds: float | None, expected_seconds: float
 ) -> None:
-    final_decision = (
-        {}
-        if next_check_seconds is None
-        else {"resets_at": (NOW + timedelta(seconds=next_check_seconds)).isoformat()}
-    )
+    final_decision: dict[str, object] = {} if reason is None else {"reason": reason}
+    if next_check_seconds is not None:
+        final_decision["resets_at"] = (NOW + timedelta(seconds=next_check_seconds)).isoformat()
     assert wait_seconds(wait_index, final_decision, NOW) == expected_seconds
 
 

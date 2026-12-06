@@ -83,8 +83,9 @@ Run every command from this folder.
    starts, pinned the same way, around a Python child that does nothing,
    until the broker chooses the account. When the meter goes unread, such as
    on an HTTP 429 from the usage endpoint, it waits and reads again, at most 4
-   reads. Each wait doubles from 60 seconds, lasts at least until the
-   broker's next meter check, and is capped at 1230 seconds. The broker then
+   reads. Each wait doubles from 60 seconds. After a rate limit it lasts at
+   least until the broker's next meter check. It is capped at 1230 seconds.
+   The broker then
    holds a good reading and keeps it through later meter-read rate limits,
    so no trial waits for a first reading. The preflight is skipped when every
    trial is present, and under `--direct` and `--dry-run`. Under

@@ -15,11 +15,13 @@ The preflight starts the same broker command a trial starts, pinned the same
 way, so the broker reads the same meter and makes the same choice. Its child
 is a Python process that does nothing. A wait before the next read lasts the
 backoff for that read, ``METER_PREFLIGHT_FIRST_DELAY_SECONDS`` times
-``METER_PREFLIGHT_DELAY_FACTOR`` per earlier wait, raised to the broker's next
-meter check (``final_decision.resets_at`` plus
+``METER_PREFLIGHT_DELAY_FACTOR`` per earlier wait. When the broker's reason
+names a rate limit (``HTTP Error 429``), the wait is raised to the broker's
+next meter check (``final_decision.resets_at`` plus
 ``METER_PREFLIGHT_NEXT_CHECK_MARGIN_SECONDS``), since the broker holds a
 rate-limited meter until then and a read before it returns the same unread
-meter. Each wait is capped at ``METER_PREFLIGHT_MAX_DELAY_SECONDS``. Once a read
+meter. Any other unread meter, such as a read timeout, carries no hold, so
+the plain backoff applies. Each wait is capped at ``METER_PREFLIGHT_MAX_DELAY_SECONDS``. Once a read
 succeeds, the broker state holds a good reading, and the broker keeps it
 through a later meter-read rate limit, so a trial's launch chooses on it and
 does not wait with ``meter_unread``. A refusal starts no trial, so no trial is
@@ -54,6 +56,7 @@ from trial_support.config.constants import (
     METER_PREFLIGHT_TIMEOUT_SECONDS,
     METER_RATE_LIMIT_MARKER,
     METER_UNREAD_WAIT_CAUSE,
+    OUTSIDE_ROSTER_SPENT_WAIT_CAUSE,
     QUOTA_SPENT_EXIT_CODE,
     SUCCESS_EXIT_CODE,
     SUMMARY_LOGGER_NAME,
@@ -139,6 +142,10 @@ def _account_text(account_digest: str | None) -> str:
     )
 
 
+def _is_rate_limited(final_decision: dict[str, object]) -> bool:
+    return METER_RATE_LIMIT_MARKER in str(final_decision.get(DECISION_REASON_KEY, ""))
+
+
 def _seconds_until_next_check(
     final_decision: dict[str, object], now: datetime
 ) -> float:
@@ -161,10 +168,11 @@ def wait_seconds(
 
     ::
 
-        wait 0, no next check            ->  60 s
-        wait 2, no next check            ->  240 s
-        wait 0, next check in 300 s      ->  305 s
-        wait 0, next check in 2 hours    ->  1230 s
+        wait 0, no rate limit                        ->  60 s
+        wait 2, no rate limit                        ->  240 s
+        wait 0, rate limit, next check in 300 s      ->  305 s
+        wait 0, rate limit, next check in 2 hours    ->  1230 s
+        wait 0, timeout, placeholder check in 1 hour ->  60 s
 
     Args:
         wait_index: How many waits came before this one.
@@ -173,14 +181,16 @@ def wait_seconds(
 
     Returns:
         The backoff for this wait, raised to the broker's next meter check
-        plus a margin, capped at ``METER_PREFLIGHT_MAX_DELAY_SECONDS``.
+        plus a margin when the reason names a rate limit, capped at
+        ``METER_PREFLIGHT_MAX_DELAY_SECONDS``.
     """
     backoff_seconds = (
         METER_PREFLIGHT_FIRST_DELAY_SECONDS * METER_PREFLIGHT_DELAY_FACTOR**wait_index
     )
     next_check_seconds = (
-        _seconds_until_next_check(final_decision, now)
-        + METER_PREFLIGHT_NEXT_CHECK_MARGIN_SECONDS
+        _seconds_until_next_check(final_decision, now) + METER_PREFLIGHT_NEXT_CHECK_MARGIN_SECONDS
+        if _is_rate_limited(final_decision)
+        else 0.0
     )
     return min(
         max(backoff_seconds, next_check_seconds), METER_PREFLIGHT_MAX_DELAY_SECONDS
@@ -193,14 +203,23 @@ def _final_decision(all_report_fields: dict[str, object]) -> dict[str, object]:
 
 
 def _unread_text(final_decision: dict[str, object]) -> str:
-    is_rate_limited = METER_RATE_LIMIT_MARKER in str(
-        final_decision.get(DECISION_REASON_KEY, "")
-    )
     return (
         "the usage endpoint rate-limited the meter read (HTTP 429)"
-        if is_rate_limited
+        if _is_rate_limited(final_decision)
         else "the meter went unread"
     )
+
+
+def _retry_text(final_decision: dict[str, object]) -> str:
+    resets_text = final_decision.get(DECISION_RESETS_AT_KEY)
+    return f"; run again after {resets_text}" if isinstance(resets_text, str) else ""
+
+
+def _quota_text(final_decision: dict[str, object], account_text: str) -> str:
+    wait_cause = final_decision.get(WAIT_CAUSE_KEY)
+    if wait_cause == OUTSIDE_ROSTER_SPENT_WAIT_CAUSE:
+        return f"an account outside the roster is spent (wait_cause {wait_cause})"
+    return f"{account_text} has no room (wait_cause {wait_cause})"
 
 
 def _refusal(
@@ -210,8 +229,7 @@ def _refusal(
     if broker_exit.exit_code == BROKER_WAIT_EXIT_CODE and final_decision.get(WAIT_CAUSE_KEY) in ALL_QUOTA_WAIT_CAUSES:
         return MeterPreflightRefused(
             QUOTA_SPENT_EXIT_CODE,
-            f"{account_text} has no room (wait_cause {final_decision.get(WAIT_CAUSE_KEY)}); no trial started;"
-            f" run again after {final_decision.get(DECISION_RESETS_AT_KEY)}",
+            f"{_quota_text(final_decision, account_text)}; no trial started{_retry_text(final_decision)}",
         )
     if broker_exit.exit_code is None:
         return MeterPreflightRefused(
@@ -287,6 +305,6 @@ def require_meter_reading(
     raise MeterPreflightRefused(
         METER_PREFLIGHT_FAILED_EXIT_CODE,
         f"no meter reading for {account_text} after {METER_PREFLIGHT_READ_ATTEMPTS} reads:"
-        f" {_unread_text(final_decision)}; no trial started; run again after"
-        f" {final_decision.get(DECISION_RESETS_AT_KEY)}",
+        f" {_unread_text(final_decision)}; no trial started"
+        f"{_retry_text(final_decision) if _is_rate_limited(final_decision) else ''}",
     )

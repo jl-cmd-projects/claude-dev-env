@@ -323,7 +323,7 @@ def test_dry_run_prints_the_model_family_and_prompt_metadata(eval_root: Path, ca
 
 @pytest.mark.parametrize(
     ("model", "expected_family"),
-    [("claude-fable-5-2", "fable"), ("claude-haiku-5-5", "haiku"), ("gpt-5", "unknown")],
+    [("claude-fable-5-2", "fable"), ("claude-fable", "fable"), ("claude-haiku-5-5", "haiku"), ("gpt-5", "unknown")],
 )
 def test_model_family_is_the_word_after_claude(model: str, expected_family: str) -> None:
     assert model_family(model) == expected_family
