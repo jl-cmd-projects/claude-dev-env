@@ -161,11 +161,11 @@ def _command_line(
     tmp_path: Path, all_replies: list[dict[str, object]] | None
 ) -> CommandLine:
     home = tmp_path / "home with spaces"
-    temp = tmp_path / "temp"
+    temp_folder = tmp_path / "temp"
     readings = tmp_path / "readings"
     for each_folder in (
         home / ".claude" / "scripts",
-        temp,
+        temp_folder,
         readings,
         tmp_path / "eval",
     ):
@@ -175,9 +175,9 @@ def _command_line(
         **os.environ,
         "HOME": str(home),
         "USERPROFILE": str(home),
-        "TEMP": str(temp),
-        "TMP": str(temp),
-        "TMPDIR": str(temp),
+        "TEMP": str(temp_folder),
+        "TMP": str(temp_folder),
+        "TMPDIR": str(temp_folder),
         "CLAUDE_USAGE_READINGS_DIR": str(readings),
         "CLI_TEST_EVAL_ROOT": str(eval_root),
         "CLI_TEST_SLEEP_LOG": str(tmp_path / "sleeps.txt"),

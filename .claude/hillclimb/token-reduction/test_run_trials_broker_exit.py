@@ -184,7 +184,7 @@ def _manifest_rows(root: Path) -> list[str]:
         (1, {}, "nonzero-exit", "session exited 1"),
     ],
 )
-def test_broker_exit_is_labeled_by_its_cause_from_the_structured_fields(
+def test_broker_exit_label_names_the_cause_from_the_structured_fields(
     exit_code: int, broker_report: dict[str, object], expected_label: str, expected_detail: str
 ) -> None:
     label, detail = broker_exit_label(exit_code, broker_report)

@@ -163,8 +163,8 @@ Run every command from this folder.
    first trial.
 
    The same causes apply to every trial's launch. When the broker refuses
-   before `claude` starts, nothing is recorded for that trial: the run log
-   gets a `broker_refusal` entry, not a trial entry. An unread meter, such as
+   before `claude` starts, nothing is recorded for that trial, and the run
+   log gets a `broker_refusal` entry in place of a trial entry. An unread meter, such as
    an HTTP 429 hold that starts after a good preflight, waits as above and
    launches the same trial again, at most 4 launches. Every other cause stops
    the run at once: a signed-out account, a spent quota, a refused digest or
@@ -234,15 +234,15 @@ Run every command from this folder.
    and was discarded, labeled `account-mismatch`. Run again with
    `--account-digest` set to the arm's account. Runner exits 5 to 8 stop the
    run, at the meter preflight or at a trial's launch, and outrank exits 4
-   and 1. Runner exit 5 means no meter reading: the meter stayed unread
+   and 1. Exit 5 means no meter reading: the meter stayed unread
    through every read or launch, the digest names no roster account or more
    than one, every account was unusable for no reported cause, the broker
-   report is malformed, or the broker failed or ran past its limit. Runner
-   exit 6 means the account has no room, or `claude` hit a usage limit or an
+   report is malformed, or the broker failed or ran past its limit. Exit 6
+   means the account has no room, or `claude` hit a usage limit or an
    account block: run again after the reset time the last line names, when
-   the broker knows one. Runner exit 7 means the broker reports the account
+   the broker knows one. Exit 7 means the broker reports the account
    signed out (HTTP 401 or 403, or no usable token) or `claude` reported a
-   sign-in failure; sign the account in again. Runner exit 8 means the
+   sign-in failure; sign the account in again. Exit 8 means the
    account refused the arm's model without usage credits. The last line
    names the cause.
 

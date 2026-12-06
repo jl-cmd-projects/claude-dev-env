@@ -328,8 +328,8 @@ def _digest_refusal(all_report_fields: dict[str, object]) -> tuple[str, str]:
     )
 
 
-def _attempt_cause(last_attempt: dict[str, object]) -> tuple[str, str, int] | None:
-    attempt_status = report_text(last_attempt, ATTEMPT_STATUS_KEY)
+def _attempt_cause(all_attempt_fields: dict[str, object]) -> tuple[str, str, int] | None:
+    attempt_status = report_text(all_attempt_fields, ATTEMPT_STATUS_KEY)
     if attempt_status == MODEL_BLOCKED_STATUS:
         return (
             FAILURE_BROKER_MODEL_BLOCKED,
@@ -343,7 +343,7 @@ def _attempt_cause(last_attempt: dict[str, object]) -> tuple[str, str, int] | No
             RUNNER_SIGN_IN_REJECTED_EXIT_CODE,
         )
     if attempt_status == USAGE_LIMITED_STATUS:
-        spent_until = report_text(last_attempt, ATTEMPT_SPENT_UNTIL_KEY)
+        spent_until = report_text(all_attempt_fields, ATTEMPT_SPENT_UNTIL_KEY)
         hold_text = (
             f"; the broker holds the account until {spent_until}"
             if spent_until is not None
@@ -389,12 +389,12 @@ def _wait_cause(all_decision_fields: dict[str, object]) -> tuple[str, str, int, 
 def _exit_cause(
     exit_code: int,
     all_report_fields: dict[str, object],
-    last_attempt: dict[str, object],
+    all_attempt_fields: dict[str, object],
 ) -> tuple[str, str, int | None, bool]:
     all_decision_fields = report_mapping(all_report_fields, FINAL_DECISION_KEY)
-    claude_exit_detail = f"claude exited {last_attempt.get(ATTEMPT_EXIT_CODE_KEY)}"
+    claude_exit_detail = f"claude exited {all_attempt_fields.get(ATTEMPT_EXIT_CODE_KEY)}"
     is_advisor_blocked = (
-        report_text(last_attempt, ATTEMPT_STATUS_KEY) == ADVISOR_BLOCKED_STATUS
+        report_text(all_attempt_fields, ATTEMPT_STATUS_KEY) == ADVISOR_BLOCKED_STATUS
     )
     if exit_code == BROKER_WAIT_EXIT_CODE:
         return _wait_cause(all_decision_fields)
@@ -440,13 +440,13 @@ def classify_broker_exit(
         clear it; whether claude ran; and the report's ``final_decision``.
     """
     all_attempts = _all_attempt_events(all_report_fields)
-    last_attempt = all_attempts[-1] if all_attempts else {}
+    all_attempt_fields = all_attempts[-1] if all_attempts else {}
     has_claude_run = any(
         report_text(each, ATTEMPT_STATUS_KEY) != START_FAILED_STATUS
         for each in all_attempts
     )
     all_decision_fields = report_mapping(all_report_fields, FINAL_DECISION_KEY)
-    attempt_cause = _attempt_cause(last_attempt)
+    attempt_cause = _attempt_cause(all_attempt_fields)
     if attempt_cause is not None:
         label, cause_detail, runner_exit_code = attempt_cause
         return BrokerRefusal(
@@ -458,7 +458,7 @@ def classify_broker_exit(
             all_decision_fields,
         )
     label, cause_detail, cause_exit_code, is_waitable = _exit_cause(
-        exit_code, all_report_fields, last_attempt
+        exit_code, all_report_fields, all_attempt_fields
     )
     detail = (
         f"session exited {exit_code}"

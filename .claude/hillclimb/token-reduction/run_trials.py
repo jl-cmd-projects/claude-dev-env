@@ -409,7 +409,7 @@ def _log_summary(
             )
     if run_stop is not None:
         summary_logger.info(
-            "stopped at %s%s %s: %s: %s; %d scheduled trials not launched; runner exit %d",
+            "stopped at %s%s %s: %s: %s; %d scheduled trials not launched; exit %d",
             f"{run_stop.arm_name} " if is_interleaved else "",
             run_stop.report.task_id,
             run_stop.report.trial_id,
