@@ -76,6 +76,7 @@ call these commands yet.
 | `harness_extractors/telemetry_lines.py` | Shared line framing, count and grammar checks, sum reconciliation, and the atomic writes of both files |
 | `harness_extractors/config/constants.py` | Harness names, telemetry field names and summary keys |
 | `harness_extractors/claude_web_usage.py` | Reduces a saved claude.ai `/v1/code/sessions/<id>/events` page, a cloud Claude Code session, to the records `extract_usage.py` writes, and checks the input-side sums against the `result` event's `usage` and `modelUsage` |
+| `harness_extractors/claude_web_events.py` | Checks a saved events page's envelopes and sequence numbers, returns its payloads as stream-json in sequence order, and reads the session, main-thread and effort facts the Claude web extractor needs |
 | `harness_extractors/config/claude_web_constants.py` | The Claude web harness name, events-page field names and reconciliation sources |
 
 Run every command from this folder:

@@ -8,10 +8,8 @@ from pathlib import Path
 import pytest
 
 from extract_usage import UsageExtractionRunFatal, extract_records
-from harness_extractors.claude_web_usage import (
-    extract_claude_web_usage,
-    session_events_stream,
-)
+from harness_extractors.claude_web_events import session_events_stream
+from harness_extractors.claude_web_usage import extract_claude_web_usage
 from harness_extractors.telemetry_lines import HarnessExtraction
 from harness_extractors.tests.telemetry_samples import (
     FIXTURES_DIRECTORY,
@@ -20,6 +18,7 @@ from harness_extractors.tests.telemetry_samples import (
     read_jsonl,
     run_extractor_module,
 )
+from trial_support.reconcile import reduce_stream
 
 CLAUDE_WEB_EVENTS_FIXTURE = FIXTURES_DIRECTORY / "claude_web_session_events.json"
 FIXTURE_MODEL = "claude-fable-5-2"
@@ -212,6 +211,26 @@ def test_a_model_billed_without_a_request_becomes_one_aggregate_record(
     )
     assert completed.returncode == 0, completed.stderr
     assert builder_loads(tmp_path / "root", records_path, "claude-web", FIXTURE_MODEL)
+
+
+@pytest.mark.parametrize("has_auxiliary_model", [False, True])
+def test_the_records_match_the_claude_code_runner_reduction(
+    has_auxiliary_model: bool,
+) -> None:
+    page = _page()
+    if has_auxiliary_model:
+        nested_object(_result_payload(page), "modelUsage")[AUXILIARY_MODEL] = (
+            _billed_entry(40, 3, 7, 11)
+        )
+    runner_reduction = reduce_stream(
+        session_events_stream(json.dumps(page)), FIXTURE_MODEL
+    )
+    extraction = _extract(page)
+    assert list(extraction.all_records) == runner_reduction.all_records
+    assert (
+        extraction.has_final_generation_counts
+        == runner_reduction.has_final_generated_counts
+    )
 
 
 def test_a_billed_model_that_cannot_name_a_record_fails() -> None:

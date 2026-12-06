@@ -31,7 +31,7 @@ RECORD_CACHE_WRITE = "cache_creation_input_tokens"
 RECORD_CACHE_READ = "cache_read_input_tokens"
 RECORD_OUTPUT = "output_tokens"
 ALL_INPUT_SIDE_RECORD_KEYS = (RECORD_INPUT, RECORD_CACHE_WRITE, RECORD_CACHE_READ)
-MODEL_USAGE_KEY_BY_RECORD_KEY = {
+ALL_BILLED_KEYS_BY_RECORD_KEY = {
     RECORD_INPUT: "inputTokens",
     RECORD_CACHE_WRITE: "cacheCreationInputTokens",
     RECORD_CACHE_READ: "cacheReadInputTokens",
