@@ -171,37 +171,24 @@ def _aggregate_records(
     return all_aggregates
 
 
-def _main_thread_generation_is_final(
-    all_request_records: list[UsageRecord],
-    all_main_message_ids: set[object],
-    all_terminal_fields: Mapping[str, object],
-    line_number: int,
-) -> bool:
-    all_main_thread_records = [
-        each_record
-        for each_record in all_request_records
-        if each_record.message_id in all_main_message_ids
-    ]
+def _reported_counts(
+    all_terminal_fields: Mapping[str, object], line_number: int
+) -> dict[str, int]:
     all_terminal_usage = require_object(
         all_terminal_fields.get(RESULT_USAGE_KEY), RESULT_USAGE_SOURCE, line_number
     )
-    all_reported_counts = {
+    return {
         each_key: require_count(
             all_terminal_usage, each_key, RESULT_USAGE_SOURCE, line_number
         )
         for each_key in ALL_BILLED_KEYS_BY_RECORD_KEY
     }
-    all_main_thread_counts = _summed_counts(all_main_thread_records)
-    reconcile_counts(
-        all_main_thread_counts, _input_side(all_reported_counts), RESULT_USAGE_SOURCE
-    )
-    return all_main_thread_counts[RECORD_OUTPUT] == all_reported_counts[RECORD_OUTPUT]
 
 
-def _model_generation_is_final(
-    all_records: list[UsageRecord], all_billed_by_model: dict[str, dict[str, int]]
-) -> bool:
-    all_summed_by_model = _summed_counts_by_model(all_records)
+def _require_model_agreement(
+    all_summed_by_model: dict[str, dict[str, int]],
+    all_billed_by_model: dict[str, dict[str, int]],
+) -> None:
     all_unbilled_models = sorted(set(all_summed_by_model) - set(all_billed_by_model))
     if all_unbilled_models:
         raise UsageExtractionRunFatal(
@@ -213,10 +200,52 @@ def _model_generation_is_final(
             _input_side(all_billed_by_model[each_model]),
             f"{RESULT_MODEL_USAGE_SOURCE}.{each_model}",
         )
+
+
+def _generation_counts_agree(
+    all_main_thread_counts: dict[str, int],
+    all_reported_counts: dict[str, int],
+    all_summed_by_model: dict[str, dict[str, int]],
+    all_billed_by_model: dict[str, dict[str, int]],
+) -> bool:
+    if all_main_thread_counts[RECORD_OUTPUT] != all_reported_counts[RECORD_OUTPUT]:
+        return False
     return all(
         each_summed_counts[RECORD_OUTPUT]
         == all_billed_by_model[each_model][RECORD_OUTPUT]
         for each_model, each_summed_counts in all_summed_by_model.items()
+    )
+
+
+def _reconcile_with_terminal_event(
+    all_request_records: list[UsageRecord],
+    all_payloads: list[dict[str, object]],
+    all_terminal_fields: Mapping[str, object],
+    line_number: int,
+) -> tuple[bool, list[UsageRecord]]:
+    all_main_message_ids = main_thread_message_ids(all_payloads)
+    all_main_thread_counts = _summed_counts(
+        [
+            each_record
+            for each_record in all_request_records
+            if each_record.message_id in all_main_message_ids
+        ]
+    )
+    all_reported_counts = _reported_counts(all_terminal_fields, line_number)
+    reconcile_counts(
+        all_main_thread_counts, _input_side(all_reported_counts), RESULT_USAGE_SOURCE
+    )
+    all_summed_by_model = _summed_counts_by_model(all_request_records)
+    all_billed_by_model = _billed_counts_by_model(all_terminal_fields, line_number)
+    _require_model_agreement(all_summed_by_model, all_billed_by_model)
+    has_final_counts = _generation_counts_agree(
+        all_main_thread_counts,
+        all_reported_counts,
+        all_summed_by_model,
+        all_billed_by_model,
+    )
+    return has_final_counts, _aggregate_records(
+        all_request_records, all_billed_by_model
     )
 
 
@@ -245,25 +274,13 @@ def extract_claude_web_usage(capture_text: str) -> HarnessExtraction:
     )
     require_one_session(all_payloads)
     all_request_records = extract_records(stream_text(all_payloads))
-    is_main_thread_final = _main_thread_generation_is_final(
-        all_request_records,
-        main_thread_message_ids(all_payloads),
-        all_terminal_fields,
-        terminal_line_number,
-    )
-    all_billed_by_model = _billed_counts_by_model(
-        all_terminal_fields, terminal_line_number
-    )
-    is_each_model_final = _model_generation_is_final(
-        all_request_records, all_billed_by_model
+    has_final_counts, all_aggregate_records = _reconcile_with_terminal_event(
+        all_request_records, all_payloads, all_terminal_fields, terminal_line_number
     )
     return HarnessExtraction(
         harness=CLAUDE_WEB_HARNESS,
-        all_records=(
-            *all_request_records,
-            *_aggregate_records(all_request_records, all_billed_by_model),
-        ),
-        has_final_generation_counts=is_main_thread_final and is_each_model_final,
+        all_records=(*all_request_records, *all_aggregate_records),
+        has_final_generation_counts=has_final_counts,
         is_cache_write_reported=True,
         all_reasoning_efforts=reasoning_efforts(all_payloads),
         all_reconciliation_sources=(RESULT_USAGE_SOURCE, RESULT_MODEL_USAGE_SOURCE),

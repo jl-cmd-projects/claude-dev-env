@@ -14,8 +14,10 @@ from harness_extractors.claude_web_events import (
     reasoning_efforts,
     require_one_session,
     session_events_stream,
+    stream_text,
 )
 from harness_extractors.tests.telemetry_samples import FIXTURES_DIRECTORY
+from token_table_support.config.constants import LINE_TERMINATOR
 
 CLAUDE_WEB_EVENTS_FIXTURE = FIXTURES_DIRECTORY / "claude_web_session_events.json"
 FIXTURE_EVENT_COUNT = 30
@@ -51,6 +53,20 @@ def test_the_stream_holds_one_payload_per_line_in_sequence_order() -> None:
     all_stream_lines = session_events_stream(_capture_text()).split("\n")
     assert all_stream_lines[-1] == ""
     assert [json.loads(each_line) for each_line in all_stream_lines[:-1]] == _payloads()
+
+
+def test_stream_text_writes_one_ascii_json_line_per_payload() -> None:
+    all_payloads: list[dict[str, object]] = [
+        {"type": "user", "text": "café"},
+        {"type": "result"},
+    ]
+    rendered_text = stream_text(all_payloads)
+    assert rendered_text.isascii()
+    assert rendered_text.endswith(LINE_TERMINATOR)
+    assert [
+        json.loads(each_line) for each_line in rendered_text.splitlines()
+    ] == all_payloads
+    assert stream_text([]) == ""
 
 
 def test_only_event_returns_the_sequence_number_and_payload() -> None:
