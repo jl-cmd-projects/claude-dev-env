@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.4...claude-dev-env-v8.151.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **broker:** drop signed-out Codex readings, read every CLI limit name, anchor Codex errors, and bound clock resets ([#2640](https://github.com/jl-cmd-projects/claude-dev-env/issues/2640)) ([38a86b0](https://github.com/jl-cmd-projects/claude-dev-env/commit/38a86b0a0698ee02f609fe7de8fc0855bf388a14))
+
 ## [8.151.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.3...claude-dev-env-v8.151.4) (2026-12-06)
 
 
