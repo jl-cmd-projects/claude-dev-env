@@ -75,6 +75,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     UNKNOWN_ACCOUNT_DIGEST_STATUS,
     WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     WAIT_EXIT_CODE,
+    unread_account_names,
     usage_limit_spent_until,
     utc_time_text as _time_text,
 )
@@ -262,12 +263,18 @@ def _outside_roster_resets(product: Product, all_readings: Sequence[Reading], al
     return all_resets_by_name
 
 
-def _with_outside_spent_marks(decision: Decision, all_outside_resets_by_name: Mapping[str, datetime]) -> Decision:
+def _with_outside_spent_marks(
+    decision: Decision, all_outside_resets_by_name: Mapping[str, datetime], all_unread_names: tuple[str, ...] = ()
+) -> Decision:
     if not all_outside_resets_by_name:
         return decision
     outside_name, outside_reset = min(all_outside_resets_by_name.items(), key=lambda each_item: each_item[1])
     if decision.action != "wait":
-        return Decision("wait", None, outside_reset, f"account {outside_name} outside the roster is spent; next reset at {_time_text(outside_reset)}", "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT)
+        return Decision(
+            "wait", None, outside_reset,
+            f"account {outside_name} outside the roster is spent; next reset at {_time_text(outside_reset)}",
+            "wait", WAIT_CAUSE_OUTSIDE_ROSTER_SPENT, all_unread_names,
+        )
     if decision.resets_at is not None and decision.resets_at <= outside_reset:
         return decision
     return replace(
@@ -546,7 +553,8 @@ def _execute(
     while True:
         picked = choose_from_readings(product, context.all_choice_readings, now=now, all_spent_accounts=frozenset(context.all_spent_accounts), all_attempted_accounts=frozenset(context.all_attempted_accounts), preferred_command=context.preferred_command, all_spent_resets=context.all_spent_resets)
         all_outside_resets = {} if pinned_account_digest is not None else _outside_roster_resets(product, context.all_readings, context.all_state, now)
-        decision = _with_outside_spent_marks(picked, all_outside_resets)
+        all_unread_names = unread_account_names(context.all_choice_readings, frozenset(context.all_spent_accounts))
+        decision = _with_outside_spent_marks(picked, all_outside_resets, all_unread_names)
         context.report.events.append({"type": "pick", "decision": decision_payload(decision, context.all_choice_readings)})
         account = decision.account
         if account is None:
@@ -727,7 +735,9 @@ def _choose_cli(product: Product, parsed: argparse.Namespace) -> int:
     spent, resets = _spent_for_readings(all_readings, all_state, now)
     decision = choose_from_readings(product, all_readings, now=now, all_spent_accounts=spent, all_spent_resets=resets, required_tier=parsed.require_tier, is_home_named=parsed.home is not None)
     if parsed.home is None:
-        decision = _with_outside_spent_marks(decision, _outside_roster_resets(product, all_readings, all_state, now))
+        decision = _with_outside_spent_marks(
+            decision, _outside_roster_resets(product, all_readings, all_state, now), unread_account_names(all_readings, spent)
+        )
     if parsed.action == "choose":
         print(json.dumps({"decision": decision_payload(decision, all_readings), "accounts": readings_payload(all_readings), "state_path": str(broker_state_path())}))
     return WAIT_EXIT_CODE if decision.action == "wait" else 0

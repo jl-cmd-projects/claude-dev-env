@@ -671,9 +671,21 @@ def _wait_decision(
     is_every_account_unreadable = len(all_unreadable_names) == len(all_readings)
     reason = _wait_reason(all_room_texts, all_unreadable_names, is_every_account_unreadable, soonest)
     wait_cause = WAIT_CAUSE_METER_UNREAD if all_unreadable_names else WAIT_CAUSE_NO_ROOM
-    all_unread_names = tuple(
+    return Decision("wait", None, soonest.at, reason, "wait", wait_cause, unread_account_names(all_readings, all_spent_accounts))
+
+
+def unread_account_names(all_readings: Sequence[Reading], all_spent_accounts: frozenset[Account]) -> tuple[str, ...]:
+    """Name, in roster order, each account whose meter went unread and that no spent mark holds.
+
+    Args:
+        all_readings: The readings a choice was made from.
+        all_spent_accounts: Accounts a saved mark holds, or that spent an attempt in this run.
+
+    Returns:
+        The names of the unread accounts that could still run once read.
+    """
+    return tuple(
         each_reading.account.name
         for each_reading in all_readings
         if each_reading.meters is None and each_reading.account not in all_spent_accounts
     )
-    return Decision("wait", None, soonest.at, reason, "wait", wait_cause, all_unread_names)

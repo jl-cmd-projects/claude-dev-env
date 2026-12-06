@@ -3477,6 +3477,33 @@ def test_should_leave_a_spent_account_with_an_unread_meter_out_of_meter_unread_f
     assert payload["meter_unread"] == []
 
 
+def test_should_leave_a_spent_unread_account_out_of_meter_unread_for_an_outside_roster_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spent = _account("spent", Product.CLAUDE)
+    roomy = _account("roomy", Product.CLAUDE)
+    state = account_broker._load_state(account_broker.broker_state_path())
+    state["meters"][account_broker._state_key(spent)] = {
+        "read_at": (NOW - timedelta(minutes=1)).timestamp(),
+        "measured_at": (NOW - timedelta(minutes=1)).timestamp(),
+        "meters": None,
+        "unread_reason": RATE_LIMIT_UNREAD_REASON,
+        "retry_at": (NOW + timedelta(minutes=10)).timestamp(),
+    }
+    state["spent"][account_broker._state_key(spent)] = (NOW + timedelta(hours=2)).timestamp()
+    state["spent"][account_broker._state_key(Account(Product.CLAUDE, "gone", Path()))] = (NOW + timedelta(hours=3)).timestamp()
+    account_broker._save_state(account_broker.broker_state_path(), state)
+
+    outcome, report = _execute_claude(
+        monkeypatch, (spent, roomy), lambda _account: _meters(80, 80), {"roomy": (0, "served", "")}, []
+    )
+    payload = account_broker.decision_payload(report.final_decision, report.all_readings)
+
+    assert outcome.returncode == WAIT_EXIT_CODE
+    assert payload["wait_cause"] == "outside_roster_spent"
+    assert payload["meter_unread"] == []
+
+
 def test_should_name_an_outside_roster_spent_mark_as_the_cause_of_a_wait() -> None:
     reset = NOW + timedelta(hours=2)
     decision = account_broker.choose_from_readings(Product.CLAUDE, (Reading(_account("first", Product.CLAUDE), _meters(80, 80)),), now=NOW)
