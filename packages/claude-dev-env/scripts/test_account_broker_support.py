@@ -1369,12 +1369,26 @@ def test_should_raise_windows_lock_error_other_than_contention(tmp_path: Path) -
 
 
 GRANDCHILD_HEARTBEAT_SCRIPT = (
-    "import pathlib, sys, time\n"
+    "import os, pathlib, sys, time\n"
     "heartbeat = pathlib.Path(sys.argv[1])\n"
+    "staging = heartbeat.with_name(heartbeat.name + '.staging')\n"
     "for each_beat in range(300):\n"
-    "    heartbeat.write_text(str(each_beat), encoding='utf-8')\n"
+    "    staging.write_text(str(each_beat), encoding='utf-8')\n"
+    "    while True:\n"
+    "        try:\n"
+    "            os.replace(staging, heartbeat)\n"
+    "            break\n"
+    "        except PermissionError:\n"
+    "            time.sleep(0.01)\n"
     "    time.sleep(0.1)\n"
 )
+TREE_END_SETTLE_SECONDS = 0.5
+HEARTBEAT_WATCH_SECONDS = 0.5
+
+
+def _beat_after_the_tree_ends(heartbeat_file: Path) -> str:
+    time.sleep(TREE_END_SETTLE_SECONDS)
+    return heartbeat_file.read_text(encoding="utf-8")
 
 CHILD_SCRIPT = (
     "import subprocess, sys, time\n"
@@ -1392,8 +1406,9 @@ def test_should_end_grandchildren_when_the_job_times_out(tmp_path: Path) -> None
             timeout=5,
         )
 
-    beat_after_timeout = heartbeat_file.read_text(encoding="utf-8")
-    time.sleep(0.5)
+    beat_after_timeout = _beat_after_the_tree_ends(heartbeat_file)
+    time.sleep(HEARTBEAT_WATCH_SECONDS)
+    assert beat_after_timeout.isdigit()
     assert heartbeat_file.read_text(encoding="utf-8") == beat_after_timeout
 
 
@@ -1416,8 +1431,9 @@ def test_should_end_grandchildren_when_the_broker_is_interrupted(
             [sys.executable, "-c", CHILD_SCRIPT, GRANDCHILD_HEARTBEAT_SCRIPT, str(heartbeat_file)],
         )
 
-    beat_after_interrupt = heartbeat_file.read_text(encoding="utf-8")
-    time.sleep(0.5)
+    beat_after_interrupt = _beat_after_the_tree_ends(heartbeat_file)
+    time.sleep(HEARTBEAT_WATCH_SECONDS)
+    assert beat_after_interrupt.isdigit()
     assert heartbeat_file.read_text(encoding="utf-8") == beat_after_interrupt
 
 
