@@ -143,3 +143,38 @@ def test_should_log_why_a_check_failed_when_the_production_code_crashes_on_impor
         and "OSError: no usable environment for this module" in each_message
         for each_message in all_messages
     ), all_messages
+
+
+def test_should_retry_removing_a_child_temporary_folder_while_a_dying_process_holds_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "child-temp"
+    folder.mkdir()
+    (folder / "held.tmp").write_bytes(b"x")
+    remove_folder = child_temp._remove_folder
+    all_attempts: list[str] = []
+
+    def refuse_twice(folder_text: str) -> None:
+        all_attempts.append(folder_text)
+        if len(all_attempts) <= 4:
+            raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+        remove_folder(folder_text)
+
+    monkeypatch.setattr(child_temp, "_remove_folder", refuse_twice)
+    monkeypatch.setattr(child_temp, "CHILD_TEMP_REMOVAL_DELAY_SECONDS", 0)
+    child_temp.discard_child_folder(folder)
+    assert not folder.exists()
+
+
+def test_should_stop_the_run_when_a_child_temporary_folder_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "child-temp"
+    folder.mkdir()
+
+    def always_refuse(folder_text: str) -> None:
+        raise PermissionError(32, "in use")
+
+    monkeypatch.setattr(child_temp, "_remove_folder", always_refuse)
+    monkeypatch.setattr(child_temp, "_grant_owner_full_access", lambda folder_text: None)
+    monkeypatch.setattr(child_temp, "CHILD_TEMP_REMOVAL_DELAY_SECONDS", 0)
+    with pytest.raises(child_temp.GradeIntegrityRunStop, match="could not be removed"):
+        child_temp.discard_child_folder(folder)

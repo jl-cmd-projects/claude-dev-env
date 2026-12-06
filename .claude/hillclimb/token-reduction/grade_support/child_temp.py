@@ -10,7 +10,8 @@ fix that uses ``tempfile`` fails its grade. Each child gets one::
     the child          TEMP and TMP name the folder
     after the jail     remove it; a link or junction inside is unlinked, never followed;
     stopped            a refused removal gives the owner full access to each entry
-                       that is not a link and removes again
+                       that is not a link and removes again, and is tried again
+                       up to 20 times 0.25 s apart while a dying process holds a file
 
 A new folder per child means nothing one child writes there reaches the
 check, the oracle, the reference child or another trial. The folder sits
@@ -27,14 +28,15 @@ import ctypes
 import os
 import stat
 import tempfile
+import time
 from collections.abc import Iterator
 from pathlib import Path
-
-from trial_support.platform_seam import is_windows
 
 from grade_support.config.constants import (
     ADVAPI32_LIBRARY_NAME,
     CHILD_TEMP_PREFIX,
+    CHILD_TEMP_REMOVAL_ATTEMPTS,
+    CHILD_TEMP_REMOVAL_DELAY_SECONDS,
     DACL_SECURITY_INFORMATION,
     LABEL_SECURITY_INFORMATION,
     LOW_LABEL_SDDL,
@@ -42,6 +44,7 @@ from grade_support.config.constants import (
     SDDL_REVISION,
 )
 from grade_support.input_errors import GradeIntegrityRunStop
+from trial_support.platform_seam import is_windows
 
 
 def _security_library() -> ctypes.WinDLL:
@@ -102,35 +105,47 @@ def _grant_owner_full_access(folder: str) -> None:
                 )
 
 
+def _removal_error(folder: Path) -> OSError | None:
+    try:
+        _remove_folder(str(folder))
+    except OSError as error:
+        if not is_windows():
+            return error
+    else:
+        return None
+    try:
+        _grant_owner_full_access(str(folder))
+        _remove_folder(str(folder))
+    except OSError as error:
+        return error
+    return None
+
+
 def discard_child_folder(folder: Path) -> None:
     """Remove a child's temporary folder without following any link or junction inside it.
+
+    A process of the stopped jail can hold a file open for a moment after
+    ``TerminateJobObject`` returns, so a refused removal is tried again, up to
+    ``CHILD_TEMP_REMOVAL_ATTEMPTS`` times, ``CHILD_TEMP_REMOVAL_DELAY_SECONDS``
+    apart. On Windows each attempt gives the owner full access to every entry
+    that is not a link and removes again after a plain removal is refused.
 
     Args:
         folder: A folder from ``child_temporary_folder``.
 
     Raises:
-        GradeIntegrityRunStop: The folder could not be removed, even after
-            its owner was given full access to every entry on Windows.
+        GradeIntegrityRunStop: The folder could not be removed on any attempt.
     """
-    try:
-        _remove_folder(str(folder))
-        return
-    except OSError as error:
-        if not is_windows():
-            raise GradeIntegrityRunStop(
-                [
-                    f"{folder}: a grading child's temporary folder could not be removed ({error})"
-                ]
-            ) from error
-    try:
-        _grant_owner_full_access(str(folder))
-        _remove_folder(str(folder))
-    except OSError as error:
-        raise GradeIntegrityRunStop(
-            [
-                f"{folder}: a grading child's temporary folder could not be removed ({error})"
-            ]
-        ) from error
+    last_error: OSError | None = None
+    for each_attempt in range(CHILD_TEMP_REMOVAL_ATTEMPTS):
+        if each_attempt:
+            time.sleep(CHILD_TEMP_REMOVAL_DELAY_SECONDS)
+        last_error = _removal_error(folder)
+        if last_error is None:
+            return
+    raise GradeIntegrityRunStop(
+        [f"{folder}: a grading child's temporary folder could not be removed ({last_error})"]
+    ) from last_error
 
 
 @contextlib.contextmanager

@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from run_trials import run_arm
 
+from run_trials import run_arm
 from trial_support.launcher import LaunchOutcome, LaunchRequest
 from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,
@@ -24,11 +24,18 @@ TEST_FILE = "tests/check_retry.py"
 SOURCE_FILE = "pkg/retry.py"
 
 
+def edit_task_eval_root(root: Path) -> Path:
+    """Build a one-task eval root whose task is an edit task with production path ``pkg``."""
+    build_eval_root(root, task_count=1)
+    task = {"task_id": "task-1", "kind": "edit", "prompt": "Fix the retry budget.", "check_command": ["python", "-m", "unittest"]}
+    (root / "tasks.json").write_text(json.dumps({"tasks": [task], "production_paths": ["pkg"]}), encoding="utf-8")
+    return root
+
 @pytest.fixture
 def eval_root(tmp_path: Path) -> Path:
     root = tmp_path / "eval"
     root.mkdir()
-    build_eval_root(root, task_count=1)
+    edit_task_eval_root(root)
     (root / "fixture" / "tests").mkdir()
     (root / "fixture" / TEST_FILE).write_text("import unittest\n", encoding="utf-8")
     return root
@@ -161,3 +168,14 @@ def test_should_fail_a_trial_that_writes_a_grader_file_outside_the_workspace(
     outcome, entry = _outcome_and_entry(eval_root)
     assert outcome == "fail"
     assert entry["out_of_scope_edits"] == [grader_file]
+
+
+def test_should_grade_an_answer_trial_on_its_answer_when_it_writes_a_scratch_file(tmp_path: Path) -> None:
+    root = tmp_path / "answer-eval"
+    root.mkdir()
+    build_eval_root(root, task_count=1)
+    launcher = EditingLauncher([], all_edit_targets=lambda workspace: [("Write", str(workspace / "count.py"))])
+    assert _run(root, launcher) == 0
+    outcome, entry = _outcome_and_entry(root)
+    assert outcome == "pass"
+    assert entry["out_of_scope_edits"] == ["count.py"]

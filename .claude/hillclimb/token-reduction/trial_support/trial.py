@@ -29,9 +29,10 @@ so a malformed report gets the label of a report that names no cause.
     hash fixture/ again before grading   differs: fixture-drift
     edit scope   -> list workspace paths outside production_paths that differ from the
                     fixture, and the recorded Edit, Write, MultiEdit and NotebookEdit
-                    targets outside them (run log); an out-of-scope recorded edit, a
-                    changed or removed fixture path outside production_paths, or a path
-                    the session made unreadable scores the trial fail whatever the grade
+                    targets outside them (run log); in an edit task, an out-of-scope
+                    recorded edit, a changed or removed fixture path outside
+                    production_paths, or a path the session made unreadable scores the
+                    trial fail whatever the grade; an answer task is graded on its answer
     commit records, provenance line and manifest row together
 
     grade        -> GradeIntegrityRunStop (a watched file changed, or a child
@@ -57,13 +58,13 @@ from grade_support.clean_room import changes_outside_production
 from grade_support.edit_scope import out_of_scope_edits, recorded_edit_paths
 from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
-
 from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
 from trial_support.config.constants import (
     ALL_GENERATED_FIELD_NAMES,
     ALL_GRADER_ERRORS,
     ALL_INPUT_FIELD_PAIRS,
     ALL_LAUNCH_ERRORS,
+    EDIT_TASK_KIND,
     FAIL_OUTCOME,
     FAILED_STATUS,
     FAILURE_ACCOUNT_MISMATCH,
@@ -288,7 +289,7 @@ def _grade(
     return outcome
 
 
-def _is_outside_edit_scope(plan: RunPlan, stream_path: Path, workspace: Path, report: TrialReport) -> bool:
+def _is_outside_edit_scope(plan: RunPlan, task: Task, stream_path: Path, workspace: Path, report: TrialReport) -> bool:
     try:
         changes = changes_outside_production(workspace, plan.fixture_directory, plan.production_paths)
     except OSError as error:
@@ -302,7 +303,8 @@ def _is_outside_edit_scope(plan: RunPlan, stream_path: Path, workspace: Path, re
     report.log_fields["unreadable_outside_production"] = changes.all_unreadable
     report.log_fields["fixture_paths_touched"] = changes.all_fixture_touched
     report.log_fields["out_of_scope_edits"] = all_out_of_scope
-    return bool(changes.all_unreadable or changes.all_fixture_touched or all_out_of_scope)
+    is_edit_task = task.kind == EDIT_TASK_KIND
+    return is_edit_task and bool(changes.all_unreadable or changes.all_fixture_touched or all_out_of_scope)
 
 
 def _session_fields(reduction: StreamReduction) -> dict[str, object]:
@@ -322,7 +324,7 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     _require_claude_started(plan, request, int(launch_outcome.exit_code or 0), report)
     reduction = _reduce_after_exit(plan, request, int(launch_outcome.exit_code or 0), report)
     _require_account(plan, task, trial_id, request, report)
-    is_out_of_scope = _is_outside_edit_scope(plan, request.stream_path, workspace, report)
+    is_out_of_scope = _is_outside_edit_scope(plan, task, request.stream_path, workspace, report)
     _require_fixture_hash(plan, plan.fixture_directory, "fixture")
     outcome = _grade(plan, task, reduction, workspace, report, is_out_of_scope)
     row = manifest_row(plan.arm, task.task_id, trial_id, outcome, reduction.has_final_generated_counts)

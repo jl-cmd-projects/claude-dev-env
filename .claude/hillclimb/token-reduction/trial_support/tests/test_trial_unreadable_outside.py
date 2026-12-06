@@ -6,22 +6,22 @@ import json
 from pathlib import Path
 
 import pytest
+
 from grade_support.tests.grading_helpers import allow_reads, deny_reads
 from run_trials import run_arm
-
 from trial_support.tests.scripted_streams import (
     ScriptedLauncher,
     agreeing_stream,
-    build_eval_root,
     two_request_events,
 )
+from trial_support.tests.test_trial_edit_scope import edit_task_eval_root
 
 
 @pytest.fixture
 def eval_root(tmp_path: Path) -> Path:
     root = tmp_path / "eval"
     root.mkdir()
-    return build_eval_root(root, task_count=1)
+    return edit_task_eval_root(root)
 
 
 def _run(root: Path, launcher: ScriptedLauncher, grader: object) -> int:
