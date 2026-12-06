@@ -5,7 +5,7 @@
     git -C <eval root> rev-parse --verify --quiet HEAD^{commit}
         40 lowercase hex digits                   the run's source_commit
         anything else, or git missing             TrialRunFatal: not a checkout
-    git -C <eval root> status --porcelain=v1 -z --untracked-files=all -- <guarded paths>
+    git -C <eval root> status --porcelain=v1 -z --untracked-files=all --ignored=matching -- <guarded paths>
         no entry                                  the commit
         an entry                                  TrialRunFatal naming up to 10 paths
 
@@ -16,7 +16,10 @@ launch, grade and verdict: ``arms.json``, ``tasks.json``, ``fixture/``,
 ``run_trials.py`` and ``extract_usage.py``, and, relative to the repository
 top, the two modules the launcher loads from beside the eval root:
 ``.claude/hillclimb/features-start-with-an-eval/session_eval_support/`` and
-``.claude/hillclimb/rules-index/rules_eval_support/``. A modified, staged, deleted or
+``.claude/hillclimb/rules-index/rules_eval_support/``. Files that
+``.gitignore`` hides are checked too. An untracked ``trial_support/evaluate.py``
+matches the ``eval*`` rule, and it still refuses the run. Python build
+files are skipped: ``__pycache__/``, ``.pyc`` and tool caches. A modified, staged, deleted or
 untracked file under one of them is refused. The records and tables the
 runner and the table builders write (``trials.jsonl``, ``usage_records/``,
 ``run_logs/``, ``fixture_hashes/``, ``results.md``, ``comparisons.md``) are
@@ -32,6 +35,8 @@ from pathlib import Path
 
 from trial_support.config.run_guard_constants import (
     ALL_GUARDED_CHECKOUT_PATHS,
+    ALL_IGNORED_BUILD_PARTS,
+    ALL_IGNORED_BUILD_SUFFIXES,
     ALL_GUARDED_REPOSITORY_PATHS,
     ALL_HEAD_COMMIT_ARGUMENTS,
     ALL_STATUS_ARGUMENTS,
@@ -44,6 +49,8 @@ from trial_support.config.run_guard_constants import (
     GIT_EXECUTABLE,
     GIT_OUTPUT_ENCODING,
     GIT_TIMEOUT_SECONDS,
+    IGNORED_STATUS_PREFIX,
+    PATH_PART_SEPARATOR,
     STATUS_CODE_LENGTH,
     STATUS_ENTRY_SEPARATOR,
 )
@@ -72,6 +79,14 @@ def _git_stdout_text(eval_root: Path, all_arguments: tuple[str, ...]) -> str:
     return completed.stdout.decode(GIT_OUTPUT_ENCODING, GIT_DECODE_ERROR_HANDLER)
 
 
+def _is_python_build_file(status_entry: str) -> bool:
+    entry_path = status_entry[STATUS_CODE_LENGTH:]
+    is_build_path = bool(ALL_IGNORED_BUILD_PARTS & set(entry_path.split(PATH_PART_SEPARATOR))) or entry_path.endswith(
+        ALL_IGNORED_BUILD_SUFFIXES
+    )
+    return status_entry.startswith(IGNORED_STATUS_PREFIX) and is_build_path
+
+
 def _changed_paths(status_text: str) -> list[str]:
     all_entries = status_text.split(STATUS_ENTRY_SEPARATOR)
     all_changed: list[str] = []
@@ -79,7 +94,7 @@ def _changed_paths(status_text: str) -> list[str]:
     while entry_index < len(all_entries):
         each_entry = all_entries[entry_index]
         entry_index += 1
-        if not each_entry:
+        if not each_entry or _is_python_build_file(each_entry):
             continue
         all_changed.append(each_entry[STATUS_CODE_LENGTH:])
         if ALL_TWO_PATH_STATUS_LETTERS & set(each_entry[: STATUS_CODE_LENGTH - 1]):

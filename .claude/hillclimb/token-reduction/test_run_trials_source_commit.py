@@ -120,6 +120,36 @@ def test_a_staged_change_is_refused(checkout_root: Path) -> None:
         clean_checkout_commit(checkout_root)
 
 
+def _commit_ignore_rules(root: Path) -> None:
+    (root / ".gitignore").write_bytes(b"eval*\n*.log\n__pycache__/\n*.py[co]\n.pytest_cache/\n")
+    commit_all(root)
+
+
+@pytest.mark.parametrize(
+    "ignored_path",
+    ["trial_support/evaluate.py", "grade_support/notes.log", "comparison_support/evaluation_rule.py"],
+)
+def test_an_untracked_run_input_the_gitignore_matches_is_refused(
+    checkout_root: Path, ignored_path: str
+) -> None:
+    _commit_ignore_rules(checkout_root)
+    (checkout_root / ignored_path).write_bytes(b"CHANGED = 2\n")
+    with pytest.raises(TrialRunFatal, match=re.escape(ignored_path)):
+        clean_checkout_commit(checkout_root)
+
+
+def test_python_build_output_under_a_run_input_is_not_refused(checkout_root: Path) -> None:
+    _commit_ignore_rules(checkout_root)
+    for each_relative in (
+        "trial_support/__pycache__/trial.cpython-313.pyc",
+        "grade_support/oracle.pyc",
+        "trial_support/.pytest_cache/v/cache/lastfailed",
+    ):
+        (checkout_root / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (checkout_root / each_relative).write_bytes(b"\x00")
+    assert clean_checkout_commit(checkout_root) == git(checkout_root, "rev-parse", "HEAD").strip()
+
+
 @pytest.mark.parametrize(
     "changed_path",
     [

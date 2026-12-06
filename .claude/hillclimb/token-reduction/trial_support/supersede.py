@@ -228,7 +228,12 @@ def _remove_records_files(eval_root: Path, arm: Arm, all_stale: list[StaleTrial]
 
 
 def countable_trial_count(
-    eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str, current_claude_version: str | None = None
+    eval_root: Path,
+    arm: Arm,
+    account_digest: str,
+    current_grader_digest: str,
+    current_claude_version: str | None = None,
+    current_runner_digest: str | None = None,
 ) -> int:
     """Return how many of the arm's manifest rows are not stale, the trials a run on these digests keeps.
 
@@ -238,6 +243,7 @@ def countable_trial_count(
         account_digest: The pinned ``--account-digest``.
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
         current_claude_version: As ``stale_trials``.
+        current_runner_digest: As ``stale_trials``.
 
     Returns:
         The arm's row count less its ``stale_trials``.
@@ -247,7 +253,9 @@ def countable_trial_count(
         OSError: A file cannot be read.
     """
     state = _arm_state(
-        eval_root, arm, _current_digests(arm, account_digest, current_grader_digest, current_claude_version)
+        eval_root,
+        arm,
+        _current_digests(arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest),
     )
     return state.arm_row_count - len(state.all_stale)
 

@@ -58,7 +58,7 @@ from trial_support.preregistration import (
     preregistration_path,
     require_preregistration,
 )
-from trial_support.provenance import grader_digest
+from trial_support.provenance import grader_digest, runner_digest
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.supersede import (
     StaleTrial,
@@ -198,14 +198,17 @@ def _planned_inputs(settings: RunSettings, all_arm_names: list[str]) -> tuple[li
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, is_required=False):
         summary_logger.info("pre-registration: %s", each_line)
     is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
+    current_grader_digest, current_runner_digest = grader_digest(), runner_digest()
     if not settings.is_superseding and is_preregistered and settings.account_digest is not None:
-        require_no_stale(settings.eval_root, all_arms, settings.account_digest, grader_digest())
+        require_no_stale(
+            settings.eval_root, all_arms, settings.account_digest, current_grader_digest, None, current_runner_digest
+        )
     if not settings.is_superseding:
         return all_inputs, [[] for _ in all_inputs]
     pinned_digest = require_pinned_account(settings.account_digest, settings.is_direct)
-    current_grader_digest = grader_digest()
     all_stale_by_arm = [
-        stale_trials(settings.eval_root, each_arm, pinned_digest, current_grader_digest) for each_arm in all_arms
+        stale_trials(settings.eval_root, each_arm, pinned_digest, current_grader_digest, None, current_runner_digest)
+        for each_arm in all_arms
     ]
     return [without_stale(*each_pair) for each_pair in zip(all_inputs, all_stale_by_arm)], all_stale_by_arm
 

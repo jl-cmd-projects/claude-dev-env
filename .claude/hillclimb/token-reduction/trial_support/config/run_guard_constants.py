@@ -20,7 +20,7 @@ FAILURE_LAUNCH_INPUTS_CHANGED = "launch-inputs-changed"
 GIT_EXECUTABLE = "git"
 GIT_DIRECTORY_FLAG = "-C"
 ALL_HEAD_COMMIT_ARGUMENTS = ("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-ALL_STATUS_ARGUMENTS = ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--")
+ALL_STATUS_ARGUMENTS = ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--")
 ALL_GUARDED_CHECKOUT_PATHS = (
     "arms.json",
     "comparison_support",
@@ -44,6 +44,10 @@ GIT_OUTPUT_ENCODING = "utf-8"
 GIT_DECODE_ERROR_HANDLER = "replace"
 STATUS_ENTRY_SEPARATOR = "\0"
 STATUS_CODE_LENGTH = 3
+IGNORED_STATUS_PREFIX = "!!"
+ALL_IGNORED_BUILD_PARTS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
+ALL_IGNORED_BUILD_SUFFIXES = (".pyc", ".pyo")
+PATH_PART_SEPARATOR = "/"
 ALL_TWO_PATH_STATUS_LETTERS = frozenset({"R", "C"})
 DIRTY_PATHS_SHOWN = 10
 DIRTY_PATH_SEPARATOR = ", "

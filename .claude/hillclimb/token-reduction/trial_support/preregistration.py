@@ -208,10 +208,10 @@ def preregistration_bytes(all_fields: dict[str, object]) -> bytes:
 def _require_no_countable_trials(
     eval_root: Path, all_arms: list[Arm], account_digest: str, claude_version: str | None
 ) -> None:
-    current_grader_digest = grader_digest()
+    current_grader_digest, current_runner_digest = grader_digest(), runner_digest()
     for each_arm in all_arms:
         countable_count = countable_trial_count(
-            eval_root, each_arm, account_digest, current_grader_digest, claude_version
+            eval_root, each_arm, account_digest, current_grader_digest, claude_version, current_runner_digest
         )
         if countable_count:
             raise TrialRunFatal(
