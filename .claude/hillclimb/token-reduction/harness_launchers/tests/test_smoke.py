@@ -124,3 +124,16 @@ def should_refuse_an_arm_the_suite_lacks() -> None:
     )
     assert completed.returncode == 2
     assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()
+
+
+def should_count_the_finished_steps_of_a_turn_capped_antigravity_trial(tmp_path: Path) -> None:
+    capped_stream = tmp_path / "capped.jsonl"
+    all_fixture_lines = ANTIGRAVITY_STREAM_FIXTURE.read_bytes().splitlines(keepends=True)
+    capped_stream.write_bytes(b"".join(all_fixture_lines[:-1]) + all_fixture_lines[-1][:20])
+    launch = TrialLaunch(
+        "turn-cap", "stopped", None, 1.0, 61, capped_stream, tmp_path / "e.txt", capped_stream, "", "direct"
+    )
+    extraction = extract_trial(antigravity_suite(), launch)
+    assert extraction.is_stopped_before_session_total
+    assert extraction.all_reconciliation_sources == ()
+    assert smoke_summary(launch, extraction, "fail")["cumulative_input_tokens"] == 39278 + 38543
