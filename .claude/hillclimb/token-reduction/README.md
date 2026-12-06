@@ -55,6 +55,59 @@ digits of SHA-256 over `grade.py`, the `grade_support/` sources outside
 the 35 baseline trials show `unrecorded (35)`. Each comparison section
 reports both arms' grader digests and never changes its verdict on them.
 
+## Codex CLI and Antigravity CLI telemetry
+
+`harness_extractors/` reduces the telemetry of two more harnesses to records
+in the shape `extract_usage.py` writes, so `build_table.py` loads them
+unchanged. Each command also writes a one-line summary. The runner does not
+call these commands yet.
+
+| File | What it does |
+|---|---|
+| `harness_extractors/codex_usage.py` | Reduces a Codex CLI rollout, the JSONL file under `~/.codex/sessions`, to one record per `token_usage_record` line |
+| `harness_extractors/antigravity_usage.py` | Reduces the stdout of `agy -p ... --output-format stream-json` to one record per `step_update` that carries usage |
+| `harness_extractors/telemetry_lines.py` | Shared line framing, count and grammar checks, sum reconciliation, and the atomic writes of both files |
+| `harness_extractors/config/constants.py` | Harness names, telemetry field names and summary keys |
+
+Run every command from this folder:
+
+```
+python -m harness_extractors.codex_usage <rollout.jsonl> [--exec-events <codex-exec-stdout.jsonl>] --output <records.jsonl> --summary <summary.json>
+python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json>
+```
+
+Codex counts cached input inside `input_tokens`, so a record's
+`input_tokens` is input less cached input less cache-write input, and
+`cache_read_input_tokens` is the cached input. Antigravity reports input
+without its cache reads and reports no cache-write count, so its records set
+`cache_creation_input_tokens` to 0. Both harnesses count reasoning or
+thinking inside `output_tokens`.
+
+The summary names the `harness` (`codex-cli` or `antigravity-cli`),
+`output_tokens_final`, `cache_write_reported`, the request count, the models,
+the reasoning efforts the telemetry names, the session totals the per-request
+sums were checked against, and the summed record totals. A trial's manifest
+row takes `harness` and `output_tokens_final` from it. Codex CLI 0.174
+reports `cache_write_input_tokens`, always 0 so far, so `cache_write_reported`
+is `true` for it. Antigravity puts the effort in the model name, such as
+`claude-sonnet-5-5-high`, and lists no separate effort.
+
+Both commands check the per-request sums against every session total the
+telemetry reports. For Codex that is each line's running
+`thread_token_usage`, the last `token_count` event's `total_token_usage`, and
+with `--exec-events` the `turn.completed` usage of the `codex exec --json`
+stream. For Antigravity it is the `result` event's `usage`. A sum that
+differs exits 1.
+
+They read input the way `extract_usage.py` does: strict UTF-8, lines split on
+`"\n"` with one trailing `"\r"` removed, no repeated JSON key, and ids and
+models in the shared identifier grammar under the shared token bound. A usage
+key outside the set the harness is known to write also exits 1, so a telemetry change
+stops the extraction. An unusable input exits 1 before either file is
+written. Each file is written through a temporary file and `os.replace`,
+and when the summary write fails the records file goes back to its prior
+content, so new records never sit beside an old summary.
+
 ## Run trials
 
 Run every command from this folder.
