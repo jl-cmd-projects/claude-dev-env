@@ -75,13 +75,23 @@ call these commands yet.
 | `harness_extractors/antigravity_usage.py` | Reduces the stdout of `agy -p ... --output-format stream-json` to one record per `step_update` that carries usage |
 | `harness_extractors/telemetry_lines.py` | Shared line framing, count and grammar checks, sum reconciliation, and the atomic writes of both files |
 | `harness_extractors/config/constants.py` | Harness names, telemetry field names and summary keys |
+| `harness_extractors/claude_web_usage.py` | Reduces a saved claude.ai `/v1/code/sessions/<id>/events` page, a cloud Claude Code session, to the records `extract_usage.py` writes, and checks the input-side sums against the `result` event's `usage` and `modelUsage` |
+| `harness_extractors/config/claude_web_constants.py` | The Claude web harness name, events-page field names and reconciliation sources |
 
 Run every command from this folder:
 
 ```
 python -m harness_extractors.codex_usage <rollout.jsonl> [--exec-events <codex-exec-stdout.jsonl>] --output <records.jsonl> --summary <summary.json>
 python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json>
+python -m harness_extractors.claude_web_usage <events.json> --output <records.jsonl> --summary <summary.json>
 ```
+
+The Claude web capture is the body of an internal claude.ai endpoint that
+needs the signed-in page's cookie, so the page itself must fetch it. Its
+`sequence_num` values must run from 1 with no gap, so a capture cut short by
+the page limit exits 1. Its non-final output counts are streamed partial
+counts, so `output_tokens_final` is `true` only when they sum to the `result`
+output.
 
 Codex counts cached input inside `input_tokens`, so a record's
 `input_tokens` is input less cached input less cache-write input, and
