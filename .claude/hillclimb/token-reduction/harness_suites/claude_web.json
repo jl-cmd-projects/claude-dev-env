@@ -28,7 +28,7 @@
     "find-most-failed-merchant",
     "sum-settled-cents"
   ],
-  "fixture_archive_sha256_prefix": "5c947656d07b",
+  "fixture_archive_sha256_prefix": "09a15e02e818",
   "parity_caveats": [
     "Model ladder, cheapest first, as the user set it: step 1 Sonnet 5.5 at medium, step 2 Opus 5.5 at medium, step 3 Fable 5.2 at high. A harness steps up only when the treatment is inferior or the step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on any task.",
     "Claude web runs answer tasks only, since a reply in a chat cannot edit the fixture. The four answer tasks of tasks.json run with sum-settled-cents from claude_web_tasks.json, which sits outside the grader's frozen files.",

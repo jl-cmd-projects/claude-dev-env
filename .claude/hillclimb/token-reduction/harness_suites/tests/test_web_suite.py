@@ -140,6 +140,9 @@ def should_build_the_fixture_archive_the_suite_pre_registers() -> None:
         assert {each_entry.date_time for each_entry in archive.infolist()} == {
             (2026, 1, 1, 0, 0, 0)
         }
+        assert {each_entry.compress_type for each_entry in archive.infolist()} == {
+            zipfile.ZIP_STORED
+        }
 
 
 @pytest.mark.parametrize("platform_name", ["win32", "linux", "darwin"])
@@ -200,7 +203,7 @@ def should_refuse_a_suite_where_no_treatment_runs() -> None:
         _parse(document)
 
 
-@pytest.mark.parametrize("prefix", ["5c947656d07", "5C947656D07B", "5c947656d07z"])
+@pytest.mark.parametrize("prefix", ["09a15e02e81", "09A15E02E818", "09a15e02e81z"])
 def should_refuse_a_malformed_archive_prefix(prefix: str) -> None:
     document = _web_document()
     document["fixture_archive_sha256_prefix"] = prefix

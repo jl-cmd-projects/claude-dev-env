@@ -7,7 +7,7 @@
      "account_route": "signed-in", "max_turns": 1, "max_capture_events": 200,
      "trials_per_task_per_arm": 5,
      "task_ids": ["resolve-retry-budget", ..., "sum-settled-cents"],
-     "fixture_archive_sha256_prefix": "5c947656d07b",
+     "fixture_archive_sha256_prefix": "09a15e02e818",
      "parity_caveats": ["..."],
      "arms": [{"arm": "baseline", "hypothesis": "baseline", "settings": {}, "run_approved": true},
               {"arm": "all-off", "hypothesis": "combined-gating",
