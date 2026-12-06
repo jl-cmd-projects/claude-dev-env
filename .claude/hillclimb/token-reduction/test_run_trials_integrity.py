@@ -22,7 +22,7 @@ from trial_support import platform_seam
 from trial_support.config.constants import EVAL_ROOT
 from trial_support import trial as trial_module
 from trial_support.definitions import load_arms, select_arm
-from trial_support.provenance import broker_digest, grader_digest, grader_source_paths
+from trial_support.provenance import broker_digest, grader_digest, grader_source_paths, runner_digest
 from trial_support.tests.scripted_streams import (
     BASELINE_MODEL,
     SIDECHAIN_MODEL,
@@ -57,6 +57,7 @@ ALL_PROVENANCE_KEYS = {
     "account_digest",
     "arm_digest",
     "grader_digest",
+    "runner_digest",
     "broker_digest",
 }
 
@@ -201,6 +202,7 @@ def test_committed_trial_appends_one_sanitized_provenance_line(eval_root: Path) 
     assert line["arm_digest"] == arm_digest(select_arm(load_arms(eval_root / "arms.json"), "baseline"))
     assert line["broker_digest"] == broker_digest()
     assert line["grader_digest"] == grader_digest()
+    assert line["runner_digest"] == runner_digest()
     assert account_name not in provenance_text and str(eval_root.parent) not in provenance_text
     all_trials = load_trials(eval_root)
     require_records_tree(eval_root, all_trials)
