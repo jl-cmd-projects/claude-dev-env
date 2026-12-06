@@ -51,9 +51,9 @@ EXPECTED_REPORT = (
     "- Arms agree on output_tokens_final: yes\n"
     "- Both arms ran on one recorded account_digest: yes (baseline a0a0a0a0a0a0 (10); treatment a0a0a0a0a0a0 (10))\n"
     "- Each arm ran one arm definition: yes\n"
-    "- Grader digests, reported only: baseline unrecorded (10); treatment unrecorded (10)\n"
+    "- Both arms ran on one recorded grader_digest: yes (baseline c0c0c0c0c0c0 (10); treatment c0c0c0c0c0c0 (10))\n"
     "\n"
-    "Records digest: `dc113b790c758c088316732e6efdcfbaf16add7e5476a001fbd75b4688bc371a`\n"
+    "Records digest: `6310b6c8c7059c1c88932d1db331516cae5e639b0c1e82d3b2a815e79f335d61`\n"
     "\n"
     "Verdict: **ship-eligible**\n"
 )
@@ -187,7 +187,7 @@ def test_triple_is_required_without_check(tmp_path: Path) -> None:
         ("usage_records/h/treat/task-1/t1.jsonl", b'"output_tokens": 0', b'"output_tokens": 1'),
         ("usage_records/h/treat/task-1/t1.jsonl", b'"message_id": "m1"', b'"message_id": "m9"'),
         ("usage_records/h/base/task-2/t3.jsonl", b'"output_tokens": 0}', b'"output_tokens": 0} '),
-        ("run_logs/h/base.jsonl", b'"account_digest": "a0a0a0a0a0a0"}', b'"account_digest": "a0a0a0a0a0a0", "wall_seconds": 1}'),
+        ("run_logs/h/base.jsonl", b'"grader_digest": "c0c0c0c0c0c0"}', b'"grader_digest": "c0c0c0c0c0c0", "wall_seconds": 1}'),
         ("trials.jsonl", b'"reasoning_effort": "high"', b'"reasoning_effort":  "high"'),
     ],
     ids=["output-plus-one", "message-id", "trailing-space", "provenance-rewrite", "manifest-spacing"],

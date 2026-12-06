@@ -15,6 +15,7 @@ SEPARATED_BASELINE = [1000, 1100, 1200, 1300, 1400]
 SEPARATED_TREATMENT = [100, 110, 120, 130, 140]
 OVERLAPPING_TREATMENT = [1000, 1050, 1150, 1250, 1350]
 SAMPLE_ACCOUNT_DIGEST = "a0a0a0a0a0a0"
+SAMPLE_GRADER_DIGEST = "c0c0c0c0c0c0"
 
 
 def add_arm(
@@ -25,11 +26,13 @@ def add_arm(
     *,
     fails_by_task: Mapping[str, int] | None = None,
     account_digest: str | None = SAMPLE_ACCOUNT_DIGEST,
+    grader_digest: str | None = SAMPLE_GRADER_DIGEST,
     **all_row_fields: object,
 ) -> None:
     """Add one trial per listed cumulative input, failing the first ``fails_by_task[task]`` trials.
 
-    Each trial also gets a provenance line naming ``account_digest``, or none when it is None.
+    Each trial also gets a provenance line naming ``account_digest`` and ``grader_digest``, or none when
+    ``account_digest`` is None; a None ``grader_digest`` leaves that key out.
     """
     for each_task_id, all_inputs in inputs_by_task.items():
         fail_count = (fails_by_task or {}).get(each_task_id, 0)
@@ -45,8 +48,15 @@ def add_arm(
                 **all_row_fields,
             )
             if account_digest is not None:
+                all_grader_fields = {} if grader_digest is None else {"grader_digest": grader_digest}
                 add_provenance_line(
-                    root, str(all_row_fields.get("harness", "h")), arm, each_task_id, f"t{each_index + 1}", account_digest
+                    root,
+                    str(all_row_fields.get("harness", "h")),
+                    arm,
+                    each_task_id,
+                    f"t{each_index + 1}",
+                    account_digest,
+                    **all_grader_fields,
                 )
 
 

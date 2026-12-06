@@ -145,8 +145,9 @@ def _rule_lines(comparison: Comparison) -> list[str]:
         ),
         f"- Each arm ran one arm definition: {_yes_no_cell(comparison.has_one_arm_definition_per_arm)}",
         (
-            f"- Grader digests, reported only: baseline {account_counts_text(comparison.baseline.grader_counts)};"
-            f" treatment {account_counts_text(comparison.treatment.grader_counts)}"
+            f"- Both arms ran on one recorded grader_digest: {_yes_no_cell(comparison.has_shared_grader)}"
+            f" (baseline {account_counts_text(comparison.baseline.grader_counts)};"
+            f" treatment {account_counts_text(comparison.treatment.grader_counts)})"
         ),
     ]
 

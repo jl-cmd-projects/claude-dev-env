@@ -8,7 +8,8 @@ rule and never change the verdict. The first matching line decides::
     task with < 5 trials in either arm, output_tokens_final differs,
         baseline tasks hold unequal trial counts, a task holds
         a different trial count in each arm, the two arms' trials do
-        not share one recorded brokered account_digest, one arm's run
+        not share one recorded brokered account_digest, the two arms' trials
+        do not share one recorded grader_digest, one arm's run
         log names two arm_digest values, or one arm's lines carry
         arm_digest while a line that is not legacy lacks it             -> insufficient-data
     pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
@@ -35,7 +36,10 @@ arms never count as one shared account. An arm whose lines name two
 before the key existed, carry none; an arm with no ``arm_digest`` on any line
 stays comparable, as the committed baseline is. An arm whose lines carry
 ``arm_digest`` and also hold a line without it that is not a legacy line has
-a partly unrecorded definition and is ``insufficient-data``.
+a partly unrecorded definition and is ``insufficient-data``. Every trial of
+both arms must also carry one ``grader_digest``: a pair graded by two grader
+versions, or with a trial whose grader is unrecorded, measured success with
+two instruments and is ``insufficient-data``.
 """
 
 from __future__ import annotations
@@ -223,6 +227,12 @@ class Comparison:
         return len(all_distinct) == 1 and not all_distinct & {UNRECORDED_ACCOUNT, DIRECT_ACCOUNT}
 
     @property
+    def has_shared_grader(self) -> bool:
+        all_graders = self.baseline.grader_counts + self.treatment.grader_counts
+        all_distinct = {each_grader for each_grader, _ in all_graders}
+        return len(all_distinct) == 1 and UNRECORDED_ACCOUNT not in all_distinct
+
+    @property
     def has_one_arm_definition_per_arm(self) -> bool:
         return all(
             len(each_arm.all_arm_digests) <= 1 and not each_arm.has_partial_arm_digests
@@ -241,6 +251,7 @@ class Comparison:
             and self.has_balanced_baseline
             and self.has_matched_trial_counts
             and self.has_shared_account
+            and self.has_shared_grader
             and self.has_one_arm_definition_per_arm
         ):
             return INSUFFICIENT_DATA_VERDICT

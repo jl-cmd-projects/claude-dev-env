@@ -16,7 +16,7 @@ manifest row behind each refusal::
     two arm_digest values inside one arm         loaded; the rule says insufficient-data
     arm_digest on some lines, missing on a
         line that is not legacy                  loaded; the rule says insufficient-data
-    grader_digest values of each arm             loaded and reported; never change the verdict
+    grader_digest not one shared recorded value  loaded; the rule says insufficient-data
 
 Account and arm digests come from each arm's ``run_logs/<harness>/<arm>.jsonl``
 through ``token_table_support.provenance_log``.

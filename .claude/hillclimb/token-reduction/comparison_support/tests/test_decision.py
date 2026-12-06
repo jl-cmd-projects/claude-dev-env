@@ -378,7 +378,8 @@ def test_legacy_lines_beside_one_recollected_digest_keep_one_arm_definition(tmp_
     comparison = _baseline_with_one_recollected_trial(tmp_path, is_legacy=True)
     assert not comparison.baseline.has_partial_arm_digests
     assert comparison.has_one_arm_definition_per_arm
-    assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+    assert not comparison.has_shared_grader
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
 
 
 def test_arm_digest_on_one_line_and_missing_on_lines_that_are_not_legacy_is_insufficient_data(tmp_path: Path) -> None:
@@ -407,19 +408,34 @@ def test_every_committed_baseline_line_without_an_arm_digest_is_legacy() -> None
     assert all(each_entry.is_legacy for each_entry in entry_by_trial.values() if each_entry.arm_digest is None)
 
 
-def test_grader_digests_are_reported_and_never_change_the_verdict(tmp_path: Path) -> None:
+def _pair_with_graders(root: Path, baseline_grader: str | None, treatment_grader: str | None) -> Comparison:
     all_manifest_rows: list[dict[str, object]] = []
-    add_arm(tmp_path, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE))
-    add_arm(tmp_path, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT), account_digest=None)
-    for each_index in range(1, 6):
-        add_provenance_line(
-            tmp_path, "h", "treat", "task-1", f"t{each_index}", SAMPLE_ACCOUNT_DIGEST, grader_digest="bbbbbbbbbbbb"
-        )
-    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
-    comparison = _compare(tmp_path)
-    assert comparison.baseline.grader_counts == (("unrecorded", 5),)
-    assert comparison.treatment.grader_counts == (("bbbbbbbbbbbb", 5),)
+    add_arm(root, all_manifest_rows, "base", tasks_of(SEPARATED_BASELINE), grader_digest=baseline_grader)
+    add_arm(root, all_manifest_rows, "treat", tasks_of(SEPARATED_TREATMENT), grader_digest=treatment_grader)
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    return _compare(root)
+
+
+def test_should_judge_arms_graded_by_one_recorded_grader_digest(tmp_path: Path) -> None:
+    comparison = _pair_with_graders(tmp_path, "cccccccccccc", "cccccccccccc")
+    assert comparison.has_shared_grader
     assert comparison.verdict == SHIP_ELIGIBLE_VERDICT
+
+
+def test_should_be_insufficient_data_when_the_arms_hold_two_grader_digests(tmp_path: Path) -> None:
+    comparison = _pair_with_graders(tmp_path, "cccccccccccc", "bbbbbbbbbbbb")
+    assert comparison.treatment.grader_counts == (("bbbbbbbbbbbb", 5),)
+    assert not comparison.has_shared_grader
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
     completed = run_pair(tmp_path)
     assert completed.returncode == 0, completed.stderr
-    assert "- Grader digests, reported only: baseline unrecorded (5); treatment bbbbbbbbbbbb (5)" in completed.stdout
+    assert (
+        "- Both arms ran on one recorded grader_digest: no (baseline cccccccccccc (5); treatment bbbbbbbbbbbb (5))"
+        in completed.stdout
+    )
+
+
+def test_should_be_insufficient_data_when_a_trial_has_no_grader_digest(tmp_path: Path) -> None:
+    comparison = _pair_with_graders(tmp_path, None, None)
+    assert comparison.baseline.grader_counts == (("unrecorded", 5),)
+    assert comparison.verdict == INSUFFICIENT_DATA_VERDICT
