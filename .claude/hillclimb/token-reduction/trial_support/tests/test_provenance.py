@@ -1,0 +1,239 @@
+"""Check which inputs the grader digest takes and that a malformed broker report is refused, not crashed on."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from trial_support.config.constants import EVAL_ROOT, FAILURE_BROKER_ACCOUNT
+from trial_support.definitions import TrialItemBlocked
+from trial_support.provenance import account_digest, grader_digest, grader_source_paths
+
+ALL_CODE_ROOT_ENTRIES = (
+    "grade.py",
+    "tasks.json",
+    "grade_support",
+    "token_table_support",
+    "trial_support",
+    "fixture",
+)
+
+
+def _copied_code_root(tmp_path: Path) -> Path:
+    code_root = tmp_path / "code"
+    code_root.mkdir()
+    for each_name in ALL_CODE_ROOT_ENTRIES:
+        source = EVAL_ROOT / each_name
+        if source.is_dir():
+            shutil.copytree(
+                source,
+                code_root / each_name,
+                ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"),
+            )
+        else:
+            shutil.copy2(source, code_root / each_name)
+    return code_root
+
+
+def _append(file_path: Path, extra: bytes) -> None:
+    file_path.write_bytes(file_path.read_bytes() + extra)
+
+
+def _replace(file_path: Path, old: bytes, new: bytes) -> None:
+    file_bytes = file_path.read_bytes()
+    assert file_bytes.count(old) == 1
+    file_path.write_bytes(file_bytes.replace(old, new))
+
+
+@pytest.fixture
+def code_root(tmp_path: Path) -> Path:
+    copied_root = _copied_code_root(tmp_path)
+    assert grader_digest(copied_root) == grader_digest()
+    return copied_root
+
+
+@pytest.mark.parametrize(
+    "runner_only_edit",
+    (
+        pytest.param(
+            lambda root: _replace(
+                root / "trial_support/config/constants.py",
+                b"LOCK_RETRY_SECONDS = ",
+                b"LOCK_RETRY_SECONDS = 2 * ",
+            ),
+            id="runner-constant-value",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/config/constants.py",
+                b'RUNNER_ONLY_SETTING = "new"\n',
+            ),
+            id="new-runner-constant",
+        ),
+        pytest.param(
+            lambda root: _replace(
+                root / "trial_support/platform_seam.py",
+                b"    LOCK_RETRY_SECONDS,\n",
+                b"    LOCK_RETRY_SECONDS,\n    RUN_LOG_FILE_NAME,\n",
+            ),
+            id="new-name-in-a-grader-import",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/platform_seam.py",
+                b"\n\ndef runner_only() -> int:\n    return 1\n",
+            ),
+            id="new-runner-function-in-a-grader-module",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/trial.py", b"\nRUNNER_EDIT = 1\n"
+            ),
+            id="runner-module",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "grade_support/tests/grading_helpers.py", b"\nTEST_EDIT = 1\n"
+            ),
+            id="grader-test-helper",
+        ),
+    ),
+)
+def test_should_keep_the_grader_digest_through_a_runner_only_edit(
+    code_root: Path, runner_only_edit: object
+) -> None:
+    digest_before = grader_digest(code_root)
+
+    runner_only_edit(code_root)
+
+    assert grader_digest(code_root) == digest_before
+
+
+@pytest.mark.parametrize(
+    "grading_edit",
+    (
+        pytest.param(lambda root: _append(root / "tasks.json", b" "), id="tasks-json"),
+        pytest.param(
+            lambda root: _append(
+                next((root / "fixture").rglob("*.py")), b"\n# edited\n"
+            ),
+            id="fixture-file",
+        ),
+        pytest.param(
+            lambda root: (root / "fixture" / "added.txt").write_bytes(b"new"),
+            id="fixture-new-file",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "grade_support/oracle_data/fixed_cases.json", b" "
+            ),
+            id="oracle-data",
+        ),
+        pytest.param(lambda root: _append(root / "grade.py", b"\n"), id="grade-entry"),
+        pytest.param(
+            lambda root: _replace(
+                root / "trial_support/config/constants.py",
+                b'ONEXC_PARAMETER_NAME = "onexc"',
+                b'ONEXC_PARAMETER_NAME = "onerror"',
+            ),
+            id="constant-the-grader-reads",
+        ),
+        pytest.param(
+            lambda root: _replace(
+                root / "token_table_support/strict_json.py",
+                b'"nesting exceeds the recursion limit")',
+                b'"nesting is too deep")',
+            ),
+            id="function-a-grader-module-imports",
+        ),
+        pytest.param(
+            lambda root: _replace(
+                root / "trial_support/platform_seam.py",
+                b"    os.chmod(target_path,",
+                b"    os.chmod(str(target_path),",
+            ),
+            id="function-the-grader-calls",
+        ),
+    ),
+)
+def test_should_change_the_grader_digest_when_a_grading_input_changes(
+    code_root: Path, grading_edit: object
+) -> None:
+    digest_before = grader_digest(code_root)
+
+    grading_edit(code_root)
+
+    assert grader_digest(code_root) != digest_before
+
+
+def test_should_follow_a_new_grader_module_into_what_it_imports(
+    code_root: Path,
+) -> None:
+    (code_root / "trial_support" / "grading_helper.py").write_bytes(
+        b"def helper() -> int:\n    return 1\n"
+    )
+    (code_root / "grade_support" / "new_check.py").write_bytes(
+        b"from trial_support.grading_helper import helper\n"
+    )
+    digest_before = grader_digest(code_root)
+
+    _replace(
+        code_root / "trial_support" / "grading_helper.py", b"return 1", b"return 2"
+    )
+
+    assert grader_digest(code_root) != digest_before
+    assert code_root / "trial_support" / "grading_helper.py" in grader_source_paths(
+        code_root
+    )
+
+
+def test_should_list_the_grading_inputs_and_leave_out_runner_modules() -> None:
+    all_relative_names = {
+        each_path.relative_to(EVAL_ROOT).as_posix()
+        for each_path in grader_source_paths()
+    }
+
+    assert {
+        "grade.py",
+        "tasks.json",
+        "grade_support/oracle_data/fixed_cases.json",
+        "trial_support/platform_seam.py",
+    } <= all_relative_names
+    assert (
+        not {"trial_support/trial.py", "trial_support/provenance.py", "run_trials.py"}
+        & all_relative_names
+    )
+    assert not any("/tests/" in each_name for each_name in all_relative_names)
+
+
+def _report_with_account(tmp_path: Path, account_json: str) -> Path:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(
+        '{"events": [{"type": "attempt", "account": '
+        + account_json
+        + ', "status": "served", "exit_code": 0}]}',
+        encoding="utf-8",
+    )
+    return report_path
+
+
+def test_should_refuse_a_report_whose_account_is_a_lone_surrogate(
+    tmp_path: Path,
+) -> None:
+    report_path = _report_with_account(tmp_path, json.dumps("\ud800alpha"))
+
+    with pytest.raises(TrialItemBlocked) as refused:
+        account_digest(report_path, is_direct=False)
+
+    assert refused.value.label == FAILURE_BROKER_ACCOUNT
+    assert "not valid Unicode" in refused.value.detail
+
+
+def test_should_digest_a_report_account_name(tmp_path: Path) -> None:
+    report_path = _report_with_account(tmp_path, json.dumps("alpha"))
+
+    assert account_digest(report_path, is_direct=False) == hashlib.sha256(b"alpha").hexdigest()[:12]

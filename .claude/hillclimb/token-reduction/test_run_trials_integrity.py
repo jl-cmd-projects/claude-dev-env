@@ -286,10 +286,11 @@ def test_grader_digest_covers_every_eval_root_module_the_grader_imports(tmp_path
     code_root = tmp_path / "code"
     code_root.mkdir()
     shutil.copy2(EVAL_ROOT / "grade.py", code_root / "grade.py")
-    for each_package in ("grade_support", "token_table_support", "trial_support"):
+    shutil.copy2(EVAL_ROOT / "tasks.json", code_root / "tasks.json")
+    for each_package in ("grade_support", "token_table_support", "trial_support", "fixture"):
         shutil.copytree(EVAL_ROOT / each_package, code_root / each_package, ignore=shutil.ignore_patterns("__pycache__"))
     digest_before = grader_digest(code_root)
     assert digest_before == grader_digest()
     strict_json_path = code_root / "token_table_support" / "strict_json.py"
-    strict_json_path.write_bytes(strict_json_path.read_bytes() + b"\n")
+    strict_json_path.write_bytes(strict_json_path.read_bytes().replace(b"object_pairs_hook=_unique_key_object", b"object_pairs_hook=_unique_key_object, strict=True"))
     assert grader_digest(code_root) != digest_before
