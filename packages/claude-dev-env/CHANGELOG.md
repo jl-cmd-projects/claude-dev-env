@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.151.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.2...claude-dev-env-v8.151.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* chain opted-in repo git hooks, discover ini/toml validator configs, and require strong-model review ([#2627](https://github.com/jl-cmd-projects/claude-dev-env/issues/2627)) ([d1613db](https://github.com/jl-cmd-projects/claude-dev-env/commit/d1613db175136389687bd6ca0a7c168cb3955d3e))
+
 ## [8.151.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.1...claude-dev-env-v8.151.2) (2026-12-06)
 
 
