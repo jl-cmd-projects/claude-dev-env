@@ -192,7 +192,7 @@ def _mypy_config_argument(
 def _config_decides_missing_imports(
     all_py_files: list[str],
     config_source_path: Path | None,
-    config_argument: list[str],
+    all_config_arguments: list[str],
     is_detached_target: bool,
 ) -> bool:
     """Report whether the resolved config, and no flag, should decide missing imports.
@@ -207,13 +207,13 @@ def _config_decides_missing_imports(
         all_py_files: The resolved paths mypy will check.
         config_source_path: The original target path a staged copy stands in
             for, or ``None`` for a native multi-file run.
-        config_argument: The ``--config-file`` argument vector for the run.
+        all_config_arguments: The ``--config-file`` argument vector for the run.
         is_detached_target: True when no file has a project root.
 
     Returns:
         True only when one config covers every file in the run.
     """
-    if not config_argument or is_detached_target:
+    if not all_config_arguments or is_detached_target:
         return False
     if config_source_path is not None:
         return True
