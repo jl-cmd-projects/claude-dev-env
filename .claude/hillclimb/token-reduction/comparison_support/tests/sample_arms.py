@@ -40,7 +40,7 @@ def add_arm(
             add_trial(
                 root,
                 all_manifest_rows,
-                [make_record("m1", uncached=each_input)],
+                [make_record("m1", model=str(all_row_fields.get("model", "model-a")), uncached=each_input)],
                 arm=arm,
                 task_id=each_task_id,
                 trial_id=f"t{each_index + 1}",
@@ -100,3 +100,48 @@ def run_compare(root: Path, *all_flags: str) -> subprocess.CompletedProcess[str]
 
 def run_pair(root: Path, *all_flags: str, treatment: str = "treat") -> subprocess.CompletedProcess[str]:
     return run_compare(root, "--harness", "h", "--baseline", "base", "--treatment", treatment, *all_flags)
+
+
+def write_ladder_file(root: Path, pooled_minimum: object = "4/5", task_minimum: object = "3/5") -> None:
+    """Write a ``ladder.json`` of the shape the pre-registration commits, with the two thresholds given."""
+    ladder_document = {
+        "steps": [
+            {"ladder_step": 1, "model": "claude-sonnet-5-5", "reasoning_effort": "medium"},
+            {"ladder_step": 2, "model": "claude-opus-5-5", "reasoning_effort": "medium"},
+            {"ladder_step": 3, "model": "claude-fable-5-2", "reasoning_effort": "high"},
+        ],
+        "baseline_too_weak": {
+            "pooled_pass_fraction_minimum": pooled_minimum,
+            "task_pass_fraction_minimum": task_minimum,
+        },
+    }
+    (root / "ladder.json").write_bytes((json.dumps(ladder_document) + "\n").encode("utf-8"))
+
+
+def write_arms_file(root: Path, all_entries: Sequence[Mapping[str, object]]) -> None:
+    """Write an ``arms.json`` holding the given arm definitions."""
+    (root / "arms.json").write_bytes((json.dumps({"arms": list(all_entries)}) + "\n").encode("utf-8"))
+
+
+def build_ladder_pair_root(
+    root: Path,
+    task_count: int,
+    *,
+    baseline_fails: Mapping[str, int] | None = None,
+    treatment_fails: Mapping[str, int] | None = None,
+    baseline: str = "baseline-s1",
+    treatment: str = "lean-s1",
+) -> list[dict[str, object]]:
+    """Write a two-arm ladder root of ``task_count`` five-trial tasks and its ``ladder.json``."""
+    all_manifest_rows: list[dict[str, object]] = []
+    all_baseline_inputs = tasks_of(*[SEPARATED_BASELINE] * task_count)
+    all_treatment_inputs = tasks_of(*[SEPARATED_TREATMENT] * task_count)
+    add_arm(root, all_manifest_rows, baseline, all_baseline_inputs, fails_by_task=baseline_fails)
+    add_arm(root, all_manifest_rows, treatment, all_treatment_inputs, fails_by_task=treatment_fails)
+    write_jsonl(root / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(root)
+    return all_manifest_rows
+
+
+def one_fail_per_task(task_count: int) -> dict[str, int]:
+    return {f"task-{each_index + 1}": 1 for each_index in range(task_count)}

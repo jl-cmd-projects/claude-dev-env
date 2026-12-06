@@ -78,26 +78,6 @@ DIGIT_RUN_PATTERN = re.compile("([^0-9]*)([0-9]*)")
 NO_DIGIT_RUN = -1
 MAXIMUM_TOKEN_COUNT = 10**15
 
-ALL_COLUMN_TITLES = (
-    "harness",
-    "arm",
-    "model",
-    "reasoning effort",
-    "tasks",
-    "trials",
-    "requests per trial (mean)",
-    "initial context length (mean)",
-    "uncached input",
-    "cache write",
-    "cache read",
-    "cumulative input",
-    "cumulative input range",
-    "output",
-    "task success",
-    "accounts",
-    "graders",
-)
-TEXT_COLUMN_COUNT = 4
 LEFT_ALIGNMENT = "---"
 RIGHT_ALIGNMENT = "---:"
 CELL_SEPARATOR = " | "
