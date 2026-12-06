@@ -1,10 +1,15 @@
-"""Build edit tasks and grade them in a clean room whose pristine fixture is an empty sibling directory."""
+"""Build edit tasks, grade them in a clean room whose pristine fixture is an empty sibling directory, and give a child a folder it may write."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import grade
+
+WINDOWS_PLATFORM = "win32"
+ALL_LOW_LABEL_ARGUMENTS = ("/setintegritylevel", "(OI)(CI)low")
 
 TEST_PRODUCTION_PATHS = ("pkg",)
 
@@ -22,3 +27,16 @@ def grade_edit(task: object, workspace_path: Path, **all_options: float) -> str:
     pristine_path = workspace_path.parent / f"{workspace_path.name}.pristine"
     pristine_path.mkdir(exist_ok=True)
     return grade.grade_trial(task, "", workspace_path, pristine_path, TEST_PRODUCTION_PATHS, **all_options)
+
+
+def child_writable_directory(directory_path: Path) -> Path:
+    """Create a folder a grading child may write a report to.
+
+    On Windows a grading child runs at Low integrity and may write only a
+    Low-labeled folder, so the folder gets the Low label (the owner may lower
+    a label with no privilege). Elsewhere it is a plain folder.
+    """
+    directory_path.mkdir(parents=True, exist_ok=True)
+    if sys.platform == WINDOWS_PLATFORM:
+        subprocess.run(["icacls", str(directory_path), *ALL_LOW_LABEL_ARGUMENTS], capture_output=True, check=True)
+    return directory_path

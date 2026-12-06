@@ -339,3 +339,39 @@ def test_should_change_a_watched_fingerprint_when_a_file_keeps_its_size_and_time
 def test_should_read_no_bytes_from_an_entry_that_is_not_a_regular_file() -> None:
     assert clean_room._content_fingerprint(Path(os.devnull)) == "other"
 
+
+
+def test_should_name_the_standard_library_and_the_interpreter_files_a_child_can_load() -> None:
+    tree = clean_room.interpreter_tree()
+    assert Path(sys.base_prefix) in tree.all_file_directories
+    assert any((each_root / "unittest" / "__init__.py").is_file() for each_root in tree.all_tree_roots)
+    all_fingerprints = clean_room.interpreter_fingerprints(tree)
+    unittest_key = next(each_key for each_key in all_fingerprints if each_key.endswith(os.path.join("unittest", "__init__.py")))
+    assert unittest_key.startswith("interpreter:")
+    assert not any(f"{os.sep}site-packages{os.sep}" in each_key for each_key in all_fingerprints)
+    assert not any(f"{os.sep}__pycache__{os.sep}" in each_key for each_key in all_fingerprints)
+
+
+def test_should_change_the_interpreter_fingerprint_when_a_nested_file_changes_with_its_size_and_time_kept(tmp_path: Path) -> None:
+    library_root = tmp_path / "Lib"
+    (library_root / "unittest").mkdir(parents=True)
+    (library_root / "site-packages").mkdir()
+    (library_root / "__pycache__").mkdir()
+    nested = library_root / "unittest" / "__init__.py"
+    nested.write_bytes(b"VALUE = 1\n")
+    (library_root / "site-packages" / "skipped.py").write_bytes(b"")
+    (library_root / "__pycache__" / "skipped.pyc").write_bytes(b"")
+    tree = clean_room.InterpreterTree(
+        all_tree_roots=(library_root,), all_file_directories=(tmp_path,), all_skipped_directories=()
+    )
+    before = clean_room.interpreter_fingerprints(tree)
+    assert set(before) == {f"interpreter:{nested}", f"interpreter:{tmp_path / 'pyvenv.cfg'}"}
+    assert before[f"interpreter:{tmp_path / 'pyvenv.cfg'}"] == "absent"
+    stamp = nested.stat()
+    nested.write_bytes(b"VALUE = 2\n")
+    os.utime(nested, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    (tmp_path / "pyvenv.cfg").write_bytes(b"home = elsewhere\n")
+    after = clean_room.interpreter_fingerprints(tree)
+    assert changed_watch_reasons(before, after) == sorted(
+        [f"interpreter:{nested}: changed during the check", f"interpreter:{tmp_path / 'pyvenv.cfg'}: changed during the check"]
+    )

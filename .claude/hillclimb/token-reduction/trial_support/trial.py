@@ -30,7 +30,12 @@ so a malformed report gets the label of a report that names no cause.
     list workspace paths outside production_paths that differ from the fixture (run log)
     commit records, provenance line and manifest row together
 
-Every failure raises ``TrialItemBlocked`` before ``commit_trial`` writes anything,
+    grade        -> GradeIntegrityRunStop (a watched file changed, or a child
+                    could not run restricted): TrialRunFatal "grader-integrity: <reasons>";
+                    GradeInputRunFatal: TrialRunFatal "grader-input: <reason>";
+                    the run stops (runner exit 2) and this trial writes nothing
+
+Every other failure raises ``TrialItemBlocked`` before ``commit_trial`` writes anything,
 or inside it, where a partial write is undone. The workspace is removed
 whether the trial passes, fails or errors.
 """
@@ -45,6 +50,7 @@ from pathlib import Path
 import extract_usage
 from extract_usage import UsageExtractionRunFatal
 from grade_support.clean_room import paths_changed_outside
+from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
 from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
 from trial_support.config.constants import (
@@ -59,6 +65,8 @@ from trial_support.config.constants import (
     FAILURE_EXIT_CODE,
     FAILURE_FIXTURE_DRIFT,
     FAILURE_GRADER,
+    FAILURE_GRADER_INPUT,
+    FAILURE_GRADER_INTEGRITY,
     FAILURE_LAUNCH,
     FAILURE_TIMEOUT,
     FAILURE_UNUSABLE_STREAM,
@@ -254,6 +262,10 @@ def _grade(plan: RunPlan, task: Task, reduction: StreamReduction, workspace: Pat
         outcome = plan.grader(
             task.all_fields, reduction.final_message_text, workspace, plan.fixture_directory, plan.production_paths
         )
+    except GradeIntegrityRunStop as stop:
+        raise TrialRunFatal(f"{FAILURE_GRADER_INTEGRITY}: {stop}") from stop
+    except GradeInputRunFatal as error:
+        raise TrialRunFatal(f"{FAILURE_GRADER_INPUT}: {error}") from error
     except ALL_GRADER_ERRORS as error:
         raise TrialItemBlocked(FAILURE_GRADER, f"{type(error).__name__}: {error}") from error
     if outcome not in ALL_GRADED_OUTCOMES:

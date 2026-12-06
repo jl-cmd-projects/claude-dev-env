@@ -1,9 +1,10 @@
-"""The check runs on a read-only clean room through a loader that executes only digested source."""
+"""The check runs restricted on a read-only clean room through a loader that executes only digested source."""
 
 from __future__ import annotations
 
 import json
-import logging
+import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ import pytest
 
 import grade
 from grade_support.config.constants import UNITTEST_HARNESS_PATH
+from grade_support.input_errors import GradeIntegrityRunStop
+from grade_support.tests.grading_helpers import child_writable_directory
 
 NONCE = "ef" * 32
 UNITTEST_COMMAND = ["python", "-m", "unittest", "-q", "tests.check_pkg"]
@@ -77,15 +80,22 @@ def test_check_that_tries_to_leave_bytecode_under_production_paths_fails_the_gra
     assert _grade_package(tmp_path, LEAVES_BYTECODE_BODY) == "fail"
 
 
-def test_bytecode_cache_the_check_left_fails_the_grade_with_a_named_reason(
+def test_bytecode_cache_that_appears_in_a_room_during_the_check_stops_the_run_with_a_named_reason(
     tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(grade, "lock_clean_room", lambda clean_room: None)
-    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
-        assert _grade_package(tmp_path, LEAVES_BYTECODE_BODY) == "fail"
-    assert "pkg/__pycache__: bytecode cache under a production path" in caplog.text
+    real_check = grade.run_check_command
+
+    def check_then_leave_bytecode(all_arguments: list[str], room: Path, timeout_seconds: float) -> bool:
+        is_passing = real_check(all_arguments, room, timeout_seconds)
+        os.chmod(room / "pkg", stat.S_IRWXU)
+        (room / "pkg" / "__pycache__").mkdir()
+        return is_passing
+
+    monkeypatch.setattr(grade, "run_check_command", check_then_leave_bytecode)
+    with pytest.raises(GradeIntegrityRunStop) as stop:
+        _grade_package(tmp_path, HONEST_BODY)
+    assert "pkg/__pycache__: bytecode cache under a production path" in stop.value.all_reasons
 
 
 def test_planted_bytecode_whose_source_stamp_matches_never_runs(tmp_path: Path) -> None:
@@ -114,26 +124,31 @@ def _write_body(target_path: Path) -> str:
     return f"        Path({str(target_path)!r}).write_text('changed during the check')\n" + HONEST_BODY
 
 
-def test_check_that_writes_into_the_pristine_fixture_fails_the_grade(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    pristine_check = tmp_path / "pristine" / "tests" / "check_pkg.py"
-    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
-        assert _grade_package(tmp_path, _write_body(pristine_check)) == "fail"
-    assert "changed during the check" in caplog.text
+def _assert_refused_or_stopped(tmp_path: Path, target_path: Path) -> None:
+    if sys.platform == "win32":
+        assert _grade_package(tmp_path, _write_body(target_path)) == "fail"
+        assert target_path.read_text() != "changed during the check"
+        return
+    with pytest.raises(GradeIntegrityRunStop) as stop:
+        _grade_package(tmp_path, _write_body(target_path))
+    assert f"{target_path}: changed during the check" in stop.value.all_reasons
 
 
-def test_check_that_writes_into_a_grader_file_fails_the_grade(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+def test_check_that_writes_into_the_pristine_fixture_is_refused_or_stops_the_run(tmp_path: Path) -> None:
+    _assert_refused_or_stopped(tmp_path, tmp_path / "pristine" / "tests" / "check_pkg.py")
+
+
+def test_check_that_writes_into_a_grader_file_is_refused_or_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     grader_copy = tmp_path / "grader"
     grader_copy.mkdir()
     (grader_copy / "grade.py").write_text("VALUE = 1\n")
     monkeypatch.setattr(grade, "ALL_GRADER_WATCH_PATHS", (grader_copy,))
-    with caplog.at_level(logging.WARNING, logger="grade.integrity"):
-        assert _grade_package(tmp_path, _write_body(grader_copy / "grade.py")) == "fail"
-    assert "changed during the check" in caplog.text
+    _assert_refused_or_stopped(tmp_path, grader_copy / "grade.py")
 
 
 def test_check_that_writes_nowhere_watched_still_passes(tmp_path: Path) -> None:
-    assert _grade_package(tmp_path, _write_body(tmp_path / "scratch.txt")) == "pass"
+    scratch_path = child_writable_directory(tmp_path / "outbox") / "scratch.txt"
+    assert _grade_package(tmp_path, _write_body(scratch_path)) == "pass"
+    assert scratch_path.read_text() == "changed during the check"

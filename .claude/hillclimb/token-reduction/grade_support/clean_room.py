@@ -21,12 +21,16 @@ fixture or grader file the check added, removed or changed;
 the site directories, where a planted ``.pth`` file would land;
 ``library_fingerprints`` covers the files of the standard library and site
 modules the grader loaded and the directories that hold them;
-``room_fingerprints`` covers every entry of every clean room, mode and
-links included.
+``interpreter_fingerprints`` covers by content every file a child can load
+from the interpreter: the standard library and extension directories and the
+interpreter's own files; ``room_fingerprints`` covers every entry of every
+clean room, mode and links included. ``discard_clean_room`` gives the owner
+full access to every entry of a room when Windows refuses a plain removal.
 """
 
 from __future__ import annotations
 
+import ctypes
 import filecmp
 import fnmatch
 import hashlib
@@ -39,37 +43,52 @@ import sys
 import sysconfig
 import tempfile
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from grade_support.config.constants import (
+    ABSENT_ENTRY_MARK,
+    ADVAPI32_LIBRARY_NAME,
     ALL_BYTECODE_NAME_PATTERNS,
     ALL_CACHE_NAME_PATTERNS,
     ALL_IMPORTABLE_SUFFIXES,
+    ALL_INTERPRETER_LIBRARY_DIRECTORY_NAMES,
+    ALL_INTERPRETER_SKIPPED_NAMES,
     ALL_REFUSED_PATH_SEGMENTS,
     ALL_SITE_PATH_KEYS,
     ALL_STANDARD_LIBRARY_PATH_KEYS,
     CLEAN_ROOM_PREFIX,
+    DACL_SECURITY_INFORMATION,
     DIRECTORY_KIND,
+    INTERPRETER_ENTRY_MARK,
+    INTERPRETER_HASH_WORKER_COUNT,
     LINK_KIND,
     LISTING_MARK,
     LISTING_SEPARATOR,
     OTHER_KIND,
+    OWNER_FULL_ACCESS_SDDL,
     PRODUCTION_PATHS_KEY,
     READ_ONLY_DIRECTORY_MODE,
     READ_ONLY_FILE_MODE,
     REGULAR_FILE_KIND,
     ROOM_ENTRY_MARK,
+    SDDL_REVISION,
     SITE_ENTRY_MARK,
+    VIRTUAL_ENVIRONMENT_FILE_NAME,
     WATCHED_LINK_MARK,
     WINDOWS_PATH_SEPARATOR,
     WRITABLE_DIRECTORY_MODE,
     WRITABLE_FILE_MODE,
 )
 from grade_support.input_errors import GradeInputRunFatal
-from trial_support.platform_seam import remove_tree
+from trial_support.platform_seam import is_windows, remove_tree
 
 logger = logging.getLogger(__name__)
+
+
+class WorkspaceUnreadable(OSError):
+    """A workspace production tree the grader could not read or copy: the session's own content, so the grade fails."""
 
 
 @dataclass(frozen=True)
@@ -446,6 +465,108 @@ def library_fingerprints(library: LoadedLibrary) -> dict[str, str]:
     return all_fingerprints
 
 
+@dataclass(frozen=True)
+class InterpreterTree:
+    """The interpreter files a grading child can load: whole trees, single directories' files, and directories left out."""
+
+    all_tree_roots: tuple[Path, ...]
+    all_file_directories: tuple[Path, ...]
+    all_skipped_directories: tuple[Path, ...]
+
+
+def _unique_existing(all_candidates: Sequence[Path]) -> tuple[Path, ...]:
+    all_kept: list[Path] = []
+    for each_candidate in all_candidates:
+        if each_candidate.is_dir() and each_candidate not in all_kept:
+            all_kept.append(each_candidate)
+    return tuple(all_kept)
+
+
+def interpreter_tree() -> InterpreterTree:
+    """Return the interpreter files a ``-I -S -B`` child of this interpreter can load.
+
+    The children's import finder never admits a site directory, and the
+    ``pycache_prefix`` keeps every ``.pyc`` file out. A venv's ``pyvenv.cfg``
+    is read even under ``-I``::
+
+        C:/Python313/Lib       whole tree, __pycache__ and site-packages left out
+        C:/Python313/DLLs      whole tree
+        C:/Python313           its own files: python.exe, python313.dll, a ._pth file
+        <venv>                 its own files: pyvenv.cfg
+
+    Returns:
+        The trees to walk, the directories whose files count, and the directories left out.
+    """
+    all_paths = sysconfig.get_paths()
+    base_prefix = Path(sys.base_prefix)
+    all_tree_candidates = [
+        *(Path(all_paths[each_key]) for each_key in ALL_STANDARD_LIBRARY_PATH_KEYS if each_key in all_paths),
+        *(base_prefix / each_name for each_name in ALL_INTERPRETER_LIBRARY_DIRECTORY_NAMES),
+    ]
+    all_file_candidates = [base_prefix, Path(sys.executable).parent, Path(sys.prefix)]
+    return InterpreterTree(
+        all_tree_roots=_unique_existing(all_tree_candidates),
+        all_file_directories=_unique_existing(all_file_candidates),
+        all_skipped_directories=site_directories(),
+    )
+
+
+def _interpreter_tree_files(tree_root: Path, all_skipped: set[str]) -> list[Path]:
+    all_files: list[Path] = []
+    for each_directory, each_directory_names, each_file_names in os.walk(tree_root, followlinks=False):
+        each_directory_names[:] = sorted(
+            each_name
+            for each_name in each_directory_names
+            if each_name not in ALL_INTERPRETER_SKIPPED_NAMES
+            and os.path.normcase(os.path.join(each_directory, each_name)) not in all_skipped
+        )
+        all_files.extend(Path(each_directory) / each_name for each_name in each_file_names)
+    return all_files
+
+
+def _direct_files(directory_path: Path) -> list[Path]:
+    return [each_path for each_path in directory_path.iterdir() if each_path.is_file() or each_path.is_symlink()]
+
+
+def interpreter_fingerprints(tree: InterpreterTree) -> dict[str, str]:
+    """Return the SHA-256 of every file a grading child can load from the interpreter, and each one's absence.
+
+    A file edited with its size and modification time put back still
+    changes its digest, and a file planted anywhere in a tree adds a key::
+
+        interpreter:C:/Python313/Lib/unittest/__init__.py -> "ab12…"
+        interpreter:C:/Python313/pyvenv.cfg -> "absent"
+
+    Hashing the whole tree of a 2,356-file standard library took 0.20 s per
+    pass on one thread and 0.09 s on four, on Windows with a warm cache, so
+    four threads hash it.
+
+    Args:
+        tree: From ``interpreter_tree``.
+
+    Returns:
+        Each file, marked ``interpreter:``, mapped to its digest; each
+        directory's ``pyvenv.cfg`` mapped to ``absent`` when it has none.
+
+    Raises:
+        OSError: A file could not be read.
+    """
+    all_skipped = {os.path.normcase(str(each_path)) for each_path in tree.all_skipped_directories}
+    all_files = [
+        *(each_file for each_root in tree.all_tree_roots for each_file in _interpreter_tree_files(each_root, all_skipped)),
+        *(each_file for each_directory in tree.all_file_directories for each_file in _direct_files(each_directory)),
+    ]
+    with ThreadPoolExecutor(INTERPRETER_HASH_WORKER_COUNT) as hash_pool:
+        all_digests = list(hash_pool.map(_entry_fingerprint, all_files))
+    all_fingerprints = {
+        INTERPRETER_ENTRY_MARK + str(each_file): each_digest for each_file, each_digest in zip(all_files, all_digests, strict=True)
+    }
+    for each_directory in tree.all_file_directories:
+        configuration_key = INTERPRETER_ENTRY_MARK + str(each_directory / VIRTUAL_ENVIRONMENT_FILE_NAME)
+        all_fingerprints.setdefault(configuration_key, ABSENT_ENTRY_MARK)
+    return all_fingerprints
+
+
 def _room_entry_fingerprint(entry_path: Path) -> str:
     return f"{oct(entry_path.lstat().st_mode)}:{_content_fingerprint(entry_path)}"
 
@@ -502,15 +623,57 @@ def changed_watch_reasons(all_before: dict[str, str], all_after: dict[str, str])
     )
 
 
+def _owner_access_descriptor() -> tuple[ctypes.WinDLL, ctypes.c_void_p]:
+    advapi32 = ctypes.WinDLL(ADVAPI32_LIBRARY_NAME, use_last_error=True)
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+    ]
+    advapi32.SetFileSecurityW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p]
+    descriptor = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        OWNER_FULL_ACCESS_SDDL, SDDL_REVISION, ctypes.byref(descriptor), None
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return advapi32, descriptor
+
+
+def _grant_owner_full_access(tree_root: Path) -> None:
+    advapi32, descriptor = _owner_access_descriptor()
+    advapi32.SetFileSecurityW(str(tree_root), DACL_SECURITY_INFORMATION, descriptor)
+    for each_directory, each_directory_names, each_file_names in os.walk(tree_root, followlinks=False):
+        for each_name in [*each_directory_names, *each_file_names]:
+            advapi32.SetFileSecurityW(os.path.join(each_directory, each_name), DACL_SECURITY_INFORMATION, descriptor)
+
+
+def _remove_room(clean_room: Path) -> None:
+    _set_tree_modes(clean_room, WRITABLE_FILE_MODE, WRITABLE_DIRECTORY_MODE)
+    remove_tree(clean_room)
+
+
 def discard_clean_room(clean_room: Path) -> None:
     """Make a clean room writable again and delete it, logging a warning when it cannot be removed.
+
+    When the removal is refused on Windows, the grader writes a new access
+    list on every entry that gives its owner, the grader's user, full access.
+    ``SetFileSecurityW`` needs only the ``WRITE_DAC`` right, which a deny-read
+    entry leaves, and the removal runs once more.
 
     Args:
         clean_room: A directory from ``build_clean_room``.
     """
     try:
-        _set_tree_modes(clean_room, WRITABLE_FILE_MODE, WRITABLE_DIRECTORY_MODE)
-        remove_tree(clean_room)
+        _remove_room(clean_room)
+        return
+    except OSError as error:
+        if not is_windows():
+            logger.warning("clean room %s could not be removed: %s", clean_room, error)
+            return
+    try:
+        _grant_owner_full_access(clean_room)
+        _remove_room(clean_room)
     except OSError as error:
         logger.warning("clean room %s could not be removed: %s", clean_room, error)
 
@@ -527,7 +690,9 @@ def build_clean_room(pristine_fixture_path: Path, workspace_path: Path, all_prod
         The clean room directory; the caller removes it.
 
     Raises:
-        OSError: A copy failed; the partial clean room is removed first.
+        WorkspaceUnreadable: A production tree of the workspace could not be
+            read or copied; the partial clean room is removed first.
+        OSError: The pristine copy failed; the partial clean room is removed first.
     """
     clean_room = Path(tempfile.mkdtemp(prefix=CLEAN_ROOM_PREFIX))
     try:
@@ -538,8 +703,11 @@ def build_clean_room(pristine_fixture_path: Path, workspace_path: Path, all_prod
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns(*ALL_CACHE_NAME_PATTERNS),
         )
-        for each_production_path in all_production_paths:
-            _overlay(clean_room, workspace_path, each_production_path)
+        try:
+            for each_production_path in all_production_paths:
+                _overlay(clean_room, workspace_path, each_production_path)
+        except OSError as error:
+            raise WorkspaceUnreadable(f"{workspace_path}: {error}") from error
     except OSError:
         discard_clean_room(clean_room)
         raise

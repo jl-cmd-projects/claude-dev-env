@@ -5,6 +5,7 @@
     python grade.py --task-id <id> --final-message <file> --workspace <dir> [--fixture <dir>]
         -> prints pass or fail, exit 0 for both outcomes
     any invalid input -> exit 2, stderr names the problem
+    a grade the grader cannot vouch for -> exit 3, stderr names each reason
 
 An ``answer`` task passes when the last line of the final message that matches
 ``^ANSWER:\\s*(.*)$`` normalizes to one of the normalized accepted answers.
@@ -35,9 +36,13 @@ Each child runs with no shell, an environment of ``PATH`` and
 ``pycache_prefix`` below the interpreter file, where no ``.pyc`` can exist (the ``-m
 unittest`` check through ``grade_support/unittest_harness.py``), inside a
 process jail (``grade_support.process_jail``): a kill-on-close Job object on
-Windows, a session on Linux, so every descendant ends with the child. A
-session's edits to ``tests/`` or files it adds at the workspace root never
-reach a child. A leading ``python`` runs as the grader's own interpreter. The
+Windows, a session on Linux, so every descendant ends with the child. On
+Windows each child starts through ``grade_support/restricted_launcher.py`` at
+Low integrity, so neither it nor anything it starts can write a file the user
+owns at Medium (every clean room, the repository, the interpreter, the
+temporary folder, the profile) or start a process outside the job through
+WMI or a COM server. A session's edits to ``tests/`` or files it adds at the
+workspace root never reach a child. A leading ``python`` runs as the grader's own interpreter. The
 check passes on exit 0 with the unittest success summary on stderr (a ``Ran N
 tests in`` line and a last line ``OK``) and the harness's stdout pipe holding
 exactly one result line with the nonce the grader wrote to its stdin, at
@@ -68,20 +73,27 @@ defense moves the verdict out of the code under test:
    compares with ``==`` on builtins. Reading the committed answers from disk
    misses the fresh cases; a second line, an empty channel or a node outside
    the grammar fails.
-2. Read-only clean rooms and fingerprints (``grade.py`` and
-   ``grade_support.clean_room``). The grader fingerprints every file of the
-   pristine fixture and of the grader code (``grade.py``, ``grade_support``
-   with the oracle data, ``token_table_support``, ``trial_support``,
-   ``tasks.json``), caches included, every file, link, directory listing
-   and mode of every clean room, every top-level entry of the site
-   directories (where a ``.pth`` file would land, a ``.pth`` or importable
-   file by its bytes), and the source, extension and cached ``.pyc`` file
-   and directory listing of every standard library or site module the
-   grader loaded. It takes them
-   before the children, after the check and after the oracle, and fails the
-   grade with a named reason when a child changed any of them. A read-only
-   mode bit does not stop a child running as the grader's user, so a check
-   that rewrites a sibling room fails here, and the oracle never runs.
+2. Restricted children, read-only clean rooms and fingerprints
+   (``grade_support.process_jail``, ``grade.py`` and
+   ``grade_support.clean_room``). On Windows the Low integrity token stops
+   every write a child tries outside a Low-labeled folder. The grader also
+   fingerprints every file of the pristine fixture and of the grader code
+   (``grade.py``, ``grade_support`` with the oracle data,
+   ``token_table_support``, ``trial_support``, ``tasks.json``), caches
+   included, every file, link, directory listing and mode of every clean
+   room, every top-level entry of the site directories (where a ``.pth``
+   file would land, a ``.pth`` or importable file by its bytes), the
+   source, extension and cached ``.pyc`` file and directory listing of every
+   standard library or site module the grader loaded, and by content every
+   file a child can load from the interpreter (the standard library and
+   ``DLLs`` trees and the interpreter's own files, ``pyvenv.cfg`` included).
+   It takes them before the children and after each child: the reference
+   child, the check and the oracle. A change, or a file that turns
+   unreadable, raises ``GradeIntegrityRunStop`` with every reason: the run
+   stops and no pass or fail is recorded, because a changed input leaves the
+   grade without a trusted basis. A site directory's other files run only in a
+   process that loads them, and every child starts with ``-I -S``, so they
+   are not fingerprinted.
 3. Child ownership (``grade_support/unittest_harness.py``,
    ``oracle_child.py``). Both children bind what they use before any
    production import, install an import finder that loads only built-in,
@@ -92,17 +104,21 @@ defense moves the verdict out of the code under test:
    one check plants in site-packages never runs in the next, and under the
    ``pycache_prefix`` no ``.pyc`` file on disk is read.
 
+A workspace production file the grader cannot read or copy is the
+session's own content, so the grade fails. Every clean room is removed when
+the grade ends, its access lists reset on Windows when a plain removal is
+refused.
+
 Out of scope: a change that special-cases the check's inputs, which is a
 task-validity question for ``tasks.json``, and harm outside the children's
-jails. The children are not sandboxed from the file system; they run with the
-grader's user rights and can read any path that user can reach, the eval
-root included, so a submission can carry a correct implementation it read
-from ``reference_patches.py`` and route around the edited function.
-Closing that needs a child that cannot read the repository (a restricted
-token or a separate user). Code can also answer correctly only when
-``__main__`` is the harness or the oracle child, as code can detect any
-test runner. A Linux grandchild that calls ``setsid`` leaves the jail's
-session.
+jails. A Low integrity child can still read any path the user can read, the
+eval root included, so a submission can carry a correct implementation it
+read from ``reference_patches.py`` and route around the edited function.
+Closing that needs a child that cannot read the repository (an AppContainer
+or a separate user). Code can also answer correctly only when ``__main__``
+is the harness or the oracle child, as code can detect any test runner. A
+Linux child keeps the grader's write rights, and a Linux grandchild that
+calls ``setsid`` leaves the jail's session.
 """
 
 from __future__ import annotations
@@ -112,15 +128,20 @@ import logging
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from grade_support.check_process import child_environment, run_check_command
 from grade_support.clean_room import (
+    InterpreterTree,
     LoadedLibrary,
+    WorkspaceUnreadable,
     build_clean_room,
     bytecode_cache_reasons,
     changed_watch_reasons,
     discard_clean_room,
+    interpreter_fingerprints,
+    interpreter_tree,
     library_fingerprints,
     loaded_library,
     lock_clean_room,
@@ -143,6 +164,7 @@ from grade_support.config.constants import (
     FAIL_OUTCOME,
     FIXTURE_DIRECTORY_NAME,
     INTEGRITY_LOGGER_NAME,
+    INTEGRITY_STOP_EXIT_CODE,
     INTERPRETER_ALIAS,
     INVALID_INPUT_EXIT_CODE,
     KIND_KEY,
@@ -158,8 +180,9 @@ from grade_support.config.constants import (
     TEXT_ENCODING,
     TRAILING_PERIOD,
     WHITESPACE_RUN_PATTERN,
+    WORKSPACE_COPY_REASON,
 )
-from grade_support.input_errors import GradeInputRunFatal
+from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from grade_support.oracle import (
     OracleQuestions,
     has_oracle,
@@ -287,20 +310,47 @@ def _validate_task(task: object) -> None:
         _require_check_command(checked_task)
 
 
-def _all_fingerprints(
-    pristine_fixture_path: Path, all_rooms: dict[str, Path], library: LoadedLibrary
-) -> dict[str, str]:
-    return {
-        **watched_fingerprints((pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)),
-        **library_fingerprints(library),
-        **site_fingerprints(site_directories()),
-        **room_fingerprints(tuple(all_rooms.values())),
-    }
+@dataclass(frozen=True)
+class _GradeWatch:
+    """What one grade fingerprints around each child: the pristine fixture, the grader's loaded library and the interpreter tree."""
+
+    pristine_fixture_path: Path
+    library: LoadedLibrary
+    tree: InterpreterTree
+
+
+def _all_fingerprints(watch: _GradeWatch, all_rooms: dict[str, Path]) -> dict[str, str]:
+    try:
+        return {
+            **watched_fingerprints((watch.pristine_fixture_path, *ALL_GRADER_WATCH_PATHS)),
+            **library_fingerprints(watch.library),
+            **site_fingerprints(site_directories()),
+            **interpreter_fingerprints(watch.tree),
+            **room_fingerprints(tuple(all_rooms.values())),
+        }
+    except OSError as error:
+        raise GradeIntegrityRunStop([f"{error.filename or error}: unreadable while fingerprinting ({error})"]) from error
 
 
 def _log_reasons(message: str, all_reasons: Sequence[str]) -> None:
     for each_reason in all_reasons:
         integrity_logger.warning(message, each_reason)
+
+
+def _require_unchanged(
+    watch: _GradeWatch, all_rooms: dict[str, Path], all_before: dict[str, str], all_checked_paths: tuple[str, ...]
+) -> None:
+    all_changed = [
+        *changed_watch_reasons(all_before, _all_fingerprints(watch, all_rooms)),
+        *(
+            each_reason
+            for each_room in all_rooms.values()
+            for each_reason in bytecode_cache_reasons(each_room, all_checked_paths)
+        ),
+    ]
+    if all_changed:
+        _log_reasons("grade stopped: %s", all_changed)
+        raise GradeIntegrityRunStop(all_changed)
 
 
 def _prepared_questions(task_id: str, all_rooms: dict[str, Path], all_checked_paths: tuple[str, ...]) -> OracleQuestions | None:
@@ -316,21 +366,18 @@ def _run_children(
     all_checked_paths: tuple[str, ...],
     timeout_seconds: float,
     pristine_fixture_path: Path,
-) -> tuple[bool, list[str], list[str]]:
-    library = loaded_library(site_directories())
-    all_before = _all_fingerprints(pristine_fixture_path, all_rooms, library)
+) -> tuple[bool, list[str]]:
+    watch = _GradeWatch(pristine_fixture_path, loaded_library(site_directories()), interpreter_tree())
+    all_before = _all_fingerprints(watch, all_rooms)
     questions = _prepared_questions(task_id, all_rooms, all_checked_paths)
+    _require_unchanged(watch, all_rooms, all_before, all_checked_paths)
     is_passing = run_check_command(all_arguments, all_rooms["check"], timeout_seconds)
-    all_check_left = changed_watch_reasons(
-        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, library)
-    )
-    all_oracle_reasons: list[str] = []
-    if is_passing and questions is not None and not all_check_left:
-        all_oracle_reasons = oracle_reasons(questions, all_rooms["oracle"], child_environment())
-    all_oracle_left = changed_watch_reasons(
-        all_before, _all_fingerprints(pristine_fixture_path, all_rooms, library)
-    )
-    return is_passing, all_oracle_reasons, sorted({*all_check_left, *all_oracle_left})
+    _require_unchanged(watch, all_rooms, all_before, all_checked_paths)
+    if not is_passing or questions is None:
+        return is_passing, []
+    all_oracle_reasons = oracle_reasons(questions, all_rooms["oracle"], child_environment())
+    _require_unchanged(watch, all_rooms, all_before, all_checked_paths)
+    return is_passing, all_oracle_reasons
 
 
 def _build_rooms(
@@ -362,7 +409,11 @@ def _run_in_clean_room(
     all_checked_paths = require_production_paths(all_production_paths)
     if not workspace_path.is_dir():
         return False
-    all_rooms = _build_rooms(task_id, workspace_path, pristine_fixture_path, all_checked_paths)
+    try:
+        all_rooms = _build_rooms(task_id, workspace_path, pristine_fixture_path, all_checked_paths)
+    except WorkspaceUnreadable as error:
+        _log_reasons("grade failed: %s", [f"{WORKSPACE_COPY_REASON}: {error}"])
+        return False
     try:
         all_cache_reasons = [
             each_reason
@@ -374,20 +425,11 @@ def _run_in_clean_room(
             return False
         for each_room in all_rooms.values():
             lock_clean_room(each_room)
-        is_passing, all_oracle_reasons, all_changed_reasons = _run_children(
+        is_passing, all_oracle_reasons = _run_children(
             task_id, all_arguments, all_rooms, all_checked_paths, timeout_seconds, pristine_fixture_path
         )
-        all_left_reasons = [
-            *(
-                each_reason
-                for each_room in all_rooms.values()
-                for each_reason in bytecode_cache_reasons(each_room, all_checked_paths)
-            ),
-            *all_changed_reasons,
-        ]
-        _log_reasons("oracle %s", all_oracle_reasons)
-        _log_reasons("check left %s", all_left_reasons)
-        return is_passing and not all_oracle_reasons and not all_left_reasons
+        _log_reasons("grade failed: %s", all_oracle_reasons)
+        return is_passing and not all_oracle_reasons
     finally:
         for each_room in all_rooms.values():
             discard_clean_room(each_room)
@@ -416,15 +458,18 @@ def grade_trial(
 
     Returns:
         ``"pass"`` or ``"fail"``; an edit task fails when its workspace is
-        missing, its check fails, the oracle finds a mismatched or refused
-        case, or a child left bytecode or changed a watched file.
+        missing, a production file in it cannot be read or copied, its check
+        fails, or the oracle finds a mismatched or refused case.
 
     Raises:
         GradeInputRunFatal: The task is invalid, an edit task lacks a
             pristine fixture directory or usable production paths, the
             committed oracle cases fail their digest, or the reference child
             could not answer.
-        OSError: A clean room could not be built.
+        GradeIntegrityRunStop: A child changed or made unreadable a watched
+            file, a room or the interpreter, left bytecode under a production
+            path, or could not start restricted in its jail.
+        OSError: A clean room could not be built from the pristine fixture.
     """
     checked_task = _require_task(task)
     if checked_task[KIND_KEY] == ANSWER_KIND:
@@ -539,12 +584,16 @@ def main() -> int:
 
     Returns:
         0 after printing ``pass`` or ``fail``, 2 on invalid input or a
-        clean room that cannot be built.
+        clean room that cannot be built, 3 when the grade stopped because
+        a watched input changed or a child could not run restricted.
     """
     parsed = _parse_arguments()
     _configure_logging()
     try:
         return _run(parsed)
+    except GradeIntegrityRunStop as stop:
+        error_logger.error("grader integrity: %s", stop)
+        return INTEGRITY_STOP_EXIT_CODE
     except (GradeInputRunFatal, OSError) as error:
         error_logger.error("%s", error)
         return INVALID_INPUT_EXIT_CODE
