@@ -237,14 +237,19 @@ Run every command from this folder.
    ```
 
    `preregistration/<harness>.json` holds the `grader_digest`, a
-   `decision_digest` over `comparison_support/decision.py` and
-   `comparison_support/config/constants.py`, the SHA-256 of `tasks.json`, the
-   fixture hash, the order seed, the trials per task, the pinned
-   `account_digest`, and each arm's `arm_digest`. Once it exists, every run of
-   that harness must match it, the run's `--trials`, `--seed` and
-   `--account-digest` included, and every arm of the run must be listed. A
-   difference refuses the run with exit 2 before any record changes, and the
-   last line names each differing field.
+   `decision_digest` over `comparison_support/decision.py` and every
+   eval-root file its imports load (`decision_rule_paths`), the SHA-256 of
+   `tasks.json`, the fixture hash, the order seed, the trials per task, the
+   pinned `account_digest`, the arm names a run must name (`run_arms`), each
+   arm's `arm_digest`, and the commit it was written from. Once it exists,
+   every run of that harness must match it, the run's `--trials`, `--seed`,
+   `--account-digest` and arm names included. A difference refuses the run
+   with exit 2 before any record changes, and the last line names each
+   differing field. Such a run also refuses, exit 2, when a record it keeps
+   ran on another `claude --version` than this run, so a compared pair never
+   mixes Claude Code versions. The writer refuses, exit 2, when a named arm
+   already holds a trial the file would count, since a pre-registration comes
+   before the first trial it governs.
 
    To collect again every record of the named arms that this run's digests do
    not match, add `--supersede-stale` to a pinned run:
@@ -263,7 +268,10 @@ Run every command from this folder.
    the normal way. A record whose digests match stays byte for byte, so the
    same command after a kill removes nothing it wrote and runs only what is
    missing. The flag needs `--account-digest` and a committed
-   pre-registration, and takes no `--recollect` or `--task-id`. With
+   pre-registration, and takes no `--recollect` or `--task-id`. A fixture
+   change also makes records stale through `grader_digest`, but the fixture
+   hash guard refuses that run first with exit 2, since grading inputs stay
+   frozen for a comparison. With
    `--dry-run` it prints each record it would remove and a count line such as
    `supersede: 35 stale records to remove; 140 trials to run, 0 to skip, 0 blocked`.
 

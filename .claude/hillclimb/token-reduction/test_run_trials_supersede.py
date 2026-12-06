@@ -208,7 +208,8 @@ def test_supersede_removes_every_stale_record_then_collects_every_arm(
 def test_supersede_keeps_records_whose_digests_match_and_removes_only_the_stale_ones(
     eval_root: Path,
 ) -> None:
-    assert _run(eval_root, _launcher(), ["baseline"], is_superseding=False) == 0
+    _preregister(eval_root, PAIR)
+    assert _run(eval_root, _launcher(), PAIR) == 0
     _rewrite_provenance(
         eval_root,
         {
@@ -216,7 +217,6 @@ def test_supersede_keeps_records_whose_digests_match_and_removes_only_the_stale_
             ("task-2", "t2"): {"grader_digest": "000000000000"},
         },
     )
-    _preregister(eval_root, PAIR)
     before = _records_snapshot(eval_root)
     launcher = _launcher()
     assert _run(eval_root, launcher, PAIR) == 0
@@ -247,9 +247,9 @@ def test_supersede_keeps_records_whose_digests_match_and_removes_only_the_stale_
 
 
 def test_a_record_of_another_arm_digest_is_stale(eval_root: Path) -> None:
-    assert _run(eval_root, _launcher(), ["baseline"], is_superseding=False) == 0
-    _rewrite_provenance(eval_root, {("task-2", "t1"): {"arm_digest": "000000000000"}})
     _preregister(eval_root, ["baseline"])
+    assert _run(eval_root, _launcher(), ["baseline"]) == 0
+    _rewrite_provenance(eval_root, {("task-2", "t1"): {"arm_digest": "000000000000"}})
     launcher = _launcher()
     assert _run(eval_root, launcher, ["baseline"]) == 0
     assert [each.stream_path.name for each in launcher.all_requests] == [

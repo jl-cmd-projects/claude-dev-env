@@ -20,6 +20,7 @@ from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.preregistration import (
     PreregistrationTerms,
     decision_digest,
+    decision_rule_paths,
     preregistration_path,
     write_preregistration,
 )
@@ -64,6 +65,7 @@ def _run(
     trial_count: int = 2,
     order_seed: int = SEED,
     account_digest: str | None = PINNED_DIGEST,
+    claude_version: str = "2.5.0 (Claude Code)",
 ) -> int:
     run_directory = root.parent / f"{root.name}-run"
     run_directory.mkdir(exist_ok=True)
@@ -75,7 +77,7 @@ def _run(
         is_direct=False,
         launcher_factory=lambda is_direct: launcher,
         grader=answer_grader,
-        version_probe=lambda: "2.5.0 (Claude Code)",
+        version_probe=lambda: claude_version,
         run_directory=run_directory,
         order_seed=order_seed,
         lock_directory=run_directory,
@@ -110,18 +112,17 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
         "account_digest": PINNED_DIGEST,
         "arm_digests": {each.arm: arm_digest(each) for each in all_arms},
         "decision_digest": decision_digest(),
-        "decision_rule_paths": [
-            "comparison_support/config/constants.py",
-            "comparison_support/decision.py",
-        ],
+        "decision_rule_paths": decision_rule_paths(),
         "fixture_sha256": fixture_tree_hash(registered_root / "fixture"),
         "grader_digest": grader_digest(),
         "harness": "claude-code",
         "order_seed": SEED,
+        "run_arms": sorted(PAIR),
         "tasks_sha256": hashlib.sha256(
             (registered_root / "tasks.json").read_bytes()
         ).hexdigest(),
         "trials_per_task": 2,
+        "written_from_commit": None,
     }
     assert file_bytes == (
         json.dumps(all_fields, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
@@ -142,22 +143,65 @@ def test_writer_refuses_an_unpinned_account(eval_root: Path) -> None:
     assert not preregistration_path(eval_root, "claude-code").exists()
 
 
-def test_decision_digest_changes_with_the_decision_rule(tmp_path: Path) -> None:
-    code_root = tmp_path / "code"
-    for each_relative in (
+def test_decision_rule_paths_follow_the_decision_rule_imports() -> None:
+    all_paths = decision_rule_paths()
+    for each_expected in (
         "comparison_support/decision.py",
         "comparison_support/config/constants.py",
+        "comparison_support/arm_samples.py",
+        "comparison_support/mann_whitney.py",
     ):
-        (code_root / each_relative).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(EVAL_ROOT / each_relative, code_root / each_relative)
+        assert each_expected in all_paths
+    assert all_paths == sorted(all_paths)
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "old_text", "new_text"),
+    [
+        ("comparison_support/config/constants.py", b"ALLOWED_PASS_LOSS = 1", b"ALLOWED_PASS_LOSS = 2"),
+        ("comparison_support/mann_whitney.py", b"def ", b"def  "),
+    ],
+)
+def test_decision_digest_changes_with_any_file_of_the_decision_rule(
+    tmp_path: Path, relative_path: str, old_text: bytes, new_text: bytes
+) -> None:
+    code_root = tmp_path / "code"
+    for each_folder in ("comparison_support", "token_table_support"):
+        shutil.copytree(EVAL_ROOT / each_folder, code_root / each_folder, ignore=shutil.ignore_patterns("__pycache__"))
     assert decision_digest(code_root) == decision_digest()
-    constants_path = code_root / "comparison_support/config/constants.py"
-    constants_path.write_bytes(
-        constants_path.read_bytes().replace(
-            b"ALLOWED_PASS_LOSS = 1", b"ALLOWED_PASS_LOSS = 2"
-        )
-    )
+    changed_path = code_root / relative_path
+    changed_path.write_bytes(changed_path.read_bytes().replace(old_text, new_text, 1))
     assert decision_digest(code_root) != decision_digest()
+
+
+def test_a_run_naming_other_arms_than_the_preregistration_is_refused(
+    registered_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(registered_root, launcher, ["baseline"]) == 2
+    assert launcher.all_requests == []
+    assert "run_arms" in caplog.text
+
+
+def test_writer_refuses_arms_that_already_hold_trials_it_would_count(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    before = preregistration_path(registered_root, "claude-code").read_bytes()
+    with pytest.raises(TrialRunFatal, match="already holds 4 trials"):
+        write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS)
+    assert preregistration_path(registered_root, "claude-code").read_bytes() == before
+
+
+def test_writer_records_the_commit_it_ran_from(eval_root: Path) -> None:
+    write_preregistration(eval_root, read_arms(eval_root, PAIR), TERMS, "d" * 40)
+    assert _registered(eval_root)["written_from_commit"] == "d" * 40
+
+
+def test_a_preregistered_run_refuses_a_second_claude_version(registered_root: Path, caplog: pytest.LogCaptureFixture) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _run(registered_root, _launcher(), claude_version="2.6.0 (Claude Code)") == 2
+    assert "2.5.0 (Claude Code)" in caplog.text and "2.6.0 (Claude Code)" in caplog.text
 
 
 def test_a_run_matching_the_preregistration_proceeds(registered_root: Path) -> None:

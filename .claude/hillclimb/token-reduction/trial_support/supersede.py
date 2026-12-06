@@ -44,6 +44,7 @@ from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
     ALL_SUPERSEDE_DIGEST_KEYS,
     ARM_DIGEST_KEY,
+    CLAUDE_VERSION_KEY,
     GRADER_DIGEST_KEY,
     NO_PROVENANCE_LINE_REASON,
     STALE_REASON_SEPARATOR,
@@ -74,6 +75,7 @@ class _ArmState:
     all_stale: list[StaleTrial]
     provenance_bytes: bytes | None
     all_kept_lines: list[bytes]
+    arm_row_count: int
 
 
 def _decoded_object(line_bytes: bytes, location: str) -> dict[str, object]:
@@ -131,19 +133,21 @@ def _manifest_split(
     arm: Arm,
     fields_by_trial: dict[tuple[object, object], dict[str, object]],
     all_current: dict[str, str],
-) -> tuple[list[bytes], list[StaleTrial]]:
+) -> tuple[list[bytes], list[StaleTrial], int]:
     all_kept_rows: list[bytes] = []
     all_stale: list[StaleTrial] = []
+    arm_row_count = 0
     for each_number, each_row in enumerate(manifest_bytes.splitlines(keepends=True), start=1):
         each_fields = _decoded_object(each_row, f"{MANIFEST_FILE_NAME}:{each_number}")
         trial_key = (str(each_fields.get("task_id")), str(each_fields.get("trial_id")))
         is_arm_row = (each_fields.get("harness"), each_fields.get("arm")) == (arm.harness, arm.arm)
+        arm_row_count += is_arm_row
         reason = _stale_reason(fields_by_trial.get(trial_key), all_current) if is_arm_row else None
         if reason is None:
             all_kept_rows.append(each_row)
         else:
             all_stale.append(StaleTrial(*trial_key, reason))
-    return all_kept_rows, all_stale
+    return all_kept_rows, all_stale, arm_row_count
 
 
 def _arm_state(eval_root: Path, arm: Arm, all_current: dict[str, str]) -> _ArmState:
@@ -154,8 +158,8 @@ def _arm_state(eval_root: Path, arm: Arm, all_current: dict[str, str]) -> _ArmSt
     _require_line_feed_only(manifest_bytes, MANIFEST_FILE_NAME)
     _require_line_feed_only(provenance_bytes or b"", provenance_relative)
     fields_by_trial, all_kept_lines = _provenance_split(provenance_bytes or b"", provenance_relative, all_current)
-    all_kept_rows, all_stale = _manifest_split(manifest_bytes, arm, fields_by_trial, all_current)
-    return _ArmState(manifest_bytes, all_kept_rows, all_stale, provenance_bytes, all_kept_lines)
+    all_kept_rows, all_stale, arm_row_count = _manifest_split(manifest_bytes, arm, fields_by_trial, all_current)
+    return _ArmState(manifest_bytes, all_kept_rows, all_stale, provenance_bytes, all_kept_lines, arm_row_count)
 
 
 def _current_digests(
@@ -198,6 +202,50 @@ def _remove_records_files(eval_root: Path, arm: Arm, all_stale: list[StaleTrial]
     for each_relative in all_present:
         (eval_root / each_relative).unlink()
     return all_present
+
+
+def countable_trial_count(eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str) -> int:
+    """Return how many of the arm's manifest rows are not stale, the trials a run on these digests keeps.
+
+    Args:
+        eval_root: The eval root holding ``trials.jsonl`` and ``run_logs/``.
+        arm: The arm.
+        account_digest: The pinned ``--account-digest``.
+        current_grader_digest: ``provenance.grader_digest()`` of the runner.
+
+    Returns:
+        The arm's row count less its ``stale_trials``.
+
+    Raises:
+        TrialRunFatal: As ``stale_trials``.
+        OSError: A file cannot be read.
+    """
+    state = _arm_state(eval_root, arm, _current_digests(arm, account_digest, current_grader_digest))
+    return state.arm_row_count - len(state.all_stale)
+
+
+def kept_claude_versions(eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str) -> list[str]:
+    """Return the distinct ``claude_version`` values of the arm's run log lines that are not stale.
+
+    Args:
+        eval_root: The eval root holding ``trials.jsonl`` and ``run_logs/``.
+        arm: The arm.
+        account_digest: The pinned ``--account-digest``.
+        current_grader_digest: ``provenance.grader_digest()`` of the runner.
+
+    Returns:
+        The versions, sorted; a line with no version adds ``"None"``.
+
+    Raises:
+        TrialRunFatal: As ``stale_trials``.
+        OSError: A file cannot be read.
+    """
+    state = _arm_state(eval_root, arm, _current_digests(arm, account_digest, current_grader_digest))
+    all_versions = {
+        str(_decoded_object(each_line, provenance_relative_path(arm.harness, arm.arm)).get(CLAUDE_VERSION_KEY))
+        for each_line in state.all_kept_lines
+    }
+    return sorted(all_versions)
 
 
 def remove_stale(

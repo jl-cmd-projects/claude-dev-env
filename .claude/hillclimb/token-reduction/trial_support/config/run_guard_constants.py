@@ -45,10 +45,10 @@ DIFFERENCE_SEPARATOR = "; "
 PREREGISTRATION_DIRECTORY_NAME = "preregistration"
 PREREGISTRATION_SUFFIX = ".json"
 PREREGISTRATION_JSON_INDENT = 2
-ALL_DECISION_RULE_PATHS = (
-    "comparison_support/config/constants.py",
-    "comparison_support/decision.py",
-)
+DECISION_RULE_ENTRY_PATH = "comparison_support/decision.py"
+RUN_ARMS_KEY = "run_arms"
+WRITTEN_FROM_COMMIT_KEY = "written_from_commit"
+CLAUDE_VERSION_KEY = "claude_version"
 DECISION_DIGEST_LENGTH = 12
 ARM_DIGESTS_KEY = "arm_digests"
 TRIALS_PER_TASK_KEY = "trials_per_task"

@@ -7,22 +7,29 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
       "account_digest": "0d6e4079e367",        the --account-digest the arms are pinned to
       "arm_digests": {"baseline": "...", ...},  treatments.arm_digest of each pre-registered arm
       "decision_digest": "...",                 first 12 hex digits of framed SHA-256 over decision_rule_paths
-      "decision_rule_paths": [...],             comparison_support/config/constants.py, comparison_support/decision.py
+      "decision_rule_paths": [...],             comparison_support/decision.py and every eval-root file
+                                                its imports load (decision_rule_paths)
       "fixture_sha256": "...",                  fixture_tree.fixture_tree_hash of fixture/
       "grader_digest": "...",                   provenance.grader_digest()
       "harness": "claude-code",
       "order_seed": 20261205,
+      "run_arms": ["baseline", ...],            the arm names a run must name, sorted
       "tasks_sha256": "...",                    SHA-256 over the bytes of tasks.json
-      "trials_per_task": 5
+      "trials_per_task": 5,
+      "written_from_commit": "..."              the checkout commit the writer ran from; never compared
     }
+
+The writer refuses a named arm that already holds a trial the file would
+count, one whose account, arm and grader digests match.
 
 ``require_preregistration`` runs before any record changes::
 
     no file for the run's harness    no check; refused under --supersede-stale
-    a file                           every field above equal to the run's current value, --trials,
-                                     --seed and --account-digest included, and every arm of the
-                                     run listed with its current arm_digest; else TrialRunFatal
-                                     naming each differing field (runner exit 2)
+    a file                           every field above but written_from_commit equal to the run's
+                                     current value, --trials, --seed, --account-digest and the arm
+                                     names included, and every arm of the run listed with its
+                                     current arm_digest; else TrialRunFatal naming each differing
+                                     field (runner exit 2)
 
 ``grader_digest`` and ``decision_digest`` hash the runner's own eval root.
 The arms, ``tasks.json`` and ``fixture/`` come from the eval root the run names.
@@ -45,9 +52,9 @@ from trial_support.config.constants import (
 )
 from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
-    ALL_DECISION_RULE_PATHS,
     ARM_DIGESTS_KEY,
     DECISION_DIGEST_LENGTH,
+    DECISION_RULE_ENTRY_PATH,
     DIFFERENCE_SEPARATOR,
     GRADER_DIGEST_KEY,
     HARNESS_KEY,
@@ -55,12 +62,15 @@ from trial_support.config.run_guard_constants import (
     PREREGISTRATION_DIRECTORY_NAME,
     PREREGISTRATION_JSON_INDENT,
     PREREGISTRATION_SUFFIX,
+    RUN_ARMS_KEY,
     TRIALS_PER_TASK_KEY,
+    WRITTEN_FROM_COMMIT_KEY,
 )
 from trial_support.definitions import Arm, TrialRunFatal
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.manifest import replace_file
-from trial_support.provenance import framed_sha256, grader_digest
+from trial_support.provenance import framed_sha256, grader_digest, import_closure
+from trial_support.supersede import countable_trial_count
 from trial_support.treatments import arm_digest
 
 
@@ -98,22 +108,42 @@ def preregistration_path(eval_root: Path, harness: str) -> Path:
     return eval_root / preregistration_relative_path(harness)
 
 
+def decision_rule_paths(code_root: Path = EVAL_ROOT) -> list[str]:
+    """Return the files that decide a comparison's verdict, relative to ``code_root``, sorted.
+
+    Args:
+        code_root: The eval root holding ``comparison_support/``.
+
+    Returns:
+        ``comparison_support/decision.py`` and every eval-root file its
+        imports load, followed transitively (``provenance.import_closure``):
+        its constants, ``arm_samples.py``, ``mann_whitney.py`` and the
+        table-builder modules they read.
+
+    Raises:
+        OSError: A source file cannot be read.
+        SyntaxError: A source file does not parse.
+    """
+    all_paths = import_closure(code_root, [code_root / DECISION_RULE_ENTRY_PATH])
+    return sorted(each_path.relative_to(code_root).as_posix() for each_path in all_paths)
+
+
 def decision_digest(code_root: Path = EVAL_ROOT) -> str:
-    """Return the digest of the comparison's decision rule and its constants.
+    """Return the digest of the comparison's decision rule and every file it imports.
 
     Args:
         code_root: The eval root holding ``comparison_support/``.
 
     Returns:
         The first 12 hex digits of ``framed_sha256`` over each of
-        ``ALL_DECISION_RULE_PATHS``, named by its relative POSIX path.
+        ``decision_rule_paths``, named by its relative POSIX path.
 
     Raises:
         OSError: A decision-rule file cannot be read.
+        SyntaxError: A source file does not parse.
     """
     all_inputs = [
-        (each_relative, (code_root / each_relative).read_bytes())
-        for each_relative in ALL_DECISION_RULE_PATHS
+        (each_relative, (code_root / each_relative).read_bytes()) for each_relative in decision_rule_paths(code_root)
     ]
     return framed_sha256(all_inputs)[:DECISION_DIGEST_LENGTH]
 
@@ -128,15 +158,16 @@ def _one_harness(all_arms: list[Arm]) -> str:
 
 
 def _frozen_fields(
-    eval_root: Path, harness: str, terms: PreregistrationTerms
+    eval_root: Path, all_harness_arms: list[Arm], terms: PreregistrationTerms
 ) -> dict[str, object]:
     return {
         ACCOUNT_DIGEST_KEY: terms.account_digest,
         "decision_digest": decision_digest(),
-        "decision_rule_paths": list(ALL_DECISION_RULE_PATHS),
+        "decision_rule_paths": decision_rule_paths(),
+        RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in all_harness_arms),
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
         GRADER_DIGEST_KEY: grader_digest(),
-        HARNESS_KEY: harness,
+        HARNESS_KEY: _one_harness(all_harness_arms),
         ORDER_SEED_KEY: terms.order_seed,
         "tasks_sha256": hashlib.sha256(
             (eval_root / TASKS_FILE_NAME).read_bytes()
@@ -163,8 +194,19 @@ def preregistration_bytes(all_fields: dict[str, object]) -> bytes:
     return (canonical_text + LINE_TERMINATOR).encode(TEXT_ENCODING)
 
 
+def _require_no_countable_trials(eval_root: Path, all_arms: list[Arm], account_digest: str) -> None:
+    current_grader_digest = grader_digest()
+    for each_arm in all_arms:
+        countable_count = countable_trial_count(eval_root, each_arm, account_digest, current_grader_digest)
+        if countable_count:
+            raise TrialRunFatal(
+                f"arm {each_arm.arm} already holds {countable_count} trials that this pre-registration would count;"
+                " a pre-registration comes before the first trial it governs"
+            )
+
+
 def write_preregistration(
-    eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms
+    eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, source_commit: str | None = None
 ) -> Path:
     """Write the pre-registration of the named arms of one harness, replacing any earlier one.
 
@@ -172,12 +214,16 @@ def write_preregistration(
         eval_root: The eval root holding ``arms.json``, ``tasks.json`` and ``fixture/``.
         all_arms: The arms the comparison runs, of one harness.
         terms: The trials per task, order seed and pinned account digest.
+        source_commit: The checkout commit the file is written from, kept as
+            ``written_from_commit`` and never compared, or None.
 
     Returns:
         The written file.
 
     Raises:
-        TrialRunFatal: The account digest is missing, or the arms span two harnesses.
+        TrialRunFatal: The account digest is missing, the arms span two
+            harnesses, or a named arm already holds a trial whose account,
+            arm and grader digests match, one the pre-registration would count.
         OSError: A frozen input cannot be read or the file cannot be written.
     """
     if terms.account_digest is None:
@@ -185,9 +231,11 @@ def write_preregistration(
             "a pre-registration pins one account; pass --account-digest"
         )
     harness = _one_harness(all_arms)
+    _require_no_countable_trials(eval_root, all_arms, terms.account_digest)
     all_fields = {
-        **_frozen_fields(eval_root, harness, terms),
+        **_frozen_fields(eval_root, all_arms, terms),
         ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},
+        WRITTEN_FROM_COMMIT_KEY: source_commit,
     }
     file_path = preregistration_path(eval_root, harness)
     file_path.parent.mkdir(parents=True, exist_ok=True)
@@ -241,7 +289,7 @@ def _harness_status(
         return f"{display_name} is missing; a live --supersede-stale run refuses"
     harness_arms = [each_arm for each_arm in all_arms if each_arm.harness == harness]
     all_differences = _differences(
-        _registered_fields(file_path, display_name), _frozen_fields(eval_root, harness, terms), harness_arms
+        _registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms
     )
     if all_differences:
         raise TrialRunFatal(

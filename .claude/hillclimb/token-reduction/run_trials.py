@@ -43,7 +43,8 @@ and commit as any other. The trial id must be one of ``t1`` to ``tN``, and
 the manifest must hold exactly one row for it. It takes one ``--arm`` and no
 ``--interleave`` or ``--dry-run``.
 
-Before anything else, a live run reads the checkout it starts from
+Once the arms' locks are held, and before any input past ``arms.json`` is
+read, a live run reads the checkout it starts from
 (``trial_support.checkout.clean_checkout_commit``): the HEAD commit of the
 git checkout holding the eval root, refused with exit 2 when a run input
 (``arms.json``, ``tasks.json``, ``fixture/``, ``grade.py``,
@@ -58,10 +59,16 @@ Then, when ``preregistration/<harness>.json`` exists for a harness of the run
 (``trial_support.preregistration``), every frozen input must equal it: the
 grader digest, the decision-rule digest, the SHA-256 of ``tasks.json``, the
 fixture hash, ``--trials``, ``--seed``, ``--account-digest``, and each arm's
-``arm_digest``, the arm listed. A difference, an unlisted arm, or a missing
-file under ``--supersede-stale``, refuses the run with exit 2 before any
-record changes. ``--write-preregistration`` writes that file for the named
-arms from a clean checkout (``--account-digest`` required) and exits.
+``arm_digest``, the arm listed, and the run's arm names equal to the ones
+it lists in ``run_arms``. A difference, an unlisted arm, or a missing file
+under ``--supersede-stale``, refuses the run with exit 2 before any record
+changes. Such a pre-registered run also refuses, exit 2, when a record it
+keeps ran on a ``claude --version`` other than this run's, so a compared
+pair never mixes Claude Code versions. ``--write-preregistration`` writes that file for the named
+arms from a clean checkout (``--account-digest`` required) and exits; it
+refuses, exit 2, when a named arm already holds a trial the file would count
+(a record whose digests match), since a pre-registration comes before the
+first trial it governs.
 
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
@@ -74,7 +81,9 @@ arm's stale rows, records files and run log lines, logging each, then runs
 every missing trial through the normal path. A record whose digests match is
 never touched, so a second invocation after a kill removes nothing it wrote
 and runs only what is missing. ``--dry-run`` lists the records it would
-remove and the trials it would run.
+remove and the trials it would run. A fixture change makes every record
+stale through ``grader_digest``, but the fixture hash guard refuses such a run
+first (exit 2): grading inputs stay frozen for a comparison.
 
 A brokered launch runs the account broker of this checkout,
 ``packages/claude-dev-env/scripts/account_broker.py``, and each committed
@@ -256,6 +265,7 @@ from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
 from trial_support.preregistration import (
     PreregistrationTerms,
+    preregistration_path,
     require_preregistration,
     write_preregistration,
 )
@@ -263,6 +273,7 @@ from trial_support.provenance import RunContext, broker_digest, grader_digest
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.supersede import (
+    kept_claude_versions,
     remove_stale,
     require_pinned_account,
     stale_trials,
@@ -593,6 +604,20 @@ def _require_run_terms(settings: RunSettings, all_arms: list[Arm], source_check:
     return source_commit
 
 
+def _require_one_claude_version(settings: RunSettings, all_arms: list[Arm], claude_version: str | None) -> None:
+    is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
+    if not is_preregistered or settings.account_digest is None:
+        return
+    current_grader_digest = grader_digest()
+    for each_arm in all_arms:
+        all_versions = kept_claude_versions(settings.eval_root, each_arm, settings.account_digest, current_grader_digest)
+        if any(each_version != str(claude_version) for each_version in all_versions):
+            raise TrialRunFatal(
+                f"arm {each_arm.arm} keeps trials run on claude {all_versions}, and this run has {claude_version!r};"
+                " a pre-registered comparison runs on one Claude Code version"
+            )
+
+
 def _run_locked(
     settings: RunSettings,
     all_arms: list[Arm],
@@ -617,6 +642,7 @@ def _run_locked(
         meter_check = None
     all_inputs = _planned_inputs(settings, all_arms)
     context = RunContext(version_probe(), settings.order_seed, settings.is_direct, settings.account_digest, source_commit)
+    _require_one_claude_version(settings, all_arms, context.claude_version)
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
@@ -838,7 +864,7 @@ def _write_preregistration(parsed: argparse.Namespace, eval_root: Path, checkout
         all_arms = read_arms(eval_root, parsed.arm)
         for each_arm in all_arms:
             read_inputs(eval_root, each_arm, None)
-        file_path = write_preregistration(eval_root, all_arms, terms)
+        file_path = write_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)

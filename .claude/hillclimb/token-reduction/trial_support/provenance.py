@@ -367,14 +367,33 @@ def _file_import_targets(code_root: Path, source_path: Path) -> set[Path]:
     }
 
 
-def _grader_closure(code_root: Path) -> set[Path]:
-    all_closure = set(_grader_entry_files(code_root))
+def import_closure(code_root: Path, all_entry_paths: Sequence[Path]) -> set[Path]:
+    """Return the entry files and every eval-root file their imports load, followed transitively.
+
+    Args:
+        code_root: The eval root the imports resolve against.
+        all_entry_paths: The files to start from.
+
+    Returns:
+        The entry files, every ``.py`` file under ``code_root`` an import
+        statement in them or in a file they reach loads, and each imported
+        package's ``__init__.py``.
+
+    Raises:
+        OSError: A source file cannot be read.
+        SyntaxError: A source file does not parse.
+    """
+    all_closure = set(all_entry_paths)
     all_pending = [each_path for each_path in all_closure if each_path.suffix == PYTHON_SOURCE_SUFFIX]
     while all_pending:
         all_new_targets = _file_import_targets(code_root, all_pending.pop()) - all_closure
         all_closure |= all_new_targets
         all_pending.extend(all_new_targets)
     return all_closure
+
+
+def _grader_closure(code_root: Path) -> set[Path]:
+    return import_closure(code_root, _grader_entry_files(code_root))
 
 
 def _relative_name(code_root: Path, source_path: Path) -> str:
