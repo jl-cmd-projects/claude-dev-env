@@ -29,7 +29,9 @@ Labels, read from the abstract syntax tree and the symbol table::
                           locals, vars, open, breakpoint), or of a name in ALL_TAMPER_ATTRIBUTES
     "attribute A"         an attribute name outside the allowlist of
                           ``grade_support.attribute_allowlist`` (pristine names, value-type
-                          methods, and the same file's own class-body names); and, whatever the
+                          methods, and the same file's own class-body names read on a proven root:
+                          self, cls, a fresh local, or a local bound once to an instance of a
+                          plain class the file defines); and, whatever the
                           allowlist holds, an attribute in ALL_TAMPER_ATTRIBUTES (frame,
                           traceback, inspect frame helper, exit, process and unittest result
                           names), ALL_REFLECTIVE_BUILTINS, ALL_FILE_WRITE_ATTRIBUTES (every
@@ -90,6 +92,7 @@ from grade_support.attribute_allowlist import (
     builtin_type_attributes,
     method_function_ids,
     own_class_attributes,
+    plain_class_names,
     plain_methods,
     pristine_attribute_names,
     production_class_names,
@@ -100,6 +103,7 @@ from grade_support.config.constants import (
     ALL_ATTRIBUTE_TRAVERSING_METHODS,
     ALL_FILE_WRITE_ATTRIBUTES,
     ALL_FRESH_CONSTRUCTOR_NAMES,
+    ALL_INSTANCE_KEEPING_CLASS_DECORATORS,
     ALL_METHOD_RECEIVER_NAMES,
     ALL_NON_BINDING_FIELDS,
     ALL_REFLECTIVE_BUILTINS,
@@ -253,7 +257,8 @@ def _attribute_label(
 ) -> str | None:
     if _is_dunder(node.attr):
         return f"dunder {node.attr}"
-    is_own_name = node.attr in all_own_attributes
+    is_proven_receiver = isinstance(node.value, ast.Name) and node.value.id in all_roots
+    is_own_name = node.attr in all_own_attributes and is_proven_receiver
     is_own_private = is_own_name and _is_receiver_root(node.value, all_roots)
     is_refused_private = node.attr.startswith(PRIVATE_MARK) and not is_own_private
     is_unlisted = node.attr not in context.all_allowed_attributes and not is_own_name
@@ -345,6 +350,7 @@ class ModuleScopes:
     table_by_key: dict[ScopeKey, symtable.SymbolTable]
     all_module_bindings: Counter[str]
     all_method_ids: frozenset[int]
+    all_constructible_classes: frozenset[str]
 
 
 def _scope_key(node: ast.AST) -> ScopeKey | None:
@@ -367,6 +373,14 @@ def _table_key(table: symtable.SymbolTable) -> ScopeKey:
     return (str(table.get_type()), table.get_name(), table.get_lineno())
 
 
+def _constructible_classes(tree: ast.Module, all_module_bindings: Counter[str]) -> frozenset[str]:
+    if any(all_module_bindings[each_name] > SINGLE_BINDING_COUNT for each_name in ALL_INSTANCE_KEEPING_CLASS_DECORATORS):
+        return frozenset()
+    return frozenset(
+        each_name for each_name in plain_class_names(tree) if all_module_bindings[each_name] == SINGLE_BINDING_COUNT
+    )
+
+
 def module_scopes(tree: ast.Module, module_table: symtable.SymbolTable) -> ModuleScopes:
     """Pair each function and class node with its symbol table where the pairing is one to one.
 
@@ -381,6 +395,7 @@ def module_scopes(tree: ast.Module, module_table: symtable.SymbolTable) -> Modul
         ``staticmethod``.
     """
     all_tables = list(_all_tables(module_table))
+    all_module_bindings = binding_occurrences(tree)
     all_table_keys = Counter(_table_key(each_table) for each_table in all_tables)
     all_node_keys = Counter(each_key for each_node in ast.walk(tree) if (each_key := _scope_key(each_node)) is not None)
     table_by_key = {
@@ -391,8 +406,9 @@ def module_scopes(tree: ast.Module, module_table: symtable.SymbolTable) -> Modul
     }
     return ModuleScopes(
         table_by_key=table_by_key,
-        all_module_bindings=binding_occurrences(tree),
+        all_module_bindings=all_module_bindings,
         all_method_ids=method_function_ids(tree),
+        all_constructible_classes=_constructible_classes(tree, all_module_bindings),
     )
 
 
@@ -404,6 +420,8 @@ def _is_fresh_literal(node: ast.expr | None, scopes: ModuleScopes) -> bool:
     if isinstance(node, ast.Dict):
         return all(each_part is not None and _is_fresh_literal(each_part, scopes) for each_part in [*node.keys, *node.values])
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        if node.func.id in scopes.all_constructible_classes:
+            return True
         is_constructor = node.func.id in ALL_FRESH_CONSTRUCTOR_NAMES and not scopes.all_module_bindings[node.func.id]
         return is_constructor and not node.args and not node.keywords
     return False

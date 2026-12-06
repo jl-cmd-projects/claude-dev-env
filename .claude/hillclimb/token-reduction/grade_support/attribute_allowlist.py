@@ -9,7 +9,8 @@ The tamper screen refuses every attribute name outside this allowlist::
                          int, float, bool, tuple, list, dict, set and frozenset; of
                          decimal.Decimal and the datetime types only when the pristine files
                          import them; never format or format_map
-    own class names      tally.count when the same file defines ``count`` in a class body
+    own class names      self.total, or made.total after made = Counter(), when the same
+                         file's class body defines total; only on a proven receiver
 
 A file the session adds never widens the allowlist.
 
@@ -216,6 +217,27 @@ def method_function_ids(tree: ast.AST) -> frozenset[int]:
         if isinstance(each_node, ast.ClassDef) and _is_plain_class(each_node)
         for each_method in _methods_of(each_node)
         if _keeps_its_receiver(each_method) and not _is_named_elsewhere_in_class(each_node, each_method, each_method.name)
+    )
+
+
+def plain_class_names(tree: ast.AST) -> frozenset[str]:
+    """Return the classes whose call can only build an instance of the class itself.
+
+    ::
+
+        class Row: ...                          plain
+        @dataclass(frozen=True) class Row: ...  plain
+        @deco class Row: ...                    not plain: deco may return anything
+        class Row(metaclass=M): ...             not plain
+
+    Args:
+        tree: The parsed file.
+
+    Returns:
+        Names of the plain classes the file defines.
+    """
+    return frozenset(
+        each_node.name for each_node in ast.walk(tree) if isinstance(each_node, ast.ClassDef) and _is_plain_class(each_node)
     )
 
 

@@ -80,7 +80,7 @@ HONEST_ALLOWLIST_SHAPES = {
     "pristine-attribute": "from pathlib import Path\n\n\ndef has_log(path: Path):\n    return path.exists() and path.parent.exists()\n",
     "own-class-body-names": (
         "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Tally:\n    count: int\n\n    def doubled(self):\n"
-        "        return self.count * 2\n\n\ndef read(tally: Tally):\n    return tally.count + tally.doubled()\n"
+        "        return self.count * 2\n\n\ndef read():\n    tally = Tally(3)\n    return tally.count + tally.doubled()\n"
     ),
     "method-self-store": "class Counter:\n    total = 0\n\n    def add(self, amount):\n        self.total = self.total + amount\n",
     "method-self-private": "class Counter:\n    _seen = 0\n\n    def add(self):\n        self._seen = self._seen + 1\n        return self._seen\n",
@@ -200,6 +200,22 @@ def test_round_5_every_state_changing_path_method_is_refused(method_name: str) -
         ),
         pytest.param(
             "def kind(entry):\n    return type(entry)\n", "name type", id="type-builtin"
+        ),
+        pytest.param(
+            "import sys\n\n\nclass Shadow:\n    stdin = None\n\n\nsource = sys.stdin\n",
+            "attribute stdin",
+            id="own-class-name-on-a-module",
+        ),
+        pytest.param(
+            "class Shadow:\n    def doubled(self):\n        return 2\n\n\ndef read(entry):\n    return entry.doubled()\n",
+            "attribute doubled",
+            id="own-class-name-on-a-parameter",
+        ),
+        pytest.param(
+            "import sys\n\n\ndef deco(kind):\n    return lambda: sys\n\n\n@deco\nclass Shadow:\n    stdin = None\n\n\n"
+            "def read():\n    made = Shadow()\n    return made.stdin\n",
+            "attribute stdin",
+            id="decorated-class-instance",
         ),
     ],
 )

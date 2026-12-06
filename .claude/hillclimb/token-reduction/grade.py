@@ -77,7 +77,9 @@ source and owns its result and its exit code:
    attribute_allowlist``): a name the pristine production files use or
    define, a public non-dunder method of a value type or plain container
    the fixture uses (``format`` and ``format_map`` excluded), or a name the
-   same file's own class bodies define; the allowlist comes from the
+   same file's own class bodies define, read on a proven ``self``, ``cls``,
+   fresh local or local bound once to an instance of a plain class the
+   file defines; the allowlist comes from the
    pristine fixture only, so a file the session names after a module
    (``inspect.py``) exempts nothing; (f) on top of the allowlist, read no
    attribute starting with ``_`` except a same-file class-body name on a
