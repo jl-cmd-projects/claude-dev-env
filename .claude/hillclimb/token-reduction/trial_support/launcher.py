@@ -9,7 +9,9 @@
     arms.json built_in_tools, mcp_servers        --tools ..., --mcp-config <file> --strict-mcp-config;
                                                  no words for a default arm (trial_support.treatments)
     arms.json extra_cli_arguments                appended last
-    rules_eval_support.launch.launch_words       broker wrapper, or the resolved claude path when direct
+    broker wrapper                               python <checkout>/packages/claude-dev-env/scripts/account_broker.py
+                                                 run --product claude --report R -- ..., brokered only
+    rules_eval_support.launch.launch_words       the resolved claude path when direct
     run_trials.py --account-digest D             --account-digest D before the broker's "--", brokered only
     meter_preflight_argv                         the same broker words around a no-op Python child
     session.run_until_timeout                    cwd = workspace, prompt on stdin as UTF-8, stream to a file
@@ -17,7 +19,12 @@
 Baseline fidelity: the baseline arm sets ``setting_sources`` to null. The
 session then loads the harness default sources. User-level settings, hooks,
 instruction files, MCP servers and skills all load. That static prefix is what
-the benchmark measures. Each trial runs in a temporary copy of the fixture
+the benchmark measures.
+
+Broker fidelity: a brokered launch runs the account broker of this checkout,
+``REPOSITORY_BROKER_SCRIPT``, so the broker that chooses each trial's account
+is the code at the eval's commit, never a copy installed elsewhere that may
+lag it. Each provenance line records its ``broker_digest``. Each trial runs in a temporary copy of the fixture
 outside any Git repository. The fixture holds no ``.claude`` directory,
 ``CLAUDE.md`` or ``.mcp.json``. So no project-level or local settings apply,
 and this holds for every arm alike. The baseline arm adds no treatment
@@ -39,6 +46,7 @@ from types import ModuleType
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import (
     ACCOUNT_DIGEST_FLAG,
+    ALL_BROKER_RUN_WORDS,
     ALL_NO_OP_CHILD_ARGUMENTS,
     ALL_PERMISSION_WORDS,
     BROKER_COMMAND_SEPARATOR,
@@ -49,6 +57,7 @@ from trial_support.config.constants import (
     LAUNCH_MODULE_NAME,
     LAUNCH_SUPPORT_ROOT,
     PROMPT_ENCODING,
+    REPOSITORY_BROKER_SCRIPT,
     SESSION_MODULE_NAME,
     SESSION_SUPPORT_ROOT,
     SETTING_SOURCES_FLAG,
@@ -58,7 +67,11 @@ from trial_support.config.constants import (
 )
 from trial_support.definitions import Arm, Task
 from trial_support.platform_seam import resolve_claude
-from trial_support.treatments import mcp_config_path, treatment_words, write_empty_mcp_config
+from trial_support.treatments import (
+    mcp_config_path,
+    treatment_words,
+    write_empty_mcp_config,
+)
 
 
 @dataclass(frozen=True)
@@ -174,8 +187,8 @@ def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None
         claude_path: The resolved ``claude`` launcher, used first when direct.
 
     Returns:
-        The broker command around the claude words, or the claude words
-        starting with ``claude_path`` when direct. A brokered request with an
+        The checkout's broker command around the claude words, or the
+        claude words starting with ``claude_path`` when direct. A brokered request with an
         ``account_digest`` adds ``--account-digest <digest>`` just before the
         broker's ``--``, so the broker runs only on that account and waits
         when that account has no room.
@@ -184,21 +197,21 @@ def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None
     all_claude_words = claude_words(request)
     if is_direct and claude_path is not None:
         all_claude_words[0] = claude_path
-    all_words = launch.launch_words(request.report_path, all_claude_words, is_direct)
     if is_direct:
-        return all_words
-    return _pinned_broker_words(all_words, request.account_digest)
+        return launch.launch_words(request.report_path, all_claude_words, is_direct)
+    return _broker_words(request.report_path, all_claude_words, request.account_digest)
 
 
-def _pinned_broker_words(all_broker_words: list[str], account_digest: str | None) -> list[str]:
-    if account_digest is None:
-        return all_broker_words
-    separator_position = all_broker_words.index(BROKER_COMMAND_SEPARATOR)
+def _broker_words(report_path: Path, all_child_words: list[str], account_digest: str | None) -> list[str]:
+    all_pin_words = [ACCOUNT_DIGEST_FLAG, account_digest] if account_digest is not None else []
     return [
-        *all_broker_words[:separator_position],
-        ACCOUNT_DIGEST_FLAG,
-        account_digest,
-        *all_broker_words[separator_position:],
+        sys.executable,
+        str(REPOSITORY_BROKER_SCRIPT),
+        *ALL_BROKER_RUN_WORDS,
+        str(report_path),
+        *all_pin_words,
+        BROKER_COMMAND_SEPARATOR,
+        *all_child_words,
     ]
 
 
@@ -207,7 +220,7 @@ def meter_preflight_argv(report_path: Path, account_digest: str | None) -> list[
 
     ::
 
-        [python, account_broker.py, "run", "--product", "claude", "--report", r,
+        [python, <checkout>/.../account_broker.py, "run", "--product", "claude", "--report", r,
          "--account-digest", D, "--", python, "-c", ""]
 
     Args:
@@ -219,9 +232,7 @@ def meter_preflight_argv(report_path: Path, account_digest: str | None) -> list[
         around a Python child that does nothing and exits 0. The broker reads
         the meter and chooses exactly as it does for a trial.
     """
-    _, launch, _ = _support_modules()
-    all_child_words = [sys.executable, *ALL_NO_OP_CHILD_ARGUMENTS]
-    return _pinned_broker_words(launch.launch_words(report_path, all_child_words, False), account_digest)
+    return _broker_words(report_path, [sys.executable, *ALL_NO_OP_CHILD_ARGUMENTS], account_digest)
 
 
 def session_launcher(is_direct: bool) -> Launcher:

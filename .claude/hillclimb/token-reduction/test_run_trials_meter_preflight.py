@@ -15,10 +15,10 @@ import pytest
 import run_trials
 from trial_support.config.constants import (
     INVALID_INPUT_EXIT_CODE,
-    METER_PREFLIGHT_FAILED_EXIT_CODE,
     METER_PREFLIGHT_MAX_DELAY_SECONDS,
     METER_PREFLIGHT_READ_ATTEMPTS,
-    QUOTA_SPENT_EXIT_CODE,
+    RUNNER_NO_METER_READING_EXIT_CODE,
+    RUNNER_QUOTA_SPENT_EXIT_CODE,
 )
 from trial_support.meter_preflight import (
     BrokerExit,
@@ -227,7 +227,7 @@ def test_meter_that_stays_unread_stops_with_exit_5_before_any_trial(
     broker = ScriptedBroker([(3, _unread_report(7200))])
     sleep = RecordingSleep()
     launcher = _launcher()
-    assert _run(eval_root, launcher, broker, sleep) == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert _run(eval_root, launcher, broker, sleep) == RUNNER_NO_METER_READING_EXIT_CODE
     assert len(broker.all_argv) == METER_PREFLIGHT_READ_ATTEMPTS
     assert sleep.all_seconds == [METER_PREFLIGHT_MAX_DELAY_SECONDS] * (
         METER_PREFLIGHT_READ_ATTEMPTS - 1
@@ -260,7 +260,7 @@ def test_refused_digest_stops_with_exit_5_and_names_its_cause(
     broker = ScriptedBroker([(6, report)])
     sleep = RecordingSleep()
     launcher = _launcher()
-    assert _run(eval_root, launcher, broker, sleep) == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert _run(eval_root, launcher, broker, sleep) == RUNNER_NO_METER_READING_EXIT_CODE
     assert len(broker.all_argv) == 1 and sleep.all_seconds == []
     assert launcher.all_requests == []
     assert expected_label in caplog.text
@@ -305,7 +305,7 @@ def test_spent_quota_stops_with_exit_6_distinct_from_an_unread_meter(
 ) -> None:
     broker = ScriptedBroker([(3, {"product": "claude", "events": [], "final_decision": all_decision_fields})])
     launcher = _launcher()
-    assert _run(eval_root, launcher, broker, RecordingSleep()) == QUOTA_SPENT_EXIT_CODE
+    assert _run(eval_root, launcher, broker, RecordingSleep()) == RUNNER_QUOTA_SPENT_EXIT_CODE
     assert len(broker.all_argv) == 1
     assert launcher.all_requests == []
     assert all(each_text in caplog.text for each_text in all_expected_texts)
@@ -317,7 +317,7 @@ def test_unpinned_spent_quota_names_the_whole_roster(tmp_path: Path) -> None:
     preflight = MeterPreflight(ScriptedBroker([(3, report)]), RecordingSleep(), lambda: NOW)
     with pytest.raises(MeterPreflightRunFatal) as refusal:
         require_meter_reading(preflight, tmp_path, None)
-    assert refusal.value.exit_code == QUOTA_SPENT_EXIT_CODE
+    assert refusal.value.exit_code == RUNNER_QUOTA_SPENT_EXIT_CODE
     assert refusal.value.message.startswith("no roster account has room (wait_cause no_room)")
 
 
@@ -327,7 +327,7 @@ def test_unknown_broker_exit_names_the_broker_and_its_stderr(tmp_path: Path) -> 
     )
     with pytest.raises(MeterPreflightRunFatal) as refusal:
         require_meter_reading(preflight, tmp_path, PINNED_DIGEST)
-    assert refusal.value.exit_code == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert refusal.value.exit_code == RUNNER_NO_METER_READING_EXIT_CODE
     assert "account broker exited 2; broker stderr: unrecognized arguments: --account-digest" in refusal.value.message
     assert "session exited" not in refusal.value.message
 
@@ -336,7 +336,7 @@ def test_broker_that_never_finishes_stops_with_exit_5(eval_root: Path) -> None:
     launcher = _launcher()
     assert (
         _run(eval_root, launcher, ScriptedBroker([(None, None)]), RecordingSleep())
-        == METER_PREFLIGHT_FAILED_EXIT_CODE
+        == RUNNER_NO_METER_READING_EXIT_CODE
     )
     assert launcher.all_requests == []
 
@@ -393,7 +393,7 @@ def test_refused_preflight_under_recollect_keeps_the_committed_trial(
     exit_code = _run(
         eval_root, launcher, broker, RecordingSleep(), recollect_trial_id="t1"
     )
-    assert exit_code == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert exit_code == RUNNER_NO_METER_READING_EXIT_CODE
     assert (eval_root / "trials.jsonl").read_bytes() == committed_rows
     assert launcher.all_requests == []
 
@@ -419,7 +419,7 @@ def test_failed_preflight_child_is_named_apart_from_claude(tmp_path: Path) -> No
     preflight = MeterPreflight(ScriptedBroker([(5, report)]), RecordingSleep(), lambda: NOW)
     with pytest.raises(MeterPreflightRunFatal) as refusal:
         require_meter_reading(preflight, tmp_path, PINNED_DIGEST)
-    assert refusal.value.exit_code == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert refusal.value.exit_code == RUNNER_NO_METER_READING_EXIT_CODE
     assert "preflight-child-failed: account broker exited 5; the no-op Python child failed" in refusal.value.message
     assert "claude exited" not in refusal.value.message
 
@@ -513,6 +513,6 @@ def test_repository_broker_refuses_an_unknown_digest_and_the_preflight_names_it(
         require_meter_reading(
             preflight, run_directory, account_digest_of("no-such-account")
         )
-    assert refusal.value.exit_code == METER_PREFLIGHT_FAILED_EXIT_CODE
+    assert refusal.value.exit_code == RUNNER_NO_METER_READING_EXIT_CODE
     assert "broker-unknown-account-digest" in refusal.value.message
     assert sleep.all_seconds == []

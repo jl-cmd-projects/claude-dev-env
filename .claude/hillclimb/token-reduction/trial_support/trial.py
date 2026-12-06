@@ -28,6 +28,8 @@ and its report at ``request.report_path``::
     other  nonzero-exit
 
 A direct launch labels every non-zero exit ``nonzero-exit``.
+A report value of the wrong JSON type reads as absent (``provenance.report_text``),
+so a malformed report gets the label of a report that names no cause.
     account      -> the broker report's account (or direct) differs from --account-digest,
                     or from the one account the arm's other trials share: account-mismatch
     hash fixture/ again before grading   differs: fixture-drift
@@ -51,33 +53,29 @@ from extract_usage import UsageExtractionRunFatal
 from grade_support.clean_room import paths_changed_outside
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
 from trial_support.config.constants import (
+    ADVISOR_BLOCKED_STATUS,
+    ALL_BROKER_WAIT_CAUSES,
     ALL_GENERATED_FIELD_NAMES,
     ALL_GRADER_ERRORS,
     ALL_INPUT_FIELD_PAIRS,
     ALL_LAUNCH_ERRORS,
-    ADVISOR_BLOCKED_STATUS,
-    ALL_BROKER_WAIT_CAUSES,
+    AMBIGUOUS_ACCOUNT_DIGEST_EVENT,
     ATTEMPT_EXIT_CODE_KEY,
     ATTEMPT_STATUS_KEY,
     BROKER_ADVISOR_BLOCKED_EXIT_CODE,
     BROKER_NO_USABLE_ACCOUNT_EXIT_CODE,
     BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
     BROKER_WAIT_EXIT_CODE,
-    AMBIGUOUS_ACCOUNT_DIGEST_EVENT,
     EVENT_TYPE_KEY,
     EVENTS_KEY,
+    FAIL_OUTCOME,
+    FAILED_STATUS,
+    FAILURE_ACCOUNT_MISMATCH,
     FAILURE_ADVISOR_BLOCKED,
     FAILURE_BROKER_ACCOUNT_DIGEST_REFUSED,
     FAILURE_BROKER_AMBIGUOUS_ACCOUNT_DIGEST,
     FAILURE_BROKER_NO_USABLE_ACCOUNT,
     FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST,
-    UNKNOWN_ACCOUNT_DIGEST_EVENT,
-    FINAL_DECISION_KEY,
-    LABEL_WORD_SEPARATOR,
-    WAIT_CAUSE_KEY,
-    WAIT_CAUSE_WORD_SEPARATOR,
-    FAIL_OUTCOME,
-    FAILURE_ACCOUNT_MISMATCH,
     FAILURE_BROKER_WAIT,
     FAILURE_COMMIT,
     FAILURE_EXIT_CODE,
@@ -86,15 +84,29 @@ from trial_support.config.constants import (
     FAILURE_LAUNCH,
     FAILURE_TIMEOUT,
     FAILURE_UNUSABLE_STREAM,
-    FAILED_STATUS,
+    FINAL_DECISION_KEY,
+    LABEL_WORD_SEPARATOR,
     MAX_TURNS_SUBTYPE,
+    UNKNOWN_ACCOUNT_DIGEST_EVENT,
     UTC_SECONDS_FORMAT,
+    WAIT_CAUSE_KEY,
+    WAIT_CAUSE_WORD_SEPARATOR,
     WALL_SECONDS_DIGITS,
     WRITTEN_STATUS,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
-from trial_support.fixture_tree import copy_fixture, fixture_tree_hash, remove_workspace, store_fixture_hash
-from trial_support.launcher import Launcher, LaunchOutcome, LaunchRequest, arm_launch_request
+from trial_support.fixture_tree import (
+    copy_fixture,
+    fixture_tree_hash,
+    remove_workspace,
+    store_fixture_hash,
+)
+from trial_support.launcher import (
+    Launcher,
+    LaunchOutcome,
+    LaunchRequest,
+    arm_launch_request,
+)
 from trial_support.manifest import commit_trial, manifest_row
 from trial_support.provenance import (
     RunContext,
@@ -104,6 +116,8 @@ from trial_support.provenance import (
     last_attempt_event,
     provenance_fields,
     read_broker_report,
+    report_mapping,
+    report_text,
     require_expected_account,
 )
 from trial_support.reconcile import StreamReduction, reduce_stream
@@ -201,18 +215,17 @@ def _reduce(plan: RunPlan, stream_path: Path, report: TrialReport) -> StreamRedu
 
 
 def _wait_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
-    final_decision = all_report_fields.get(FINAL_DECISION_KEY)
-    wait_cause = final_decision.get(WAIT_CAUSE_KEY) if isinstance(final_decision, dict) else None
+    wait_cause = report_text(report_mapping(all_report_fields, FINAL_DECISION_KEY), WAIT_CAUSE_KEY)
     if wait_cause not in ALL_BROKER_WAIT_CAUSES:
         return FAILURE_BROKER_WAIT, "no known wait_cause in the broker report"
-    cause_words = str(wait_cause).replace(WAIT_CAUSE_WORD_SEPARATOR, LABEL_WORD_SEPARATOR)
+    cause_words = wait_cause.replace(WAIT_CAUSE_WORD_SEPARATOR, LABEL_WORD_SEPARATOR)
     return f"{FAILURE_BROKER_WAIT}{LABEL_WORD_SEPARATOR}{cause_words}", f"wait_cause {wait_cause}"
 
 
 def _digest_refusal_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
     all_events = all_report_fields.get(EVENTS_KEY)
     all_event_types = (
-        {each_event.get(EVENT_TYPE_KEY) for each_event in all_events if isinstance(each_event, dict)}
+        {report_text(each_event, EVENT_TYPE_KEY) for each_event in all_events if isinstance(each_event, dict)}
         if isinstance(all_events, list)
         else set()
     )
