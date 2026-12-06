@@ -280,7 +280,7 @@ Run every command from this folder.
 1. Check the plan without launching anything:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --dry-run
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --dry-run
    ```
 
    It lists each task and trial as run, skip or blocked, with the order seed
@@ -294,7 +294,7 @@ Run every command from this folder.
 2. Run the arm:
 
    ```
-   python run_trials.py --arm baseline --trials 5
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5
    ```
 
    Sessions start through the account broker of this checkout,
@@ -348,7 +348,7 @@ Run every command from this folder.
    second account, add `--recollect <task_id>:<trial_id>`:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --recollect fix-chargeback-parsing:t5
    ```
 
    Under the arm's lock the runner removes that trial's manifest row,
@@ -366,7 +366,7 @@ Run every command from this folder.
    records:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
    ```
 
    The broker then runs only on that account, and it waits when that account
@@ -393,7 +393,7 @@ Run every command from this folder.
    from a clean checkout of main and commit it in its own pull request:
 
    ```
-   python run_trials.py --arm baseline --arm reduced-tool-schema --arm no-mcp-servers --arm reduced-tools-no-mcp --interleave --trials 5 --account-digest 0d6e4079e367 --write-preregistration
+   python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --write-preregistration
    ```
 
    `preregistration/<harness>.json` holds the `grader_digest`, a
@@ -423,7 +423,7 @@ Run every command from this folder.
    not match, add `--supersede-stale` to a pinned run:
 
    ```
-   python run_trials.py --arm baseline --arm reduced-tool-schema --arm no-mcp-servers --arm reduced-tools-no-mcp --interleave --trials 5 --account-digest 0d6e4079e367 --supersede-stale
+   python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --supersede-stale
    ```
 
    A record is stale when its trial has no provenance line, or its line lacks
