@@ -54,6 +54,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
     ALL_CHILD_FAILURE_STATUSES,
+    MAX_SPENT_DURATION,
     COMMAND_FAILED_STATUS,
     SERVED_STATUS,
     AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE,
@@ -211,7 +212,7 @@ def _roster_entry(account: Account) -> dict[str, object]:
 
 
 def _stored_reset(raw: object, now: datetime) -> datetime | None:
-    if not isinstance(raw, (int, float)) or raw <= now.timestamp():
+    if not isinstance(raw, (int, float)) or not now.timestamp() < raw <= (now + MAX_SPENT_DURATION).timestamp():
         return None
     try:
         return datetime.fromtimestamp(raw, timezone.utc)
@@ -233,6 +234,7 @@ def _record_spent(all_state: dict[str, object], reading: Reading, now: datetime,
     until = reset or _account_reset(reading, is_spent=True) or now + timedelta(hours=1)
     if until <= now:
         until = now + timedelta(hours=1)
+    until = min(until, now + MAX_SPENT_DURATION)
     all_state["spent"][_state_key(reading.account)] = until.timestamp()
     return until
 

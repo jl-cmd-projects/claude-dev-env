@@ -1524,6 +1524,38 @@ def test_should_write_wait_report_without_stdout(
     assert final["resets_at"] is not None
 
 
+def test_should_cap_a_spent_mark_reset_years_out_at_seven_days(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account = _account("first")
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CODEX, _adapter((account,), {"first": _meters(80, 80)}))
+    _freeze_clock(monkeypatch, NOW)
+
+    code = account_broker.main(("choose", "--product", "codex", "--spent", "first:9999999999"))
+
+    decision = json.loads(capsys.readouterr().out)["decision"]
+    saved_marks = account_broker._load_state(account_broker.broker_state_path())["spent"]
+    assert code == WAIT_EXIT_CODE
+    assert decision["resets_at"] == (NOW + timedelta(days=7)).isoformat()
+    assert list(saved_marks.values()) == [(NOW + timedelta(days=7)).timestamp()]
+
+
+def test_should_ignore_a_stored_spent_mark_more_than_seven_days_out(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account = _account("first")
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CODEX, _adapter((account,), {"first": _meters(80, 80)}))
+    _freeze_clock(monkeypatch, NOW)
+    state = account_broker._load_state(account_broker.broker_state_path())
+    state["spent"][account_broker._state_key(account)] = 9999999999.0
+    account_broker._save_state(account_broker.broker_state_path(), state)
+
+    code = account_broker.main(("choose", "--product", "codex"))
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["decision"]["account"] == "first"
+
+
 def test_should_keep_spent_mark_until_reset(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

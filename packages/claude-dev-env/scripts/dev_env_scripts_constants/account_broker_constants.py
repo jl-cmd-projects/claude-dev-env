@@ -115,13 +115,30 @@ ALL_WINDOW_SPANS: dict[str, timedelta] = {
 }
 """The longest a window takes to reset, which bounds a spent mark for a limit in that window."""
 UNKNOWN_RESET_SPENT_DURATION = timedelta(hours=1)
-ALL_UTC_ZONE_NAMES = frozenset({"utc", "gmt", "etc/utc"})
+CREDIT_LIMIT_SPENT_DURATION = timedelta(hours=24)
+MAX_SPENT_DURATION = timedelta(days=7)
+"""The longest any spent mark holds an account, so no limit message or ``--spent`` reset parks it for longer."""
+ALL_UTC_ZONE_NAMES = frozenset({"utc", "gmt", "etc/utc", "z"})
+ALL_ZONE_ABBREVIATION_UTC_OFFSET_HOURS: dict[str, int] = {
+    "est": -5,
+    "edt": -4,
+    "cst": -6,
+    "cdt": -5,
+    "mst": -7,
+    "mdt": -6,
+    "pst": -8,
+    "pdt": -7,
+    "akst": -9,
+    "akdt": -8,
+    "hst": -10,
+}
+"""United States time zone abbreviations a reset may carry, by their offset from UTC in hours."""
 ALL_MONTH_ABBREVIATIONS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 HOURS_ON_A_CLOCK_FACE = 12
 POST_MERIDIEM = "pm"
 UNIX_RESET_PATTERN = re.compile(r"\|(?P<seconds>\d{9,11})\s*$")
 RESET_TEXT_PATTERN = re.compile(
-    r"\bresets\s+(?P<moment>[^()\u00b7]+?)\s*(?:\((?P<zone>[^()]+)\))?\s*(?:\u00b7|$)", re.IGNORECASE
+    r"\bresets\s+(?P<moment>[^()\u00b7]+?)\s*(?:\((?P<zone>[^()]+)\))?\s*\.?\s*(?:\u00b7|$)", re.IGNORECASE
 )
 RESET_MOMENT_PATTERN = re.compile(
     r"(?:(?P<month>[a-z]{3})[a-z]*\.?\s+(?P<day>\d{1,2}),?\s+(?:(?P<year>\d{4}),?\s+)?(?:at\s+)?)?"
@@ -537,8 +554,12 @@ def _limit_kind(limit_message: str) -> str | None:
 
 
 def _reset_zone(zone_name: str | None, now: datetime) -> tzinfo:
-    if zone_name is not None and zone_name.strip().casefold() in ALL_UTC_ZONE_NAMES:
+    folded_zone_name = zone_name.strip().casefold() if zone_name is not None else None
+    if folded_zone_name in ALL_UTC_ZONE_NAMES:
         return timezone.utc
+    if folded_zone_name in ALL_ZONE_ABBREVIATION_UTC_OFFSET_HOURS:
+        offset_hours = ALL_ZONE_ABBREVIATION_UTC_OFFSET_HOURS[folded_zone_name]
+        return timezone(timedelta(hours=offset_hours), zone_name.strip().upper())
     if zone_name is not None:
         try:
             return ZoneInfo(zone_name.strip())
@@ -567,8 +588,13 @@ def limit_message_reset(limit_message: str, now: datetime) -> datetime | None:
     Claude Code words a reset within a day as a clock time and a later reset
     as a month, day, and clock time, with the year when it differs, and adds
     the time zone in parentheses. A clock time is the next one after *now*.
-    A message without a zone, or with a zone this host cannot load, reads in
-    the host's local zone, which is the zone the CLI on the same host prints.
+    A month and day without a year that falls before *now* is in the next
+    year when that lands within ``MAX_SPENT_DURATION`` of *now*, as
+    ``Jan 2`` read on Dec 31; otherwise it stays in the past. A zone is UTC,
+    a United States abbreviation such as ``PST``, or a zone name such as
+    ``America/Los_Angeles``. A message without a zone, or with a zone this
+    host cannot load, reads in the host's local zone, which is the zone the
+    CLI on the same host prints. A period may end the message.
 
     Args:
         limit_message: The line that reported the usage limit.
@@ -608,7 +634,11 @@ def _next_reset_moment(moment: re.Match[str], local_now: datetime) -> datetime:
         return candidate if candidate > local_now else candidate + timedelta(days=1)
     month = ALL_MONTH_ABBREVIATIONS.index(moment["month"].casefold()) + 1
     year = int(moment["year"]) if moment["year"] else local_now.year
-    return datetime(year, month, int(moment["day"]), hour, minute, tzinfo=local_now.tzinfo)
+    candidate = datetime(year, month, int(moment["day"]), hour, minute, tzinfo=local_now.tzinfo)
+    if moment["year"] or candidate > local_now:
+        return candidate
+    next_year_candidate = candidate.replace(year=year + 1)
+    return next_year_candidate if next_year_candidate <= local_now + MAX_SPENT_DURATION else candidate
 
 
 def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime) -> datetime:
@@ -620,13 +650,21 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
         "You've hit your session limit", session reset in 2 hours  ->  that session reset
         "You've hit your session limit", weekly-only reading       ->  at most 5 hours out
         "You've hit your weekly limit", weekly reset in 3 days     ->  that weekly reset
+        "You've hit your weekly limit · resets Dec 1, ..." on Dec 5 ->  the weekly reset, else one hour out
+        "You've hit your monthly spend limit", weekly reset in 3 days  ->  that weekly reset
+        "You're out of usage credits", no reading                  ->  24 hours out
+        "Claude AI usage limit reached|9999999999"                  ->  7 days out
         a limit the reading cannot place                           ->  the soonest known reset, or one hour out
 
-    The reset the message names comes first. Without one, the reset of the
-    window the message names comes from the reading. Without either, the
-    soonest reset the reading knows applies, or one hour when it knows none.
-    A limit in the session or weekly window never holds the account past the
-    longest that window takes to reset, ``ALL_WINDOW_SPANS``.
+    The reset the message names comes first, when it is after *now*.
+    Without one, the reset of the window the message names comes from the
+    reading. A credit or spend limit names no window, so it holds until the
+    reading's weekly reset, or 24 hours when the reading knows none, and the
+    account is not retried at each session reset. Any other limit holds until
+    the soonest reset the reading knows, or one hour when it knows none. A
+    limit in the session or weekly window never holds the account past the
+    longest that window takes to reset, ``ALL_WINDOW_SPANS``, and no limit
+    holds it past ``MAX_SPENT_DURATION``.
 
     Args:
         limit_message: The line that reported the usage limit.
@@ -634,19 +672,24 @@ def usage_limit_spent_until(limit_message: str, reading: Reading, now: datetime)
         now: The time the run started.
 
     Returns:
-        The time the spent mark ends, after *now*.
+        The time the spent mark ends, after *now* and at most
+        ``MAX_SPENT_DURATION`` later.
     """
-    window = _limit_kind(limit_message)
+    kind = _limit_kind(limit_message)
     meters = reading.meters
-    window_reset = None
-    if meters is not None and window in ALL_WINDOW_SPANS:
-        window_reset = meters.session_resets_at if window == SESSION_WINDOW else meters.weekly_resets_at
-    soonest_reset = _soonest_reset(meters) if meters is not None else None
-    all_candidates = (limit_message_reset(limit_message, now), window_reset, soonest_reset)
-    until = next((each_reset for each_reset in all_candidates if each_reset is not None and each_reset > now), None)
-    until = until or now + UNKNOWN_RESET_SPENT_DURATION
-    window_span = ALL_WINDOW_SPANS.get(window)
-    return min(until, now + window_span) if window_span is not None else until
+    message_reset = limit_message_reset(limit_message, now)
+    if kind == CREDIT_LIMIT_KIND:
+        weekly_reset = meters.weekly_resets_at if meters is not None else None
+        all_candidates = (message_reset, weekly_reset, now + CREDIT_LIMIT_SPENT_DURATION)
+    else:
+        window_reset = None
+        if meters is not None and kind in ALL_WINDOW_SPANS:
+            window_reset = meters.session_resets_at if kind == SESSION_WINDOW else meters.weekly_resets_at
+        soonest_reset = _soonest_reset(meters) if meters is not None else None
+        all_candidates = (message_reset, window_reset, soonest_reset, now + UNKNOWN_RESET_SPENT_DURATION)
+    until = next(each_reset for each_reset in all_candidates if each_reset is not None and each_reset > now)
+    window_span = ALL_WINDOW_SPANS.get(kind, MAX_SPENT_DURATION)
+    return min(until, now + window_span, now + MAX_SPENT_DURATION)
 
 
 def _rank_key(reading: Reading) -> tuple[bool, int, bool, float]:
