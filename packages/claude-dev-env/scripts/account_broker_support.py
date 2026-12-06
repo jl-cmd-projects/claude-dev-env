@@ -1006,7 +1006,8 @@ def _json_object(text: str) -> object:
 def _is_transcript_event(candidate: object) -> bool:
     if not isinstance(candidate, dict):
         return False
-    return candidate.get("type") in ALL_TRANSCRIPT_EVENT_TYPES
+    event_type = candidate.get("type")
+    return isinstance(event_type, str) and event_type in ALL_TRANSCRIPT_EVENT_TYPES
 
 
 def _without_undecodable_prefix(line: str) -> str:

@@ -455,6 +455,12 @@ def test_should_not_match_a_published_reading_on_the_name_of_an_account_other_th
             id="text-output-that-is-one-json-object",
         ),
         pytest.param(
+            '{"type": ["answer"]}' + "\n" + "plain last line" + "\n",
+            "",
+            "\n" + "plain last line",
+            id="text-output-whose-first-line-has-a-list-type",
+        ),
+        pytest.param(
             "��" + '{"type": "system", "subtype": "init"}' + "\n" + '{"type": "result", "result": "done"}' + "\n",
             "",
             "\n" + "done",
