@@ -135,15 +135,21 @@ Run every command from this folder.
    Sessions start through the account broker of this checkout,
    `packages/claude-dev-env/scripts/account_broker.py`, never a copy
    installed under your home folder, and each new provenance line records
-   its `broker_digest` (the first 12 hex digits of SHA-256 over the broker's
-   source files). Before the first launch, the runner runs a meter preflight:
+   its `broker_digest` (the first 12 hex digits of SHA-256 over every file
+   the broker loads for a Claude meter read, including the usage-pause
+   resolver it loads by path; a test fails when a loaded file is missing from
+   the list). Before the first launch, the runner runs a meter preflight:
    it starts the same broker command a trial starts, pinned the same way,
    around a Python child that does nothing, until the broker chooses the
-   account. When the meter goes unread, such as on an HTTP 429 from the usage
+   account. The runner reads the cause of each refusal from the report's
+   structured fields (`final_decision.wait_cause`, `meter_unread_details`,
+   `retry_at` and the attempt events), never from its reason text. When the
+   meter goes unread, such as on an HTTP 429 from the usage
    endpoint, it waits and reads again, at most 4 reads. Each wait doubles
    from 60 seconds. After an HTTP 429 it lasts at least until the broker's
-   next meter check. It is capped at 1230 seconds. An HTTP 401 or 403 stops
-   the run at once, on whichever read it arrives. The broker runs with no
+   `retry_at`. It is capped at 1230 seconds. A signed-out account (an HTTP
+   401 or 403, or no usable token) stops the run at once, on whichever read
+   it arrives. The broker runs with no
    pipes and a 600-second limit, after which its whole process tree is
    ended. Orphan records files are removed only after the preflight, so a
    preflight refusal changes no records file.
@@ -155,6 +161,19 @@ Run every command from this folder.
    removes the trial. The preflight child does
    not start `claude`, so a `claude` sign-in failure still shows on the
    first trial.
+
+   The same causes apply to every trial's launch. When the broker refuses
+   before `claude` starts, nothing is recorded for that trial: the run log
+   gets a `broker_refusal` entry, not a trial entry. An unread meter, such as
+   an HTTP 429 hold that starts after a good preflight, waits as above and
+   launches the same trial again, at most 4 launches. Every other cause stops
+   the run at once: a signed-out account, a spent quota, a refused digest or
+   an unknown cause. After `claude` ran, a model block
+   (`broker-model-blocked`), a sign-in failure or a usage limit (which
+   includes an account block such as a disabled usage allocation) records
+   that trial as failed and then stops the run. Trials written before a stop
+   stay, and the last lines name the trial the run stopped at and how many
+   scheduled trials it did not launch.
 
    Add `--direct` to run on your own account. Add `--task-id <id>` to run
    one task. Add `--seed <N>` to change the order seed, which defaults to
@@ -213,24 +232,32 @@ Run every command from this folder.
    then run again. An error inside one trial's temporary workspace or its
    grading leaves only that trial missing, exit 1. Exit 4 means a trial ran on another account
    and was discarded, labeled `account-mismatch`. Run again with
-   `--account-digest` set to the arm's account. Runner exits 5, 6 and 7 come
-   from the meter preflight, and no trial started. Runner exit 5 means no
-   meter reading: the meter stayed unread through every read, the digest
-   names no roster account or more than one, no account holds a usable
-   sign-in token, the broker report is malformed, or the broker failed or
-   ran past its limit. Runner exit 6 means the preflight read the meter and
-   the account has no room: its quota is spent. Run again after the reset
-   time the last line names, when the broker knows one. Runner exit 7 means
-   the usage endpoint rejected the account's sign-in (HTTP 401 or 403); sign
-   the account in again. The last line names the cause.
+   `--account-digest` set to the arm's account. Runner exits 5 to 8 stop the
+   run, at the meter preflight or at a trial's launch, and outrank exits 4
+   and 1. Runner exit 5 means no meter reading: the meter stayed unread
+   through every read or launch, the digest names no roster account or more
+   than one, every account was unusable for no reported cause, the broker
+   report is malformed, or the broker failed or ran past its limit. Runner
+   exit 6 means the account has no room, or `claude` hit a usage limit or an
+   account block: run again after the reset time the last line names, when
+   the broker knows one. Runner exit 7 means the broker reports the account
+   signed out (HTTP 401 or 403, or no usable token) or `claude` reported a
+   sign-in failure; sign the account in again. Runner exit 8 means the
+   account refused the arm's model without usage credits. The last line
+   names the cause.
 
    The runner's exit codes are its own. The broker's exit codes are a
    separate contract that the runner reads and labels, and never passes
    through: broker exit 6 is a refused digest, runner exit 6 is spent
-   quota. A missing brokered trial is labeled from the broker's exit code
-   and its report: broker exit 3 is `broker-wait-meter-unread`, `broker-wait-no-room` or
+   quota. A brokered refusal is labeled from the broker's exit code and its
+   report: a last attempt event of `model_blocked` is
+   `broker-model-blocked`, of `sign_in_failed` is `broker-sign-in-refused`,
+   and of `usage_limited` is `broker-usage-limited`. Otherwise broker exit 3
+   is `broker-sign-in-refused` when every `meter_unread_details` entry is
+   `signed_out`, else `broker-wait-meter-unread`, `broker-wait-no-room` or
    `broker-wait-outside-roster-spent` from the report's `wait_cause`, else
-   `broker-wait`; broker exit 4 is `broker-no-usable-account`; broker exit 5
+   `broker-wait`; broker exit 4 is `broker-sign-in-refused` when every entry
+   is `signed_out`, else `broker-no-usable-account`; broker exit 5
    is `advisor-blocked`, with the exit code of the `claude` command that ran
    and failed; broker exit 6 is `broker-unknown-account-digest` when the report's
    `unknown_account_digest` event says no roster account has the digest,
@@ -238,7 +265,8 @@ Run every command from this folder.
    says two or more roster accounts share it, and
    `broker-account-digest-refused` when the report names neither. A broker that still
    returns 4 for a failed `claude` command is labeled `advisor-blocked` when
-   its last attempt event says so.
+   its last attempt event says so. A report without the structured fields,
+   or with a value of the wrong type, reads as an unknown cause.
 
 4. Rebuild the table with the two `build_table.py` commands above.
 

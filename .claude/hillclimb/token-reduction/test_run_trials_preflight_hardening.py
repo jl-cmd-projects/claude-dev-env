@@ -14,6 +14,7 @@ import pytest
 
 import run_trials
 from trial_support import meter_preflight
+from trial_support.broker_refusal import unread_details, wait_seconds
 from trial_support.config.constants import (
     ALL_BROKER_SOURCE_PATHS,
     PACKAGE_ROOT,
@@ -27,7 +28,6 @@ from trial_support.meter_preflight import (
     BrokerExit,
     MeterPreflight,
     run_broker_process,
-    unread_http_statuses,
 )
 from trial_support.provenance import broker_digest, read_broker_report
 from trial_support.tests.scripted_streams import (
@@ -46,6 +46,13 @@ PINNED_DIGEST = account_digest_of(ACCOUNT_NAME)
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 DEEP_REPORT_BYTES = b"[" * 200000 + b"]" * 200000
 RATE_LIMIT_INSIDE_A_500 = "no account meter could be read (pinned-account (HTTP Error 500: upstream said HTTP Error 429 earlier))"
+RATE_LIMIT_TEXT_INSIDE_A_500_DETAIL = {
+    "account": ACCOUNT_NAME,
+    "unread_reason": "usage probe failed: HTTP Error 500: upstream said HTTP Error 429 earlier",
+    "http_status": 500,
+    "retry_at": (NOW + timedelta(seconds=3600)).isoformat(),
+    "signed_out": False,
+}
 GRANDCHILD_SOURCE = """import subprocess, sys, time
 subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"], stdout=sys.stdout, stderr=sys.stderr)
 sys.stderr.write("broker said this\\n")
@@ -54,9 +61,15 @@ time.sleep(float(sys.argv[1]))
 sys.exit(3)
 """
 BROKER_CLOSURE_SOURCE = """import os, sys
+from pathlib import Path
 package_root = os.path.normcase(os.path.abspath(sys.argv[1]))
 sys.path.insert(0, os.path.join(sys.argv[1], "scripts"))
 import account_broker
+import claude_chain_usage
+try:
+    claude_chain_usage.probe_account_meters(Path(sys.argv[2]) / "no-credentials.json")
+except Exception:
+    pass
 for each_module in list(sys.modules.values()):
     module_path = getattr(each_module, "__file__", None)
     if module_path and os.path.normcase(os.path.abspath(module_path)).startswith(package_root + os.sep):
@@ -64,9 +77,27 @@ for each_module in list(sys.modules.values()):
 """
 
 
-def _unread_report(
-    reason: str, next_check_seconds: float = 3600.0
+def _unread_detail(
+    account: str, http_status: int | None, signed_out: bool, retry_seconds: float | None = None
 ) -> dict[str, object]:
+    return {
+        "account": account,
+        "unread_reason": f"usage probe failed: HTTP Error {http_status}: x" if http_status else "timed out",
+        "http_status": http_status,
+        "retry_at": None if retry_seconds is None else (NOW + timedelta(seconds=retry_seconds)).isoformat(),
+        "signed_out": signed_out,
+    }
+
+
+def _unread_report(
+    reason: str,
+    next_check_seconds: float = 3600.0,
+    all_details: list[object] | None = None,
+) -> dict[str, object]:
+    all_entries = [] if all_details is None else all_details
+    all_retry_texts = sorted(
+        each["retry_at"] for each in all_entries if isinstance(each, dict) and isinstance(each.get("retry_at"), str)
+    )
     return {
         "product": "claude",
         "events": [{"type": "pick"}],
@@ -75,6 +106,9 @@ def _unread_report(
             "wait_cause": "meter_unread",
             "reason": reason,
             "resets_at": (NOW + timedelta(seconds=next_check_seconds)).isoformat(),
+            "meter_unread": [each.get("account") for each in all_entries if isinstance(each, dict)],
+            "meter_unread_details": all_entries,
+            "retry_at": all_retry_texts[0] if all_retry_texts else None,
         },
     }
 
@@ -250,52 +284,68 @@ def test_deeply_nested_report_reads_as_empty(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("reason", "expected_statuses"),
+    ("all_details", "expected"),
     [
+        ([_unread_detail("a", 429, False, 300.0)], [(429, NOW + timedelta(seconds=300), False)]),
+        ([_unread_detail("a", 401, True)], [(401, None, True)]),
+        ([RATE_LIMIT_TEXT_INSIDE_A_500_DETAIL], [(500, NOW + timedelta(seconds=3600), False)]),
+        ([7, "x", None], [(None, None, False)] * 3),
         (
-            "no account meter could be read (a (usage probe failed: HTTP Error 429: Too Many Requests)); next check at x",
-            (429,),
+            [{"http_status": "429", "retry_at": 1800, "signed_out": "true"}, {"http_status": True, "signed_out": 1}],
+            [(None, None, False), (None, None, False)],
         ),
-        ("no account meter could be read (a (HTTP Error 401: Unauthorized))", (401,)),
-        (RATE_LIMIT_INSIDE_A_500, (500,)),
-        ("no account meter could be read (a (<urlopen error timed out>))", ()),
-        ("a note that says HTTP Error 429: somewhere", ()),
+        ([{"retry_at": "not a time"}], [(None, None, False)]),
+        ("not a list", []),
     ],
+    ids=["rate-limited", "signed-out", "429-text-in-a-500", "not-objects", "wrong-types", "bad-time", "not-a-list"],
 )
-def test_unread_statuses_count_only_a_status_that_opens_an_unread_reason(
-    reason: str, expected_statuses: tuple[int, ...]
+def test_unread_details_read_each_wrong_type_as_absent(
+    all_details: object, expected: list[tuple[int | None, datetime | None, bool]]
 ) -> None:
-    assert unread_http_statuses({"reason": reason}) == expected_statuses
+    assert [
+        (each.http_status, each.retry_at, each.is_signed_out)
+        for each in unread_details({"meter_unread_details": all_details})
+    ] == expected
 
 
 def test_rate_limit_text_inside_another_status_keeps_the_plain_backoff(
     eval_root: Path,
 ) -> None:
     broker = ScriptedBroker(
-        [(3, _unread_report(RATE_LIMIT_INSIDE_A_500)), (0, _served_report())]
+        [
+            (3, _unread_report(RATE_LIMIT_INSIDE_A_500, all_details=[RATE_LIMIT_TEXT_INSIDE_A_500_DETAIL])),
+            (0, _served_report()),
+        ]
     )
     sleep = RecordingSleep()
     assert _run(eval_root, _launcher(), broker, sleep) == 0
     assert sleep.all_seconds == [60.0]
 
 
+def test_reason_text_alone_never_names_a_rate_limit_or_a_sign_in() -> None:
+    all_decision_fields = _unread_report(
+        "no account meter could be read (a (HTTP Error 429: Too Many Requests), b (HTTP Error 401: x))", 300.0
+    )["final_decision"]
+    assert wait_seconds(0, all_decision_fields, NOW) == 60.0
+    assert broker_exit_label(3, {"final_decision": all_decision_fields})[0] == "broker-wait-meter-unread"
+
+
 @pytest.mark.parametrize(
-    "status_text",
-    ["HTTP Error 401: Unauthorized", "usage probe failed: HTTP Error 403: Forbidden"],
+    "all_details",
+    [
+        [_unread_detail(ACCOUNT_NAME, 401, True)],
+        [_unread_detail(ACCOUNT_NAME, 403, True)],
+        [_unread_detail(ACCOUNT_NAME, None, True)],
+    ],
+    ids=["http-401", "http-403", "no-token"],
 )
+@pytest.mark.parametrize("broker_exit_code", [3, 4])
 def test_rejected_sign_in_stops_at_once_with_runner_exit_7(
-    eval_root: Path, caplog: pytest.LogCaptureFixture, status_text: str
+    eval_root: Path, caplog: pytest.LogCaptureFixture, all_details: list[object], broker_exit_code: int
 ) -> None:
     launcher = _launcher()
     broker = ScriptedBroker(
-        [
-            (
-                3,
-                _unread_report(
-                    f"no account meter could be read ({ACCOUNT_NAME} ({status_text}))"
-                ),
-            )
-        ]
+        [(broker_exit_code, _unread_report(f"no account meter could be read ({ACCOUNT_NAME} (x))", all_details=all_details))]
     )
     sleep = RecordingSleep()
     before = _snapshot(eval_root)
@@ -303,15 +353,14 @@ def test_rejected_sign_in_stops_at_once_with_runner_exit_7(
     assert len(broker.all_argv) == 1 and sleep.all_seconds == []
     assert launcher.all_requests == []
     assert _snapshot(eval_root) == before
-    assert (
-        "rejected the sign-in" in caplog.text
-        and "the meter went unread" not in caplog.text
-    )
+    assert "signed out" in caplog.text and "sign the account in again" in caplog.text
+    assert "the meter went unread" not in caplog.text
 
 
 def test_one_rejected_and_one_rate_limited_account_still_waits(eval_root: Path) -> None:
     reason = "no account meter could be read (a (HTTP Error 401: Unauthorized), b (HTTP Error 429: Too Many Requests))"
-    broker = ScriptedBroker([(3, _unread_report(reason, 300.0)), (0, _served_report())])
+    all_details = [_unread_detail("a", 401, True), _unread_detail("b", 429, False, 300.0)]
+    broker = ScriptedBroker([(3, _unread_report(reason, 3600.0, all_details)), (0, _served_report())])
     sleep = RecordingSleep()
     assert _run(eval_root, _launcher(), broker, sleep) == 0
     assert sleep.all_seconds == [305.0]
@@ -413,13 +462,41 @@ def test_brokered_launch_and_preflight_run_the_checkout_broker(tmp_path: Path) -
     assert REPOSITORY_BROKER_SCRIPT == PACKAGE_ROOT / "scripts" / "account_broker.py"
 
 
-def test_broker_digest_covers_the_broker_import_closure() -> None:
+def _broker_loaded_paths(tmp_path: Path) -> list[str]:
     completed = subprocess.run(
-        [sys.executable, "-c", BROKER_CLOSURE_SOURCE, str(PACKAGE_ROOT)],
+        [sys.executable, "-c", BROKER_CLOSURE_SOURCE, str(PACKAGE_ROOT), str(tmp_path)],
         capture_output=True,
         text=True,
         timeout=120,
         check=True,
     )
-    assert sorted(set(completed.stdout.split())) == sorted(ALL_BROKER_SOURCE_PATHS)
+    return sorted(set(completed.stdout.split()))
+
+
+def test_broker_digest_lists_every_file_the_broker_loads_for_a_claude_meter_read(tmp_path: Path) -> None:
+    all_loaded = _broker_loaded_paths(tmp_path)
+    assert ".agents/skills/usage-pause/scripts/resolve_usage_window.py" in all_loaded
+    assert [each for each in all_loaded if each not in ALL_BROKER_SOURCE_PATHS] == []
+    assert sorted(ALL_BROKER_SOURCE_PATHS) == all_loaded
     assert len(broker_digest()) == 12 and broker_digest() == broker_digest()
+
+
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        ".agents/skills/usage-pause/scripts/resolve_usage_window.py",
+        ".agents/skills/usage-pause/scripts/usage_pause_constants/__init__.py",
+        ".agents/skills/usage-pause/scripts/usage_pause_constants/resolve_usage_window_constants.py",
+        "scripts/account_broker.py",
+    ],
+)
+def test_broker_digest_changes_when_a_loaded_file_changes(tmp_path: Path, relative_path: str) -> None:
+    package_copy = tmp_path / "claude-dev-env"
+    for each_relative in ALL_BROKER_SOURCE_PATHS:
+        each_target = package_copy / each_relative
+        each_target.parent.mkdir(parents=True, exist_ok=True)
+        each_target.write_bytes((PACKAGE_ROOT / each_relative).read_bytes())
+    assert broker_digest(package_copy) == broker_digest()
+    changed = package_copy / relative_path
+    changed.write_bytes(changed.read_bytes() + b"\n")
+    assert broker_digest(package_copy) != broker_digest()

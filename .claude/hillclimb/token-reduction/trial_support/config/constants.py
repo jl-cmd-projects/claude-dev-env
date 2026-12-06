@@ -15,6 +15,9 @@ REPOSITORY_BROKER_SCRIPT = PACKAGE_ROOT / "scripts" / "account_broker.py"
 PROCESS_TREE_SUPPORT_ROOT = PACKAGE_ROOT / "_shared" / "process-tree" / "scripts"
 PROCESS_TREE_MODULE_NAME = "process_tree_kill"
 ALL_BROKER_SOURCE_PATHS = (
+    ".agents/skills/usage-pause/scripts/resolve_usage_window.py",
+    ".agents/skills/usage-pause/scripts/usage_pause_constants/__init__.py",
+    ".agents/skills/usage-pause/scripts/usage_pause_constants/resolve_usage_window_constants.py",
     "_shared/process-tree/scripts/config/process_tree_scripts_constants/__init__.py",
     "_shared/process-tree/scripts/config/process_tree_scripts_constants/process_tree_kill_constants.py",
     "_shared/process-tree/scripts/process_tree_kill.py",
@@ -180,6 +183,11 @@ FINAL_DECISION_KEY = "final_decision"
 WAIT_CAUSE_KEY = "wait_cause"
 ATTEMPT_STATUS_KEY = "status"
 ATTEMPT_EXIT_CODE_KEY = "exit_code"
+ATTEMPT_SPENT_UNTIL_KEY = "spent_until"
+MODEL_BLOCKED_STATUS = "model_blocked"
+SIGN_IN_FAILED_STATUS = "sign_in_failed"
+USAGE_LIMITED_STATUS = "usage_limited"
+START_FAILED_STATUS = "start_failed"
 ALL_BROKER_WAIT_CAUSES = frozenset({"meter_unread", "no_room", "outside_roster_spent"})
 WAIT_CAUSE_WORD_SEPARATOR = "_"
 LABEL_WORD_SEPARATOR = "-"
@@ -188,15 +196,16 @@ EVENT_TYPE_KEY = "type"
 UNKNOWN_ACCOUNT_DIGEST_EVENT = "unknown_account_digest"
 AMBIGUOUS_ACCOUNT_DIGEST_EVENT = "ambiguous_account_digest"
 DECISION_RESETS_AT_KEY = "resets_at"
-DECISION_REASON_KEY = "reason"
+DECISION_RETRY_AT_KEY = "retry_at"
+METER_UNREAD_DETAILS_KEY = "meter_unread_details"
+DETAIL_HTTP_STATUS_KEY = "http_status"
+DETAIL_RETRY_AT_KEY = "retry_at"
+DETAIL_SIGNED_OUT_KEY = "signed_out"
 METER_UNREAD_WAIT_CAUSE = "meter_unread"
 OUTSIDE_ROSTER_SPENT_WAIT_CAUSE = "outside_roster_spent"
 ALL_QUOTA_WAIT_CAUSES = frozenset({"no_room", OUTSIDE_ROSTER_SPENT_WAIT_CAUSE})
-UNREAD_HTTP_STATUS_PATTERN = re.compile(r"\((?:usage probe failed: )?HTTP Error (\d{3}):")
 RATE_LIMITED_HTTP_STATUS = 429
 HTTP_STATUS_SEPARATOR = ", "
-ALL_REJECTED_SIGN_IN_HTTP_STATUSES = frozenset({401, 403})
-KNOWN_RESET_MARKER = "next reset at"
 ACCOUNT_DIGEST_FLAG = "--account-digest"
 ACCOUNT_DIGEST_PATTERN = re.compile(r"[0-9a-f]{12}")
 BROKER_COMMAND_SEPARATOR = "--"
@@ -257,6 +266,7 @@ METER_PREFLIGHT_NEXT_CHECK_MARGIN_SECONDS = 5.0
 METER_PREFLIGHT_TIMEOUT_SECONDS = 600
 METER_PREFLIGHT_KILL_WAIT_SECONDS = 10
 METER_PREFLIGHT_LOG_KIND = "meter_preflight"
+BROKER_REFUSAL_LOG_KIND = "broker_refusal"
 
 TERMINAL_EVENT_TYPE = "result"
 ASSISTANT_EVENT_TYPE = "assistant"
@@ -276,6 +286,9 @@ ALL_GENERATED_FIELD_NAMES = ("output_tokens", "outputTokens")
 FAILURE_LAUNCH = "launch-error"
 FAILURE_BROKER_WAIT = "broker-wait"
 FAILURE_BROKER_NO_USABLE_ACCOUNT = "broker-no-usable-account"
+FAILURE_BROKER_MODEL_BLOCKED = "broker-model-blocked"
+FAILURE_BROKER_SIGN_IN_REFUSED = "broker-sign-in-refused"
+FAILURE_BROKER_USAGE_LIMITED = "broker-usage-limited"
 FAILURE_ADVISOR_BLOCKED = "advisor-blocked"
 FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST = "broker-unknown-account-digest"
 FAILURE_BROKER_AMBIGUOUS_ACCOUNT_DIGEST = "broker-ambiguous-account-digest"
@@ -307,6 +320,7 @@ ACCOUNT_MISMATCH_EXIT_CODE = 4
 RUNNER_NO_METER_READING_EXIT_CODE = 5
 RUNNER_QUOTA_SPENT_EXIT_CODE = 6
 RUNNER_SIGN_IN_REJECTED_EXIT_CODE = 7
+RUNNER_MODEL_BLOCKED_EXIT_CODE = 8
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )
@@ -324,3 +338,4 @@ ALL_LAUNCH_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 WRITTEN_STATUS = "written"
 SKIPPED_STATUS = "skipped"
 FAILED_STATUS = "failed"
+REFUSED_STATUS = "refused"

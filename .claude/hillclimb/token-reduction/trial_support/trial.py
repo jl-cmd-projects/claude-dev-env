@@ -9,23 +9,17 @@
                                          anything else, by the brokered exit code below,
                                          else nonzero-exit
 
-A brokered launch's exit code is labeled from the account broker's contract
-and its report at ``request.report_path``::
-
-    3   broker-wait-meter-unread, broker-wait-no-room or
-        broker-wait-outside-roster-spent from final_decision.wait_cause;
-        broker-wait when the report names no known cause
-    4   broker-no-usable-account (every account failed sign-in); advisor-blocked
-        when the last attempt event's status is advisor_blocked, as a broker
-        from before exit 5 existed reports it
-    5   advisor-blocked: claude ran and failed; the detail names its own exit
-        code from the last attempt event
-    6   broker-unknown-account-digest when the report's unknown_account_digest
-        event says --account-digest names no roster account;
-        broker-ambiguous-account-digest when its ambiguous_account_digest event
-        says two or more roster accounts share the digest;
-        broker-account-digest-refused when the report names neither
-    other  nonzero-exit
+A brokered launch's non-zero exit is labeled by
+``broker_refusal.classify_broker_exit`` from the account broker's exit code
+and the structured fields of its report at ``request.report_path``: such as
+broker-wait-meter-unread, broker-sign-in-refused, broker-model-blocked,
+broker-usage-limited, broker-no-usable-account, advisor-blocked or a digest
+refusal. When the report holds no attempt event that ran claude, the launch
+never started claude: ``execute_trial`` returns status ``refused`` with the
+refusal, writes nothing and grades nothing, and the runner waits and launches
+the trial again or stops the run (``run_trials``). After claude ran, the
+trial goes on below and keeps the refusal on its report, so the runner stops
+the run after a model block, a sign-in failure or a usage limit.
 
 A direct launch labels every non-zero exit ``nonzero-exit``.
 A report value of the wrong JSON type reads as absent (``provenance.report_text``),
@@ -52,31 +46,15 @@ import extract_usage
 from extract_usage import UsageExtractionRunFatal
 from grade_support.clean_room import paths_changed_outside
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
+from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
 from trial_support.config.constants import (
-    ADVISOR_BLOCKED_STATUS,
-    ALL_BROKER_WAIT_CAUSES,
     ALL_GENERATED_FIELD_NAMES,
     ALL_GRADER_ERRORS,
     ALL_INPUT_FIELD_PAIRS,
     ALL_LAUNCH_ERRORS,
-    AMBIGUOUS_ACCOUNT_DIGEST_EVENT,
-    ATTEMPT_EXIT_CODE_KEY,
-    ATTEMPT_STATUS_KEY,
-    BROKER_ADVISOR_BLOCKED_EXIT_CODE,
-    BROKER_NO_USABLE_ACCOUNT_EXIT_CODE,
-    BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE,
-    BROKER_WAIT_EXIT_CODE,
-    EVENT_TYPE_KEY,
-    EVENTS_KEY,
     FAIL_OUTCOME,
     FAILED_STATUS,
     FAILURE_ACCOUNT_MISMATCH,
-    FAILURE_ADVISOR_BLOCKED,
-    FAILURE_BROKER_ACCOUNT_DIGEST_REFUSED,
-    FAILURE_BROKER_AMBIGUOUS_ACCOUNT_DIGEST,
-    FAILURE_BROKER_NO_USABLE_ACCOUNT,
-    FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST,
-    FAILURE_BROKER_WAIT,
     FAILURE_COMMIT,
     FAILURE_EXIT_CODE,
     FAILURE_FIXTURE_DRIFT,
@@ -84,13 +62,9 @@ from trial_support.config.constants import (
     FAILURE_LAUNCH,
     FAILURE_TIMEOUT,
     FAILURE_UNUSABLE_STREAM,
-    FINAL_DECISION_KEY,
-    LABEL_WORD_SEPARATOR,
     MAX_TURNS_SUBTYPE,
-    UNKNOWN_ACCOUNT_DIGEST_EVENT,
+    REFUSED_STATUS,
     UTC_SECONDS_FORMAT,
-    WAIT_CAUSE_KEY,
-    WAIT_CAUSE_WORD_SEPARATOR,
     WALL_SECONDS_DIGITS,
     WRITTEN_STATUS,
 )
@@ -113,11 +87,8 @@ from trial_support.provenance import (
     TrialStamp,
     account_digest,
     established_account_digests,
-    last_attempt_event,
     provenance_fields,
     read_broker_report,
-    report_mapping,
-    report_text,
     require_expected_account,
 )
 from trial_support.reconcile import StreamReduction, reduce_stream
@@ -147,6 +118,15 @@ class TrialReport:
     failure_label: str | None = None
     failure_detail: str | None = None
     log_fields: dict[str, object] = field(default_factory=dict)
+    refusal: BrokerRefusal | None = None
+
+
+class LaunchRefused(Exception):
+    """The broker refused the launch before claude started, so the trial has nothing to grade."""
+
+    def __init__(self, refusal: BrokerRefusal) -> None:
+        super().__init__(f"{refusal.label}: {refusal.detail}")
+        self.refusal = refusal
 
 
 def _request(plan: RunPlan, task: Task, trial_id: str, workspace: Path) -> LaunchRequest:
@@ -214,28 +194,6 @@ def _reduce(plan: RunPlan, stream_path: Path, report: TrialReport) -> StreamRedu
     return reduction
 
 
-def _wait_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
-    wait_cause = report_text(report_mapping(all_report_fields, FINAL_DECISION_KEY), WAIT_CAUSE_KEY)
-    if wait_cause not in ALL_BROKER_WAIT_CAUSES:
-        return FAILURE_BROKER_WAIT, "no known wait_cause in the broker report"
-    cause_words = wait_cause.replace(WAIT_CAUSE_WORD_SEPARATOR, LABEL_WORD_SEPARATOR)
-    return f"{FAILURE_BROKER_WAIT}{LABEL_WORD_SEPARATOR}{cause_words}", f"wait_cause {wait_cause}"
-
-
-def _digest_refusal_label(all_report_fields: dict[str, object]) -> tuple[str, str]:
-    all_events = all_report_fields.get(EVENTS_KEY)
-    all_event_types = (
-        {report_text(each_event, EVENT_TYPE_KEY) for each_event in all_events if isinstance(each_event, dict)}
-        if isinstance(all_events, list)
-        else set()
-    )
-    if AMBIGUOUS_ACCOUNT_DIGEST_EVENT in all_event_types:
-        return FAILURE_BROKER_AMBIGUOUS_ACCOUNT_DIGEST, "two or more roster accounts have that digest"
-    if UNKNOWN_ACCOUNT_DIGEST_EVENT in all_event_types:
-        return FAILURE_BROKER_UNKNOWN_ACCOUNT_DIGEST, "no roster account has that digest"
-    return FAILURE_BROKER_ACCOUNT_DIGEST_REFUSED, "the report names neither an unknown nor an ambiguous digest"
-
-
 def broker_exit_label(exit_code: int, all_report_fields: dict[str, object]) -> tuple[str, str]:
     """Return the failure label and detail of one brokered launch's non-zero exit.
 
@@ -244,25 +202,19 @@ def broker_exit_label(exit_code: int, all_report_fields: dict[str, object]) -> t
         all_report_fields: The decoded broker report, ``{}`` when unreadable.
 
     Returns:
-        The label and a detail naming the exit code and what the report adds,
-        as the module docstring's table lists them.
+        The label and detail ``broker_refusal.classify_broker_exit`` gives.
     """
-    last_attempt = last_attempt_event(all_report_fields)
-    is_advisor_blocked = last_attempt.get(ATTEMPT_STATUS_KEY) == ADVISOR_BLOCKED_STATUS
-    claude_exit_detail = f"; claude exited {last_attempt.get(ATTEMPT_EXIT_CODE_KEY)}"
-    if exit_code == BROKER_WAIT_EXIT_CODE:
-        wait_label, wait_detail = _wait_label(all_report_fields)
-        return wait_label, f"account broker exited {exit_code}; {wait_detail}"
-    if exit_code == BROKER_ADVISOR_BLOCKED_EXIT_CODE or (
-        exit_code == BROKER_NO_USABLE_ACCOUNT_EXIT_CODE and is_advisor_blocked
-    ):
-        return FAILURE_ADVISOR_BLOCKED, f"account broker exited {exit_code}{claude_exit_detail}"
-    if exit_code == BROKER_NO_USABLE_ACCOUNT_EXIT_CODE:
-        return FAILURE_BROKER_NO_USABLE_ACCOUNT, f"account broker exited {exit_code}; no account passed sign-in"
-    if exit_code == BROKER_UNKNOWN_ACCOUNT_DIGEST_EXIT_CODE:
-        digest_label, digest_detail = _digest_refusal_label(all_report_fields)
-        return digest_label, f"account broker exited {exit_code}; {digest_detail}"
-    return FAILURE_EXIT_CODE, f"session exited {exit_code}"
+    refusal = classify_broker_exit(exit_code, all_report_fields)
+    return refusal.label, refusal.detail
+
+
+def _require_claude_started(plan: RunPlan, request: LaunchRequest, exit_code: int, report: TrialReport) -> None:
+    if plan.context.is_direct or exit_code == 0:
+        return
+    refusal = classify_broker_exit(exit_code, read_broker_report(request.report_path))
+    report.refusal = refusal
+    if not refusal.has_claude_run:
+        raise LaunchRefused(refusal)
 
 
 def _exit_failure(plan: RunPlan, exit_code: int, stream_note: str, report_path: Path) -> TrialItemBlocked:
@@ -332,6 +284,7 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     request = _request(plan, task, trial_id, workspace)
     started_utc = datetime.now(timezone.utc).strftime(UTC_SECONDS_FORMAT)
     launch_outcome = _launch(plan, request, report)
+    _require_claude_started(plan, request, int(launch_outcome.exit_code or 0), report)
     reduction = _reduce_after_exit(plan, request, int(launch_outcome.exit_code or 0), report)
     _require_account(plan, task, trial_id, request, report)
     _log_changes_outside_production(plan, workspace, report)
@@ -356,9 +309,11 @@ def execute_trial(plan: RunPlan, task: Task, trial_id: str) -> TrialReport:
         trial_id: The trial id, ``t1`` to ``tN``.
 
     Returns:
-        A report whose status is ``written``, or ``failed`` with the failure
-        label and detail; a failed trial wrote no records, no provenance line
-        and no row.
+        A report whose status is ``written``; ``failed`` with the failure
+        label and detail; or ``refused`` with the broker's refusal when claude
+        never started. A failed or refused trial wrote no records, no
+        provenance line and no row. A brokered launch's refusal stays on the
+        report whatever its status.
     """
     report = TrialReport(task.task_id, trial_id, WRITTEN_STATUS)
     try:
@@ -368,6 +323,10 @@ def execute_trial(plan: RunPlan, task: Task, trial_id: str) -> TrialReport:
         return report
     try:
         _run_in_workspace(plan, task, trial_id, workspace, report)
+    except LaunchRefused as refused:
+        report.status, report.failure_label, report.failure_detail = (
+            REFUSED_STATUS, refused.refusal.label, refused.refusal.detail,
+        )
     except TrialItemBlocked as failure:
         report.status, report.failure_label, report.failure_detail = FAILED_STATUS, failure.label, failure.detail
     finally:

@@ -24,7 +24,9 @@ the benchmark measures.
 Broker fidelity: a brokered launch runs the account broker of this checkout,
 ``REPOSITORY_BROKER_SCRIPT``, so the broker that chooses each trial's account
 is the code at the eval's commit, never a copy installed elsewhere that may
-lag it. Each provenance line records its ``broker_digest``. Each trial runs in a temporary copy of the fixture
+lag it. ``launch_argv``, ``meter_preflight_argv`` and ``session_launcher``
+take another ``broker_script`` only from a test, through ``run_trials.main``.
+Each provenance line records its ``broker_digest``. Each trial runs in a temporary copy of the fixture
 outside any Git repository. The fixture holds no ``.claude`` directory,
 ``CLAUDE.md`` or ``.mcp.json``. So no project-level or local settings apply,
 and this holds for every arm alike. The baseline arm adds no treatment
@@ -178,16 +180,23 @@ def claude_words(request: LaunchRequest) -> list[str]:
     return [*all_words, *ALL_PERMISSION_WORDS, *all_treatment_words, *request.extra_cli_arguments]
 
 
-def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None) -> list[str]:
+def launch_argv(
+    request: LaunchRequest,
+    is_direct: bool,
+    claude_path: str | None,
+    broker_script: Path = REPOSITORY_BROKER_SCRIPT,
+) -> list[str]:
     """Return the exact argv one trial starts.
 
     Args:
         request: The trial's settings and broker report path.
         is_direct: Whether to skip the account broker.
         claude_path: The resolved ``claude`` launcher, used first when direct.
+        broker_script: The broker script a brokered launch starts, the
+            checkout's broker unless a test passes its own.
 
     Returns:
-        The checkout's broker command around the claude words, or the
+        The broker command around the claude words, or the
         claude words starting with ``claude_path`` when direct. A brokered request with an
         ``account_digest`` adds ``--account-digest <digest>`` just before the
         broker's ``--``, so the broker runs only on that account and waits
@@ -199,14 +208,16 @@ def launch_argv(request: LaunchRequest, is_direct: bool, claude_path: str | None
         all_claude_words[0] = claude_path
     if is_direct:
         return launch.launch_words(request.report_path, all_claude_words, is_direct)
-    return _broker_words(request.report_path, all_claude_words, request.account_digest)
+    return _broker_words(request.report_path, all_claude_words, request.account_digest, broker_script)
 
 
-def _broker_words(report_path: Path, all_child_words: list[str], account_digest: str | None) -> list[str]:
+def _broker_words(
+    report_path: Path, all_child_words: list[str], account_digest: str | None, broker_script: Path
+) -> list[str]:
     all_pin_words = [ACCOUNT_DIGEST_FLAG, account_digest] if account_digest is not None else []
     return [
         sys.executable,
-        str(REPOSITORY_BROKER_SCRIPT),
+        str(broker_script),
         *ALL_BROKER_RUN_WORDS,
         str(report_path),
         *all_pin_words,
@@ -215,7 +226,9 @@ def _broker_words(report_path: Path, all_child_words: list[str], account_digest:
     ]
 
 
-def meter_preflight_argv(report_path: Path, account_digest: str | None) -> list[str]:
+def meter_preflight_argv(
+    report_path: Path, account_digest: str | None, broker_script: Path = REPOSITORY_BROKER_SCRIPT
+) -> list[str]:
     """Return the broker command that reads the account's meter before any trial launches.
 
     ::
@@ -226,16 +239,17 @@ def meter_preflight_argv(report_path: Path, account_digest: str | None) -> list[
     Args:
         report_path: Where the broker writes its report.
         account_digest: The 12-hex-digit account the broker must use, or None to let it choose.
+        broker_script: The broker script to start, the checkout's broker unless a test passes its own.
 
     Returns:
         The same broker words a trial's launch starts, pinned the same way,
         around a Python child that does nothing and exits 0. The broker reads
         the meter and chooses exactly as it does for a trial.
     """
-    return _broker_words(report_path, [sys.executable, *ALL_NO_OP_CHILD_ARGUMENTS], account_digest)
+    return _broker_words(report_path, [sys.executable, *ALL_NO_OP_CHILD_ARGUMENTS], account_digest, broker_script)
 
 
-def session_launcher(is_direct: bool) -> Launcher:
+def session_launcher(is_direct: bool, broker_script: Path = REPOSITORY_BROKER_SCRIPT) -> Launcher:
     """Return the default launcher: brokered, or on the caller's account when direct.
 
     The session environment the rules-index eval sets, which turns off auto
@@ -243,6 +257,8 @@ def session_launcher(is_direct: bool) -> Launcher:
 
     Args:
         is_direct: Whether to skip the account broker.
+        broker_script: The broker script a brokered launch starts, the
+            checkout's broker unless a test passes its own through ``run_trials.main``.
 
     Returns:
         A launcher that runs one request and reports its exit code (None on
@@ -263,7 +279,7 @@ def session_launcher(is_direct: bool) -> Launcher:
         Returns:
             The exit code, None on timeout, and the wall-clock seconds.
         """
-        all_command_words = launch_argv(request, is_direct, resolve_claude() if is_direct else None)
+        all_command_words = launch_argv(request, is_direct, resolve_claude() if is_direct else None, broker_script)
         write_empty_mcp_config(request.mcp_config_path)
         started = time.monotonic()
         with request.stream_path.open("wb") as stream_file:

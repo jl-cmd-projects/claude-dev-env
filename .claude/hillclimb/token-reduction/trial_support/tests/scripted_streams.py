@@ -118,6 +118,30 @@ class ScriptedLauncher:
         return LaunchOutcome(self.exit_code, 1.5)
 
 
+@dataclass(frozen=True)
+class ScriptedLaunch:
+    """One launch's broker exit code, the stream it writes and the broker report it writes."""
+
+    exit_code: int | None
+    stream: str
+    broker_report: dict[str, object]
+
+
+@dataclass
+class SequencedLauncher:
+    """Play one scripted launch per call, repeating the last one, and remember each request."""
+
+    all_launches: list[ScriptedLaunch]
+    all_requests: list[LaunchRequest] = field(default_factory=list)
+
+    def __call__(self, request: LaunchRequest) -> LaunchOutcome:
+        self.all_requests.append(request)
+        launch = self.all_launches[min(len(self.all_requests), len(self.all_launches)) - 1]
+        request.stream_path.write_bytes(launch.stream.encode("utf-8"))
+        request.report_path.write_text(json.dumps(launch.broker_report), encoding="utf-8")
+        return LaunchOutcome(launch.exit_code, 1.5)
+
+
 def build_eval_root(root: Path, task_count: int = 1) -> Path:
     """Write arms, tasks, a two-file fixture and an empty manifest under ``root``."""
     arm = {
