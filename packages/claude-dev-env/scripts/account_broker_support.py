@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from pathlib import Path, PureWindowsPath
-from typing import Callable, Iterator, Mapping, Sequence
+from typing import Callable, Iterator, Mapping, Sequence, TypeVar
 
 if sys.platform == "win32":
     import msvcrt
@@ -47,6 +47,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
+    BrokerStateHeldRunFatal,
+    CLAUDE_SIGN_IN_FAILURE_PATTERN,
     Account,
     BrokerConfigurationError,
     CLAUDE_AUTH_STATUS_TIMEOUT_SECONDS,
@@ -81,6 +83,13 @@ from dev_env_scripts_constants.account_broker_constants import (
     account_digest,
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
+    RUNTIME_DIAGNOSTIC_LINE_PATTERN,
+    STATE_FILE_BUSY_MESSAGE_TEMPLATE,
+    STATE_FILE_SHARING_DELAY_FACTOR,
+    STATE_FILE_SHARING_FIRST_DELAY_SECONDS,
+    STATE_FILE_SHARING_MAX_DELAY_SECONDS,
+    STATE_FILE_SHARING_RETRY_SECONDS,
+    WINDOWS_PLATFORM,
     SubprocessRunner,
     SUCCESS_RESULT_SUBTYPE,
     PARTIAL_ESCAPE_PATTERN,
@@ -125,6 +134,7 @@ if str(_shared_process_tree_scripts_directory) not in sys.path:
     sys.path.insert(0, str(_shared_process_tree_scripts_directory))
 
 _process_tree_kill = importlib.import_module("process_tree_kill")
+StateFileReturn = TypeVar("StateFileReturn")
 
 
 def _read_list(path: Path) -> object:
@@ -666,11 +676,70 @@ def broker_state_path() -> Path:
     return Path.home() / MAIN_CLAUDE_HOME_DIRECTORY_NAME / BROKER_STATE_DIRECTORY_NAME / BROKER_STATE_FILE_NAME
 
 
+def _sharing_delay_seconds(attempt_index: int) -> float:
+    return min(
+        STATE_FILE_SHARING_FIRST_DELAY_SECONDS * STATE_FILE_SHARING_DELAY_FACTOR**attempt_index,
+        STATE_FILE_SHARING_MAX_DELAY_SECONDS,
+    )
+
+
+def is_windows_host() -> bool:
+    """Report whether the broker runs on Windows, where an open handle can refuse a state file swap.
+
+    Returns:
+        True when ``sys.platform`` is ``win32``.
+    """
+    return sys.platform == WINDOWS_PLATFORM
+
+
+def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> StateFileReturn:
+    """Run one state file read or swap, retrying while another process holds the file open.
+
+    ::
+
+        reader holds state.json open, os.replace raises PermissionError twice  ->  third try swaps it in
+        state.json stays open for STATE_FILE_SHARING_RETRY_SECONDS             ->  BrokerStateHeldRunFatal
+
+    Windows refuses to replace or open a file another process holds open
+    without delete sharing, and reports it as ``PermissionError``. Each retry
+    waits ``STATE_FILE_SHARING_FIRST_DELAY_SECONDS``, doubling up to
+    ``STATE_FILE_SHARING_MAX_DELAY_SECONDS``. Off Windows a
+    ``PermissionError`` is a refused permission, which a retry cannot fix,
+    so it propagates at once, as any other error does.
+
+    Args:
+        path: The state file, named in the error.
+        operation: The read or swap.
+
+    Returns:
+        What *operation* returns.
+
+    Raises:
+        BrokerStateHeldRunFatal: The file stayed held for
+            ``STATE_FILE_SHARING_RETRY_SECONDS``. It is a
+            ``BrokerConfigurationError``, so the broker exits 2 and names the file.
+    """
+    deadline = time.monotonic() + STATE_FILE_SHARING_RETRY_SECONDS
+    attempt_index = 0
+    while True:
+        try:
+            return operation()
+        except PermissionError as error:
+            if not is_windows_host():
+                raise
+            if time.monotonic() >= deadline:
+                raise BrokerStateHeldRunFatal(
+                    STATE_FILE_BUSY_MESSAGE_TEMPLATE.format(path=path, seconds=STATE_FILE_SHARING_RETRY_SECONDS)
+                ) from error
+        time.sleep(_sharing_delay_seconds(attempt_index))
+        attempt_index += 1
+
+
 def _load_state(path: Path) -> dict[str, object]:
     if not path.exists():
         return {"meters": {}, "spent": {}, "affinity": {}}
     try:
-        parsed_state = json.loads(path.read_text(encoding="utf-8"))
+        parsed_state = json.loads(retry_while_shared(path, lambda: path.read_text(encoding="utf-8")))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {"meters": {}, "spent": {}, "affinity": {}}
     if not isinstance(parsed_state, dict):
@@ -793,7 +862,7 @@ def _save_state(path: Path, all_state: dict[str, object]) -> None:
                 temporary_name = stream.name
                 json.dump(all_state, stream, indent=REPORT_INDENT_SPACES, sort_keys=True)
                 stream.write("\n")
-            os.replace(temporary_name, path)
+            retry_while_shared(path, lambda: os.replace(temporary_name, path))
         finally:
             if temporary_name is not None and os.path.exists(temporary_name):
                 os.unlink(temporary_name)
@@ -1153,8 +1222,34 @@ def _whole_transcript_events(stdout: str) -> list[dict[str, object]] | None:
     return None
 
 
+def _is_runtime_diagnostic(line: str) -> bool:
+    return RUNTIME_DIAGNOSTIC_LINE_PATTERN.match(limit_line_text(line)) is not None
+
+
+def _without_trailing_diagnostics(all_lines: Sequence[str]) -> list[str]:
+    all_kept = list(all_lines)
+    while all_kept and _is_runtime_diagnostic(all_kept[-1]):
+        all_kept.pop()
+    return all_kept
+
+
 def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
-    all_parsed = (_json_object(_without_undecodable_prefix(each_line)) for each_line in all_lines)
+    """Return the transcript events of ``stream-json`` lines, or none when the lines are not a transcript.
+
+    ::
+
+        system, assistant, result                                    ->  all three
+        warning, system, warning, assistant, result, warning, warning  ->  system, assistant, result
+        prose, system, prose, result, prose                          ->  []
+
+    The transcript opens at the first line when that line is an event, else
+    at the first ``system`` event. After the opening, a runtime warning or
+    deprecation notice, ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, and a JSON line
+    that is not a transcript event are skipped; every other line but a
+    cut-off last one must be an event, so a JSON line the model writes among
+    its prose does not count.
+    """
+    all_parsed = [_json_object(_without_undecodable_prefix(each_line)) for each_line in all_lines]
     all_marked = [(_is_transcript_event(each_event), each_event) for each_event in all_parsed]
     if all_marked and all_marked[0][0]:
         return [each_event for each_is_event, each_event in all_marked if each_is_event]
@@ -1168,7 +1263,13 @@ def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
     )
     if opening_index is None:
         return []
-    all_transcript = all_marked[opening_index:]
+    all_transcript = [
+        (each_is_event, each_event)
+        for each_line, each_parsed, (each_is_event, each_event) in zip(
+            all_lines[opening_index:], all_parsed[opening_index:], all_marked[opening_index:]
+        )
+        if each_is_event or not (each_parsed is not None or _is_runtime_diagnostic(each_line))
+    ]
     if not all(each_is_event for each_is_event, _ in all_transcript[:-1]):
         return []
     return [each_event for each_is_event, each_event in all_transcript if each_is_event]
@@ -1209,9 +1310,11 @@ def _cut_off_report_texts(all_lines: Sequence[str]) -> list[str]:
 
     A run stopped mid-write leaves its last ``stream-json`` line unfinished.
     The text read so far still opens with the CLI's limit message, unless the
-    event already says ``"is_error": false``.
+    event already says ``"is_error": false``. Runtime warnings written after
+    it, ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, are passed over.
     """
-    last_line = _without_undecodable_prefix(all_lines[-1]) if all_lines else ""
+    all_reported_lines = _without_trailing_diagnostics(all_lines)
+    last_line = _without_undecodable_prefix(all_reported_lines[-1]) if all_reported_lines else ""
     if not last_line or _json_object(last_line) is not None:
         return []
     truncated = TRUNCATED_RESULT_EVENT_PATTERN.match(last_line)
@@ -1233,6 +1336,7 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
         stream-json stdout, result event with "is_error": false             ->  stderr alone
         stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
         a warning line, then a stream-json transcript with an error result  ->  stderr and that result text
+        node warnings before, inside, and after a transcript's error result  ->  stderr and that result text
         stream-json stdout whose final result line was cut off             ->  stderr and the text read so far
         text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
         text stdout ending in a limit line, then "/upgrade ..."             ->  stderr and the limit line
@@ -1246,9 +1350,12 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     its ``subtype`` is not ``success``. A result event on its own line counts
     when the output's first line is a transcript event, or when a ``system``
     event opens a ``stream-json`` transcript that runs, every line a
-    transcript event but a cut-off last one, to the end. So a warning line
-    before the transcript does not hide it, and a JSON line the model writes
-    into ``text`` output among its prose does not count. A final result
+    transcript event but a cut-off last one, to the end. Inside that
+    transcript a runtime warning or deprecation notice,
+    ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, and a JSON line that is not a
+    transcript event are skipped. So warning lines before, inside, or after
+    the transcript do not hide it, and a JSON line the model writes into
+    ``text`` output among its prose does not count. A final result
     line cut off mid-write gives the text read so far. The rest of a
     transcript holds the model's text and tool results, which can quote a
     usage-limit phrase from any file or command output, so they are left out.
@@ -1380,6 +1487,36 @@ def claude_model_block_message(stdout: str, stderr: str) -> str | None:
             for each_line in _compared_lines(all_final_lines)
             if is_claude_model_block_line(each_line, is_whole_line_only=True)
         ),
+        None,
+    )
+
+
+def claude_sign_in_failure_message(stdout: str, stderr: str) -> str | None:
+    """Return the line where the Claude CLI refuses the account's sign-in, or None.
+
+    ::
+
+        stderr "Not logged in · Please run /login"                              ->  that line
+        result event, "is_error": true, "Failed to authenticate. API Error: 401 ..."  ->  that line
+        stderr 'MCP server "github": SSE error: authorization failed (HTTP 401)'  ->  None
+        stderr "PostToolUse hook printed: the deploy stored token expired"      ->  None
+        last text line "Not logged in · Please run /login"                      ->  None
+
+    A line counts only where ``claude_usage_limit_message`` reads the CLI's
+    own lines, stderr and each error result, and only when it opens with
+    ``CLAUDE_SIGN_IN_FAILURE_PATTERN``, so the same words an MCP server, a
+    hook, or the model writes elsewhere in a line do not mark the account.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+
+    Returns:
+        The first matching line, as compared, or None.
+    """
+    all_cli_texts, _ = _claude_reported_texts(stdout, stderr)
+    return next(
+        (each_line for each_line in _compared_lines(all_cli_texts) if CLAUDE_SIGN_IN_FAILURE_PATTERN.match(each_line)),
         None,
     )
 

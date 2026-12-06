@@ -117,6 +117,16 @@ ALL_TRANSCRIPT_EVENT_TYPES = frozenset({"system", "assistant", "user", "result",
 """Event ``type`` values that open a Claude Code ``json`` or ``stream-json`` transcript."""
 STREAM_OPENING_EVENT_TYPE = "system"
 """The event type of the first line of a Claude Code ``stream-json`` transcript, the ``init`` event."""
+RUNTIME_DIAGNOSTIC_LINE_PATTERN = re.compile(
+    r"(?:\(node:\d+\)|\(use\s`node\s|\[DEP\d+\]|(?:node|bun|npm)(?::|\s+warn\b)|[\w.]*warning:|deprecationwarning\b|deprecated\b)",
+    re.IGNORECASE,
+)
+"""The opening of a runtime warning or deprecation notice that can land among ``stream-json`` lines.
+
+Such as ``(node:4242) [DEP0040] DeprecationWarning: ...``, ``(Use `node
+--trace-deprecation ...` to show where the warning was created)``,
+``ExperimentalWarning: ...``, or ``npm warn deprecated ...``.
+"""
 TRUNCATED_RESULT_EVENT_PATTERN = re.compile(r'^\{\s*"type"\s*:\s*"result"\s*,.*?"result"\s*:\s*"(?P<text>(?:[^"\\]|\\.)*)', re.DOTALL)
 SUCCESSFUL_RESULT_FIELD_PATTERN = re.compile(r'"is_error"\s*:\s*false')
 PARTIAL_ESCAPE_PATTERN = re.compile(r"\\(?:u[0-9a-fA-F]{0,3})?$")
@@ -208,14 +218,23 @@ CLAUDE_WORD_MODEL_NAME_REGEX = (
 )
 
 
-def _model_block_regex(model_name_regex: str) -> str:
+CLAUDE_ADMIN_REQUEST_PREFIX_REGEX = r"(?:[^\n·]{1,200}?[.!]\s+)?"
+"""The admin request outcome Claude Code 2.1.337 may put before ``Claude stopped here because``.
+
+The CLI writes ``${h} Claude stopped here because ...`` on the request-admin
+path, where ``h`` is one sentence about the request, such as ``Couldn't send
+your request to your admin.``.
+"""
+
+
+def _model_block_regex(model_name_regex: str, stopped_prefix_regex: str = "") -> str:
     return (
-        rf"(?:{model_name_regex}\srequires|Claude\sstopped\shere\sbecause\s{model_name_regex}\snow\srequires)"
+        rf"(?:{model_name_regex}\srequires|{stopped_prefix_regex}Claude\sstopped\shere\sbecause\s{model_name_regex}\snow\srequires)"
         r"\susage\scredits\."
     )
 
 
-CLAUDE_MODEL_BLOCK_PATTERN = re.compile(_model_block_regex(CLAUDE_CLI_MODEL_NAME_REGEX))
+CLAUDE_MODEL_BLOCK_PATTERN = re.compile(_model_block_regex(CLAUDE_CLI_MODEL_NAME_REGEX, CLAUDE_ADMIN_REQUEST_PREFIX_REGEX))
 """A Claude Code 2.1.337 refusal to run a model the account reaches only with usage credits.
 
 The CLI's own rule for the line: a model display name (``Fable``,
@@ -226,7 +245,8 @@ credits.``, such as ``Opus 4.7 (1M context) requires usage credits.`` or
 display name, such as ``claude-fable-5-2 requires usage credits.``, also
 counts, and so does the line the CLI writes when the prompt to confirm went
 unanswered: ``Claude stopped here because Fable 5 now requires usage
-credits.``.
+credits.``, with or without one sentence about an admin request before it,
+``CLAUDE_ADMIN_REQUEST_PREFIX_REGEX``.
 """
 CLAUDE_MODEL_BLOCK_LINE_PATTERN = re.compile(
     rf"{_model_block_regex(CLAUDE_WORD_MODEL_NAME_REGEX)}"
@@ -316,12 +336,26 @@ ACCOUNT_NAME_SEPARATOR = ", "
 SIGN_IN_FAILED_STATUS = "sign_in_failed"
 MODEL_BLOCKED_STATUS = "model_blocked"
 """The attempt status of an account whose CLI refused the job's model without usage credits; no spent mark is saved."""
-ALL_SIGN_IN_FAILURE_SIGNATURES: tuple[str, ...] = (
-    "stored token expired",
-    "authorization failed",
-    "organization has status: canceled",
+CLAUDE_SIGN_IN_FAILURE_PATTERN = re.compile(
+    r"(?:(?:not\slogged\sin|authentication\srequired|invalid\sapi\skey|invalid\sauth\stoken|oauth\stoken\srevoked"
+    r"|login\sexpired|login\sreached\sits\stime\slimit|your\sorganization\shas\sdisabled\sapi\skey\sauthentication)\s*·"
+    r"|failed\sto\sauthenticate[.:]"
+    r"|(?:please\srun\s/login|run\s/status\sfor\sdetails)\s*·\s*api\serror\b"
+    r"|session\sexpired\.\splease\srun\s/login\b)",
+    re.IGNORECASE,
 )
-"""Case-insensitive substrings that mark a failed Claude run as a sign-in failure of its account."""
+"""The sign-in refusals Claude Code 2.1.337 prints, at the start of a line the CLI reports.
+
+``Not logged in ·``, ``Authentication required ·``, ``Invalid API key ·``,
+``Invalid auth token ·``, ``OAuth token revoked ·``, ``Login expired ·``,
+``Login reached its time limit ·``, ``Your organization has disabled API key
+authentication ·``, ``Failed to authenticate.`` or ``Failed to
+authenticate:`` (the 401 and 403 refusal of a run, and a login that can no
+longer renew), ``Please run /login · API Error`` or ``Run /status for details
+· API Error``, and ``Session expired. Please run /login``. The same words in
+the middle of a line, such as an MCP server's ``SSE error: authorization
+failed`` or a hook's ``stored token expired``, do not count.
+"""
 NO_USABLE_TOKEN_REASON_PREFIX = NO_ACCESS_TOKEN_ERROR_TEMPLATE.partition("{")[0]
 REPORT_INDENT_SPACES = 2
 PLACEHOLDER_NAME_SLOT = "{name}"
@@ -329,6 +363,15 @@ BROKER_STATE_DIRECTORY_NAME = "account-broker"
 BROKER_STATE_FILE_NAME = "state.json"
 BROKER_STATE_TEMP_SUFFIX = ".json"
 BROKER_STATE_LOCK_SUFFIX = ".lock"
+WINDOWS_PLATFORM = "win32"
+STATE_FILE_SHARING_RETRY_SECONDS = 15.0
+"""How long a state file read or swap retries while another process holds the file open on Windows."""
+STATE_FILE_SHARING_FIRST_DELAY_SECONDS = 0.01
+STATE_FILE_SHARING_MAX_DELAY_SECONDS = 0.25
+STATE_FILE_SHARING_DELAY_FACTOR = 2.0
+STATE_FILE_BUSY_MESSAGE_TEMPLATE = (
+    "broker state file {path} stayed open in another process for {seconds:g} s; the state was not saved"
+)
 ALL_ACCOUNT_ENVIRONMENT_VARIABLES = (
     CLAUDE_CONFIG_DIR_ENV_VAR,
     CODEX_HOME_ENVIRONMENT_VARIABLE,
@@ -489,6 +532,10 @@ class Product(str, Enum):
 
 class BrokerConfigurationError(Exception):
     """An account list cannot be read."""
+
+
+class BrokerStateHeldRunFatal(BrokerConfigurationError):
+    """Another process held the broker state file open past the retry window, so the broker run stops with exit 2."""
 
 
 @dataclass(frozen=True)
@@ -734,6 +781,7 @@ def is_claude_limit_line(line_text: str, all_signatures: Sequence[str], is_model
         "Your org is out of usage · add funds to continue"                       ->  True
         "Your organization is out of usage credits for Claude Code · Add credits"  ->  True
         "You've hit your rate limit · try again in 1m"                           ->  False
+        "You've hit your session limit · try again in 5m"                        ->  True
         "You've hit your target limit in the tests"                              ->  False
         "You've hit your session limit_tracker threshold"                        ->  False
         "Your seat type doesn't include usage credits"                           ->  True
@@ -743,7 +791,11 @@ def is_claude_limit_line(line_text: str, all_signatures: Sequence[str], is_model
     reads it, or matches ``CLAUDE_LIMIT_MESSAGE_PATTERN``, which takes only
     the limit names the CLI prints. With *is_model_written*, the message
     must end the line or meet a ``·`` or a period,
-    ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``.
+    ``CLAUDE_LISTED_LIMIT_MESSAGE_PATTERN``. What follows the limit name is
+    not read, so ``· try again in 5m`` after a limit name the CLI prints is
+    still a usage limit: the CLI never writes that wording after one. ``You've
+    hit your rate limit · try again in 1m`` names a limit the CLI never
+    prints, so it does not count.
 
     Args:
         line_text: A line from ``limit_line_text``.

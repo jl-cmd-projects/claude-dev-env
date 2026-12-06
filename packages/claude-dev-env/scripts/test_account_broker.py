@@ -2929,13 +2929,13 @@ def test_should_skip_an_account_whose_sign_in_fails_and_run_the_next_account(mon
         monkeypatch,
         accounts,
         lambda account: meters_by_name[account.name],
-        {"first": (1, "", "Stored token expired"), "second": (0, "served", "")},
+        {"first": (1, "", "OAuth token revoked · Please run /login"), "second": (0, "served", "")},
         attempted,
     )
 
     assert outcome.returncode == 0
     assert attempted == ["first", "second"]
-    assert "skipped first: Stored token expired" in outcome.stderr
+    assert "skipped first: OAuth token revoked · Please run /login" in outcome.stderr
     assert any(
         each_event.get("type") == "sign_in_failure" and each_event.get("account") == "first"
         for each_event in report.events
@@ -2952,8 +2952,8 @@ def test_should_exit_four_and_name_each_account_when_every_sign_in_fails(monkeyp
         accounts,
         lambda account: meters_by_name[account.name],
         {
-            "first": (1, "", "Organization has status: canceled"),
-            "second": (1, "", "Stored token expired"),
+            "first": (1, "", "Failed to authenticate. API Error: 403 This organization has been disabled."),
+            "second": (1, "", "OAuth token revoked · Please run /login"),
         },
         attempted,
     )
@@ -2961,8 +2961,8 @@ def test_should_exit_four_and_name_each_account_when_every_sign_in_fails(monkeyp
     assert outcome.returncode == 4
     assert outcome.status == "no_usable_account"
     assert attempted == ["first", "second"]
-    assert "first: Organization has status: canceled" in outcome.stderr
-    assert "second: Stored token expired" in outcome.stderr
+    assert "first: Failed to authenticate. API Error: 403 This organization has been disabled." in outcome.stderr
+    assert "second: OAuth token revoked · Please run /login" in outcome.stderr
 
 
 def test_should_exit_four_when_a_signed_out_account_and_a_failed_sign_in_leave_no_usable_account(
@@ -2983,7 +2983,7 @@ def test_should_exit_four_when_a_signed_out_account_and_a_failed_sign_in_leave_n
         monkeypatch,
         accounts,
         read_meters,
-        {"first": (1, "", "stored token expired")},
+        {"first": (1, "", "OAuth token revoked · Please run /login")},
         attempted,
     )
 
@@ -3011,7 +3011,7 @@ def test_should_exit_four_when_a_failed_sign_in_and_a_refused_usage_token_leave_
         monkeypatch,
         accounts,
         read_meters,
-        {"first": (1, "", "stored token expired")},
+        {"first": (1, "", "OAuth token revoked · Please run /login")},
         attempted,
     )
 
@@ -3031,7 +3031,7 @@ def test_should_wait_with_exit_three_when_a_failed_sign_in_leaves_a_usage_limite
         monkeypatch,
         accounts,
         lambda account: meters_by_name[account.name],
-        {"first": (1, "", "Stored token expired"), "second": (1, "", "rate limit")},
+        {"first": (1, "", "OAuth token revoked · Please run /login"), "second": (1, "", "rate limit")},
         attempted,
     )
 
@@ -3048,7 +3048,7 @@ def test_should_not_skip_an_account_when_only_stdout_quotes_a_sign_in_message(mo
         monkeypatch,
         accounts,
         lambda account: meters_by_name[account.name],
-        {"first": (1, "stored token expired", ""), "second": (0, "served", "")},
+        {"first": (1, "OAuth token revoked · Please run /login", ""), "second": (0, "served", "")},
         attempted,
     )
 
@@ -3481,7 +3481,7 @@ def test_should_exit_with_the_no_usable_account_code_when_every_sign_in_fails(
 
     exit_code, _ = _run_claude_cli(
         monkeypatch, tmp_path, accounts, lambda _account: _meters(90, 90),
-        {"first": (1, "", "Stored token expired"), "second": (1, "", "Stored token expired")},
+        {"first": (1, "", "OAuth token revoked · Please run /login"), "second": (1, "", "OAuth token revoked · Please run /login")},
     )
 
     assert exit_code == NO_USABLE_ACCOUNT_EXIT_CODE
@@ -3716,7 +3716,7 @@ def test_should_report_no_usable_account_when_the_pinned_account_fails_sign_in(
     outcome, _, attempted = _pinned_run(
         monkeypatch,
         {"roomy": _meters(95, 95), "pinned": _meters(60, 60)},
-        {"roomy": (0, "served", ""), "pinned": (1, "", "Stored token expired")},
+        {"roomy": (0, "served", ""), "pinned": (1, "", "OAuth token revoked · Please run /login")},
         "pinned",
     )
 

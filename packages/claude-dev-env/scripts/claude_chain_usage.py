@@ -9,6 +9,7 @@ import sys
 import urllib.error
 from dataclasses import dataclass
 from datetime import datetime
+from http import HTTPStatus
 from pathlib import Path
 from types import ModuleType
 from typing import Callable
@@ -179,6 +180,48 @@ def _read_access_token(
     return usage_window_resolver.read_session_ingress_token()
 
 
+def _token_after_refused_read(
+    usage_window_resolver: ModuleType,
+    credentials_path: Path,
+    refused_token: str,
+    refusal: urllib.error.HTTPError,
+    refresh_login: Callable[[Path], object] | None,
+) -> str | None:
+    """Return a new token after the usage endpoint refused an unexpired one with HTTP 401, or None.
+
+    ::
+
+        HTTP 401, refresh token on file, refresh_login saves a new token  ->  the new token
+        HTTP 401, refresh_login leaves the same token                     ->  None
+        HTTP 401, no refresh token on file                                ->  None, no refresh_login call
+        HTTP 403                                                          ->  None, no refresh_login call
+
+    A 401 says the endpoint refuses the token itself, such as one revoked
+    before its expiry, so one refresh can fix it. A 403 says the account may
+    not read the meter, which a new token does not change, so it is left to
+    the caller as a refused sign-in.
+
+    Args:
+        usage_window_resolver: The loaded usage-pause resolver module.
+        credentials_path: The account's CLI credential file.
+        refused_token: The token the endpoint refused.
+        refusal: The endpoint's refusal.
+        refresh_login: Called with the account home to renew the login.
+
+    Returns:
+        A token other than *refused_token* that the credential file now holds, or None.
+    """
+    if (
+        refusal.code != HTTPStatus.UNAUTHORIZED
+        or refresh_login is None
+        or not _holds_refresh_token(credentials_path)
+    ):
+        return None
+    refresh_login(credentials_path.parent)
+    refreshed_token = usage_window_resolver.read_oauth_access_token(credentials_path, datetime.now().astimezone())
+    return refreshed_token if refreshed_token is not None and refreshed_token != refused_token else None
+
+
 def _fetch_account_usage_payload(
     usage_window_resolver: ModuleType,
     credentials_path: Path,
@@ -191,7 +234,15 @@ def _fetch_account_usage_payload(
             raise ClaudeSignedOutError(
                 NO_ACCESS_TOKEN_ERROR_TEMPLATE.format(credentials_path=credentials_path)
             )
-        return usage_window_resolver._fetch_usage_payload(access_token)
+        try:
+            return usage_window_resolver._fetch_usage_payload(access_token)
+        except urllib.error.HTTPError as refusal:
+            refreshed_token = _token_after_refused_read(
+                usage_window_resolver, credentials_path, access_token, refusal, refresh_login
+            )
+            if refreshed_token is None:
+                raise
+            return usage_window_resolver._fetch_usage_payload(refreshed_token)
     except WeeklyUtilizationProbeError:
         raise
     except (
@@ -214,7 +265,9 @@ def probe_account_meters(
     Args:
         credentials_path: The account's CLI credential file.
         refresh_login: Called with the account home when the stored token is
-            unusable, before one more token read.
+            unusable, or when the usage endpoint refuses an unexpired token
+            with HTTP 401, before one more token read and, after a 401, one
+            more meter read with the new token. An HTTP 403 gets no refresh.
 
     Returns:
         The account's meters.
