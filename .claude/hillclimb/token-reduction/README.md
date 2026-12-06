@@ -137,6 +137,107 @@ written. Each file is written through a temporary file and `os.replace`,
 and when the summary write fails the records file goes back to its prior
 content, so new records never sit beside an old summary.
 
+## Codex CLI and Antigravity CLI suites and launchers
+
+`harness_suites/` holds the pre-registered eval set of each harness, and
+`harness_launchers/` runs one headless trial of one task in a fresh fixture
+copy and returns its raw telemetry. Both reuse `tasks.json`, the `fixture/`
+tree and `grade.py` unchanged, so a pass means the same thing in every
+harness. `run_trials.py` does not call them yet, and nothing here writes
+`trials.jsonl`, `usage_records/`, `run_logs/` or a table.
+
+| File | What it does |
+|---|---|
+| `harness_suites/codex.json` | Codex eval set: `gpt-6.2-sol` at `high`, broker route, 7 tasks, 5 trials per task per arm, arms `baseline`, `no-user-config` and `request-compression` |
+| `harness_suites/antigravity.json` | Antigravity eval set: `claude-sonnet-5-5-medium` at `medium` (the first step of the model ladder), direct route, 7 tasks, 5 trials per task per arm, arms `baseline` and `request-compression` |
+| `harness_suites/suite.py` | Loads a suite with the strict JSON decoder and refuses one that breaks its schema |
+| `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses and the flags each launcher sets itself |
+| `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, and the rollout and final-message lookup |
+| `harness_launchers/antigravity.py` | `agy` print-mode words, the Antigravity turn count and the `result` event reader |
+| `harness_launchers/process.py` | Runs one session with stdout captured byte for byte, under a turn cap and a wall-clock cap |
+| `harness_launchers/launch.py` | Launches one trial and labels how it ended |
+| `harness_launchers/relay.py` | Sits between the broker and `codex` and copies each stream line to a live file as it arrives |
+| `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
+| `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
+
+A suite fixes one model and one reasoning effort for every arm. It names at
+least 5 tasks from `tasks.json` and at least 5 trials per task per arm, one
+`baseline` arm with no extra words and no prompt prefix, and at least one
+treatment arm that names the hypothesis it tests. `no-user-config` adds
+`--ignore-user-config --ignore-rules` and tests user-config gating, the Codex
+form of the Claude Code setting-source arms. Codex then loads no `config.toml`
+and no execpolicy `.rules` files. On the measured host that drops the MCP
+servers, the plugins, `model_instructions_file`, `personality`,
+`model_verbosity`, `model_reasoning_summary` and `service_tier` together, so
+the arm measures them as one change and credits no part to MCP servers alone.
+The global `AGENTS.md` in the Codex home still loads. `request-compression` puts the same
+prompt prefix before the task prompt on both harnesses. Antigravity has no MCP
+server configured on the measured host and no per-session switch for its
+plugins, so it has no connector-gating arm.
+
+Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
+and ends the process tree one turn past `max_turns`. The account broker holds
+its child's output until the child ends, so a brokered Codex launch runs
+`relay.py <live file> codex exec ...` under the broker, and the launcher
+counts turns from the live file while the session runs. The relay also
+records its own process id, because on Linux and macOS the broker starts it
+in a process group of its own, and a stop ends that group too. It records the
+`CODEX_HOME` the broker gave it, so a trial the launcher stops
+before the broker writes its report still finds its rollout. A broker retry
+on another account appends to the live file, and each `thread.started` starts
+the count again. `codex` resolves to a `.cmd` file on Windows, so the relay and
+the direct launch refuse an argument that holds a cmd.exe metacharacter.
+The relay writes its stdout in ASCII, with every other character escaped, so
+the broker's console code page cannot stop it or corrupt the stream; the live
+file keeps the bytes as `codex` printed them. A stream that holds
+more than `max_turns` turns is `turn-cap` even when the session ended before
+the launcher could stop it. A Codex turn is one tool
+item of `codex exec --json` (a command, a file change, an MCP or web call). An
+Antigravity turn is one `step_update` that carries `usage`, which is one model
+request. The wall-clock cap is `timeout_seconds`.
+
+Every Codex arm sets the model, the effort, `--sandbox danger-full-access`,
+`approval_policy=never` and `features.memories=false` on the command line, so
+an arm that drops the user's config still runs with the same model, effort and
+permissions, and no trial reads memories an earlier trial wrote. Codex reads the
+prompt from stdin. Its per-request usage is in the rollout file
+`<home>/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`, where the
+thread id comes from the stream's `thread.started` event and the home is the
+one the broker chose, or `CODEX_HOME` on the direct route. Antigravity takes
+the prompt as the value of `--print`, and its stream is its telemetry.
+
+A launch ends with one label: `ok`, `turn-cap`, `timeout`, `launch-error`,
+`no-telemetry` (no rollout or no `result` event), `session-error` (an
+Antigravity status other than `SUCCESS`), `nonzero-exit` (direct route),
+`codex-command-failed` (broker exit 5), `codex-not-started` (broker exit 5
+with child exit 127: the relay could not start `codex` or refused its
+arguments), `broker-retried` (two `thread.started` events in the live file:
+the broker moved the trial to another account in the same workspace), or the
+broker label
+`trial_support.broker_refusal` gives any other broker exit. Only `ok` and
+`turn-cap` trials hold telemetry to reduce, and a `turn-cap` trial grades as a
+fail. A capped Codex trial has no `turn.completed` event, so its rollout is
+checked against the rollout's own totals only. A capped Antigravity trial has
+no `result` event, and the Antigravity extractor refuses a stream without one,
+so a capped Antigravity trial grades as a fail with no token counts until the
+extractor accepts a stopped stream.
+
+Run one smoke trial from this folder. Its folder holds account and machine
+names, so keep it outside the repository:
+
+```
+python -m harness_launchers.smoke --harness codex-cli --arm baseline --task-id count-limit-failures --out <folder outside the repository>
+```
+
+Cross-harness parity limits: Claude models follow the model ladder, Sonnet 5.5
+at medium first, then Opus 5.5, then Fable 5.2 at high, one step up only when a
+treatment fails non-inferiority. The Antigravity suite holds the first step,
+`claude-sonnet-5-5-medium`. Antigravity does not offer `claude-fable-5-2`, so
+its ladder ends at `claude-opus-5-5-high`. Codex reports a cache-write count that
+has read 0 so far, and Antigravity reports none. The account broker has no
+Antigravity product, so Antigravity trials record `account_digest` `direct`.
+A reduction factor compares arms inside one harness.
+
 ## Run trials
 
 Run every command from this folder.

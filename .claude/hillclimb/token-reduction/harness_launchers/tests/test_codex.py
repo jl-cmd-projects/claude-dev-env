@@ -1,0 +1,215 @@
+"""Check the Codex command words, turn counting, rollout lookup and final message."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from harness_launchers.codex import (
+    brokered_words,
+    codex_final_message,
+    codex_home,
+    codex_thread_count,
+    codex_thread_identity,
+    codex_turn_key,
+    codex_words,
+    find_rollout,
+    is_thread_start,
+)
+from harness_launchers.tests.fake_runs import (
+    CODEX_STREAM_FIXTURE,
+    FIXTURE_THREAD,
+    codex_suite,
+)
+
+
+def should_pin_model_effort_sandbox_and_approval_in_the_baseline_words(
+    tmp_path: Path,
+) -> None:
+    suite = codex_suite()
+    all_words = codex_words(
+        suite, suite.arm_named("baseline"), tmp_path, tmp_path / "last.txt", ("codex",)
+    )
+    assert all_words == [
+        "codex",
+        "exec",
+        "--json",
+        "--skip-git-repo-check",
+        "--cd",
+        str(tmp_path),
+        "--model",
+        "gpt-6.2-sol",
+        "--config",
+        "model_reasoning_effort=high",
+        "--sandbox",
+        "danger-full-access",
+        "--config",
+        "approval_policy=never",
+        "--config",
+        "features.memories=false",
+        "--output-last-message",
+        str(tmp_path / "last.txt"),
+        "-",
+    ]
+
+
+def should_put_the_treatment_words_before_the_stdin_marker(tmp_path: Path) -> None:
+    suite = codex_suite()
+    all_words = codex_words(
+        suite,
+        suite.arm_named("no-user-config"),
+        tmp_path,
+        tmp_path / "last.txt",
+        ("codex",),
+    )
+    assert all_words[-3:] == ["--ignore-user-config", "--ignore-rules", "-"]
+    assert all_words[all_words.index("--model") + 1] == "gpt-6.2-sol"
+
+
+def should_keep_cmd_metacharacters_out_of_every_word(tmp_path: Path) -> None:
+    suite = codex_suite()
+    for each_arm in suite.arms:
+        all_words = codex_words(
+            suite, each_arm, Path("C:/w"), Path("C:/w/last.txt"), ("codex",)
+        )
+        assert not any(
+            each_mark in each_word
+            for each_word in all_words
+            for each_mark in '&|<>^%!"'
+        )
+
+
+def should_wrap_the_command_in_a_pinned_broker_run(tmp_path: Path) -> None:
+    all_words = brokered_words(
+        ["codex", "exec"], tmp_path / "r.json", "0d6e4079e367", ("py", "broker.py")
+    )
+    assert all_words == [
+        "py",
+        "broker.py",
+        "run",
+        "--product",
+        "codex",
+        "--report",
+        str(tmp_path / "r.json"),
+        "--account-digest",
+        "0d6e4079e367",
+        "--",
+        "codex",
+        "exec",
+    ]
+
+
+def should_leave_the_pin_out_when_no_digest_is_given(tmp_path: Path) -> None:
+    all_words = brokered_words(
+        ["codex"], tmp_path / "r.json", None, ("py", "broker.py")
+    )
+    assert "--account-digest" not in all_words
+    assert all_words[-2:] == ["--", "codex"]
+
+
+@pytest.mark.parametrize(
+    ("line_fields", "expected_key"),
+    [
+        (
+            {
+                "type": "item.started",
+                "item": {"id": "item_3", "type": "command_execution"},
+            },
+            "item_3",
+        ),
+        (
+            {"type": "item.completed", "item": {"id": "item_5", "type": "file_change"}},
+            "item_5",
+        ),
+        (
+            {
+                "type": "item.completed",
+                "item": {"id": "item_4", "type": "agent_message"},
+            },
+            None,
+        ),
+        (
+            {"type": "item.completed", "item": {"id": "item_6", "type": "reasoning"}},
+            None,
+        ),
+        ({"type": "turn.completed", "usage": {}}, None),
+    ],
+)
+def should_count_a_turn_per_tool_item(
+    line_fields: dict[str, object], expected_key: str | None
+) -> None:
+    assert codex_turn_key(line_fields) == expected_key
+
+
+def should_read_the_thread_from_the_first_thread_started_event(tmp_path: Path) -> None:
+    assert codex_thread_identity(CODEX_STREAM_FIXTURE) == FIXTURE_THREAD
+    assert codex_thread_identity(tmp_path / "absent.jsonl") is None
+
+
+def should_find_exactly_one_rollout_for_a_thread(tmp_path: Path) -> None:
+    day_folder = tmp_path / "sessions" / "2026" / "12" / "06"
+    day_folder.mkdir(parents=True)
+    rollout_path = day_folder / f"rollout-2026-12-06T00-00-00-{FIXTURE_THREAD}.jsonl"
+    rollout_path.write_text("{}\n", encoding="utf-8")
+    (day_folder / "rollout-2026-12-06T00-00-00-other-thread.jsonl").write_text(
+        "{}\n", encoding="utf-8"
+    )
+    assert find_rollout(tmp_path, FIXTURE_THREAD) == rollout_path
+    assert find_rollout(tmp_path, "missing-thread") is None
+
+
+def should_refuse_two_rollouts_for_one_thread(tmp_path: Path) -> None:
+    for each_day in ("05", "06"):
+        day_folder = tmp_path / "sessions" / "2026" / "12" / each_day
+        day_folder.mkdir(parents=True)
+        (
+            day_folder / f"rollout-2026-12-{each_day}T00-00-00-{FIXTURE_THREAD}.jsonl"
+        ).write_text("{}\n", encoding="utf-8")
+    assert find_rollout(tmp_path, FIXTURE_THREAD) is None
+
+
+def should_prefer_the_broker_home_then_codex_home_then_the_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "environment-home"))
+    assert (
+        codex_home({"final_decision": {"home": str(tmp_path / "broker-home")}})
+        == tmp_path / "broker-home"
+    )
+    assert codex_home(None) == tmp_path / "environment-home"
+    monkeypatch.setenv("CODEX_HOME", "  ")
+    assert codex_home({"final_decision": {"home": None}}) == Path.home() / ".codex"
+
+
+def should_read_the_last_message_file_or_nothing(tmp_path: Path) -> None:
+    message_path = tmp_path / "last.txt"
+    message_path.write_bytes(b"ANSWER: 7\n")
+    assert codex_final_message(message_path) == "ANSWER: 7\n"
+    message_path.write_bytes(b"\xff")
+    assert codex_final_message(message_path) == ""
+    assert codex_final_message(tmp_path / "absent.txt") == ""
+
+
+def should_prefer_the_relay_record_when_no_report_names_a_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "environment-home"))
+    assert codex_home({}, str(tmp_path / "relay-home")) == tmp_path / "relay-home"
+    assert codex_home({}, "  ") == tmp_path / "environment-home"
+
+
+def should_read_the_last_thread_of_a_retried_live_file(tmp_path: Path) -> None:
+    live_path = tmp_path / "live.jsonl"
+    live_path.write_bytes(
+        CODEX_STREAM_FIXTURE.read_bytes() + b'{"type": "thread.started", "thread_id": "thread-retry-2"}\n'
+    )
+    assert codex_thread_identity(live_path) == "thread-retry-2"
+    assert is_thread_start({"type": "thread.started"})
+    assert not is_thread_start({"type": "turn.started"})
+
+
+def should_count_the_threads_of_a_retried_live_file(tmp_path: Path) -> None:
+    live_path = tmp_path / "live.jsonl"
+    live_path.write_bytes(CODEX_STREAM_FIXTURE.read_bytes() * 2)
+    assert codex_thread_count(live_path) == 2
+    assert codex_thread_count(CODEX_STREAM_FIXTURE) == 1
+    assert codex_thread_count(tmp_path / "absent.jsonl") == 0
