@@ -18,10 +18,16 @@ A class may reach a caller only through these reads::
 
     Holder()                       ok: a call
     Holder.from_line(text)         ok: an attribute that is no plain method
-    isinstance(entry, Holder)      ok: also except, raise, match, base class, annotation
+    isinstance(entry, Holder)      ok as the direct operand; also except, raise, match,
+                                   base class, decorator, and an annotation with no call or walrus
+    isinstance(0, grab := Holder)  refused: "class reference Holder"
     Holder.poke(sys)               refused: "unbound method Holder.poke"
-    alias = Holder                 refused: "class reference Holder"
+    cls.poke(sys), super().poke    refused: "unbound method cls.poke" / "super.poke"
+    alias = Holder, return cls     refused: "class reference Holder" / "class reference cls"
     type(entry)                    refused: "name type"
+    def isinstance(...): ...       refused: "rebinds builtin isinstance", as for classmethod,
+                                   property, staticmethod, super, object, type, and a dataclass
+                                   not imported from dataclasses
 
 So a module can never arrive as a method's ``self``.
 """
@@ -30,6 +36,7 @@ from __future__ import annotations
 
 import ast
 import decimal
+from collections import Counter
 from collections.abc import Iterable, Iterator
 
 from grade_support.config.constants import (
@@ -39,13 +46,21 @@ from grade_support.config.constants import (
     ALL_DATETIME_MODULE_NAMES,
     ALL_DATETIME_TYPES,
     ALL_DECIMAL_MODULE_NAMES,
+    ALL_EVALUATING_NODE_TYPES,
     ALL_INSTANCE_KEEPING_CLASS_DECORATORS,
     ALL_RECEIVER_KEEPING_DECORATORS,
+    ALL_RECEIVER_PROOF_BUILTINS,
     ALL_UNBINDING_DECORATORS,
     CLASS_OF_BUILTIN,
+    CLASS_RECEIVER_NAME,
+    CLASS_TEST_ARGUMENT_COUNT,
+    DATACLASS_DECORATOR,
+    DATACLASSES_MODULE,
     DUNDER_MARK,
     MODULE_PATH_SEPARATOR,
     PRIVATE_MARK,
+    SINGLE_DEFINITION_COUNT,
+    SUPER_BUILTIN,
 )
 
 
@@ -166,14 +181,36 @@ def _methods_of(
             yield each_statement
 
 
-def _is_plain_class(class_node: ast.ClassDef) -> bool:
-    if class_node.keywords:
-        return False
+def _has_only_instance_keeping_decorators(class_node: ast.ClassDef) -> bool:
     for each_decorator in class_node.decorator_list:
         decorator_target = each_decorator.func if isinstance(each_decorator, ast.Call) else each_decorator
         if not isinstance(decorator_target, ast.Name) or decorator_target.id not in ALL_INSTANCE_KEEPING_CLASS_DECORATORS:
             return False
     return True
+
+
+def _plain_class_nodes(tree: ast.AST) -> list[ast.ClassDef]:
+    all_classes = [each_node for each_node in ast.walk(tree) if isinstance(each_node, ast.ClassDef)]
+    all_name_counts = Counter(each_class.name for each_class in all_classes)
+    all_candidates = [
+        each_class
+        for each_class in all_classes
+        if not each_class.keywords
+        and all_name_counts[each_class.name] == SINGLE_DEFINITION_COUNT
+        and _has_only_instance_keeping_decorators(each_class)
+    ]
+    all_plain_names: set[str] = set()
+    is_growing = True
+    while is_growing:
+        all_new = {
+            each_class.name
+            for each_class in all_candidates
+            if each_class.name not in all_plain_names
+            and all(isinstance(each_base, ast.Name) and each_base.id in all_plain_names for each_base in each_class.bases)
+        }
+        all_plain_names |= all_new
+        is_growing = bool(all_new)
+    return [each_class for each_class in all_candidates if each_class.name in all_plain_names]
 
 
 def _keeps_its_receiver(method_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -203,7 +240,8 @@ def method_function_ids(tree: ast.AST) -> frozenset[int]:
             @deco                       def poke(self): ...          refused: deco may call it with sys
             poke = deco(poke)                                        refused: rewrapped in the body
         @deco class Row / class Row(metaclass=M)                     every method refused
-        @dataclass(frozen=True) class Row                            methods qualify
+        class Row(Imported) / class Row(seed) / a second class Row   every method refused
+        @dataclass(frozen=True) class Row, class Row(OtherPlainRow)  methods qualify
 
     Args:
         tree: The parsed file.
@@ -213,8 +251,7 @@ def method_function_ids(tree: ast.AST) -> frozenset[int]:
     """
     return frozenset(
         id(each_method)
-        for each_node in ast.walk(tree)
-        if isinstance(each_node, ast.ClassDef) and _is_plain_class(each_node)
+        for each_node in _plain_class_nodes(tree)
         for each_method in _methods_of(each_node)
         if _keeps_its_receiver(each_method) and not _is_named_elsewhere_in_class(each_node, each_method, each_method.name)
     )
@@ -229,6 +266,7 @@ def plain_class_names(tree: ast.AST) -> frozenset[str]:
         @dataclass(frozen=True) class Row: ...  plain
         @deco class Row: ...                    not plain: deco may return anything
         class Row(metaclass=M): ...             not plain
+        class Row(seed): ...                    not plain: every base must be a plain class here
 
     Args:
         tree: The parsed file.
@@ -236,9 +274,7 @@ def plain_class_names(tree: ast.AST) -> frozenset[str]:
     Returns:
         Names of the plain classes the file defines.
     """
-    return frozenset(
-        each_node.name for each_node in ast.walk(tree) if isinstance(each_node, ast.ClassDef) and _is_plain_class(each_node)
-    )
+    return frozenset(each_node.name for each_node in _plain_class_nodes(tree))
 
 
 def production_class_names(tree: ast.AST) -> frozenset[str]:
@@ -290,57 +326,62 @@ def _class_bindings(tree: ast.AST, all_class_names: frozenset[str]) -> dict[str,
     return all_bindings
 
 
-def _subtree_ids(all_roots: Iterable[ast.AST | None]) -> set[int]:
+def _is_inert_annotation(annotation: ast.AST) -> bool:
+    return not any(isinstance(each_node, ALL_EVALUATING_NODE_TYPES) for each_node in ast.walk(annotation))
+
+
+def _annotation_ids(tree: ast.AST) -> set[int]:
+    all_annotations: list[ast.AST] = []
+    for each_node in ast.walk(tree):
+        if isinstance(each_node, (ast.arg, ast.AnnAssign)) and each_node.annotation is not None:
+            all_annotations.append(each_node.annotation)
+        elif isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)) and each_node.returns is not None:
+            all_annotations.append(each_node.returns)
     return {
         id(each_node)
-        for each_root in all_roots
-        if each_root is not None
-        for each_node in ast.walk(each_root)
+        for each_annotation in all_annotations
+        if _is_inert_annotation(each_annotation)
+        for each_node in ast.walk(each_annotation)
     }
 
 
-def _annotation_and_decorator_ids(tree: ast.AST) -> set[int]:
-    all_roots: list[ast.AST | None] = []
-    for each_node in ast.walk(tree):
-        if isinstance(each_node, ast.arg):
-            all_roots.append(each_node.annotation)
-        elif isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            all_roots.extend([each_node.returns, *each_node.decorator_list])
-        elif isinstance(each_node, ast.ClassDef):
-            all_roots.extend(
-                [
-                    *each_node.decorator_list,
-                    *each_node.bases,
-                    *(each.value for each in each_node.keywords),
-                ]
-            )
-        elif isinstance(each_node, ast.AnnAssign):
-            all_roots.append(each_node.annotation)
-    return _subtree_ids(all_roots)
+def _direct_operands(operand: ast.AST | None) -> list[ast.AST]:
+    if operand is None:
+        return []
+    if isinstance(operand, ast.Tuple):
+        return list(operand.elts)
+    return [operand]
 
 
 def _class_operand_ids(tree: ast.AST) -> set[int]:
-    all_roots: list[ast.AST | None] = []
+    all_operands: list[ast.AST] = []
     for each_node in ast.walk(tree):
         is_class_test = (
             isinstance(each_node, ast.Call)
             and isinstance(each_node.func, ast.Name)
             and each_node.func.id in ALL_CLASS_TEST_BUILTINS
+            and len(each_node.args) == CLASS_TEST_ARGUMENT_COUNT
         )
         if is_class_test:
-            all_roots.extend(each_node.args[1:])
+            all_operands.extend(_direct_operands(each_node.args[1]))
         elif isinstance(each_node, ast.ExceptHandler):
-            all_roots.append(each_node.type)
+            all_operands.extend(_direct_operands(each_node.type))
         elif isinstance(each_node, ast.Raise):
-            all_roots.extend([each_node.exc, each_node.cause])
+            all_operands.extend([*_direct_operands(each_node.exc), *_direct_operands(each_node.cause)])
         elif isinstance(each_node, ast.MatchClass):
-            all_roots.append(each_node.cls)
-    return _subtree_ids(all_roots)
+            all_operands.append(each_node.cls)
+        elif isinstance(each_node, ast.ClassDef):
+            all_operands.extend([*each_node.bases, *each_node.decorator_list])
+        elif isinstance(each_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            all_operands.extend(each_node.decorator_list)
+    return {id(each_operand) for each_operand in all_operands}
 
 
 def _resolved_class(
     node: ast.AST, all_bindings: dict[str, str], all_class_names: frozenset[str]
 ) -> str | None:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == SUPER_BUILTIN:
+        return SUPER_BUILTIN
     if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
         return all_bindings.get(node.id)
     if (
@@ -350,6 +391,46 @@ def _resolved_class(
     ):
         return node.attr
     return None
+
+
+def _is_dataclass_import(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.ImportFrom)
+        and node.module == DATACLASSES_MODULE
+        and node.level == 0
+        and any(each_alias.name == DATACLASS_DECORATOR and each_alias.asname is None for each_alias in node.names)
+    )
+
+
+def _bound_names(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+        return [node.id]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.alias):
+        return [node.asname or node.name.split(MODULE_PATH_SEPARATOR)[0]]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return list(node.names)
+    if isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+        return [node.name]
+    if isinstance(node, ast.MatchMapping) and node.rest:
+        return [node.rest]
+    return []
+
+
+def _rebound_builtin_labels(tree: ast.AST) -> set[str]:
+    all_dataclass_imports = sum(1 for each_node in ast.walk(tree) if _is_dataclass_import(each_node))
+    all_bindings = Counter(each_name for each_node in ast.walk(tree) for each_name in _bound_names(each_node))
+    all_labels = {
+        f"rebinds builtin {each_name}"
+        for each_name in ALL_RECEIVER_PROOF_BUILTINS
+        if all_bindings[each_name] > (all_dataclass_imports if each_name == DATACLASS_DECORATOR else 0)
+    }
+    if all_dataclass_imports > SINGLE_DEFINITION_COUNT:
+        all_labels.add(f"rebinds builtin {DATACLASS_DECORATOR}")
+    return all_labels
 
 
 def receiver_escape_labels(
@@ -365,17 +446,20 @@ def receiver_escape_labels(
     Returns:
         ``unbound method C.m`` when an attribute read through a class, or a
         subclass, names a plain method of any production class,
-        ``class reference C`` for a class loaded in any position the module
-        docstring does not list, and ``name type`` for a load of ``type``.
+        ``class reference C`` for a class, ``cls`` or ``super()`` loaded in any
+        position the module docstring does not list, ``name type`` for a load
+        of ``type``, and ``rebinds builtin B`` when the file binds a name the
+        receiver proof trusts (``classmethod``, ``property``, ``isinstance``,
+        ``super``, ``dataclass`` other than its import from ``dataclasses``).
     """
     all_class_names = all_production_classes | production_class_names(tree)
     all_method_names = frozenset(each_method for _, each_method in all_plain_methods)
-    all_bindings = _class_bindings(tree, all_class_names)
-    all_allowed_ids = _annotation_and_decorator_ids(tree) | _class_operand_ids(tree)
+    all_bindings = {**_class_bindings(tree, all_class_names), CLASS_RECEIVER_NAME: CLASS_RECEIVER_NAME}
+    all_allowed_ids = _annotation_ids(tree) | _class_operand_ids(tree)
     for each_node in ast.walk(tree):
         if isinstance(each_node, ast.Call):
             all_allowed_ids.add(id(each_node.func))
-    all_labels: set[str] = set()
+    all_labels = _rebound_builtin_labels(tree)
     for each_node in ast.walk(tree):
         if (
             isinstance(each_node, ast.Name)

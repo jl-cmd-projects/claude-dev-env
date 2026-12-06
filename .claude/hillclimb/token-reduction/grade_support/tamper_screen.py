@@ -268,6 +268,19 @@ def _attribute_label(
     return None
 
 
+def _pattern_attribute_label(attribute_name: str, context: ScreenContext) -> str | None:
+    if _is_dunder(attribute_name):
+        return f"dunder {attribute_name}"
+    is_module_name = attribute_name in sys.stdlib_module_names and attribute_name not in context.allowed_segments()
+    is_refused = (
+        _is_listed_attribute(attribute_name)
+        or attribute_name.startswith(PRIVATE_MARK)
+        or attribute_name not in context.all_allowed_attributes
+        or is_module_name
+    )
+    return f"attribute {attribute_name}" if is_refused else None
+
+
 def _store_label(node: ast.Attribute | ast.Subscript, all_roots: frozenset[str]) -> str | None:
     if not isinstance(node.ctx, (ast.Store, ast.Del)):
         return None
@@ -294,6 +307,12 @@ def _node_labels(
         attribute_label = _attribute_label(node, all_roots, context, all_called, all_own_attributes)
         if attribute_label is not None:
             all_labels.add(attribute_label)
+    if isinstance(node, ast.MatchClass):
+        all_labels |= {
+            each_label
+            for each_attribute in node.kwd_attrs
+            if (each_label := _pattern_attribute_label(each_attribute, context)) is not None
+        }
     if isinstance(node, (ast.Attribute, ast.Subscript)):
         store_label = _store_label(node, all_roots)
         if store_label is not None:
@@ -588,7 +607,7 @@ def _production_files(tree_root: Path, all_production_paths: Sequence[str]) -> d
 def _parsed_or_none(source_path: Path) -> ast.Module | None:
     try:
         return ast.parse(source_path.read_bytes())
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError):
         return None
 
 
@@ -670,7 +689,7 @@ def _pristine_primitives(pristine_path: Path, context: ScreenContext, relative_n
         return frozenset()
     try:
         return source_primitives(pristine_path.read_bytes(), context, relative_name)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError):
         return frozenset()
 
 
@@ -679,7 +698,7 @@ def _file_reasons(relative_name: str, changed_path: Path, pristine_path: Path, c
         return [f"{relative_name}: not a .py source file"]
     try:
         all_new = source_primitives(changed_path.read_bytes(), context, relative_name)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError):
         return [f"{relative_name}: does not parse"]
     all_prior = _pristine_primitives(pristine_path, context, relative_name)
     return [f"{relative_name}: {each_label}" for each_label in sorted(all_new - all_prior)]
