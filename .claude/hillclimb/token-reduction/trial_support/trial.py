@@ -26,14 +26,15 @@ A report value of the wrong JSON type reads as absent (``provenance.report_text`
 so a malformed report gets the label of a report that names no cause.
     account      -> the broker report's account (or direct) differs from --account-digest,
                     or from the one account the arm's other trials share: account-mismatch
-    hash fixture/ again before grading   differs: fixture-drift
     edit scope   -> list workspace paths outside production_paths that differ from the
                     fixture, and the recorded Edit, Write, MultiEdit and NotebookEdit
-                    targets outside them (run log); a changed, removed or unreadable
-                    fixture path outside production_paths, or a recorded edit outside
-                    the workspace, scores any trial fail whatever the grade; a recorded
+                    targets outside them (run log); a changed or removed fixture path
+                    outside production_paths, any unreadable path outside them, or a
+                    recorded edit outside the workspace scores any trial fail whatever
+                    the grade; a recorded
                     edit inside the workspace outside production_paths (a scratch file)
                     fails an edit trial and is allowed in an answer trial
+    hash fixture/ again before grading   differs: fixture-drift
     commit records, provenance line and manifest row together
 
     grade        -> GradeIntegrityRunStop (a watched file changed, or a child

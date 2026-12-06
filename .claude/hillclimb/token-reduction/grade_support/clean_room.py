@@ -746,6 +746,22 @@ class OutsideChanges:
     all_fixture_touched: list[str]
 
 
+def _walk_entry(workspace_path: Path, entry_path: Path, all_entries: dict[str, TreeEntry], all_unreadable: list[str]) -> bool:
+    relative_text = entry_path.relative_to(workspace_path).as_posix()
+    if is_cache_path(PurePosixPath(relative_text)):
+        return False
+    try:
+        entry_mode = entry_path.lstat().st_mode
+    except OSError:
+        all_unreadable.append(relative_text)
+        return False
+    if stat.S_ISDIR(entry_mode):
+        return True
+    entry_kind = LINK_KIND if stat.S_ISLNK(entry_mode) else REGULAR_FILE_KIND if stat.S_ISREG(entry_mode) else OTHER_KIND
+    all_entries[relative_text] = TreeEntry(entry_kind, entry_path)
+    return False
+
+
 def _readable_entries(workspace_path: Path, all_unreadable: list[str]) -> dict[str, TreeEntry]:
     def note_unreadable(error: OSError) -> None:
         all_unreadable.append(Path(error.filename).relative_to(workspace_path).as_posix())
@@ -753,21 +769,14 @@ def _readable_entries(workspace_path: Path, all_unreadable: list[str]) -> dict[s
     all_entries: dict[str, TreeEntry] = {}
     for each_directory, each_directory_names, each_file_names in os.walk(workspace_path, onerror=note_unreadable):
         directory_path = Path(each_directory)
-        each_directory_names[:] = [
-            each_name for each_name in each_directory_names if not is_cache_path(PurePosixPath(each_name))
+        all_walked = [
+            each_name
+            for each_name in each_directory_names
+            if _walk_entry(workspace_path, directory_path / each_name, all_entries, all_unreadable)
         ]
-        all_linked_directories = [
-            each_name for each_name in each_directory_names if (directory_path / each_name).is_symlink()
-        ]
-        for each_name in [*all_linked_directories, *each_file_names]:
-            entry_path = directory_path / each_name
-            relative_path = PurePosixPath(entry_path.relative_to(workspace_path).as_posix())
-            if is_cache_path(relative_path):
-                continue
-            try:
-                all_entries[relative_path.as_posix()] = TreeEntry(_entry_kind(entry_path), entry_path)
-            except OSError:
-                all_unreadable.append(relative_path.as_posix())
+        each_directory_names[:] = all_walked
+        for each_name in each_file_names:
+            _walk_entry(workspace_path, directory_path / each_name, all_entries, all_unreadable)
     return all_entries
 
 

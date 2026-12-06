@@ -315,8 +315,8 @@ def run_jailed(
 
         make the child's temporary folder -> start the launcher -> jail -> write the go byte
         and the request -> wait up to the timeout -> stop the jail (ends every descendant,
-        closes every inherited pipe) -> join the readers -> remove the temporary folder
-        -> the stdout pipe must start with the launcher's ready byte
+        closes every inherited pipe) -> join the readers -> the stdout pipe must start
+        with the launcher's ready byte -> remove the temporary folder, also after a raise
 
     Args:
         all_arguments: The child's argv.

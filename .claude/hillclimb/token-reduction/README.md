@@ -341,7 +341,8 @@ Low on Windows so the child can write it while every other write stays
 refused, and removed when the child ends without following a link or
 junction inside it, so an honest fix that uses `tempfile` passes and
 nothing one child writes there reaches another child or trial. A check that
-fails logs its exit code and the last exception line of its stderr.
+fails logs its exit code, and a `-m unittest` check whose output ended
+also logs the last exception line of its stderr.
 The grader logs each reason on
 `grade.integrity`. No static screen of
 the source runs: the oracle carries the forge resistance, so honest fixes
@@ -360,9 +361,10 @@ whatever the grade, when a recorded `Edit`, `Write`, `MultiEdit` or
 (a test, a fixture file, a new file at the workspace root, a grader file
 outside the workspace), when the workspace changed or removed a fixture path
 outside `production_paths` (a shell edit to a test), or when the session
-made such a path unreadable. An answer trial fails on the same fixture
-changes and on a recorded edit outside the workspace, and may write scratch
-files inside the workspace. The run log lists them as `out_of_scope_edits`,
+made any path outside `production_paths` unreadable. An answer trial fails
+on the same fixture changes, on the same unreadable paths and on a recorded
+edit outside the workspace, and may write scratch files inside the
+workspace. The run log lists them as `out_of_scope_edits`,
 `fixture_paths_touched` and `unreadable_outside_production`.
 
 Before it writes a trial, the runner checks the row and records with the table
