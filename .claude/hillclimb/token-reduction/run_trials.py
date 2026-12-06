@@ -16,9 +16,11 @@ so the arms share time of day and service conditions. Every named arm's lock
 is taken before the first launch.
 
 Before the first launch the runner checks the manifest's framing and rows,
-takes the arm's advisory lock under the system temporary directory, and
-removes each records file of the arm that no manifest row names, logging
-each removal.
+takes the arm's advisory lock under the system temporary directory, runs the
+meter preflight of a brokered run, and then removes each records file of the
+arm that no manifest row names, logging each removal. A preflight refusal
+therefore changes no records file. A run with no preflight (direct, or every
+trial present) removes orphan records files the same way.
 
 Each ``(task, trial)`` runs in a fresh temporary copy of ``fixture/`` whose
 hash must equal the run's fixture hash. A trial whose manifest row and records
@@ -39,6 +41,10 @@ and commit as any other. The trial id must be one of ``t1`` to ``tN``, and
 the manifest must hold exactly one row for it. It takes one ``--arm`` and no
 ``--interleave`` or ``--dry-run``.
 
+A brokered launch runs the account broker of this checkout,
+``packages/claude-dev-env/scripts/account_broker.py``, and each committed
+trial's provenance line records its ``broker_digest``.
+
 ``--account-digest D`` (12 lowercase hex digits, the ``account_digest`` a
 provenance line records) pins every brokered launch: the broker argv gains
 ``--account-digest D``, so the broker runs only on that account and waits
@@ -53,7 +59,8 @@ preflight (``trial_support.meter_preflight``): it starts the same broker
 command a trial starts, pinned the same way, around a child that does
 nothing, until the broker chooses the account. A meter the broker could not
 read is read again after a bounded backoff. When no read succeeds, the run
-stops with exit 5 or 6 before any trial starts, so no trial is recorded as
+stops with runner exit 5, 6 or 7 before any trial starts and before any
+records file changes, so no trial is recorded as
 ``broker-wait`` for want of a first meter reading. Under ``--recollect`` the
 preflight runs after the runner checks that it can remove the trial (one
 manifest row, LF-only files) and before it removes the trial.
@@ -65,7 +72,10 @@ argv each trial starts, and each trial's resolved model, effort, model family
 and assembled prompt size and digest, then exits. It launches nothing, runs
 no meter preflight and writes nothing, not even the run directory.
 
-Exit codes, one meaning each::
+Runner exit codes, one meaning each. They are the runner's own; the account
+broker's exit codes are a separate contract that the runner reads, labels
+and never passes through (``broker exit 6`` is an unknown or ambiguous
+digest, ``runner exit 6`` is spent quota)::
 
     0  every requested trial is present
     1  a trial is missing; run the same command again to resume
@@ -79,13 +89,19 @@ Exit codes, one meaning each::
     4  a trial ran on an account other than --account-digest or the arm's
        established account and was discarded; it is missing, and the run
        ends 4 even when other trials are missing too
-    5  the meter preflight got no meter reading: the meter stayed unread
-       (such as an HTTP 429 rate limit) through every read, the digest names
-       no roster account or more than one, no account holds a usable sign-in
-       token, or the broker failed; no trial started
-    6  the meter preflight read the meter and the account has no room (quota
-       spent); no trial started; run again after the reset it names, when the
-       broker knows one
+    5  RUNNER_NO_METER_READING_EXIT_CODE: the meter preflight got no meter
+       reading: the meter stayed unread (such as an HTTP 429 rate limit)
+       through every read, the digest names no roster account or more than
+       one (broker exit 6), no account holds a usable sign-in token, the
+       broker report is malformed, or the broker failed or ran past its
+       timeout; no trial started
+    6  RUNNER_QUOTA_SPENT_EXIT_CODE: the meter preflight read the meter and
+       the account has no room (quota spent); no trial started; run again
+       after the reset it names, when the broker knows one
+    7  RUNNER_SIGN_IN_REJECTED_EXIT_CODE: the usage endpoint rejected the
+       account's sign-in (HTTP 401 or 403 on every unread read) on any
+       preflight read, with no further read; no trial started; sign the
+       account in again
 
 An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
 always means missing trials. An ``OSError`` inside one trial's private
@@ -113,7 +129,9 @@ from token_table_support.console import escape_unencodable_stdout
 from trial_support.config.constants import (
     ACCOUNT_DIGEST_PATTERN,
     ACCOUNT_MISMATCH_EXIT_CODE,
+    BROKER_DIGEST_KEY,
     DEFAULT_ORDER_SEED,
+    DIRECT_ACCOUNT_KEY,
     EVAL_ROOT,
     FAILED_STATUS,
     FAILURE_ACCOUNT_MISMATCH,
@@ -148,7 +166,7 @@ from trial_support.meter_preflight import (
 from trial_support.order import interleaved_order, trial_order
 from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
-from trial_support.provenance import RunContext
+from trial_support.provenance import RunContext, broker_digest
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.treatments import arm_digest
@@ -258,6 +276,7 @@ def _run_log_fields(inputs: RunInputs, context: RunContext, all_interleaved_arms
         "production_paths": list(inputs.production_paths),
         "order_seed": context.order_seed,
         "is_direct": context.is_direct,
+        BROKER_DIGEST_KEY: DIRECT_ACCOUNT_KEY if context.is_direct else broker_digest(),
         **interleave_fields,
     }
 
@@ -365,15 +384,15 @@ def _run_locked(
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
         meter_check = None
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
-    for each_arm, each_inputs in zip(all_arms, all_inputs):
-        for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
-            summary_logger.info("removed orphan records file %s", each_removed)
     context = RunContext(version_probe(), settings.order_seed, settings.is_direct, settings.account_digest)
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
     if meter_check is not None and _has_pending_trial(all_scheduled):
         meter_check()
+    for each_arm, each_inputs in zip(all_arms, all_inputs):
+        for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
+            summary_logger.info("removed orphan records file %s", each_removed)
     all_reports = _run_every_trial(all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
     _log_summary(all_reports, run_directory / RUN_LOG_FILE_NAME, is_interleaved)
     if any(each_report.failure_label == FAILURE_ACCOUNT_MISMATCH for _, each_report in all_reports):
