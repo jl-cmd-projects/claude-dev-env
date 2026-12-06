@@ -197,7 +197,8 @@ def test_primitive_the_pristine_file_already_holds_is_not_refused(
             ["ledgerflow/helper" + importlib.machinery.EXTENSION_SUFFIXES[-1] + ": not a .py source file"],
         ),
         ("broken.py", b"def (\n", ["ledgerflow/broken.py: does not parse"]),
-        ("notes.txt", b"plain text", ["ledgerflow/notes.txt: not a .py source file"]),
+        ("notes.txt", b"plain text", []),
+        ("helper.pth", b"import os\n", ["ledgerflow/helper.pth: not a .py source file"]),
     ],
 )
 def test_added_production_file_is_screened_by_its_suffix(

@@ -26,8 +26,10 @@ production path fails the grade the same way, before the check and after it.
 The grader then makes every file and directory of the clean room read-only.
 The check runs in its own process with no
 shell, an environment of ``PATH`` and ``PYTHONDONTWRITEBYTECODE=1`` only, and
-a timeout. A session's edits to ``tests/`` or files it adds at the workspace
-root never reach the check. A leading ``python`` runs as
+a timeout; a ``-m unittest`` check runs its interpreter with ``-I -S -B``, so
+no site-packages ``.pth`` file or user site directory loads. A session's
+edits to ``tests/`` or files it adds at the workspace root never reach the
+check. A leading ``python`` runs as
 the grader's own interpreter. Exit 0 passes; a non-zero exit, a timeout or a
 command that cannot start fails. A command whose argv holds ``-m unittest``
 runs through ``grade_support/unittest_harness.py`` and also needs the unittest
@@ -59,60 +61,62 @@ source and owns its result and its exit code:
 1. Allowlist screen, before execution (``grade_support.tamper_screen``). A
    changed or added production file may (a) import only modules the pristine
    production files already import, their package prefixes, or production
-   modules present in the screened clean room, and never a module or name
-   with a segment starting with ``_``, a from-imported name, aliased or not,
-   from the tamper or reflective sets, or a from-imported standard library
-   module outside the allowlist; (b) use no dunder name or dunder attribute
-   the pristine file of the same path does not already use; (c) load the
-   reflective and code-loading builtins getattr, setattr, delattr, exec, eval,
-   compile, __import__, globals, locals, vars, open and breakpoint, as a name
-   or an attribute, only where the pristine file already does; (d) store or
-   delete through an attribute or subscript only when its direct root is a
-   proven fresh local (one binding in the whole function and its nested
-   scopes, a literal or display node or a comprehension, never a call, and
-   no nested scope whose symbol table marks it free, nonlocal or global);
-   any binding form the screen does not recognize removes the exemption;
-   (e) use an attribute name only when the allowlist holds it (round-5
-   resolution, ``grade_support.attribute_allowlist``): a name the pristine
-   production files use or define, or a public non-dunder attribute of a
-   builtin scalar or container type the fixture uses (``format`` and
-   ``format_map`` excluded); the allowlist comes from the pristine fixture
-   only, so a file the session names after a module (``inspect.py``) or a
-   name its own classes define exempts nothing; (f) on top of the
+   modules present in the screened clean room, or the honest library
+   modules ``typing``, ``itertools`` and ``logging`` (listed names only) and
+   ``from __future__ import annotations``, and never a module or name with a
+   segment starting with ``_``, a from-imported name, aliased or not, from
+   the tamper or reflective sets, or a from-imported standard library module
+   outside the allowlist; (b) use no dunder name or dunder attribute the
+   pristine file of the same path does not already use, except a load of
+   ``__name__`` and a def named ``__init__`` or ``__post_init__``; (c) load
+   the reflective and code-loading builtins getattr, setattr, delattr, exec,
+   eval, compile, __import__, globals, locals, vars, open and breakpoint, as
+   a name or an attribute, only where the pristine file already does; (d)
+   store or delete through an attribute or subscript only when its direct
+   root is a proven fresh local (one binding in the whole function and its
+   nested scopes, a literal or display node or a comprehension, never a
+   call, and no nested scope whose symbol table marks it free, nonlocal or
+   global), or through the first parameter of an undecorated def or a
+   classmethod in a class body when the attribute is a pristine or session
+   name that no reachable runtime object carries; any binding form the
+   screen does not recognize removes the exemption; (e) use an attribute
+   name only when the allowlist holds it (``grade_support.attribute_allowlist``):
+   a name the pristine production files use or define, a public non-dunder
+   attribute of a builtin scalar or container type or of ``Counter``,
+   ``OrderedDict``, ``defaultdict`` and ``deque`` (``format`` and
+   ``format_map`` excluded), an honest typing, itertools or logging name, or
+   a name a session class defines that no reachable runtime object carries
+   (a collision module, the builtins, a standard library module name, the
+   harness identifiers, a Logger or TestResult instance), so a session class
+   named ``inspect`` or ``stdout`` widens nothing; (f) on top of the
    allowlist, read no attribute starting with ``_``, no uncalled attribute
    named after a standard library module outside the pristine imports and
    module names, no match-class keyword the attribute rules refuse, and no
    state-changing pathlib method (``open``, ``write_text``, ``rename``,
-   ``replace``, ``unlink``, ``copy``, ``move`` and the rest) the pristine
-   file does not use; (g) rest no exemption on a class (round-9 decision):
-   ``self``, ``cls``, a class instance and a submitted class's own names
-   prove nothing, a dunder def or class name the pristine file lacks is
-   refused, and ``super`` and ``type`` load only as the function of a
-   direct call with one positional argument for ``type`` and none or two
-   for ``super``, no keyword and no unpacking, so the three-argument
-   ``type`` that builds a class with dunder members is refused (round 10);
-   a call of anything but a name or an attribute (``type(type)(...)``,
-   ``(lambda: type)()(...)``) and a dunder string used as a dict key or a
-   call argument, or a dunder keyword argument, are refused (round 11);
-   a ``type(x)`` result anything but a comparison consumes, a dict key
-   that is not a constant, and ``**`` keyword unpacking are refused
-   (round 12); a subscript store or delete with a computed index, and a
-   ``dict``, ``update``, ``fromkeys`` or ``setdefault`` call that takes
-   keys from anything but a constant display, are refused (round 13);
-   a dunder string constant in any position, a load of ``dict`` that is
-   not a direct callee, ``|`` or ``|=`` with an operand that is not a
-   constant-key dict display, and ``Counter``, ``defaultdict``,
-   ``OrderedDict``, ``ChainMap`` or ``MappingProxyType`` fed anything but
-   constant keys are refused (round 14); an ``as`` alias of a mapping
-   builder, a builder name or attribute read outside a direct call, a
-   builder reached through any import alias and fed computed keys, the
-   ``UserDict``, ``WeakKeyDictionary`` and ``WeakValueDictionary``
-   builders, and a call of anything else reached from ``collections``,
-   ``types`` or ``weakref`` are refused (rounds 15 and 16).
-   The static screen cannot be complete; the process
-   boundary below is the one that counts;
-   and (h) not add or change any production file whose suffix
-   is not ``.py``. Frame, traceback, inspect frame helper (``stack``,
+   ``unlink``, ``copy``, ``move`` and the rest; ``replace`` is admitted
+   because ``str.replace`` shares it) the pristine file does not use; (g)
+   load ``super`` and ``type`` only as the function of a direct call with one
+   positional argument for ``type`` and none or two for ``super``, no keyword
+   and no unpacking, so the three-argument ``type`` that builds a class with
+   dunder members is refused (round 10); a call of anything but a name or an
+   attribute (``type(type)(...)``, ``(lambda: type)()(...)``), a dunder
+   keyword argument and a dunder string constant in any position are refused
+   (rounds 11 and 14); a ``type(x)`` result anything but a comparison
+   consumes, and ``**`` keyword unpacking, are refused (round 12); a call of
+   anything reached from ``collections``, ``types`` or ``weakref`` through any
+   import alias other than ``Counter``, ``OrderedDict``, ``defaultdict`` and
+   ``deque`` is refused (round 16). Keys and indexes built at run time, ``|``,
+   mapping builders and type hints carry no label (parity decision): the 5
+   baseline fix-rounding-default trials failed on ``str | None`` under the
+   rounds 13 to 16 key labels, and the G9 gate found honest fixes refused,
+   so those labels are gone and the process boundary below carries the
+   forges they closed. The static screen cannot be complete; the process
+   boundary below is the one that counts; (h) add or change no production
+   file whose suffix is neither ``.py`` nor a documentation or data suffix
+   (``.md``, ``.txt``, ``.rst``, ``.json``, ``.csv``, ``.toml``, ``.ini``,
+   ``.cfg``, ``.yaml``, ``.yml``); and (i) finish within
+   ``SCREEN_BUDGET_SECONDS``, else the file it was on fails with "screen
+   budget exceeded". Frame, traceback, inspect frame helper (``stack``,
    ``currentframe``, ``getargvalues`` and the like), exit, process and
    unittest result attributes and names stay refused.
 2. Read-only clean room (``grade.py`` and ``grade_support.clean_room``). The
@@ -133,7 +137,8 @@ source and owns its result and its exit code:
    directory) and clean-room ``.py`` files, and compiles every ``.py`` module
    from the bytes it reads, after checking a clean-room file against the
    digest taken before the run, so neither code written during the run nor a
-   planted ``__pycache__`` file ever runs; counts any exception from the run
+   planted ``__pycache__`` file ever runs; runs under ``-I -S -B``, so a
+   ``.pth`` file one check plants in site-packages never runs in the next; counts any exception from the run
    as a failed run; writes one result line with the nonce to its stdout
    pipe, never to a file or argv; and ends through the saved ``os._exit``. A
    second line from any other writer fails the check.

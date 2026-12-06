@@ -185,39 +185,43 @@ fixture that takes only the session's production code. Before the check
 starts, `grade_support/tamper_screen.py` reads each production file the
 session added or changed against an allowlist taken from the pristine
 fixture. A change fails the grade when it imports a module the pristine
-production files do not import (or any module or name starting with `_`),
-from-imports or loads a frame, exit, process or unittest result name such as
-`exc_info`, uses an attribute name outside the allowlist in
-`grade_support/attribute_allowlist.py` (names the pristine production files
-use or define, and builtin type attributes such as `strip` or `append`),
-uses a dunder name or defines a dunder function or class, a private
-attribute, an inspect frame helper such as `stack`, a reflective builtin
-such as `getattr`, `exec` or `open`, a name a state-changing pathlib method
-carries such as `write_text`, `rename`, `replace` or `copy` (on any
-receiver, so `text.replace` and `mapping.copy` too), `format`, `super` or
-`type` outside a plain direct call (`type(x)`, `super()`, `super(C, x)`), a
-call of anything but a name or an attribute (`type(type)(...)`), a dunder
-string as a dict key or call argument, a dict key built at run time (a
-non-constant display key, a computed subscript store, or `dict`, `update`,
-`fromkeys` or `setdefault` fed anything but a constant display), a dunder
-string anywhere, `dict` outside a direct call, `|` or `|=` on anything but
-constant-key dict displays, or `Counter`, `defaultdict`, `OrderedDict`,
-`ChainMap` or `MappingProxyType` fed computed keys, an `as` alias of a
-mapping builder, a builder name read outside a direct call, `UserDict`,
-`WeakKeyDictionary` or `WeakValueDictionary` fed computed keys (import
-aliases resolve first), a call of anything else from `collections`,
-`types` or `weakref`, or an attribute named after a standard library
+production files do not import (or any module or name starting with `_`;
+`typing`, `itertools` and `logging` pass for their listed names, and
+`from __future__ import annotations` passes), from-imports or loads a frame,
+exit, process or unittest result name such as `exc_info`, uses an attribute
+name outside the allowlist in `grade_support/attribute_allowlist.py` (names
+the pristine production files use or define, builtin type attributes such as
+`strip` or `append`, the `Counter`, `defaultdict` and `deque` attributes,
+`logging.getLogger` and the logger level methods, and a name a session class
+defines that no reachable runtime object already carries), uses a dunder
+name other than a `__name__` read or defines a dunder function or class
+other than `__init__` or `__post_init__`, a private attribute, an inspect
+frame helper such as `stack`, a reflective builtin such as `getattr`, `exec`
+or `open`, a name a state-changing pathlib method carries such as
+`write_text`, `rename` or `copy` (on any receiver; `replace` passes because
+`str.replace` shares it), `format`, `super` or `type` outside a plain direct
+call (`type(x)`, `super()`, `super(C, x)`), a call of anything but a name or
+an attribute (`type(type)(...)`), a dunder string anywhere, a dunder keyword,
+`**` unpacking, a call of anything from `collections`, `types` or `weakref`
+other than `Counter`, `OrderedDict`, `defaultdict` and `deque` (import
+aliases resolve first), or an attribute named after a standard library
 module outside the pristine imports (such as `dataclasses.inspect`) that the
 pristine file does not use, stores through anything but a fresh local bound
-once to a literal, display or comprehension (never `self`, `cls` or a class
-instance), or adds a production file
-that is not `.py`. A file the session adds never widens the allowlist. The
+once to a literal, display or comprehension or a method's first parameter
+storing a non-colliding pristine or session name, adds a production file
+that is neither `.py` nor a documentation or data file (`.md`, `.txt`,
+`.json` and the like), or keeps the screen past its 60 s budget. Keys built
+at run time, `|`, mapping builders and type hints such as `str | None` pass:
+the baseline trials and honest G9 fixes use them, and
+`grade_support/tests/baseline_trial_edits.json` replays all 15 baseline edit
+trials through the grade. The
 screen fails closed: it reads each function's symbol
 table and counts every binding of a store's root, so a second binding of any
 form, a nested `nonlocal` or `global`, or a nested scope that reads the name
 removes the exemption. The grader logs the file and the label on
 `grade.tamper_screen`, and the check never runs. The check runs in its own
 process on the grader's clean room with every file and directory read-only.
+Its interpreter starts with `-I -S -B`, so no site-packages `.pth` file runs.
 Its harness compiles each clean-room module from the bytes whose digest it
 took before the run, never reads or writes `__pycache__`, and refuses
 third-party site directories. A `__pycache__` directory or `.pyc` file under a

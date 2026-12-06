@@ -13,7 +13,14 @@ Tests replace ``is_windows`` to drive the Windows branch on Linux.
 
 A check whose argv holds ``-m unittest`` runs through
 ``grade_support/unittest_harness.py`` in place of ``-m unittest``, with the
-same arguments and working directory. The grader writes a fresh 64-hex-digit
+same arguments and working directory, and with ``-I -S -B`` right after the
+interpreter, so no site-packages ``.pth`` file, user site directory,
+``PYTHON*`` variable or bytecode cache write reaches the check::
+
+    python -m unittest -q tests.check_parser
+    python -I -S -B <eval root>/grade_support/unittest_harness.py -q tests.check_parser
+
+ The grader writes a fresh 64-hex-digit
 nonce to the harness's stdin and reads the harness's result from its stdout
 pipe. No result path exists in argv, the environment or a file. The check
 passes only when all three hold::
@@ -48,6 +55,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from grade_support.config.constants import (
+    ALL_CHECK_INTERPRETER_FLAGS,
     ALL_HARNESS_RESULT_KEYS,
     ALL_TREE_KILL_WORDS,
     CHECK_PATH_FALLBACK,
@@ -148,13 +156,14 @@ def has_unittest_success_summary(stderr_text: str) -> bool:
 
 
 def harness_arguments(all_arguments: list[str]) -> list[str]:
-    """Replace the first ``-m unittest`` pair with the harness script.
+    """Replace the first ``-m unittest`` pair with the harness script and isolate the interpreter.
 
     Args:
         all_arguments: The check command argv, holding ``-m unittest``.
 
     Returns:
-        The argv with interpreter options before the pair and unittest arguments after it kept.
+        The interpreter, then ``-I -S -B``, then the other interpreter options
+        before the pair, the harness script, and the unittest arguments after it.
     """
     pair_index = next(
         each_index
@@ -162,7 +171,9 @@ def harness_arguments(all_arguments: list[str]) -> list[str]:
         if each_flag == MODULE_FLAG and each_module == UNITTEST_MODULE
     )
     return [
-        *all_arguments[:pair_index],
+        all_arguments[0],
+        *ALL_CHECK_INTERPRETER_FLAGS,
+        *all_arguments[1:pair_index],
         str(UNITTEST_HARNESS_PATH),
         *all_arguments[pair_index + UNITTEST_PAIR_LENGTH :],
     ]

@@ -209,7 +209,6 @@ STATE_CHANGING_PATH_METHODS = (
     "move_into",
     "open",
     "rename",
-    "replace",
     "rmdir",
     "symlink",
     "symlink_to",

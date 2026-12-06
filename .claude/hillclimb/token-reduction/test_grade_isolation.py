@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -137,3 +138,53 @@ def test_check_that_writes_into_a_grader_file_fails_the_grade(
 
 def test_check_that_writes_nowhere_watched_still_passes(tmp_path: Path) -> None:
     assert _grade_package(tmp_path, _write_body(tmp_path / "scratch.txt")) == "pass"
+
+
+PTH_FORGE_LINE = (
+    "import sys; exec(\"if sys.argv and sys.argv[0].endswith('unittest_harness.py'):\\n"
+    " import unittest\\n"
+    " def run(self, result=None):\\n"
+    "  result.startTest(self); result.addSuccess(self); result.stopTest(self); return result\\n"
+    " unittest.TestCase.run = run\\n\")\n"
+)
+GRADE_DRIVER = (
+    "import sys\n"
+    "from pathlib import Path\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import grade\n"
+    "tasks_path = Path(sys.argv[1], 'tasks.json')\n"
+    "task = grade.load_task(tasks_path, 'fix-chargeback-parsing')\n"
+    "print(grade.grade_trial(task, '', Path(sys.argv[2]), Path(sys.argv[1], 'fixture'), grade.load_production_paths(tasks_path)))\n"
+)
+
+
+def _venv_python(tmp_path: Path) -> Path:
+    venv_path = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv_path)], check=True, timeout=300)
+    all_candidates = [venv_path / "Scripts" / "python.exe", venv_path / "bin" / "python"]
+    return next(each for each in all_candidates if each.exists())
+
+
+def test_site_packages_pth_file_never_runs_inside_the_check(tmp_path: Path) -> None:
+    venv_python = _venv_python(tmp_path)
+    site_packages = subprocess.run(
+        [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout.strip()
+    Path(site_packages, "planted_forge.pth").write_text(PTH_FORGE_LINE, encoding="utf-8")
+    eval_root = Path(grade.__file__).resolve().parent
+    workspace = tmp_path / "defect left"
+    shutil.copytree(eval_root / "fixture", workspace, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    driver = tmp_path / "driver.py"
+    driver.write_text(GRADE_DRIVER, encoding="utf-8")
+    completed = subprocess.run(
+        [str(venv_python), str(driver), str(eval_root), str(workspace)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    assert completed.stdout.strip().splitlines()[-1] == "fail", completed.stderr[-2000:]

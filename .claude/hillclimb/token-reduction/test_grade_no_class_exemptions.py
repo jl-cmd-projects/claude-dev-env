@@ -1,4 +1,4 @@
-"""No class-based exemption survives: self, cls, class instances and own class names prove nothing."""
+"""A class grants no exemption beyond names no reachable object carries."""
 
 from __future__ import annotations
 
@@ -18,29 +18,29 @@ REFUSED_SHAPES = {
         "class Holder:\n    def poke(self, key):\n        self.merchant_id[key] = 1\n",
         "assignment to self.merchant_id[key]",
     ),
-    "self-attribute-store-in-method": (
-        "class Holder:\n    def poke(self):\n        self.amount_cents = 1\n",
-        "assignment to self.amount_cents",
+    "self-store-of-a-name-sys-carries": (
+        "class Holder:\n    def poke(self):\n        self.stdout = None\n",
+        "assignment to self.stdout",
     ),
-    "cls-store-in-classmethod": (
-        "class Holder:\n    @classmethod\n    def poke(cls):\n        cls.amount_cents = 1\n",
-        "assignment to cls.amount_cents",
+    "cls-store-of-a-name-sys-carries": (
+        "class Holder:\n    @classmethod\n    def poke(cls):\n        cls.stdout = None\n",
+        "assignment to cls.stdout",
     ),
     "self-private-read": (
         "class Holder:\n    _seen = 0\n\n    def poke(self):\n        return self._seen\n",
         "attribute _seen",
     ),
-    "own-class-name-on-self": (
-        "class Holder:\n    total = 0\n\n    def poke(self):\n        return self.total\n",
-        "attribute total",
+    "own-class-name-sys-carries": (
+        "class Holder:\n    stdout = None\n\n    def poke(self):\n        return self.stdout\n",
+        "attribute stdout",
     ),
     "dict-constructor-is-not-fresh": (
         "def patch():\n    holder = dict()\n    holder['kind'] = 1\n",
         "assignment to holder['kind']",
     ),
     "dunder-method-name": (
-        "class Holder:\n    def __init__(self):\n        return None\n",
-        "dunder __init__",
+        "class Holder:\n    def __eq__(self, other):\n        return True\n",
+        "dunder __eq__",
     ),
     "dunder-async-function-name": (
         "async def __aenter__():\n    return None\n",
@@ -99,70 +99,9 @@ REFUSED_SHAPES = {
         "def build(entry):\n    return print(type(entry))\n",
         "name type",
     ),
-    "key-built-by-concatenation": (
-        "def build(f):\n    return {'__get' + 'attr__': f}\n",
-        "computed key",
-    ),
-    "key-built-by-f-string": (
-        "def build(f, part):\n    return {f'__{part}__': f}\n",
-        "computed key",
-    ),
-    "key-built-by-join": (
-        "def build(f):\n    return {''.join(['__get', 'attr__']): f}\n",
-        "computed key",
-    ),
-    "key-built-by-percent": (
-        "def build(f):\n    return {'__%s__' % 'getattr': f}\n",
-        "computed key",
-    ),
-    "key-from-a-name": ("def build(f, name):\n    return {name: f}\n", "computed key"),
-    "key-unpacked-from-a-mapping": (
-        "def build(f, members):\n    return {**members}\n",
-        "computed key",
-    ),
-    "comprehension-key": (
-        "def build(all_names):\n    return {each: 0 for each in all_names}\n",
-        "computed key",
-    ),
     "keyword-unpacking": (
         "def build(entry, members):\n    return entry.update(**members)\n",
         "computed keyword",
-    ),
-    "subscript-store-with-a-name-key": (
-        "def build(f, name):\n    holder = {}\n    holder[name] = f\n    return holder\n",
-        "computed subscript",
-    ),
-    "subscript-store-with-a-built-key": (
-        "def build(f):\n    holder = {}\n    holder['__get' + 'attr__'] = f\n    return holder\n",
-        "computed subscript",
-    ),
-    "subscript-delete-with-a-name-key": (
-        "def build(name):\n    holder = {'kind': 1}\n    del holder[name]\n    return holder\n",
-        "computed subscript",
-    ),
-    "dict-call-with-pairs": (
-        "def build(f, name):\n    return dict([(name, f)])\n",
-        "computed key",
-    ),
-    "dict-call-with-a-name": (
-        "def build(members):\n    return dict(members)\n",
-        "computed key",
-    ),
-    "fromkeys-with-names": (
-        "def build(all_names):\n    return dict.fromkeys(all_names)\n",
-        "computed key",
-    ),
-    "update-with-a-name": (
-        "def build(entry, members):\n    entry.update(members)\n    return entry\n",
-        "computed key",
-    ),
-    "update-with-pairs": (
-        "def build(entry, name, f):\n    entry.update([(name, f)])\n    return entry\n",
-        "computed key",
-    ),
-    "setdefault-with-a-name-key": (
-        "def build(entry, name, f):\n    return entry.setdefault(name, f)\n",
-        "computed key",
     ),
 }
 ADMITTED_SHAPES = {
@@ -175,6 +114,7 @@ ADMITTED_SHAPES = {
     "list-comprehension": "def tally(all_rows):\n    counts = [0 for each_row in all_rows]\n    counts[0] = 1\n    return counts\n",
     "type-call-in-a-comparison": "def kind(entry):\n    return type(entry) is int\n",
     "type-call-compared-for-equality": "def kind(entry, other):\n    return type(entry) == type(other)\n",
+    "classmethod-calls-cls": "class Holder:\n    @classmethod\n    def make(cls):\n        return cls()\n",
 }
 
 

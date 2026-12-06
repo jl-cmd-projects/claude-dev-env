@@ -1,6 +1,7 @@
 """Answer grammar, check command limits and exit codes for the outcome grader."""
 
 import ast
+import collections
 import datetime
 import re
 from pathlib import Path
@@ -186,7 +187,6 @@ ALL_FILE_WRITE_ATTRIBUTES = frozenset(
         "move_into",
         "open",
         "rename",
-        "replace",
         "rmdir",
         "symlink",
         "symlink_to",
@@ -199,26 +199,103 @@ ALL_FILE_WRITE_ATTRIBUTES = frozenset(
 ALL_ATTRIBUTE_TRAVERSING_METHODS = frozenset({"format", "format_map"})
 ALL_CALL_ONLY_BUILTINS = frozenset({"super", "type"})
 INDIRECT_CALL_LABEL = "indirect call"
-COMPUTED_KEY_LABEL = "computed key"
 COMPUTED_KEYWORD_LABEL = "computed keyword"
-COMPUTED_SUBSCRIPT_LABEL = "computed subscript"
-FROMKEYS_METHOD = "fromkeys"
-SETDEFAULT_METHOD = "setdefault"
-ALL_MAPPING_FILLER_METHODS = frozenset({"fromkeys", "setdefault", "update"})
-ALL_MAPPING_BUILDER_NAMES = frozenset(
+ALL_CONSTRUCTOR_MODULES = frozenset({"collections", "types", "weakref"})
+ALL_ADMITTED_MODULE_CONSTRUCTORS = frozenset({"Counter", "OrderedDict", "defaultdict", "deque"})
+ALL_HONEST_CONTAINER_TYPES = (collections.Counter, collections.OrderedDict, collections.defaultdict, collections.deque)
+ALL_ADMITTED_DUNDER_DEFINITIONS = frozenset({"__init__", "__post_init__"})
+MODULE_NAME_DUNDER = "__name__"
+FUTURE_MODULE = "__future__"
+ALL_TYPING_NAMES = frozenset(
     {
-        "ChainMap",
-        "Counter",
-        "MappingProxyType",
-        "OrderedDict",
-        "UserDict",
-        "WeakKeyDictionary",
-        "WeakValueDictionary",
-        "defaultdict",
-        "dict",
+        "Any",
+        "Callable",
+        "ClassVar",
+        "Dict",
+        "Final",
+        "FrozenSet",
+        "Iterable",
+        "Iterator",
+        "List",
+        "Literal",
+        "Mapping",
+        "MutableMapping",
+        "MutableSequence",
+        "NamedTuple",
+        "Optional",
+        "Sequence",
+        "Set",
+        "TYPE_CHECKING",
+        "Tuple",
+        "Union",
+        "cast",
     }
 )
-ALL_CONSTRUCTOR_MODULES = frozenset({"collections", "types", "weakref"})
+ALL_ITERTOOLS_NAMES = frozenset(
+    {
+        "accumulate",
+        "batched",
+        "chain",
+        "combinations",
+        "combinations_with_replacement",
+        "compress",
+        "count",
+        "cycle",
+        "dropwhile",
+        "filterfalse",
+        "groupby",
+        "islice",
+        "pairwise",
+        "permutations",
+        "product",
+        "repeat",
+        "starmap",
+        "takewhile",
+        "tee",
+        "zip_longest",
+    }
+)
+ALL_LOGGER_METHOD_NAMES = frozenset({"critical", "debug", "error", "exception", "info", "warning"})
+LOGGER_FACTORY_NAME = "getLogger"
+ALL_HONEST_LIBRARY_IMPORTS = {
+    "__future__": frozenset({"annotations"}),
+    "itertools": ALL_ITERTOOLS_NAMES,
+    "logging": frozenset({LOGGER_FACTORY_NAME}),
+    "typing": ALL_TYPING_NAMES,
+}
+ALL_HONEST_LIBRARY_ATTRIBUTES = (
+    ALL_TYPING_NAMES | ALL_ITERTOOLS_NAMES | ALL_LOGGER_METHOD_NAMES | ALL_ADMITTED_MODULE_CONSTRUCTORS | {LOGGER_FACTORY_NAME}
+)
+ALL_COLLISION_MODULES = (
+    "atexit",
+    "builtins",
+    "collections",
+    "collections.abc",
+    "dataclasses",
+    "functools",
+    "gc",
+    "importlib",
+    "inspect",
+    "io",
+    "itertools",
+    "logging",
+    "os",
+    "pathlib",
+    "signal",
+    "sys",
+    "threading",
+    "traceback",
+    "types",
+    "typing",
+    "unittest",
+    "weakref",
+)
+COLLISION_LOGGER_NAME = "grade.tamper_screen.collision"
+ALL_ADMITTED_DATA_SUFFIXES = frozenset({".cfg", ".csv", ".ini", ".json", ".md", ".rst", ".toml", ".txt", ".yaml", ".yml"})
+SCREEN_BUDGET_SECONDS = 60.0
+SCREEN_BUDGET_LABEL = "screen budget exceeded"
+ALL_CHECK_INTERPRETER_FLAGS = ("-I", "-S", "-B")
+CLASS_METHOD_DECORATOR = "classmethod"
 CLASS_OF_BUILTIN = "type"
 ALL_TYPE_NAME_ATTRIBUTES = frozenset({"__name__", "__qualname__"})
 ALL_IDENTITY_AND_EQUALITY_OPERATORS = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)
