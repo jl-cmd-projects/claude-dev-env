@@ -65,7 +65,7 @@ METER_READ_ATTEMPTS = 3
 METER_READ_FIRST_DELAY_SECONDS = 1.0
 METER_READ_DELAY_FACTOR = 2.0
 METER_READ_MAX_DELAY_SECONDS = 8.0
-LAST_GOOD_METER_MAX_AGE_SECONDS = 1800.0
+METER_CACHE_SECONDS = 60.0
 METER_RATE_LIMIT_COOLDOWN_SECONDS = 300.0
 METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS = 1200.0
 RETRY_AFTER_HEADER_NAME = "Retry-After"
@@ -339,6 +339,29 @@ class Meters:
         if self.is_credits_unlimited:
             return True
         return self.has_credits and self.credit_balance is not None and self.credit_balance > 0
+
+
+@dataclass(frozen=True)
+class MeterRead:
+    """The outcome of reading one account's meters, after every retry.
+
+    ::
+
+        read succeeds                         ->  MeterRead(meters)
+        read times out on every attempt       ->  MeterRead(None, "usage probe failed: timed out", None, True)
+        HTTP 429 with Retry-After: 900        ->  MeterRead(None, "...HTTP Error 429...", 900.0, True)
+        account signed out                    ->  MeterRead(None, "no usable bearer token")
+
+    A transient failure, such as a timeout, a connection error, or a rate
+    limit, says nothing about the account's quota, so the broker keeps its
+    last good reading. A signed-out account, a missing executable, or a file
+    error is not transient.
+    """
+
+    meters: Meters | None
+    unread_reason: str | None = None
+    rate_limit_hold_seconds: float | None = None
+    is_transient: bool = False
 
 
 @dataclass(frozen=True)

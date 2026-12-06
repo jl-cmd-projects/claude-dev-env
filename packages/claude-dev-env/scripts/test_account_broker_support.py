@@ -813,11 +813,9 @@ def test_should_cap_the_meter_read_delay(monkeypatch: pytest.MonkeyPatch, tmp_pa
     all_failures = [support.WeeklyUtilizationProbeError("down") for _ in range(6)]
     _claude_meter_reads(monkeypatch, all_failures)
 
-    meters, unread_reason, rate_limit_hold_seconds = support.read_meters_with_backoff(support.read_claude_meters, Account(Product.CLAUDE, "one", tmp_path))
+    meter_read = support.read_meters_with_backoff(support.read_claude_meters, Account(Product.CLAUDE, "one", tmp_path))
 
-    assert meters is None
-    assert unread_reason == "down"
-    assert rate_limit_hold_seconds is None
+    assert meter_read == support.MeterRead(None, "down", None, is_transient=True)
     assert all_delays == [1.0, 2.0, 4.0, 8.0, 8.0]
 
 
@@ -829,11 +827,9 @@ def test_should_read_a_signed_out_claude_account_once(monkeypatch: pytest.Monkey
         all_reads.append(account)
         raise support.ClaudeSignedOutError("no usable bearer token")
 
-    meters, unread_reason, rate_limit_hold_seconds = support.read_meters_with_backoff(signed_out_reader, Account(Product.CLAUDE, "main", tmp_path))
+    meter_read = support.read_meters_with_backoff(signed_out_reader, Account(Product.CLAUDE, "main", tmp_path))
 
-    assert meters is None
-    assert unread_reason == "no usable bearer token"
-    assert rate_limit_hold_seconds is None
+    assert meter_read == support.MeterRead(None, "no usable bearer token")
     assert len(all_reads) == 1
     assert all_delays == []
 
@@ -955,7 +951,7 @@ def test_should_hold_the_probe_for_the_retry_after_of_a_rate_limit(
     assert reading.retry_at == RATE_LIMITED_AT + expected_hold
 
 
-def test_should_keep_the_earlier_good_reading_in_the_state_file_after_a_rate_limit(
+def test_should_choose_on_a_forty_minute_old_reading_after_a_rate_limit_and_keep_it_in_the_state_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     rate_limited = support.WeeklyUtilizationProbeError(
@@ -971,7 +967,7 @@ def test_should_keep_the_earlier_good_reading_in_the_state_file_after_a_rate_lim
     saved_entry = next(
         iter(support._load_state(support.broker_state_path())["meters"].values())
     )
-    assert reading.meters is None
+    assert reading.meters == Meters(74.0, None, 81.0, None)
     assert saved_entry["meters"]["session_percent_left"] == 74.0
     assert (
         saved_entry["measured_at"]
@@ -980,14 +976,66 @@ def test_should_keep_the_earlier_good_reading_in_the_state_file_after_a_rate_lim
     assert saved_entry["unread_reason"] == str(rate_limited)
 
 
-def test_should_drop_last_good_meters_with_no_reset_time_older_than_the_fallback_window(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("gap", "expected_session_left"),
+    (
+        pytest.param(timedelta(hours=4, minutes=59), 74.0, id="inside-the-session-span"),
+        pytest.param(timedelta(hours=5), 100.0, id="at-the-session-span"),
+    ),
+)
+def test_should_read_a_used_window_without_a_reset_as_full_once_its_window_span_passes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gap: timedelta, expected_session_left: float
 ) -> None:
     rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
-    reading = _read_twice(monkeypatch, tmp_path, [Meters(74.0, None, 81.0, None), rate_limited], timedelta(hours=2))
+    reading = _read_twice(monkeypatch, tmp_path, [Meters(74.0, None, 81.0, None), rate_limited], gap)
 
-    assert reading.meters is None
+    assert reading.meters == Meters(expected_session_left, None, 81.0, None)
     assert reading.unread_reason == "usage probe failed: HTTP Error 429: Too Many Requests"
+
+
+def test_should_keep_the_last_good_meters_when_every_read_attempt_times_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    weekly_reset = RATE_LIMITED_AT + timedelta(days=4)
+    timed_out = support.WeeklyUtilizationProbeError("usage probe failed: <urlopen error timed out>")
+    reading = _read_twice(
+        monkeypatch, tmp_path,
+        [Meters(60.0, RATE_LIMITED_AT + timedelta(hours=3), 70.0, weekly_reset), timed_out, timed_out, timed_out],
+        timedelta(minutes=2),
+    )
+
+    assert reading.meters == Meters(60.0, RATE_LIMITED_AT + timedelta(hours=3), 70.0, weekly_reset)
+    assert reading.unread_reason == str(timed_out)
+    assert reading.measured_at == RATE_LIMITED_AT
+    assert reading.retry_at is None
+
+
+def test_should_keep_the_good_reading_when_a_rate_limit_follows_a_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(support, "broker_state_path", lambda: tmp_path / "broker" / "state.json")
+    _recorded_sleeps(monkeypatch)
+    account = Account(Product.CLAUDE, "second", tmp_path)
+    good = Meters(60.0, RATE_LIMITED_AT + timedelta(hours=3), 70.0, RATE_LIMITED_AT + timedelta(days=4))
+    timed_out = support.WeeklyUtilizationProbeError("usage probe failed: <urlopen error timed out>")
+    rate_limited = support.WeeklyUtilizationProbeError("usage probe failed: HTTP Error 429: Too Many Requests")
+    pending: list[object] = [good, timed_out, timed_out, timed_out, rate_limited]
+
+    def reader(_selected: Account) -> Meters:
+        outcome = pending.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    adapter = ProductAdapter(lambda: (account,), reader, "CLAUDE_CONFIG_DIR", ())
+    state = support._load_state(support.broker_state_path())
+    for each_gap in (timedelta(0), timedelta(minutes=2), timedelta(minutes=4)):
+        last = support.read_accounts(Product.CLAUDE, adapter, all_state=state, now=RATE_LIMITED_AT + each_gap)[0]
+
+    assert pending == []
+    assert last.meters == good
+    assert last.measured_at == RATE_LIMITED_AT
+    assert last.retry_at == RATE_LIMITED_AT + timedelta(minutes=4, seconds=300)
 
 
 def test_should_keep_last_good_meters_past_the_fallback_window_until_a_window_resets(
@@ -1016,7 +1064,7 @@ def test_should_keep_last_good_meters_past_the_fallback_window_when_the_window_w
     assert reading.measured_at == RATE_LIMITED_AT
 
 
-def test_should_drop_last_good_meters_once_the_window_they_report_resets(
+def test_should_read_a_kept_window_as_full_once_the_reset_it_reports_passes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     weekly_reset = RATE_LIMITED_AT + timedelta(hours=3)
@@ -1026,7 +1074,7 @@ def test_should_drop_last_good_meters_once_the_window_they_report_resets(
         [Meters(None, None, 87.0, weekly_reset), rate_limited], timedelta(hours=4),
     )
 
-    assert reading.meters is None
+    assert reading.meters == Meters(None, None, 100.0, None)
 
 
 def test_should_keep_last_good_meters_at_the_fallback_boundary(
@@ -1041,7 +1089,7 @@ def test_should_keep_last_good_meters_at_the_fallback_boundary(
     assert reading.meters == Meters(74.0, None, 81.0, None)
 
 
-def test_should_drop_last_good_meters_after_a_window_reset(
+def test_should_restore_a_spent_session_window_once_its_reset_passes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     first_read = datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc)
@@ -1052,11 +1100,11 @@ def test_should_drop_last_good_meters_after_a_window_reset(
         timedelta(minutes=25),
     )
 
-    assert reading.meters is None
+    assert reading.meters == Meters(100.0, None, 81.0, None)
     assert reading.unread_reason == str(rate_limited)
 
 
-def test_should_drop_held_meters_when_a_window_resets(
+def test_should_restore_held_meters_when_a_window_resets(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(support, "broker_state_path", lambda: tmp_path / "broker" / "state.json")
@@ -1074,7 +1122,7 @@ def test_should_drop_held_meters_when_a_window_resets(
 
     reading = support.read_accounts(Product.CLAUDE, adapter, all_state=state, now=start + timedelta(minutes=2))[0]
 
-    assert reading.meters is None
+    assert reading.meters == Meters(100.0, None, 81.0, None)
     assert reading.retry_at == start + timedelta(minutes=5)
 
 
@@ -1097,17 +1145,6 @@ def test_should_keep_last_good_meters_measured_within_the_clock_skew_ahead_of_no
     kept = support._last_good_meters(entry, now)
 
     assert (kept is not None) is is_kept
-
-
-def test_should_reject_a_last_good_entry_with_an_unrelated_failure() -> None:
-    now = datetime(2026, 10, 11, 19, 20, tzinfo=timezone.utc)
-    entry = {
-        "measured_at": now.timestamp(),
-        "meters": support._meter_payload(Meters(74.0, None, 81.0, None)),
-        "unread_reason": "credentials file missing",
-    }
-
-    assert support._last_good_meters(entry, now) is None
 
 
 def test_should_not_use_last_good_meters_after_a_file_failure(
