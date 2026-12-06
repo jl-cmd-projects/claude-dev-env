@@ -7,6 +7,7 @@ import errno
 import importlib
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,9 @@ from pathlib import Path, PureWindowsPath
 from typing import Callable, Iterator, Mapping, Sequence, TypeVar
 
 if sys.platform == "win32":
+    import ctypes
     import msvcrt
+    from ctypes import wintypes
 else:
     import fcntl
 
@@ -41,6 +44,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_TRANSCRIPT_EVENT_TYPES,
     AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON,
     BROKER_STATE_DIRECTORY_NAME,
+    CLAUDE_OUTPUT_FORMAT_OPTION,
     CLI_HINT_LINE_PREFIX,
     CODEX_ERROR_LINE_PREFIX,
     CODEX_STREAM_OPENING_EVENT_TYPE,
@@ -48,6 +52,13 @@ from dev_env_scripts_constants.account_broker_constants import (
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
     BrokerStateHeldRunFatal,
+    FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_HOLDER_COUNT_BYTES,
+    FILE_HOLDER_LIST_CAPACITY,
+    FILE_PROCESS_IDS_USING_FILE_INFORMATION_CLASS,
+    FILE_READ_ATTRIBUTES_ACCESS,
+    FILE_SHARE_EVERY_MODE,
+    OPEN_EXISTING_DISPOSITION,
     CLAUDE_SIGN_IN_FAILURE_PATTERN,
     Account,
     BrokerConfigurationError,
@@ -79,16 +90,22 @@ from dev_env_scripts_constants.account_broker_constants import (
     ALL_WINDOW_SPANS,
     SESSION_WINDOW,
     STREAM_OPENING_EVENT_TYPE,
+    JSON_OBJECT_OPENING,
+    OPTION_VALUE_SEPARATOR,
+    STREAM_JSON_OUTPUT_FORMAT,
     WEEKLY_WINDOW,
     account_digest,
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     RUNTIME_DIAGNOSTIC_LINE_PATTERN,
     STATE_FILE_BUSY_MESSAGE_TEMPLATE,
+    STATE_FILE_CHURN_MESSAGE_TEMPLATE,
     STATE_FILE_SHARING_DELAY_FACTOR,
     STATE_FILE_SHARING_FIRST_DELAY_SECONDS,
+    STATE_FILE_SHARING_JITTER_FLOOR,
     STATE_FILE_SHARING_MAX_DELAY_SECONDS,
     STATE_FILE_SHARING_RETRY_SECONDS,
+    STATE_FILE_SHARING_TOTAL_SECONDS,
     WINDOWS_PLATFORM,
     SubprocessRunner,
     SUCCESS_RESULT_SUBTYPE,
@@ -677,10 +694,11 @@ def broker_state_path() -> Path:
 
 
 def _sharing_delay_seconds(attempt_index: int) -> float:
-    return min(
+    backoff_step = min(
         STATE_FILE_SHARING_FIRST_DELAY_SECONDS * STATE_FILE_SHARING_DELAY_FACTOR**attempt_index,
         STATE_FILE_SHARING_MAX_DELAY_SECONDS,
     )
+    return backoff_step * random.uniform(STATE_FILE_SHARING_JITTER_FLOOR, 1.0)
 
 
 def is_windows_host() -> bool:
@@ -692,18 +710,99 @@ def is_windows_host() -> bool:
     return sys.platform == WINDOWS_PLATFORM
 
 
-def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> StateFileReturn:
-    """Run one state file read or swap, retrying while another process holds the file open.
+if sys.platform == "win32":
+
+    class _IoStatusBlock(ctypes.Structure):
+        _fields_ = [("status", ctypes.c_void_p), ("information", ctypes.c_size_t)]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _ntdll = ctypes.WinDLL("ntdll")
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _ntdll.NtQueryInformationFile.restype = ctypes.c_long
+    _ntdll.NtQueryInformationFile.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(_IoStatusBlock), ctypes.c_void_p, wintypes.ULONG, ctypes.c_int,
+    ]
+
+    def _query_file_holders(path: Path) -> frozenset[int] | None:
+        attributes_handle = _kernel32.CreateFileW(
+            str(path), FILE_READ_ATTRIBUTES_ACCESS, FILE_SHARE_EVERY_MODE, None,
+            OPEN_EXISTING_DISPOSITION, FILE_FLAG_BACKUP_SEMANTICS, None,
+        )
+        if attributes_handle in (None, wintypes.HANDLE(-1).value):
+            return None
+        try:
+            pointer_bytes = ctypes.sizeof(ctypes.c_size_t)
+            holder_buffer = ctypes.create_string_buffer(pointer_bytes + pointer_bytes * FILE_HOLDER_LIST_CAPACITY)
+            status = _ntdll.NtQueryInformationFile(
+                attributes_handle, ctypes.byref(_IoStatusBlock()), holder_buffer, len(holder_buffer),
+                FILE_PROCESS_IDS_USING_FILE_INFORMATION_CLASS,
+            )
+        finally:
+            _kernel32.CloseHandle(attributes_handle)
+        if status < 0:
+            return None
+        holder_count = min(int.from_bytes(holder_buffer.raw[:FILE_HOLDER_COUNT_BYTES], "little"), FILE_HOLDER_LIST_CAPACITY)
+        all_process_ids = (
+            int.from_bytes(holder_buffer.raw[each_start : each_start + pointer_bytes], "little")
+            for each_start in range(pointer_bytes, pointer_bytes + pointer_bytes * holder_count, pointer_bytes)
+        )
+        return frozenset(all_process_ids) - {os.getpid()}
+
+else:
+
+    def _query_file_holders(path: Path) -> frozenset[int] | None:
+        return None
+
+
+def state_file_holders(path: Path) -> frozenset[int] | None:
+    """Return the ids of the other processes that hold *path* open, or None when the host cannot say.
 
     ::
 
-        reader holds state.json open, os.replace raises PermissionError twice  ->  third try swaps it in
-        state.json stays open for STATE_FILE_SHARING_RETRY_SECONDS             ->  BrokerStateHeldRunFatal
+        two readers hold state.json open  ->  frozenset({4120, 5032})
+        nothing holds it                  ->  frozenset()
+        off Windows, or the query fails   ->  None
+
+    On Windows the broker opens the file for its attributes alone, which no
+    sharing mode refuses, and asks ``NtQueryInformationFile`` for the
+    processes using it; its own process is left out.
+
+    Args:
+        path: The state file.
+
+    Returns:
+        The holders' process ids, or None.
+    """
+    return _query_file_holders(path)
+
+
+def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> StateFileReturn:
+    """Run one state file read or swap, retrying while other processes hold the file open.
+
+    ::
+
+        reader holds state.json open, os.replace raises PermissionError twice    ->  third try swaps it in
+        8 readers take turns holding state.json, none for 15 s                    ->  swaps it in once the file is free
+        one process holds state.json for STATE_FILE_SHARING_RETRY_SECONDS         ->  BrokerStateHeldRunFatal
+        readers keep taking turns for STATE_FILE_SHARING_TOTAL_SECONDS            ->  BrokerStateHeldRunFatal
 
     Windows refuses to replace or open a file another process holds open
-    without delete sharing, and reports it as ``PermissionError``. Each retry
-    waits ``STATE_FILE_SHARING_FIRST_DELAY_SECONDS``, doubling up to
-    ``STATE_FILE_SHARING_MAX_DELAY_SECONDS``. Off Windows a
+    without delete sharing, and reports it as ``PermissionError``. After each
+    refusal the broker reads ``state_file_holders``. The retry stops once the
+    set of holders has stayed the same for ``STATE_FILE_SHARING_RETRY_SECONDS``,
+    measured from the last refusal at which it changed, or from the first
+    refusal, so a single holder that never releases the file stops it there,
+    as does a host that cannot list the holders. While the holders keep
+    changing, the retry runs for ``STATE_FILE_SHARING_TOTAL_SECONDS`` at most
+    in all. Each retry waits a step that starts at
+    ``STATE_FILE_SHARING_FIRST_DELAY_SECONDS`` and doubles up to
+    ``STATE_FILE_SHARING_MAX_DELAY_SECONDS``, times a share drawn evenly from
+    ``STATE_FILE_SHARING_JITTER_FLOOR`` to 1, so brokers that wait together
+    do not retry in step with the readers. Off Windows a
     ``PermissionError`` is a refused permission, which a retry cannot fix,
     so it propagates at once, as any other error does.
 
@@ -715,11 +814,14 @@ def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> 
         What *operation* returns.
 
     Raises:
-        BrokerStateHeldRunFatal: The file stayed held for
-            ``STATE_FILE_SHARING_RETRY_SECONDS``. It is a
+        BrokerStateHeldRunFatal: The same holders kept the file for
+            ``STATE_FILE_SHARING_RETRY_SECONDS``, or changing holders kept it
+            for ``STATE_FILE_SHARING_TOTAL_SECONDS``. It is a
             ``BrokerConfigurationError``, so the broker exits 2 and names the file.
     """
-    deadline = time.monotonic() + STATE_FILE_SHARING_RETRY_SECONDS
+    started = time.monotonic()
+    last_holder_change = started
+    last_holders: frozenset[int] | None = None
     attempt_index = 0
     while True:
         try:
@@ -727,7 +829,16 @@ def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> 
         except PermissionError as error:
             if not is_windows_host():
                 raise
-            if time.monotonic() >= deadline:
+            refused_at = time.monotonic()
+            holders = state_file_holders(path)
+            if holders is not None and last_holders is not None and holders != last_holders:
+                last_holder_change = refused_at
+            last_holders = holders if holders is not None else last_holders
+            if refused_at - started >= STATE_FILE_SHARING_TOTAL_SECONDS:
+                raise BrokerStateHeldRunFatal(
+                    STATE_FILE_CHURN_MESSAGE_TEMPLATE.format(path=path, seconds=STATE_FILE_SHARING_TOTAL_SECONDS)
+                ) from error
+            if refused_at - last_holder_change >= STATE_FILE_SHARING_RETRY_SECONDS:
                 raise BrokerStateHeldRunFatal(
                     STATE_FILE_BUSY_MESSAGE_TEMPLATE.format(path=path, seconds=STATE_FILE_SHARING_RETRY_SECONDS)
                 ) from error
@@ -1226,14 +1337,50 @@ def _is_runtime_diagnostic(line: str) -> bool:
     return RUNTIME_DIAGNOSTIC_LINE_PATTERN.match(limit_line_text(line)) is not None
 
 
-def _without_trailing_diagnostics(all_lines: Sequence[str]) -> list[str]:
+def _is_skipped_trailing_line(line: str, is_stream_json: bool) -> bool:
+    if _is_runtime_diagnostic(line):
+        return True
+    return is_stream_json and not _without_undecodable_prefix(line).startswith(JSON_OBJECT_OPENING)
+
+
+def _without_trailing_diagnostics(all_lines: Sequence[str], is_stream_json: bool) -> list[str]:
     all_kept = list(all_lines)
-    while all_kept and _is_runtime_diagnostic(all_kept[-1]):
+    while all_kept and _is_skipped_trailing_line(all_kept[-1], is_stream_json):
         all_kept.pop()
     return all_kept
 
 
-def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
+def requests_stream_json(all_argv: Sequence[str]) -> bool:
+    """Report whether a Claude command asks the CLI for ``stream-json`` output.
+
+    ::
+
+        claude -p --output-format stream-json --verbose     ->  True
+        claude -p --output-format=stream-json --verbose     ->  True
+        claude -p --output-format stream-json --output-format json  ->  False
+        claude -p --output-format json                      ->  False
+        claude -p                                           ->  False
+
+    The last ``--output-format`` the command names wins, as the CLI's option
+    parser reads it. The broker builds nothing from the model's output here,
+    so the model cannot make its ``text`` output read as a transcript.
+
+    Args:
+        all_argv: The command the broker runs.
+
+    Returns:
+        True when the command's last ``--output-format`` is ``stream-json``.
+    """
+    requested_format: str | None = None
+    for each_argument, each_following in zip(all_argv, [*all_argv[1:], None]):
+        if each_argument == CLAUDE_OUTPUT_FORMAT_OPTION:
+            requested_format = each_following
+        elif each_argument.startswith(CLAUDE_OUTPUT_FORMAT_OPTION + OPTION_VALUE_SEPARATOR):
+            requested_format = each_argument.partition(OPTION_VALUE_SEPARATOR)[2]
+    return requested_format == STREAM_JSON_OUTPUT_FORMAT
+
+
+def _line_events(all_lines: Sequence[str], is_stream_json: bool) -> list[dict[str, object]]:
     """Return the transcript events of ``stream-json`` lines, or none when the lines are not a transcript.
 
     ::
@@ -1241,9 +1388,15 @@ def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
         system, assistant, result                                    ->  all three
         warning, system, warning, assistant, result, warning, warning  ->  system, assistant, result
         prose, system, prose, result, prose                          ->  []
+        same lines, the command asks for stream-json                 ->  system, result
 
     The transcript opens at the first line when that line is an event, else
-    at the first ``system`` event. After the opening, a runtime warning or
+    at the first ``system`` event. When the command asks for ``stream-json``
+    output, ``requests_stream_json``, the CLI writes the model's text and
+    tool output only inside JSON events, so after the opening every line
+    that is not a transcript event is skipped, such as ``Debugger
+    attached.``. Otherwise the output may be ``text``, where the model's own
+    lines land raw, so after the opening only a runtime warning or
     deprecation notice, ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, and a JSON line
     that is not a transcript event are skipped; every other line but a
     cut-off last one must be an event, so a JSON line the model writes among
@@ -1263,6 +1416,8 @@ def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
     )
     if opening_index is None:
         return []
+    if is_stream_json:
+        return [each_event for each_is_event, each_event in all_marked[opening_index:] if each_is_event]
     all_transcript = [
         (each_is_event, each_event)
         for each_line, each_parsed, (each_is_event, each_event) in zip(
@@ -1298,7 +1453,7 @@ def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
     return [each_text for each_text in all_texts if isinstance(each_text, str)]
 
 
-def _cut_off_report_texts(all_lines: Sequence[str]) -> list[str]:
+def _cut_off_report_texts(all_lines: Sequence[str], is_stream_json: bool) -> list[str]:
     """Return the result text of a final ``result`` event cut off before its line ends.
 
     ::
@@ -1311,9 +1466,11 @@ def _cut_off_report_texts(all_lines: Sequence[str]) -> list[str]:
     A run stopped mid-write leaves its last ``stream-json`` line unfinished.
     The text read so far still opens with the CLI's limit message, unless the
     event already says ``"is_error": false``. Runtime warnings written after
-    it, ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, are passed over.
+    it, ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, are passed over, and, when the
+    command asks for ``stream-json``, so is every line after it that does not
+    open with ``{``.
     """
-    all_reported_lines = _without_trailing_diagnostics(all_lines)
+    all_reported_lines = _without_trailing_diagnostics(all_lines, is_stream_json)
     last_line = _without_undecodable_prefix(all_reported_lines[-1]) if all_reported_lines else ""
     if not last_line or _json_object(last_line) is not None:
         return []
@@ -1327,7 +1484,7 @@ def _cut_off_report_texts(all_lines: Sequence[str]) -> list[str]:
         return [escaped_text]
 
 
-def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
+def claude_usage_limit_report_text(stdout: str, stderr: str, *, is_stream_json: bool = False) -> str:
     """Return the parts of a Claude run's output where the CLI reports a usage limit.
 
     ::
@@ -1338,6 +1495,7 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
         a warning line, then a stream-json transcript with an error result  ->  stderr and that result text
         node warnings before, inside, and after a transcript's error result  ->  stderr and that result text
         stream-json stdout whose final result line was cut off             ->  stderr and the text read so far
+        stream-json stdout, "Debugger attached." inside, is_stream_json    ->  stderr and that result text
         text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
         text stdout ending in a limit line, then "/upgrade ..."             ->  stderr and the limit line
 
@@ -1349,13 +1507,17 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     error when it carries ``"is_error": true``, or, without ``is_error``, when
     its ``subtype`` is not ``success``. A result event on its own line counts
     when the output's first line is a transcript event, or when a ``system``
-    event opens a ``stream-json`` transcript that runs, every line a
-    transcript event but a cut-off last one, to the end. Inside that
-    transcript a runtime warning or deprecation notice,
+    event opens a ``stream-json`` transcript. When *is_stream_json* says the
+    command asked for ``stream-json`` output, every line inside that
+    transcript that is not a transcript event is skipped, such as
+    ``Debugger attached.``, since the CLI then writes the model's text and
+    tool output only inside events. Otherwise the transcript must run, every
+    line a transcript event but a cut-off last one, to the end, and inside it
+    only a runtime warning or deprecation notice,
     ``RUNTIME_DIAGNOSTIC_LINE_PATTERN``, and a JSON line that is not a
-    transcript event are skipped. So warning lines before, inside, or after
-    the transcript do not hide it, and a JSON line the model writes into
-    ``text`` output among its prose does not count. A final result
+    transcript event are skipped, so a JSON line the model writes into
+    ``text`` output among its prose does not count. Either way warning lines
+    before, inside, or after the transcript do not hide it. A final result
     line cut off mid-write gives the text read so far. The rest of a
     transcript holds the model's text and tool results, which can quote a
     usage-limit phrase from any file or command output, so they are left out.
@@ -1363,15 +1525,17 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     Args:
         stdout: The run's captured stdout.
         stderr: The run's captured stderr.
+        is_stream_json: Whether the command asked for ``stream-json`` output,
+            ``requests_stream_json``.
 
     Returns:
         The text to search for usage-limit signatures.
     """
-    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr, is_stream_json)
     return USAGE_LIMIT_REPORT_SEPARATOR.join([*all_cli_texts, *all_final_lines])
 
 
-def _claude_reported_texts(stdout: str, stderr: str) -> tuple[list[str], list[str]]:
+def _claude_reported_texts(stdout: str, stderr: str, is_stream_json: bool) -> tuple[list[str], list[str]]:
     """Split the text ``claude_usage_limit_report_text`` reads into the CLI's own and the last ``text`` line.
 
     The first list holds stderr, each error result, and a cut-off final
@@ -1380,7 +1544,7 @@ def _claude_reported_texts(stdout: str, stderr: str) -> tuple[list[str], list[st
     """
     all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
     whole_events = _whole_transcript_events(stdout)
-    all_events = whole_events if whole_events is not None else _line_events(all_lines)
+    all_events = whole_events if whole_events is not None else _line_events(all_lines, is_stream_json)
     all_cli_texts = [
         stderr,
         *(
@@ -1392,7 +1556,7 @@ def _claude_reported_texts(stdout: str, stderr: str) -> tuple[list[str], list[st
     ]
     if whole_events is not None:
         return all_cli_texts, []
-    all_cli_texts.extend(_cut_off_report_texts(all_lines))
+    all_cli_texts.extend(_cut_off_report_texts(all_lines, is_stream_json))
     return all_cli_texts, _final_text_lines(stdout)
 
 
@@ -1402,7 +1566,9 @@ def _compared_lines(all_texts: Sequence[str]) -> Iterator[str]:
             yield limit_line_text(each_line)
 
 
-def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
+def claude_usage_limit_message(
+    stdout: str, stderr: str, all_signatures: Sequence[str], *, is_stream_json: bool = False
+) -> str | None:
     """Return the line where the Claude CLI reports a usage limit, or None.
 
     ::
@@ -1436,11 +1602,13 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         stdout: The run's captured stdout.
         stderr: The run's captured stderr.
         all_signatures: Case-insensitive line openings that mark a usage limit.
+        is_stream_json: Whether the command asked for ``stream-json`` output,
+            ``requests_stream_json``, as ``claude_usage_limit_report_text`` reads it.
 
     Returns:
         The first matching line, as compared, or None.
     """
-    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr, is_stream_json)
     for each_line in _compared_lines(all_cli_texts):
         if is_claude_limit_line(each_line, all_signatures):
             return each_line
@@ -1450,7 +1618,7 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     return None
 
 
-def claude_model_block_message(stdout: str, stderr: str) -> str | None:
+def claude_model_block_message(stdout: str, stderr: str, *, is_stream_json: bool = False) -> str | None:
     """Return the line where the Claude CLI refuses a model the account reaches only with usage credits.
 
     ::
@@ -1473,11 +1641,13 @@ def claude_model_block_message(stdout: str, stderr: str) -> str | None:
     Args:
         stdout: The run's captured stdout.
         stderr: The run's captured stderr.
+        is_stream_json: Whether the command asked for ``stream-json`` output,
+            ``requests_stream_json``, as ``claude_usage_limit_report_text`` reads it.
 
     Returns:
         The first matching line, as compared, or None.
     """
-    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr)
+    all_cli_texts, all_final_lines = _claude_reported_texts(stdout, stderr, is_stream_json)
     cli_block = next((each_line for each_line in _compared_lines(all_cli_texts) if is_claude_model_block_line(each_line)), None)
     if cli_block is not None:
         return cli_block
@@ -1491,7 +1661,7 @@ def claude_model_block_message(stdout: str, stderr: str) -> str | None:
     )
 
 
-def claude_sign_in_failure_message(stdout: str, stderr: str) -> str | None:
+def claude_sign_in_failure_message(stdout: str, stderr: str, *, is_stream_json: bool = False) -> str | None:
     """Return the line where the Claude CLI refuses the account's sign-in, or None.
 
     ::
@@ -1510,11 +1680,13 @@ def claude_sign_in_failure_message(stdout: str, stderr: str) -> str | None:
     Args:
         stdout: The run's captured stdout.
         stderr: The run's captured stderr.
+        is_stream_json: Whether the command asked for ``stream-json`` output,
+            ``requests_stream_json``, as ``claude_usage_limit_report_text`` reads it.
 
     Returns:
         The first matching line, as compared, or None.
     """
-    all_cli_texts, _ = _claude_reported_texts(stdout, stderr)
+    all_cli_texts, _ = _claude_reported_texts(stdout, stderr, is_stream_json)
     return next(
         (each_line for each_line in _compared_lines(all_cli_texts) if CLAUDE_SIGN_IN_FAILURE_PATTERN.match(each_line)),
         None,

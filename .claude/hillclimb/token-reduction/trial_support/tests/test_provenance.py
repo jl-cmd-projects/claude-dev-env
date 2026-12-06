@@ -16,11 +16,23 @@ from trial_support.provenance import account_digest, grader_digest, grader_sourc
 ALL_CODE_ROOT_ENTRIES = (
     "grade.py",
     "tasks.json",
+    "run_trials.py",
+    "README.md",
     "grade_support",
     "token_table_support",
     "trial_support",
     "fixture",
 )
+ALL_GRADER_CLOSURE_NAMES = tuple(
+    each_path.relative_to(EVAL_ROOT).as_posix() for each_path in grader_source_paths()
+)
+SIDE_EFFECT_REBIND = (
+    b"\n_unused = globals().__setitem__('decode_strict_json', lambda text: {})\n"
+)
+CLASS_BODY_REBIND = (
+    b"\nclass _Patch:\n    globals()['remove_tree'] = lambda *_a, **_k: None\n"
+)
+FOR_LOOP_REBIND = b"\nfor _each in range(1):\n    globals()['is_windows'] = lambda: False\n"
 
 
 def _copied_code_root(tmp_path: Path) -> Path:
@@ -56,39 +68,20 @@ def code_root(tmp_path: Path) -> Path:
     return copied_root
 
 
+@pytest.mark.parametrize("closure_name", ALL_GRADER_CLOSURE_NAMES)
+def test_should_change_the_grader_digest_on_any_byte_change_in_a_closure_file(
+    code_root: Path, closure_name: str
+) -> None:
+    digest_before = grader_digest(code_root)
+
+    _append(code_root / closure_name, b"\n")
+
+    assert grader_digest(code_root) != digest_before
+
+
 @pytest.mark.parametrize(
     "runner_only_edit",
     (
-        pytest.param(
-            lambda root: _replace(
-                root / "trial_support/config/constants.py",
-                b"LOCK_RETRY_SECONDS = ",
-                b"LOCK_RETRY_SECONDS = 2 * ",
-            ),
-            id="runner-constant-value",
-        ),
-        pytest.param(
-            lambda root: _append(
-                root / "trial_support/config/constants.py",
-                b'RUNNER_ONLY_SETTING = "new"\n',
-            ),
-            id="new-runner-constant",
-        ),
-        pytest.param(
-            lambda root: _replace(
-                root / "trial_support/platform_seam.py",
-                b"    LOCK_RETRY_SECONDS,\n",
-                b"    LOCK_RETRY_SECONDS,\n    RUN_LOG_FILE_NAME,\n",
-            ),
-            id="new-name-in-a-grader-import",
-        ),
-        pytest.param(
-            lambda root: _append(
-                root / "trial_support/platform_seam.py",
-                b"\n\ndef runner_only() -> int:\n    return 1\n",
-            ),
-            id="new-runner-function-in-a-grader-module",
-        ),
         pytest.param(
             lambda root: _append(
                 root / "trial_support/trial.py", b"\nRUNNER_EDIT = 1\n"
@@ -96,10 +89,30 @@ def code_root(tmp_path: Path) -> Path:
             id="runner-module",
         ),
         pytest.param(
+            lambda root: _append(root / "run_trials.py", b"\nRUNNER_EDIT = 1\n"),
+            id="runner-entry",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/provenance.py", b"\nRUNNER_EDIT = 1\n"
+            ),
+            id="provenance-module",
+        ),
+        pytest.param(
+            lambda root: _append(root / "README.md", b"\nedited\n"),
+            id="readme",
+        ),
+        pytest.param(
             lambda root: _append(
                 root / "grade_support/tests/grading_helpers.py", b"\nTEST_EDIT = 1\n"
             ),
             id="grader-test-helper",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/tests/test_provenance.py", b"\nTEST_EDIT = 1\n"
+            ),
+            id="runner-test",
         ),
     ),
 )
@@ -119,7 +132,7 @@ def test_should_keep_the_grader_digest_through_a_runner_only_edit(
         pytest.param(lambda root: _append(root / "tasks.json", b" "), id="tasks-json"),
         pytest.param(
             lambda root: _append(
-                next((root / "fixture").rglob("*.py")), b"\n# edited\n"
+                next((root / "fixture").rglob("*.py")), b"\nEDITED = 1\n"
             ),
             id="fixture-file",
         ),
@@ -143,6 +156,20 @@ def test_should_keep_the_grader_digest_through_a_runner_only_edit(
             id="constant-the-grader-reads",
         ),
         pytest.param(
+            lambda root: _append(
+                root / "trial_support/config/constants.py",
+                b'RUNNER_ONLY_SETTING = "new"\n',
+            ),
+            id="new-constant-in-a-module-the-grader-imports",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/platform_seam.py",
+                b"\n\ndef runner_only() -> int:\n    return 1\n",
+            ),
+            id="new-function-in-a-module-the-grader-imports",
+        ),
+        pytest.param(
             lambda root: _replace(
                 root / "token_table_support/strict_json.py",
                 b'"nesting exceeds the recursion limit")',
@@ -151,12 +178,22 @@ def test_should_keep_the_grader_digest_through_a_runner_only_edit(
             id="function-a-grader-module-imports",
         ),
         pytest.param(
-            lambda root: _replace(
-                root / "trial_support/platform_seam.py",
-                b"    os.chmod(target_path,",
-                b"    os.chmod(str(target_path),",
+            lambda root: _append(
+                root / "token_table_support/strict_json.py", SIDE_EFFECT_REBIND
             ),
-            id="function-the-grader-calls",
+            id="side-effect-rebind-through-an-unused-name",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/platform_seam.py", CLASS_BODY_REBIND
+            ),
+            id="class-body-rebind",
+        ),
+        pytest.param(
+            lambda root: _append(
+                root / "trial_support/platform_seam.py", FOR_LOOP_REBIND
+            ),
+            id="for-loop-rebind",
         ),
     ),
 )
@@ -191,6 +228,20 @@ def test_should_follow_a_new_grader_module_into_what_it_imports(
     )
 
 
+def test_should_follow_an_import_inside_a_function(code_root: Path) -> None:
+    (code_root / "trial_support" / "grading_helper.py").write_bytes(
+        b"def helper() -> int:\n    return 1\n"
+    )
+    (code_root / "grade_support" / "new_check.py").write_bytes(
+        b"def check() -> int:\n    from trial_support import grading_helper\n    return grading_helper.helper()\n"
+    )
+    digest_before = grader_digest(code_root)
+
+    _append(code_root / "trial_support" / "grading_helper.py", b"\nLATER_NAME = 1\n")
+
+    assert grader_digest(code_root) != digest_before
+
+
 def test_should_take_a_star_imported_module_whole(code_root: Path) -> None:
     (code_root / "trial_support" / "grading_helper.py").write_bytes(b"def helper() -> int:\n    return 1\n")
     (code_root / "grade_support" / "new_check.py").write_bytes(b"from trial_support.grading_helper import *\n")
@@ -202,19 +253,18 @@ def test_should_take_a_star_imported_module_whole(code_root: Path) -> None:
 
 
 def test_should_list_the_grading_inputs_and_leave_out_runner_modules() -> None:
-    all_relative_names = {
-        each_path.relative_to(EVAL_ROOT).as_posix()
-        for each_path in grader_source_paths()
-    }
+    all_relative_names = set(ALL_GRADER_CLOSURE_NAMES)
 
     assert {
         "grade.py",
         "tasks.json",
         "grade_support/oracle_data/fixed_cases.json",
         "trial_support/platform_seam.py",
+        "trial_support/config/constants.py",
+        "token_table_support/strict_json.py",
     } <= all_relative_names
     assert (
-        not {"trial_support/trial.py", "trial_support/provenance.py", "run_trials.py"}
+        not {"trial_support/trial.py", "trial_support/provenance.py", "run_trials.py", "README.md"}
         & all_relative_names
     )
     assert not any("/tests/" in each_name for each_name in all_relative_names)

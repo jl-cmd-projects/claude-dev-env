@@ -128,11 +128,16 @@ def _spent_marks() -> dict[str, object]:
     return account_broker._load_state(account_broker.broker_state_path())["spent"]
 
 
-def _run_pinned(child: _Child, name: str = "alpha") -> support.JobOutcome:
+STREAM_JSON_COMMAND = ("claude", "-p", "--output-format", "stream-json", "--verbose")
+
+
+def _run_pinned(
+    child: _Child, name: str = "alpha", command: tuple[str, ...] = ("claude", "-p")
+) -> support.JobOutcome:
     with account_broker.override_subprocess_runner(child):
         outcome, _ = account_broker._execute(
             Product.CLAUDE,
-            ("claude", "-p"),
+            command,
             now=NOW,
             pinned_account_digest=account_digest(name),
         )
@@ -259,6 +264,9 @@ ALL_UNANCHORED_SIGN_IN_TEXTS = (
     'MCP server "github": SSE error: authorization failed (HTTP 401) for https://api.githubcopilot.com/mcp',
     "PostToolUse hook printed: the deploy stored token expired, skipping upload",
     "hook note: Not logged in · Please run /login to the deploy service",
+    "Failed to authenticate: gh token missing",
+    "Failed to authenticate: the deploy service refused the stored key",
+    "Failed to authenticate through the broker: interaction required",
 )
 
 
@@ -296,6 +304,9 @@ ALL_CLI_SIGN_IN_LINES = (
     f"Login reached its time limit {DOT} Please run /login",
     "Failed to authenticate. API Error: 401 OAuth token has expired",
     "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
+    "Failed to authenticate: OAuth session expired and could not be refreshed",
+    "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again.",
+    "Failed to authenticate: your claude.ai login expired. Claude Code tried your saved key instead.",
     f"Please run /login {DOT} API Error: 401 Invalid bearer token",
     "Session expired. Please run /login to sign in again.",
     f"Your organization has disabled API key authentication {DOT} Sign in again with your claude.ai account",
@@ -388,7 +399,9 @@ def test_should_retry_a_state_swap_refused_by_another_open_handle(
 
     assert support.retry_while_shared(Path("state.json"), refuse_twice) == "swapped"
     assert len(all_attempts) == 3
-    assert all_delays == [0.01, 0.02]
+    assert len(all_delays) == 2
+    assert 0.005 <= all_delays[0] <= 0.01
+    assert 0.01 <= all_delays[1] <= 0.02
 
 
 def test_should_raise_a_refused_permission_at_once_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
