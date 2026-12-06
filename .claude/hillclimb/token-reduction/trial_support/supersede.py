@@ -1,15 +1,16 @@
 """Find and remove an arm's stale records, so a pinned run collects them again through its normal path.
 
 A provenance line of ``run_logs/<harness>/<arm>.jsonl`` is stale when it lacks
-one of ``account_digest``, ``arm_digest`` and ``grader_digest``, or when one
-differs from the run's value::
+one of the keys below, or when one differs from the run's value::
 
     account_digest   the run's --account-digest
     arm_digest       treatments.arm_digest of the arm as arms.json defines it now
     grader_digest    provenance.grader_digest() of the runner's eval root
+    claude_version   the run's claude --version text, on a live run only; the
+                     dry run cannot probe it and leaves it out
 
 A manifest row of the arm is stale when its trial has no provenance line or a
-stale one. A record whose three digests match the run stays, byte for byte.
+stale one. A record whose keys all match the run stays, byte for byte.
 
 One removal per arm, under the manifest lock (``manifest.held_manifest_lock``)
 and the arm's run lock::
@@ -22,7 +23,7 @@ and the arm's run lock::
     4. replace the run log without its stale lines          the same way, empty when none is left
 
 The removal is idempotent: a second call finds nothing stale, because every
-line the runner commits afterwards carries the run's three digests. A failure
+line the runner commits afterwards carries the run's values of those keys. A failure
 after step 2 leaves rows removed and the rest for the next run: a records file
 no row names is an orphan the runner removes at start, and a stale run log line
 is stale on the next call too, with or without its row.
@@ -41,11 +42,8 @@ from token_table_support.config.constants import (
 )
 from token_table_support.strict_json import decode_strict_json
 from trial_support.config.run_guard_constants import (
-    ACCOUNT_DIGEST_KEY,
     ALL_SUPERSEDE_DIGEST_KEYS,
-    ARM_DIGEST_KEY,
     CLAUDE_VERSION_KEY,
-    GRADER_DIGEST_KEY,
     NO_PROVENANCE_LINE_REASON,
     STALE_REASON_SEPARATOR,
 )
@@ -109,8 +107,8 @@ def _stale_reason(all_line_fields: dict[str, object] | None, all_current: dict[s
     if all_line_fields is None:
         return NO_PROVENANCE_LINE_REASON
     all_reasons = [
-        _digest_reason(each_key, all_line_fields.get(each_key), all_current[each_key])
-        for each_key in ALL_SUPERSEDE_DIGEST_KEYS
+        _digest_reason(each_key, all_line_fields.get(each_key), each_current)
+        for each_key, each_current in all_current.items()
     ]
     return STALE_REASON_SEPARATOR.join(each for each in all_reasons if each is not None) or None
 
@@ -163,17 +161,22 @@ def _arm_state(eval_root: Path, arm: Arm, all_current: dict[str, str]) -> _ArmSt
 
 
 def _current_digests(
-    arm: Arm, account_digest: str, current_grader_digest: str
+    arm: Arm, account_digest: str, current_grader_digest: str, current_claude_version: str | None = None
 ) -> dict[str, str]:
-    return {
-        ACCOUNT_DIGEST_KEY: account_digest,
-        ARM_DIGEST_KEY: arm_digest(arm),
-        GRADER_DIGEST_KEY: current_grader_digest,
-    }
+    all_current = dict(
+        zip(ALL_SUPERSEDE_DIGEST_KEYS, (account_digest, arm_digest(arm), current_grader_digest), strict=True)
+    )
+    if current_claude_version is not None:
+        all_current[CLAUDE_VERSION_KEY] = current_claude_version
+    return all_current
 
 
 def stale_trials(
-    eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str
+    eval_root: Path,
+    arm: Arm,
+    account_digest: str,
+    current_grader_digest: str,
+    current_claude_version: str | None = None,
 ) -> list[StaleTrial]:
     """Return the arm's stale manifest rows in manifest order, changing nothing.
 
@@ -182,6 +185,9 @@ def stale_trials(
         arm: The arm of the run.
         account_digest: The run's pinned ``--account-digest``.
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
+        current_claude_version: The run's ``claude --version`` text, which
+            makes a line with another ``claude_version`` stale too, or None
+            to leave versions out, as the dry run does.
 
     Returns:
         Each stale row's task id, trial id and every reason it is stale, joined by ``; ``.
@@ -192,7 +198,7 @@ def stale_trials(
         OSError: A file cannot be read.
     """
     return _arm_state(
-        eval_root, arm, _current_digests(arm, account_digest, current_grader_digest)
+        eval_root, arm, _current_digests(arm, account_digest, current_grader_digest, current_claude_version)
     ).all_stale
 
 
@@ -249,7 +255,11 @@ def kept_claude_versions(eval_root: Path, arm: Arm, account_digest: str, current
 
 
 def remove_stale(
-    eval_root: Path, arm: Arm, account_digest: str, current_grader_digest: str
+    eval_root: Path,
+    arm: Arm,
+    account_digest: str,
+    current_grader_digest: str,
+    current_claude_version: str | None = None,
 ) -> tuple[list[StaleTrial], list[str]]:
     """Remove the arm's stale rows, their records files and every stale run log line.
 
@@ -260,6 +270,7 @@ def remove_stale(
         arm: The arm of the run.
         account_digest: The run's pinned ``--account-digest``.
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
+        current_claude_version: As ``stale_trials``.
 
     Returns:
         The removed rows, and the changed paths relative to the eval root in removal order.
@@ -269,7 +280,7 @@ def remove_stale(
         OSError: A file cannot be read, replaced or removed; a failed replace
             leaves that file's prior bytes.
     """
-    all_current = _current_digests(arm, account_digest, current_grader_digest)
+    all_current = _current_digests(arm, account_digest, current_grader_digest, current_claude_version)
     provenance_relative = provenance_relative_path(arm.harness, arm.arm)
     all_changed: list[str] = []
     with held_manifest_lock(eval_root):

@@ -62,9 +62,10 @@ fixture hash, ``--trials``, ``--seed``, ``--account-digest``, and each arm's
 ``arm_digest``, the arm listed, and the run's arm names equal to the ones
 it lists in ``run_arms``. A difference, an unlisted arm, or a missing file
 under ``--supersede-stale``, refuses the run with exit 2 before any record
-changes. Such a pre-registered run also refuses, exit 2, when a record it
-keeps ran on a ``claude --version`` other than this run's, so a compared
-pair never mixes Claude Code versions. ``--write-preregistration`` writes that file for the named
+changes. Such a pre-registered run also refuses, exit 2, when
+``claude --version`` gives no answer, or, without ``--supersede-stale``, when
+a record it keeps ran on another version, so a compared pair never mixes
+Claude Code versions. ``--write-preregistration`` writes that file for the named
 arms from a clean checkout (``--account-digest`` required) and exits; it
 refuses, exit 2, when a named arm already holds a trial the file would count
 (a record whose digests match), since a pre-registration comes before the
@@ -73,9 +74,10 @@ first trial it governs.
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
 (``trial_support.supersede``): a manifest row whose provenance line is
-missing, lacks ``account_digest``, ``arm_digest`` or ``grader_digest``, or
-holds one that differs from the pinned digest, the arm's current
-``arm_digest`` or the runner's ``grader_digest``. After the meter preflight
+missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest`` or
+``claude_version``, or holds one that differs from the pinned digest, the
+arm's current ``arm_digest``, the runner's ``grader_digest`` or this run's
+``claude --version`` (left out by the dry run, which starts no ``claude``). After the meter preflight
 and before the first launch, under the arms' locks, the runner removes each
 arm's stale rows, records files and run log lines, logging each, then runs
 every missing trial through the normal path. A record whose digests match is
@@ -265,6 +267,7 @@ from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
 from trial_support.preregistration import (
     PreregistrationTerms,
+    governed_arms,
     preregistration_path,
     require_preregistration,
     write_preregistration,
@@ -561,23 +564,27 @@ def _recollect(
         summary_logger.info("recollect %s %s: removed from %s", settings.task_id, recollect_trial_id, each_changed)
 
 
-def _planned_inputs(settings: RunSettings, all_arms: list[Arm]) -> list[RunInputs]:
+def _planned_inputs(settings: RunSettings, all_arms: list[Arm], claude_version: str | None) -> list[RunInputs]:
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
     if not settings.is_superseding:
         return all_inputs
     pinned_digest = require_pinned_account(settings.account_digest, settings.is_direct)
     current_grader_digest = grader_digest()
     return [
-        without_stale(each_inputs, stale_trials(settings.eval_root, each_arm, pinned_digest, current_grader_digest))
+        without_stale(
+            each_inputs, stale_trials(settings.eval_root, each_arm, pinned_digest, current_grader_digest, claude_version)
+        )
         for each_arm, each_inputs in zip(all_arms, all_inputs)
     ]
 
 
-def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path) -> None:
+def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path, claude_version: str | None) -> None:
     pinned_digest = require_pinned_account(settings.account_digest, settings.is_direct)
     current_grader_digest = grader_digest()
     for each_arm in all_arms:
-        all_removed, all_changed = remove_stale(settings.eval_root, each_arm, pinned_digest, current_grader_digest)
+        all_removed, all_changed = remove_stale(
+            settings.eval_root, each_arm, pinned_digest, current_grader_digest, claude_version
+        )
         for each_stale in all_removed:
             summary_logger.info(
                 "supersede: removed %s %s %s: %s", each_arm.arm, each_stale.task_id, each_stale.trial_id, each_stale.reason
@@ -610,13 +617,17 @@ def _require_one_claude_version(settings: RunSettings, all_arms: list[Arm], clau
     is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
     if not is_preregistered or settings.account_digest is None:
         return
+    if claude_version is None:
+        raise TrialRunFatal("claude --version gave no answer; a pre-registered run records the Claude Code version")
+    if settings.is_superseding:
+        return
     current_grader_digest = grader_digest()
     for each_arm in all_arms:
         all_versions = kept_claude_versions(settings.eval_root, each_arm, settings.account_digest, current_grader_digest)
         if any(each_version != str(claude_version) for each_version in all_versions):
             raise TrialRunFatal(
                 f"arm {each_arm.arm} keeps trials run on claude {all_versions}, and this run has {claude_version!r};"
-                " a pre-registered comparison runs on one Claude Code version"
+                " a pre-registered comparison runs on one Claude Code version; --supersede-stale collects them again"
             )
 
 
@@ -644,7 +655,7 @@ def _run_locked(
     if recollect_trial_id is not None:
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
         meter_check = None
-    all_inputs = _planned_inputs(settings, all_arms)
+    all_inputs = _planned_inputs(settings, all_arms, claude_version)
     context = RunContext(claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit)
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
@@ -652,7 +663,7 @@ def _run_locked(
     if meter_check is not None and _has_pending_trial(all_scheduled):
         meter_check()
     if settings.is_superseding:
-        _supersede(settings, all_arms, run_directory / RUN_LOG_FILE_NAME)
+        _supersede(settings, all_arms, run_directory / RUN_LOG_FILE_NAME, claude_version)
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
@@ -875,7 +886,9 @@ def _write_preregistration(
     try:
         source_commit = checkout(eval_root)
         all_arms = read_arms(eval_root, parsed.arm)
-        with held_run_locks(lock_directory, all_arms):
+        all_governed, _ = governed_arms(eval_root, all_arms[0].harness)
+        all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
+        with held_run_locks(lock_directory, all_locked):
             file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
     except TrialRunFatal as error:

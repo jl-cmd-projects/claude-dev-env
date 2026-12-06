@@ -22,10 +22,11 @@ from trial_support.preregistration import (
     PreregistrationTerms,
     decision_digest,
     decision_rule_paths,
+    launch_digest,
     preregistration_path,
     write_preregistration,
 )
-from trial_support.provenance import grader_digest
+from trial_support.provenance import grader_digest, import_closure
 from trial_support.run_inputs import read_arms
 from trial_support.tests.scripted_streams import (
     ScriptedLauncher,
@@ -117,6 +118,7 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
         "fixture_sha256": fixture_tree_hash(registered_root / "fixture"),
         "grader_digest": grader_digest(),
         "harness": "claude-code",
+        "launch_digest": launch_digest(),
         "order_seed": SEED,
         "run_arms": sorted(PAIR),
         "tasks_sha256": hashlib.sha256(
@@ -216,6 +218,7 @@ def test_a_run_matching_the_preregistration_proceeds(registered_root: Path) -> N
     [
         ("grader_digest", "000000000000"),
         ("decision_digest", "000000000000"),
+        ("launch_digest", "000000000000"),
         ("tasks_sha256", "0" * 64),
         ("fixture_sha256", "0" * 64),
         ("order_seed", SEED + 1),
@@ -490,3 +493,78 @@ def test_command_line_writer_waits_for_no_runner_and_refuses_while_an_arm_lock_i
     with held_run_lock(lock_directory, baseline_arm):
         assert run_trials.main(eval_root=eval_root, checkout=lambda root: "e" * 40) == 2
     assert not preregistration_path(eval_root, "claude-code").exists()
+
+
+def test_the_launch_digest_covers_the_launcher_and_the_treatment_flags() -> None:
+    all_paths = {each.relative_to(EVAL_ROOT).as_posix() for each in import_closure(EVAL_ROOT, [EVAL_ROOT / "trial_support/launcher.py"])}
+    assert {"trial_support/launcher.py", "trial_support/treatments.py"} <= all_paths
+
+
+def test_a_preregistered_run_without_a_claude_version_is_refused(registered_root: Path) -> None:
+    launcher = _launcher()
+    run_directory = registered_root.parent / "unknown-version-run"
+    run_directory.mkdir()
+    exit_code = run_trials.run_arms(
+        eval_root=registered_root,
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: None,
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+    )
+    assert exit_code == 2
+    assert launcher.all_requests == []
+
+
+def test_supersede_collects_again_the_trials_of_another_claude_version(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    launcher = _launcher()
+    run_directory = registered_root.parent / "new-version-run"
+    run_directory.mkdir()
+    exit_code = run_trials.run_arms(
+        eval_root=registered_root,
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.6.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        is_superseding=True,
+    )
+    assert exit_code == 0
+    assert len(launcher.all_requests) == 8
+    all_versions = {
+        json.loads(each)["claude_version"]
+        for each in (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes().decode("utf-8").splitlines()
+    }
+    assert all_versions == {"2.6.0 (Claude Code)"}
+
+
+def test_command_line_writer_also_locks_the_arms_the_existing_preregistration_lists(
+    registered_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lock_directory = tmp_path / "governed-locks"
+    lock_directory.mkdir()
+    monkeypatch.setattr(run_trials.tempfile, "gettempdir", lambda: str(lock_directory))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_trials.py", "--arm", "reduced-tool-schema", "--trials", "2", "--account-digest", PINNED_DIGEST, "--write-preregistration"],
+    )
+    monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
+    before = preregistration_path(registered_root, "claude-code").read_bytes()
+    (baseline_arm,) = read_arms(registered_root, ["baseline"])
+    with held_run_lock(lock_directory, baseline_arm):
+        assert run_trials.main(eval_root=registered_root, checkout=lambda root: "f" * 40) == 2
+    assert preregistration_path(registered_root, "claude-code").read_bytes() == before

@@ -12,6 +12,7 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
       "fixture_sha256": "...",                  fixture_tree.fixture_tree_hash of fixture/
       "grader_digest": "...",                   provenance.grader_digest()
       "harness": "claude-code",
+      "launch_digest": "...",                   framed SHA-256 over trial_support/launcher.py and its imports
       "order_seed": 20261205,
       "run_arms": ["baseline", ...],            the arm names a run must name, sorted
       "tasks_sha256": "...",                    SHA-256 over the bytes of tasks.json
@@ -60,6 +61,8 @@ from trial_support.config.run_guard_constants import (
     DIFFERENCE_SEPARATOR,
     GRADER_DIGEST_KEY,
     HARNESS_KEY,
+    LAUNCH_DIGEST_KEY,
+    LAUNCH_ENTRY_PATH,
     ORDER_SEED_KEY,
     PREREGISTRATION_DIRECTORY_NAME,
     PREREGISTRATION_JSON_INDENT,
@@ -151,6 +154,25 @@ def decision_digest(code_root: Path = EVAL_ROOT) -> str:
     return framed_sha256(all_inputs)[:DECISION_DIGEST_LENGTH]
 
 
+def launch_digest(code_root: Path = EVAL_ROOT) -> str:
+    """Return the digest of the code that builds a trial's launch: ``trial_support/launcher.py`` and its imports.
+
+    Args:
+        code_root: The eval root holding ``trial_support/``.
+
+    Returns:
+        The first 12 hex digits of ``framed_sha256`` over the launcher's
+        ``provenance.import_closure``, each file named by its relative POSIX path.
+
+    Raises:
+        OSError: A source file cannot be read.
+        SyntaxError: A source file does not parse.
+    """
+    all_paths = sorted(import_closure(code_root, [code_root / LAUNCH_ENTRY_PATH]))
+    all_inputs = [(each_path.relative_to(code_root).as_posix(), each_path.read_bytes()) for each_path in all_paths]
+    return framed_sha256(sorted(all_inputs))[:DECISION_DIGEST_LENGTH]
+
+
 def _one_harness(all_arms: list[Arm]) -> str:
     all_harnesses = sorted({each_arm.harness for each_arm in all_arms})
     if len(all_harnesses) != 1:
@@ -167,6 +189,7 @@ def _frozen_fields(
         ACCOUNT_DIGEST_KEY: terms.account_digest,
         "decision_digest": decision_digest(),
         "decision_rule_paths": decision_rule_paths(),
+        LAUNCH_DIGEST_KEY: launch_digest(),
         RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in all_harness_arms),
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
         GRADER_DIGEST_KEY: grader_digest(),
@@ -208,21 +231,40 @@ def _require_no_countable_trials(eval_root: Path, all_arms: list[Arm], account_d
             )
 
 
-def _require_no_governed_trials(eval_root: Path, harness: str) -> None:
+def governed_arms(eval_root: Path, harness: str) -> tuple[list[Arm], str | None]:
+    """Return the arms the harness's existing pre-registration lists, and its pinned account.
+
+    Args:
+        eval_root: The eval root holding ``arms.json`` and ``preregistration/``.
+        harness: The harness name.
+
+    Returns:
+        The listed arms that ``arms.json`` still defines, and the file's
+        ``account_digest``; ``([], None)`` when there is no file.
+
+    Raises:
+        TrialRunFatal: The file or ``arms.json`` cannot be read.
+        OSError: A file exists and cannot be read.
+    """
     file_path = preregistration_path(eval_root, harness)
     if not file_path.is_file():
-        return
+        return [], None
     all_registered = _registered_fields(file_path, preregistration_relative_path(harness))
     registered_arms = all_registered.get(ARM_DIGESTS_KEY)
     registered_account = all_registered.get(ACCOUNT_DIGEST_KEY)
-    if not isinstance(registered_arms, dict) or not isinstance(registered_account, str):
-        return
-    all_governed_arms = [
+    all_listed = registered_arms if isinstance(registered_arms, dict) else {}
+    all_governed = [
         each_arm
         for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
-        if each_arm.harness == harness and each_arm.arm in registered_arms
+        if each_arm.harness == harness and each_arm.arm in all_listed
     ]
-    _require_no_countable_trials(eval_root, all_governed_arms, registered_account)
+    return all_governed, registered_account if isinstance(registered_account, str) else None
+
+
+def _require_no_governed_trials(eval_root: Path, harness: str) -> None:
+    all_governed, registered_account = governed_arms(eval_root, harness)
+    if registered_account is not None:
+        _require_no_countable_trials(eval_root, all_governed, registered_account)
 
 
 def write_preregistration(
