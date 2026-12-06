@@ -51,6 +51,7 @@ from hooks_constants.mypy_validator_cache_constants import (  # noqa: E402
 )
 from json_file_reader import read_json_object  # noqa: E402
 
+from hooks_constants.mypy_integration_constants import GIT_DIRECTORY_NAME
 from hooks_constants.pyproject_config_discovery_constants import (
     ALL_MYPY_CONFIG_FILENAMES,
 )
@@ -159,6 +160,11 @@ def _configuration_metadata_signature(all_candidate_paths: tuple[str, ...]) -> s
         ):
             config_search_hasher.update(str(each_metadata_field).encode(CACHE_FILE_ENCODING))
             config_search_hasher.update(b";")
+    for each_candidate_directory in dict.fromkeys(
+        Path(each_candidate_path).parent for each_candidate_path in all_candidate_paths
+    ):
+        is_git_root = (each_candidate_directory / GIT_DIRECTORY_NAME).exists()
+        config_search_hasher.update(b"git-root;" if is_git_root else b"plain;")
     return config_search_hasher.hexdigest()
 
 
@@ -414,7 +420,8 @@ def build_mypy_command(relative_file_path: str, mypy_config_file: Path | None) -
 
     Args:
         relative_file_path: The target file path relative to the project root.
-        mypy_config_file: The ``pyproject.toml`` to pass via ``--config-file``,
+        mypy_config_file: The ``mypy.ini``, ``.mypy.ini`` or ``pyproject.toml``
+            to pass via ``--config-file``,
             or None to let mypy fall back to its own config discovery.
 
     Returns:

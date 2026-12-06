@@ -169,7 +169,8 @@ def _mypy_config_argument(
 
         config_source_path resolves .../hooks/pyproject.toml
             -> ["--config-file", ".../hooks/pyproject.toml"]
-        config_source_path given, no [tool.mypy] up-tree -> [] (native discovery)
+        config_source_path given, no mypy.ini, .mypy.ini or [tool.mypy] up to the
+            git root -> [] (native discovery)
         config_source_path None -> native per-file discovery over all_py_files
 
     Args:

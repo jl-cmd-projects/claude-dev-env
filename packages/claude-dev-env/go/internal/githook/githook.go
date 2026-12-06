@@ -339,7 +339,7 @@ func chainRepositoryHook(
 	}
 	commandLine := append([]string{candidate}, hookArgs...)
 	if runtime.GOOS == "windows" && !fileIsNativeExecutable(candidate) {
-		commandLine = append([]string{"sh"}, commandLine...)
+		commandLine = shebangHonoringShellCommand(commandLine)
 	}
 	environment := appendChainStack(os.Environ(), resolvedSelf, resolvedCandidate)
 	err := runChainedCommand(commandLine, cwd, environment, stdin, stdout, stderr)
@@ -347,6 +347,12 @@ func chainRepositoryHook(
 		err = runChainedCommand(append([]string{"sh"}, commandLine...), cwd, environment, stdin, stdout, stderr)
 	}
 	return chainedExitCode(hookName, err, stderr)
+}
+
+const shebangHonoringExecScript = `exec "$0" "$@"`
+
+func shebangHonoringShellCommand(commandLine []string) []string {
+	return append([]string{"sh", "-c", shebangHonoringExecScript}, commandLine...)
 }
 
 func runChainedCommand(commandLine []string, cwd string, environment []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error {

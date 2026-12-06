@@ -101,7 +101,8 @@ def _ruff_config_argument(config_source_path: Path | None) -> list[str]:
 
         config_source_path resolves .../hooks/pyproject.toml
             -> ["--config", ".../hooks/pyproject.toml"]
-        config_source_path given, no [tool.ruff] up-tree -> [] (native discovery)
+        config_source_path given, no .ruff.toml, ruff.toml or [tool.ruff] up-tree
+            -> [] (native discovery)
         config_source_path None -> [] (native discovery)
 
     Args:

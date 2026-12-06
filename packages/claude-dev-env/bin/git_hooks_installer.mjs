@@ -237,7 +237,7 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         + '        except OSError:\n'
         + '            is_native_executable = False\n'
         + '        if not is_native_executable:\n'
-        + '            hook_command = ["sh", *hook_command]\n'
+        + '            hook_command = ["sh", "-c", \'exec "$0" "$@"\', *hook_command]\n'
         + '    for each_attempt in (hook_command, ["sh", *hook_command]):\n'
         + '        try:\n'
         + '            return subprocess.run(\n'

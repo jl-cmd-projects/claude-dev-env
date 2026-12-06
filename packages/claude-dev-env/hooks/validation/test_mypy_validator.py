@@ -645,6 +645,26 @@ def test_discover_mypy_config_finds_mypy_ini_and_invalidates_cache_on_change(
     assert fallback_dot_ini.resolve() == dot_mypy_ini.resolve()
 
 
+def test_discover_mypy_config_drops_a_cached_parent_config_after_git_init_below_it(
+    tmp_path: Path,
+) -> None:
+    validator = _load_validator()
+    parent_root = tmp_path / "parent"
+    nested_module = parent_root / "child" / "module.py"
+    nested_module.parent.mkdir(parents=True)
+    nested_module.write_text("a = 1\n", encoding="utf-8")
+    parent_config = parent_root / "mypy.ini"
+    parent_config.write_text("[mypy]\nstrict = True\n", encoding="utf-8")
+
+    first_discovery = validator.discover_mypy_config(nested_module)
+    assert first_discovery is not None
+    assert first_discovery.resolve() == parent_config.resolve()
+
+    (nested_module.parent / ".git").mkdir()
+
+    assert validator.discover_mypy_config(nested_module) is None
+
+
 def _seed_legacy_pyproject_only_cache(
     validator: ModuleType,
     target_module: Path,

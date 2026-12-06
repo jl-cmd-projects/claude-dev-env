@@ -2,6 +2,7 @@ package githook
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,10 +36,10 @@ func TestFindProtectedBranchPushViolation(t *testing.T) {
 
 func TestNormalizeRepositoryRemote(t *testing.T) {
 	cases := map[string]string{
-		"https://github.com/Example-Org/example-repo.git":      "example-org/example-repo",
-		"git" + "@github.com:example-org/example-repo.git":     "example-org/example-repo",
-		"https://github.com/Org/Repo/":                         "org/repo",
-		"":                                                     "",
+		"https://github.com/Example-Org/example-repo.git":  "example-org/example-repo",
+		"git" + "@github.com:example-org/example-repo.git": "example-org/example-repo",
+		"https://github.com/Org/Repo/":                     "org/repo",
+		"":                                                 "",
 	}
 	for input, want := range cases {
 		if got := NormalizeRepositoryRemote(input); got != want {
@@ -254,5 +255,26 @@ func TestRunWithArgsRunsAHookWithoutAShebangThroughSh(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "plain-shell") {
 		t.Fatalf("stderr missing hook output: %q", errBuf.String())
+	}
+}
+
+func TestShebangHonoringShellCommandLetsShExecTheHook(t *testing.T) {
+	got := shebangHonoringShellCommand([]string{".githooks/pre-commit", "a"})
+	want := []string{"sh", "-c", `exec "$0" "$@"`, ".githooks/pre-commit", "a"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	hookPath := filepath.Join(t.TempDir(), "hook")
+	if err := os.WriteFile(hookPath, []byte("#!/usr/bin/env python3\nimport sys\nsys.exit(7)\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	commandLine := shebangHonoringShellCommand([]string{hookPath})
+	err := exec.Command(commandLine[0], commandLine[1:]...).Run()
+	var exitError *exec.ExitError
+	if !errors.As(err, &exitError) || exitError.ExitCode() != 7 {
+		t.Fatalf("expected the python shebang to run and exit 7, got %v", err)
 	}
 }
