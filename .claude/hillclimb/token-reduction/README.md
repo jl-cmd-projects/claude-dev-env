@@ -67,10 +67,11 @@ Run every command from this folder.
 
    It lists each task and trial as run, skip or blocked, with the order seed
    and the argv each trial starts. It also prints each arm's model, effort and
-   model family (the word after `claude-`, such as `fable`), and for each
-   trial the prompt's character and UTF-8 byte counts, its prefix length and
-   the first 12 hex digits of its SHA-256. It reads no meter, launches
-   nothing, and finishes in well under 2 seconds.
+   model family (the letters-only word right after `claude-`, such as `fable`
+   in `claude-fable-5-2`, else `unknown`), and for each trial the prompt's
+   character and UTF-8 byte counts, its prefix length and the first 12 hex
+   digits of its SHA-256. It reads no meter, launches nothing, and finishes
+   in well under 2 seconds.
 
 2. Run the arm:
 
@@ -82,17 +83,20 @@ Run every command from this folder.
    runner runs a meter preflight: it starts the same broker command a trial
    starts, pinned the same way, around a Python child that does nothing,
    until the broker chooses the account. When the meter goes unread, such as
-   on an HTTP 429 from the usage endpoint, it waits and reads again, at most 4
-   reads. Each wait doubles from 60 seconds. After a rate limit it lasts at
+   on an HTTP 429 from the usage endpoint, it waits and reads again, at most
+   4 reads. Each wait doubles from 60 seconds. After a rate limit it lasts at
    least until the broker's next meter check. It is capped at 1230 seconds.
-   The broker then
-   holds a good reading and keeps it through later meter-read rate limits,
-   so no trial waits for a first reading. The preflight is skipped when every
-   trial is present, and under `--direct` and `--dry-run`. Under
-   `--recollect` it runs before the committed trial is removed.
+   The broker then holds a good reading and keeps it through later
+   meter-read rate limits, so no trial waits for a first reading. The
+   preflight is skipped when every trial is present, and under `--direct`
+   and `--dry-run`. Under `--recollect` it runs after the runner finds the
+   committed row and before it removes the trial. The preflight child does
+   not start `claude`, so a `claude` sign-in failure still shows on the
+   first trial.
 
-   Add `--direct` to run on your own account. Add `--task-id <id>` to run one task. Add `--seed <N>` to
-   change the order seed, which defaults to 20261205.
+   Add `--direct` to run on your own account. Add `--task-id <id>` to run
+   one task. Add `--seed <N>` to change the order seed, which defaults to
+   20261205.
 
    To collect one committed trial again, such as a trial that ran on a
    second account, add `--recollect <task_id>:<trial_id>`:
@@ -150,10 +154,11 @@ Run every command from this folder.
    `--account-digest` set to the arm's account. Exit 5 means the meter
    preflight got no meter reading, and no trial started: the meter stayed
    unread through every read, the digest names no roster account or more
-   than one, no account passed sign-in, or the broker failed. The last line
-   names the cause. Exit 6 means the preflight read the meter and the
-   account has no room: its quota is spent. No
-   trial started. Run again after the reset time the last line names.
+   than one, no account holds a usable sign-in token, or the broker failed.
+   The last line names the cause. Exit 6 means the preflight read the meter
+   and the account has no room: its quota is spent. No trial started. Run
+   again after the reset time the last line names, when the broker knows
+   one.
 
    A missing brokered trial is labeled from the broker's exit code and its
    report: exit 3 is `broker-wait-meter-unread`, `broker-wait-no-room` or

@@ -7,8 +7,8 @@
     argv: [...]
     prompt: 412 chars, 412 UTF-8 bytes, prefix 0 chars, sha256 3f1c0a9e5b27
 
-The model family is the word after ``claude-`` in the arm's model id, or
-``unknown``. The prompt line describes the stdin a trial sends: the arm's
+The model family is the letters-only word right after ``claude-`` in the
+arm's model id, or ``unknown``. The prompt line describes the stdin a trial sends: the arm's
 prompt prefix and the task prompt, with the first 12 hex digits of its SHA-256.
 """
 
@@ -64,13 +64,15 @@ def model_family(model: str) -> str:
 
     ::
 
-        "claude-fable-5-2" -> "fable"     "claude-haiku-5-5" -> "haiku"     "gpt-5" -> "unknown"
+        "claude-fable-5-2" -> "fable"     "claude-haiku-5-5" -> "haiku"     "claude-fable" -> "fable"
+        "gpt-5" -> "unknown"              "claude-3-5-sonnet" -> "unknown"
 
     Args:
         model: The arm's model id.
 
     Returns:
-        The word after ``claude-``, or ``unknown`` when the id has no such word.
+        The letters-only word right after ``claude-``, or ``unknown`` when
+        the id has no such word.
     """
     family_match = MODEL_FAMILY_PATTERN.match(model)
     return family_match.group(1) if family_match else UNKNOWN_MODEL_FAMILY

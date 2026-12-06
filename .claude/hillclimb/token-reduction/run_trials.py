@@ -55,7 +55,8 @@ nothing, until the broker chooses the account. A meter the broker could not
 read is read again after a bounded backoff. When no read succeeds, the run
 stops with exit 5 or 6 before any trial starts, so no trial is recorded as
 ``broker-wait`` for want of a first meter reading. Under ``--recollect`` the
-preflight runs before the committed trial is removed.
+preflight runs after the runner finds the trial's manifest row and before it
+removes the trial.
 
 ``--dry-run`` reads the tasks, the arms, the manifest, the fixture hash guard
 and the ``claude`` launcher path, prints the seed, every planned
@@ -80,10 +81,11 @@ Exit codes, one meaning each::
        ends 4 even when other trials are missing too
     5  the meter preflight got no meter reading: the meter stayed unread
        (such as an HTTP 429 rate limit) through every read, the digest names
-       no roster account or more than one, no account passed sign-in, or the
-       broker failed; no trial started
+       no roster account or more than one, no account holds a usable sign-in
+       token, or the broker failed; no trial started
     6  the meter preflight read the meter and the account has no room (quota
-       spent); no trial started; run again after the reset it names
+       spent); no trial started; run again after the reset it names, when the
+       broker knows one
 
 An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
 always means missing trials. An ``OSError`` inside one trial's private
@@ -329,13 +331,15 @@ def _recollect(
     settings: RunSettings, all_arms: list[Arm], recollect_trial_id: str, meter_check: Callable[[], None] | None
 ) -> None:
     (arm,) = all_arms
-    read_inputs(settings.eval_root, arm, settings.task_id)
+    inputs = read_inputs(settings.eval_root, arm, settings.task_id)
     all_planned_ids = {f"{TRIAL_ID_PREFIX}{each_index}" for each_index in range(1, settings.trial_count + 1)}
     if settings.task_id is None or recollect_trial_id not in all_planned_ids:
         raise TrialRunFatal(
             f"--recollect needs a task and a trial id from {TRIAL_ID_PREFIX}1 to"
             f" {TRIAL_ID_PREFIX}{settings.trial_count}, got {settings.task_id!r} {recollect_trial_id!r}"
         )
+    if (arm.harness, arm.arm, settings.task_id, recollect_trial_id) not in inputs.all_keys:
+        raise TrialRunFatal(f"--recollect: the manifest holds no row for {settings.task_id} {recollect_trial_id}")
     if meter_check is not None:
         meter_check()
     for each_changed in remove_trial(settings.eval_root, arm, settings.task_id, recollect_trial_id):

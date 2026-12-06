@@ -6,10 +6,12 @@
       exit 0                                              ready: the broker chose the account, so trials start
       exit 3, wait_cause meter_unread                     wait, then read again, up to METER_PREFLIGHT_READ_ATTEMPTS reads
       exit 3, wait_cause meter_unread on the last read    MeterPreflightRefused, exit 5
-      exit 3, wait_cause no_room or outside_roster_spent  MeterPreflightRefused, exit 6: quota spent
+      exit 3, wait_cause no_room or outside_roster_spent  MeterPreflightRefused, exit 6: quota spent; the message
+                                                          names a reset time only when the broker's reason names one
       any other exit, or no exit in time                  MeterPreflightRefused, exit 5, detailed by broker_exit_label:
-                                                          6 unknown or ambiguous digest, 4 no usable account,
-                                                          3 with no known wait_cause
+                                                          6 unknown or ambiguous digest, 4 no usable sign-in token,
+                                                          3 with no known wait_cause; any other code reads
+                                                          "account broker exited N"
 
 The preflight starts the same broker command a trial starts, pinned the same
 way, so the broker reads the same meter and makes the same choice. Its child
@@ -45,7 +47,9 @@ from trial_support.config.constants import (
     DECISION_REASON_KEY,
     DECISION_RESETS_AT_KEY,
     DECODE_ERROR_HANDLER,
+    FAILURE_EXIT_CODE,
     FINAL_DECISION_KEY,
+    KNOWN_RESET_MARKER,
     METER_PREFLIGHT_DELAY_FACTOR,
     METER_PREFLIGHT_FAILED_EXIT_CODE,
     METER_PREFLIGHT_FIRST_DELAY_SECONDS,
@@ -215,21 +219,28 @@ def _retry_text(final_decision: dict[str, object]) -> str:
     return f"; run again after {resets_text}" if isinstance(resets_text, str) else ""
 
 
-def _quota_text(final_decision: dict[str, object], account_text: str) -> str:
+def _known_reset_text(final_decision: dict[str, object]) -> str:
+    is_known_reset = KNOWN_RESET_MARKER in str(final_decision.get(DECISION_REASON_KEY, ""))
+    return _retry_text(final_decision) if is_known_reset else ""
+
+
+def _quota_text(final_decision: dict[str, object], account_digest: str | None) -> str:
     wait_cause = final_decision.get(WAIT_CAUSE_KEY)
     if wait_cause == OUTSIDE_ROSTER_SPENT_WAIT_CAUSE:
         return f"an account outside the roster is spent (wait_cause {wait_cause})"
-    return f"{account_text} has no room (wait_cause {wait_cause})"
+    if account_digest is None:
+        return f"no roster account has room (wait_cause {wait_cause})"
+    return f"account {account_digest} has no room (wait_cause {wait_cause})"
 
 
 def _refusal(
-    broker_exit: BrokerExit, all_report_fields: dict[str, object], account_text: str
+    broker_exit: BrokerExit, all_report_fields: dict[str, object], account_digest: str | None
 ) -> MeterPreflightRefused:
     final_decision = _final_decision(all_report_fields)
     if broker_exit.exit_code == BROKER_WAIT_EXIT_CODE and final_decision.get(WAIT_CAUSE_KEY) in ALL_QUOTA_WAIT_CAUSES:
         return MeterPreflightRefused(
             QUOTA_SPENT_EXIT_CODE,
-            f"{_quota_text(final_decision, account_text)}; no trial started{_retry_text(final_decision)}",
+            f"{_quota_text(final_decision, account_digest)}; no trial started{_known_reset_text(final_decision)}",
         )
     if broker_exit.exit_code is None:
         return MeterPreflightRefused(
@@ -237,12 +248,14 @@ def _refusal(
             f"the account broker did not finish: {broker_exit.error_text}; no trial started",
         )
     label, detail = broker_exit_label(broker_exit.exit_code, all_report_fields)
+    if label == FAILURE_EXIT_CODE:
+        detail = f"account broker exited {broker_exit.exit_code}"
     stderr_note = (
         f"; broker stderr: {broker_exit.error_text}" if broker_exit.error_text else ""
     )
     return MeterPreflightRefused(
         METER_PREFLIGHT_FAILED_EXIT_CODE,
-        f"no meter reading for {account_text}: {label}: {detail}{stderr_note}; no trial started",
+        f"no meter reading for {_account_text(account_digest)}: {label}: {detail}{stderr_note}; no trial started",
     )
 
 
@@ -287,7 +300,7 @@ def require_meter_reading(
             and final_decision.get(WAIT_CAUSE_KEY) == METER_UNREAD_WAIT_CAUSE
         )
         if not is_unread_wait:
-            raise _refusal(broker_exit, all_report_fields, account_text)
+            raise _refusal(broker_exit, all_report_fields, account_digest)
         if each_read_number == METER_PREFLIGHT_READ_ATTEMPTS:
             break
         delay_seconds = wait_seconds(
