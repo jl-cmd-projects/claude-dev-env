@@ -191,6 +191,16 @@ def test_should_follow_a_new_grader_module_into_what_it_imports(
     )
 
 
+def test_should_take_a_star_imported_module_whole(code_root: Path) -> None:
+    (code_root / "trial_support" / "grading_helper.py").write_bytes(b"def helper() -> int:\n    return 1\n")
+    (code_root / "grade_support" / "new_check.py").write_bytes(b"from trial_support.grading_helper import *\n")
+    digest_before = grader_digest(code_root)
+
+    _append(code_root / "trial_support" / "grading_helper.py", b"\nLATER_NAME = 1\n")
+
+    assert grader_digest(code_root) != digest_before
+
+
 def test_should_list_the_grading_inputs_and_leave_out_runner_modules() -> None:
     all_relative_names = {
         each_path.relative_to(EVAL_ROOT).as_posix()

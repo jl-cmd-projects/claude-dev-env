@@ -39,6 +39,12 @@ ADMIN_PREFIXED_BLOCK = (
 )
 
 
+@pytest.fixture(autouse=True)
+def windows_sharing_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Apply the Windows file sharing retry on every host, so the retry tests run on Linux CI too."""
+    monkeypatch.setattr(support, "is_windows_host", lambda: True)
+
+
 def _roomy_meters(_account: Account) -> Meters:
     return Meters(70.0, NOW + timedelta(hours=2), 60.0, NOW + timedelta(days=3))
 
@@ -383,6 +389,19 @@ def test_should_retry_a_state_swap_refused_by_another_open_handle(
     assert support.retry_while_shared(Path("state.json"), refuse_twice) == "swapped"
     assert len(all_attempts) == 3
     assert all_delays == [0.01, 0.02]
+
+
+def test_should_raise_a_refused_permission_at_once_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(support, "is_windows_host", lambda: False)
+    all_attempts: list[int] = []
+
+    def refuse() -> None:
+        all_attempts.append(1)
+        raise PermissionError(13, "denied")
+
+    with pytest.raises(PermissionError):
+        support.retry_while_shared(Path("state.json"), refuse)
+    assert all_attempts == [1]
 
 
 def test_should_give_a_configuration_error_when_the_state_file_stays_held(

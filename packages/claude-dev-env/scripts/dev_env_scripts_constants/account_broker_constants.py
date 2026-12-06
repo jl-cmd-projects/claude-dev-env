@@ -363,6 +363,7 @@ BROKER_STATE_DIRECTORY_NAME = "account-broker"
 BROKER_STATE_FILE_NAME = "state.json"
 BROKER_STATE_TEMP_SUFFIX = ".json"
 BROKER_STATE_LOCK_SUFFIX = ".lock"
+WINDOWS_PLATFORM = "win32"
 STATE_FILE_SHARING_RETRY_SECONDS = 15.0
 """How long a state file read or swap retries while another process holds the file open on Windows."""
 STATE_FILE_SHARING_FIRST_DELAY_SECONDS = 0.01

@@ -72,6 +72,7 @@ from trial_support.config.constants import (
     PACKAGE_INIT_FILE_NAME,
     PACKAGE_ROOT,
     PYTHON_SOURCE_SUFFIX,
+    STAR_IMPORT_NAME,
     TASKS_FILE_NAME,
 )
 from trial_support.definitions import Arm, TrialItemBlocked
@@ -359,6 +360,7 @@ def _import_targets(
         import trial_support.platform_seam                  ->  (__init__.py files, None), (platform_seam.py, None)
         from trial_support.platform_seam import remove_tree  ->  (__init__.py files, None), (platform_seam.py, "remove_tree")
         from trial_support import platform_seam              ->  (__init__.py files, None), (platform_seam.py, None)
+        from trial_support.platform_seam import *            ->  (__init__.py files, None), (platform_seam.py, None)
         import json                                          ->  []
     """
     all_targets: list[tuple[Path, str | None]] = []
@@ -382,7 +384,7 @@ def _import_targets(
         if submodule_path is not None:
             all_targets.append((submodule_path, None))
         elif module_path is not None:
-            all_targets.append((module_path, each_alias.name))
+            all_targets.append((module_path, None if each_alias.name == STAR_IMPORT_NAME else each_alias.name))
     return all_targets
 
 

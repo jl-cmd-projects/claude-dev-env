@@ -89,6 +89,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     STATE_FILE_SHARING_FIRST_DELAY_SECONDS,
     STATE_FILE_SHARING_MAX_DELAY_SECONDS,
     STATE_FILE_SHARING_RETRY_SECONDS,
+    WINDOWS_PLATFORM,
     SubprocessRunner,
     SUCCESS_RESULT_SUBTYPE,
     PARTIAL_ESCAPE_PATTERN,
@@ -682,6 +683,15 @@ def _sharing_delay_seconds(attempt_index: int) -> float:
     )
 
 
+def is_windows_host() -> bool:
+    """Report whether the broker runs on Windows, where an open handle can refuse a state file swap.
+
+    Returns:
+        True when ``sys.platform`` is ``win32``.
+    """
+    return sys.platform == WINDOWS_PLATFORM
+
+
 def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> StateFileReturn:
     """Run one state file read or swap, retrying while another process holds the file open.
 
@@ -693,7 +703,9 @@ def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> 
     Windows refuses to replace or open a file another process holds open
     without delete sharing, and reports it as ``PermissionError``. Each retry
     waits ``STATE_FILE_SHARING_FIRST_DELAY_SECONDS``, doubling up to
-    ``STATE_FILE_SHARING_MAX_DELAY_SECONDS``. Any other error propagates.
+    ``STATE_FILE_SHARING_MAX_DELAY_SECONDS``. Off Windows a
+    ``PermissionError`` is a refused permission, which a retry cannot fix,
+    so it propagates at once, as any other error does.
 
     Args:
         path: The state file, named in the error.
@@ -713,6 +725,8 @@ def retry_while_shared(path: Path, operation: Callable[[], StateFileReturn]) -> 
         try:
             return operation()
         except PermissionError as error:
+            if not is_windows_host():
+                raise
             if time.monotonic() >= deadline:
                 raise BrokerStateHeldRunFatal(
                     STATE_FILE_BUSY_MESSAGE_TEMPLATE.format(path=path, seconds=STATE_FILE_SHARING_RETRY_SECONDS)
