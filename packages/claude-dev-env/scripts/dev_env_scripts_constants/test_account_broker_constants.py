@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
-import importlib
-import importlib.util
-import shutil
-import sys
-import types
+import time
 from datetime import datetime, timedelta, timezone
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -40,7 +35,6 @@ from dev_env_scripts_constants.codex_account_constants import (
     NORMAL_TIER_MINIMUM_PERCENT_LEFT,
 )
 
-TEMP_TREE_MARKER = "marker-only-in-the-temp-install-tree"
 FLOOR_TEST_PLAN_TYPE = "team"
 
 
@@ -110,23 +104,23 @@ def test_should_freeze_job_outcome() -> None:
         outcome.status = "wait"
 
 
-def test_codex_usage_limit_signatures_loads_classifier_markers() -> None:
-    signatures = broker_constants.codex_usage_limit_signatures()
+@pytest.mark.parametrize(
+    "message",
+    (
+        "You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus).",
+        "You're out of credits. Your workspace is out of credits. Add credits to continue using Codex.",
+        "Quota exceeded. Check your plan and billing details.",
+    ),
+)
+def test_codex_usage_limit_signatures_should_open_each_codex_quota_message(message: str) -> None:
+    folded_message = message.casefold()
 
-    assert "rate limit" in signatures
-    assert "http 429" in signatures
+    assert any(folded_message.startswith(each_opening) for each_opening in broker_constants.codex_usage_limit_signatures())
 
 
-def test_codex_usage_limit_signatures_raises_import_error_when_markers_are_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(broker_constants, "__file__", str(tmp_path / "scripts" / "constants" / "module.py"))
-
-    with pytest.raises(ImportError, match="cannot load usage markers from") as raised:
-        broker_constants.codex_usage_limit_signatures()
-
-    assert str(tmp_path) in str(raised.value)
-    assert isinstance(raised.value.__cause__, FileNotFoundError)
+@pytest.mark.parametrize("transient_text", ("rate limit", "too many requests", "http 429", " (429)"))
+def test_codex_usage_limit_signatures_should_leave_out_rate_limit_wording(transient_text: str) -> None:
+    assert not any(transient_text in each_opening for each_opening in broker_constants.codex_usage_limit_signatures())
 
 
 def test_utc_time_text_converts_an_offset_timestamp() -> None:
@@ -155,70 +149,6 @@ def test_parse_utc_time_converts_an_offset_timestamp() -> None:
 
     assert parsed is not None
     assert parsed.isoformat() == "2026-10-03T11:30:00+00:00"
-
-
-def _build_install_layout(
-    home: Path, create_directory_link: Callable[..., None]
-) -> tuple[Path, Path]:
-    agents_constants_directory = (
-        home / ".agents" / "scripts" / "dev_env_scripts_constants"
-    )
-    agents_constants_directory.mkdir(parents=True)
-    shutil.copy(
-        Path(broker_constants.__file__),
-        agents_constants_directory / "account_broker_constants.py",
-    )
-    classifier_directory = (
-        home
-        / ".claude"
-        / "_shared"
-        / "pr-loop"
-        / "scripts"
-        / "codex_review_scripts_constants"
-    )
-    classifier_directory.mkdir(parents=True)
-    (classifier_directory / "classifier_constants.py").write_text(
-        f"ALL_USAGE_LIMIT_MARKERS = ({TEMP_TREE_MARKER!r},)\n", encoding="utf-8"
-    )
-    create_directory_link(
-        from_link=home / ".claude" / "scripts", to_target=home / ".agents" / "scripts"
-    )
-    linked_module = (
-        home
-        / ".claude"
-        / "scripts"
-        / "dev_env_scripts_constants"
-        / "account_broker_constants.py"
-    )
-    agents_module = agents_constants_directory / "account_broker_constants.py"
-    return linked_module, agents_module
-
-
-def _load_module_from(
-    module_file: Path, module_name: str, monkeypatch: pytest.MonkeyPatch
-) -> types.ModuleType:
-    specification = importlib.util.spec_from_file_location(module_name, module_file)
-    assert specification is not None and specification.loader is not None
-    module = importlib.util.module_from_spec(specification)
-    monkeypatch.setitem(sys.modules, module_name, module)
-    specification.loader.exec_module(module)
-    return module
-
-
-@pytest.mark.parametrize("entry_point", ("through_scripts_link", "through_agents_path"))
-def test_codex_usage_limit_signatures_finds_shared_tree_beside_the_scripts_link(
-    entry_point: str, tmp_path: Path, create_directory_link: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    linked_module, agents_module = _build_install_layout(tmp_path / "home", create_directory_link)
-    module_file = (
-        linked_module if entry_point == "through_scripts_link" else agents_module
-    )
-    installed_constants = _load_module_from(
-        module_file, f"installed_account_broker_constants_{entry_point}", monkeypatch
-    )
-
-    assert installed_constants.codex_usage_limit_signatures() == (TEMP_TREE_MARKER,)
 
 
 def test_parent_session_variables_name_the_session_link_and_leave_the_account_home() -> None:
@@ -707,6 +637,30 @@ LIMIT_CHECK_TIME = datetime(2026, 10, 3, tzinfo=timezone.utc)
             datetime.fromtimestamp(1790000000, timezone.utc),
             id="earlier-cli-unix-reset",
         ),
+        pytest.param(
+            "You've hit your usage credit limit. It resets Jan 5, 10am (UTC).",
+            datetime(2026, 12, 30, tzinfo=timezone.utc),
+            datetime(2027, 1, 5, 10, tzinfo=timezone.utc),
+            id="reset-sentence-ending-in-a-period-across-the-new-year",
+        ),
+        pytest.param(
+            "You've hit your weekly limit \u00b7 resets Jan 2, 10am (UTC)",
+            datetime(2026, 12, 31, 12, tzinfo=timezone.utc),
+            datetime(2027, 1, 2, 10, tzinfo=timezone.utc),
+            id="month-and-day-early-next-year",
+        ),
+        pytest.param(
+            "You've hit your weekly limit \u00b7 resets Dec 1, 10am (UTC)",
+            datetime(2026, 12, 5, 12, tzinfo=timezone.utc),
+            datetime(2026, 12, 1, 10, tzinfo=timezone.utc),
+            id="month-and-day-past-and-a-year-out-stays-past",
+        ),
+        pytest.param(
+            "You've hit your session limit \u00b7 resets 10am (PST)",
+            datetime(2026, 12, 5, 12, tzinfo=timezone.utc),
+            datetime(2026, 12, 5, 18, tzinfo=timezone.utc),
+            id="us-zone-abbreviation",
+        ),
         pytest.param("You've hit your weekly limit", LIMIT_CHECK_TIME, None, id="no-reset"),
         pytest.param("You've hit your weekly limit \u00b7 resets soon", LIMIT_CHECK_TIME, None, id="unparsed-reset"),
     ),
@@ -778,8 +732,44 @@ WEEKLY_ONLY_METERS = broker_constants.Meters(None, None, 87.0, LIMIT_CHECK_TIME 
         pytest.param(
             "You've hit your usage credit limit",
             broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=4)),
+            LIMIT_CHECK_TIME + timedelta(days=4),
+            id="credit-limit-holds-until-the-weekly-reset",
+        ),
+        pytest.param(
+            "You've hit your monthly spend limit \u00b7 /usage-credits to raise it",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=3)),
+            LIMIT_CHECK_TIME + timedelta(days=3),
+            id="spend-limit-holds-until-the-weekly-reset",
+        ),
+        pytest.param(
+            "You're out of usage credits. Switch to another model to continue.",
+            None,
+            LIMIT_CHECK_TIME + timedelta(hours=24),
+            id="out-of-credits-without-a-reading-holds-a-day",
+        ),
+        pytest.param(
+            "You've hit your usage credit limit \u00b7 resets Dec 9, 2031, 10am (UTC)",
+            None,
+            LIMIT_CHECK_TIME + timedelta(days=7),
+            id="credit-reset-years-out-is-capped-at-seven-days",
+        ),
+        pytest.param(
+            "Claude AI usage limit reached|9999999999",
+            None,
+            LIMIT_CHECK_TIME + timedelta(days=7),
+            id="unix-reset-centuries-out-is-capped-at-seven-days",
+        ),
+        pytest.param(
+            "Claude AI usage limit reached|1000000000",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=4)),
             LIMIT_CHECK_TIME + timedelta(hours=3),
-            id="limit-outside-the-meter-windows-uses-the-soonest-reset",
+            id="unix-reset-in-the-past-falls-back-to-the-soonest-reset",
+        ),
+        pytest.param(
+            "You've hit your weekly limit \u00b7 resets Sep 30, 10am (UTC)",
+            broker_constants.Meters(40.0, LIMIT_CHECK_TIME + timedelta(hours=3), 87.0, LIMIT_CHECK_TIME + timedelta(days=4)),
+            LIMIT_CHECK_TIME + timedelta(days=4),
+            id="past-reset-a-year-out-falls-back-to-the-weekly-reset",
         ),
         pytest.param(
             "usage quota exceeded",
@@ -795,3 +785,17 @@ def test_should_hold_a_usage_limited_account_until_the_reset_of_the_window_the_m
     until = broker_constants.usage_limit_spent_until(limit_message, _claude_reading(meters), LIMIT_CHECK_TIME)
 
     assert until == expected_until
+
+
+def test_normalize_account_digest_should_strip_padding_and_lower_the_digit_case() -> None:
+    assert broker_constants.normalize_account_digest(" 0A1B2C3D4E5F\n") == "0a1b2c3d4e5f"
+
+
+def test_should_read_a_limit_line_padded_with_spaces_before_an_open_parenthesis_in_linear_time() -> None:
+    padded_message = "You've hit your weekly limit \u00b7 resets " + " " * 5000 + "("
+
+    started = time.perf_counter()
+    reset = broker_constants.limit_message_reset(padded_message, LIMIT_CHECK_TIME)
+
+    assert reset is None
+    assert time.perf_counter() - started < 1.0

@@ -34,6 +34,7 @@ from account_broker_support import (
     _state_key,
     broker_state_path,
     claude_usage_limit_message,
+    codex_usage_limit_message,
     extract_session_id_from_stdout,
     load_claude_accounts,
     load_codex_accounts,
@@ -45,15 +46,18 @@ from account_broker_support import (
 from dev_env_scripts_constants.account_broker_constants import (
     _account_reset,
     account_digest,
+    normalize_account_digest,
     _choose_claude,
     _wait_decision,
     ALL_PARENT_CLAUDE_SESSION_VARIABLES,
     ALL_SIGN_IN_FAILURE_SIGNATURES,
     ALL_CHOOSE_AND_CHECK_ACTIONS,
     ACCOUNT_DIGEST_ARGUMENT,
+    ACCOUNT_NAME_SEPARATOR,
     ACCOUNT_DIGEST_PATTERN,
     ADVISOR_BLOCKED_STATUS,
     ALL_CHILD_FAILURE_STATUSES,
+    MAX_SPENT_DURATION,
     COMMAND_FAILED_STATUS,
     SERVED_STATUS,
     AMBIGUOUS_ACCOUNT_DIGEST_MESSAGE_TEMPLATE,
@@ -211,7 +215,7 @@ def _roster_entry(account: Account) -> dict[str, object]:
 
 
 def _stored_reset(raw: object, now: datetime) -> datetime | None:
-    if not isinstance(raw, (int, float)) or raw <= now.timestamp():
+    if not isinstance(raw, (int, float)) or not now.timestamp() < raw <= (now + MAX_SPENT_DURATION).timestamp():
         return None
     try:
         return datetime.fromtimestamp(raw, timezone.utc)
@@ -233,6 +237,7 @@ def _record_spent(all_state: dict[str, object], reading: Reading, now: datetime,
     until = reset or _account_reset(reading, is_spent=True) or now + timedelta(hours=1)
     if until <= now:
         until = now + timedelta(hours=1)
+    until = min(until, now + MAX_SPENT_DURATION)
     all_state["spent"][_state_key(reading.account)] = until.timestamp()
     return until
 
@@ -277,10 +282,16 @@ def _with_outside_spent_marks(
         )
     if decision.resets_at is not None and decision.resets_at <= outside_reset:
         return decision
+    all_unread_in_decision = decision.all_unread_names or ()
+    room_text = (
+        f"meter unreadable for {ACCOUNT_NAME_SEPARATOR.join(all_unread_in_decision)}; account {outside_name} outside the roster is spent"
+        if all_unread_in_decision
+        else "no account has room"
+    )
     return replace(
         decision,
         resets_at=outside_reset,
-        reason=f"no account has room; next reset at {_time_text(outside_reset)}",
+        reason=f"{room_text}; next reset at {_time_text(outside_reset)}",
         wait_cause=WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     )
 
@@ -479,15 +490,7 @@ def _finish_attempt(context: _RunContext, decision: Decision, completion: subpro
 def _usage_limit_message(context: _RunContext, completion: subprocess.CompletedProcess[str]) -> str | None:
     if context.product is Product.CLAUDE:
         return claude_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
-    casefolded_streams = f"{completion.stdout}{completion.stderr}".casefold()
-    return next(
-        (
-            each_signature
-            for each_signature in context.active.usage_limit_signatures
-            if each_signature.casefold() in casefolded_streams
-        ),
-        None,
-    )
+    return codex_usage_limit_message(completion.stdout, completion.stderr, context.active.usage_limit_signatures)
 
 
 def _attempt_once(context: _RunContext, decision: Decision, all_environment: dict[str, str]) -> JobOutcome | None:
@@ -545,6 +548,8 @@ def _execute(
     should_include_account_email: bool = False,
     pinned_account_digest: str | None = None,
 ) -> tuple[JobOutcome, Report]:
+    if pinned_account_digest is not None:
+        pinned_account_digest = normalize_account_digest(pinned_account_digest)
     context = _prepare_run(product, all_argv, now, timeout_seconds, stdin_text, cwd, encoding, errors, pinned_account_digest)
     context.live_log = live_log
     unknown_pin_outcome = _pin_choice_readings(context, pinned_account_digest)
@@ -593,7 +598,7 @@ def run_job(
         live_log: File that receives the command's stdout as it runs.
         should_include_account_email: True to read the chosen account's email.
         pinned_account_digest: The ``account_digest`` of the one account the job
-            may run on, or None for any account. A pinned job waits while that
+            may run on, in either digit case, or None for any account. A pinned job waits while that
             account has no room and never moves to another account. A spent
             mark for an account outside the roster does not hold it.
 
@@ -610,7 +615,7 @@ def run_job(
 
 
 def _account_digest_argument(text: str) -> str:
-    digest = text.strip().casefold()
+    digest = normalize_account_digest(text)
     if not ACCOUNT_DIGEST_PATTERN.fullmatch(digest):
         raise argparse.ArgumentTypeError(f"{text!r} is not 12 hex digits")
     return digest

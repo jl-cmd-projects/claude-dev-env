@@ -5,8 +5,10 @@ import json
 import io
 import shutil
 import subprocess
+import urllib.error
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -1520,6 +1522,38 @@ def test_should_write_wait_report_without_stdout(
     final = json.loads(report_path.read_text(encoding="utf-8"))["final_decision"]
     assert final["action"] == "wait"
     assert final["resets_at"] is not None
+
+
+def test_should_cap_a_spent_mark_reset_years_out_at_seven_days(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account = _account("first")
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CODEX, _adapter((account,), {"first": _meters(80, 80)}))
+    _freeze_clock(monkeypatch, NOW)
+
+    code = account_broker.main(("choose", "--product", "codex", "--spent", "first:9999999999"))
+
+    decision = json.loads(capsys.readouterr().out)["decision"]
+    saved_marks = account_broker._load_state(account_broker.broker_state_path())["spent"]
+    assert code == WAIT_EXIT_CODE
+    assert decision["resets_at"] == (NOW + timedelta(days=7)).isoformat()
+    assert list(saved_marks.values()) == [(NOW + timedelta(days=7)).timestamp()]
+
+
+def test_should_ignore_a_stored_spent_mark_more_than_seven_days_out(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account = _account("first")
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CODEX, _adapter((account,), {"first": _meters(80, 80)}))
+    _freeze_clock(monkeypatch, NOW)
+    state = account_broker._load_state(account_broker.broker_state_path())
+    state["spent"][account_broker._state_key(account)] = 9999999999.0
+    account_broker._save_state(account_broker.broker_state_path(), state)
+
+    code = account_broker.main(("choose", "--product", "codex"))
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["decision"]["account"] == "first"
 
 
 def test_should_keep_spent_mark_until_reset(
@@ -3084,14 +3118,11 @@ def test_should_run_on_a_held_account_measured_seconds_ahead_of_the_broker_clock
     assert outcome.returncode == 0
 
 
-def test_should_wait_on_an_account_held_by_a_rate_limit_once_its_window_reset_passes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_should_run_on_an_account_held_by_a_rate_limit_once_its_window_reset_passes(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    empty_readings_folder = tmp_path / "no-readings"
-    empty_readings_folder.mkdir()
-    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(empty_readings_folder))
     held = _account("held", Product.CLAUDE)
-    _seed_rate_limit_hold(held, Meters(None, None, 87.0, NOW - timedelta(minutes=1)), NOW - timedelta(minutes=31))
+    _seed_rate_limit_hold(held, Meters(None, None, 0.0, NOW - timedelta(minutes=1)), NOW - timedelta(minutes=31))
     attempted: list[str] = []
 
     outcome, report = _execute_claude(
@@ -3102,9 +3133,9 @@ def test_should_wait_on_an_account_held_by_a_rate_limit_once_its_window_reset_pa
         attempted,
     )
 
-    assert outcome.returncode == WAIT_EXIT_CODE
-    assert attempted == []
-    assert report.final_decision.action == "wait"
+    assert outcome.returncode == 0
+    assert attempted == ["held"]
+    assert report.final_decision.action == "run"
 
 
 def _stream_json(*all_events: dict[str, object]) -> str:
@@ -3736,3 +3767,174 @@ def test_should_refuse_an_account_digest_that_is_not_twelve_hex_digits(tmp_path:
         )
 
     assert stopped.value.code == 2
+
+
+ARM_LAUNCH_COUNT = 35
+ARM_LAUNCH_STEP = timedelta(minutes=4)
+ARM_TIMEOUT_LAUNCHES = frozenset({1, 2, 15, 24, 25})
+ARM_RATE_LIMIT_SECONDS_BY_LAUNCH = {10: "1200", 16: "300", 26: "1200", 27: "1200"}
+ARM_SESSION_RESET = NOW + timedelta(minutes=50)
+
+
+def _usage_endpoint_rate_limit(retry_after: str) -> account_broker_support.WeeklyUtilizationProbeError:
+    headers = Message()
+    headers["Retry-After"] = retry_after
+    http_error = urllib.error.HTTPError("https://usage.invalid", 429, "Too Many Requests", headers, None)
+    error = account_broker_support.WeeklyUtilizationProbeError(f"usage probe failed: {http_error}")
+    error.__cause__ = http_error
+    return error
+
+
+def test_should_serve_every_launch_of_a_pinned_arm_through_transient_meter_read_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(account_broker_support.time, "sleep", lambda _: None)
+    pinned = _account("pinned", Product.CLAUDE)
+    other = _account("other", Product.CLAUDE)
+    state = account_broker._load_state(account_broker.broker_state_path())
+    state["meters"][account_broker._state_key(pinned)] = {
+        "read_at": (NOW - timedelta(minutes=3)).timestamp(),
+        "measured_at": (NOW - timedelta(minutes=40)).timestamp(),
+        "meters": account_broker._meter_payload(Meters(60.0, ARM_SESSION_RESET, 70.0, NOW + timedelta(days=5))),
+        "unread_reason": RATE_LIMIT_UNREAD_REASON,
+        "retry_at": (NOW + timedelta(minutes=2)).timestamp(),
+    }
+    account_broker._save_state(account_broker.broker_state_path(), state)
+    launch = {"index": 0}
+    all_probed_launches: list[int] = []
+
+    def read_meters(account: Account) -> Meters:
+        assert account == pinned
+        launch_index = launch["index"]
+        all_probed_launches.append(launch_index)
+        if launch_index in ARM_TIMEOUT_LAUNCHES:
+            raise account_broker_support.WeeklyUtilizationProbeError("usage probe failed: <urlopen error timed out>")
+        if launch_index in ARM_RATE_LIMIT_SECONDS_BY_LAUNCH:
+            raise _usage_endpoint_rate_limit(ARM_RATE_LIMIT_SECONDS_BY_LAUNCH[launch_index])
+        moment = NOW + ARM_LAUNCH_STEP * launch_index
+        session_reset = ARM_SESSION_RESET if moment < ARM_SESSION_RESET else ARM_SESSION_RESET + timedelta(hours=5)
+        return Meters(55.0, session_reset, 65.0, NOW + timedelta(days=5))
+
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CLAUDE, _claude_adapter((other, pinned), read_meters))
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        attempted.append(Path(options["env"]["CLAUDE_CONFIG_DIR"]).name)
+        return subprocess.CompletedProcess(command, 0, "served", "")
+
+    all_statuses: list[str] = []
+    session_left_by_launch: dict[int, float | None] = {}
+    with account_broker.override_subprocess_runner(runner):
+        for each_index in range(ARM_LAUNCH_COUNT):
+            launch["index"] = each_index
+            outcome, report = account_broker._execute(
+                Product.CLAUDE, ("job",), now=NOW + ARM_LAUNCH_STEP * each_index,
+                pinned_account_digest=account_digest("pinned"),
+            )
+            all_statuses.append(outcome.status)
+            session_left_by_launch[each_index] = report.all_readings[0].meters.session_percent_left
+
+    assert all_statuses == ["served"] * ARM_LAUNCH_COUNT
+    assert attempted == ["pinned"] * ARM_LAUNCH_COUNT
+    assert 0 not in all_probed_launches
+    assert not {11, 12, 13, 14} & set(all_probed_launches)
+    assert (session_left_by_launch[11], session_left_by_launch[13]) == (55.0, 100.0)
+    assert set(ARM_TIMEOUT_LAUNCHES) <= set(all_probed_launches)
+
+
+def _execute_codex_with_quota_signatures(
+    monkeypatch: pytest.MonkeyPatch, completions_by_name: dict[str, tuple[int, str, str]]
+) -> tuple[account_broker.JobOutcome, list[str]]:
+    accounts = (_account("first"), _account("second"))
+    monkeypatch.setitem(
+        account_broker.all_product_adapters,
+        Product.CODEX,
+        ProductAdapter(
+            lambda: accounts,
+            lambda account: _meters(80, 80) if account.name == "first" else _meters(70, 70),
+            "CODEX_HOME",
+            account_broker_support.codex_usage_limit_signatures(),
+        ),
+    )
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        selected = Path(options["env"]["CODEX_HOME"]).name
+        attempted.append(selected)
+        returncode, stdout, stderr = completions_by_name[selected]
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    with account_broker.override_subprocess_runner(runner):
+        outcome, _ = account_broker._execute(Product.CODEX, ("job",), now=NOW)
+    return outcome, attempted
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr"),
+    (
+        pytest.param("", "ERROR: exceeded retry limit, last status: 429 Too Many Requests\n", id="transient-429"),
+        pytest.param("I added a rate limit to the API handler.\n", "tests failed\n", id="model-text-names-a-rate-limit"),
+    ),
+)
+def test_should_fail_a_codex_job_without_a_spent_mark_when_it_names_a_rate_limit(
+    monkeypatch: pytest.MonkeyPatch, stdout: str, stderr: str
+) -> None:
+    outcome, attempted = _execute_codex_with_quota_signatures(
+        monkeypatch, {"first": (1, stdout, stderr), "second": (0, "served", "")}
+    )
+
+    assert (outcome.status, outcome.returncode) == ("command_failed", 1)
+    assert attempted == ["first"]
+    assert account_broker._load_state(account_broker.broker_state_path())["spent"] == {}
+
+
+def test_should_move_a_codex_job_to_the_next_account_after_a_codex_quota_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, attempted = _execute_codex_with_quota_signatures(
+        monkeypatch,
+        {"first": (1, "", "ERROR: You've hit your usage limit. Try again at 3:00 PM.\n"), "second": (0, "served", "")},
+    )
+
+    assert outcome.status == "served"
+    assert attempted == ["first", "second"]
+    assert outcome.attempts == (("first", "usage_limited"), ("second", "served"))
+
+
+def test_should_run_a_job_pinned_by_an_uppercase_digest_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = (_account("roomy", Product.CLAUDE), _account("pinned", Product.CLAUDE))
+    monkeypatch.setitem(
+        account_broker.all_product_adapters,
+        Product.CLAUDE,
+        _claude_adapter(accounts, lambda account: _meters(95, 95) if account.name == "roomy" else _meters(40, 40)),
+    )
+    attempted: list[str] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        attempted.append(Path(options["env"]["CLAUDE_CONFIG_DIR"]).name)
+        return subprocess.CompletedProcess(command, 0, "served", "")
+
+    with account_broker.override_subprocess_runner(runner):
+        outcome = run_job(Product.CLAUDE, ("job",), pinned_account_digest=f" {account_digest('pinned').upper()} ")
+
+    assert (outcome.status, outcome.returncode) == ("served", 0)
+    assert attempted == ["pinned"]
+
+
+def test_should_name_the_unread_meters_in_the_reason_of_a_wait_an_outside_roster_mark_shortens() -> None:
+    readings = (
+        Reading(_account("first", Product.CLAUDE), None, "usage probe failed: timed out"),
+        Reading(_account("second", Product.CLAUDE), None, "usage probe failed: timed out"),
+    )
+    roster_wait = account_broker.choose_from_readings(Product.CLAUDE, readings, now=NOW)
+    outside_reset = NOW + timedelta(minutes=10)
+
+    held = account_broker._with_outside_spent_marks(roster_wait, {"gone": outside_reset}, ("first", "second"))
+    payload = account_broker.decision_payload(held, readings)
+
+    assert payload["meter_unread"] == ["first", "second"]
+    assert payload["wait_cause"] == "outside_roster_spent"
+    assert held.reason == (
+        "meter unreadable for first, second; account gone outside the roster is spent; "
+        f"next reset at {outside_reset.isoformat()}"
+    )

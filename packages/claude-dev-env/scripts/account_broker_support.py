@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.error
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from pathlib import Path, PureWindowsPath
@@ -33,12 +33,16 @@ from cloud_session_access import is_cloud_session
 from claude_chain_usage import ClaudeSignedOutError, WeeklyUtilizationProbeError, probe_account_meters
 from dev_env_scripts_constants.account_broker_constants import (
     ALL_BATCH_FILE_EXTENSIONS,
+    ALL_REJECTED_SIGN_IN_HTTP_STATUSES,
+    ALL_CODEX_FAILURE_EVENT_TYPES,
     ALL_CLAUDE_BINARY_CANDIDATE_RELATIVE_PARTS,
     ALL_LOGIN_REFRESH_ARGUMENTS,
     ALL_TRANSCRIPT_EVENT_TYPES,
     AMBIGUOUS_ACCOUNT_DIGEST_UNREAD_REASON,
     BROKER_STATE_DIRECTORY_NAME,
     CLI_HINT_LINE_PREFIX,
+    CODEX_ERROR_LINE_PREFIX,
+    CODEX_STREAM_OPENING_EVENT_TYPE,
     BROKER_STATE_FILE_NAME,
     BROKER_STATE_LOCK_SUFFIX,
     BROKER_STATE_TEMP_SUFFIX,
@@ -48,14 +52,17 @@ from dev_env_scripts_constants.account_broker_constants import (
     CLAUDE_BINARY_NAME,
     CLOUD_SESSION_UNREAD_REASON,
     CMD_SHELL_METACHARACTERS,
+    HTTP_ERROR_TEXT_TEMPLATE,
     Decision,
     JobOutcome,
     ALL_LOGIN_REFRESH_ENVIRONMENT,
-    LAST_GOOD_METER_MAX_AGE_SECONDS,
     LOGIN_REFRESH_TIMEOUT_SECONDS,
+    MAX_SPENT_DURATION,
+    METER_CACHE_SECONDS,
     METER_READ_ATTEMPTS,
     METER_RATE_LIMIT_COOLDOWN_SECONDS,
     METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS,
+    MeterRead,
     Meters,
     Product,
     ProductAdapter,
@@ -65,15 +72,22 @@ from dev_env_scripts_constants.account_broker_constants import (
     PUBLISHED_USAGE_MAX_AGE_SECONDS,
     Reading,
     Report,
+    ALL_WINDOW_SPANS,
+    SESSION_WINDOW,
+    WEEKLY_WINDOW,
     account_digest,
     REPORT_INDENT_SPACES,
     RETRY_AFTER_HEADER_NAME,
     SubprocessRunner,
     SUCCESS_RESULT_SUBTYPE,
-    TYPOGRAPHIC_APOSTROPHE,
+    PARTIAL_ESCAPE_PATTERN,
+    SUCCESSFUL_RESULT_FIELD_PATTERN,
+    TRUNCATED_RESULT_EVENT_PATTERN,
     USAGE_LIMIT_REPORT_SEPARATOR,
     codex_usage_limit_signatures,
+    limit_line_text,
     meter_read_delay_seconds,
+    opens_with_signature,
     parse_utc_time,
     utc_time_text,
 )
@@ -534,16 +548,26 @@ def _rate_limit_hold_seconds(
     )
 
 
+def _is_rejected_sign_in(error: BaseException, unread_reason: str) -> bool:
+    cause = error.__cause__
+    if isinstance(cause, urllib.error.HTTPError):
+        return cause.code in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
+    return any(
+        HTTP_ERROR_TEXT_TEMPLATE.format(status=each_status) in unread_reason
+        for each_status in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
+    )
+
+
 def _read_meter_attempt(
     read_meters: Callable[[Account], Meters | None], account: Account, now: datetime
-) -> tuple[bool, Meters | None, str | None, float | None]:
+) -> tuple[bool, MeterRead]:
     try:
-        return True, read_meters(account), None, None
+        return True, MeterRead(read_meters(account))
     except (
         codex_account_meters.CodexExecutableNotFoundError,
         ClaudeSignedOutError,
     ) as error:
-        return True, None, str(error), None
+        return True, MeterRead(None, str(error))
     except (
         codex_account_meters.CodexMeterUnreadError,
         WeeklyUtilizationProbeError,
@@ -554,11 +578,16 @@ def _read_meter_attempt(
     ) as error:
         unread_reason = str(error) or type(error).__name__
         rate_limit_hold_seconds = _rate_limit_hold_seconds(error, unread_reason, now)
+        is_transient = rate_limit_hold_seconds is not None or (
+            isinstance(
+                error,
+                (codex_account_meters.CodexMeterUnreadError, WeeklyUtilizationProbeError, subprocess.SubprocessError),
+            )
+            and not _is_rejected_sign_in(error, unread_reason)
+        )
         return (
             rate_limit_hold_seconds is not None,
-            None,
-            unread_reason,
-            rate_limit_hold_seconds,
+            MeterRead(None, unread_reason, rate_limit_hold_seconds, is_transient),
         )
 
 
@@ -566,15 +595,17 @@ def read_meters_with_backoff(
     read_meters: Callable[[Account], Meters | None],
     account: Account,
     now: datetime | None = None,
-) -> tuple[Meters | None, str | None, float | None]:
+) -> MeterRead:
     """Read one account's meters, retrying a failed read with exponential backoff.
 
     ::
 
-        read fails twice, then succeeds          ->  (meters, None, None)
-        HTTP 429 with Retry-After: 900           ->  (None, "...HTTP Error 429...", 900.0)
-        HTTP 429 with Retry-After: 30, or none   ->  (None, "...HTTP Error 429...", 300.0)
-        HTTP 429 with Retry-After: 7200          ->  (None, "...HTTP Error 429...", 1200.0)
+        read fails twice, then succeeds          ->  MeterRead(meters)
+        read times out three times               ->  MeterRead(None, "...timed out", None, is_transient=True)
+        HTTP 429 with Retry-After: 900           ->  MeterRead(None, "...HTTP Error 429...", 900.0, is_transient=True)
+        HTTP 429 with Retry-After: 30, or none   ->  MeterRead(None, "...HTTP Error 429...", 300.0, is_transient=True)
+        HTTP 429 with Retry-After: 7200          ->  MeterRead(None, "...HTTP Error 429...", 1200.0, is_transient=True)
+        account signed out                       ->  MeterRead(None, "no usable bearer token")
 
     A rate limit stops the retries at once. So does a missing Codex
     executable or a signed-out Claude account.
@@ -586,25 +617,25 @@ def read_meters_with_backoff(
             current time.
 
     Returns:
-        The meters from the first read that succeeds, or None with the last
-        failure text once every attempt failed, and the seconds to hold the
-        next probe when the usage endpoint rate-limited the read, else None.
-        The hold is the reply's Retry-After, in seconds or as a date, bounded
-        to METER_RATE_LIMIT_COOLDOWN_SECONDS through
+        The meters from the first read that succeeds, or no meters with the
+        last failure text once every attempt failed. A failure is transient
+        when a usage probe, a Codex meter read, or a subprocess failed, or the
+        usage endpoint rate-limited the read, and not when the usage endpoint
+        answered HTTP 401 or 403. A rate limit also carries the
+        seconds to hold the next probe: the reply's Retry-After, in seconds or
+        as a date, bounded to METER_RATE_LIMIT_COOLDOWN_SECONDS through
         METER_RATE_LIMIT_MAX_COOLDOWN_SECONDS, and the lower bound when the
         reply has no usable Retry-After.
     """
     attempt_time = now or datetime.now(timezone.utc)
-    unread_reason = None
+    meter_read = MeterRead(None)
     for each_attempt in range(METER_READ_ATTEMPTS):
         if each_attempt:
             time.sleep(meter_read_delay_seconds(each_attempt))
-        is_final, meters, unread_reason, rate_limit_hold_seconds = _read_meter_attempt(
-            read_meters, account, attempt_time
-        )
+        is_final, meter_read = _read_meter_attempt(read_meters, account, attempt_time)
         if is_final:
-            return meters, unread_reason, rate_limit_hold_seconds
-    return None, unread_reason, None
+            return meter_read
+    return meter_read
 
 
 all_product_adapters = {
@@ -697,18 +728,35 @@ def _read_at(entry: object) -> float:
     return float(read_at) if isinstance(read_at, (int, float)) else float("-inf")
 
 
-def _merged_state(all_saved_state: dict[str, object], all_unsaved_state: dict[str, object]) -> dict[str, object]:
+def _within_spent_ceiling(all_marks: dict[str, object], spent_ceiling: float) -> dict[str, object]:
+    return {
+        each_key: each_reset
+        for each_key, each_reset in all_marks.items()
+        if not isinstance(each_reset, (int, float)) or each_reset <= spent_ceiling
+    }
+
+
+def _merged_state(
+    all_saved_state: dict[str, object], all_unsaved_state: dict[str, object], spent_ceiling: float
+) -> dict[str, object]:
     """Combine two state documents so each writer keeps the other writer's entries.
 
+    ::
+
+        saved spent 1000, unsaved spent 2000              ->  spent 2000
+        saved spent 9999999999, past spent_ceiling, unsaved spent 2000  ->  spent 2000
+
     A spent mark keeps its latest reset, a meter entry keeps its newest read,
-    and the unsaved session bindings take their keys.
+    and the unsaved session bindings take their keys. A spent mark later than
+    *spent_ceiling* is dropped from both documents first, so a mark an older
+    broker wrote years out does not outrank a bounded one.
     """
     all_meters = dict(all_saved_state["meters"])
     for each_key, each_entry in all_unsaved_state["meters"].items():
         if _read_at(each_entry) >= _read_at(all_meters.get(each_key)):
             all_meters[each_key] = each_entry
-    all_spent = dict(all_saved_state["spent"])
-    for each_key, each_reset in all_unsaved_state["spent"].items():
+    all_spent = _within_spent_ceiling(all_saved_state["spent"], spent_ceiling)
+    for each_key, each_reset in _within_spent_ceiling(all_unsaved_state["spent"], spent_ceiling).items():
         saved_reset = all_spent.get(each_key)
         if not isinstance(saved_reset, (int, float)) or (isinstance(each_reset, (int, float)) and each_reset > saved_reset):
             all_spent[each_key] = each_reset
@@ -719,7 +767,8 @@ def _save_state(path: Path, all_state: dict[str, object]) -> None:
     """Merge the caller's state into the saved file under a lock, then refresh the caller's copy."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _state_lock(path):
-        all_state.update(_merged_state(_load_state(path), all_state))
+        spent_ceiling = (datetime.now(timezone.utc) + MAX_SPENT_DURATION).timestamp()
+        all_state.update(_merged_state(_load_state(path), all_state, spent_ceiling))
         temporary_name: str | None = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix="state-", suffix=BROKER_STATE_TEMP_SUFFIX, delete=False, newline="\n") as stream:
@@ -772,51 +821,86 @@ def _meters_from_payload(raw_meters: object) -> Meters | None:
     )
 
 
+def _is_cache_current(all_cached_fields: dict[str, object], now: datetime) -> bool:
+    read_at = all_cached_fields.get("read_at")
+    if not isinstance(read_at, (int, float)):
+        return False
+    retry_at = all_cached_fields.get("retry_at")
+    is_held = isinstance(retry_at, (int, float)) and now.timestamp() < retry_at
+    return is_held or 0 <= now.timestamp() - read_at < METER_CACHE_SECONDS
+
+
 def _read_one_account(account: Account, adapter: ProductAdapter, all_cache: dict[str, object], now: datetime) -> tuple[Reading, bool]:
     key = _state_key(account)
     raw_cached = all_cache.get(key)
     cached = raw_cached if isinstance(raw_cached, dict) else {}
-    retry_at = cached.get("retry_at")
-    is_held = isinstance(retry_at, (int, float)) and now.timestamp() < retry_at
-    if isinstance(cached.get("read_at"), (int, float)) and (0 <= now.timestamp() - cached["read_at"] < 60 or is_held):
-        cached_reason = cached.get("unread_reason")
-        measured_at = cached.get("measured_at", cached.get("read_at"))
-        measured = datetime.fromtimestamp(measured_at, timezone.utc) if isinstance(measured_at, (int, float)) else None
-        cached_meters = _meters_from_payload(cached.get("meters"))
-        if cached_reason is not None and cached_meters is not None and _last_good_meters(cached, now) is None:
-            cached_meters = None
-        next_probe = datetime.fromtimestamp(retry_at, timezone.utc) if is_held else None
-        return Reading(account, cached_meters, cached_reason if isinstance(cached_reason, str) else None, measured, next_probe), False
-    meters, unread_reason, rate_limit_hold_seconds = read_meters_with_backoff(adapter.read_meters, account, now)
-    measured_at = _measured_timestamp(meters, now)
-    is_rate_limited = account.product is Product.CLAUDE and rate_limit_hold_seconds is not None
-    last_good = _last_good_meters(cached, now) if is_rate_limited else None
-    if last_good is not None:
-        meters, measured_at = last_good
-    all_cache[key] = {"read_at": now.timestamp(), "measured_at": measured_at, "meters": _meter_payload(meters), "unread_reason": unread_reason}
-    earlier_reading = _earlier_good_reading(cached) if is_rate_limited and last_good is None else None
-    if earlier_reading is not None:
-        all_cache[key]["meters"], all_cache[key]["measured_at"] = earlier_reading
-        measured_at = earlier_reading[1]
-    if is_rate_limited:
-        all_cache[key]["retry_at"] = now.timestamp() + rate_limit_hold_seconds
-    next_probe = datetime.fromtimestamp(all_cache[key]["retry_at"], timezone.utc) if is_rate_limited else None
-    return Reading(account, meters, unread_reason, datetime.fromtimestamp(measured_at, timezone.utc), next_probe), True
+    if _is_cache_current(cached, now):
+        return _reading_from_entry(account, cached, now), False
+    meter_read = read_meters_with_backoff(adapter.read_meters, account, now)
+    entry = _cache_entry(account, meter_read, cached, now)
+    all_cache[key] = entry
+    return _reading_from_entry(account, entry, now), True
 
 
-def _earlier_good_reading(all_cached_fields: dict[str, object]) -> tuple[dict[str, object], float] | None:
-    """Return the saved meters and their measurement time, so a rate limit keeps them in the state file.
+def _cache_entry(account: Account, meter_read: MeterRead, all_cached_fields: dict[str, object], now: datetime) -> dict[str, object]:
+    """Build the state file entry for one meter read.
 
     ::
 
-        good reading at 19:20, HTTP 429 at 20:00  ->  (the 19:20 meters, 19:20)
-        no saved meters                           ->  None
+        good read at 20:00                              ->  the 20:00 meters, measured 20:00
+        good reading at 19:20, timeout at 20:00         ->  the 19:20 meters, measured 19:20, the timeout's reason
+        good reading at 19:20, HTTP 429 at 20:00        ->  the 19:20 meters, measured 19:20, retry_at 20:05
+        good reading at 19:20, signed out at 20:00      ->  no meters, measured 20:00
 
-    The broker does not choose on a reading that ``_last_good_meters``
-    rejects: one past a window reset, or one past
-    ``LAST_GOOD_METER_MAX_AGE_SECONDS`` with a window that reports some use
-    and has no reset time. The file keeps it so the reading is not lost to a null written by
-    the rate limit.
+    A transient failure keeps the last good reading, so a timeout or a rate
+    limit never erases it. A rate-limited Claude read also holds the next
+    probe until ``retry_at``.
+    """
+    kept = _earlier_good_reading(all_cached_fields) if meter_read.meters is None and meter_read.is_transient else None
+    if kept is not None:
+        meter_payload, measured_at = kept
+    else:
+        meter_payload, measured_at = _meter_payload(meter_read.meters), _measured_timestamp(meter_read.meters, now)
+    entry: dict[str, object] = {
+        "read_at": now.timestamp(),
+        "measured_at": measured_at,
+        "meters": meter_payload,
+        "unread_reason": meter_read.unread_reason,
+    }
+    if account.product is Product.CLAUDE and meter_read.rate_limit_hold_seconds is not None:
+        entry["retry_at"] = now.timestamp() + meter_read.rate_limit_hold_seconds
+    return entry
+
+
+def _reading_from_entry(account: Account, all_cached_fields: dict[str, object], now: datetime) -> Reading:
+    unread_reason = all_cached_fields.get("unread_reason")
+    read_meters = _meters_from_payload(all_cached_fields.get("meters"))
+    kept = _last_good_meters(all_cached_fields, now) if unread_reason is not None else None
+    chosen_meters = kept[0] if kept is not None else (read_meters if unread_reason is None else None)
+    measured_at = all_cached_fields.get("measured_at", all_cached_fields.get("read_at"))
+    measured = datetime.fromtimestamp(measured_at, timezone.utc) if isinstance(measured_at, (int, float)) else None
+    retry_at = all_cached_fields.get("retry_at")
+    next_probe = (
+        datetime.fromtimestamp(retry_at, timezone.utc)
+        if isinstance(retry_at, (int, float)) and now.timestamp() < retry_at
+        else None
+    )
+    return Reading(
+        account,
+        chosen_meters,
+        unread_reason if isinstance(unread_reason, str) else None,
+        measured,
+        next_probe,
+    )
+
+
+def _earlier_good_reading(all_cached_fields: dict[str, object]) -> tuple[dict[str, object], float] | None:
+    """Return the saved meters and their measurement time, so a transient failure keeps them.
+
+    ::
+
+        good reading at 19:20, timeout at 20:00  ->  (the 19:20 meters, 19:20)
+        no saved meters                          ->  None
     """
     raw_meters = all_cached_fields.get("meters")
     measured_at = all_cached_fields.get("measured_at", all_cached_fields.get("read_at"))
@@ -839,51 +923,70 @@ def _measured_timestamp(meters: Meters | None, now: datetime) -> float:
     return min(meters.measured_at, now).timestamp()
 
 
+def _window_after_resets(
+    percent_left: float | None, resets_at: datetime | None, window_span: timedelta, measured: datetime, now: datetime
+) -> tuple[float | None, datetime | None]:
+    has_reset_passed = resets_at is not None and resets_at <= now
+    has_span_passed = (
+        resets_at is None
+        and percent_left is not None
+        and percent_left < FULL_PERCENT
+        and measured + window_span <= now
+    )
+    if not (has_reset_passed or has_span_passed):
+        return percent_left, resets_at
+    return (FULL_PERCENT if percent_left is not None else None), None
+
+
+def _meters_after_resets(meters: Meters, measured: datetime, now: datetime) -> Meters:
+    session_percent_left, session_resets_at = _window_after_resets(
+        meters.session_percent_left, meters.session_resets_at, ALL_WINDOW_SPANS[SESSION_WINDOW], measured, now
+    )
+    weekly_percent_left, weekly_resets_at = _window_after_resets(
+        meters.weekly_percent_left, meters.weekly_resets_at, ALL_WINDOW_SPANS[WEEKLY_WINDOW], measured, now
+    )
+    return dataclasses.replace(
+        meters,
+        session_percent_left=session_percent_left,
+        session_resets_at=session_resets_at,
+        weekly_percent_left=weekly_percent_left,
+        weekly_resets_at=weekly_resets_at,
+    )
+
+
 def _last_good_meters(all_cached_fields: dict[str, object], now: datetime) -> tuple[Meters, float] | None:
-    """Return the saved meters a rate-limited read still chooses on, with their measurement time.
+    """Return the saved meters the broker chooses on, brought up to *now*, with their measurement time.
 
     ::
 
-        HTTP 429, weekly 87% left, weekly reset in 6 days, read 31 minutes ago  ->  (the meters, read time)
-        HTTP 429, a window reset passed since the read                         ->  None
-        HTTP 429, a window with no reset time, read more than 30 minutes ago   ->  None
-        HTTP 429, an idle window at 100% with no reset time, read 4 hours ago  ->  (the meters, read time)
-        HTTP 429, measured 5 seconds ahead of now (clock skew)                 ->  (the meters, read time)
-        unread for a reason other than HTTP 429                                ->  None
+        timeout or HTTP 429, weekly 87% left, weekly reset in 6 days, read 40 minutes ago
+            ->  (the meters, read time)
+        session 3% left, its reset passed since the read
+            ->  (session 100% left with no reset, the weekly window as read; read time)
+        session 74% left with no reset time, read 5 hours ago
+            ->  (session 100% left with no reset; read time)
+        measured 5 seconds ahead of now (clock skew)                     ->  (the meters, read time)
+        measured 10 minutes ahead of now                                 ->  None
 
-    An HTTP 429 rate-limits the usage endpoint and says nothing about the
-    account's quota, so the last good reading stays valid until one of its
-    windows resets. A window that reports some use but no reset time has no
-    such bound, and its reading lasts ``LAST_GOOD_METER_MAX_AGE_SECONDS``. A
-    window at 100% left with no reset time is idle: its window starts with
-    the next use, so it sets no bound. A measurement up to
+    A failed meter read says nothing about the account's quota, so the last
+    good reading stays the one the broker chooses on. A window whose reset
+    passed since the reading starts over, so it reads 100% left with no
+    reset. A window that reports some use but no reset time resets within
+    one window span, ``ALL_WINDOW_SPANS``, of the reading, and reads 100%
+    left once that span has passed. A measurement up to
     ``PUBLISHED_USAGE_CLOCK_SKEW_SECONDS`` ahead of *now* is clock skew, the
     same skew a published reading may carry, and the reading stays. A
     reading that proves stale ends in a usage limit, and the broker then
-    marks the account spent and moves to the next account.
+    marks the account spent.
     """
-    unread_reason = all_cached_fields.get("unread_reason")
-    if unread_reason is not None and not (isinstance(unread_reason, str) and "HTTP Error 429" in unread_reason):
-        return None
     measured_at = all_cached_fields.get("measured_at", all_cached_fields.get("read_at"))
     meters = _meters_from_payload(all_cached_fields.get("meters"))
     if meters is None or not isinstance(measured_at, (int, float)):
         return None
-    age_seconds = now.timestamp() - measured_at
-    if age_seconds < -PUBLISHED_USAGE_CLOCK_SKEW_SECONDS:
+    if now.timestamp() - measured_at < -PUBLISHED_USAGE_CLOCK_SKEW_SECONDS:
         return None
-    all_windows = (
-        (meters.session_percent_left, meters.session_resets_at),
-        (meters.weekly_percent_left, meters.weekly_resets_at),
-    )
-    if any(reset is not None and reset <= now for _, reset in all_windows):
-        return None
-    has_unbounded_window = any(
-        percent is not None and percent < FULL_PERCENT and reset is None for percent, reset in all_windows
-    )
-    if has_unbounded_window and age_seconds > LAST_GOOD_METER_MAX_AGE_SECONDS:
-        return None
-    return meters, measured_at
+    measured = datetime.fromtimestamp(measured_at, timezone.utc)
+    return _meters_after_resets(meters, measured, now), measured_at
 
 
 def codex_default_account() -> Account:
@@ -999,7 +1102,7 @@ def extract_session_id_from_stdout(stdout: str) -> str | None:
 def _json_object(text: str) -> object:
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
@@ -1017,32 +1120,18 @@ def _without_undecodable_prefix(line: str) -> str:
     return line
 
 
-def _transcript_events(stdout: str) -> list[dict[str, object]] | None:
-    """Return the events of a ``json`` or ``stream-json`` transcript, or None for ``text`` output.
-
-    ::
-
-        lines {"type": "system", ...} then {"type": "result", ...}     ->  both events
-        one document [{"type": "system", ...}, {"type": "result", ...}]  ->  both events
-        lines "Here is the config:", {"retries": 3}, "last line"         ->  None
-
-    Output is a transcript when its first line, or the whole output, is a
-    JSON event whose ``type`` names a Claude Code transcript event. A JSON
-    object on a later line of ``text`` output does not make it a transcript.
-    """
-    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
-    if not all_lines:
-        return None
-    if _is_transcript_event(_json_object(_without_undecodable_prefix(all_lines[0]))):
-        all_parsed = [_json_object(_without_undecodable_prefix(all_lines[0]))]
-        all_parsed.extend(_json_object(each_line) for each_line in all_lines[1:])
-        return [each_event for each_event in all_parsed if isinstance(each_event, dict)]
+def _whole_transcript_events(stdout: str) -> list[dict[str, object]] | None:
     whole_document = _json_object(stdout)
     if _is_transcript_event(whole_document):
         return [whole_document]
     if isinstance(whole_document, list) and whole_document and _is_transcript_event(whole_document[0]):
         return [each_entry for each_entry in whole_document if isinstance(each_entry, dict)]
     return None
+
+
+def _line_events(all_lines: Sequence[str]) -> list[dict[str, object]]:
+    all_parsed = (_json_object(_without_undecodable_prefix(each_line)) for each_line in all_lines)
+    return [each_event for each_event in all_parsed if _is_transcript_event(each_event)]
 
 
 def _reports_an_error(all_event_fields: dict[str, object]) -> bool:
@@ -1056,13 +1145,43 @@ def _final_text_lines(stdout: str) -> list[str]:
     all_lines = [each_line for each_line in stdout.splitlines() if each_line.strip()]
     while len(all_lines) > 1 and all_lines[-1].strip().startswith(CLI_HINT_LINE_PREFIX):
         all_lines.pop()
-    return all_lines[-1:]
+    all_final = all_lines[-1:]
+    if all_final and _is_transcript_event(_json_object(_without_undecodable_prefix(all_final[0].strip()))):
+        return []
+    return all_final
 
 
 def _final_report_texts(all_event_fields: dict[str, object]) -> list[str]:
     all_errors = all_event_fields.get("errors")
     all_texts = [all_event_fields.get("result"), *(all_errors if isinstance(all_errors, list) else ())]
     return [each_text for each_text in all_texts if isinstance(each_text, str)]
+
+
+def _cut_off_report_texts(all_lines: Sequence[str]) -> list[str]:
+    """Return the result text of a final ``result`` event cut off before its line ends.
+
+    ::
+
+        '{"type": "result", "is_error": true, "result": "You\'ve hit your weekly limit · res'
+            ->  ["You've hit your weekly limit · res"]
+        '{"type": "result", "is_error": false, "result": "You\'ve hit'      ->  []
+        '{"type": "result", "result": "done"}'  (a whole line)              ->  []
+
+    A run stopped mid-write leaves its last ``stream-json`` line unfinished.
+    The text read so far still opens with the CLI's limit message, unless the
+    event already says ``"is_error": false``.
+    """
+    last_line = _without_undecodable_prefix(all_lines[-1]) if all_lines else ""
+    if not last_line or _json_object(last_line) is not None:
+        return []
+    truncated = TRUNCATED_RESULT_EVENT_PATTERN.match(last_line)
+    if truncated is None or SUCCESSFUL_RESULT_FIELD_PATTERN.search(last_line):
+        return []
+    escaped_text = PARTIAL_ESCAPE_PATTERN.sub("", truncated["text"])
+    try:
+        return [json.loads(f'"{escaped_text}"')]
+    except ValueError:
+        return [escaped_text]
 
 
 def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
@@ -1073,18 +1192,20 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
         stream-json stdout, result event "You've hit your session limit"  ->  stderr and that result text
         stream-json stdout, result event with "is_error": false             ->  stderr alone
         stream-json stdout, phrase only in a tool result or assistant text  ->  stderr alone
+        a warning line, then a stream-json transcript with an error result  ->  stderr and that result text
+        stream-json stdout whose final result line was cut off             ->  stderr and the text read so far
         text stdout ending "Claude AI usage limit reached|1790000000"        ->  stderr and that last line
         text stdout ending in a limit line, then "/upgrade ..."             ->  stderr and the limit line
 
     The CLI reports a usage limit on stderr or as the final result of the run:
-    the ``result`` event of a ``json`` or ``stream-json`` transcript that
-    reports an error, or the last line of ``text`` output before any trailing
-    slash-command hint such as ``/upgrade to increase your usage limit.``. A
-    result event reports an error when it carries ``"is_error": true``, or,
-    without ``is_error``, when its ``subtype`` is not ``success``. Output is a
-    transcript only when its first line, or the whole output, is a transcript
-    event, so a JSON object the model prints in ``text`` output leaves the
-    last line in the scan. The
+    each ``result`` event of a ``json`` or ``stream-json`` transcript that
+    reports an error, and the last line of output before any trailing
+    slash-command hint such as ``/upgrade to increase your usage limit.``,
+    unless that line is itself a transcript event. A result event reports an
+    error when it carries ``"is_error": true``, or, without ``is_error``, when
+    its ``subtype`` is not ``success``. A result event is read from any line,
+    so a warning line before a ``stream-json`` transcript does not hide it,
+    and a final result line cut off mid-write gives the text read so far. The
     rest of a transcript holds the model's text and tool results, which can
     quote a usage-limit phrase from any file or command output, so they are
     left out.
@@ -1096,16 +1217,18 @@ def claude_usage_limit_report_text(stdout: str, stderr: str) -> str:
     Returns:
         The text to search for usage-limit signatures.
     """
-    all_events = _transcript_events(stdout)
-    if all_events is None:
-        all_reported = _final_text_lines(stdout)
-    else:
-        all_reported = [
-            each_text
-            for each_event in all_events
-            if each_event.get("type") == "result" and _reports_an_error(each_event)
-            for each_text in _final_report_texts(each_event)
-        ]
+    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
+    whole_events = _whole_transcript_events(stdout)
+    all_events = whole_events if whole_events is not None else _line_events(all_lines)
+    all_reported = [
+        each_text
+        for each_event in all_events
+        if each_event.get("type") == "result" and _reports_an_error(each_event)
+        for each_text in _final_report_texts(each_event)
+    ]
+    if whole_events is None:
+        all_reported.extend(_final_text_lines(stdout))
+        all_reported.extend(_cut_off_report_texts(all_lines))
     return USAGE_LIMIT_REPORT_SEPARATOR.join([stderr, *all_reported])
 
 
@@ -1115,13 +1238,17 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
     ::
 
         stderr "You've hit your weekly limit · resets Dec 9, 10am (UTC)"  ->  that line
+        stderr "\\x1b[31mYou've hit your weekly limit\\x1b[0m"            ->  "You've hit your weekly limit"
         result event, "is_error": true, "You've hit your session limit"   ->  that line
         result event, "is_error": false, "You've hit your session limit"  ->  None
+        last text line "You've hit your target: all 12 tests pass"        ->  None
         last text line "the service printed usage limit reached"         ->  None
 
-    A signature matches only at the start of a line of stderr or of the run's
-    final result, which ``claude_usage_limit_report_text`` selects. A
-    typographic apostrophe reads as a plain one.
+    A signature matches only as a whole limit name at the start of a line of
+    stderr or of the run's final result, which
+    ``claude_usage_limit_report_text`` selects. ANSI color codes and a UTF-8
+    byte order mark before the message are dropped, and a typographic
+    apostrophe reads as a plain one.
 
     Args:
         stdout: The run's captured stdout.
@@ -1129,12 +1256,70 @@ def claude_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequenc
         all_signatures: Case-insensitive line openings that mark a usage limit.
 
     Returns:
-        The first matching line, stripped, or None.
+        The first matching line, as compared, or None.
     """
-    all_openings = tuple(each_signature.casefold() for each_signature in all_signatures)
     for each_line in claude_usage_limit_report_text(stdout, stderr).splitlines():
-        line = each_line.strip().replace(TYPOGRAPHIC_APOSTROPHE, "'")
-        if all_openings and line.casefold().startswith(all_openings):
+        line = limit_line_text(each_line)
+        if opens_with_signature(line, all_signatures):
+            return line
+    return None
+
+
+def _codex_failure_message(all_event_fields: dict[str, object]) -> str | None:
+    if all_event_fields.get("type") not in ALL_CODEX_FAILURE_EVENT_TYPES:
+        return None
+    error_fields = all_event_fields.get("error")
+    message = error_fields.get("message") if isinstance(error_fields, dict) else all_event_fields.get("message")
+    return message if isinstance(message, str) else None
+
+
+def _without_codex_error_prefix(line_text: str) -> str:
+    if line_text.casefold().startswith(CODEX_ERROR_LINE_PREFIX):
+        return line_text[len(CODEX_ERROR_LINE_PREFIX):].strip()
+    return line_text
+
+
+def _codex_stream_events(stdout: str) -> list[dict[str, object]]:
+    all_lines = [each_line.strip() for each_line in stdout.splitlines() if each_line.strip()]
+    all_events = [_json_object(each_line) for each_line in all_lines]
+    if not all_events or not isinstance(all_events[0], dict) or all_events[0].get("type") != CODEX_STREAM_OPENING_EVENT_TYPE:
+        return []
+    return [each_event for each_event in all_events if isinstance(each_event, dict)]
+
+
+def codex_usage_limit_message(stdout: str, stderr: str, all_signatures: Sequence[str]) -> str | None:
+    """Return the line where the Codex CLI reports quota exhaustion, or None.
+
+    ::
+
+        stderr "ERROR: You've hit your usage limit. Try again at 3:00 PM."  ->  "You've hit your usage limit. Try again at 3:00 PM."
+        stdout event {"type": "turn.failed", "error": {"message": "You're out of credits. ..."}}
+                                                                             ->  "You're out of credits. ..."
+        stderr "ERROR: exceeded retry limit, last status: 429 Too Many Requests"  ->  None
+        stdout text "I added a rate limit to the API handler."              ->  None
+
+    Codex reports a run's failure on stderr, as ``ERROR: <message>``, and in
+    ``--json`` output as an ``error`` or ``turn.failed`` event. Stdout is read
+    as events only when its first line is the ``thread.started`` event that
+    opens ``--json`` output, since other stdout is the model's final message.
+    A signature matches only at the start of such a line or message, after
+    any ``ERROR:`` prefix, ANSI color codes, or byte order mark. The model's
+    own text on stdout is never scanned, so a run whose model writes about a
+    rate limit, or prints a line shaped like an event, is not a quota refusal.
+
+    Args:
+        stdout: The run's captured stdout.
+        stderr: The run's captured stderr.
+        all_signatures: Case-insensitive line openings that mark a quota refusal.
+
+    Returns:
+        The first matching line, as compared, or None.
+    """
+    all_event_messages = (_codex_failure_message(each_event) for each_event in _codex_stream_events(stdout))
+    all_reported = [*stderr.splitlines(), *(each_message for each_message in all_event_messages if each_message)]
+    for each_line in all_reported:
+        line = _without_codex_error_prefix(limit_line_text(each_line))
+        if opens_with_signature(line, all_signatures):
             return line
     return None
 
