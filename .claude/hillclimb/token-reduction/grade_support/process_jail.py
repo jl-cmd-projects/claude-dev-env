@@ -21,6 +21,11 @@ so the child starts inside the job::
     write "g" + request, close     ->   start the child on the same pipes, wait, exit with its code
     read "+", then the child's stdout
 
+Each child's environment also gets ``TEMP`` and ``TMP`` naming a fresh
+folder from ``grade_support.child_temp``, Low-labeled on Windows so the child
+can write it; the grader removes it after the jail stops, before
+``run_jailed`` returns, so no other child sees what one child wrote there.
+
 A Windows grandchild stays in the job. Stopping the jail ends it and
 closes every pipe handle it inherited. A pipe read then reaches its end, so
 the grader never waits on a descendant. The child runs no production code
@@ -43,8 +48,10 @@ import threading
 from dataclasses import dataclass, field
 from typing import BinaryIO
 
+from grade_support.child_temp import child_temporary_folder
 from grade_support.config.constants import (
     ALL_CHILD_INTERPRETER_FLAGS,
+    ALL_CHILD_TEMP_VARIABLES,
     KERNEL32_LIBRARY_NAME,
     LAUNCHER_GO_BYTE,
     LAUNCHER_READY_BYTE,
@@ -306,14 +313,15 @@ def run_jailed(
 
     ::
 
-        start the launcher -> jail -> write the go byte and the request -> wait up to the timeout
-        -> stop the jail (ends every descendant, closes every inherited pipe) -> join the readers
+        make the child's temporary folder -> start the launcher -> jail -> write the go byte
+        and the request -> wait up to the timeout -> stop the jail (ends every descendant,
+        closes every inherited pipe) -> join the readers -> remove the temporary folder
         -> the stdout pipe must start with the launcher's ready byte
 
     Args:
         all_arguments: The child's argv.
         working_directory: The child's working directory.
-        all_environment: The child's whole environment.
+        all_environment: The child's environment; ``TEMP`` and ``TMP`` are set to its own temporary folder.
         request_bytes: Everything the child reads on stdin.
         timeout_seconds: Seconds before the child and its descendants are stopped.
         stdout_byte_limit: Bytes of stdout kept after the ready byte; one more is kept to show an overflow.
@@ -327,8 +335,28 @@ def run_jailed(
     Raises:
         GradeIntegrityRunStop: The launcher could not start, could not be
             jailed, or its stdout did not start with the ready byte, so the
-            child may not have run restricted.
+            child may not have run restricted; or its temporary folder could
+            not be created, labeled Low or removed.
     """
+    with child_temporary_folder() as temporary_folder:
+        child_environment = {
+            **all_environment,
+            **dict.fromkeys(ALL_CHILD_TEMP_VARIABLES, str(temporary_folder)),
+        }
+        return _run_in_jail(
+            all_arguments, working_directory, child_environment, request_bytes, timeout_seconds, stdout_byte_limit, stderr_byte_limit
+        )
+
+
+def _run_in_jail(
+    all_arguments: list[str],
+    working_directory: os.PathLike[str] | str,
+    all_environment: dict[str, str],
+    request_bytes: bytes,
+    timeout_seconds: float,
+    stdout_byte_limit: int,
+    stderr_byte_limit: int | None,
+) -> JailedRun:
     should_keep_stderr = stderr_byte_limit is not None
     process_jail = _started_jail(all_arguments, working_directory, all_environment, should_keep_stderr)
     child = process_jail.child

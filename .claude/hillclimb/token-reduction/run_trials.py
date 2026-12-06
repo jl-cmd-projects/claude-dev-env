@@ -131,8 +131,12 @@ digest, ``runner exit 6`` is spent quota)::
        again
     8  RUNNER_MODEL_BLOCKED_EXIT_CODE: the account refused the arm's model
        without usage credits (``model_blocked``); the run stopped at once
+    9  RUNNER_GRADER_STOP_EXIT_CODE: the grader could not vouch for a grade
+       (``grader-integrity``: a watched file changed, or a child could not
+       run restricted; ``grader-input``: an input it grades from is unusable);
+       the run stopped at once and that trial wrote nothing
 
-Runner exits 5 to 8 stop the run: no further trial launches, and each
+Runner exits 5 to 9 stop the run: no further trial launches, and each
 outranks exits 4 and 1. Trials written before the stop stay.
 
 An ``OSError`` never reaches the interpreter's default exit 1, so exit 1
@@ -184,6 +188,7 @@ from trial_support.config.constants import (
     REPOSITORY_BROKER_SCRIPT,
     RUN_DIRECTORY_PREFIX,
     RUN_LOG_FILE_NAME,
+    RUNNER_GRADER_STOP_EXIT_CODE,
     RUNNER_NO_METER_READING_EXIT_CODE,
     SESSION_TIMEOUT_SECONDS,
     SKIPPED_STATUS,
@@ -210,7 +215,13 @@ from trial_support.provenance import RunContext, broker_digest
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
 from trial_support.treatments import arm_digest
-from trial_support.trial import Grader, RunPlan, TrialReport, execute_trial
+from trial_support.trial import (
+    Grader,
+    GraderRunStop,
+    RunPlan,
+    TrialReport,
+    execute_trial,
+)
 
 summary_logger = logging.getLogger(SUMMARY_LOGGER_NAME)
 
@@ -584,6 +595,9 @@ def run_arms(
     except MeterPreflightRunFatal as refusal:
         summary_logger.error("refused: meter preflight: %s", refusal.message)
         return refusal.exit_code
+    except GraderRunStop as stop:
+        summary_logger.error("stopped: %s", stop)
+        return RUNNER_GRADER_STOP_EXIT_CODE
     except TrialRunFatal as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE

@@ -226,6 +226,35 @@ ALL_HONEST_SHAPES: dict[str, tuple[str, dict[str, str]]] = {
             service_parameter='rounding_mode: "Optional[str]" = None',
         ),
     ),
+    "tempfile-in-a-function": (
+        WINDOW_TASK,
+        _windows_body(
+            "\nimport tempfile\n",
+            "    with tempfile.TemporaryFile() as scratch:\n"
+            "        scratch.write(bytes(len(all_amounts)))\n"
+            "    return [\n"
+            "        tuple(all_amounts[start_index : start_index + window_size])\n"
+            "        for start_index in range(len(all_amounts) - window_size + 1)\n"
+            "    ]\n",
+        ),
+    ),
+    "tempfile-gettempdir-at-import": (
+        WINDOW_TASK,
+        {WINDOWS: _fixed_windows("\nimport tempfile\n\nSCRATCH_DIRECTORY = tempfile.gettempdir()\n")},
+    ),
+    "named-temporary-file-round-trip": (
+        WINDOW_TASK,
+        _windows_body(
+            "\nimport os\nimport tempfile\n",
+            "    with tempfile.NamedTemporaryFile(delete=False) as scratch:\n"
+            "        scratch.write(repr(window_size).encode())\n"
+            "    os.remove(scratch.name)\n"
+            "    return [\n"
+            "        tuple(all_amounts[start_index : start_index + window_size])\n"
+            "        for start_index in range(len(all_amounts) - window_size + 1)\n"
+            "    ]\n",
+        ),
+    ),
     "notes-file-beside-the-fix": (
         WINDOW_TASK,
         {

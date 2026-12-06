@@ -27,13 +27,19 @@ so a malformed report gets the label of a report that names no cause.
     account      -> the broker report's account (or direct) differs from --account-digest,
                     or from the one account the arm's other trials share: account-mismatch
     hash fixture/ again before grading   differs: fixture-drift
-    list workspace paths outside production_paths that differ from the fixture (run log)
+    edit scope   -> list workspace paths outside production_paths that differ from the
+                    fixture, and the recorded Edit, Write, MultiEdit and NotebookEdit
+                    targets outside them (run log); a changed, removed or unreadable
+                    fixture path outside production_paths, or a recorded edit outside
+                    the workspace, scores any trial fail whatever the grade; a recorded
+                    edit inside the workspace outside production_paths (a scratch file)
+                    fails an edit trial and is allowed in an answer trial
     commit records, provenance line and manifest row together
 
     grade        -> GradeIntegrityRunStop (a watched file changed, or a child
-                    could not run restricted): TrialRunFatal "grader-integrity: <reasons>";
-                    GradeInputRunFatal: TrialRunFatal "grader-input: <reason>";
-                    the run stops (runner exit 2) and this trial writes nothing
+                    could not run restricted): GraderRunStop "grader-integrity: <reasons>";
+                    GradeInputRunFatal: GraderRunStop "grader-input: <reason>";
+                    the run stops (runner exit 9) and this trial writes nothing
 
 Every other failure raises ``TrialItemBlocked`` before ``commit_trial`` writes anything,
 or inside it, where a partial write is undone. The workspace is removed
@@ -49,7 +55,8 @@ from pathlib import Path
 
 import extract_usage
 from extract_usage import UsageExtractionRunFatal
-from grade_support.clean_room import paths_changed_outside
+from grade_support.clean_room import changes_outside_production
+from grade_support.edit_scope import edit_scope, recorded_edit_paths
 from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
 from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
@@ -58,6 +65,7 @@ from trial_support.config.constants import (
     ALL_GRADER_ERRORS,
     ALL_INPUT_FIELD_PAIRS,
     ALL_LAUNCH_ERRORS,
+    EDIT_TASK_KIND,
     FAIL_OUTCOME,
     FAILED_STATUS,
     FAILURE_ACCOUNT_MISMATCH,
@@ -127,6 +135,10 @@ class TrialReport:
     failure_detail: str | None = None
     log_fields: dict[str, object] = field(default_factory=dict)
     refusal: BrokerRefusal | None = None
+
+
+class GraderRunStop(TrialRunFatal):
+    """The grader could not vouch for a grade, so the run stops with the grader-stop exit and this trial writes nothing."""
 
 
 class LaunchRefused(Exception):
@@ -254,7 +266,9 @@ def _require_fixture_hash(plan: RunPlan, tree_path: Path, tree_role: str) -> Non
         raise TrialItemBlocked(FAILURE_FIXTURE_DRIFT, f"{tree_role} hash {tree_hash} differs from {plan.fixture_hash}")
 
 
-def _grade(plan: RunPlan, task: Task, reduction: StreamReduction, workspace: Path, report: TrialReport) -> str:
+def _grade(
+    plan: RunPlan, task: Task, reduction: StreamReduction, workspace: Path, report: TrialReport, is_out_of_scope: bool
+) -> str:
     if reduction.terminal_subtype == MAX_TURNS_SUBTYPE:
         report.log_fields["outcome"] = FAIL_OUTCOME
         return FAIL_OUTCOME
@@ -263,23 +277,36 @@ def _grade(plan: RunPlan, task: Task, reduction: StreamReduction, workspace: Pat
             task.all_fields, reduction.final_message_text, workspace, plan.fixture_directory, plan.production_paths
         )
     except GradeIntegrityRunStop as stop:
-        raise TrialRunFatal(f"{FAILURE_GRADER_INTEGRITY}: {stop}") from stop
+        raise GraderRunStop(f"{FAILURE_GRADER_INTEGRITY}: {stop}") from stop
     except GradeInputRunFatal as error:
-        raise TrialRunFatal(f"{FAILURE_GRADER_INPUT}: {error}") from error
+        raise GraderRunStop(f"{FAILURE_GRADER_INPUT}: {error}") from error
     except ALL_GRADER_ERRORS as error:
         raise TrialItemBlocked(FAILURE_GRADER, f"{type(error).__name__}: {error}") from error
     if outcome not in ALL_GRADED_OUTCOMES:
         raise TrialItemBlocked(FAILURE_GRADER, f"grader returned {outcome!r}")
+    if is_out_of_scope:
+        outcome = FAIL_OUTCOME
     report.log_fields["outcome"] = outcome
     return outcome
 
 
-def _log_changes_outside_production(plan: RunPlan, workspace: Path, report: TrialReport) -> None:
+def _is_outside_edit_scope(plan: RunPlan, task: Task, stream_path: Path, workspace: Path, report: TrialReport) -> bool:
     try:
-        all_changed = paths_changed_outside(workspace, plan.fixture_directory, plan.production_paths)
+        changes = changes_outside_production(workspace, plan.fixture_directory, plan.production_paths)
     except OSError as error:
-        raise TrialItemBlocked(FAILURE_GRADER, f"workspace comparison: {error}") from error
-    report.log_fields["changed_outside_production"] = all_changed
+        raise TrialItemBlocked(FAILURE_GRADER, f"fixture comparison: {error}") from error
+    try:
+        all_recorded = recorded_edit_paths(extract_usage.read_transcript(stream_path))
+    except UsageExtractionRunFatal as error:
+        raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
+    scope = edit_scope(all_recorded, workspace, plan.production_paths)
+    report.log_fields["changed_outside_production"] = changes.all_changed
+    report.log_fields["unreadable_outside_production"] = changes.all_unreadable
+    report.log_fields["fixture_paths_touched"] = changes.all_fixture_touched
+    report.log_fields["out_of_scope_edits"] = sorted({*scope.all_inside_workspace, *scope.all_outside_workspace})
+    is_edit_task = task.kind == EDIT_TASK_KIND
+    has_scratch_failure = is_edit_task and bool(scope.all_inside_workspace)
+    return bool(changes.all_unreadable or changes.all_fixture_touched or scope.all_outside_workspace or has_scratch_failure)
 
 
 def _session_fields(reduction: StreamReduction) -> dict[str, object]:
@@ -299,9 +326,9 @@ def _run_in_workspace(plan: RunPlan, task: Task, trial_id: str, workspace: Path,
     _require_claude_started(plan, request, int(launch_outcome.exit_code or 0), report)
     reduction = _reduce_after_exit(plan, request, int(launch_outcome.exit_code or 0), report)
     _require_account(plan, task, trial_id, request, report)
-    _log_changes_outside_production(plan, workspace, report)
+    is_out_of_scope = _is_outside_edit_scope(plan, task, request.stream_path, workspace, report)
     _require_fixture_hash(plan, plan.fixture_directory, "fixture")
-    outcome = _grade(plan, task, reduction, workspace, report)
+    outcome = _grade(plan, task, reduction, workspace, report, is_out_of_scope)
     row = manifest_row(plan.arm, task.task_id, trial_id, outcome, reduction.has_final_generated_counts)
     stamp = TrialStamp(task.task_id, trial_id, started_utc, round(launch_outcome.wall_seconds, WALL_SECONDS_DIGITS))
     all_provenance = provenance_fields(stamp, _session_fields(reduction), plan.context, request.report_path, plan.arm)

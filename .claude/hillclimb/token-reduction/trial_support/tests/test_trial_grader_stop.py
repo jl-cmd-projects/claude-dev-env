@@ -6,9 +6,13 @@ import logging
 from pathlib import Path
 
 import pytest
-
 from grade_support import input_errors
 from run_trials import run_arm
+
+from trial_support.config.constants import (
+    INVALID_INPUT_EXIT_CODE,
+    RUNNER_GRADER_STOP_EXIT_CODE,
+)
 from trial_support.tests.scripted_streams import (
     ScriptedLauncher,
     agreeing_stream,
@@ -78,10 +82,14 @@ def test_should_stop_the_run_with_no_record_when_the_grader_cannot_vouch_for_a_g
         [agreeing_stream(two_request_events()), agreeing_stream(two_request_events())]
     )
     with caplog.at_level(logging.INFO, logger="run_trials.summary"):
-        assert _run_with_grader(eval_root, launcher, grader) == 2
+        assert _run_with_grader(eval_root, launcher, grader) == RUNNER_GRADER_STOP_EXIT_CODE == 9
     assert len(launcher.all_requests) == 1
     assert (eval_root / "trials.jsonl").read_text() == ""
     assert [
         each for each in eval_root.rglob("*.jsonl") if each.name != "trials.jsonl"
     ] == []
     assert expected_text in caplog.text
+
+
+def test_should_keep_the_grader_stop_exit_apart_from_the_configuration_exit() -> None:
+    assert RUNNER_GRADER_STOP_EXIT_CODE != INVALID_INPUT_EXIT_CODE

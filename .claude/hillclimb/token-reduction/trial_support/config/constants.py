@@ -129,7 +129,8 @@ RUN_FILE_SEPARATOR = "+"
 MCP_CONFIG_TEMPLATE = "{arm}+{task_id}+{trial_id}.mcp-config.json"
 ARM_DIGEST_LENGTH = 12
 ALL_CANONICAL_JSON_SEPARATORS = (",", ":")
-ALL_TASK_KINDS = frozenset({"answer", "edit"})
+EDIT_TASK_KIND = "edit"
+ALL_TASK_KINDS = frozenset({"answer", EDIT_TASK_KIND})
 TASKS_LIST_KEY = "tasks"
 PRODUCTION_PATHS_KEY = "production_paths"
 ALL_TASKS_FILE_KEYS = frozenset({TASKS_LIST_KEY, PRODUCTION_PATHS_KEY})
@@ -324,6 +325,7 @@ RUNNER_NO_METER_READING_EXIT_CODE = 5
 RUNNER_QUOTA_SPENT_EXIT_CODE = 6
 RUNNER_SIGN_IN_REJECTED_EXIT_CODE = 7
 RUNNER_MODEL_BLOCKED_EXIT_CODE = 8
+RUNNER_GRADER_STOP_EXIT_CODE = 9
 REBUILD_REMINDER = (
     "Records changed: run `python build_table.py --write`, then `python build_table.py --check`."
 )

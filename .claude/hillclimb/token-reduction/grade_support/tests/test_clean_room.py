@@ -5,27 +5,27 @@ from __future__ import annotations
 import errno
 import importlib.machinery
 import os
-import stat
 import shutil
+import stat
 import sys
 import tempfile
 import types
 from pathlib import Path, PurePosixPath
 
+import grade
 import pytest
 
-import grade
 from grade_support import clean_room
 from grade_support.clean_room import (
     build_clean_room,
     bytecode_cache_reasons,
     changed_watch_reasons,
+    changes_outside_production,
     discard_clean_room,
     is_cache_path,
     library_fingerprints,
     loaded_library,
     lock_clean_room,
-    paths_changed_outside,
     require_production_paths,
     room_fingerprints,
     site_directories,
@@ -140,13 +140,13 @@ def test_changes_outside_production_paths_are_listed(tmp_path: Path, make_symlin
     (workspace / "tests" / "__pycache__").mkdir()
     (workspace / "tests" / "__pycache__" / "check_windows.cpython-313.pyc").write_bytes(b"\x00")
     make_symlink(workspace / "escape", tmp_path, True)
-    assert paths_changed_outside(workspace, FIXTURE_ROOT, ("ledgerflow",)) == [
+    assert changes_outside_production(workspace, FIXTURE_ROOT, ("ledgerflow",)).all_changed == [
         "README.md",
         "escape",
         "tests/check_windows.py",
         "unittest/__init__.py",
     ]
-    assert paths_changed_outside(_workspace(tmp_path / "second"), FIXTURE_ROOT, ("ledgerflow",)) == []
+    assert changes_outside_production(_workspace(tmp_path / "second"), FIXTURE_ROOT, ("ledgerflow",)).all_changed == []
 
 
 @pytest.mark.parametrize("production_paths", [(), ("",), ("/abs",), ("../up",), ("a/../b",), ("ok", 3), "ledgerflow"])

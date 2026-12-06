@@ -8,9 +8,8 @@ import sys
 import time
 from pathlib import Path
 
-import pytest
-
 import grade
+import pytest
 from grade_support.config.constants import INVALID_INPUT_EXIT_CODE
 from grade_support.tests.grading_helpers import (
     child_writable_directory,
@@ -140,7 +139,7 @@ def test_check_command_runs_under_grader_interpreter_with_reduced_environment(tm
     assert grade_edit(edit_task(python_check(source)), tmp_path) == "pass"
     interpreter_path, all_environment_names = json.loads(report_path.read_text(encoding="utf-8"))
     assert interpreter_path == sys.executable
-    assert set(all_environment_names) - {"LC_CTYPE"} == {"PATH", "PYTHONDONTWRITEBYTECODE"}
+    assert set(all_environment_names) - {"LC_CTYPE"} == {"PATH", "PYTHONDONTWRITEBYTECODE", "TEMP", "TMP"}
 
 
 def test_missing_executable_fails(tmp_path: Path) -> None:
