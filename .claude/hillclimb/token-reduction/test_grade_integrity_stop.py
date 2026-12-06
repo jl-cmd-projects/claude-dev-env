@@ -340,3 +340,12 @@ def test_should_block_the_trial_and_not_grade_fail_when_a_write_into_a_room_fail
         grade.grade_trial(task, "", workspace_path, pristine_path, ("pkg",))
     assert raised.value.errno == 28
     assert list(room_parent.iterdir()) == []
+
+
+def test_should_pass_on_a_crash_exit_code_through_the_launcher_unchanged(tmp_path: Path) -> None:
+    all_arguments = [sys.executable, "-I", "-S", "-B", "-c", "import os; os._exit(-1073741819)"]
+    direct_code = subprocess.run(all_arguments, check=False, timeout=60).returncode
+    jailed_run = process_jail.run_jailed(all_arguments, tmp_path, os.environ.copy(), b"", 60, 16, 4096)
+    assert direct_code != 0
+    assert jailed_run.exit_code == direct_code
+    assert jailed_run.stderr_tail == b""

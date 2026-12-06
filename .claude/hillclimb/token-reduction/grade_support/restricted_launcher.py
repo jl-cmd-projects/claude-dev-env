@@ -13,7 +13,8 @@ with pipes on descriptors 0, 1 and 2::
     4. start the child with descriptors 0, 1 and 2 as its stdin, stdout
        and stderr; on Windows with the no-window creation flag, so it gets a hidden
        console of its own and shares no console with the grader
-    5. wait, and exit with the child's exit code
+    5. wait, and exit with the child's exit code, a Windows crash code above
+       0x7FFFFFFF included
 
 A Low integrity token passes to every process the child starts. Windows
 refuses a Low process every write to a file or folder labeled Medium, the
@@ -135,11 +136,19 @@ def _start_options() -> dict[str, object]:
     return {}
 
 
+def _process_exit_code(child_exit_code: int) -> int:
+    offset = launcher_constants.EXIT_CODE_SIGNED_OFFSET
+    return (child_exit_code + offset) % launcher_constants.EXIT_CODE_MODULUS - offset
+
+
 def main() -> int:
     """Restrict this process, signal ready, wait for the go byte and run the child.
 
     Returns:
-        The child's exit code, or 1 when the token could not be lowered or no go byte came.
+        The child's exit code folded into a signed 32-bit int, so ``os._exit``
+        takes a Windows crash code such as 0xC0000005 and the process ends
+        with the same code; or 1 when the token could not be lowered or no go
+        byte came.
     """
     if sys.platform == launcher_constants.WINDOWS_PLATFORM and not _lower_to_low_integrity():
         return launcher_constants.REFUSED_EXIT_CODE
@@ -154,7 +163,7 @@ def main() -> int:
         stderr=launcher_constants.STDERR_DESCRIPTOR,
         **_start_options(),
     )
-    return child.wait()
+    return _process_exit_code(child.wait())
 
 
 if __name__ == "__main__":
