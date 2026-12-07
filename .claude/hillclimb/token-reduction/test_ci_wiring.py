@@ -93,6 +93,7 @@ def test_table_step_runs_the_eval_suite_on_parallel_workers_before_both_checks()
     assert _asks_for_parallel_workers(eval_suite_words)
     assert PARALLEL_WORKER_PLUGIN_DISABLE not in eval_suite_words
     assert eval_suite_index < all_commands.index(BUILD_CHECK_COMMAND)
+    assert eval_suite_index < all_commands.index(COMPARE_CHECK_COMMAND)
 
 
 def test_required_job_installs_the_parallel_worker_plugin() -> None:
