@@ -14,10 +14,12 @@ launch, grade and verdict: ``arms.json``, ``tasks.json``, ``fixture/``,
 ``grade.py``, ``grade_support/``, ``ladder.json``, ``token_table_support/``,
 ``trial_support/``, ``comparison_support/``, ``preregistration/``,
 ``shipped_arms.json`` (the headline arm each harness reports),
+``harness_suites/``, ``harness_launchers/``, ``harness_extractors/``,
 ``run_trials.py`` and ``extract_usage.py``, and, relative to the repository
 top, the two modules the launcher loads from beside the eval root:
 ``.claude/hillclimb/features-start-with-an-eval/session_eval_support/`` and
-``.claude/hillclimb/rules-index/rules_eval_support/``. Files that
+``.claude/hillclimb/rules-index/rules_eval_support/``. A Claude Code run and a
+suite run guard the same paths, so a changed suite file refuses either run. Files that
 ``.gitignore`` hides are checked too. An untracked ``trial_support/evaluate.py``
 matches the ``eval*`` rule, and it still refuses the run. Python build
 files are skipped: ``__pycache__/``, ``.pyc`` and tool caches. A modified, staged, deleted or
