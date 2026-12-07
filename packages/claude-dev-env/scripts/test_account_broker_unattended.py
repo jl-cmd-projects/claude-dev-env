@@ -317,3 +317,13 @@ def test_profile_without_pruning_writes_no_empty_mcp_config(tmp_path: Path, monk
     launched_argv, _, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
 
     assert not (Path(launched_argv[2]).parent / "empty-mcp-config.json").exists()
+
+
+@pytest.mark.usefixtures("account_home")
+def test_ci_exemption_launches_a_github_actions_print_run_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "exempt_ci_jobs": True})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    assert _launched(Product.CLAUDE, TRIAL_ARGUMENTS)[0] == list(TRIAL_ARGUMENTS)

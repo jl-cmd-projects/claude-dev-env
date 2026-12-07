@@ -12,8 +12,8 @@ names or else ``~/.claude``, or the file ``OPT_IN_FILE_ENVIRONMENT_VARIABLE``
 names. No install writes it. Only a JSON ``true`` turns a switch on::
 
     no file, unreadable, or "enabled": "yes"   -> every switch off
-    {"enabled": true}                          -> the adapter on; no batching paragraph, pruning off
-    {"enabled": true, "send_batching_paragraph": true, "prune_tools_and_mcp": true} -> every switch on
+    {"enabled": true}                          -> the adapter on; no batching paragraph, pruning off, CI jobs included
+    {"enabled": true, "send_batching_paragraph": true, "prune_tools_and_mcp": true, "exempt_ci_jobs": true} -> every switch on
 
 A session is unattended when the CLI says so through
 ``SESSION_ATTENDED_ENVIRONMENT_VARIABLE``, or when the CLI process that
@@ -24,7 +24,9 @@ A session is unattended when the CLI says so through
     attended variable "1", no print flag          -> attended, a terminal or desktop session
     no signal readable                            -> attended
 
-The adapter is active when the opt-in is on and the session is unattended.
+The adapter is active when the opt-in is on and the session is unattended,
+unless ``exempt_ci_jobs`` is on and ``CI_JOB_ENVIRONMENT_VARIABLE`` reads
+``CI_JOB_TEXT``.
 
 The broker launch profile adds flags to a ``claude`` print command only, in
 front of the child's own words, and leaves every other command untouched::
@@ -36,6 +38,7 @@ front of the child's own words, and leaves every other command untouched::
     child has a tool flag               -> no --tools
     child has an MCP flag               -> no MCP flags
     codex, an interactive claude, or a print flag after "--"   -> unchanged
+    CI exemption on and a GitHub Actions job    -> unchanged
 """
 
 from __future__ import annotations
@@ -61,6 +64,8 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     ALL_PROFILE_SKIPPING_FLAGS,
     ALL_TOOL_FLAGS,
     BATCHING_PARAGRAPH_KEY,
+    CI_JOB_ENVIRONMENT_VARIABLE,
+    CI_JOB_TEXT,
     CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE,
     CLAUDE_MD_EXCLUDES_KEY,
     CLAUDE_PROGRAM_STEM,
@@ -73,6 +78,7 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     MCP_CONFIG_FLAG,
     OPT_IN_BATCHING_KEY,
     OPT_IN_ENABLED_KEY,
+    OPT_IN_EXEMPT_CI_KEY,
     OPT_IN_FILE_ENVIRONMENT_VARIABLE,
     OPT_IN_FILE_NAME,
     OPT_IN_PRUNE_KEY,
@@ -100,10 +106,11 @@ class InstructionSource(NamedTuple):
 
 
 class OptIn(NamedTuple):
-    """The three local switches; each is off unless the opt-in file sets it to JSON ``true``."""
+    """The four local switches; each is off unless the opt-in file sets it to JSON ``true``."""
 
     is_enabled: bool
     should_prune_tools_and_mcp: bool
+    should_exempt_ci_jobs: bool
     should_send_batching_paragraph: bool
 
 
@@ -160,12 +167,13 @@ def read_opt_in(opt_in_path: Path) -> OptIn:
     try:
         all_fields = json.loads(opt_in_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return OptIn(False, False, False)
+        return OptIn(False, False, False, False)
     if not isinstance(all_fields, dict):
-        return OptIn(False, False, False)
+        return OptIn(False, False, False, False)
     return OptIn(
         all_fields.get(OPT_IN_ENABLED_KEY) is True,
         all_fields.get(OPT_IN_PRUNE_KEY) is True,
+        all_fields.get(OPT_IN_EXEMPT_CI_KEY) is True,
         all_fields.get(OPT_IN_BATCHING_KEY) is True,
     )
 
@@ -215,12 +223,24 @@ def is_unattended_session(
     return all_arguments is not None and has_print_flag(all_arguments)
 
 
+def is_ci_job(all_environment: Mapping[str, str]) -> bool:
+    """Return True when the environment carries the variable GitHub sets in every job step.
+
+    Args:
+        all_environment: The environment to read.
+
+    Returns:
+        Whether the process runs inside a GitHub Actions job.
+    """
+    return all_environment.get(CI_JOB_ENVIRONMENT_VARIABLE) == CI_JOB_TEXT
+
+
 def is_adapter_active(
     all_environment: Mapping[str, str],
     home_directory: Path,
     read_process_arguments: Callable[[int], list[str] | None] = cli_process_arguments,
 ) -> bool:
-    """Return True when the opt-in is on and the session is unattended.
+    """Return True when the opt-in is on, no CI exemption applies, and the session is unattended.
 
     Args:
         all_environment: The hook's environment.
@@ -232,6 +252,8 @@ def is_adapter_active(
     """
     opt_in = read_opt_in(opt_in_file_path(all_environment, home_directory))
     if not opt_in.is_enabled:
+        return False
+    if opt_in.should_exempt_ci_jobs and is_ci_job(all_environment):
         return False
     return is_unattended_session(all_environment, read_process_arguments)
 
@@ -268,6 +290,7 @@ def _pruning_words(all_option_words: Sequence[str], mcp_config_path: Path) -> li
 def launch_profile_arguments(
     all_argv: Sequence[str],
     opt_in: OptIn,
+    all_environment: Mapping[str, str],
     profile_path: Path,
     mcp_config_path: Path,
 ) -> list[str]:
@@ -276,6 +299,7 @@ def launch_profile_arguments(
     Args:
         all_argv: The child command, program first.
         opt_in: The local switches.
+        all_environment: The broker's environment, read for the CI exemption.
         profile_path: The settings file the profile passes.
         mcp_config_path: The empty MCP config the pruning switch passes.
 
@@ -284,6 +308,8 @@ def launch_profile_arguments(
     """
     unchanged = list(all_argv)
     if not opt_in.is_enabled or not _is_claude_print_command(all_argv):
+        return unchanged
+    if opt_in.should_exempt_ci_jobs and is_ci_job(all_environment):
         return unchanged
     all_option_words = _option_words(all_argv)
     if _sets_flag(all_option_words, ALL_PROFILE_SKIPPING_FLAGS | {SETTINGS_FLAG}):

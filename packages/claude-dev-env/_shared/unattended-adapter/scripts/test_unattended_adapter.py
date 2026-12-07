@@ -20,6 +20,7 @@ from unattended_adapter import (
     has_print_flag,
     instruction_source_path,
     is_adapter_active,
+    is_ci_job,
     is_unattended_session,
     launch_profile_arguments,
     load_instruction_source,
@@ -237,14 +238,14 @@ def test_opt_in_file_path_prefers_the_named_file_then_the_configured_root_then_h
 @pytest.mark.parametrize(
     ("file_text", "expected"),
     [
-        (None, OptIn(False, False, False)),
-        ("not json", OptIn(False, False, False)),
-        ('["enabled"]', OptIn(False, False, False)),
-        ('{"enabled": "yes"}', OptIn(False, False, False)),
-        ('{"enabled": true}', OptIn(True, False, False)),
+        (None, OptIn(False, False, False, False)),
+        ("not json", OptIn(False, False, False, False)),
+        ('["enabled"]', OptIn(False, False, False, False)),
+        ('{"enabled": "yes"}', OptIn(False, False, False, False)),
+        ('{"enabled": true}', OptIn(True, False, False, False)),
         (
             '{"enabled": true, "prune_tools_and_mcp": true, "exempt_ci_jobs": true, "send_batching_paragraph": true}',
-            OptIn(True, True, True),
+            OptIn(True, True, True, True),
         ),
     ],
     ids=[
@@ -306,13 +307,36 @@ def test_adapter_stays_off_in_an_interactive_session_with_the_opt_in(
     )
 
 
-def _profile_for(all_argv: Sequence[str], opt_in: OptIn) -> list[str]:
-    return launch_profile_arguments(all_argv, opt_in, Path("profile.json"), Path("mcp.json"))
+@pytest.mark.parametrize(("exempt_ci_jobs", "expected"), [(False, True), (True, False)])
+def test_ci_exemption_leaves_a_github_actions_job_alone_only_when_switched_on(
+    tmp_path: Path, exempt_ci_jobs: bool, expected: bool
+) -> None:
+    _write_opt_in(
+        tmp_path / "test-home", {"enabled": True, "exempt_ci_jobs": exempt_ci_jobs}
+    )
+    environment = {
+        **COLD_PRINT_ENVIRONMENT,
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "test-home"),
+        "GITHUB_ACTIONS": "true",
+    }
+
+    assert (
+        is_adapter_active(environment, tmp_path, _arguments_reader(PRINT_RUN_ARGUMENTS))
+        is expected
+    )
+
+
+def _profile_for(
+    all_argv: Sequence[str], opt_in: OptIn, environment: Mapping[str, str] | None = None
+) -> list[str]:
+    return launch_profile_arguments(
+        all_argv, opt_in, environment or {}, Path("profile.json"), Path("mcp.json")
+    )
 
 
 @pytest.mark.parametrize(
     "opt_in",
-    [OptIn(True, False, False), OptIn(True, True, False)],
+    [OptIn(True, False, False, False), OptIn(True, True, False, False)],
     ids=["profile-on", "pruning-on"],
 )
 def test_security_review_argv_passes_the_broker_byte_identical(opt_in: OptIn) -> None:
@@ -320,11 +344,11 @@ def test_security_review_argv_passes_the_broker_byte_identical(opt_in: OptIn) ->
 
 
 def test_profile_adds_nothing_without_the_opt_in() -> None:
-    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, True, False)) == TRIAL_ARGUMENTS
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, True, False, False)) == TRIAL_ARGUMENTS
 
 
 def test_profile_adds_the_settings_file_to_a_print_trial() -> None:
-    assert _profile_for(TRIAL_ARGUMENTS, OptIn(True, False, False)) == [
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(True, False, False, False)) == [
         "claude",
         "--settings",
         "profile.json",
@@ -335,7 +359,7 @@ def test_profile_adds_the_settings_file_to_a_print_trial() -> None:
 def test_pruning_adds_no_tools_flag_beside_a_child_tool_flag_and_adds_the_empty_server_list() -> (
     None
 ):
-    assert _profile_for(TRIAL_ARGUMENTS, OptIn(True, True, False)) == [
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(True, True, False, False)) == [
         "claude",
         "--mcp-config",
         "mcp.json",
@@ -349,7 +373,7 @@ def test_pruning_adds_no_tools_flag_beside_a_child_tool_flag_and_adds_the_empty_
 def test_pruning_adds_the_six_built_in_tools_to_a_child_with_no_tool_flag() -> None:
     all_argv = ["claude", "-p", "hello"]
 
-    assert _profile_for(all_argv, OptIn(True, True, False)) == [
+    assert _profile_for(all_argv, OptIn(True, True, False, False)) == [
         "claude",
         "--tools",
         "Read,Edit,Write,Glob,Grep,Bash",
@@ -385,7 +409,22 @@ def test_pruning_adds_the_six_built_in_tools_to_a_child_with_no_tool_flag() -> N
     ],
 )
 def test_profile_leaves_every_other_command_byte_identical(all_argv: list[str]) -> None:
-    assert _profile_for(all_argv, OptIn(True, True, False)) == all_argv
+    assert _profile_for(all_argv, OptIn(True, True, False, False)) == all_argv
+
+
+def test_profile_skips_a_github_actions_job_when_the_exemption_is_on() -> None:
+    assert (
+        _profile_for(
+            TRIAL_ARGUMENTS, OptIn(True, True, True, False), {"GITHUB_ACTIONS": "true"}
+        )
+        == TRIAL_ARGUMENTS
+    )
+    assert (
+        _profile_for(
+            TRIAL_ARGUMENTS, OptIn(True, False, False, False), {"GITHUB_ACTIONS": "true"}
+        )
+        != TRIAL_ARGUMENTS
+    )
 
 
 def test_profile_settings_exclude_the_user_claude_md_and_rules_as_written_and_as_linked(
@@ -429,6 +468,14 @@ def test_batching_paragraph_has_its_own_switch_off_by_default(
     opt_in_path = _write_opt_in(tmp_path, all_fields)
 
     assert adapter_batching_paragraph({"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}, tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"),
+    [({"GITHUB_ACTIONS": "true"}, True), ({"GITHUB_ACTIONS": "false"}, False), ({}, False)],
+)
+def test_ci_job_reads_the_github_actions_variable(environment: dict[str, str], expected: bool) -> None:
+    assert is_ci_job(environment) is expected
 
 
 def test_empty_mcp_config_text_lists_no_servers() -> None:

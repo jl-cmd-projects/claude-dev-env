@@ -79,6 +79,7 @@ def is_unattended_adapter_session(all_environment: Mapping[str, str] | None = No
         no opt-in file (a fresh install)            -> False
         opt-in on, interactive terminal or desktop  -> False
         opt-in on, print run                        -> True
+        opt-in on, CI exemption on, GitHub Actions job -> False
         adapter folder missing or broken            -> False
     """
     environment = os.environ if all_environment is None else all_environment
