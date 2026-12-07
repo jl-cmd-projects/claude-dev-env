@@ -422,8 +422,15 @@ events page. One import turns one saved page into the next missing trial,
 `t1` to `t5`, of one arm and task. The import refuses the page, exit 2, when
 it holds more than `max_capture_events` events, when it holds no prompt or
 more than `max_turns` prompts, when its sequence numbers do not start at 1,
-when its one prompt does not hold the task's prompt, or when an earlier trial
-came from the same chat. A chat served by another model or effort, or whose
+when its one prompt does not hold the task's prompt, when an earlier trial
+came from the same chat, or when the page shows a setting on that the named
+arm turns off (`arm-settings-mismatch`). For an arm that turns `memory` off,
+the page's `init` event must hold an `mcp_servers` list without a `memory`
+server. For an arm that turns `web_search` off, no `result` event may count a
+`server_tool_use.web_search_requests` above 0. The import cannot check the
+`connectors` setting, since the page shows no sign of it, nor a web search
+setting that was on in a chat that made no search, nor the account settings a
+`baseline` chat kept. A chat served by another model or effort, or whose
 totals disagree with its `result` event, is blocked and writes nothing (exit
 1). Otherwise the grader reads the `result` event's final message, and the
 manifest row, records and provenance line are written together under the

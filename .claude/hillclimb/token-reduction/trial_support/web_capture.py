@@ -8,6 +8,11 @@
         no init event, two init events, or two sessions        refused: capture-unusable
         prompts: user events outside a subagent that hold
         no tool_result; none, or more than max_turns           refused: capture-turns
+    settings: the arm turns a setting off that the page shows on
+        memory off, and the init event's mcp_servers lists
+        "memory", or holds no mcp_servers list                 refused: arm-settings-mismatch
+        web_search off, and a result event's usage counts
+        server_tool_use.web_search_requests above 0             refused: arm-settings-mismatch
     efforts -> the effortLevel values of the apply_flag_settings requests
         any value other than the step's effort                 TrialItemBlocked: served-model-mismatch
         no value, so nothing confirms the step's effort        TrialItemBlocked: served-model-mismatch
@@ -16,8 +21,11 @@
 
 A refused page raises ``CaptureRunFatal``, and the import exits 2. A blocked
 trial raises ``TrialItemBlocked``, and the import exits 1. Neither writes a
-record. The init event names the chat's session. Only the first 12 hex
-digits of its SHA-256 leave this module, so no session id reaches a record.
+record. The page shows no sign of the connectors setting, so the import
+cannot check it, nor a web search setting that the chat had on and did not
+use, nor the account settings a baseline chat kept. The init event names the
+chat's session. Only the first 12 hex digits of its SHA-256 leave this
+module, so no session id reaches a record.
 """
 
 from __future__ import annotations
@@ -40,23 +48,34 @@ from harness_extractors.config.claude_web_constants import (
     PARENT_TOOL_USE_KEY,
     PAYLOAD_SESSION_KEY,
     PAYLOAD_TYPE_KEY,
+    RESULT_EVENT_TYPE,
+    RESULT_USAGE_KEY,
     SYSTEM_EVENT_TYPE,
 )
-from harness_suites.web_suite import ClaudeWebSuite
+from harness_suites.config.constants import WEB_SETTING_OFF
+from harness_suites.web_suite import ClaudeWebSuite, WebSuiteArm
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import FAILURE_MODEL_MISMATCH
 from trial_support.config.web_capture_constants import (
     BLOCK_TEXT_KEY,
     BLOCK_TYPE_KEY,
+    FAILURE_ARM_SETTINGS,
     FAILURE_CAPTURE_TOO_LONG,
     FAILURE_CAPTURE_TURNS,
     FAILURE_CAPTURE_UNUSABLE,
+    MCP_SERVERS_KEY,
+    MEMORY_SERVER_NAME,
+    MEMORY_SETTING_NAME,
     MESSAGE_CONTENT_KEY,
     PROMPT_TEXT_SEPARATOR,
+    SERVER_NAME_KEY,
+    SERVER_TOOL_USE_KEY,
     SESSION_DIGEST_LENGTH,
     TEXT_BLOCK_TYPE,
     TOOL_RESULT_BLOCK_TYPE,
     USER_EVENT_TYPE,
+    WEB_SEARCH_REQUESTS_KEY,
+    WEB_SEARCH_SETTING_NAME,
 )
 from trial_support.definitions import TrialItemBlocked, TrialRunFatal
 from trial_support.reconcile import StreamReduction, reduce_stream
@@ -93,16 +112,105 @@ def _ordered(capture_text: str, max_capture_events: int) -> list[dict[str, objec
     return all_payloads
 
 
-def _session_digest(all_payloads: list[dict[str, object]]) -> str:
+def _init_fields(all_payloads: list[dict[str, object]]) -> dict[str, object]:
     try:
         _, all_init_fields = only_event(all_payloads, SYSTEM_EVENT_TYPE, INIT_SUBTYPE)
         require_one_session(all_payloads)
     except UsageExtractionRunFatal as error:
         raise CaptureRunFatal(FAILURE_CAPTURE_UNUSABLE, str(error)) from error
+    return all_init_fields
+
+
+def _session_digest(all_init_fields: Mapping[str, object]) -> str:
     session_identity = str(all_init_fields.get(PAYLOAD_SESSION_KEY))
     return hashlib.sha256(session_identity.encode(TEXT_ENCODING)).hexdigest()[
         :SESSION_DIGEST_LENGTH
     ]
+
+
+def _require_memory_off(all_init_fields: Mapping[str, object], arm_name: str) -> None:
+    all_servers = all_init_fields.get(MCP_SERVERS_KEY)
+    if not isinstance(all_servers, list):
+        raise CaptureRunFatal(
+            FAILURE_ARM_SETTINGS,
+            f"the init event lists no {MCP_SERVERS_KEY}, so nothing shows memory off for arm {arm_name}",
+        )
+    if any(
+        isinstance(each_server, dict)
+        and each_server.get(SERVER_NAME_KEY) == MEMORY_SERVER_NAME
+        for each_server in all_servers
+    ):
+        raise CaptureRunFatal(
+            FAILURE_ARM_SETTINGS,
+            f"the init event lists the {MEMORY_SERVER_NAME!r} server, and arm {arm_name} turns memory off",
+        )
+
+
+def _web_search_count(all_payload_fields: Mapping[str, object]) -> int:
+    usage = all_payload_fields.get(RESULT_USAGE_KEY)
+    server_tool_use = (
+        usage.get(SERVER_TOOL_USE_KEY) if isinstance(usage, dict) else None
+    )
+    search_count = (
+        server_tool_use.get(WEB_SEARCH_REQUESTS_KEY)
+        if isinstance(server_tool_use, dict)
+        else None
+    )
+    is_count = isinstance(search_count, int) and not isinstance(search_count, bool)
+    return search_count if is_count else 0
+
+
+def _require_web_search_off(
+    all_payloads: list[dict[str, object]], arm_name: str
+) -> None:
+    search_count = max(
+        (
+            _web_search_count(each_payload)
+            for each_payload in all_payloads
+            if each_payload.get(PAYLOAD_TYPE_KEY) == RESULT_EVENT_TYPE
+        ),
+        default=0,
+    )
+    if search_count > 0:
+        raise CaptureRunFatal(
+            FAILURE_ARM_SETTINGS,
+            f"the result event counts {search_count} web searches, and arm {arm_name} turns web search off",
+        )
+
+
+def require_arm_settings(
+    all_payloads: list[dict[str, object]],
+    all_init_fields: Mapping[str, object],
+    arm: WebSuiteArm,
+) -> None:
+    """Refuse a page that shows a setting on that the arm turns off.
+
+    ::
+
+        arm all-off (memory, web_search, connectors off)
+            init {"mcp_servers": [{"name": "memory", "status": "connected"}]}   refused
+            init {"mcp_servers": []}, result web_search_requests 0           passes
+        arm baseline (sets nothing)                                           passes
+
+    Args:
+        all_payloads: The payloads in sequence order.
+        all_init_fields: The page's one init event.
+        arm: The suite arm the import names.
+
+    Raises:
+        CaptureRunFatal: The page shows memory or web search on for an arm
+            that turns it off, or holds no ``mcp_servers`` list for an arm that
+            turns memory off.
+    """
+    all_off_settings = {
+        each_name
+        for each_name, each_setting_state in arm.all_settings
+        if each_setting_state == WEB_SETTING_OFF
+    }
+    if MEMORY_SETTING_NAME in all_off_settings:
+        _require_memory_off(all_init_fields, arm.arm)
+    if WEB_SEARCH_SETTING_NAME in all_off_settings:
+        _require_web_search_off(all_payloads, arm.arm)
 
 
 def _prompt_blocks(all_payload_fields: Mapping[str, object]) -> list[object] | None:
@@ -175,36 +283,41 @@ def _efforts(
     return all_efforts
 
 
-def read_web_capture(capture_text: str, suite: ClaudeWebSuite) -> WebCapture:
-    """Check a saved events page and reduce it to one trial's records.
+def read_web_capture(
+    capture_text: str, suite: ClaudeWebSuite, arm: WebSuiteArm
+) -> WebCapture:
+    """Check a saved events page against the arm it is imported as and reduce it to one trial's records.
 
     Args:
         capture_text: The events page response body.
         suite: The Claude web suite at the import's ladder step.
+        arm: The suite arm the import names.
 
     Returns:
         The page's event and prompt counts, its one prompt's text, its session
         digest, the efforts it set, and the reduction of its stream.
 
     Raises:
-        CaptureRunFatal: The page breaks a rule the module docstring lists.
+        CaptureRunFatal: The page breaks a rule the module docstring lists,
+            or shows a setting on that the arm turns off.
         TrialItemBlocked: The chat set another effort or none, or ``reduce_stream`` blocks the trial.
     """
     all_payloads = _ordered(capture_text, suite.max_capture_events)
-    session_digest = _session_digest(all_payloads)
+    all_init_fields = _init_fields(all_payloads)
     all_prompts = prompt_texts(all_payloads)
     if not 1 <= len(all_prompts) <= suite.max_turns:
         raise CaptureRunFatal(
             FAILURE_CAPTURE_TURNS,
             f"{len(all_prompts)} prompts; the suite allows 1 to {suite.max_turns}",
         )
+    require_arm_settings(all_payloads, all_init_fields, arm)
     all_efforts = _efforts(all_payloads, suite.reasoning_effort)
     reduction = reduce_stream(stream_text(all_payloads), suite.model)
     return WebCapture(
         len(all_payloads),
         len(all_prompts),
         all_prompts[0],
-        session_digest,
+        _session_digest(all_init_fields),
         all_efforts,
         reduction,
     )

@@ -41,8 +41,9 @@ governs a trial beyond its ``prior_trial_counts``. The import's exit codes::
     0  written              1  blocked: served model or effort, input totals, terminal subtype,
                                grader error; nothing written
     2  refused: suite, step, arm, task, account, pre-registration difference, a page that is
-       not one complete single-prompt chat, a session imported before, a prompt that is not
-       the task's, or an arm and task that hold every trial
+       not one complete single-prompt chat, a page that shows a setting on that the arm
+       turns off, a session imported before, a prompt that is not the task's, or an arm
+       and task that hold every trial
     3  a filesystem error   4  an account mismatch      9  the grader could not vouch for a grade
 """
 
@@ -706,14 +707,16 @@ def _next_trial_id(
     )
 
 
-def _read_capture(capture_path: Path, suite: ClaudeWebSuite, task: Task) -> WebCapture:
+def _read_capture(
+    capture_path: Path, suite: ClaudeWebSuite, arm: WebSuiteArm, task: Task
+) -> WebCapture:
     try:
         capture_text = capture_path.read_bytes().decode(TEXT_ENCODING)
     except UnicodeDecodeError as error:
         raise CaptureRunFatal(
             FAILURE_CAPTURE_UNUSABLE, f"{capture_path.name}: {error}"
         ) from error
-    capture = read_web_capture(capture_text, suite)
+    capture = read_web_capture(capture_text, suite, arm)
     if task.prompt not in capture.prompt_text:
         raise CaptureRunFatal(
             FAILURE_PROMPT_MISMATCH,
@@ -817,7 +820,9 @@ def _pinned_trial(
     )
     require_no_stale_suite_trials(request.eval_root, [record], all_frozen)
     task = setup.all_tasks[0]
-    capture = _read_capture(_capture_path(request), setup.suite, task)
+    capture = _read_capture(
+        _capture_path(request), setup.suite, setup.all_arms[0], task
+    )
     _require_new_session(request.eval_root, capture.session_digest)
     require_manifest_framing(request.eval_root)
     all_keys = manifest_keys(request.eval_root)

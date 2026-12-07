@@ -374,3 +374,15 @@ def should_refuse_an_approval_preregistration_under_another_seed(
     request = replace(web_request(eval_root, arm_name=None, task_id=None), order_seed=7)
     assert write_web_preregistration_file(request, web_seams()) == 2
     assert len(_registered_files(eval_root)) == 1
+
+
+def should_refuse_a_page_whose_init_event_contradicts_the_arm_settings(
+    eval_root: Path,
+) -> None:
+    memory_capture = _capture(eval_root, "memory")
+    assert _import(eval_root, memory_capture, all_arm_names=("all-off",)) == 2
+    assert _nothing_imported(eval_root)
+    no_memory_page = without_memory_server(capture_page(task_prompt(eval_root, TASK)))
+    no_memory_capture = write_capture(eval_root.parent / "all-off.json", no_memory_page)
+    assert _import(eval_root, no_memory_capture, all_arm_names=("all-off",)) == 0
+    assert [each_row["arm"] for each_row in manifest_rows(eval_root)] == ["all-off-s3"]
