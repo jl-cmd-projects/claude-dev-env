@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 import run_trials
-from trial_support import provenance, trial
+from trial_support import preregistration, provenance, trial
 from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal
 from trial_support.dry_run import dry_run_arms
@@ -500,6 +500,17 @@ def test_a_comparison_that_shares_an_arm_must_share_its_terms(registered_root: P
     other_arms = read_arms(registered_root, ["baseline", "reduced-tool-schema"])
     with pytest.raises(TrialRunFatal, match="trials_per_task 2 there, 3 here"):
         write_preregistration(registered_root, other_arms, PreregistrationTerms(3, SEED, PINNED_DIGEST), None, "2.5.0 (Claude Code)")
+    assert len(_registered_files(registered_root)) == 1
+
+
+def test_a_comparison_that_shares_an_arm_must_share_its_decision_digest(
+    registered_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    monkeypatch.setattr(preregistration, "decision_digest", lambda: "d" * 12)
+    other_arms = read_arms(registered_root, ["baseline", "reduced-tool-schema"])
+    with pytest.raises(TrialRunFatal, match="decision_digest"):
+        write_preregistration(registered_root, other_arms, TERMS, None, "2.5.0 (Claude Code)")
     assert len(_registered_files(registered_root)) == 1
 
 

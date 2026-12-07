@@ -71,10 +71,11 @@ changes. Such a pre-registered run also refuses, exit 2, when
 a named arm holds a stale record (see below), such as one from another Claude
 Code version, so a compared pair never counts a trial the pre-registration
 does not govern. ``--write-preregistration`` writes that file for the named
-arms from a clean checkout (``--account-digest`` required) and exits; it
-refuses, exit 2, when a named arm already holds a trial the file would count
-(a record whose digests match), since a pre-registration comes before the
-first trial it governs.
+arms from a clean checkout (``--account-digest`` required) and exits. A named
+arm that already holds trials the file would count (records whose digests
+match) is listed in ``prior_trial_counts`` when it is the ``baseline`` arm or
+another file of its step lists it; any other such arm refuses the writer,
+exit 2, since a pre-registration comes before the first trial it governs.
 
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
