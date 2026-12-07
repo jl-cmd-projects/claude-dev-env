@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.4...claude-dev-env-v8.159.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** count an adapter error the broker lists as the adapter being off in hooks ([#2716](https://github.com/jl-cmd-projects/claude-dev-env/issues/2716)) ([9415e2f](https://github.com/jl-cmd-projects/claude-dev-env/commit/9415e2f075c5f15dcbdf770221e84eec2f05e49b))
+
 ## [8.159.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.3...claude-dev-env-v8.159.4) (2026-12-07)
 
 
