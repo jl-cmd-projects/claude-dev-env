@@ -16,7 +16,10 @@
               and the broker's account_broker_unattended module with its constants
 
 The account home adds the ``claude`` files ``trial_support.user_config`` lists,
-named under ``account/``. A memory file (a listed ``.md`` file outside
+named under ``account/``, among them each existing program or script a hook
+command in its ``settings.json`` names by path, wherever it sits, such as
+``<home>/.claude/bin/cde-hooks.exe`` of the main home or a skill sync script on
+another drive (``account/hooks-named/<path>``). A memory file (a listed ``.md`` file outside
 ``skills/``) also adds each file its ``@path`` imports name, as Claude Code
 expands them, five levels deep, from the folder the memory file's link points
 into. Each plugin ``settings.json`` enables adds the session-shaping files of

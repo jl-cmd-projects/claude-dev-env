@@ -273,3 +273,39 @@ def should_read_only_the_user_install_of_a_plugin_once_whatever_project_installs
     assert claude_config_digest(home, home, package_root) == first_digest
     (current_folder / "hooks" / "start.sh").write_text("echo changed" + chr(10), encoding="utf-8")
     assert claude_config_digest(home, home, package_root) != first_digest
+
+
+def should_read_each_program_a_settings_hook_command_names_outside_the_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", raising=False)
+    home = _claude_home(tmp_path / "account")
+    hook_program = tmp_path / "main" / ".claude" / "bin" / "cde-hooks.exe"
+    sync_script = tmp_path / "skill sync" / "sync_skills.py"
+    allowed_script = tmp_path / "allowed" / "tool.py"
+    for each_path in (hook_program, sync_script, allowed_script):
+        each_path.parent.mkdir(parents=True)
+        each_path.write_bytes(b"first" + bytes([10]))
+    hook_command = {"type": "command", "command": f"{hook_program.as_posix()} claude SessionStart"}
+    sync_command = {"type": "command", "command": f'python "{sync_script.as_posix()}"'}
+    (home / "settings.json").write_text(
+        json.dumps(
+            {
+                "hooks": {"SessionStart": [{"hooks": [hook_command, sync_command]}]},
+                "permissions": {"allow": [f"Bash(python {allowed_script.as_posix()})"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    package_root = _package_root(tmp_path / "package")
+    all_paths = dict(claude_config_files(home, home, package_root))
+    assert all_paths["account/hooks-named/" + hook_program.as_posix()] == hook_program
+    assert all_paths["account/hooks-named/" + sync_script.as_posix()] == sync_script
+    assert allowed_script not in all_paths.values()
+    first_digest = claude_config_digest(home, home, package_root)
+    allowed_script.write_bytes(b"second" + bytes([10]))
+    assert claude_config_digest(home, home, package_root) == first_digest
+    for each_path in (hook_program, sync_script):
+        before_digest = claude_config_digest(home, home, package_root)
+        each_path.write_bytes(b"second" + bytes([10]))
+        assert claude_config_digest(home, home, package_root) != before_digest

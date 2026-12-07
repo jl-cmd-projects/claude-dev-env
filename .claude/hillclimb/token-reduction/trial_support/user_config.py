@@ -20,8 +20,10 @@ removed, renamed or edited::
         hooks file plugin.json names, and each script its hooks name by path
     claude (the Claude home a trial runs under: CLAUDE_CONFIG_DIR, or ~/.claude)
         settings.json, CLAUDE.md, AGENTS.md, unattended-adapter.json,
-        every file under hooks/, rules/, agents/, commands/ and _shared/unattended-adapter/,
-        every skill file under skills/
+        every file under hooks/, rules/, agents/, commands/, output-styles/ and _shared/unattended-adapter/,
+        every skill file under skills/,
+        each existing program or script a command under the "hooks" key of settings.json
+        names by path (named hooks-named/<path>), such as a hook binary in another home
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, config/config.json,
         each existing script a config/hooks.json command names by path (named hooks-named/<path>),
@@ -88,7 +90,9 @@ from trial_support.config.user_config_constants import (
     CLAUDE_HOME_FLAG_PATTERN,
     CLAUDE_HOME_FILE_PREFIX,
     CLAUDE_HOME_NAMED_FILE_PREFIX,
+    CLAUDE_CODE_CLI,
     CLAUDE_SETTINGS_FILE_NAME,
+    CLAUDE_SETTINGS_HOOKS_KEY,
     CODEX_PLUGIN_HOOK_TREE,
     CODEX_PLUGIN_HOOKS_KEY,
     CODEX_PLUGIN_MANIFEST_PATH,
@@ -192,6 +196,14 @@ def _json_file_strings(json_path: Path) -> list[str]:
         return []
 
 
+def _json_member_strings(json_path: Path, member_key: str) -> list[str]:
+    try:
+        decoded = json.loads(json_path.read_bytes().decode(TEXT_ENCODING))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return []
+    return _json_strings(decoded.get(member_key)) if isinstance(decoded, dict) else []
+
+
 def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple[str, Path]]:
     all_named_paths: set[str] = set()
     for each_text in all_texts:
@@ -215,11 +227,13 @@ def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple
     return all_scripts
 
 
-def _hook_named_files(home: Path, hooks_file_name: str) -> list[tuple[str, Path]]:
-    return [
-        (HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
-        for each_named, each_path in _named_scripts(_json_file_strings(home / hooks_file_name), None)
-    ]
+def _hook_named_files(home: Path, hooks_file_name: str, member_key: str | None = None) -> list[tuple[str, Path]]:
+    all_texts = (
+        _json_file_strings(home / hooks_file_name)
+        if member_key is None
+        else _json_member_strings(home / hooks_file_name, member_key)
+    )
+    return [(HOOKS_NAMED_FILE_PREFIX + each_named, each_path) for each_named, each_path in _named_scripts(all_texts, None)]
 
 
 def _bridged_claude_files(home: Path) -> list[tuple[str, Path]]:
@@ -346,8 +360,9 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
     """Return the user-level configuration files a CLI loads from a home, with their home-relative names.
 
     Args:
-        cli: ``codex`` or ``agy``.
-        home: The Codex home the trial ran under, or ``~/.gemini`` for ``agy``.
+        cli: ``codex``, ``agy`` or ``claude``.
+        home: The Codex home the trial ran under, ``~/.gemini`` for ``agy``,
+            or the Claude home for ``claude``.
 
     Returns:
         ``(relative name, path)`` pairs sorted by name.
@@ -362,6 +377,8 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
         all_files.extend(_codex_plugin_files(home))
         all_files.extend(_codex_config_named_files(home))
         all_files.extend(_hook_named_files(home, CODEX_HOOKS_FILE_NAME))
+    elif cli == CLAUDE_CODE_CLI:
+        all_files.extend(_hook_named_files(home, CLAUDE_SETTINGS_FILE_NAME, CLAUDE_SETTINGS_HOOKS_KEY))
     else:
         all_files.extend(_hook_named_files(home, ANTIGRAVITY_HOOKS_FILE_NAME))
         all_files.extend(_bridged_claude_files(home))

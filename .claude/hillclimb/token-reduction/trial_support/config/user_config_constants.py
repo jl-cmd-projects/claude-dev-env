@@ -94,6 +94,7 @@ ALL_CLAUDE_USER_CONFIG_TREES = (
     "_shared/unattended-adapter",
 )
 CLAUDE_SETTINGS_FILE_NAME = "settings.json"
+CLAUDE_SETTINGS_HOOKS_KEY = "hooks"
 CLAUDE_ENABLED_PLUGINS_KEY = "enabledPlugins"
 CLAUDE_INSTALLED_PLUGINS_PATH = "plugins/installed_plugins.json"
 CLAUDE_INSTALLED_PLUGINS_KEY = "plugins"
