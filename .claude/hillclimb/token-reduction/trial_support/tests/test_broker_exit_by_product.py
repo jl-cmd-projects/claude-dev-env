@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from harness_launchers.config.constants import RELAY_START_FAILED_EXIT_CODE
 from trial_support.broker_refusal import classify_broker_exit
+from trial_support.config.suite_constants import CHILD_NOT_STARTED_EXIT_CODE
 
 
 def _codex_attempt(status: str) -> dict[str, object]:
@@ -46,3 +48,7 @@ def should_let_an_attempt_status_outrank_the_codex_exit() -> None:
         5, {"events": [_codex_attempt("usage_limited")], "child_exit_code": 1}, "codex"
     )
     assert (refusal.label, refusal.runner_exit_code) == ("broker-usage-limited", 6)
+
+
+def should_read_the_same_not_started_exit_the_relay_returns() -> None:
+    assert CHILD_NOT_STARTED_EXIT_CODE == RELAY_START_FAILED_EXIT_CODE
