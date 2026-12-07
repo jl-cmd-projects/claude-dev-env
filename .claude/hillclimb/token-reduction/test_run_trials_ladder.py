@@ -57,6 +57,7 @@ M3_DIGESTS = {
     "output-hygiene-s1": "57e40c40d6fb",
 }
 M3_REFERENCE_ARM = "lean-prefix-s1"
+COLD_UNATTENDED_ARM = "cold-unattended-s1"
 ALL_STEP_MODELS = {
     1: ("claude-sonnet-5-5", "medium"),
     2: ("claude-opus-5-5", "medium"),
@@ -150,7 +151,7 @@ def test_the_committed_arms_hold_every_step_of_the_committed_ladder() -> None:
     }
     for each_step, (each_model, each_effort) in ALL_STEP_MODELS.items():
         step_arms = [each for each in all_arms if each.ladder_step == each_step]
-        all_m3_names = list(M3_DIGESTS) if each_step == 1 else []
+        all_m3_names = [*M3_DIGESTS, COLD_UNATTENDED_ARM] if each_step == 1 else []
         assert sorted(each.arm for each in step_arms) == sorted(
             [f"{each}-s{each_step}" for each in ALL_ARM_NAMES] + all_m3_names
         )
@@ -217,7 +218,7 @@ def test_two_arms_of_one_step_must_share_a_model(eval_root: Path) -> None:
 
 
 def test_arms_of_different_steps_may_differ_in_model(eval_root: Path) -> None:
-    assert len(load_arms(eval_root / "arms.json")) == 20
+    assert len(load_arms(eval_root / "arms.json")) == 21
 
 
 @pytest.mark.parametrize(
@@ -573,3 +574,12 @@ def test_a_reference_arm_outside_the_arms_step_is_refused(
     )
     with pytest.raises(TrialRunFatal, match=refusal):
         load_arms(eval_root / "arms.json")
+
+
+def test_cold_unattended_arm_launches_with_every_field_of_the_step_one_baseline() -> None:
+    all_arms_by_name = {each_arm["arm"]: dict(each_arm) for each_arm in _arms_document(EVAL_ROOT)["arms"]}
+    cold_arm = all_arms_by_name[COLD_UNATTENDED_ARM]
+    baseline_arm = all_arms_by_name["baseline-s1"]
+
+    assert {**cold_arm, "arm": "baseline-s1"} == baseline_arm
+    assert "reference_arm" not in cold_arm
