@@ -24,6 +24,7 @@ removed, renamed or edited::
         every skill file under skills/
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, config/config.json,
+        each existing script a config/hooks.json command names by path (named hooks-named/<path>),
         mcp_config.json, antigravity-cli/settings.json,
         antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
         every file under antigravity-cli/agents/, antigravity-cli/rules/,
@@ -62,6 +63,7 @@ from trial_support.config.user_config_constants import (
     ACCOUNT_DIGEST_PREFIX_LENGTH,
     ALL_CODEX_SHARED_SKILL_TREES,
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
+    ANTIGRAVITY_HOOKS_FILE_NAME,
     ANTIGRAVITY_USER_HOME_NAME,
     BROKER_ACCOUNT_HOME_KEY,
     BROKER_ACCOUNT_NAME_KEY,
@@ -80,7 +82,7 @@ from trial_support.config.user_config_constants import (
     CODEX_HOOKS_FILE_NAME,
     ALL_HOOK_SCRIPT_SUFFIXES,
     ALL_PLUGIN_ROOT_PLACEHOLDERS,
-    CODEX_HOOKS_NAMED_FILE_PREFIX,
+    HOOKS_NAMED_FILE_PREFIX,
     CODEX_PLUGIN_HOOK_TREE,
     CODEX_PLUGIN_HOOKS_KEY,
     CODEX_PLUGIN_MANIFEST_PATH,
@@ -207,10 +209,10 @@ def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple
     return all_scripts
 
 
-def _codex_hook_named_files(home: Path) -> list[tuple[str, Path]]:
+def _hook_named_files(home: Path, hooks_file_name: str) -> list[tuple[str, Path]]:
     return [
-        (CODEX_HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
-        for each_named, each_path in _named_scripts(_json_file_strings(home / CODEX_HOOKS_FILE_NAME), None)
+        (HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
+        for each_named, each_path in _named_scripts(_json_file_strings(home / hooks_file_name), None)
     ]
 
 
@@ -334,7 +336,9 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
     if cli == CODEX_CLI_NAME:
         all_files.extend(_codex_plugin_files(home))
         all_files.extend(_codex_config_named_files(home))
-        all_files.extend(_codex_hook_named_files(home))
+        all_files.extend(_hook_named_files(home, CODEX_HOOKS_FILE_NAME))
+    else:
+        all_files.extend(_hook_named_files(home, ANTIGRAVITY_HOOKS_FILE_NAME))
     return sorted(all_files)
 
 

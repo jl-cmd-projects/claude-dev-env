@@ -297,6 +297,22 @@ def should_read_the_files_a_codex_hook_command_names(tmp_path: Path) -> None:
     assert user_config_digest("codex", home) != first_digest
 
 
+def should_read_the_files_an_antigravity_hook_command_names(tmp_path: Path) -> None:
+    home = tmp_path / ".gemini"
+    (home / "config").mkdir(parents=True)
+    hook_script = tmp_path / "scripts" / "bridge.py"
+    hook_script.parent.mkdir()
+    hook_script.write_text("print(1)" + chr(10), encoding="utf-8")
+    command_text = "python " + hook_script.as_posix() + " --event SessionStart"
+    hook_fields = {"claude-dev-env": {"SessionStart": [{"type": "command", "command": command_text}]}}
+    (home / "config" / "hooks.json").write_text(json.dumps(hook_fields), encoding="utf-8")
+    all_paths = dict(user_config_files("agy", home))
+    assert all_paths["hooks-named/" + hook_script.as_posix()] == hook_script
+    first_digest = user_config_digest("agy", home)
+    hook_script.write_text("print(2)" + chr(10), encoding="utf-8")
+    assert user_config_digest("agy", home) != first_digest
+
+
 def should_read_a_plugin_hooks_file_and_the_scripts_hooks_run_but_no_written_file(tmp_path: Path) -> None:
     home = tmp_path / "codex-home"
     version = home / "plugins" / "cache" / "market" / "tools" / "1.0.0"
