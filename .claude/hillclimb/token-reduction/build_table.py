@@ -19,10 +19,11 @@ legacy arms show ``-``. The rounding rule lives in ``token_table_support.render`
 Each ladder arm's ``input reduction vs step baseline`` cell is the pooled
 factor of its comparison with its step's baseline arm, computed by the same
 ``comparison_support`` code ``compare_arms.py`` runs
-(``token_table_support.reduction``). A pair that passes the comparison's
-task and grading checks therefore needs ``ladder.json``, and once a ladder
-arm has a step baseline a malformed ``reference_arm`` in ``arms.json`` is
-invalid input, as in ``compare_arms.py``.
+(``token_table_support.reduction``). Once a ladder arm has a step
+baseline, the ``arms.json`` and ``ladder.json`` inputs ``compare_arms.py``
+refuses are invalid input here too: two baseline arms in one step, a refused
+``reference_arm``, and a missing or malformed ``ladder.json`` for a pair that
+passes the task and grading checks.
 
 The table ends with a digest over the exact bytes of every records input it
 read: ``trials.jsonl``, each records file and each provenance log

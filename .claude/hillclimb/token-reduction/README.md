@@ -62,10 +62,11 @@ baseline with trials. It shows `not comparable` when `compare_arms.py` would
 refuse the pair, such as an arm with an ungraded trial or a task the baseline
 lacks. It shows `undefined` when the arm's summed means are zero. A
 reference pair, an arm against the `reference_arm` it names in `arms.json`,
-never fills this cell. A pair that passes those checks also needs
-`ladder.json`, so `build_table.py` exits 2 without it, as `compare_arms.py`
-does. Once any ladder arm has a step baseline, a malformed `reference_arm`
-in `arms.json` also makes the build exit 2. The build loads each
+never fills this cell. Once a ladder arm has a step baseline, the build
+exits 2 on the `arms.json` and `ladder.json` inputs that `compare_arms.py`
+refuses: two baseline arms in one step, a `reference_arm` that
+`comparison_support/ladder.py` refuses, and, for a pair that passes the task
+and grading checks, a missing or malformed `ladder.json`. The build loads each
 pair with the comparison code, so it rereads the records once per ladder arm.
 
 Each token column but one is a mean over the arm's trials, and its title
