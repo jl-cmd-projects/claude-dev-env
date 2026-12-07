@@ -834,6 +834,9 @@ left out of this comparison.
   against the claim. 9.0x is what passing the Stop gate alone gives with the
   six tools and no MCP servers, so a lower factor means the instruction and
   SessionStart exclusions saved nothing.
+- A ship-eligible factor from 9.0x up to 9.5x is inconclusive: the Stop gate
+  saving shows, and the exclusions are within the noise of the estimate.
+  From 9.5x up, a ship-eligible verdict supports the claim.
 
 The runner refuses, with exit 2 before any launch, two task ids in
 `tasks.json` or two arms of `arms.json` whose names differ only in letter
