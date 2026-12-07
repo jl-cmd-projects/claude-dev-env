@@ -247,7 +247,8 @@ def test_bridge_reports_attended_when_the_adapter_module_does_not_parse(
 
 
 def _break_runtime_error_on_import(adapter_text: str) -> str:
-    return "raise RuntimeError('adapter broke at import')\n" + adapter_text
+    future_import = "from __future__ import annotations\n"
+    return adapter_text.replace(future_import, future_import + "raise RuntimeError('adapter broke at import')\n", 1)
 
 
 def _break_detector_name(adapter_text: str) -> str:

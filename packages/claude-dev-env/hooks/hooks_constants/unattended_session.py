@@ -24,8 +24,9 @@ in this order, and the first one that holds the adapter module wins:
 
 A hook that cannot load the adapter treats the session as attended, so a
 missing or broken adapter leaves every hook as it was. An error of a type in
-``ALL_ADAPTER_FAILURE_TYPES``, the broker's own list, raised while the adapter
-is looked for, imported, or called, counts as a broken adapter.
+``ALL_ADAPTER_FAILURE_TYPES``, a copy of the broker's list that a test keeps in
+step, raised while the adapter is looked for, imported, or called, counts as a
+broken adapter.
 """
 
 from __future__ import annotations

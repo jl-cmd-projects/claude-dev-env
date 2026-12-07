@@ -244,7 +244,13 @@ for (const [eachBreakName, eachBreak] of ALL_ADAPTER_BREAKS) {
         const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1' };
         const unattended = { CLAUDE_CODE_SESSION_ATTENDED: '0' };
         const intactAttendedOutcomes = hookOutcomes(install, attended);
+        writeFileSync(optInPath, JSON.stringify({ enabled: true, send_batching_paragraph: true }));
+        const intactUnattendedOutcomes = hookOutcomes(install, unattended);
+        rmSync(optInPath);
 
+        assert.deepEqual(intactAttendedOutcomes.map(eachOutcome => eachOutcome.status), [0, 0, 2]);
+        assert.deepEqual(intactUnattendedOutcomes.map(eachOutcome => eachOutcome.status), [0, 0, 0]);
+        assert.notDeepEqual(intactUnattendedOutcomes, intactAttendedOutcomes);
         writeFileSync(adapterPath, eachBreak(readFileSync(adapterPath, 'utf8')));
         assert.deepEqual(hookOutcomes(install, attended), intactAttendedOutcomes);
         assert.deepEqual(hookOutcomes(install, unattended), intactAttendedOutcomes);
