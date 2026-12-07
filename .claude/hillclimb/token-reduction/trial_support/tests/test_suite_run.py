@@ -15,7 +15,7 @@ from harness_launchers.tests.fake_runs import (
 )
 from harness_suites.suite import HarnessSuite
 from token_table_support.records import load_records, load_trials
-from trial_support import suite_run
+from trial_support import suite_run, suite_trial
 from trial_support.broker_refusal import BrokerRefusal
 from trial_support.suite_run import (
     dry_run_suite,
@@ -542,3 +542,16 @@ def should_record_a_launch_error_as_missing_without_a_configuration_stop(eval_ro
     launcher = FakeLauncher([FakeLaunch(label="launch-error", telemetry_path=None, codex_home=None)])
     assert _run(eval_root, "codex-cli", launcher, SeamRecorder(trial_config_digest="ffffffffffff")) == 1
     assert _nothing_written(eval_root)
+
+
+def should_refuse_with_exit_two_when_the_grader_stops_parsing_mid_run(
+    eval_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _registered(eval_root, "codex-cli")
+
+    def broken_digest() -> str:
+        raise SyntaxError("invalid syntax", ("grade_support/broken.py", 1, 1, "def broken(:"))
+
+    monkeypatch.setattr(suite_trial, "grader_digest", broken_digest)
+    launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    assert _run(eval_root, "codex-cli", launcher) == 2

@@ -477,7 +477,7 @@ def dry_run_suite(request: SuiteRequest, seams: SuiteSeams) -> int:
         account_digest = _require_account(setup, request.account_digest)
         inputs = _read_inputs(request, setup)
         _log_dry_run(request, setup, inputs, account_digest, seams)
-    except (SuiteRunFatal, TrialRunFatal) as error:
+    except (SuiteRunFatal, TrialRunFatal, SyntaxError) as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
     except OSError as error:
@@ -619,7 +619,7 @@ def write_suite_preregistration_file(request: SuiteRequest, seams: SuiteSeams) -
                 request.eval_root, all_frozen, setup.all_record_arms, source_commit
             )
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
-    except (SuiteRunFatal, TrialRunFatal) as error:
+    except (SuiteRunFatal, TrialRunFatal, SyntaxError) as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
     except OSError as error:
@@ -770,16 +770,13 @@ def _run_every_trial(
     all_reports: list[tuple[str, TrialReport]] = []
     for each_index, each_scheduled in enumerate(all_scheduled):
         _, record, task, trial_id = each_scheduled
-        status = _planned_status(plan.eval_root, inputs, record, task, trial_id)
-        if status != PLANNED_RUN:
-            is_skipped = status == PLANNED_SKIP
-            each_report = TrialReport(
-                task.task_id,
-                trial_id,
-                SKIPPED_STATUS if is_skipped else FAILED_STATUS,
-                None if is_skipped else status,
-            )
+        try:
+            is_done = is_trial_done(plan.eval_root, inputs.all_keys, record, task.task_id, trial_id)
+        except TrialItemBlocked as blocked:
+            each_report = TrialReport(task.task_id, trial_id, FAILED_STATUS, blocked.label, blocked.detail)
         else:
+            each_report = TrialReport(task.task_id, trial_id, SKIPPED_STATUS) if is_done else None
+        if each_report is None:
             try:
                 each_report = _execute_with_waits(
                     plan, each_scheduled, seams, launch_check
@@ -986,7 +983,7 @@ def run_suite(request: SuiteRequest, seams: SuiteSeams) -> int:
     except GraderRunStop as stop:
         summary_logger.error("stopped: %s", stop)
         return RUNNER_GRADER_STOP_EXIT_CODE
-    except (SuiteRunFatal, TrialRunFatal) as error:
+    except (SuiteRunFatal, TrialRunFatal, SyntaxError) as error:
         summary_logger.error("refused: %s", error)
         return INVALID_INPUT_EXIT_CODE
     except OSError as error:
