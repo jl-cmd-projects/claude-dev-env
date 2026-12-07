@@ -9,7 +9,12 @@ trial to one decimal place::
     requests 1 and 2                     -> mean 1.5     -> "1.5"
 
 Every text cell is an identifier from ``[A-Za-z0-9._-]+`` or ``unset``, so no
-cell needs escaping. Rows sort by harness, then model-ladder step, then arm,
+cell needs escaping. The ``input reduction vs step baseline`` cell comes from
+``token_table_support.reduction``: the pooled factor ``compare_arms.py``
+reports for the arm against its step's baseline arm, such as ``11.19x``,
+``undefined`` when the arm's summed means are zero, ``not comparable`` when
+the comparison refuses the pair, and ``-`` for a baseline arm, a legacy arm,
+or an arm whose step has no baseline. Rows sort by harness, then model-ladder step, then arm,
 so each step's arms sit together after the legacy arms, whose ``ladder step``
 cell is ``-``; the model and reasoning effort cells show what each step ran
 on. The output cell ends with `` (partial)`` when the arm's records carry
@@ -52,6 +57,7 @@ from token_table_support.config.table_layout import (
     ALL_COLUMN_TITLES,
     LEGACY_STEP_CELL,
     LEGACY_STEP_SORT_KEY,
+    NO_FACTOR_CELL,
     TEXT_COLUMN_COUNT,
 )
 from token_table_support.provenance_log import account_counts_text
@@ -77,7 +83,7 @@ def _tokens_cell(token_count: Fraction | int) -> str:
     return f"{int(rounded(Fraction(token_count), WHOLE_STEP)):,}"
 
 
-def _row_cells(row: ArmRow, ladder_step: int | None) -> list[str]:
+def _row_cells(row: ArmRow, ladder_step: int | None, reduction_cell: str) -> list[str]:
     success_cell = f"{row.pass_count}/{row.graded_count}" if row.graded_count else UNGRADED_CELL
     range_cell = f"{_tokens_cell(row.min_cumulative_input)} to {_tokens_cell(row.max_cumulative_input)}"
     generated_suffix = "" if row.has_final_usage else PARTIAL_OUTPUT_SUFFIX
@@ -96,6 +102,7 @@ def _row_cells(row: ArmRow, ladder_step: int | None) -> list[str]:
         _tokens_cell(row.mean_cache_read),
         _tokens_cell(row.mean_cumulative_input),
         range_cell,
+        reduction_cell,
         _tokens_cell(row.mean_generated) + generated_suffix,
         success_cell,
         account_counts_text(row.account_counts),
@@ -111,6 +118,7 @@ def render_table(
     all_rows: Sequence[ArmRow],
     records_digest: str,
     step_by_arm: Mapping[tuple[str, str], int | None] | None = None,
+    reduction_by_arm: Mapping[tuple[str, str], str] | None = None,
 ) -> str:
     """Render rows as a GitHub-flavored Markdown table followed by the records digest.
 
@@ -119,12 +127,16 @@ def render_table(
         records_digest: ``records_digest.table_records_digest`` of the files the rows came from.
         step_by_arm: Each ``(harness, arm)`` row's model-ladder step; a row
             absent or mapped to None is a legacy arm.
+        reduction_by_arm: Each compared ``(harness, arm)`` row's
+            ``input reduction vs step baseline`` cell from
+            ``reduction.reduction_cells``; a row absent here shows ``-``.
 
     Returns:
         The header, the alignment line, one line per row, a blank line and the
         ``Records digest`` line, ending with one newline.
     """
     all_steps = step_by_arm or {}
+    all_reductions = reduction_by_arm or {}
 
     def _step_of(row: ArmRow) -> int | None:
         return all_steps.get((row.harness, row.arm))
@@ -136,7 +148,16 @@ def render_table(
     numeric_column_count = len(ALL_COLUMN_TITLES) - TEXT_COLUMN_COUNT
     alignment = [LEFT_ALIGNMENT] * TEXT_COLUMN_COUNT + [RIGHT_ALIGNMENT] * numeric_column_count
     all_lines = [_table_line(ALL_COLUMN_TITLES), _table_line(alignment)]
-    all_lines.extend(_table_line(_row_cells(each_row, _step_of(each_row))) for each_row in sorted(all_rows, key=_order_key))
+    all_lines.extend(
+        _table_line(
+            _row_cells(
+                each_row,
+                _step_of(each_row),
+                all_reductions.get((each_row.harness, each_row.arm), NO_FACTOR_CELL),
+            )
+        )
+        for each_row in sorted(all_rows, key=_order_key)
+    )
     all_lines.append(LINE_TERMINATOR)
     all_lines.append(RECORDS_DIGEST_LINE_TEMPLATE.format(records_digest=records_digest) + LINE_TERMINATOR)
     return "".join(all_lines)

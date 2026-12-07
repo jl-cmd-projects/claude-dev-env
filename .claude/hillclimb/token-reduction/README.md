@@ -49,6 +49,26 @@ the `ladder step` column. The column layout lives in
 `token_table_support/config/table_layout.py`, outside the files the grader
 imports, so a table change leaves `grader_digest` as it is.
 
+`input reduction vs step baseline` compares the arm with its own step's
+baseline arm. It is the pooled factor that `compare_arms.py` reports for that
+pair: the sum over tasks of the baseline's per-task mean cumulative input,
+divided by the same sum for the arm. Above 1x the arm used less input than
+the baseline; below 1x, as `0.56x`, it used more. The table gets
+the factor from the same `comparison_support` code, through
+`token_table_support/reduction.py`, and rounds it with the same constants as
+`comparisons.md`, so both files show one number for one pair. The cell
+shows `-` for a baseline arm, a legacy arm, and an arm whose step has no
+baseline with trials. It shows `not comparable` when `compare_arms.py` would
+refuse the pair, such as an arm with an ungraded trial or a task the baseline
+lacks. It shows `undefined` when the arm's summed means are zero. A
+reference pair, an arm against the `reference_arm` it names in `arms.json`,
+never fills this cell. Once a ladder arm has a step baseline, the build
+exits 2 on the `arms.json` and `ladder.json` inputs that `compare_arms.py`
+refuses: two baseline arms in one step, a `reference_arm` that
+`comparison_support/ladder.py` refuses, and, for a pair that passes the task
+and grading checks, a missing or malformed `ladder.json`. The build loads each
+pair with the comparison code, so it rereads the records once per ladder arm.
+
 Each token column but one is a mean over the arm's trials, and its title
 says so; `cumulative input per trial (range)` gives the smallest and largest
 trial. `first request input (mean)` is the uncached input, cache write and

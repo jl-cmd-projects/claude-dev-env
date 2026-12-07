@@ -16,7 +16,8 @@ HEADER_LINE = (
     " | requests per trial (mean) | first request input (mean)"
     " | uncached input per trial (mean) | cache write per trial (mean) | cache read per trial (mean)"
     " | cumulative input per trial (mean)"
-    " | cumulative input per trial (range) | output per trial (mean) | task success | accounts | graders |"
+    " | cumulative input per trial (range) | input reduction vs step baseline"
+    " | output per trial (mean) | task success | accounts | graders |"
 )
 
 

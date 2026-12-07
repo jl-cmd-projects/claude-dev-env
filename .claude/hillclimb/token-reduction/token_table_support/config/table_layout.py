@@ -21,6 +21,7 @@ ALL_COLUMN_TITLES = (
     "cache read per trial (mean)",
     "cumulative input per trial (mean)",
     "cumulative input per trial (range)",
+    "input reduction vs step baseline",
     "output per trial (mean)",
     "task success",
     "accounts",
@@ -29,3 +30,5 @@ ALL_COLUMN_TITLES = (
 TEXT_COLUMN_COUNT = 5
 LEGACY_STEP_CELL = "-"
 LEGACY_STEP_SORT_KEY = 0
+NO_FACTOR_CELL = "-"
+NOT_COMPARABLE_CELL = "not comparable"
