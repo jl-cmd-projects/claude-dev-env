@@ -39,6 +39,13 @@ from pathlib import Path
 
 import pytest
 
+from comparison_support.config.constants import (
+    BASELINE_TOO_WEAK_VERDICT,
+    INFERIOR_SUCCESS_VERDICT,
+    INSUFFICIENT_DATA_VERDICT,
+    NO_EFFECT_VERDICT,
+    SHIP_ELIGIBLE_VERDICT,
+)
 from comparison_support.ladder import (
     baseline_arm_of,
     load_defined_arms,
@@ -61,7 +68,6 @@ ARM_BY_REQUIRED_HYPOTHESIS = {
 }
 SHIP_DECISION = "ship"
 DROP_DECISION = "drop"
-SHIP_ELIGIBLE_VERDICT = "ship-eligible"
 SECTION_HEADING_PREFIX = "## "
 RECORD_HARNESS = "claude-code"
 HYPOTHESIS_LABEL = "Hypothesis: "
@@ -86,8 +92,15 @@ FIELD_LABEL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
+ALL_VERDICT_NAMES = (
+    INSUFFICIENT_DATA_VERDICT,
+    BASELINE_TOO_WEAK_VERDICT,
+    INFERIOR_SUCCESS_VERDICT,
+    SHIP_ELIGIBLE_VERDICT,
+    NO_EFFECT_VERDICT,
+)
 BOLD_VERDICT_PATTERN = re.compile(
-    r"\*\*(insufficient-data|baseline-too-weak|inferior-success|ship-eligible|no-effect)\*\*"
+    r"\*\*(" + "|".join(re.escape(each_name) for each_name in ALL_VERDICT_NAMES) + r")\*\*"
 )
 VERSUS_WORD = " versus "
 PRIMARY_ROLE = "Primary section"
