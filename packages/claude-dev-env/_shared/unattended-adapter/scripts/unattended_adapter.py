@@ -32,12 +32,13 @@ The broker launch profile adds flags to a ``claude`` print command only, in
 front of the child's own words, and leaves every other command untouched::
 
     claude -p ... --allowedTools Bash   -> claude --settings <profile> -p ...
-    pruning on, no child --tools        -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
+    pruning on, no child --tools, a mode that asks before tools -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
     child has --restricted or --bare    -> unchanged
     child has --settings                -> unchanged
     child has --tools                   -> no --tools
-    child has --allowedTools Skill,Agent -> --tools Read,Edit,Write,Glob,Grep,Bash,Skill,Agent
-    child has --disallowedTools only    -> --tools with the six alone
+    child in bypassPermissions or auto mode, or --dangerously-skip-permissions, with no --allowedTools -> no --tools
+    child has --allowedTools Skill,Agent, in any permission mode -> --tools Read,Edit,Write,Glob,Grep,Bash,Skill,Agent
+    child has --disallowedTools only, a mode that asks before tools -> --tools with the six alone
     child has an MCP flag               -> no MCP flags
     codex, an interactive claude, or a print flag after "--"   -> unchanged
     CI exemption on and a GitHub Actions job    -> unchanged
@@ -62,10 +63,12 @@ if _config_directory not in sys.path:
 from process_command_line import cli_process_arguments
 from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     ALL_ALLOWED_TOOLS_FLAGS,
+    ALL_EVERY_TOOL_PERMISSION_MODES,
     ALL_FILES_GLOB,
     ALL_MCP_FLAGS,
     ALL_PRINT_FLAGS,
     ALL_PROFILE_SKIPPING_FLAGS,
+    ALL_SKIP_PERMISSIONS_FLAGS,
     ALL_TOOL_FLAGS,
     BATCHING_PARAGRAPH_KEY,
     CI_JOB_ENVIRONMENT_VARIABLE,
@@ -88,6 +91,7 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     OPT_IN_FILE_NAME,
     OPT_IN_PRUNE_KEY,
     OPTION_PREFIX,
+    PERMISSION_MODE_FLAG,
     PRUNED_BUILT_IN_TOOLS_KEY,
     SESSION_ATTENDED_ENVIRONMENT_VARIABLE,
     SETTINGS_ENVIRONMENT_KEY,
@@ -345,9 +349,36 @@ def _pruned_tool_names(all_option_words: Sequence[str]) -> list[str]:
     return all_tool_names
 
 
+def _permission_mode_at(all_option_words: Sequence[str], word_index: int) -> str | None:
+    flag, separator, joined_mode = all_option_words[word_index].partition(FLAG_VALUE_SEPARATOR)
+    if flag != PERMISSION_MODE_FLAG:
+        return None
+    if separator:
+        return joined_mode
+    all_following_words = all_option_words[word_index + 1 :]
+    return all_following_words[0] if all_following_words else None
+
+
+def _last_permission_mode(all_option_words: Sequence[str]) -> str | None:
+    all_modes = [
+        each_mode
+        for each_index in range(len(all_option_words))
+        if (each_mode := _permission_mode_at(all_option_words, each_index)) is not None
+    ]
+    return all_modes[-1] if all_modes else None
+
+
+def _asks_for_every_tool(all_option_words: Sequence[str]) -> bool:
+    if _sets_flag(all_option_words, ALL_ALLOWED_TOOLS_FLAGS):
+        return False
+    if _sets_flag(all_option_words, ALL_SKIP_PERMISSIONS_FLAGS):
+        return True
+    return _last_permission_mode(all_option_words) in ALL_EVERY_TOOL_PERMISSION_MODES
+
+
 def _pruning_words(all_option_words: Sequence[str], mcp_config_path: Path) -> list[str]:
     all_pruning_words: list[str] = []
-    if not _sets_flag(all_option_words, ALL_TOOL_FLAGS):
+    if not _sets_flag(all_option_words, ALL_TOOL_FLAGS) and not _asks_for_every_tool(all_option_words):
         pruned_tools = TOOL_NAME_SEPARATOR.join(_pruned_tool_names(all_option_words))
         all_pruning_words.extend([TOOLS_FLAG, pruned_tools])
     if not _sets_flag(all_option_words, ALL_MCP_FLAGS):

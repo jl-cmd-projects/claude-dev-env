@@ -6,14 +6,19 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import account_broker
 import account_broker_unattended
+import claude_account_worker
+import invoke_code_review
 import pytest
 from account_broker_support import Account, Meters, Product, ProductAdapter
+from dev_env_scripts_constants.claude_account_worker_constants import DEFAULT_PERMISSION_MODE
+from dev_env_scripts_constants.code_review_constants import PERMISSION_MODE_BYPASS
 
 NOW = datetime(2026, 10, 3, tzinfo=timezone.utc)
 
@@ -352,6 +357,35 @@ def test_pruning_limits_a_trial_that_allows_bash_to_the_six_tools(
 
     assert launched_argv[:3] == ["claude", "--tools", "Read,Edit,Write,Glob,Grep,Bash"]
     assert launched_argv[launched_argv.index("--settings") + 2 :] == list(TRIAL_ARGUMENTS[1:])
+
+
+def _account_worker_argv() -> tuple[str, ...]:
+    return tuple(
+        claude_account_worker._invocation(
+            model=None, effort=None, permission_mode=DEFAULT_PERMISSION_MODE, is_streamed=False
+        )
+    )
+
+
+def _code_review_argv() -> tuple[str, ...]:
+    return ("claude", *invoke_code_review.build_code_review_arguments())
+
+
+@pytest.mark.usefixtures("account_home")
+@pytest.mark.parametrize("build_child_argv", [_account_worker_argv, _code_review_argv], ids=["account-worker", "code-review"])
+def test_pruning_adds_no_tool_limit_to_a_child_that_asks_for_every_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build_child_argv: Callable[[], tuple[str, ...]]
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+    monkeypatch.setattr(invoke_code_review, "PERMISSION_MODE_BYPASS", PERMISSION_MODE_BYPASS)
+    child_argv = build_child_argv()
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, child_argv)
+
+    assert "--tools" not in launched_argv
+    assert launched_argv[1] == "--mcp-config"
+    assert launched_argv[3:5] == ["--strict-mcp-config", "--settings"]
+    assert launched_argv[6:] == list(child_argv[1:])
 
 
 @pytest.mark.usefixtures("account_home")
