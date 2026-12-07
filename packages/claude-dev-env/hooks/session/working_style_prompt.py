@@ -4,6 +4,8 @@
 At session start this hook emits an ``additionalContext`` line that points the
 session at ``docs/references/working-style.md``, the guide for task records,
 presentation, replies, scope, and questions.
+An opted-in unattended run gets nothing in its place, as
+``hooks_constants/unattended_session.py`` describes.
 The hook writes nothing and runs no tools itself.
 """
 
@@ -19,26 +21,32 @@ if _hooks_dir not in sys.path:
 
 from hooks_constants.mod_handoff import is_mod_plugin_enabled
 from hooks_constants.mod_handoff_constants import SESSION_PROMPTS_PLUGIN_NAME
+from hooks_constants.unattended_session import is_unattended_adapter_session
 from hooks_constants.working_style_prompt_constants import (  # noqa: E402
     WORKING_STYLE_PROMPT,
 )
 
 
-def build_session_directive() -> str:
-    """Return the working-style prompt emitted at session start."""
+def build_session_directive() -> str | None:
+    """Return the working-style prompt, or None in an opted-in unattended run."""
+    if is_unattended_adapter_session():
+        return None
     return WORKING_STYLE_PROMPT
 
 
 def main() -> None:
-    """Emit the working-style prompt as SessionStart additionalContext, unless the session-prompts mod is on."""
+    """Emit the working-style prompt, or nothing in an opted-in unattended run, unless the session-prompts mod is on."""
     if is_mod_plugin_enabled(SESSION_PROMPTS_PLUGIN_NAME):
+        return
+    session_directive = build_session_directive()
+    if session_directive is None:
         return
     print(
         json.dumps(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "SessionStart",
-                    "additionalContext": build_session_directive(),
+                    "additionalContext": session_directive,
                 }
             }
         )
