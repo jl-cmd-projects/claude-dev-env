@@ -338,4 +338,4 @@ Verdict: **no-effect**
 | claude-code | 1 | claude-sonnet-5-5 | medium | lean-prefix-s1 | output-hygiene-s1 | no-effect | - |
 | claude-code | 1 | claude-sonnet-5-5 | medium | lean-prefix-s1 | tool-output-compaction-s1 | no-effect | - |
 
-- claude-code step 1: passed
+- claude-code step 1: undecided (not compared yet: cold-unattended-s1)

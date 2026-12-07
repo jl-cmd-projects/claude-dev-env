@@ -763,6 +763,89 @@ each is compared against besides `baseline-s1`. The runner refuses, exit 2, a
 `reference_arm` that names no other arm of the same harness and ladder step.
 `arm_digest` leaves `reference_arm` out, as it leaves out `ladder_step`.
 
+Step 1 also holds `cold-unattended-s1`, pre-registered before its first trial.
+Its fields equal those of `baseline-s1`: no setting sources flag, no prompt
+prefix, the default tools, the default MCP servers. It has no `reference_arm`,
+so it is compared with `baseline-s1` only. What differs is the machine: the
+trials run after the claude-dev-env unattended adapter is installed through
+the normal sync and the opt-in file `unattended-adapter.json` holds
+`{"enabled": true, "prune_tools_and_mcp": true}`. With those switches on, each
+brokered print trial skips the open-tasks Stop gate, the SessionStart notes,
+and the user CLAUDE.md and rules, and the broker adds an empty MCP server list
+and `--tools` with the six built-in tools plus each tool the run's own
+`--allowedTools` names. Every trial command carries `--allowedTools Bash`
+(`ALL_PERMISSION_WORDS` in `trial_support/config/constants.py`), and Bash is
+one of the six, so each trial gets the six built-in tools and no MCP servers,
+as `lean-prefix-s1` did. The batching paragraph and the CI exemption stay off.
+No trial gets any setup of its own.
+
+The comparison uses the committed `baseline-s1` records, collected on step 1
+before the adapter existed. The opt-in file applies to every brokered print
+run on the machine, and the trial records do not hold the adapter state, so a
+`baseline-s1` collected while it is on would get the same treatment.
+`baseline-s1` is not re-collected for this comparison.
+No other arm is collected while the opt-in is on. The cold trials wait
+until each trial record holds the adapter files and the opt-in state
+(issue #2678); until then a record cannot show which opt-in a trial ran
+under, so a run with the wrong opt-in would look the same as a correct one.
+The cold trials run on Claude Code 2.1.337, the `claude_version` of all 35
+`baseline-s1` and all 35 `lean-prefix-s1` runs in `run_logs/claude-code/`.
+The runner and `compare_arms.py` do not check that version, so the operator
+reads `claude --version` before the run, and a trial on any other version is
+left out of this comparison.
+The run: 7 tasks x 5 trials, order seed 20261205, brokered and pinned to
+account digest 0d6e4079e367, the settings of the `baseline-s1` and M3 runs.
+The decision rule returns insufficient-data when the two arms do not share
+one `account_digest` or a task's trial counts differ.
+
+```text
+python run_trials.py --arm cold-unattended-s1 --ladder-step 1 --trials 5 --seed 20261205 --account-digest 0d6e4079e367
+```
+
+- Claim it tests: a cold unattended session with the installed adapter and no
+  per-session setup gives most of the reduction that `lean-prefix-s1`
+  (setting sources `project,local`, the six built-in tools, no MCP servers)
+  gave on step 1.
+- Expected factor against `baseline-s1`: about 11x, range 9.5x to 11.5x, from
+  the committed step-1 records and a request-by-request split of them.
+  `lean-prefix-s1` measured 11.19x: 5.3 requests per trial, a first request of
+  9,924 tokens, 62,280 input tokens per trial against 696,923 for
+  `baseline-s1`. A trial here differs from a `lean-prefix-s1` trial in these
+  ways:
+  - The user settings stay loaded, where setting sources `project,local` drop
+    them: the output style, the session agent setting, the enabled plugins,
+    the permission rules, and every user hook other than the open-tasks Stop
+    gate and the four SessionStart notes.
+  - The broker settings file's `claudeMdExcludes` leaves out the user
+    CLAUDE.md, the AGENTS.md it imports, and the user rules, where
+    `lean-prefix-s1` leaves them out through its setting sources. That file
+    also sets one environment variable.
+  - The broker's `--tools` sets the six tools, where the arm sets them for
+    `lean-prefix-s1`.
+  Those user settings were also loaded in `reduced-tools-no-mcp-s1`, whose
+  first request was 12,209 tokens. The user CLAUDE.md, AGENTS.md and rules are
+  about 1.6k tokens of it by the split, and about 2.0k in one brokered print
+  run on 2026-12-06: a first request of 42,906 tokens when the run loaded
+  them, 40,890 when the broker settings file left them out. The SessionStart
+  notes are about 2.2 KB, about 0.5k tokens. So the first request here is
+  about 12,209 minus 2.1k to 2.5k, 9.7k to 10.1k, within 2.3% of 9,924.
+  Requests: `reduced-tools-no-mcp-s1` ran 6.5 per trial with a Stop gate tail
+  of 1.0, so 5.5 without the tail, against 5.3 for `lean-prefix-s1`. Scaling
+  the 62,280 tokens of `lean-prefix-s1` by 0.98 to 1.02 for the prefix and
+  1.00 to 1.04 for the requests gives about 61k to 66k per trial, 10.5x to
+  11.4x. A second route agrees: `reduced-tools-no-mcp-s1` measured 7.36x, its
+  Stop gate tail was 18.7% of its input, so passing the gate gives
+  7.36 / 0.813, about 9.05x: 94,654 x 0.813 = 76,954 tokens per trial over
+  5.5 requests. Leaving out 2.1k to 2.5k in each of those requests leaves
+  63.2k to 65.4k per trial, about 10.7x to 11.0x.
+- A factor below 9.0x, or a ship verdict other than ship-eligible, counts
+  against the claim. 9.0x is what passing the Stop gate alone gives with the
+  six tools and no MCP servers, so a lower factor means the instruction and
+  SessionStart exclusions saved nothing.
+- A ship-eligible factor from 9.0x up to 9.5x is inconclusive: the Stop gate
+  saving shows, and the exclusions are within the noise of the estimate.
+  From 9.5x up, a ship-eligible verdict supports the claim.
+
 The runner refuses, with exit 2 before any launch, two task ids in
 `tasks.json` or two arms of `arms.json` whose names differ only in letter
 case, such as `task-a` and `TASK-A`. On a case-insensitive filesystem they
