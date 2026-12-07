@@ -158,7 +158,7 @@ def test_arm_digest_is_stable_and_covers_every_resolved_field(tmp_path: Path) ->
     assert arm_digest(implicit) == arm_digest(Arm("claude-code", "baseline", "claude-fable-5-2", "high", (), "", None, 60))
     assert arm_digest(implicit) == "53ab9be6d6aa" and arm_digest(explicit) != arm_digest(implicit)
     all_digests = {arm_digest(each_arm) for each_arm in load_arms(EVAL_ROOT / "arms.json")}
-    assert len(all_digests) == 16 and all(len(each) == 12 and int(each, 16) >= 0 for each in all_digests)
+    assert len(all_digests) == 20 and all(len(each) == 12 and int(each, 16) >= 0 for each in all_digests)
 
 
 def test_parsers_read_one_arm_object_directly() -> None:

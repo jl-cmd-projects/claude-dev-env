@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import shutil
@@ -50,6 +51,13 @@ STEP_ONE_DIGESTS = {
     "no-mcp-servers-s1": "8672f6a61493",
     "reduced-tools-no-mcp-s1": "a3a85bf4bbc3",
 }
+M3_DIGESTS = {
+    "lean-prefix-s1": "7ffeb78a1a62",
+    "batched-turns-s1": "2dcba61ddc6b",
+    "tool-output-compaction-s1": "9d040ccf9ac0",
+    "output-hygiene-s1": "57e40c40d6fb",
+}
+M3_REFERENCE_ARM = "lean-prefix-s1"
 ALL_STEP_MODELS = {
     1: ("claude-sonnet-5-5", "medium"),
     2: ("claude-opus-5-5", "medium"),
@@ -134,8 +142,9 @@ def test_the_committed_arms_hold_every_step_of_the_committed_ladder() -> None:
     }
     for each_step, (each_model, each_effort) in ALL_STEP_MODELS.items():
         step_arms = [each for each in all_arms if each.ladder_step == each_step]
+        all_m3_names = list(M3_DIGESTS) if each_step == 1 else []
         assert sorted(each.arm for each in step_arms) == sorted(
-            f"{each}-s{each_step}" for each in ALL_ARM_NAMES
+            [f"{each}-s{each_step}" for each in ALL_ARM_NAMES] + all_m3_names
         )
         assert {(each.model, each.reasoning_effort) for each in step_arms} == {
             (each_model, each_effort)
@@ -200,7 +209,7 @@ def test_two_arms_of_one_step_must_share_a_model(eval_root: Path) -> None:
 
 
 def test_arms_of_different_steps_may_differ_in_model(eval_root: Path) -> None:
-    assert len(load_arms(eval_root / "arms.json")) == 16
+    assert len(load_arms(eval_root / "arms.json")) == 20
 
 
 @pytest.mark.parametrize(
@@ -508,3 +517,50 @@ def test_command_line_writer_locks_every_ladder_arm_it_registers(
     with held_run_lock(lock_directory, step_two_arm):
         assert run_trials.main(eval_root=eval_root, checkout=lambda root: "f" * 40) == 2
     assert not preregistration_path(eval_root, "claude-code").exists()
+
+
+def test_m3_arm_digests_equal_the_digests_their_preregistration_commit_gives() -> None:
+    all_arms = {each.arm: each for each in load_arms(EVAL_ROOT / "arms.json")}
+    assert {each_name: arm_digest(all_arms[each_name]) for each_name in M3_DIGESTS} == M3_DIGESTS
+
+
+def test_each_m3_treatment_names_the_lean_prefix_arm_as_its_reference() -> None:
+    all_arms = {each.arm: each for each in load_arms(EVAL_ROOT / "arms.json")}
+    assert {each_name: all_arms[each_name].reference_arm for each_name in M3_DIGESTS} == {
+        "lean-prefix-s1": None,
+        "batched-turns-s1": M3_REFERENCE_ARM,
+        "tool-output-compaction-s1": M3_REFERENCE_ARM,
+        "output-hygiene-s1": M3_REFERENCE_ARM,
+    }
+
+
+def test_the_reference_arm_stays_out_of_the_arm_digest() -> None:
+    all_arms = {each.arm: each for each in load_arms(EVAL_ROOT / "arms.json")}
+    treated_arm = all_arms["batched-turns-s1"]
+    assert arm_digest(treated_arm) == arm_digest(dataclasses.replace(treated_arm, reference_arm="baseline-s1"))
+
+
+@pytest.mark.parametrize(
+    ("reference_name", "refusal"),
+    [
+        ("missing-arm-s1", "must name another arm of its harness and ladder step"),
+        ("batched-turns-s1", "must name another arm of its harness and ladder step"),
+        ("baseline-s2", "must name another arm of its harness and ladder step"),
+        ("", "reference_arm must match"),
+        (7, "reference_arm must match"),
+    ],
+)
+def test_a_reference_arm_outside_the_arms_step_is_refused(
+    eval_root: Path, reference_name: object, refusal: str
+) -> None:
+    all_entries = {each["arm"]: each for each in _arms_document(eval_root)["arms"]}
+    _write_arms(
+        eval_root,
+        [
+            all_entries["baseline-s1"],
+            all_entries["baseline-s2"],
+            {**all_entries["batched-turns-s1"], "reference_arm": reference_name},
+        ],
+    )
+    with pytest.raises(TrialRunFatal, match=refusal):
+        load_arms(eval_root / "arms.json")

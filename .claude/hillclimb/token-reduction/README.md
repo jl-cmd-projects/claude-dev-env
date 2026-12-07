@@ -678,6 +678,15 @@ of every step. The writer counts only the trials of the named arms, so a step
 that ran before the file was written keeps its records, and it holds the run
 lock of every arm the file lists.
 
+Step 1 also holds four M3 arms, pre-registered in commit 77500b1a2 before
+their first trial: `lean-prefix-s1` (setting sources `project,local`, the six
+built-in tools, no MCP servers), and `batched-turns-s1`,
+`tool-output-compaction-s1` and `output-hygiene-s1`, which each add one prompt
+prefix to it. Those three carry `"reference_arm": "lean-prefix-s1"`, the arm
+each is compared against besides `baseline-s1`. The runner refuses, exit 2, a
+`reference_arm` that names no other arm of the same harness and ladder step.
+`arm_digest` leaves `reference_arm` out, as it leaves out `ladder_step`.
+
 The runner refuses, with exit 2 before any launch, two task ids in
 `tasks.json` or two arms of `arms.json` whose names differ only in letter
 case, such as `task-a` and `TASK-A`. On a case-insensitive filesystem they

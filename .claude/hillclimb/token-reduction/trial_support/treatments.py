@@ -54,7 +54,7 @@ from trial_support.config.constants import (
     TOOL_LIST_SEPARATOR,
     TOOLS_FLAG,
 )
-from trial_support.config.ladder_constants import LADDER_STEP_KEY
+from trial_support.config.ladder_constants import ALL_ARM_KEYS_OUTSIDE_THE_DIGEST
 
 
 class TreatmentRefused(ValueError):
@@ -165,13 +165,15 @@ def arm_digest(arm: object) -> str:
 
     Returns:
         The first 12 hex digits of SHA-256 over its sorted-key canonical JSON.
-        ``ladder_step`` stays out of that JSON: the arm's ``-s<step>`` name
-        already carries it, and each digest stays the one it had before ladder
-        steps existed, so step 1 records collected before ``ladder_step``
-        joined ``arms.json`` keep matching their arm.
+        ``ladder_step`` and ``reference_arm`` stay out of that JSON: the
+        arm's ``-s<step>`` name already carries its step, the reference arm
+        names a comparison and changes no launch, and each digest stays the
+        one it had before either key existed, so records collected before
+        they joined ``arms.json`` keep matching their arm.
     """
     all_arm_fields = dataclasses.asdict(arm)
-    all_arm_fields.pop(LADDER_STEP_KEY, None)
+    for each_key in ALL_ARM_KEYS_OUTSIDE_THE_DIGEST:
+        all_arm_fields.pop(each_key, None)
     canonical_text = json.dumps(
         all_arm_fields, sort_keys=True, separators=ALL_CANONICAL_JSON_SEPARATORS, ensure_ascii=True
     )

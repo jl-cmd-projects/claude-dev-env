@@ -1,4 +1,4 @@
-"""Keys and names of the model ladder: ``arms.json``'s ``ladder_step`` and the ``ladder.json`` file.
+"""Keys and names of the model ladder: ``arms.json``'s ``ladder_step`` and ``reference_arm``, and the ``ladder.json`` file.
 
 The grader's imports never load this module, so its values stay outside ``grader_digest``.
 """
@@ -6,6 +6,8 @@ The grader's imports never load this module, so its values stay outside ``grader
 import re
 
 LADDER_STEP_KEY = "ladder_step"
+REFERENCE_ARM_KEY = "reference_arm"
+ALL_ARM_KEYS_OUTSIDE_THE_DIGEST = (LADDER_STEP_KEY, REFERENCE_ARM_KEY)
 LADDER_FILE_NAME = "ladder.json"
 LADDER_STEP_SUFFIX_PATTERN = re.compile(r"-s([1-9][0-9]*)")
 LADDER_STEP_SUFFIX_TEMPLATE = "-s{ladder_step}"

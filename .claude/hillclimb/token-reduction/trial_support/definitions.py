@@ -20,6 +20,9 @@ effort (requirement R6). An arm with no ``ladder_step`` is in no step::
     built_in_tools, mcp_servers        ->  optional; see trial_support.treatments
     ladder_step: 1                     ->  optional; the arm's name must end with -s1,
                                            and a name ending -s<step> needs it
+    reference_arm: "lean-prefix-s1"    ->  optional; another arm of the same harness
+                                           and ladder step that this arm is compared
+                                           against; it changes no launch
 
 Arms of one harness and one ladder step may differ in ``setting_sources``,
 ``built_in_tools`` and ``mcp_servers``. They share one model,
@@ -68,6 +71,7 @@ from trial_support.config.ladder_constants import (
     LADDER_MODEL_KEY,
     LADDER_STEP_KEY,
     LADDER_STEP_SUFFIX_PATTERN,
+    REFERENCE_ARM_KEY,
 )
 from trial_support.ladder_file import (
     LadderFileRunFatal,
@@ -107,6 +111,7 @@ class Arm:
     built_in_tools: tuple[str, ...] | None = None
     mcp_servers: str = DEFAULT_MCP_SERVERS
     ladder_step: int | None = None
+    reference_arm: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,8 +202,28 @@ def _ladder_step(all_fields: dict[str, object], location: str) -> int | None:
     return candidate
 
 
+def _reference_arm(all_fields: dict[str, object], location: str) -> str | None:
+    if REFERENCE_ARM_KEY not in all_fields:
+        return None
+    return _identifier(all_fields, REFERENCE_ARM_KEY, location)
+
+
+def _require_reference_arms(arms_path: Path, all_arms: list[Arm]) -> None:
+    all_step_by_key = {(each_arm.harness, each_arm.arm): each_arm.ladder_step for each_arm in all_arms}
+    for each_arm in all_arms:
+        if each_arm.reference_arm is None:
+            continue
+        reference_key = (each_arm.harness, each_arm.reference_arm)
+        is_other_arm = each_arm.reference_arm != each_arm.arm and reference_key in all_step_by_key
+        if not is_other_arm or all_step_by_key[reference_key] != each_arm.ladder_step:
+            raise TrialRunFatal(
+                f"{arms_path.name}: arm {each_arm.arm!r} has {REFERENCE_ARM_KEY} {each_arm.reference_arm!r};"
+                f" it must name another arm of its harness and ladder step"
+            )
+
+
 def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
-    all_optional_keys = ALL_OPTIONAL_ARM_KEYS | {LADDER_STEP_KEY}
+    all_optional_keys = ALL_OPTIONAL_ARM_KEYS | {LADDER_STEP_KEY, REFERENCE_ARM_KEY}
     if not ALL_ARM_KEYS <= set(all_fields) <= ALL_ARM_KEYS | all_optional_keys:
         raise TrialRunFatal(
             f"{location}: keys must be {sorted(ALL_ARM_KEYS)} plus optional {sorted(all_optional_keys)},"
@@ -221,6 +246,7 @@ def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
         built_in_tools=built_in_tools,
         mcp_servers=mcp_servers,
         ladder_step=_ladder_step(all_fields, location),
+        reference_arm=_reference_arm(all_fields, location),
     )
 
 
@@ -263,7 +289,8 @@ def load_arms(arms_path: Path) -> list[Arm]:
             one ladder step disagree on model, reasoning effort or ``max_turns``,
             or a ladder arm's model or reasoning effort differs from what
             ``ladder.json`` beside ``arms.json`` names for its step and
-            harness, the file or that entry missing.
+            harness, the file or that entry missing, or a ``reference_arm``
+            names no other arm of the same harness and ladder step.
             Setting sources, built-in tools and MCP servers may differ
             between arms.
     """
@@ -297,6 +324,7 @@ def load_arms(arms_path: Path) -> list[Arm]:
                 f" ladder step {each_arm.ladder_step!r} must share one max_turns"
             )
     _require_ladder_plan(arms_path, all_arms)
+    _require_reference_arms(arms_path, all_arms)
     return all_arms
 
 
