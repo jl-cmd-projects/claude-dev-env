@@ -9,4 +9,7 @@ UNATTENDED_ADAPTER_MODULE_NAME: str = "unattended_adapter"
 UNATTENDED_ADAPTER_MODULE_FILE_NAME: str = "unattended_adapter.py"
 CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE: str = "CLAUDE_CONFIG_DIR"
 DEFAULT_MANAGED_ROOT_NAME: str = ".claude"
+AGENTS_DIRECTORY_SUFFIX: str = ".agents"
+HOOKS_DIRECTORY_NAME: str = "hooks"
 INSTALL_ROOT_ANCHOR_DEPTH: int = 2
+ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (Exception,)

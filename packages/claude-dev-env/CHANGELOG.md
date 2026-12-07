@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.159.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.6...claude-dev-env-v8.159.7) (2026-12-07)
+
+
+### Tests
+
+* **hooks:** write the turn review stub's call logs in one step ([#2722](https://github.com/jl-cmd-projects/claude-dev-env/issues/2722)) ([e06d9cc](https://github.com/jl-cmd-projects/claude-dev-env/commit/e06d9cc17b9032d1ab88c03b07eca6b63d79b75e))
+
+## [8.159.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.5...claude-dev-env-v8.159.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** count any adapter exception as the adapter being off ([#2720](https://github.com/jl-cmd-projects/claude-dev-env/issues/2720)) ([b935bd5](https://github.com/jl-cmd-projects/claude-dev-env/commit/b935bd5326435a57163736222820a734a17de2c9))
+
+## [8.159.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.4...claude-dev-env-v8.159.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** count an adapter error the broker lists as the adapter being off in hooks ([#2716](https://github.com/jl-cmd-projects/claude-dev-env/issues/2716)) ([9415e2f](https://github.com/jl-cmd-projects/claude-dev-env/commit/9415e2f075c5f15dcbdf770221e84eec2f05e49b))
+
+## [8.159.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.3...claude-dev-env-v8.159.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** find the unattended adapter for an account home with no _shared ([#2715](https://github.com/jl-cmd-projects/claude-dev-env/issues/2715)) ([9651f61](https://github.com/jl-cmd-projects/claude-dev-env/commit/9651f617b1213ea84f6f153c16bdad1b01651e8f))
+
 ## [8.159.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.2...claude-dev-env-v8.159.3) (2026-12-07)
 
 

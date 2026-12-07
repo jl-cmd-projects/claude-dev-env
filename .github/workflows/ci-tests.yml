@@ -209,11 +209,14 @@ jobs:
             "${deselect_args[@]}"
 
       - name: Token reduction results table
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
           python -m pytest .claude/hillclimb/token-reduction \
             --basetemp="$RUNNER_TEMP/pytest-basetemp-token-reduction" \
-            -q
+            -q \
+            -n auto
           python .claude/hillclimb/token-reduction/build_table.py --check
           python .claude/hillclimb/token-reduction/compare_arms.py --check
 

@@ -177,7 +177,10 @@ def should_run_a_suite_dry_run_command_with_the_given_seams(tmp_path: Path) -> N
     assert (eval_root / "trials.jsonl").read_text(encoding="utf-8") == ""
 
 
-def should_write_the_suite_preregistration_from_the_command(tmp_path: Path) -> None:
+def should_write_the_suite_preregistration_from_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("trial_support.suite_cli.tempfile.gettempdir", lambda: str(tmp_path))
     eval_root = build_suite_eval_root(tmp_path / "eval")
     exit_code = run_suite_command(
         [
