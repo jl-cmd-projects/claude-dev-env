@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.158.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.157.0...claude-dev-env-v8.158.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** add the CI exemption switch, off by default ([#2689](https://github.com/jl-cmd-projects/claude-dev-env/issues/2689)) ([c71b82e](https://github.com/jl-cmd-projects/claude-dev-env/commit/c71b82e05f7de5903b83bac4c2ec2df78ac3f7a9))
+
 ## [8.157.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.156.0...claude-dev-env-v8.157.0) (2026-12-07)
 
 
