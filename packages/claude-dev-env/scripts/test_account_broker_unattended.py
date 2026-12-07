@@ -239,6 +239,19 @@ def test_adapter_missing_a_function_leaves_the_print_trial_unchanged(
     assert _launched(Product.CLAUDE, TRIAL_ARGUMENTS)[0] == list(TRIAL_ARGUMENTS)
 
 
+@pytest.mark.parametrize("folder_name", ["Tom&Co", "50%", "Hi!", "a^b"])
+def test_profile_folder_with_a_cmd_metacharacter_leaves_the_print_trial_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, account_home: Path, folder_name: str
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+    state_directory = tmp_path / folder_name / "account-broker"
+
+    launched_argv = account_broker_unattended.unattended_launch_arguments(TRIAL_ARGUMENTS, account_home, state_directory)
+
+    assert launched_argv == list(TRIAL_ARGUMENTS)
+    assert not state_directory.exists()
+
+
 @pytest.mark.usefixtures("account_home")
 def test_profile_survives_another_broker_holding_the_same_profile_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

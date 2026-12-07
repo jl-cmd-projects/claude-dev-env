@@ -14,6 +14,7 @@ Every other case launches the child exactly as the caller wrote it::
     --restricted, --bare, or the child's own --settings -> unchanged
     the adapter folder cannot be found or read    -> unchanged
     an adapter call or a profile write raises     -> unchanged
+    a profile folder path with a cmd.exe metacharacter -> unchanged
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
+from dev_env_scripts_constants.account_broker_constants import CMD_SHELL_METACHARACTERS
 from dev_env_scripts_constants.account_broker_unattended_constants import (
     PROFILE_DIRECTORY_NAME,
     PROFILE_FILE_SUFFIX,
@@ -82,6 +84,8 @@ def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], account_ho
         return list(all_argv)
     profile_text = json.dumps(adapter.profile_settings(account_home, opt_in_path), indent=PROFILE_JSON_INDENT) + "\n"
     profile_directory = state_directory / PROFILE_DIRECTORY_NAME
+    if any(each_character in str(profile_directory) for each_character in CMD_SHELL_METACHARACTERS):
+        return list(all_argv)
     profile_digest = hashlib.sha256(profile_text.encode("utf-8")).hexdigest()[:PROFILE_NAME_DIGEST_LENGTH]
     profile_path = profile_directory / f"{profile_digest}{PROFILE_FILE_SUFFIX}"
     launch_arguments = list(
