@@ -260,6 +260,7 @@ def test_command_line_runs_the_checkout_guard_before_the_first_launch(
     monkeypatch.setattr(
         run_trials.tempfile, "mkdtemp", lambda prefix: str(tmp_path / "run")
     )
+    monkeypatch.setattr(run_trials.tempfile, "gettempdir", lambda: str(tmp_path))
     (tmp_path / "run").mkdir()
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
     monkeypatch.setattr(run_trials.summary_logger, "propagate", True)

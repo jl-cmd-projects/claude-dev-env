@@ -1051,6 +1051,14 @@ with the same kind of line over `trials.jsonl`, every records file and every
 provenance log. The readers refuse a carriage
 return in any line, so a CRLF copy of a file exits 2.
 
+`decisions.md` gives the ship or drop decision for each of the seven Claude
+Code intervention hypotheses and cites the `comparisons.md` sections it follows.
+`test_decisions_record.py` fails when a cited heading, verdict or pooled
+reduction factor differs from `comparisons.md`, when a primary section is not
+the pair `arms.json` names, when a ship follows a verdict that is not
+ship-eligible, or when a drop follows a ship-eligible verdict with no stated
+drop reason.
+
 ## Records in this folder
 
 Both rows come from one Claude Code cloud session on

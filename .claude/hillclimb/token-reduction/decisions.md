@@ -1,0 +1,125 @@
+# Ship or drop decisions
+
+Each decision below covers one Claude Code intervention hypothesis and cites the `comparisons.md` sections it rests on, by exact heading. The other harnesses have no decisions here yet.
+The verdicts come from the pre-registered rule in `comparison_support/decision.py`, as `compare_arms.py --write` wrote them; this file adds no verdict of its own.
+`test_decisions_record.py` checks the structured lines of each hypothesis section against `comparisons.md` and `arms.json`.
+
+## How to read a section
+
+- Arm: the trial arm that tests the hypothesis.
+- Decision: ship or drop, written in bold.
+- Primary section: the comparison the decision follows. It is the arm against the reference arm that `arms.json` names for it, or against its step's baseline when it names none. A comparison against a reference arm measures what the change adds on top of that reference.
+- Also cited: other comparisons the decision mentions.
+- Drop reason: required when a drop follows a ship-eligible primary verdict.
+- A Decision line may add a note after a comma. The note holds no backticks, no asterisks, no underscores and no word that starts with ship or drop.
+- Each cited line states the section's verdict and its pooled reduction factor: the baseline's summed per-task mean input divided by the treatment's. Above 1x means fewer input tokens.
+
+The test fails when any of these holds:
+
+- A hypothesis has no section, two sections, or a section that names another arm.
+- A level-2 heading is neither a hypothesis nor one of the two note sections, or a setext heading appears.
+- A line leaves a bold or code span open, as a span wrapped onto the next line does.
+- A cited heading is missing from `comparisons.md`.
+- A stated verdict or factor differs from `comparisons.md`.
+- The primary section is not the pair `arms.json` names.
+- A ship follows a verdict that is not ship-eligible.
+- A drop follows a ship-eligible verdict with no drop reason, or a ship carries a drop reason.
+- A field line breaks its format or appears twice.
+- A Decision note holds a word that starts with ship or drop, or any asterisk, underscore or backtick.
+- A line in a hypothesis section, other than the Decision line and the exact cited lines, holds a bold span whose first word is ship or drop, or their -s, -ped or -ping form.
+- A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format.
+- A line outside the hypothesis sections holds a bold ship or drop form, a verdict name in bold or a backticked "versus" pair, or a note section appears twice. A Drop reason may hold neither.
+
+The test does not check the figures or the verdict words in the prose below.
+
+The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
+
+Ship means the team approves the change for the unattended adapter. On main each part waits behind the opt-in file `unattended-adapter.json`, which no install writes, and tool and MCP pruning also waits behind its own `prune_tools_and_mcp` switch until the owner approves it. The adapter's single instruction source is `packages/claude-dev-env/_shared/unattended-adapter/unattended.json`. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
+
+## Hypothesis: Tool-schema pruning
+
+- Arm: `reduced-tool-schema-s1`
+- Decision: **drop**
+- Primary section: `claude-code: baseline-s1 versus reduced-tool-schema-s1`, verdict **no-effect**, pooled reduction factor 0.56x
+
+Why: the verdict is no-effect, so the change does not ship on its own.
+
+Limit: the arm used about 1.8 times the baseline's input. In `run_logs/claude-code/`, the mean first request of this arm holds 189,839 tokens against 12,209 for `reduced-tools-no-mcp-s1`, a gap of about 178k tokens, and 65,715 for `baseline-s1`. The likely cause, inferred from these sizes: naming the 6 tools turns off deferred tool loading, so the MCP tool schemas load at the start of every session. The rule has no "costs more" verdict, so it reads no-effect. Tool pruning still ships inside the combined change below, where no MCP server loads. Under the adapter with `prune_tools_and_mcp` on, a run that sets its own MCP flag and no `--tools` gets the 6 tools, plus any tool its own allow list names, with its MCP servers still loaded and the lean-prefix skips. That has the same shape as this dropped arm, pruned tools with MCP servers still loaded, and no pair judges the whole setup. No pre-registered pair judges tool pruning on top of MCP gating, so its share of the combined change's saving has no verdict.
+
+## Hypothesis: MCP connector gating
+
+- Arm: `no-mcp-servers-s1`
+- Decision: **ship**, as part of the combined change only
+- Primary section: `claude-code: baseline-s1 versus no-mcp-servers-s1`, verdict **ship-eligible**, pooled reduction factor 1.16x
+- Also cited: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, verdict **ship-eligible**, pooled reduction factor 7.36x
+
+Why: the verdict is ship-eligible, so a ship decision may follow. The evidence for this arm alone is weak, so the team decided to ship it as part of the combined change. The Limit line below names the case where the adapter applies it without tool pruning.
+
+Limit: the pooled saving of 669,279 tokens is 1.73 times the noise floor of 387,112. No task's saving beat that task's own baseline range (0 of 7), and the arm passed 34 of 35 trials. The team's independent review of main 5e96252cd resampled the trials (bootstrap): this arm came out ship-eligible in 69% of resamples, inferior-success in 25% and no-effect in 4.5%, and the combined change came out ship-eligible in 100%. No committed script reproduces these resample figures. Under the adapter with `prune_tools_and_mcp` on, a run that sets its own `--tools` and no MCP flag gets MCP gating, keeps its own tool list, and gets the lean-prefix skips. Since #2704, so does a run in `bypassPermissions` or `auto` mode, or with `--dangerously-skip-permissions`, that names no tools: it keeps every tool. No pair judges those setups.
+
+## Hypothesis: Combined tool-schema pruning and connector gating
+
+- Arm: `reduced-tools-no-mcp-s1`
+- Decision: **ship**
+- Primary section: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, verdict **ship-eligible**, pooled reduction factor 7.36x
+
+Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
+
+It ships through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server in print runs the account broker starts, except runs that ask for every tool through their permission mode and name no tools, once the opt-in file and its `prune_tools_and_mcp` switch are both on (see Shipped setup below). The instruction source lists the 6 tools as `pruned_built_in_tools`.
+
+## Hypothesis: Lean static prefix
+
+- Arm: `lean-prefix-s1`
+- Decision: **ship**
+- Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`, verdict **ship-eligible**, pooled reduction factor 11.19x
+
+Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
+
+M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships through the unattended adapter. The tested setup needs the opt-in file and its `prune_tools_and_mcp` switch both on, in a print run the account broker starts. With only the opt-in on, such a run gets the skips below on full tools and the default MCP servers, a setup no pair judges (see Shipped setup below). Outside a GitHub Actions job exempted by `exempt_ci_jobs`, an unattended run the broker does not start gets only the hook parts: the Stop gate pass, the silenced SessionStart notes and, when asked, the batching paragraph; with the session-prompts mod on, the mod sends its own notes and no batching paragraph (#2677). The instruction source lists the parts to skip under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm isolated the Stop gate. The arm dropped every user-level setting source, which also leaves out the user settings file with its hooks and plugins; the adapter's list is narrower, so the shipped form keeps more context and its saving is likely smaller. It has no measured factor until `cold-unattended-s1` runs.
+
+Limit: the 11.19x includes the saving of the combined change it is built on. No pre-registered pair judges the lean prefix against the combined change alone, so the share of the saving that comes from skipping the user settings has no verdict.
+
+## Hypothesis: Request-count compression
+
+- Arm: `batched-turns-s1`
+- Decision: **drop**
+- Primary section: `claude-code: lean-prefix-s1 versus batched-turns-s1`, verdict **no-effect**, pooled reduction factor 1.10x
+- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, verdict **ship-eligible**, pooled reduction factor 12.36x
+
+Why: the arm adds a paragraph on top of the lean prefix that asks the model to plan its searches and reads first and send them together as parallel tool calls. Against the lean prefix, its pre-registered reference arm, the verdict is no-effect: a saving of 41,247 tokens against a noise floor of 59,031. Its 12.36x against the baseline comes almost all from the lean prefix it is built on.
+
+The paragraph stays out of the default setup. The instruction source holds it as `batching_paragraph`, and the adapter sends it only when the opt-in file turns `send_batching_paragraph` on.
+
+`results.md` lists this arm as the best measured arm, selected after the run, because its 12.36x against the baseline is the largest. That row reads the baseline pair. This decision follows the reference pair; see Primary section choice below.
+
+Limit: this drop may be a missed effect (Type II error). In the same review, the bootstrap interval of the saving over the lean prefix ran from about 7k to 73k tokens and did not include 0. No committed script reproduces this interval. The pre-registered verdict stands.
+
+## Hypothesis: Context compaction
+
+- Arm: `tool-output-compaction-s1`
+- Decision: **drop**
+- Primary section: `claude-code: lean-prefix-s1 versus tool-output-compaction-s1`, verdict **no-effect**, pooled reduction factor 0.93x
+- Also cited: `claude-code: baseline-s1 versus tool-output-compaction-s1`, verdict **ship-eligible**, pooled reduction factor 10.39x
+
+Why: against the lean prefix, its pre-registered reference arm, the verdict is no-effect. With the compaction instruction, the arm used 33,569 more input tokens pooled, inside the noise floor of 59,031. Its 10.39x against the baseline comes from the lean prefix it is built on.
+
+## Hypothesis: Output-hygiene instructions
+
+- Arm: `output-hygiene-s1`
+- Decision: **drop**
+- Primary section: `claude-code: lean-prefix-s1 versus output-hygiene-s1`, verdict **no-effect**, pooled reduction factor 1.00x
+- Also cited: `claude-code: baseline-s1 versus output-hygiene-s1`, verdict **ship-eligible**, pooled reduction factor 11.14x
+
+Why: against the lean prefix, its pre-registered reference arm, the verdict is no-effect. With the instruction, the arm used 1,885 more input tokens pooled, inside the noise floor of 59,031. Its 11.14x against the baseline comes from the lean prefix it is built on.
+
+## Limits that apply to every decision
+
+- Reference pairs: the three arms built on the lean prefix (request-count compression, context compaction, output hygiene) named it as their reference arm in the message of commit 77500b1a2, 11 seconds before the first M3 trial. The 11 seconds rests on the commit's own timestamp. The tag `prereg/claude-code-m3-arms` points at that commit and was made after the run, at 01:47 UTC; the commit is not in main's history. The `reference_arm` key and the runner code that reads it reached main after the run (#2672), and the comparison code that uses it came later still (#2674). The decision rule in `comparison_support/decision.py` did not change.
+- Primary section choice: the 77500b1a2 message names both comparisons for those three arms and does not say which one decides. This record takes the comparison against the reference arm as primary. That choice was made after the run.
+- One measure: every verdict measures the saving in cumulative input tokens, with pass counts as a guard. Requests per trial and output tokens per trial in `results.md` have no verdict, and several dropped arms show lower means on them. For example, request-count compression shows 4.3 requests per trial against 5.3 for the lean prefix, and output hygiene shows 225 output tokens per trial against 281 (output counts are partial).
+- Weak success guard: the rule allows one lost pass in 35 trials, and the baselines passed 35 of 35. If a change cut the pass rate from 100% to 95%, it would still pass 34 or more of 35 trials about 47% of the time; at 90%, about 12%. A ship-eligible verdict therefore rules out only large losses in task success. `no-mcp-servers-s1` sat at the allowed loss (34 of 35). Anything the user CLAUDE.md or rules protect that the grader does not check has no measurement.
+- One way per idea: request-count compression, context compaction and output hygiene were each tested as one instruction paragraph added to the prompt. A drop covers that paragraph. Other ways to make the same change, such as harness-level compaction, have no verdict.
+- Account: the step-1 pre-registration named the direct account. The step-1 and M3 trials ran through the account broker on one account, and the 77500b1a2 message records this change. The broker gives each account its own configuration folder, so the user-level settings that the lean prefix skips came from that folder, and no digest of them is recorded.
+- Shipped setup: the setting that ships reaches unattended runs through an opt-in adapter, which sets tools and settings in its own way. The adapter work lands in stacked levels, so the parts it applies grow one pull request at a time. On main at 402e0e79c it passes the open-tasks Stop gate (#2683), silences the SessionStart notes (#2684; the session-prompts mod still sends its notes, #2677), sends the batching paragraph when asked and the session-prompts mod is off (#2686), leaves the user CLAUDE.md and rules out of brokered print runs (#2687), and limits brokered print runs to no MCP servers and the 6 tools plus any tool the run's own allow list names, behind its own `prune_tools_and_mcp` switch, off by default (#2688, #2690). A run in `bypassPermissions` or `auto` mode, or with `--dangerously-skip-permissions`, that names no tools gets no tool limit and still loses its MCP servers (#2704). An eval trial passes `--allowedTools Bash`, so under that switch it gets exactly the 6 tools. A run that passes its own `--settings`, `--bare` or `--restricted` gets none of the launch flags: the CLAUDE.md and rules exclusion and the pruning. With the opt-in's `exempt_ci_jobs` switch on (#2689, off by default), a GitHub Actions job gets none of the adapter parts. `shipped_arms.json` names its arm, `cold-unattended-s1`, pre-registered in #2691. That arm has no trials yet, and `results.md` shows it as not run. Until it runs, the 7.36x and 11.19x are the savings of the trial arms only.
+- Baseline timing: the M3 arms reused `baseline-s1` from an earlier run window. The baseline trials started from 22:23 to 23:40 UTC on 2026-12-06, and the M3 trials from 23:55 UTC that day to 00:48 UTC on 2026-12-07. The Lean static prefix ship rests on a pair whose two arms ran in these two windows. The other step-1 treatments ran interleaved with `baseline-s1` in its window, and the three dropped M3 arms ran interleaved with the lean prefix in its window. Step 1 records no user-configuration digest.
+- Scope: 7 short tasks on one small fixture project, one host, one evening of runs (about 2.5 hours), one Claude Code version (2.1.337), and one model and effort: `claude-sonnet-5-5` at `medium`. That is ladder step 1; the user chose to start the model ladder on Sonnet. The decisions may not hold on other models, versions or machines.
