@@ -446,8 +446,8 @@ Run every command from this folder.
    A live run starts only from a checkout whose run inputs equal its HEAD
    commit: `arms.json`, `tasks.json`, `fixture/`, `grade.py`,
    `grade_support/`, `ladder.json`, `token_table_support/`, `trial_support/`,
-   `comparison_support/`, `preregistration/`, `run_trials.py`,
-   `extract_usage.py`, and the two modules the launcher loads from beside
+   `comparison_support/`, `preregistration/`, `shipped_arms.json`,
+   `run_trials.py`, `extract_usage.py`, and the two modules the launcher loads from beside
    the eval root, `features-start-with-an-eval/session_eval_support/` and
    `rules-index/rules_eval_support/`. A modified, staged, deleted or untracked file under one
    of them refuses the run with exit 2 and names the path. Records and tables

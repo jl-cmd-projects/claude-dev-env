@@ -13,8 +13,8 @@ The guarded paths, relative to the eval root, are what decides a trial's
 launch, grade and verdict: ``arms.json``, ``tasks.json``, ``fixture/``,
 ``grade.py``, ``grade_support/``, ``ladder.json``, ``token_table_support/``,
 ``trial_support/``, ``comparison_support/``, ``preregistration/``,
-``shipped_arms.json`` (the headline arm each harness reports, fixed before the
-run), ``run_trials.py`` and ``extract_usage.py``, and, relative to the repository
+``shipped_arms.json`` (the headline arm each harness reports),
+``run_trials.py`` and ``extract_usage.py``, and, relative to the repository
 top, the two modules the launcher loads from beside the eval root:
 ``.claude/hillclimb/features-start-with-an-eval/session_eval_support/`` and
 ``.claude/hillclimb/rules-index/rules_eval_support/``. Files that
