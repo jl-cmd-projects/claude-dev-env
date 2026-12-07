@@ -12,8 +12,9 @@ Every text cell is an identifier from ``[A-Za-z0-9._-]+`` or ``unset``, so no
 cell needs escaping. The ``input reduction vs step baseline`` cell comes from
 ``token_table_support.reduction``: the pooled factor ``compare_arms.py``
 reports for the arm against its step's baseline arm, such as ``11.19x``,
-``not comparable`` when the comparison refuses the pair, and ``-`` for a
-baseline arm, a legacy arm, or an arm whose step has no baseline. Rows sort by harness, then model-ladder step, then arm,
+``undefined`` when the arm's summed means are zero, ``not comparable`` when
+the comparison refuses the pair, and ``-`` for a baseline arm, a legacy arm,
+or an arm whose step has no baseline. Rows sort by harness, then model-ladder step, then arm,
 so each step's arms sit together after the legacy arms, whose ``ladder step``
 cell is ``-``; the model and reasoning effort cells show what each step ran
 on. The output cell ends with `` (partial)`` when the arm's records carry
