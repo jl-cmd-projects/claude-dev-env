@@ -15,6 +15,7 @@ import pytest
 from hooks_constants import unattended_session
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+ALL_ADAPTER_MODULE_PREFIXES = ("unattended_adapter", "process_command_line")
 
 
 def test_bridge_finds_the_adapter_beside_the_hooks_folder() -> None:
@@ -44,7 +45,8 @@ def fresh_adapter_import(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Import the adapter afresh from the test's install and drop that import afterwards."""
     monkeypatch.setattr(sys, "path", list(sys.path))
     all_modules_before = dict(sys.modules)
-    sys.modules.pop("unattended_adapter", None)
+    for each_name in [name for name in sys.modules if name.startswith(ALL_ADAPTER_MODULE_PREFIXES)]:
+        del sys.modules[each_name]
     yield
     for each_name in set(sys.modules) - set(all_modules_before):
         del sys.modules[each_name]
@@ -93,6 +95,19 @@ def test_bridge_finds_the_adapter_in_the_managed_root_linked_to_the_agents_home_
     assert unattended_session.adapter_scripts_directory({"CLAUDE_CONFIG_DIR": str(account_home)}) == (
         installed_scripts if is_found else None
     )
+
+
+def test_bridge_prefers_the_linked_managed_root_over_the_account_home_as_the_broker_does(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    agents_home_module, installed_scripts = _agents_home_install(tmp_path / "install", is_hooks_linked=True)
+    account_home = tmp_path / "install" / ".claude-profiles" / "second"
+    account_scripts = account_home / "_shared" / "unattended-adapter" / "scripts"
+    account_scripts.mkdir(parents=True)
+    (account_scripts / "unattended_adapter.py").touch()
+    monkeypatch.setattr(unattended_session, "__file__", str(agents_home_module))
+
+    assert unattended_session.adapter_scripts_directory({"CLAUDE_CONFIG_DIR": str(account_home)}) == installed_scripts
 
 
 def test_bridge_reports_attended_when_the_linked_install_has_the_adapter_but_the_home_folder_cannot_be_read(
