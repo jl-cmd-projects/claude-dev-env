@@ -12,7 +12,19 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 - Also cited: other comparisons the decision mentions.
 - Each cited line states the section's verdict and its pooled reduction factor: the baseline's summed per-task mean input divided by the treatment's. Above 1x means fewer input tokens.
 
-The test fails when a cited heading is missing, a field line breaks its format, a line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format, a Decision note holds a word that starts with ship or drop, a field line appears twice, a stated verdict or factor differs from `comparisons.md`, the primary section is not the pair `arms.json` names, a ship follows a verdict that is not ship-eligible, a drop follows a ship-eligible verdict with no drop reason, or a hypothesis has no section. The figures in the prose below are not checked by the test.
+The test fails when any of these holds:
+
+- A hypothesis has no section, two sections, or a section that names another arm.
+- A cited heading is missing from `comparisons.md`.
+- A stated verdict or factor differs from `comparisons.md`.
+- The primary section is not the pair `arms.json` names.
+- A ship follows a verdict that is not ship-eligible.
+- A drop follows a ship-eligible verdict with no drop reason, or a ship carries a drop reason.
+- A field line breaks its format or appears twice.
+- A Decision note holds a word that starts with ship or drop.
+- A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format.
+
+The test does not check the figures in the prose below.
 
 The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
 Ship means the change is turned on by default from the single instruction source. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
@@ -89,7 +101,7 @@ Why: against the lean prefix, its pre-registered reference arm, the verdict is n
 
 - Reference pairs: the three arms built on the lean prefix (request-count compression, context compaction, output hygiene) named it as their reference arm in the message of commit 77500b1a2, 11 seconds before the first M3 trial. The tag `prereg/claude-code-m3-arms` points at that commit; the commit is not in main's history. The `reference_arm` key and the runner code that reads it reached main after the run (#2672), and the comparison code that uses it came later still (#2674). The decision rule in `comparison_support/decision.py` did not change.
 - Primary section choice: the 77500b1a2 message names both comparisons for those three arms and does not say which one decides. This record takes the comparison against the reference arm as primary. That choice was made after the run.
-- One measure: every verdict judges cumulative input tokens only. Two dropped ideas showed lower means on other measures that no verdict judges. `results.md` shows 4.3 requests per trial for request-count compression against 5.3 for the lean prefix, and 225 output tokens per trial for output hygiene against 281 (output counts are partial).
+- One measure: every verdict measures the saving in cumulative input tokens, with pass counts as a guard. Requests per trial and output tokens per trial in `results.md` have no verdict, and several dropped arms show lower means on them. For example, request-count compression shows 4.3 requests per trial against 5.3 for the lean prefix, and output hygiene shows 225 output tokens per trial against 281 (output counts are partial).
 - One way per idea: request-count compression, context compaction and output hygiene were each tested as one instruction paragraph added to the prompt. A drop covers that paragraph. Other ways to make the same change, such as harness-level compaction, have no verdict.
 - Account: the step-1 pre-registration named the direct account. The step-1 and M3 trials ran through the account broker on one account, and the 77500b1a2 message records this change. The broker gives each account its own configuration folder, so the user-level settings that the lean prefix skips came from that folder, and no digest of them is recorded.
 - Shipped setup: the setting that ships reaches unattended runs through an opt-in adapter, which sets tools and settings in its own way. `shipped_arms.json` names its arm, `cold-unattended-s1`. That arm has no trials yet, and `results.md` shows it as not run. Until it runs, the 7.36x and 11.19x are the savings of the trial arms only.

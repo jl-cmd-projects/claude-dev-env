@@ -23,7 +23,8 @@ reduction factor it states. The check reports a problem when:
 - a cited heading is missing from ``comparisons.md``;
 - a stated verdict or pooled reduction factor differs from the cited section;
 - a ship decision cites a primary section whose verdict is not ship-eligible;
-- a drop decision cites a ship-eligible primary section with no drop reason.
+- a drop decision cites a ship-eligible primary section with no drop reason;
+- a ship decision carries a drop reason.
 """
 
 from __future__ import annotations
@@ -305,6 +306,8 @@ def _row_problems(
         all_problems.append(
             f"{row.hypothesis}: decision {row.decision} is neither ship nor drop"
         )
+    if row.decision == SHIP_DECISION and row.drop_reason is not None:
+        all_problems.append(f"{row.hypothesis}: ship decision carries a drop reason")
     all_problems.extend(_primary_pairing_problems(row, expected_primary_by_arm))
     for each_cited in [row.primary, *row.all_also_cited]:
         all_problems.extend(
@@ -697,6 +700,18 @@ def test_a_drop_decision_on_a_ship_eligible_primary_needs_a_reason() -> None:
         "- Decision: **drop**\n- Drop reason: a stated reason",
     )
     assert _problems_against_committed_files(reasoned_text) == []
+
+
+def test_a_ship_decision_that_keeps_a_drop_reason_is_reported() -> None:
+    stale_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "- Decision: **ship**",
+        "- Decision: **ship**\n- Drop reason: stale reason",
+    )
+    assert _problems_against_committed_files(stale_text) == [
+        "Lean static prefix: ship decision carries a drop reason"
+    ]
 
 
 def test_a_missing_hypothesis_is_reported() -> None:
