@@ -10,13 +10,14 @@ removed, renamed or edited::
         every file under hooks/, rules/, agents/, memories/ and memories_v2/memories/,
         each file config.toml names in model_instructions_file or
         experimental_compact_prompt_file (named config-named/<key>),
-        each existing file a hooks.json command names by path (named hooks-named/<path>),
+        each existing script a hooks.json command names by path (named hooks-named/<path>),
         every skill file under skills/ and ~/.agents/skills/, the latter named
         user-home/.agents/skills/...,
         and for each plugin config.toml enables ([plugins."<name>@<marketplace>"]
         enabled = true), in every version folder under
         plugins/cache/<marketplace>/<name>/: .codex-plugin/plugin.json, .mcp.json,
-        .app.json and every skill file under skills/
+        .app.json, every skill file under skills/, every file under hooks/, the
+        hooks file plugin.json names, and each script its hooks name by path
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, config/config.json,
         mcp_config.json, antigravity-cli/settings.json,
@@ -63,7 +64,13 @@ from trial_support.config.user_config_constants import (
     ALL_CODEX_PLUGIN_MANIFEST_FILES,
     CODEX_CONFIG_NAMED_FILE_PREFIX,
     CODEX_HOOKS_FILE_NAME,
+    ALL_HOOK_SCRIPT_SUFFIXES,
+    ALL_PLUGIN_ROOT_PLACEHOLDERS,
     CODEX_HOOKS_NAMED_FILE_PREFIX,
+    CODEX_PLUGIN_HOOK_TREE,
+    CODEX_PLUGIN_HOOKS_KEY,
+    CODEX_PLUGIN_MANIFEST_PATH,
+    PLUGIN_NAMED_FILE_SEGMENT,
     HOOK_COMMAND_PATH_PATTERN,
     USER_HOME_PATH_PREFIX,
     ALL_LOADED_HIDDEN_FOLDER_NAMES,
@@ -153,21 +160,62 @@ def _json_strings(json_node: object) -> list[str]:
     return []
 
 
-def _codex_hook_named_files(home: Path) -> list[tuple[str, Path]]:
+def _json_file_strings(json_path: Path) -> list[str]:
     try:
-        all_hook_fields = json.loads((home / CODEX_HOOKS_FILE_NAME).read_bytes().decode(TEXT_ENCODING))
+        return _json_strings(json.loads(json_path.read_bytes().decode(TEXT_ENCODING)))
     except (OSError, UnicodeDecodeError, ValueError):
         return []
-    all_named_paths = {
-        each_match
-        for each_text in _json_strings(all_hook_fields)
-        for each_match in HOOK_COMMAND_PATH_PATTERN.findall(each_text)
-    }
-    all_files: list[tuple[str, Path]] = []
+
+
+def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple[str, Path]]:
+    all_named_paths: set[str] = set()
+    for each_text in all_texts:
+        command_text = each_text
+        for each_placeholder in ALL_PLUGIN_ROOT_PLACEHOLDERS:
+            if plugin_root is not None:
+                command_text = command_text.replace(each_placeholder, plugin_root.as_posix())
+        all_named_paths.update(HOOK_COMMAND_PATH_PATTERN.findall(command_text))
+    all_scripts: list[tuple[str, Path]] = []
     for each_named in sorted(all_named_paths):
-        named_path = Path.home() / each_named.removeprefix(USER_HOME_PATH_PREFIX) if each_named.startswith(USER_HOME_PATH_PREFIX) else Path(each_named)
+        if not each_named.casefold().endswith(ALL_HOOK_SCRIPT_SUFFIXES):
+            continue
+        named_path = (
+            Path.home() / each_named.removeprefix(USER_HOME_PATH_PREFIX)
+            if each_named.startswith(USER_HOME_PATH_PREFIX)
+            else Path(each_named)
+        )
         if named_path.is_file():
-            all_files.append((CODEX_HOOKS_NAMED_FILE_PREFIX + each_named, named_path))
+            all_scripts.append((each_named, named_path))
+    return all_scripts
+
+
+def _codex_hook_named_files(home: Path) -> list[tuple[str, Path]]:
+    return [
+        (CODEX_HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
+        for each_named, each_path in _named_scripts(_json_file_strings(home / CODEX_HOOKS_FILE_NAME), None)
+    ]
+
+
+def _plugin_hook_files(version_folder: Path, version_name: str) -> list[tuple[str, Path]]:
+    all_files = [
+        (f"{version_name}/{each_name}", each_path)
+        for each_name, each_path in _tree_files(version_folder, CODEX_PLUGIN_HOOK_TREE, False)
+    ]
+    all_texts = _json_file_strings(version_folder / CODEX_PLUGIN_MANIFEST_PATH)
+    try:
+        declared_hooks = json.loads(
+            (version_folder / CODEX_PLUGIN_MANIFEST_PATH).read_bytes().decode(TEXT_ENCODING)
+        ).get(CODEX_PLUGIN_HOOKS_KEY)
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError):
+        declared_hooks = None
+    if isinstance(declared_hooks, str) and (version_folder / declared_hooks).is_file():
+        declared_path = version_folder / declared_hooks
+        all_files.append((f"{version_name}/{declared_path.relative_to(version_folder).as_posix()}", declared_path))
+        all_texts.extend(_json_file_strings(declared_path))
+    all_files.extend(
+        (f"{version_name}/{PLUGIN_NAMED_FILE_SEGMENT}{each_named}", each_path)
+        for each_named, each_path in _named_scripts(all_texts, version_folder)
+    )
     return all_files
 
 
@@ -216,7 +264,8 @@ def _codex_plugin_files(home: Path) -> list[tuple[str, Path]]:
                 (f"{version_name}/{each_name}", each_path)
                 for each_name, each_path in _tree_files(each_version, CODEX_PLUGIN_SKILL_TREE, True)
             )
-    return sorted(all_files)
+            all_files.extend(_plugin_hook_files(each_version, version_name))
+    return sorted(dict(all_files).items())
 
 
 def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:

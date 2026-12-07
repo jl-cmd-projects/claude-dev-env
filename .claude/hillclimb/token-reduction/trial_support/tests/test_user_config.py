@@ -284,3 +284,24 @@ def should_read_the_files_a_codex_hook_command_names(tmp_path: Path) -> None:
     first_digest = user_config_digest("codex", home)
     hook_script.write_text("print(2)" + chr(10), encoding="utf-8")
     assert user_config_digest("codex", home) != first_digest
+
+
+def should_read_a_plugin_hooks_file_and_the_scripts_hooks_run_but_no_written_file(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    version = home / "plugins" / "cache" / "market" / "tools" / "1.0.0"
+    (version / ".codex-plugin").mkdir(parents=True)
+    (version / "hooks").mkdir()
+    (home / "config.toml").write_text('[plugins."tools@market"]' + chr(10) + "enabled = true" + chr(10), encoding="utf-8")
+    (version / ".codex-plugin" / "plugin.json").write_text(json.dumps({"hooks": "./hooks/codex-hooks.json"}), encoding="utf-8")
+    start_command = '"${CLAUDE_PLUGIN_ROOT}/hooks/start.sh" codex'
+    hook_fields = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": start_command}]}]}}
+    (version / "hooks" / "codex-hooks.json").write_text(json.dumps(hook_fields), encoding="utf-8")
+    (version / "hooks" / "start.sh").write_text("echo start" + chr(10), encoding="utf-8")
+    log_path = tmp_path / "hook.log"
+    log_path.write_text("written by a hook" + chr(10), encoding="utf-8")
+    home_hook_fields = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done > " + log_path.as_posix()}]}]}}
+    (home / "hooks.json").write_text(json.dumps(home_hook_fields), encoding="utf-8")
+    all_names = [each_name for each_name, _ in user_config_files("codex", home)]
+    assert "plugins/cache/market/tools/1.0.0/hooks/codex-hooks.json" in all_names
+    assert "plugins/cache/market/tools/1.0.0/hooks/start.sh" in all_names
+    assert not any(each_name.endswith("hook.log") for each_name in all_names)
