@@ -83,11 +83,11 @@ def codex_edit_targets(exec_stream_text: str) -> list[str]:
     """
     all_targets: list[str] = []
     for each_event in _events(exec_stream_text):
-        all_item_fields = each_event.get(CODEX_ITEM_KEY)
-        if each_event.get(CODEX_EVENT_TYPE_KEY) not in ALL_CODEX_EDIT_EVENT_TYPES or not isinstance(all_item_fields, dict):
+        all_file_change_fields = each_event.get(CODEX_ITEM_KEY)
+        if each_event.get(CODEX_EVENT_TYPE_KEY) not in ALL_CODEX_EDIT_EVENT_TYPES or not isinstance(all_file_change_fields, dict):
             continue
-        if all_item_fields.get(CODEX_ITEM_TYPE_KEY) == CODEX_FILE_CHANGE_ITEM_TYPE:
-            all_targets.extend(_change_paths(all_item_fields))
+        if all_file_change_fields.get(CODEX_ITEM_TYPE_KEY) == CODEX_FILE_CHANGE_ITEM_TYPE:
+            all_targets.extend(_change_paths(all_file_change_fields))
     return list(dict.fromkeys(all_targets))
 
 
