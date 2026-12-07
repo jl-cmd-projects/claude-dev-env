@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.6...claude-dev-env-v8.159.7) (2026-12-07)
+
+
+### Tests
+
+* **hooks:** write the turn review stub's call logs in one step ([#2722](https://github.com/jl-cmd-projects/claude-dev-env/issues/2722)) ([e06d9cc](https://github.com/jl-cmd-projects/claude-dev-env/commit/e06d9cc17b9032d1ab88c03b07eca6b63d79b75e))
+
 ## [8.159.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.5...claude-dev-env-v8.159.6) (2026-12-07)
 
 
