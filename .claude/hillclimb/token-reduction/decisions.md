@@ -25,7 +25,7 @@ The test fails when any of these holds:
 - A drop follows a ship-eligible verdict with no drop reason, or a ship carries a drop reason.
 - A field line breaks its format or appears twice.
 - A Decision note holds a word that starts with ship or drop, or any asterisk, underscore or backtick.
-- A line in a hypothesis section, other than the Decision line, holds ship or drop in bold.
+- A line in a hypothesis section, other than the Decision line, holds a bold word that starts with ship or drop.
 - A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format. A Drop reason may hold neither.
 
 The test does not check the figures or the verdict words in the prose below.

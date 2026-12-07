@@ -17,8 +17,8 @@ reduction factor it states. The check reports a problem when:
   contains `` versus ``;
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop, or any asterisk, underscore or backtick;
-- a line in a hypothesis section, other than the Decision line, holds ship or
-  drop in bold;
+- a line in a hypothesis section, other than the Decision line, holds a bold
+  word that starts with ship or drop;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
@@ -95,7 +95,7 @@ FIELD_LABEL_PATTERN = re.compile(
     r"^[\s>#*_+\-\d.()]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
-BOLD_DECISION_PATTERN = re.compile(r"(\*\*|__)(ship|drop)(\*\*|__)", re.IGNORECASE)
+BOLD_DECISION_PATTERN = re.compile(r"(\*\*|__)(ship|drop)[a-z]*(\*\*|__)", re.IGNORECASE)
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
 ALL_VERDICT_NAMES = (
     INSUFFICIENT_DATA_VERDICT,
@@ -105,7 +105,8 @@ ALL_VERDICT_NAMES = (
     NO_EFFECT_VERDICT,
 )
 BOLD_VERDICT_PATTERN = re.compile(
-    r"(\*\*|__)(" + "|".join(re.escape(each_name) for each_name in ALL_VERDICT_NAMES) + r")(\*\*|__)"
+    r"(\*\*|__)(" + "|".join(re.escape(each_name) for each_name in ALL_VERDICT_NAMES) + r")(\*\*|__)",
+    re.IGNORECASE,
 )
 VERSUS_WORD = " versus "
 PRIMARY_ROLE = "Primary section"
@@ -652,7 +653,7 @@ def test_a_level_two_heading_inside_a_hypothesis_section_is_reported() -> None:
     ]
 
 
-def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> None:
+def test_a_decision_note_holding_an_underscore_is_reported() -> None:
     revised_line = "- Decision: **ship**, as part of the combined change only, alone it reads __no-effect__"
     revised_text = _replace_in_hypothesis(
         _committed_decisions_text(),
@@ -671,6 +672,7 @@ def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> Non
     [
         "Updated decision after the cold run: **drop**.",
         "Updated decision after the cold run: __drop__.",
+        "Status: **dropped** after the cold run.",
         "Decision update: **drop**, after the cold run",
         "- New decision: **drop**",
         "- Decision: **ship**, later __drop__",
@@ -731,6 +733,7 @@ def test_a_decision_line_naming_two_decisions_is_reported(revised_line: str) -> 
         "Why: against the lean prefix the verdict is **ship-eligible**.",
         "Verdict: **ship-eligible**",
         "Why: the verdict is __no-effect__.",
+        "**Ship-eligible** in 100% of resamples.",
     ],
 )
 def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str) -> None:
