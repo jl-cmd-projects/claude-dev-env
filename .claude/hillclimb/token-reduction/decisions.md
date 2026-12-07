@@ -7,7 +7,7 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 ## How to read a section
 
 - Arm: the trial arm that tests the hypothesis.
-- Decision: **ship** or **drop**.
+- Decision: ship or drop, written in bold.
 - Primary section: the comparison the decision follows. It is the arm against the reference arm that `arms.json` names for it, or against its step's baseline when it names none. A comparison against a reference arm measures what the change adds on top of that reference.
 - Also cited: other comparisons the decision mentions.
 - Drop reason: required when a drop follows a ship-eligible primary verdict.
@@ -26,7 +26,8 @@ The test fails when any of these holds:
 - A field line breaks its format or appears twice.
 - A Decision note holds a word that starts with ship or drop, or any asterisk, underscore or backtick.
 - A line in a hypothesis section, other than the Decision line and the exact cited lines, holds a bold span that starts with ship or drop.
-- A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format. A Drop reason may hold neither.
+- A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format.
+- A line outside the hypothesis sections holds a bold ship or drop, a verdict name in bold or a backticked "versus" pair, or a note section appears twice. A Drop reason may hold neither.
 
 The test does not check the figures or the verdict words in the prose below.
 

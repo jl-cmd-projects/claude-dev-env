@@ -12,9 +12,13 @@ reduction factor it states. The check reports a problem when:
 - a line does not match its field's exact format when it opens with a field
   label (after any bullet, number, heading, quote or bold marker, in any letter case,
   with an optional note in parentheses before its colon), or when it holds
-  a verdict name in bold or a backticked span that contains `` versus ``;
-- a Drop reason line holds a verdict name in bold or a backticked span that
-  contains `` versus ``;
+  a bold span that contains a verdict name or a code span that contains
+  `` versus ``;
+- a Drop reason line holds a bold span that contains a verdict name or a code
+  span that contains `` versus ``;
+- a line in the opening lines or a note section holds a bold span that starts
+  with ship or drop or contains a verdict name, or a code span that contains
+  `` versus ``, or a note section appears twice;
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop, or any asterisk, underscore or backtick;
 - a line in a hypothesis section, other than the Decision line and the exact
@@ -31,6 +35,10 @@ reduction factor it states. The check reports a problem when:
 - a ship decision cites a primary section whose verdict is not ship-eligible;
 - a drop decision cites a ship-eligible primary section with no drop reason;
 - a ship decision carries a drop reason.
+
+Bold means ``**text**``, ``__text__`` at word edges, ``<b>`` or ``<strong>``,
+with backticks inside the span ignored. A code span is a run of backticks
+closed by the same run. Lines inside fenced code blocks are skipped.
 """
 
 from __future__ import annotations
@@ -80,6 +88,7 @@ POOLED_ROW_LABEL = "all tasks"
 REDUCTION_FACTOR_COLUMN = "reduction factor"
 OPENING_LINE_COUNT = 5
 ALL_NOTE_SECTION_HEADINGS = ("How to read a section", "Limits that apply to every decision")
+PREAMBLE_LABEL = "Opening lines"
 
 ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`$")
 DECISION_LINE_PATTERN = re.compile(
@@ -96,11 +105,15 @@ FIELD_LABEL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 BOLD_SPAN_PATTERN = re.compile(
-    r"\*\*(?P<starred>[^*\n]+?)\*\*|(?<![A-Za-z0-9_])__(?P<underscored>[^_\n]+?)__(?![A-Za-z0-9_])"
+    r"\*\*(?P<starred>[^*\n]+?)\*\*"
+    r"|(?<![A-Za-z0-9_])__(?P<underscored>[^_\n]+?)__(?![A-Za-z0-9_])"
+    r"|<(?P<tag>b|strong)>(?P<tagged>[^<\n]+?)</(?P=tag)>",
+    re.IGNORECASE,
 )
 ALL_DECISION_STEMS = ("ship", "drop")
-BOLD_SPAN_TRIM_CHARACTERS = " .,;:!?"
-BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
+BOLD_SPAN_TRIM_CHARACTERS = " .,;:!?`"
+CODE_SPAN_PATTERN = re.compile(r"(?P<fence>`+)(?P<code>[^\n]+?)(?P=fence)")
+FENCED_BLOCK_PATTERN = re.compile(r"^```[^\n]*\n.*?^```[^\n]*$", re.MULTILINE | re.DOTALL)
 ALL_VERDICT_NAMES = (
     INSUFFICIENT_DATA_VERDICT,
     BASELINE_TOO_WEAK_VERDICT,
@@ -142,7 +155,7 @@ class DecisionRow:
 
 
 def _split_sections(markdown_text: str) -> list[tuple[str, list[str]]]:
-    all_chunks = SECTION_SPLIT_PATTERN.split(markdown_text)
+    all_chunks = SECTION_SPLIT_PATTERN.split(FENCED_BLOCK_PATTERN.sub("", markdown_text))
     all_heading_chunks = [
         each_chunk.partition("\n")
         for each_chunk in all_chunks
@@ -197,11 +210,17 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
 
 
 def _bold_spans(line: str) -> list[str]:
-    line_without_code = BACKTICK_TOKEN_PATTERN.sub("", line)
     return [
-        (each_match["starred"] or each_match["underscored"]).strip(BOLD_SPAN_TRIM_CHARACTERS).lower()
-        for each_match in BOLD_SPAN_PATTERN.finditer(line_without_code)
+        (each_match["starred"] or each_match["underscored"] or each_match["tagged"])
+        .replace("`", "")
+        .strip(BOLD_SPAN_TRIM_CHARACTERS)
+        .lower()
+        for each_match in BOLD_SPAN_PATTERN.finditer(line)
     ]
+
+
+def _code_spans(line: str) -> list[str]:
+    return [each_match["code"] for each_match in CODE_SPAN_PATTERN.finditer(line)]
 
 
 def _holds_a_bold_decision(line: str) -> bool:
@@ -209,11 +228,13 @@ def _holds_a_bold_decision(line: str) -> bool:
 
 
 def _looks_like_a_citation(line: str) -> bool:
-    if any(each_span in ALL_VERDICT_NAMES for each_span in _bold_spans(line)):
+    if any(
+        each_name in each_span
+        for each_span in _bold_spans(line)
+        for each_name in ALL_VERDICT_NAMES
+    ):
         return True
-    return any(
-        VERSUS_WORD in each_token for each_token in BACKTICK_TOKEN_PATTERN.findall(line)
-    )
+    return any(VERSUS_WORD in each_code for each_code in _code_spans(line))
 
 
 def _is_malformed_field_line(line: str) -> bool:
@@ -270,6 +291,38 @@ def _decision_row(hypothesis: str, all_body_lines: list[str]) -> DecisionRow:
     for each_line in all_body_lines:
         _read_decision_line(row, each_line.rstrip())
     return row
+
+
+def _preamble_lines(decisions_text: str) -> list[str]:
+    unfenced_text = FENCED_BLOCK_PATTERN.sub("", decisions_text)
+    return SECTION_SPLIT_PATTERN.split(unfenced_text)[0].splitlines()
+
+
+def read_note_problems(decisions_text: str) -> list[str]:
+    """Report decision or verdict marks outside the hypothesis sections, and a note heading used twice."""
+    all_note_sections = [
+        (each_heading, all_body_lines)
+        for each_heading, all_body_lines in _split_sections(decisions_text)
+        if each_heading in ALL_NOTE_SECTION_HEADINGS
+    ]
+    all_located_lines = [(PREAMBLE_LABEL, each_line) for each_line in _preamble_lines(decisions_text)]
+    all_located_lines.extend(
+        (each_heading, each_line)
+        for each_heading, all_body_lines in all_note_sections
+        for each_line in all_body_lines
+    )
+    all_problems = [
+        f"{each_location}: line outside a hypothesis section marks a decision or a verdict: {each_line}"
+        for each_location, each_line in all_located_lines
+        if _looks_like_a_citation(each_line) or _holds_a_bold_decision(each_line)
+    ]
+    all_note_headings = [each_heading for each_heading, _ in all_note_sections]
+    all_problems.extend(
+        f"{each_heading}: note section appears {all_note_headings.count(each_heading)} times"
+        for each_heading in ALL_NOTE_SECTION_HEADINGS
+        if all_note_headings.count(each_heading) > 1
+    )
+    return all_problems
 
 
 def read_unknown_headings(decisions_text: str) -> list[str]:
@@ -422,6 +475,7 @@ def find_record_problems(
         f"{each_heading}: a heading inside the record that is neither a hypothesis nor a note section"
         for each_heading in read_unknown_headings(decisions_text)
     )
+    all_problems.extend(read_note_problems(decisions_text))
     all_problems.extend(
         f"{each_row.hypothesis}: not a hypothesis this record must decide"
         for each_row in all_rows
@@ -715,6 +769,8 @@ def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> Non
         "Updated decision after the cold run: **drop**.",
         "Updated decision after the cold run: __drop__.",
         "Status: **dropped** after the cold run.",
+        "Updated decision after the cold run: **`drop`**.",
+        "Updated decision after the cold run: <b>drop</b>.",
         "Updated decision after the cold run: **drop the lean prefix**.",
         "Updated decision after the cold run: **Drop.**",
         "Decision update: **drop**, after the cold run",
@@ -746,6 +802,43 @@ def test_an_unbolded_second_decision_line_is_reported() -> None:
     assert _problems_against_committed_files(revised_text) == [
         "Lean static prefix: malformed line: - Decision: drop"
     ]
+
+
+def test_a_bold_decision_appended_to_the_limits_section_is_reported() -> None:
+    appended_line = "- Lean static prefix, after the cold run. Decision: **drop**"
+    appended_text = _committed_decisions_text() + appended_line + "\n"
+    assert _problems_against_committed_files(appended_text) == [
+        "Limits that apply to every decision: line outside a hypothesis section marks a decision "
+        f"or a verdict: {appended_line}"
+    ]
+
+
+def test_a_bold_verdict_in_the_opening_lines_is_reported() -> None:
+    decisions_text = _committed_decisions_text()
+    title_line = decisions_text.splitlines()[0]
+    opening_line = "Lean static prefix reads **no-effect** after the cold run."
+    revised_text = decisions_text.replace(title_line, f"{title_line}\n\n{opening_line}", 1)
+    assert _problems_against_committed_files(revised_text) == [
+        f"Opening lines: line outside a hypothesis section marks a decision or a verdict: {opening_line}"
+    ]
+
+
+def test_a_second_note_section_is_reported() -> None:
+    second_note = "\n## How to read a section\n\n- Arm: the arm.\n"
+    assert _problems_against_committed_files(_committed_decisions_text() + second_note) == [
+        "How to read a section: note section appears 2 times"
+    ]
+
+
+def test_a_heading_inside_a_fenced_block_is_not_read_as_a_section() -> None:
+    fenced_example = "```\n## Hypothesis: Context compaction\n- Decision: **drop**\n```"
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "Why: the verdict is ship-eligible.",
+        f"{fenced_example}\n\nWhy: the verdict is ship-eligible.",
+    )
+    assert _problems_against_committed_files(revised_text) == []
 
 
 def test_a_repeated_also_cited_line_is_reported() -> None:
@@ -790,6 +883,11 @@ def test_a_decision_line_naming_two_decisions_is_reported(revised_line: str) -> 
         "Verdict: **ship-eligible**",
         "Why: the verdict is __no-effect__.",
         "**Ship-eligible** in 100% of resamples.",
+        "Why: the verdict is **`no-effect`**.",
+        "Why: the verdict is **no-effect here**.",
+        "**inferior-success on two tasks**",
+        "Why: the pair reads <strong>no-effect</strong>.",
+        "Why: see `` claude-code: baseline-s1 versus lean-prefix-s9 ``.",
     ],
 )
 def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str) -> None:
