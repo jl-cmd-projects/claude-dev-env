@@ -27,7 +27,7 @@ import subprocess
 from pathlib import Path
 
 from token_table_support.config.constants import TEXT_ENCODING
-from trial_support.config.suite_constants import (
+from trial_support.config.user_config_constants import (
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
     ANTIGRAVITY_USER_HOME_NAME,
     CLI_VERSION_FLAG,

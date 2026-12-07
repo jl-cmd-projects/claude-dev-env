@@ -510,7 +510,7 @@ def _labeled_closure(label_root: Path, code_root: Path, all_entry_paths: Sequenc
     ]
 
 
-def runner_digest(code_root: Path = EVAL_ROOT) -> str:
+def runner_digest(code_root: Path = EVAL_ROOT, all_extra_entries: Sequence[str] = ()) -> str:
     """Return the digest of the runner code: what launches, measures, schedules and commits a trial.
 
     Each file is named relative to the folder holding the eval root::
@@ -523,10 +523,13 @@ def runner_digest(code_root: Path = EVAL_ROOT) -> str:
         rules-index/rules_eval_support/config/constants.py loaded with importlib
 
     The grader enters ``grader_digest`` instead; the runner loads it with
-    ``importlib`` only when it grades.
+    ``importlib`` only when it grades. ``run_trials.py`` loads
+    ``trial_support/suite_cli.py`` with ``importlib`` too, so a suite run
+    passes it as an extra entry and a Claude Code digest leaves the suite code out.
 
     Args:
         code_root: The eval root holding ``trial_support/``.
+        all_extra_entries: More entry files, relative to ``code_root``, whose closures join the runner's.
 
     Returns:
         The first 12 hex digits of the digest.
@@ -539,7 +542,11 @@ def runner_digest(code_root: Path = EVAL_ROOT) -> str:
     session_root = label_root / SESSION_SUPPORT_ROOT.name
     rules_root = label_root / LAUNCH_SUPPORT_ROOT.name
     all_inputs = [
-        *_labeled_closure(label_root, code_root, [code_root / RUNNER_ENTRY_PATH]),
+        *_labeled_closure(
+            label_root,
+            code_root,
+            [code_root / RUNNER_ENTRY_PATH, *(code_root / each for each in all_extra_entries)],
+        ),
         *_labeled_closure(label_root, session_root, [session_root / SESSION_ENTRY_PATH]),
         *_labeled_closure(label_root, rules_root, [rules_root / each for each in ALL_RULES_LAUNCH_MODULE_PATHS]),
     ]

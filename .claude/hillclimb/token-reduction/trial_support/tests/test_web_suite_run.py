@@ -1,0 +1,271 @@
+"""Pre-register, dry-run and import Claude web trials from saved events pages in a temporary eval root."""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from token_table_support.records import load_records, load_trials
+from trial_support.tests.suite_runs import (
+    OTHER_ACCOUNT_DIGEST,
+    manifest_rows,
+    provenance_lines,
+)
+from trial_support.tests.web_captures import (
+    FIXTURE_SESSION,
+    RESULT_SEQUENCE,
+    build_web_eval_root,
+    capture_page,
+    task_prompt,
+    web_request,
+    web_seams,
+    write_capture,
+)
+from trial_support.web_suite_run import (
+    dry_run_web_suite,
+    import_web_capture,
+    write_web_preregistration_file,
+)
+
+TASK = "resolve-retry-budget"
+
+
+@pytest.fixture
+def eval_root(tmp_path: Path) -> Path:
+    root = build_web_eval_root(tmp_path / "eval")
+    assert (
+        write_web_preregistration_file(
+            web_request(root, arm_name=None, task_id=None), web_seams()
+        )
+        == 0
+    )
+    return root
+
+
+def _capture(root: Path, name: str, **all_page_changes: str) -> Path:
+    page = capture_page(task_prompt(root, TASK), **all_page_changes)
+    return write_capture(root.parent / f"{name}.json", page)
+
+
+def _import(root: Path, capture_path: Path, **all_request_changes: object) -> int:
+    request = replace(web_request(root, capture_path), **all_request_changes)
+    return import_web_capture(request, web_seams())
+
+
+def _nothing_imported(root: Path) -> bool:
+    return manifest_rows(root) == [] and not (root / "usage_records").exists()
+
+
+def should_import_a_saved_chat_as_the_first_trial_of_its_arm_and_task(
+    eval_root: Path,
+) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    (row,) = manifest_rows(eval_root)
+    assert (
+        row["harness"],
+        row["arm"],
+        row["task_id"],
+        row["trial_id"],
+        row["outcome"],
+    ) == (
+        "claude-web",
+        "baseline-s3",
+        TASK,
+        "t1",
+        "pass",
+    )
+    assert (row["model"], row["reasoning_effort"]) == ("claude-fable-5-2", "high")
+    (trial,) = load_trials(eval_root)
+    assert (
+        sum(each.uncached_input_tokens for each in load_records(eval_root, trial)) > 0
+    )
+    (line,) = provenance_lines(eval_root, "claude-web", "baseline-s3")
+    assert (
+        line["label"],
+        line["prompt_count"],
+        line["event_count"],
+        line["effort_levels"],
+    ) == (
+        "captured",
+        1,
+        30,
+        ["high"],
+    )
+    assert (line["suite_harness"], line["ladder_step"], line["broker_digest"]) == (
+        "claude-web",
+        3,
+        "direct",
+    )
+    log_text = (eval_root / "run_logs" / "claude-web" / "baseline-s3.jsonl").read_text(
+        encoding="utf-8"
+    )
+    assert FIXTURE_SESSION not in log_text
+
+
+def should_take_the_next_trial_id_for_a_new_chat_and_refuse_a_chat_imported_before(
+    eval_root: Path,
+) -> None:
+    first_capture = _capture(eval_root, "one")
+    assert _import(eval_root, first_capture) == 0
+    assert _import(eval_root, first_capture) == 2
+    assert (
+        _import(
+            eval_root, _capture(eval_root, "two", session_identity="session-fixture-2")
+        )
+        == 0
+    )
+    assert [each_row["trial_id"] for each_row in manifest_rows(eval_root)] == [
+        "t1",
+        "t2",
+    ]
+
+
+def should_refuse_an_arm_and_task_that_hold_every_trial(eval_root: Path) -> None:
+    for each_number in range(1, 6):
+        each_capture = _capture(
+            eval_root, f"c{each_number}", session_identity=f"session-{each_number}"
+        )
+        assert _import(eval_root, each_capture) == 0
+    assert (
+        _import(eval_root, _capture(eval_root, "c6", session_identity="session-6")) == 2
+    )
+    assert len(manifest_rows(eval_root)) == 5
+
+
+def should_grade_a_wrong_answer_fail_and_still_write_it(eval_root: Path) -> None:
+    assert (
+        _import(eval_root, _capture(eval_root, "wrong", final_message="ANSWER: 7")) == 0
+    )
+    assert manifest_rows(eval_root)[0]["outcome"] == "fail"
+
+
+def should_grade_a_chat_that_hit_its_turn_cap_fail_without_the_grader(
+    eval_root: Path,
+) -> None:
+    page = capture_page(task_prompt(eval_root, TASK))
+    for each_entry in page["data"]:
+        if each_entry["sequence_num"] == str(RESULT_SEQUENCE):
+            each_entry["payload"]["subtype"] = "error_max_turns"
+    assert (
+        _import(eval_root, write_capture(eval_root.parent / "capped.json", page)) == 0
+    )
+    assert manifest_rows(eval_root)[0]["outcome"] == "fail"
+
+
+def should_refuse_a_chat_whose_prompt_is_another_task(eval_root: Path) -> None:
+    page = capture_page(task_prompt(eval_root, "sum-settled-cents"))
+    capture_path = write_capture(eval_root.parent / "other.json", page)
+    assert _import(eval_root, capture_path) == 2
+    assert _nothing_imported(eval_root)
+
+
+def should_block_a_chat_served_by_another_model_and_write_nothing(
+    eval_root: Path,
+) -> None:
+    page_text = json.dumps(capture_page(task_prompt(eval_root, TASK))).replace(
+        '"model": "claude-fable-5-2"', '"model": "claude-opus-5-5"'
+    )
+    capture_path = eval_root.parent / "opus.json"
+    capture_path.write_text(page_text, encoding="utf-8")
+    assert _import(eval_root, capture_path) == 1
+    assert _nothing_imported(eval_root)
+
+
+def should_refuse_an_arm_that_waits_for_approval(eval_root: Path) -> None:
+    assert (
+        _import(eval_root, _capture(eval_root, "one"), all_arm_names=("no-memory",))
+        == 2
+    )
+    assert _nothing_imported(eval_root)
+
+
+def should_refuse_an_import_that_differs_from_the_preregistration(
+    eval_root: Path,
+) -> None:
+    assert (
+        _import(
+            eval_root, _capture(eval_root, "one"), account_digest=OTHER_ACCOUNT_DIGEST
+        )
+        == 2
+    )
+    assert _import(eval_root, _capture(eval_root, "one"), order_seed=7) == 2
+    assert _nothing_imported(eval_root)
+
+
+def should_refuse_an_import_before_the_preregistration(tmp_path: Path) -> None:
+    root = build_web_eval_root(tmp_path / "eval")
+    assert _import(root, _capture(root, "one")) == 2
+    assert _nothing_imported(root)
+
+
+def should_refuse_a_fixture_whose_archive_left_the_suite_prefix(
+    eval_root: Path,
+) -> None:
+    (eval_root / "fixture" / "README.md").write_text("Changed.\n", encoding="utf-8")
+    assert _import(eval_root, _capture(eval_root, "one")) == 2
+    assert _nothing_imported(eval_root)
+
+
+def should_refuse_a_capture_that_is_not_utf8_text(eval_root: Path) -> None:
+    capture_path = eval_root.parent / "binary.json"
+    capture_path.write_bytes(b"\xff\xfe\x00")
+    assert _import(eval_root, capture_path) == 2
+
+
+def should_refuse_an_import_without_one_arm_one_task_and_a_capture(
+    eval_root: Path,
+) -> None:
+    capture_path = _capture(eval_root, "one")
+    assert _import(eval_root, capture_path, all_arm_names=()) == 2
+    assert _import(eval_root, capture_path, task_id=None) == 2
+    assert _import(eval_root, None) == 2
+
+
+def should_dry_run_the_interleaved_plan_quickly_and_write_nothing(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="run_trials.summary")
+    started = time.monotonic()
+    assert dry_run_web_suite(web_request(eval_root, arm_name=None, task_id=None)) == 0
+    assert time.monotonic() - started < 2.0
+    all_plan_lines = [
+        each.getMessage()
+        for each in caplog.records
+        if each.getMessage().startswith("plan: ")
+    ]
+    assert len(all_plan_lines) == 2 * 5 * 5
+    assert {each_line.split()[1] for each_line in all_plan_lines} == {
+        "baseline-s3",
+        "all-off-s3",
+    }
+    assert any("family fable" in each.getMessage() for each in caplog.records)
+    assert any(
+        each.getMessage() == "pre-registration: matches" for each in caplog.records
+    )
+    assert _nothing_imported(eval_root)
+
+
+def should_write_the_preregistration_with_the_web_tasks_digest(eval_root: Path) -> None:
+    all_fields = json.loads(
+        (eval_root / "preregistration" / "claude-web.json").read_text(encoding="utf-8")
+    )
+    assert all_fields["harness"] == all_fields["suite_harness"] == "claude-web"
+    assert all_fields["run_arms"] == [
+        "all-off",
+        "baseline",
+        "no-connectors",
+        "no-memory",
+        "no-web-search",
+    ]
+    assert len(all_fields["web_tasks_sha256"]) == 64
+    assert "cli_version" not in all_fields
+
+
+def should_name_no_path_or_session_in_the_provenance_fields(eval_root: Path) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    (line,) = provenance_lines(eval_root, "claude-web", "baseline-s3")
+    assert not any(str(eval_root.parent) in str(each) for each in line.values())

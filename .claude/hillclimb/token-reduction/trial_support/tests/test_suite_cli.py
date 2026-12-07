@@ -10,10 +10,11 @@ import pytest
 
 from trial_support.broker_refusal import classify_broker_exit
 from trial_support.suite_cli import (
-    is_suite_command,
+    live_seams_factory,
     parse_suite_arguments,
     run_suite_command,
 )
+from trial_support.suite_flag import is_suite_command
 from trial_support.tests.suite_runs import (
     SYNTHETIC_ACCOUNT_DIGEST,
     FakeLaunch,
@@ -127,6 +128,46 @@ def should_parse_a_suite_command_line() -> None:
             "--arm",
             "baseline",
         ],
+        ["--suite", "codex-cli", "--ladder-step", "1", "--capture", "c.json"],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--dry-run",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--task-id",
+            "t",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--task-id",
+            "t",
+        ],
     ],
 )
 def should_refuse_a_malformed_suite_command_line(all_words: list[str]) -> None:
@@ -197,3 +238,62 @@ def should_write_the_suite_preregistration_from_the_command(tmp_path: Path) -> N
     )
     assert exit_code == 0
     assert (eval_root / "preregistration" / "chatgpt.json").is_file()
+
+
+def should_parse_a_claude_web_import() -> None:
+    parsed = parse_suite_arguments(
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--task-id",
+            "sum-settled-cents",
+            "--capture",
+            "C:/captures/one.json",
+        ]
+    )
+    assert (parsed.suite, parsed.arm, parsed.task_id, parsed.capture) == (
+        "claude-web",
+        ["baseline"],
+        "sum-settled-cents",
+        Path("C:/captures/one.json"),
+    )
+
+
+def should_route_a_claude_web_dry_run_through_run_trials() -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "run_trials.py",
+            "--suite=claude-web",
+            "--ladder-step",
+            "1",
+            "--task-id",
+            "sum-settled-cents",
+            "--dry-run",
+        ],
+        cwd=EVAL_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "model claude-sonnet-5-5, effort medium, family sonnet" in completed.stdout
+    assert "plan: baseline-s1 sum-settled-cents t1" in completed.stdout
+
+
+def should_build_live_seams_with_the_given_grader_and_checkout(tmp_path: Path) -> None:
+    def grader(*all_arguments: object) -> str:
+        return "pass"
+
+    seams = live_seams_factory(
+        tmp_path / "account_broker.py",
+        grader,
+        lambda root: "e" * 40,
+        lambda seconds: None,
+    )()
+    assert seams.grader is grader
+    assert seams.source_check(tmp_path) == "e" * 40

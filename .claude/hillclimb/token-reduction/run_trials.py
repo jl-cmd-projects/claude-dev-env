@@ -12,8 +12,10 @@
     python run_trials.py --suite chatgpt-codex-exec --ladder-step 1 --account-digest 0d6e4079e367 [--dry-run]
 
 A command line with ``--suite`` runs a Codex, ChatGPT or Antigravity suite
-through ``trial_support.suite_cli`` and ``trial_support.suite_run``. It keeps
-the same exit-code contract and names no arm of ``arms.json``.
+through ``trial_support.suite_cli`` and ``trial_support.suite_run``, or imports
+a saved Claude web chat through ``trial_support.web_suite_run``. It keeps the
+same exit-code contract and names no arm of ``arms.json``. The suite modules
+load with ``importlib``, so the Claude Code ``runner_digest`` leaves them out.
 
 Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
@@ -275,6 +277,7 @@ from trial_support.config.constants import (
 from trial_support.config.run_guard_constants import (
     FAILURE_LAUNCH_INPUTS_CHANGED,
     SOURCE_COMMIT_KEY,
+    SUITE_CLI_MODULE_NAME,
     SUPERSEDE_LOG_KIND,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
@@ -307,8 +310,7 @@ from trial_support.provenance import (
 )
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
-from trial_support.suite_cli import is_suite_command, run_suite_command
-from trial_support.suite_run import live_suite_seams
+from trial_support.suite_flag import is_suite_command
 from trial_support.supersede import (
     remove_stale,
     require_no_stale,
@@ -1090,8 +1092,9 @@ def main(
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
     if is_suite_command(sys.argv[1:]):
-        return run_suite_command(
-            sys.argv[1:], eval_root, partial(live_suite_seams, broker_script, default_grader, checkout, sleep)
+        suite_cli = importlib.import_module(SUITE_CLI_MODULE_NAME)
+        return suite_cli.run_suite_command(
+            sys.argv[1:], eval_root, suite_cli.live_seams_factory(broker_script, default_grader, checkout, sleep)
         )
     parsed = _parse_arguments()
     if parsed.write_preregistration:

@@ -43,7 +43,11 @@ from pathlib import Path
 from harness_suites.suite import HarnessSuite
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
 from token_table_support.strict_json import decode_strict_json
-from trial_support.config.constants import FIXTURE_DIRECTORY_NAME, TASKS_FILE_NAME
+from trial_support.config.constants import (
+    EVAL_ROOT,
+    FIXTURE_DIRECTORY_NAME,
+    TASKS_FILE_NAME,
+)
 from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
     DIFFERENCE_SEPARATOR,
@@ -52,6 +56,7 @@ from trial_support.config.run_guard_constants import (
     ORDER_SEED_KEY,
     RUN_ARMS_KEY,
     RUNNER_DIGEST_KEY,
+    SUITE_RUNNER_ENTRY_PATH,
     TRIALS_PER_TASK_KEY,
     WRITTEN_FROM_COMMIT_KEY,
 )
@@ -75,7 +80,7 @@ from trial_support.preregistration import (
     preregistration_relative_path,
     registered_fields,
 )
-from trial_support.provenance import provenance_relative_path
+from trial_support.provenance import provenance_relative_path, runner_digest
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,21 @@ class SuiteTerms:
     user_config_digest: str
     runner_digest: str
     grader_digest: str
+
+
+def suite_runner_digest(code_root: Path = EVAL_ROOT) -> str:
+    """Return the runner digest of a suite run.
+
+    Args:
+        code_root: The eval root holding ``trial_support/``.
+
+    Returns:
+        ``provenance.runner_digest`` over ``run_trials.py``, ``trial_support/suite_cli.py`` and what they import.
+
+    Raises:
+        OSError: A source file cannot be read.
+    """
+    return runner_digest(code_root, (SUITE_RUNNER_ENTRY_PATH,))
 
 
 def suite_digest(suite_path: Path) -> str:
@@ -147,8 +167,18 @@ def suite_frozen_fields(
     }
 
 
-def _provenance_lines(eval_root: Path, arm: Arm) -> list[dict[str, object]]:
-    log_path = eval_root / provenance_relative_path(arm.harness, arm.arm)
+def log_lines(log_path: Path) -> list[dict[str, object]]:
+    """Return the JSON object lines of a run log, skipping any other line.
+
+    Args:
+        log_path: The run log.
+
+    Returns:
+        The decoded objects in file order; empty when the file is missing.
+
+    Raises:
+        OSError: The file exists and cannot be read.
+    """
     if not log_path.is_file():
         return []
     all_lines: list[dict[str, object]] = []
@@ -183,7 +213,9 @@ def countable_suite_trial_count(
             each_line.get(each_key) == all_frozen.get(each_key)
             for each_key in ALL_COUNTED_PROVENANCE_KEYS
         )
-        for each_line in _provenance_lines(eval_root, arm)
+        for each_line in log_lines(
+            eval_root / provenance_relative_path(arm.harness, arm.arm)
+        )
     )
 
 

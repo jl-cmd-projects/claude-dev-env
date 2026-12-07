@@ -354,13 +354,49 @@ def _grade(
 ) -> str:
     if launch.label == LABEL_TURN_CAP or extraction.is_stopped_before_session_total:
         return FAIL_OUTCOME
+    outcome = graded_outcome(
+        plan.grader,
+        task,
+        launch.final_message,
+        workspace,
+        plan.fixture_directory,
+        plan.production_paths,
+    )
+    return FAIL_OUTCOME if is_out_of_scope else outcome
+
+
+def graded_outcome(
+    grader: Grader,
+    task: Task,
+    final_message: str,
+    workspace: Path,
+    fixture_directory: Path,
+    all_production_paths: tuple[str, ...],
+) -> str:
+    """Grade one final message and map each grader failure to a run stop or a blocked trial.
+
+    Args:
+        grader: Grades one trial.
+        task: The task.
+        final_message: The session's final message.
+        workspace: The trial workspace.
+        fixture_directory: The committed fixture.
+        all_production_paths: The workspace trees an edit task's check sees.
+
+    Returns:
+        ``pass`` or ``fail``.
+
+    Raises:
+        GraderRunStop: The grader could not vouch for a grade.
+        TrialItemBlocked: ``grader-error``: the grader failed or returned another word.
+    """
     try:
-        outcome = plan.grader(
+        outcome = grader(
             task.all_fields,
-            launch.final_message,
+            final_message,
             workspace,
-            plan.fixture_directory,
-            plan.production_paths,
+            fixture_directory,
+            all_production_paths,
         )
     except GradeIntegrityRunStop as stop:
         raise GraderRunStop(f"{FAILURE_GRADER_INTEGRITY}: {stop}") from stop
@@ -372,7 +408,7 @@ def _grade(
         ) from error
     if outcome not in ALL_GRADED_OUTCOMES:
         raise TrialItemBlocked(FAILURE_GRADER, f"grader returned {outcome!r}")
-    return FAIL_OUTCOME if is_out_of_scope else outcome
+    return outcome
 
 
 def _require_run_start_grader(plan: SuiteRunPlan) -> None:

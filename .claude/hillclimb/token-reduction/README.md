@@ -178,7 +178,12 @@ suite" below); nothing else here writes `trials.jsonl`, `usage_records/`,
 | `trial_support/suite_trial.py` | Runs one suite trial: launch, reduce, account and user-configuration checks, edit scope, grade, commit |
 | `trial_support/suite_preregistration.py` | Writes and checks `preregistration/<record harness>.json` for a suite |
 | `trial_support/user_config.py` | Digests the user-level configuration a CLI loads and reads `<cli> --version` |
-| `trial_support/config/suite_constants.py` | Broker products, Codex exit labels, user-configuration layouts and pre-registration keys of suite runs |
+| `trial_support/suite_flag.py` | Tells a suite command line from a Claude Code one, so `run_trials.py` loads the suite code only for a suite |
+| `trial_support/web_capture.py` | Checks a saved Claude web events page and reduces it to one trial's records |
+| `trial_support/web_suite_run.py` | Pre-registers, dry-runs and imports Claude web trials from saved events pages |
+| `trial_support/config/suite_constants.py` | Broker products, Codex exit labels, pre-registration keys and the suite flag of suite runs |
+| `trial_support/config/user_config_constants.py` | The user-home files a Codex or Antigravity session loads, and the version probe |
+| `trial_support/config/web_capture_constants.py` | Capture field names, provenance keys and refusal labels of Claude web imports |
 
 A suite lists its model ladder, cheapest step first, and a run loads it at
 one step, so every arm of that run uses one model and one reasoning effort.
@@ -324,6 +329,38 @@ Claude Code. Each provenance line adds `suite_harness`, `suite_digest`,
 `ladder_step`, `label`, `cli_version` and `user_config_digest`. `--dry-run`
 prints the model, effort, model family, argv and prompt metadata of every
 planned trial in under 2 seconds and starts no CLI.
+
+`run_trials.py` loads the suite code with `importlib`, so a Claude Code
+`runner_digest` leaves it out. A suite run's `runner_digest` also covers
+`trial_support/suite_cli.py` and what it imports.
+
+### Import a Claude web trial
+
+```
+python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --write-preregistration
+python run_trials.py --suite claude-web --ladder-step 1 [--arm all-off] [--task-id ID] --dry-run
+python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --arm baseline --task-id ID --capture <events.json>
+```
+
+A web driver runs each trial as one chat on claude.ai and saves the chat's
+events page. One import turns one saved page into the next missing trial,
+`t1` to `t5`, of one arm and task. The import refuses the page, exit 2, when
+it holds more than `max_capture_events` events, when it holds no prompt or
+more than `max_turns` prompts, when its sequence numbers do not start at 1,
+when its one prompt does not hold the task's prompt, or when an earlier trial
+came from the same chat. A chat served by another model or effort, or whose
+totals disagree with its `result` event, is blocked and writes nothing (exit
+1). Otherwise the grader reads the `result` event's final message, and the
+manifest row, records and provenance line are written together under the
+record harness `claude-web` and the ladder arm name `<arm>-s<step>`.
+
+The pre-registration `preregistration/claude-web.json` pins the suite file,
+the code digests, the fixture, both task files, the seed and the declared
+account. Every command refuses an arm that waits for approval and a fixture
+whose archive digest does not start with the suite's
+`fixture_archive_sha256_prefix`. The provenance line keeps the first 12 hex
+digits of the chat's session id digest, never the id. `--dry-run` prints
+every planned trial in the seeded interleaved order a driver follows.
 
 ## Run trials
 

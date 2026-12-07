@@ -129,7 +129,7 @@ from trial_support.preflight import (
     remove_orphan_records,
     require_manifest_framing,
 )
-from trial_support.provenance import grader_digest, runner_digest
+from trial_support.provenance import grader_digest
 from trial_support.run_inputs import selected_tasks
 from trial_support.suite_preregistration import (
     SuiteTerms,
@@ -137,6 +137,7 @@ from trial_support.suite_preregistration import (
     require_suite_preregistration,
     suite_differences,
     suite_frozen_fields,
+    suite_runner_digest,
     write_suite_preregistration,
 )
 from trial_support.suite_trial import (
@@ -199,7 +200,9 @@ def executable_words(suite: HarnessSuite) -> tuple[str, ...] | None:
     return None if resolved is None else (resolved,)
 
 
-def _live_launcher(all_live_broker_words: tuple[str, ...], suite: HarnessSuite) -> SuiteLauncher:
+def _live_launcher(
+    all_live_broker_words: tuple[str, ...], suite: HarnessSuite
+) -> SuiteLauncher:
     all_words = executable_words(suite)
     if all_words is None:
         raise TrialRunFatal(f"the {suite.cli} command is not on PATH")
@@ -305,7 +308,9 @@ def _setup(request: SuiteRequest) -> _SuiteSetup:
         raise TrialRunFatal(
             f"--suite must be one of {sorted(ALL_SUITE_PATHS_BY_HARNESS)}, got {request.harness!r}"
         )
-    suite_path = request.eval_root / ALL_SUITE_PATHS_BY_HARNESS[request.harness].relative_to(SUITE_EVAL_ROOT)
+    suite_path = request.eval_root / ALL_SUITE_PATHS_BY_HARNESS[
+        request.harness
+    ].relative_to(SUITE_EVAL_ROOT)
     suite = load_suite(
         suite_path, request.ladder_step, request.eval_root / TASKS_FILE_NAME
     )
@@ -438,13 +443,26 @@ def _append_log(log_path: Path, all_log_fields: dict[str, object]) -> None:
         )
 
 
-def _prompt_metadata(suite_arm: SuiteArm, task: Task) -> str:
-    prompt = suite_arm.prompt_prefix + task.prompt
+def prompt_metadata(prompt_prefix: str, task_prompt: str) -> str:
+    """Describe the prompt a trial sends without printing it.
+
+    ::
+
+        prompt_metadata("Be brief. ", "Count...")  ->  "18 chars, 18 UTF-8 bytes, prefix 10 chars, sha256 3f2a..."
+
+    Args:
+        prompt_prefix: The arm's prompt prefix.
+        task_prompt: The task's prompt.
+
+    Returns:
+        The length, UTF-8 size, prefix length and first 12 hex digits of the prompt's SHA-256.
+    """
+    prompt = prompt_prefix + task_prompt
     prompt_bytes = prompt.encode(PROMPT_ENCODING)
     prompt_digest = hashlib.sha256(prompt_bytes).hexdigest()[:PROMPT_DIGEST_LENGTH]
     return (
         f"{len(prompt)} chars, {len(prompt_bytes)} UTF-8 bytes,"
-        f" prefix {len(suite_arm.prompt_prefix)} chars, sha256 {prompt_digest}"
+        f" prefix {len(prompt_prefix)} chars, sha256 {prompt_digest}"
     )
 
 
@@ -531,7 +549,9 @@ def _log_dry_run(
             "argv: %s",
             json.dumps(launch_words(launch_request, all_executable, all_broker_words)),
         )
-        summary_logger.info("prompt: %s", _prompt_metadata(each_arm, each_task))
+        summary_logger.info(
+            "prompt: %s", prompt_metadata(each_arm.prompt_prefix, each_task.prompt)
+        )
 
 
 def _log_preregistration_status(
@@ -551,7 +571,7 @@ def _log_preregistration_status(
         account_digest,
         registered_version,
         registered_config,
-        (runner_digest(), grader_digest()),
+        (suite_runner_digest(), grader_digest()),
     )
     all_frozen = suite_frozen_fields(
         request.eval_root, setup.suite, setup.suite_path, setup.record_harness, terms
@@ -639,7 +659,7 @@ def _frozen_for_writer(
         account_digest,
         version_text,
         config_digest,
-        (runner_digest(), grader_digest()),
+        (suite_runner_digest(), grader_digest()),
     )
     return suite_frozen_fields(
         request.eval_root, setup.suite, setup.suite_path, setup.record_harness, terms
@@ -662,7 +682,7 @@ def _require_unchanged(
             f"{suite.cli} --version changed during the run from {run_start.cli_version!r} to {current_version!r};"
             " the trials written so far stay; run again"
         )
-    current_digests = (runner_digest(), grader_digest())
+    current_digests = (suite_runner_digest(), grader_digest())
     if current_digests != (run_start.runner_digest, run_start.grader_digest):
         raise TrialRunFatal(
             "the runner or grader code on disk changed during the run; the trials written so far stay; run again"
@@ -829,23 +849,37 @@ def _pinned_context(
     request: SuiteRequest, setup: _SuiteSetup, account_digest: str, seams: SuiteSeams
 ) -> tuple[SuiteRunContext, _RunStart]:
     suite = setup.suite
-    source_commit = None if seams.source_check is None else seams.source_check(request.eval_root)
+    source_commit = (
+        None if seams.source_check is None else seams.source_check(request.eval_root)
+    )
     version_text = seams.version_probe(suite)
     if version_text is None:
         raise TrialRunFatal(f"{suite.cli} --version gave no answer")
-    run_start = _RunStart(version_text, runner_digest(), grader_digest())
+    run_start = _RunStart(version_text, suite_runner_digest(), grader_digest())
     all_registered = registered_suite_fields(request.eval_root, setup.record_harness)
     pinned_config = str(all_registered.get(USER_CONFIG_DIGEST_KEY))
     all_code_digests = (run_start.runner_digest, run_start.grader_digest)
-    terms = _terms(request, account_digest, version_text, pinned_config, all_code_digests)
-    all_frozen = suite_frozen_fields(request.eval_root, suite, setup.suite_path, setup.record_harness, terms)
+    terms = _terms(
+        request, account_digest, version_text, pinned_config, all_code_digests
+    )
+    all_frozen = suite_frozen_fields(
+        request.eval_root, suite, setup.suite_path, setup.record_harness, terms
+    )
     all_run_arm_names = [each.arm for each in setup.all_suite_arms]
     summary_logger.info(
-        "pre-registration: %s", require_suite_preregistration(request.eval_root, all_frozen, all_run_arm_names)
+        "pre-registration: %s",
+        require_suite_preregistration(request.eval_root, all_frozen, all_run_arm_names),
     )
     context = SuiteRunContext(
-        request.order_seed, account_digest or None, source_commit, run_start.runner_digest, run_start.grader_digest,
-        str(all_frozen[SUITE_DIGEST_KEY]), version_text, pinned_config, is_brokered(suite),
+        request.order_seed,
+        account_digest or None,
+        source_commit,
+        run_start.runner_digest,
+        run_start.grader_digest,
+        str(all_frozen[SUITE_DIGEST_KEY]),
+        version_text,
+        pinned_config,
+        is_brokered(suite),
     )
     return context, run_start
 
@@ -864,31 +898,52 @@ def _run_log_fields(setup: _SuiteSetup, context: SuiteRunContext) -> dict[str, o
     }
 
 
-def _run_exit_code(all_reports: list[tuple[str, TrialReport]], run_stop: _SuiteStop | None) -> int:
+def _run_exit_code(
+    all_reports: list[tuple[str, TrialReport]], run_stop: _SuiteStop | None
+) -> int:
     if run_stop is not None:
         return run_stop.exit_code
-    if any(each_report.failure_label == FAILURE_ACCOUNT_MISMATCH for _, each_report in all_reports):
+    if any(
+        each_report.failure_label == FAILURE_ACCOUNT_MISMATCH
+        for _, each_report in all_reports
+    ):
         return ACCOUNT_MISMATCH_EXIT_CODE
-    is_complete = all(each_report.status != FAILED_STATUS for _, each_report in all_reports)
+    is_complete = all(
+        each_report.status != FAILED_STATUS for _, each_report in all_reports
+    )
     return SUCCESS_EXIT_CODE if is_complete else MISSING_TRIALS_EXIT_CODE
 
 
-def _run_locked(request: SuiteRequest, setup: _SuiteSetup, account_digest: str, seams: SuiteSeams) -> int:
+def _run_locked(
+    request: SuiteRequest, setup: _SuiteSetup, account_digest: str, seams: SuiteSeams
+) -> int:
     context, run_start = _pinned_context(request, setup, account_digest, seams)
     inputs = _read_inputs(request, setup)
     plan = SuiteRunPlan(
-        request.eval_root, setup.suite, setup.record_harness, inputs.fixture_directory, inputs.fixture_hash,
-        inputs.production_paths, request.run_directory, context, seams.launcher_factory(setup.suite), seams.grader,
+        request.eval_root,
+        setup.suite,
+        setup.record_harness,
+        inputs.fixture_directory,
+        inputs.fixture_hash,
+        inputs.production_paths,
+        request.run_directory,
+        context,
+        seams.launcher_factory(setup.suite),
+        seams.grader,
         seams.user_config_reader(setup.suite),
     )
     log_path = request.run_directory / RUN_LOG_FILE_NAME
     _append_log(log_path, _run_log_fields(setup, context))
     for each_record in setup.all_record_arms:
-        for each_removed in remove_orphan_records(request.eval_root, each_record, inputs.all_keys):
+        for each_removed in remove_orphan_records(
+            request.eval_root, each_record, inputs.all_keys
+        ):
             summary_logger.info("removed orphan records file %s", each_removed)
     launch_check = partial(_require_unchanged, seams, setup.suite, run_start)
     all_scheduled = _scheduled(setup, inputs, request.order_seed)
-    all_reports, run_stop = _run_every_trial(plan, all_scheduled, inputs, seams, launch_check)
+    all_reports, run_stop = _run_every_trial(
+        plan, all_scheduled, inputs, seams, launch_check
+    )
     _log_summary(all_reports, log_path, run_stop)
     return _run_exit_code(all_reports, run_stop)
 
