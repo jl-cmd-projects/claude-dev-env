@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.3...claude-dev-env-v8.159.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** find the unattended adapter for an account home with no _shared ([#2715](https://github.com/jl-cmd-projects/claude-dev-env/issues/2715)) ([9651f61](https://github.com/jl-cmd-projects/claude-dev-env/commit/9651f617b1213ea84f6f153c16bdad1b01651e8f))
+
 ## [8.159.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.2...claude-dev-env-v8.159.3) (2026-12-07)
 
 
