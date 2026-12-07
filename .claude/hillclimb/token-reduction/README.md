@@ -431,7 +431,17 @@ record harness `claude-web` and the ladder arm name `<arm>-s<step>`.
 
 The pre-registration `preregistration/claude-web/s<step>-<8 hex>.json` pins
 the ladder step, the suite file, the code digests, the fixture, both task
-files, the seed and the declared account. Every command refuses an arm that
+files, the seed and the declared account. Its `run_arms` lists the arms with
+`run_approved` true, and its `suite_digest` hashes the suite with each arm's
+`run_approved` left out. So when the owner approves a waiting arm after trials
+ran, the trials already imported still count, and the approved set gets its
+own file: run `--write-preregistration` again before the new arm's first
+import. The new file lists each arm that already holds trials, and that an
+earlier file of the step lists, in `prior_trial_counts`. The writer refuses,
+exit 2, an arm that holds trials and no other file lists, an earlier file
+that lists one of its arms under another account, decision digest, seed or
+trial count, and a file it would replace that governs a trial beyond its
+`prior_trial_counts`. Every command refuses an arm that
 waits for approval and a fixture whose archive digest does not start with the
 suite's `fixture_archive_sha256_prefix`. The provenance line keeps the first
 12 hex digits of the chat's session id digest, never the id. `--dry-run`

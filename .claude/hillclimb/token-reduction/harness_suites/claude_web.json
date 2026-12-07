@@ -34,7 +34,7 @@
     "Claude web runs answer tasks only, since a reply in a chat cannot edit the fixture. The four answer tasks of tasks.json run with sum-settled-cents from claude_web_tasks.json, which sits outside the grader's frozen files.",
     "Each trial uploads the fixture as one zip built by harness_suites/fixture_archive.py; its sha256 starts with fixture_archive_sha256_prefix.",
     "A trial is one chat with one prompt. A saved capture with more than max_capture_events events or more than max_turns turns is refused.",
-    "Only the arms with run_approved true run now: baseline and all-off. The single-setting arms are pre-registered and run only after the user approves their extra trials.",
+    "Only the arms with run_approved true run now: baseline and all-off. The single-setting arms run only after the user approves their extra trials, and each approval writes its own pre-registration.",
     "Each arm's settings are recorded before it runs, set for it, and restored after it. Each trial chat is deleted once its capture is saved.",
     "The usage the web events report may count the main thread only, so a reduction factor compares arms inside this harness."
   ],
