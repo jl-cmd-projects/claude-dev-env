@@ -81,7 +81,9 @@ def test_table_step_runs_compare_check_after_build_check() -> None:
 
 
 def test_table_step_sits_in_the_required_root_suite_job() -> None:
-    assert _workflow()["jobs"][REQUIRED_JOB_KEY]["name"] == REQUIRED_JOB_NAME
+    required_job = _workflow()["jobs"][REQUIRED_JOB_KEY]
+    assert required_job["name"] == REQUIRED_JOB_NAME
+    assert TABLE_STEP_NAME in [each_step.get("name") for each_step in required_job["steps"]]
 
 
 def test_table_step_runs_the_eval_suite_on_parallel_workers_before_both_checks() -> None:
