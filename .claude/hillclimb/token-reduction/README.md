@@ -69,6 +69,40 @@ refuses: two baseline arms in one step, a `reference_arm` that
 and grading checks, a missing or malformed `ladder.json`. The build loads each
 pair with the comparison code, so it rereads the records once per ladder arm.
 
+### Reduction factor per harness
+
+After the arm table, `results.md` shows each harness's factor against the
+100x target. `shipped_arms.json` declares, per harness, the arms that run the
+configuration a cold session gets with no setup, and which of them is the
+headline:
+
+```
+{"harnesses": {"claude-code": {"headline_arm": "cold-unattended-s1",
+                               "cold_arms": ["cold-unattended-s1"]}}}
+```
+
+Each harness gets these lines:
+
+- `headline (zero configuration)`: the declared headline arm. It shows
+  `not run` until that arm holds trials.
+- `cold arm`: each other declared cold arm, `not run` until it holds trials.
+  The headline stays the arm the file names.
+- `best measured arm (selected after the run)`: the ship-eligible arm with the
+  largest factor, or `none`. Picking the largest of several arms after the run
+  can overstate the effect, so this line sits beside the headline and never
+  stands in for it.
+
+Every factor is the `input reduction vs step baseline` of the arm table, so a
+legacy arm and a reference pair never supply one. `verdict` is the
+`compare_arms.py` verdict for the same pair. `100x target met` is `yes` only
+on the headline line, and only when its verdict is `ship-eligible` and its
+exact factor is at least 100, so a rounded `100.00x` can still show `no`.
+The two output columns show the arm's and its step
+baseline's mean output per trial, marked `(partial)` when the records hold
+streaming-start counts. A harness whose ladder arms hold trials and that the
+file does not declare shows `not declared` with a `-` factor. Without the file the table has no
+section; a malformed file makes the build exit 2.
+
 Each token column but one is a mean over the arm's trials, and its title
 says so; `cumulative input per trial (range)` gives the smallest and largest
 trial. `first request input (mean)` is the uncached input, cache write and
