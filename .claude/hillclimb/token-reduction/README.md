@@ -56,9 +56,10 @@ cache read of each trial's first request only: the context a session starts
 with. `uncached input per trial (mean)` is the uncached input summed over
 every record of a trial, aggregate records included. In the committed
 claude-code records it is about 2 tokens per request, because each
-request's new tokens are billed as cache write and the rest as cache read, so
-new input shows in `cache write per trial (mean)`, not here. Read `first request input (mean)` for start-up
-context and `uncached input per trial (mean)` for uncached tokens.
+request's new tokens are billed as cache write and the rest as cache read.
+New input shows in `cache write per trial (mean)`. Read
+`first request input (mean)` for start-up context and
+`uncached input per trial (mean)` for uncached tokens.
 
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
