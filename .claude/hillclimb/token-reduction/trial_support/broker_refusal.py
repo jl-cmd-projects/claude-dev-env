@@ -18,11 +18,11 @@ the reason text is never parsed. ``classify_broker_exit`` reads, in order::
     broker exit 4, every meter_unread_details entry signed_out
                                              broker-sign-in-refused    runner exit 7
     broker exit 4, otherwise                 broker-no-usable-account  runner exit 5
-    broker exit 5                            advisor-blocked           no stop
-    (after the three attempt statuses above)
     broker exit 5, product codex, child exit 127
                                              codex-not-started         runner exit 5; codex never ran
     broker exit 5, product codex, otherwise  codex-command-failed      no stop; codex ran and exited non-zero
+    broker exit 5, product claude            advisor-blocked           no stop
+    (the exit 5 rows apply after the three attempt statuses above)
     broker exit 6                            broker-unknown-account-digest, broker-ambiguous-account-digest
                                              or broker-account-digest-refused; runner exit 5
     any other exit                           nonzero-exit              runner exit 5
