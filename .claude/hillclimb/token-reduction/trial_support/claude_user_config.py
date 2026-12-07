@@ -160,12 +160,12 @@ def _enabled_plugin_files(account_home: Path) -> list[tuple[str, Path]]:
         return []
     all_files: list[tuple[str, Path]] = []
     for each_plugin_key in sorted(each_key for each_key, is_enabled in all_enabled.items() if is_enabled is True):
-        for install_text in _user_install_paths(all_installed.get(each_plugin_key)):
-            if not Path(install_text).is_dir():
+        for each_install_text in _user_install_paths(all_installed.get(each_plugin_key)):
+            if not Path(each_install_text).is_dir():
                 continue
             all_files.extend(
                 (f"{CLAUDE_PLUGIN_FILE_PREFIX}{each_plugin_key}/{each_name}", each_path)
-                for each_name, each_path in plugin_folder_files(Path(install_text))
+                for each_name, each_path in plugin_folder_files(Path(each_install_text))
             )
     return all_files
 
