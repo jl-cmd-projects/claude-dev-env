@@ -93,7 +93,7 @@ def claude_config_files(
 
 
 def claude_config_digest(
-    account_home: Path, managed_home: Path, package_root: Path = PACKAGE_ROOT
+    account_home: Path, managed_home: Path, package_root: Path
 ) -> str:
     """Return the first 12 hex digits of the framed SHA-256 over ``claude_config_files``.
 

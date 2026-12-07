@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -14,6 +15,7 @@ import pytest
 from trial_support import user_config
 from trial_support.user_config import (
     antigravity_user_home,
+    broker_account_home,
     cli_version,
     shared_config_files,
     user_config_digest,
@@ -326,3 +328,41 @@ def should_read_a_quoted_hook_script_whose_path_holds_a_space(tmp_path: Path) ->
     hook_fields = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command_text}]}]}}
     (home / "hooks.json").write_text(json.dumps(hook_fields), encoding="utf-8")
     assert dict(user_config_files("codex", home))["hooks-named/" + hook_script.as_posix()] == hook_script
+
+
+
+
+def _roster_broker(folder: Path, all_accounts: list[dict[str, str]]) -> tuple[str, ...]:
+    folder.mkdir(parents=True, exist_ok=True)
+    broker_script = folder / "roster_broker.py"
+    printed = json.dumps({"accounts": all_accounts})
+    broker_script.write_text(
+        "import sys\n"
+        "assert sys.argv[1:] == ['accounts', '--product', 'claude'], sys.argv\n"
+        f"sys.stdout.write({printed!r})\n",
+        encoding="utf-8",
+    )
+    return (sys.executable, str(broker_script))
+
+
+def should_find_the_roster_home_of_an_account_digest_or_the_default_home(
+    tmp_path: Path,
+) -> None:
+    second_digest = hashlib.sha256(b"second").hexdigest()[:12]
+    default_digest = hashlib.sha256(b"default").hexdigest()[:12]
+    named_words = _roster_broker(
+        tmp_path / "named", [{"name": "second", "home": "C:/p/second"}]
+    )
+    assert broker_account_home("claude", second_digest, named_words) == Path(
+        "C:/p/second"
+    )
+    assert broker_account_home("claude", "0" * 12, named_words) is None
+    empty_words = _roster_broker(tmp_path / "empty", [])
+    assert (
+        broker_account_home("claude", default_digest, empty_words, tmp_path / "home")
+        == tmp_path / "home"
+    )
+    assert (
+        broker_account_home("claude", second_digest, empty_words, tmp_path / "home")
+        is None
+    )
