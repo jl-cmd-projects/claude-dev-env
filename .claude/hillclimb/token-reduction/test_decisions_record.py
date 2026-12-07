@@ -18,7 +18,7 @@ reduction factor it states. The check reports a problem when:
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop, or any asterisk, underscore or backtick;
 - a line in a hypothesis section, other than the Decision line, holds a bold
-  word that starts with ship or drop;
+  span that starts with ship or drop;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
@@ -95,7 +95,7 @@ FIELD_LABEL_PATTERN = re.compile(
     r"^[\s>#*_+\-\d.()]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
-BOLD_DECISION_PATTERN = re.compile(r"(\*\*|__)(ship|drop)[a-z]*(\*\*|__)", re.IGNORECASE)
+BOLD_DECISION_PATTERN = re.compile(r"(\*\*|__)\s*(ship|drop)[^*_\n]*(\*\*|__)", re.IGNORECASE)
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
 ALL_VERDICT_NAMES = (
     INSUFFICIENT_DATA_VERDICT,
@@ -673,6 +673,8 @@ def test_a_decision_note_holding_an_underscore_is_reported() -> None:
         "Updated decision after the cold run: **drop**.",
         "Updated decision after the cold run: __drop__.",
         "Status: **dropped** after the cold run.",
+        "Updated decision after the cold run: **drop the lean prefix**.",
+        "Updated decision after the cold run: **Drop.**",
         "Decision update: **drop**, after the cold run",
         "- New decision: **drop**",
         "- Decision: **ship**, later __drop__",
@@ -690,6 +692,18 @@ def test_a_bold_ship_or_drop_outside_the_decision_line_is_reported(
     assert f"Lean static prefix: malformed line: {second_decision_line}" in (
         _problems_against_committed_files(revised_text)
     )
+
+
+def test_an_unbolded_second_decision_line_is_reported() -> None:
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "- Decision: **ship**",
+        "- Decision: **ship**\n- Decision: drop",
+    )
+    assert _problems_against_committed_files(revised_text) == [
+        "Lean static prefix: malformed line: - Decision: drop"
+    ]
 
 
 def test_a_repeated_also_cited_line_is_reported() -> None:
