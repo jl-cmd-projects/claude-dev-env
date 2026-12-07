@@ -116,9 +116,9 @@ from trial_support.config.run_guard_constants import (
     RUN_ARMS_KEY,
     RUNNER_DIGEST_KEY,
     TRIALS_PER_TASK_KEY,
+    USER_CONFIG_DIGEST_KEY,
     WRITTEN_FROM_COMMIT_KEY,
 )
-from trial_support.config.suite_constants import USER_CONFIG_DIGEST_KEY
 from trial_support.definitions import Arm, TrialRunFatal, load_arms
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.ladder import load_ladder

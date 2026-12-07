@@ -483,7 +483,13 @@ def _require_unchanged_launch_inputs(
     run_start: RunStart,
     config_check: Callable[[], str | None] | None = None,
 ) -> None:
-    if config_check is not None and config_check() != run_start.user_config_digest:
+    current_config = None if config_check is None else config_check()
+    if config_check is not None and current_config is None:
+        raise TrialRunFatal(
+            "cannot read the Claude Code user configuration before a launch (user_config_digest);"
+            " the trials written so far stay; run again once the broker lists the account and its files read"
+        )
+    if config_check is not None and current_config != run_start.user_config_digest:
         raise TrialRunFatal(
             "the Claude Code user configuration changed during the run (user_config_digest);"
             " the trials written so far stay; run again"

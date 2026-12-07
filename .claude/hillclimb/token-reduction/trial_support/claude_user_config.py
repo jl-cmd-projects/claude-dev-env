@@ -9,10 +9,20 @@
               it is the account home
     opt-in    the unattended adapter's opt-in file: CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE,
               else unattended-adapter.json in the managed home
-    repository  the broker's unattended adapter module and its constants in this checkout
+    repository  the unattended adapter this checkout's broker loads: the instruction
+              source unattended.json, the adapter rules (unattended_adapter.py, which
+              holds the tool limit, and process_command_line.py) with their constants,
+              and the broker's account_broker_unattended module with its constants
 
 Each home adds the ``claude`` files ``trial_support.user_config`` lists, named
-under ``account/`` or ``managed/``. The digest is the first 12 hex digits of
+under ``account/`` or ``managed/``. A memory file (a listed ``.md`` file outside
+``skills/``) also adds each file its ``@path`` imports name, as Claude Code
+expands them, five levels deep::
+
+    account/CLAUDE.md holds @../.agents/AGENTS.md   ->  account/CLAUDE.md@../.agents/AGENTS.md
+    an @name that names no file                     ->  nothing
+
+The digest is the first 12 hex digits of
 ``provenance.framed_sha256`` over every file, so turning the adapter on,
 editing a hook or updating the adapter code each changes it. It names no path
 or account.
@@ -23,6 +33,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import PACKAGE_ROOT
 from trial_support.config.suite_constants import CLAUDE_BROKER_PRODUCT
 from trial_support.config.user_config_constants import (
@@ -32,12 +43,19 @@ from trial_support.config.user_config_constants import (
     CLAUDE_CONFIG_DIR_VARIABLE,
     CLAUDE_USER_HOME_NAME,
     MANAGED_FILE_PREFIX,
+    MEMORY_FILE_SUFFIX,
+    MEMORY_IMPORT_MAX_DEPTH,
+    MEMORY_IMPORT_NAME_SEPARATOR,
+    MEMORY_IMPORT_PATTERN,
     OPT_IN_FILE_LABEL,
     REPOSITORY_FILE_PREFIX,
+    SKILL_TREE_NAME_SEGMENT,
     UNATTENDED_OPT_IN_FILE_NAME,
     UNATTENDED_OPT_IN_FILE_VARIABLE,
+    USER_HOME_IMPORT_PREFIX,
     USER_CONFIG_DIGEST_LENGTH,
 )
+from trial_support.definitions import TrialRunFatal
 from trial_support.provenance import framed_sha256
 from trial_support.user_config import broker_account_home, user_config_files
 
@@ -59,6 +77,39 @@ def _opt_in_path(managed_home: Path) -> Path:
     )
 
 
+def _import_path(memory_path: Path, import_text: str) -> Path:
+    if import_text.startswith(USER_HOME_IMPORT_PREFIX):
+        return Path.home() / import_text.removeprefix(USER_HOME_IMPORT_PREFIX)
+    return memory_path.parent / import_text
+
+
+def _imported_files(memory_name: str, memory_path: Path, depth: int) -> list[tuple[str, Path]]:
+    if depth >= MEMORY_IMPORT_MAX_DEPTH:
+        return []
+    all_imported: list[tuple[str, Path]] = []
+    memory_text = memory_path.read_bytes().decode(TEXT_ENCODING, "replace")
+    for each_import_text in dict.fromkeys(MEMORY_IMPORT_PATTERN.findall(memory_text)):
+        imported_path = _import_path(memory_path, each_import_text)
+        if not imported_path.is_file():
+            continue
+        imported_name = memory_name + MEMORY_IMPORT_NAME_SEPARATOR + each_import_text
+        all_imported.append((imported_name, imported_path))
+        all_imported.extend(_imported_files(imported_name, imported_path, depth + 1))
+    return all_imported
+
+
+def _with_imports(all_files: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
+    return [
+        *all_files,
+        *(
+            each_import
+            for each_name, each_path in all_files
+            if each_name.endswith(MEMORY_FILE_SUFFIX) and SKILL_TREE_NAME_SEGMENT not in each_name
+            for each_import in _imported_files(each_name, each_path, 0)
+        ),
+    ]
+
+
 def claude_config_files(
     account_home: Path, managed_home: Path, package_root: Path
 ) -> list[tuple[str, Path]]:
@@ -70,16 +121,34 @@ def claude_config_files(
         package_root: The ``packages/claude-dev-env`` folder of this checkout.
 
     Returns:
-        ``(name, path)`` pairs sorted by name; a missing file adds nothing.
+        ``(name, path)`` pairs sorted by name; a missing home file adds nothing.
+
+    Raises:
+        TrialRunFatal: A repository adapter file is missing; the message names
+            each missing path under ``packages/claude-dev-env``.
     """
-    all_files = [
-        (ACCOUNT_FILE_PREFIX + each_name, each_path)
-        for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, account_home)
+    all_missing = [
+        each_relative for each_relative in ALL_REPOSITORY_ADAPTER_SOURCES if not (package_root / each_relative).is_file()
     ]
+    if all_missing:
+        raise TrialRunFatal(
+            f"the unattended adapter files {all_missing} are missing under packages/claude-dev-env;"
+            " the Claude Code configuration digest reads each one"
+        )
+    all_files = _with_imports(
+        [
+            (ACCOUNT_FILE_PREFIX + each_name, each_path)
+            for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, account_home)
+        ]
+    )
     if managed_home.resolve() != account_home.resolve():
         all_files.extend(
-            (MANAGED_FILE_PREFIX + each_name, each_path)
-            for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, managed_home)
+            _with_imports(
+                [
+                    (MANAGED_FILE_PREFIX + each_name, each_path)
+                    for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, managed_home)
+                ]
+            )
         )
     opt_in_path = _opt_in_path(managed_home)
     if opt_in_path.is_file():
@@ -87,7 +156,6 @@ def claude_config_files(
     all_files.extend(
         (REPOSITORY_FILE_PREFIX + each_relative, package_root / each_relative)
         for each_relative in ALL_REPOSITORY_ADAPTER_SOURCES
-        if (package_root / each_relative).is_file()
     )
     return sorted(all_files)
 
@@ -106,6 +174,7 @@ def claude_config_digest(
         The digest.
 
     Raises:
+        TrialRunFatal: A repository adapter file is missing.
         OSError: A listed file cannot be read.
     """
     all_inputs = [
@@ -130,6 +199,9 @@ def live_claude_config_digest(
     Returns:
         The digest, or None when a brokered run names no account, the broker
         does not list exactly one account with that digest, or a file cannot be read.
+
+    Raises:
+        TrialRunFatal: A repository adapter file is missing.
     """
     managed_home = managed_claude_home()
     if is_direct:

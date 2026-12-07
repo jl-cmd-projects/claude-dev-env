@@ -12,6 +12,12 @@ CODEX_CLI_NAME = "codex"
 ANTIGRAVITY_CLI_NAME = "agy"
 USER_CONFIG_DIGEST_LENGTH = 12
 SKILL_FILE_NAME = "SKILL.md"
+MEMORY_IMPORT_PATTERN = re.compile(r"(?:^|(?<=\s))@(\S+)")
+MEMORY_IMPORT_MAX_DEPTH = 5
+MEMORY_FILE_SUFFIX = ".md"
+MEMORY_IMPORT_NAME_SEPARATOR = "@"
+USER_HOME_IMPORT_PREFIX = "~/"
+SKILL_TREE_NAME_SEGMENT = "skills/"
 SKILL_AGENT_FOLDER_NAME = "agents"
 SKILL_AGENT_FILE_NAME = "openai.yaml"
 HIDDEN_NAME_PREFIX = "."
@@ -87,6 +93,10 @@ CLAUDE_USER_HOME_NAME = ".claude"
 UNATTENDED_OPT_IN_FILE_VARIABLE = "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE"
 UNATTENDED_OPT_IN_FILE_NAME = "unattended-adapter.json"
 ALL_REPOSITORY_ADAPTER_SOURCES = (
+    "_shared/unattended-adapter/unattended.json",
+    "_shared/unattended-adapter/scripts/unattended_adapter.py",
+    "_shared/unattended-adapter/scripts/process_command_line.py",
+    "_shared/unattended-adapter/scripts/config/unattended_adapter_scripts_constants/unattended_adapter_constants.py",
     "scripts/account_broker_unattended.py",
     "scripts/dev_env_scripts_constants/account_broker_unattended_constants.py",
 )

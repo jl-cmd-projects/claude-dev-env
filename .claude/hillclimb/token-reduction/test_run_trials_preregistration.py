@@ -565,6 +565,36 @@ def test_a_run_whose_account_configuration_cannot_be_read_is_refused(eval_root: 
     assert launcher.all_requests == []
 
 
+def test_a_run_whose_adapter_file_is_missing_is_refused_with_its_path(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def missing_adapter_probe(account_digest: str | None, is_direct: bool) -> str:
+        raise TrialRunFatal("the unattended adapter files ['_shared/unattended-adapter/unattended.json'] are missing")
+
+    launcher = _launcher()
+    run_directory = eval_root.parent / "missing-adapter-run"
+    run_directory.mkdir()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        exit_code = run_trials.run_arms(
+            eval_root=_pinned_root(eval_root),
+            all_arm_names=PAIR,
+            trial_count=2,
+            task_id=None,
+            is_direct=False,
+            launcher_factory=lambda is_direct: launcher,
+            grader=answer_grader,
+            version_probe=lambda: "2.5.0 (Claude Code)",
+            run_directory=run_directory,
+            order_seed=SEED,
+            lock_directory=run_directory,
+            account_digest=PINNED_DIGEST,
+            config_probe=missing_adapter_probe,
+        )
+    assert exit_code == 2
+    assert launcher.all_requests == []
+    assert "_shared/unattended-adapter/unattended.json" in caplog.text
+
+
 def test_a_recollect_of_one_preregistered_arm_proceeds(registered_root: Path) -> None:
     assert _run(registered_root, _launcher()) == 0
     launcher = _launcher()

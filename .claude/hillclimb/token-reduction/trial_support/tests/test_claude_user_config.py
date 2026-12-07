@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from trial_support import claude_user_config
+from trial_support.config.user_config_constants import ALL_REPOSITORY_ADAPTER_SOURCES
+from trial_support.definitions import TrialRunFatal
 from trial_support.claude_user_config import (
     claude_config_digest,
     claude_config_files,
@@ -30,10 +32,9 @@ def _claude_home(home: Path) -> Path:
 
 
 def _package_root(root: Path) -> Path:
-    (root / "scripts").mkdir(parents=True)
-    (root / "scripts" / "account_broker_unattended.py").write_text(
-        "ADAPTER = 1\n", encoding="utf-8"
-    )
+    for each_relative in ALL_REPOSITORY_ADAPTER_SOURCES:
+        (root / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / each_relative).write_text("ADAPTER = 1\n", encoding="utf-8")
     return root
 
 
@@ -57,7 +58,7 @@ def should_read_the_account_home_the_opt_in_file_and_the_adapter_source(
         "account/skills/one/SKILL.md",
         "account/unattended-adapter.json",
         "opt-in/unattended-adapter.json",
-        "repository/scripts/account_broker_unattended.py",
+        *sorted(f"repository/{each_relative}" for each_relative in ALL_REPOSITORY_ADAPTER_SOURCES),
     ]
 
 
@@ -67,7 +68,7 @@ def should_read_the_managed_home_beside_a_brokered_account_home(tmp_path: Path) 
     all_names = [
         each_name
         for each_name, _ in claude_config_files(
-            account_home, managed_home, tmp_path / "none"
+            account_home, managed_home, _package_root(tmp_path / "package")
         )
     ]
     assert "managed/hooks/session/start.py" in all_names
@@ -80,13 +81,13 @@ def should_change_the_digest_when_the_opt_in_turns_on_and_only_then(
     opt_in_path = tmp_path / "opt-in.json"
     monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(opt_in_path))
     home = _claude_home(tmp_path / "home")
-    first_digest = claude_config_digest(home, home, tmp_path / "none")
+    first_digest = claude_config_digest(home, home, _package_root(tmp_path / "package"))
     (home / "projects" / "transcript.jsonl").write_text(
         '{"more": 1}\n', encoding="utf-8"
     )
-    assert claude_config_digest(home, home, tmp_path / "none") == first_digest
+    assert claude_config_digest(home, home, _package_root(tmp_path / "package")) == first_digest
     opt_in_path.write_text('{"enabled": true}\n', encoding="utf-8")
-    assert claude_config_digest(home, home, tmp_path / "none") != first_digest
+    assert claude_config_digest(home, home, _package_root(tmp_path / "package")) != first_digest
 
 
 def should_use_the_configured_claude_home_or_the_default(
@@ -117,16 +118,77 @@ def should_digest_the_pinned_account_home_the_broker_lists(
     account_home = _claude_home(tmp_path / "account")
     managed_home = _claude_home(tmp_path / "managed")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(managed_home))
-    monkeypatch.setattr(claude_user_config, "PACKAGE_ROOT", tmp_path / "none")
+    monkeypatch.setattr(claude_user_config, "PACKAGE_ROOT", _package_root(tmp_path / "package"))
     all_broker_words = _fake_broker(
         tmp_path, [{"name": "second", "home": str(account_home)}]
     )
     digest = hashlib.sha256(b"second").hexdigest()[:12]
     assert live_claude_config_digest(
         all_broker_words, digest, False
-    ) == claude_config_digest(account_home, managed_home, tmp_path / "none")
+    ) == claude_config_digest(account_home, managed_home, _package_root(tmp_path / "package"))
     assert live_claude_config_digest(all_broker_words, "0" * 12, False) is None
     assert live_claude_config_digest(all_broker_words, None, False) is None
     assert live_claude_config_digest(
         all_broker_words, None, True
-    ) == claude_config_digest(managed_home, managed_home, tmp_path / "none")
+    ) == claude_config_digest(managed_home, managed_home, _package_root(tmp_path / "package"))
+
+
+def should_cover_every_file_of_the_unattended_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", raising=False)
+    home = tmp_path / "home"
+    package_root = tmp_path / "package"
+    all_installed = (
+        "unattended-adapter.json",
+        "hooks/hooks_constants/unattended_session.py",
+        "hooks/session/working_style_prompt.py",
+        "hooks/blocking/open_tasks_stop_gate.py",
+        "_shared/unattended-adapter/unattended.json",
+        "_shared/unattended-adapter/scripts/unattended_adapter.py",
+    )
+    all_repository = (
+        "_shared/unattended-adapter/unattended.json",
+        "_shared/unattended-adapter/scripts/unattended_adapter.py",
+        "_shared/unattended-adapter/scripts/process_command_line.py",
+        "_shared/unattended-adapter/scripts/config/unattended_adapter_scripts_constants/unattended_adapter_constants.py",
+        "scripts/account_broker_unattended.py",
+        "scripts/dev_env_scripts_constants/account_broker_unattended_constants.py",
+    )
+    for each_root, all_relative in ((home, all_installed), (package_root, all_repository)):
+        for each_relative in all_relative:
+            (each_root / each_relative).parent.mkdir(parents=True, exist_ok=True)
+            (each_root / each_relative).write_text("{}\n", encoding="utf-8")
+    all_names = {each_name for each_name, _ in claude_config_files(home, home, package_root)}
+    assert all_names == {
+        *(f"account/{each_relative}" for each_relative in all_installed),
+        "opt-in/unattended-adapter.json",
+        *(f"repository/{each_relative}" for each_relative in all_repository),
+    }
+    first_digest = claude_config_digest(home, home, package_root)
+    (package_root / "_shared/unattended-adapter/scripts/unattended_adapter.py").write_text("LIMIT = 6\n", encoding="utf-8")
+    assert claude_config_digest(home, home, package_root) != first_digest
+
+
+def should_refuse_a_digest_whose_repository_adapter_file_is_missing(tmp_path: Path) -> None:
+    home = _claude_home(tmp_path / "home")
+    package_root = _package_root(tmp_path / "package")
+    (package_root / "_shared/unattended-adapter/unattended.json").unlink()
+    with pytest.raises(TrialRunFatal, match="_shared/unattended-adapter/unattended.json"):
+        claude_config_digest(home, home, package_root)
+
+
+def should_read_the_files_a_memory_file_imports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", raising=False)
+    home = tmp_path / ".claude"
+    home.mkdir()
+    (home / "CLAUDE.md").write_text("@../.agents/AGENTS.md\nWrite to @someone about it.\n", encoding="utf-8")
+    (tmp_path / ".agents").mkdir()
+    (tmp_path / ".agents" / "AGENTS.md").write_text("Rules.\n@more.md\n", encoding="utf-8")
+    (tmp_path / ".agents" / "more.md").write_text("More rules.\n", encoding="utf-8")
+    package_root = _package_root(tmp_path / "package")
+    all_names = [each_name for each_name, _ in claude_config_files(home, home, package_root)]
+    assert "account/CLAUDE.md@../.agents/AGENTS.md" in all_names
+    assert "account/CLAUDE.md@../.agents/AGENTS.md@more.md" in all_names
+    assert not any("someone" in each_name for each_name in all_names)
+    first_digest = claude_config_digest(home, home, package_root)
+    (tmp_path / ".agents" / "more.md").write_text("Other rules.\n", encoding="utf-8")
+    assert claude_config_digest(home, home, package_root) != first_digest
