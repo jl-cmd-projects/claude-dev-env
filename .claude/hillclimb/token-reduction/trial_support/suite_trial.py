@@ -51,7 +51,7 @@ from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
 from harness_extractors.codex_usage import extract_codex_usage
 from harness_extractors.edit_targets import codex_edit_targets
 from harness_extractors.telemetry_lines import HarnessExtraction
-from harness_launchers.config.constants import LABEL_OK, LABEL_TURN_CAP
+from harness_launchers.config.constants import LABEL_LAUNCH_ERROR, LABEL_OK, LABEL_TURN_CAP
 from harness_launchers.launch import HarnessLaunchRequest, TrialLaunch
 from harness_suites.suite import HarnessSuite, SuiteArm
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
@@ -499,6 +499,10 @@ def _run_in_workspace(
     )
     started_utc = datetime.now(timezone.utc).strftime(UTC_SECONDS_FORMAT)
     launch = _launch(plan, request, report)
+    if launch.label == LABEL_LAUNCH_ERROR:
+        _require_gradable_label(launch)
+    if launch.account_digest is not None:
+        _require_account(plan, arm, task, trial_id, launch)
     trial_user_config = _require_pinned_user_config(plan, launch, report)
     _require_gradable_label(launch)
     extraction = _reduce(plan, launch, report)

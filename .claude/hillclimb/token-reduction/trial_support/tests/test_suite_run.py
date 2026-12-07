@@ -535,3 +535,10 @@ def should_stop_on_a_configuration_drift_even_when_the_launch_timed_out(eval_roo
     launcher = FakeLauncher([FakeLaunch(label="timeout", telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
     assert _run(eval_root, "codex-cli", launcher, SeamRecorder(trial_config_digest="ffffffffffff")) == 2
     assert len(launcher.all_requests) == 1
+
+
+def should_record_a_launch_error_as_missing_without_a_configuration_stop(eval_root: Path, tmp_path: Path) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher([FakeLaunch(label="launch-error", telemetry_path=None, codex_home=None)])
+    assert _run(eval_root, "codex-cli", launcher, SeamRecorder(trial_config_digest="ffffffffffff")) == 1
+    assert _nothing_written(eval_root)
