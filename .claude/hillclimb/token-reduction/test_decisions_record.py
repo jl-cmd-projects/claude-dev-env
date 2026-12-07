@@ -17,8 +17,8 @@ reduction factor it states. The check reports a problem when:
   contains `` versus ``;
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop, or any asterisk, underscore or backtick;
-- a line in a hypothesis section, other than the Decision line, holds a bold
-  span that starts with ship or drop;
+- a line in a hypothesis section, other than the Decision line and the exact
+  cited lines, holds a bold span that starts with ship or drop;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
@@ -95,7 +95,9 @@ FIELD_LABEL_PATTERN = re.compile(
     r"^[\s>#*_+\-\d.()]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
-BOLD_SPAN_PATTERN = re.compile(r"\*\*(?P<starred>[^*\n]+?)\*\*|__(?P<underscored>[^_\n]+?)__")
+BOLD_SPAN_PATTERN = re.compile(
+    r"\*\*(?P<starred>[^*\n]+?)\*\*|(?<![A-Za-z0-9_])__(?P<underscored>[^_\n]+?)__(?![A-Za-z0-9_])"
+)
 ALL_DECISION_STEMS = ("ship", "drop")
 BOLD_SPAN_TRIM_CHARACTERS = " .,;:!?"
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
@@ -810,6 +812,7 @@ def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str)
         "Primary sections judge the increment: see above.",
         "Limit: `no-mcp-servers-s1` used 4,209,181 tokens: 1.16x versus 1.00x for `baseline-s1`.",
         "The **lean prefix** ships on top of the **combined change**.",
+        "Tools such as mcp__dropbox__list_files no longer load.",
         "With MCP gating, tools such as `mcp__dropbox__list_files` no longer load.",
     ],
 )
