@@ -91,6 +91,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     usage_limit_spent_until,
     utc_time_text as _time_text,
 )
+from dev_env_scripts_constants.account_broker_unattended_constants import ALL_ADAPTER_FAILURE_TYPES
 from dev_env_scripts_constants.codex_account_constants import (
     ALL_TIERS_BEST_FIRST,
     HOME_CODEX_ONLY_MESSAGE,
@@ -499,8 +500,12 @@ def _launch_arguments(context: _RunContext, all_environment: dict[str, str]) -> 
     if context.product is not Product.CLAUDE:
         return context.all_argv
     account_home = Path(all_environment[context.active.environment_variable])
-    unattended_launch = importlib.import_module(UNATTENDED_LAUNCH_MODULE_NAME)
-    return unattended_launch.unattended_launch_arguments(context.all_argv, account_home, broker_state_path().parent)
+    state_directory = broker_state_path().parent
+    try:
+        unattended_launch = importlib.import_module(UNATTENDED_LAUNCH_MODULE_NAME)
+        return unattended_launch.unattended_launch_arguments(context.all_argv, account_home, state_directory)
+    except ALL_ADAPTER_FAILURE_TYPES:
+        return context.all_argv
 
 
 def _invoke(context: _RunContext, all_environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
