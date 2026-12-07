@@ -327,8 +327,8 @@ def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -
     Returns:
         The home; with no roster, the default Codex home (``CODEX_HOME``, else
         ``~/.codex``) when the digest names the broker's ``default`` account; None
-        when the broker cannot list its accounts or exactly one account does not
-        have that digest.
+        when the broker cannot list its accounts, or when no account or more than
+        one account has that digest.
     """
     try:
         completed = subprocess.run(
