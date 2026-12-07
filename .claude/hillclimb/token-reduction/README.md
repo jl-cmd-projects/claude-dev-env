@@ -788,6 +788,11 @@ No other arm is collected while the opt-in is on. The cold trials wait
 until each trial record holds the adapter files and the opt-in state
 (issue #2678); until then a record cannot show which opt-in a trial ran
 under, so a run with the wrong opt-in would look the same as a correct one.
+The cold trials run on Claude Code 2.1.337, the `claude_version` of all 35
+`baseline-s1` and all 35 `lean-prefix-s1` runs in `run_logs/claude-code/`.
+The runner and `compare_arms.py` do not check that version, so the operator
+reads `claude --version` before the run, and a trial on any other version is
+left out of this comparison.
 
 - Claim it tests: a cold unattended session with the installed adapter and no
   per-session setup gives most of the reduction that `lean-prefix-s1`
