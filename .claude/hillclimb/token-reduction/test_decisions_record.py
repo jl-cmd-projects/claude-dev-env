@@ -1,4 +1,4 @@
-"""Check that ``decisions.md`` gives a ship or drop decision for every intervention hypothesis and agrees with ``comparisons.md``.
+"""Check that ``decisions.md`` gives a ship or drop decision for every Claude Code intervention hypothesis and agrees with ``comparisons.md``.
 
 Each hypothesis section of the record names its arm, its decision, and the
 ``comparisons.md`` sections it cites, each with the verdict and pooled
