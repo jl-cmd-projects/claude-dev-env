@@ -105,7 +105,7 @@ from trial_support.config.run_guard_constants import (
     DIFFERENCE_SEPARATOR,
     FAILURE_LAUNCH_INPUTS_CHANGED,
 )
-from trial_support.config.suite_constants import (
+from trial_support.config.suite_run_constants import (
     GPT_MODEL_FAMILY_PATTERN,
     SUITE_DIGEST_KEY,
     USER_CONFIG_DIGEST_KEY,
@@ -129,6 +129,7 @@ from trial_support.preflight import (
 from trial_support.provenance import grader_digest
 from trial_support.run_inputs import selected_tasks
 from trial_support.suite_preregistration import (
+    require_no_stale_suite_trials,
     SuiteTerms,
     registered_suite_fields,
     require_suite_preregistration,
@@ -670,12 +671,14 @@ def _require_unchanged(
     if current_version != run_start.cli_version:
         raise TrialRunFatal(
             f"{suite.cli} --version changed during the run from {run_start.cli_version!r} to {current_version!r};"
-            " the trials written so far stay; run again"
+            " the trials written so far stay, and the next run of this step refuses until the"
+            " version matches its pre-registration again"
         )
     current_digests = (suite_runner_digest(), grader_digest())
     if current_digests != (run_start.runner_digest, run_start.grader_digest):
         raise TrialRunFatal(
-            "the runner or grader code on disk changed during the run; the trials written so far stay; run again"
+            "the runner or grader code on disk changed during the run; the trials written so far stay,"
+            " and the next run of this step refuses until the code matches its pre-registration again"
         )
 
 
@@ -862,6 +865,7 @@ def _pinned_context(
         "pre-registration: %s",
         require_suite_preregistration(request.eval_root, all_frozen, all_run_arm_names),
     )
+    require_no_stale_suite_trials(request.eval_root, setup.all_record_arms, all_frozen)
     context = SuiteRunContext(
         request.order_seed,
         account_digest or None,

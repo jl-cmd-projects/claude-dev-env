@@ -480,3 +480,17 @@ def should_refuse_to_replace_a_pre_registration_whose_trials_ran(
         == 2
     )
     assert registered_file.read_bytes() == before
+
+
+def should_refuse_a_run_whose_arm_holds_trials_under_other_terms(eval_root: Path, tmp_path: Path) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    assert _run(eval_root, "codex-cli", launcher) == 0
+    (log_path,) = (eval_root / "run_logs" / "codex-cli").glob("baseline*.jsonl")
+    all_lines = [json.loads(each_line) for each_line in log_path.read_text(encoding="utf-8").splitlines()]
+    all_older = [{**each_line, "cli_version": "codex-cli 0.173.0"} for each_line in all_lines]
+    log_path.write_text("".join(json.dumps(each_line) + "\n" for each_line in all_older), encoding="utf-8")
+    launched_count = len(launcher.all_requests)
+    arms = ("baseline", "request-compression")
+    assert _run(eval_root, "codex-cli", launcher, all_arm_names=arms) == 2
+    assert len(launcher.all_requests) == launched_count

@@ -277,7 +277,8 @@ def _require_pinned_user_config(
     if trial_digest != plan.context.user_config_digest:
         raise SuiteDriftStop(
             f"the CLI's user configuration changed: digest {trial_digest}, pinned {plan.context.user_config_digest};"
-            " this trial writes nothing; re-register before running again"
+            " this trial writes nothing, and the next run of this step refuses until the configuration"
+            " matches its pre-registration again"
         )
     return trial_digest
 

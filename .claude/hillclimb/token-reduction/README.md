@@ -245,7 +245,8 @@ a table.
 | `trial_support/suite_run.py` | Runs, dry-runs or pre-registers one suite at one ladder step under the runner's exit codes |
 | `trial_support/suite_trial.py` | Runs one suite trial: launch, reduce, account and user-configuration checks, edit scope, grade, commit |
 | `trial_support/suite_preregistration.py` | Writes and checks a suite's pre-registration for one ladder step |
-| `trial_support/config/suite_constants.py` | Broker products, Codex exit labels, pre-registration keys and the suite flag of suite runs |
+| `trial_support/config/suite_constants.py` | Broker products, Codex exit labels and the suite flag, which the Claude Code runner also loads |
+| `trial_support/config/suite_run_constants.py` | The suite pre-registration and provenance keys, loaded only by suite code |
 | `trial_support/user_config.py` | Digests the user-level configuration a CLI loads and reads `<cli> --version` |
 | `trial_support/config/user_config_constants.py` | The user-home files a Codex or Antigravity session loads, and the version probe |
 

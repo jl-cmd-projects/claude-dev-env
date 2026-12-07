@@ -61,7 +61,7 @@ from trial_support.config.run_guard_constants import (
     TRIALS_PER_TASK_KEY,
     WRITTEN_FROM_COMMIT_KEY,
 )
-from trial_support.config.suite_constants import (
+from trial_support.config.suite_run_constants import (
     ALL_COUNTED_PROVENANCE_KEYS,
     CLI_VERSION_KEY,
     LADDER_STEP_KEY,
@@ -219,6 +219,35 @@ def countable_suite_trial_count(
             eval_root / provenance_relative_path(arm.harness, arm.arm)
         )
     )
+
+
+def require_no_stale_suite_trials(eval_root: Path, all_record_arms: list[Arm], all_frozen: dict[str, object]) -> None:
+    """Refuse a run whose arms hold trials that the frozen fields would not count.
+
+    ::
+
+        baseline-s1 holds 35 trials, all under the frozen fields    ok
+        baseline-s1 holds 35 trials, 35 from codex-cli 0.174.0      TrialRunFatal: 35 trials under other terms
+
+    Args:
+        eval_root: The eval root holding ``run_logs/``.
+        all_record_arms: The record arms the run names.
+        all_frozen: From ``suite_frozen_fields`` for this run.
+
+    Raises:
+        TrialRunFatal: An arm holds a trial whose account, suite, runner, grader,
+            CLI version or user configuration differs from the frozen fields.
+        OSError: A run log exists and cannot be read.
+    """
+    for each_arm in all_record_arms:
+        all_lines = log_lines(eval_root / provenance_relative_path(each_arm.harness, each_arm.arm))
+        stale_count = len(all_lines) - countable_suite_trial_count(eval_root, each_arm, all_frozen)
+        if stale_count:
+            raise TrialRunFatal(
+                f"arm {each_arm.arm} holds {stale_count} trials recorded under another account, suite,"
+                " runner, grader, CLI version or user configuration; a suite run never pairs them with"
+                " trials under this pre-registration"
+            )
 
 
 def _require_no_governed_suite_trials(
