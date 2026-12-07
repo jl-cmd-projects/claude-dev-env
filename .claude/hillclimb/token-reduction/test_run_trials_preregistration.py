@@ -542,6 +542,23 @@ def test_a_user_configuration_change_during_the_run_stops_it_with_exit_two(eval_
     assert 0 < len(launcher.all_requests) < 8
 
 
+def test_a_resume_after_a_user_configuration_change_is_refused_and_writes_nothing(eval_root: Path) -> None:
+    pinned_root = _pinned_root(eval_root)
+    first_launcher = _launcher()
+    assert _pinned_run(pinned_root, first_launcher, [CONFIG_DIGEST, CONFIG_DIGEST, CONFIG_DIGEST, OTHER_CONFIG_DIGEST]) == 2
+    manifest_before = (pinned_root / "trials.jsonl").read_bytes()
+    all_logs_before = {
+        each_path.name: each_path.read_bytes() for each_path in (pinned_root / "run_logs" / "claude-code").glob("*.jsonl")
+    }
+    resume_launcher = _launcher()
+    assert _pinned_run(pinned_root, resume_launcher, [OTHER_CONFIG_DIGEST]) == 2
+    assert resume_launcher.all_requests == []
+    assert (pinned_root / "trials.jsonl").read_bytes() == manifest_before
+    assert {
+        each_path.name: each_path.read_bytes() for each_path in (pinned_root / "run_logs" / "claude-code").glob("*.jsonl")
+    } == all_logs_before
+
+
 def test_a_run_whose_account_configuration_cannot_be_read_is_refused(eval_root: Path) -> None:
     launcher = _launcher()
     run_directory = eval_root.parent / "unread-run"
