@@ -233,7 +233,7 @@ def _read_decision_line(row: DecisionRow, line: str) -> None:
 def _decision_row(hypothesis: str, all_body_lines: list[str]) -> DecisionRow:
     row = DecisionRow(hypothesis=hypothesis)
     for each_line in all_body_lines:
-        _read_decision_line(row, each_line)
+        _read_decision_line(row, each_line.rstrip())
     return row
 
 
@@ -803,6 +803,17 @@ def test_a_primary_section_from_another_harness_is_reported(tmp_path: Path) -> N
         "Lean static prefix: primary section codex: baseline-s1 versus lean-prefix-s1 "
         "is not the pair arms.json names claude-code: baseline-s1 versus lean-prefix-s1"
     ]
+
+
+def test_a_field_line_with_trailing_spaces_still_reads() -> None:
+    primary_line = (
+        "- Primary section: `claude-code: lean-prefix-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 1.10x"
+    )
+    spaced_text = _replace_in_hypothesis(
+        _committed_decisions_text(), "Request-count compression", primary_line, f"{primary_line}  "
+    )
+    assert _problems_against_committed_files(spaced_text) == []
 
 
 def test_a_ship_decision_that_keeps_a_drop_reason_is_reported() -> None:

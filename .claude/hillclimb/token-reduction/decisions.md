@@ -29,6 +29,7 @@ The test fails when any of these holds:
 The test does not check the figures or the verdict words in the prose below.
 
 The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
+
 Ship means the change is turned on by default in an opted-in unattended run, through the unattended adapter. Its single instruction source is `packages/claude-dev-env/_shared/unattended-adapter/unattended.json`. Nothing changes until a person writes the opt-in file `unattended-adapter.json`. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
 
 ## Hypothesis: Tool-schema pruning
@@ -38,6 +39,7 @@ Ship means the change is turned on by default in an opted-in unattended run, thr
 - Primary section: `claude-code: baseline-s1 versus reduced-tool-schema-s1`, verdict **no-effect**, pooled reduction factor 0.56x
 
 Why: the verdict is no-effect, so the change does not ship on its own.
+
 Limit: the arm used about 1.8 times the baseline's input. In `run_logs/claude-code/`, the mean first request of this arm holds 189,839 tokens against 12,209 for `reduced-tools-no-mcp-s1`, a gap of about 178k tokens, and 65,715 for `baseline-s1`. The likely cause, inferred from these sizes: naming the 6 tools turns off deferred tool loading, so the MCP tool schemas load at the start of every session. The rule has no "costs more" verdict, so it reads no-effect. Tool pruning still ships inside the combined change below, where no MCP server loads. No pre-registered pair judges tool pruning on top of MCP gating, so its share of the combined change's saving has no verdict.
 
 ## Hypothesis: MCP connector gating
@@ -48,6 +50,7 @@ Limit: the arm used about 1.8 times the baseline's input. In `run_logs/claude-co
 - Also cited: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, verdict **ship-eligible**, pooled reduction factor 7.36x
 
 Why: the verdict is ship-eligible, so a ship decision may follow. The evidence for this arm alone is weak, so it ships only inside the combined change.
+
 Limit: the pooled saving of 669,279 tokens is 1.73 times the noise floor of 387,112. No task's saving beat that task's own baseline range (0 of 7), and the arm passed 34 of 35 trials. The team's independent review of main 5e96252cd resampled the trials (bootstrap): this arm came out ship-eligible in 69% of resamples, inferior-success in 25% and no-effect in 4.5%, and the combined change came out ship-eligible in 100%. No committed script reproduces these resample figures.
 
 ## Hypothesis: Combined tool-schema pruning and connector gating
@@ -57,6 +60,7 @@ Limit: the pooled saving of 669,279 tokens is 1.73 times the noise floor of 387,
 - Primary section: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, verdict **ship-eligible**, pooled reduction factor 7.36x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
+
 It ships through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server, once the adapter applies those parts (see Shipped setup below). The instruction source lists the 6 tools as `pruned_built_in_tools`.
 
 ## Hypothesis: Lean static prefix
@@ -66,7 +70,9 @@ It ships through the unattended adapter as the setting that keeps the 6 basic to
 - Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`, verdict **ship-eligible**, pooled reduction factor 11.19x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
+
 M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships through the unattended adapter, together with the combined change above, once the adapter applies those parts (see Shipped setup below). The instruction source lists the parts to skip under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm isolated the Stop gate. The arm dropped every user-level setting source, which also leaves out the user settings file with its hooks and plugins; the adapter's list is narrower, so the shipped form keeps more context and its saving is likely smaller. It has no measured factor until `cold-unattended-s1` runs.
+
 Limit: the 11.19x includes the saving of the combined change it is built on. No pre-registered pair judges the lean prefix against the combined change alone, so the share of the saving that comes from skipping the user settings has no verdict.
 
 ## Hypothesis: Request-count compression
@@ -77,8 +83,11 @@ Limit: the 11.19x includes the saving of the combined change it is built on. No 
 - Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, verdict **ship-eligible**, pooled reduction factor 12.36x
 
 Why: the arm adds a paragraph on top of the lean prefix that asks the model to plan its searches and reads first and send them together as parallel tool calls. Against the lean prefix, its pre-registered reference arm, the verdict is no-effect: a saving of 41,247 tokens against a noise floor of 59,031. Its 12.36x against the baseline comes almost all from the lean prefix it is built on.
+
 The paragraph stays out of the default setup. The instruction source holds it as `batching_paragraph`, and the adapter sends it only when the opt-in file turns `send_batching_paragraph` on.
+
 `results.md` lists this arm as the best measured arm, selected after the run, because its 12.36x against the baseline is the largest. That row reads the baseline pair. This decision follows the reference pair; see Primary section choice below.
+
 Limit: this drop may be a missed effect (Type II error). In the same review, the bootstrap interval of the saving over the lean prefix ran from about 7k to 73k tokens and did not include 0. No committed script reproduces this interval. The pre-registered verdict stands.
 
 ## Hypothesis: Context compaction
