@@ -16,9 +16,9 @@ the page (``trial_support.web_capture``), requires the task's prompt in the
 chat's one prompt, grades the result event's final message, and commits the
 manifest row, records and provenance line together. The records live under
 the record harness ``claude-web`` and the ladder arm name ``<arm>-s<step>``.
-The dry run prints the plan a driver follows: a pilot chat first, which the
-driver saves, checks with ``--dry-run --capture`` and deletes, and which is
-never imported; then the arms one at a time, ``baseline`` first and the
+The dry run prints the plan a driver follows. A pilot chat comes first. The
+driver saves it, checks it with ``--dry-run --capture`` and deletes it, and it
+is never imported. Then the arms run one at a time, ``baseline`` first and the
 others in suite order. Each arm's account settings are recorded and set
 before its first chat and restored after its last, so the settings change
 once per arm. Inside an arm the chats run in ``trial_order``: every task's
@@ -42,10 +42,10 @@ carries::
 
 The writer lists in ``prior_trial_counts`` each arm that already holds
 trials the new file would count, when another file of the step lists that
-arm. It refuses an arm that holds such trials and that no other file lists,
-another file of the step that lists one of its arms under another account,
-decision digest, seed or trial count, and a file it would replace that
-governs a trial beyond its ``prior_trial_counts``. The import's exit codes::
+arm. It refuses three cases. An arm holds such trials and no other file
+lists it. Another file of the step lists one of its arms under another
+account, decision digest, seed, trial count or web tasks digest. A file it
+would replace governs a trial beyond its ``prior_trial_counts``. The import's exit codes::
 
     0  written              1  blocked: served model or effort, input totals, terminal subtype,
                                grader error; nothing written
@@ -129,6 +129,7 @@ from trial_support.config.suite_run_constants import (
     SUITE_PATH_KEY,
 )
 from trial_support.config.web_capture_constants import (
+    SETTINGS_TEXT_SEPARATOR,
     CAPTURED_LABEL,
     FAILURE_ARCHIVE_DRIFT,
     FAILURE_ARM_NOT_APPROVED,
@@ -322,8 +323,8 @@ def web_suite_digest(suite_path: Path) -> str:
             **all_suite_fields,
             SUITE_ARMS_KEY: [
                 {
-                    each_key: each_value
-                    for each_key, each_value in each_arm.items()
+                    each_key: each_arm_field
+                    for each_key, each_arm_field in each_arm.items()
                     if each_key != RUN_APPROVED_KEY
                 }
                 if isinstance(each_arm, dict)
@@ -736,7 +737,7 @@ def _driver_arms(
 def _settings_text(arm: WebSuiteArm) -> str:
     if not arm.all_settings:
         return "none (the account's own)"
-    return ", ".join(
+    return SETTINGS_TEXT_SEPARATOR.join(
         f"{each_name} {each_setting_state}"
         for each_name, each_setting_state in arm.all_settings
     )
