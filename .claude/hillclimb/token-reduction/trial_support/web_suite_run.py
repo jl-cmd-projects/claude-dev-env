@@ -89,7 +89,7 @@ from trial_support.config.run_guard_constants import (
     SOURCE_COMMIT_KEY,
     TRIALS_PER_TASK_KEY,
 )
-from trial_support.config.suite_constants import (
+from trial_support.config.suite_run_constants import (
     LADDER_STEP_KEY,
     SUITE_DIGEST_KEY,
     SUITE_HARNESS_KEY,

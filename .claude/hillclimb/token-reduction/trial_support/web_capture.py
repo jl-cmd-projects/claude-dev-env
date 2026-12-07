@@ -10,6 +10,7 @@
         no tool_result; none, or more than max_turns           refused: capture-turns
     efforts -> the effortLevel values of the apply_flag_settings requests
         any value other than the step's effort                 TrialItemBlocked: served-model-mismatch
+        no value, so nothing confirms the step's effort        TrialItemBlocked: served-model-mismatch
     stream  -> the payloads as stream-json, then trial_support.reconcile.reduce_stream
         served model, input-side totals, terminal subtype      TrialItemBlocked, as for a Claude Code trial
 
@@ -161,6 +162,11 @@ def _efforts(
         all_efforts = reasoning_efforts(all_payloads)
     except UsageExtractionRunFatal as error:
         raise CaptureRunFatal(FAILURE_CAPTURE_UNUSABLE, str(error)) from error
+    if not all_efforts:
+        raise TrialItemBlocked(
+            FAILURE_MODEL_MISMATCH,
+            f"the chat set no effort, so nothing confirms the step's {step_effort}",
+        )
     if any(each_effort != step_effort for each_effort in all_efforts):
         raise TrialItemBlocked(
             FAILURE_MODEL_MISMATCH,
@@ -182,7 +188,7 @@ def read_web_capture(capture_text: str, suite: ClaudeWebSuite) -> WebCapture:
 
     Raises:
         CaptureRunFatal: The page breaks a rule the module docstring lists.
-        TrialItemBlocked: The chat set another effort, or ``reduce_stream`` blocks the trial.
+        TrialItemBlocked: The chat set another effort or none, or ``reduce_stream`` blocks the trial.
     """
     all_payloads = _ordered(capture_text, suite.max_capture_events)
     session_digest = _session_digest(all_payloads)

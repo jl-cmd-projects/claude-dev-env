@@ -122,6 +122,21 @@ def should_block_a_chat_that_set_another_effort() -> None:
     assert blocked.value.label == "served-model-mismatch"
 
 
+def _without_effort(value: object) -> object:
+    if isinstance(value, dict):
+        return {each_key: _without_effort(each_value) for each_key, each_value in value.items() if each_key != "effortLevel"}
+    if isinstance(value, list):
+        return [_without_effort(each_item) for each_item in value]
+    return value
+
+
+def should_block_a_chat_that_sets_no_effort() -> None:
+    with pytest.raises(TrialItemBlocked) as blocked:
+        read_web_capture(json.dumps(_without_effort(capture_page(PROMPT))), _suite())
+    assert blocked.value.label == "served-model-mismatch"
+    assert "set no effort" in blocked.value.detail
+
+
 def should_block_a_chat_served_by_another_model() -> None:
     with pytest.raises(TrialItemBlocked) as blocked:
         read_web_capture(
