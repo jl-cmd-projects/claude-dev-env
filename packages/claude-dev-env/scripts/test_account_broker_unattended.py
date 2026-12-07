@@ -175,10 +175,15 @@ def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_user_c
 
 
 @pytest.mark.usefixtures("account_home")
+@pytest.mark.parametrize(
+    "all_fields",
+    [{"enabled": True}, {"enabled": True, "prune_tools_and_mcp": True}],
+    ids=["profile-on", "pruning-on"],
+)
 def test_security_review_argv_and_environment_pass_the_broker_byte_identical(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object]
 ) -> None:
-    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+    _opt_in(tmp_path, monkeypatch, all_fields)
 
     launched_argv, launched_environment, _ = _launched(
         Product.CLAUDE, SECURITY_REVIEW_ARGUMENTS
@@ -192,7 +197,7 @@ def test_security_review_argv_and_environment_pass_the_broker_byte_identical(
 def test_opted_in_interactive_claude_command_launches_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
 
     assert _launched(Product.CLAUDE, ("claude", "--resume", "abc"))[0] == [
         "claude",
@@ -205,7 +210,7 @@ def test_opted_in_interactive_claude_command_launches_unchanged(
 def test_opted_in_codex_child_launches_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
     codex_arguments = ("codex", "exec", "-p", "profile", "--json", "Fix the bug.")
 
     assert _launched(Product.CODEX, codex_arguments)[0] == list(codex_arguments)
@@ -270,3 +275,45 @@ def test_profile_survives_another_broker_holding_the_same_profile_open(
 
     assert first_argv[1] == "--settings"
     assert list(profile_directory.glob("*.tmp")) == []
+
+
+@pytest.mark.usefixtures("account_home")
+def test_pruning_adds_the_six_tools_and_the_empty_server_list_to_a_plain_print_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, ("claude", "-p", "hello"))
+
+    assert launched_argv[:3] == ["claude", "--tools", "Read,Edit,Write,Glob,Grep,Bash"]
+    assert launched_argv[3] == "--mcp-config"
+    assert json.loads(Path(launched_argv[4]).read_text(encoding="utf-8")) == {
+        "mcpServers": {}
+    }
+    assert launched_argv[5:7] == ["--strict-mcp-config", "--settings"]
+    assert launched_argv[8:] == ["-p", "hello"]
+
+
+@pytest.mark.usefixtures("account_home")
+def test_pruning_with_a_broken_instruction_source_launches_the_child_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+    adapter = account_broker_unattended._adapter_module(os.environ)
+    assert adapter is not None
+
+    def raise_missing_key() -> object:
+        raise KeyError("pruned_built_in_tools")
+
+    monkeypatch.setattr(adapter, "load_instruction_source", raise_missing_key)
+
+    assert _launched(Product.CLAUDE, ("claude", "-p", "hello"))[0] == ["claude", "-p", "hello"]
+
+
+@pytest.mark.usefixtures("account_home")
+def test_profile_without_pruning_writes_no_empty_mcp_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    assert not (Path(launched_argv[2]).parent / "empty-mcp-config.json").exists()

@@ -3,7 +3,8 @@
 
 The instruction source is ``unattended.json`` beside this ``scripts`` folder.
 It is the one file every harness adapter reads: the batching paragraph, the
-parts an unattended run skips, and a list of six built-in tools.
+parts an unattended run skips, and the six built-in tools the pruning switch
+keeps.
 
 Nothing here acts until the opt-in file says so. The opt-in is the file
 ``OPT_IN_FILE_NAME`` in the managed root, the folder ``CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE``
@@ -11,8 +12,8 @@ names or else ``~/.claude``, or the file ``OPT_IN_FILE_ENVIRONMENT_VARIABLE``
 names. No install writes it. Only a JSON ``true`` turns a switch on::
 
     no file, unreadable, or "enabled": "yes"   -> every switch off
-    {"enabled": true}                          -> the adapter on; no batching paragraph
-    {"enabled": true, "send_batching_paragraph": true} -> the adapter on, with the batching paragraph
+    {"enabled": true}                          -> the adapter on; no batching paragraph, pruning off
+    {"enabled": true, "send_batching_paragraph": true, "prune_tools_and_mcp": true} -> every switch on
 
 A session is unattended when the CLI says so through
 ``SESSION_ATTENDED_ENVIRONMENT_VARIABLE``, or when the CLI process that
@@ -29,8 +30,11 @@ The broker launch profile adds flags to a ``claude`` print command only, in
 front of the child's own words, and leaves every other command untouched::
 
     claude -p ... --allowedTools Bash   -> claude --settings <profile> -p ...
+    pruning on, no child tool flag      -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
     child has --restricted or --bare    -> unchanged
     child has --settings                -> unchanged
+    child has a tool flag               -> no --tools
+    child has an MCP flag               -> no MCP flags
     codex, an interactive claude, or a print flag after "--"   -> unchanged
 """
 
@@ -52,27 +56,35 @@ if _config_directory not in sys.path:
 from process_command_line import cli_process_arguments
 from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     ALL_FILES_GLOB,
+    ALL_MCP_FLAGS,
     ALL_PRINT_FLAGS,
     ALL_PROFILE_SKIPPING_FLAGS,
+    ALL_TOOL_FLAGS,
     BATCHING_PARAGRAPH_KEY,
     CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE,
     CLAUDE_MD_EXCLUDES_KEY,
     CLAUDE_PROGRAM_STEM,
     CLI_PROCESS_ENVIRONMENT_VARIABLE,
     DEFAULT_MANAGED_ROOT_NAME,
+    EMPTY_MCP_CONFIG_TEXT,
     END_OF_OPTIONS_WORD,
     FLAG_VALUE_SEPARATOR,
     INSTRUCTION_SOURCE_FILE_NAME,
+    MCP_CONFIG_FLAG,
     OPT_IN_BATCHING_KEY,
     OPT_IN_ENABLED_KEY,
     OPT_IN_FILE_ENVIRONMENT_VARIABLE,
     OPT_IN_FILE_NAME,
+    OPT_IN_PRUNE_KEY,
     PRUNED_BUILT_IN_TOOLS_KEY,
     SESSION_ATTENDED_ENVIRONMENT_VARIABLE,
     SETTINGS_ENVIRONMENT_KEY,
     SETTINGS_FLAG,
     SKIPPED_PART_ID_KEY,
     SKIPPED_PARTS_KEY,
+    STRICT_MCP_CONFIG_FLAG,
+    TOOL_NAME_SEPARATOR,
+    TOOLS_FLAG,
     UNATTENDED_SESSION_TEXT,
     USER_CLAUDE_MD_FILE_NAME,
     USER_RULES_DIRECTORY_NAME,
@@ -88,9 +100,10 @@ class InstructionSource(NamedTuple):
 
 
 class OptIn(NamedTuple):
-    """The two local switches; each is off unless the opt-in file sets it to JSON ``true``."""
+    """The three local switches; each is off unless the opt-in file sets it to JSON ``true``."""
 
     is_enabled: bool
+    should_prune_tools_and_mcp: bool
     should_send_batching_paragraph: bool
 
 
@@ -147,11 +160,12 @@ def read_opt_in(opt_in_path: Path) -> OptIn:
     try:
         all_fields = json.loads(opt_in_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return OptIn(False, False)
+        return OptIn(False, False, False)
     if not isinstance(all_fields, dict):
-        return OptIn(False, False)
+        return OptIn(False, False, False)
     return OptIn(
         all_fields.get(OPT_IN_ENABLED_KEY) is True,
+        all_fields.get(OPT_IN_PRUNE_KEY) is True,
         all_fields.get(OPT_IN_BATCHING_KEY) is True,
     )
 
@@ -241,10 +255,21 @@ def _is_claude_print_command(all_argv: Sequence[str]) -> bool:
     return bool(all_argv) and Path(all_argv[0]).stem.lower() == CLAUDE_PROGRAM_STEM and has_print_flag(all_argv)
 
 
+def _pruning_words(all_option_words: Sequence[str], mcp_config_path: Path) -> list[str]:
+    all_pruning_words: list[str] = []
+    if not _sets_flag(all_option_words, ALL_TOOL_FLAGS):
+        pruned_tools = TOOL_NAME_SEPARATOR.join(load_instruction_source().all_pruned_built_in_tools)
+        all_pruning_words.extend([TOOLS_FLAG, pruned_tools])
+    if not _sets_flag(all_option_words, ALL_MCP_FLAGS):
+        all_pruning_words.extend([MCP_CONFIG_FLAG, str(mcp_config_path), STRICT_MCP_CONFIG_FLAG])
+    return all_pruning_words
+
+
 def launch_profile_arguments(
     all_argv: Sequence[str],
     opt_in: OptIn,
     profile_path: Path,
+    mcp_config_path: Path,
 ) -> list[str]:
     """Return the child command with the unattended profile flags in front of its own words.
 
@@ -252,6 +277,7 @@ def launch_profile_arguments(
         all_argv: The child command, program first.
         opt_in: The local switches.
         profile_path: The settings file the profile passes.
+        mcp_config_path: The empty MCP config the pruning switch passes.
 
     Returns:
         The command to launch, equal to ``all_argv`` whenever no profile applies.
@@ -262,7 +288,9 @@ def launch_profile_arguments(
     all_option_words = _option_words(all_argv)
     if _sets_flag(all_option_words, ALL_PROFILE_SKIPPING_FLAGS | {SETTINGS_FLAG}):
         return unchanged
-    return [unchanged[0], SETTINGS_FLAG, str(profile_path), *unchanged[1:]]
+    all_added_words = _pruning_words(all_option_words, mcp_config_path) if opt_in.should_prune_tools_and_mcp else []
+    all_added_words.extend([SETTINGS_FLAG, str(profile_path)])
+    return [unchanged[0], *all_added_words, *unchanged[1:]]
 
 
 def _linked_form(written_path: Path) -> Path | None:
@@ -298,3 +326,12 @@ def profile_settings(account_home: Path, opt_in_path: Path) -> dict[str, object]
         CLAUDE_MD_EXCLUDES_KEY: all_patterns,
         SETTINGS_ENVIRONMENT_KEY: {OPT_IN_FILE_ENVIRONMENT_VARIABLE: str(opt_in_path)},
     }
+
+
+def empty_mcp_config_text() -> str:
+    """Return the MCP config text the pruning switch passes: no servers.
+
+    Returns:
+        The JSON text of an MCP config with no servers.
+    """
+    return EMPTY_MCP_CONFIG_TEXT
