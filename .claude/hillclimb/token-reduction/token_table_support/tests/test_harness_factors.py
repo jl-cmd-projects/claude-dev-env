@@ -310,6 +310,7 @@ def test_no_declaration_file_leaves_the_table_without_a_section(tmp_path: Path) 
             "cold_arms: must be a list",
         ),
         (b"{", "malformed JSON"),
+        (b"\xff\xfe{}", "build_table: shipped_arms.json: not UTF-8 text"),
     ],
 )
 def test_a_malformed_declaration_is_invalid_input(

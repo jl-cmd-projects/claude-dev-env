@@ -39,9 +39,10 @@ When ``shipped_arms.json`` exists, a section after the table reports each
 harness's reduction factor against the 100x target
 (``token_table_support.harness_factors``): the headline line for the
 declared zero-configuration arm, a line for each other declared cold arm, and
-the best ship-eligible arm, labelled as picked after the run. The file names
-arms only, so a changed declaration changes the section, which ``--check``
-compares. A malformed file is invalid input.
+the best ship-eligible arm, labelled as picked after the run. A changed
+headline or cold arm name changes the section, which ``--check`` compares;
+other keys and the order of harnesses are ignored. A malformed file is
+invalid input.
 """
 
 from __future__ import annotations

@@ -126,10 +126,9 @@ def load_shipped_arms(root: Path) -> dict[str, ShippedArms] | None:
         return None
     if shipped_path.is_symlink() or not shipped_path.is_file():
         raise TableBuildRunFatal(f"{SHIPPED_ARMS_FILE_NAME}: must be a regular file")
+    shipped_text = read_utf8_text(shipped_path, SHIPPED_ARMS_FILE_NAME)
     try:
-        shipped_document = decode_strict_json(
-            read_utf8_text(shipped_path, SHIPPED_ARMS_FILE_NAME)
-        )
+        shipped_document = decode_strict_json(shipped_text)
     except ValueError as error:
         raise TableBuildRunFatal(
             f"{SHIPPED_ARMS_FILE_NAME}: malformed JSON ({error})"

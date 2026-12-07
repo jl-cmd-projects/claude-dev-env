@@ -12,9 +12,11 @@ COLD_ARMS_KEY = "cold_arms"
 TARGET_FACTOR = 100
 
 SECTION_INTRO_LINE = (
-    "Reduction factor per harness against the 100x target: the step baseline's"
-    " summed per-task mean cumulative input divided by the arm's, at the arm's"
-    " own model and reasoning effort. The headline is the zero-configuration"
+    "Reduction factor per harness against the 100x target: the summed per-task"
+    " mean cumulative input of the baseline arm of the arm's model step, divided"
+    " by the arm's. The verdict is the compare_arms.py verdict for that pair;"
+    " insufficient-data covers a pair whose model or reasoning effort differs."
+    " The headline is the zero-configuration"
     " arm `shipped_arms.json` names. The best measured arm is picked after the"
     " run, so its factor can overstate what a cold session gets."
 )
