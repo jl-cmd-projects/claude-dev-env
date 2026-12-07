@@ -17,7 +17,8 @@ reduction factor it states. The check reports a problem when:
   contains `` versus ``;
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop, or any asterisk, underscore or backtick;
-- a line other than the Decision line holds ship or drop in bold;
+- a line in a hypothesis section, other than the Decision line, holds ship or
+  drop in bold;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
@@ -669,6 +670,7 @@ def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> Non
     "second_decision_line",
     [
         "Updated decision after the cold run: **drop**.",
+        "Updated decision after the cold run: __drop__.",
         "Decision update: **drop**, after the cold run",
         "- New decision: **drop**",
         "- Decision: **ship**, later __drop__",

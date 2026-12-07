@@ -11,7 +11,7 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 - Primary section: the comparison the decision follows. It is the arm against the reference arm that `arms.json` names for it, or against its step's baseline when it names none. A comparison against a reference arm measures what the change adds on top of that reference.
 - Also cited: other comparisons the decision mentions.
 - Drop reason: required when a drop follows a ship-eligible primary verdict.
-- A Decision line may add a note after a comma. The note holds no backticks, no asterisks and no word that starts with ship or drop.
+- A Decision line may add a note after a comma. The note holds no backticks, no asterisks, no underscores and no word that starts with ship or drop.
 - Each cited line states the section's verdict and its pooled reduction factor: the baseline's summed per-task mean input divided by the treatment's. Above 1x means fewer input tokens.
 
 The test fails when any of these holds:
@@ -25,7 +25,7 @@ The test fails when any of these holds:
 - A drop follows a ship-eligible verdict with no drop reason, or a ship carries a drop reason.
 - A field line breaks its format or appears twice.
 - A Decision note holds a word that starts with ship or drop, or any asterisk, underscore or backtick.
-- A line other than the Decision line holds ship or drop in bold.
+- A line in a hypothesis section, other than the Decision line, holds ship or drop in bold.
 - A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format. A Drop reason may hold neither.
 
 The test does not check the figures or the verdict words in the prose below.
