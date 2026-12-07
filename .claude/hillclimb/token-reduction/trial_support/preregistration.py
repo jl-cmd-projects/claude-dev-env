@@ -65,7 +65,11 @@ run's step whose ``run_arms`` hold the arm, and the run must match each::
 
 A run compares ``claude_version`` and ``user_config_digest`` only when both
 the file and the run name one: a dry run probes neither, and a file written
-without them pins neither. ``grader_digest`` and ``decision_digest`` hash the
+without them pins neither. A live pre-registered run counts a record only when
+its ``claude_version`` and ``user_config_digest`` equal the run's
+(``trial_support.supersede``); a record without ``user_config_digest``, such as
+one written before the runner recorded it, is stale under a run that probes
+one, and the writer leaves it out of ``prior_trial_counts``. ``grader_digest`` and ``decision_digest`` hash the
 runner's own eval root.
 The arms, ``tasks.json`` and ``fixture/`` come from the eval root the run names.
 The file names no account, person or host.
@@ -402,12 +406,22 @@ def preregistration_bytes(all_fields: dict[str, object]) -> bytes:
 
 
 def _countable_counts(
-    eval_root: Path, all_arms: list[Arm], account_digest: str, claude_version: str | None
+    eval_root: Path,
+    all_arms: list[Arm],
+    account_digest: str,
+    claude_version: str | None,
+    user_config_digest: str | None,
 ) -> dict[str, int]:
     current_grader_digest, current_runner_digest = grader_digest(), runner_digest()
     all_counts = {
         each_arm.arm: countable_trial_count(
-            eval_root, each_arm, account_digest, current_grader_digest, claude_version, current_runner_digest
+            eval_root,
+            each_arm,
+            account_digest,
+            current_grader_digest,
+            claude_version,
+            current_runner_digest,
+            user_config_digest,
         )
         for each_arm in all_arms
     }
@@ -443,14 +457,16 @@ def governed_arms(eval_root: Path, file_path: Path) -> tuple[list[Arm], str | No
     return all_governed, registered_account if isinstance(registered_account, str) else None
 
 
-def _require_no_governed_trials(eval_root: Path, file_path: Path, claude_version: str | None) -> None:
+def _require_no_governed_trials(
+    eval_root: Path, file_path: Path, claude_version: str | None, user_config_digest: str | None
+) -> None:
     all_governed, registered_account = governed_arms(eval_root, file_path)
     if registered_account is None:
         return
     display_name = file_path.relative_to(eval_root).as_posix()
     prior_counts = registered_fields(file_path, display_name).get(PRIOR_TRIAL_COUNTS_KEY)
     all_prior_counts = prior_counts if isinstance(prior_counts, dict) else {}
-    all_counts = _countable_counts(eval_root, all_governed, registered_account, claude_version)
+    all_counts = _countable_counts(eval_root, all_governed, registered_account, claude_version, user_config_digest)
     for each_name, each_count in all_counts.items():
         prior_count = all_prior_counts.get(each_name)
         governed_count = each_count - (prior_count if isinstance(prior_count, int) else 0)
@@ -515,7 +531,9 @@ def write_preregistration(
     Args:
         eval_root: The eval root holding ``arms.json``, ``tasks.json`` and ``fixture/``.
         all_arms: The arms the comparison runs, of one harness.
-        terms: The trials per task, order seed and pinned account digest.
+        terms: The trials per task, order seed and pinned account digest; a
+            ``run_user_config_digest`` also leaves out of the counts every
+            record with another ``user_config_digest`` or none.
         source_commit: The checkout commit the file is written from, kept as
             ``written_from_commit`` and never compared, or None.
         claude_version: The ``claude --version`` text a run would compare
@@ -538,9 +556,11 @@ def write_preregistration(
             "a pre-registration pins one account; pass --account-digest"
         )
     file_path = arms_comparison_path(eval_root, all_arms)
-    _require_no_governed_trials(eval_root, file_path, claude_version)
+    _require_no_governed_trials(eval_root, file_path, claude_version, terms.run_user_config_digest)
     _require_shared_terms(eval_root, all_arms, terms, file_path)
-    all_prior_counts = _countable_counts(eval_root, all_arms, terms.account_digest, claude_version)
+    all_prior_counts = _countable_counts(
+        eval_root, all_arms, terms.account_digest, claude_version, terms.run_user_config_digest
+    )
     _require_listed_prior_arms(eval_root, all_arms, all_prior_counts, file_path)
     terms = replace(terms, run_claude_version=terms.run_claude_version or claude_version)
     all_fields = {

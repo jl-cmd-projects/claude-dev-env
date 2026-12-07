@@ -632,8 +632,10 @@ Run every command from this folder.
    and the adapter source this checkout's broker loads).
    Each trial's provenance line records the digest, and a change at the start
    or before any launch refuses the run with exit 2. Such a run also refuses, exit 2, when `claude --version`
-   gives no answer, or when a record it keeps ran on another version than
-   this run, so a compared pair never mixes Claude Code versions. Every run
+   gives no answer, or when a record it keeps ran on another version or
+   another user configuration digest than this run, or records no such
+   digest, so a compared pair never mixes Claude Code versions or
+   configurations. Every run
    asks `claude --version` again before each launch and stops with exit 2
    when the answer changes; the trials written before the stop stay. Add
    `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when the file it
@@ -651,13 +653,16 @@ Run every command from this folder.
    ```
 
    A record is stale when its trial has no provenance line, or its line lacks
-   `account_digest`, `arm_digest`, `grader_digest` or `claude_version`, or
-   one of those or `runner_digest` differs from the pinned digest, the arm's
-   current `arm_digest`, the runner's `grader_digest` or `runner_digest`, or
-   this run's `claude --version`. A line written before the runner recorded
-   `runner_digest` and `source_commit` stays valid without them, so the step 1
-   records collected before this change keep counting. The dry run does
-   not start `claude`, so it leaves the version out of its list. After the meter preflight and before the first launch,
+   `account_digest`, `arm_digest`, `grader_digest`, `claude_version` or
+   `user_config_digest`, or one of those or `runner_digest` differs from the
+   pinned digest, the arm's current `arm_digest`, the runner's `grader_digest`
+   or `runner_digest`, this run's `claude --version`, or this run's user
+   configuration digest. A line written before the runner recorded
+   `runner_digest` and `source_commit` stays valid without them. A line
+   without `user_config_digest` ran under a configuration nobody recorded, so a
+   live run counts it as stale and collects it again under `--supersede-stale`.
+   The dry run does not start `claude` or read the configuration, so it leaves
+   the version and the configuration digest out of its list. After the meter preflight and before the first launch,
    under the arms' locks, the runner removes each arm's stale rows, records
    files and run log lines, through a temporary file and `os.replace` in
    binary with LF line ends, logs each removal, then runs every missing trial

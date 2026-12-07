@@ -11,6 +11,11 @@ other than ``runner_digest``: lines the runner wrote before it recorded
     runner_digest    provenance.runner_digest(): run_trials.py and what it imports
     claude_version   the run's claude --version text, on a live run only; the
                      dry run cannot probe it and leaves it out
+    user_config_digest  the run's Claude Code user configuration digest
+                     (trial_support.claude_user_config), on a live run that
+                     probes it only; the dry run leaves it out. A line without
+                     it is stale too: its configuration is unknown, so a run
+                     never pairs it with trials under a pinned configuration
 
 A manifest row of the arm is stale when its trial has no provenance line or a
 stale one. A record whose keys all match the run stays, byte for byte.
@@ -50,6 +55,7 @@ from trial_support.config.run_guard_constants import (
     CLAUDE_VERSION_KEY,
     NO_PROVENANCE_LINE_REASON,
     STALE_REASON_SEPARATOR,
+    USER_CONFIG_DIGEST_KEY,
 )
 from trial_support.definitions import Arm, TrialRunFatal
 from trial_support.manifest import (
@@ -170,6 +176,7 @@ def _current_digests(
     current_grader_digest: str,
     current_claude_version: str | None = None,
     current_runner_digest: str | None = None,
+    current_user_config_digest: str | None = None,
 ) -> dict[str, str]:
     all_current = dict(
         zip(
@@ -180,6 +187,8 @@ def _current_digests(
     )
     if current_claude_version is not None:
         all_current[CLAUDE_VERSION_KEY] = current_claude_version
+    if current_user_config_digest is not None:
+        all_current[USER_CONFIG_DIGEST_KEY] = current_user_config_digest
     return all_current
 
 
@@ -190,6 +199,7 @@ def stale_trials(
     current_grader_digest: str,
     current_claude_version: str | None = None,
     current_runner_digest: str | None = None,
+    current_user_config_digest: str | None = None,
 ) -> list[StaleTrial]:
     """Return the arm's stale manifest rows in manifest order, changing nothing.
 
@@ -203,6 +213,9 @@ def stale_trials(
             to leave versions out, as the dry run does.
         current_runner_digest: The run-start ``provenance.runner_digest()``,
             or None to read it from the files on disk now.
+        current_user_config_digest: The run's Claude Code user configuration
+            digest, which makes a line with another ``user_config_digest``, or
+            with none, stale too, or None to leave it out, as the dry run does.
 
     Returns:
         Each stale row's task id, trial id and every reason it is stale, joined by ``; ``.
@@ -215,7 +228,14 @@ def stale_trials(
     return _arm_state(
         eval_root,
         arm,
-        _current_digests(arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest),
+        _current_digests(
+            arm,
+            account_digest,
+            current_grader_digest,
+            current_claude_version,
+            current_runner_digest,
+            current_user_config_digest,
+        ),
     ).all_stale
 
 
@@ -234,6 +254,7 @@ def countable_trial_count(
     current_grader_digest: str,
     current_claude_version: str | None = None,
     current_runner_digest: str | None = None,
+    current_user_config_digest: str | None = None,
 ) -> int:
     """Return how many of the arm's manifest rows are not stale, the trials a run on these digests keeps.
 
@@ -244,6 +265,7 @@ def countable_trial_count(
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
         current_claude_version: As ``stale_trials``.
         current_runner_digest: As ``stale_trials``.
+        current_user_config_digest: As ``stale_trials``.
 
     Returns:
         The arm's row count less its ``stale_trials``.
@@ -255,7 +277,14 @@ def countable_trial_count(
     state = _arm_state(
         eval_root,
         arm,
-        _current_digests(arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest),
+        _current_digests(
+            arm,
+            account_digest,
+            current_grader_digest,
+            current_claude_version,
+            current_runner_digest,
+            current_user_config_digest,
+        ),
     )
     return state.arm_row_count - len(state.all_stale)
 
@@ -267,6 +296,7 @@ def require_no_stale(
     current_grader_digest: str,
     current_claude_version: str | None = None,
     current_runner_digest: str | None = None,
+    current_user_config_digest: str | None = None,
 ) -> None:
     """Refuse a run whose arms hold a stale record, the check a pre-registered run without a supersede makes.
 
@@ -277,6 +307,7 @@ def require_no_stale(
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
         current_claude_version: As ``stale_trials``.
         current_runner_digest: As ``stale_trials``.
+        current_user_config_digest: As ``stale_trials``.
 
     Raises:
         TrialRunFatal: An arm holds a stale record; the message names the
@@ -285,7 +316,13 @@ def require_no_stale(
     """
     for each_arm in all_arms:
         all_stale = stale_trials(
-            eval_root, each_arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest
+            eval_root,
+            each_arm,
+            account_digest,
+            current_grader_digest,
+            current_claude_version,
+            current_runner_digest,
+            current_user_config_digest,
         )
         if all_stale:
             first_stale = all_stale[0]
@@ -302,6 +339,7 @@ def remove_stale(
     current_grader_digest: str,
     current_claude_version: str | None = None,
     current_runner_digest: str | None = None,
+    current_user_config_digest: str | None = None,
 ) -> tuple[list[StaleTrial], list[str]]:
     """Remove the arm's stale rows, their records files and every stale run log line.
 
@@ -314,6 +352,7 @@ def remove_stale(
         current_grader_digest: ``provenance.grader_digest()`` of the runner.
         current_claude_version: As ``stale_trials``.
         current_runner_digest: As ``stale_trials``.
+        current_user_config_digest: As ``stale_trials``.
 
     Returns:
         The removed rows, and the changed paths relative to the eval root in removal order.
@@ -324,7 +363,12 @@ def remove_stale(
             leaves that file's prior bytes.
     """
     all_current = _current_digests(
-        arm, account_digest, current_grader_digest, current_claude_version, current_runner_digest
+        arm,
+        account_digest,
+        current_grader_digest,
+        current_claude_version,
+        current_runner_digest,
+        current_user_config_digest,
     )
     provenance_relative = provenance_relative_path(arm.harness, arm.arm)
     all_changed: list[str] = []

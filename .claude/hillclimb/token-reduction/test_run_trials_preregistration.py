@@ -560,6 +560,75 @@ def test_a_resume_after_a_user_configuration_change_is_refused_and_writes_nothin
     } == all_logs_before
 
 
+def _config_run(
+    root: Path,
+    launcher: ScriptedLauncher,
+    all_arm_names: list[str],
+    trial_count: int,
+    config_digest: str,
+    is_superseding: bool = False,
+) -> int:
+    run_directory = root.parent / f"{root.name}-config-run"
+    run_directory.mkdir(exist_ok=True)
+    return run_trials.run_arms(
+        eval_root=root,
+        all_arm_names=all_arm_names,
+        trial_count=trial_count,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        is_superseding=is_superseding,
+        config_probe=lambda account_digest, is_direct: config_digest,
+    )
+
+
+def _baseline_config_digests(root: Path) -> list[object]:
+    log_path = root / "run_logs/claude-code/baseline.jsonl"
+    return [json.loads(each).get("user_config_digest") for each in log_path.read_bytes().decode("utf-8").splitlines()]
+
+
+def test_a_baseline_trial_of_another_user_configuration_is_refused_by_the_pinned_pair(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert _config_run(eval_root, _launcher(), ["baseline"], 1, OTHER_CONFIG_DIGEST) == 0
+    _pinned_root(eval_root)
+    assert _registered(eval_root)["prior_trial_counts"] == {}
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _config_run(eval_root, launcher, PAIR, 2, CONFIG_DIGEST) == 2
+    assert launcher.all_requests == []
+    assert f"user_config_digest {OTHER_CONFIG_DIGEST}, current {CONFIG_DIGEST}" in caplog.text
+    assert set(_baseline_config_digests(eval_root)) == {OTHER_CONFIG_DIGEST}
+
+
+def test_a_baseline_trial_without_a_user_configuration_digest_is_refused_by_the_pinned_pair(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert _run(eval_root, _launcher(), ["baseline"], 1) == 0
+    assert _baseline_config_digests(eval_root) == [None, None]
+    _pinned_root(eval_root)
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _config_run(eval_root, launcher, PAIR, 2, CONFIG_DIGEST) == 2
+    assert launcher.all_requests == []
+    assert "no user_config_digest" in caplog.text
+
+
+def test_supersede_collects_again_the_baseline_trials_of_another_user_configuration(eval_root: Path) -> None:
+    assert _config_run(eval_root, _launcher(), ["baseline"], 1, OTHER_CONFIG_DIGEST) == 0
+    _pinned_root(eval_root)
+    launcher = _launcher()
+    assert _config_run(eval_root, launcher, PAIR, 2, CONFIG_DIGEST, is_superseding=True) == 0
+    assert len(launcher.all_requests) == 8
+    assert _baseline_config_digests(eval_root) == [CONFIG_DIGEST] * 4
+
+
 def test_a_run_whose_account_configuration_cannot_be_read_is_refused(eval_root: Path) -> None:
     launcher = _launcher()
     run_directory = eval_root.parent / "unread-run"

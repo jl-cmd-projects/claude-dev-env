@@ -95,12 +95,14 @@ another account, decision digest, seed or trials per task.
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
 (``trial_support.supersede``): a manifest row whose provenance line is
-missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest`` or
-``claude_version`` (an older line may lack ``runner_digest`` and
-``source_commit``), or holds one of those or ``runner_digest`` that differs
-from the pinned digest, the arm's current ``arm_digest``, the runner's
-``grader_digest`` or ``runner_digest``, or this run's ``claude --version``
-(left out by the dry run, which starts no ``claude``). After the meter preflight
+missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest``,
+``claude_version`` or ``user_config_digest`` (an older line may lack
+``runner_digest`` and ``source_commit``), or holds one of those or
+``runner_digest`` that differs from the pinned digest, the arm's current
+``arm_digest``, the runner's ``grader_digest`` or ``runner_digest``, this
+run's ``claude --version``, or this run's Claude Code user configuration
+digest (the last two left out by the dry run, which starts no ``claude`` and
+reads no configuration). After the meter preflight
 and before the first launch, under the arms' locks, the runner removes each
 arm's stale rows, records files and run log lines, logging each, then runs
 every missing trial through the normal path. A record whose digests match is
@@ -697,7 +699,7 @@ def _planned_inputs(settings: RunSettings, all_arms: list[Arm], run_start: RunSt
             each_inputs,
             stale_trials(
                 settings.eval_root, each_arm, pinned_digest, run_start.grader_digest, run_start.claude_version,
-                run_start.runner_digest,
+                run_start.runner_digest, run_start.user_config_digest,
             ),
         )
         for each_arm, each_inputs in zip(all_arms, all_inputs)
@@ -709,7 +711,7 @@ def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path, run_s
     for each_arm in all_arms:
         all_removed, all_changed = remove_stale(
             settings.eval_root, each_arm, pinned_digest, run_start.grader_digest, run_start.claude_version,
-            run_start.runner_digest,
+            run_start.runner_digest, run_start.user_config_digest,
         )
         for each_stale in all_removed:
             summary_logger.info(
@@ -765,7 +767,7 @@ def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], run_st
         return
     require_no_stale(
         settings.eval_root, all_arms, settings.account_digest, run_start.grader_digest, run_start.claude_version,
-        run_start.runner_digest,
+        run_start.runner_digest, run_start.user_config_digest,
     )
 
 
