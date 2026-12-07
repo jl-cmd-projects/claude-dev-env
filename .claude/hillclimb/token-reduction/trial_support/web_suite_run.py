@@ -141,6 +141,7 @@ from trial_support.provenance import (
 from trial_support.suite_preregistration import (
     log_lines,
     registered_suite_fields,
+    require_no_stale_suite_trials,
     require_suite_preregistration,
     suite_comparison_path,
     suite_differences,
@@ -586,6 +587,7 @@ def _pinned_trial(
             request.eval_root, all_frozen, [setup.all_arms[0].arm]
         ),
     )
+    require_no_stale_suite_trials(request.eval_root, [record], all_frozen)
     task = setup.all_tasks[0]
     capture = _read_capture(_capture_path(request), setup.suite, task)
     _require_new_session(request.eval_root, capture.session_digest)

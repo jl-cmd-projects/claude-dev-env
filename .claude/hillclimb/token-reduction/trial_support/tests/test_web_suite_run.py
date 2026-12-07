@@ -270,3 +270,16 @@ def should_name_no_path_or_session_in_the_provenance_fields(eval_root: Path) -> 
     assert _import(eval_root, _capture(eval_root, "one")) == 0
     (line,) = provenance_lines(eval_root, "claude-web", "baseline-s3")
     assert not any(str(eval_root.parent) in str(each) for each in line.values())
+
+
+def should_refuse_an_import_whose_arm_holds_trials_under_other_terms(eval_root: Path) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    log_path = eval_root / "run_logs" / "claude-web" / "baseline-s3.jsonl"
+    all_lines = [json.loads(each_line) for each_line in log_path.read_text(encoding="utf-8").splitlines()]
+    log_path.write_text(
+        "".join(json.dumps({**each_line, "grader_digest": "0" * 12}) + chr(10) for each_line in all_lines),
+        encoding="utf-8",
+    )
+    second_capture = _capture(eval_root, "two", session_identity="session-fixture-2")
+    assert _import(eval_root, second_capture) == 2
+    assert [each_row["trial_id"] for each_row in manifest_rows(eval_root)] == ["t1"]
