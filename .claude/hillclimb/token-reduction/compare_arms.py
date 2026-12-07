@@ -101,7 +101,8 @@ def _configure_logging() -> None:
 
 
 def _regenerated_section(root: Path, key: SectionKey) -> str:
-    return render_comparison(compare(load_arm_pair(root, key.harness, key.baseline, key.treatment)))
+    arm_pair = load_arm_pair(root, key.harness, key.baseline, key.treatment)
+    return render_comparison(compare(arm_pair), arm_pair.is_reference_pair)
 
 
 def _require_plain_file(comparisons_path: Path) -> None:

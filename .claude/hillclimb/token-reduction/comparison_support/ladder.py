@@ -43,6 +43,7 @@ from comparison_support.config.constants import (
     LEGACY_STEP_LABEL,
     POOLED_PASS_FRACTION_MINIMUM_KEY,
     REFERENCE_ARM_KEY,
+    REFERENCE_CYCLE_SEPARATOR,
     TASK_PASS_FRACTION_MINIMUM_KEY,
 )
 from token_table_support.config.constants import IDENTIFIER_PATTERN, IDENTIFIER_RULE
@@ -228,7 +229,7 @@ def _require_no_reference_cycle(reference_by_arm: Mapping[tuple[str, str], str])
             if reference_arm in all_visited:
                 raise TableBuildRunFatal(
                     f"{ARMS_FILE_NAME}: harness {each_harness!r} {REFERENCE_ARM_KEY} entries form a cycle:"
-                    f" {' -> '.join([*all_visited, reference_arm])}"
+                    f" {REFERENCE_CYCLE_SEPARATOR.join([*all_visited, reference_arm])}"
                 )
             all_visited.append(reference_arm)
             reference_arm = reference_by_arm.get((each_harness, reference_arm))

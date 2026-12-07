@@ -26,6 +26,7 @@ UNCOMPARED_ARM_SEPARATOR = ", "
 LADDER_FILE_NAME = "ladder.json"
 LADDER_STEP_KEY = "ladder_step"
 REFERENCE_ARM_KEY = "reference_arm"
+REFERENCE_CYCLE_SEPARATOR = " -> "
 NOT_A_LADDER_PAIR_CELL = "-"
 LADDER_ARM_NAME_PATTERN = re.compile(r"(?P<base_arm>.+)-s(?P<ladder_step>[1-9][0-9]*)")
 BASELINE_TOO_WEAK_KEY = "baseline_too_weak"

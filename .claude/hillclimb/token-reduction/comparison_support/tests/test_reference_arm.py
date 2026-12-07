@@ -93,8 +93,8 @@ def test_should_judge_the_increment_against_the_reference_run_total_range(
     tmp_path: Path,
 ) -> None:
     build_reference_root(tmp_path)
+    assert load_arm_pair(tmp_path, "h", "lean-prefix-s1", "batched-turns-s1").is_reference_pair
     comparison = _compare_reference(tmp_path)
-    assert comparison.is_reference_pair
     assert comparison.baseline.arm == "lean-prefix-s1"
     assert comparison.pooled_difference == 60
     assert comparison.baseline_run_range == 40
@@ -103,9 +103,7 @@ def test_should_judge_the_increment_against_the_reference_run_total_range(
 
 def test_should_keep_a_baseline_pair_out_of_the_reference_role(tmp_path: Path) -> None:
     build_reference_root(tmp_path)
-    assert not compare(
-        load_arm_pair(tmp_path, "h", "baseline-s1", "batched-turns-s1")
-    ).is_reference_pair
+    assert not load_arm_pair(tmp_path, "h", "baseline-s1", "batched-turns-s1").is_reference_pair
 
 
 def test_should_refuse_a_treatment_pair_no_reference_arm_declares(

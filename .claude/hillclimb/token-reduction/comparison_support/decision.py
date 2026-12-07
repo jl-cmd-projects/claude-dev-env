@@ -53,13 +53,6 @@ passes too few trials cannot show a treatment loss, so the pair is
 ``baseline-too-weak``. Both ``inferior-success`` and ``baseline-too-weak``
 are ladder failures: the next step re-runs every arm on the next model. A
 legacy pair carries no thresholds and skips that line.
-
-A reference pair compares an arm with the pre-registered reference arm it
-names in ``arms.json`` (``reference_arm``), the reference in the baseline
-role, so the verdict judges the arm's increment over the reference. Every
-line above applies with the reference as the baseline: its run-total range is
-the noise floor, and its passes set the success bar. A reference pair's
-verdict judges one hypothesis and is never a ladder failure.
 """
 
 from __future__ import annotations
@@ -170,7 +163,6 @@ class Comparison:
     records_digest: str = ""
     ladder_step: int | None = None
     thresholds: BaselineTooWeakThresholds | None = None
-    is_reference_pair: bool = False
 
     @property
     def baseline_trial_count(self) -> int:
@@ -294,7 +286,7 @@ class Comparison:
 
     @property
     def is_ladder_failure(self) -> bool:
-        return not self.is_reference_pair and self.verdict in ALL_LADDER_FAILURE_VERDICTS
+        return self.verdict in ALL_LADDER_FAILURE_VERDICTS
 
     @property
     def has_matching_final_usage(self) -> bool:
@@ -349,5 +341,4 @@ def compare(arm_pair: ArmPair) -> Comparison:
         records_digest=arm_pair.records_digest,
         ladder_step=arm_pair.ladder_step,
         thresholds=arm_pair.thresholds,
-        is_reference_pair=arm_pair.is_reference_pair,
     )

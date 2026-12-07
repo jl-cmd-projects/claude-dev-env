@@ -25,6 +25,11 @@ manifest row behind each refusal::
         line that is not legacy                  loaded; the rule says insufficient-data
     grader_digest not one shared recorded value  loaded; the rule says insufficient-data
 
+A reference pair, whose baseline slot holds the ``reference_arm`` the
+treatment names in ``arms.json``, loads as any baseline pair and carries
+``ArmPair.is_reference_pair``; the decision rule never reads that flag, so
+it judges the pair exactly as a baseline pair.
+
 Account and arm digests come from each arm's ``run_logs/<harness>/<arm>.jsonl``
 through ``token_table_support.provenance_log``. Ladder steps come from
 ``comparison_support.ladder``; a pair inside one ladder step also carries the
