@@ -80,8 +80,11 @@ from trial_support.config.user_config_constants import (
     CODEX_CLI_NAME,
     ALL_CODEX_CONFIG_FILE_KEYS,
     ALL_CODEX_PLUGIN_MANIFEST_FILES,
+    ALL_PLUGIN_COMPONENT_KEYS,
     ALL_PLUGIN_CONFIG_TREES,
     ALL_PLUGIN_MANIFEST_FILES,
+    CLAUDE_PLUGIN_MANIFEST_PATH,
+    PLUGIN_SKILL_COMPONENT_KEY,
     CODEX_CONFIG_NAMED_FILE_PREFIX,
     CODEX_HOOKS_FILE_NAME,
     ALL_HOOK_SCRIPT_SUFFIXES,
@@ -196,12 +199,16 @@ def _json_file_strings(json_path: Path) -> list[str]:
         return []
 
 
-def _json_member_strings(json_path: Path, member_key: str) -> list[str]:
+def _json_object(json_path: Path) -> dict[str, object]:
     try:
         decoded = json.loads(json_path.read_bytes().decode(TEXT_ENCODING))
     except (OSError, UnicodeDecodeError, ValueError):
-        return []
-    return _json_strings(decoded.get(member_key)) if isinstance(decoded, dict) else []
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
+
+
+def _json_member_strings(json_path: Path, member_key: str) -> list[str]:
+    return _json_strings(_json_object(json_path).get(member_key))
 
 
 def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple[str, Path]]:
@@ -329,6 +336,27 @@ def _codex_plugin_files(home: Path) -> list[tuple[str, Path]]:
     return sorted(dict(all_files).items())
 
 
+def _declared_component_files(plugin_folder: Path) -> list[tuple[str, Path]]:
+    plugin_root = plugin_folder.resolve()
+    all_manifest = _json_object(plugin_folder / CLAUDE_PLUGIN_MANIFEST_PATH)
+    all_files: list[tuple[str, Path]] = []
+    for each_key in ALL_PLUGIN_COMPONENT_KEYS:
+        declared = all_manifest.get(each_key)
+        all_declared = [declared] if isinstance(declared, str) else declared if isinstance(declared, list) else []
+        for each_text in all_declared:
+            if not isinstance(each_text, str):
+                continue
+            declared_path = (plugin_folder / each_text).resolve()
+            if not declared_path.is_relative_to(plugin_root) or declared_path == plugin_root:
+                continue
+            relative_name = declared_path.relative_to(plugin_root).as_posix()
+            if declared_path.is_file():
+                all_files.append((relative_name, plugin_folder / relative_name))
+            elif declared_path.is_dir():
+                all_files.extend(_tree_files(plugin_folder, relative_name, each_key == PLUGIN_SKILL_COMPONENT_KEY))
+    return all_files
+
+
 def plugin_folder_files(plugin_folder: Path) -> list[tuple[str, Path]]:
     """Return the files of one installed plugin folder that shape a session, with folder-relative names.
 
@@ -337,7 +365,17 @@ def plugin_folder_files(plugin_folder: Path) -> list[tuple[str, Path]]:
         <folder>/.claude-plugin/plugin.json, <folder>/.mcp.json   -> listed
         every file under hooks/, agents/, commands/, output-styles/ -> listed
         every skill file under skills/                            -> listed
+        a file plugin.json names in agents, commands, hooks,
+        outputStyles, skills, mcpServers or lspServers            -> listed
+        every file under a folder those fields name (every skill
+        file under one ``skills`` names)                          -> listed
+        such a path outside the folder or naming the folder
+        itself, or an inline object                               -> left out
         assets/icon.png, node_modules/...                         -> left out
+
+    A field holds one path or a list of paths, relative to the folder, such as
+    ``"agents": ["./effort-agents/effort-low.md", ...]``. A path that is
+    missing or resolves outside the folder adds nothing.
 
     Args:
         plugin_folder: The plugin's install folder.
@@ -353,7 +391,8 @@ def plugin_folder_files(plugin_folder: Path) -> list[tuple[str, Path]]:
     for each_tree_name in ALL_PLUGIN_CONFIG_TREES:
         all_files.extend(_tree_files(plugin_folder, each_tree_name, False))
     all_files.extend(_tree_files(plugin_folder, PLUGIN_SKILL_TREE, True))
-    return sorted(all_files)
+    all_files.extend(_declared_component_files(plugin_folder))
+    return sorted(dict(all_files).items())
 
 
 def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:

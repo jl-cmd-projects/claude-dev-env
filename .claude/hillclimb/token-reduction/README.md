@@ -627,7 +627,8 @@ Run every command from this folder.
    hooks, rules, agents, commands, skills, installed unattended adapter and
    opt-in file; each program or script a `settings.json` hook command names
    by path, also outside the home; the files of each enabled plugin's `user`-scope install in
-   `plugins/installed_plugins.json`, each install folder once, since a trial
+   `plugins/installed_plugins.json`, with the component files and folders its
+   `plugin.json` names inside the install folder, each install folder once, since a trial
    runs in a fresh temporary fixture copy that no `project` or `local` record
    names; the opt-in file the broker reads from the runner's own home;
    and the adapter source this checkout's broker loads).

@@ -418,3 +418,52 @@ def should_list_the_session_files_of_a_plugin_folder(tmp_path: Path) -> None:
         "hooks/hooks.json",
         "skills/one/SKILL.md",
     ]
+
+
+def should_list_the_component_paths_a_plugin_manifest_declares_inside_the_plugin_folder(tmp_path: Path) -> None:
+    plugin_folder = tmp_path / "plugin"
+    for each_relative in (
+        "agents/main.md",
+        "effort-agents/low.md",
+        "effort-agents/unlisted.md",
+        "extra-commands/a.md",
+        "extra-commands/nested/b.md",
+        "more-skills/two/SKILL.md",
+        "more-skills/two/notes.txt",
+        "styles/terse.md",
+        "config/hooks.json",
+        "assets/icon.png",
+    ):
+        (plugin_folder / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (plugin_folder / each_relative).write_text("{}" + chr(10), encoding="utf-8")
+    outside_agent = tmp_path / "outside" / "agent.md"
+    outside_agent.parent.mkdir()
+    outside_agent.write_text("outside" + chr(10), encoding="utf-8")
+    (plugin_folder / ".claude-plugin").mkdir()
+    (plugin_folder / ".claude-plugin" / "plugin.json").write_text(
+        json.dumps(
+            {
+                "name": "tools",
+                "agents": ["./agents/main.md", "./effort-agents/low.md", "../outside/agent.md", 7],
+                "commands": "./extra-commands",
+                "skills": ["./more-skills"],
+                "outputStyles": "./styles/terse.md",
+                "hooks": "./config/hooks.json",
+                "mcpServers": {"server": {"command": "node", "args": ["./assets/icon.png"]}},
+                "lspServers": "./missing.json",
+            }
+        ),
+        encoding="utf-8",
+    )
+    all_files = plugin_folder_files(plugin_folder)
+    assert [each_name for each_name, _ in all_files] == [
+        ".claude-plugin/plugin.json",
+        "agents/main.md",
+        "config/hooks.json",
+        "effort-agents/low.md",
+        "extra-commands/a.md",
+        "extra-commands/nested/b.md",
+        "more-skills/two/SKILL.md",
+        "styles/terse.md",
+    ]
+    assert dict(all_files)["effort-agents/low.md"] == plugin_folder / "effort-agents" / "low.md"
