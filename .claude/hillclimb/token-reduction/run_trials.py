@@ -76,6 +76,10 @@ arm that already holds trials the file would count (records whose digests
 match) is listed in ``prior_trial_counts`` when it is the ``baseline`` arm or
 another file of its step lists it; any other such arm refuses the writer,
 exit 2, since a pre-registration comes before the first trial it governs.
+The writer also refuses, exit 2, to replace an existing file when one of its
+arms, the baseline included, holds more such trials than that file's
+``prior_trial_counts``, and when a file of its step that shares an arm pins
+another account, decision digest, seed or trials per task.
 
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
