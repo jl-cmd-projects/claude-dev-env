@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.2...claude-dev-env-v8.159.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** add no tool limit to print runs that ask for every tool ([#2704](https://github.com/jl-cmd-projects/claude-dev-env/issues/2704)) ([a3beb64](https://github.com/jl-cmd-projects/claude-dev-env/commit/a3beb64651a4ea7910e9c63b74cb1a508eb1f59e))
+
 ## [8.159.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.1...claude-dev-env-v8.159.2) (2026-12-07)
 
 
