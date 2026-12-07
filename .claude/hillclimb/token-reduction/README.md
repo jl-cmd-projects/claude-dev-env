@@ -759,7 +759,8 @@ baseline stays. A treatment pair that no `reference_arm` declares still exits
 2. A reference pair is listed in the `Ladder summary` with `-` as its ladder
 failure, because it judges one hypothesis and never moves the ladder. An
 `arms.json` with no `reference_arm` key writes no reference section, and a
-`reference_arm` that names a baseline arm exits 2.
+`reference_arm` that names a baseline arm, or one a baseline arm declares,
+exits 2.
 
 When any step holds a trial, `comparisons.md` ends with a
 `Ladder summary`. It lists each step pair's model, reasoning effort and verdict, and says, per step,

@@ -131,12 +131,12 @@ def test_should_refuse_a_reference_arm_of_another_step(tmp_path: Path) -> None:
                 "harness": "h",
                 "arm": "batched-turns-s1",
                 "ladder_step": 1,
-                "reference_arm": "baseline-s2",
+                "reference_arm": "tidy-s2",
             }
         ],
     )
     with pytest.raises(TableBuildRunFatal, match="has no rows"):
-        load_arm_pair(tmp_path, "h", "baseline-s2", "batched-turns-s1")
+        load_arm_pair(tmp_path, "h", "tidy-s2", "batched-turns-s1")
 
 
 def test_should_refuse_a_reference_arm_without_trials_on_the_command_line(
@@ -287,3 +287,10 @@ def test_should_exit_two_when_a_declared_reference_with_trials_sits_on_another_s
         completed = run_compare(tmp_path, each_flag)
         assert completed.returncode == INVALID_INPUT_EXIT_CODE
         assert "a comparison pairs arms of one ladder step only" in completed.stderr
+
+
+@pytest.mark.parametrize("arm", ["baseline-s1", "baseline"])
+def test_should_refuse_a_baseline_arm_that_declares_a_reference(tmp_path: Path, arm: str) -> None:
+    write_arms_file(tmp_path, [{"harness": "h", "arm": arm, "reference_arm": "lean-prefix-s1"}])
+    with pytest.raises(TableBuildRunFatal, match="only a treatment arm names a reference"):
+        load_reference_arms(tmp_path)
