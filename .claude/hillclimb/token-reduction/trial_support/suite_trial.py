@@ -106,7 +106,15 @@ UserConfigReader = Callable[[TrialLaunch], str]
 
 
 class SuiteDriftStop(TrialRunFatal):
-    """A trial ran under a CLI version or user configuration other than the pinned one, so the run stops with exit 2."""
+    """A trial ran under a CLI version or user configuration other than the pinned one, so the run stops with exit 2.
+
+    ``all_log_fields`` holds the launched trial's run-log fields, such as its
+    label and stream path, so the run log keeps the trial that stopped the run.
+    """
+
+    def __init__(self, message: str, all_log_fields: dict[str, object]) -> None:
+        super().__init__(message)
+        self.all_log_fields = all_log_fields
 
 
 @dataclass(frozen=True)
@@ -276,14 +284,15 @@ def _require_pinned_user_config(
         trial_digest = plan.user_config_reader(launch)
     except OSError as error:
         raise SuiteDriftStop(
-            f"the CLI's user configuration cannot be read: {error}"
+            f"the CLI's user configuration cannot be read: {error}", report.log_fields
         ) from error
     report.log_fields[USER_CONFIG_DIGEST_KEY] = trial_digest
     if trial_digest != plan.context.user_config_digest:
         raise SuiteDriftStop(
             f"the CLI's user configuration changed: digest {trial_digest}, pinned {plan.context.user_config_digest};"
             " this trial writes nothing, and the next run of this step refuses until the configuration"
-            " matches its pre-registration again"
+            " matches its pre-registration again",
+            report.log_fields,
         )
     return trial_digest
 

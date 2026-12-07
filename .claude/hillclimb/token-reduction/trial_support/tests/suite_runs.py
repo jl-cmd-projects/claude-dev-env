@@ -108,6 +108,7 @@ class SeamRecorder:
     all_sleeps: list[float] = field(default_factory=list)
     version_text: str | None = CLI_VERSION_TEXT
     trial_config_digest: str = USER_CONFIG_DIGEST
+    pinned_config_digest: str | None = USER_CONFIG_DIGEST
 
 
 def fake_seams(launcher: FakeLauncher, recorder: SeamRecorder) -> SuiteSeams:
@@ -124,7 +125,7 @@ def fake_seams(launcher: FakeLauncher, recorder: SeamRecorder) -> SuiteSeams:
         grader=answer_grader,
         version_probe=version_probe,
         user_config_reader=user_config_reader,
-        pinned_user_config=lambda suite, account_digest: USER_CONFIG_DIGEST,
+        pinned_user_config=lambda suite, account_digest: recorder.pinned_config_digest,
         executable_words=lambda suite: (suite.cli,),
         source_check=lambda eval_root: "c" * 40,
         sleep=recorder.all_sleeps.append,

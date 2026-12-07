@@ -494,3 +494,23 @@ def should_refuse_a_run_whose_arm_holds_trials_under_other_terms(eval_root: Path
     arms = ("baseline", "request-compression")
     assert _run(eval_root, "codex-cli", launcher, all_arm_names=arms) == 2
     assert len(launcher.all_requests) == launched_count
+
+
+def should_refuse_a_run_whose_account_configuration_differs_at_the_start(eval_root: Path, tmp_path: Path) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    assert _run(eval_root, "codex-cli", launcher, SeamRecorder(pinned_config_digest="eeeeeeeeeeee")) == 2
+    assert launcher.all_requests == []
+    assert _nothing_written(eval_root)
+
+
+def should_log_the_launched_trial_that_a_configuration_drift_stopped(eval_root: Path, tmp_path: Path) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    run_directory = tmp_path / "drift-run"
+    run_directory.mkdir()
+    request = replace(suite_request(eval_root, "codex-cli"), run_directory=run_directory)
+    assert run_suite(request, fake_seams(launcher, SeamRecorder(trial_config_digest="ffffffffffff"))) == 2
+    all_log_lines = [json.loads(each_line) for each_line in (run_directory / "run-log.jsonl").read_text(encoding="utf-8").splitlines()]
+    (stopped_line,) = [each_line for each_line in all_log_lines if each_line.get("kind") == "trial"]
+    assert stopped_line["user_config_digest"] == "ffffffffffff"

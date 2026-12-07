@@ -143,6 +143,7 @@ from trial_support.suite_preregistration import (
     write_suite_preregistration,
 )
 from trial_support.suite_trial import (
+    SuiteDriftStop,
     SuiteLauncher,
     SuiteRunContext,
     SuiteRunPlan,
@@ -777,18 +778,21 @@ def _run_every_trial(
             except GraderRunStop:
                 raise
             except TrialRunFatal as drift:
+                has_launched = isinstance(drift, SuiteDriftStop)
                 stopped = TrialReport(
                     task.task_id,
                     trial_id,
                     FAILED_STATUS,
                     FAILURE_LAUNCH_INPUTS_CHANGED,
                     str(drift),
+                    dict(drift.all_log_fields) if has_launched else {},
                 )
+                _append_log(log_path, _trial_log_fields(record, stopped))
                 return all_reports, _SuiteStop(
                     record.arm,
                     stopped,
                     INVALID_INPUT_EXIT_CODE,
-                    len(all_scheduled) - each_index,
+                    len(all_scheduled) - each_index - (1 if has_launched else 0),
                 )
         _append_log(log_path, _trial_log_fields(record, each_report))
         is_refused = each_report.status == REFUSED_STATUS
@@ -855,7 +859,15 @@ def _pinned_context(
     all_registered = registered_suite_fields(
         request.eval_root, _suite_file(request, setup)
     )
+    current_config = seams.pinned_user_config(suite, account_digest)
+    if current_config is None:
+        raise TrialRunFatal(f"cannot find the user configuration of account {account_digest} for {suite.cli}")
     pinned_config = str(all_registered.get(USER_CONFIG_DIGEST_KEY))
+    if current_config != pinned_config:
+        raise TrialRunFatal(
+            f"the {suite.cli} user configuration of account {account_digest} is {current_config},"
+            f" and the pre-registration pins {pinned_config}"
+        )
     all_code_digests = (run_start.runner_digest, run_start.grader_digest)
     terms = _terms(
         request, account_digest, version_text, pinned_config, all_code_digests
