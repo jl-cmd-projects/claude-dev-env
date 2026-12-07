@@ -36,8 +36,8 @@ count, one whose account, arm, grader and launch digests match. It also
 refuses to replace a file whose arms hold such trials. Another step, or
 another arm set at the same step, is another file, so a later step and a
 later comparison can be pre-registered after earlier ones ran. The writer
-holds the run lock of every arm it names and every arm the file it replaces
-names.
+holds the run lock of every arm it names, and of every arm an earlier file of
+the same comparison names.
 
 ``require_preregistration`` runs before any record changes. It reads the
 file of the run's arms, or, for a ``--recollect`` run, the one file of the
