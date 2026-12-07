@@ -54,6 +54,9 @@ from trial_support.config.user_config_constants import (
     ALL_REPOSITORY_ADAPTER_SOURCES,
     CLAUDE_ENABLED_PLUGINS_KEY,
     CLAUDE_INSTALLED_PLUGINS_KEY,
+    CLAUDE_MCP_SERVERS_KEY,
+    CLAUDE_MCP_SERVERS_LABEL,
+    CLAUDE_STATE_FILE_NAME,
     CLAUDE_INSTALLED_PLUGINS_PATH,
     CLAUDE_PLUGIN_FILE_PREFIX,
     CLAUDE_PLUGIN_INSTALL_PATH_KEY,
@@ -209,10 +212,25 @@ def claude_config_files(
     return sorted(all_files)
 
 
+def _user_mcp_servers_input(account_home: Path) -> list[tuple[str, bytes]]:
+    state_path = account_home / CLAUDE_STATE_FILE_NAME
+    if not state_path.is_file() and account_home.name == CLAUDE_USER_HOME_NAME:
+        state_path = account_home.parent / CLAUDE_STATE_FILE_NAME
+    all_servers = _json_document(state_path).get(CLAUDE_MCP_SERVERS_KEY)
+    if not isinstance(all_servers, dict):
+        return []
+    canonical_text = json.dumps(all_servers, sort_keys=True, separators=(",", ":"))
+    return [(CLAUDE_MCP_SERVERS_LABEL, canonical_text.encode(TEXT_ENCODING))]
+
+
 def claude_config_digest(
     account_home: Path, managed_home: Path, package_root: Path
 ) -> str:
     """Return the first 12 hex digits of the framed SHA-256 over ``claude_config_files``.
+
+    The input also holds the ``mcpServers`` member of the account's ``.claude.json``
+    (``~/.claude.json`` for the default home), as canonical JSON; the rest of that
+    file changes on every session and stays out.
 
     Args:
         account_home: The Claude home the trials run under.
@@ -232,7 +250,8 @@ def claude_config_digest(
             account_home, managed_home, package_root
         )
     ]
-    return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
+    all_inputs.extend(_user_mcp_servers_input(account_home))
+    return framed_sha256(sorted(all_inputs))[:USER_CONFIG_DIGEST_LENGTH]
 
 
 def live_claude_config_digest(

@@ -309,3 +309,20 @@ def should_read_each_program_a_settings_hook_command_names_outside_the_home(
         before_digest = claude_config_digest(home, home, package_root)
         each_path.write_bytes(b"second" + bytes([10]))
         assert claude_config_digest(home, home, package_root) != before_digest
+
+
+def should_digest_the_user_mcp_servers_of_the_account_state_file_and_nothing_else_in_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(tmp_path / "opt-in.json"))
+    home = _claude_home(tmp_path / "home")
+    package_root = _package_root(tmp_path / "package")
+    state_path = home / ".claude.json"
+    one_server = {"probe-one": {"command": "probe", "args": []}}
+    state_path.write_text(json.dumps({"numStartups": 1, "mcpServers": one_server}), encoding="utf-8")
+    first_digest = claude_config_digest(home, home, package_root)
+    state_path.write_text(json.dumps({"numStartups": 2, "mcpServers": one_server}), encoding="utf-8")
+    assert claude_config_digest(home, home, package_root) == first_digest
+    two_servers = {**one_server, "probe-two": {"command": "probe", "args": ["2"]}}
+    state_path.write_text(json.dumps({"numStartups": 2, "mcpServers": two_servers}), encoding="utf-8")
+    assert claude_config_digest(home, home, package_root) != first_digest
