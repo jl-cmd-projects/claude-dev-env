@@ -6,8 +6,12 @@ reduction factor it states. The check reports a problem when:
 
 - a required hypothesis has no section, or has two;
 - a section lacks its arm, decision or primary section line;
+- a line starts with a field label but breaks that field's format;
 - a decision is neither ship nor drop;
-- the primary section's heading does not end with the section's arm;
+- the arm is not in ``arms.json``;
+- the primary section is not the pre-registered pair: the arm against its
+  ``reference_arm`` when ``arms.json`` names one, else against its step's
+  baseline;
 - a cited heading is missing from ``comparisons.md``;
 - a stated verdict or pooled reduction factor differs from the cited section;
 - a ship decision cites a primary section whose verdict is not ship-eligible;
@@ -16,6 +20,7 @@ reduction factor it states. The check reports a problem when:
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +28,8 @@ from pathlib import Path
 EVAL_ROOT = Path(__file__).resolve().parent
 DECISIONS_PATH = EVAL_ROOT / "decisions.md"
 COMPARISONS_PATH = EVAL_ROOT / "comparisons.md"
+ARMS_PATH = EVAL_ROOT / "arms.json"
+STEP_BASELINE_ARM_TEMPLATE = "baseline-s{ladder_step}"
 
 ALL_REQUIRED_HYPOTHESES = (
     "Tool-schema pruning",
@@ -53,6 +60,13 @@ CITED_LINE_PATTERN = re.compile(
 DROP_REASON_LINE_PATTERN = re.compile(r"^- Drop reason: (?P<reason>\S.*)$")
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$")
 PRIMARY_ROLE = "Primary section"
+ALL_FIELD_LINE_PATTERNS = (
+    ("- Arm:", ARM_LINE_PATTERN),
+    ("- Decision:", DECISION_LINE_PATTERN),
+    ("- Primary section:", CITED_LINE_PATTERN),
+    ("- Also cited:", CITED_LINE_PATTERN),
+    ("- Drop reason:", DROP_REASON_LINE_PATTERN),
+)
 
 
 @dataclass(frozen=True)
@@ -70,6 +84,7 @@ class DecisionRow:
     primary: CitedSection | None = None
     all_also_cited: list[CitedSection] = field(default_factory=list)
     drop_reason: str | None = None
+    all_malformed_lines: list[str] = field(default_factory=list)
 
 
 def _split_sections(markdown_text: str) -> list[tuple[str, list[str]]]:
@@ -127,7 +142,17 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
     }
 
 
+def _is_malformed_field_line(line: str) -> bool:
+    return any(
+        line.startswith(each_label) and not each_pattern.match(line)
+        for each_label, each_pattern in ALL_FIELD_LINE_PATTERNS
+    )
+
+
 def _read_decision_line(row: DecisionRow, line: str) -> None:
+    if _is_malformed_field_line(line):
+        row.all_malformed_lines.append(line)
+        return
     arm_match = ARM_LINE_PATTERN.match(line)
     if arm_match:
         row.arm = arm_match["arm"]
@@ -184,22 +209,56 @@ def _cited_section_problems(
     return all_problems
 
 
-def _row_problems(
-    row: DecisionRow, section_by_heading: dict[str, CitedSection]
+def _reference_arm(arm_entry: dict[str, object]) -> str:
+    declared_reference = arm_entry.get("reference_arm")
+    if isinstance(declared_reference, str):
+        return declared_reference
+    return STEP_BASELINE_ARM_TEMPLATE.format(ladder_step=arm_entry["ladder_step"])
+
+
+def read_expected_primary_headings(arms_text: str) -> dict[str, str]:
+    """Map each ladder arm of arms.json to the heading of its pre-registered comparison."""
+    all_arm_entries = json.loads(arms_text)["arms"]
+    return {
+        each_entry["arm"]: f"{each_entry['harness']}: {_reference_arm(each_entry)} versus {each_entry['arm']}"
+        for each_entry in all_arm_entries
+        if "ladder_step" in each_entry
+    }
+
+
+def _primary_pairing_problems(
+    row: DecisionRow, expected_primary_by_arm: dict[str, str]
 ) -> list[str]:
-    if row.arm is None or row.decision is None or row.primary is None:
+    expected_heading = expected_primary_by_arm.get(row.arm or "")
+    if expected_heading is None:
+        return [f"{row.hypothesis}: arm {row.arm} is not a ladder arm in arms.json"]
+    if row.primary is not None and row.primary.heading != expected_heading:
         return [
-            f"{row.hypothesis}: needs an Arm, a Decision and a Primary section line"
+            f"{row.hypothesis}: primary section {row.primary.heading} "
+            f"is not the pre-registered pair {expected_heading}"
         ]
-    all_problems: list[str] = []
+    return []
+
+
+def _row_problems(
+    row: DecisionRow,
+    section_by_heading: dict[str, CitedSection],
+    expected_primary_by_arm: dict[str, str],
+) -> list[str]:
+    all_problems = [
+        f"{row.hypothesis}: malformed line: {each_line}"
+        for each_line in row.all_malformed_lines
+    ]
+    if row.arm is None or row.decision is None or row.primary is None:
+        all_problems.append(
+            f"{row.hypothesis}: needs an Arm, a Decision and a Primary section line"
+        )
+        return all_problems
     if row.decision not in (SHIP_DECISION, DROP_DECISION):
         all_problems.append(
             f"{row.hypothesis}: decision {row.decision} is neither ship nor drop"
         )
-    if not row.primary.heading.endswith(f" versus {row.arm}"):
-        all_problems.append(
-            f"{row.hypothesis}: primary section {row.primary.heading} does not judge arm {row.arm}"
-        )
+    all_problems.extend(_primary_pairing_problems(row, expected_primary_by_arm))
     for each_cited in [row.primary, *row.all_also_cited]:
         all_problems.extend(
             _cited_section_problems(row.hypothesis, each_cited, section_by_heading)
@@ -226,10 +285,12 @@ def _row_problems(
 def find_record_problems(
     decisions_text: str,
     comparisons_text: str,
+    arms_text: str,
     all_required_hypotheses: tuple[str, ...] = ALL_REQUIRED_HYPOTHESES,
 ) -> list[str]:
-    """Return every disagreement between decisions.md and comparisons.md, empty when they agree."""
+    """Return every disagreement of decisions.md with comparisons.md and arms.json, empty when they agree."""
     section_by_heading = read_comparison_sections(comparisons_text)
+    expected_primary_by_arm = read_expected_primary_headings(arms_text)
     all_rows = read_decision_rows(decisions_text)
     all_hypotheses = [each_row.hypothesis for each_row in all_rows]
     row_count_by_hypothesis = {
@@ -244,7 +305,9 @@ def find_record_problems(
         if row_count != 1
     ]
     for each_row in all_rows:
-        all_problems.extend(_row_problems(each_row, section_by_heading))
+        all_problems.extend(
+            _row_problems(each_row, section_by_heading, expected_primary_by_arm)
+        )
     return all_problems
 
 
@@ -295,11 +358,22 @@ def _remove_hypothesis(decisions_text: str, hypothesis: str) -> str:
     return decisions_text[:section_start] + decisions_text[section_end:]
 
 
-def test_committed_record_agrees_with_comparisons() -> None:
-    assert (
-        find_record_problems(_committed_decisions_text(), _committed_comparisons_text())
-        == []
+def _committed_arms_text() -> str:
+    return ARMS_PATH.read_text(encoding="utf-8")
+
+
+def _problems_against_committed_files(
+    decisions_text: str, comparisons_text: str | None = None
+) -> list[str]:
+    return find_record_problems(
+        decisions_text,
+        _committed_comparisons_text() if comparisons_text is None else comparisons_text,
+        _committed_arms_text(),
     )
+
+
+def test_committed_record_agrees_with_comparisons_and_arms() -> None:
+    assert _problems_against_committed_files(_committed_decisions_text()) == []
 
 
 def test_committed_record_opens_by_citing_comparisons_and_the_preregistered_rule() -> (
@@ -327,10 +401,10 @@ def test_a_broken_primary_heading_is_reported() -> None:
         "baseline-s1 versus reduced-tool-schema-s1`",
         "baseline-s1 versus reduced-tool-schema-s9`",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
+    all_problems = _problems_against_committed_files(broken_text)
     assert (
-        "Tool-schema pruning: cited heading not in comparisons.md: claude-code: baseline-s1 versus reduced-tool-schema-s9"
-        in all_problems
+        "Tool-schema pruning: cited heading not in comparisons.md: "
+        "claude-code: baseline-s1 versus reduced-tool-schema-s9" in all_problems
     )
 
 
@@ -341,11 +415,24 @@ def test_a_broken_also_cited_heading_is_reported() -> None:
         "`claude-code: baseline-s1 versus batched-turns-s1`",
         "`claude-code: baseline-s1 versus batched-turn-s1`",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert (
-        "Request-count compression: cited heading not in comparisons.md: claude-code: baseline-s1 versus batched-turn-s1"
-        in all_problems
+    assert _problems_against_committed_files(broken_text) == [
+        "Request-count compression: cited heading not in comparisons.md: "
+        "claude-code: baseline-s1 versus batched-turn-s1"
+    ]
+
+
+def test_an_also_cited_line_with_a_drifted_format_is_reported() -> None:
+    drifted_line = "- Also cited: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s9`, pooled factor 9.99x"
+    broken_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "MCP connector gating",
+        "- Also cited: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, "
+        "verdict **ship-eligible**, pooled reduction factor 7.36x",
+        drifted_line,
     )
+    assert _problems_against_committed_files(broken_text) == [
+        f"MCP connector gating: malformed line: {drifted_line}"
+    ]
 
 
 def test_a_ship_decision_on_a_primary_that_is_not_ship_eligible_is_reported() -> None:
@@ -355,9 +442,38 @@ def test_a_ship_decision_on_a_primary_that_is_not_ship_eligible_is_reported() ->
         "- Decision: **drop**",
         "- Decision: **ship**",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(broken_text) == [
         "Tool-schema pruning: ship decision on primary verdict no-effect"
+    ]
+
+
+def test_a_ship_resting_on_the_baseline_pair_of_an_arm_with_a_reference_arm_is_reported() -> (
+    None
+):
+    reference_line = (
+        "- Primary section: `claude-code: lean-prefix-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 1.10x"
+    )
+    baseline_line = (
+        "- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **ship-eligible**, pooled reduction factor 12.36x"
+    )
+    swapped_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Request-count compression",
+        f"{reference_line}\n{baseline_line}",
+        f"{baseline_line.replace('- Also cited:', '- Primary section:')}\n"
+        f"{reference_line.replace('- Primary section:', '- Also cited:')}",
+    )
+    shipped_text = _replace_in_hypothesis(
+        swapped_text,
+        "Request-count compression",
+        "- Decision: **drop**",
+        "- Decision: **ship**",
+    )
+    assert _problems_against_committed_files(shipped_text) == [
+        "Request-count compression: primary section claude-code: baseline-s1 versus batched-turns-s1 "
+        "is not the pre-registered pair claude-code: lean-prefix-s1 versus batched-turns-s1"
     ]
 
 
@@ -368,8 +484,7 @@ def test_a_drop_decision_on_a_ship_eligible_primary_needs_a_reason() -> None:
         "- Decision: **ship**",
         "- Decision: **drop**",
     )
-    all_problems = find_record_problems(dropped_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(dropped_text) == [
         "Lean static prefix: drop decision on a ship-eligible primary section with no drop reason"
     ]
     reasoned_text = _replace_in_hypothesis(
@@ -378,15 +493,16 @@ def test_a_drop_decision_on_a_ship_eligible_primary_needs_a_reason() -> None:
         "- Decision: **drop**",
         "- Decision: **drop**\n- Drop reason: a stated reason",
     )
-    assert find_record_problems(reasoned_text, _committed_comparisons_text()) == []
+    assert _problems_against_committed_files(reasoned_text) == []
 
 
 def test_a_missing_hypothesis_is_reported() -> None:
     shortened_text = _remove_hypothesis(
         _committed_decisions_text(), "Context compaction"
     )
-    all_problems = find_record_problems(shortened_text, _committed_comparisons_text())
-    assert all_problems == ["Context compaction: no decision section"]
+    assert _problems_against_committed_files(shortened_text) == [
+        "Context compaction: no decision section"
+    ]
 
 
 def test_a_duplicated_hypothesis_is_reported() -> None:
@@ -395,8 +511,9 @@ def test_a_duplicated_hypothesis_is_reported() -> None:
         decisions_text, "Context compaction"
     )
     duplicated_text = decisions_text + "\n" + decisions_text[section_start:section_end]
-    all_problems = find_record_problems(duplicated_text, _committed_comparisons_text())
-    assert all_problems == ["Context compaction: 2 decision sections"]
+    assert _problems_against_committed_files(duplicated_text) == [
+        "Context compaction: 2 decision sections"
+    ]
 
 
 def test_a_decision_that_is_neither_ship_nor_drop_is_reported() -> None:
@@ -406,8 +523,7 @@ def test_a_decision_that_is_neither_ship_nor_drop_is_reported() -> None:
         "- Decision: **drop**",
         "- Decision: **defer**",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(broken_text) == [
         "Context compaction: decision defer is neither ship nor drop"
     ]
 
@@ -419,8 +535,7 @@ def test_a_row_without_its_decision_line_is_reported() -> None:
         "- Decision: **drop**",
         "- Choice: drop",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(broken_text) == [
         "Context compaction: needs an Arm, a Decision and a Primary section line"
     ]
 
@@ -432,8 +547,7 @@ def test_a_stated_verdict_that_contradicts_the_cited_section_is_reported() -> No
         "lean-prefix-s1 versus output-hygiene-s1`, verdict **no-effect**",
         "lean-prefix-s1 versus output-hygiene-s1`, verdict **ship-eligible**",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(broken_text) == [
         "Output-hygiene instructions: states verdict ship-eligible for "
         "claude-code: lean-prefix-s1 versus output-hygiene-s1, comparisons.md says no-effect"
     ]
@@ -446,8 +560,7 @@ def test_a_stated_factor_that_differs_from_the_cited_section_is_reported() -> No
         "pooled reduction factor 7.36x",
         "pooled reduction factor 9.36x",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(broken_text) == [
         "Combined tool-schema pruning and connector gating: states factor 9.36x for "
         "claude-code: baseline-s1 versus reduced-tools-no-mcp-s1, comparisons.md says 7.36x"
     ]
@@ -460,10 +573,21 @@ def test_a_primary_section_for_another_arm_is_reported() -> None:
         "- Arm: `tool-output-compaction-s1`",
         "- Arm: `output-hygiene-s1`",
     )
-    all_problems = find_record_problems(broken_text, _committed_comparisons_text())
-    assert all_problems == [
+    assert _problems_against_committed_files(broken_text) == [
         "Context compaction: primary section claude-code: lean-prefix-s1 versus tool-output-compaction-s1 "
-        "does not judge arm output-hygiene-s1"
+        "is not the pre-registered pair claude-code: lean-prefix-s1 versus output-hygiene-s1"
+    ]
+
+
+def test_an_arm_missing_from_arms_json_is_reported() -> None:
+    broken_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Context compaction",
+        "- Arm: `tool-output-compaction-s1`",
+        "- Arm: `tool-output-compaction-s9`",
+    )
+    assert _problems_against_committed_files(broken_text) == [
+        "Context compaction: arm tool-output-compaction-s9 is not a ladder arm in arms.json"
     ]
 
 
@@ -474,10 +598,9 @@ def test_a_changed_comparison_verdict_turns_a_ship_row_red() -> None:
         "Verdict: **ship-eligible**",
         "Verdict: **no-effect**",
     )
-    all_problems = find_record_problems(
+    assert _problems_against_committed_files(
         _committed_decisions_text(), changed_comparisons
-    )
-    assert all_problems == [
+    ) == [
         "Lean static prefix: states verdict ship-eligible for "
         "claude-code: baseline-s1 versus lean-prefix-s1, comparisons.md says no-effect",
         "Lean static prefix: ship decision on primary verdict no-effect",
