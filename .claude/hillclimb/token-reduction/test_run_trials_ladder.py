@@ -20,7 +20,6 @@ from trial_support.ladder import load_ladder, require_one_step
 from trial_support.preflight import held_run_lock
 from trial_support.preregistration import (
     PreregistrationTerms,
-    preregistration_path,
     write_preregistration,
 )
 from trial_support.provenance import grader_digest
@@ -63,6 +62,15 @@ ALL_STEP_MODELS = {
     2: ("claude-opus-5-5", "medium"),
     3: ("claude-fable-5-2", "high"),
 }
+
+def _registered_files(root: Path) -> list[Path]:
+    return sorted((root / "preregistration" / "claude-code").glob("*.json"))
+
+
+def _registered_file(root: Path) -> Path:
+    (only_file,) = _registered_files(root)
+    return only_file
+
 
 
 def _arms_document(root: Path) -> dict[str, Any]:
@@ -306,7 +314,7 @@ def test_a_step_run_launches_the_step_model_and_keeps_its_records_apart(
     assert not (eval_root / "usage_records/claude-code/baseline").exists()
 
 
-def test_the_preregistration_names_the_ladder_and_every_step_arm(
+def test_the_preregistration_names_the_ladder_and_the_step_arms_it_compares(
     eval_root: Path,
 ) -> None:
     write_preregistration(
@@ -314,15 +322,11 @@ def test_the_preregistration_names_the_ladder_and_every_step_arm(
         read_arms(eval_root, STEP_ONE),
         PreregistrationTerms(1, SEED, PINNED_DIGEST),
     )
-    registered = json.loads(preregistration_path(eval_root, "claude-code").read_bytes())
+    registered = json.loads(_registered_file(eval_root).read_bytes())
     assert registered["ladder"] == _ladder_document(eval_root)
-    all_step_arms = [
-        each
-        for each in load_arms(eval_root / "arms.json")
-        if each.ladder_step is not None
-    ]
+    assert _registered_file(eval_root).name.startswith("s1-")
     assert registered["arm_digests"] == {
-        each.arm: arm_digest(each) for each in all_step_arms
+        each.arm: arm_digest(each) for each in read_arms(eval_root, STEP_ONE)
     }
     launcher = _launcher("claude-sonnet-5-5")
     assert _run(eval_root, launcher, STEP_ONE, 1) == 0
@@ -477,7 +481,10 @@ def test_step_one_records_without_the_new_provenance_keys_survive_a_pinned_inter
 STEP_TWO = ["baseline-s2", "no-mcp-servers-s2"]
 
 
-def test_the_writer_writes_a_later_step_after_step_one_holds_trials(eval_root: Path) -> None:
+def test_the_writer_writes_a_later_step_beside_a_step_one_file_that_governs_trials(eval_root: Path) -> None:
+    write_preregistration(eval_root, read_arms(eval_root, STEP_ONE), PreregistrationTerms(1, SEED, PINNED_DIGEST))
+    step_one_file = _registered_file(eval_root)
+    step_one_bytes = step_one_file.read_bytes()
     assert _run(eval_root, _launcher("claude-sonnet-5-5"), STEP_ONE, 1) == 0
     write_preregistration(
         eval_root,
@@ -486,8 +493,10 @@ def test_the_writer_writes_a_later_step_after_step_one_holds_trials(eval_root: P
         None,
         "2.5.0 (Claude Code)",
     )
-    registered = json.loads(preregistration_path(eval_root, "claude-code").read_bytes())
-    assert set(STEP_ONE) | set(STEP_TWO) <= set(registered["arm_digests"])
+    (step_two_file,) = [each for each in _registered_files(eval_root) if each != step_one_file]
+    assert step_two_file.name.startswith("s2-")
+    assert set(json.loads(step_two_file.read_bytes())["arm_digests"]) == set(STEP_TWO)
+    assert step_one_file.read_bytes() == step_one_bytes
     with pytest.raises(TrialRunFatal, match="already holds"):
         write_preregistration(
             eval_root,
@@ -498,7 +507,7 @@ def test_the_writer_writes_a_later_step_after_step_one_holds_trials(eval_root: P
         )
 
 
-def test_command_line_writer_locks_every_ladder_arm_it_registers(
+def test_command_line_writer_locks_every_arm_it_registers(
     eval_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     lock_directory = tmp_path / "ladder-locks"
@@ -513,10 +522,10 @@ def test_command_line_writer_locks_every_ladder_arm_it_registers(
         ],
     )
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
-    (step_two_arm,) = read_arms(eval_root, ["baseline-s2"])
-    with held_run_lock(lock_directory, step_two_arm):
+    (step_one_arm,) = read_arms(eval_root, ["no-mcp-servers-s1"])
+    with held_run_lock(lock_directory, step_one_arm):
         assert run_trials.main(eval_root=eval_root, checkout=lambda root: "f" * 40) == 2
-    assert not preregistration_path(eval_root, "claude-code").exists()
+    assert not _registered_files(eval_root)
 
 
 def test_m3_arm_digests_equal_the_digests_their_preregistration_commit_gives() -> None:

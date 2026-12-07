@@ -25,7 +25,6 @@ from trial_support.preregistration import (
     PreregistrationTerms,
     decision_digest,
     decision_rule_paths,
-    preregistration_path,
     write_preregistration,
 )
 from trial_support.provenance import grader_digest, import_closure, runner_digest
@@ -48,6 +47,15 @@ PINNED_ACCOUNT = "pinned-account"
 PINNED_DIGEST = account_digest_of(PINNED_ACCOUNT)
 PAIR = ["baseline", "no-mcp-servers"]
 TERMS = PreregistrationTerms(2, SEED, PINNED_DIGEST)
+
+def _registered_files(root: Path) -> list[Path]:
+    return sorted((root / "preregistration" / "claude-code").glob("*.json"))
+
+
+def _registered_file(root: Path) -> Path:
+    (only_file,) = _registered_files(root)
+    return only_file
+
 
 
 @pytest.fixture
@@ -99,11 +107,11 @@ def _launcher() -> ScriptedLauncher:
 
 
 def _registered(root: Path) -> dict[str, Any]:
-    return json.loads(preregistration_path(root, "claude-code").read_bytes())
+    return json.loads(_registered_file(root).read_bytes())
 
 
 def _rewrite(root: Path, all_fields: dict[str, object]) -> None:
-    preregistration_path(root, "claude-code").write_bytes(
+    _registered_file(root).write_bytes(
         json.dumps(all_fields).encode("utf-8") + b"\n"
     )
 
@@ -111,7 +119,7 @@ def _rewrite(root: Path, all_fields: dict[str, object]) -> None:
 def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
     registered_root: Path,
 ) -> None:
-    file_bytes = preregistration_path(registered_root, "claude-code").read_bytes()
+    file_bytes = _registered_file(registered_root).read_bytes()
     assert b"\r" not in file_bytes and file_bytes.endswith(b"}\n")
     all_fields = json.loads(file_bytes)
     all_arms = read_arms(registered_root, PAIR)
@@ -126,6 +134,7 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
         "ladder": None,
         "runner_digest": runner_digest(),
         "order_seed": SEED,
+        "prior_trial_counts": {},
         "run_arms": sorted(PAIR),
         "tasks_sha256": hashlib.sha256(
             (registered_root / "tasks.json").read_bytes()
@@ -139,9 +148,9 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
 
 
 def test_writer_is_deterministic(registered_root: Path) -> None:
-    first = preregistration_path(registered_root, "claude-code").read_bytes()
+    first = _registered_file(registered_root).read_bytes()
     write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS)
-    assert preregistration_path(registered_root, "claude-code").read_bytes() == first
+    assert _registered_file(registered_root).read_bytes() == first
 
 
 def test_writer_refuses_an_unpinned_account(eval_root: Path) -> None:
@@ -149,7 +158,7 @@ def test_writer_refuses_an_unpinned_account(eval_root: Path) -> None:
         write_preregistration(
             eval_root, read_arms(eval_root, PAIR), PreregistrationTerms(2, SEED, None)
         )
-    assert not preregistration_path(eval_root, "claude-code").exists()
+    assert not _registered_files(eval_root)
 
 
 def test_decision_rule_paths_follow_the_decision_rule_imports() -> None:
@@ -190,15 +199,15 @@ def test_a_run_naming_other_arms_than_the_preregistration_is_refused(
     with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
         assert _run(registered_root, launcher, ["baseline"]) == 2
     assert launcher.all_requests == []
-    assert "run_arms" in caplog.text
+    assert "are pre-registered with other arms" in caplog.text
 
 
 def test_writer_refuses_arms_that_already_hold_trials_it_would_count(registered_root: Path) -> None:
     assert _run(registered_root, _launcher()) == 0
-    before = preregistration_path(registered_root, "claude-code").read_bytes()
+    before = _registered_file(registered_root).read_bytes()
     with pytest.raises(TrialRunFatal, match="already holds 4 trials"):
         write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS)
-    assert preregistration_path(registered_root, "claude-code").read_bytes() == before
+    assert _registered_file(registered_root).read_bytes() == before
 
 
 def test_writer_records_the_commit_it_ran_from(eval_root: Path) -> None:
@@ -328,10 +337,8 @@ def test_a_dry_run_names_a_matching_and_a_missing_preregistration(
             )
             == 0
         )
-    assert (
-        "pre-registration: preregistration/claude-code.json is missing; a live --supersede-stale run refuses"
-        in caplog.text
-    )
+    assert "pre-registration: preregistration/claude-code/" in caplog.text
+    assert "is missing; a live --supersede-stale run refuses" in caplog.text
     caplog.clear()
     write_preregistration(eval_root, read_arms(eval_root, PAIR), TERMS)
     with caplog.at_level(logging.INFO, logger="run_trials.summary"):
@@ -348,7 +355,7 @@ def test_a_dry_run_names_a_matching_and_a_missing_preregistration(
             )
             == 0
         )
-    assert "pre-registration: preregistration/claude-code.json matches" in caplog.text
+    assert f"pre-registration: {_registered_file(eval_root).relative_to(eval_root).as_posix()} matches" in caplog.text
 
 
 def test_command_line_writes_the_preregistration_from_a_clean_checkout(
@@ -403,7 +410,7 @@ def test_command_line_writer_refuses_a_dirty_checkout(
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
     monkeypatch.setattr(run_trials.summary_logger, "propagate", True)
     assert run_trials.main(eval_root=eval_root, checkout=refuse) == 2
-    assert not preregistration_path(eval_root, "claude-code").exists()
+    assert not _registered_files(eval_root)
 
 
 @pytest.mark.parametrize(
@@ -474,13 +481,15 @@ def test_a_recollect_on_a_second_claude_version_is_refused_before_it_removes_any
     assert after == before
 
 
-def test_writer_refuses_to_replace_a_preregistration_that_governs_collected_trials(registered_root: Path) -> None:
+def test_writer_writes_another_comparison_beside_a_preregistration_that_governs_trials(registered_root: Path) -> None:
     assert _run(registered_root, _launcher()) == 0
-    before = preregistration_path(registered_root, "claude-code").read_bytes()
+    governing_file = _registered_file(registered_root)
+    before = governing_file.read_bytes()
     other_arms = read_arms(registered_root, ["reduced-tool-schema", "reduced-tools-no-mcp"])
-    with pytest.raises(TrialRunFatal, match="arm baseline already holds 4 trials"):
-        write_preregistration(registered_root, other_arms, TERMS)
-    assert preregistration_path(registered_root, "claude-code").read_bytes() == before
+    other_file = write_preregistration(registered_root, other_arms, TERMS)
+    assert other_file != governing_file
+    assert _registered_files(registered_root) == sorted([governing_file, other_file])
+    assert governing_file.read_bytes() == before
 
 
 def test_command_line_writer_waits_for_no_runner_and_refuses_while_an_arm_lock_is_held(
@@ -498,7 +507,7 @@ def test_command_line_writer_waits_for_no_runner_and_refuses_while_an_arm_lock_i
     (baseline_arm,) = read_arms(eval_root, ["baseline"])
     with held_run_lock(lock_directory, baseline_arm):
         assert run_trials.main(eval_root=eval_root, checkout=lambda root: "e" * 40) == 2
-    assert not preregistration_path(eval_root, "claude-code").exists()
+    assert not _registered_files(eval_root)
 
 
 def test_the_runner_digest_covers_launch_measurement_schedule_and_commit_code() -> None:
@@ -565,7 +574,7 @@ def test_supersede_collects_again_the_trials_of_another_claude_version(registere
     assert all_versions == {"2.6.0 (Claude Code)"}
 
 
-def test_command_line_writer_also_locks_the_arms_the_existing_preregistration_lists(
+def test_command_line_writer_locks_the_arms_it_names(
     registered_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     lock_directory = tmp_path / "governed-locks"
@@ -577,11 +586,11 @@ def test_command_line_writer_also_locks_the_arms_the_existing_preregistration_li
         ["run_trials.py", "--arm", "reduced-tool-schema", "--trials", "2", "--account-digest", PINNED_DIGEST, "--write-preregistration"],
     )
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
-    before = preregistration_path(registered_root, "claude-code").read_bytes()
-    (baseline_arm,) = read_arms(registered_root, ["baseline"])
-    with held_run_lock(lock_directory, baseline_arm):
+    all_before = _registered_files(registered_root)
+    (named_arm,) = read_arms(registered_root, ["reduced-tool-schema"])
+    with held_run_lock(lock_directory, named_arm):
         assert run_trials.main(eval_root=registered_root, checkout=lambda root: "f" * 40) == 2
-    assert preregistration_path(registered_root, "claude-code").read_bytes() == before
+    assert _registered_files(registered_root) == all_before
 
 
 def test_runner_digest_covers_the_session_and_launch_modules_beside_the_eval_root(tmp_path: Path) -> None:
@@ -782,13 +791,27 @@ def test_an_unparsable_runner_file_is_named_in_the_syntax_error(tmp_path: Path) 
     assert raised.value.filename == str(code_root / "broken_module.py")
 
 
-def test_writer_does_not_count_trials_from_another_claude_version(registered_root: Path) -> None:
+def test_writer_names_the_trials_named_arms_held_and_counts_only_the_current_claude_version(
+    registered_root: Path,
+) -> None:
     assert _run(registered_root, _launcher()) == 0
-    preregistration_path(registered_root, "claude-code").unlink()
-    with pytest.raises(TrialRunFatal, match="already holds 4 trials"):
-        write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.5.0 (Claude Code)")
+    _registered_file(registered_root).unlink()
+    write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.5.0 (Claude Code)")
+    assert _registered(registered_root)["prior_trial_counts"] == {"baseline": 4, "no-mcp-servers": 4}
     write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.6.0 (Claude Code)")
-    assert preregistration_path(registered_root, "claude-code").is_file()
+    assert _registered(registered_root)["prior_trial_counts"] == {}
+
+
+def test_a_new_comparison_may_name_an_arm_an_earlier_comparison_collected(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    earlier_file = _registered_file(registered_root)
+    later_file = write_preregistration(
+        registered_root, read_arms(registered_root, ["baseline", "reduced-tool-schema"]), TERMS, None, "2.5.0 (Claude Code)"
+    )
+    assert later_file != earlier_file
+    registered = json.loads(later_file.read_bytes())
+    assert registered["prior_trial_counts"] == {"baseline": 4}
+    assert registered["run_arms"] == ["baseline", "reduced-tool-schema"]
 
 
 def test_a_run_checks_its_preregistration_against_the_runner_digest_its_trials_record(
