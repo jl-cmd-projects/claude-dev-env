@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.157.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.156.0...claude-dev-env-v8.157.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** add the tool and MCP pruning switch, off by default ([#2688](https://github.com/jl-cmd-projects/claude-dev-env/issues/2688)) ([0d284f9](https://github.com/jl-cmd-projects/claude-dev-env/commit/0d284f99dc42031194795fe8285fe6cf78faf270))
+
 ## [8.156.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.155.0...claude-dev-env-v8.156.0) (2026-12-07)
 
 
