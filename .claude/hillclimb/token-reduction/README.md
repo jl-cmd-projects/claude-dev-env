@@ -793,6 +793,14 @@ The cold trials run on Claude Code 2.1.337, the `claude_version` of all 35
 The runner and `compare_arms.py` do not check that version, so the operator
 reads `claude --version` before the run, and a trial on any other version is
 left out of this comparison.
+The run: 7 tasks x 5 trials, order seed 20261205, brokered and pinned to
+account digest 0d6e4079e367, the settings of the `baseline-s1` and M3 runs.
+The decision rule returns insufficient-data when the two arms do not share
+one `account_digest` or a task's trial counts differ.
+
+```text
+python run_trials.py --arm cold-unattended-s1 --ladder-step 1 --trials 5 --seed 20261205 --account-digest 0d6e4079e367
+```
 
 - Claim it tests: a cold unattended session with the installed adapter and no
   per-session setup gives most of the reduction that `lean-prefix-s1`
