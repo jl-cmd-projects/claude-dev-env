@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.158.0...claude-dev-env-v8.159.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** limit pruned print runs to the six tools plus the ones they allow ([#2690](https://github.com/jl-cmd-projects/claude-dev-env/issues/2690)) ([3fc5aa2](https://github.com/jl-cmd-projects/claude-dev-env/commit/3fc5aa2c7ed4fc49a673796c3d6d0e8cb18015b6))
+
 ## [8.158.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.157.0...claude-dev-env-v8.158.0) (2026-12-07)
 
 
