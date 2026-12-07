@@ -7,13 +7,16 @@
                          [--dry-run | --write-preregistration]
     python run_trials.py --suite claude-web --ladder-step 1 --account-digest D
                          --arm baseline --task-id ID --capture C:/captures/one.json
+    python run_trials.py --suite claude-web --ladder-step 1 --arm baseline --task-id ID
+                         --dry-run --capture C:/captures/pilot.json
 
 ``run_trials.main`` hands every command line that holds ``--suite`` here, so
 the Claude Code arguments (``--trials``, ``--interleave``, ``--direct``,
 ``--recollect``, ``--supersede-stale``) are refused for a suite: the suite
 fixes the trial count, every multi-arm suite run interleaves, and the route
 comes from the suite file. A ``claude-web`` command imports one saved chat
-(``trial_support.web_suite_run``); ``--capture`` belongs to it alone.
+(``trial_support.web_suite_run``), or under ``--dry-run`` checks one saved
+pilot page; ``--capture`` belongs to those two alone.
 """
 
 from __future__ import annotations
@@ -117,7 +120,7 @@ def _suite_parser() -> argparse.ArgumentParser:
         CAPTURE_FLAG,
         type=Path,
         default=None,
-        help="claude-web only: the saved events page to import as one trial.",
+        help="claude-web only: the saved events page to import as one trial, or to check as the pilot under --dry-run.",
     )
     return parser
 
@@ -141,8 +144,8 @@ def _refusal(parsed: argparse.Namespace) -> str | None:
             "--write-preregistration covers the whole suite and takes no --arm or --task-id",
         ),
         (
-            parsed.capture is not None and (not is_web or is_planning),
-            "--capture imports one claude-web trial and plans nothing",
+            parsed.capture is not None and (not is_web or parsed.write_preregistration),
+            "--capture imports one claude-web trial, or checks a pilot page under --dry-run",
         ),
         (
             is_web
@@ -151,6 +154,13 @@ def _refusal(parsed: argparse.Namespace) -> str | None:
                 parsed.capture is None or len(parsed.arm) != 1 or parsed.task_id is None
             ),
             "a claude-web import names --capture, one --arm and --task-id",
+        ),
+        (
+            is_web
+            and parsed.dry_run
+            and parsed.capture is not None
+            and (len(parsed.arm) != 1 or parsed.task_id is None),
+            "a claude-web pilot check names --capture, one --arm and --task-id",
         ),
     ]
     return next(

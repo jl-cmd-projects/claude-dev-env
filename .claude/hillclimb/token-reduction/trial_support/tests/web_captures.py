@@ -26,6 +26,7 @@ WEB_EVENTS_FIXTURE = (
 )
 FIXTURE_SESSION = "session-fixture-1"
 FIXTURE_STEP = 3
+INIT_SEQUENCE = 10
 PROMPT_SEQUENCE = 11
 RESULT_SEQUENCE = 30
 RESOLVE_PROMPT_START = "In this project, the settlement dispatcher retries"
@@ -81,6 +82,29 @@ def capture_page(
     _payload(all_page_fields, RESULT_SEQUENCE)["result"] = final_message
     page_text = json.dumps(all_page_fields).replace(FIXTURE_SESSION, session_identity)
     return json.loads(page_text)
+
+
+def without_memory_server(all_page_fields: dict[str, object]) -> dict[str, object]:
+    """Return the page with the memory server left out of its init event's ``mcp_servers``."""
+    init_payload = _payload(all_page_fields, INIT_SEQUENCE)
+    all_servers = init_payload["mcp_servers"]
+    assert isinstance(all_servers, list)
+    init_payload["mcp_servers"] = [
+        each_server for each_server in all_servers if each_server["name"] != "memory"
+    ]
+    return all_page_fields
+
+
+def approve_arm(root: Path, arm_name: str) -> None:
+    """Set one arm's ``run_approved`` to true in the eval root's web suite file."""
+    suite_path = root / "harness_suites" / "claude_web.json"
+    all_suite_fields = json.loads(suite_path.read_text(encoding="utf-8"))
+    for each_arm in all_suite_fields["arms"]:
+        if each_arm["arm"] == arm_name:
+            each_arm["run_approved"] = True
+    suite_path.write_text(
+        json.dumps(all_suite_fields, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def write_capture(destination: Path, all_page_fields: dict[str, object]) -> Path:
