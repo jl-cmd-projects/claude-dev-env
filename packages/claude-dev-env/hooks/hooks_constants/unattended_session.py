@@ -6,7 +6,8 @@ home, so a hook module runs from the agents home. The folder is looked for
 in this order, and the first one that holds the adapter module wins:
 
 1. Beside the hooks folder of the running module (a source checkout).
-2. In the managed root: ``CLAUDE_CONFIG_DIR`` when set, else ``~/.claude``.
+2. In the managed root: ``CLAUDE_CONFIG_DIR`` when set, else ``~/.claude``
+   when the home folder can be read.
 3. Beside the hooks folder a link leads to.
 
 ::
@@ -49,15 +50,25 @@ def _adapter_scripts_directory(install_root: Path) -> Path:
     )
 
 
+def _managed_root(all_environment: Mapping[str, str]) -> Path | None:
+    configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
+    if configured_root:
+        return Path(configured_root)
+    try:
+        return Path.home() / DEFAULT_MANAGED_ROOT_NAME
+    except RuntimeError:
+        return None
+
+
 def adapter_scripts_directory(all_environment: Mapping[str, str]) -> Path | None:
     """Return the first adapter scripts directory that holds the adapter module, or None, in the module docstring's order."""
     module_path = Path(__file__)
     all_candidates = [
         _adapter_scripts_directory(module_path.absolute().parents[INSTALL_ROOT_ANCHOR_DEPTH])
     ]
-    configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
-    managed_root = Path(configured_root) if configured_root else Path.home() / DEFAULT_MANAGED_ROOT_NAME
-    all_candidates.append(_adapter_scripts_directory(managed_root))
+    managed_root = _managed_root(all_environment)
+    if managed_root is not None:
+        all_candidates.append(_adapter_scripts_directory(managed_root))
     all_candidates.append(
         _adapter_scripts_directory(module_path.resolve().parents[INSTALL_ROOT_ANCHOR_DEPTH])
     )
