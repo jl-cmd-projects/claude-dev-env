@@ -18,6 +18,22 @@ def test_bridge_finds_the_adapter_beside_the_hooks_folder() -> None:
     )
 
 
+def test_bridge_finds_the_adapter_in_the_home_managed_root_when_hooks_run_from_the_agents_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    agents_home_module = tmp_path / ".agents" / "hooks" / "hooks_constants" / "unattended_session.py"
+    agents_home_module.parent.mkdir(parents=True)
+    agents_home_module.touch()
+    installed_scripts = tmp_path / ".claude" / "_shared" / "unattended-adapter" / "scripts"
+    installed_scripts.mkdir(parents=True)
+    (installed_scripts / "unattended_adapter.py").touch()
+    monkeypatch.setattr(unattended_session, "__file__", str(agents_home_module))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    assert unattended_session.adapter_scripts_directory({}) == installed_scripts
+
+
 @pytest.mark.parametrize("is_switch_on", [False, True], ids=["switch-off", "switch-on"])
 def test_bridge_reads_the_batching_paragraph_only_when_its_switch_is_on(tmp_path: Path, is_switch_on: bool) -> None:
     source = json.loads((PACKAGE_ROOT / "_shared" / "unattended-adapter" / "unattended.json").read_text(encoding="utf-8"))
