@@ -305,3 +305,4 @@ def should_read_a_plugin_hooks_file_and_the_scripts_hooks_run_but_no_written_fil
     assert "plugins/cache/market/tools/1.0.0/hooks/codex-hooks.json" in all_names
     assert "plugins/cache/market/tools/1.0.0/hooks/start.sh" in all_names
     assert not any(each_name.endswith("hook.log") for each_name in all_names)
+    assert not any("/named/" in each_name for each_name in all_names)

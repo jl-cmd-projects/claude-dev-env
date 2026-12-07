@@ -212,10 +212,12 @@ def _plugin_hook_files(version_folder: Path, version_name: str) -> list[tuple[st
         declared_path = version_folder / declared_hooks
         all_files.append((f"{version_name}/{declared_path.relative_to(version_folder).as_posix()}", declared_path))
         all_texts.extend(_json_file_strings(declared_path))
-    all_files.extend(
-        (f"{version_name}/{PLUGIN_NAMED_FILE_SEGMENT}{each_named}", each_path)
-        for each_named, each_path in _named_scripts(all_texts, version_folder)
-    )
+    for each_named, each_path in _named_scripts(all_texts, version_folder):
+        if each_path.resolve().is_relative_to(version_folder.resolve()):
+            relative_name = each_path.resolve().relative_to(version_folder.resolve()).as_posix()
+            all_files.append((f"{version_name}/{relative_name}", each_path))
+        else:
+            all_files.append((f"{version_name}/{PLUGIN_NAMED_FILE_SEGMENT}{each_named}", each_path))
     return all_files
 
 
