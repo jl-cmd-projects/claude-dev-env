@@ -1,0 +1,6 @@
+{"message_id": "msg_011ChmPKz7z52M48CsFGBeMP", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 3557, "cache_read_input_tokens": 6432, "output_tokens": 21}
+{"message_id": "msg_011ChmPL6FqHR7bXdQV9S5Qu", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 126, "cache_read_input_tokens": 9989, "output_tokens": 16}
+{"message_id": "msg_011ChmPLD1P4mkWfCc6Rn3Jr", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 108, "cache_read_input_tokens": 10115, "output_tokens": 16}
+{"message_id": "msg_011ChmPLHm8bx1t46e44WoGD", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 89, "cache_read_input_tokens": 10223, "output_tokens": 16}
+{"message_id": "msg_011ChmPLNQS2kkH4a1r2Yt7v", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 266, "cache_read_input_tokens": 10312, "output_tokens": 3}
+{"message_id": "msg_011ChmPLXY7H2roBDwG1b68E", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 934, "cache_read_input_tokens": 10578, "output_tokens": 112}
