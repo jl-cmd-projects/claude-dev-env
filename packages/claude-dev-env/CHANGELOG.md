@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.5...claude-dev-env-v8.159.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** count any adapter exception as the adapter being off ([#2720](https://github.com/jl-cmd-projects/claude-dev-env/issues/2720)) ([b935bd5](https://github.com/jl-cmd-projects/claude-dev-env/commit/b935bd5326435a57163736222820a734a17de2c9))
+
 ## [8.159.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.4...claude-dev-env-v8.159.5) (2026-12-07)
 
 
