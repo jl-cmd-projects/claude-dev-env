@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.154.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.153.0...claude-dev-env-v8.154.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** send no SessionStart notes in an opted-in unattended run ([#2684](https://github.com/jl-cmd-projects/claude-dev-env/issues/2684)) ([7bd1684](https://github.com/jl-cmd-projects/claude-dev-env/commit/7bd16844edbd03f254594f31290ebf7803dc867b))
+
 ## [8.153.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.152.0...claude-dev-env-v8.153.0) (2026-12-07)
 
 
