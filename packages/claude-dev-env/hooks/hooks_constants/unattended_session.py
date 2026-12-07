@@ -64,11 +64,11 @@ def _linked_managed_root(agents_root: Path) -> Path | None:
     managed_name = agents_root.name.removesuffix(AGENTS_DIRECTORY_SUFFIX) or DEFAULT_MANAGED_ROOT_NAME
     managed_root = agents_root.parent / managed_name
     linked_hooks = managed_root / HOOKS_DIRECTORY_NAME
-    if not linked_hooks.is_dir():
+    try:
+        is_linked = linked_hooks.is_dir() and linked_hooks.resolve() == agents_root / HOOKS_DIRECTORY_NAME
+    except (OSError, RuntimeError):
         return None
-    if linked_hooks.resolve() != agents_root / HOOKS_DIRECTORY_NAME:
-        return None
-    return managed_root
+    return managed_root if is_linked else None
 
 
 def _managed_root(all_environment: Mapping[str, str]) -> Path | None:
