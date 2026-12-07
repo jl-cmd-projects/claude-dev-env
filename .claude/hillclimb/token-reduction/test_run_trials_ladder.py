@@ -215,8 +215,8 @@ def test_arms_of_different_steps_may_differ_in_model(eval_root: Path) -> None:
 @pytest.mark.parametrize(
     ("all_arm_names", "ladder_step", "expected_text"),
     [
-        (["baseline-s1", "no-mcp-servers-s2"], 1, "mix ladder steps"),
-        (["baseline-s1", "baseline"], 1, "mix ladder steps"),
+        (["baseline-s1", "no-mcp-servers-s2"], 1, "arms span steps"),
+        (["baseline-s1", "baseline"], 1, "arms span steps"),
         (STEP_ONE, None, "named arms are ladder step 1"),
         (STEP_ONE, 2, "named arms are ladder step 1"),
         (["baseline", "no-mcp-servers"], 1, "named arms are ladder step None"),

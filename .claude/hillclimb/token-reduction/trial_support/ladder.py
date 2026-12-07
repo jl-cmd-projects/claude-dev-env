@@ -43,7 +43,7 @@ def _arms_step(all_arms: list[Arm], ladder_step: int | None) -> int | None:
     all_steps = {each_arm.ladder_step for each_arm in all_arms}
     if len(all_steps) > 1:
         raise TrialRunFatal(
-            f"the arms mix ladder steps {sorted(str(each) for each in all_steps)}; run one step's arms at a time"
+            f"the arms span steps {sorted(str(each) for each in all_steps)}; run one step's arms at a time"
         )
     (arms_step,) = all_steps
     if arms_step != ladder_step:

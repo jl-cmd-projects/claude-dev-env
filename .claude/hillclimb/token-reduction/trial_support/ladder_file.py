@@ -81,14 +81,19 @@ def _require_harness_steps(harness: str, all_steps: object) -> None:
         _require_step(each_step, f"{location}[{each_offset}]", FIRST_LADDER_STEP + each_offset)
 
 
+def _framing_refusal() -> LadderFileRunFatal:
+    return LadderFileRunFatal(
+        f"{LADDER_FILE_NAME}: must be an object with keys {sorted(ALL_REQUIRED_LADDER_KEYS)}"
+        f" and optional {sorted(ALL_OPTIONAL_LADDER_KEYS)}"
+    )
+
+
 def _require_ladder(document: object) -> dict[str, object]:
-    all_document_keys = set(document) if isinstance(document, dict) else set()
-    is_framed = ALL_REQUIRED_LADDER_KEYS <= all_document_keys <= ALL_REQUIRED_LADDER_KEYS | ALL_OPTIONAL_LADDER_KEYS
-    if not isinstance(document, dict) or not is_framed:
-        raise LadderFileRunFatal(
-            f"{LADDER_FILE_NAME}: must be an object with keys {sorted(ALL_REQUIRED_LADDER_KEYS)}"
-            f" and optional {sorted(ALL_OPTIONAL_LADDER_KEYS)}"
-        )
+    if not isinstance(document, dict):
+        raise _framing_refusal()
+    all_document_keys = set(document)
+    if not ALL_REQUIRED_LADDER_KEYS <= all_document_keys <= ALL_REQUIRED_LADDER_KEYS | ALL_OPTIONAL_LADDER_KEYS:
+        raise _framing_refusal()
     steps_by_harness = document[LADDER_STEPS_KEY]
     if not isinstance(steps_by_harness, dict) or not steps_by_harness:
         raise LadderFileRunFatal(f"{LADDER_FILE_NAME}: {LADDER_STEPS_KEY} must be a nonempty object keyed by harness")
