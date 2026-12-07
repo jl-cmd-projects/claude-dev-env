@@ -471,6 +471,16 @@ def test_a_recollect_of_one_preregistered_arm_proceeds(registered_root: Path) ->
     assert [each.stream_path.name for each in launcher.all_requests] == ["baseline+task-1+t1.stream.jsonl"]
 
 
+def test_a_recollect_of_an_arm_two_comparisons_list_matches_both_files(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    write_preregistration(
+        registered_root, read_arms(registered_root, ["baseline", "reduced-tool-schema"]), TERMS, None, "2.5.0 (Claude Code)"
+    )
+    launcher = _launcher()
+    assert _recollect(registered_root, launcher, "2.5.0 (Claude Code)") == 0
+    assert [each.stream_path.name for each in launcher.all_requests] == ["baseline+task-1+t1.stream.jsonl"]
+
+
 def test_a_recollect_on_a_second_claude_version_is_refused_before_it_removes_anything(registered_root: Path) -> None:
     assert _run(registered_root, _launcher()) == 0
     before = (registered_root / "trials.jsonl").read_bytes(), (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes()

@@ -58,7 +58,7 @@ committed trial's provenance line and the run log's ``run`` entry record that
 commit as ``source_commit``. Records and tables are not guarded, so a resumed
 run starts from a checkout holding the records the last run wrote.
 
-Then, when ``preregistration/<harness>.json`` exists for a harness of the run
+Then, when a pre-registration file under ``preregistration/<harness>/`` names an arm of the run
 (``trial_support.preregistration``), every frozen input must equal it: the
 runner and grader digests (read once at run start, before the checkout
 check, and recorded on each trial), the decision-rule digest, the SHA-256 of ``tasks.json``, the
@@ -937,7 +937,7 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--write-preregistration",
         action="store_true",
-        help="Write preregistration/<harness>.json for the named arms from a clean checkout and exit.",
+        help="Write the comparison pre-registration of the named arms from a clean checkout and exit.",
     )
     parsed = parser.parse_args()
     if parsed.trials < 1:

@@ -15,7 +15,7 @@ with a count::
     supersede: 35 stale records to remove; 140 trials to run, 0 to skip, 0 blocked
 
 Every dry run prints the pre-registration status of each harness of the run
-(``pre-registration: preregistration/claude-code.json matches``, or that it
+(``pre-registration: preregistration/claude-code/s1-<8 hex>.json matches``, or that it
 is missing) and refuses a run that differs from it, exit 2. With a
 ``source_check`` it prints the checkout commit a live run would record, or why
 a live run would refuse the checkout; that line never changes the exit code.

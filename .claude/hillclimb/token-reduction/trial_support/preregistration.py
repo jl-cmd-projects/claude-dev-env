@@ -44,8 +44,8 @@ holds the run lock of every arm it names, and of every arm an earlier file of
 the same comparison names.
 
 ``require_preregistration`` runs before any record changes. It reads the
-file of the run's arms, or, for a ``--recollect`` run, the one file of the
-run's step whose ``run_arms`` hold every arm of the run::
+file of the run's arms, or, for a ``--recollect`` run, every file of the
+run's step whose ``run_arms`` hold the arm, and the run must match each::
 
     no file names a run arm          no check; refused under --supersede-stale
     another file names a run arm     TrialRunFatal: a run names the arms of one pre-registration
@@ -213,8 +213,14 @@ def overlapping_files(eval_root: Path, all_arms: list[Arm]) -> list[Path]:
     ]
 
 
-def governing_file(eval_root: Path, all_arms: list[Arm], is_recollect: bool) -> Path | None:
-    """Return the pre-registration file a run of these arms must match.
+def governing_files(eval_root: Path, all_arms: list[Arm], is_recollect: bool) -> list[Path]:
+    """Return the pre-registration files a run of these arms must match.
+
+    ::
+
+        the arms' own comparison file exists          -> [that file]
+        --recollect of baseline-s1, two step-1 files list it -> [both files]; the run matches each
+        no file of the step names a run arm           -> []
 
     Args:
         eval_root: The eval root.
@@ -222,30 +228,30 @@ def governing_file(eval_root: Path, all_arms: list[Arm], is_recollect: bool) -> 
         is_recollect: Whether the run recollects trials of a registered comparison.
 
     Returns:
-        The file of the arms' comparison; for a recollect run, the one file of the step whose
-        ``run_arms`` hold every run arm; None when no file of the step names a run arm.
+        The files, sorted.
 
     Raises:
-        TrialRunFatal: Another comparison's file names a run arm.
+        TrialRunFatal: A file of the step names a run arm with other arms, and the run is not
+            a recollect run whose arms that file lists.
         OSError: A file exists and cannot be read.
     """
     exact_path = arms_comparison_path(eval_root, all_arms)
     if exact_path.is_file():
-        return exact_path
+        return [exact_path]
     all_overlapping = overlapping_files(eval_root, all_arms)
     all_names = {run_arm_name(each_arm) for each_arm in all_arms}
     all_covering = [
         each_path for each_path in all_overlapping if all_names <= _registered_run_arms(each_path, eval_root)
     ]
-    if is_recollect and len(all_covering) == 1:
-        return all_covering[0]
+    if is_recollect and all_covering and len(all_covering) == len(all_overlapping):
+        return all_covering
     if all_overlapping:
         all_display = [each_path.relative_to(eval_root).as_posix() for each_path in all_overlapping]
         raise TrialRunFatal(
             f"{sorted(all_names)} are pre-registered with other arms in {all_display};"
             " a run names the arms of one pre-registration"
         )
-    return None
+    return []
 
 
 def has_preregistration(eval_root: Path, all_arms: list[Arm]) -> bool:
@@ -535,12 +541,17 @@ def _harness_status(
     eval_root: Path, harness: str, all_arms: list[Arm], terms: PreregistrationTerms, is_required: bool
 ) -> str:
     harness_arms = [each_arm for each_arm in all_arms if each_arm.harness == harness]
-    file_path = governing_file(eval_root, harness_arms, terms.is_recollect)
-    display_name = (file_path or arms_comparison_path(eval_root, harness_arms)).relative_to(eval_root).as_posix()
-    if file_path is None and is_required:
-        raise TrialRunFatal(f"{display_name}: missing; a --supersede-stale run needs a committed pre-registration")
-    if file_path is None:
+    all_files = governing_files(eval_root, harness_arms, terms.is_recollect)
+    if not all_files:
+        display_name = arms_comparison_path(eval_root, harness_arms).relative_to(eval_root).as_posix()
+        if is_required:
+            raise TrialRunFatal(f"{display_name}: missing; a --supersede-stale run needs a committed pre-registration")
         return f"{display_name} is missing; a live --supersede-stale run refuses"
+    return DIFFERENCE_SEPARATOR.join(_file_status(eval_root, each_path, harness_arms, terms) for each_path in all_files)
+
+
+def _file_status(eval_root: Path, file_path: Path, harness_arms: list[Arm], terms: PreregistrationTerms) -> str:
+    display_name = file_path.relative_to(eval_root).as_posix()
     all_differences = _differences(
         registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms, terms.is_recollect
     )
