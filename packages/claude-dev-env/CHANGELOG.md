@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.0...claude-dev-env-v8.159.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** find the unattended adapter on a fresh install ([#2702](https://github.com/jl-cmd-projects/claude-dev-env/issues/2702)) ([0f278f3](https://github.com/jl-cmd-projects/claude-dev-env/commit/0f278f3de80a018b8887015033cb6a7d58310a18))
+
 ## [8.159.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.158.0...claude-dev-env-v8.159.0) (2026-12-07)
 
 
