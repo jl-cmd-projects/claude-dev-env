@@ -8,18 +8,22 @@ removed, renamed or edited::
     codex  (the Codex home the trial ran under)
         config.toml, AGENTS.md, AGENTS.override.md, hooks.json,
         every file under hooks/, rules/ and agents/,
-        every SKILL.md under skills/, and every SKILL.md under ~/.agents/skills/,
-        named user-home/.agents/skills/...
+        every skill file under skills/ and ~/.agents/skills/, the latter named
+        user-home/.agents/skills/...
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, antigravity-cli/settings.json,
         antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
         every file under antigravity-cli/agents/ and antigravity-cli/rules/,
-        every SKILL.md under antigravity-cli/skills/
+        every skill file under antigravity-cli/skills/
+
+A skill file is a ``SKILL.md``, or the ``agents/openai.yaml`` beside one, whose
+policy decides whether Codex puts the skill in the model context.
 
 A missing file or folder adds nothing. A linked folder is read where it
 points, at any depth. A plugin sync links skill folders into
 ``~/.agents/skills`` this way. A folder reached twice is read once.
-``__pycache__`` folders are left out.
+``__pycache__`` folders and hidden folders below a tree's root are left out,
+as Codex skips them when it finds skills.
 
 The CLI version is the first line ``<cli> --version`` prints. It is None when
 the CLI is not on ``PATH``, cannot start, times out or prints nothing.
@@ -40,12 +44,21 @@ from trial_support.config.user_config_constants import (
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
     CODEX_CLI_NAME,
+    HIDDEN_NAME_PREFIX,
     PYCACHE_DIRECTORY_NAME,
+    SKILL_AGENT_FILE_NAME,
+    SKILL_AGENT_FOLDER_NAME,
     SKILL_FILE_NAME,
     USER_CONFIG_DIGEST_LENGTH,
     USER_HOME_FILE_PREFIX,
 )
 from trial_support.provenance import framed_sha256
+
+
+def _is_skill_file(path: Path) -> bool:
+    return path.name == SKILL_FILE_NAME or (
+        path.name == SKILL_AGENT_FILE_NAME and path.parent.name == SKILL_AGENT_FOLDER_NAME
+    )
 
 
 def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[str, Path]]:
@@ -61,10 +74,14 @@ def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[s
             each_child_names.clear()
             continue
         all_read_directories.add(resolved_directory)
-        each_child_names[:] = [each_name for each_name in each_child_names if each_name != PYCACHE_DIRECTORY_NAME]
+        each_child_names[:] = [
+            each_name
+            for each_name in each_child_names
+            if each_name != PYCACHE_DIRECTORY_NAME and not each_name.startswith(HIDDEN_NAME_PREFIX)
+        ]
         for each_file_name in each_file_names:
             each_path = directory_path / each_file_name
-            if (is_skill_only and each_file_name != SKILL_FILE_NAME) or not each_path.is_file():
+            if (is_skill_only and not _is_skill_file(each_path)) or not each_path.is_file():
                 continue
             all_files.append((f"{tree_name}/{each_path.relative_to(tree_root).as_posix()}", each_path))
     return all_files

@@ -164,3 +164,18 @@ def should_start_a_cli_through_the_shim_its_path_lists(tmp_path: Path, monkeypat
     monkeypatch.setenv("PATH", str(shim_folder) + os.pathsep + os.environ.get("PATH", ""))
     assert cli_version(("fakecli",)) == "fakecli 4.5.6"
     assert cli_version(("no-such-cli-on-path",)) is None
+
+
+def should_read_a_skill_agent_policy_and_skip_hidden_folders(tmp_path: Path) -> None:
+    skill_folder = tmp_path / ".agents" / "skills" / "one"
+    (skill_folder / "agents").mkdir(parents=True)
+    (skill_folder / "SKILL.md").write_text("# one\n", encoding="utf-8")
+    (skill_folder / "agents" / "openai.yaml").write_text("policy: {}\n", encoding="utf-8")
+    (skill_folder / "notes.md").write_text("notes\n", encoding="utf-8")
+    hidden_folder = tmp_path / ".agents" / "skills" / ".hidden" / "two"
+    hidden_folder.mkdir(parents=True)
+    (hidden_folder / "SKILL.md").write_text("# two\n", encoding="utf-8")
+    assert [each_name for each_name, _ in shared_config_files("codex", tmp_path)] == [
+        "user-home/.agents/skills/one/SKILL.md",
+        "user-home/.agents/skills/one/agents/openai.yaml",
+    ]
