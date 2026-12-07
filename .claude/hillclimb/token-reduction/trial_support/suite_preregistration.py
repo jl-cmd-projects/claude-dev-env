@@ -332,7 +332,7 @@ def frozen_comparison_path(eval_root: Path, all_frozen: dict[str, object]) -> Pa
 
     Args:
         eval_root: The eval root.
-        all_frozen: From ``suite_frozen_fields``.
+        all_frozen: From ``suite_frozen_fields``, or the Claude web frozen fields.
 
     Returns:
         ``suite_comparison_path`` of their harness, ladder step and ``run_arms``.

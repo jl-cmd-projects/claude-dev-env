@@ -5,12 +5,18 @@
     python run_trials.py --suite codex-cli --ladder-step 1 --account-digest D
                          [--arm baseline --arm request-compression] [--task-id ID] [--seed N]
                          [--dry-run | --write-preregistration]
+    python run_trials.py --suite claude-web --ladder-step 1 --account-digest D
+                         --arm baseline --task-id ID --capture C:/captures/one.json
+    python run_trials.py --suite claude-web --ladder-step 1 --arm baseline --task-id ID
+                         --dry-run --capture C:/captures/pilot.json
 
 ``run_trials.main`` hands every command line that holds ``--suite`` here, so
 the Claude Code arguments (``--trials``, ``--interleave``, ``--direct``,
 ``--recollect``, ``--supersede-stale``) are refused for a suite: the suite
 fixes the trial count, every multi-arm suite run interleaves, and the route
-comes from the suite file.
+comes from the suite file. A ``claude-web`` command imports one saved chat
+(``trial_support.web_suite_run``), or under ``--dry-run`` checks one saved
+pilot page; ``--capture`` belongs to those two alone.
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
+from harness_extractors.config.claude_web_constants import CLAUDE_WEB_HARNESS
 from harness_suites.config.constants import ALL_RECORD_HARNESSES_BY_SUITE
 from trial_support.config.constants import (
     ACCOUNT_DIGEST_PATTERN,
@@ -30,6 +37,7 @@ from trial_support.config.constants import (
     RUN_DIRECTORY_PREFIX,
 )
 from trial_support.config.suite_constants import SUITE_FLAG
+from trial_support.config.web_capture_constants import CAPTURE_FLAG
 from trial_support.suite_run import (
     SuiteRequest,
     SuiteSeams,
@@ -40,6 +48,12 @@ from trial_support.suite_run import (
     write_suite_preregistration_file,
 )
 from trial_support.trial import Grader
+from trial_support.web_suite_run import (
+    WebRequest,
+    dry_run_web_suite,
+    import_web_capture,
+    write_web_preregistration_file,
+)
 
 
 def live_seams_factory(
@@ -64,12 +78,12 @@ def live_seams_factory(
 
 def _suite_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run, dry-run or pre-register one harness suite at one ladder step."
+        description="Run, dry-run, pre-register or import one harness suite at one ladder step."
     )
     parser.add_argument(
         SUITE_FLAG,
         required=True,
-        choices=sorted(ALL_RECORD_HARNESSES_BY_SUITE),
+        choices=sorted([*ALL_RECORD_HARNESSES_BY_SUITE, CLAUDE_WEB_HARNESS]),
     )
     parser.add_argument(
         "--ladder-step", type=int, required=True, help="The ladder step the run uses."
@@ -102,10 +116,18 @@ def _suite_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write the step's pre-registration file and exit.",
     )
+    parser.add_argument(
+        CAPTURE_FLAG,
+        type=Path,
+        default=None,
+        help="claude-web only: the saved events page to import as one trial, or to check as the pilot under --dry-run.",
+    )
     return parser
 
 
 def _refusal(parsed: argparse.Namespace) -> str | None:
+    is_planning = parsed.dry_run or parsed.write_preregistration
+    is_web = parsed.suite == CLAUDE_WEB_HARNESS
     all_refusals = [
         (
             parsed.account_digest is not None
@@ -120,6 +142,25 @@ def _refusal(parsed: argparse.Namespace) -> str | None:
             parsed.write_preregistration
             and (bool(parsed.arm) or parsed.task_id is not None),
             "--write-preregistration covers the whole suite and takes no --arm or --task-id",
+        ),
+        (
+            parsed.capture is not None and (not is_web or parsed.write_preregistration),
+            "--capture imports one claude-web trial, or checks a pilot page under --dry-run",
+        ),
+        (
+            is_web
+            and not is_planning
+            and (
+                parsed.capture is None or len(parsed.arm) != 1 or parsed.task_id is None
+            ),
+            "a claude-web import names --capture, one --arm and --task-id",
+        ),
+        (
+            is_web
+            and parsed.dry_run
+            and parsed.capture is not None
+            and (len(parsed.arm) != 1 or parsed.task_id is None),
+            "a claude-web pilot check names --capture, one --arm and --task-id",
         ),
     ]
     return next(
@@ -144,6 +185,26 @@ def parse_suite_arguments(all_arguments: Sequence[str]) -> argparse.Namespace:
     return parsed
 
 
+def _run_web_command(
+    parsed: argparse.Namespace, eval_root: Path, seams: SuiteSeams
+) -> int:
+    request = WebRequest(
+        eval_root,
+        parsed.ladder_step,
+        tuple(parsed.arm),
+        parsed.task_id,
+        parsed.seed,
+        parsed.account_digest,
+        parsed.capture,
+        Path(tempfile.gettempdir()),
+    )
+    if parsed.dry_run:
+        return dry_run_web_suite(request)
+    if parsed.write_preregistration:
+        return write_web_preregistration_file(request, seams)
+    return import_web_capture(request, seams)
+
+
 def run_suite_command(
     all_arguments: Sequence[str],
     eval_root: Path,
@@ -157,10 +218,13 @@ def run_suite_command(
         seams_factory: Builds the seams the command uses.
 
     Returns:
-        The exit code ``trial_support.suite_run`` documents.
+        The exit code ``trial_support.suite_run``, or for claude-web
+        ``trial_support.web_suite_run``, documents.
     """
     parsed = parse_suite_arguments(all_arguments)
     seams = seams_factory()
+    if parsed.suite == CLAUDE_WEB_HARNESS:
+        return _run_web_command(parsed, eval_root, seams)
     lock_directory = Path(tempfile.gettempdir())
     request = SuiteRequest(
         eval_root,

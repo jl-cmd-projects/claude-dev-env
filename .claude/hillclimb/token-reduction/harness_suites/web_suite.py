@@ -20,7 +20,8 @@ the web-only tasks with their ground truth outside the grader's frozen files.
 The baseline keeps the account's settings and sets none. A treatment turns one
 or more of ``memory``, ``web_search`` and ``connectors`` off, and no two arms
 set the same thing. ``run_approved`` marks the arms that run now; the others
-are pre-registered and wait for the user's approval of their trials. The loader
+wait for the user's approval of their trials, and each approval gets its own
+pre-registration (``trial_support.web_suite_run``). The loader
 refuses a suite that breaks any of these rules, or whose ladder breaks the
 rules in ``harness_suites/ladder.py``.
 """

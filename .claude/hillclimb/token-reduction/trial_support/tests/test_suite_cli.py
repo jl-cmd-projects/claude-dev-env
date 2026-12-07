@@ -84,6 +84,66 @@ def should_parse_a_suite_command_line() -> None:
             "--arm",
             "baseline",
         ],
+        ["--suite", "codex-cli", "--ladder-step", "1", "--capture", "c.json"],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--dry-run",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--write-preregistration",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--dry-run",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--task-id",
+            "t",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--task-id",
+            "t",
+        ],
     ],
 )
 def should_refuse_a_malformed_suite_command_line(all_words: list[str]) -> None:
@@ -158,6 +218,74 @@ def should_write_the_suite_preregistration_from_the_command(
     assert exit_code == 0
     (registered_file,) = (eval_root / "preregistration" / "codex-cli").glob("s1-*.json")
     assert registered_file.is_file()
+
+
+def should_parse_a_claude_web_import() -> None:
+    parsed = parse_suite_arguments(
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--task-id",
+            "sum-settled-cents",
+            "--capture",
+            "C:/captures/one.json",
+        ]
+    )
+    assert (parsed.suite, parsed.arm, parsed.task_id, parsed.capture) == (
+        "claude-web",
+        ["baseline"],
+        "sum-settled-cents",
+        Path("C:/captures/one.json"),
+    )
+
+
+def should_parse_a_claude_web_pilot_check() -> None:
+    parsed = parse_suite_arguments(
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--task-id",
+            "sum-settled-cents",
+            "--dry-run",
+            "--capture",
+            "C:/captures/pilot.json",
+        ]
+    )
+    assert (parsed.dry_run, parsed.arm, parsed.capture) == (
+        True,
+        ["baseline"],
+        Path("C:/captures/pilot.json"),
+    )
+
+
+def should_route_a_claude_web_dry_run_through_run_trials() -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "run_trials.py",
+            "--suite=claude-web",
+            "--ladder-step",
+            "1",
+            "--task-id",
+            "sum-settled-cents",
+            "--dry-run",
+        ],
+        cwd=EVAL_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "model claude-sonnet-5-5, effort medium, family sonnet" in completed.stdout
+    assert "plan: baseline-s1 sum-settled-cents t1" in completed.stdout
 
 
 def should_build_live_seams_with_the_given_grader_and_checkout(tmp_path: Path) -> None:
