@@ -17,6 +17,7 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 The test fails when any of these holds:
 
 - A hypothesis has no section, two sections, or a section that names another arm.
+- A level-2 heading is neither a hypothesis nor one of the two note sections.
 - A cited heading is missing from `comparisons.md`.
 - A stated verdict or factor differs from `comparisons.md`.
 - The primary section is not the pair `arms.json` names.

@@ -6,6 +6,7 @@ reduction factor it states. The check reports a problem when:
 
 - a required hypothesis has no section, or has two;
 - a section names a hypothesis the record need not decide;
+- a ``## `` heading is neither a hypothesis nor one of the two note sections;
 - a section names another arm than the one that tests its hypothesis;
 - a section lacks its arm, decision or primary section line;
 - a line does not match its field's exact format when it opens with a field
@@ -76,6 +77,7 @@ SECTION_SPLIT_PATTERN = re.compile(r"^(?=## )", re.MULTILINE)
 POOLED_ROW_LABEL = "all tasks"
 REDUCTION_FACTOR_COLUMN = "reduction factor"
 OPENING_LINE_COUNT = 5
+ALL_NOTE_SECTION_HEADINGS = ("How to read a section", "Limits that apply to every decision")
 
 ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`$")
 DECISION_LINE_PATTERN = re.compile(
@@ -199,9 +201,11 @@ def _looks_like_a_citation(line: str) -> bool:
 
 
 def _is_malformed_field_line(line: str) -> bool:
-    if DROP_REASON_LINE_PATTERN.match(line):
-        return _looks_like_a_citation(line)
-    if not FIELD_LABEL_PATTERN.match(line) and not _looks_like_a_citation(line):
+    if CITED_LINE_PATTERN.match(line):
+        return False
+    if _looks_like_a_citation(line):
+        return True
+    if not FIELD_LABEL_PATTERN.match(line):
         return False
     return not any(each_pattern.match(line) for each_pattern in ALL_STRICT_FIELD_PATTERNS)
 
@@ -248,6 +252,16 @@ def _decision_row(hypothesis: str, all_body_lines: list[str]) -> DecisionRow:
     for each_line in all_body_lines:
         _read_decision_line(row, each_line.rstrip())
     return row
+
+
+def read_unknown_headings(decisions_text: str) -> list[str]:
+    """Return every ``## `` heading of decisions.md that is neither a hypothesis nor a note section."""
+    return [
+        each_heading
+        for each_heading, _ in _split_sections(decisions_text)
+        if not each_heading.startswith(HYPOTHESIS_LABEL)
+        and each_heading not in ALL_NOTE_SECTION_HEADINGS
+    ]
 
 
 def read_decision_rows(decisions_text: str) -> list[DecisionRow]:
@@ -386,6 +400,10 @@ def find_record_problems(
         for each_required, row_count in row_count_by_hypothesis.items()
         if row_count != 1
     ]
+    all_problems.extend(
+        f"{each_heading}: a heading inside the record that is neither a hypothesis nor a note section"
+        for each_heading in read_unknown_headings(decisions_text)
+    )
     all_problems.extend(
         f"{each_row.hypothesis}: not a hypothesis this record must decide"
         for each_row in all_rows
@@ -613,6 +631,33 @@ def test_a_second_decision_as_a_heading_or_numbered_line_is_reported(
     )
     assert _problems_against_committed_files(revised_text) == [
         f"Lean static prefix: malformed line: {second_decision_line}"
+    ]
+
+
+def test_a_level_two_heading_inside_a_hypothesis_section_is_reported() -> None:
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "- Decision: **ship**",
+        "- Decision: **ship**\n\n## Update after the cold run\n\n- Decision: **drop**",
+    )
+    assert _problems_against_committed_files(revised_text) == [
+        "Update after the cold run: a heading inside the record that is neither a hypothesis nor a note section",
+        "Lean static prefix: needs an Arm, a Decision and a Primary section line",
+    ]
+
+
+def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> None:
+    revised_line = "- Decision: **ship**, as part of the combined change only, alone it reads __no-effect__"
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "MCP connector gating",
+        "- Decision: **ship**, as part of the combined change only",
+        revised_line,
+    )
+    assert _problems_against_committed_files(revised_text) == [
+        f"MCP connector gating: malformed line: {revised_line}",
+        "MCP connector gating: needs an Arm, a Decision and a Primary section line",
     ]
 
 
