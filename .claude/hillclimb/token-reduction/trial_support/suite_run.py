@@ -587,6 +587,7 @@ def _log_preregistration_status(
         raise TrialRunFatal(
             f"the run differs from the pre-registration: {DIFFERENCE_SEPARATOR.join(all_differences)}"
         )
+    require_no_stale_suite_trials(request.eval_root, setup.all_record_arms, all_frozen)
     summary_logger.info(
         "pre-registration: matches; a live run also checks cli_version %s and user_config_digest %s",
         registered_version,

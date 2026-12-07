@@ -530,11 +530,26 @@ def should_refuse_with_exit_two_when_a_code_file_does_not_parse(
     assert launcher.all_requests == []
 
 
-def should_stop_on_a_configuration_drift_even_when_the_launch_timed_out(eval_root: Path, tmp_path: Path) -> None:
+def should_record_a_timed_out_trial_as_missing_without_reading_its_configuration(
+    eval_root: Path, tmp_path: Path
+) -> None:
     _registered(eval_root, "codex-cli")
     launcher = FakeLauncher([FakeLaunch(label="timeout", telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
-    assert _run(eval_root, "codex-cli", launcher, SeamRecorder(trial_config_digest="ffffffffffff")) == 2
-    assert len(launcher.all_requests) == 1
+    assert _run(eval_root, "codex-cli", launcher, SeamRecorder(trial_config_digest="ffffffffffff")) == 1
+    assert _nothing_written(eval_root)
+
+
+def should_dry_run_with_exit_two_when_an_arm_holds_trials_under_other_terms(eval_root: Path, tmp_path: Path) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    assert _run(eval_root, "codex-cli", launcher) == 0
+    (log_path,) = (eval_root / "run_logs" / "codex-cli").glob("baseline*.jsonl")
+    all_lines = [json.loads(each_line) for each_line in log_path.read_text(encoding="utf-8").splitlines()]
+    log_path.write_text(
+        "".join(json.dumps({**each_line, "cli_version": "codex-cli 0.173.0"}) + chr(10) for each_line in all_lines),
+        encoding="utf-8",
+    )
+    assert dry_run_suite(suite_request(eval_root, "codex-cli"), fake_seams(launcher, SeamRecorder())) == 2
 
 
 def should_record_a_launch_error_as_missing_without_a_configuration_stop(eval_root: Path, tmp_path: Path) -> None:

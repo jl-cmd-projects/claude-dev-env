@@ -503,8 +503,8 @@ def _run_in_workspace(
         _require_gradable_label(launch)
     if launch.account_digest is not None:
         _require_account(plan, arm, task, trial_id, launch)
-    trial_user_config = _require_pinned_user_config(plan, launch, report)
     _require_gradable_label(launch)
+    trial_user_config = _require_pinned_user_config(plan, launch, report)
     extraction = _reduce(plan, launch, report)
     trial_account = _require_account(plan, arm, task, trial_id, launch)
     is_out_of_scope = _is_outside_edit_scope(plan, task, launch, workspace, report)
