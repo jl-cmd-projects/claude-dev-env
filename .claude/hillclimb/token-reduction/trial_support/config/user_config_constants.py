@@ -61,6 +61,10 @@ ALL_ANTIGRAVITY_USER_CONFIG_TREES = (
 ALL_ANTIGRAVITY_USER_SKILL_TREES = ("antigravity-cli/skills", "skills")
 ANTIGRAVITY_USER_HOME_NAME = ".gemini"
 ANTIGRAVITY_HOOKS_FILE_NAME = "config/hooks.json"
+CLAUDE_HOME_FLAG_PATTERN = re.compile(r"--claude-home[=\s]+(?:[\"']([^\"']+)[\"']|([^\s\"']+))")
+CLAUDE_HOME_FILE_PREFIX = "claude-home/"
+CLAUDE_HOME_NAMED_FILE_PREFIX = "claude-home-named/"
+CLAUDE_SETTINGS_FILE_NAME = "settings.json"
 ALL_CODEX_SHARED_SKILL_TREES = (".agents/skills",)
 USER_HOME_FILE_PREFIX = "user-home/"
 CLI_VERSION_FLAG = "--version"

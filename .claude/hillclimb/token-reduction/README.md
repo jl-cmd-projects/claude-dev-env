@@ -378,7 +378,8 @@ account, `<cli> --version`, and the digest of the CLI's user configuration
 (`trial_support/user_config.py`: the Codex home's `config.toml`, `AGENTS.md`,
 hooks, rules, agents, memories, plugin and skill files and the files they name,
 or `~/.gemini`'s Antigravity settings, instructions, `config/hooks.json` and
-the scripts its commands name,
+the scripts its commands name, the `settings.json` of each Claude home a
+command passes with `--claude-home` and the scripts its hooks name,
 `config/config.json`, `mcp_config.json`, agents, rules, `antigravity-cli/mcp/`,
 `config/plugins/` and skill files). A run refuses, exit 2, when
 that file is missing or differs; when the CLI version or the code changes
