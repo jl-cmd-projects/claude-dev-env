@@ -37,7 +37,9 @@ A named arm may already hold trials whose account, arm, grader and launch
 digests match, such as a baseline that an earlier comparison collected. The
 writer does not refuse it; ``prior_trial_counts`` names each such arm and its
 count when the file is written, and no run compares that field. The writer
-refuses to replace a file whose arms hold such trials. Another step, or
+refuses to replace a file whose arms hold such trials beyond those counts, and
+refuses a comparison that lists an arm another file of its step lists under
+another account, seed or trial count. Another step, or
 another arm set at the same step, is another file, so a later step and a
 later comparison can be pre-registered after earlier ones ran. The writer
 holds the run lock of every arm it names, and of every arm an earlier file of
@@ -394,16 +396,6 @@ def _countable_counts(
     return {each_name: each_count for each_name, each_count in all_counts.items() if each_count}
 
 
-def _require_no_countable_trials(
-    eval_root: Path, all_arms: list[Arm], account_digest: str, claude_version: str | None
-) -> None:
-    for each_name, each_count in _countable_counts(eval_root, all_arms, account_digest, claude_version).items():
-        raise TrialRunFatal(
-            f"arm {each_name} already holds {each_count} trials that this pre-registration governs;"
-            " a pre-registration comes before the first trial it governs"
-        )
-
-
 def governed_arms(eval_root: Path, file_path: Path) -> tuple[list[Arm], str | None]:
     """Return the arms an existing pre-registration file lists, and its pinned account.
 
@@ -435,8 +427,42 @@ def governed_arms(eval_root: Path, file_path: Path) -> tuple[list[Arm], str | No
 
 def _require_no_governed_trials(eval_root: Path, file_path: Path, claude_version: str | None) -> None:
     all_governed, registered_account = governed_arms(eval_root, file_path)
-    if registered_account is not None:
-        _require_no_countable_trials(eval_root, all_governed, registered_account, claude_version)
+    if registered_account is None:
+        return
+    display_name = file_path.relative_to(eval_root).as_posix()
+    prior_counts = registered_fields(file_path, display_name).get(PRIOR_TRIAL_COUNTS_KEY)
+    all_prior_counts = prior_counts if isinstance(prior_counts, dict) else {}
+    all_counts = _countable_counts(eval_root, all_governed, registered_account, claude_version)
+    for each_name, each_count in all_counts.items():
+        prior_count = all_prior_counts.get(each_name)
+        governed_count = each_count - (prior_count if isinstance(prior_count, int) else 0)
+        if governed_count > 0:
+            raise TrialRunFatal(
+                f"arm {each_name} already holds {governed_count} trials that {display_name} governs;"
+                " a pre-registration comes before the first trial it governs"
+            )
+
+
+def _require_shared_terms(eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, file_path: Path) -> None:
+    all_terms = {
+        ACCOUNT_DIGEST_KEY: terms.account_digest,
+        ORDER_SEED_KEY: terms.order_seed,
+        TRIALS_PER_TASK_KEY: terms.trial_count,
+    }
+    for each_path in overlapping_files(eval_root, all_arms):
+        if each_path == file_path:
+            continue
+        display_name = each_path.relative_to(eval_root).as_posix()
+        all_registered = registered_fields(each_path, display_name)
+        all_differences = [
+            f"{each_key} {all_registered.get(each_key)!r} there, {each_term!r} here"
+            for each_key, each_term in all_terms.items()
+            if all_registered.get(each_key) != each_term
+        ]
+        if all_differences:
+            raise TrialRunFatal(
+                f"{display_name} lists an arm of this comparison under other terms: {DIFFERENCE_SEPARATOR.join(all_differences)}"
+            )
 
 
 def write_preregistration(
@@ -474,6 +500,7 @@ def write_preregistration(
         )
     file_path = arms_comparison_path(eval_root, all_arms)
     _require_no_governed_trials(eval_root, file_path, claude_version)
+    _require_shared_terms(eval_root, all_arms, terms, file_path)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
         ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},

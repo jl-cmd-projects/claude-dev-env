@@ -481,6 +481,22 @@ def test_a_recollect_of_an_arm_two_comparisons_list_matches_both_files(registere
     assert [each.stream_path.name for each in launcher.all_requests] == ["baseline+task-1+t1.stream.jsonl"]
 
 
+def test_a_comparison_that_shares_an_arm_must_share_its_terms(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    other_arms = read_arms(registered_root, ["baseline", "reduced-tool-schema"])
+    with pytest.raises(TrialRunFatal, match="trials_per_task 2 there, 3 here"):
+        write_preregistration(registered_root, other_arms, PreregistrationTerms(3, SEED, PINNED_DIGEST), None, "2.5.0 (Claude Code)")
+    assert len(_registered_files(registered_root)) == 1
+
+
+def test_a_file_with_prior_trials_can_be_written_again_before_its_first_run(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    other_arms = read_arms(registered_root, ["baseline", "reduced-tool-schema"])
+    first_file = write_preregistration(registered_root, other_arms, TERMS, None, "2.5.0 (Claude Code)")
+    assert write_preregistration(registered_root, other_arms, TERMS, "e" * 40, "2.5.0 (Claude Code)") == first_file
+    assert json.loads(first_file.read_bytes())["written_from_commit"] == "e" * 40
+
+
 def test_a_recollect_on_a_second_claude_version_is_refused_before_it_removes_anything(registered_root: Path) -> None:
     assert _run(registered_root, _launcher()) == 0
     before = (registered_root / "trials.jsonl").read_bytes(), (registered_root / "run_logs/claude-code/baseline.jsonl").read_bytes()
