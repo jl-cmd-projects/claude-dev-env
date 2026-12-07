@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -54,6 +55,7 @@ from dev_env_scripts_constants.account_broker_constants import (
     _choose_claude,
     _wait_decision,
     ALL_PARENT_CLAUDE_SESSION_VARIABLES,
+    UNATTENDED_LAUNCH_MODULE_NAME,
     ALL_CHOOSE_AND_CHECK_ACTIONS,
     ACCOUNT_DIGEST_ARGUMENT,
     ACCOUNT_NAME_SEPARATOR,
@@ -493,9 +495,17 @@ def _job_environment(context: _RunContext, account: Account) -> dict[str, str]:
     return environment
 
 
+def _launch_arguments(context: _RunContext, all_environment: dict[str, str]) -> list[str]:
+    if context.product is not Product.CLAUDE:
+        return context.all_argv
+    account_home = Path(all_environment[context.active.environment_variable])
+    unattended_launch = importlib.import_module(UNATTENDED_LAUNCH_MODULE_NAME)
+    return unattended_launch.unattended_launch_arguments(context.all_argv, account_home, broker_state_path().parent)
+
+
 def _invoke(context: _RunContext, all_environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return support.subprocess_runner(
-        context.all_argv,
+        _launch_arguments(context, all_environment),
         env=all_environment,
         input=context.stdin_bytes,
         timeout=context.timeout_seconds,
@@ -643,7 +653,9 @@ def run_job(
 
     Args:
         product: Account product.
-        all_argv: The command to run.
+        all_argv: The command to run. A ``claude`` print run gets the unattended
+            launch profile when the local opt-in is on, as
+            ``account_broker_unattended.py`` describes.
         timeout_seconds: Seconds before the job is stopped, or None for no limit.
         stdin_text: Bytes or text sent to the command's stdin on each attempt.
         cwd: Working directory of the command.
