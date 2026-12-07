@@ -57,7 +57,7 @@ Limit: the pooled saving of 669,279 tokens is 1.73 times the noise floor of 387,
 - Primary section: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, verdict **ship-eligible**, pooled reduction factor 7.36x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
-It is to ship through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server (see Shipped setup below). The instruction source lists the 6 tools as `pruned_built_in_tools`.
+It ships through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server, once the adapter applies those parts (see Shipped setup below). The instruction source lists the 6 tools as `pruned_built_in_tools`.
 
 ## Hypothesis: Lean static prefix
 
@@ -66,7 +66,7 @@ It is to ship through the unattended adapter as the setting that keeps the 6 bas
 - Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`, verdict **ship-eligible**, pooled reduction factor 11.19x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
-M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It is to ship through the unattended adapter, together with the combined change above (see Shipped setup below). The instruction source lists the parts to skip under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm isolated the Stop gate. The arm dropped every user-level setting source, which also leaves out the user settings file with its hooks and plugins; the adapter's list is narrower, so the shipped form keeps more context and its saving is likely smaller. It has no measured factor until `cold-unattended-s1` runs.
+M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships through the unattended adapter, together with the combined change above, once the adapter applies those parts (see Shipped setup below). The instruction source lists the parts to skip under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm isolated the Stop gate. The arm dropped every user-level setting source, which also leaves out the user settings file with its hooks and plugins; the adapter's list is narrower, so the shipped form keeps more context and its saving is likely smaller. It has no measured factor until `cold-unattended-s1` runs.
 Limit: the 11.19x includes the saving of the combined change it is built on. No pre-registered pair judges the lean prefix against the combined change alone, so the share of the saving that comes from skipping the user settings has no verdict.
 
 ## Hypothesis: Request-count compression

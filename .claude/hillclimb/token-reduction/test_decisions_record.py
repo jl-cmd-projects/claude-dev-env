@@ -21,8 +21,8 @@ reduction factor it states. The check reports a problem when:
 - a decision is neither ship nor drop;
 - the arm has no comparison pair in ``arms.json``;
 - the primary section is not the arm against its ``reference_arm`` when
-  ``arms.json`` names one, else against its step's baseline, both resolved by
-  ``comparison_support.ladder`` as ``compare_arms.py`` resolves them;
+  ``arms.json`` names one, else against the baseline of its harness and step,
+  both read with the ``comparison_support.ladder`` loaders;
 - a cited heading is missing from ``comparisons.md``;
 - a stated verdict or pooled reduction factor differs from the cited section;
 - a ship decision cites a primary section whose verdict is not ship-eligible;
@@ -63,6 +63,7 @@ SHIP_DECISION = "ship"
 DROP_DECISION = "drop"
 SHIP_ELIGIBLE_VERDICT = "ship-eligible"
 SECTION_HEADING_PREFIX = "## "
+HARNESS_SEPARATOR = ": "
 HYPOTHESIS_LABEL = "Hypothesis: "
 HYPOTHESIS_HEADING_PREFIX = f"{SECTION_HEADING_PREFIX}{HYPOTHESIS_LABEL}"
 SECTION_SPLIT_PATTERN = re.compile(r"^(?=## )", re.MULTILINE)
@@ -263,17 +264,17 @@ def _cited_section_problems(
     return all_problems
 
 
-def read_expected_primary_headings(eval_root: Path) -> dict[str, str]:
-    """Map each treatment arm of arms.json to the heading of the pair it is judged by.
+def read_expected_primary_headings(eval_root: Path) -> dict[tuple[str, str], str]:
+    """Map each ``(harness, arm)`` of arms.json to the heading of the pair it is judged by.
 
     The pair is the arm against its ``reference_arm`` when arms.json names one,
-    else against the baseline of its own ladder step, as ``comparison_support.ladder``
-    resolves them for ``compare_arms.py``.
+    else against the baseline of its own harness and ladder step, read with the
+    ``comparison_support.ladder`` loaders over every arm arms.json defines.
     """
     step_by_arm = load_ladder_steps(eval_root)
     reference_by_arm = load_reference_arms(eval_root)
     all_defined_arms = load_defined_arms(eval_root)
-    expected_primary_by_arm: dict[str, str] = {}
+    expected_primary_by_arm: dict[tuple[str, str], str] = {}
     for each_harness, each_arm in sorted(all_defined_arms):
         all_harness_arm_names = {
             each_name for each_other_harness, each_name in all_defined_arms if each_other_harness == each_harness
@@ -282,14 +283,17 @@ def read_expected_primary_headings(eval_root: Path) -> dict[str, str]:
             each_harness, each_arm, all_harness_arm_names, step_by_arm
         )
         if compared_against is not None:
-            expected_primary_by_arm[each_arm] = f"{each_harness}: {compared_against} versus {each_arm}"
+            expected_primary_by_arm[(each_harness, each_arm)] = (
+                f"{each_harness}: {compared_against} versus {each_arm}"
+            )
     return expected_primary_by_arm
 
 
 def _primary_pairing_problems(
-    row: DecisionRow, expected_primary_by_arm: dict[str, str]
+    row: DecisionRow, expected_primary_by_arm: dict[tuple[str, str], str]
 ) -> list[str]:
-    expected_heading = expected_primary_by_arm.get(row.arm or "")
+    harness = row.primary.heading.partition(HARNESS_SEPARATOR)[0] if row.primary else ""
+    expected_heading = expected_primary_by_arm.get((harness, row.arm or ""))
     if expected_heading is None:
         return [f"{row.hypothesis}: arm {row.arm} has no comparison pair in arms.json"]
     if row.primary is not None and row.primary.heading != expected_heading:
@@ -303,7 +307,7 @@ def _primary_pairing_problems(
 def _row_problems(
     row: DecisionRow,
     section_by_heading: dict[str, CitedSection],
-    expected_primary_by_arm: dict[str, str],
+    expected_primary_by_arm: dict[tuple[str, str], str],
 ) -> list[str]:
     all_problems = [
         f"{row.hypothesis}: malformed line: {each_line}"
@@ -748,6 +752,23 @@ def test_an_arm_whose_step_comes_from_its_name_suffix_keeps_its_pair(tmp_path: P
     for each_entry in arms_document["arms"]:
         if each_entry["arm"] == "lean-prefix-s1":
             del each_entry["ladder_step"]
+    (tmp_path / "arms.json").write_text(json.dumps(arms_document), encoding="utf-8")
+    assert (
+        find_record_problems(_committed_decisions_text(), _committed_comparisons_text(), tmp_path)
+        == []
+    )
+
+
+def test_an_arm_name_shared_with_another_harness_keeps_its_own_pair(tmp_path: Path) -> None:
+    arms_document = json.loads((EVAL_ROOT / "arms.json").read_text(encoding="utf-8"))
+    all_claude_code_arms = [
+        each_entry
+        for each_entry in arms_document["arms"]
+        if each_entry["arm"] in ("baseline-s1", "lean-prefix-s1")
+    ]
+    arms_document["arms"].extend(
+        {**each_entry, "harness": "zz-other-harness"} for each_entry in all_claude_code_arms
+    )
     (tmp_path / "arms.json").write_text(json.dumps(arms_document), encoding="utf-8")
     assert (
         find_record_problems(_committed_decisions_text(), _committed_comparisons_text(), tmp_path)
