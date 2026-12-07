@@ -32,13 +32,13 @@ The broker launch profile adds flags to a ``claude`` print command only, in
 front of the child's own words, and leaves every other command untouched::
 
     claude -p ... --allowedTools Bash   -> claude --settings <profile> -p ...
-    pruning on, no child --tools        -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
+    pruning on, no child --tools, a mode that asks before tools -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
     child has --restricted or --bare    -> unchanged
     child has --settings                -> unchanged
     child has --tools                   -> no --tools
     child in bypassPermissions or auto mode, or --dangerously-skip-permissions, with no --allowedTools -> no --tools
     child has --allowedTools Skill,Agent, in any permission mode -> --tools Read,Edit,Write,Glob,Grep,Bash,Skill,Agent
-    child has --disallowedTools only    -> --tools with the six alone
+    child has --disallowedTools only, a mode that asks before tools -> --tools with the six alone
     child has an MCP flag               -> no MCP flags
     codex, an interactive claude, or a print flag after "--"   -> unchanged
     CI exemption on and a GitHub Actions job    -> unchanged
