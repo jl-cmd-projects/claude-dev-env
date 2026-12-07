@@ -35,11 +35,13 @@ A brokered Codex launch that exits non-zero takes the label
 product: broker exit 5 is ``codex-command-failed`` (``codex`` ran and exited
 non-zero), or ``codex-not-started`` when the relay could not start it. The
 launch keeps that refusal, so the runner can wait and launch again, or stop,
-the way a refused Claude launch does.
+the way a refused Claude launch does. A Codex launch also names the Codex home
+it ran under, so the runner can read that home's user configuration.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 import sys
 from dataclasses import dataclass
@@ -121,6 +123,7 @@ class TrialLaunch:
     final_message: str
     account_digest: str | None
     refusal: BrokerRefusal | None = None
+    codex_home: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -253,7 +256,7 @@ def _codex_outcome(
         label, detail = LABEL_BROKER_RETRIED, f"the broker ran codex {thread_count} times in one workspace"
     if label == LABEL_OK and rollout_path is None:
         label, detail = LABEL_NO_TELEMETRY, "no rollout file names the stream's thread"
-    return _trial_launch(
+    launch = _trial_launch(
         request,
         run,
         paths,
@@ -261,6 +264,7 @@ def _codex_outcome(
         rollout_path,
         codex_final_message(paths.last_message_path),
     )
+    return dataclasses.replace(launch, codex_home=home)
 
 
 def _antigravity_outcome(

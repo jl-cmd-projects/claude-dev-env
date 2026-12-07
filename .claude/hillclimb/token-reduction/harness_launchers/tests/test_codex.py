@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import sys
 from pathlib import Path
 
 import pytest
 
 from harness_launchers.codex import (
     brokered_words,
+    codex_account_home,
     codex_final_message,
     codex_home,
     codex_thread_count,
@@ -222,3 +226,52 @@ def should_run_the_chatgpt_suite_as_codex_exec_with_its_own_arm_words(tmp_path: 
     assert all_words[:2] == ["codex", "exec"]
     assert all_words[-5:] == ["--disable", "apps", "--disable", "plugins", "-"]
     assert all_words[all_words.index("--model") + 1] == "gpt-6.2-sol"
+
+
+def _fake_broker(tmp_path: Path, printed: str) -> tuple[str, ...]:
+    broker_script = tmp_path / "fake_broker.py"
+    broker_script.write_text(
+        "import sys\n"
+        "assert sys.argv[1:] == ['accounts', '--product', 'codex'], sys.argv\n"
+        f"sys.stdout.write({printed!r})\n",
+        encoding="utf-8",
+    )
+    return (sys.executable, str(broker_script))
+
+
+def should_find_the_codex_home_of_the_account_with_the_digest(tmp_path: Path) -> None:
+    all_accounts = [
+        {"name": "first", "home": "C:/p/first"},
+        {"name": "second", "home": "C:/p/second"},
+    ]
+    digest = hashlib.sha256(b"second").hexdigest()[:12]
+    all_broker_words = _fake_broker(tmp_path, json.dumps({"accounts": all_accounts}))
+    assert codex_account_home(digest, all_broker_words) == Path("C:/p/second")
+
+
+@pytest.mark.parametrize(
+    "printed",
+    [
+        json.dumps({"accounts": [{"name": "first", "home": "C:/p/first"}]}),
+        json.dumps({"accounts": [{"name": "second"}]}),
+        json.dumps(
+            {
+                "accounts": [
+                    {"name": "second", "home": "a"},
+                    {"name": "second", "home": "b"},
+                ]
+            }
+        ),
+        json.dumps({"accounts": "second"}),
+        "not json",
+    ],
+)
+def should_find_no_codex_home_unless_exactly_one_account_matches(
+    tmp_path: Path, printed: str
+) -> None:
+    digest = hashlib.sha256(b"second").hexdigest()[:12]
+    assert codex_account_home(digest, _fake_broker(tmp_path, printed)) is None
+
+
+def should_find_no_codex_home_when_the_broker_cannot_start(tmp_path: Path) -> None:
+    assert codex_account_home("0" * 12, (str(tmp_path / "no-such-broker.exe"),)) is None

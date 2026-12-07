@@ -44,6 +44,12 @@ ACCOUNT_DIGEST_HEX_LENGTH = 12
 
 ALL_CODEX_BROKER_RUN_WORDS = ("run", "--product", "codex", "--report")
 BROKER_ACCOUNT_DIGEST_FLAG = "--account-digest"
+ALL_CODEX_BROKER_ACCOUNTS_WORDS = ("accounts", "--product", "codex")
+BROKER_ACCOUNTS_KEY = "accounts"
+BROKER_ACCOUNT_NAME_KEY = "name"
+BROKER_ACCOUNT_HOME_KEY = "home"
+BROKER_ACCOUNTS_TIMEOUT_SECONDS = 120
+ACCOUNT_DIGEST_PREFIX_LENGTH = 12
 BROKER_COMMAND_SEPARATOR = "--"
 
 STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.stream.jsonl"
