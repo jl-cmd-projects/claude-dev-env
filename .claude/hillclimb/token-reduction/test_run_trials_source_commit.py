@@ -263,6 +263,9 @@ def test_command_line_runs_the_checkout_guard_before_the_first_launch(
     (tmp_path / "run").mkdir()
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
     monkeypatch.setattr(run_trials.summary_logger, "propagate", True)
-    assert run_trials.main(eval_root=root, checkout=refuse) == 2
+    assert (
+        run_trials.main(eval_root=root, checkout=refuse, config_probe=lambda account_digest, is_direct: "0" * 12)
+        == 2
+    )
     assert all_checked == [root]
     assert (root / "trials.jsonl").read_bytes() == b""
