@@ -4,6 +4,8 @@ The grader's imports never load this module, so its values stay outside ``grader
 imports no harness package; the CLI names match ``harness_suites.config.constants``.
 """
 
+import re
+
 CODEX_CLI_NAME = "codex"
 ANTIGRAVITY_CLI_NAME = "agy"
 USER_CONFIG_DIGEST_LENGTH = 12
@@ -28,6 +30,9 @@ ALL_CODEX_USER_CONFIG_FILES = (
 ALL_CODEX_USER_CONFIG_TREES = ("hooks", "rules", "agents", "memories", "memories_v2/memories")
 ALL_CODEX_CONFIG_FILE_KEYS = ("model_instructions_file", "experimental_compact_prompt_file")
 CODEX_CONFIG_NAMED_FILE_PREFIX = "config-named/"
+CODEX_HOOKS_FILE_NAME = "hooks.json"
+CODEX_HOOKS_NAMED_FILE_PREFIX = "hooks-named/"
+HOOK_COMMAND_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:[\\/]|~/|/)[^\s\"']+")
 USER_HOME_PATH_PREFIX = "~/"
 ALL_CODEX_USER_SKILL_TREES = ("skills",)
 ALL_ANTIGRAVITY_USER_CONFIG_FILES = (

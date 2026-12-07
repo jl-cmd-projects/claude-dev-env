@@ -10,6 +10,7 @@ removed, renamed or edited::
         every file under hooks/, rules/, agents/, memories/ and memories_v2/memories/,
         each file config.toml names in model_instructions_file or
         experimental_compact_prompt_file (named config-named/<key>),
+        each existing file a hooks.json command names by path (named hooks-named/<path>),
         every skill file under skills/ and ~/.agents/skills/, the latter named
         user-home/.agents/skills/...,
         and for each plugin config.toml enables ([plugins."<name>@<marketplace>"]
@@ -36,11 +37,13 @@ Codex's own skills under ``skills/``. A ``config.toml`` that does not parse
 enables no plugin; its bytes still count.
 
 The CLI version is the first line ``<cli> --version`` prints. It is None when
-the CLI is not on ``PATH``, cannot start, times out or prints nothing.
+the CLI is not on ``PATH``, cannot start, exits non-zero, times out or prints
+nothing.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 import shutil
@@ -59,6 +62,9 @@ from trial_support.config.user_config_constants import (
     ALL_CODEX_CONFIG_FILE_KEYS,
     ALL_CODEX_PLUGIN_MANIFEST_FILES,
     CODEX_CONFIG_NAMED_FILE_PREFIX,
+    CODEX_HOOKS_FILE_NAME,
+    CODEX_HOOKS_NAMED_FILE_PREFIX,
+    HOOK_COMMAND_PATH_PATTERN,
     USER_HOME_PATH_PREFIX,
     ALL_LOADED_HIDDEN_FOLDER_NAMES,
     CODEX_CONFIG_FILE_NAME,
@@ -137,6 +143,34 @@ def _codex_config_named_files(home: Path) -> list[tuple[str, Path]]:
     return all_files
 
 
+def _json_strings(json_node: object) -> list[str]:
+    if isinstance(json_node, str):
+        return [json_node]
+    if isinstance(json_node, dict):
+        return [each_text for each_member in json_node.values() for each_text in _json_strings(each_member)]
+    if isinstance(json_node, list):
+        return [each_text for each_member in json_node for each_text in _json_strings(each_member)]
+    return []
+
+
+def _codex_hook_named_files(home: Path) -> list[tuple[str, Path]]:
+    try:
+        all_hook_fields = json.loads((home / CODEX_HOOKS_FILE_NAME).read_bytes().decode(TEXT_ENCODING))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return []
+    all_named_paths = {
+        each_match
+        for each_text in _json_strings(all_hook_fields)
+        for each_match in HOOK_COMMAND_PATH_PATTERN.findall(each_text)
+    }
+    all_files: list[tuple[str, Path]] = []
+    for each_named in sorted(all_named_paths):
+        named_path = Path.home() / each_named.removeprefix(USER_HOME_PATH_PREFIX) if each_named.startswith(USER_HOME_PATH_PREFIX) else Path(each_named)
+        if named_path.is_file():
+            all_files.append((CODEX_HOOKS_NAMED_FILE_PREFIX + each_named, named_path))
+    return all_files
+
+
 def _enabled_codex_plugins(home: Path) -> list[tuple[str, str]]:
     all_plugins = _codex_config(home).get(CODEX_PLUGINS_TABLE_KEY)
     if not isinstance(all_plugins, dict):
@@ -204,6 +238,7 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
     if cli == CODEX_CLI_NAME:
         all_files.extend(_codex_plugin_files(home))
         all_files.extend(_codex_config_named_files(home))
+        all_files.extend(_codex_hook_named_files(home))
     return sorted(all_files)
 
 

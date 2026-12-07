@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -267,3 +268,19 @@ def should_read_the_antigravity_plugin_and_mcp_files(tmp_path: Path) -> None:
         "mcp_config.json",
         "skills/one/SKILL.md",
     ]
+
+
+def should_read_the_files_a_codex_hook_command_names(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    hook_script = tmp_path / "scripts" / "hook.py"
+    hook_script.parent.mkdir()
+    hook_script.write_text("print(1)" + chr(10), encoding="utf-8")
+    command_text = "python " + hook_script.as_posix() + " PreToolUse"
+    hook_fields = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": command_text}]}]}}
+    (home / "hooks.json").write_text(json.dumps(hook_fields), encoding="utf-8")
+    all_paths = dict(user_config_files("codex", home))
+    assert all_paths["hooks-named/" + hook_script.as_posix()] == hook_script
+    first_digest = user_config_digest("codex", home)
+    hook_script.write_text("print(2)" + chr(10), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest
