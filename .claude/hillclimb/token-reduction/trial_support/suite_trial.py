@@ -7,13 +7,13 @@
                     refused before the CLI ran (broker refusal with no attempt that ran it):
                                          status refused; the runner waits and launches again, or stops
                     label ok             reduce, grade
-                    label turn-cap       reduce, graded fail
+                    label turn-cap       reduce (a stopped Antigravity stream keeps its finished steps), graded fail
                     any other label      broker-retried, no-telemetry, timeout, account-mismatch,
                                          session-error, nonzero-exit, codex-command-failed, a broker
                                          label: nothing written; a broker refusal that names a runner
                                          exit stays on the report so the runner stops
     reduce       -> harness_extractors: Codex rollout (checked against the exec stream unless the
-                    trial hit its turn cap); unusable: unusable-stream
+                    trial hit its turn cap), Antigravity stream; unusable: unusable-stream
     model        -> every record names the step's model, and the telemetry names no other
                     effort, else served-model-mismatch
     account      -> the launch names no account, or one other than --account-digest or the arm's
@@ -30,7 +30,7 @@
     commit       -> manifest row, records and provenance line together (manifest.commit_trial)
 
 The records and run log of a suite arm live under its record harness
-(``codex-cli`` or ``chatgpt``) and its ladder arm name
+(``codex-cli``, ``chatgpt`` or ``antigravity-cli``) and its ladder arm name
 ``<arm>-s<step>``, so ChatGPT trials never share a row, a records folder or a
 run log with Codex trials. The provenance line names the suite harness, the
 suite digest, the ladder step, the CLI version and the user configuration
@@ -50,11 +50,16 @@ from extract_usage import UsageExtractionRunFatal, render_records
 from grade_support.clean_room import changes_outside_production
 from grade_support.edit_scope import edit_scope
 from grade_support.input_errors import GradeInputRunFatal, GradeIntegrityRunStop
+from harness_extractors.antigravity_usage import (
+    extract_antigravity_usage,
+    read_antigravity_stream,
+)
 from harness_extractors.codex_usage import extract_codex_usage
-from harness_extractors.edit_targets import codex_edit_targets
+from harness_extractors.edit_targets import antigravity_edit_targets, codex_edit_targets
 from harness_extractors.telemetry_lines import HarnessExtraction
 from harness_launchers.config.constants import LABEL_LAUNCH_ERROR, LABEL_OK, LABEL_TURN_CAP
 from harness_launchers.launch import HarnessLaunchRequest, TrialLaunch
+from harness_suites.config.constants import CODEX_CLI
 from harness_suites.suite import HarnessSuite, SuiteArm
 from token_table_support.config.constants import ALL_GRADED_OUTCOMES
 from trial_support.config.constants import (
@@ -165,7 +170,7 @@ def record_arm(suite: HarnessSuite, record_harness: str, suite_arm: SuiteArm) ->
 
     Args:
         suite: The suite at its ladder step.
-        record_harness: ``codex-cli`` or ``chatgpt``.
+        record_harness: ``codex-cli``, ``chatgpt`` or ``antigravity-cli``.
         suite_arm: The suite arm.
 
     Returns:
@@ -238,12 +243,18 @@ def _reduce(
         )
     was_stopped = launch.label == LABEL_TURN_CAP
     try:
-        exec_events_text = (
-            None if was_stopped else extract_usage.read_transcript(launch.stream_path)
-        )
-        extraction = extract_codex_usage(
-            extract_usage.read_transcript(launch.telemetry_path), exec_events_text
-        )
+        if plan.suite.cli == CODEX_CLI:
+            exec_events_text = (
+                None
+                if was_stopped
+                else extract_usage.read_transcript(launch.stream_path)
+            )
+            extraction = extract_codex_usage(
+                extract_usage.read_transcript(launch.telemetry_path), exec_events_text
+            )
+        else:
+            stream_text = read_antigravity_stream(launch.telemetry_path, was_stopped)
+            extraction = extract_antigravity_usage(stream_text, was_stopped)
     except UsageExtractionRunFatal as error:
         raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
     all_models = sorted({each_record.model for each_record in extraction.all_records})
@@ -304,10 +315,12 @@ def _require_pinned_user_config(
 
 def _recorded_edit_targets(plan: SuiteRunPlan, launch: TrialLaunch) -> list[str]:
     try:
-        stream_text = extract_usage.read_transcript(launch.stream_path)
+        stream_text = read_antigravity_stream(launch.stream_path, launch.label == LABEL_TURN_CAP)
     except UsageExtractionRunFatal as error:
         raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
-    return codex_edit_targets(stream_text)
+    if plan.suite.cli == CODEX_CLI:
+        return codex_edit_targets(stream_text)
+    return antigravity_edit_targets(stream_text)
 
 
 def _is_outside_edit_scope(

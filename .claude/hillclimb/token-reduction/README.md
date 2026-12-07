@@ -361,13 +361,14 @@ python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex 
 python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex digits> [--arm baseline --arm ...] [--task-id ID]
 ```
 
-`--suite` takes `codex-cli` or `chatgpt-codex-exec`. A run
+`--suite` takes `codex-cli`, `chatgpt-codex-exec` or `antigravity-cli`. A run
 names one ladder step and runs every named arm (every arm when none is named)
 for `trials_per_task_per_arm` trials of every suite task, interleaved inside
-each trial index. Records go to the record harness (`codex-cli` or `chatgpt`) and the ladder
+each trial index. Records go to the record harness (`codex-cli`, `chatgpt` or `antigravity-cli`) and the ladder
 arm name `<arm>-s<step>`, such as `baseline-s1`, so `compare_arms.py` pairs
 arms of one step. Every run needs `--account-digest`: a Codex or ChatGPT
-launch is pinned to it through the broker.
+launch is pinned to it through the broker, and an Antigravity trial's `agy`
+log must name it.
 
 Before the first trial of a step, `--write-preregistration` writes
 `preregistration/<record harness>/s<step>-<8 hex>.json` from a clean checkout,
@@ -375,7 +376,12 @@ named as a Claude Code comparison file over every suite arm. It pins the
 suite file's digest, the code digests, the fixture and tasks, the seed, the
 account, `<cli> --version`, and the digest of the CLI's user configuration
 (`trial_support/user_config.py`: the Codex home's `config.toml`, `AGENTS.md`,
-hooks, rules, agents and skill files). A run refuses, exit 2, when
+hooks, rules, agents, memories, plugin and skill files and the files they name,
+or `~/.gemini`'s Antigravity settings, instructions, `config/hooks.json` and
+the scripts its commands name, the `settings.json` of each Claude home a
+command passes with `--claude-home` and the scripts its hooks name,
+`config/config.json`, `mcp_config.json`, agents, rules, `antigravity-cli/mcp/`,
+`config/plugins/` and skill files). A run refuses, exit 2, when
 that file is missing or differs; when the CLI version or the code changes
 during the run; and when a trial's user configuration differs from the pinned
 digest, which then writes nothing. A run also refuses, exit 2, when a named
@@ -390,7 +396,8 @@ another model or effort write nothing, so the trial stays missing (exit 1, or
 4 for an account mismatch). A launch the broker refused before `codex`
 started waits and launches again when the refusal is waitable, or stops the
 run with its runner exit (5 to 8). The edit-scope check reads the Codex
-`file_change` items (`harness_extractors/edit_targets.py`) and the workspace
+`file_change` items or the Antigravity edit tool calls
+(`harness_extractors/edit_targets.py`) and the workspace
 comparison, as for Claude Code. Each provenance line adds `suite_harness`,
 `suite_digest`, `ladder_step`, `label`, `cli_version` and
 `user_config_digest`. `--dry-run` prints the model, effort, model family, argv

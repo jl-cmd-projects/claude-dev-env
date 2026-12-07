@@ -20,6 +20,7 @@ CODEX_ROLLOUT = HARNESS_FIXTURES / "codex_rollout.jsonl"
 CODEX_EXEC_STREAM = (
     EVAL_ROOT / "harness_launchers" / "tests" / "fixtures" / "codex_exec_stream.jsonl"
 )
+ANTIGRAVITY_STREAM = HARNESS_FIXTURES / "antigravity_stream.jsonl"
 SYNTHETIC_ACCOUNT_DIGEST = hashlib.sha256(b"synthetic-account").hexdigest()[:12]
 OTHER_ACCOUNT_DIGEST = hashlib.sha256(b"other-account").hexdigest()[:12]
 CLI_VERSION_TEXT = "codex-cli 0.174.0"
@@ -43,6 +44,17 @@ def build_suite_eval_root(root: Path) -> Path:
     (root / "fixture" / "README.md").write_text("Fixture project.\n", encoding="utf-8")
     (root / "trials.jsonl").write_text("", encoding="utf-8")
     return root
+
+
+def antigravity_stream_for(model: str, destination: Path) -> Path:
+    """Copy the Antigravity stream fixture with its init model replaced."""
+    destination.write_text(
+        ANTIGRAVITY_STREAM.read_text(encoding="utf-8").replace(
+            "claude-sonnet-5-5-low", model
+        ),
+        encoding="utf-8",
+    )
+    return destination
 
 
 @dataclass
