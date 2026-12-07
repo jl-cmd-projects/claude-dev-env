@@ -581,10 +581,11 @@ Run every command from this folder.
    with exit 2 before any record changes, and the last line names each
    differing field. A file the command line writes also pins `claude --version`
    and `user_config_digest`: the digest of the Claude Code configuration the
-   pinned account loads (`trial_support/claude_user_config.py`: the account's
-   and the runner's `settings.json`, `CLAUDE.md`, `AGENTS.md`, hooks, rules,
-   agents, commands, skills and installed unattended adapter, the adapter's
-   opt-in file `unattended-adapter.json`, and the broker's adapter module).
+   pinned account loads (`trial_support/claude_user_config.py`: the account
+   home's `settings.json`, `CLAUDE.md`, `AGENTS.md`, the files they import,
+   hooks, rules, agents, commands, skills, installed unattended adapter and
+   opt-in file; the opt-in file the broker reads from the runner's own home;
+   and the adapter source this checkout's broker loads).
    Each trial's provenance line records the digest, and a change at the start
    or before any launch refuses the run with exit 2. Such a run also refuses, exit 2, when `claude --version`
    gives no answer, or when a record it keeps ran on another version than

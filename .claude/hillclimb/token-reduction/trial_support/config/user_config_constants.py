@@ -101,7 +101,6 @@ ALL_REPOSITORY_ADAPTER_SOURCES = (
     "scripts/dev_env_scripts_constants/account_broker_unattended_constants.py",
 )
 ACCOUNT_FILE_PREFIX = "account/"
-MANAGED_FILE_PREFIX = "managed/"
 REPOSITORY_FILE_PREFIX = "repository/"
 OPT_IN_FILE_LABEL = "opt-in/unattended-adapter.json"
 BROKER_ACCOUNTS_ACTION = "accounts"

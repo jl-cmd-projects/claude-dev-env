@@ -62,17 +62,30 @@ def should_read_the_account_home_the_opt_in_file_and_the_adapter_source(
     ]
 
 
-def should_read_the_managed_home_beside_a_brokered_account_home(tmp_path: Path) -> None:
+def should_read_the_child_account_home_and_only_the_broker_opt_in_from_the_runner_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", raising=False)
     account_home = _claude_home(tmp_path / "account")
     managed_home = _claude_home(tmp_path / "managed")
-    all_names = [
-        each_name
-        for each_name, _ in claude_config_files(
-            account_home, managed_home, _package_root(tmp_path / "package")
-        )
-    ]
-    assert "managed/hooks/session/start.py" in all_names
-    assert "account/hooks/session/start.py" in all_names
+    (account_home / "_shared" / "unattended-adapter").mkdir(parents=True)
+    (account_home / "_shared" / "unattended-adapter" / "unattended.json").write_text("{}\n", encoding="utf-8")
+    (account_home / "unattended-adapter.json").write_text('{"enabled": true}\n', encoding="utf-8")
+    (managed_home / "unattended-adapter.json").write_text('{"enabled": false}\n', encoding="utf-8")
+    package_root = _package_root(tmp_path / "package")
+    all_paths = dict(claude_config_files(account_home, managed_home, package_root))
+    assert all_paths["account/hooks/session/start.py"] == account_home / "hooks" / "session" / "start.py"
+    assert all_paths["account/unattended-adapter.json"] == account_home / "unattended-adapter.json"
+    assert all_paths["account/_shared/unattended-adapter/unattended.json"] == (
+        account_home / "_shared" / "unattended-adapter" / "unattended.json"
+    )
+    assert all_paths["opt-in/unattended-adapter.json"] == managed_home / "unattended-adapter.json"
+    assert not any(managed_home in each_path.parents for each_name, each_path in all_paths.items() if each_name != "opt-in/unattended-adapter.json")
+    first_digest = claude_config_digest(account_home, managed_home, package_root)
+    (managed_home / "hooks" / "session" / "start.py").write_text("print(2)\n", encoding="utf-8")
+    assert claude_config_digest(account_home, managed_home, package_root) == first_digest
+    (account_home / "hooks" / "session" / "start.py").write_text("print(2)\n", encoding="utf-8")
+    assert claude_config_digest(account_home, managed_home, package_root) != first_digest
 
 
 def should_change_the_digest_when_the_opt_in_turns_on_and_only_then(

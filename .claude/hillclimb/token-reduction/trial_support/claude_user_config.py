@@ -2,20 +2,21 @@
 
 ::
 
-    account   the Claude home the trials run under: the broker roster home of the
-              pinned account, or for a --direct run CLAUDE_CONFIG_DIR, else ~/.claude
-    managed   the runner's own Claude home (CLAUDE_CONFIG_DIR, else ~/.claude), whose
-              hooks and unattended adapter a brokered run also loads; left out when
-              it is the account home
-    opt-in    the unattended adapter's opt-in file: CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE,
-              else unattended-adapter.json in the managed home
+    account   the Claude home the child runs under (its CLAUDE_CONFIG_DIR): the broker
+              roster home of the pinned account, or for a --direct run the runner's
+              CLAUDE_CONFIG_DIR, else ~/.claude. The child's hooks read the opt-in
+              file and the installed adapter from here.
+    opt-in    the opt-in file the broker reads in the runner's process:
+              CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE, else unattended-adapter.json in
+              the runner's own Claude home (CLAUDE_CONFIG_DIR, else ~/.claude). No
+              other file of the runner's home counts, since the child never loads it.
     repository  the unattended adapter this checkout's broker loads: the instruction
               source unattended.json, the adapter rules (unattended_adapter.py, which
               holds the tool limit, and process_command_line.py) with their constants,
               and the broker's account_broker_unattended module with its constants
 
-Each home adds the ``claude`` files ``trial_support.user_config`` lists, named
-under ``account/`` or ``managed/``. A memory file (a listed ``.md`` file outside
+The account home adds the ``claude`` files ``trial_support.user_config`` lists,
+named under ``account/``. A memory file (a listed ``.md`` file outside
 ``skills/``) also adds each file its ``@path`` imports name, as Claude Code
 expands them, five levels deep::
 
@@ -42,7 +43,6 @@ from trial_support.config.user_config_constants import (
     CLAUDE_CODE_CLI,
     CLAUDE_CONFIG_DIR_VARIABLE,
     CLAUDE_USER_HOME_NAME,
-    MANAGED_FILE_PREFIX,
     MEMORY_FILE_SUFFIX,
     MEMORY_IMPORT_MAX_DEPTH,
     MEMORY_IMPORT_NAME_SEPARATOR,
@@ -116,8 +116,8 @@ def claude_config_files(
     """List every file the Claude Code configuration digest reads, with its framed name.
 
     Args:
-        account_home: The Claude home the trials run under.
-        managed_home: The runner's own Claude home.
+        account_home: The Claude home the child runs under.
+        managed_home: The runner's own Claude home, read only for the broker's opt-in file.
         package_root: The ``packages/claude-dev-env`` folder of this checkout.
 
     Returns:
@@ -141,15 +141,6 @@ def claude_config_files(
             for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, account_home)
         ]
     )
-    if managed_home.resolve() != account_home.resolve():
-        all_files.extend(
-            _with_imports(
-                [
-                    (MANAGED_FILE_PREFIX + each_name, each_path)
-                    for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, managed_home)
-                ]
-            )
-        )
     opt_in_path = _opt_in_path(managed_home)
     if opt_in_path.is_file():
         all_files.append((OPT_IN_FILE_LABEL, opt_in_path))
