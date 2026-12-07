@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,50 @@ def test_bridge_finds_the_adapter_in_the_home_managed_root_when_hooks_run_from_t
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     assert unattended_session.adapter_scripts_directory({}) == installed_scripts
+
+
+def _link_directory(from_link: Path, to_target: Path) -> None:
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(from_link), str(to_target)], check=True, capture_output=True)
+        return
+    from_link.symlink_to(to_target, target_is_directory=True)
+
+
+def _agents_home_install(install_home: Path, is_hooks_linked: bool) -> tuple[Path, Path]:
+    agents_hooks = install_home / ".agents" / "hooks"
+    agents_home_module = agents_hooks / "hooks_constants" / "unattended_session.py"
+    agents_home_module.parent.mkdir(parents=True)
+    agents_home_module.touch()
+    managed_root = install_home / ".claude"
+    managed_root.mkdir()
+    if is_hooks_linked:
+        _link_directory(managed_root / "hooks", agents_hooks)
+    else:
+        (managed_root / "hooks").mkdir()
+    installed_scripts = managed_root / "_shared" / "unattended-adapter" / "scripts"
+    installed_scripts.mkdir(parents=True)
+    (installed_scripts / "unattended_adapter.py").touch()
+    return agents_home_module, installed_scripts
+
+
+@pytest.mark.parametrize(
+    ("is_hooks_linked", "is_found"), [(True, True), (False, False)], ids=["hooks-linked", "hooks-not-linked"]
+)
+def test_bridge_finds_the_adapter_in_the_managed_root_linked_to_the_agents_home_for_another_account_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, is_hooks_linked: bool, is_found: bool
+) -> None:
+    agents_home_module, installed_scripts = _agents_home_install(tmp_path / "install", is_hooks_linked)
+    account_home = tmp_path / "install" / ".claude-profiles" / "second"
+    account_home.mkdir(parents=True)
+    other_home = tmp_path / "other-home"
+    other_home.mkdir()
+    monkeypatch.setattr(unattended_session, "__file__", str(agents_home_module))
+    monkeypatch.setenv("HOME", str(other_home))
+    monkeypatch.setenv("USERPROFILE", str(other_home))
+
+    assert unattended_session.adapter_scripts_directory({"CLAUDE_CONFIG_DIR": str(account_home)}) == (
+        installed_scripts if is_found else None
+    )
 
 
 def test_bridge_reports_attended_when_the_home_folder_cannot_be_read(
