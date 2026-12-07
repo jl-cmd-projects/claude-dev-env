@@ -39,6 +39,17 @@ def test_should_put_the_stand_in_judge_first_on_the_gate_path(tmp_path: Path) ->
     require_stub_judge_first(stub_directory, all_variables["PATH"])
 
 
+def test_should_keep_the_unattended_adapter_signals_out_of_the_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(tmp_path / "opt-in.json"))
+    monkeypatch.setenv("CLAUDE_PID", "4242")
+    claude_home = tmp_path / "home" / ".claude"
+    all_variables = gate_environment(tmp_path, claude_home, write_stub_judge(tmp_path))
+    assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in all_variables
+    assert "CLAUDE_PID" not in all_variables
+
+
 def test_should_stop_the_replay_when_another_claude_answers_first(
     tmp_path: Path,
 ) -> None:
