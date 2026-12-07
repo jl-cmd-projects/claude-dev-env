@@ -16,6 +16,7 @@ comes from the suite file.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import tempfile
 from collections.abc import Callable, Sequence
 from functools import partial
@@ -183,17 +184,4 @@ def run_suite_command(
             "fatal: cannot create the run directory: %s", error.strerror or error
         )
         return FILESYSTEM_FATAL_EXIT_CODE
-    return run_suite(
-        SuiteRequest(
-            eval_root,
-            parsed.suite,
-            parsed.ladder_step,
-            tuple(parsed.arm),
-            parsed.task_id,
-            parsed.seed,
-            parsed.account_digest,
-            run_directory,
-            lock_directory,
-        ),
-        seams,
-    )
+    return run_suite(dataclasses.replace(request, run_directory=run_directory), seams)
