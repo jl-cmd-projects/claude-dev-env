@@ -33,7 +33,8 @@ if not sys.argv[2].startswith("/code-review "):
     judge_calls.append(
         {"argv": sys.argv[1:], "cwd": os.getcwd(), "environment": dict(os.environ), "stdin": sys.stdin.read()}
     )
-    judge_log_path.write_text(json.dumps(judge_calls))
+    judge_log_path.with_suffix(".tmp").write_text(json.dumps(judge_calls))
+    os.replace(judge_log_path.with_suffix(".tmp"), judge_log_path)
     judge_exit_code = int(os.environ.get("STUB_JUDGE_EXIT_CODE", "0"))
     if judge_exit_code:
         sys.exit(judge_exit_code)
@@ -50,7 +51,8 @@ if not sys.argv[2].startswith("/code-review "):
 log_path = Path(os.environ["STUB_REVIEW_LOG"])
 calls = json.loads(log_path.read_text()) if log_path.exists() else []
 calls.append({"argv": sys.argv[1:], "cwd": os.getcwd(), "environment": dict(os.environ)})
-log_path.write_text(json.dumps(calls))
+log_path.with_suffix(".tmp").write_text(json.dumps(calls))
+os.replace(log_path.with_suffix(".tmp"), log_path)
 exit_code = int(os.environ.get("STUB_REVIEW_EXIT_CODE", "0"))
 if exit_code:
     sys.exit(exit_code)
