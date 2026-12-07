@@ -21,8 +21,17 @@ CLI_PROCESS_ENVIRONMENT_VARIABLE: str = "CLAUDE_PID"
 
 ALL_PRINT_FLAGS: frozenset[str] = frozenset({"-p", "--print"})
 END_OF_OPTIONS_WORD: str = "--"
+CLAUDE_PROGRAM_STEM: str = "claude"
 
+ALL_PROFILE_SKIPPING_FLAGS: frozenset[str] = frozenset({"--restricted", "--bare"})
+SETTINGS_FLAG: str = "--settings"
 FLAG_VALUE_SEPARATOR: str = "="
+
+CLAUDE_MD_EXCLUDES_KEY: str = "claudeMdExcludes"
+SETTINGS_ENVIRONMENT_KEY: str = "env"
+USER_CLAUDE_MD_FILE_NAME: str = "CLAUDE.md"
+USER_RULES_DIRECTORY_NAME: str = "rules"
+ALL_FILES_GLOB: str = "**"
 
 PROC_COMMAND_LINE_TEMPLATE: str = "/proc/{process_id}/cmdline"
 PROC_ARGUMENT_SEPARATOR: str = "\0"

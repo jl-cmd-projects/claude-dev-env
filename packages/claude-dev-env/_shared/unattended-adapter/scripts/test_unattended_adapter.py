@@ -1,4 +1,4 @@
-"""Tests for the unattended adapter: the instruction source, the opt-in, the detector, and the batching switch."""
+"""Tests for the unattended adapter: the instruction source, the opt-in, the detector, and the launch profile."""
 
 from __future__ import annotations
 
@@ -20,8 +20,10 @@ from unattended_adapter import (
     instruction_source_path,
     is_adapter_active,
     is_unattended_session,
+    launch_profile_arguments,
     load_instruction_source,
     opt_in_file_path,
+    profile_settings,
     read_opt_in,
 )
 
@@ -78,6 +80,47 @@ INTERACTIVE_DESKTOP_ENVIRONMENT = {
     "CLAUDE_CODE_CHILD_SESSION": "1",
     "CLAUDE_PID": "32232",
 }
+
+SECURITY_REVIEW_ARGUMENTS = [
+    "claude",
+    "-p",
+    "--model",
+    "claude-opus-5-5",
+    "--effort",
+    "low",
+    "--restricted",
+    "--tools",
+    "Read,Glob,Grep,Bash,Task,LS",
+    "--permission-mode",
+    "dontAsk",
+    "--mcp-config",
+    '{"mcpServers":{}}',
+    "--strict-mcp-config",
+    "--output-format",
+    "json",
+    "--json-schema",
+    "schema.json",
+    "Review the diff.",
+]
+TRIAL_ARGUMENTS = [
+    "claude",
+    "-p",
+    "--model",
+    "claude-sonnet-5-5",
+    "--effort",
+    "medium",
+    "--max-turns",
+    "60",
+    "--allowedTools",
+    "Bash",
+    "--permission-mode",
+    "acceptEdits",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "Fix the bug.",
+]
+
 
 def _arguments_reader(
     all_arguments: Sequence[str] | None,
@@ -260,6 +303,82 @@ def test_adapter_stays_off_in_an_interactive_session_with_the_opt_in(
         is_adapter_active(environment, tmp_path, _arguments_reader(DESKTOP_ARGUMENTS))
         is False
     )
+
+
+def _profile_for(all_argv: Sequence[str], opt_in: OptIn) -> list[str]:
+    return launch_profile_arguments(all_argv, opt_in, Path("profile.json"))
+
+
+def test_security_review_argv_passes_the_broker_byte_identical() -> None:
+    assert _profile_for(SECURITY_REVIEW_ARGUMENTS, OptIn(True, False)) == SECURITY_REVIEW_ARGUMENTS
+
+
+def test_profile_adds_nothing_without_the_opt_in() -> None:
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, False)) == TRIAL_ARGUMENTS
+
+
+def test_profile_adds_the_settings_file_to_a_print_trial() -> None:
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(True, False)) == [
+        "claude",
+        "--settings",
+        "profile.json",
+        *TRIAL_ARGUMENTS[1:],
+    ]
+
+
+@pytest.mark.parametrize(
+    "all_argv",
+    [
+        ["claude", "hello"],
+        ["codex", "exec", "-p", "hello"],
+        ["claude", "-p", "--settings", "mine.json", "hello"],
+        ["claude", "-p", "--settings=mine.json", "hello"],
+        ["claude", "-p", "--bare", "hello"],
+        ["claude", "--", "-p"],
+        [],
+    ],
+    ids=[
+        "interactive",
+        "codex",
+        "own-settings",
+        "own-settings-equals",
+        "bare",
+        "print-after-separator",
+        "empty",
+    ],
+)
+def test_profile_leaves_every_other_command_byte_identical(all_argv: list[str]) -> None:
+    assert _profile_for(all_argv, OptIn(True, False)) == all_argv
+
+
+def test_profile_settings_exclude_the_user_claude_md_and_rules_as_written_and_as_linked(
+    tmp_path: Path,
+) -> None:
+    live_home = tmp_path / "live"
+    (live_home / "rules").mkdir(parents=True)
+    (live_home / "CLAUDE.md").write_text("@../AGENTS.md\n", encoding="utf-8")
+    account_home = tmp_path / "account"
+    account_home.mkdir()
+    opt_in_path = tmp_path / "live" / "unattended-adapter.json"
+    try:
+        (account_home / "rules").symlink_to(
+            live_home / "rules", target_is_directory=True
+        )
+    except OSError:
+        pytest.skip("this host cannot create a directory link")
+
+    settings = profile_settings(account_home, opt_in_path)
+
+    as_written = account_home.as_posix()
+    as_linked = (live_home / "rules").resolve().as_posix()
+    assert settings["claudeMdExcludes"] == [
+        f"{as_written}/CLAUDE.md",
+        f"{as_written}/rules/**",
+        f"{as_linked}/**",
+    ]
+    assert settings["env"] == {
+        "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)
+    }
 
 
 @pytest.mark.parametrize(

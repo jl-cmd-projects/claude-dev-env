@@ -10,6 +10,8 @@ keeps its own sign-in and history.
 |---|---|
 | `scripts/claude_account_profile.py` | Links each shared entry of `~/.claude` into the profile `~/.claude-profiles/ev`, moves stale copies into `.replaced/<time>/`, and writes the `claude-ev.cmd` launcher into `~/.local/bin` |
 | `scripts/account_broker.py` | Reads the account list and usage meters, chooses an account, and runs Claude with that account's home |
+| `scripts/account_broker_unattended.py` | Adds the unattended launch profile to a `claude` print run when the local opt-in is on, and leaves every other command as written |
+| `scripts/dev_env_scripts_constants/account_broker_unattended_constants.py` | The folder and file names of the unattended launch profile |
 | `scripts/claude_account_worker.py` | Runs one headless Claude worker through the broker |
 | `scripts/claude_account_worker_process.py` | Sends the brief to the broker and measures the run |
 | `scripts/claude_account_worker_report.py` | Builds and writes the JSON report a worker leaves behind |

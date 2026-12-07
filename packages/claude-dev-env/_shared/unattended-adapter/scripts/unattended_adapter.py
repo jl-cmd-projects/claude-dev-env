@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read the unattended instruction source, the local opt-in, and the session kind.
+"""Read the unattended instruction source, the local opt-in, and the session kind, and build the broker launch profile.
 
 The instruction source is ``unattended.json`` beside this ``scripts`` folder.
 It is the one file every harness adapter reads: the batching paragraph, the
@@ -24,6 +24,14 @@ A session is unattended when the CLI says so through
     no signal readable                            -> attended
 
 The adapter is active when the opt-in is on and the session is unattended.
+
+The broker launch profile adds flags to a ``claude`` print command only, in
+front of the child's own words, and leaves every other command untouched::
+
+    claude -p ... --allowedTools Bash   -> claude --settings <profile> -p ...
+    child has --restricted or --bare    -> unchanged
+    child has --settings                -> unchanged
+    codex, an interactive claude, or a print flag after "--"   -> unchanged
 """
 
 from __future__ import annotations
@@ -43,9 +51,13 @@ if _config_directory not in sys.path:
 
 from process_command_line import cli_process_arguments
 from unattended_adapter_scripts_constants.unattended_adapter_constants import (
+    ALL_FILES_GLOB,
     ALL_PRINT_FLAGS,
+    ALL_PROFILE_SKIPPING_FLAGS,
     BATCHING_PARAGRAPH_KEY,
     CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE,
+    CLAUDE_MD_EXCLUDES_KEY,
+    CLAUDE_PROGRAM_STEM,
     CLI_PROCESS_ENVIRONMENT_VARIABLE,
     DEFAULT_MANAGED_ROOT_NAME,
     END_OF_OPTIONS_WORD,
@@ -57,9 +69,13 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     OPT_IN_FILE_NAME,
     PRUNED_BUILT_IN_TOOLS_KEY,
     SESSION_ATTENDED_ENVIRONMENT_VARIABLE,
+    SETTINGS_ENVIRONMENT_KEY,
+    SETTINGS_FLAG,
     SKIPPED_PART_ID_KEY,
     SKIPPED_PARTS_KEY,
     UNATTENDED_SESSION_TEXT,
+    USER_CLAUDE_MD_FILE_NAME,
+    USER_RULES_DIRECTORY_NAME,
 )
 
 
@@ -219,3 +235,66 @@ def adapter_batching_paragraph(all_environment: Mapping[str, str], home_director
     if not read_opt_in(opt_in_file_path(all_environment, home_directory)).should_send_batching_paragraph:
         return None
     return load_instruction_source().batching_paragraph
+
+
+def _is_claude_print_command(all_argv: Sequence[str]) -> bool:
+    return bool(all_argv) and Path(all_argv[0]).stem.lower() == CLAUDE_PROGRAM_STEM and has_print_flag(all_argv)
+
+
+def launch_profile_arguments(
+    all_argv: Sequence[str],
+    opt_in: OptIn,
+    profile_path: Path,
+) -> list[str]:
+    """Return the child command with the unattended profile flags in front of its own words.
+
+    Args:
+        all_argv: The child command, program first.
+        opt_in: The local switches.
+        profile_path: The settings file the profile passes.
+
+    Returns:
+        The command to launch, equal to ``all_argv`` whenever no profile applies.
+    """
+    unchanged = list(all_argv)
+    if not opt_in.is_enabled or not _is_claude_print_command(all_argv):
+        return unchanged
+    all_option_words = _option_words(all_argv)
+    if _sets_flag(all_option_words, ALL_PROFILE_SKIPPING_FLAGS | {SETTINGS_FLAG}):
+        return unchanged
+    return [unchanged[0], SETTINGS_FLAG, str(profile_path), *unchanged[1:]]
+
+
+def _linked_form(written_path: Path) -> Path | None:
+    if not written_path.exists():
+        return None
+    linked_path = written_path.resolve()
+    return linked_path if linked_path != written_path.absolute() else None
+
+
+def profile_settings(account_home: Path, opt_in_path: Path) -> dict[str, object]:
+    """Return the settings the broker passes: the user CLAUDE.md and rules excluded, and the opt-in named.
+
+    Each path is written as the account home holds it, and again where a link
+    on it leads, since the CLI reports a linked rules file by its target path.
+
+    Args:
+        account_home: The config folder the broker chose.
+        opt_in_path: The opt-in file the child's hooks read.
+
+    Returns:
+        The settings object for ``--settings``.
+    """
+    claude_md_path = account_home / USER_CLAUDE_MD_FILE_NAME
+    rules_directory = account_home / USER_RULES_DIRECTORY_NAME
+    all_patterns = [claude_md_path.as_posix(), f"{rules_directory.as_posix()}/{ALL_FILES_GLOB}"]
+    linked_claude_md = _linked_form(claude_md_path)
+    if linked_claude_md is not None:
+        all_patterns.append(linked_claude_md.as_posix())
+    linked_rules = _linked_form(rules_directory)
+    if linked_rules is not None:
+        all_patterns.append(f"{linked_rules.as_posix()}/{ALL_FILES_GLOB}")
+    return {
+        CLAUDE_MD_EXCLUDES_KEY: all_patterns,
+        SETTINGS_ENVIRONMENT_KEY: {OPT_IN_FILE_ENVIRONMENT_VARIABLE: str(opt_in_path)},
+    }
