@@ -446,19 +446,7 @@ ALL_LOGIN_REFRESH_ENVIRONMENT: dict[str, str] = {
 }
 LOGIN_REFRESH_TIMEOUT_SECONDS = 120.0
 UNATTENDED_LAUNCH_MODULE_NAME: str = "account_broker_unattended"
-ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (
-    ArithmeticError,
-    AssertionError,
-    AttributeError,
-    ImportError,
-    LookupError,
-    NameError,
-    OSError,
-    RuntimeError,
-    SyntaxError,
-    TypeError,
-    ValueError,
-)
+ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (Exception,)
 
 ALL_PARENT_CLAUDE_SESSION_VARIABLES: frozenset[str] = frozenset({
     "CLAUDE_CODE_SESSION_ID",
