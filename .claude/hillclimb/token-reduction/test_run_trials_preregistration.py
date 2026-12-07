@@ -364,8 +364,9 @@ def test_a_dry_run_names_a_matching_and_a_missing_preregistration(
 
 
 def test_command_line_writes_the_preregistration_from_a_clean_checkout(
-    eval_root: Path, monkeypatch: pytest.MonkeyPatch
+    eval_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setattr(run_trials.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(
         sys,
         "argv",
