@@ -81,11 +81,11 @@ def should_read_the_child_account_home_and_only_the_broker_opt_in_from_the_runne
     )
     assert all_paths["opt-in/unattended-adapter.json"] == managed_home / "unattended-adapter.json"
     assert not any(managed_home in each_path.parents for each_name, each_path in all_paths.items() if each_name != "opt-in/unattended-adapter.json")
-    first_digest = claude_config_digest(account_home, managed_home, package_root)
+    first_digest = claude_config_digest(account_home, managed_home, package_root, account_home / ".claude.json")
     (managed_home / "hooks" / "session" / "start.py").write_text("print(2)\n", encoding="utf-8")
-    assert claude_config_digest(account_home, managed_home, package_root) == first_digest
+    assert claude_config_digest(account_home, managed_home, package_root, account_home / ".claude.json") == first_digest
     (account_home / "hooks" / "session" / "start.py").write_text("print(2)\n", encoding="utf-8")
-    assert claude_config_digest(account_home, managed_home, package_root) != first_digest
+    assert claude_config_digest(account_home, managed_home, package_root, account_home / ".claude.json") != first_digest
 
 
 def should_change_the_digest_when_the_opt_in_turns_on_and_only_then(
@@ -94,13 +94,13 @@ def should_change_the_digest_when_the_opt_in_turns_on_and_only_then(
     opt_in_path = tmp_path / "opt-in.json"
     monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(opt_in_path))
     home = _claude_home(tmp_path / "home")
-    first_digest = claude_config_digest(home, home, _package_root(tmp_path / "package"))
+    first_digest = claude_config_digest(home, home, _package_root(tmp_path / "package"), home / ".claude.json")
     (home / "projects" / "transcript.jsonl").write_text(
         '{"more": 1}\n', encoding="utf-8"
     )
-    assert claude_config_digest(home, home, _package_root(tmp_path / "package")) == first_digest
+    assert claude_config_digest(home, home, _package_root(tmp_path / "package"), home / ".claude.json") == first_digest
     opt_in_path.write_text('{"enabled": true}\n', encoding="utf-8")
-    assert claude_config_digest(home, home, _package_root(tmp_path / "package")) != first_digest
+    assert claude_config_digest(home, home, _package_root(tmp_path / "package"), home / ".claude.json") != first_digest
 
 
 def should_use_the_configured_claude_home_or_the_default(
@@ -138,12 +138,12 @@ def should_digest_the_pinned_account_home_the_broker_lists(
     digest = hashlib.sha256(b"second").hexdigest()[:12]
     assert live_claude_config_digest(
         all_broker_words, digest, False
-    ) == claude_config_digest(account_home, managed_home, _package_root(tmp_path / "package"))
+    ) == claude_config_digest(account_home, managed_home, _package_root(tmp_path / "package"), account_home / ".claude.json")
     assert live_claude_config_digest(all_broker_words, "0" * 12, False) is None
     assert live_claude_config_digest(all_broker_words, None, False) is None
     assert live_claude_config_digest(
         all_broker_words, None, True
-    ) == claude_config_digest(managed_home, managed_home, _package_root(tmp_path / "package"))
+    ) == claude_config_digest(managed_home, managed_home, _package_root(tmp_path / "package"), managed_home / ".claude.json")
 
 
 def should_cover_every_file_of_the_unattended_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -176,9 +176,9 @@ def should_cover_every_file_of_the_unattended_adapter(tmp_path: Path, monkeypatc
         "opt-in/unattended-adapter.json",
         *(f"repository/{each_relative}" for each_relative in all_repository),
     }
-    first_digest = claude_config_digest(home, home, package_root)
+    first_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
     (package_root / "_shared/unattended-adapter/scripts/unattended_adapter.py").write_text("LIMIT = 6\n", encoding="utf-8")
-    assert claude_config_digest(home, home, package_root) != first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") != first_digest
 
 
 def should_refuse_a_digest_whose_repository_adapter_file_is_missing(tmp_path: Path) -> None:
@@ -186,7 +186,7 @@ def should_refuse_a_digest_whose_repository_adapter_file_is_missing(tmp_path: Pa
     package_root = _package_root(tmp_path / "package")
     (package_root / "_shared/unattended-adapter/unattended.json").unlink()
     with pytest.raises(TrialRunFatal, match="_shared/unattended-adapter/unattended.json"):
-        claude_config_digest(home, home, package_root)
+        claude_config_digest(home, home, package_root, home / ".claude.json")
 
 
 def should_read_the_files_a_memory_file_imports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,9 +202,9 @@ def should_read_the_files_a_memory_file_imports(tmp_path: Path, monkeypatch: pyt
     assert "account/CLAUDE.md@../.agents/AGENTS.md" in all_names
     assert "account/CLAUDE.md@../.agents/AGENTS.md@more.md" in all_names
     assert not any("someone" in each_name for each_name in all_names)
-    first_digest = claude_config_digest(home, home, package_root)
+    first_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
     (tmp_path / ".agents" / "more.md").write_text("Other rules.\n", encoding="utf-8")
-    assert claude_config_digest(home, home, package_root) != first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") != first_digest
 
 
 def should_read_each_enabled_plugin_and_resolve_imports_from_a_linked_memory_file(tmp_path: Path) -> None:
@@ -266,13 +266,13 @@ def should_read_only_the_user_install_of_a_plugin_once_whatever_project_installs
         each_name for each_name, _ in claude_config_files(home, home, package_root) if each_name.startswith("plugin/")
     ]
     assert all_plugin_names == ["plugin/tools@market/hooks/start.sh"]
-    first_digest = claude_config_digest(home, home, package_root)
+    first_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
     _write_installs(home, [user_install, all_project_installs[1]])
-    assert claude_config_digest(home, home, package_root) == first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") == first_digest
     (old_folder / "hooks" / "old.sh").unlink()
-    assert claude_config_digest(home, home, package_root) == first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") == first_digest
     (current_folder / "hooks" / "start.sh").write_text("echo changed" + chr(10), encoding="utf-8")
-    assert claude_config_digest(home, home, package_root) != first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") != first_digest
 
 
 def should_read_each_program_a_settings_hook_command_names_outside_the_home(
@@ -302,13 +302,13 @@ def should_read_each_program_a_settings_hook_command_names_outside_the_home(
     assert all_paths["account/hooks-named/" + hook_program.as_posix()] == hook_program
     assert all_paths["account/hooks-named/" + sync_script.as_posix()] == sync_script
     assert allowed_script not in all_paths.values()
-    first_digest = claude_config_digest(home, home, package_root)
+    first_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
     allowed_script.write_bytes(b"second" + bytes([10]))
-    assert claude_config_digest(home, home, package_root) == first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") == first_digest
     for each_path in (hook_program, sync_script):
-        before_digest = claude_config_digest(home, home, package_root)
+        before_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
         each_path.write_bytes(b"second" + bytes([10]))
-        assert claude_config_digest(home, home, package_root) != before_digest
+        assert claude_config_digest(home, home, package_root, home / ".claude.json") != before_digest
 
 
 def should_digest_the_user_mcp_servers_of_the_account_state_file_and_nothing_else_in_it(
@@ -320,12 +320,12 @@ def should_digest_the_user_mcp_servers_of_the_account_state_file_and_nothing_els
     state_path = home / ".claude.json"
     one_server = {"probe-one": {"command": "probe", "args": []}}
     state_path.write_text(json.dumps({"numStartups": 1, "mcpServers": one_server}), encoding="utf-8")
-    first_digest = claude_config_digest(home, home, package_root)
+    first_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
     state_path.write_text(json.dumps({"numStartups": 2, "mcpServers": one_server}), encoding="utf-8")
-    assert claude_config_digest(home, home, package_root) == first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") == first_digest
     two_servers = {**one_server, "probe-two": {"command": "probe", "args": ["2"]}}
     state_path.write_text(json.dumps({"numStartups": 2, "mcpServers": two_servers}), encoding="utf-8")
-    assert claude_config_digest(home, home, package_root) != first_digest
+    assert claude_config_digest(home, home, package_root, home / ".claude.json") != first_digest
 
 
 def should_digest_the_home_state_file_a_direct_child_loads_when_no_config_folder_is_set(
