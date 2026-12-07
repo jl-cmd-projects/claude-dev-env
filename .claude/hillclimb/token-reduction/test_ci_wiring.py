@@ -1,7 +1,13 @@
-"""Check that CI runs both table checks and that a change under the eval root alone starts the root suite."""
+"""Check the eval root's CI wiring.
+
+The required Root suite job runs the eval suite on parallel workers, then both
+table checks, and a change under the eval root alone starts that job.
+"""
 
 from __future__ import annotations
 
+import shlex
+from itertools import pairwise
 from pathlib import Path
 
 import yaml
@@ -11,10 +17,36 @@ REPOSITORY_ROOT = EVAL_ROOT.parents[2]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci-tests.yml"
 EVAL_ROOT_PATTERN = ".claude/hillclimb/token-reduction/**"
 TABLE_STEP_NAME = "Token reduction results table"
+REQUIRED_JOB_KEY = "python-root"
+REQUIRED_JOB_NAME = "Root suite (ubuntu)"
+EVAL_SUITE_COMMAND_PREFIX = ["python", "-m", "pytest", ".claude/hillclimb/token-reduction"]
+BUILD_CHECK_COMMAND = "python .claude/hillclimb/token-reduction/build_table.py --check"
+COMPARE_CHECK_COMMAND = "python .claude/hillclimb/token-reduction/compare_arms.py --check"
 
 
 def _workflow() -> dict[str, object]:
     return yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+
+
+def _table_step() -> dict[str, str]:
+    return next(
+        each_step
+        for each_step in _workflow()["jobs"][REQUIRED_JOB_KEY]["steps"]
+        if each_step.get("name") == TABLE_STEP_NAME
+    )
+
+
+def _table_step_commands() -> list[str]:
+    joined_text = _table_step()["run"].replace("\\\n", " ")
+    return [" ".join(each_line.split()) for each_line in joined_text.splitlines() if each_line.strip()]
+
+
+def _eval_suite_index(all_commands: list[str]) -> int:
+    return next(
+        each_index
+        for each_index, each_command in enumerate(all_commands)
+        if shlex.split(each_command)[: len(EVAL_SUITE_COMMAND_PREFIX)] == EVAL_SUITE_COMMAND_PREFIX
+    )
 
 
 def test_root_suite_filter_matches_a_records_only_change() -> None:
@@ -28,17 +60,29 @@ def test_root_suite_filter_matches_a_records_only_change() -> None:
 
 
 def test_table_step_runs_compare_check_after_build_check() -> None:
-    table_step = next(
-        each_step
-        for each_step in _workflow()["jobs"]["python-root"]["steps"]
-        if each_step.get("name") == TABLE_STEP_NAME
-    )
-    all_commands = [each_line.strip() for each_line in table_step["run"].splitlines()]
-    build_index = all_commands.index(
-        "python .claude/hillclimb/token-reduction/build_table.py --check"
-    )
-    compare_index = all_commands.index(
-        "python .claude/hillclimb/token-reduction/compare_arms.py --check"
-    )
+    all_commands = _table_step_commands()
+    build_index = all_commands.index(BUILD_CHECK_COMMAND)
+    compare_index = all_commands.index(COMPARE_CHECK_COMMAND)
     assert all_commands[0] == "set -euo pipefail"
     assert build_index < compare_index
+
+
+def test_table_step_sits_in_the_required_root_suite_job() -> None:
+    assert _workflow()["jobs"][REQUIRED_JOB_KEY]["name"] == REQUIRED_JOB_NAME
+
+
+def test_table_step_runs_the_eval_suite_on_parallel_workers_before_both_checks() -> None:
+    all_commands = _table_step_commands()
+    eval_suite_index = _eval_suite_index(all_commands)
+    eval_suite_words = shlex.split(all_commands[eval_suite_index])
+    assert ("-n", "auto") in pairwise(eval_suite_words)
+    assert eval_suite_index < all_commands.index(BUILD_CHECK_COMMAND)
+
+
+def test_required_job_installs_the_parallel_worker_plugin() -> None:
+    install_step = next(
+        each_step
+        for each_step in _workflow()["jobs"][REQUIRED_JOB_KEY]["steps"]
+        if each_step.get("name") == "Install Python test dependencies"
+    )
+    assert "pytest-xdist" in install_step["run"].split()
