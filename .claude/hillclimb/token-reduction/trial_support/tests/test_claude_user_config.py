@@ -217,7 +217,8 @@ def should_read_each_enabled_plugin_and_resolve_imports_from_a_linked_memory_fil
         json.dumps({"enabledPlugins": {"tools@market": True, "off@market": False}}), encoding="utf-8"
     )
     (home / "plugins" / "installed_plugins.json").write_text(
-        json.dumps({"plugins": {"tools@market": [{"installPath": str(plugin_folder)}]}}), encoding="utf-8"
+        json.dumps({"plugins": {"tools@market": [{"scope": "user", "installPath": str(plugin_folder)}]}}),
+        encoding="utf-8",
     )
     package_root = _package_root(tmp_path / "package")
     all_names = [each_name for each_name, _ in claude_config_files(home, home, package_root)]
@@ -233,3 +234,42 @@ def should_read_each_enabled_plugin_and_resolve_imports_from_a_linked_memory_fil
         pytest.skip("this host cannot create a file link")
     all_linked_names = [each_name for each_name, _ in claude_config_files(home, home, package_root)]
     assert "account/CLAUDE.md@../.agents/AGENTS.md" in all_linked_names
+
+
+def _write_installs(home: Path, all_installs: list[dict[str, str]]) -> None:
+    (home / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {"tools@market": all_installs}}), encoding="utf-8"
+    )
+
+
+def should_read_only_the_user_install_of_a_plugin_once_whatever_project_installs_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", raising=False)
+    home = tmp_path / "profile"
+    (home / "plugins").mkdir(parents=True)
+    (home / "settings.json").write_text(json.dumps({"enabledPlugins": {"tools@market": True}}), encoding="utf-8")
+    current_folder = tmp_path / "cache" / "tools" / "2.0.0"
+    old_folder = tmp_path / "cache" / "tools" / "1.0.0"
+    for each_folder, each_hook in ((current_folder, "start.sh"), (old_folder, "old.sh")):
+        (each_folder / "hooks").mkdir(parents=True)
+        (each_folder / "hooks" / each_hook).write_text("echo " + each_hook + chr(10), encoding="utf-8")
+    user_install = {"scope": "user", "installPath": str(current_folder)}
+    all_project_installs = [
+        {"scope": "project", "projectPath": str(tmp_path / "first"), "installPath": str(current_folder)},
+        {"scope": "local", "projectPath": str(tmp_path / "second"), "installPath": str(old_folder)},
+        {"scope": "project", "projectPath": str(tmp_path / "third"), "installPath": str(old_folder)},
+    ]
+    _write_installs(home, [*all_project_installs, user_install, dict(user_install)])
+    package_root = _package_root(tmp_path / "package")
+    all_plugin_names = [
+        each_name for each_name, _ in claude_config_files(home, home, package_root) if each_name.startswith("plugin/")
+    ]
+    assert all_plugin_names == ["plugin/tools@market/hooks/start.sh"]
+    first_digest = claude_config_digest(home, home, package_root)
+    _write_installs(home, [user_install, all_project_installs[1]])
+    assert claude_config_digest(home, home, package_root) == first_digest
+    (old_folder / "hooks" / "old.sh").unlink()
+    assert claude_config_digest(home, home, package_root) == first_digest
+    (current_folder / "hooks" / "start.sh").write_text("echo changed" + chr(10), encoding="utf-8")
+    assert claude_config_digest(home, home, package_root) != first_digest

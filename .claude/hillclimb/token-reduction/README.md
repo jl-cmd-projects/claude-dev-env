@@ -584,7 +584,10 @@ Run every command from this folder.
    pinned account loads (`trial_support/claude_user_config.py`: the account
    home's `settings.json`, `CLAUDE.md`, `AGENTS.md`, the files they import,
    hooks, rules, agents, commands, skills, installed unattended adapter and
-   opt-in file; the opt-in file the broker reads from the runner's own home;
+   opt-in file; the files of each enabled plugin's `user`-scope install in
+   `plugins/installed_plugins.json`, each install folder once, since a trial
+   runs in a fresh temporary fixture copy that no `project` or `local` record
+   names; the opt-in file the broker reads from the runner's own home;
    and the adapter source this checkout's broker loads).
    Each trial's provenance line records the digest, and a change at the start
    or before any launch refuses the run with exit 2. Such a run also refuses, exit 2, when `claude --version`

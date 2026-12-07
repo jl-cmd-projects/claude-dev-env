@@ -20,11 +20,16 @@ named under ``account/``. A memory file (a listed ``.md`` file outside
 ``skills/``) also adds each file its ``@path`` imports name, as Claude Code
 expands them, five levels deep, from the folder the memory file's link points
 into. Each plugin ``settings.json`` enables adds the session-shaping files of
-every install ``plugins/installed_plugins.json`` records for it
-(``user_config.plugin_folder_files``)::
+its ``user``-scope install that ``plugins/installed_plugins.json`` records,
+each install folder once (``user_config.plugin_folder_files``). A ``project``
+or ``local`` record names another folder's install: a trial's child works in a
+fresh temporary fixture copy, so no such record applies to it, and Claude
+Code adding one when a session opens elsewhere leaves the digest alone::
 
     account/CLAUDE.md holds @../.agents/AGENTS.md   ->  account/CLAUDE.md@../.agents/AGENTS.md
     an @name that names no file                     ->  nothing
+    a project record for another folder             ->  nothing
+    two records with one installPath                ->  that folder's files once
 
 The digest is the first 12 hex digits of
 ``provenance.framed_sha256`` over every file, so turning the adapter on,
@@ -49,7 +54,9 @@ from trial_support.config.user_config_constants import (
     CLAUDE_INSTALLED_PLUGINS_PATH,
     CLAUDE_PLUGIN_FILE_PREFIX,
     CLAUDE_PLUGIN_INSTALL_PATH_KEY,
+    CLAUDE_PLUGIN_SCOPE_KEY,
     CLAUDE_SETTINGS_FILE_NAME,
+    CLAUDE_USER_PLUGIN_SCOPE,
     CLAUDE_CODE_CLI,
     CLAUDE_CONFIG_DIR_VARIABLE,
     CLAUDE_USER_HOME_NAME,
@@ -128,6 +135,18 @@ def _json_document(json_path: Path) -> dict[str, object]:
     return decoded if isinstance(decoded, dict) else {}
 
 
+def _user_install_paths(all_installs: object) -> list[str]:
+    return list(
+        dict.fromkeys(
+            each_install[CLAUDE_PLUGIN_INSTALL_PATH_KEY]
+            for each_install in (all_installs if isinstance(all_installs, list) else [])
+            if isinstance(each_install, dict)
+            and each_install.get(CLAUDE_PLUGIN_SCOPE_KEY) == CLAUDE_USER_PLUGIN_SCOPE
+            and isinstance(each_install.get(CLAUDE_PLUGIN_INSTALL_PATH_KEY), str)
+        )
+    )
+
+
 def _enabled_plugin_files(account_home: Path) -> list[tuple[str, Path]]:
     all_enabled = _json_document(account_home / CLAUDE_SETTINGS_FILE_NAME).get(CLAUDE_ENABLED_PLUGINS_KEY)
     all_installed = _json_document(account_home / CLAUDE_INSTALLED_PLUGINS_PATH).get(CLAUDE_INSTALLED_PLUGINS_KEY)
@@ -135,10 +154,8 @@ def _enabled_plugin_files(account_home: Path) -> list[tuple[str, Path]]:
         return []
     all_files: list[tuple[str, Path]] = []
     for each_plugin_key in sorted(each_key for each_key, is_enabled in all_enabled.items() if is_enabled is True):
-        all_installs = all_installed.get(each_plugin_key)
-        for each_install in all_installs if isinstance(all_installs, list) else []:
-            install_text = each_install.get(CLAUDE_PLUGIN_INSTALL_PATH_KEY) if isinstance(each_install, dict) else None
-            if not isinstance(install_text, str) or not Path(install_text).is_dir():
+        for install_text in _user_install_paths(all_installed.get(each_plugin_key)):
+            if not Path(install_text).is_dir():
                 continue
             all_files.extend(
                 (f"{CLAUDE_PLUGIN_FILE_PREFIX}{each_plugin_key}/{each_name}", each_path)
