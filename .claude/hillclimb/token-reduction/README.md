@@ -90,7 +90,7 @@ Run every command from this folder:
 
 ```
 python -m harness_extractors.codex_usage <rollout.jsonl> [--exec-events <codex-exec-stdout.jsonl>] --output <records.jsonl> --summary <summary.json>
-python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json>
+python -m harness_extractors.antigravity_usage <stream.jsonl> --output <records.jsonl> --summary <summary.json> [--stopped]
 python -m harness_extractors.claude_web_usage <events.json> --output <records.jsonl> --summary <summary.json>
 ```
 
@@ -115,7 +115,11 @@ thinking inside `output_tokens`.
 The summary names the `harness` (`codex-cli`, `antigravity-cli` or `claude-web`),
 `output_tokens_final`, `cache_write_reported`, the request count, the models,
 the reasoning efforts the telemetry names, the session totals the per-request
-sums were checked against, and the summed record totals. A trial's manifest
+sums were checked against, `stopped_before_result`, and the summed record
+totals. `stopped_before_result` is `true` only for an Antigravity stream read
+with `--stopped` that ends before its `result` event, and nothing reconciles
+its records. The smoke reads a `turn-cap` trial this way and grades it as a
+fail with its tokens counted; it reduces no `timeout` trial. A trial's manifest
 row takes `harness` and `output_tokens_final` from it. Codex CLI 0.174
 reports `cache_write_input_tokens`, always 0 so far, so `cache_write_reported`
 is `true` for it. Antigravity puts the effort in the model name, such as
@@ -137,7 +141,7 @@ written. Each file is written through a temporary file and `os.replace`,
 and when the summary write fails the records file goes back to its prior
 content, so new records never sit beside an old summary.
 
-## Codex CLI and Antigravity CLI suites and launchers
+## Codex, ChatGPT, Antigravity and Claude web suites and launchers
 
 `harness_suites/` holds the pre-registered eval set of each harness, and
 `harness_launchers/` runs one headless trial of one task in a fresh fixture
@@ -148,10 +152,17 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 
 | File | What it does |
 |---|---|
-| `harness_suites/codex.json` | Codex eval set: `gpt-6.2-sol` at `high`, broker route, 7 tasks, 5 trials per task per arm, arms `baseline`, `no-user-config` and `request-compression` |
-| `harness_suites/antigravity.json` | Antigravity eval set: `claude-sonnet-5-5-medium` at `medium` (the first step of the model ladder), direct route, 7 tasks, 5 trials per task per arm, arms `baseline` and `request-compression` |
-| `harness_suites/suite.py` | Loads a suite with the strict JSON decoder and refuses one that breaks its schema |
-| `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses and the flags each launcher sets itself |
+| `harness_suites/codex.json` | Codex eval set: ladder `gpt-6.2-sol` at `medium`, then at `high`; broker route; 7 tasks, 5 trials per task per arm; arms `baseline`, `no-user-config` and `request-compression` |
+| `harness_suites/chatgpt.json` | ChatGPT eval set, run through `codex exec` on the user's ChatGPT sign-in: the same ladder and broker route as Codex; 7 tasks, 5 trials per task per arm; arms `baseline`, `no-apps-plugins` and `request-compression` |
+| `harness_suites/antigravity.json` | Antigravity eval set: ladder `claude-sonnet-5-5-medium`, `claude-opus-5-5-medium`, `claude-opus-5-5-high`; signed-in route; 7 tasks, 5 trials per task per arm; arms `baseline` and `request-compression` |
+| `harness_suites/claude_web.json` | Claude web eval set: ladder Sonnet 5.5 medium, Opus 5.5 medium, Fable 5.2 high; 5 answer tasks, 5 trials per task per arm; arms `baseline` and `all-off` run now, `no-memory`, `no-web-search` and `no-connectors` wait for approval |
+| `harness_suites/claude_web_tasks.json` | The web-only answer task `sum-settled-cents` and its ground truth, outside the grader's files |
+| `harness_suites/suite.py` | Loads a Codex, ChatGPT or Antigravity suite at one ladder step with the strict JSON decoder and refuses one that breaks its schema |
+| `harness_suites/web_suite.py` | Loads the Claude web suite at one ladder step and refuses one that breaks its schema |
+| `harness_suites/ladder.py` | Reads a suite's model ladder and selects one step |
+| `harness_suites/fields.py` | The suite refusal and the field readers both loaders share |
+| `harness_suites/fixture_archive.py` | Builds the fixture zip a Claude web trial uploads, the same bytes on every machine |
+| `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses, web settings and the flags each launcher sets itself |
 | `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, and the rollout and final-message lookup |
 | `harness_launchers/antigravity.py` | `agy` print-mode words, the Antigravity turn count and the `result` event reader |
 | `harness_launchers/process.py` | Runs one session with stdout captured byte for byte, under a turn cap and a wall-clock cap |
@@ -160,7 +171,13 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
 
-A suite fixes one model and one reasoning effort for every arm. It names at
+A suite lists its model ladder, cheapest step first, and a run loads it at
+one step, so every arm of that run uses one model and one reasoning effort.
+A harness steps up only when a step fails: the treatment is inferior, or the
+step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on
+any task. `codex debug models` on codex-cli 0.174.0 lists no smaller model of
+the gpt-6.2 generation, so the Codex and ChatGPT ladders start at
+`gpt-6.2-sol` at `medium`. A CLI suite names at
 least 5 tasks from `tasks.json` and at least 5 trials per task per arm, one
 `baseline` arm with no extra words and no prompt prefix, and at least one
 treatment arm that names the hypothesis it tests. `no-user-config` adds
@@ -171,9 +188,20 @@ servers, the plugins, `model_instructions_file`, `personality`,
 `model_verbosity`, `model_reasoning_summary` and `service_tier` together, so
 the arm measures them as one change and credits no part to MCP servers alone.
 The global `AGENTS.md` in the Codex home still loads. `request-compression` puts the same
-prompt prefix before the task prompt on both harnesses. Antigravity has no MCP
+prompt prefix before the task prompt on every CLI harness. The ChatGPT suite
+runs the same `codex exec` command as the Codex suite, so its arms test what a
+ChatGPT sign-in adds: `no-apps-plugins` adds `--disable apps --disable plugins`
+and tests connector gating. Antigravity has no MCP
 server configured on the measured host and no per-session switch for its
 plugins, so it has no connector-gating arm.
+
+The Claude web suite sends answer tasks only, one chat per trial, since a chat
+reply cannot edit the fixture. It runs the four answer tasks of `tasks.json`
+and `sum-settled-cents` from `claude_web_tasks.json`. Each trial uploads the
+fixture zip that `fixture_archive.py` builds; its sha256 starts with the
+suite's `fixture_archive_sha256_prefix`. A treatment arm turns `memory`,
+`web_search` or `connectors` off in the claude.ai settings, and the baseline
+keeps the account's settings.
 
 Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
 and ends the process tree one turn past `max_turns`. The account broker holds
@@ -204,11 +232,15 @@ prompt from stdin. Its per-request usage is in the rollout file
 `<home>/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`, where the
 thread id comes from the stream's `thread.started` event and the home is the
 one the broker chose, or `CODEX_HOME` on the direct route. Antigravity takes
-the prompt as the value of `--print`, and its stream is its telemetry.
+the prompt as the value of `--print`, and its stream is its telemetry. Each
+Antigravity trial writes its own `agy` log with `--log-file`; the log names the
+signed-in account, and the trial records the first 12 hex digits of its
+sha256 as its account digest.
 
 A launch ends with one label: `ok`, `turn-cap`, `timeout`, `launch-error`,
 `no-telemetry` (no rollout or no `result` event), `session-error` (an
-Antigravity status other than `SUCCESS`), `nonzero-exit` (direct route),
+Antigravity status other than `SUCCESS`), `account-mismatch` (the `agy` log
+names another account than the one the trial declared, or no single account), `nonzero-exit` (direct route),
 `codex-command-failed` (broker exit 5), `codex-not-started` (broker exit 5
 with child exit 127: the relay could not start `codex` or refused its
 arguments), `broker-retried` (two `thread.started` events in the live file:
@@ -217,25 +249,28 @@ broker label
 `trial_support.broker_refusal` gives any other broker exit. Only `ok` and
 `turn-cap` trials hold telemetry to reduce, and a `turn-cap` trial grades as a
 fail. A capped Codex trial has no `turn.completed` event, so its rollout is
-checked against the rollout's own totals only. A capped Antigravity trial has
-no `result` event, and the Antigravity extractor refuses a stream without one,
-so a capped Antigravity trial grades as a fail with no token counts until the
-extractor accepts a stopped stream.
+checked against the rollout's own totals only. A capped Antigravity trial can
+end before its `result` event, so the smoke reads it as a stopped stream: the
+extractor keeps every finished step, drops a last line the stop cut short, and
+marks the summary `stopped_before_result`. The trial grades as a fail with its
+tokens counted.
 
 Run one smoke trial from this folder. Its folder holds account and machine
 names, so keep it outside the repository:
 
 ```
-python -m harness_launchers.smoke --harness codex-cli --arm baseline --task-id count-limit-failures --out <folder outside the repository>
+python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --account-digest <12 hex digits> --out <folder outside the repository>
 ```
 
 Cross-harness parity limits: Claude models follow the model ladder, Sonnet 5.5
 at medium first, then Opus 5.5, then Fable 5.2 at high, one step up only when a
-treatment fails non-inferiority. The Antigravity suite holds the first step,
-`claude-sonnet-5-5-medium`. Antigravity does not offer `claude-fable-5-2`, so
+treatment fails non-inferiority. Antigravity does not offer `claude-fable-5-2`, so
 its ladder ends at `claude-opus-5-5-high`. Codex reports a cache-write count that
 has read 0 so far, and Antigravity reports none. The account broker has no
-Antigravity product, so Antigravity trials record `account_digest` `direct`.
+Antigravity product, so Antigravity trials record the digest of the account
+their `agy` log names, never `direct`, and a pair that mixes accounts is
+refused. The ChatGPT records come from the Codex extractor and carry harness
+`codex-cli`; the suite harness `chatgpt-codex-exec` names the row.
 A reduction factor compares arms inside one harness.
 
 ## Run trials
@@ -245,7 +280,7 @@ Run every command from this folder.
 1. Check the plan without launching anything:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --dry-run
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --dry-run
    ```
 
    It lists each task and trial as run, skip or blocked, with the order seed
@@ -259,7 +294,7 @@ Run every command from this folder.
 2. Run the arm:
 
    ```
-   python run_trials.py --arm baseline --trials 5
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5
    ```
 
    Sessions start through the account broker of this checkout,
@@ -313,7 +348,7 @@ Run every command from this folder.
    second account, add `--recollect <task_id>:<trial_id>`:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --recollect fix-chargeback-parsing:t5
    ```
 
    Under the arm's lock the runner removes that trial's manifest row,
@@ -331,7 +366,7 @@ Run every command from this folder.
    records:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
    ```
 
    The broker then runs only on that account, and it waits when that account
@@ -340,6 +375,77 @@ Run every command from this folder.
    when its account differs from the pinned digest, or from the one account
    the arm's other trials ran on, or when those trials already name two
    accounts. The discarded trial writes nothing and stays missing.
+
+   A live run starts only from a checkout whose run inputs equal its HEAD
+   commit: `arms.json`, `tasks.json`, `fixture/`, `grade.py`,
+   `grade_support/`, `ladder.json`, `token_table_support/`, `trial_support/`,
+   `comparison_support/`, `preregistration/`, `run_trials.py`,
+   `extract_usage.py`, and the two modules the launcher loads from beside
+   the eval root, `features-start-with-an-eval/session_eval_support/` and
+   `rules-index/rules_eval_support/`. A modified, staged, deleted or untracked file under one
+   of them refuses the run with exit 2 and names the path. Records and tables
+   are not checked, so a resumed run starts from the records the last run
+   wrote. Each new provenance line, and the run log's `run` entry, records
+   that commit as `source_commit`, 40 hex digits. Lines written before the key
+   existed lack it, and `build_table.py` and `compare_arms.py` read both forms.
+
+   To freeze a comparison before its first trial, write its pre-registration
+   from a clean checkout of main and commit it in its own pull request:
+
+   ```
+   python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --write-preregistration
+   ```
+
+   `preregistration/<harness>.json` holds the `grader_digest`, a
+   `decision_digest` over `comparison_support/decision.py` and every
+   eval-root file its imports load (`decision_rule_paths`), a `runner_digest`
+   over the runner code (`run_trials.py` and every file it imports, such as
+   the launcher, `extract_usage.py`, `order.py` and `trial.py`, plus the
+   session and launch modules it loads from beside the eval root), the SHA-256 of
+   `tasks.json`, the fixture hash, the order seed, the trials per task, the
+   pinned `account_digest`, the arm names a run must name with any `-s<step>`
+   ending left out (`run_arms`), each arm's `arm_digest`, `ladder.json` with
+   the `arm_digest` of every ladder arm, and the commit it was written from.
+   Once it exists, every run of that harness must match it, the run's
+   `--trials`, `--seed`, `--account-digest` and arm names included; a
+   `--recollect` run of one listed arm passes. A difference refuses the run
+   with exit 2 before any record changes, and the last line names each
+   differing field. Such a run also refuses, exit 2, when `claude --version`
+   gives no answer, or when a record it keeps ran on another version than
+   this run, so a compared pair never mixes Claude Code versions. Every run
+   asks `claude --version` again before each launch and stops with exit 2
+   when the answer changes; the trials written before the stop stay. Add
+   `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when a named arm
+   or a ladder arm already holds a trial the file would count, since a
+   pre-registration comes before the first trial it governs.
+
+   To collect again every record of the named arms that this run's digests do
+   not match, add `--supersede-stale` to a pinned run:
+
+   ```
+   python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --supersede-stale
+   ```
+
+   A record is stale when its trial has no provenance line, or its line lacks
+   `account_digest`, `arm_digest`, `grader_digest` or `claude_version`, or
+   one of those or `runner_digest` differs from the pinned digest, the arm's
+   current `arm_digest`, the runner's `grader_digest` or `runner_digest`, or
+   this run's `claude --version`. A line written before the runner recorded
+   `runner_digest` and `source_commit` stays valid without them, so the step 1
+   records collected before this change keep counting. The dry run does
+   not start `claude`, so it leaves the version out of its list. After the meter preflight and before the first launch,
+   under the arms' locks, the runner removes each arm's stale rows, records
+   files and run log lines, through a temporary file and `os.replace` in
+   binary with LF line ends, logs each removal, then runs every missing trial
+   the normal way. A record whose digests match stays byte for byte, so the
+   same command after a kill removes nothing it wrote and runs only what is
+   missing. The flag needs `--account-digest` and a committed
+   pre-registration, and takes no `--recollect` or `--task-id`. A fixture
+   change also makes records stale through `grader_digest`, but the fixture
+   hash guard refuses that run first with exit 2, since grading inputs stay
+   frozen for a comparison. With
+   `--dry-run` it prints each record it would remove and a count line such as
+   `supersede: 35 stale records to remove; 140 trials to run, 0 to skip, 0 blocked`.
 
    Trials run in trial-major order: every task's `t1`, then every task's
    `t2`, and so on. The task order inside trial `tK` is shuffled by
@@ -351,8 +457,10 @@ Run every command from this folder.
 3. Read the last lines. They name each missing trial and the run log path. The
    run log and the streams stay outside the repository. Exit 0 means every
    trial is present. Exit 1 means some are missing, so run the same command
-   again to resume. Exit 2 means an input was refused, or another runner
-   holds the arm's lock. Wait for that runner to finish, then run again.
+   again to resume. Exit 2 means an input was refused, the checkout differs
+   from its HEAD commit in a run input, the run differs from its
+   pre-registration, or another runner holds the arm's lock. Wait for that
+   runner to finish, then run again.
    Exit 3 means a filesystem error stopped the run: `trials.jsonl` cannot be
    read, or a lock file, records file or its directory, run log,
    `trials.jsonl`, fixture hash or orphan records file cannot be created,
@@ -526,6 +634,58 @@ loads no MCP server. `reduced-tools-no-mcp` does both. Model, effort, turn cap,
 setting sources and permission flags match the baseline. Run several arms with
 `--arm` repeated and `--interleave`, so the arms alternate on each task inside
 every trial index.
+
+Those four arms run `claude-fable-5-2` at effort `high` and hold the first
+baseline records. The model ladder adds the same four arms once per step, named
+`<arm>-s<step>` with `"ladder_step": <step>`. `ladder.json` lists, under
+`steps`, each harness's steps in climbing order with each step's model and
+effort, so a harness whose model names differ keeps its own list:
+
+| Step | Arms | Claude Code model | Effort |
+|---|---|---|---|
+| 1 | `baseline-s1`, `reduced-tool-schema-s1`, `no-mcp-servers-s1`, `reduced-tools-no-mcp-s1` | `claude-sonnet-5-5` | `medium` |
+| 2 | the same four names ending `-s2` | `claude-opus-5-5` | `medium` |
+| 3 | the same four names ending `-s3` | `claude-fable-5-2` | `high` |
+
+The model ids are the full names in the model table of the installed
+`claude` 2.1.337. `ladder.json` also holds `baseline_too_weak`, the pass
+floors `compare_arms.py` reads: a step's baseline is too weak when it passes
+fewer than 4/5 of its graded trials pooled, or fewer than 3/5 of the trials of
+any task. The work moves to the next step when the comparison says
+`inferior-success` or the baseline is too weak. An optional
+`step_up_verdicts` list of verdict names may record that in the file.
+
+Loading `arms.json` refuses, with exit 2, a ladder arm whose model or effort
+differs from what `ladder.json` lists for its harness and step, or a ladder
+arm with no `ladder.json` or no such step. `arm_digest` leaves `ladder_step`
+out, since the `-s<step>` name already carries it, so the step 1 records
+collected before `ladder_step` joined `arms.json` keep matching their arms.
+
+Arms of one harness and one step share one model, one effort and one turn cap.
+An arm's `-s<step>` name ending and its `ladder_step` must agree, and an arm
+outside the ladder has neither. Run one step at a time with `--ladder-step`:
+
+```
+python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367
+```
+
+The runner refuses with exit 2 a run of ladder arms with no `--ladder-step` or
+another step, a run whose arms mix steps, and an arm whose model or effort
+differs from `ladder.json`. Each step's arms write their own records, so a run of
+one step never touches another step's records. The pre-registration holds
+`ladder.json` and the `arm_digest` of every ladder arm, so it fixes the arms
+of every step. The writer counts only the trials of the named arms, so a step
+that ran before the file was written keeps its records, and it holds the run
+lock of every arm the file lists.
+
+Step 1 also holds four M3 arms, pre-registered in commit 77500b1a2 before
+their first trial: `lean-prefix-s1` (setting sources `project,local`, the six
+built-in tools, no MCP servers), and `batched-turns-s1`,
+`tool-output-compaction-s1` and `output-hygiene-s1`, which each add one prompt
+prefix to it. Those three carry `"reference_arm": "lean-prefix-s1"`, the arm
+each is compared against besides `baseline-s1`. The runner refuses, exit 2, a
+`reference_arm` that names no other arm of the same harness and ladder step.
+`arm_digest` leaves `reference_arm` out, as it leaves out `ladder_step`.
 
 The runner refuses, with exit 2 before any launch, two task ids in
 `tasks.json` or two arms of `arms.json` whose names differ only in letter

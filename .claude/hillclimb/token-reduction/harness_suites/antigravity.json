@@ -1,8 +1,23 @@
 {
   "harness": "antigravity-cli",
-  "model": "claude-sonnet-5-5-medium",
-  "reasoning_effort": "medium",
-  "account_route": "direct",
+  "ladder": [
+    {
+      "ladder_step": 1,
+      "model": "claude-sonnet-5-5-medium",
+      "reasoning_effort": "medium"
+    },
+    {
+      "ladder_step": 2,
+      "model": "claude-opus-5-5-medium",
+      "reasoning_effort": "medium"
+    },
+    {
+      "ladder_step": 3,
+      "model": "claude-opus-5-5-high",
+      "reasoning_effort": "high"
+    }
+  ],
+  "account_route": "signed-in",
   "max_turns": 60,
   "timeout_seconds": 1800,
   "trials_per_task_per_arm": 5,
@@ -16,10 +31,10 @@
     "fix-chargeback-parsing"
   ],
   "parity_caveats": [
-    "The user's model ladder for Claude models runs Sonnet 5.5 at medium first, then Opus 5.5, then Fable 5.2 at high, stepping up only when a treatment fails non-inferiority. This suite is the first step, claude-sonnet-5-5-medium. Antigravity offers Opus 5.5 (claude-opus-5-5-high) for the second step and does not offer claude-fable-5-2, so the ladder ends there.",
+    "Model ladder, cheapest first: step 1 claude-sonnet-5-5-medium, step 2 claude-opus-5-5-medium, step 3 claude-opus-5-5-high, from agy models on agy 1.5.25. Antigravity does not offer claude-fable-5-2, so the ladder ends at Opus 5.5 at high. A harness steps up only when the treatment is inferior or the step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on any task.",
     "Both arms of a compared pair run one model and one effort, and a step up re-collects the baseline on the new model.",
     "Antigravity reports no cache-write count, so its records carry 0 cache write and cumulative input is input plus cache read.",
-    "The account broker has no Antigravity product, so trials run on the signed-in agy account and record account_digest direct."
+    "The account broker has no Antigravity product, so trials run on the signed-in agy account. Each trial's agy log names that account, and the trial records the first 12 hex digits of its sha256 as account_digest, so a pair that mixes accounts is refused."
   ],
   "arms": [
     {

@@ -14,7 +14,10 @@ from harness_launchers.tests.fake_runs import (
     ANTIGRAVITY_STREAM_FIXTURE,
     CODEX_STREAM_FIXTURE,
     FAKE_WORDS,
+    SYNTHETIC_SIGNED_IN_ACCOUNT,
+    agy_log_text,
     antigravity_suite,
+    chatgpt_suite,
     codex_home_spec,
     codex_suite,
     launch_request,
@@ -34,6 +37,7 @@ def _broker_report(home: Path, account_name: str) -> dict[str, object]:
 def should_route_only_a_brokered_codex_suite_through_the_broker() -> None:
     assert is_brokered(codex_suite("broker"))
     assert not is_brokered(codex_suite("direct"))
+    assert is_brokered(chatgpt_suite())
     assert not is_brokered(antigravity_suite())
 
 
@@ -154,7 +158,69 @@ def should_return_the_stream_and_response_of_an_antigravity_trial(
     assert launch.telemetry_path == launch.stream_path
     recorded = json.loads(record_path.read_text(encoding="utf-8"))
     assert recorded["argv"][-2:] == ["--print", "Count them."]
+    assert recorded["argv"][recorded["argv"].index("--log-file") + 1] == str(
+        (tmp_path / "run" / "baseline+count-limit-failures+t1.harness.log").resolve()
+    )
     assert recorded["stdin"] == ""
+
+
+def _signed_in_digest(account_name: str) -> str:
+    return hashlib.sha256(account_name.encode("utf-8")).hexdigest()[:12]
+
+
+@pytest.mark.parametrize("declared_account", [None, SYNTHETIC_SIGNED_IN_ACCOUNT])
+def should_record_the_account_the_agy_log_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, declared_account: str | None
+) -> None:
+    write_spec(
+        monkeypatch,
+        tmp_path,
+        stdout_source=str(ANTIGRAVITY_STREAM_FIXTURE),
+        harness_log_text=agy_log_text(SYNTHETIC_SIGNED_IN_ACCOUNT),
+    )
+    declared_digest = None if declared_account is None else _signed_in_digest(declared_account)
+    launch = launch_trial(launch_request(antigravity_suite(), tmp_path, pin=declared_digest), FAKE_WORDS)
+    assert (launch.label, launch.account_digest) == ("ok", _signed_in_digest(SYNTHETIC_SIGNED_IN_ACCOUNT))
+
+
+def should_label_an_antigravity_trial_on_another_account_than_declared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write_spec(
+        monkeypatch,
+        tmp_path,
+        stdout_source=str(ANTIGRAVITY_STREAM_FIXTURE),
+        harness_log_text=agy_log_text("other-agy@example.invalid"),
+    )
+    declared_digest = _signed_in_digest(SYNTHETIC_SIGNED_IN_ACCOUNT)
+    launch = launch_trial(launch_request(antigravity_suite(), tmp_path, pin=declared_digest), FAKE_WORDS)
+    assert launch.label == "account-mismatch"
+    assert launch.account_digest == _signed_in_digest("other-agy@example.invalid")
+    assert declared_digest in launch.detail
+
+
+def should_record_no_account_when_an_undeclared_trial_log_names_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write_spec(monkeypatch, tmp_path, stdout_source=str(ANTIGRAVITY_STREAM_FIXTURE))
+    launch = launch_trial(launch_request(antigravity_suite(), tmp_path), FAKE_WORDS)
+    assert (launch.label, launch.account_digest) == ("ok", None)
+
+
+@pytest.mark.parametrize(
+    "harness_log_text",
+    ["", agy_log_text(SYNTHETIC_SIGNED_IN_ACCOUNT) + agy_log_text("other-agy@example.invalid")],
+)
+def should_label_a_declared_trial_whose_log_names_no_single_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness_log_text: str
+) -> None:
+    write_spec(
+        monkeypatch, tmp_path, stdout_source=str(ANTIGRAVITY_STREAM_FIXTURE), harness_log_text=harness_log_text
+    )
+    declared_digest = _signed_in_digest(SYNTHETIC_SIGNED_IN_ACCOUNT)
+    launch = launch_trial(launch_request(antigravity_suite(), tmp_path, pin=declared_digest), FAKE_WORDS)
+    assert (launch.label, launch.account_digest) == ("account-mismatch", None)
+    assert "no single account" in launch.detail
 
 
 def should_label_an_antigravity_result_that_is_not_success(

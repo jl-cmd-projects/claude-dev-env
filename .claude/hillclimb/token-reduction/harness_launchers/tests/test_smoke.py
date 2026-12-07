@@ -102,25 +102,58 @@ def should_reduce_a_turn_capped_codex_trial_from_its_rollout_alone(tmp_path: Pat
     assert smoke_summary(launch, extraction, "fail")["cumulative_input_tokens"] == 79195
 
 
-def should_refuse_an_account_pin_for_a_direct_suite() -> None:
+@pytest.mark.parametrize(
+    ("all_step_words", "expected_message"),
+    [([], b"--ladder-step"), (["--ladder-step", "4"], b"the ladder has no step 4")],
+)
+def should_refuse_a_run_without_a_step_of_the_suite_ladder(all_step_words: list[str], expected_message: bytes) -> None:
     completed = subprocess.run(
-        [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--arm", "baseline",
-         "--task-id", "count-limit-failures", "--account-digest", "0d6e4079e367", "--out", "unused-folder"],
+        [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", *all_step_words, "--arm",
+         "baseline", "--task-id", "count-limit-failures", "--out", "unused-folder"],
         cwd=Path(__file__).resolve().parents[2],
         capture_output=True,
         check=False,
     )
     assert completed.returncode == 2
-    assert b"needs a brokered suite" in completed.stderr
+    assert expected_message in completed.stderr
+    assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()
+
+
+@pytest.mark.parametrize("harness", ["codex-cli", "chatgpt-codex-exec"])
+def should_refuse_a_brokered_run_without_an_account_pin(harness: str) -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "harness_launchers.smoke", "--harness", harness, "--ladder-step", "1", "--arm",
+         "baseline", "--task-id", "count-limit-failures", "--out", "unused-folder"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert b"pass --account-digest" in completed.stderr
+    assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()
 
 
 def should_refuse_an_arm_the_suite_lacks() -> None:
     completed = subprocess.run(
-        [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--arm", "no-user-config",
-         "--task-id", "count-limit-failures", "--out", "unused-folder"],
+        [sys.executable, "-m", "harness_launchers.smoke", "--harness", "antigravity-cli", "--ladder-step", "1", "--arm",
+         "no-user-config", "--task-id", "count-limit-failures", "--out", "unused-folder"],
         cwd=Path(__file__).resolve().parents[2],
         capture_output=True,
         check=False,
     )
     assert completed.returncode == 2
+    assert b"is not in the suite" in completed.stderr
     assert not (Path(__file__).resolve().parents[2] / "unused-folder").exists()
+
+
+def should_count_the_finished_steps_of_a_turn_capped_antigravity_trial(tmp_path: Path) -> None:
+    capped_stream = tmp_path / "capped.jsonl"
+    all_fixture_lines = ANTIGRAVITY_STREAM_FIXTURE.read_bytes().splitlines(keepends=True)
+    capped_stream.write_bytes(b"".join(all_fixture_lines[:-1]) + all_fixture_lines[-1][:20])
+    launch = TrialLaunch(
+        "turn-cap", "stopped", None, 1.0, 61, capped_stream, tmp_path / "e.txt", capped_stream, "", "direct"
+    )
+    extraction = extract_trial(antigravity_suite(), launch)
+    assert extraction.is_stopped_before_session_total
+    assert extraction.all_reconciliation_sources == ()
+    assert smoke_summary(launch, extraction, "fail")["cumulative_input_tokens"] == 39278 + 38543

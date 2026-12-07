@@ -20,6 +20,7 @@ from harness_launchers.codex import (
 from harness_launchers.tests.fake_runs import (
     CODEX_STREAM_FIXTURE,
     FIXTURE_THREAD,
+    chatgpt_suite,
     codex_suite,
 )
 
@@ -41,7 +42,7 @@ def should_pin_model_effort_sandbox_and_approval_in_the_baseline_words(
         "--model",
         "gpt-6.2-sol",
         "--config",
-        "model_reasoning_effort=high",
+        "model_reasoning_effort=medium",
         "--sandbox",
         "danger-full-access",
         "--config",
@@ -213,3 +214,11 @@ def should_count_the_threads_of_a_retried_live_file(tmp_path: Path) -> None:
     assert codex_thread_count(live_path) == 2
     assert codex_thread_count(CODEX_STREAM_FIXTURE) == 1
     assert codex_thread_count(tmp_path / "absent.jsonl") == 0
+
+
+def should_run_the_chatgpt_suite_as_codex_exec_with_its_own_arm_words(tmp_path: Path) -> None:
+    suite = chatgpt_suite()
+    all_words = codex_words(suite, suite.arm_named("no-apps-plugins"), tmp_path, tmp_path / "last.txt", ("codex",))
+    assert all_words[:2] == ["codex", "exec"]
+    assert all_words[-5:] == ["--disable", "apps", "--disable", "plugins", "-"]
+    assert all_words[all_words.index("--model") + 1] == "gpt-6.2-sol"

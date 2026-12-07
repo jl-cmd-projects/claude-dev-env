@@ -106,6 +106,7 @@ def test_summary_lists_models_in_first_seen_order_and_sums_the_record_columns() 
         "models": ["model-a", "model-b"],
         "reasoning_efforts": ["high"],
         "reconciled_against": ["session.total"],
+        "stopped_before_result": False,
         "totals": {
             "input_tokens": 13,
             "cache_creation_input_tokens": 3,
