@@ -63,8 +63,9 @@ lacks. It shows `undefined` when the arm's summed means are zero. A
 reference pair, an arm against the `reference_arm` it names in `arms.json`,
 never fills this cell. A pair that passes those checks also needs
 `ladder.json`, so `build_table.py` exits 2 without it, as `compare_arms.py`
-does. A `reference_arm` that `compare_arms.py` refuses also makes the build
-exit 2.
+does. Once any ladder arm has a step baseline, a `reference_arm` that
+`compare_arms.py` refuses also makes the build exit 2. The build loads each
+pair with the comparison code, so it rereads the records once per ladder arm.
 
 Each token column but one is a mean over the arm's trials, and its title
 says so; `cumulative input per trial (range)` gives the smallest and largest
