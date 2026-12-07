@@ -19,7 +19,7 @@ reduction factor it states. The check reports a problem when:
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
-- the arm has no comparison pair in ``arms.json``;
+- the arm has no claude-code comparison pair in ``arms.json``;
 - the primary section is not the arm against its ``reference_arm`` when
   ``arms.json`` names one, else against the baseline of its harness and step,
   both read with the ``comparison_support.ladder`` loaders;
@@ -63,7 +63,7 @@ SHIP_DECISION = "ship"
 DROP_DECISION = "drop"
 SHIP_ELIGIBLE_VERDICT = "ship-eligible"
 SECTION_HEADING_PREFIX = "## "
-HARNESS_SEPARATOR = ": "
+RECORD_HARNESS = "claude-code"
 HYPOTHESIS_LABEL = "Hypothesis: "
 HYPOTHESIS_HEADING_PREFIX = f"{SECTION_HEADING_PREFIX}{HYPOTHESIS_LABEL}"
 SECTION_SPLIT_PATTERN = re.compile(r"^(?=## )", re.MULTILINE)
@@ -292,10 +292,9 @@ def read_expected_primary_headings(eval_root: Path) -> dict[tuple[str, str], str
 def _primary_pairing_problems(
     row: DecisionRow, expected_primary_by_arm: dict[tuple[str, str], str]
 ) -> list[str]:
-    harness = row.primary.heading.partition(HARNESS_SEPARATOR)[0] if row.primary else ""
-    expected_heading = expected_primary_by_arm.get((harness, row.arm or ""))
+    expected_heading = expected_primary_by_arm.get((RECORD_HARNESS, row.arm or ""))
     if expected_heading is None:
-        return [f"{row.hypothesis}: arm {row.arm} has no comparison pair in arms.json"]
+        return [f"{row.hypothesis}: arm {row.arm} has no claude-code comparison pair in arms.json"]
     if row.primary is not None and row.primary.heading != expected_heading:
         return [
             f"{row.hypothesis}: primary section {row.primary.heading} "
@@ -776,6 +775,36 @@ def test_an_arm_name_shared_with_another_harness_keeps_its_own_pair(tmp_path: Pa
     )
 
 
+def test_a_primary_section_from_another_harness_is_reported(tmp_path: Path) -> None:
+    arms_document = json.loads((EVAL_ROOT / "arms.json").read_text(encoding="utf-8"))
+    all_shared_arms = [
+        each_entry
+        for each_entry in arms_document["arms"]
+        if each_entry["arm"] in ("baseline-s1", "lean-prefix-s1")
+    ]
+    arms_document["arms"].extend(
+        {**each_entry, "harness": "codex"} for each_entry in all_shared_arms
+    )
+    (tmp_path / "arms.json").write_text(json.dumps(arms_document), encoding="utf-8")
+    lean_section_heading = "## claude-code: baseline-s1 versus lean-prefix-s1"
+    comparisons_text = _committed_comparisons_text()
+    section_start, section_end = _section_bounds(comparisons_text, lean_section_heading)
+    codex_section = comparisons_text[section_start:section_end].replace(
+        lean_section_heading, "## codex: baseline-s1 versus lean-prefix-s1"
+    )
+    widened_comparisons = comparisons_text + "\n" + codex_section
+    borrowed_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "`claude-code: baseline-s1 versus lean-prefix-s1`",
+        "`codex: baseline-s1 versus lean-prefix-s1`",
+    )
+    assert find_record_problems(borrowed_text, widened_comparisons, tmp_path) == [
+        "Lean static prefix: primary section codex: baseline-s1 versus lean-prefix-s1 "
+        "is not the pair arms.json names claude-code: baseline-s1 versus lean-prefix-s1"
+    ]
+
+
 def test_a_ship_decision_that_keeps_a_drop_reason_is_reported() -> None:
     stale_text = _replace_in_hypothesis(
         _committed_decisions_text(),
@@ -908,7 +937,7 @@ def test_an_arm_missing_from_arms_json_is_reported() -> None:
     )
     assert _problems_against_committed_files(broken_text) == [
         "Context compaction: arm tool-output-compaction-s9 is not the arm tool-output-compaction-s1 that tests it",
-        "Context compaction: arm tool-output-compaction-s9 has no comparison pair in arms.json",
+        "Context compaction: arm tool-output-compaction-s9 has no claude-code comparison pair in arms.json",
     ]
 
 
