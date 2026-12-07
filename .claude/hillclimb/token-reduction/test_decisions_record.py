@@ -16,7 +16,8 @@ reduction factor it states. The check reports a problem when:
 - a Drop reason line holds a verdict name in bold or a backticked span that
   contains `` versus ``;
 - a Decision line's note after the bold decision holds a word that starts
-  with ship or drop;
+  with ship or drop, or any asterisk, underscore or backtick;
+- a line other than the Decision line holds ship or drop in bold;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
@@ -81,7 +82,7 @@ ALL_NOTE_SECTION_HEADINGS = ("How to read a section", "Limits that apply to ever
 
 ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`$")
 DECISION_LINE_PATTERN = re.compile(
-    r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*(, (?![^*`]*\b(?i:ship|drop))[^*`]+)?$"
+    r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*(, (?![^*`_]*\b(?i:ship|drop))[^*`_]+)?$"
 )
 CITED_LINE_PATTERN = re.compile(
     r"^- (?P<role>Primary section|Also cited): `(?P<heading>[^`]+)`, verdict \*\*(?P<verdict>[a-z-]+)\*\*, "
@@ -93,6 +94,7 @@ FIELD_LABEL_PATTERN = re.compile(
     r"^[\s>#*_+\-\d.()]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
+BOLD_DECISION_PATTERN = re.compile(r"(\*\*|__)(ship|drop)(\*\*|__)", re.IGNORECASE)
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
 ALL_VERDICT_NAMES = (
     INSUFFICIENT_DATA_VERDICT,
@@ -204,6 +206,8 @@ def _is_malformed_field_line(line: str) -> bool:
     if CITED_LINE_PATTERN.match(line):
         return False
     if _looks_like_a_citation(line):
+        return True
+    if BOLD_DECISION_PATTERN.search(line) and not DECISION_LINE_PATTERN.match(line):
         return True
     if not FIELD_LABEL_PATTERN.match(line):
         return False
@@ -659,6 +663,29 @@ def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> Non
         f"MCP connector gating: malformed line: {revised_line}",
         "MCP connector gating: needs an Arm, a Decision and a Primary section line",
     ]
+
+
+@pytest.mark.parametrize(
+    "second_decision_line",
+    [
+        "Updated decision after the cold run: **drop**.",
+        "Decision update: **drop**, after the cold run",
+        "- New decision: **drop**",
+        "- Decision: **ship**, later __drop__",
+    ],
+)
+def test_a_bold_ship_or_drop_outside_the_decision_line_is_reported(
+    second_decision_line: str,
+) -> None:
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "Why: the verdict is ship-eligible.",
+        f"{second_decision_line}\n\nWhy: the verdict is ship-eligible.",
+    )
+    assert f"Lean static prefix: malformed line: {second_decision_line}" in (
+        _problems_against_committed_files(revised_text)
+    )
 
 
 def test_a_repeated_also_cited_line_is_reported() -> None:
