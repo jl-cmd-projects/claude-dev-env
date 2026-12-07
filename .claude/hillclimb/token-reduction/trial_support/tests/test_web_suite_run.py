@@ -379,6 +379,18 @@ def should_refuse_an_approval_preregistration_under_another_seed(
     assert len(_registered_files(eval_root)) == 1
 
 
+def should_refuse_an_approval_preregistration_after_the_web_tasks_changed(
+    eval_root: Path,
+) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    web_tasks_path = eval_root / "harness_suites" / "claude_web_tasks.json"
+    web_tasks_path.write_text(web_tasks_path.read_text(encoding="utf-8") + chr(10), encoding="utf-8")
+    approve_arm(eval_root, "no-memory")
+    request = web_request(eval_root, arm_name=None, task_id=None)
+    assert write_web_preregistration_file(request, web_seams()) == 2
+    assert len(_registered_files(eval_root)) == 1
+
+
 def should_refuse_a_page_whose_init_event_contradicts_the_arm_settings(
     eval_root: Path,
 ) -> None:
