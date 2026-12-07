@@ -1,0 +1,11 @@
+{"message_id": "msg_011ChmK4pMivdMGKBq76Ffmi", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 16511, "cache_read_input_tokens": 37495, "output_tokens": 16}
+{"message_id": "msg_011ChmK52NYEWWqgJLDE7zMF", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 794, "cache_read_input_tokens": 54006, "output_tokens": 16}
+{"message_id": "msg_011ChmK5Hd4UoXd5odWMveEB", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 4424, "cache_read_input_tokens": 54800, "output_tokens": 5}
+{"message_id": "msg_011ChmK5XMZHtvc1dAcbhUro", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 1423, "cache_read_input_tokens": 59224, "output_tokens": 38}
+{"message_id": "msg_011ChmK5h8RuHGgyfKuzXQfV", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 1450, "cache_read_input_tokens": 60647, "output_tokens": 7}
+{"message_id": "msg_011ChmK5zkq2q74cW9ZtXyMi", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 254, "cache_read_input_tokens": 62097, "output_tokens": 5}
+{"message_id": "msg_011ChmK6GnVJFjgsnFmoVVi6", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 874, "cache_read_input_tokens": 62351, "output_tokens": 285}
+{"message_id": "msg_011ChmK6XpN9C79H4XgdPGq9", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 1094, "cache_read_input_tokens": 63225, "output_tokens": 24}
+{"message_id": "msg_011ChmK6dnHfhmQW9yAQvcrn", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 2538, "cache_read_input_tokens": 64319, "output_tokens": 24}
+{"message_id": "msg_011ChmK6o1fotJokc2sT4n7d", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 190, "cache_read_input_tokens": 66857, "output_tokens": 24}
+{"message_id": "msg_011ChmK79ftELUfsffKrf724", "model": "claude-sonnet-5-5", "input_tokens": 2, "cache_creation_input_tokens": 127, "cache_read_input_tokens": 67047, "output_tokens": 104}
