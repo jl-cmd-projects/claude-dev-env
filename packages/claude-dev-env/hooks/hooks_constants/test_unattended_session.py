@@ -292,19 +292,26 @@ def test_bridge_falls_back_without_raising_when_the_installed_adapter_is_broken(
     )
 
 
+def _assigned_name(assignment: ast.Assign | ast.AnnAssign) -> str | None:
+    target = assignment.target if isinstance(assignment, ast.AnnAssign) else assignment.targets[0]
+    return target.id if isinstance(target, ast.Name) else None
+
+
 def test_bridge_catches_the_same_adapter_failure_types_as_the_broker() -> None:
     broker_constants = ast.parse(
         (PACKAGE_ROOT / "scripts" / "dev_env_scripts_constants" / "account_broker_constants.py").read_text(
             encoding="utf-8"
         )
     )
-    all_broker_type_names = next(
-        [each_element.id for each_element in each_node.value.elts if isinstance(each_element, ast.Name)]
+    all_broker_tuples = [
+        each_node.value
         for each_node in ast.walk(broker_constants)
-        if isinstance(each_node, ast.AnnAssign)
-        and isinstance(each_node.target, ast.Name)
-        and each_node.target.id == "ALL_ADAPTER_FAILURE_TYPES"
-        and isinstance(each_node.value, ast.Tuple)
-    )
+        if isinstance(each_node, (ast.Assign, ast.AnnAssign))
+        and _assigned_name(each_node) == "ALL_ADAPTER_FAILURE_TYPES"
+    ]
 
-    assert [each_type.__name__ for each_type in ALL_ADAPTER_FAILURE_TYPES] == all_broker_type_names
+    assert len(all_broker_tuples) == 1, "the broker constants hold no single ALL_ADAPTER_FAILURE_TYPES assignment"
+    assert isinstance(all_broker_tuples[0], ast.Tuple)
+    assert [ast.unparse(each_element) for each_element in all_broker_tuples[0].elts] == [
+        each_type.__name__ for each_type in ALL_ADAPTER_FAILURE_TYPES
+    ]
