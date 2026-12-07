@@ -21,6 +21,14 @@ from trial_support.user_config import (
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_user_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    user_home = tmp_path / "isolated-user-home"
+    user_home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: user_home))
+    return user_home
+
+
 def _codex_home(home: Path) -> Path:
     (home / "rules").mkdir(parents=True)
     (home / "skills" / "one").mkdir(parents=True)
