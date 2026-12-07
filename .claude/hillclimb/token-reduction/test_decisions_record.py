@@ -5,9 +5,12 @@ Each hypothesis section of the record names its arm, its decision, and the
 reduction factor it states. The check reports a problem when:
 
 - a required hypothesis has no section, or has two;
+- a section names a hypothesis the record need not decide;
+- a section names another arm than the one that tests its hypothesis;
 - a section lacks its arm, decision or primary section line;
-- a line opens with a field label, in any bullet or letter case, and does
-  not match that field's exact format;
+- a line opens with a field label, after any bullet, number, quote or bold
+  marker, in any letter case and with up to 40 characters before its
+  colon, and does not match that field's exact format;
 - an Arm, Decision, Primary section or Drop reason line appears twice;
 - a decision is neither ship nor drop;
 - the arm is not a ladder arm in ``arms.json``;
@@ -34,15 +37,15 @@ COMPARISONS_PATH = EVAL_ROOT / "comparisons.md"
 ARMS_PATH = EVAL_ROOT / "arms.json"
 STEP_BASELINE_ARM_TEMPLATE = "baseline-s{ladder_step}"
 
-ALL_REQUIRED_HYPOTHESES = (
-    "Tool-schema pruning",
-    "MCP connector gating",
-    "Combined tool-schema pruning and connector gating",
-    "Context compaction",
-    "Request-count compression",
-    "Output-hygiene instructions",
-    "Lean static prefix",
-)
+ARM_BY_REQUIRED_HYPOTHESIS = {
+    "Tool-schema pruning": "reduced-tool-schema-s1",
+    "MCP connector gating": "no-mcp-servers-s1",
+    "Combined tool-schema pruning and connector gating": "reduced-tools-no-mcp-s1",
+    "Context compaction": "tool-output-compaction-s1",
+    "Request-count compression": "batched-turns-s1",
+    "Output-hygiene instructions": "output-hygiene-s1",
+    "Lean static prefix": "lean-prefix-s1",
+}
 SHIP_DECISION = "ship"
 DROP_DECISION = "drop"
 SHIP_ELIGIBLE_VERDICT = "ship-eligible"
@@ -63,7 +66,7 @@ CITED_LINE_PATTERN = re.compile(
 DROP_REASON_LINE_PATTERN = re.compile(r"^- Drop reason: (?P<reason>\S.*)$")
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$")
 FIELD_LABEL_PATTERN = re.compile(
-    r"^\s*[-*+]?\s*(arm|decision|primary section|also cited|drop reason)\s*:",
+    r"^[\s>*+\-\d.)]*(arm|decision|primary section|also cited|drop reason)\b[^:\n]{0,40}:",
     re.IGNORECASE,
 )
 PRIMARY_ROLE = "Primary section"
@@ -308,7 +311,7 @@ def find_record_problems(
     decisions_text: str,
     comparisons_text: str,
     arms_text: str,
-    all_required_hypotheses: tuple[str, ...] = ALL_REQUIRED_HYPOTHESES,
+    arm_by_required_hypothesis: dict[str, str] = ARM_BY_REQUIRED_HYPOTHESIS,
 ) -> list[str]:
     """Return every disagreement of decisions.md with comparisons.md and arms.json, empty when they agree."""
     section_by_heading = read_comparison_sections(comparisons_text)
@@ -317,7 +320,7 @@ def find_record_problems(
     all_hypotheses = [each_row.hypothesis for each_row in all_rows]
     row_count_by_hypothesis = {
         each_required: all_hypotheses.count(each_required)
-        for each_required in all_required_hypotheses
+        for each_required in arm_by_required_hypothesis
     }
     all_problems = [
         f"{each_required}: no decision section"
@@ -326,6 +329,19 @@ def find_record_problems(
         for each_required, row_count in row_count_by_hypothesis.items()
         if row_count != 1
     ]
+    all_problems.extend(
+        f"{each_row.hypothesis}: not a hypothesis this record must decide"
+        for each_row in all_rows
+        if each_row.hypothesis not in arm_by_required_hypothesis
+    )
+    all_problems.extend(
+        f"{each_row.hypothesis}: arm {each_row.arm} is not the arm "
+        f"{arm_by_required_hypothesis[each_row.hypothesis]} that tests it"
+        for each_row in all_rows
+        if each_row.hypothesis in arm_by_required_hypothesis
+        and each_row.arm is not None
+        and each_row.arm != arm_by_required_hypothesis[each_row.hypothesis]
+    )
     for each_row in all_rows:
         all_problems.extend(
             _row_problems(each_row, section_by_heading, expected_primary_by_arm)
@@ -413,7 +429,7 @@ def test_every_required_hypothesis_has_exactly_one_committed_row() -> None:
         each_row.hypothesis
         for each_row in read_decision_rows(_committed_decisions_text())
     ]
-    assert sorted(all_hypotheses) == sorted(ALL_REQUIRED_HYPOTHESES)
+    assert sorted(all_hypotheses) == sorted(ARM_BY_REQUIRED_HYPOTHESIS)
 
 
 def test_a_broken_primary_heading_is_reported() -> None:
@@ -468,6 +484,14 @@ def test_an_also_cited_line_with_a_drifted_format_is_reported() -> None:
         "verdict **no-effect**, pooled reduction factor 12.36x",
         "- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
         "verdict **ship-eligible**, pooled reduction factor 12.36x; `claude-code: nonexistent`",
+        "- **Also cited:** `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
+        "1. Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
+        "- Also cited (baseline pair): `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
+        "> - Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
     ],
 )
 def test_a_cited_line_in_another_bullet_case_or_with_trailing_text_is_reported(
@@ -496,6 +520,7 @@ def test_a_cited_line_in_another_bullet_case_or_with_trailing_text_is_reported(
         ),
         ("- Decision: **ship**", "- Decision: **drop**", "Decision"),
         ("- Arm: `lean-prefix-s1`", "- Arm: `lean-prefix-s1`", "Arm"),
+        ("- Decision: **ship**", "- Drop reason: one\n- Drop reason: two", "Drop reason"),
     ],
 )
 def test_a_repeated_field_line_is_reported(
@@ -650,8 +675,36 @@ def test_a_primary_section_for_another_arm_is_reported() -> None:
         "- Arm: `output-hygiene-s1`",
     )
     assert _problems_against_committed_files(broken_text) == [
+        "Context compaction: arm output-hygiene-s1 is not the arm tool-output-compaction-s1 that tests it",
         "Context compaction: primary section claude-code: lean-prefix-s1 versus tool-output-compaction-s1 "
-        "is not the pair arms.json names claude-code: lean-prefix-s1 versus output-hygiene-s1"
+        "is not the pair arms.json names claude-code: lean-prefix-s1 versus output-hygiene-s1",
+    ]
+
+
+def test_a_section_copied_from_another_hypothesis_is_reported() -> None:
+    decisions_text = _committed_decisions_text()
+    compaction_start, compaction_end = _hypothesis_bounds(decisions_text, "Context compaction")
+    compaction_body = decisions_text[compaction_start:compaction_end].split("\n", 1)[1]
+    hygiene_start, hygiene_end = _hypothesis_bounds(decisions_text, "Output-hygiene instructions")
+    copied_text = (
+        decisions_text[:hygiene_start]
+        + f"{HYPOTHESIS_HEADING_PREFIX}Output-hygiene instructions\n"
+        + compaction_body
+        + decisions_text[hygiene_end:]
+    )
+    assert _problems_against_committed_files(copied_text) == [
+        "Output-hygiene instructions: arm tool-output-compaction-s1 is not the arm output-hygiene-s1 that tests it"
+    ]
+
+
+def test_a_section_for_a_hypothesis_outside_the_request_is_reported() -> None:
+    decisions_text = _committed_decisions_text()
+    section_start, section_end = _hypothesis_bounds(decisions_text, "Context compaction")
+    extra_section = decisions_text[section_start:section_end].replace(
+        "## Hypothesis: Context compaction", "## Hypothesis: Prompt caching"
+    )
+    assert _problems_against_committed_files(decisions_text + "\n" + extra_section) == [
+        "Prompt caching: not a hypothesis this record must decide"
     ]
 
 
@@ -663,7 +716,8 @@ def test_an_arm_missing_from_arms_json_is_reported() -> None:
         "- Arm: `tool-output-compaction-s9`",
     )
     assert _problems_against_committed_files(broken_text) == [
-        "Context compaction: arm tool-output-compaction-s9 is not a ladder arm in arms.json"
+        "Context compaction: arm tool-output-compaction-s9 is not the arm tool-output-compaction-s1 that tests it",
+        "Context compaction: arm tool-output-compaction-s9 is not a ladder arm in arms.json",
     ]
 
 

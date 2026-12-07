@@ -14,7 +14,7 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 
 The test fails when a cited heading is missing, a field line breaks its format or appears twice, a stated verdict or factor differs from `comparisons.md`, the primary section is not the pair `arms.json` names, a ship follows a verdict that is not ship-eligible, a drop follows a ship-eligible verdict with no drop reason, or a hypothesis has no section. The figures in the prose below are not checked by the test.
 
-The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input reads no-effect.
+The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
 Ship means the change is turned on by default from the single instruction source. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
 
 ## Hypothesis: Tool-schema pruning
