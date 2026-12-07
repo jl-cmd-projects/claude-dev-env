@@ -31,7 +31,7 @@ ALL_CODEX_USER_CONFIG_TREES = ("hooks", "rules", "agents", "memories", "memories
 ALL_CODEX_CONFIG_FILE_KEYS = ("model_instructions_file", "experimental_compact_prompt_file")
 CODEX_CONFIG_NAMED_FILE_PREFIX = "config-named/"
 CODEX_HOOKS_FILE_NAME = "hooks.json"
-CODEX_HOOKS_NAMED_FILE_PREFIX = "hooks-named/"
+HOOKS_NAMED_FILE_PREFIX = "hooks-named/"
 ALL_HOOK_SCRIPT_SUFFIXES = (".py", ".mjs", ".js", ".cjs", ".ts", ".sh", ".ps1", ".cmd", ".bat", ".exe")
 ALL_PLUGIN_ROOT_PLACEHOLDERS = ("${CLAUDE_PLUGIN_ROOT}", "${PLUGIN_ROOT}")
 CODEX_PLUGIN_MANIFEST_PATH = ".codex-plugin/plugin.json"
@@ -60,6 +60,7 @@ ALL_ANTIGRAVITY_USER_CONFIG_TREES = (
 )
 ALL_ANTIGRAVITY_USER_SKILL_TREES = ("antigravity-cli/skills", "skills")
 ANTIGRAVITY_USER_HOME_NAME = ".gemini"
+ANTIGRAVITY_HOOKS_FILE_NAME = "config/hooks.json"
 ALL_CODEX_SHARED_SKILL_TREES = (".agents/skills",)
 USER_HOME_FILE_PREFIX = "user-home/"
 CLI_VERSION_FLAG = "--version"
