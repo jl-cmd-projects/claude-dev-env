@@ -24,6 +24,9 @@ mixed arm shows every account: ``0d6e4079e367 (34), dc814dd1fe68 (1)``.
 The graders cell lists each ``grader_digest`` the same way, ``unrecorded`` for
 a trial whose provenance line predates the key, such as ``unrecorded (35)``.
 
+When ``shipped_arms.json`` exists, the reduction factor of each harness
+against the 100x target follows the table (``token_table_support.harness_factors``).
+
 Below the table, ``Records digest`` is SHA-256 over the exact bytes of every
 file the table read, so ``--check`` fails on any byte change in a record, the
 manifest or a provenance log, including one that leaves every rounded cell
@@ -83,10 +86,22 @@ def _tokens_cell(token_count: Fraction | int) -> str:
     return f"{int(rounded(Fraction(token_count), WHOLE_STEP)):,}"
 
 
+def generated_tokens_cell(row: ArmRow) -> str:
+    """Return the arm's mean output per trial, ending in `` (partial)`` for streaming-start counts.
+
+    Args:
+        row: A row from ``build_rows``.
+
+    Returns:
+        The rounded mean with comma separators, such as ``2,500`` or ``440 (partial)``.
+    """
+    generated_suffix = "" if row.has_final_usage else PARTIAL_OUTPUT_SUFFIX
+    return _tokens_cell(row.mean_generated) + generated_suffix
+
+
 def _row_cells(row: ArmRow, ladder_step: int | None, reduction_cell: str) -> list[str]:
     success_cell = f"{row.pass_count}/{row.graded_count}" if row.graded_count else UNGRADED_CELL
     range_cell = f"{_tokens_cell(row.min_cumulative_input)} to {_tokens_cell(row.max_cumulative_input)}"
-    generated_suffix = "" if row.has_final_usage else PARTIAL_OUTPUT_SUFFIX
     return [
         row.harness,
         row.arm,
@@ -103,7 +118,7 @@ def _row_cells(row: ArmRow, ladder_step: int | None, reduction_cell: str) -> lis
         _tokens_cell(row.mean_cumulative_input),
         range_cell,
         reduction_cell,
-        _tokens_cell(row.mean_generated) + generated_suffix,
+        generated_tokens_cell(row),
         success_cell,
         account_counts_text(row.account_counts),
         account_counts_text(row.grader_counts),
@@ -119,6 +134,7 @@ def render_table(
     records_digest: str,
     step_by_arm: Mapping[tuple[str, str], int | None] | None = None,
     reduction_by_arm: Mapping[tuple[str, str], str] | None = None,
+    harness_section: str = "",
 ) -> str:
     """Render rows as a GitHub-flavored Markdown table followed by the records digest.
 
@@ -130,6 +146,8 @@ def render_table(
         reduction_by_arm: Each compared ``(harness, arm)`` row's
             ``input reduction vs step baseline`` cell from
             ``reduction.reduction_cells``; a row absent here shows ``-``.
+        harness_section: ``harness_factors.render_harness_section`` text,
+            placed between the arm table and the digest line; empty for none.
 
     Returns:
         The header, the alignment line, one line per row, a blank line and the
@@ -159,6 +177,8 @@ def render_table(
         for each_row in sorted(all_rows, key=_order_key)
     )
     all_lines.append(LINE_TERMINATOR)
+    if harness_section:
+        all_lines.extend([harness_section, LINE_TERMINATOR])
     all_lines.append(RECORDS_DIGEST_LINE_TEMPLATE.format(records_digest=records_digest) + LINE_TERMINATOR)
     return "".join(all_lines)
 
