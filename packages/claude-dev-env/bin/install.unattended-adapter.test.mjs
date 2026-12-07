@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -181,4 +181,43 @@ test('a fresh install with no CLAUDE_CONFIG_DIR loads the adapter through the li
     assert.equal(stopGateExitCode(install, unattended), 0);
     assert.equal(sessionStartContext(install, attended), attendedNotes);
     assert.equal(stopGateExitCode(install, attended), 2);
+});
+
+function assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome) {
+    const optInPath = join(install.targetDirectory, OPT_IN_FILE_NAME);
+    const account = { ...install, configDirectory: accountHome };
+    const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE: optInPath };
+    const unattended = { CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE: optInPath };
+    const attendedNotes = sessionStartContext(account, attended);
+
+    assert.notEqual(attendedNotes, null);
+    writeFileSync(optInPath, JSON.stringify({ enabled: true }));
+    assert.equal(sessionStartContext(account, unattended), null);
+    assert.equal(stopGateExitCode(account, unattended), 0);
+    assert.equal(sessionStartContext(account, attended), attendedNotes);
+    assert.equal(stopGateExitCode(account, attended), 2);
+}
+
+test('a run on an account home with no _shared, given the opt-in path the broker hands its child, loads the adapter through the linked hooks folder', (context) => {
+    const install = installIntoFreshHome(context);
+    const accountHome = join(install.homeDirectory, '.claude-profiles', 'second');
+    mkdirSync(accountHome, { recursive: true });
+
+    assert.ok(!existsSync(join(accountHome, '_shared')));
+    assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome);
+});
+
+test('a run on an account home the profile script linked, given the opt-in path the broker hands its child, keeps loading the adapter', (context) => {
+    const install = installIntoFreshHome(context);
+    const accountHome = join(install.homeDirectory, '.claude-profiles', 'linked');
+    const profileRun = spawnSync(pythonCommand(), [
+        join(install.targetDirectory, 'scripts', 'claude_account_profile.py'),
+        '--main-home', install.targetDirectory,
+        '--profile-home', accountHome,
+        '--launcher-directory', join(install.sandbox, 'launchers'),
+    ], { encoding: 'utf8', env: { ...process.env, HOME: install.homeDirectory, USERPROFILE: install.homeDirectory } });
+
+    assert.equal(profileRun.status, 0, profileRun.stderr);
+    assert.ok(existsSync(join(accountHome, '_shared', 'unattended-adapter', 'scripts', 'unattended_adapter.py')));
+    assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome);
 });
