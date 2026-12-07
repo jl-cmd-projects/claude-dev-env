@@ -58,7 +58,7 @@ committed trial's provenance line and the run log's ``run`` entry record that
 commit as ``source_commit``. Records and tables are not guarded, so a resumed
 run starts from a checkout holding the records the last run wrote.
 
-Then, when ``preregistration/<harness>.json`` exists for a harness of the run
+Then, when a pre-registration file under ``preregistration/<harness>/`` names an arm of the run
 (``trial_support.preregistration``), every frozen input must equal it: the
 runner and grader digests (read once at run start, before the checkout
 check, and recorded on each trial), the decision-rule digest, the SHA-256 of ``tasks.json``, the
@@ -171,7 +171,7 @@ digest, ``runner exit 6`` is spent quota)::
        another runner holds a named arm's lock,
        the checkout differs from HEAD in a run input or is no checkout,
        claude --version changed during the run (trials written stay), the
-       run differs from its harness's pre-registration, or
+       run differs from its comparison's pre-registration, or
        --supersede-stale has no pinned account or no pre-registration, or
        the arms are not one model-ladder step that --ladder-step names
     3  a filesystem error stopped the run: an OSError while the runner reads
@@ -288,9 +288,9 @@ from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
 from trial_support.preregistration import (
     PreregistrationTerms,
+    arms_comparison_path,
     governed_arms,
-    preregistration_path,
-    registered_arms,
+    has_preregistration,
     require_preregistration,
     write_preregistration,
 )
@@ -704,7 +704,7 @@ def _require_run_terms(
 
 
 def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], run_start: RunStart) -> None:
-    is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
+    is_preregistered = has_preregistration(settings.eval_root, all_arms)
     if not is_preregistered or settings.account_digest is None:
         return
     if run_start.claude_version is None:
@@ -937,7 +937,7 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--write-preregistration",
         action="store_true",
-        help="Write preregistration/<harness>.json for the named arms from a clean checkout and exit.",
+        help="Write the comparison pre-registration of the named arms from a clean checkout and exit.",
     )
     parsed = parser.parse_args()
     if parsed.trials < 1:
@@ -999,9 +999,8 @@ def _write_preregistration(
         source_commit = checkout(eval_root)
         all_arms = read_arms(eval_root, parsed.arm)
         require_one_step(all_arms, parsed.ladder_step)
-        all_governed, _ = governed_arms(eval_root, all_arms[0].harness)
-        all_listed = registered_arms(eval_root, all_arms)
-        all_locked = all_listed + [each_arm for each_arm in all_governed if each_arm not in all_listed]
+        all_governed, _ = governed_arms(eval_root, arms_comparison_path(eval_root, all_arms))
+        all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
         with held_run_locks(lock_directory, all_locked):
             file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)

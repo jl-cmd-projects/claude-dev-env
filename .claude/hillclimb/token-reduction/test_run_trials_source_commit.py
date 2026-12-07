@@ -97,7 +97,7 @@ def test_a_clean_checkout_returns_its_head_commit(checkout_root: Path) -> None:
         "trial_support/brand_new.py",
         "comparison_support/decision.py",
         "comparison_support/config/constants.py",
-        "preregistration/claude-code.json",
+        "preregistration/claude-code/s1-0a1b2c3d.json",
         "run_trials.py",
         "extract_usage.py",
         ".claude/hillclimb/features-start-with-an-eval/session_eval_support/session.py",

@@ -463,7 +463,12 @@ Run every command from this folder.
    python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --write-preregistration
    ```
 
-   `preregistration/<harness>.json` holds the `grader_digest`, a
+   Each comparison has its own file: the named arms of one harness at one
+   ladder step. Its name is `preregistration/<harness>/s<step>-<8 hex>.json`,
+   or `preregistration/<harness>/<8 hex>.json` for arms outside the ladder,
+   where the 8 hex digits start the SHA-256 over the sorted run arm names. So
+   step 2, or the M3 arms at step 1, get a new file beside the step 1 file.
+   The file holds the `grader_digest`, a
    `decision_digest` over `comparison_support/decision.py` and every
    eval-root file its imports load (`decision_rule_paths`), a `runner_digest`
    over the runner code (`run_trials.py` and every file it imports, such as
@@ -471,20 +476,23 @@ Run every command from this folder.
    session and launch modules it loads from beside the eval root), the SHA-256 of
    `tasks.json`, the fixture hash, the order seed, the trials per task, the
    pinned `account_digest`, the arm names a run must name with any `-s<step>`
-   ending left out (`run_arms`), each arm's `arm_digest`, `ladder.json` with
-   the `arm_digest` of every ladder arm, and the commit it was written from.
-   Once it exists, every run of that harness must match it, the run's
-   `--trials`, `--seed`, `--account-digest` and arm names included; a
-   `--recollect` run of one listed arm passes. A difference refuses the run
+   ending left out (`run_arms`), each named arm's `arm_digest`, `ladder.json`,
+   and the commit it was written from. Once it exists, every run of those arms
+   must match it, the run's `--trials`, `--seed`, `--account-digest` and arm
+   names included; a `--recollect` run of one listed arm passes. A run whose
+   arms another file of its step names, with other arms, is refused. A difference refuses the run
    with exit 2 before any record changes, and the last line names each
    differing field. Such a run also refuses, exit 2, when `claude --version`
    gives no answer, or when a record it keeps ran on another version than
    this run, so a compared pair never mixes Claude Code versions. Every run
    asks `claude --version` again before each launch and stops with exit 2
    when the answer changes; the trials written before the stop stay. Add
-   `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when a named arm
-   or a ladder arm already holds a trial the file would count, since a
-   pre-registration comes before the first trial it governs.
+   `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when the file it
+   would replace governs a trial, since a pre-registration comes before the
+   first trial it governs. A named arm that already holds trials is listed
+   with its count in `prior_trial_counts` when it is the `baseline` arm or
+   another file of the step lists it, such as a baseline an earlier
+   comparison collected; any other arm that holds trials is refused, exit 2.
 
    To collect again every record of the named arms that this run's digests do
    not match, add `--supersede-stale` to a pinned run:
@@ -739,11 +747,12 @@ python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp
 The runner refuses with exit 2 a run of ladder arms with no `--ladder-step` or
 another step, a run whose arms mix steps, and an arm whose model or effort
 differs from `ladder.json`. Each step's arms write their own records, so a run of
-one step never touches another step's records. The pre-registration holds
-`ladder.json` and the `arm_digest` of every ladder arm, so it fixes the arms
-of every step. The writer counts only the trials of the named arms, so a step
-that ran before the file was written keeps its records, and it holds the run
-lock of every arm the file lists.
+one step never touches another step's records. Each comparison of a step
+has its own pre-registration file, which holds `ladder.json` and the
+`arm_digest` of the step's named arms. A step or comparison that ran before
+a later file was written keeps its records, and the later file names the
+trials its arms already held in `prior_trial_counts`. The writer holds the
+run lock of every arm the file lists.
 
 Step 1 also holds four M3 arms, pre-registered in commit 77500b1a2 before
 their first trial: `lean-prefix-s1` (setting sources `project,local`, the six
