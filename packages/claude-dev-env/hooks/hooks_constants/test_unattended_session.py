@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from hooks_constants import unattended_session
+from hooks_constants.unattended_session_constants import ALL_ADAPTER_FAILURE_TYPES
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 ALL_ADAPTER_MODULE_PREFIXES = ("unattended_adapter", "process_command_line")
@@ -242,3 +244,67 @@ def test_bridge_reports_attended_when_the_adapter_module_does_not_parse(
     assert unattended_session.is_unattended_adapter_session(
         {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path), "CLAUDE_CODE_SESSION_ATTENDED": "0"}
     ) is False
+
+
+def _break_runtime_error_on_import(adapter_text: str) -> str:
+    return "raise RuntimeError('adapter broke at import')\n" + adapter_text
+
+
+def _break_detector_name(adapter_text: str) -> str:
+    return adapter_text.replace("def is_adapter_active(", "def renamed_is_adapter_active(")
+
+
+def _break_paragraph_name(adapter_text: str) -> str:
+    return adapter_text.replace("def adapter_batching_paragraph(", "def renamed_adapter_batching_paragraph(")
+
+
+@pytest.mark.parametrize(
+    ("break_adapter", "is_session_unattended", "is_paragraph_sent"),
+    [
+        (_break_runtime_error_on_import, False, False),
+        (_break_detector_name, False, True),
+        (_break_paragraph_name, True, False),
+    ],
+    ids=["runtime-error-on-import", "no-is-adapter-active", "no-adapter-batching-paragraph"],
+)
+def test_bridge_falls_back_without_raising_when_the_installed_adapter_is_broken(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fresh_adapter_import: None,
+    break_adapter: Callable[[str], str],
+    is_session_unattended: bool,
+    is_paragraph_sent: bool,
+) -> None:
+    source = json.loads((PACKAGE_ROOT / "_shared" / "unattended-adapter" / "unattended.json").read_text(encoding="utf-8"))
+    agents_home_module, installed_scripts = _agents_home_install(tmp_path / "install", is_hooks_linked=True)
+    shutil.copytree(PACKAGE_ROOT / "_shared" / "unattended-adapter", installed_scripts.parent, dirs_exist_ok=True)
+    adapter_path = installed_scripts / "unattended_adapter.py"
+    adapter_path.write_text(break_adapter(adapter_path.read_text(encoding="utf-8")), encoding="utf-8")
+    opt_in_path = tmp_path / "unattended-adapter.json"
+    opt_in_path.write_text(json.dumps({"enabled": True, "send_batching_paragraph": True}), encoding="utf-8")
+    environment = {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path), "CLAUDE_CODE_SESSION_ATTENDED": "0"}
+    monkeypatch.setattr(unattended_session, "__file__", str(agents_home_module))
+
+    assert unattended_session.adapter_scripts_directory(environment) == installed_scripts
+    assert unattended_session.is_unattended_adapter_session(environment) is is_session_unattended
+    assert unattended_session.unattended_batching_paragraph(environment) == (
+        source["batching_paragraph"] if is_paragraph_sent else None
+    )
+
+
+def test_bridge_catches_the_same_adapter_failure_types_as_the_broker() -> None:
+    broker_constants = ast.parse(
+        (PACKAGE_ROOT / "scripts" / "dev_env_scripts_constants" / "account_broker_constants.py").read_text(
+            encoding="utf-8"
+        )
+    )
+    all_broker_type_names = next(
+        [each_element.id for each_element in each_node.value.elts if isinstance(each_element, ast.Name)]
+        for each_node in ast.walk(broker_constants)
+        if isinstance(each_node, ast.AnnAssign)
+        and isinstance(each_node.target, ast.Name)
+        and each_node.target.id == "ALL_ADAPTER_FAILURE_TYPES"
+        and isinstance(each_node.value, ast.Tuple)
+    )
+
+    assert [each_type.__name__ for each_type in ALL_ADAPTER_FAILURE_TYPES] == all_broker_type_names
