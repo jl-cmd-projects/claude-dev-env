@@ -663,7 +663,37 @@ def test_a_level_two_heading_inside_a_hypothesis_section_is_reported() -> None:
     ]
 
 
-def test_a_decision_note_holding_an_underscore_is_reported() -> None:
+@pytest.mark.parametrize(
+    "drifted_line",
+    ["- arm: `output-hygiene-s1`", "- Arm (M3): `output-hygiene-s1`", "  - Drop reason: stale"],
+)
+def test_a_field_line_with_only_a_drifted_label_is_reported(drifted_line: str) -> None:
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "- Arm: `lean-prefix-s1`",
+        f"- Arm: `lean-prefix-s1`\n{drifted_line}",
+    )
+    assert _problems_against_committed_files(revised_text) == [
+        f"Lean static prefix: malformed line: {drifted_line}"
+    ]
+
+
+def test_a_decision_note_holding_a_plain_underscore_is_reported() -> None:
+    revised_line = "- Decision: **ship**, behind prune_tools_and_mcp"
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "MCP connector gating",
+        "- Decision: **ship**, as part of the combined change only",
+        revised_line,
+    )
+    assert _problems_against_committed_files(revised_text) == [
+        f"MCP connector gating: malformed line: {revised_line}",
+        "MCP connector gating: needs an Arm, a Decision and a Primary section line",
+    ]
+
+
+def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> None:
     revised_line = "- Decision: **ship**, as part of the combined change only, alone it reads __no-effect__"
     revised_text = _replace_in_hypothesis(
         _committed_decisions_text(),
