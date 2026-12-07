@@ -646,3 +646,16 @@ def should_refuse_with_exit_two_when_the_grader_stops_parsing_mid_run(
     monkeypatch.setattr(suite_trial, "grader_digest", broken_digest)
     launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
     assert _run(eval_root, "codex-cli", launcher) == 2
+
+
+def should_grade_fail_a_turn_capped_trial_whose_last_line_stops_inside_a_character(
+    eval_root: Path, tmp_path: Path
+) -> None:
+    _registered(eval_root, "antigravity-cli")
+    stream_path = tmp_path / "capped-mid-character.jsonl"
+    full_stream = antigravity_stream_for("claude-sonnet-5-5-medium", tmp_path / "agy.jsonl").read_text(encoding="utf-8")
+    finished_lines = "".join(full_stream.splitlines(keepends=True)[:-1]).encode("utf-8")
+    stream_path.write_bytes(finished_lines + '{"type": "step_update", "text": "a \u2014 b'.encode("utf-8")[:-3])
+    launcher = FakeLauncher([FakeLaunch(label="turn-cap", telemetry_path=stream_path, stream_path=stream_path)])
+    assert _run(eval_root, "antigravity-cli", launcher) == 0
+    assert _first_of_five(manifest_rows(eval_root))["outcome"] == "fail"

@@ -315,7 +315,7 @@ def _require_pinned_user_config(
 
 def _recorded_edit_targets(plan: SuiteRunPlan, launch: TrialLaunch) -> list[str]:
     try:
-        stream_text = extract_usage.read_transcript(launch.stream_path)
+        stream_text = read_antigravity_stream(launch.stream_path, launch.label == LABEL_TURN_CAP)
     except UsageExtractionRunFatal as error:
         raise TrialItemBlocked(FAILURE_UNUSABLE_STREAM, str(error)) from error
     if plan.suite.cli == CODEX_CLI:
