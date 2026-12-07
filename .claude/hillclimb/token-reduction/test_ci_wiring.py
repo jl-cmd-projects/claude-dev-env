@@ -6,6 +6,7 @@ table checks, and a change under the eval root alone starts that job.
 
 from __future__ import annotations
 
+import re
 import shlex
 from itertools import pairwise
 from pathlib import Path
@@ -22,6 +23,10 @@ REQUIRED_JOB_NAME = "Root suite (ubuntu)"
 EVAL_SUITE_COMMAND_PREFIX = ["python", "-m", "pytest", ".claude/hillclimb/token-reduction"]
 BUILD_CHECK_COMMAND = "python .claude/hillclimb/token-reduction/build_table.py --check"
 COMPARE_CHECK_COMMAND = "python .claude/hillclimb/token-reduction/compare_arms.py --check"
+ALL_SPLIT_PARALLEL_WORKER_SPELLINGS = (("-n", "auto"), ("--numprocesses", "auto"))
+ALL_JOINED_PARALLEL_WORKER_SPELLINGS = ("-nauto", "--numprocesses=auto")
+PARALLEL_WORKER_PLUGIN_REQUIREMENT = re.compile(r"pytest-xdist(?:[=<>~!].*)?")
+PARALLEL_WORKER_PLUGIN_DISABLE = "no:xdist"
 
 
 def _workflow() -> dict[str, object]:
@@ -47,6 +52,14 @@ def _eval_suite_index(all_commands: list[str]) -> int:
         for each_index, each_command in enumerate(all_commands)
         if shlex.split(each_command)[: len(EVAL_SUITE_COMMAND_PREFIX)] == EVAL_SUITE_COMMAND_PREFIX
     )
+
+
+def _asks_for_parallel_workers(all_words: list[str]) -> bool:
+    has_split_spelling = any(
+        each_pair in ALL_SPLIT_PARALLEL_WORKER_SPELLINGS for each_pair in pairwise(all_words)
+    )
+    has_joined_spelling = any(each_word in ALL_JOINED_PARALLEL_WORKER_SPELLINGS for each_word in all_words)
+    return has_split_spelling or has_joined_spelling
 
 
 def test_root_suite_filter_matches_a_records_only_change() -> None:
@@ -75,7 +88,8 @@ def test_table_step_runs_the_eval_suite_on_parallel_workers_before_both_checks()
     all_commands = _table_step_commands()
     eval_suite_index = _eval_suite_index(all_commands)
     eval_suite_words = shlex.split(all_commands[eval_suite_index])
-    assert ("-n", "auto") in pairwise(eval_suite_words)
+    assert _asks_for_parallel_workers(eval_suite_words)
+    assert PARALLEL_WORKER_PLUGIN_DISABLE not in eval_suite_words
     assert eval_suite_index < all_commands.index(BUILD_CHECK_COMMAND)
 
 
@@ -85,4 +99,7 @@ def test_required_job_installs_the_parallel_worker_plugin() -> None:
         for each_step in _workflow()["jobs"][REQUIRED_JOB_KEY]["steps"]
         if each_step.get("name") == "Install Python test dependencies"
     )
-    assert "pytest-xdist" in install_step["run"].split()
+    assert any(
+        PARALLEL_WORKER_PLUGIN_REQUIREMENT.fullmatch(each_word)
+        for each_word in install_step["run"].split()
+    )
