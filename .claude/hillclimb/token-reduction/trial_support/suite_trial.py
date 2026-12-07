@@ -219,9 +219,12 @@ def _launch(
     report.refusal = launch.refusal
     if launch.refusal is not None and not launch.refusal.has_claude_run:
         raise _LaunchRefused()
+    return launch
+
+
+def _require_gradable_label(launch: TrialLaunch) -> None:
     if launch.label not in (LABEL_OK, LABEL_TURN_CAP):
         raise TrialItemBlocked(launch.label, launch.detail)
-    return launch
 
 
 def _reduce(
@@ -496,9 +499,10 @@ def _run_in_workspace(
     )
     started_utc = datetime.now(timezone.utc).strftime(UTC_SECONDS_FORMAT)
     launch = _launch(plan, request, report)
+    trial_user_config = _require_pinned_user_config(plan, launch, report)
+    _require_gradable_label(launch)
     extraction = _reduce(plan, launch, report)
     trial_account = _require_account(plan, arm, task, trial_id, launch)
-    trial_user_config = _require_pinned_user_config(plan, launch, report)
     is_out_of_scope = _is_outside_edit_scope(plan, task, launch, workspace, report)
     _require_fixture_hash(plan, plan.fixture_directory, "fixture")
     outcome = _grade(plan, task, launch, extraction, workspace, is_out_of_scope)

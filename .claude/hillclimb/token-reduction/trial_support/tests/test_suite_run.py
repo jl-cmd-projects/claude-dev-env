@@ -514,3 +514,24 @@ def should_log_the_launched_trial_that_a_configuration_drift_stopped(eval_root: 
     all_log_lines = [json.loads(each_line) for each_line in (run_directory / "run-log.jsonl").read_text(encoding="utf-8").splitlines()]
     (stopped_line,) = [each_line for each_line in all_log_lines if each_line.get("kind") == "trial"]
     assert stopped_line["user_config_digest"] == "ffffffffffff"
+
+
+def should_refuse_with_exit_two_when_a_code_file_does_not_parse(
+    eval_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _registered(eval_root, "codex-cli")
+
+    def broken_digest() -> str:
+        raise SyntaxError("invalid syntax", ("trial_support/broken.py", 1, 1, "def broken(:"))
+
+    monkeypatch.setattr(suite_run, "suite_runner_digest", broken_digest)
+    launcher = FakeLauncher([FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    assert _run(eval_root, "codex-cli", launcher) == 2
+    assert launcher.all_requests == []
+
+
+def should_stop_on_a_configuration_drift_even_when_the_launch_timed_out(eval_root: Path, tmp_path: Path) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher([FakeLaunch(label="timeout", telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)])
+    assert _run(eval_root, "codex-cli", launcher, SeamRecorder(trial_config_digest="ffffffffffff")) == 2
+    assert len(launcher.all_requests) == 1

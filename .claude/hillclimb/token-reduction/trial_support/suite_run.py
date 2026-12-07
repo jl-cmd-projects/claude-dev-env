@@ -575,7 +575,7 @@ def _log_preregistration_status(
         account_digest,
         registered_version,
         registered_config,
-        (suite_runner_digest(), grader_digest()),
+        _code_digests(),
     )
     all_frozen = suite_frozen_fields(
         request.eval_root, setup.suite, setup.suite_path, setup.record_harness, terms
@@ -654,11 +654,20 @@ def _frozen_for_writer(
         account_digest,
         version_text,
         config_digest,
-        (suite_runner_digest(), grader_digest()),
+        _code_digests(),
     )
     return suite_frozen_fields(
         request.eval_root, setup.suite, setup.suite_path, setup.record_harness, terms
     )
+
+
+def _code_digests() -> tuple[str, str]:
+    try:
+        return suite_runner_digest(), grader_digest()
+    except SyntaxError as error:
+        raise TrialRunFatal(
+            f"{error.filename} does not parse: {error.msg}; the trials written so far stay"
+        ) from error
 
 
 @dataclass(frozen=True)
@@ -678,7 +687,7 @@ def _require_unchanged(
             " the trials written so far stay, and the next run of this step refuses until the"
             " version matches its pre-registration again"
         )
-    current_digests = (suite_runner_digest(), grader_digest())
+    current_digests = _code_digests()
     if current_digests != (run_start.runner_digest, run_start.grader_digest):
         raise TrialRunFatal(
             "the runner or grader code on disk changed during the run; the trials written so far stay,"
@@ -855,7 +864,7 @@ def _pinned_context(
     version_text = seams.version_probe(suite)
     if version_text is None:
         raise TrialRunFatal(f"{suite.cli} --version gave no answer")
-    run_start = _RunStart(version_text, suite_runner_digest(), grader_digest())
+    run_start = _RunStart(version_text, *_code_digests())
     all_registered = registered_suite_fields(
         request.eval_root, _suite_file(request, setup)
     )
