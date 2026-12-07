@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.155.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.154.0...claude-dev-env-v8.155.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** add the unattended instruction source and its batching paragraph switch ([#2686](https://github.com/jl-cmd-projects/claude-dev-env/issues/2686)) ([e9f61e2](https://github.com/jl-cmd-projects/claude-dev-env/commit/e9f61e2354918580d47b44f633ad163213e3f83c))
+
 ## [8.154.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.153.0...claude-dev-env-v8.154.0) (2026-12-07)
 
 
