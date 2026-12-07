@@ -449,8 +449,8 @@ own file: run `--write-preregistration` again before the new arm's first
 import. The new file lists each arm that already holds trials, and that an
 earlier file of the step lists, in `prior_trial_counts`. The writer refuses,
 exit 2, an arm that holds trials and no other file lists, an earlier file
-that lists one of its arms under another account, decision digest, seed or
-trial count, and a file it would replace that governs a trial beyond its
+that lists one of its arms under another account, decision digest, seed,
+trial count or web tasks digest, and a file it would replace that governs a trial beyond its
 `prior_trial_counts`. Every command refuses an arm that
 waits for approval and a fixture whose archive digest does not start with the
 suite's `fixture_archive_sha256_prefix`. The provenance line keeps the first
