@@ -12,7 +12,7 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 - Also cited: other comparisons the decision mentions.
 - Each cited line states the section's verdict and its pooled reduction factor: the baseline's summed per-task mean input divided by the treatment's. Above 1x means fewer input tokens.
 
-The test fails when a cited heading is missing, a field line breaks its format or appears twice, a stated verdict or factor differs from `comparisons.md`, the primary section is not the pair `arms.json` names, a ship follows a verdict that is not ship-eligible, a drop follows a ship-eligible verdict with no drop reason, or a hypothesis has no section. The figures in the prose below are not checked by the test.
+The test fails when a cited heading is missing, a field line or a line that cites a section breaks its format, a field line appears twice, a stated verdict or factor differs from `comparisons.md`, the primary section is not the pair `arms.json` names, a ship follows a verdict that is not ship-eligible, a drop follows a ship-eligible verdict with no drop reason, or a hypothesis has no section. The figures in the prose below are not checked by the test.
 
 The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
 Ship means the change is turned on by default from the single instruction source. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
@@ -24,7 +24,7 @@ Ship means the change is turned on by default from the single instruction source
 - Primary section: `claude-code: baseline-s1 versus reduced-tool-schema-s1`, verdict **no-effect**, pooled reduction factor 0.56x
 
 Why: the verdict is no-effect, so the change does not ship on its own.
-Limit: the arm used about 1.8 times the baseline's input. In `run_logs/claude-code/`, the mean first request of this arm holds 189,839 tokens against 12,209 for `reduced-tools-no-mcp-s1`, a gap of about 178k tokens, and 65,715 for `baseline-s1`. The likely cause, inferred from these sizes: naming the 6 tools turns off deferred tool loading, so the MCP tool schemas load at the start of every session. The rule has no "costs more" verdict, so it reads no-effect. Tool pruning still ships inside the combined change below, where no MCP server loads.
+Limit: the arm used about 1.8 times the baseline's input. In `run_logs/claude-code/`, the mean first request of this arm holds 189,839 tokens against 12,209 for `reduced-tools-no-mcp-s1`, a gap of about 178k tokens, and 65,715 for `baseline-s1`. The likely cause, inferred from these sizes: naming the 6 tools turns off deferred tool loading, so the MCP tool schemas load at the start of every session. The rule has no "costs more" verdict, so it reads no-effect. Tool pruning still ships inside the combined change below, where no MCP server loads. No pre-registered pair judges tool pruning on top of MCP gating, so its share of the combined change's saving has no verdict.
 
 ## Hypothesis: MCP connector gating
 

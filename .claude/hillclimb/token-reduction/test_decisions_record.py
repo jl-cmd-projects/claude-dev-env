@@ -8,10 +8,12 @@ reduction factor it states. The check reports a problem when:
 - a section names a hypothesis the record need not decide;
 - a section names another arm than the one that tests its hypothesis;
 - a section lacks its arm, decision or primary section line;
-- a line opens with a field label, after any bullet, number, quote or bold
-  marker, in any letter case and with up to 40 characters before its
-  colon, and does not match that field's exact format;
-- an Arm, Decision, Primary section or Drop reason line appears twice;
+- a line does not match its field's exact format when it opens with a field
+  label (after any bullet, number, quote or bold marker, in any letter case,
+  with an optional note in parentheses before its colon), or when it holds
+  ``verdict **`` or a backticked ``<harness>: <arm> versus <arm>`` heading;
+- an Arm, Decision, Primary section or Drop reason line appears twice, or
+  one Also cited line appears twice;
 - a decision is neither ship nor drop;
 - the arm is not a ladder arm in ``arms.json``;
 - the primary section is not the arm against its ``reference_arm`` when
@@ -57,8 +59,8 @@ POOLED_ROW_LABEL = "all tasks"
 REDUCTION_FACTOR_COLUMN = "reduction factor"
 OPENING_LINE_COUNT = 5
 
-ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`")
-DECISION_LINE_PATTERN = re.compile(r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*")
+ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`$")
+DECISION_LINE_PATTERN = re.compile(r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*(, [^*`]+)?$")
 CITED_LINE_PATTERN = re.compile(
     r"^- (?P<role>Primary section|Also cited): `(?P<heading>[^`]+)`, verdict \*\*(?P<verdict>[a-z-]+)\*\*, "
     r"pooled reduction factor (?P<factor>\d+\.\d+x)$"
@@ -66,13 +68,15 @@ CITED_LINE_PATTERN = re.compile(
 DROP_REASON_LINE_PATTERN = re.compile(r"^- Drop reason: (?P<reason>\S.*)$")
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$")
 FIELD_LABEL_PATTERN = re.compile(
-    r"^[\s>*+\-\d.)]*(arm|decision|primary section|also cited|drop reason)\b[^:\n]{0,40}:",
+    r"^[\s>*+\-\d.)]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*\**\s*:",
     re.IGNORECASE,
 )
+CITATION_HINT_PATTERN = re.compile(r"verdict \*\*|`[^`\n]+: [^`\n]+ versus [^`\n]+`")
 PRIMARY_ROLE = "Primary section"
 ARM_LABEL = "Arm"
 DECISION_LABEL = "Decision"
 DROP_REASON_LABEL = "Drop reason"
+ALSO_CITED_LABEL = "Also cited"
 ALL_STRICT_FIELD_PATTERNS = (
     ARM_LINE_PATTERN,
     DECISION_LINE_PATTERN,
@@ -156,7 +160,7 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
 
 
 def _is_malformed_field_line(line: str) -> bool:
-    if not FIELD_LABEL_PATTERN.match(line):
+    if not FIELD_LABEL_PATTERN.match(line) and not CITATION_HINT_PATTERN.search(line):
         return False
     return not any(each_pattern.match(line) for each_pattern in ALL_STRICT_FIELD_PATTERNS)
 
@@ -193,6 +197,8 @@ def _read_decision_line(row: DecisionRow, line: str) -> None:
         _note_repeat(row, PRIMARY_ROLE, row.primary)
         row.primary = cited
         return
+    if cited in row.all_also_cited:
+        row.all_repeated_labels.append(ALSO_CITED_LABEL)
     row.all_also_cited.append(cited)
 
 
@@ -492,6 +498,11 @@ def test_an_also_cited_line_with_a_drifted_format_is_reported() -> None:
         "verdict **no-effect**, pooled reduction factor 99.99x",
         "> - Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
         "verdict **no-effect**, pooled reduction factor 99.99x",
+        "- Also compared: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
+        "- Secondary section: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
+        "- See also `claude-code: baseline-s1 versus batched-turns-s1`",
     ],
 )
 def test_a_cited_line_in_another_bullet_case_or_with_trailing_text_is_reported(
@@ -534,6 +545,51 @@ def test_a_repeated_field_line_is_reported(
     )
     all_problems = _problems_against_committed_files(repeated_text)
     assert f"Lean static prefix: repeated {label} line" in all_problems
+
+
+def test_a_repeated_also_cited_line_is_reported() -> None:
+    also_cited_line = (
+        "- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **ship-eligible**, pooled reduction factor 12.36x"
+    )
+    repeated_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Request-count compression",
+        also_cited_line,
+        f"{also_cited_line}\n{also_cited_line}",
+    )
+    assert _problems_against_committed_files(repeated_text) == [
+        "Request-count compression: repeated Also cited line"
+    ]
+
+
+def test_a_decision_line_naming_two_decisions_is_reported() -> None:
+    revised_line = "- Decision: **ship** (changed to **drop** after review)"
+    broken_text = _replace_in_hypothesis(
+        _committed_decisions_text(), "Lean static prefix", "- Decision: **ship**", revised_line
+    )
+    assert _problems_against_committed_files(broken_text) == [
+        f"Lean static prefix: malformed line: {revised_line}",
+        "Lean static prefix: needs an Arm, a Decision and a Primary section line",
+    ]
+
+
+@pytest.mark.parametrize(
+    "prose_line",
+    [
+        "Arm `no-mcp-servers-s1` passed 34 of 35: one loss.",
+        "decision may follow. The evidence: weak.",
+        "Primary sections judge the increment: see above.",
+    ],
+)
+def test_a_prose_line_that_opens_with_a_label_word_is_not_reported(prose_line: str) -> None:
+    prose_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "MCP connector gating",
+        "Why: the verdict is ship-eligible",
+        f"{prose_line}\nWhy: the verdict is ship-eligible",
+    )
+    assert _problems_against_committed_files(prose_text) == []
 
 
 def test_a_ship_decision_on_a_primary_that_is_not_ship_eligible_is_reported() -> None:
