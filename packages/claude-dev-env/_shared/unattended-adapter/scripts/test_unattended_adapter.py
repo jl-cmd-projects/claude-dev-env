@@ -436,6 +436,27 @@ def test_pruning_adds_only_the_six_tools_for_these_permission_lists(permission_w
     ]
 
 
+@pytest.mark.parametrize(
+    "allowed_words",
+    [
+        ["Bash(git diff:*)"],
+        ["Bash(git diff:*),Read"],
+        ["Bash(git log:*)", "Bash(git diff:*)", "Read"],
+        ["Bash(git"],
+        ["Bash(git", "diff:*)"],
+    ],
+    ids=["spaced-pattern", "spaced-pattern-then-read", "two-spaced-patterns", "unclosed-pattern", "pattern-split-across-words"],
+)
+def test_pruning_reads_a_spaced_pattern_as_its_tool_name_only(allowed_words: list[str]) -> None:
+    all_argv = ["claude", "-p", "hello", "--allowedTools", *allowed_words, "--verbose"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False))[:3] == [
+        "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash",
+    ]
+
+
 def test_pruning_reads_space_separated_values_of_one_allowed_tools_flag() -> None:
     all_argv = ["claude", "-p", "hello", "--allowedTools", "Skill", "Agent SendMessage", "--verbose"]
 

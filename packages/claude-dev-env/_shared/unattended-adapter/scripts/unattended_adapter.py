@@ -61,11 +61,11 @@ if _config_directory not in sys.path:
 
 from process_command_line import cli_process_arguments
 from unattended_adapter_scripts_constants.unattended_adapter_constants import (
+    ALL_ALLOWED_TOOLS_FLAGS,
     ALL_FILES_GLOB,
     ALL_MCP_FLAGS,
     ALL_PRINT_FLAGS,
     ALL_PROFILE_SKIPPING_FLAGS,
-    ALL_ALLOWED_TOOLS_FLAGS,
     ALL_TOOL_FLAGS,
     BATCHING_PARAGRAPH_KEY,
     CI_JOB_ENVIRONMENT_VARIABLE,
@@ -78,9 +78,9 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     EMPTY_MCP_CONFIG_TEXT,
     END_OF_OPTIONS_WORD,
     FLAG_VALUE_SEPARATOR,
-    MCP_TOOL_PREFIX,
     INSTRUCTION_SOURCE_FILE_NAME,
     MCP_CONFIG_FLAG,
+    MCP_TOOL_PREFIX,
     OPT_IN_BATCHING_KEY,
     OPT_IN_ENABLED_KEY,
     OPT_IN_EXEMPT_CI_KEY,
@@ -95,8 +95,9 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     SKIPPED_PART_ID_KEY,
     SKIPPED_PARTS_KEY,
     STRICT_MCP_CONFIG_FLAG,
-    TOOL_LIST_SPLIT_PATTERN,
+    TOOL_NAME_PATTERN,
     TOOL_NAME_SEPARATOR,
+    TOOL_PATTERN_CLOSING,
     TOOL_PATTERN_OPENING,
     TOOLS_FLAG,
     UNATTENDED_SESSION_TEXT,
@@ -285,9 +286,31 @@ def _is_claude_print_command(all_argv: Sequence[str]) -> bool:
     return bool(all_argv) and Path(all_argv[0]).stem.lower() == CLAUDE_PROGRAM_STEM and has_print_flag(all_argv)
 
 
+def _top_level_entries(tool_list_text: str) -> list[str]:
+    all_entries: list[str] = []
+    entry_characters: list[str] = []
+    pattern_depth = 0
+    for each_character in tool_list_text:
+        if each_character == TOOL_PATTERN_OPENING:
+            pattern_depth += 1
+        elif each_character == TOOL_PATTERN_CLOSING and pattern_depth:
+            pattern_depth -= 1
+        if not pattern_depth and (each_character == TOOL_NAME_SEPARATOR or each_character.isspace()):
+            all_entries.append("".join(entry_characters))
+            entry_characters = []
+        else:
+            entry_characters.append(each_character)
+    all_entries.append("".join(entry_characters))
+    return all_entries
+
+
 def _tool_names_in(tool_list_text: str) -> list[str]:
-    all_names = [each_entry.split(TOOL_PATTERN_OPENING, 1)[0] for each_entry in re.split(TOOL_LIST_SPLIT_PATTERN, tool_list_text)]
-    return [each_name for each_name in all_names if each_name and not each_name.startswith(MCP_TOOL_PREFIX)]
+    all_names = [each_entry.split(TOOL_PATTERN_OPENING, 1)[0] for each_entry in _top_level_entries(tool_list_text)]
+    return [
+        each_name
+        for each_name in all_names
+        if re.fullmatch(TOOL_NAME_PATTERN, each_name) and not each_name.startswith(MCP_TOOL_PREFIX)
+    ]
 
 
 def _allowed_tool_lists(all_option_words: Sequence[str]) -> list[str]:
