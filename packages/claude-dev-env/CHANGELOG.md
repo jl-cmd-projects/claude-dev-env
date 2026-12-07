@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.153.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.152.0...claude-dev-env-v8.153.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** let the open-tasks Stop gate pass in an opted-in unattended run ([#2683](https://github.com/jl-cmd-projects/claude-dev-env/issues/2683)) ([c18c43e](https://github.com/jl-cmd-projects/claude-dev-env/commit/c18c43e9911d526a9f23d82fd12b312982e14598))
+
 ## [8.152.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.9...claude-dev-env-v8.152.0) (2026-12-06)
 
 
