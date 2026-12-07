@@ -1,4 +1,4 @@
-"""Tests for the unattended adapter: the opt-in, the detector, and when the adapter is active."""
+"""Tests for the unattended adapter: the instruction source, the opt-in, the detector, and the batching switch."""
 
 from __future__ import annotations
 
@@ -15,11 +15,19 @@ if str(SCRIPTS_DIRECTORY) not in sys.path:
 
 from unattended_adapter import (
     OptIn,
+    adapter_batching_paragraph,
     has_print_flag,
+    instruction_source_path,
     is_adapter_active,
     is_unattended_session,
+    load_instruction_source,
     opt_in_file_path,
     read_opt_in,
+)
+
+RECORDED_BATCHING_PARAGRAPH = (
+    "Plan every search and read first, issue them together as parallel tool calls in one response, "
+    "do not re-run a search to double-check, answer once the evidence supports it."
 )
 
 PRINT_RUN_ARGUMENTS = [
@@ -85,6 +93,26 @@ def _write_opt_in(directory: Path, all_fields: Mapping[str, object]) -> Path:
     opt_in_path = directory / "unattended-adapter.json"
     opt_in_path.write_text(json.dumps(all_fields), encoding="utf-8")
     return opt_in_path
+
+
+def test_instruction_source_holds_the_batching_paragraph_of_the_measured_arm() -> None:
+    source = load_instruction_source()
+
+    assert source.batching_paragraph == RECORDED_BATCHING_PARAGRAPH
+    assert source.all_skipped_part_ids == (
+        "open_tasks_stop_gate",
+        "user_claude_md",
+        "user_rules",
+        "session_start_notes",
+    )
+    assert source.all_pruned_built_in_tools == (
+        "Read",
+        "Edit",
+        "Write",
+        "Glob",
+        "Grep",
+        "Bash",
+    )
 
 
 @pytest.mark.parametrize(
@@ -165,14 +193,14 @@ def test_opt_in_file_path_prefers_the_named_file_then_the_configured_root_then_h
 @pytest.mark.parametrize(
     ("file_text", "expected"),
     [
-        (None, OptIn(False)),
-        ("not json", OptIn(False)),
-        ('["enabled"]', OptIn(False)),
-        ('{"enabled": "yes"}', OptIn(False)),
-        ('{"enabled": true}', OptIn(True)),
+        (None, OptIn(False, False)),
+        ("not json", OptIn(False, False)),
+        ('["enabled"]', OptIn(False, False)),
+        ('{"enabled": "yes"}', OptIn(False, False)),
+        ('{"enabled": true}', OptIn(True, False)),
         (
             '{"enabled": true, "prune_tools_and_mcp": true, "exempt_ci_jobs": true, "send_batching_paragraph": true}',
-            OptIn(True),
+            OptIn(True, True),
         ),
     ],
     ids=[
@@ -232,3 +260,23 @@ def test_adapter_stays_off_in_an_interactive_session_with_the_opt_in(
         is_adapter_active(environment, tmp_path, _arguments_reader(DESKTOP_ARGUMENTS))
         is False
     )
+
+
+@pytest.mark.parametrize(
+    ("all_fields", "expected"),
+    [({"enabled": True}, None), ({"enabled": True, "send_batching_paragraph": True}, RECORDED_BATCHING_PARAGRAPH)],
+    ids=["switch-off", "switch-on"],
+)
+def test_batching_paragraph_has_its_own_switch_off_by_default(
+    tmp_path: Path, all_fields: dict[str, object], expected: str | None
+) -> None:
+    opt_in_path = _write_opt_in(tmp_path, all_fields)
+
+    assert adapter_batching_paragraph({"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}, tmp_path) == expected
+
+
+def test_instruction_source_path_names_the_json_file_beside_the_scripts_directory() -> None:
+    source_path = instruction_source_path()
+
+    assert source_path == SCRIPTS_DIRECTORY.parent / "unattended.json"
+    assert source_path.is_file()

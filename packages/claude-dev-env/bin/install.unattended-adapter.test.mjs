@@ -1,0 +1,157 @@
+/**
+ * The unattended adapter ships with every install and stays off until a local opt-in file turns it on.
+ */
+
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const OPT_IN_FILE_NAME = 'unattended-adapter.json';
+const BATCHING_PARAGRAPH = JSON.parse(
+    readFileSync(join(PACKAGE_ROOT, '_shared', 'unattended-adapter', 'unattended.json'), 'utf8'),
+).batching_paragraph;
+
+function installIntoTarget(context) {
+    const sandbox = mkdtempSync(join(tmpdir(), 'cde-unattended-'));
+    context.after(() => rmSync(sandbox, { recursive: true, force: true }));
+    const homeDirectory = join(sandbox, 'home');
+    const targetDirectory = join(sandbox, 'test-home');
+    const installRun = spawnSync(process.execPath, [join(PACKAGE_ROOT, 'bin', 'install.mjs'), '--target', targetDirectory], {
+        cwd: PACKAGE_ROOT,
+        encoding: 'utf8',
+        env: {
+            ...process.env,
+            CLAUDE_CONFIG_DIR: undefined,
+            LLM_SETTINGS_PROFILES_ROOT: undefined,
+            CLAUDE_DEV_ENV_INSTALL_FAULT: undefined,
+            CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE: undefined,
+            CDE_INSTALL_PSTACK: '0',
+            CDE_INSTALL_DEEPSTACK: '0',
+            CDE_INSTALL_PELE: '0',
+            CDE_INSTALL_USAGE_WRAPUP: '0',
+            CDE_INSTALL_SUBAGENT_MODELS: '0',
+            CDE_INSTALL_SECURITY_GUIDANCE: '0',
+            CDE_INSTALL_IBELICK_SKILLS: '0',
+            HOME: homeDirectory,
+            USERPROFILE: homeDirectory,
+            APPDATA: join(homeDirectory, 'AppData', 'Roaming'),
+            CODEX_HOME: join(homeDirectory, '.codex'),
+            GIT_CONFIG_GLOBAL: join(homeDirectory, '.gitconfig'),
+            TEMP: homeDirectory,
+            TMP: homeDirectory,
+            npm_config_prefix: undefined,
+            npm_config_global_prefix: join(homeDirectory, 'no-global-prefix'),
+        },
+    });
+    assert.equal(installRun.status, 0, installRun.stderr);
+    return { sandbox, homeDirectory, targetDirectory };
+}
+
+function pythonCommand() {
+    for (const eachCommand of ['python3', 'python']) {
+        const probe = spawnSync(eachCommand, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+        if (probe.status === 0 && probe.stdout.trim()) {
+            return probe.stdout.trim();
+        }
+    }
+    throw new Error('no python on PATH');
+}
+
+function pathWithoutClaude() {
+    const allClaudeNames = ['claude', 'claude.exe', 'claude.cmd'];
+    return (process.env.PATH ?? '')
+        .split(delimiter)
+        .filter(eachDirectory => !allClaudeNames.some(eachName => existsSync(join(eachDirectory, eachName))))
+        .join(delimiter);
+}
+
+function runInstalledHook(install, relativeHookPath, stdinText, extraEnvironment) {
+    return spawnSync(pythonCommand(), [join(install.targetDirectory, 'hooks', ...relativeHookPath.split('/'))], {
+        input: stdinText,
+        encoding: 'utf8',
+        env: {
+            ...process.env,
+            HOME: install.homeDirectory,
+            USERPROFILE: install.homeDirectory,
+            CLAUDE_CONFIG_DIR: install.targetDirectory,
+            CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE: undefined,
+            CLAUDE_PID: undefined,
+            CLAUDE_TURN_REVIEW_CHILD: undefined,
+            CLAUDE_CODE_TASK_LIST_ID: undefined,
+            PATH: pathWithoutClaude(),
+            ...extraEnvironment,
+        },
+    });
+}
+
+function sessionStartContext(install, extraEnvironment) {
+    const hookRun = runInstalledHook(
+        install,
+        'session/working_style_prompt.py',
+        JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }),
+        extraEnvironment,
+    );
+    assert.equal(hookRun.status, 0, hookRun.stderr);
+    return hookRun.stdout.trim() ? JSON.parse(hookRun.stdout).hookSpecificOutput.additionalContext : null;
+}
+
+function stopGateExitCode(install, extraEnvironment) {
+    const transcriptPath = join(install.sandbox, 'transcript.jsonl');
+    writeFileSync(transcriptPath, [
+        JSON.stringify({ type: 'user', message: { role: 'user', content: 'Export the APKs and submit them' } }),
+        JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'id-Bash', name: 'Bash', input: {} }] } }),
+    ].join('\n'));
+    const payload = { hook_event_name: 'Stop', session_id: 's-unattended', transcript_path: transcriptPath, stop_hook_active: false };
+    return runInstalledHook(install, 'blocking/open_tasks_stop_gate.py', JSON.stringify(payload), extraEnvironment).status;
+}
+
+function filesNamed(rootDirectory, fileName) {
+    if (!existsSync(rootDirectory)) {
+        return [];
+    }
+    return readdirSync(rootDirectory, { recursive: true }).filter(eachPath => eachPath.split(/[\\/]/).at(-1) === fileName);
+}
+
+test('install into a target folder ships the adapter and its instruction source and writes no opt-in', (context) => {
+    const install = installIntoTarget(context);
+    const adapterDirectory = join(install.targetDirectory, '_shared', 'unattended-adapter');
+
+    assert.ok(existsSync(join(adapterDirectory, 'unattended.json')));
+    assert.ok(existsSync(join(adapterDirectory, 'scripts', 'unattended_adapter.py')));
+    assert.deepEqual(filesNamed(install.targetDirectory, OPT_IN_FILE_NAME), []);
+    assert.deepEqual(filesNamed(`${install.targetDirectory}.agents`, OPT_IN_FILE_NAME), []);
+    assert.deepEqual(filesNamed(install.homeDirectory, OPT_IN_FILE_NAME), []);
+});
+
+test('a fresh install leaves the SessionStart notes and the Stop gate unchanged in an unattended run', (context) => {
+    const install = installIntoTarget(context);
+    const unattended = { CLAUDE_CODE_SESSION_ATTENDED: '0' };
+    const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1' };
+
+    assert.equal(sessionStartContext(install, unattended), sessionStartContext(install, attended));
+    assert.notEqual(sessionStartContext(install, unattended), BATCHING_PARAGRAPH);
+    assert.equal(stopGateExitCode(install, unattended), 2);
+});
+
+test('a run under the target folder loads the adapter once the opt-in file is there', (context) => {
+    const install = installIntoTarget(context);
+    const optInPath = join(install.targetDirectory, OPT_IN_FILE_NAME);
+    const unattended = { CLAUDE_CODE_SESSION_ATTENDED: '0' };
+    const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1' };
+    const attendedNotes = sessionStartContext(install, attended);
+
+    writeFileSync(optInPath, JSON.stringify({ enabled: true }));
+    assert.equal(sessionStartContext(install, unattended), null);
+    assert.equal(stopGateExitCode(install, unattended), 0);
+    assert.equal(sessionStartContext(install, attended), attendedNotes);
+    assert.equal(stopGateExitCode(install, attended), 2);
+
+    writeFileSync(optInPath, JSON.stringify({ enabled: true, send_batching_paragraph: true }));
+    assert.equal(sessionStartContext(install, unattended), BATCHING_PARAGRAPH);
+    assert.equal(sessionStartContext(install, attended), attendedNotes);
+});

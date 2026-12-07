@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Read the local opt-in for the unattended adapter and the session kind.
+"""Read the unattended instruction source, the local opt-in, and the session kind.
+
+The instruction source is ``unattended.json`` beside this ``scripts`` folder.
+It is the one file every harness adapter reads: the batching paragraph, the
+parts an unattended run skips, and a list of six built-in tools.
 
 Nothing here acts until the opt-in file says so. The opt-in is the file
 ``OPT_IN_FILE_NAME`` in the managed root, the folder ``CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE``
@@ -7,7 +11,8 @@ names or else ``~/.claude``, or the file ``OPT_IN_FILE_ENVIRONMENT_VARIABLE``
 names. No install writes it. Only a JSON ``true`` turns a switch on::
 
     no file, unreadable, or "enabled": "yes"   -> every switch off
-    {"enabled": true}                          -> the adapter on
+    {"enabled": true}                          -> the adapter on; no batching paragraph
+    {"enabled": true, "send_batching_paragraph": true} -> the adapter on, with the batching paragraph
 
 A session is unattended when the CLI says so through
 ``SESSION_ATTENDED_ENVIRONMENT_VARIABLE``, or when the CLI process that
@@ -39,23 +44,61 @@ if _config_directory not in sys.path:
 from process_command_line import cli_process_arguments
 from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     ALL_PRINT_FLAGS,
+    BATCHING_PARAGRAPH_KEY,
     CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE,
     CLI_PROCESS_ENVIRONMENT_VARIABLE,
     DEFAULT_MANAGED_ROOT_NAME,
     END_OF_OPTIONS_WORD,
     FLAG_VALUE_SEPARATOR,
+    INSTRUCTION_SOURCE_FILE_NAME,
+    OPT_IN_BATCHING_KEY,
     OPT_IN_ENABLED_KEY,
     OPT_IN_FILE_ENVIRONMENT_VARIABLE,
     OPT_IN_FILE_NAME,
+    PRUNED_BUILT_IN_TOOLS_KEY,
     SESSION_ATTENDED_ENVIRONMENT_VARIABLE,
+    SKIPPED_PART_ID_KEY,
+    SKIPPED_PARTS_KEY,
     UNATTENDED_SESSION_TEXT,
 )
 
 
+class InstructionSource(NamedTuple):
+    """The canonical unattended instructions every harness adapter reads."""
+
+    batching_paragraph: str
+    all_skipped_part_ids: tuple[str, ...]
+    all_pruned_built_in_tools: tuple[str, ...]
+
+
 class OptIn(NamedTuple):
-    """The local switch; it is off unless the opt-in file sets it to JSON ``true``."""
+    """The two local switches; each is off unless the opt-in file sets it to JSON ``true``."""
 
     is_enabled: bool
+    should_send_batching_paragraph: bool
+
+
+def instruction_source_path() -> Path:
+    """Return the path of ``unattended.json``, the folder above this ``scripts`` folder.
+
+    Returns:
+        The instruction source path.
+    """
+    return Path(__file__).resolve().parent.parent / INSTRUCTION_SOURCE_FILE_NAME
+
+
+def load_instruction_source() -> InstructionSource:
+    """Return the batching paragraph, the skipped part ids, and the pruned tool list from ``unattended.json``.
+
+    Returns:
+        The parsed instruction source.
+    """
+    all_fields = json.loads(instruction_source_path().read_text(encoding="utf-8"))
+    return InstructionSource(
+        all_fields[BATCHING_PARAGRAPH_KEY],
+        tuple(each_skipped_part[SKIPPED_PART_ID_KEY] for each_skipped_part in all_fields[SKIPPED_PARTS_KEY]),
+        tuple(all_fields[PRUNED_BUILT_IN_TOOLS_KEY]),
+    )
 
 
 def opt_in_file_path(all_environment: Mapping[str, str], home_directory: Path) -> Path:
@@ -88,11 +131,12 @@ def read_opt_in(opt_in_path: Path) -> OptIn:
     try:
         all_fields = json.loads(opt_in_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return OptIn(False)
+        return OptIn(False, False)
     if not isinstance(all_fields, dict):
-        return OptIn(False)
+        return OptIn(False, False)
     return OptIn(
         all_fields.get(OPT_IN_ENABLED_KEY) is True,
+        all_fields.get(OPT_IN_BATCHING_KEY) is True,
     )
 
 
@@ -160,3 +204,18 @@ def is_adapter_active(
     if not opt_in.is_enabled:
         return False
     return is_unattended_session(all_environment, read_process_arguments)
+
+
+def adapter_batching_paragraph(all_environment: Mapping[str, str], home_directory: Path) -> str | None:
+    """Return the batching paragraph when the opt-in turns its own switch on, else None.
+
+    Args:
+        all_environment: The hook's environment.
+        home_directory: The user's home folder.
+
+    Returns:
+        The paragraph from the instruction source, or None while its switch is off.
+    """
+    if not read_opt_in(opt_in_file_path(all_environment, home_directory)).should_send_batching_paragraph:
+        return None
+    return load_instruction_source().batching_paragraph
