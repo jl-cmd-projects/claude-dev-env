@@ -20,6 +20,9 @@ removed, renamed or edited::
         hooks file plugin.json names, and each script its hooks name by path
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, config/config.json,
+        each existing script a config/hooks.json command names by path (named hooks-named/<path>),
+        settings.json of each Claude home a config/hooks.json command passes with --claude-home
+        (named claude-home/settings.json) and each script its hooks name (named claude-home-named/<path>),
         mcp_config.json, antigravity-cli/settings.json,
         antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
         every file under antigravity-cli/agents/, antigravity-cli/rules/,
@@ -56,6 +59,7 @@ from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.user_config_constants import (
     ALL_CODEX_SHARED_SKILL_TREES,
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
+    ANTIGRAVITY_HOOKS_FILE_NAME,
     ANTIGRAVITY_USER_HOME_NAME,
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
@@ -66,7 +70,11 @@ from trial_support.config.user_config_constants import (
     CODEX_HOOKS_FILE_NAME,
     ALL_HOOK_SCRIPT_SUFFIXES,
     ALL_PLUGIN_ROOT_PLACEHOLDERS,
-    CODEX_HOOKS_NAMED_FILE_PREFIX,
+    HOOKS_NAMED_FILE_PREFIX,
+    CLAUDE_HOME_FLAG_PATTERN,
+    CLAUDE_HOME_FILE_PREFIX,
+    CLAUDE_HOME_NAMED_FILE_PREFIX,
+    CLAUDE_SETTINGS_FILE_NAME,
     CODEX_PLUGIN_HOOK_TREE,
     CODEX_PLUGIN_HOOKS_KEY,
     CODEX_PLUGIN_MANIFEST_PATH,
@@ -191,11 +199,30 @@ def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple
     return all_scripts
 
 
-def _codex_hook_named_files(home: Path) -> list[tuple[str, Path]]:
+def _hook_named_files(home: Path, hooks_file_name: str) -> list[tuple[str, Path]]:
     return [
-        (CODEX_HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
-        for each_named, each_path in _named_scripts(_json_file_strings(home / CODEX_HOOKS_FILE_NAME), None)
+        (HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
+        for each_named, each_path in _named_scripts(_json_file_strings(home / hooks_file_name), None)
     ]
+
+
+def _bridged_claude_files(home: Path) -> list[tuple[str, Path]]:
+    all_claude_homes = {
+        Path(quoted or bare)
+        for each_text in _json_file_strings(home / ANTIGRAVITY_HOOKS_FILE_NAME)
+        for quoted, bare in CLAUDE_HOME_FLAG_PATTERN.findall(each_text)
+    }
+    all_files: list[tuple[str, Path]] = []
+    for each_claude_home in sorted(all_claude_homes):
+        settings_path = each_claude_home / CLAUDE_SETTINGS_FILE_NAME
+        if not settings_path.is_file():
+            continue
+        all_files.append((CLAUDE_HOME_FILE_PREFIX + CLAUDE_SETTINGS_FILE_NAME, settings_path))
+        all_files.extend(
+            (CLAUDE_HOME_NAMED_FILE_PREFIX + each_named, each_path)
+            for each_named, each_path in _named_scripts(_json_file_strings(settings_path), None)
+        )
+    return all_files
 
 
 def _plugin_hook_files(version_folder: Path, version_name: str) -> list[tuple[str, Path]]:
@@ -291,7 +318,10 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
     if cli == CODEX_CLI_NAME:
         all_files.extend(_codex_plugin_files(home))
         all_files.extend(_codex_config_named_files(home))
-        all_files.extend(_codex_hook_named_files(home))
+        all_files.extend(_hook_named_files(home, CODEX_HOOKS_FILE_NAME))
+    else:
+        all_files.extend(_hook_named_files(home, ANTIGRAVITY_HOOKS_FILE_NAME))
+        all_files.extend(_bridged_claude_files(home))
     return sorted(all_files)
 
 
