@@ -61,7 +61,7 @@ Limit: the pooled saving of 669,279 tokens is 1.73 times the noise floor of 387,
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
 
-It ships through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server, once the opt-in file turns `prune_tools_and_mcp` on (see Shipped setup below). The instruction source lists the 6 tools as `pruned_built_in_tools`.
+It ships through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server, once the opt-in file and its `prune_tools_and_mcp` switch are both on (see Shipped setup below). The instruction source lists the 6 tools as `pruned_built_in_tools`.
 
 ## Hypothesis: Lean static prefix
 
