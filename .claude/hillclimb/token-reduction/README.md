@@ -48,7 +48,9 @@ the `ladder step` column. The column layout lives in
 `token_table_support/config/table_layout.py`, outside the files the grader
 imports, so a table change leaves `grader_digest` as it is.
 
-Each token column is a mean over the arm's trials, and its title says so.
+Each token column but one is a mean over the arm's trials, and its title
+says so; `cumulative input per trial (range)` gives the smallest and largest
+trial.
 `first request input (mean)` is the uncached input, cache write and cache
 read of each trial's first request only: the context a session starts with.
 `uncached input per trial (mean)` is the uncached input summed over every
@@ -756,7 +758,8 @@ with no trials, exits 2 on the command line. The section against the step's
 baseline stays. A treatment pair that no `reference_arm` declares still exits
 2. A reference pair is listed in the `Ladder summary` with `-` as its ladder
 failure, because it judges one hypothesis and never moves the ladder. An
-`arms.json` with no `reference_arm` key writes no reference section.
+`arms.json` with no `reference_arm` key writes no reference section, and a
+`reference_arm` that names a baseline arm exits 2.
 
 When any step holds a trial, `comparisons.md` ends with a
 `Ladder summary`. It lists each step pair's model, reasoning effort and verdict, and says, per step,

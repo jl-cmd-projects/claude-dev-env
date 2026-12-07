@@ -18,12 +18,16 @@ from comparison_support.ladder import load_reference_arms
 from comparison_support.ladder_summary import render_ladder_summary
 from comparison_support.sections import SectionKey, section_heading
 from comparison_support.tests.sample_arms import (
+    REFERENCE_INPUTS,
+    add_arm,
     build_reference_root,
     run_compare,
+    tasks_of,
     write_arms_file,
 )
 from token_table_support.config.constants import INVALID_INPUT_EXIT_CODE
 from token_table_support.records import TableBuildRunFatal
+from token_table_support.tests.sample_tree import write_jsonl
 
 REFERENCE_KEY = SectionKey("h", "lean-prefix-s1", "batched-turns-s1")
 
@@ -258,3 +262,28 @@ def test_should_write_no_reference_pair_when_arms_json_declares_none(tmp_path: P
     assert "Reference pair" not in written
     assert "lean-prefix-s1 versus batched-turns-s1" not in written
     assert written.endswith("- h step 1: passed\n")
+
+
+@pytest.mark.parametrize("reference_arm", ["baseline-s1", "baseline"])
+def test_should_refuse_a_reference_arm_that_is_a_baseline(tmp_path: Path, reference_arm: str) -> None:
+    write_arms_file(
+        tmp_path,
+        [{"harness": "h", "arm": "batched-turns-s1", "ladder_step": 1, "reference_arm": reference_arm}],
+    )
+    with pytest.raises(TableBuildRunFatal, match="names a baseline arm"):
+        load_reference_arms(tmp_path)
+
+
+def test_should_exit_two_when_a_declared_reference_with_trials_sits_on_another_step(tmp_path: Path) -> None:
+    all_manifest_rows = build_reference_root(tmp_path)
+    add_arm(tmp_path, all_manifest_rows, "lean-prefix-s2", tasks_of(REFERENCE_INPUTS))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_arms_file(
+        tmp_path,
+        [{"harness": "h", "arm": "batched-turns-s1", "ladder_step": 1, "reference_arm": "lean-prefix-s2"}],
+    )
+    (tmp_path / "comparisons.md").write_bytes(b"# Arm comparisons\n")
+    for each_flag in ("--write", "--check"):
+        completed = run_compare(tmp_path, each_flag)
+        assert completed.returncode == INVALID_INPUT_EXIT_CODE
+        assert "a comparison pairs arms of one ladder step only" in completed.stderr

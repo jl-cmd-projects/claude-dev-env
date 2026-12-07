@@ -157,7 +157,7 @@ def build_reference_root(
     reference_fails: Mapping[str, int] | None = None,
     stacked_fails: Mapping[str, int] | None = None,
     all_stacked_fields: Mapping[str, object] | None = None,
-) -> None:
+) -> list[dict[str, object]]:
     """Write a step-1 root with ``ladder.json`` and ``arms.json``.
 
     The arms are baseline-s1, lean-prefix-s1, batched-turns-s1 declaring
@@ -186,3 +186,4 @@ def build_reference_root(
             {"harness": "h", "arm": "output-hygiene-s1", "ladder_step": 1},
         ],
     )
+    return all_manifest_rows

@@ -184,8 +184,9 @@ def load_reference_arms(root: Path) -> dict[tuple[str, str], str]:
 
     Raises:
         TableBuildRunFatal: The file is unreadable or malformed, a reference is
-            not an identifier, or an entry names its own arm.
+            not an identifier, or an entry names its own arm or a baseline arm.
     """
+    step_by_arm = load_ladder_steps(root)
     reference_by_arm: dict[tuple[str, str], str] = {}
     for each_location, each_entry in _arm_entries(root):
         if REFERENCE_ARM_KEY not in each_entry:
@@ -198,6 +199,11 @@ def load_reference_arms(root: Path) -> dict[tuple[str, str], str]:
             )
         if reference_arm == arm_key[1]:
             raise TableBuildRunFatal(f"{each_location}: {REFERENCE_ARM_KEY} {reference_arm!r} names its own arm")
+        if arm_step(arm_key[0], reference_arm, step_by_arm).is_baseline:
+            raise TableBuildRunFatal(
+                f"{each_location}: {REFERENCE_ARM_KEY} {reference_arm!r} names a baseline arm;"
+                f" the pair against the step's baseline already compares it"
+            )
         reference_by_arm[arm_key] = reference_arm
     return reference_by_arm
 

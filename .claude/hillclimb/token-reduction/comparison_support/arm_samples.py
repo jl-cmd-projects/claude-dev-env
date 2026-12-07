@@ -102,7 +102,7 @@ def _is_reference_pair(root: Path, harness: str, baseline: str, treatment: str) 
     return load_reference_arms(root).get((harness, treatment)) == baseline
 
 
-def _shared_ladder_step(root: Path, harness: str, baseline: str, treatment: str) -> int | None:
+def _shared_ladder_step(root: Path, harness: str, baseline: str, treatment: str) -> tuple[int | None, bool]:
     step_by_arm = load_ladder_steps(root)
     baseline_identity = arm_step(harness, baseline, step_by_arm)
     treatment_identity = arm_step(harness, treatment, step_by_arm)
@@ -121,7 +121,7 @@ def _shared_ladder_step(root: Path, harness: str, baseline: str, treatment: str)
             f" with a treatment arm, or a treatment arm with the reference arm it names in {ARMS_FILE_NAME};"
             f" got baseline {baseline!r} and treatment {treatment!r}"
         )
-    return baseline_step
+    return baseline_step, is_reference_pair
 
 
 def _require_tasks_covered(all_arm_trials: Sequence[TrialRow], all_other_arm_trials: Sequence[TrialRow]) -> None:
@@ -196,7 +196,7 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
     row_by_arm = {(each.harness, each.arm): each for each in build_rows(root, all_trials)}
     all_baseline = _arm_trials(all_trials, harness, baseline)
     all_treatment = _arm_trials(all_trials, harness, treatment)
-    ladder_step = _shared_ladder_step(root, harness, baseline, treatment)
+    ladder_step, is_reference_pair = _shared_ladder_step(root, harness, baseline, treatment)
     _require_same_tasks(all_baseline, all_treatment)
     _require_graded([*all_baseline, *all_treatment])
     return ArmPair(
@@ -206,5 +206,5 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         records_digest=arm_pair_records_digest(root, [*all_baseline, *all_treatment]),
         ladder_step=ladder_step,
         thresholds=None if ladder_step is None else load_baseline_too_weak_thresholds(root),
-        is_reference_pair=_is_reference_pair(root, harness, baseline, treatment),
+        is_reference_pair=is_reference_pair,
     )

@@ -14,8 +14,10 @@ A section is required for every arm with trials in ``trials.jsonl`` whose
 harness also holds trials of the baseline arm of the same model-ladder step
 (``comparison_support.ladder``): ``<harness>: baseline-s1 versus <arm>-s1`` for
 a step-1 arm, and ``<harness>: baseline versus <arm>`` for a legacy arm. A
-legacy arm never pairs with a ladder arm, and arms of two steps never pair. ``--check`` exits 1 and names each
-required section the file lacks, so a treatment arm with trials and no
+legacy arm never pairs with a ladder arm, and arms of two steps never pair. An
+arm whose ``arms.json`` entry names a ``reference_arm`` that holds trials also
+needs ``<harness>: <reference_arm> versus <arm>``, the reference in the
+baseline role. ``--check`` exits 1 and names each required section the file lacks, so a treatment arm with trials and no
 section, or a deleted section, fails. ``--write`` with a triple writes that
 section and keeps the others as committed. ``--write`` with no triple
 regenerates every committed section and adds every required one; with none,
@@ -116,18 +118,20 @@ def _committed_text(comparisons_path: Path) -> str:
 
 
 def required_section_keys(root: Path) -> set[SectionKey]:
-    """Return the section every treatment arm with trials needs against the baseline of its own ladder step.
+    """Return the sections every treatment arm with trials needs: against its step's baseline and its reference.
 
     Args:
         root: Eval root holding ``trials.jsonl`` and, when the ladder runs, ``arms.json``.
 
     Returns:
         ``(harness, baseline arm, arm)`` for every arm that is not a baseline
-        and whose harness holds trials of the baseline arm of the same step.
+        and whose harness holds trials of the baseline arm of the same step,
+        and ``(harness, reference arm, arm)`` for every arm whose ``arms.json``
+        entry names a ``reference_arm`` with trials in the same harness.
 
     Raises:
         TableBuildRunFatal: The manifest fails the table builder's checks, or
-            ``comparison_support.ladder`` refuses an arm's step.
+            ``comparison_support.ladder`` refuses an arm's step or reference.
     """
     step_by_arm = load_ladder_steps(root)
     arm_names_by_harness: dict[str, set[str]] = {}

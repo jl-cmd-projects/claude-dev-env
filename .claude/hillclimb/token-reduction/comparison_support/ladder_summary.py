@@ -19,11 +19,10 @@ planned for the step has no section yet, or the step has no section at all,
 and ``passed`` only when at least one pair was compared, every planned
 treatment arm has a section, and none of them failed. The planned arms
 of a step are its arms with trials and every ``arms.json`` arm of that step,
-by ``ladder_step`` key or by name, counted once the step holds a trial, so a step whose baseline or treatment
-has not run reads below. A reference pair, which compares an arm with the
-reference arm it names in ``arms.json``, gets a row whose ladder failure cell
-is ``-`` and never changes a step's status. A step without a reference pair
-reads::
+by ``ladder_step`` key or by name, counted once the step holds a trial. A
+reference pair, which compares an arm with the reference arm it names in
+``arms.json``, gets a row whose ladder failure cell is ``-`` and never changes
+a step's status. A step whose baseline or treatment has not run reads::
 
     - claude-code step 1: undecided (not compared yet: tidy-s1)
 """
