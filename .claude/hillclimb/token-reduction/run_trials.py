@@ -71,7 +71,11 @@ runner and grader digests (read once at run start, before the checkout
 check, and recorded on each trial), the decision-rule digest, the SHA-256 of ``tasks.json``, the
 fixture hash, ``--trials``, ``--seed``, ``--account-digest``, and each arm's
 ``arm_digest``, the arm listed, and the run's arm names equal to the ones
-it lists in ``run_arms``. A difference, an unlisted arm, or a missing file
+it lists in ``run_arms``. A file written by the command line also pins
+``claude --version`` and the Claude Code user configuration digest of the
+pinned account (``trial_support.claude_user_config``); the run reads that
+digest at the start and before each launch, records it on each trial, and
+stops with exit 2 when it changes. A difference, an unlisted arm, or a missing file
 under ``--supersede-stale``, refuses the run with exit 2 before any record
 changes. Such a pre-registered run also refuses, exit 2, when
 ``claude --version`` gives no answer, or, without ``--supersede-stale``, when

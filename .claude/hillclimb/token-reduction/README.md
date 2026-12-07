@@ -579,7 +579,14 @@ Run every command from this folder.
    names included; a `--recollect` run of one listed arm passes. A run whose
    arms another file of its step names, with other arms, is refused. A difference refuses the run
    with exit 2 before any record changes, and the last line names each
-   differing field. Such a run also refuses, exit 2, when `claude --version`
+   differing field. A file the command line writes also pins `claude --version`
+   and `user_config_digest`: the digest of the Claude Code configuration the
+   pinned account loads (`trial_support/claude_user_config.py`: the account's
+   and the runner's `settings.json`, `CLAUDE.md`, `AGENTS.md`, hooks, rules,
+   agents, commands, skills and installed unattended adapter, the adapter's
+   opt-in file `unattended-adapter.json`, and the broker's adapter module).
+   Each trial's provenance line records the digest, and a change at the start
+   or before any launch refuses the run with exit 2. Such a run also refuses, exit 2, when `claude --version`
    gives no answer, or when a record it keeps ran on another version than
    this run, so a compared pair never mixes Claude Code versions. Every run
    asks `claude --version` again before each launch and stops with exit 2
