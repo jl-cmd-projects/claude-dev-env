@@ -237,6 +237,7 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | `harness_launchers/relay.py` | Sits between the broker and `codex` and copies each stream line to a live file as it arrives |
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
+| `harness_extractors/edit_targets.py` | Lists the files a Codex or Antigravity session said it edited, for the edit-scope check |
 
 A suite lists its model ladder, cheapest step first, and a run loads it at
 one step, so every arm of that run uses one model and one reasoning effort.
