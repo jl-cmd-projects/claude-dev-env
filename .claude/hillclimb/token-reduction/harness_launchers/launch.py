@@ -31,9 +31,11 @@ another account, or no single account, is ``account-mismatch`` and holds
 nothing to grade.
 
 A brokered Codex launch that exits non-zero takes the label
-``trial_support.broker_refusal.classify_broker_exit`` gives. Broker exit 5 is
-the one exception. For Codex it means ``codex`` itself exited non-zero, so its
-label is ``codex-command-failed``.
+``trial_support.broker_refusal.classify_broker_exit`` gives for the ``codex``
+product: broker exit 5 is ``codex-command-failed`` (``codex`` ran and exited
+non-zero), or ``codex-not-started`` when the relay could not start it. The
+launch keeps that refusal, so the runner can wait and launch again, or stop,
+the way a refused Claude launch does.
 """
 
 from __future__ import annotations
@@ -62,15 +64,11 @@ from harness_launchers.codex import (
 )
 from harness_launchers.config.constants import (
     ANTIGRAVITY_SUCCESS_STATUS,
-    BROKER_CHILD_EXIT_KEY,
-    BROKER_COMMAND_FAILED_EXIT_CODE,
     BROKER_REPORT_FILE_TEMPLATE,
     DIRECT_ACCOUNT_DIGEST,
     HARNESS_LOG_FILE_TEMPLATE,
     LABEL_ACCOUNT_MISMATCH,
     LABEL_BROKER_RETRIED,
-    LABEL_CODEX_COMMAND_FAILED,
-    LABEL_CODEX_NOT_STARTED,
     LABEL_LAUNCH_ERROR,
     LABEL_NO_TELEMETRY,
     LABEL_NONZERO_EXIT,
@@ -79,7 +77,6 @@ from harness_launchers.config.constants import (
     LAST_MESSAGE_FILE_TEMPLATE,
     LIVE_STREAM_FILE_TEMPLATE,
     RELAY_SCRIPT,
-    RELAY_START_FAILED_EXIT_CODE,
     REPOSITORY_BROKER_SCRIPT,
     STDERR_FILE_TEMPLATE,
     STREAM_FILE_TEMPLATE,
@@ -93,7 +90,8 @@ from harness_launchers.relay import (
 )
 from harness_suites.config.constants import ANTIGRAVITY_CLI, BROKER_ROUTE, CODEX_CLI
 from harness_suites.suite import HarnessSuite, SuiteArm
-from trial_support.broker_refusal import classify_broker_exit
+from trial_support.broker_refusal import BrokerRefusal, classify_broker_exit
+from trial_support.config.suite_constants import CODEX_BROKER_PRODUCT
 from trial_support.definitions import TrialItemBlocked
 from trial_support.provenance import account_digest, read_broker_report
 
@@ -122,6 +120,7 @@ class TrialLaunch:
     telemetry_path: Path | None
     final_message: str
     account_digest: str | None
+    refusal: BrokerRefusal | None = None
 
 
 @dataclass(frozen=True)
@@ -209,10 +208,6 @@ def _launched_account(request: HarnessLaunchRequest, paths: _TrialPaths) -> str 
         return request.pinned_account_digest
 
 
-def _broker_child_exit(report_path: Path) -> object:
-    return read_broker_report(report_path).get(BROKER_CHILD_EXIT_KEY)
-
-
 def _start_refusal(request: HarnessLaunchRequest, all_executable_words: tuple[str, ...], paths: _TrialPaths) -> str | None:
     if request.suite.cli != CODEX_CLI:
         return None
@@ -221,20 +216,18 @@ def _start_refusal(request: HarnessLaunchRequest, all_executable_words: tuple[st
     return batch_argument_refusal(resolved_command, all_codex_words[1:])
 
 
-def _nonzero_label(
-    request: HarnessLaunchRequest, exit_code: int, report_path: Path
-) -> tuple[str, str]:
+@dataclass(frozen=True)
+class _RunLabel:
+    label: str
+    detail: str
+    refusal: BrokerRefusal | None = None
+
+
+def _nonzero_label(request: HarnessLaunchRequest, exit_code: int, report_path: Path) -> _RunLabel:
     if not is_brokered(request.suite):
-        return LABEL_NONZERO_EXIT, f"session exited {exit_code}"
-    if exit_code == BROKER_COMMAND_FAILED_EXIT_CODE and _broker_child_exit(report_path) == RELAY_START_FAILED_EXIT_CODE:
-        return LABEL_CODEX_NOT_STARTED, "the relay could not start codex, or refused its arguments"
-    if exit_code == BROKER_COMMAND_FAILED_EXIT_CODE:
-        return (
-            LABEL_CODEX_COMMAND_FAILED,
-            "the broker ran codex and codex exited non-zero",
-        )
-    refusal = classify_broker_exit(exit_code, read_broker_report(report_path))
-    return refusal.label, refusal.detail
+        return _RunLabel(LABEL_NONZERO_EXIT, f"session exited {exit_code}")
+    refusal = classify_broker_exit(exit_code, read_broker_report(report_path), CODEX_BROKER_PRODUCT)
+    return _RunLabel(refusal.label, refusal.detail, refusal)
 
 
 def _recorded_home(live_path: Path) -> str:
@@ -253,7 +246,8 @@ def _codex_outcome(
     thread_identity = codex_thread_identity(paths.stream_path) or codex_thread_identity(paths.live_path)
     home = codex_home(report_fields, _recorded_home(paths.live_path))
     rollout_path = None if thread_identity is None else find_rollout(home, thread_identity)
-    label, detail = _run_label(request, run, paths.report_path)
+    run_label = _run_label(request, run, paths.report_path)
+    label, detail = run_label.label, run_label.detail
     thread_count = codex_thread_count(paths.live_path)
     if is_brokered(request.suite) and thread_count > 1:
         label, detail = LABEL_BROKER_RETRIED, f"the broker ran codex {thread_count} times in one workspace"
@@ -263,8 +257,7 @@ def _codex_outcome(
         request,
         run,
         paths,
-        label,
-        detail,
+        _RunLabel(label, detail, run_label.refusal),
         rollout_path,
         codex_final_message(paths.last_message_path),
     )
@@ -274,7 +267,8 @@ def _antigravity_outcome(
     request: HarnessLaunchRequest, run: CappedRun, paths: _TrialPaths
 ) -> TrialLaunch:
     session_end = antigravity_session_end(paths.stream_path)
-    label, detail = _run_label(request, run, paths.report_path)
+    run_label = _run_label(request, run, paths.report_path)
+    label, detail = run_label.label, run_label.detail
     if label == LABEL_OK and session_end is None:
         label, detail = LABEL_NO_TELEMETRY, "the stream holds no result event"
     if (
@@ -290,35 +284,29 @@ def _antigravity_outcome(
         label, detail = LABEL_ACCOUNT_MISMATCH, f"the agy log names {signed_in_name}, not {declared_digest}"
     final_message = session_end.final_text if session_end is not None else ""
     return _trial_launch(
-        request, run, paths, label, detail, paths.stream_path, final_message
+        request, run, paths, _RunLabel(label, detail), paths.stream_path, final_message
     )
 
 
-def _run_label(
-    request: HarnessLaunchRequest, run: CappedRun, report_path: Path
-) -> tuple[str, str]:
+def _run_label(request: HarnessLaunchRequest, run: CappedRun, report_path: Path) -> _RunLabel:
     if run.stop_cause is not None:
-        return (
-            run.stop_cause,
-            f"stopped after {run.wall_seconds:.0f} s and {run.turn_count} turns",
-        )
+        return _RunLabel(run.stop_cause, f"stopped after {run.wall_seconds:.0f} s and {run.turn_count} turns")
     if run.exit_code is not None and run.exit_code != 0:
         return _nonzero_label(request, run.exit_code, report_path)
-    return LABEL_OK, ""
+    return _RunLabel(LABEL_OK, "")
 
 
 def _trial_launch(
     request: HarnessLaunchRequest,
     run: CappedRun,
     paths: _TrialPaths,
-    label: str,
-    detail: str,
+    run_label: _RunLabel,
     telemetry_path: Path | None,
     final_message: str,
 ) -> TrialLaunch:
     return TrialLaunch(
-        label=label,
-        detail=detail,
+        label=run_label.label,
+        detail=run_label.detail,
         exit_code=run.exit_code,
         wall_seconds=run.wall_seconds,
         turn_count=run.turn_count,
@@ -327,6 +315,7 @@ def _trial_launch(
         telemetry_path=telemetry_path,
         final_message=final_message,
         account_digest=_launched_account(request, paths),
+        refusal=run_label.refusal,
     )
 
 
