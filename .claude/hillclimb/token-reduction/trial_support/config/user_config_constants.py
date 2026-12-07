@@ -39,6 +39,7 @@ CODEX_PLUGIN_HOOKS_KEY = "hooks"
 CODEX_PLUGIN_HOOK_TREE = "hooks"
 PLUGIN_NAMED_FILE_SEGMENT = "named/"
 HOOK_COMMAND_PATH_PATTERN = re.compile(r"(?:[A-Za-z]:[\\/]|~/|/)[^\s\"']+")
+QUOTED_HOOK_PATH_PATTERN = re.compile(r"[\"']((?:[A-Za-z]:[\\/]|~/|/)[^\"']+)[\"']")
 USER_HOME_PATH_PREFIX = "~/"
 ALL_CODEX_USER_SKILL_TREES = ("skills",)
 ALL_ANTIGRAVITY_USER_CONFIG_FILES = (

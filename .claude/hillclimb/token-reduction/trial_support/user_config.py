@@ -72,6 +72,7 @@ from trial_support.config.user_config_constants import (
     CODEX_PLUGIN_MANIFEST_PATH,
     PLUGIN_NAMED_FILE_SEGMENT,
     HOOK_COMMAND_PATH_PATTERN,
+    QUOTED_HOOK_PATH_PATTERN,
     USER_HOME_PATH_PREFIX,
     ALL_LOADED_HIDDEN_FOLDER_NAMES,
     CODEX_CONFIG_FILE_NAME,
@@ -175,6 +176,7 @@ def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple
             if plugin_root is not None:
                 command_text = command_text.replace(each_placeholder, plugin_root.as_posix())
         all_named_paths.update(HOOK_COMMAND_PATH_PATTERN.findall(command_text))
+        all_named_paths.update(QUOTED_HOOK_PATH_PATTERN.findall(command_text))
     all_scripts: list[tuple[str, Path]] = []
     for each_named in sorted(all_named_paths):
         if not each_named.casefold().endswith(ALL_HOOK_SCRIPT_SUFFIXES):

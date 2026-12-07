@@ -306,3 +306,15 @@ def should_read_a_plugin_hooks_file_and_the_scripts_hooks_run_but_no_written_fil
     assert "plugins/cache/market/tools/1.0.0/hooks/start.sh" in all_names
     assert not any(each_name.endswith("hook.log") for each_name in all_names)
     assert not any("/named/" in each_name for each_name in all_names)
+
+
+def should_read_a_quoted_hook_script_whose_path_holds_a_space(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    hook_script = tmp_path / "with space" / "hook.py"
+    hook_script.parent.mkdir()
+    hook_script.write_text("print(1)" + chr(10), encoding="utf-8")
+    command_text = 'python "' + hook_script.as_posix() + '" Stop'
+    hook_fields = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command_text}]}]}}
+    (home / "hooks.json").write_text(json.dumps(hook_fields), encoding="utf-8")
+    assert dict(user_config_files("codex", home))["hooks-named/" + hook_script.as_posix()] == hook_script
