@@ -6,7 +6,10 @@ reduction factor it states. The check reports a problem when:
 
 - a required hypothesis has no section, or has two;
 - a section names a hypothesis the record need not decide;
-- a ``## `` heading is neither a hypothesis nor one of the two note sections;
+- a ``## `` heading, indented by up to three spaces, is neither a hypothesis
+  nor one of the two note sections, or a setext heading appears;
+- a line leaves a bold or code span open, as a span wrapped onto the next
+  line does;
 - a section names another arm than the one that tests its hypothesis;
 - a section lacks its arm, decision or primary section line;
 - a line does not match its field's exact format when it opens with a field
@@ -36,9 +39,11 @@ reduction factor it states. The check reports a problem when:
 - a drop decision cites a ship-eligible primary section with no drop reason;
 - a ship decision carries a drop reason.
 
-Bold means ``**text**``, ``__text__`` at word edges, ``<b>`` or ``<strong>``,
-with backticks inside the span ignored. A code span is a run of backticks
-closed by the same run. Lines inside fenced code blocks are skipped.
+Bold means ``**text**``, ``__text__`` at word edges, or a ``<b>`` or
+``<strong>`` element with any attributes and inner tags. A code span is a run
+of backticks closed by the same run; code inside bold counts as bold text, and
+bold marks inside code do not count. Lines inside fenced code blocks
+(backtick or tilde fences) are skipped.
 """
 
 from __future__ import annotations
@@ -83,7 +88,7 @@ SECTION_HEADING_PREFIX = "## "
 RECORD_HARNESS = "claude-code"
 HYPOTHESIS_LABEL = "Hypothesis: "
 HYPOTHESIS_HEADING_PREFIX = f"{SECTION_HEADING_PREFIX}{HYPOTHESIS_LABEL}"
-SECTION_SPLIT_PATTERN = re.compile(r"^(?=## )", re.MULTILINE)
+SECTION_SPLIT_PATTERN = re.compile(r"^(?= {0,3}## )", re.MULTILINE)
 POOLED_ROW_LABEL = "all tasks"
 REDUCTION_FACTOR_COLUMN = "reduction factor"
 OPENING_LINE_COUNT = 5
@@ -107,13 +112,19 @@ FIELD_LABEL_PATTERN = re.compile(
 BOLD_SPAN_PATTERN = re.compile(
     r"\*\*(?P<starred>[^*\n]+?)\*\*"
     r"|(?<![A-Za-z0-9_])__(?P<underscored>[^_\n]+?)__(?![A-Za-z0-9_])"
-    r"|<(?P<tag>b|strong)>(?P<tagged>[^<\n]+?)</(?P=tag)>",
+    r"|<(?P<tag>b|strong)(?:\s[^>\n]*)?>(?P<tagged>[^\n]+?)</(?P=tag)\s*>",
     re.IGNORECASE,
 )
 ALL_DECISION_STEMS = ("ship", "drop")
 BOLD_SPAN_TRIM_CHARACTERS = " .,;:!?`"
 CODE_SPAN_PATTERN = re.compile(r"(?P<fence>`+)(?P<code>[^\n]+?)(?P=fence)")
-FENCED_BLOCK_PATTERN = re.compile(r"^```[^\n]*\n.*?^```[^\n]*$", re.MULTILINE | re.DOTALL)
+FENCE_OPENER_PATTERN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+MAXIMUM_BLOCK_INDENT = 3
+ALL_BLOCK_MARKERS = ("- ", "* ", "+ ", ">", "|", "#")
+SETEXT_UNDERLINE_PATTERN = re.compile(r"^ {0,3}(-+|=+)\s*$")
+HTML_TAG_PATTERN = re.compile(r"<[^>\n]*>")
+CODE_PLACEHOLDER = "\x00"
+OPEN_UNDERSCORE_BOLD_PATTERN = re.compile(r"(?<![A-Za-z0-9_])__|__(?![A-Za-z0-9_])")
 ALL_VERDICT_NAMES = (
     INSUFFICIENT_DATA_VERDICT,
     BASELINE_TOO_WEAK_VERDICT,
@@ -154,12 +165,47 @@ class DecisionRow:
     all_repeated_labels: list[str] = field(default_factory=list)
 
 
+def _indent_width(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _closes_fence(line: str, open_fence: str) -> bool:
+    stripped_line = line.strip()
+    return (
+        _indent_width(line) <= MAXIMUM_BLOCK_INDENT
+        and len(stripped_line) >= len(open_fence)
+        and set(stripped_line) == {open_fence[0]}
+    )
+
+
+def _fence_opened_by(line: str) -> str:
+    opener_match = FENCE_OPENER_PATTERN.match(line)
+    if not opener_match:
+        return ""
+    if opener_match["fence"].startswith("`") and "`" in opener_match["info"]:
+        return ""
+    return opener_match["fence"]
+
+
+def _strip_fenced_blocks(markdown_text: str) -> str:
+    all_kept_lines: list[str] = []
+    open_fence = ""
+    for each_line in markdown_text.split("\n"):
+        if open_fence:
+            open_fence = "" if _closes_fence(each_line, open_fence) else open_fence
+            continue
+        open_fence = _fence_opened_by(each_line)
+        if not open_fence:
+            all_kept_lines.append(each_line)
+    return "\n".join(all_kept_lines)
+
+
 def _split_sections(markdown_text: str) -> list[tuple[str, list[str]]]:
-    all_chunks = SECTION_SPLIT_PATTERN.split(FENCED_BLOCK_PATTERN.sub("", markdown_text))
+    all_chunks = SECTION_SPLIT_PATTERN.split(_strip_fenced_blocks(markdown_text))
     all_heading_chunks = [
-        each_chunk.partition("\n")
+        each_chunk.lstrip(" ").partition("\n")
         for each_chunk in all_chunks
-        if each_chunk.startswith(SECTION_HEADING_PREFIX)
+        if each_chunk.lstrip(" ").startswith(SECTION_HEADING_PREFIX)
     ]
     return [
         (heading_line[len(SECTION_HEADING_PREFIX) :].strip(), body_text.splitlines())
@@ -209,14 +255,30 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
     }
 
 
+def _code_as_plain_text(code_match: re.Match[str]) -> str:
+    plain_code = code_match["code"].replace("*", "").replace("_", "")
+    return f"{CODE_PLACEHOLDER}{plain_code}{CODE_PLACEHOLDER}"
+
+
 def _bold_spans(line: str) -> list[str]:
+    line_with_plain_code = CODE_SPAN_PATTERN.sub(_code_as_plain_text, line)
     return [
-        (each_match["starred"] or each_match["underscored"] or each_match["tagged"])
-        .replace("`", "")
+        HTML_TAG_PATTERN.sub(
+            "", each_match["starred"] or each_match["underscored"] or each_match["tagged"]
+        )
+        .replace(CODE_PLACEHOLDER, "")
         .strip(BOLD_SPAN_TRIM_CHARACTERS)
         .lower()
-        for each_match in BOLD_SPAN_PATTERN.finditer(line)
+        for each_match in BOLD_SPAN_PATTERN.finditer(line_with_plain_code)
     ]
+
+
+def _leaves_a_span_open(line: str) -> bool:
+    line_without_code = CODE_SPAN_PATTERN.sub("", line)
+    if "`" in line_without_code:
+        return True
+    line_without_bold = BOLD_SPAN_PATTERN.sub("", line_without_code)
+    return "**" in line_without_bold or bool(OPEN_UNDERSCORE_BOLD_PATTERN.search(line_without_bold))
 
 
 def _code_spans(line: str) -> list[str]:
@@ -238,6 +300,8 @@ def _looks_like_a_citation(line: str) -> bool:
 
 
 def _is_malformed_field_line(line: str) -> bool:
+    if _leaves_a_span_open(line):
+        return True
     if CITED_LINE_PATTERN.match(line):
         return False
     if _looks_like_a_citation(line):
@@ -294,7 +358,7 @@ def _decision_row(hypothesis: str, all_body_lines: list[str]) -> DecisionRow:
 
 
 def _preamble_lines(decisions_text: str) -> list[str]:
-    unfenced_text = FENCED_BLOCK_PATTERN.sub("", decisions_text)
+    unfenced_text = _strip_fenced_blocks(decisions_text)
     return SECTION_SPLIT_PATTERN.split(unfenced_text)[0].splitlines()
 
 
@@ -314,7 +378,9 @@ def read_note_problems(decisions_text: str) -> list[str]:
     all_problems = [
         f"{each_location}: line outside a hypothesis section marks a decision or a verdict: {each_line}"
         for each_location, each_line in all_located_lines
-        if _looks_like_a_citation(each_line) or _holds_a_bold_decision(each_line)
+        if _looks_like_a_citation(each_line)
+        or _holds_a_bold_decision(each_line)
+        or _leaves_a_span_open(each_line)
     ]
     all_note_headings = [each_heading for each_heading, _ in all_note_sections]
     all_problems.extend(
@@ -323,6 +389,25 @@ def read_note_problems(decisions_text: str) -> list[str]:
         if all_note_headings.count(each_heading) > 1
     )
     return all_problems
+
+
+def _underlines_a_paragraph(previous_line: str, line: str) -> bool:
+    previous_text = previous_line.strip()
+    return (
+        bool(SETEXT_UNDERLINE_PATTERN.match(line))
+        and bool(previous_text)
+        and not previous_text.startswith(ALL_BLOCK_MARKERS)
+    )
+
+
+def read_setext_headings(decisions_text: str) -> list[str]:
+    """Return the text of every setext heading (a paragraph line underlined with - or =) in decisions.md."""
+    all_lines = _strip_fenced_blocks(decisions_text).split("\n")
+    return [
+        each_previous.strip()
+        for each_previous, each_line in zip(all_lines, all_lines[1:])
+        if _underlines_a_paragraph(each_previous, each_line)
+    ]
 
 
 def read_unknown_headings(decisions_text: str) -> list[str]:
@@ -476,6 +561,10 @@ def find_record_problems(
         for each_heading in read_unknown_headings(decisions_text)
     )
     all_problems.extend(read_note_problems(decisions_text))
+    all_problems.extend(
+        f"{each_heading}: a setext heading inside the record"
+        for each_heading in read_setext_headings(decisions_text)
+    )
     all_problems.extend(
         f"{each_row.hypothesis}: not a hypothesis this record must decide"
         for each_row in all_rows
@@ -839,6 +928,73 @@ def test_a_heading_inside_a_fenced_block_is_not_read_as_a_section() -> None:
         f"{fenced_example}\n\nWhy: the verdict is ship-eligible.",
     )
     assert _problems_against_committed_files(revised_text) == []
+
+
+def _insert_before_lean_why(inserted_text: str) -> str:
+    return _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "Why: the verdict is ship-eligible.",
+        f"{inserted_text}\n\nWhy: the verdict is ship-eligible.",
+    )
+
+
+def test_a_line_with_backticks_in_its_info_string_opens_no_fence() -> None:
+    revised_text = _insert_before_lean_why(
+        "```x``` is a note\n\n- Decision: **drop**\n\n```\nexample\n```"
+    )
+    assert "Lean static prefix: repeated Decision line" in _problems_against_committed_files(revised_text)
+
+
+@pytest.mark.parametrize(
+    "wrapped_text",
+    [
+        "Updated decision after the cold run: **drop\nthe lean prefix**.",
+        "Why: see `claude-code: baseline-s1\nversus lean-prefix-s9`.",
+    ],
+)
+def test_a_bold_or_code_span_wrapped_onto_a_second_line_is_reported(wrapped_text: str) -> None:
+    first_line = wrapped_text.split("\n")[0]
+    assert f"Lean static prefix: malformed line: {first_line}" in _problems_against_committed_files(
+        _insert_before_lean_why(wrapped_text)
+    )
+
+
+def test_an_indented_level_two_heading_is_reported() -> None:
+    all_problems = _problems_against_committed_files(_insert_before_lean_why(" ## Update after cold run"))
+    assert (
+        "Update after cold run: a heading inside the record that is neither a hypothesis nor a note section"
+        in all_problems
+    )
+
+
+def test_a_setext_heading_is_reported() -> None:
+    all_problems = _problems_against_committed_files(
+        _insert_before_lean_why("Update after the cold run\n---------")
+    )
+    assert "Update after the cold run: a setext heading inside the record" in all_problems
+
+
+@pytest.mark.parametrize(
+    "html_bold_line",
+    ['Updated decision: <b class="x">drop</b>.', "Updated decision: <strong><em>drop</em></strong>."],
+)
+def test_html_bold_with_attributes_or_nested_tags_is_reported(html_bold_line: str) -> None:
+    assert _problems_against_committed_files(_insert_before_lean_why(html_bold_line)) == [
+        f"Lean static prefix: malformed line: {html_bold_line}"
+    ]
+
+
+@pytest.mark.parametrize(
+    "code_text",
+    [
+        "Why: write it as `**drop**`.",
+        "~~~\n## Hypothesis: Context compaction\n~~~",
+        "````md\n```\n- Decision: **drop**\n````",
+    ],
+)
+def test_text_inside_code_is_not_read_as_a_decision(code_text: str) -> None:
+    assert _problems_against_committed_files(_insert_before_lean_why(code_text)) == []
 
 
 def test_a_repeated_also_cited_line_is_reported() -> None:

@@ -17,7 +17,8 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 The test fails when any of these holds:
 
 - A hypothesis has no section, two sections, or a section that names another arm.
-- A level-2 heading is neither a hypothesis nor one of the two note sections.
+- A level-2 heading is neither a hypothesis nor one of the two note sections, or a setext heading appears.
+- A line leaves a bold or code span open, as a span wrapped onto the next line does.
 - A cited heading is missing from `comparisons.md`.
 - A stated verdict or factor differs from `comparisons.md`.
 - The primary section is not the pair `arms.json` names.
@@ -33,7 +34,7 @@ The test does not check the figures or the verdict words in the prose below.
 
 The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
 
-Ship means the team decides the change should be on by default in unattended runs, through the unattended adapter. On main each part waits behind the opt-in file, and tool and MCP pruning also waits behind its own `prune_tools_and_mcp` switch until the owner approves it. The adapter's single instruction source is `packages/claude-dev-env/_shared/unattended-adapter/unattended.json`. Nothing changes until a person writes the opt-in file `unattended-adapter.json`. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
+Ship means the team approves the change for the unattended adapter. On main each part waits behind the opt-in file `unattended-adapter.json`, which no install writes, and tool and MCP pruning also waits behind its own `prune_tools_and_mcp` switch until the owner approves it. The adapter's single instruction source is `packages/claude-dev-env/_shared/unattended-adapter/unattended.json`. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
 
 ## Hypothesis: Tool-schema pruning
 
