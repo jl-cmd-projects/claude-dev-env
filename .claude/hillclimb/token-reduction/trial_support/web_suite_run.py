@@ -4,6 +4,8 @@
 
     python run_trials.py --suite claude-web --ladder-step 1 --account-digest D --write-preregistration
     python run_trials.py --suite claude-web --ladder-step 1 [--arm all-off] [--task-id ID] [--seed N] --dry-run
+    python run_trials.py --suite claude-web --ladder-step 1 --arm baseline --task-id ID --dry-run
+                         --capture C:/captures/pilot.json
     python run_trials.py --suite claude-web --ladder-step 1 --account-digest D --arm baseline
                          --task-id resolve-retry-budget --capture C:/captures/one.json
 
@@ -14,8 +16,15 @@ the page (``trial_support.web_capture``), requires the task's prompt in the
 chat's one prompt, grades the result event's final message, and commits the
 manifest row, records and provenance line together. The records live under
 the record harness ``claude-web`` and the ladder arm name ``<arm>-s<step>``.
-The dry run prints every planned trial in the seeded interleaved order, so a
-driver can follow it.
+The dry run prints the plan a driver follows: a pilot chat first, which the
+driver saves, checks with ``--dry-run --capture`` and deletes, and which is
+never imported; then the arms one at a time, ``baseline`` first and the
+others in suite order. Each arm's account settings are recorded and set
+before its first chat and restored after its last, so the settings change
+once per arm. Inside an arm the chats run in ``trial_order``: every task's
+``t1``, then every task's ``t2``, with the task order of trial ``tK``
+shuffled by ``random.Random(seed + K)``. Every arm uses the same task order.
+The import does not check the order; it takes the next missing trial id.
 
 Every command refuses an arm whose ``run_approved`` is false, and a fixture
 whose archive digest does not start with the suite's
@@ -58,6 +67,7 @@ from pathlib import Path
 from extract_usage import UsageExtractionRunFatal
 from harness_extractors.config.claude_web_constants import CLAUDE_WEB_HARNESS
 from harness_suites.config.constants import (
+    BASELINE_ARM,
     CLAUDE_WEB_SUITE_PATH,
     CLAUDE_WEB_TASKS_PATH,
     FIXTURE_ARCHIVE_SHA256_PREFIX_LENGTH,
@@ -152,7 +162,7 @@ from trial_support.manifest import (
     manifest_row,
     replace_file,
 )
-from trial_support.order import interleaved_order
+from trial_support.order import trial_order
 from trial_support.preflight import (
     held_run_locks,
     remove_orphan_records,
@@ -642,38 +652,112 @@ def _dry_run(request: WebRequest) -> int:
         suite.trials_per_task_per_arm,
     )
     _log_preregistration_status(request, setup)
+    if request.capture_path is not None:
+        return _check_pilot(request, setup)
     require_manifest_framing(request.eval_root)
     all_keys = manifest_keys(request.eval_root)
-    record_by_name = {
-        each_arm.arm: _web_record_arm(suite, each_arm) for each_arm in setup.all_arms
-    }
-    for each_name, each_task, each_trial in interleaved_order(
-        setup.all_tasks,
-        list(record_by_name),
-        suite.trials_per_task_per_arm,
-        request.order_seed,
-    ):
-        record = record_by_name[each_name]
-        status = _planned_status(
-            request.eval_root, all_keys, record, each_task, each_trial
-        )
+    all_task_order = trial_order(
+        setup.all_tasks, suite.trials_per_task_per_arm, request.order_seed
+    )
+    all_driver_arms = _driver_arms(suite, setup.all_arms)
+    pilot_arm = all_driver_arms[0]
+    pilot_task, _ = all_task_order[0]
+    summary_logger.info(
+        "pilot: %s %s: run one chat with the arm's settings, save its page, check it with"
+        " --dry-run --arm %s --task-id %s --capture <page>, then delete the chat; a pilot is not imported",
+        _web_record_arm(suite, pilot_arm).arm,
+        pilot_task.task_id,
+        pilot_arm.arm,
+        pilot_task.task_id,
+    )
+    for each_arm in all_driver_arms:
+        record = _web_record_arm(suite, each_arm)
         summary_logger.info(
-            "plan: %s %s %s %s", record.arm, each_task.task_id, each_trial, status
+            "arm: %s settings %s: record the account's settings, then set these before its first chat",
+            record.arm,
+            _settings_text(each_arm),
         )
-        summary_logger.info("prompt: %s", prompt_metadata("", each_task.prompt))
+        for each_task, each_trial in all_task_order:
+            status = _planned_status(
+                request.eval_root, all_keys, record, each_task, each_trial
+            )
+            summary_logger.info(
+                "plan: %s %s %s %s", record.arm, each_task.task_id, each_trial, status
+            )
+            summary_logger.info("prompt: %s", prompt_metadata("", each_task.prompt))
+        summary_logger.info(
+            "arm: %s done: restore the recorded settings before the next arm",
+            record.arm,
+        )
     return SUCCESS_EXIT_CODE
 
 
 def dry_run_web_suite(request: WebRequest) -> int:
-    """Print the Claude web plan in the order a driver follows, without reading a page or writing anything.
+    """Print the Claude web plan in the order a driver follows, or check a pilot page, without writing anything.
+
+    ::
+
+        pilot: baseline-s3 <task>: run one chat ..., check it with --dry-run ... --capture <page>
+        arm: baseline-s3 settings none (the account's own): record ..., then set these ...
+        plan: baseline-s3 <task> t1 run          every task's t1, then t2, ... in trial_order
+        arm: baseline-s3 done: restore the recorded settings before the next arm
+        arm: all-off-s3 settings connectors off, memory off, web_search off: ...
+
+    With ``capture_path``, one arm and one task, it checks that saved pilot
+    page as an import would, up to the grade, and prints what it read.
 
     Args:
-        request: The step, arms, task, seed and account of the run.
+        request: The step, arms, task, seed and account of the run, and a pilot page or None.
 
     Returns:
-        0 when the plan reads; 2 when an input is refused or differs from the pre-registration; 3 on a filesystem error.
+        0 when the plan or the pilot page reads; 1 when the pilot chat is blocked; 2 when an input
+        or the pilot page is refused or the run differs from the pre-registration; 3 on a filesystem error.
     """
-    return _exit_code(lambda: _dry_run(request), request.eval_root)
+    try:
+        return _exit_code(lambda: _dry_run(request), request.eval_root)
+    except UsageExtractionRunFatal as error:
+        summary_logger.error("refused: %s: %s", FAILURE_CAPTURE_UNUSABLE, error)
+        return INVALID_INPUT_EXIT_CODE
+
+
+def _driver_arms(
+    suite: ClaudeWebSuite, all_arms: list[WebSuiteArm]
+) -> list[WebSuiteArm]:
+    return sorted(
+        all_arms,
+        key=lambda each_arm: (
+            each_arm.arm != BASELINE_ARM,
+            suite.arms.index(each_arm),
+        ),
+    )
+
+
+def _settings_text(arm: WebSuiteArm) -> str:
+    if not arm.all_settings:
+        return "none (the account's own)"
+    return ", ".join(
+        f"{each_name} {each_setting_state}"
+        for each_name, each_setting_state in arm.all_settings
+    )
+
+
+def _check_pilot(request: WebRequest, setup: _WebSetup) -> int:
+    if len(setup.all_arms) != 1 or request.task_id is None:
+        raise TrialRunFatal("a pilot check names one --arm and one --task-id")
+    arm = setup.all_arms[0]
+    task = setup.all_tasks[0]
+    capture = _read_capture(_capture_path(request), setup.suite, arm, task)
+    _require_new_session(request.eval_root, capture.session_digest)
+    summary_logger.info(
+        "pilot: checked %s %s: %d events, %d prompt, effort %s, %d requests; nothing written",
+        _web_record_arm(setup.suite, arm).arm,
+        task.task_id,
+        capture.event_count,
+        capture.prompt_count,
+        list(capture.all_reasoning_efforts),
+        capture.reduction.request_count,
+    )
+    return SUCCESS_EXIT_CODE
 
 
 def _require_new_session(eval_root: Path, session_digest: str) -> None:

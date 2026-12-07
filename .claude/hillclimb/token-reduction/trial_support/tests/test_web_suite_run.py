@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from harness_suites.web_suite import load_answer_tasks, load_web_suite
 from token_table_support.records import load_records, load_trials
+from trial_support.order import trial_order
 from trial_support.tests.suite_runs import (
     OTHER_ACCOUNT_DIGEST,
     manifest_rows,
@@ -28,6 +30,7 @@ from trial_support.tests.web_captures import (
     write_capture,
 )
 from trial_support.web_suite_run import (
+    WebRequest,
     dry_run_web_suite,
     import_web_capture,
     write_web_preregistration_file,
@@ -227,7 +230,7 @@ def should_refuse_an_import_without_one_arm_one_task_and_a_capture(
     assert _import(eval_root, None) == 2
 
 
-def should_dry_run_the_interleaved_plan_quickly_and_write_nothing(
+def should_dry_run_the_plan_quickly_and_write_nothing(
     eval_root: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level("INFO", logger="run_trials.summary")
@@ -386,3 +389,72 @@ def should_refuse_a_page_whose_init_event_contradicts_the_arm_settings(
     no_memory_capture = write_capture(eval_root.parent / "all-off.json", no_memory_page)
     assert _import(eval_root, no_memory_capture, all_arm_names=("all-off",)) == 0
     assert [each_row["arm"] for each_row in manifest_rows(eval_root)] == ["all-off-s3"]
+
+
+def _dry_run_lines(
+    caplog: pytest.LogCaptureFixture, request: WebRequest
+) -> tuple[int, list[str]]:
+    caplog.set_level("INFO", logger="run_trials.summary")
+    exit_code = dry_run_web_suite(request)
+    return exit_code, [each.getMessage() for each in caplog.records]
+
+
+def should_dry_run_a_pilot_then_each_arm_whole_in_a_seeded_task_order(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    exit_code, all_lines = _dry_run_lines(
+        caplog, web_request(eval_root, arm_name=None, task_id=None)
+    )
+    assert exit_code == 0
+    all_steps = [
+        each_line
+        for each_line in all_lines
+        if each_line.startswith(("pilot: ", "arm: ", "plan: "))
+    ]
+    assert all_steps[0].startswith("pilot: baseline-s3 ")
+    assert all_steps[1].startswith("arm: baseline-s3 settings ")
+    assert all_steps[27].startswith("arm: baseline-s3 done")
+    assert all_steps[28].startswith("arm: all-off-s3 settings ")
+    assert all_steps[-1].startswith("arm: all-off-s3 done")
+    suite = load_web_suite(
+        eval_root / "harness_suites" / "claude_web.json",
+        3,
+        eval_root / "tasks.json",
+        eval_root / "harness_suites" / "claude_web_tasks.json",
+    )
+    task_by_id = load_answer_tasks(
+        eval_root / "tasks.json", eval_root / "harness_suites" / "claude_web_tasks.json"
+    )
+    all_expected = [
+        f"{each_task.task_id} {each_trial}"
+        for each_task, each_trial in trial_order(
+            [task_by_id[each_id] for each_id in suite.task_ids], 5, 20261205
+        )
+    ]
+    for each_arm, each_lines in (
+        ("baseline-s3", all_steps[2:27]),
+        ("all-off-s3", all_steps[29:54]),
+    ):
+        assert [each_line.split()[1] for each_line in each_lines] == [each_arm] * 25
+        assert [
+            " ".join(each_line.split()[2:4]) for each_line in each_lines
+        ] == all_expected
+    first_task, first_trial = all_expected[0].split()
+    assert f"--task-id {first_task}" in all_steps[0]
+    assert first_trial == "t1"
+
+
+def should_check_a_pilot_page_and_write_nothing(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pilot_request = web_request(eval_root, _capture(eval_root, "pilot"))
+    exit_code, all_lines = _dry_run_lines(caplog, pilot_request)
+    assert exit_code == 0
+    assert any(each_line.startswith("pilot: checked ") for each_line in all_lines)
+    assert not any(each_line.startswith("plan: ") for each_line in all_lines)
+    assert _nothing_imported(eval_root)
+    all_off_request = replace(pilot_request, all_arm_names=("all-off",))
+    assert dry_run_web_suite(all_off_request) == 2
+    other_task_request = replace(pilot_request, task_id="sum-settled-cents")
+    assert dry_run_web_suite(other_task_request) == 2
+    assert _nothing_imported(eval_root)

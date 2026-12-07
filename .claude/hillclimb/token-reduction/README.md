@@ -414,6 +414,7 @@ CLI.
 ```
 python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --write-preregistration
 python run_trials.py --suite claude-web --ladder-step 1 [--arm all-off] [--task-id ID] --dry-run
+python run_trials.py --suite claude-web --ladder-step 1 --arm baseline --task-id ID --dry-run --capture <pilot.json>
 python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --arm baseline --task-id ID --capture <events.json>
 ```
 
@@ -451,8 +452,29 @@ trial count, and a file it would replace that governs a trial beyond its
 `prior_trial_counts`. Every command refuses an arm that
 waits for approval and a fixture whose archive digest does not start with the
 suite's `fixture_archive_sha256_prefix`. The provenance line keeps the first
-12 hex digits of the chat's session id digest, never the id. `--dry-run`
-prints every planned trial in the seeded interleaved order a driver follows.
+12 hex digits of the chat's session id digest, never the id.
+
+`--dry-run` prints the plan a driver follows, in this order:
+
+1. A pilot: one chat of the first arm and the first task in the order below.
+   The driver saves its page, checks it with
+   `--dry-run --arm <arm> --task-id <task> --capture <page>`, which runs the
+   import's page checks (events, prompt, arm settings, effort, model, totals
+   and an earlier import of the chat) and writes nothing, and deletes the chat. The
+   pilot is never imported. Fix the driver before any trial when the check
+   refuses the page.
+2. The arms one at a time: `baseline` first, then the other approved arms in
+   suite order. Before an arm's first chat the driver records the account's
+   settings and sets the arm's settings (the `arm: ... settings` line). After
+   its last chat it restores the recorded settings (the `arm: ... done` line).
+   So the account settings change once per arm, never between two chats of
+   one arm.
+3. Inside each arm, every task's `t1`, then every task's `t2`, and so on. The
+   task order of trial `tK` is shuffled by `random.Random(seed + K)`, so every
+   arm runs the same seeded task order.
+
+The driver deletes each chat once its page is saved. The import does not
+check this order; it takes the next missing trial id of the arm and task.
 
 ## Run trials
 

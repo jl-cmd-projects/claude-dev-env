@@ -99,6 +99,26 @@ def should_parse_a_suite_command_line() -> None:
             "claude-web",
             "--ladder-step",
             "1",
+            "--write-preregistration",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--dry-run",
+            "--capture",
+            "c.json",
+        ],
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
             "--arm",
             "baseline",
             "--capture",
@@ -220,6 +240,29 @@ def should_parse_a_claude_web_import() -> None:
         ["baseline"],
         "sum-settled-cents",
         Path("C:/captures/one.json"),
+    )
+
+
+def should_parse_a_claude_web_pilot_check() -> None:
+    parsed = parse_suite_arguments(
+        [
+            "--suite",
+            "claude-web",
+            "--ladder-step",
+            "1",
+            "--arm",
+            "baseline",
+            "--task-id",
+            "sum-settled-cents",
+            "--dry-run",
+            "--capture",
+            "C:/captures/pilot.json",
+        ]
+    )
+    assert (parsed.dry_run, parsed.arm, parsed.capture) == (
+        True,
+        ["baseline"],
+        Path("C:/captures/pilot.json"),
     )
 
 
