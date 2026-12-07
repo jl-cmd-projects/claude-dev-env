@@ -1,5 +1,69 @@
 # Arm comparisons
 
+## claude-code: baseline-s1 versus batched-turns-s1
+
+Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 700,668 | 46,741 | 614,715 | 763,441 | 148,726 | 653,927 | 14.99x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 626,584 | 49,565 | 554,574 | 767,276 | 212,702 | 577,019 | 12.64x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 626,170 | 54,679 | 552,158 | 659,598 | 107,440 | 571,491 | 11.45x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 795,730 | 74,415 | 712,172 | 874,982 | 162,810 | 721,314 | 10.69x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 683,762 | 62,697 | 633,616 | 797,133 | 163,517 | 621,066 | 10.91x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 715,836 | 52,632 | 568,306 | 811,564 | 243,258 | 663,205 | 13.60x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 729,709 | 53,983 | 633,114 | 812,957 | 179,843 | 675,726 | 13.52x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,878,460 | 394,711 | - | - | - | 4,483,749 | 12.36x | 7 of 7 | 7 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: yes (difference 4,483,749, run totals from 4,741,933 to 5,129,045, range 387,112)
+- Tasks whose difference exceeds their own baseline range, reported only: 7 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline claude-sonnet-5-5 medium; treatment claude-sonnet-5-5 medium)
+- Both arms ran on one recorded account_digest: yes (baseline 0d6e4079e367 (35); treatment 0d6e4079e367 (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `d14a8826b164be9757780c54aafd9cb31b544978e75635a338a7d36018bbef2c`
+
+Verdict: **ship-eligible**
+Ladder failure: no
+
+## claude-code: baseline-s1 versus lean-prefix-s1
+
+Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 700,668 | 62,234 | 614,715 | 763,441 | 148,726 | 638,435 | 11.26x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 626,584 | 51,149 | 554,574 | 767,276 | 212,702 | 575,435 | 12.25x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 626,170 | 56,683 | 552,158 | 659,598 | 107,440 | 569,488 | 11.05x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 795,730 | 79,129 | 712,172 | 874,982 | 162,810 | 716,600 | 10.06x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 683,762 | 63,304 | 633,616 | 797,133 | 163,517 | 620,459 | 10.80x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 715,836 | 65,377 | 568,306 | 811,564 | 243,258 | 650,459 | 10.95x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 729,709 | 58,083 | 633,114 | 812,957 | 179,843 | 671,626 | 12.56x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,878,460 | 435,958 | - | - | - | 4,442,502 | 11.19x | 7 of 7 | 7 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: yes (difference 4,442,502, run totals from 4,741,933 to 5,129,045, range 387,112)
+- Tasks whose difference exceeds their own baseline range, reported only: 7 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline claude-sonnet-5-5 medium; treatment claude-sonnet-5-5 medium)
+- Both arms ran on one recorded account_digest: yes (baseline 0d6e4079e367 (35); treatment 0d6e4079e367 (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `9ba605edaa10133065f547741adbc744c63cc696095e518d35d50089d9a04356`
+
+Verdict: **ship-eligible**
+Ladder failure: no
+
 ## claude-code: baseline-s1 versus no-mcp-servers-s1
 
 Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
@@ -28,6 +92,38 @@ Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one t
 - Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
 
 Records digest: `af324334b8f2ee993b0efa064fbb847709a6d36584a7e6386def49572480f6a9`
+
+Verdict: **ship-eligible**
+Ladder failure: no
+
+## claude-code: baseline-s1 versus output-hygiene-s1
+
+Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 700,668 | 55,270 | 614,715 | 763,441 | 148,726 | 645,399 | 12.68x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 626,584 | 62,741 | 554,574 | 767,276 | 212,702 | 563,843 | 9.99x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 626,170 | 50,696 | 552,158 | 659,598 | 107,440 | 575,474 | 12.35x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 795,730 | 76,970 | 712,172 | 874,982 | 162,810 | 718,760 | 10.34x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 683,762 | 64,710 | 633,616 | 797,133 | 163,517 | 619,053 | 10.57x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 715,836 | 68,953 | 568,306 | 811,564 | 243,258 | 646,884 | 10.38x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 729,709 | 58,504 | 633,114 | 812,957 | 179,843 | 671,205 | 12.47x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,878,460 | 437,843 | - | - | - | 4,440,617 | 11.14x | 7 of 7 | 7 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: yes (difference 4,440,617, run totals from 4,741,933 to 5,129,045, range 387,112)
+- Tasks whose difference exceeds their own baseline range, reported only: 7 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline claude-sonnet-5-5 medium; treatment claude-sonnet-5-5 medium)
+- Both arms ran on one recorded account_digest: yes (baseline 0d6e4079e367 (35); treatment 0d6e4079e367 (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `64f5a1a53ea5b6080f3bd13b5d870adf572ffa56e12474f577bca0045bd2c77c`
 
 Verdict: **ship-eligible**
 Ladder failure: no
@@ -96,12 +192,48 @@ Records digest: `87a8da1f159ce72d3fe81eff2c1eaa8bda166a79169890d1eddcbc44fad81c6
 Verdict: **ship-eligible**
 Ladder failure: no
 
+## claude-code: baseline-s1 versus tool-output-compaction-s1
+
+Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 700,668 | 71,012 | 614,715 | 763,441 | 148,726 | 629,656 | 9.87x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 626,584 | 62,394 | 554,574 | 767,276 | 212,702 | 564,190 | 10.04x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 626,170 | 48,144 | 552,158 | 659,598 | 107,440 | 578,026 | 13.01x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 795,730 | 82,783 | 712,172 | 874,982 | 162,810 | 712,947 | 9.61x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 683,762 | 61,938 | 633,616 | 797,133 | 163,517 | 621,824 | 11.04x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 715,836 | 76,650 | 568,306 | 811,564 | 243,258 | 639,187 | 9.34x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 729,709 | 66,606 | 633,114 | 812,957 | 179,843 | 663,103 | 10.96x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,878,460 | 469,527 | - | - | - | 4,408,933 | 10.39x | 7 of 7 | 7 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: yes (difference 4,408,933, run totals from 4,741,933 to 5,129,045, range 387,112)
+- Tasks whose difference exceeds their own baseline range, reported only: 7 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline claude-sonnet-5-5 medium; treatment claude-sonnet-5-5 medium)
+- Both arms ran on one recorded account_digest: yes (baseline 0d6e4079e367 (35); treatment 0d6e4079e367 (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `ef42db6e2fc9b76c75a5f49cca324ba129a4c3c2df6bc13ead99bc815f27d7b2`
+
+Verdict: **ship-eligible**
+Ladder failure: no
+
 ## Ladder summary
 
 | harness | ladder step | model | reasoning effort | baseline | treatment | verdict | ladder failure |
 | --- | ---: | --- | --- | --- | --- | --- | --- |
+| claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | batched-turns-s1 | ship-eligible | no |
+| claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | lean-prefix-s1 | ship-eligible | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | no-mcp-servers-s1 | ship-eligible | no |
+| claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | output-hygiene-s1 | ship-eligible | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | reduced-tool-schema-s1 | no-effect | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | reduced-tools-no-mcp-s1 | ship-eligible | no |
+| claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | tool-output-compaction-s1 | ship-eligible | no |
 
-- claude-code step 1: undecided (not compared yet: batched-turns-s1, lean-prefix-s1, output-hygiene-s1, tool-output-compaction-s1)
+- claude-code step 1: passed
