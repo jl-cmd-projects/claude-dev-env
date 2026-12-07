@@ -1,4 +1,4 @@
-| harness | arm | ladder step | model | reasoning effort | tasks | trials | requests per trial (mean) | initial context length (mean) | uncached input | cache write | cache read | cumulative input | cumulative input range | output | task success | accounts | graders |
+| harness | arm | ladder step | model | reasoning effort | tasks | trials | requests per trial (mean) | first request input (mean) | uncached input per trial (mean) | cache write per trial (mean) | cache read per trial (mean) | cumulative input per trial (mean) | cumulative input per trial (range) | output per trial (mean) | task success | accounts | graders |
 | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | claude-code | baseline | - | claude-fable-5-2 | high | 7 | 35 | 6.6 | 65,322 | 13 | 48,331 | 460,966 | 509,311 | 354,026 to 758,254 | 440 (partial) | 35/35 | 0d6e4079e367 (34), dc814dd1fe68 (1) | unrecorded (35) |
 | claude-code | baseline-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 9.8 | 65,715 | 20 | 38,180 | 658,723 | 696,923 | 552,158 to 874,982 | 429 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |

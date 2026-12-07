@@ -22,8 +22,9 @@ Run every command from this folder.
    A records file the runner writes may end with `modelusage.<model>`
    aggregate records. Each one holds the billed totals of a model that ran
    auxiliary calls with no request in the stream. The table adds their tokens
-   to every token sum and leaves them out of the request count and the initial
-   context length. A file that holds only aggregate records is refused.
+   to every token sum and leaves them out of the request count and the
+   `first request input (mean)` column. A file that holds only aggregate
+   records is refused.
 
 2. Add one row to `trials.jsonl` with these keys: `harness`, `arm`, `task_id`,
    `trial_id`, `model`, `reasoning_effort` (a string or `null`), `outcome`
@@ -47,6 +48,18 @@ sort by harness, then step, then arm. Legacy arms come first and show `-` in
 the `ladder step` column. The column layout lives in
 `token_table_support/config/table_layout.py`, outside the files the grader
 imports, so a table change leaves `grader_digest` as it is.
+
+Each token column but one is a mean over the arm's trials, and its title
+says so; `cumulative input per trial (range)` gives the smallest and largest
+trial. `first request input (mean)` is the uncached input, cache write and
+cache read of each trial's first request only: the context a session starts
+with. `uncached input per trial (mean)` is the uncached input summed over
+every record of a trial, aggregate records included. In the committed
+claude-code records it is about 2 tokens per request, because each
+request's new tokens are billed as cache write and the rest as cache read.
+New input shows in `cache write per trial (mean)`. Read
+`first request input (mean)` for start-up context and
+`uncached input per trial (mean)` for uncached tokens.
 
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
@@ -734,6 +747,23 @@ when that baseline has trials: `<harness>: baseline-s1 versus <arm>-s1`, or
 `<harness>: baseline versus <arm>` for a legacy arm. `--check` exits 1 and
 names each required section the file lacks, so a treatment arm committed
 without its section, or a deleted section, fails CI.
+
+An arm that stacks a change on another treatment names that treatment in its
+`arms.json` entry as `"reference_arm": "<arm>"`, such as `batched-turns-s1`
+naming `lean-prefix-s1`. Such an arm then needs a second section,
+`<harness>: lean-prefix-s1 versus batched-turns-s1`, once the reference arm
+has trials, with the reference in the baseline role. That section judges the
+increment over the reference: the noise floor is the range of the reference
+arm's own run totals, and the section says so under its model line. The pair
+must share one step, model, reasoning effort, `account_digest` and
+`grader_digest`, as a baseline pair must. A reference of another step, or one
+with no trials, exits 2 on the command line. The section against the step's
+baseline stays. A treatment pair that no `reference_arm` declares still exits
+2. A reference pair is listed in the `Ladder summary` with `-` as its ladder
+failure, because it judges one hypothesis and never moves the ladder. An
+`arms.json` with no `reference_arm` key writes no reference section, and a
+`reference_arm` that names a baseline arm, one a baseline arm declares, an
+arm that declares two, or references that form a cycle exits 2.
 
 When any step holds a trial, `comparisons.md` ends with a
 `Ladder summary`. It lists each step pair's model, reasoning effort and verdict, and says, per step,

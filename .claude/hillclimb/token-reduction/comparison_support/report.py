@@ -10,7 +10,9 @@ p-values as the exact fraction with four decimal places beside it::
 
 A pair inside one model-ladder step names its step before the model, adds the
 baseline-strength line to the rule lines, and ends with ``Ladder failure:
-yes`` or ``no`` after the verdict. A legacy pair has none of the three.
+yes`` or ``no`` after the verdict. A legacy pair has none of the three. A
+reference pair states under the model line that its reference arm takes the
+baseline role and sets the noise floor, and has no ``Ladder failure`` line.
 """
 
 from __future__ import annotations
@@ -182,11 +184,18 @@ def _rule_lines(comparison: Comparison) -> list[str]:
     ]
 
 
-def render_comparison(comparison: Comparison) -> str:
+def render_comparison(comparison: Comparison, is_reference_pair: bool = False) -> str:
     """Render the comparison's section, from its heading to its verdict line.
+
+    The decision rule judges a reference pair exactly as a baseline pair, the
+    reference arm in the baseline role; only this rendering tells them apart.
 
     Args:
         comparison: Output of ``compare``.
+        is_reference_pair: ``ArmPair.is_reference_pair`` of the pair compared:
+            the baseline slot holds the reference arm the treatment names in
+            ``arms.json``, so the section states that arm's run-total range is
+            the noise floor and carries no ``Ladder failure`` line.
 
     Returns:
         The section text, LF line endings, ending with one newline.
@@ -202,6 +211,18 @@ def render_comparison(comparison: Comparison) -> str:
     numeric_column_count = len(ALL_TASK_COLUMN_TITLES) - TASK_TEXT_COLUMN_COUNT
     alignment = [LEFT_ALIGNMENT] * TASK_TEXT_COLUMN_COUNT + [RIGHT_ALIGNMENT] * numeric_column_count
     all_parts = [section_heading(key), "", settings_line, ""]
+    if is_reference_pair:
+        reference_arm = comparison.baseline.arm
+        all_parts.extend(
+            [
+                (
+                    f"Reference pair: `{comparison.treatment.arm}` names `{reference_arm}` as its pre-registered"
+                    f" reference arm, so `{reference_arm}` takes the baseline role and the noise floor is the"
+                    f" range of `{reference_arm}`'s own run totals."
+                ),
+                "",
+            ]
+        )
     table_text = _table_line(ALL_TASK_COLUMN_TITLES) + _table_line(alignment)
     table_text += "".join(_table_line(_task_cells(each)) for each in comparison.all_tasks)
     table_text += _table_line(_pooled_cells(comparison))
@@ -210,6 +231,6 @@ def render_comparison(comparison: Comparison) -> str:
     all_parts.extend(_rule_lines(comparison))
     all_parts.extend(["", RECORDS_DIGEST_LINE_TEMPLATE.format(records_digest=comparison.records_digest)])
     all_parts.extend(["", f"Verdict: **{comparison.verdict}**"])
-    if comparison.ladder_step is not None:
+    if comparison.ladder_step is not None and not is_reference_pair:
         all_parts.append(f"Ladder failure: {_yes_no_cell(comparison.is_ladder_failure)}")
     return LINE_TERMINATOR.join(all_parts) + LINE_TERMINATOR
