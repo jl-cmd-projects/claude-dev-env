@@ -12,6 +12,8 @@ reduction factor it states. The check reports a problem when:
   label (after any bullet, number, quote or bold marker, in any letter case,
   with an optional note in parentheses before its colon), or when it holds
   a verdict name in bold or a backticked span that contains `` versus ``;
+- a Drop reason line holds a verdict name in bold or a backticked span that
+  contains `` versus ``;
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
@@ -177,6 +179,8 @@ def _looks_like_a_citation(line: str) -> bool:
 
 
 def _is_malformed_field_line(line: str) -> bool:
+    if DROP_REASON_LINE_PATTERN.match(line):
+        return _looks_like_a_citation(line)
     if not FIELD_LABEL_PATTERN.match(line) and not _looks_like_a_citation(line):
         return False
     return not any(each_pattern.match(line) for each_pattern in ALL_STRICT_FIELD_PATTERNS)
@@ -700,6 +704,35 @@ def test_a_drop_decision_on_a_ship_eligible_primary_needs_a_reason() -> None:
         "- Decision: **drop**\n- Drop reason: a stated reason",
     )
     assert _problems_against_committed_files(reasoned_text) == []
+
+
+def test_a_drop_reason_that_cites_a_section_is_reported() -> None:
+    reason_line = "- Drop reason: `claude-code: baseline-s1 versus lean-prefix-s9` reads **no-effect** on the cold run"
+    dropped_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "- Decision: **ship**",
+        f"- Decision: **drop**\n{reason_line}",
+    )
+    assert _problems_against_committed_files(dropped_text) == [
+        f"Lean static prefix: malformed line: {reason_line}",
+        "Lean static prefix: drop decision on a ship-eligible primary section with no drop reason",
+    ]
+
+
+def test_a_primary_section_for_another_arm_with_the_arm_line_kept_is_reported() -> None:
+    broken_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Context compaction",
+        "- Primary section: `claude-code: lean-prefix-s1 versus tool-output-compaction-s1`, "
+        "verdict **no-effect**, pooled reduction factor 0.93x",
+        "- Primary section: `claude-code: lean-prefix-s1 versus output-hygiene-s1`, "
+        "verdict **no-effect**, pooled reduction factor 1.00x",
+    )
+    assert _problems_against_committed_files(broken_text) == [
+        "Context compaction: primary section claude-code: lean-prefix-s1 versus output-hygiene-s1 "
+        "is not the pair arms.json names claude-code: lean-prefix-s1 versus tool-output-compaction-s1"
+    ]
 
 
 def test_a_ship_decision_that_keeps_a_drop_reason_is_reported() -> None:

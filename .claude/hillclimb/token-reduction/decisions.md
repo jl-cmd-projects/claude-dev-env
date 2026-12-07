@@ -2,7 +2,7 @@
 
 Each decision below cites the `comparisons.md` sections it rests on, by exact heading.
 The verdicts come from the pre-registered rule in `comparison_support/decision.py`, as `compare_arms.py --write` wrote them; this file adds no verdict of its own.
-`test_decisions_record.py` checks the structured lines of each section against `comparisons.md` and `arms.json`.
+`test_decisions_record.py` checks the structured lines of each hypothesis section against `comparisons.md` and `arms.json`.
 
 ## How to read a section
 
@@ -24,7 +24,7 @@ The test fails when any of these holds:
 - A drop follows a ship-eligible verdict with no drop reason, or a ship carries a drop reason.
 - A field line breaks its format or appears twice.
 - A Decision note holds a word that starts with ship or drop.
-- A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format.
+- A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format. A Drop reason may hold neither.
 
 The test does not check the figures or the verdict words in the prose below.
 
@@ -66,7 +66,7 @@ It ships through the unattended adapter as the setting that keeps the 6 basic to
 - Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`, verdict **ship-eligible**, pooled reduction factor 11.19x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
-M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships through the unattended adapter, together with the combined change above. The instruction source lists the parts the adapter skips under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm tested the Stop gate.
+M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships through the unattended adapter, together with the combined change above. The instruction source lists the parts the adapter skips under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm tested the Stop gate. The arm dropped every user-level setting source, which also leaves out the user settings file with its hooks and plugins; the adapter's list is narrower, so the 11.19x is an upper bound for the shipped form.
 Limit: the 11.19x includes the saving of the combined change it is built on. No pre-registered pair judges the lean prefix against the combined change alone, so the share of the saving that comes from skipping the user settings has no verdict.
 
 ## Hypothesis: Request-count compression
@@ -106,6 +106,6 @@ Why: against the lean prefix, its pre-registered reference arm, the verdict is n
 - One measure: every verdict measures the saving in cumulative input tokens, with pass counts as a guard. Requests per trial and output tokens per trial in `results.md` have no verdict, and several dropped arms show lower means on them. For example, request-count compression shows 4.3 requests per trial against 5.3 for the lean prefix, and output hygiene shows 225 output tokens per trial against 281 (output counts are partial).
 - One way per idea: request-count compression, context compaction and output hygiene were each tested as one instruction paragraph added to the prompt. A drop covers that paragraph. Other ways to make the same change, such as harness-level compaction, have no verdict.
 - Account: the step-1 pre-registration named the direct account. The step-1 and M3 trials ran through the account broker on one account, and the 77500b1a2 message records this change. The broker gives each account its own configuration folder, so the user-level settings that the lean prefix skips came from that folder, and no digest of them is recorded.
-- Shipped setup: the setting that ships reaches unattended runs through an opt-in adapter, which sets tools and settings in its own way. `shipped_arms.json` names its arm, `cold-unattended-s1`. That arm has no trials yet, and `results.md` shows it as not run. Until it runs, the 7.36x and 11.19x are the savings of the trial arms only.
+- Shipped setup: the setting that ships reaches unattended runs through an opt-in adapter, which sets tools and settings in its own way. On main at e9f61e235 the adapter sends the batching paragraph when asked, silences the SessionStart notes and passes the open-tasks Stop gate. No code there reads `pruned_built_in_tools`, gates MCP servers, or keeps the user CLAUDE.md or rules out; those parts wait for later levels of the adapter work. `shipped_arms.json` names its arm, `cold-unattended-s1`. That arm has no trials yet, and `results.md` shows it as not run. Until it runs, the 7.36x and 11.19x are the savings of the trial arms only.
 - Baseline timing: the M3 arms reused `baseline-s1` from an earlier run window. The baseline trials started from 22:23 to 23:40 UTC on 2026-12-06, and the M3 trials from 23:55 UTC that day to 00:48 UTC on 2026-12-07. Step 1 records no user-configuration digest.
 - Scope: 7 short tasks on one small fixture project, one host, one evening of runs (about 2.5 hours), one Claude Code version (2.1.337), and one model and effort: `claude-sonnet-5-5` at `medium`. That is ladder step 1; the user chose to start the model ladder on Sonnet. The decisions may not hold on other models, versions or machines.
