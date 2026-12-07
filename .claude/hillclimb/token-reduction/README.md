@@ -176,7 +176,7 @@ suite" below); nothing else here writes `trials.jsonl`, `usage_records/`,
 | `trial_support/suite_cli.py` | Parses `run_trials.py --suite` and starts the run, the dry run or the pre-registration writer |
 | `trial_support/suite_run.py` | Runs, dry-runs or pre-registers one suite at one ladder step under the runner's exit codes |
 | `trial_support/suite_trial.py` | Runs one suite trial: launch, reduce, account and user-configuration checks, edit scope, grade, commit |
-| `trial_support/suite_preregistration.py` | Writes and checks `preregistration/<record harness>.json` for a suite |
+| `trial_support/suite_preregistration.py` | Writes and checks a suite's pre-registration for one ladder step |
 | `trial_support/user_config.py` | Digests the user-level configuration a CLI loads and reads `<cli> --version` |
 | `trial_support/suite_flag.py` | Tells a suite command line from a Claude Code one, so `run_trials.py` loads the suite code only for a suite |
 | `trial_support/web_capture.py` | Checks a saved Claude web events page and reduces it to one trial's records |
@@ -305,8 +305,9 @@ each trial index. Records go to the record harness (`codex-cli`, `chatgpt` or
 `--account-digest`: a Codex or ChatGPT launch is pinned to it through the
 broker, and an Antigravity trial's `agy` log must name it.
 
-Before the first trial, `--write-preregistration` writes
-`preregistration/<record harness>.json` from a clean checkout. It pins the
+Before the first trial of a step, `--write-preregistration` writes
+`preregistration/<record harness>/s<step>-<8 hex>.json` from a clean checkout,
+named as a Claude Code comparison file over every suite arm. It pins the
 suite file's digest, the code digests, the fixture and tasks, the seed, the
 account, `<cli> --version`, and the digest of the CLI's user configuration
 (`trial_support/user_config.py`: the Codex home's `config.toml`, `AGENTS.md`,
@@ -354,7 +355,7 @@ totals disagree with its `result` event, is blocked and writes nothing (exit
 manifest row, records and provenance line are written together under the
 record harness `claude-web` and the ladder arm name `<arm>-s<step>`.
 
-The pre-registration `preregistration/claude-web.json` pins the suite file,
+The pre-registration `preregistration/claude-web/s<step>-<8 hex>.json` pins the ladder step, the suite file,
 the code digests, the fixture, both task files, the seed and the declared
 account. Every command refuses an arm that waits for approval and a fixture
 whose archive digest does not start with the suite's
@@ -485,7 +486,12 @@ Run every command from this folder.
    python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --write-preregistration
    ```
 
-   `preregistration/<harness>.json` holds the `grader_digest`, a
+   Each comparison has its own file: the named arms of one harness at one
+   ladder step. Its name is `preregistration/<harness>/s<step>-<8 hex>.json`,
+   or `preregistration/<harness>/<8 hex>.json` for arms outside the ladder,
+   where the 8 hex digits start the SHA-256 over the sorted run arm names. So
+   step 2, or the M3 arms at step 1, get a new file beside the step 1 file.
+   The file holds the `grader_digest`, a
    `decision_digest` over `comparison_support/decision.py` and every
    eval-root file its imports load (`decision_rule_paths`), a `runner_digest`
    over the runner code (`run_trials.py` and every file it imports, such as
@@ -493,11 +499,11 @@ Run every command from this folder.
    session and launch modules it loads from beside the eval root), the SHA-256 of
    `tasks.json`, the fixture hash, the order seed, the trials per task, the
    pinned `account_digest`, the arm names a run must name with any `-s<step>`
-   ending left out (`run_arms`), each arm's `arm_digest`, `ladder.json` with
-   the `arm_digest` of every ladder arm, and the commit it was written from.
-   Once it exists, every run of that harness must match it, the run's
-   `--trials`, `--seed`, `--account-digest` and arm names included; a
-   `--recollect` run of one listed arm passes. A difference refuses the run
+   ending left out (`run_arms`), each named arm's `arm_digest`, `ladder.json`,
+   and the commit it was written from. Once it exists, every run of those arms
+   must match it, the run's `--trials`, `--seed`, `--account-digest` and arm
+   names included; a `--recollect` run of one listed arm passes. A run whose
+   arms another file of its step names, with other arms, is refused. A difference refuses the run
    with exit 2 before any record changes, and the last line names each
    differing field. Such a run also refuses, exit 2, when `claude --version`
    gives no answer, or when a record it keeps ran on another version than
@@ -505,8 +511,9 @@ Run every command from this folder.
    asks `claude --version` again before each launch and stops with exit 2
    when the answer changes; the trials written before the stop stay. Add
    `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when a named arm
-   or a ladder arm already holds a trial the file would count, since a
-   pre-registration comes before the first trial it governs.
+   already holds a trial the file would count, or when the file it would
+   replace governs such a trial, since a pre-registration comes before the
+   first trial it governs.
 
    To collect again every record of the named arms that this run's digests do
    not match, add `--supersede-stale` to a pinned run:

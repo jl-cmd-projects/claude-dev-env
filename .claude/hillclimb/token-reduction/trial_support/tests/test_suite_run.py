@@ -416,10 +416,12 @@ def should_refuse_to_pre_register_over_trials_it_would_count(
 
 def should_write_canonical_pre_registration_bytes(eval_root: Path) -> None:
     _registered(eval_root, "chatgpt-codex-exec")
-    file_bytes = (eval_root / "preregistration" / "chatgpt.json").read_bytes()
+    (registered_file,) = (eval_root / "preregistration" / "chatgpt").glob("*.json")
+    assert registered_file.name.startswith("s1-")
+    file_bytes = registered_file.read_bytes()
     assert b"\r" not in file_bytes and file_bytes.endswith(b"}\n")
     registered = json.loads(file_bytes)
-    assert registered["harness"] == "chatgpt"
+    assert (registered["harness"], registered["ladder_step"]) == ("chatgpt", 1)
     assert registered["suite_harness"] == "chatgpt-codex-exec"
     assert registered["suite_path"] == "harness_suites/chatgpt.json"
     assert registered["run_arms"] == [
@@ -506,3 +508,22 @@ def should_wire_the_live_seams_to_the_given_grader_check_and_clock(
     )
     assert seams.source_check(tmp_path) == "d" * 40
     assert seams.clock().utcoffset() == timedelta(0)
+
+
+def should_preregister_a_later_step_in_its_own_file_after_step_one_ran(
+    eval_root: Path, tmp_path: Path
+) -> None:
+    _registered(eval_root, "codex-cli")
+    launcher = FakeLauncher(
+        [FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)]
+    )
+    assert _run(eval_root, "codex-cli", launcher) == 0
+    (step_one_file,) = (eval_root / "preregistration" / "codex-cli").glob("*.json")
+    step_one_bytes = step_one_file.read_bytes()
+    step_two = replace(suite_request(eval_root, "codex-cli", ()), ladder_step=2)
+    seams = fake_seams(launcher, SeamRecorder())
+    assert run_suite(replace(step_two, all_arm_names=("baseline",)), seams) == 2
+    assert write_suite_preregistration_file(step_two, seams) == 0
+    all_files = sorted((eval_root / "preregistration" / "codex-cli").glob("*.json"))
+    assert [each.name[:3] for each in all_files] == ["s1-", "s2-"]
+    assert step_one_file.read_bytes() == step_one_bytes

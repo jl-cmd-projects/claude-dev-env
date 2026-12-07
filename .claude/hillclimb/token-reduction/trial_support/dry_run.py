@@ -56,7 +56,7 @@ from trial_support.manifest import is_trial_done
 from trial_support.order import interleaved_order, trial_order
 from trial_support.preregistration import (
     PreregistrationTerms,
-    preregistration_path,
+    has_preregistration,
     require_preregistration,
 )
 from trial_support.provenance import grader_digest, runner_digest
@@ -201,7 +201,7 @@ def _planned_inputs(settings: RunSettings, all_arm_names: list[str]) -> tuple[li
         summary_logger.info("ladder: %s", ladder_line)
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, is_required=False):
         summary_logger.info("pre-registration: %s", each_line)
-    is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
+    is_preregistered = has_preregistration(settings.eval_root, all_arms)
     current_grader_digest, current_runner_digest = grader_digest(), runner_digest()
     if not settings.is_superseding and is_preregistered and settings.account_digest is not None:
         require_no_stale(

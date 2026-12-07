@@ -1,12 +1,20 @@
 """Write a harness's pre-registration, and refuse a run whose frozen inputs differ from it.
 
-``run_trials.py --write-preregistration`` writes ``preregistration/<harness>.json``
-from a clean checkout, sorted keys, two-space indent, LF, one final newline::
+``run_trials.py --write-preregistration`` writes one file per comparison: the
+named arms of one harness at one ladder step. The file name holds the step and
+the first 8 hex digits of the SHA-256 over the sorted run arm names, one per line::
+
+    preregistration/claude-code/s1-3f9a0c12.json    baseline-s1, no-mcp-servers-s1, ... (step 1)
+    preregistration/claude-code/s2-3f9a0c12.json    the same arms at step 2
+    preregistration/claude-code/s1-77d0b4e1.json    the M3 arms at step 1
+    preregistration/claude-code/5b1d77e0.json       arms outside the ladder
+
+The writer writes it from a clean checkout, sorted keys, two-space indent, LF,
+one final newline::
 
     {
       "account_digest": "0d6e4079e367",        the --account-digest the arms are pinned to
-      "arm_digests": {"baseline": "...", ...},  treatments.arm_digest of each named arm and, with a
-                                                ladder, of every ladder-step arm of the harness
+      "arm_digests": {"baseline-s1": "...", ...},  treatments.arm_digest of each named arm
       "decision_digest": "...",                 first 12 hex digits of framed SHA-256 over decision_rule_paths
       "decision_rule_paths": [...],             comparison_support/decision.py and every eval-root file
                                                 its imports load (decision_rule_paths)
@@ -24,15 +32,19 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
     }
 
 The writer refuses a named arm that already holds a trial the file would
-count, one whose account, arm, grader and launch digests match. It lists the
-ladder arms of the other steps by digest and does not count their trials, so
-a step that ran before the file was written keeps its records and a later
-step can still be pre-registered. It holds the run lock of every arm it
-lists.
+count, one whose account, arm, grader and launch digests match. It also
+refuses to replace a file whose arms hold such trials. Another step, or
+another arm set at the same step, is another file, so a later step and a
+later comparison can be pre-registered after earlier ones ran. The writer
+holds the run lock of every arm it names and every arm the file it replaces
+names.
 
-``require_preregistration`` runs before any record changes::
+``require_preregistration`` runs before any record changes. It reads the
+file of the run's arms, or, for a ``--recollect`` run, the one file of the
+run's step whose ``run_arms`` hold every arm of the run::
 
-    no file for the run's harness    no check; refused under --supersede-stale
+    no file names a run arm          no check; refused under --supersede-stale
+    another file names a run arm     TrialRunFatal: a run names the arms of one pre-registration
     a file                           every field above but written_from_commit equal to the run's
                                      current value, --trials, --seed, --account-digest and the arm
                                      names included, and every arm of the run listed with its
@@ -49,6 +61,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -60,10 +73,18 @@ from trial_support.config.constants import (
     FIXTURE_DIRECTORY_NAME,
     TASKS_FILE_NAME,
 )
-from trial_support.config.ladder_constants import LADDER_DOCUMENT_KEY, LADDER_STEP_SUFFIX_TEMPLATE
+from trial_support.config.ladder_constants import (
+    LADDER_DOCUMENT_KEY,
+    LADDER_STEP_SUFFIX_TEMPLATE,
+)
 from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
     ARM_DIGESTS_KEY,
+    COMPARISON_ARM_SEPARATOR,
+    COMPARISON_DIGEST_LENGTH,
+    COMPARISON_DIGEST_PATTERN,
+    COMPARISON_FILE_PATTERN,
+    COMPARISON_STEP_PREFIX_TEMPLATE,
     DECISION_DIGEST_LENGTH,
     DECISION_RULE_ENTRY_PATH,
     DIFFERENCE_SEPARATOR,
@@ -102,31 +123,145 @@ class PreregistrationTerms:
     run_grader_digest: str | None = None
 
 
-def preregistration_relative_path(harness: str) -> str:
-    """Return a harness's pre-registration file, relative to the eval root.
+def _step_prefix(ladder_step: int | None) -> str:
+    return "" if ladder_step is None else COMPARISON_STEP_PREFIX_TEMPLATE.format(ladder_step=ladder_step)
+
+
+def comparison_relative_path(harness: str, ladder_step: int | None, all_run_arm_names: Iterable[str]) -> str:
+    """Return the pre-registration file of one comparison, relative to the eval root.
+
+    ::
+
+        "claude-code", 1, ["baseline", "no-mcp-servers"]  ->  "preregistration/claude-code/s1-<8 hex>.json"
+        "claude-code", None, ["baseline"]                  ->  "preregistration/claude-code/<8 hex>.json"
 
     Args:
-        harness: The harness name.
+        harness: The record harness.
+        ladder_step: The comparison's ladder step, or None for arms outside the ladder.
+        all_run_arm_names: The run arm names, each ladder arm's ``-s<step>`` ending left out.
 
     Returns:
-        ``preregistration/<harness>.json``.
+        The path; the 8 hex digits start the SHA-256 over the sorted distinct names, one per line.
     """
+    arms_text = COMPARISON_ARM_SEPARATOR.join(sorted(set(all_run_arm_names)))
+    arms_digest = hashlib.sha256(arms_text.encode(TEXT_ENCODING)).hexdigest()[:COMPARISON_DIGEST_LENGTH]
     return PurePosixPath(
-        PREREGISTRATION_DIRECTORY_NAME, harness + PREREGISTRATION_SUFFIX
+        PREREGISTRATION_DIRECTORY_NAME, harness, _step_prefix(ladder_step) + arms_digest + PREREGISTRATION_SUFFIX
     ).as_posix()
 
 
-def preregistration_path(eval_root: Path, harness: str) -> Path:
-    """Return a harness's pre-registration file under ``eval_root``.
+def _one_step(all_arms: list[Arm]) -> int | None:
+    all_steps = {each_arm.ladder_step for each_arm in all_arms}
+    if len(all_steps) != 1:
+        raise TrialRunFatal(f"a pre-registration covers one ladder step; the arms name {sorted(all_steps, key=str)}")
+    return all_steps.pop()
+
+
+def arms_comparison_path(eval_root: Path, all_arms: list[Arm]) -> Path:
+    """Return the pre-registration file of the comparison these arms make.
 
     Args:
         eval_root: The eval root.
-        harness: The harness name.
+        all_arms: The arms, of one harness and one ladder step.
 
     Returns:
-        ``<eval_root>/preregistration/<harness>.json``.
+        ``<eval_root>/`` joined with ``comparison_relative_path`` of their harness, step and run arm names.
+
+    Raises:
+        TrialRunFatal: The arms span two harnesses or two steps.
     """
-    return eval_root / preregistration_relative_path(harness)
+    return eval_root / comparison_relative_path(
+        _one_harness(all_arms), _one_step(all_arms), [run_arm_name(each_arm) for each_arm in all_arms]
+    )
+
+
+def _registered_run_arms(file_path: Path, eval_root: Path) -> set[str]:
+    run_arms = registered_fields(file_path, file_path.relative_to(eval_root).as_posix()).get(RUN_ARMS_KEY)
+    return {str(each_name) for each_name in run_arms} if isinstance(run_arms, list) else set()
+
+
+def overlapping_files(eval_root: Path, all_arms: list[Arm]) -> list[Path]:
+    """List the pre-registration files of the arms' harness and step that name one of the arms.
+
+    Args:
+        eval_root: The eval root.
+        all_arms: The arms, of one harness and one ladder step.
+
+    Returns:
+        The files, sorted, whose ``run_arms`` hold a run arm name of the arms.
+
+    Raises:
+        TrialRunFatal: The arms span two harnesses or two steps, or a file is not a JSON object.
+        OSError: A file exists and cannot be read.
+    """
+    directory = eval_root / PREREGISTRATION_DIRECTORY_NAME / _one_harness(all_arms)
+    if not directory.is_dir():
+        return []
+    step_prefix = _step_prefix(_one_step(all_arms))
+    all_names = {run_arm_name(each_arm) for each_arm in all_arms}
+    return [
+        each_path
+        for each_path in sorted(directory.glob(COMPARISON_FILE_PATTERN))
+        if each_path.stem.startswith(step_prefix)
+        and COMPARISON_DIGEST_PATTERN.fullmatch(each_path.stem.removeprefix(step_prefix)) is not None
+        and all_names & _registered_run_arms(each_path, eval_root)
+    ]
+
+
+def governing_file(eval_root: Path, all_arms: list[Arm], is_recollect: bool) -> Path | None:
+    """Return the pre-registration file a run of these arms must match.
+
+    Args:
+        eval_root: The eval root.
+        all_arms: The run's arms, of one harness and one ladder step.
+        is_recollect: Whether the run recollects trials of a registered comparison.
+
+    Returns:
+        The file of the arms' comparison; for a recollect run, the one file of the step whose
+        ``run_arms`` hold every run arm; None when no file of the step names a run arm.
+
+    Raises:
+        TrialRunFatal: Another comparison's file names a run arm.
+        OSError: A file exists and cannot be read.
+    """
+    exact_path = arms_comparison_path(eval_root, all_arms)
+    if exact_path.is_file():
+        return exact_path
+    all_overlapping = overlapping_files(eval_root, all_arms)
+    all_names = {run_arm_name(each_arm) for each_arm in all_arms}
+    all_covering = [
+        each_path for each_path in all_overlapping if all_names <= _registered_run_arms(each_path, eval_root)
+    ]
+    if is_recollect and len(all_covering) == 1:
+        return all_covering[0]
+    if all_overlapping:
+        all_display = [each_path.relative_to(eval_root).as_posix() for each_path in all_overlapping]
+        raise TrialRunFatal(
+            f"{sorted(all_names)} are pre-registered with other arms in {all_display};"
+            " a run names the arms of one pre-registration"
+        )
+    return None
+
+
+def has_preregistration(eval_root: Path, all_arms: list[Arm]) -> bool:
+    """Report whether a pre-registration file names an arm of the run.
+
+    Args:
+        eval_root: The eval root.
+        all_arms: The run's arms.
+
+    Returns:
+        Whether, for some harness of the run, its comparison's file exists or a file of its step names one of its arms.
+
+    Raises:
+        TrialRunFatal: The arms of one harness span two steps, or a file is not a JSON object.
+        OSError: A file exists and cannot be read.
+    """
+    for each_harness in sorted({each_arm.harness for each_arm in all_arms}):
+        harness_arms = [each_arm for each_arm in all_arms if each_arm.harness == each_harness]
+        if arms_comparison_path(eval_root, harness_arms).is_file() or overlapping_files(eval_root, harness_arms):
+            return True
+    return False
 
 
 def decision_rule_paths(code_root: Path = EVAL_ROOT) -> list[str]:
@@ -250,12 +385,12 @@ def _require_no_countable_trials(
             )
 
 
-def governed_arms(eval_root: Path, harness: str) -> tuple[list[Arm], str | None]:
-    """Return the arms the harness's existing pre-registration lists, and its pinned account.
+def governed_arms(eval_root: Path, file_path: Path) -> tuple[list[Arm], str | None]:
+    """Return the arms an existing pre-registration file lists, and its pinned account.
 
     Args:
         eval_root: The eval root holding ``arms.json`` and ``preregistration/``.
-        harness: The harness name.
+        file_path: The pre-registration file, such as ``arms_comparison_path`` of a run's arms.
 
     Returns:
         The listed arms that ``arms.json`` still defines, and the file's
@@ -265,52 +400,24 @@ def governed_arms(eval_root: Path, harness: str) -> tuple[list[Arm], str | None]
         TrialRunFatal: The file or ``arms.json`` cannot be read.
         OSError: A file exists and cannot be read.
     """
-    file_path = preregistration_path(eval_root, harness)
     if not file_path.is_file():
         return [], None
-    all_registered = registered_fields(file_path, preregistration_relative_path(harness))
+    all_registered = registered_fields(file_path, file_path.relative_to(eval_root).as_posix())
     registered_arms = all_registered.get(ARM_DIGESTS_KEY)
     registered_account = all_registered.get(ACCOUNT_DIGEST_KEY)
     all_listed = registered_arms if isinstance(registered_arms, dict) else {}
     all_governed = [
         each_arm
         for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
-        if each_arm.harness == harness and each_arm.arm in all_listed
+        if each_arm.harness == all_registered.get(HARNESS_KEY) and each_arm.arm in all_listed
     ]
     return all_governed, registered_account if isinstance(registered_account, str) else None
 
 
-def _require_no_governed_trials(eval_root: Path, harness: str, claude_version: str | None) -> None:
-    all_governed, registered_account = governed_arms(eval_root, harness)
+def _require_no_governed_trials(eval_root: Path, file_path: Path, claude_version: str | None) -> None:
+    all_governed, registered_account = governed_arms(eval_root, file_path)
     if registered_account is not None:
         _require_no_countable_trials(eval_root, all_governed, registered_account, claude_version)
-
-
-def registered_arms(eval_root: Path, all_arms: list[Arm]) -> list[Arm]:
-    """Return the arms a pre-registration of ``all_arms`` lists in ``arm_digests``.
-
-    Args:
-        eval_root: The eval root holding ``arms.json`` and ``ladder.json``.
-        all_arms: The named arms, of one harness.
-
-    Returns:
-        The named arms, then every ladder arm of their harness that is not
-        named; only the named arms when the eval root has no ladder.
-
-    Raises:
-        TrialRunFatal: The arms span two harnesses, or ``arms.json`` or
-            ``ladder.json`` breaks a rule.
-        OSError: A file exists and cannot be read.
-    """
-    harness = _one_harness(all_arms)
-    if load_ladder(eval_root) is None:
-        return list(all_arms)
-    all_ladder_arms = [
-        each_arm
-        for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
-        if each_arm.harness == harness and each_arm.ladder_step is not None
-    ]
-    return all_arms + [each_arm for each_arm in all_ladder_arms if each_arm not in all_arms]
 
 
 def write_preregistration(
@@ -320,11 +427,7 @@ def write_preregistration(
     source_commit: str | None = None,
     claude_version: str | None = None,
 ) -> Path:
-    """Write the pre-registration of the named arms of one harness, and of its ladder, replacing any earlier one.
-
-    When the eval root holds ``ladder.json``, the file also names every
-    ladder-step arm of the harness in ``arms.json``, so one file covers
-    every step before the first trial of step 1.
+    """Write the pre-registration of one comparison, the named arms of one harness at one step, replacing an earlier one.
 
     Args:
         eval_root: The eval root holding ``arms.json``, ``tasks.json`` and ``fixture/``.
@@ -341,9 +444,9 @@ def write_preregistration(
 
     Raises:
         TrialRunFatal: The account digest is missing, the arms span two
-            harnesses, a named arm already holds a trial whose account, arm,
+            harnesses or two steps, a named arm already holds a trial whose account, arm,
             grader and launch digests match (one the pre-registration would count),
-            or an arm the existing pre-registration lists holds such a trial
+            or an arm the file it would replace lists holds such a trial
             under that file's account.
         OSError: A frozen input cannot be read or the file cannot be written.
     """
@@ -351,16 +454,14 @@ def write_preregistration(
         raise TrialRunFatal(
             "a pre-registration pins one account; pass --account-digest"
         )
-    harness = _one_harness(all_arms)
-    all_registered_arms = registered_arms(eval_root, all_arms)
+    file_path = arms_comparison_path(eval_root, all_arms)
     _require_no_countable_trials(eval_root, all_arms, terms.account_digest, claude_version)
-    _require_no_governed_trials(eval_root, harness, claude_version)
+    _require_no_governed_trials(eval_root, file_path, claude_version)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
-        ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_registered_arms},
+        ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},
         WRITTEN_FROM_COMMIT_KEY: source_commit,
     }
-    file_path = preregistration_path(eval_root, harness)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     replace_file(file_path, preregistration_bytes(all_fields))
     return file_path
@@ -421,13 +522,13 @@ def _differences(
 def _harness_status(
     eval_root: Path, harness: str, all_arms: list[Arm], terms: PreregistrationTerms, is_required: bool
 ) -> str:
-    display_name = preregistration_relative_path(harness)
-    file_path = preregistration_path(eval_root, harness)
-    if not file_path.is_file() and is_required:
-        raise TrialRunFatal(f"{display_name}: missing; a --supersede-stale run needs a committed pre-registration")
-    if not file_path.is_file():
-        return f"{display_name} is missing; a live --supersede-stale run refuses"
     harness_arms = [each_arm for each_arm in all_arms if each_arm.harness == harness]
+    file_path = governing_file(eval_root, harness_arms, terms.is_recollect)
+    display_name = (file_path or arms_comparison_path(eval_root, harness_arms)).relative_to(eval_root).as_posix()
+    if file_path is None and is_required:
+        raise TrialRunFatal(f"{display_name}: missing; a --supersede-stale run needs a committed pre-registration")
+    if file_path is None:
+        return f"{display_name} is missing; a live --supersede-stale run refuses"
     all_differences = _differences(
         registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms, terms.is_recollect
     )
@@ -441,7 +542,7 @@ def _harness_status(
 def require_preregistration(
     eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, is_required: bool
 ) -> list[str]:
-    """Refuse a run whose frozen inputs differ from its harness's pre-registration.
+    """Refuse a run whose frozen inputs differ from its comparison's pre-registration.
 
     Args:
         eval_root: The eval root the run names.

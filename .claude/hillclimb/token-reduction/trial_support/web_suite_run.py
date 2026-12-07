@@ -90,6 +90,7 @@ from trial_support.config.run_guard_constants import (
     TRIALS_PER_TASK_KEY,
 )
 from trial_support.config.suite_constants import (
+    LADDER_STEP_KEY,
     SUITE_DIGEST_KEY,
     SUITE_HARNESS_KEY,
     SUITE_PATH_KEY,
@@ -141,6 +142,7 @@ from trial_support.suite_preregistration import (
     log_lines,
     registered_suite_fields,
     require_suite_preregistration,
+    suite_comparison_path,
     suite_differences,
     suite_digest,
     suite_runner_digest,
@@ -278,6 +280,7 @@ def _web_frozen_fields(
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
         GRADER_DIGEST_KEY: grader_digest(),
         HARNESS_KEY: CLAUDE_WEB_HARNESS,
+        LADDER_STEP_KEY: suite.ladder_step,
         ORDER_SEED_KEY: order_seed,
         RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in suite.arms),
         RUNNER_DIGEST_KEY: suite_runner_digest(),
@@ -321,19 +324,15 @@ def _write_preregistration(request: WebRequest, seams: SuiteSeams) -> int:
     source_commit = (
         None if seams.source_check is None else seams.source_check(request.eval_root)
     )
-    all_every_step_arms = [
-        _web_record_arm(
-            replace(setup.suite, ladder_step=each_step.ladder_step), each_arm
-        )
-        for each_step in setup.suite.all_ladder_steps
-        for each_arm in setup.suite.arms
+    all_step_arms = [
+        _web_record_arm(setup.suite, each_arm) for each_arm in setup.suite.arms
     ]
-    with held_run_locks(request.lock_directory, all_every_step_arms):
+    with held_run_locks(request.lock_directory, all_step_arms):
         all_frozen = _web_frozen_fields(
             request.eval_root, setup, account_digest, request.order_seed
         )
         file_path = write_suite_preregistration(
-            request.eval_root, all_frozen, all_every_step_arms, source_commit
+            request.eval_root, all_frozen, all_step_arms, source_commit
         )
     summary_logger.info(
         "pre-registration: wrote %s",
@@ -369,7 +368,15 @@ def _planned_status(
 
 def _log_preregistration_status(request: WebRequest, setup: _WebSetup) -> None:
     try:
-        all_registered = registered_suite_fields(request.eval_root, CLAUDE_WEB_HARNESS)
+        all_registered = registered_suite_fields(
+            request.eval_root,
+            suite_comparison_path(
+                request.eval_root,
+                CLAUDE_WEB_HARNESS,
+                setup.suite.ladder_step,
+                [each_arm.arm for each_arm in setup.suite.arms],
+            ),
+        )
     except TrialRunFatal as error:
         summary_logger.info("pre-registration: %s; an import refuses", error)
         return

@@ -110,7 +110,7 @@ def _suite_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--write-preregistration",
         action="store_true",
-        help="Write preregistration/<record harness>.json and exit.",
+        help="Write the step's pre-registration file and exit.",
     )
     parser.add_argument(
         CAPTURE_FLAG,

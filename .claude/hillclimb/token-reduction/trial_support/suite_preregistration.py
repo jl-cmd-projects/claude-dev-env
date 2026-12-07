@@ -1,7 +1,8 @@
 """Write a CLI suite's pre-registration, and refuse a suite run whose frozen inputs differ from it.
 
 ``run_trials.py --suite <harness> --write-preregistration --account-digest D``
-writes ``preregistration/<record harness>.json`` (``codex-cli``, ``chatgpt`` or
+writes ``preregistration/<record harness>/s<step>-<8 hex>.json``, named by
+``preregistration.comparison_relative_path`` over every suite arm (``codex-cli``, ``chatgpt`` or
 ``antigravity-cli``) from a clean checkout, with the same canonical bytes as a
 Claude Code pre-registration::
 
@@ -13,6 +14,7 @@ Claude Code pre-registration::
       "fixture_sha256": "...",
       "grader_digest": "...",
       "harness": "chatgpt",                 the record harness
+      "ladder_step": 1,                      the step; each step has its own file
       "order_seed": 20261205,
       "run_arms": ["baseline", ...],        the suite's arm names; a run names some or all of them
       "runner_digest": "...",
@@ -25,8 +27,8 @@ Claude Code pre-registration::
       "written_from_commit": "..."          never compared
     }
 
-The suite file holds the ladder, so one pre-registration covers every ladder
-step. A suite run needs the file. Every field but ``written_from_commit`` must
+Each ladder step has its own file, so a later step is pre-registered after an
+earlier step ran. A suite run needs its step's file. Every field but ``written_from_commit`` must
 equal the run's value, and the run's arm names must all be in ``run_arms``.
 Otherwise ``TrialRunFatal`` names each difference before any record changes,
 and the runner exits 2. The writer refuses when a suite arm already holds a
@@ -63,6 +65,7 @@ from trial_support.config.run_guard_constants import (
 from trial_support.config.suite_constants import (
     ALL_COUNTED_PROVENANCE_KEYS,
     CLI_VERSION_KEY,
+    LADDER_STEP_KEY,
     SUITE_DIGEST_KEY,
     SUITE_DIGEST_LENGTH,
     SUITE_HARNESS_KEY,
@@ -73,11 +76,10 @@ from trial_support.definitions import Arm, TrialRunFatal
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.manifest import replace_file
 from trial_support.preregistration import (
+    comparison_relative_path,
     decision_digest,
     decision_rule_paths,
     preregistration_bytes,
-    preregistration_path,
-    preregistration_relative_path,
     registered_fields,
 )
 from trial_support.provenance import provenance_relative_path, runner_digest
@@ -153,6 +155,7 @@ def suite_frozen_fields(
         "fixture_sha256": fixture_tree_hash(eval_root / FIXTURE_DIRECTORY_NAME),
         GRADER_DIGEST_KEY: terms.grader_digest,
         HARNESS_KEY: record_harness,
+        LADDER_STEP_KEY: suite.ladder_step,
         ORDER_SEED_KEY: terms.order_seed,
         RUN_ARMS_KEY: sorted(each_arm.arm for each_arm in suite.arms),
         RUNNER_DIGEST_KEY: terms.runner_digest,
@@ -247,7 +250,7 @@ def write_suite_preregistration(
                 f"arm {each_arm.arm} already holds {countable_count} trials that this pre-registration would count;"
                 " a pre-registration comes before the first trial it governs"
             )
-    file_path = preregistration_path(eval_root, str(all_frozen[HARNESS_KEY]))
+    file_path = frozen_comparison_path(eval_root, all_frozen)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     replace_file(
         file_path,
@@ -256,12 +259,55 @@ def write_suite_preregistration(
     return file_path
 
 
-def registered_suite_fields(eval_root: Path, record_harness: str) -> dict[str, object]:
+def suite_comparison_path(
+    eval_root: Path,
+    record_harness: str,
+    ladder_step: int,
+    all_suite_arm_names: list[str],
+) -> Path:
+    """Return the pre-registration file of a suite at one ladder step.
+
+    Args:
+        eval_root: The eval root.
+        record_harness: The record harness, such as ``chatgpt``.
+        ladder_step: The ladder step.
+        all_suite_arm_names: Every arm name of the suite.
+
+    Returns:
+        ``preregistration.comparison_relative_path`` of these under ``eval_root``.
+    """
+    return eval_root / comparison_relative_path(
+        record_harness, ladder_step, all_suite_arm_names
+    )
+
+
+def frozen_comparison_path(eval_root: Path, all_frozen: dict[str, object]) -> Path:
+    """Return the pre-registration file the frozen fields of a suite run belong to.
+
+    Args:
+        eval_root: The eval root.
+        all_frozen: From ``suite_frozen_fields``, or the Claude web frozen fields.
+
+    Returns:
+        ``suite_comparison_path`` of their harness, ladder step and ``run_arms``.
+    """
+    all_run_arms = all_frozen[RUN_ARMS_KEY]
+    return suite_comparison_path(
+        eval_root,
+        str(all_frozen[HARNESS_KEY]),
+        int(str(all_frozen[LADDER_STEP_KEY])),
+        [str(each_name) for each_name in all_run_arms]
+        if isinstance(all_run_arms, list)
+        else [],
+    )
+
+
+def registered_suite_fields(eval_root: Path, file_path: Path) -> dict[str, object]:
     """Read a suite's committed pre-registration.
 
     Args:
         eval_root: The eval root.
-        record_harness: The record harness.
+        file_path: The file, from ``suite_comparison_path``.
 
     Returns:
         The file's fields.
@@ -270,8 +316,7 @@ def registered_suite_fields(eval_root: Path, record_harness: str) -> dict[str, o
         TrialRunFatal: The file is missing or is not a JSON object.
         OSError: The file exists and cannot be read.
     """
-    display_name = preregistration_relative_path(record_harness)
-    file_path = preregistration_path(eval_root, record_harness)
+    display_name = file_path.relative_to(eval_root).as_posix()
     if not file_path.is_file():
         raise TrialRunFatal(
             f"{display_name}: missing; write it with --suite ... --write-preregistration before the first trial"
@@ -326,10 +371,10 @@ def require_suite_preregistration(
         TrialRunFatal: The file is missing, unreadable, or differs from the run.
         OSError: The file exists and cannot be read.
     """
-    record_harness = str(all_frozen[HARNESS_KEY])
-    display_name = preregistration_relative_path(record_harness)
+    file_path = frozen_comparison_path(eval_root, all_frozen)
+    display_name = file_path.relative_to(eval_root).as_posix()
     all_differences = suite_differences(
-        registered_suite_fields(eval_root, record_harness),
+        registered_suite_fields(eval_root, file_path),
         all_frozen,
         all_run_arm_names,
     )

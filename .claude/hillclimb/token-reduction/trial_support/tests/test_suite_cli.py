@@ -237,7 +237,8 @@ def should_write_the_suite_preregistration_from_the_command(tmp_path: Path) -> N
         lambda: fake_seams(FakeLauncher([FakeLaunch()]), SeamRecorder()),
     )
     assert exit_code == 0
-    assert (eval_root / "preregistration" / "chatgpt.json").is_file()
+    (registered_file,) = (eval_root / "preregistration" / "chatgpt").glob("s1-*.json")
+    assert registered_file.is_file()
 
 
 def should_parse_a_claude_web_import() -> None:

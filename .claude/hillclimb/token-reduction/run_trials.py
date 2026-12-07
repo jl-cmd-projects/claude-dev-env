@@ -296,9 +296,9 @@ from trial_support.platform_seam import resolve_claude
 from trial_support.preflight import held_run_locks, remove_orphan_records
 from trial_support.preregistration import (
     PreregistrationTerms,
+    arms_comparison_path,
     governed_arms,
-    preregistration_path,
-    registered_arms,
+    has_preregistration,
     require_preregistration,
     write_preregistration,
 )
@@ -713,7 +713,7 @@ def _require_run_terms(
 
 
 def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], run_start: RunStart) -> None:
-    is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
+    is_preregistered = has_preregistration(settings.eval_root, all_arms)
     if not is_preregistered or settings.account_digest is None:
         return
     if run_start.claude_version is None:
@@ -1008,9 +1008,8 @@ def _write_preregistration(
         source_commit = checkout(eval_root)
         all_arms = read_arms(eval_root, parsed.arm)
         require_one_step(all_arms, parsed.ladder_step)
-        all_governed, _ = governed_arms(eval_root, all_arms[0].harness)
-        all_listed = registered_arms(eval_root, all_arms)
-        all_locked = all_listed + [each_arm for each_arm in all_governed if each_arm not in all_listed]
+        all_governed, _ = governed_arms(eval_root, arms_comparison_path(eval_root, all_arms))
+        all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
         with held_run_locks(lock_directory, all_locked):
             file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)

@@ -250,9 +250,10 @@ def should_dry_run_the_interleaved_plan_quickly_and_write_nothing(
 
 
 def should_write_the_preregistration_with_the_web_tasks_digest(eval_root: Path) -> None:
-    all_fields = json.loads(
-        (eval_root / "preregistration" / "claude-web.json").read_text(encoding="utf-8")
-    )
+    (registered_file,) = (eval_root / "preregistration" / "claude-web").glob("*.json")
+    assert registered_file.name.startswith("s3-")
+    all_fields = json.loads(registered_file.read_text(encoding="utf-8"))
+    assert all_fields["ladder_step"] == 3
     assert all_fields["harness"] == all_fields["suite_harness"] == "claude-web"
     assert all_fields["run_arms"] == [
         "all-off",

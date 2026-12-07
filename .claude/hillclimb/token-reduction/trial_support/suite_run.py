@@ -16,7 +16,7 @@ refuses with exit 2 before any record changes in these cases::
     --account-digest is missing (a brokered suite pins each launch to it; the
         Antigravity suite declares the signed-in account with it)
     <cli> --version gives no answer
-    preregistration/<record harness>.json is missing or differs from the run
+    the step's pre-registration file is missing or differs from the run
 
 The pre-registration's ``user_config_digest`` is the digest each trial's user
 configuration must equal (``trial_support.suite_preregistration``).
@@ -135,6 +135,7 @@ from trial_support.suite_preregistration import (
     SuiteTerms,
     registered_suite_fields,
     require_suite_preregistration,
+    suite_comparison_path,
     suite_differences,
     suite_frozen_fields,
     suite_runner_digest,
@@ -554,12 +555,21 @@ def _log_dry_run(
         )
 
 
+def _suite_file(request: SuiteRequest, setup: _SuiteSetup) -> Path:
+    return suite_comparison_path(
+        request.eval_root,
+        setup.record_harness,
+        setup.suite.ladder_step,
+        [each_arm.arm for each_arm in setup.suite.arms],
+    )
+
+
 def _log_preregistration_status(
     request: SuiteRequest, setup: _SuiteSetup, account_digest: str
 ) -> None:
     try:
         all_registered = registered_suite_fields(
-            request.eval_root, setup.record_harness
+            request.eval_root, _suite_file(request, setup)
         )
     except TrialRunFatal as error:
         summary_logger.info("pre-registration: %s; a live run refuses", error)
@@ -609,19 +619,10 @@ def write_suite_preregistration_file(request: SuiteRequest, seams: SuiteSeams) -
             if seams.source_check is None
             else seams.source_check(request.eval_root)
         )
-        all_every_step_arms = [
-            record_arm(
-                replace(setup.suite, ladder_step=each_step.ladder_step),
-                setup.record_harness,
-                each_arm,
-            )
-            for each_step in setup.suite.all_ladder_steps
-            for each_arm in setup.suite.arms
-        ]
-        with held_run_locks(request.lock_directory, all_every_step_arms):
+        with held_run_locks(request.lock_directory, setup.all_record_arms):
             all_frozen = _frozen_for_writer(request, setup, account_digest, seams)
             file_path = write_suite_preregistration(
-                request.eval_root, all_frozen, all_every_step_arms, source_commit
+                request.eval_root, all_frozen, setup.all_record_arms, source_commit
             )
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
     except (SuiteRunFatal, TrialRunFatal) as error:
@@ -856,7 +857,9 @@ def _pinned_context(
     if version_text is None:
         raise TrialRunFatal(f"{suite.cli} --version gave no answer")
     run_start = _RunStart(version_text, suite_runner_digest(), grader_digest())
-    all_registered = registered_suite_fields(request.eval_root, setup.record_harness)
+    all_registered = registered_suite_fields(
+        request.eval_root, _suite_file(request, setup)
+    )
     pinned_config = str(all_registered.get(USER_CONFIG_DIGEST_KEY))
     all_code_digests = (run_start.runner_digest, run_start.grader_digest)
     terms = _terms(

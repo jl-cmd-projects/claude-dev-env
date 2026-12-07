@@ -19,6 +19,7 @@ SUITE_DIGEST_KEY = "suite_digest"
 SUITE_DIGEST_LENGTH = 12
 SUITE_HARNESS_KEY = "suite_harness"
 SUITE_PATH_KEY = "suite_path"
+LADDER_STEP_KEY = "ladder_step"
 USER_CONFIG_DIGEST_KEY = "user_config_digest"
 ALL_COUNTED_PROVENANCE_KEYS = (
     "account_digest",
