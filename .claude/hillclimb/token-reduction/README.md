@@ -346,6 +346,76 @@ Run every command from this folder.
    the arm's other trials ran on, or when those trials already name two
    accounts. The discarded trial writes nothing and stays missing.
 
+   A live run starts only from a checkout whose run inputs equal its HEAD
+   commit: `arms.json`, `tasks.json`, `fixture/`, `grade.py`,
+   `grade_support/`, `token_table_support/`, `trial_support/`,
+   `comparison_support/`, `preregistration/`, `run_trials.py`,
+   `extract_usage.py`, and the two modules the launcher loads from beside
+   the eval root, `features-start-with-an-eval/session_eval_support/` and
+   `rules-index/rules_eval_support/`. A modified, staged, deleted or untracked file under one
+   of them refuses the run with exit 2 and names the path. Records and tables
+   are not checked, so a resumed run starts from the records the last run
+   wrote. Each new provenance line, and the run log's `run` entry, records
+   that commit as `source_commit`, 40 hex digits. Lines written before the key
+   existed lack it, and `build_table.py` and `compare_arms.py` read both forms.
+
+   To freeze a comparison before its first trial, write its pre-registration
+   from a clean checkout of main and commit it in its own pull request:
+
+   ```
+   python run_trials.py --arm baseline --arm reduced-tool-schema --arm no-mcp-servers --arm reduced-tools-no-mcp --interleave --trials 5 --account-digest 0d6e4079e367 --write-preregistration
+   ```
+
+   `preregistration/<harness>.json` holds the `grader_digest`, a
+   `decision_digest` over `comparison_support/decision.py` and every
+   eval-root file its imports load (`decision_rule_paths`), a `runner_digest`
+   over the runner code (`run_trials.py` and every file it imports, such as
+   the launcher, `extract_usage.py`, `order.py` and `trial.py`, plus the
+   session and launch modules it loads from beside the eval root), the SHA-256 of
+   `tasks.json`, the fixture hash, the order seed, the trials per task, the
+   pinned `account_digest`, the arm names a run must name (`run_arms`), each
+   arm's `arm_digest`, and the commit it was written from. Once it exists,
+   every run of that harness must match it, the run's `--trials`, `--seed`,
+   `--account-digest` and arm names included; a `--recollect` run of one listed
+   arm passes. A difference refuses the run
+   with exit 2 before any record changes, and the last line names each
+   differing field. Such a run also refuses, exit 2, when `claude --version`
+   gives no answer, or when a record it keeps ran on another version than
+   this run, so a compared pair never mixes Claude Code versions. Every run
+   asks `claude --version` again before each launch and stops with exit 2
+   when the answer changes; the trials written before the stop stay. Add
+   `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when a named arm
+   already holds a trial the file would count, since a pre-registration comes
+   before the first trial it governs.
+
+   To collect again every record of the named arms that this run's digests do
+   not match, add `--supersede-stale` to a pinned run:
+
+   ```
+   python run_trials.py --arm baseline --arm reduced-tool-schema --arm no-mcp-servers --arm reduced-tools-no-mcp --interleave --trials 5 --account-digest 0d6e4079e367 --supersede-stale
+   ```
+
+   A record is stale when its trial has no provenance line, or its line lacks
+   `account_digest`, `arm_digest`, `grader_digest` or `claude_version`, or
+   one of those or `runner_digest` differs from the pinned digest, the arm's
+   current `arm_digest`, the runner's `grader_digest` or `runner_digest`, or
+   this run's `claude --version`. A line written before the runner recorded
+   `runner_digest` and `source_commit` stays valid without them, so the step 1
+   records collected before this change keep counting. The dry run does
+   not start `claude`, so it leaves the version out of its list. After the meter preflight and before the first launch,
+   under the arms' locks, the runner removes each arm's stale rows, records
+   files and run log lines, through a temporary file and `os.replace` in
+   binary with LF line ends, logs each removal, then runs every missing trial
+   the normal way. A record whose digests match stays byte for byte, so the
+   same command after a kill removes nothing it wrote and runs only what is
+   missing. The flag needs `--account-digest` and a committed
+   pre-registration, and takes no `--recollect` or `--task-id`. A fixture
+   change also makes records stale through `grader_digest`, but the fixture
+   hash guard refuses that run first with exit 2, since grading inputs stay
+   frozen for a comparison. With
+   `--dry-run` it prints each record it would remove and a count line such as
+   `supersede: 35 stale records to remove; 140 trials to run, 0 to skip, 0 blocked`.
+
    Trials run in trial-major order: every task's `t1`, then every task's
    `t2`, and so on. The task order inside trial `tK` is shuffled by
    `random.Random(seed + K)`. The run log and the dry run both print the seed.
@@ -356,8 +426,10 @@ Run every command from this folder.
 3. Read the last lines. They name each missing trial and the run log path. The
    run log and the streams stay outside the repository. Exit 0 means every
    trial is present. Exit 1 means some are missing, so run the same command
-   again to resume. Exit 2 means an input was refused, or another runner
-   holds the arm's lock. Wait for that runner to finish, then run again.
+   again to resume. Exit 2 means an input was refused, the checkout differs
+   from its HEAD commit in a run input, the run differs from its
+   pre-registration, or another runner holds the arm's lock. Wait for that
+   runner to finish, then run again.
    Exit 3 means a filesystem error stopped the run: `trials.jsonl` cannot be
    read, or a lock file, records file or its directory, run log,
    `trials.jsonl`, fixture hash or orphan records file cannot be created,

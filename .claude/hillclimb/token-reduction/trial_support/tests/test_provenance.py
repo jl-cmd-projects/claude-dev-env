@@ -11,7 +11,12 @@ import pytest
 
 from trial_support.config.constants import EVAL_ROOT, FAILURE_BROKER_ACCOUNT
 from trial_support.definitions import TrialItemBlocked
-from trial_support.provenance import account_digest, grader_digest, grader_source_paths
+from trial_support.provenance import (
+    account_digest,
+    framed_sha256,
+    grader_digest,
+    grader_source_paths,
+)
 
 ALL_CODE_ROOT_ENTRIES = (
     "grade.py",
@@ -297,3 +302,10 @@ def test_should_digest_a_report_account_name(tmp_path: Path) -> None:
     report_path = _report_with_account(tmp_path, json.dumps("alpha"))
 
     assert account_digest(report_path, is_direct=False) == hashlib.sha256(b"alpha").hexdigest()[:12]
+
+
+def test_framed_sha256_frames_each_input_by_name_and_length() -> None:
+    expected = hashlib.sha256(b"a" + bytes(1) + (2).to_bytes(8, "big") + b"xy").hexdigest()
+    assert framed_sha256([("a", b"xy")]) == expected
+    assert framed_sha256([("a", b"xy"), ("b", b"")]) != framed_sha256([("a", b"xyb")])
+    assert framed_sha256([]) == hashlib.sha256(b"").hexdigest()
