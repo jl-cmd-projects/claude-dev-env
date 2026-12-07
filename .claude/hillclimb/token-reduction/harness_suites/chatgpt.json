@@ -30,7 +30,7 @@
     "Model ladder, cheapest first: step 1 gpt-6.2-sol at medium, step 2 gpt-6.2-sol at high. codex debug models on codex-cli 0.174.0 lists no smaller model of the gpt-6.2 generation (gpt-6.2-astra is described as the most capable), so step 1 is gpt-6.2-sol at medium and the separate gpt-6.2-sol medium step is not repeated. A harness steps up only when the treatment is inferior or the step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on any task.",
     "Every trial is pinned with --account-digest to the account of the user's ChatGPT sign-in, so both arms of a compared pair run on one account.",
     "Codex CLI 0.174 reports cache_write_input_tokens and it has read 0 on every request so far, so cumulative input is uncached input plus cache read.",
-    "The usage records come from the Codex extractor and carry harness codex-cli; the suite harness chatgpt-codex-exec names the row."
+    "The usage records come from the Codex extractor. The manifest row, the records folder, the run log and the pre-registration folder carry the record harness chatgpt, so a ChatGPT trial never shares a row or a comparison with a codex-cli trial; the suite harness chatgpt-codex-exec names this suite file and the --suite value."
   ],
   "arms": [
     {
