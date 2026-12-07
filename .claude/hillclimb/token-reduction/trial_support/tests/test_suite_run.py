@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from harness_launchers.tests.fake_runs import (
+    chatgpt_suite,
     codex_suite,
 )
 from harness_suites.suite import HarnessSuite
@@ -96,7 +97,7 @@ def _nothing_written(eval_root: Path) -> bool:
 
 @pytest.mark.parametrize(
     ("harness", "record_harness"),
-    [("codex-cli", "codex-cli")],
+    [("codex-cli", "codex-cli"), ("chatgpt-codex-exec", "chatgpt")],
 )
 def should_commit_a_codex_trial_under_its_record_harness_and_ladder_arm(
     eval_root: Path, tmp_path: Path, harness: str, record_harness: str
@@ -134,6 +135,22 @@ def should_commit_a_codex_trial_under_its_record_harness_and_ladder_arm(
     assert line["account_digest"] == SYNTHETIC_ACCOUNT_DIGEST
     assert len(str(line["suite_digest"])) == 12
     assert launcher.all_requests[0].pinned_account_digest == SYNTHETIC_ACCOUNT_DIGEST
+
+
+def should_keep_chatgpt_trials_apart_from_codex_trials(
+    eval_root: Path, tmp_path: Path
+) -> None:
+    for each_harness in ("codex-cli", "chatgpt-codex-exec"):
+        _registered(eval_root, each_harness)
+        launcher = FakeLauncher(
+            [FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)]
+        )
+        assert _run(eval_root, each_harness, launcher) == 0
+    assert {(each["harness"], each["arm"]) for each in manifest_rows(eval_root)} == {
+        ("chatgpt", "baseline-s1"),
+        ("codex-cli", "baseline-s1"),
+    }
+    assert (eval_root / "usage_records" / "chatgpt" / "baseline-s1").is_dir()
 
 
 @pytest.mark.parametrize(
@@ -364,7 +381,7 @@ def should_write_canonical_pre_registration_bytes(eval_root: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("harness", ["codex-cli"])
+@pytest.mark.parametrize("harness", ["codex-cli", "chatgpt-codex-exec"])
 def should_dry_run_each_suite_quickly_and_write_nothing(
     eval_root: Path, harness: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -397,6 +414,7 @@ def should_name_the_model_family(model: str, expected_family: str) -> None:
     [
         (codex_suite(), ("C:/bin/codex.exe",)),
         (codex_suite("broker"), ("codex",)),
+        (chatgpt_suite(), ("codex",)),
     ],
 )
 def should_start_a_direct_suite_by_path_and_a_brokered_suite_by_name(
@@ -408,7 +426,7 @@ def should_start_a_direct_suite_by_path_and_a_brokered_suite_by_name(
     assert executable_words(suite) == expected_words
 
 
-@pytest.mark.parametrize("suite", [codex_suite(), codex_suite("broker")])
+@pytest.mark.parametrize("suite", [codex_suite(), chatgpt_suite()])
 def should_name_no_words_when_the_cli_is_not_on_path(
     suite: HarnessSuite, monkeypatch: pytest.MonkeyPatch
 ) -> None:

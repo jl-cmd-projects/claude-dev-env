@@ -348,8 +348,9 @@ its ladder ends at `claude-opus-5-5-high`. Codex reports a cache-write count tha
 has read 0 so far, and Antigravity reports none. The account broker has no
 Antigravity product, so Antigravity trials record the digest of the account
 their `agy` log names, never `direct`, and a pair that mixes accounts is
-refused. The ChatGPT records come from the Codex extractor and carry harness
-`codex-cli`; the suite harness `chatgpt-codex-exec` names the row.
+refused. A ChatGPT trial runs the Codex CLI, and its manifest row, records
+folder and run log carry the record harness `chatgpt`, so it never shares a
+row or a comparison with a Codex trial.
 A reduction factor compares arms inside one harness.
 
 ### Run a harness suite
@@ -360,13 +361,13 @@ python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex 
 python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex digits> [--arm baseline --arm ...] [--task-id ID]
 ```
 
-`--suite` takes `codex-cli`. A run
+`--suite` takes `codex-cli` or `chatgpt-codex-exec`. A run
 names one ladder step and runs every named arm (every arm when none is named)
 for `trials_per_task_per_arm` trials of every suite task, interleaved inside
-each trial index. Records go to the record harness `codex-cli` and the ladder
+each trial index. Records go to the record harness (`codex-cli` or `chatgpt`) and the ladder
 arm name `<arm>-s<step>`, such as `baseline-s1`, so `compare_arms.py` pairs
-arms of one step. Every run needs `--account-digest`: a Codex launch is
-pinned to it through the broker.
+arms of one step. Every run needs `--account-digest`: a Codex or ChatGPT
+launch is pinned to it through the broker.
 
 Before the first trial of a step, `--write-preregistration` writes
 `preregistration/<record harness>/s<step>-<8 hex>.json` from a clean checkout,
