@@ -30,7 +30,9 @@
     commit       -> manifest row, records and provenance line together (manifest.commit_trial)
 
 The records and run log of a suite arm live under its record harness
-(``codex-cli``) and its ladder arm name ``<arm>-s<step>``. The provenance line names the suite harness, the
+(``codex-cli`` or ``chatgpt``) and its ladder arm name
+``<arm>-s<step>``, so ChatGPT trials never share a row, a records folder or a
+run log with Codex trials. The provenance line names the suite harness, the
 suite digest, the ladder step, the CLI version and the user configuration
 digest beside the fields a Claude Code line holds.
 """
@@ -163,7 +165,7 @@ def record_arm(suite: HarnessSuite, record_harness: str, suite_arm: SuiteArm) ->
 
     Args:
         suite: The suite at its ladder step.
-        record_harness: ``codex-cli``.
+        record_harness: ``codex-cli`` or ``chatgpt``.
         suite_arm: The suite arm.
 
     Returns:
