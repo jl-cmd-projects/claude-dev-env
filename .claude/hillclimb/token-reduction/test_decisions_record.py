@@ -9,7 +9,7 @@ reduction factor it states. The check reports a problem when:
 - a section names another arm than the one that tests its hypothesis;
 - a section lacks its arm, decision or primary section line;
 - a line does not match its field's exact format when it opens with a field
-  label (after any bullet, number, quote or bold marker, in any letter case,
+  label (after any bullet, number, heading, quote or bold marker, in any letter case,
   with an optional note in parentheses before its colon), or when it holds
   a verdict name in bold or a backticked span that contains `` versus ``;
 - a Drop reason line holds a verdict name in bold or a backticked span that
@@ -88,7 +88,7 @@ CITED_LINE_PATTERN = re.compile(
 DROP_REASON_LINE_PATTERN = re.compile(r"^- Drop reason: (?P<reason>\S.*)$")
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$")
 FIELD_LABEL_PATTERN = re.compile(
-    r"^[\s>*_+\-\d.)]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
+    r"^[\s>#*_+\-\d.()]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
@@ -100,7 +100,7 @@ ALL_VERDICT_NAMES = (
     NO_EFFECT_VERDICT,
 )
 BOLD_VERDICT_PATTERN = re.compile(
-    r"\*\*(" + "|".join(re.escape(each_name) for each_name in ALL_VERDICT_NAMES) + r")\*\*"
+    r"(\*\*|__)(" + "|".join(re.escape(each_name) for each_name in ALL_VERDICT_NAMES) + r")(\*\*|__)"
 )
 VERSUS_WORD = " versus "
 PRIMARY_ROLE = "Primary section"
@@ -598,6 +598,24 @@ def test_a_repeated_field_line_is_reported(
     assert f"Lean static prefix: repeated {label} line" in all_problems
 
 
+@pytest.mark.parametrize(
+    "second_decision_line",
+    ["### Decision: **drop**", "(1) Decision: **drop**"],
+)
+def test_a_second_decision_as_a_heading_or_numbered_line_is_reported(
+    second_decision_line: str,
+) -> None:
+    revised_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        "- Decision: **ship**",
+        f"- Decision: **ship**\n{second_decision_line}",
+    )
+    assert _problems_against_committed_files(revised_text) == [
+        f"Lean static prefix: malformed line: {second_decision_line}"
+    ]
+
+
 def test_a_repeated_also_cited_line_is_reported() -> None:
     also_cited_line = (
         "- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
@@ -638,6 +656,7 @@ def test_a_decision_line_naming_two_decisions_is_reported(revised_line: str) -> 
     [
         "Why: against the lean prefix the verdict is **ship-eligible**.",
         "Verdict: **ship-eligible**",
+        "Why: the verdict is __no-effect__.",
     ],
 )
 def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str) -> None:
