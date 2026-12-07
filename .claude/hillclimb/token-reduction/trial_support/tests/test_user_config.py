@@ -5,7 +5,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from trial_support.user_config import cli_version, user_config_digest, user_config_files
+import pytest
+
+from trial_support.user_config import (
+    antigravity_user_home,
+    cli_version,
+    user_config_digest,
+    user_config_files,
+)
 
 
 def _codex_home(home: Path) -> Path:
@@ -82,3 +89,10 @@ def should_read_the_first_version_line_or_none(tmp_path: Path) -> None:
     failing_script.write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
     assert cli_version((sys.executable, str(failing_script))) is None
     assert cli_version((str(tmp_path / "no-such-cli.exe"),)) is None
+
+
+def should_find_the_antigravity_home_under_the_user_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert antigravity_user_home() == tmp_path / ".gemini"

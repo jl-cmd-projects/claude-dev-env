@@ -9,7 +9,19 @@ from pathlib import Path
 import pytest
 
 from trial_support.broker_refusal import classify_broker_exit
-from trial_support.suite_cli import is_suite_command, parse_suite_arguments
+from trial_support.suite_cli import (
+    is_suite_command,
+    parse_suite_arguments,
+    run_suite_command,
+)
+from trial_support.tests.suite_runs import (
+    SYNTHETIC_ACCOUNT_DIGEST,
+    FakeLaunch,
+    FakeLauncher,
+    SeamRecorder,
+    build_suite_eval_root,
+    fake_seams,
+)
 
 EVAL_ROOT = Path(__file__).resolve().parents[2]
 
@@ -146,3 +158,42 @@ def should_route_a_suite_command_line_through_run_trials_to_the_suite_dry_run() 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "model claude-opus-5-5-high, effort high, family opus" in completed.stdout
     assert "plan: baseline-s3 count-limit-failures t1" in completed.stdout
+
+
+def should_run_a_suite_dry_run_command_with_the_given_seams(tmp_path: Path) -> None:
+    eval_root = build_suite_eval_root(tmp_path / "eval")
+    launcher = FakeLauncher([FakeLaunch()])
+    exit_code = run_suite_command(
+        [
+            "--suite",
+            "codex-cli",
+            "--ladder-step",
+            "1",
+            "--account-digest",
+            SYNTHETIC_ACCOUNT_DIGEST,
+            "--dry-run",
+        ],
+        eval_root,
+        lambda: fake_seams(launcher, SeamRecorder()),
+    )
+    assert (exit_code, launcher.all_requests) == (0, [])
+    assert (eval_root / "trials.jsonl").read_text(encoding="utf-8") == ""
+
+
+def should_write_the_suite_preregistration_from_the_command(tmp_path: Path) -> None:
+    eval_root = build_suite_eval_root(tmp_path / "eval")
+    exit_code = run_suite_command(
+        [
+            "--suite",
+            "chatgpt-codex-exec",
+            "--ladder-step",
+            "1",
+            "--account-digest",
+            SYNTHETIC_ACCOUNT_DIGEST,
+            "--write-preregistration",
+        ],
+        eval_root,
+        lambda: fake_seams(FakeLauncher([FakeLaunch()]), SeamRecorder()),
+    )
+    assert exit_code == 0
+    assert (eval_root / "preregistration" / "chatgpt.json").is_file()

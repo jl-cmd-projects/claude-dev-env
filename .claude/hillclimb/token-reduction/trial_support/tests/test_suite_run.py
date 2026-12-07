@@ -5,14 +5,24 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from harness_launchers.tests.fake_runs import (
+    antigravity_suite,
+    chatgpt_suite,
+    codex_suite,
+)
+from harness_suites.suite import HarnessSuite
 from token_table_support.records import load_records, load_trials
+from trial_support import suite_run
 from trial_support.broker_refusal import BrokerRefusal
 from trial_support.suite_run import (
     dry_run_suite,
+    executable_words,
+    live_suite_seams,
     run_suite,
     suite_model_family,
     write_suite_preregistration_file,
@@ -26,6 +36,7 @@ from trial_support.tests.suite_runs import (
     FakeLaunch,
     FakeLauncher,
     SeamRecorder,
+    answer_grader,
     antigravity_stream_for,
     build_suite_eval_root,
     fake_seams,
@@ -450,3 +461,48 @@ def should_dry_run_each_suite_quickly_and_write_nothing(
 )
 def should_name_the_model_family(model: str, expected_family: str) -> None:
     assert suite_model_family(model) == expected_family
+
+
+@pytest.mark.parametrize(
+    ("suite", "expected_words"),
+    [
+        (codex_suite(), ("C:/bin/codex.exe",)),
+        (chatgpt_suite(), ("codex",)),
+        (antigravity_suite(), ("C:/bin/agy.exe",)),
+    ],
+)
+def should_start_a_direct_suite_by_path_and_a_brokered_suite_by_name(
+    suite: HarnessSuite,
+    expected_words: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(suite_run.shutil, "which", lambda name: f"C:/bin/{name}.exe")
+    assert executable_words(suite) == expected_words
+
+
+@pytest.mark.parametrize("suite", [codex_suite(), chatgpt_suite(), antigravity_suite()])
+def should_name_no_words_when_the_cli_is_not_on_path(
+    suite: HarnessSuite, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(suite_run.shutil, "which", lambda name: None)
+    assert executable_words(suite) is None
+
+
+def should_wire_the_live_seams_to_the_given_grader_check_and_clock(
+    tmp_path: Path,
+) -> None:
+    all_sleeps: list[float] = []
+    seams = live_suite_seams(
+        tmp_path / "account_broker.py",
+        answer_grader,
+        lambda root: "d" * 40,
+        all_sleeps.append,
+    )
+    seams.sleep(1.5)
+    assert (seams.grader, seams.executable_words, all_sleeps) == (
+        answer_grader,
+        executable_words,
+        [1.5],
+    )
+    assert seams.source_check(tmp_path) == "d" * 40
+    assert seams.clock().utcoffset() == timedelta(0)
