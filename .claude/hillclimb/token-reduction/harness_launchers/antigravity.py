@@ -2,8 +2,8 @@
 
 ::
 
-    agy --output-format stream-json --model <suite model> --effort <suite effort>
-        --dangerously-skip-permissions <arm extra words> --print <prefix + prompt>
+    agy --output-format stream-json --model <step model> --effort <step effort>
+        --dangerously-skip-permissions --log-file <trial log> <arm extra words> --print <prefix + prompt>
 
 ``agy -p`` takes the prompt as the flag's value and reads nothing from stdin
 in text input mode, so the prompt is the last word. ``agy`` is a native
@@ -14,23 +14,32 @@ repeats it so the session cannot fall back to another effort.
 The stream is the telemetry: each ``step_update`` that carries ``usage`` is
 one model request, and the ``result`` event holds the session total, the final
 response and the status.
+
+The trial's own log names the account ``agy`` signed in with, on its
+``applyAuthResult: email=<account>,`` line. The launcher records only the
+first 12 hex digits of that name's sha256, the digest the account broker and
+``trial_support/provenance.py`` use, so a pair that mixes accounts can be refused.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
 
 from harness_launchers.config.constants import (
+    ACCOUNT_DIGEST_HEX_LENGTH,
     ALL_ANTIGRAVITY_OUTPUT_WORDS,
     ANTIGRAVITY_EFFORT_FLAG,
     ANTIGRAVITY_EVENT_KEY,
+    ANTIGRAVITY_LOG_FILE_FLAG,
     ANTIGRAVITY_MODEL_FLAG,
     ANTIGRAVITY_PERMISSION_FLAG,
     ANTIGRAVITY_PROMPT_FLAG,
     ANTIGRAVITY_RESPONSE_KEY,
     ANTIGRAVITY_RESULT_EVENT,
+    ANTIGRAVITY_SIGNED_IN_ACCOUNT_PATTERN,
     ANTIGRAVITY_STATUS_KEY,
     ANTIGRAVITY_STEP_EVENT,
     ANTIGRAVITY_STEP_INDEX_KEY,
@@ -48,14 +57,15 @@ class AntigravitySessionEnd:
 
 
 def antigravity_words(
-    suite: HarnessSuite, arm: SuiteArm, prompt: str, all_executable_words: tuple[str, ...]
+    suite: HarnessSuite, arm: SuiteArm, prompt: str, log_path: Path, all_executable_words: tuple[str, ...]
 ) -> list[str]:
     """Return the ``agy`` command of one trial.
 
     Args:
-        suite: The suite that fixes the model and effort.
+        suite: The suite at the ladder step that fixes the model and effort.
         arm: The arm whose extra words come before the prompt.
         prompt: The arm's prompt prefix followed by the task prompt.
+        log_path: The trial's own ``agy`` log, which names the signed-in account.
         all_executable_words: The words that start ``agy``, its resolved path.
 
     Returns:
@@ -69,6 +79,8 @@ def antigravity_words(
         ANTIGRAVITY_EFFORT_FLAG,
         suite.reasoning_effort,
         ANTIGRAVITY_PERMISSION_FLAG,
+        ANTIGRAVITY_LOG_FILE_FLAG,
+        str(log_path),
         *arm.extra_cli_arguments,
         ANTIGRAVITY_PROMPT_FLAG,
         prompt,
@@ -142,3 +154,29 @@ def antigravity_session_end(stream_path: Path) -> AntigravitySessionEnd | None:
             final_text if isinstance(final_text, str) else "",
         )
     return last_session_end
+
+
+def antigravity_account_digest(log_path: Path) -> str | None:
+    """Return the digest of the account a trial's ``agy`` log names.
+
+    ::
+
+        ... applyAuthResult: email=someone@example.invalid, authMethod=consumer ...
+            ->  sha256(b"someone@example.invalid").hexdigest()[:12]
+
+    Args:
+        log_path: The trial's ``agy`` log.
+
+    Returns:
+        The 12-hex-digit digest, or None when the log is missing, names no
+        account, or names two.
+    """
+    try:
+        log_text = log_path.read_bytes().decode(TEXT_ENCODING, DECODE_ERROR_HANDLER)
+    except OSError:
+        return None
+    all_accounts = set(ANTIGRAVITY_SIGNED_IN_ACCOUNT_PATTERN.findall(log_text))
+    if len(all_accounts) != 1:
+        return None
+    signed_in_account = all_accounts.pop()
+    return hashlib.sha256(signed_in_account.encode(TEXT_ENCODING)).hexdigest()[:ACCOUNT_DIGEST_HEX_LENGTH]

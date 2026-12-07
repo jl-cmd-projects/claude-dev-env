@@ -1,0 +1,12 @@
+{
+  "tasks": [
+    {
+      "task_id": "sum-settled-cents",
+      "kind": "answer",
+      "prompt": "This project keeps a log of settlement attempts from earlier runs. For merchant m-0505, what is the total of amount_cents over the attempts with status SETTLED? Attempts with any other status do not count. End your final message with a line of the form `ANSWER: <integer>`.",
+      "accepted_answers": [
+        "12292288"
+      ]
+    }
+  ]
+}

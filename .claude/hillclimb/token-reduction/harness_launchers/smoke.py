@@ -2,7 +2,7 @@
 
 ::
 
-    python -m harness_launchers.smoke --harness codex-cli --arm baseline --task-id count-limit-failures --out <folder>
+    python -m harness_launchers.smoke --harness codex-cli --ladder-step 1 --arm baseline --task-id count-limit-failures --account-digest <12 hex digits> --out <folder>
 
     copy fixture -> launch_trial -> harness_extractors (records.jsonl, summary.json) -> grade.grade_trial
     stdout: one JSON line with the label, turn count, request count, token totals,
@@ -30,7 +30,7 @@ from harness_extractors.antigravity_usage import (
     read_antigravity_stream,
 )
 from harness_extractors.codex_usage import extract_codex_usage
-from harness_extractors.config.constants import ALL_SUMMARY_TOTAL_KEYS, CODEX_HARNESS
+from harness_extractors.config.constants import ALL_SUMMARY_TOTAL_KEYS
 from harness_extractors.telemetry_lines import HarnessExtraction, write_extraction
 from harness_launchers.config.constants import (
     ALL_CUMULATIVE_INPUT_KEYS,
@@ -51,7 +51,11 @@ from harness_launchers.launch import (
     is_brokered,
     launch_trial,
 )
-from harness_suites.config.constants import ALL_SUITE_PATHS_BY_HARNESS
+from harness_suites.config.constants import (
+    ALL_SUITE_PATHS_BY_HARNESS,
+    CODEX_CLI,
+    SIGNED_IN_ROUTE,
+)
 from harness_suites.suite import HarnessSuite, SuiteRunFatal, load_suite
 from trial_support.config.constants import FAIL_OUTCOME
 from trial_support.definitions import Task, load_production_paths, load_tasks
@@ -75,7 +79,7 @@ def harness_executable(suite: HarnessSuite) -> str | None:
         return CODEX_EXECUTABLE_NAME if shutil.which(CODEX_EXECUTABLE_NAME) is not None else None
     executable_name = (
         CODEX_EXECUTABLE_NAME
-        if suite.harness == CODEX_HARNESS
+        if suite.cli == CODEX_CLI
         else ANTIGRAVITY_EXECUTABLE_NAME
     )
     return shutil.which(executable_name)
@@ -104,7 +108,7 @@ def extract_trial(suite: HarnessSuite, launch: TrialLaunch) -> HarnessExtraction
         raise UsageExtractionRunFatal(
             f"{launch.label}: the trial has no telemetry file"
         )
-    if suite.harness == CODEX_HARNESS:
+    if suite.cli == CODEX_CLI:
         exec_events_text = None if launch.label == LABEL_TURN_CAP else read_transcript(launch.stream_path)
         return extract_codex_usage(read_transcript(launch.telemetry_path), exec_events_text)
     was_stopped = launch.label == LABEL_TURN_CAP
@@ -173,6 +177,7 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--harness", required=True, choices=sorted(ALL_SUITE_PATHS_BY_HARNESS)
     )
+    parser.add_argument("--ladder-step", required=True, type=int)
     parser.add_argument("--arm", required=True)
     parser.add_argument("--task-id", required=True)
     parser.add_argument("--trial-id", default="t1")
@@ -226,14 +231,18 @@ def main() -> int:
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
     try:
-        suite = load_suite(ALL_SUITE_PATHS_BY_HARNESS[parsed.harness])
+        suite = load_suite(ALL_SUITE_PATHS_BY_HARNESS[parsed.harness], parsed.ladder_step)
     except SuiteRunFatal as error:
         logger.error("suite refused: %s", error)
         return 2
     all_tasks_by_id = {each_task.task_id: each_task for each_task in load_tasks(TASKS_PATH)}
     executable = harness_executable(suite)
-    if parsed.account_digest is not None and not is_brokered(suite):
-        logger.error("--account-digest needs a brokered suite; %s runs on the signed-in account", parsed.harness)
+    is_account_declarable = is_brokered(suite) or suite.account_route == SIGNED_IN_ROUTE
+    if parsed.account_digest is not None and not is_account_declarable:
+        logger.error("--account-digest needs a brokered or signed-in suite; %s runs on the direct route", parsed.harness)
+        return 2
+    if parsed.account_digest is None and is_brokered(suite):
+        logger.error("%s runs pinned to one account; pass --account-digest", parsed.harness)
         return 2
     all_arm_names = {each_arm.arm for each_arm in suite.arms}
     if parsed.task_id not in suite.task_ids or parsed.arm not in all_arm_names or executable is None:

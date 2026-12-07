@@ -1,5 +1,6 @@
 """Command words, file names, stream field names and exit labels for the Codex and Antigravity launchers."""
 
+import re
 from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +38,9 @@ ANTIGRAVITY_EFFORT_FLAG = "--effort"
 ALL_ANTIGRAVITY_OUTPUT_WORDS = ("--output-format", "stream-json")
 ANTIGRAVITY_PERMISSION_FLAG = "--dangerously-skip-permissions"
 ANTIGRAVITY_PROMPT_FLAG = "--print"
+ANTIGRAVITY_LOG_FILE_FLAG = "--log-file"
+ANTIGRAVITY_SIGNED_IN_ACCOUNT_PATTERN = re.compile(r"applyAuthResult: email=([^,\s]+),")
+ACCOUNT_DIGEST_HEX_LENGTH = 12
 
 ALL_CODEX_BROKER_RUN_WORDS = ("run", "--product", "codex", "--report")
 BROKER_ACCOUNT_DIGEST_FLAG = "--account-digest"
@@ -47,6 +51,7 @@ STDERR_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.stderr.txt"
 LAST_MESSAGE_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.last-message.txt"
 BROKER_REPORT_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.broker-report.json"
 LIVE_STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.live.jsonl"
+HARNESS_LOG_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.harness.log"
 RELAY_SCRIPT = EVAL_ROOT / "harness_launchers" / "relay.py"
 RELAY_HOME_SUFFIX = ".home"
 RELAY_PID_SUFFIX = ".pid"
@@ -97,6 +102,7 @@ LABEL_SESSION_ERROR = "session-error"
 LABEL_CODEX_COMMAND_FAILED = "codex-command-failed"
 LABEL_CODEX_NOT_STARTED = "codex-not-started"
 LABEL_BROKER_RETRIED = "broker-retried"
+LABEL_ACCOUNT_MISMATCH = "account-mismatch"
 BROKER_CHILD_EXIT_KEY = "child_exit_code"
 CODEX_MEMORY_OVERRIDE = "features.memories=false"
 BROKER_COMMAND_FAILED_EXIT_CODE = 5
