@@ -203,3 +203,34 @@ def should_return_at_the_timeout_when_a_shim_child_keeps_running(
     started = time.monotonic()
     assert cli_version(("slowcli",)) is None
     assert time.monotonic() - started < 15
+
+
+def should_read_the_codex_system_skills_and_each_enabled_plugin(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    (home / "skills" / ".system" / "imagegen").mkdir(parents=True)
+    (home / "skills" / ".system" / "imagegen" / "SKILL.md").write_text("# imagegen" + chr(10), encoding="utf-8")
+    (home / "config.toml").write_text(
+        '[plugins."documents@runtime"]' + chr(10) + "enabled = true" + chr(10)
+        + '[plugins."slides@runtime"]' + chr(10) + "enabled = false" + chr(10),
+        encoding="utf-8",
+    )
+    for each_plugin in ("documents", "slides"):
+        version = home / "plugins" / "cache" / "runtime" / each_plugin / "1.0.0"
+        (version / ".codex-plugin").mkdir(parents=True)
+        (version / ".codex-plugin" / "plugin.json").write_text("{}" + chr(10), encoding="utf-8")
+        (version / "skills" / each_plugin).mkdir(parents=True)
+        (version / "skills" / each_plugin / "SKILL.md").write_text("# skill" + chr(10), encoding="utf-8")
+        (version / "assets").mkdir()
+        (version / "assets" / "icon.png").write_bytes(b"png")
+    all_names = [each_name for each_name, _ in user_config_files("codex", home)]
+    assert all_names == [
+        "config.toml",
+        "plugins/cache/runtime/documents/1.0.0/.codex-plugin/plugin.json",
+        "plugins/cache/runtime/documents/1.0.0/skills/documents/SKILL.md",
+        "skills/.system/imagegen/SKILL.md",
+    ]
+    first_digest = user_config_digest("codex", home)
+    upgraded = home / "plugins" / "cache" / "runtime" / "documents" / "1.1.0" / "skills" / "documents"
+    upgraded.mkdir(parents=True)
+    (upgraded / "SKILL.md").write_text("# skill 1.1" + chr(10), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest

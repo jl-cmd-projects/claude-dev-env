@@ -9,7 +9,11 @@ removed, renamed or edited::
         config.toml, AGENTS.md, AGENTS.override.md, hooks.json,
         every file under hooks/, rules/ and agents/,
         every skill file under skills/ and ~/.agents/skills/, the latter named
-        user-home/.agents/skills/...
+        user-home/.agents/skills/...,
+        and for each plugin config.toml enables ([plugins."<name>@<marketplace>"]
+        enabled = true), in every version folder under
+        plugins/cache/<marketplace>/<name>/: .codex-plugin/plugin.json, .mcp.json,
+        .app.json and every skill file under skills/
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, antigravity-cli/settings.json,
         antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
@@ -23,7 +27,9 @@ A missing file or folder adds nothing. A linked folder is read where it
 points, at any depth. A plugin sync links skill folders into
 ``~/.agents/skills`` this way. A folder reached twice is read once.
 ``__pycache__`` folders and hidden folders below a tree's root are left out,
-as Codex skips them when it finds skills.
+as Codex skips them when it finds skills, except ``.system``, the folder of
+Codex's own skills under ``skills/``. A ``config.toml`` that does not parse
+enables no plugin; its bytes still count.
 
 The CLI version is the first line ``<cli> --version`` prints. It is None when
 the CLI is not on ``PATH``, cannot start, times out or prints nothing.
@@ -32,6 +38,7 @@ the CLI is not on ``PATH``, cannot start, times out or prints nothing.
 from __future__ import annotations
 
 import os
+import tomllib
 import shutil
 import subprocess
 import tempfile
@@ -45,6 +52,14 @@ from trial_support.config.user_config_constants import (
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
     CODEX_CLI_NAME,
+    ALL_CODEX_PLUGIN_MANIFEST_FILES,
+    ALL_LOADED_HIDDEN_FOLDER_NAMES,
+    CODEX_CONFIG_FILE_NAME,
+    CODEX_PLUGIN_CACHE_PATH,
+    CODEX_PLUGIN_ENABLED_KEY,
+    CODEX_PLUGIN_NAME_SEPARATOR,
+    CODEX_PLUGIN_SKILL_TREE,
+    CODEX_PLUGINS_TABLE_KEY,
     HIDDEN_NAME_PREFIX,
     PYCACHE_DIRECTORY_NAME,
     SKILL_AGENT_FILE_NAME,
@@ -80,7 +95,8 @@ def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[s
         each_child_names[:] = [
             each_name
             for each_name in each_child_names
-            if each_name != PYCACHE_DIRECTORY_NAME and not each_name.startswith(HIDDEN_NAME_PREFIX)
+            if each_name != PYCACHE_DIRECTORY_NAME
+            and (not each_name.startswith(HIDDEN_NAME_PREFIX) or each_name in ALL_LOADED_HIDDEN_FOLDER_NAMES)
         ]
         for each_file_name in each_file_names:
             each_path = directory_path / each_file_name
@@ -88,6 +104,59 @@ def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[s
                 continue
             all_files.append((f"{tree_name}/{each_path.relative_to(tree_root).as_posix()}", each_path))
     return all_files
+
+
+def _enabled_codex_plugins(home: Path) -> list[tuple[str, str]]:
+    config_path = home / CODEX_CONFIG_FILE_NAME
+    try:
+        all_config = tomllib.loads(config_path.read_bytes().decode(TEXT_ENCODING))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return []
+    all_plugins = all_config.get(CODEX_PLUGINS_TABLE_KEY)
+    if not isinstance(all_plugins, dict):
+        return []
+    return sorted(
+        tuple(each_key.rsplit(CODEX_PLUGIN_NAME_SEPARATOR, 1))
+        for each_key, each_table in all_plugins.items()
+        if CODEX_PLUGIN_NAME_SEPARATOR in each_key
+        and isinstance(each_table, dict)
+        and each_table.get(CODEX_PLUGIN_ENABLED_KEY) is True
+    )
+
+
+def _codex_plugin_files(home: Path) -> list[tuple[str, Path]]:
+    """Return the manifest and skill files of every plugin the Codex home's ``config.toml`` enables.
+
+    ::
+
+        [plugins."documents@openai-primary-runtime"] enabled = true
+            -> plugins/cache/openai-primary-runtime/documents/<version>/.codex-plugin/plugin.json,
+               .../<version>/skills/documents/SKILL.md, ...
+        enabled = false, or no such table                 -> nothing
+
+    Args:
+        home: The Codex home the trial ran under.
+
+    Returns:
+        ``(home-relative name, path)`` pairs sorted by name.
+    """
+    all_files: list[tuple[str, Path]] = []
+    for each_plugin_name, each_marketplace in _enabled_codex_plugins(home):
+        plugin_root = home / CODEX_PLUGIN_CACHE_PATH / each_marketplace / each_plugin_name
+        if not plugin_root.is_dir():
+            continue
+        for each_version in sorted(each_path for each_path in plugin_root.iterdir() if each_path.is_dir()):
+            version_name = each_version.relative_to(home).as_posix()
+            all_files.extend(
+                (f"{version_name}/{each_manifest}", each_version / each_manifest)
+                for each_manifest in ALL_CODEX_PLUGIN_MANIFEST_FILES
+                if (each_version / each_manifest).is_file()
+            )
+            all_files.extend(
+                (f"{version_name}/{each_name}", each_path)
+                for each_name, each_path in _tree_files(each_version, CODEX_PLUGIN_SKILL_TREE, True)
+            )
+    return sorted(all_files)
 
 
 def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
@@ -106,6 +175,8 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
         all_files.extend(_tree_files(home, each_tree_name, False))
     for each_tree_name in all_skill_tree_names:
         all_files.extend(_tree_files(home, each_tree_name, True))
+    if cli == CODEX_CLI_NAME:
+        all_files.extend(_codex_plugin_files(home))
     return sorted(all_files)
 
 

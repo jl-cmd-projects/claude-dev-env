@@ -11,6 +11,14 @@ SKILL_FILE_NAME = "SKILL.md"
 SKILL_AGENT_FOLDER_NAME = "agents"
 SKILL_AGENT_FILE_NAME = "openai.yaml"
 HIDDEN_NAME_PREFIX = "."
+ALL_LOADED_HIDDEN_FOLDER_NAMES = (".system",)
+CODEX_CONFIG_FILE_NAME = "config.toml"
+CODEX_PLUGINS_TABLE_KEY = "plugins"
+CODEX_PLUGIN_ENABLED_KEY = "enabled"
+CODEX_PLUGIN_NAME_SEPARATOR = "@"
+CODEX_PLUGIN_CACHE_PATH = "plugins/cache"
+ALL_CODEX_PLUGIN_MANIFEST_FILES = (".codex-plugin/plugin.json", ".mcp.json", ".app.json")
+CODEX_PLUGIN_SKILL_TREE = "skills"
 ALL_CODEX_USER_CONFIG_FILES = (
     "config.toml",
     "AGENTS.md",
