@@ -18,9 +18,12 @@ lines, in this order::
 
 Only the headline line can show ``yes`` under ``100x target met``. It needs
 a ship-eligible verdict and a factor of at least 100. The other lines always
-show ``no``, so a factor picked after the run never meets the target. A harness with ladder arms that the file does not
-declare gets a headline line whose arm is ``not declared``. With no
-``shipped_arms.json`` the table has no section.
+show ``no``, so a factor picked after the run never meets the target. The
+test reads the exact factor, so ``99.996`` shows as ``100.00x`` beside
+``no``. Every factor cell is the arm table's cell for the arm, including
+``not comparable`` for a pair the comparison refuses. A harness with ladder
+arms that the file does not declare gets a headline line whose arm is
+``not declared``. With no ``shipped_arms.json`` the table has no section.
 """
 
 from __future__ import annotations
@@ -63,7 +66,7 @@ from token_table_support.config.harness_factor_layout import (
     TARGET_MISSED_CELL,
 )
 from token_table_support.records import TableBuildRunFatal, read_utf8_text
-from token_table_support.reduction import ArmKey, factor_cell
+from token_table_support.reduction import ArmKey, reduction_cells
 from token_table_support.render import generated_tokens_cell
 from token_table_support.strict_json import decode_strict_json
 
@@ -204,7 +207,7 @@ def _arm_cells(
         EMPTY_SECTION_CELL if ladder_step is None else str(ladder_step),
         row.model,
         row.reasoning_effort or UNSET_EFFORT_CELL,
-        EMPTY_SECTION_CELL if comparison is None else factor_cell(comparison),
+        reduction_cells(inputs.comparison_by_arm).get(arm_key, EMPTY_SECTION_CELL),
         EMPTY_SECTION_CELL if comparison is None else comparison.verdict,
         TARGET_MET_CELL if is_target_met else TARGET_MISSED_CELL,
         generated_tokens_cell(row),

@@ -333,3 +333,14 @@ def test_the_committed_declaration_names_the_claude_code_cold_arm() -> None:
             }
         }
     }
+
+
+def test_a_refused_headline_pair_shows_not_comparable(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "baseline-s1", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "cold-s1", {"task-9": SEPARATED_TREATMENT})
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(tmp_path)
+    _declare(tmp_path, "h", "cold-s1", ["cold-s1"])
+    headline_line = _section_lines(tmp_path)[0]
+    assert headline_line[2:9] == ["cold-s1", "1", "model-a", "high", "not comparable", "-", "no"]

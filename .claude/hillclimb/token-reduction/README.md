@@ -96,7 +96,8 @@ Every factor is the `input reduction vs step baseline` of the arm table, so a
 legacy arm and a reference pair never supply one. `verdict` is the
 `compare_arms.py` verdict for the same pair. `100x target met` is `yes` only
 on the headline line, and only when its verdict is `ship-eligible` and its
-factor is at least 100. The two output columns show the arm's and its step
+exact factor is at least 100, so a rounded `100.00x` can still show `no`.
+The two output columns show the arm's and its step
 baseline's mean output per trial, marked `(partial)` when the records hold
 streaming-start counts. A harness whose ladder arms hold trials and that the
 file does not declare shows `not declared`. Without the file the table has no
