@@ -1,4 +1,4 @@
-"""Write a harness's pre-registration, and refuse a run whose frozen inputs differ from it.
+"""Write the pre-registration of one comparison, and refuse a run whose frozen inputs differ from it.
 
 ``run_trials.py --write-preregistration`` writes one file per comparison: the
 named arms of one harness at one ladder step. The file name holds the step and
@@ -34,9 +34,12 @@ one final newline::
     }
 
 A named arm may already hold trials whose account, arm, grader and launch
-digests match, such as a baseline that an earlier comparison collected. The
-writer does not refuse it; ``prior_trial_counts`` names each such arm and its
-count when the file is written, and no run compares that field. The writer
+digests match when it is the ``baseline`` arm or another file of the step
+lists it, such as a baseline that an earlier comparison collected. The writer
+does not refuse it; ``prior_trial_counts`` names each such arm and its count
+when the file is written, and no run compares that field. Any other named arm
+that holds such trials is refused, so a comparison is never written after its
+own treatment trials ran. The writer
 refuses to replace a file whose arms hold such trials beyond those counts, and
 refuses a comparison that lists an arm another file of its step lists under
 another account, seed or trial count. Another step, or
@@ -86,6 +89,7 @@ from trial_support.config.ladder_constants import (
 from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
     ARM_DIGESTS_KEY,
+    BASELINE_RUN_ARM_NAME,
     COMPARISON_ARM_SEPARATOR,
     COMPARISON_DIGEST_LENGTH,
     COMPARISON_DIGEST_PATTERN,
@@ -443,6 +447,25 @@ def _require_no_governed_trials(eval_root: Path, file_path: Path, claude_version
             )
 
 
+def _require_listed_prior_arms(
+    eval_root: Path, all_arms: list[Arm], all_counts: dict[str, int], file_path: Path
+) -> None:
+    all_listed_elsewhere = {
+        each_name
+        for each_path in overlapping_files(eval_root, all_arms)
+        if each_path != file_path
+        for each_name in _registered_run_arms(each_path, eval_root)
+    }
+    for each_arm in all_arms:
+        name = run_arm_name(each_arm)
+        if each_arm.arm in all_counts and name != BASELINE_RUN_ARM_NAME and name not in all_listed_elsewhere:
+            raise TrialRunFatal(
+                f"arm {each_arm.arm} already holds {all_counts[each_arm.arm]} trials and no other"
+                " pre-registration of its step lists it; a pre-registration comes before the first"
+                " trial of a treatment arm"
+            )
+
+
 def _require_shared_terms(eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, file_path: Path) -> None:
     all_terms = {
         ACCOUNT_DIGEST_KEY: terms.account_digest,
@@ -491,7 +514,8 @@ def write_preregistration(
         TrialRunFatal: The account digest is missing, the arms span two
             harnesses or two steps, or an arm the file it would replace lists
             holds a trial whose account, arm, grader and launch digests match
-            under that file's account.
+            under that file's account, or a named arm other than ``baseline``
+            holds such a trial and no other file of the step lists it.
         OSError: A frozen input cannot be read or the file cannot be written.
     """
     if terms.account_digest is None:
@@ -501,10 +525,12 @@ def write_preregistration(
     file_path = arms_comparison_path(eval_root, all_arms)
     _require_no_governed_trials(eval_root, file_path, claude_version)
     _require_shared_terms(eval_root, all_arms, terms, file_path)
+    all_prior_counts = _countable_counts(eval_root, all_arms, terms.account_digest, claude_version)
+    _require_listed_prior_arms(eval_root, all_arms, all_prior_counts, file_path)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
         ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},
-        PRIOR_TRIAL_COUNTS_KEY: _countable_counts(eval_root, all_arms, terms.account_digest, claude_version),
+        PRIOR_TRIAL_COUNTS_KEY: all_prior_counts,
         WRITTEN_FROM_COMMIT_KEY: source_commit,
     }
     file_path.parent.mkdir(parents=True, exist_ok=True)

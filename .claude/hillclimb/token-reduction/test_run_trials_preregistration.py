@@ -817,15 +817,28 @@ def test_an_unparsable_runner_file_is_named_in_the_syntax_error(tmp_path: Path) 
     assert raised.value.filename == str(code_root / "broken_module.py")
 
 
-def test_writer_names_the_trials_named_arms_held_and_counts_only_the_current_claude_version(
+def test_writer_refuses_a_comparison_written_after_its_treatment_trials_and_counts_only_the_current_claude_version(
     registered_root: Path,
 ) -> None:
     assert _run(registered_root, _launcher()) == 0
     _registered_file(registered_root).unlink()
-    write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.5.0 (Claude Code)")
-    assert _registered(registered_root)["prior_trial_counts"] == {"baseline": 4, "no-mcp-servers": 4}
+    with pytest.raises(TrialRunFatal, match="arm no-mcp-servers already holds 4 trials"):
+        write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.5.0 (Claude Code)")
+    assert _registered_files(registered_root) == []
     write_preregistration(registered_root, read_arms(registered_root, PAIR), TERMS, None, "2.6.0 (Claude Code)")
     assert _registered(registered_root)["prior_trial_counts"] == {}
+
+
+def test_a_comparison_may_name_a_treatment_arm_another_file_of_its_step_lists(registered_root: Path) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    later_file = write_preregistration(
+        registered_root,
+        read_arms(registered_root, ["baseline", "no-mcp-servers", "reduced-tool-schema"]),
+        TERMS,
+        None,
+        "2.5.0 (Claude Code)",
+    )
+    assert json.loads(later_file.read_bytes())["prior_trial_counts"] == {"baseline": 4, "no-mcp-servers": 4}
 
 
 def test_a_new_comparison_may_name_an_arm_an_earlier_comparison_collected(registered_root: Path) -> None:

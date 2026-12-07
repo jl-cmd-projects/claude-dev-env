@@ -171,7 +171,7 @@ digest, ``runner exit 6`` is spent quota)::
        another runner holds a named arm's lock,
        the checkout differs from HEAD in a run input or is no checkout,
        claude --version changed during the run (trials written stay), the
-       run differs from its harness's pre-registration, or
+       run differs from its comparison's pre-registration, or
        --supersede-stale has no pinned account or no pre-registration, or
        the arms are not one model-ladder step that --ladder-step names
     3  a filesystem error stopped the run: an OSError while the runner reads

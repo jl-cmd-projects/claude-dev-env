@@ -435,9 +435,10 @@ Run every command from this folder.
    when the answer changes; the trials written before the stop stay. Add
    `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when the file it
    would replace governs a trial, since a pre-registration comes before the
-   first trial it governs. A named arm that already holds trials, such as a
-   baseline an earlier comparison collected, is listed with its count in
-   `prior_trial_counts`.
+   first trial it governs. A named arm that already holds trials is listed
+   with its count in `prior_trial_counts` when it is the `baseline` arm or
+   another file of the step lists it, such as a baseline an earlier
+   comparison collected; any other arm that holds trials is refused, exit 2.
 
    To collect again every record of the named arms that this run's digests do
    not match, add `--supersede-stale` to a pinned run:
