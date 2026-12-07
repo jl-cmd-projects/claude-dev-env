@@ -16,6 +16,8 @@ from trial_support.provenance import (
     framed_sha256,
     grader_digest,
     grader_source_paths,
+    import_closure,
+    runner_digest,
 )
 
 ALL_CODE_ROOT_ENTRIES = (
@@ -309,3 +311,18 @@ def test_framed_sha256_frames_each_input_by_name_and_length() -> None:
     assert framed_sha256([("a", b"xy")]) == expected
     assert framed_sha256([("a", b"xy"), ("b", b"")]) != framed_sha256([("a", b"xyb")])
     assert framed_sha256([]) == hashlib.sha256(b"").hexdigest()
+
+
+def should_leave_the_suite_code_out_of_the_claude_code_runner_digest() -> None:
+    all_runner_files = {
+        each_path.relative_to(EVAL_ROOT).as_posix()
+        for each_path in import_closure(EVAL_ROOT, [EVAL_ROOT / "run_trials.py"])
+    }
+    assert not any(
+        each_name.startswith(("harness_", "trial_support/suite_run", "trial_support/web_"))
+        for each_name in all_runner_files
+    )
+    assert runner_digest() != runner_digest(EVAL_ROOT, ("trial_support/suite_cli.py",))
+    assert runner_digest(EVAL_ROOT, ("trial_support/suite_cli.py",)) == runner_digest(
+        EVAL_ROOT, ["trial_support/suite_cli.py"]
+    )

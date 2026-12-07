@@ -23,6 +23,7 @@ from trial_support.suite_run import (
     dry_run_suite,
     executable_words,
     live_suite_seams,
+    prompt_metadata,
     run_suite,
     suite_model_family,
     write_suite_preregistration_file,
@@ -527,3 +528,10 @@ def should_preregister_a_later_step_in_its_own_file_after_step_one_ran(
     all_files = sorted((eval_root / "preregistration" / "codex-cli").glob("*.json"))
     assert [each.name[:3] for each in all_files] == ["s1-", "s2-"]
     assert step_one_file.read_bytes() == step_one_bytes
+
+
+def should_describe_a_prompt_by_size_and_digest_without_its_text() -> None:
+    metadata = prompt_metadata("Be brief. ", "Count é.")
+    assert metadata.startswith("18 chars, 19 UTF-8 bytes, prefix 10 chars, sha256 ")
+    assert "Count" not in metadata
+    assert len(metadata.rsplit(" ", 1)[1]) == 12
