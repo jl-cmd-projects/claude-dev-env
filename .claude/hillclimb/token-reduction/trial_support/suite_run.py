@@ -13,7 +13,8 @@ checkout it starts from (``source_check``) and reads the CLI's version. It
 refuses with exit 2 before any record changes in these cases::
 
     the suite, the ladder step, an arm or the task id is refused
-    --account-digest is missing (a brokered suite pins each launch to it)
+    --account-digest is missing (a brokered suite pins each launch to it; the
+        Antigravity suite declares the signed-in account with it)
     <cli> --version gives no answer
     the step's pre-registration file is missing or differs from the run
     a named arm holds trials recorded under another account, suite, code,
@@ -68,7 +69,9 @@ from harness_launchers.launch import (
 from harness_suites.config.constants import (
     ALL_RECORD_HARNESSES_BY_SUITE,
     ALL_SUITE_PATHS_BY_HARNESS,
+    ANTIGRAVITY_CLI,
     CODEX_CLI,
+    SIGNED_IN_ROUTE,
 )
 from harness_suites.config.constants import EVAL_ROOT as SUITE_EVAL_ROOT
 from harness_suites.suite import HarnessSuite, SuiteArm, SuiteRunFatal, load_suite
@@ -153,6 +156,7 @@ from trial_support.suite_trial import (
 )
 from trial_support.trial import Grader, GraderRunStop, TrialReport
 from trial_support.user_config import (
+    antigravity_user_home,
     cli_version,
     user_config_digest,
 )
@@ -194,7 +198,7 @@ def executable_words(suite: HarnessSuite) -> tuple[str, ...] | None:
 
     Returns:
         ``("codex",)`` for a brokered suite, which the broker resolves on PATH;
-        else the resolved ``codex`` path; None when it is not on PATH.
+        else the resolved ``codex`` or ``agy`` path; None when it is not on PATH.
     """
     if is_brokered(suite):
         return (CODEX_CLI,) if shutil.which(CODEX_CLI) is not None else None
@@ -225,6 +229,8 @@ def _live_version(suite: HarnessSuite) -> str | None:
 
 
 def _trial_user_config(suite: HarnessSuite, launch: TrialLaunch) -> str:
+    if suite.cli == ANTIGRAVITY_CLI:
+        return user_config_digest(ANTIGRAVITY_CLI, antigravity_user_home())
     if launch.codex_home is None:
         raise OSError("the launch names no Codex home")
     return user_config_digest(CODEX_CLI, launch.codex_home)
@@ -237,6 +243,8 @@ def _live_user_config_reader(suite: HarnessSuite) -> UserConfigReader:
 def _live_pinned_user_config(
     all_live_broker_words: tuple[str, ...], suite: HarnessSuite, account_digest: str
 ) -> str | None:
+    if suite.cli == ANTIGRAVITY_CLI:
+        return user_config_digest(ANTIGRAVITY_CLI, antigravity_user_home())
     home = codex_account_home(account_digest, all_live_broker_words)
     return None if home is None else user_config_digest(CODEX_CLI, home)
 
@@ -329,9 +337,12 @@ def _setup(request: SuiteRequest) -> _SuiteSetup:
 
 
 def _require_account(setup: _SuiteSetup, account_digest: str | None) -> str:
-    if is_brokered(setup.suite) and account_digest is None:
+    is_declared = (
+        is_brokered(setup.suite) or setup.suite.account_route == SIGNED_IN_ROUTE
+    )
+    if is_declared and account_digest is None:
         raise TrialRunFatal(
-            f"{setup.suite.harness} runs on one pinned account; pass --account-digest"
+            f"{setup.suite.harness} runs on one pinned or declared account; pass --account-digest"
         )
     return account_digest or ""
 

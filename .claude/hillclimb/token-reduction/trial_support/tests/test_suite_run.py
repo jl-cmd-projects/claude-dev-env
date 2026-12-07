@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from harness_launchers.tests.fake_runs import (
+    antigravity_suite,
     chatgpt_suite,
     codex_suite,
 )
@@ -37,6 +38,7 @@ from trial_support.tests.suite_runs import (
     FakeLauncher,
     SeamRecorder,
     answer_grader,
+    antigravity_stream_for,
     build_suite_eval_root,
     fake_seams,
     manifest_rows,
@@ -151,6 +153,59 @@ def should_keep_chatgpt_trials_apart_from_codex_trials(
         ("codex-cli", "baseline-s1"),
     }
     assert (eval_root / "usage_records" / "chatgpt" / "baseline-s1").is_dir()
+
+
+def should_commit_an_antigravity_trial_on_the_declared_account(
+    eval_root: Path, tmp_path: Path
+) -> None:
+    _registered(eval_root, "antigravity-cli")
+    stream_path = antigravity_stream_for(
+        "claude-sonnet-5-5-medium", tmp_path / "agy.jsonl"
+    )
+    launcher = FakeLauncher(
+        [FakeLaunch(telemetry_path=stream_path, stream_path=stream_path)]
+    )
+    assert _run(eval_root, "antigravity-cli", launcher) == 0
+    row = _first_of_five(manifest_rows(eval_root))
+    assert (row["harness"], row["arm"], row["model"]) == (
+        "antigravity-cli",
+        "baseline-s1",
+        "claude-sonnet-5-5-medium",
+    )
+    line = _first_of_five(provenance_lines(eval_root, "antigravity-cli", "baseline-s1"))
+    assert (line["account_digest"], line["broker_digest"]) == (
+        SYNTHETIC_ACCOUNT_DIGEST,
+        "direct",
+    )
+
+
+def should_grade_a_turn_capped_trial_fail_with_its_tokens(
+    eval_root: Path, tmp_path: Path
+) -> None:
+    _registered(eval_root, "antigravity-cli")
+    stream_path = tmp_path / "capped.jsonl"
+    full_stream = antigravity_stream_for(
+        "claude-sonnet-5-5-medium", tmp_path / "agy.jsonl"
+    ).read_text(encoding="utf-8")
+    stream_path.write_text(
+        "".join(full_stream.splitlines(keepends=True)[:-1]), encoding="utf-8"
+    )
+    launcher = FakeLauncher(
+        [
+            FakeLaunch(
+                label="turn-cap", telemetry_path=stream_path, stream_path=stream_path
+            )
+        ]
+    )
+    assert _run(eval_root, "antigravity-cli", launcher) == 0
+    row = _first_of_five(manifest_rows(eval_root))
+    assert row["outcome"] == "fail"
+    line = _first_of_five(provenance_lines(eval_root, "antigravity-cli", "baseline-s1"))
+    assert (line["label"], line["stopped_before_result"], line["request_count"]) == (
+        "turn-cap",
+        True,
+        2,
+    )
 
 
 @pytest.mark.parametrize(
@@ -381,7 +436,9 @@ def should_write_canonical_pre_registration_bytes(eval_root: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("harness", ["codex-cli", "chatgpt-codex-exec"])
+@pytest.mark.parametrize(
+    "harness", ["codex-cli", "chatgpt-codex-exec", "antigravity-cli"]
+)
 def should_dry_run_each_suite_quickly_and_write_nothing(
     eval_root: Path, harness: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -415,6 +472,7 @@ def should_name_the_model_family(model: str, expected_family: str) -> None:
         (codex_suite(), ("C:/bin/codex.exe",)),
         (codex_suite("broker"), ("codex",)),
         (chatgpt_suite(), ("codex",)),
+        (antigravity_suite(), ("C:/bin/agy.exe",)),
     ],
 )
 def should_start_a_direct_suite_by_path_and_a_brokered_suite_by_name(
@@ -426,7 +484,7 @@ def should_start_a_direct_suite_by_path_and_a_brokered_suite_by_name(
     assert executable_words(suite) == expected_words
 
 
-@pytest.mark.parametrize("suite", [codex_suite(), chatgpt_suite()])
+@pytest.mark.parametrize("suite", [codex_suite(), chatgpt_suite(), antigravity_suite()])
 def should_name_no_words_when_the_cli_is_not_on_path(
     suite: HarnessSuite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
