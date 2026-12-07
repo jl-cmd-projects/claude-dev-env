@@ -450,6 +450,7 @@ def _require_shared_web_terms(
                 DECISION_DIGEST_KEY,
                 ORDER_SEED_KEY,
                 TRIALS_PER_TASK_KEY,
+                WEB_TASKS_SHA256_KEY,
             )
             if all_registered.get(each_key) != all_frozen.get(each_key)
         ]
@@ -535,8 +536,8 @@ def _write_web_preregistration(
         TrialRunFatal: The file it would replace governs a trial beyond its
             ``prior_trial_counts``; an arm holds a trial this file would count
             and no other file of the step lists it; or another file of the
-            step lists an arm under another account, decision digest, seed or
-            trial count.
+            step lists an arm under another account, decision digest, seed,
+            trial count or web tasks digest.
         OSError: The file cannot be written, or a file or run log cannot be read.
     """
     file_path = frozen_comparison_path(eval_root, all_frozen)
