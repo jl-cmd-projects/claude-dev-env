@@ -827,9 +827,9 @@ left out of this comparison.
   1.00 to 1.04 for the requests gives about 61k to 66k per trial, 10.5x to
   11.4x. A second route agrees: `reduced-tools-no-mcp-s1` measured 7.36x, its
   Stop gate tail was 18.7% of its input, so passing the gate gives
-  7.36 / 0.813, about 9.05x, and leaving out 2.1k to 2.5k of its 12.2k
-  prefix in every request gives 9.05 / 0.83 to 9.05 / 0.80, about 10.9x to
-  11.3x.
+  7.36 / 0.813, about 9.05x: 94,654 x 0.813 = 76,954 tokens per trial over
+  5.5 requests. Leaving out 2.1k to 2.5k in each of those requests leaves
+  63.2k to 65.4k per trial, about 10.7x to 11.0x.
 - A factor below 9.0x, or a ship verdict other than ship-eligible, counts
   against the claim. 9.0x is what passing the Stop gate alone gives with the
   six tools and no MCP servers, so a lower factor means the instruction and
