@@ -22,8 +22,9 @@ Run every command from this folder.
    A records file the runner writes may end with `modelusage.<model>`
    aggregate records. Each one holds the billed totals of a model that ran
    auxiliary calls with no request in the stream. The table adds their tokens
-   to every token sum and leaves them out of the request count and the initial
-   context length. A file that holds only aggregate records is refused.
+   to every token sum and leaves them out of the request count and the
+   `first request input (mean)` column. A file that holds only aggregate
+   records is refused.
 
 2. Add one row to `trials.jsonl` with these keys: `harness`, `arm`, `task_id`,
    `trial_id`, `model`, `reasoning_effort` (a string or `null`), `outcome`
@@ -47,6 +48,18 @@ sort by harness, then step, then arm. Legacy arms come first and show `-` in
 the `ladder step` column. The column layout lives in
 `token_table_support/config/table_layout.py`, outside the files the grader
 imports, so a table change leaves `grader_digest` as it is.
+
+Each token column but one is a mean over the arm's trials, and its title
+says so; `cumulative input per trial (range)` gives the smallest and largest
+trial. `first request input (mean)` is the uncached input, cache write and
+cache read of each trial's first request only: the context a session starts
+with. `uncached input per trial (mean)` is the uncached input summed over
+every record of a trial, aggregate records included. In the committed
+claude-code records it is about 2 tokens per request, because each
+request's new tokens are billed as cache write and the rest as cache read.
+New input shows in `cache write per trial (mean)`. Read
+`first request input (mean)` for start-up context and
+`uncached input per trial (mean)` for uncached tokens.
 
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
