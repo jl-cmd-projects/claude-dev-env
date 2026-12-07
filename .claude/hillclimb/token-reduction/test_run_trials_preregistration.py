@@ -25,6 +25,7 @@ from trial_support.preregistration import (
     PreregistrationTerms,
     decision_digest,
     decision_rule_paths,
+    preregistration_bytes,
     write_preregistration,
 )
 from trial_support.provenance import grader_digest, import_closure, runner_digest
@@ -479,6 +480,19 @@ def test_a_recollect_of_an_arm_two_comparisons_list_matches_both_files(registere
     launcher = _launcher()
     assert _recollect(registered_root, launcher, "2.5.0 (Claude Code)") == 0
     assert [each.stream_path.name for each in launcher.all_requests] == ["baseline+task-1+t1.stream.jsonl"]
+
+
+def test_a_recollect_of_an_arm_with_its_own_file_also_matches_every_other_file_that_lists_it(
+    registered_root: Path,
+) -> None:
+    assert _run(registered_root, _launcher()) == 0
+    pair_file = _registered_file(registered_root)
+    write_preregistration(registered_root, read_arms(registered_root, ["baseline"]), TERMS, None, "2.5.0 (Claude Code)")
+    all_pair_fields = json.loads(pair_file.read_bytes())
+    pair_file.write_bytes(preregistration_bytes({**all_pair_fields, "order_seed": SEED + 1}))
+    launcher = _launcher()
+    assert _recollect(registered_root, launcher, "2.5.0 (Claude Code)") == 2
+    assert launcher.all_requests == []
 
 
 def test_a_comparison_that_shares_an_arm_must_share_its_terms(registered_root: Path) -> None:

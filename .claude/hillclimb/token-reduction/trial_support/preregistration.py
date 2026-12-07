@@ -224,8 +224,9 @@ def governing_files(eval_root: Path, all_arms: list[Arm], is_recollect: bool) ->
 
     ::
 
+        --recollect of baseline-s1, two step-1 files list it -> [both files]; the run matches each,
+                                                     its own single-arm file included
         the arms' own comparison file exists          -> [that file]
-        --recollect of baseline-s1, two step-1 files list it -> [both files]; the run matches each
         no file of the step names a run arm           -> []
 
     Args:
@@ -241,9 +242,6 @@ def governing_files(eval_root: Path, all_arms: list[Arm], is_recollect: bool) ->
             a recollect run whose arms that file lists.
         OSError: A file exists and cannot be read.
     """
-    exact_path = arms_comparison_path(eval_root, all_arms)
-    if exact_path.is_file():
-        return [exact_path]
     all_overlapping = overlapping_files(eval_root, all_arms)
     all_names = {run_arm_name(each_arm) for each_arm in all_arms}
     all_covering = [
@@ -251,6 +249,9 @@ def governing_files(eval_root: Path, all_arms: list[Arm], is_recollect: bool) ->
     ]
     if is_recollect and all_covering and len(all_covering) == len(all_overlapping):
         return all_covering
+    exact_path = arms_comparison_path(eval_root, all_arms)
+    if exact_path.is_file():
+        return [exact_path]
     if all_overlapping:
         all_display = [each_path.relative_to(eval_root).as_posix() for each_path in all_overlapping]
         raise TrialRunFatal(
