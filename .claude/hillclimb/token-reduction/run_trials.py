@@ -50,8 +50,8 @@ read, a live run reads the checkout it starts from
 git checkout holding the eval root, refused with exit 2 when a run input
 (``arms.json``, ``tasks.json``, ``fixture/``, ``grade.py``,
 ``grade_support/``, ``token_table_support/``, ``trial_support/``,
-``comparison_support/``, ``preregistration/``, ``run_trials.py``,
-``extract_usage.py``, and the launcher's session and launch modules beside
+``comparison_support/``, ``preregistration/``, ``shipped_arms.json``,
+``run_trials.py``, ``extract_usage.py``, and the launcher's session and launch modules beside
 the eval root, ``session_eval_support/`` and ``rules_eval_support/``) is
 modified, staged, deleted or untracked. Each
 committed trial's provenance line and the run log's ``run`` entry record that
