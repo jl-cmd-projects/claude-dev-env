@@ -10,7 +10,8 @@ manifest row behind each refusal::
     the arms sit on two ladder steps, or one
         is a ladder arm and one is legacy        refused, names both steps
     a ladder pair whose baseline slot is not
-        the step's baseline arm, or whose
+        the step's baseline arm or the treatment's
+        declared reference_arm, or whose
         treatment slot is a baseline arm         refused, names both arms
     a ladder pair with no ladder.json            refused
     treatment model or effort differs (R6)       loaded; the rule says insufficient-data
@@ -36,11 +37,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from comparison_support.config.constants import ARMS_FILE_NAME
 from comparison_support.ladder import (
     BaselineTooWeakThresholds,
     arm_step,
     load_baseline_too_weak_thresholds,
     load_ladder_steps,
+    load_reference_arms,
     step_label,
 )
 from token_table_support.aggregate import ArmRow, build_rows, trial_totals
@@ -82,6 +85,7 @@ class ArmPair:
     records_digest: str = ""
     ladder_step: int | None = None
     thresholds: BaselineTooWeakThresholds | None = None
+    is_reference_pair: bool = False
 
 
 def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[TrialRow]:
@@ -92,6 +96,10 @@ def _arm_trials(all_trials: Sequence[TrialRow], harness: str, arm: str) -> list[
     if not all_arm_trials:
         raise ComparisonRunFatal(f"{MANIFEST_FILE_NAME}: harness {harness!r} arm {arm!r} has no rows")
     return all_arm_trials
+
+
+def _is_reference_pair(root: Path, harness: str, baseline: str, treatment: str) -> bool:
+    return load_reference_arms(root).get((harness, treatment)) == baseline
 
 
 def _shared_ladder_step(root: Path, harness: str, baseline: str, treatment: str) -> int | None:
@@ -105,10 +113,13 @@ def _shared_ladder_step(root: Path, harness: str, baseline: str, treatment: str)
             f"harness {harness!r}: arm {treatment!r} is {step_label(treatment_step)} and arm {baseline!r}"
             f" is {step_label(baseline_step)}; a comparison pairs arms of one ladder step only"
         )
-    if baseline_step is not None and (not baseline_identity.is_baseline or treatment_identity.is_baseline):
+    is_reference_pair = _is_reference_pair(root, harness, baseline, treatment)
+    has_baseline_role = baseline_identity.is_baseline or is_reference_pair
+    if baseline_step is not None and (not has_baseline_role or treatment_identity.is_baseline):
         raise ComparisonRunFatal(
             f"harness {harness!r}: a {step_label(baseline_step)} comparison pairs the step's baseline arm"
-            f" with a treatment arm; got baseline {baseline!r} and treatment {treatment!r}"
+            f" with a treatment arm, or a treatment arm with the reference arm it names in {ARMS_FILE_NAME};"
+            f" got baseline {baseline!r} and treatment {treatment!r}"
         )
     return baseline_step
 
@@ -195,4 +206,5 @@ def load_arm_pair(root: Path, harness: str, baseline: str, treatment: str) -> Ar
         records_digest=arm_pair_records_digest(root, [*all_baseline, *all_treatment]),
         ladder_step=ladder_step,
         thresholds=None if ladder_step is None else load_baseline_too_weak_thresholds(root),
+        is_reference_pair=_is_reference_pair(root, harness, baseline, treatment),
     )

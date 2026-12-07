@@ -240,3 +240,21 @@ def test_should_leave_the_step_status_to_the_baseline_pairs() -> None:
         in summary
     )
     assert summary.endswith("- h step 1: passed\n")
+
+
+def test_should_write_no_reference_pair_when_arms_json_declares_none(tmp_path: Path) -> None:
+    build_reference_root(tmp_path)
+    write_arms_file(
+        tmp_path,
+        [
+            {"harness": "h", "arm": each_arm, "ladder_step": 1}
+            for each_arm in ("baseline-s1", "lean-prefix-s1", "batched-turns-s1", "output-hygiene-s1")
+        ],
+    )
+    assert load_reference_arms(tmp_path) == {}
+    assert REFERENCE_KEY not in required_section_keys(tmp_path)
+    assert run_compare(tmp_path, "--write").returncode == 0
+    written = _comparisons_text(tmp_path)
+    assert "Reference pair" not in written
+    assert "lean-prefix-s1 versus batched-turns-s1" not in written
+    assert written.endswith("- h step 1: passed\n")

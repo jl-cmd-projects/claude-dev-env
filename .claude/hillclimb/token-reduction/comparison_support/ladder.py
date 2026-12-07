@@ -42,6 +42,7 @@ from comparison_support.config.constants import (
     LADDER_STEP_KEY,
     LEGACY_STEP_LABEL,
     POOLED_PASS_FRACTION_MINIMUM_KEY,
+    REFERENCE_ARM_KEY,
     TASK_PASS_FRACTION_MINIMUM_KEY,
 )
 from token_table_support.config.constants import IDENTIFIER_PATTERN, IDENTIFIER_RULE
@@ -165,6 +166,40 @@ def load_ladder_steps(root: Path) -> dict[tuple[str, str], int]:
             )
         step_by_arm[arm_key] = ladder_step
     return step_by_arm
+
+
+def load_reference_arms(root: Path) -> dict[tuple[str, str], str]:
+    """Read the pre-registered reference arm each ``arms.json`` entry names.
+
+    An arm that stacks a change on another treatment names that treatment as
+    ``reference_arm``, so its increment over the treatment gets its own
+    comparison with the reference in the baseline role.
+
+    Args:
+        root: Eval root that may hold ``arms.json``.
+
+    Returns:
+        ``(harness, arm)`` to its reference arm name, for each entry carrying
+        ``reference_arm``; empty when the file is missing or no entry carries it.
+
+    Raises:
+        TableBuildRunFatal: The file is unreadable or malformed, a reference is
+            not an identifier, or an entry names its own arm.
+    """
+    reference_by_arm: dict[tuple[str, str], str] = {}
+    for each_location, each_entry in _arm_entries(root):
+        if REFERENCE_ARM_KEY not in each_entry:
+            continue
+        arm_key = _arm_key(each_entry, each_location)
+        reference_arm = each_entry[REFERENCE_ARM_KEY]
+        if not isinstance(reference_arm, str) or not IDENTIFIER_PATTERN.fullmatch(reference_arm):
+            raise TableBuildRunFatal(
+                f"{each_location}: {REFERENCE_ARM_KEY} must match {IDENTIFIER_RULE}, got {reference_arm!r}"
+            )
+        if reference_arm == arm_key[1]:
+            raise TableBuildRunFatal(f"{each_location}: {REFERENCE_ARM_KEY} {reference_arm!r} names its own arm")
+        reference_by_arm[arm_key] = reference_arm
+    return reference_by_arm
 
 
 def arm_step(

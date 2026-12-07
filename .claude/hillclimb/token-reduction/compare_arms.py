@@ -46,6 +46,7 @@ from comparison_support.ladder import (
     baseline_arm_of,
     load_defined_arms,
     load_ladder_steps,
+    load_reference_arms,
 )
 from comparison_support.ladder_summary import render_ladder_summary
 from comparison_support.report import render_comparison
@@ -132,12 +133,16 @@ def required_section_keys(root: Path) -> set[SectionKey]:
     arm_names_by_harness: dict[str, set[str]] = {}
     for each_trial in load_trials(root):
         arm_names_by_harness.setdefault(each_trial.harness, set()).add(each_trial.arm)
+    reference_by_arm = load_reference_arms(root)
     all_keys: set[SectionKey] = set()
     for each_harness, each_harness_arm_names in arm_names_by_harness.items():
         for each_arm in each_harness_arm_names:
             baseline_arm = baseline_arm_of(each_harness, each_arm, each_harness_arm_names, step_by_arm)
             if baseline_arm is not None:
                 all_keys.add(SectionKey(each_harness, baseline_arm, each_arm))
+            reference_arm = reference_by_arm.get((each_harness, each_arm))
+            if reference_arm in each_harness_arm_names:
+                all_keys.add(SectionKey(each_harness, reference_arm, each_arm))
     return all_keys
 
 
@@ -183,9 +188,12 @@ def _composed_text(root: Path, text_by_key: dict[SectionKey, str]) -> str:
     step_by_key = {
         each_key: arm_step(each_key.harness, each_key.baseline, step_by_arm).ladder_step for each_key in text_by_key
     }
-    return compose_sections(
-        text_by_key, render_ladder_summary(text_by_key, step_by_key, planned_treatment_arms(root))
+    reference_by_arm = load_reference_arms(root)
+    all_reference_keys = frozenset(
+        each_key for each_key in text_by_key if reference_by_arm.get((each_key.harness, each_key.treatment)) == each_key.baseline
     )
+    summary_text = render_ladder_summary(text_by_key, step_by_key, planned_treatment_arms(root), all_reference_keys)
+    return compose_sections(text_by_key, summary_text)
 
 
 def _write(root: Path, comparisons_path: Path, key: SectionKey | None) -> int:

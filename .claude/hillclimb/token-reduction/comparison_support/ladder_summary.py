@@ -20,7 +20,10 @@ and ``passed`` only when at least one pair was compared, every planned
 treatment arm has a section, and none of them failed. The planned arms
 of a step are its arms with trials and every ``arms.json`` arm of that step,
 by ``ladder_step`` key or by name, counted once the step holds a trial, so a step whose baseline or treatment
-has not run reads::
+has not run reads below. A reference pair, which compares an arm with the
+reference arm it names in ``arms.json``, gets a row whose ladder failure cell
+is ``-`` and never changes a step's status. A step without a reference pair
+reads::
 
     - claude-code step 1: undecided (not compared yet: tidy-s1)
 """
@@ -38,6 +41,7 @@ from comparison_support.config.constants import (
     LADDER_SUMMARY_HEADING,
     LADDER_SUMMARY_NUMERIC_COLUMN_INDEX,
     NO_CELL,
+    NOT_A_LADDER_PAIR_CELL,
     SETTINGS_LINE_PATTERN,
     STEP_FAILED_STATUS,
     STEP_PASSED_STATUS,
@@ -114,10 +118,17 @@ def _step_status(all_verdicts: Sequence[str], all_uncompared: Sequence[str]) -> 
     return STEP_PASSED_STATUS
 
 
-def _pair_cells(key: SectionKey, ladder_step: int, section_text: str) -> tuple[str, list[str]]:
+def _ladder_failure_cell(verdict: str, is_reference_pair: bool) -> str:
+    if is_reference_pair:
+        return NOT_A_LADDER_PAIR_CELL
+    return YES_CELL if verdict in ALL_LADDER_FAILURE_VERDICTS else NO_CELL
+
+
+def _pair_cells(
+    key: SectionKey, ladder_step: int, section_text: str, is_reference_pair: bool
+) -> tuple[str, list[str]]:
     verdict = section_verdict(key, section_text)
     model, reasoning_effort = section_settings(key, section_text)
-    is_failure = verdict in ALL_LADDER_FAILURE_VERDICTS
     return verdict, [
         key.harness,
         str(ladder_step),
@@ -126,7 +137,7 @@ def _pair_cells(key: SectionKey, ladder_step: int, section_text: str) -> tuple[s
         key.baseline,
         key.treatment,
         verdict,
-        YES_CELL if is_failure else NO_CELL,
+        _ladder_failure_cell(verdict, is_reference_pair),
     ]
 
 
@@ -154,6 +165,7 @@ def render_ladder_summary(
     text_by_key: Mapping[SectionKey, str],
     step_by_key: Mapping[SectionKey, int | None],
     all_planned_arms_by_step: Mapping[tuple[str, int], frozenset[str]] | None = None,
+    all_reference_keys: frozenset[SectionKey] = frozenset(),
 ) -> str:
     """Render the ladder summary for the sections of ladder pairs and the steps that hold trials.
 
@@ -162,6 +174,9 @@ def render_ladder_summary(
         step_by_key: Each section's shared ladder step, None for a legacy pair.
         all_planned_arms_by_step: ``(harness, step)`` to the treatment arms
             planned for that step; an arm with no section keeps its step undecided.
+        all_reference_keys: The sections that compare an arm with its declared
+            reference arm. They get a row with ``-`` as their ladder failure
+            and never change a step's status.
 
     Returns:
         The summary text ending with one newline, or empty when no section is a
@@ -181,10 +196,13 @@ def render_ladder_summary(
     compared_by_step: dict[tuple[str, int], set[str]] = {}
     for each_key in sorted(ladder_step_by_key, key=lambda each: (each.harness, ladder_step_by_key[each], each)):
         step_key = (each_key.harness, ladder_step_by_key[each_key])
-        verdict, all_cells = _pair_cells(each_key, step_key[1], text_by_key[each_key])
+        is_reference_pair = each_key in all_reference_keys
+        verdict, all_cells = _pair_cells(each_key, step_key[1], text_by_key[each_key], is_reference_pair)
+        all_table_lines.append(_table_line(all_cells))
+        if is_reference_pair:
+            continue
         verdicts_by_step.setdefault(step_key, []).append(verdict)
         compared_by_step.setdefault(step_key, set()).add(each_key.treatment)
-        all_table_lines.append(_table_line(all_cells))
     all_status_lines = _status_lines(verdicts_by_step, compared_by_step, all_planned)
     all_lines = [LADDER_SUMMARY_HEADING, "", *all_table_lines, "", *all_status_lines]
     return LINE_TERMINATOR.join(all_lines) + LINE_TERMINATOR
