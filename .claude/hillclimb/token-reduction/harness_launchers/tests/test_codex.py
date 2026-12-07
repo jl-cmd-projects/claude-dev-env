@@ -273,5 +273,15 @@ def should_find_no_codex_home_unless_exactly_one_account_matches(
     assert codex_account_home(digest, _fake_broker(tmp_path, printed)) is None
 
 
+def should_find_the_default_codex_home_for_the_default_account_without_a_roster(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    default_digest = hashlib.sha256(b"default").hexdigest()[:12]
+    all_broker_words = _fake_broker(tmp_path, json.dumps({"accounts": []}))
+    assert codex_account_home(default_digest, all_broker_words) == tmp_path / "codex-home"
+    assert codex_account_home("0" * 12, all_broker_words) is None
+
+
 def should_find_no_codex_home_when_the_broker_cannot_start(tmp_path: Path) -> None:
     assert codex_account_home("0" * 12, (str(tmp_path / "no-such-broker.exe"),)) is None

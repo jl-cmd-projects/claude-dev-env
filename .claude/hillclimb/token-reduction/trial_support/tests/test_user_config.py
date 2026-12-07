@@ -10,6 +10,7 @@ import pytest
 from trial_support.user_config import (
     antigravity_user_home,
     cli_version,
+    shared_config_files,
     user_config_digest,
     user_config_files,
 )
@@ -96,3 +97,32 @@ def should_find_the_antigravity_home_under_the_user_home(
 ) -> None:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     assert antigravity_user_home() == tmp_path / ".gemini"
+
+
+def should_add_the_shared_codex_skills_from_the_user_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _codex_home(tmp_path / "codex-home")
+    user_home = tmp_path / "user"
+    (user_home / ".agents" / "skills" / "two").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: user_home))
+    first_digest = user_config_digest("codex", home)
+    (user_home / ".agents" / "skills" / "two" / "SKILL.md").write_text(
+        "# two\n", encoding="utf-8"
+    )
+    assert shared_config_files("codex", user_home) == [
+        (
+            "user-home/.agents/skills/two/SKILL.md",
+            user_home / ".agents" / "skills" / "two" / "SKILL.md",
+        )
+    ]
+    assert shared_config_files("agy", user_home) == []
+    assert user_config_digest("codex", home) != first_digest
+
+
+def should_read_the_agy_hooks_file(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "hooks.json").write_text("{}\n", encoding="utf-8")
+    assert [each_name for each_name, _ in user_config_files("agy", tmp_path)] == [
+        "config/hooks.json"
+    ]

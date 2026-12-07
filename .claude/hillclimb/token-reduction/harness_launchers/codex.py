@@ -34,7 +34,7 @@ import subprocess
 from pathlib import Path
 
 from harness_launchers.config.constants import (
-    ACCOUNT_DIGEST_PREFIX_LENGTH,
+    ACCOUNT_DIGEST_HEX_LENGTH,
     ALL_CODEX_BROKER_ACCOUNTS_WORDS,
     ALL_CODEX_BROKER_RUN_WORDS,
     ALL_CODEX_EXEC_WORDS,
@@ -63,6 +63,7 @@ from harness_launchers.config.constants import (
     CODEX_WORKSPACE_FLAG,
     DECODE_ERROR_HANDLER,
     DEFAULT_CODEX_HOME_NAME,
+    NO_ROSTER_ACCOUNT_NAME,
     TEXT_ENCODING,
 )
 from harness_suites.suite import HarnessSuite, SuiteArm
@@ -294,6 +295,14 @@ def codex_final_message(last_message_path: Path) -> str:
         return ""
 
 
+def _name_digest(account_name: str) -> str | None:
+    try:
+        name_bytes = account_name.encode(TEXT_ENCODING)
+    except UnicodeEncodeError:
+        return None
+    return hashlib.sha256(name_bytes).hexdigest()[:ACCOUNT_DIGEST_HEX_LENGTH]
+
+
 def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -> Path | None:
     """Return the Codex home of the roster account whose name has this digest.
 
@@ -307,8 +316,10 @@ def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -
         all_broker_words: The interpreter and broker script, such as ``(python, account_broker.py)``.
 
     Returns:
-        The home, or None when the broker cannot list its accounts or exactly
-        one account does not have that digest.
+        The home; with no roster, the default Codex home (``CODEX_HOME``, else
+        ``~/.codex``) when the digest names the broker's ``default`` account; None
+        when the broker cannot list its accounts or exactly one account does not
+        have that digest.
     """
     try:
         completed = subprocess.run(
@@ -325,11 +336,10 @@ def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -
         for each_account in (all_listed if isinstance(all_listed, list) else [])
         if isinstance(each_account, dict)
         and isinstance(each_account.get(BROKER_ACCOUNT_NAME_KEY), str)
-        and hashlib.sha256(each_account[BROKER_ACCOUNT_NAME_KEY].encode(TEXT_ENCODING)).hexdigest()[
-            :ACCOUNT_DIGEST_PREFIX_LENGTH
-        ]
-        == account_digest
+        and _name_digest(each_account[BROKER_ACCOUNT_NAME_KEY]) == account_digest
     ]
+    if not all_listed and account_digest == _name_digest(NO_ROSTER_ACCOUNT_NAME):
+        return codex_home(None)
     if len(all_homes) != 1 or not isinstance(all_homes[0], str):
         return None
     return Path(all_homes[0])

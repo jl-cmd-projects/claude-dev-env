@@ -8,9 +8,10 @@ removed, renamed or edited::
     codex  (the Codex home the trial ran under)
         config.toml, AGENTS.md, AGENTS.override.md, hooks.json,
         every file under hooks/, rules/ and agents/,
-        every SKILL.md under skills/
+        every SKILL.md under skills/, and every SKILL.md under ~/.agents/skills/,
+        named user-home/.agents/skills/...
     agy    (~/.gemini)
-        GEMINI.md, settings.json, antigravity-cli/settings.json,
+        GEMINI.md, settings.json, config/hooks.json, antigravity-cli/settings.json,
         antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
         every file under antigravity-cli/agents/ and antigravity-cli/rules/,
         every SKILL.md under antigravity-cli/skills/
@@ -28,13 +29,16 @@ from pathlib import Path
 
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.user_config_constants import (
+    ALL_CODEX_SHARED_SKILL_TREES,
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
     ANTIGRAVITY_USER_HOME_NAME,
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
+    CODEX_CLI_NAME,
     PYCACHE_DIRECTORY_NAME,
     SKILL_FILE_NAME,
     USER_CONFIG_DIGEST_LENGTH,
+    USER_HOME_FILE_PREFIX,
 )
 from trial_support.provenance import framed_sha256
 
@@ -74,6 +78,25 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
     return sorted(all_files)
 
 
+def shared_config_files(cli: str, user_home: Path) -> list[tuple[str, Path]]:
+    """Return the configuration files a CLI loads from the user's own home, outside its home folder.
+
+    Args:
+        cli: ``codex`` or ``agy``.
+        user_home: The user's home folder.
+
+    Returns:
+        For ``codex``, every ``SKILL.md`` under ``~/.agents/skills``, named
+        ``user-home/.agents/skills/...``; nothing for ``agy``.
+    """
+    all_tree_names = ALL_CODEX_SHARED_SKILL_TREES if cli == CODEX_CLI_NAME else ()
+    return sorted(
+        (USER_HOME_FILE_PREFIX + each_name, each_path)
+        for each_tree_name in all_tree_names
+        for each_name, each_path in _tree_files(user_home, each_tree_name, True)
+    )
+
+
 def user_config_digest(cli: str, home: Path) -> str:
     """Return the first 12 hex digits of the framed SHA-256 over the CLI's user-level configuration.
 
@@ -87,7 +110,8 @@ def user_config_digest(cli: str, home: Path) -> str:
     Raises:
         OSError: A listed file cannot be read.
     """
-    all_inputs = [(each_name, each_path.read_bytes()) for each_name, each_path in user_config_files(cli, home)]
+    all_files = [*user_config_files(cli, home), *shared_config_files(cli, Path.home())]
+    all_inputs = [(each_name, each_path.read_bytes()) for each_name, each_path in all_files]
     return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
 
 
