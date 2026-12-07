@@ -12,16 +12,4 @@ DEFAULT_MANAGED_ROOT_NAME: str = ".claude"
 AGENTS_DIRECTORY_SUFFIX: str = ".agents"
 HOOKS_DIRECTORY_NAME: str = "hooks"
 INSTALL_ROOT_ANCHOR_DEPTH: int = 2
-ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (
-    ArithmeticError,
-    AssertionError,
-    AttributeError,
-    ImportError,
-    LookupError,
-    NameError,
-    OSError,
-    RuntimeError,
-    SyntaxError,
-    TypeError,
-    ValueError,
-)
+ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (Exception,)

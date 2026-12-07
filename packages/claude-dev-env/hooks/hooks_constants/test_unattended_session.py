@@ -251,6 +251,19 @@ def _break_runtime_error_on_import(adapter_text: str) -> str:
     return adapter_text.replace(future_import, future_import + "raise RuntimeError('adapter broke at import')\n", 1)
 
 
+def _break_plain_exception_on_import(adapter_text: str) -> str:
+    future_import = "from __future__ import annotations\n"
+    return adapter_text.replace(future_import, future_import + "raise Exception('adapter broke at import')\n", 1)
+
+
+def _break_detector_with_stop_iteration(adapter_text: str) -> str:
+    return adapter_text.replace(
+        "def is_adapter_active(",
+        "def is_adapter_active(*all_arguments, **all_options):\n    raise StopIteration\n\n\ndef renamed_is_adapter_active(",
+        1,
+    )
+
+
 def _break_detector_name(adapter_text: str) -> str:
     return adapter_text.replace("def is_adapter_active(", "def renamed_is_adapter_active(")
 
@@ -263,10 +276,18 @@ def _break_paragraph_name(adapter_text: str) -> str:
     ("break_adapter", "is_session_unattended", "is_paragraph_sent"),
     [
         (_break_runtime_error_on_import, False, False),
+        (_break_plain_exception_on_import, False, False),
         (_break_detector_name, False, True),
+        (_break_detector_with_stop_iteration, False, True),
         (_break_paragraph_name, True, False),
     ],
-    ids=["runtime-error-on-import", "no-is-adapter-active", "no-adapter-batching-paragraph"],
+    ids=[
+        "runtime-error-on-import",
+        "plain-exception-on-import",
+        "no-is-adapter-active",
+        "is-adapter-active-raises-stop-iteration",
+        "no-adapter-batching-paragraph",
+    ],
 )
 def test_bridge_falls_back_without_raising_when_the_installed_adapter_is_broken(
     monkeypatch: pytest.MonkeyPatch,

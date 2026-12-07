@@ -286,6 +286,22 @@ def test_adapter_import_runtime_error_launches_the_print_trial_unchanged_and_kee
 
 
 @pytest.mark.usefixtures("account_home")
+def test_adapter_import_plain_exception_launches_the_print_trial_unchanged_and_keeps_its_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+
+    def raise_plain_exception(module_name: str) -> object:
+        raise Exception(f"{module_name} raised while it loaded")
+
+    monkeypatch.setattr(account_broker_unattended, "importlib", SimpleNamespace(import_module=raise_plain_exception))
+
+    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+    assert launched_argv == list(TRIAL_ARGUMENTS)
+    assert exit_code == 3
+
+
+@pytest.mark.usefixtures("account_home")
 def test_missing_unattended_launch_module_launches_the_print_trial_unchanged_and_keeps_its_exit_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
