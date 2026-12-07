@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import account_broker
 import account_broker_unattended
@@ -242,6 +244,52 @@ def test_adapter_missing_a_function_leaves_the_print_trial_unchanged(
     monkeypatch.delattr(adapter, "profile_settings")
 
     assert _launched(Product.CLAUDE, TRIAL_ARGUMENTS)[0] == list(TRIAL_ARGUMENTS)
+
+
+@pytest.mark.usefixtures("account_home")
+def test_adapter_runtime_error_launches_the_print_trial_unchanged_and_keeps_its_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+    adapter = account_broker_unattended._adapter_module(os.environ)
+    assert adapter is not None
+
+    def raise_runtime_error(*all_arguments: object) -> object:
+        raise RuntimeError("adapter state broke")
+
+    monkeypatch.setattr(adapter, "profile_settings", raise_runtime_error)
+
+    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+    assert launched_argv == list(TRIAL_ARGUMENTS)
+    assert exit_code == 3
+
+
+@pytest.mark.usefixtures("account_home")
+def test_adapter_import_runtime_error_launches_the_print_trial_unchanged_and_keeps_its_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+
+    def raise_runtime_error(module_name: str) -> object:
+        raise RuntimeError(f"{module_name} raised while it loaded")
+
+    monkeypatch.setattr(account_broker_unattended, "importlib", SimpleNamespace(import_module=raise_runtime_error))
+
+    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+    assert launched_argv == list(TRIAL_ARGUMENTS)
+    assert exit_code == 3
+
+
+@pytest.mark.usefixtures("account_home")
+def test_missing_unattended_launch_module_launches_the_print_trial_unchanged_and_keeps_its_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+    monkeypatch.setitem(sys.modules, account_broker.UNATTENDED_LAUNCH_MODULE_NAME, None)
+
+    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+    assert launched_argv == list(TRIAL_ARGUMENTS)
+    assert exit_code == 3
 
 
 @pytest.mark.parametrize("folder_name", ["Tom&Co", "50%", "Hi!", "a^b"])

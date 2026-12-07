@@ -49,6 +49,7 @@ from account_broker_support import (
     requests_stream_json,
 )
 from dev_env_scripts_constants.account_broker_constants import (
+    ALL_ADAPTER_FAILURE_TYPES,
     _account_reset,
     account_digest,
     normalize_account_digest,
@@ -499,8 +500,12 @@ def _launch_arguments(context: _RunContext, all_environment: dict[str, str]) -> 
     if context.product is not Product.CLAUDE:
         return context.all_argv
     account_home = Path(all_environment[context.active.environment_variable])
-    unattended_launch = importlib.import_module(UNATTENDED_LAUNCH_MODULE_NAME)
-    return unattended_launch.unattended_launch_arguments(context.all_argv, account_home, broker_state_path().parent)
+    state_directory = broker_state_path().parent
+    try:
+        unattended_launch = importlib.import_module(UNATTENDED_LAUNCH_MODULE_NAME)
+        return unattended_launch.unattended_launch_arguments(context.all_argv, account_home, state_directory)
+    except ALL_ADAPTER_FAILURE_TYPES:
+        return context.all_argv
 
 
 def _invoke(context: _RunContext, all_environment: dict[str, str]) -> subprocess.CompletedProcess[str]:

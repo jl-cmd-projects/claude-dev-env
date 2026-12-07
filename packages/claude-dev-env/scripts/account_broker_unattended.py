@@ -15,7 +15,7 @@ Every other case launches the child exactly as the caller wrote it::
     a claude command whose -p comes after "--"     -> unchanged
     --restricted, --bare, or the child's own --settings -> unchanged
     the adapter folder cannot be found or read    -> unchanged
-    an adapter call or a profile write raises     -> unchanged
+    the adapter import, an adapter call, or a profile write raises -> unchanged
     a profile folder path with a cmd.exe metacharacter -> unchanged
     CI exemption on and a GitHub Actions job      -> unchanged
 """
@@ -31,7 +31,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
-from dev_env_scripts_constants.account_broker_constants import CMD_SHELL_METACHARACTERS
+from dev_env_scripts_constants.account_broker_constants import ALL_ADAPTER_FAILURE_TYPES, CMD_SHELL_METACHARACTERS
 from dev_env_scripts_constants.account_broker_unattended_constants import (
     EMPTY_MCP_CONFIG_FILE_NAME,
     PROFILE_DIRECTORY_NAME,
@@ -60,7 +60,7 @@ def _adapter_module(all_environment: Mapping[str, str]) -> ModuleType | None:
         sys.path.insert(0, str(scripts_directory))
     try:
         return importlib.import_module(UNATTENDED_ADAPTER_MODULE_NAME)
-    except (ImportError, OSError, ValueError, SyntaxError):
+    except ALL_ADAPTER_FAILURE_TYPES:
         return None
 
 
@@ -114,12 +114,12 @@ def unattended_launch_arguments(all_argv: Sequence[str], account_home: Path, sta
 
     Returns:
         The command to launch for this attempt, unchanged when the adapter
-        raises while it reads its files or writes the profile.
+        raises while it loads, reads its files, or writes the profile.
     """
     adapter = _adapter_module(os.environ)
     if adapter is None:
         return list(all_argv)
     try:
         return _profiled_arguments(adapter, all_argv, account_home, state_directory)
-    except (AttributeError, OSError, ValueError, KeyError, TypeError):
+    except ALL_ADAPTER_FAILURE_TYPES:
         return list(all_argv)
