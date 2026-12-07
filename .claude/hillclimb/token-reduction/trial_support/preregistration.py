@@ -42,7 +42,7 @@ that holds such trials is refused, so a comparison is never written after its
 own treatment trials ran. The writer
 refuses to replace a file whose arms hold such trials beyond those counts, and
 refuses a comparison that lists an arm another file of its step lists under
-another account, seed or trial count. Another step, or
+another account, decision digest, seed or trial count. Another step, or
 another arm set at the same step, is another file, so a later step and a
 later comparison can be pre-registered after earlier ones ran. The writer
 holds the run lock of every arm it names, and of every arm an earlier file of
@@ -95,6 +95,7 @@ from trial_support.config.run_guard_constants import (
     COMPARISON_DIGEST_PATTERN,
     COMPARISON_FILE_PATTERN,
     COMPARISON_STEP_PREFIX_TEMPLATE,
+    DECISION_DIGEST_KEY,
     DECISION_DIGEST_LENGTH,
     DECISION_RULE_ENTRY_PATH,
     DIFFERENCE_SEPARATOR,
@@ -354,7 +355,7 @@ def _frozen_fields(
 ) -> dict[str, object]:
     return {
         ACCOUNT_DIGEST_KEY: terms.account_digest,
-        "decision_digest": decision_digest(),
+        DECISION_DIGEST_KEY: decision_digest(),
         "decision_rule_paths": decision_rule_paths(),
         RUNNER_DIGEST_KEY: terms.run_runner_digest or runner_digest(),
         RUN_ARMS_KEY: sorted(run_arm_name(each_arm) for each_arm in all_harness_arms),
@@ -470,6 +471,7 @@ def _require_listed_prior_arms(
 def _require_shared_terms(eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, file_path: Path) -> None:
     all_terms = {
         ACCOUNT_DIGEST_KEY: terms.account_digest,
+        DECISION_DIGEST_KEY: decision_digest(),
         ORDER_SEED_KEY: terms.order_seed,
         TRIALS_PER_TASK_KEY: terms.trial_count,
     }

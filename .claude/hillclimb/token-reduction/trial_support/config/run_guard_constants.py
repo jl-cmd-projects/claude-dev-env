@@ -75,6 +75,7 @@ RUN_ARMS_KEY = "run_arms"
 WRITTEN_FROM_COMMIT_KEY = "written_from_commit"
 CLAUDE_VERSION_KEY = "claude_version"
 DECISION_DIGEST_LENGTH = 12
+DECISION_DIGEST_KEY = "decision_digest"
 ARM_DIGESTS_KEY = "arm_digests"
 TRIALS_PER_TASK_KEY = "trials_per_task"
 ORDER_SEED_KEY = "order_seed"
