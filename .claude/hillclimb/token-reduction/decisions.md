@@ -64,6 +64,7 @@ Limit: the 11.19x includes the saving of the combined change it is built on. No 
 
 Why: the arm adds a paragraph on top of the lean prefix that asks the model to plan its searches and reads first and send them together as parallel tool calls. Against the lean prefix, its pre-registered reference arm, the verdict is no-effect: a saving of 41,247 tokens against a noise floor of 59,031. Its 12.36x against the baseline comes almost all from the lean prefix it is built on.
 The paragraph stays in the instruction source behind its own switch, off by default.
+`results.md` lists this arm as the best measured arm, selected after the run, because its 12.36x against the baseline is the largest. That row reads the baseline pair, and this decision follows the reference pair.
 Limit: this drop may be a missed effect (Type II error). In the same review, the bootstrap interval of the saving over the lean prefix ran from about 7k to 73k tokens and did not include 0. No committed script reproduces this interval. The pre-registered verdict stands.
 
 ## Hypothesis: Context compaction
