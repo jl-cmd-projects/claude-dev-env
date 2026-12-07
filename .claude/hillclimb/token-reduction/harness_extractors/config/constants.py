@@ -64,6 +64,7 @@ PATH_PAIR_SIZE = 2
 CODEX_FILE_CHANGE_ITEM_TYPE = "file_change"
 CODEX_ITEM_KEY = "item"
 CODEX_ITEM_TYPE_KEY = "type"
+CODEX_EVENT_TYPE_KEY = "type"
 CODEX_CHANGES_KEY = "changes"
 CODEX_CHANGE_PATH_KEY = "path"
 ALL_CODEX_EDIT_EVENT_TYPES = frozenset({"item.started", "item.updated", "item.completed"})

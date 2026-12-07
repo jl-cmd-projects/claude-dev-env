@@ -39,6 +39,7 @@ from harness_extractors.config.constants import (
     ANTIGRAVITY_TOOL_PARAMETERS_KEY,
     CODEX_CHANGE_PATH_KEY,
     CODEX_CHANGES_KEY,
+    CODEX_EVENT_TYPE_KEY,
     CODEX_FILE_CHANGE_ITEM_TYPE,
     CODEX_ITEM_KEY,
     CODEX_ITEM_TYPE_KEY,
@@ -82,11 +83,11 @@ def codex_edit_targets(exec_stream_text: str) -> list[str]:
     """
     all_targets: list[str] = []
     for each_event in _events(exec_stream_text):
-        all_change_event_fields = each_event.get(CODEX_ITEM_KEY)
-        if each_event.get(CODEX_ITEM_TYPE_KEY) not in ALL_CODEX_EDIT_EVENT_TYPES or not isinstance(all_change_event_fields, dict):
+        all_item_fields = each_event.get(CODEX_ITEM_KEY)
+        if each_event.get(CODEX_EVENT_TYPE_KEY) not in ALL_CODEX_EDIT_EVENT_TYPES or not isinstance(all_item_fields, dict):
             continue
-        if all_change_event_fields.get(CODEX_ITEM_TYPE_KEY) == CODEX_FILE_CHANGE_ITEM_TYPE:
-            all_targets.extend(_change_paths(all_change_event_fields))
+        if all_item_fields.get(CODEX_ITEM_TYPE_KEY) == CODEX_FILE_CHANGE_ITEM_TYPE:
+            all_targets.extend(_change_paths(all_item_fields))
     return list(dict.fromkeys(all_targets))
 
 
