@@ -30,15 +30,13 @@ CLAUDE_PROGRAM_STEM: str = "claude"
 ALL_PROFILE_SKIPPING_FLAGS: frozenset[str] = frozenset({"--restricted", "--bare"})
 SETTINGS_FLAG: str = "--settings"
 TOOLS_FLAG: str = "--tools"
-ALL_TOOL_FLAGS: frozenset[str] = frozenset(
-    {
-        TOOLS_FLAG,
-        "--allowedTools",
-        "--allowed-tools",
-        "--disallowedTools",
-        "--disallowed-tools",
-    }
-)
+ALL_TOOL_FLAGS: frozenset[str] = frozenset({TOOLS_FLAG})
+ALL_ALLOWED_TOOLS_FLAGS: frozenset[str] = frozenset({"--allowedTools", "--allowed-tools"})
+OPTION_PREFIX: str = "-"
+TOOL_NAME_PATTERN: str = r"[A-Za-z][A-Za-z0-9_]*"
+TOOL_PATTERN_CLOSING: str = ")"
+TOOL_PATTERN_OPENING: str = "("
+MCP_TOOL_PREFIX: str = "mcp__"
 MCP_CONFIG_FLAG: str = "--mcp-config"
 STRICT_MCP_CONFIG_FLAG: str = "--strict-mcp-config"
 ALL_MCP_FLAGS: frozenset[str] = frozenset({MCP_CONFIG_FLAG, STRICT_MCP_CONFIG_FLAG})
