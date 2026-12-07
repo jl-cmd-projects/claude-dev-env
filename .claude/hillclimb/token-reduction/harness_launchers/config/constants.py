@@ -44,6 +44,12 @@ ACCOUNT_DIGEST_HEX_LENGTH = 12
 
 ALL_CODEX_BROKER_RUN_WORDS = ("run", "--product", "codex", "--report")
 BROKER_ACCOUNT_DIGEST_FLAG = "--account-digest"
+ALL_CODEX_BROKER_ACCOUNTS_WORDS = ("accounts", "--product", "codex")
+BROKER_ACCOUNTS_KEY = "accounts"
+BROKER_ACCOUNT_NAME_KEY = "name"
+BROKER_ACCOUNT_HOME_KEY = "home"
+BROKER_ACCOUNTS_TIMEOUT_SECONDS = 120
+ACCOUNT_DIGEST_PREFIX_LENGTH = 12
 BROKER_COMMAND_SEPARATOR = "--"
 
 STREAM_FILE_TEMPLATE = "{arm}+{task_id}+{trial_id}.stream.jsonl"
@@ -99,13 +105,9 @@ LABEL_LAUNCH_ERROR = "launch-error"
 LABEL_NONZERO_EXIT = "nonzero-exit"
 LABEL_NO_TELEMETRY = "no-telemetry"
 LABEL_SESSION_ERROR = "session-error"
-LABEL_CODEX_COMMAND_FAILED = "codex-command-failed"
-LABEL_CODEX_NOT_STARTED = "codex-not-started"
 LABEL_BROKER_RETRIED = "broker-retried"
 LABEL_ACCOUNT_MISMATCH = "account-mismatch"
-BROKER_CHILD_EXIT_KEY = "child_exit_code"
 CODEX_MEMORY_OVERRIDE = "features.memories=false"
-BROKER_COMMAND_FAILED_EXIT_CODE = 5
 ALL_GRADABLE_LABELS = frozenset({LABEL_OK, LABEL_TURN_CAP})
 
 GRADER_MODULE_NAME = "grade"

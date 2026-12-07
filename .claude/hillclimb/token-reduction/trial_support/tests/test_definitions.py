@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 from trial_support.config.constants import EVAL_ROOT
-from trial_support.definitions import TrialRunFatal, load_arms, load_production_paths, load_tasks, select_arm
+from trial_support.definitions import (
+    TrialRunFatal,
+    load_arms,
+    load_production_paths,
+    load_tasks,
+    select_arm,
+)
 
 BASE_ARM = {
     "harness": "claude-code",

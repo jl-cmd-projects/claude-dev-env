@@ -147,8 +147,10 @@ content, so new records never sit beside an old summary.
 `harness_launchers/` runs one headless trial of one task in a fresh fixture
 copy and returns its raw telemetry. Both reuse `tasks.json`, the `fixture/`
 tree and `grade.py` unchanged, so a pass means the same thing in every
-harness. `run_trials.py` does not call them yet, and nothing here writes
-`trials.jsonl`, `usage_records/`, `run_logs/` or a table.
+harness. `run_trials.py --suite` runs a Codex, ChatGPT or Antigravity suite
+through them and is the only writer of their records (see "Run a harness
+suite" below); nothing else here writes `trials.jsonl`, `usage_records/`,
+`run_logs/` or a table.
 
 | File | What it does |
 |---|---|
@@ -170,6 +172,13 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | `harness_launchers/relay.py` | Sits between the broker and `codex` and copies each stream line to a live file as it arrives |
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
+| `harness_extractors/edit_targets.py` | Lists the files a Codex or Antigravity session said it edited, for the edit-scope check |
+| `trial_support/suite_cli.py` | Parses `run_trials.py --suite` and starts the run, the dry run or the pre-registration writer |
+| `trial_support/suite_run.py` | Runs, dry-runs or pre-registers one suite at one ladder step under the runner's exit codes |
+| `trial_support/suite_trial.py` | Runs one suite trial: launch, reduce, account and user-configuration checks, edit scope, grade, commit |
+| `trial_support/suite_preregistration.py` | Writes and checks `preregistration/<record harness>.json` for a suite |
+| `trial_support/user_config.py` | Digests the user-level configuration a CLI loads and reads `<cli> --version` |
+| `trial_support/config/suite_constants.py` | Broker products, Codex exit labels, user-configuration layouts and pre-registration keys of suite runs |
 
 A suite lists its model ladder, cheapest step first, and a run loads it at
 one step, so every arm of that run uses one model and one reasoning effort.
@@ -269,9 +278,52 @@ its ladder ends at `claude-opus-5-5-high`. Codex reports a cache-write count tha
 has read 0 so far, and Antigravity reports none. The account broker has no
 Antigravity product, so Antigravity trials record the digest of the account
 their `agy` log names, never `direct`, and a pair that mixes accounts is
-refused. The ChatGPT records come from the Codex extractor and carry harness
-`codex-cli`; the suite harness `chatgpt-codex-exec` names the row.
-A reduction factor compares arms inside one harness.
+refused. A ChatGPT trial runs the Codex CLI, and its manifest row, records folder and
+run log carry the record harness `chatgpt`, so it never shares a row or a
+comparison with a Codex trial. A reduction factor compares arms inside one
+harness.
+
+### Run a harness suite
+
+```
+python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex digits> --write-preregistration
+python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex digits> --dry-run
+python run_trials.py --suite codex-cli --ladder-step 1 --account-digest <12 hex digits> [--arm baseline --arm ...] [--task-id ID]
+```
+
+`--suite` takes `codex-cli`, `chatgpt-codex-exec` or `antigravity-cli`. A run
+names one ladder step and runs every named arm (every arm when none is named)
+for `trials_per_task_per_arm` trials of every suite task, interleaved inside
+each trial index. Records go to the record harness (`codex-cli`, `chatgpt` or
+`antigravity-cli`) and the ladder arm name `<arm>-s<step>`, such as
+`baseline-s1`, so `compare_arms.py` pairs arms of one step. Every run needs
+`--account-digest`: a Codex or ChatGPT launch is pinned to it through the
+broker, and an Antigravity trial's `agy` log must name it.
+
+Before the first trial, `--write-preregistration` writes
+`preregistration/<record harness>.json` from a clean checkout. It pins the
+suite file's digest, the code digests, the fixture and tasks, the seed, the
+account, `<cli> --version`, and the digest of the CLI's user configuration
+(`trial_support/user_config.py`: the Codex home's `config.toml`, `AGENTS.md`,
+hooks, rules, agents and skill files, or `~/.gemini`'s Antigravity settings,
+instructions, agents, rules and skill files). A run refuses, exit 2, when
+that file is missing or differs; when the CLI version or the code changes
+during the run; and when a trial's user configuration differs from the pinned
+digest, which then writes nothing.
+
+Each trial runs in a fresh fixture copy. A `turn-cap` trial is graded fail
+with its tokens counted. A `broker-retried`, `no-telemetry`, `timeout` or
+`session-error` trial, a launch on another account, and records that name
+another model or effort write nothing, so the trial stays missing (exit 1, or
+4 for an account mismatch). A launch the broker refused before `codex`
+started waits and launches again when the refusal is waitable, or stops the
+run with its runner exit (5 to 8). The edit-scope check reads the Codex
+`file_change` items or the Antigravity edit tool calls
+(`harness_extractors/edit_targets.py`) and the workspace comparison, as for
+Claude Code. Each provenance line adds `suite_harness`, `suite_digest`,
+`ladder_step`, `label`, `cli_version` and `user_config_digest`. `--dry-run`
+prints the model, effort, model family, argv and prompt metadata of every
+planned trial in under 2 seconds and starts no CLI.
 
 ## Run trials
 

@@ -79,6 +79,8 @@ def should_return_the_rollout_and_final_message_of_a_direct_codex_trial(
     recorded = json.loads(record_path.read_text(encoding="utf-8"))
     assert recorded["stdin"].startswith("Use as few model requests")
     assert recorded["stdin"].endswith("Count them.")
+    assert launch.codex_home == tmp_path / "codex-home"
+    assert launch.refusal is None
 
 
 def should_label_a_codex_trial_without_a_rollout_no_telemetry(
@@ -140,6 +142,7 @@ def should_label_a_brokered_non_zero_exit(
     )
     assert launch.label == expected_label
     assert launch.exit_code == broker_exit_code
+    assert launch.refusal is not None and launch.refusal.label == expected_label
 
 
 def should_return_the_stream_and_response_of_an_antigravity_trial(

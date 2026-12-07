@@ -9,6 +9,11 @@
     python run_trials.py --arm baseline --arm no-mcp-servers --interleave --trials 5 --account-digest 0d6e4079e367 --supersede-stale [--dry-run]
     python run_trials.py --arm baseline --arm no-mcp-servers --interleave --trials 5 --account-digest 0d6e4079e367 --write-preregistration
     python run_trials.py --arm baseline-s1 --arm no-mcp-servers-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367
+    python run_trials.py --suite chatgpt-codex-exec --ladder-step 1 --account-digest 0d6e4079e367 [--dry-run]
+
+A command line with ``--suite`` runs a Codex, ChatGPT or Antigravity suite
+through ``trial_support.suite_cli`` and ``trial_support.suite_run``. It keeps
+the same exit-code contract and names no arm of ``arms.json``.
 
 Trials run trial-major: every task's ``t1``, then every task's ``t2``, with the
 task order of trial ``tK`` shuffled by ``random.Random(seed + K)``. The seed
@@ -302,6 +307,8 @@ from trial_support.provenance import (
 )
 from trial_support.recollect import remove_trial, require_removable
 from trial_support.run_inputs import RunInputs, RunSettings, read_arms, read_inputs
+from trial_support.suite_cli import is_suite_command, run_suite_command
+from trial_support.suite_run import live_suite_seams
 from trial_support.supersede import (
     remove_stale,
     require_no_stale,
@@ -1076,13 +1083,17 @@ def main(
     Returns:
         The exit code described in the module docstring.
     """
-    parsed = _parse_arguments()
     escape_unencodable_stdout()
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
     summary_logger.addHandler(handler)
     summary_logger.setLevel(logging.INFO)
     summary_logger.propagate = False
+    if is_suite_command(sys.argv[1:]):
+        return run_suite_command(
+            sys.argv[1:], eval_root, partial(live_suite_seams, broker_script, default_grader, checkout, sleep)
+        )
+    parsed = _parse_arguments()
     if parsed.write_preregistration:
         return _write_preregistration(parsed, eval_root, checkout, Path(tempfile.gettempdir()))
     if parsed.dry_run:

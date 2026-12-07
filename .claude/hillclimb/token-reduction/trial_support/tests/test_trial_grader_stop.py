@@ -6,9 +6,9 @@ import logging
 from pathlib import Path
 
 import pytest
+
 from grade_support import input_errors
 from run_trials import run_arm
-
 from trial_support.config.constants import (
     INVALID_INPUT_EXIT_CODE,
     RUNNER_GRADER_STOP_EXIT_CODE,

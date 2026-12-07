@@ -10,7 +10,12 @@ import pytest
 
 from trial_support.config.constants import ALL_KNOWN_BUILT_IN_TOOLS, EVAL_ROOT
 from trial_support.definitions import Arm, Task, TrialRunFatal, load_arms, select_arm
-from trial_support.launcher import arm_launch_request, claude_words, launch_argv, session_launcher
+from trial_support.launcher import (
+    arm_launch_request,
+    claude_words,
+    launch_argv,
+    session_launcher,
+)
 from trial_support.treatments import (
     TreatmentRefused,
     arm_digest,

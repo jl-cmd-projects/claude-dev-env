@@ -268,7 +268,7 @@ def governed_arms(eval_root: Path, harness: str) -> tuple[list[Arm], str | None]
     file_path = preregistration_path(eval_root, harness)
     if not file_path.is_file():
         return [], None
-    all_registered = _registered_fields(file_path, preregistration_relative_path(harness))
+    all_registered = registered_fields(file_path, preregistration_relative_path(harness))
     registered_arms = all_registered.get(ARM_DIGESTS_KEY)
     registered_account = all_registered.get(ACCOUNT_DIGEST_KEY)
     all_listed = registered_arms if isinstance(registered_arms, dict) else {}
@@ -366,7 +366,20 @@ def write_preregistration(
     return file_path
 
 
-def _registered_fields(file_path: Path, display_name: str) -> dict[str, object]:
+def registered_fields(file_path: Path, display_name: str) -> dict[str, object]:
+    """Read a pre-registration file as one strict JSON object.
+
+    Args:
+        file_path: The file.
+        display_name: Its name for failure messages.
+
+    Returns:
+        The file's fields.
+
+    Raises:
+        TrialRunFatal: The file is not UTF-8 strict JSON or holds no object.
+        OSError: The file cannot be read.
+    """
     try:
         registered = decode_strict_json(file_path.read_bytes().decode(TEXT_ENCODING))
     except (UnicodeDecodeError, ValueError) as error:
@@ -416,7 +429,7 @@ def _harness_status(
         return f"{display_name} is missing; a live --supersede-stale run refuses"
     harness_arms = [each_arm for each_arm in all_arms if each_arm.harness == harness]
     all_differences = _differences(
-        _registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms, terms.is_recollect
+        registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms, terms.is_recollect
     )
     if all_differences:
         raise TrialRunFatal(

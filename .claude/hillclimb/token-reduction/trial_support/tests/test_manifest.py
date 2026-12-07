@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from token_table_support.records import load_records, load_trials, require_records_tree
-from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support import platform_seam
+from trial_support.definitions import Arm, TrialItemBlocked
 from trial_support.manifest import (
     commit_trial,
     held_manifest_lock,

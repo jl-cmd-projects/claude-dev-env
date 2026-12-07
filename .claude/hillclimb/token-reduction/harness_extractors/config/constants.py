@@ -60,3 +60,17 @@ ALL_SUMMARY_TOTAL_KEYS = (
     "output_tokens",
 )
 PATH_PAIR_SIZE = 2
+
+CODEX_FILE_CHANGE_ITEM_TYPE = "file_change"
+CODEX_ITEM_KEY = "item"
+CODEX_ITEM_TYPE_KEY = "type"
+CODEX_CHANGES_KEY = "changes"
+CODEX_CHANGE_PATH_KEY = "path"
+ALL_CODEX_EDIT_EVENT_TYPES = frozenset({"item.started", "item.updated", "item.completed"})
+ALL_ANTIGRAVITY_EDIT_TOOL_NAMES = frozenset(
+    {"write_to_file", "replace_file_content", "multi_replace_file_content", "notebook_edit", "sed_file"}
+)
+ANTIGRAVITY_TOOL_NAME_KEY = "tool_name"
+ANTIGRAVITY_TOOL_INFO_KEY = "tool_info"
+ANTIGRAVITY_TOOL_PARAMETERS_KEY = "parameters"
+ALL_ANTIGRAVITY_PATH_KEY_SUFFIXES = ("file", "path")
