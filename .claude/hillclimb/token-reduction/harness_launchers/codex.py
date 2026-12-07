@@ -255,6 +255,15 @@ def codex_home(all_report_fields: dict[str, object] | None, recorded_home: str =
             return Path(chosen_home)
     if recorded_home.strip():
         return Path(recorded_home.strip())
+    return default_codex_home()
+
+
+def default_codex_home() -> Path:
+    """Return the Codex home a session uses when nothing names another.
+
+    Returns:
+        ``CODEX_HOME`` when it is set and not blank, else ``~/.codex``.
+    """
     environment_home = os.environ.get(CODEX_HOME_VARIABLE, "").strip()
     return Path(environment_home) if environment_home else Path.home() / DEFAULT_CODEX_HOME_NAME
 
@@ -339,7 +348,7 @@ def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -
         and _name_digest(each_account[BROKER_ACCOUNT_NAME_KEY]) == account_digest
     ]
     if not all_listed and account_digest == _name_digest(NO_ROSTER_ACCOUNT_NAME):
-        return codex_home(None)
+        return default_codex_home()
     if len(all_homes) != 1 or not isinstance(all_homes[0], str):
         return None
     return Path(all_homes[0])

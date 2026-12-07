@@ -18,6 +18,7 @@ from harness_launchers.codex import (
     codex_thread_identity,
     codex_turn_key,
     codex_words,
+    default_codex_home,
     find_rollout,
     is_thread_start,
 )
@@ -285,3 +286,13 @@ def should_find_the_default_codex_home_for_the_default_account_without_a_roster(
 
 def should_find_no_codex_home_when_the_broker_cannot_start(tmp_path: Path) -> None:
     assert codex_account_home("0" * 12, (str(tmp_path / "no-such-broker.exe"),)) is None
+
+
+def should_use_the_codex_home_variable_or_the_user_codex_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", "  ")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert default_codex_home() == tmp_path / ".codex"
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "chosen"))
+    assert default_codex_home() == tmp_path / "chosen"
