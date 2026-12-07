@@ -34,6 +34,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from token_table_support.config.constants import TEXT_ENCODING
@@ -159,7 +160,8 @@ def cli_version(all_executable_words: tuple[str, ...]) -> str | None:
     """Return the first line a CLI prints for ``--version``.
 
     The first word is looked up on ``PATH`` with ``shutil.which``, so the npm
-    ``codex.cmd`` shim on Windows starts.
+    ``codex.cmd`` shim on Windows starts. The output goes to a temporary file,
+    so the timeout returns even when the shim's own child keeps running.
 
     Args:
         all_executable_words: The words that start the CLI, such as ``("codex",)``.
@@ -172,15 +174,20 @@ def cli_version(all_executable_words: tuple[str, ...]) -> str | None:
     if executable_path is None:
         return None
     try:
-        completed = subprocess.run(
-            [executable_path, *all_executable_words[1:], CLI_VERSION_FLAG],
-            capture_output=True,
-            timeout=CLI_VERSION_TIMEOUT_SECONDS,
-            check=False,
-        )
+        with tempfile.TemporaryFile() as version_capture_file:
+            completed = subprocess.run(
+                [executable_path, *all_executable_words[1:], CLI_VERSION_FLAG],
+                stdin=subprocess.DEVNULL,
+                stdout=version_capture_file,
+                stderr=subprocess.DEVNULL,
+                timeout=CLI_VERSION_TIMEOUT_SECONDS,
+                check=False,
+            )
+            version_capture_file.seek(0)
+            version_bytes = version_capture_file.read()
     except (OSError, subprocess.SubprocessError):
         return None
-    all_lines = completed.stdout.decode(TEXT_ENCODING, "replace").strip().splitlines()
+    all_lines = version_bytes.decode(TEXT_ENCODING, "replace").strip().splitlines()
     if completed.returncode != 0 or not all_lines:
         return None
     return all_lines[0].strip()

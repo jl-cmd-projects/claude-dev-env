@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
+from trial_support import user_config
 from trial_support.user_config import (
     antigravity_user_home,
     cli_version,
@@ -182,3 +184,22 @@ def should_read_a_skill_agent_policy_and_skip_hidden_folders(tmp_path: Path) -> 
         "user-home/.agents/skills/one/SKILL.md",
         "user-home/.agents/skills/one/agents/openai.yaml",
     ]
+
+
+def should_return_at_the_timeout_when_a_shim_child_keeps_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shim_folder = tmp_path / "slow-bin"
+    shim_folder.mkdir()
+    sleeper = f'"{sys.executable}" -c "import time; time.sleep(30)"'
+    if sys.platform == "win32":
+        (shim_folder / "slowcli.cmd").write_text(f"@{sleeper}" + chr(13) + chr(10), encoding="utf-8")
+    else:
+        shim_path = shim_folder / "slowcli"
+        shim_path.write_text("#!/bin/sh" + chr(10) + f"{sleeper}" + chr(10) + "echo done" + chr(10), encoding="utf-8")
+        shim_path.chmod(0o755)
+    monkeypatch.setenv("PATH", str(shim_folder) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setattr(user_config, "CLI_VERSION_TIMEOUT_SECONDS", 1)
+    started = time.monotonic()
+    assert cli_version(("slowcli",)) is None
+    assert time.monotonic() - started < 15
