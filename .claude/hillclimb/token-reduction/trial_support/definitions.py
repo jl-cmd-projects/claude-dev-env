@@ -36,6 +36,7 @@ prompt or session, alone or as ``--flag=value``::
     --fallback-model --effort --max-turns --setting-sources --settings
     --output-format --system-prompt --append-system-prompt --resume --continue
     --mcp-config --strict-mcp-config --bare --restricted --safe-mode
+    --agent --agents --plugin-dir --add-dir --disable-slash-commands
 
 ``tasks.json`` holds the task list and ``production_paths``, the workspace
 trees an edit task's clean-room check takes from the session.
@@ -54,6 +55,7 @@ from token_table_support.config.constants import (
     TEXT_ENCODING,
 )
 from token_table_support.strict_json import decode_strict_json
+from trial_support.config.arm_flag_constants import ALL_SESSION_SURFACE_FLAGS
 from trial_support.config.constants import (
     ALL_ARM_KEYS,
     ALL_OPTIONAL_ARM_KEYS,
@@ -173,7 +175,8 @@ def _max_turns(all_fields: dict[str, object], location: str) -> int:
 
 def _is_reserved_flag(word: str) -> bool:
     return any(
-        word == each_flag or word.startswith(each_flag + FLAG_VALUE_SEPARATOR) for each_flag in ALL_RESERVED_ARM_FLAGS
+        word == each_flag or word.startswith(each_flag + FLAG_VALUE_SEPARATOR)
+        for each_flag in (*ALL_RESERVED_ARM_FLAGS, *ALL_SESSION_SURFACE_FLAGS)
     )
 
 

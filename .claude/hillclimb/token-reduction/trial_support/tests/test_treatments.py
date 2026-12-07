@@ -126,9 +126,9 @@ def test_treatment_arm_argv_appends_only_its_treatment_words(arm_name: str, all_
 
 
 def test_extra_words_follow_the_treatment_words(tmp_path: Path) -> None:
-    treated = {**BASE_ARM, "arm": "treated", "built_in_tools": ["Bash"], "extra_cli_arguments": ["--add-dir", "notes"]}
+    treated = {**BASE_ARM, "arm": "treated", "built_in_tools": ["Bash"], "extra_cli_arguments": ["--betas", "notes"]}
     _, arm = _load(tmp_path, BASE_ARM, treated)
-    assert claude_words(arm_launch_request(arm, TASK, "t2", tmp_path, tmp_path, 60))[-4:] == ["--tools", "Bash", "--add-dir", "notes"]
+    assert claude_words(arm_launch_request(arm, TASK, "t2", tmp_path, tmp_path, 60))[-4:] == ["--tools", "Bash", "--betas", "notes"]
 
 
 def test_launcher_writes_the_empty_mcp_config_before_the_session_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
