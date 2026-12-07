@@ -6,8 +6,9 @@ reduction factor it states. The check reports a problem when:
 
 - a required hypothesis has no section, or has two;
 - a section names a hypothesis the record need not decide;
-- a ``## `` heading, indented by up to three spaces, is neither a hypothesis
-  nor one of the two note sections, or a setext heading appears;
+- a ``##`` heading (a space or tab after it, up to three spaces before it) is
+  neither a hypothesis nor one of the two note sections, or a setext heading
+  (a paragraph line underlined with ``-`` or ``=``) appears;
 - a line leaves a bold or code span open, as a span wrapped onto the next
   line does;
 - a section names another arm than the one that tests its hypothesis;
@@ -19,17 +20,18 @@ reduction factor it states. The check reports a problem when:
   `` versus ``;
 - a Drop reason line holds a bold span that contains a verdict name or a code
   span that contains `` versus ``;
-- a line in the opening lines or a note section holds a bold span that starts
-  with ship or drop or contains a verdict name, or a code span that contains
-  `` versus ``, or a note section appears twice;
+- a line in the opening lines or a note section holds a bold span whose first
+  word is a ship or drop form or that contains a verdict name, or a code span
+  that contains `` versus ``, or a note section appears twice;
 - a Decision line's note after the bold decision holds a word that starts
   with ship or drop, or any asterisk, underscore or backtick;
 - a line in a hypothesis section, other than the Decision line and the exact
-  cited lines, holds a bold span that starts with ship or drop;
+  cited lines, holds a bold span whose first word is ship or drop, or their
+  -s, -ped or -ping form;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
-- the arm has no claude-code comparison pair in ``arms.json``;
+- the arm has no claude-code comparison pair among the arms with trials;
 - the primary section is not the arm against its ``reference_arm`` when
   ``arms.json`` names one, else against the baseline of its harness and step,
   both read with the ``comparison_support.ladder`` loaders;
@@ -41,9 +43,12 @@ reduction factor it states. The check reports a problem when:
 
 Bold means ``**text**``, ``__text__`` at word edges, or a ``<b>`` or
 ``<strong>`` element with any attributes and inner tags. A code span is a run
-of backticks closed by the same run; code inside bold counts as bold text, and
-bold marks inside code do not count. Lines inside fenced code blocks
-(backtick or tilde fences) are skipped.
+of backticks closed by the same run. Code inside bold counts as bold text,
+bold marks inside code do not count, and punctuation and italics inside a
+bold span are ignored. A thematic break (``***``, ``___``, ``---``) leaves no
+span open. Lines inside fenced code blocks (backtick or tilde fences) are
+skipped. The expected pairs come from the arms with trials, as
+``compare_arms.py`` builds its required sections.
 """
 
 from __future__ import annotations
@@ -62,9 +67,9 @@ from comparison_support.config.constants import (
     NO_EFFECT_VERDICT,
     SHIP_ELIGIBLE_VERDICT,
 )
+from token_table_support.records import load_trials
 from comparison_support.ladder import (
     baseline_arm_of,
-    load_defined_arms,
     load_ladder_steps,
     load_reference_arms,
 )
@@ -88,7 +93,8 @@ SECTION_HEADING_PREFIX = "## "
 RECORD_HARNESS = "claude-code"
 HYPOTHESIS_LABEL = "Hypothesis: "
 HYPOTHESIS_HEADING_PREFIX = f"{SECTION_HEADING_PREFIX}{HYPOTHESIS_LABEL}"
-SECTION_SPLIT_PATTERN = re.compile(r"^(?= {0,3}## )", re.MULTILINE)
+SECTION_SPLIT_PATTERN = re.compile(r"^(?= {0,3}##[ \t])", re.MULTILINE)
+ATX_SECTION_MARKER = "##"
 POOLED_ROW_LABEL = "all tasks"
 REDUCTION_FACTOR_COLUMN = "reduction factor"
 OPENING_LINE_COUNT = 5
@@ -115,12 +121,16 @@ BOLD_SPAN_PATTERN = re.compile(
     r"|<(?P<tag>b|strong)(?:\s[^>\n]*)?>(?P<tagged>[^\n]+?)</(?P=tag)\s*>",
     re.IGNORECASE,
 )
-ALL_DECISION_STEMS = ("ship", "drop")
-BOLD_SPAN_TRIM_CHARACTERS = " .,;:!?`"
 CODE_SPAN_PATTERN = re.compile(r"(?P<fence>`+)(?P<code>[^\n]+?)(?P=fence)")
 FENCE_OPENER_PATTERN = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 MAXIMUM_BLOCK_INDENT = 3
-ALL_BLOCK_MARKERS = ("- ", "* ", "+ ", ">", "|", "#")
+ALL_CONTAINER_MARKERS = (">", "|")
+LIST_ITEM_PATTERN = re.compile(r"^ {0,3}([-*+]|\d+[.)])([ \t]|$)")
+ATX_HEADING_PATTERN = re.compile(r"^ {0,3}#{1,6}([ \t]|$)")
+THEMATIC_BREAK_PATTERN = re.compile(r"^ {0,3}([-*_])( *\1){2,} *$")
+BOLD_SPAN_NOISE_PATTERN = re.compile(r"[^a-z0-9-]+")
+BOLD_DECISION_WORD_PATTERN = re.compile(r"^(ship|drop)(s|ped|ping)?\b")
+OPEN_HTML_BOLD_PATTERN = re.compile(r"</?(b|strong)\b", re.IGNORECASE)
 SETEXT_UNDERLINE_PATTERN = re.compile(r"^ {0,3}(-+|=+)\s*$")
 HTML_TAG_PATTERN = re.compile(r"<[^>\n]*>")
 CODE_PLACEHOLDER = "\x00"
@@ -193,10 +203,10 @@ def _strip_fenced_blocks(markdown_text: str) -> str:
     for each_line in markdown_text.split("\n"):
         if open_fence:
             open_fence = "" if _closes_fence(each_line, open_fence) else open_fence
+            all_kept_lines.append("")
             continue
         open_fence = _fence_opened_by(each_line)
-        if not open_fence:
-            all_kept_lines.append(each_line)
+        all_kept_lines.append("" if open_fence else each_line)
     return "\n".join(all_kept_lines)
 
 
@@ -205,10 +215,10 @@ def _split_sections(markdown_text: str) -> list[tuple[str, list[str]]]:
     all_heading_chunks = [
         each_chunk.lstrip(" ").partition("\n")
         for each_chunk in all_chunks
-        if each_chunk.lstrip(" ").startswith(SECTION_HEADING_PREFIX)
+        if each_chunk.lstrip(" ").startswith(ATX_SECTION_MARKER)
     ]
     return [
-        (heading_line[len(SECTION_HEADING_PREFIX) :].strip(), body_text.splitlines())
+        (heading_line[len(ATX_SECTION_MARKER) :].strip(), body_text.splitlines())
         for heading_line, _, body_text in all_heading_chunks
     ]
 
@@ -263,22 +273,28 @@ def _code_as_plain_text(code_match: re.Match[str]) -> str:
 def _bold_spans(line: str) -> list[str]:
     line_with_plain_code = CODE_SPAN_PATTERN.sub(_code_as_plain_text, line)
     return [
-        HTML_TAG_PATTERN.sub(
-            "", each_match["starred"] or each_match["underscored"] or each_match["tagged"]
-        )
-        .replace(CODE_PLACEHOLDER, "")
-        .strip(BOLD_SPAN_TRIM_CHARACTERS)
-        .lower()
+        BOLD_SPAN_NOISE_PATTERN.sub(
+            " ",
+            HTML_TAG_PATTERN.sub(
+                "", each_match["starred"] or each_match["underscored"] or each_match["tagged"]
+            ).lower(),
+        ).strip()
         for each_match in BOLD_SPAN_PATTERN.finditer(line_with_plain_code)
     ]
 
 
 def _leaves_a_span_open(line: str) -> bool:
+    if THEMATIC_BREAK_PATTERN.match(line):
+        return False
     line_without_code = CODE_SPAN_PATTERN.sub("", line)
     if "`" in line_without_code:
         return True
     line_without_bold = BOLD_SPAN_PATTERN.sub("", line_without_code)
-    return "**" in line_without_bold or bool(OPEN_UNDERSCORE_BOLD_PATTERN.search(line_without_bold))
+    return (
+        "**" in line_without_bold
+        or bool(OPEN_UNDERSCORE_BOLD_PATTERN.search(line_without_bold))
+        or bool(OPEN_HTML_BOLD_PATTERN.search(line_without_bold))
+    )
 
 
 def _code_spans(line: str) -> list[str]:
@@ -286,7 +302,7 @@ def _code_spans(line: str) -> list[str]:
 
 
 def _holds_a_bold_decision(line: str) -> bool:
-    return any(each_span.startswith(ALL_DECISION_STEMS) for each_span in _bold_spans(line))
+    return any(BOLD_DECISION_WORD_PATTERN.match(each_span) for each_span in _bold_spans(line))
 
 
 def _looks_like_a_citation(line: str) -> bool:
@@ -391,22 +407,36 @@ def read_note_problems(decisions_text: str) -> list[str]:
     return all_problems
 
 
-def _underlines_a_paragraph(previous_line: str, line: str) -> bool:
-    previous_text = previous_line.strip()
-    return (
-        bool(SETEXT_UNDERLINE_PATTERN.match(line))
-        and bool(previous_text)
-        and not previous_text.startswith(ALL_BLOCK_MARKERS)
-    )
+def _ends_a_paragraph_run(line: str) -> bool:
+    return not line.strip() or bool(ATX_HEADING_PATTERN.match(line))
+
+
+def _paragraph_first_line(all_lines: list[str], last_index: int) -> str:
+    first_index = last_index
+    while first_index > 0 and not _ends_a_paragraph_run(all_lines[first_index - 1]):
+        first_index -= 1
+    return all_lines[first_index]
+
+
+def _starts_a_container(line: str) -> bool:
+    return bool(LIST_ITEM_PATTERN.match(line)) or line.lstrip().startswith(ALL_CONTAINER_MARKERS)
+
+
+def _underlines_a_paragraph(all_lines: list[str], index: int) -> bool:
+    if index == 0 or not SETEXT_UNDERLINE_PATTERN.match(all_lines[index]):
+        return False
+    if _ends_a_paragraph_run(all_lines[index - 1]):
+        return False
+    return not _starts_a_container(_paragraph_first_line(all_lines, index - 1))
 
 
 def read_setext_headings(decisions_text: str) -> list[str]:
     """Return the text of every setext heading (a paragraph line underlined with - or =) in decisions.md."""
     all_lines = _strip_fenced_blocks(decisions_text).split("\n")
     return [
-        each_previous.strip()
-        for each_previous, each_line in zip(all_lines, all_lines[1:])
-        if _underlines_a_paragraph(each_previous, each_line)
+        all_lines[each_index - 1].strip()
+        for each_index in range(1, len(all_lines))
+        if _underlines_a_paragraph(all_lines, each_index)
     ]
 
 
@@ -447,29 +477,48 @@ def _cited_section_problems(
     return all_problems
 
 
-def read_expected_primary_headings(eval_root: Path) -> dict[tuple[str, str], str]:
-    """Map each ``(harness, arm)`` of arms.json to the heading of the pair it is judged by.
+def _trial_arm_names_by_harness(trials_root: Path) -> dict[str, set[str]]:
+    arm_names_by_harness: dict[str, set[str]] = {}
+    for each_trial in load_trials(trials_root):
+        arm_names_by_harness.setdefault(each_trial.harness, set()).add(each_trial.arm)
+    return arm_names_by_harness
 
-    The pair is the arm against its ``reference_arm`` when arms.json names one,
-    else against the baseline of its own harness and ladder step, read with the
-    ``comparison_support.ladder`` loaders over every arm arms.json defines.
+
+def _compared_against(
+    harness: str,
+    arm: str,
+    all_arm_names: set[str],
+    step_by_arm: dict[tuple[str, str], int],
+    reference_by_arm: dict[tuple[str, str], str],
+) -> str | None:
+    reference_arm = reference_by_arm.get((harness, arm))
+    if reference_arm in all_arm_names:
+        return reference_arm
+    return baseline_arm_of(harness, arm, all_arm_names, step_by_arm)
+
+
+def read_expected_primary_headings(arms_root: Path, trials_root: Path) -> dict[tuple[str, str], str]:
+    """Map each ``(harness, arm)`` with trials to the heading of the pair it is judged by.
+
+    The pair is the arm against its ``reference_arm`` when arms.json names one
+    that has trials, else against the baseline of its own harness and ladder
+    step, as ``compare_arms.required_section_keys`` builds the pairs: the
+    ``comparison_support.ladder`` loaders read ``arms.json`` under
+    ``arms_root``, and the arm names come from the trials under ``trials_root``.
     """
-    step_by_arm = load_ladder_steps(eval_root)
-    reference_by_arm = load_reference_arms(eval_root)
-    all_defined_arms = load_defined_arms(eval_root)
-    expected_primary_by_arm: dict[tuple[str, str], str] = {}
-    for each_harness, each_arm in sorted(all_defined_arms):
-        all_harness_arm_names = {
-            each_name for each_other_harness, each_name in all_defined_arms if each_other_harness == each_harness
-        }
-        compared_against = reference_by_arm.get((each_harness, each_arm)) or baseline_arm_of(
-            each_harness, each_arm, all_harness_arm_names, step_by_arm
-        )
-        if compared_against is not None:
-            expected_primary_by_arm[(each_harness, each_arm)] = (
-                f"{each_harness}: {compared_against} versus {each_arm}"
+    step_by_arm = load_ladder_steps(arms_root)
+    reference_by_arm = load_reference_arms(arms_root)
+    return {
+        (each_harness, each_arm): f"{each_harness}: {compared_against} versus {each_arm}"
+        for each_harness, all_arm_names in _trial_arm_names_by_harness(trials_root).items()
+        for each_arm in sorted(all_arm_names)
+        if (
+            compared_against := _compared_against(
+                each_harness, each_arm, all_arm_names, step_by_arm, reference_by_arm
             )
-    return expected_primary_by_arm
+        )
+        is not None
+    }
 
 
 def _primary_pairing_problems(
@@ -477,7 +526,7 @@ def _primary_pairing_problems(
 ) -> list[str]:
     expected_heading = expected_primary_by_arm.get((RECORD_HARNESS, row.arm or ""))
     if expected_heading is None:
-        return [f"{row.hypothesis}: arm {row.arm} has no claude-code comparison pair in arms.json"]
+        return [f"{row.hypothesis}: arm {row.arm} has no claude-code comparison pair among the arms with trials"]
     if row.primary is not None and row.primary.heading != expected_heading:
         return [
             f"{row.hypothesis}: primary section {row.primary.heading} "
@@ -537,12 +586,12 @@ def _row_problems(
 def find_record_problems(
     decisions_text: str,
     comparisons_text: str,
-    eval_root: Path,
+    arms_root: Path,
     arm_by_required_hypothesis: dict[str, str] = ARM_BY_REQUIRED_HYPOTHESIS,
 ) -> list[str]:
     """Return every disagreement of decisions.md with comparisons.md and arms.json, empty when they agree."""
     section_by_heading = read_comparison_sections(comparisons_text)
-    expected_primary_by_arm = read_expected_primary_headings(eval_root)
+    expected_primary_by_arm = read_expected_primary_headings(arms_root, EVAL_ROOT)
     all_rows = read_decision_rows(decisions_text)
     all_hypotheses = [each_row.hypothesis for each_row in all_rows]
     row_count_by_hypothesis = {
@@ -858,6 +907,9 @@ def test_a_decision_note_holding_an_underscore_bold_verdict_is_reported() -> Non
         "Updated decision after the cold run: **drop**.",
         "Updated decision after the cold run: __drop__.",
         "Status: **dropped** after the cold run.",
+        "Updated decision after the cold run: **_drop_**.",
+        "Updated decision after the cold run: **(drop)**.",
+        'Updated decision after the cold run: **"drop"**.',
         "Updated decision after the cold run: **`drop`**.",
         "Updated decision after the cold run: <b>drop</b>.",
         "Updated decision after the cold run: **drop the lean prefix**.",
@@ -951,6 +1003,8 @@ def test_a_line_with_backticks_in_its_info_string_opens_no_fence() -> None:
     [
         "Updated decision after the cold run: **drop\nthe lean prefix**.",
         "Why: see `claude-code: baseline-s1\nversus lean-prefix-s9`.",
+        "Updated decision: <b>drop\n</b>",
+        "Updated decision: <strong>\ndrop</strong>.",
     ],
 )
 def test_a_bold_or_code_span_wrapped_onto_a_second_line_is_reported(wrapped_text: str) -> None:
@@ -995,6 +1049,34 @@ def test_html_bold_with_attributes_or_nested_tags_is_reported(html_bold_line: st
 )
 def test_text_inside_code_is_not_read_as_a_decision(code_text: str) -> None:
     assert _problems_against_committed_files(_insert_before_lean_why(code_text)) == []
+
+
+@pytest.mark.parametrize(
+    "plain_markdown",
+    [
+        "First paragraph.\n\n***\n\nSecond paragraph.",
+        "First paragraph.\n\n___\n\nSecond paragraph.",
+        "Example below.\n```\ncode\n```\n---",
+        "- item\nlazy continuation\n---",
+    ],
+)
+def test_thematic_breaks_are_not_read_as_open_spans_or_headings(plain_markdown: str) -> None:
+    assert _problems_against_committed_files(_insert_before_lean_why(plain_markdown)) == []
+
+
+def test_a_setext_heading_on_a_hash_word_is_reported() -> None:
+    all_problems = _problems_against_committed_files(_insert_before_lean_why("#hashtag line\n---"))
+    assert "#hashtag line: a setext heading inside the record" in all_problems
+
+
+def test_a_level_two_heading_with_a_tab_is_reported() -> None:
+    all_problems = _problems_against_committed_files(
+        _insert_before_lean_why("##\tUpdate after the cold run\n\nSome text.")
+    )
+    assert (
+        "Update after the cold run: a heading inside the record that is neither a hypothesis nor a note section"
+        in all_problems
+    )
 
 
 def test_a_repeated_also_cited_line_is_reported() -> None:
@@ -1067,6 +1149,7 @@ def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str)
         "Limit: `no-mcp-servers-s1` used 4,209,181 tokens: 1.16x versus 1.00x for `baseline-s1`.",
         "The **lean prefix** ships on top of the **combined change**.",
         "Tools such as mcp__dropbox__list_files no longer load.",
+        "The **Dropbox** connector no longer loads.",
         "With MCP gating, tools such as `mcp__dropbox__list_files` no longer load.",
     ],
 )
@@ -1372,7 +1455,7 @@ def test_an_arm_missing_from_arms_json_is_reported() -> None:
     )
     assert _problems_against_committed_files(broken_text) == [
         "Context compaction: arm tool-output-compaction-s9 is not the arm tool-output-compaction-s1 that tests it",
-        "Context compaction: arm tool-output-compaction-s9 has no claude-code comparison pair in arms.json",
+        "Context compaction: arm tool-output-compaction-s9 has no claude-code comparison pair among the arms with trials",
     ]
 
 
