@@ -57,7 +57,9 @@ from trial_support.provenance import framed_sha256
 
 def _is_skill_file(path: Path) -> bool:
     return path.name == SKILL_FILE_NAME or (
-        path.name == SKILL_AGENT_FILE_NAME and path.parent.name == SKILL_AGENT_FOLDER_NAME
+        path.name == SKILL_AGENT_FILE_NAME
+        and path.parent.name == SKILL_AGENT_FOLDER_NAME
+        and (path.parent.parent / SKILL_FILE_NAME).is_file()
     )
 
 
@@ -114,7 +116,8 @@ def shared_config_files(cli: str, user_home: Path) -> list[tuple[str, Path]]:
         user_home: The user's home folder.
 
     Returns:
-        For ``codex``, every ``SKILL.md`` under ``~/.agents/skills``, named
+        For ``codex``, every skill file under ``~/.agents/skills`` (each
+        ``SKILL.md`` and the ``agents/openai.yaml`` beside one), named
         ``user-home/.agents/skills/...``; nothing for ``agy``.
     """
     all_tree_names = ALL_CODEX_SHARED_SKILL_TREES if cli == CODEX_CLI_NAME else ()
