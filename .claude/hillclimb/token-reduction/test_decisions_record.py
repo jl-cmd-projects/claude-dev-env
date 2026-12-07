@@ -6,12 +6,13 @@ reduction factor it states. The check reports a problem when:
 
 - a required hypothesis has no section, or has two;
 - a section lacks its arm, decision or primary section line;
-- a line starts with a field label but breaks that field's format;
+- a line opens with a field label, in any bullet or letter case, and does
+  not match that field's exact format;
+- an Arm, Decision, Primary section or Drop reason line appears twice;
 - a decision is neither ship nor drop;
-- the arm is not in ``arms.json``;
-- the primary section is not the pre-registered pair: the arm against its
-  ``reference_arm`` when ``arms.json`` names one, else against its step's
-  baseline;
+- the arm is not a ladder arm in ``arms.json``;
+- the primary section is not the arm against its ``reference_arm`` when
+  ``arms.json`` names one, else against its step's baseline;
 - a cited heading is missing from ``comparisons.md``;
 - a stated verdict or pooled reduction factor differs from the cited section;
 - a ship decision cites a primary section whose verdict is not ship-eligible;
@@ -24,6 +25,8 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import pytest
 
 EVAL_ROOT = Path(__file__).resolve().parent
 DECISIONS_PATH = EVAL_ROOT / "decisions.md"
@@ -55,17 +58,23 @@ ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`")
 DECISION_LINE_PATTERN = re.compile(r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*")
 CITED_LINE_PATTERN = re.compile(
     r"^- (?P<role>Primary section|Also cited): `(?P<heading>[^`]+)`, verdict \*\*(?P<verdict>[a-z-]+)\*\*, "
-    r"pooled reduction factor (?P<factor>\d+\.\d+x)"
+    r"pooled reduction factor (?P<factor>\d+\.\d+x)$"
 )
 DROP_REASON_LINE_PATTERN = re.compile(r"^- Drop reason: (?P<reason>\S.*)$")
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$")
+FIELD_LABEL_PATTERN = re.compile(
+    r"^\s*[-*+]?\s*(arm|decision|primary section|also cited|drop reason)\s*:",
+    re.IGNORECASE,
+)
 PRIMARY_ROLE = "Primary section"
-ALL_FIELD_LINE_PATTERNS = (
-    ("- Arm:", ARM_LINE_PATTERN),
-    ("- Decision:", DECISION_LINE_PATTERN),
-    ("- Primary section:", CITED_LINE_PATTERN),
-    ("- Also cited:", CITED_LINE_PATTERN),
-    ("- Drop reason:", DROP_REASON_LINE_PATTERN),
+ARM_LABEL = "Arm"
+DECISION_LABEL = "Decision"
+DROP_REASON_LABEL = "Drop reason"
+ALL_STRICT_FIELD_PATTERNS = (
+    ARM_LINE_PATTERN,
+    DECISION_LINE_PATTERN,
+    CITED_LINE_PATTERN,
+    DROP_REASON_LINE_PATTERN,
 )
 
 
@@ -85,6 +94,7 @@ class DecisionRow:
     all_also_cited: list[CitedSection] = field(default_factory=list)
     drop_reason: str | None = None
     all_malformed_lines: list[str] = field(default_factory=list)
+    all_repeated_labels: list[str] = field(default_factory=list)
 
 
 def _split_sections(markdown_text: str) -> list[tuple[str, list[str]]]:
@@ -143,10 +153,14 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
 
 
 def _is_malformed_field_line(line: str) -> bool:
-    return any(
-        line.startswith(each_label) and not each_pattern.match(line)
-        for each_label, each_pattern in ALL_FIELD_LINE_PATTERNS
-    )
+    if not FIELD_LABEL_PATTERN.match(line):
+        return False
+    return not any(each_pattern.match(line) for each_pattern in ALL_STRICT_FIELD_PATTERNS)
+
+
+def _note_repeat(row: DecisionRow, label: str, earlier_value: object) -> None:
+    if earlier_value is not None:
+        row.all_repeated_labels.append(label)
 
 
 def _read_decision_line(row: DecisionRow, line: str) -> None:
@@ -155,14 +169,17 @@ def _read_decision_line(row: DecisionRow, line: str) -> None:
         return
     arm_match = ARM_LINE_PATTERN.match(line)
     if arm_match:
+        _note_repeat(row, ARM_LABEL, row.arm)
         row.arm = arm_match["arm"]
         return
     decision_match = DECISION_LINE_PATTERN.match(line)
     if decision_match:
+        _note_repeat(row, DECISION_LABEL, row.decision)
         row.decision = decision_match["decision"]
         return
     reason_match = DROP_REASON_LINE_PATTERN.match(line)
     if reason_match:
+        _note_repeat(row, DROP_REASON_LABEL, row.drop_reason)
         row.drop_reason = reason_match["reason"]
         return
     cited_match = CITED_LINE_PATTERN.match(line)
@@ -170,6 +187,7 @@ def _read_decision_line(row: DecisionRow, line: str) -> None:
         return
     cited = CitedSection(cited_match["heading"], cited_match["verdict"], cited_match["factor"])
     if cited_match["role"] == PRIMARY_ROLE:
+        _note_repeat(row, PRIMARY_ROLE, row.primary)
         row.primary = cited
         return
     row.all_also_cited.append(cited)
@@ -235,7 +253,7 @@ def _primary_pairing_problems(
     if row.primary is not None and row.primary.heading != expected_heading:
         return [
             f"{row.hypothesis}: primary section {row.primary.heading} "
-            f"is not the pre-registered pair {expected_heading}"
+            f"is not the pair arms.json names {expected_heading}"
         ]
     return []
 
@@ -249,6 +267,10 @@ def _row_problems(
         f"{row.hypothesis}: malformed line: {each_line}"
         for each_line in row.all_malformed_lines
     ]
+    all_problems.extend(
+        f"{row.hypothesis}: repeated {each_label} line"
+        for each_label in row.all_repeated_labels
+    )
     if row.arm is None or row.decision is None or row.primary is None:
         all_problems.append(
             f"{row.hypothesis}: needs an Arm, a Decision and a Primary section line"
@@ -435,6 +457,60 @@ def test_an_also_cited_line_with_a_drifted_format_is_reported() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "drifted_line",
+    [
+        "* Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 12.36x",
+        "- Also Cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 12.36x",
+        "  - also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 12.36x",
+        "- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **ship-eligible**, pooled reduction factor 12.36x; `claude-code: nonexistent`",
+    ],
+)
+def test_a_cited_line_in_another_bullet_case_or_with_trailing_text_is_reported(
+    drifted_line: str,
+) -> None:
+    broken_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Request-count compression",
+        "- Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **ship-eligible**, pooled reduction factor 12.36x",
+        drifted_line,
+    )
+    assert _problems_against_committed_files(broken_text) == [
+        f"Request-count compression: malformed line: {drifted_line}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("anchor_line", "repeated_line", "label"),
+    [
+        (
+            "- Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`",
+            "- Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`, "
+            "verdict **no-effect**, pooled reduction factor 99.99x",
+            "Primary section",
+        ),
+        ("- Decision: **ship**", "- Decision: **drop**", "Decision"),
+        ("- Arm: `lean-prefix-s1`", "- Arm: `lean-prefix-s1`", "Arm"),
+    ],
+)
+def test_a_repeated_field_line_is_reported(
+    anchor_line: str, repeated_line: str, label: str
+) -> None:
+    repeated_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Lean static prefix",
+        anchor_line,
+        f"{repeated_line}\n{anchor_line}",
+    )
+    all_problems = _problems_against_committed_files(repeated_text)
+    assert f"Lean static prefix: repeated {label} line" in all_problems
+
+
 def test_a_ship_decision_on_a_primary_that_is_not_ship_eligible_is_reported() -> None:
     broken_text = _replace_in_hypothesis(
         _committed_decisions_text(),
@@ -473,7 +549,7 @@ def test_a_ship_resting_on_the_baseline_pair_of_an_arm_with_a_reference_arm_is_r
     )
     assert _problems_against_committed_files(shipped_text) == [
         "Request-count compression: primary section claude-code: baseline-s1 versus batched-turns-s1 "
-        "is not the pre-registered pair claude-code: lean-prefix-s1 versus batched-turns-s1"
+        "is not the pair arms.json names claude-code: lean-prefix-s1 versus batched-turns-s1"
     ]
 
 
@@ -575,7 +651,7 @@ def test_a_primary_section_for_another_arm_is_reported() -> None:
     )
     assert _problems_against_committed_files(broken_text) == [
         "Context compaction: primary section claude-code: lean-prefix-s1 versus tool-output-compaction-s1 "
-        "is not the pre-registered pair claude-code: lean-prefix-s1 versus output-hygiene-s1"
+        "is not the pair arms.json names claude-code: lean-prefix-s1 versus output-hygiene-s1"
     ]
 
 

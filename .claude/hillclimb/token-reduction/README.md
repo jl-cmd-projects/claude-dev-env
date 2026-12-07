@@ -974,8 +974,6 @@ table, adds a baseline-strength line to the rule lines, and ends with
 The per-task range column and the Mann-Whitney p-value are reported and never
 change the verdict.
 
-`decisions.md` gives the ship or drop decision for each intervention hypothesis and cites the `comparisons.md` sections it follows. `test_decisions_record.py` fails when a cited heading, verdict or pooled reduction factor differs from `comparisons.md`, when a primary section is not the pair `arms.json` pre-registers, or when a decision does not follow its verdict.
-
 Each section carries a `Records digest` line just above its verdict line. It
 is SHA-256 over the exact bytes of the records the comparison read: each of its rows in
 `trials.jsonl`, each records file of both arms, and both arms' provenance
@@ -989,6 +987,8 @@ summary's rows and step lines, which `--check` compares. `results.md` ends
 with the same kind of line over `trials.jsonl`, every records file and every
 provenance log. The readers refuse a carriage
 return in any line, so a CRLF copy of a file exits 2.
+
+`decisions.md` gives the ship or drop decision for each intervention hypothesis and cites the `comparisons.md` sections it follows. `test_decisions_record.py` fails when a cited heading, verdict or pooled reduction factor differs from `comparisons.md`, when a primary section is not the pair `arms.json` names, or when a decision does not follow its verdict.
 
 ## Records in this folder
 
