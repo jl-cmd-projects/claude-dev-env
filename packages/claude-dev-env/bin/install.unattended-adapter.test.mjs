@@ -183,7 +183,7 @@ test('a fresh install with no CLAUDE_CONFIG_DIR loads the adapter through the li
     assert.equal(stopGateExitCode(install, attended), 2);
 });
 
-function assertBrokeredAccountRunLoadsTheAdapter(install, accountHome) {
+function assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome) {
     const optInPath = join(install.targetDirectory, OPT_IN_FILE_NAME);
     const account = { ...install, configDirectory: accountHome };
     const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE: optInPath };
@@ -198,16 +198,16 @@ function assertBrokeredAccountRunLoadsTheAdapter(install, accountHome) {
     assert.equal(stopGateExitCode(account, attended), 2);
 }
 
-test('a broker run on an account home with no _shared loads the adapter through the linked hooks folder', (context) => {
+test('a run on an account home with no _shared, given the opt-in path the broker hands its child, loads the adapter through the linked hooks folder', (context) => {
     const install = installIntoFreshHome(context);
     const accountHome = join(install.homeDirectory, '.claude-profiles', 'second');
     mkdirSync(accountHome, { recursive: true });
 
     assert.ok(!existsSync(join(accountHome, '_shared')));
-    assertBrokeredAccountRunLoadsTheAdapter(install, accountHome);
+    assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome);
 });
 
-test('a broker run on an account home the profile script linked loads the adapter', (context) => {
+test('a run on an account home the profile script linked, given the opt-in path the broker hands its child, loads the adapter', (context) => {
     const install = installIntoFreshHome(context);
     const accountHome = join(install.homeDirectory, '.claude-profiles', 'linked');
     const profileRun = spawnSync(pythonCommand(), [
@@ -219,5 +219,5 @@ test('a broker run on an account home the profile script linked loads the adapte
 
     assert.equal(profileRun.status, 0, profileRun.stderr);
     assert.ok(existsSync(join(accountHome, '_shared', 'unattended-adapter', 'scripts', 'unattended_adapter.py')));
-    assertBrokeredAccountRunLoadsTheAdapter(install, accountHome);
+    assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome);
 });
