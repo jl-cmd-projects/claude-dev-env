@@ -27,6 +27,7 @@ ALL_SPLIT_PARALLEL_WORKER_SPELLINGS = (("-n", "auto"), ("--numprocesses", "auto"
 ALL_JOINED_PARALLEL_WORKER_SPELLINGS = ("-nauto", "--numprocesses=auto")
 PARALLEL_WORKER_PLUGIN_REQUIREMENT = re.compile(r"pytest-xdist(?:[=<>~!].*)?")
 PARALLEL_WORKER_PLUGIN_DISABLE = "no:xdist"
+NO_BYTECODE_VARIABLE = "PYTHONDONTWRITEBYTECODE"
 
 
 def _workflow() -> dict[str, object]:
@@ -94,6 +95,10 @@ def test_table_step_runs_the_eval_suite_on_parallel_workers_before_both_checks()
     assert PARALLEL_WORKER_PLUGIN_DISABLE not in eval_suite_words
     assert eval_suite_index < all_commands.index(BUILD_CHECK_COMMAND)
     assert eval_suite_index < all_commands.index(COMPARE_CHECK_COMMAND)
+
+
+def test_table_step_writes_no_bytecode_into_the_tree_the_grader_watches() -> None:
+    assert _table_step().get("env", {}).get(NO_BYTECODE_VARIABLE) == "1"
 
 
 def test_required_job_installs_the_parallel_worker_plugin() -> None:

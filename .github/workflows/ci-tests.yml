@@ -209,6 +209,8 @@ jobs:
             "${deselect_args[@]}"
 
       - name: Token reduction results table
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
           python -m pytest .claude/hillclimb/token-reduction \
