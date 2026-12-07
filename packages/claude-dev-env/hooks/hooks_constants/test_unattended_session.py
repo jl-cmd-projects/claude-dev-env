@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -34,6 +37,18 @@ def test_bridge_finds_the_adapter_in_the_home_managed_root_when_hooks_run_from_t
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     assert unattended_session.adapter_scripts_directory({}) == installed_scripts
+
+
+@pytest.fixture
+def fresh_adapter_import(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Import the adapter afresh from the test's install and drop that import afterwards."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    all_modules_before = dict(sys.modules)
+    sys.modules.pop("unattended_adapter", None)
+    yield
+    for each_name in set(sys.modules) - set(all_modules_before):
+        del sys.modules[each_name]
+    sys.modules.update(all_modules_before)
 
 
 def _link_directory(from_link: Path, to_target: Path) -> None:
@@ -78,6 +93,26 @@ def test_bridge_finds_the_adapter_in_the_managed_root_linked_to_the_agents_home_
     assert unattended_session.adapter_scripts_directory({"CLAUDE_CONFIG_DIR": str(account_home)}) == (
         installed_scripts if is_found else None
     )
+
+
+def test_bridge_reports_attended_when_the_linked_install_has_the_adapter_but_the_home_folder_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fresh_adapter_import: None
+) -> None:
+    agents_home_module, installed_scripts = _agents_home_install(tmp_path / "install", is_hooks_linked=True)
+    shutil.copytree(PACKAGE_ROOT / "_shared" / "unattended-adapter", installed_scripts.parent, dirs_exist_ok=True)
+    opt_in_path = tmp_path / "unattended-adapter.json"
+    opt_in_path.write_text(json.dumps({"enabled": True, "send_batching_paragraph": True}), encoding="utf-8")
+    environment = {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path), "CLAUDE_CODE_SESSION_ATTENDED": "0"}
+
+    def raise_no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(unattended_session, "__file__", str(agents_home_module))
+    monkeypatch.setattr(unattended_session.Path, "home", staticmethod(raise_no_home))
+
+    assert unattended_session.adapter_scripts_directory(environment) == installed_scripts
+    assert unattended_session.is_unattended_adapter_session(environment) is False
+    assert unattended_session.unattended_batching_paragraph(environment) is None
 
 
 def test_bridge_reports_attended_when_the_home_folder_cannot_be_read(

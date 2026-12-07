@@ -6,18 +6,20 @@ home, so a hook module runs from the agents home. The folder is looked for
 in this order, and the first one that holds the adapter module wins:
 
 1. Beside the hooks folder of the running module (a source checkout).
-2. In ``CLAUDE_CONFIG_DIR`` when it is set.
-3. In the managed root whose ``hooks`` link leads to the agents home the
+2. In the managed root whose ``hooks`` link leads to the agents home the
    running module sits in: ``.agents`` pairs with ``.claude`` beside it, and
-   ``<name>.agents`` pairs with ``<name>``.
-4. In ``~/.claude`` when the home folder can be read.
-5. Beside the hooks folder a link leads to.
+   ``<name>.agents`` pairs with ``<name>``. The broker's
+   ``scripts/shared_tree_paths.py`` checks its own link the same way, in the
+   same place in its order.
+3. In the managed root: ``CLAUDE_CONFIG_DIR`` when set, else ``~/.claude``
+   when the home folder can be read.
+4. Beside the hooks folder a link leads to.
 
 ::
 
-    ~/.claude/hooks -> ~/.agents/hooks, no CLAUDE_CONFIG_DIR -> ~/.claude/_shared/unattended-adapter/scripts
-    CLAUDE_CONFIG_DIR=<profile>, <profile>/_shared present    -> <profile>/_shared/unattended-adapter/scripts
-    CLAUDE_CONFIG_DIR=<profile>, no <profile>/_shared          -> ~/.claude/_shared/unattended-adapter/scripts
+    ~/.claude/hooks -> ~/.agents/hooks, any CLAUDE_CONFIG_DIR -> ~/.claude/_shared/unattended-adapter/scripts
+    <name>/hooks -> <name>.agents/hooks, any CLAUDE_CONFIG_DIR -> <name>/_shared/unattended-adapter/scripts
+    hooks not linked, CLAUDE_CONFIG_DIR=<profile>             -> <profile>/_shared/unattended-adapter/scripts
     packages/claude-dev-env/hooks                             -> packages/claude-dev-env/_shared/unattended-adapter/scripts
 
 A hook that cannot load the adapter treats the session as attended, so a
@@ -69,7 +71,10 @@ def _linked_managed_root(agents_root: Path) -> Path | None:
     return managed_root
 
 
-def _home_managed_root() -> Path | None:
+def _managed_root(all_environment: Mapping[str, str]) -> Path | None:
+    configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
+    if configured_root:
+        return Path(configured_root)
     try:
         return Path.home() / DEFAULT_MANAGED_ROOT_NAME
     except RuntimeError:
@@ -80,11 +85,12 @@ def adapter_scripts_directory(all_environment: Mapping[str, str]) -> Path | None
     """Return the first adapter scripts directory that holds the adapter module, or None, in the module docstring's order."""
     module_path = Path(__file__)
     resolved_root = module_path.resolve().parents[INSTALL_ROOT_ANCHOR_DEPTH]
-    all_roots: list[Path | None] = [module_path.absolute().parents[INSTALL_ROOT_ANCHOR_DEPTH]]
-    configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
-    if configured_root:
-        all_roots.append(Path(configured_root))
-    all_roots.extend((_linked_managed_root(resolved_root), _home_managed_root(), resolved_root))
+    all_roots = (
+        module_path.absolute().parents[INSTALL_ROOT_ANCHOR_DEPTH],
+        _linked_managed_root(resolved_root),
+        _managed_root(all_environment),
+        resolved_root,
+    )
     all_candidates = [
         _adapter_scripts_directory(each_root) for each_root in all_roots if each_root is not None
     ]
@@ -116,6 +122,7 @@ def is_unattended_adapter_session(all_environment: Mapping[str, str] | None = No
         opt-in on, print run                        -> True
         opt-in on, CI exemption on, GitHub Actions job -> False
         adapter folder missing or broken            -> False
+        home folder cannot be read                  -> False
     """
     environment = os.environ if all_environment is None else all_environment
     adapter = _adapter_module(environment)
@@ -123,7 +130,7 @@ def is_unattended_adapter_session(all_environment: Mapping[str, str] | None = No
         return False
     try:
         return bool(adapter.is_adapter_active(environment, Path.home()))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         return False
 
 
@@ -135,6 +142,7 @@ def unattended_batching_paragraph(all_environment: Mapping[str, str] | None = No
         "send_batching_paragraph": true    -> the paragraph from the instruction source
         switch missing or off              -> None
         adapter directory missing or broken -> None
+        home folder cannot be read          -> None
     """
     environment = os.environ if all_environment is None else all_environment
     adapter = _adapter_module(environment)
@@ -142,6 +150,6 @@ def unattended_batching_paragraph(all_environment: Mapping[str, str] | None = No
         return None
     try:
         paragraph = adapter.adapter_batching_paragraph(environment, Path.home())
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         return None
     return paragraph if isinstance(paragraph, str) else None
