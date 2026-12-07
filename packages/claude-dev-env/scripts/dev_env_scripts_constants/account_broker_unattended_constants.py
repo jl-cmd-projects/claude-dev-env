@@ -11,16 +11,3 @@ PROFILE_FILE_SUFFIX: str = ".json"
 EMPTY_MCP_CONFIG_FILE_NAME: str = "empty-mcp-config.json"
 PROFILE_NAME_DIGEST_LENGTH: int = 12
 PROFILE_JSON_INDENT: int = 2
-ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (
-    ArithmeticError,
-    AssertionError,
-    AttributeError,
-    ImportError,
-    LookupError,
-    NameError,
-    OSError,
-    RuntimeError,
-    SyntaxError,
-    TypeError,
-    ValueError,
-)
