@@ -577,10 +577,10 @@ def _harness_status(
     return DIFFERENCE_SEPARATOR.join(_file_status(eval_root, each_path, harness_arms, terms) for each_path in all_files)
 
 
-def _file_status(eval_root: Path, file_path: Path, harness_arms: list[Arm], terms: PreregistrationTerms) -> str:
+def _file_status(eval_root: Path, file_path: Path, all_harness_arms: list[Arm], terms: PreregistrationTerms) -> str:
     display_name = file_path.relative_to(eval_root).as_posix()
     all_differences = _differences(
-        registered_fields(file_path, display_name), _frozen_fields(eval_root, harness_arms, terms), harness_arms, terms.is_recollect
+        registered_fields(file_path, display_name), _frozen_fields(eval_root, all_harness_arms, terms), all_harness_arms, terms.is_recollect
     )
     if all_differences:
         raise TrialRunFatal(
