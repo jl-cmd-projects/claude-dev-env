@@ -19,9 +19,10 @@ reduction factor it states. The check reports a problem when:
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
-- the arm is not a ladder arm in ``arms.json``;
+- the arm has no comparison pair in ``arms.json``;
 - the primary section is not the arm against its ``reference_arm`` when
-  ``arms.json`` names one, else against its step's baseline;
+  ``arms.json`` names one, else against its step's baseline, both resolved by
+  ``comparison_support.ladder`` as ``compare_arms.py`` resolves them;
 - a cited heading is missing from ``comparisons.md``;
 - a stated verdict or pooled reduction factor differs from the cited section;
 - a ship decision cites a primary section whose verdict is not ship-eligible;
@@ -38,11 +39,16 @@ from pathlib import Path
 
 import pytest
 
+from comparison_support.ladder import (
+    baseline_arm_of,
+    load_defined_arms,
+    load_ladder_steps,
+    load_reference_arms,
+)
+
 EVAL_ROOT = Path(__file__).resolve().parent
 DECISIONS_PATH = EVAL_ROOT / "decisions.md"
 COMPARISONS_PATH = EVAL_ROOT / "comparisons.md"
-ARMS_PATH = EVAL_ROOT / "arms.json"
-STEP_BASELINE_ARM_TEMPLATE = "baseline-s{ladder_step}"
 
 ARM_BY_REQUIRED_HYPOTHESIS = {
     "Tool-schema pruning": "reduced-tool-schema-s1",
@@ -257,21 +263,27 @@ def _cited_section_problems(
     return all_problems
 
 
-def _reference_arm(arm_entry: dict[str, object]) -> str:
-    declared_reference = arm_entry.get("reference_arm")
-    if isinstance(declared_reference, str):
-        return declared_reference
-    return STEP_BASELINE_ARM_TEMPLATE.format(ladder_step=arm_entry["ladder_step"])
+def read_expected_primary_headings(eval_root: Path) -> dict[str, str]:
+    """Map each treatment arm of arms.json to the heading of the pair it is judged by.
 
-
-def read_expected_primary_headings(arms_text: str) -> dict[str, str]:
-    """Map each ladder arm of arms.json to the heading of its pre-registered comparison."""
-    all_arm_entries = json.loads(arms_text)["arms"]
-    return {
-        each_entry["arm"]: f"{each_entry['harness']}: {_reference_arm(each_entry)} versus {each_entry['arm']}"
-        for each_entry in all_arm_entries
-        if "ladder_step" in each_entry
-    }
+    The pair is the arm against its ``reference_arm`` when arms.json names one,
+    else against the baseline of its own ladder step, as ``comparison_support.ladder``
+    resolves them for ``compare_arms.py``.
+    """
+    step_by_arm = load_ladder_steps(eval_root)
+    reference_by_arm = load_reference_arms(eval_root)
+    all_defined_arms = load_defined_arms(eval_root)
+    expected_primary_by_arm: dict[str, str] = {}
+    for each_harness, each_arm in sorted(all_defined_arms):
+        all_harness_arm_names = {
+            each_name for each_other_harness, each_name in all_defined_arms if each_other_harness == each_harness
+        }
+        compared_against = reference_by_arm.get((each_harness, each_arm)) or baseline_arm_of(
+            each_harness, each_arm, all_harness_arm_names, step_by_arm
+        )
+        if compared_against is not None:
+            expected_primary_by_arm[each_arm] = f"{each_harness}: {compared_against} versus {each_arm}"
+    return expected_primary_by_arm
 
 
 def _primary_pairing_problems(
@@ -279,7 +291,7 @@ def _primary_pairing_problems(
 ) -> list[str]:
     expected_heading = expected_primary_by_arm.get(row.arm or "")
     if expected_heading is None:
-        return [f"{row.hypothesis}: arm {row.arm} is not a ladder arm in arms.json"]
+        return [f"{row.hypothesis}: arm {row.arm} has no comparison pair in arms.json"]
     if row.primary is not None and row.primary.heading != expected_heading:
         return [
             f"{row.hypothesis}: primary section {row.primary.heading} "
@@ -339,12 +351,12 @@ def _row_problems(
 def find_record_problems(
     decisions_text: str,
     comparisons_text: str,
-    arms_text: str,
+    eval_root: Path,
     arm_by_required_hypothesis: dict[str, str] = ARM_BY_REQUIRED_HYPOTHESIS,
 ) -> list[str]:
     """Return every disagreement of decisions.md with comparisons.md and arms.json, empty when they agree."""
     section_by_heading = read_comparison_sections(comparisons_text)
-    expected_primary_by_arm = read_expected_primary_headings(arms_text)
+    expected_primary_by_arm = read_expected_primary_headings(eval_root)
     all_rows = read_decision_rows(decisions_text)
     all_hypotheses = [each_row.hypothesis for each_row in all_rows]
     row_count_by_hypothesis = {
@@ -425,17 +437,13 @@ def _remove_hypothesis(decisions_text: str, hypothesis: str) -> str:
     return decisions_text[:section_start] + decisions_text[section_end:]
 
 
-def _committed_arms_text() -> str:
-    return ARMS_PATH.read_text(encoding="utf-8")
-
-
 def _problems_against_committed_files(
     decisions_text: str, comparisons_text: str | None = None
 ) -> list[str]:
     return find_record_problems(
         decisions_text,
         _committed_comparisons_text() if comparisons_text is None else comparisons_text,
-        _committed_arms_text(),
+        EVAL_ROOT,
     )
 
 
@@ -735,6 +743,18 @@ def test_a_primary_section_for_another_arm_with_the_arm_line_kept_is_reported() 
     ]
 
 
+def test_an_arm_whose_step_comes_from_its_name_suffix_keeps_its_pair(tmp_path: Path) -> None:
+    arms_document = json.loads((EVAL_ROOT / "arms.json").read_text(encoding="utf-8"))
+    for each_entry in arms_document["arms"]:
+        if each_entry["arm"] == "lean-prefix-s1":
+            del each_entry["ladder_step"]
+    (tmp_path / "arms.json").write_text(json.dumps(arms_document), encoding="utf-8")
+    assert (
+        find_record_problems(_committed_decisions_text(), _committed_comparisons_text(), tmp_path)
+        == []
+    )
+
+
 def test_a_ship_decision_that_keeps_a_drop_reason_is_reported() -> None:
     stale_text = _replace_in_hypothesis(
         _committed_decisions_text(),
@@ -867,7 +887,7 @@ def test_an_arm_missing_from_arms_json_is_reported() -> None:
     )
     assert _problems_against_committed_files(broken_text) == [
         "Context compaction: arm tool-output-compaction-s9 is not the arm tool-output-compaction-s1 that tests it",
-        "Context compaction: arm tool-output-compaction-s9 is not a ladder arm in arms.json",
+        "Context compaction: arm tool-output-compaction-s9 has no comparison pair in arms.json",
     ]
 
 
