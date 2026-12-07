@@ -31,7 +31,9 @@ The product is ``claude`` unless the caller names ``codex``. For Codex the
 broker's exit 5 means the command it ran exited non-zero, and the report's
 ``child_exit_code`` 127 means the relay could not start ``codex`` at all.
 ``has_claude_run`` reads "the product's command ran": the report holds an
-``attempt`` event whose status is not ``start_failed``. A refusal from a
+``attempt`` event whose status is not ``start_failed``. For the two Codex
+exit 5 labels, ``child_exit_code`` decides it instead: false for
+``codex-not-started``, true for ``codex-command-failed``. A refusal from a
 launch where claude never ran always carries a runner exit: the one the table names, else runner exit 5.
 After claude ran, only an attempt status the table names (runner exit 8, 7 or
 6) carries one, so a broker exit 3 or 4 that follows another attempt status
