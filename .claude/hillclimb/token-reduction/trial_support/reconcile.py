@@ -41,7 +41,6 @@ from token_table_support.config.constants import (
 )
 from token_table_support.strict_json import decode_strict_json
 from trial_support.config.constants import (
-    ALL_GENERATED_FIELD_NAMES,
     ALL_INPUT_FIELD_PAIRS,
     ASSISTANT_EVENT_TYPE,
     FAILURE_API_ERROR,
@@ -51,6 +50,7 @@ from trial_support.config.constants import (
     FAILURE_NO_TERMINAL_EVENT,
     FAILURE_TERMINAL_SUBTYPE,
     FAILURE_UNUSABLE_STREAM,
+    ALL_GENERATED_FIELD_NAMES,
     MAX_TURNS_SUBTYPE,
     NUM_TURNS_KEY,
     PARENT_TOOL_USE_KEY,

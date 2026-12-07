@@ -14,11 +14,7 @@ import pytest
 
 from trial_support import platform_seam
 from trial_support.config.constants import WINDOWS_LOCK_OFFSET
-from trial_support.tests.windows_emulation import (
-    FakeLockingModule,
-    act_as_windows,
-    install_fake_msvcrt,
-)
+from trial_support.tests.windows_emulation import FakeLockingModule, act_as_windows, install_fake_msvcrt
 
 
 @pytest.fixture
