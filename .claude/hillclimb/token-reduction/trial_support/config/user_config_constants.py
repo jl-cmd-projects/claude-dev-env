@@ -25,7 +25,10 @@ ALL_CODEX_USER_CONFIG_FILES = (
     "AGENTS.override.md",
     "hooks.json",
 )
-ALL_CODEX_USER_CONFIG_TREES = ("hooks", "rules", "agents")
+ALL_CODEX_USER_CONFIG_TREES = ("hooks", "rules", "agents", "memories", "memories_v2/memories")
+ALL_CODEX_CONFIG_FILE_KEYS = ("model_instructions_file", "experimental_compact_prompt_file")
+CODEX_CONFIG_NAMED_FILE_PREFIX = "config-named/"
+USER_HOME_PATH_PREFIX = "~/"
 ALL_CODEX_USER_SKILL_TREES = ("skills",)
 ALL_ANTIGRAVITY_USER_CONFIG_FILES = (
     "GEMINI.md",
@@ -34,9 +37,16 @@ ALL_ANTIGRAVITY_USER_CONFIG_FILES = (
     "antigravity-cli/settings.json",
     "antigravity-cli/GEMINI.md",
     "antigravity-cli/AGENTS.md",
+    "config/config.json",
+    "mcp_config.json",
 )
-ALL_ANTIGRAVITY_USER_CONFIG_TREES = ("antigravity-cli/agents", "antigravity-cli/rules")
-ALL_ANTIGRAVITY_USER_SKILL_TREES = ("antigravity-cli/skills",)
+ALL_ANTIGRAVITY_USER_CONFIG_TREES = (
+    "antigravity-cli/agents",
+    "antigravity-cli/rules",
+    "antigravity-cli/mcp",
+    "config/plugins",
+)
+ALL_ANTIGRAVITY_USER_SKILL_TREES = ("antigravity-cli/skills", "skills")
 ANTIGRAVITY_USER_HOME_NAME = ".gemini"
 ALL_CODEX_SHARED_SKILL_TREES = (".agents/skills",)
 USER_HOME_FILE_PREFIX = "user-home/"

@@ -234,3 +234,36 @@ def should_read_the_codex_system_skills_and_each_enabled_plugin(tmp_path: Path) 
     upgraded.mkdir(parents=True)
     (upgraded / "SKILL.md").write_text("# skill 1.1" + chr(10), encoding="utf-8")
     assert user_config_digest("codex", home) != first_digest
+
+
+def should_read_the_files_codex_config_names_and_its_memories(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    (home / "memories").mkdir(parents=True)
+    (home / "memories" / "memory_summary.md").write_text("summary" + chr(10), encoding="utf-8")
+    (home / "base.md").write_text("instructions" + chr(10), encoding="utf-8")
+    (home / "config.toml").write_text('model_instructions_file = "base.md"' + chr(10), encoding="utf-8")
+    all_paths = dict(user_config_files("codex", home))
+    assert all_paths["config-named/model_instructions_file"] == home / "base.md"
+    assert all_paths["memories/memory_summary.md"] == home / "memories" / "memory_summary.md"
+    first_digest = user_config_digest("codex", home)
+    (home / "base.md").write_text("other instructions" + chr(10), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest
+
+
+def should_read_the_antigravity_plugin_and_mcp_files(tmp_path: Path) -> None:
+    for each_relative in (
+        "config/config.json",
+        "mcp_config.json",
+        "config/plugins/tools/plugin.json",
+        "antigravity-cli/mcp/server/tools.json",
+        "skills/one/SKILL.md",
+    ):
+        (tmp_path / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / each_relative).write_text("{}" + chr(10), encoding="utf-8")
+    assert [each_name for each_name, _ in user_config_files("agy", tmp_path)] == [
+        "antigravity-cli/mcp/server/tools.json",
+        "config/config.json",
+        "config/plugins/tools/plugin.json",
+        "mcp_config.json",
+        "skills/one/SKILL.md",
+    ]

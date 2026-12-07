@@ -7,7 +7,9 @@ removed, renamed or edited::
 
     codex  (the Codex home the trial ran under)
         config.toml, AGENTS.md, AGENTS.override.md, hooks.json,
-        every file under hooks/, rules/ and agents/,
+        every file under hooks/, rules/, agents/, memories/ and memories_v2/memories/,
+        each file config.toml names in model_instructions_file or
+        experimental_compact_prompt_file (named config-named/<key>),
         every skill file under skills/ and ~/.agents/skills/, the latter named
         user-home/.agents/skills/...,
         and for each plugin config.toml enables ([plugins."<name>@<marketplace>"]
@@ -15,10 +17,12 @@ removed, renamed or edited::
         plugins/cache/<marketplace>/<name>/: .codex-plugin/plugin.json, .mcp.json,
         .app.json and every skill file under skills/
     agy    (~/.gemini)
-        GEMINI.md, settings.json, config/hooks.json, antigravity-cli/settings.json,
+        GEMINI.md, settings.json, config/hooks.json, config/config.json,
+        mcp_config.json, antigravity-cli/settings.json,
         antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
-        every file under antigravity-cli/agents/ and antigravity-cli/rules/,
-        every skill file under antigravity-cli/skills/
+        every file under antigravity-cli/agents/, antigravity-cli/rules/,
+        antigravity-cli/mcp/ and config/plugins/,
+        every skill file under antigravity-cli/skills/ and skills/
 
 A skill file is a ``SKILL.md``, or the ``agents/openai.yaml`` beside one, whose
 policy decides whether Codex puts the skill in the model context.
@@ -52,7 +56,10 @@ from trial_support.config.user_config_constants import (
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
     CODEX_CLI_NAME,
+    ALL_CODEX_CONFIG_FILE_KEYS,
     ALL_CODEX_PLUGIN_MANIFEST_FILES,
+    CODEX_CONFIG_NAMED_FILE_PREFIX,
+    USER_HOME_PATH_PREFIX,
     ALL_LOADED_HIDDEN_FOLDER_NAMES,
     CODEX_CONFIG_FILE_NAME,
     CODEX_PLUGIN_CACHE_PATH,
@@ -106,13 +113,32 @@ def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[s
     return all_files
 
 
-def _enabled_codex_plugins(home: Path) -> list[tuple[str, str]]:
-    config_path = home / CODEX_CONFIG_FILE_NAME
+def _codex_config(home: Path) -> dict[str, object]:
     try:
-        all_config = tomllib.loads(config_path.read_bytes().decode(TEXT_ENCODING))
+        return tomllib.loads((home / CODEX_CONFIG_FILE_NAME).read_bytes().decode(TEXT_ENCODING))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return []
-    all_plugins = all_config.get(CODEX_PLUGINS_TABLE_KEY)
+        return {}
+
+
+def _codex_config_named_files(home: Path) -> list[tuple[str, Path]]:
+    all_config = _codex_config(home)
+    all_files: list[tuple[str, Path]] = []
+    for each_key in ALL_CODEX_CONFIG_FILE_KEYS:
+        named_text = all_config.get(each_key)
+        if not isinstance(named_text, str) or not named_text:
+            continue
+        named_path = (
+            Path.home() / named_text.removeprefix(USER_HOME_PATH_PREFIX)
+            if named_text.startswith(USER_HOME_PATH_PREFIX)
+            else home / named_text
+        )
+        if named_path.is_file():
+            all_files.append((CODEX_CONFIG_NAMED_FILE_PREFIX + each_key, named_path))
+    return all_files
+
+
+def _enabled_codex_plugins(home: Path) -> list[tuple[str, str]]:
+    all_plugins = _codex_config(home).get(CODEX_PLUGINS_TABLE_KEY)
     if not isinstance(all_plugins, dict):
         return []
     return sorted(
@@ -177,6 +203,7 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
         all_files.extend(_tree_files(home, each_tree_name, True))
     if cli == CODEX_CLI_NAME:
         all_files.extend(_codex_plugin_files(home))
+        all_files.extend(_codex_config_named_files(home))
     return sorted(all_files)
 
 
