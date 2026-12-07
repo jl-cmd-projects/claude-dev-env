@@ -85,8 +85,18 @@ ALL_CLAUDE_USER_CONFIG_TREES = (
     "rules",
     "agents",
     "commands",
+    "output-styles",
     "_shared/unattended-adapter",
 )
+CLAUDE_SETTINGS_FILE_NAME = "settings.json"
+CLAUDE_ENABLED_PLUGINS_KEY = "enabledPlugins"
+CLAUDE_INSTALLED_PLUGINS_PATH = "plugins/installed_plugins.json"
+CLAUDE_INSTALLED_PLUGINS_KEY = "plugins"
+CLAUDE_PLUGIN_INSTALL_PATH_KEY = "installPath"
+CLAUDE_PLUGIN_FILE_PREFIX = "plugin/"
+ALL_PLUGIN_MANIFEST_FILES = (".claude-plugin/plugin.json", ".mcp.json")
+ALL_PLUGIN_CONFIG_TREES = ("hooks", "agents", "commands", "output-styles")
+PLUGIN_SKILL_TREE = "skills"
 ALL_CLAUDE_USER_SKILL_TREES = ("skills",)
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 CLAUDE_USER_HOME_NAME = ".claude"

@@ -74,6 +74,8 @@ from trial_support.config.user_config_constants import (
     CODEX_CLI_NAME,
     ALL_CODEX_CONFIG_FILE_KEYS,
     ALL_CODEX_PLUGIN_MANIFEST_FILES,
+    ALL_PLUGIN_CONFIG_TREES,
+    ALL_PLUGIN_MANIFEST_FILES,
     CODEX_CONFIG_NAMED_FILE_PREFIX,
     CODEX_HOOKS_FILE_NAME,
     ALL_HOOK_SCRIPT_SUFFIXES,
@@ -83,6 +85,7 @@ from trial_support.config.user_config_constants import (
     CODEX_PLUGIN_HOOKS_KEY,
     CODEX_PLUGIN_MANIFEST_PATH,
     PLUGIN_NAMED_FILE_SEGMENT,
+    PLUGIN_SKILL_TREE,
     HOOK_COMMAND_PATH_PATTERN,
     QUOTED_HOOK_PATH_PATTERN,
     USER_HOME_PATH_PREFIX,
@@ -283,6 +286,33 @@ def _codex_plugin_files(home: Path) -> list[tuple[str, Path]]:
             )
             all_files.extend(_plugin_hook_files(each_version, version_name))
     return sorted(dict(all_files).items())
+
+
+def plugin_folder_files(plugin_folder: Path) -> list[tuple[str, Path]]:
+    """Return the files of one installed plugin folder that shape a session, with folder-relative names.
+
+    ::
+
+        <folder>/.claude-plugin/plugin.json, <folder>/.mcp.json   -> listed
+        every file under hooks/, agents/, commands/, output-styles/ -> listed
+        every skill file under skills/                            -> listed
+        assets/icon.png, node_modules/...                         -> left out
+
+    Args:
+        plugin_folder: The plugin's install folder.
+
+    Returns:
+        ``(relative name, path)`` pairs sorted by name.
+    """
+    all_files = [
+        (each_name, plugin_folder / each_name)
+        for each_name in ALL_PLUGIN_MANIFEST_FILES
+        if (plugin_folder / each_name).is_file()
+    ]
+    for each_tree_name in ALL_PLUGIN_CONFIG_TREES:
+        all_files.extend(_tree_files(plugin_folder, each_tree_name, False))
+    all_files.extend(_tree_files(plugin_folder, PLUGIN_SKILL_TREE, True))
+    return sorted(all_files)
 
 
 def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:

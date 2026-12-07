@@ -17,6 +17,7 @@ from trial_support.user_config import (
     antigravity_user_home,
     broker_account_home,
     cli_version,
+    plugin_folder_files,
     shared_config_files,
     user_config_digest,
     user_config_files,
@@ -366,3 +367,14 @@ def should_find_the_roster_home_of_an_account_digest_or_the_default_home(
         broker_account_home("claude", second_digest, empty_words, tmp_path / "home")
         is None
     )
+
+
+def should_list_the_session_files_of_a_plugin_folder(tmp_path: Path) -> None:
+    for each_relative in (".claude-plugin/plugin.json", "hooks/hooks.json", "skills/one/SKILL.md", "assets/icon.png"):
+        (tmp_path / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / each_relative).write_text("{}" + chr(10), encoding="utf-8")
+    assert [each_name for each_name, _ in plugin_folder_files(tmp_path)] == [
+        ".claude-plugin/plugin.json",
+        "hooks/hooks.json",
+        "skills/one/SKILL.md",
+    ]

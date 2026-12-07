@@ -205,3 +205,31 @@ def should_read_the_files_a_memory_file_imports(tmp_path: Path, monkeypatch: pyt
     first_digest = claude_config_digest(home, home, package_root)
     (tmp_path / ".agents" / "more.md").write_text("Other rules.\n", encoding="utf-8")
     assert claude_config_digest(home, home, package_root) != first_digest
+
+
+def should_read_each_enabled_plugin_and_resolve_imports_from_a_linked_memory_file(tmp_path: Path) -> None:
+    home = tmp_path / "profile"
+    (home / "plugins").mkdir(parents=True)
+    plugin_folder = tmp_path / "cache" / "tools" / "1.0.0"
+    (plugin_folder / "hooks").mkdir(parents=True)
+    (plugin_folder / "hooks" / "start.sh").write_text("echo start" + chr(10), encoding="utf-8")
+    (home / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {"tools@market": True, "off@market": False}}), encoding="utf-8"
+    )
+    (home / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"plugins": {"tools@market": [{"installPath": str(plugin_folder)}]}}), encoding="utf-8"
+    )
+    package_root = _package_root(tmp_path / "package")
+    all_names = [each_name for each_name, _ in claude_config_files(home, home, package_root)]
+    assert "plugin/tools@market/hooks/start.sh" in all_names
+    main_home = tmp_path / "main" / ".claude"
+    main_home.mkdir(parents=True)
+    (tmp_path / "main" / ".agents").mkdir()
+    (tmp_path / "main" / ".agents" / "AGENTS.md").write_text("rules" + chr(10), encoding="utf-8")
+    (main_home / "CLAUDE.md").write_text("@../.agents/AGENTS.md" + chr(10), encoding="utf-8")
+    try:
+        (home / "CLAUDE.md").symlink_to(main_home / "CLAUDE.md")
+    except OSError:
+        pytest.skip("this host cannot create a file link")
+    all_linked_names = [each_name for each_name, _ in claude_config_files(home, home, package_root)]
+    assert "account/CLAUDE.md@../.agents/AGENTS.md" in all_linked_names

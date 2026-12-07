@@ -18,7 +18,10 @@
 The account home adds the ``claude`` files ``trial_support.user_config`` lists,
 named under ``account/``. A memory file (a listed ``.md`` file outside
 ``skills/``) also adds each file its ``@path`` imports name, as Claude Code
-expands them, five levels deep::
+expands them, five levels deep, from the folder the memory file's link points
+into. Each plugin ``settings.json`` enables adds the session-shaping files of
+every install ``plugins/installed_plugins.json`` records for it
+(``user_config.plugin_folder_files``)::
 
     account/CLAUDE.md holds @../.agents/AGENTS.md   ->  account/CLAUDE.md@../.agents/AGENTS.md
     an @name that names no file                     ->  nothing
@@ -31,6 +34,7 @@ or account.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -40,6 +44,12 @@ from trial_support.config.suite_constants import CLAUDE_BROKER_PRODUCT
 from trial_support.config.user_config_constants import (
     ACCOUNT_FILE_PREFIX,
     ALL_REPOSITORY_ADAPTER_SOURCES,
+    CLAUDE_ENABLED_PLUGINS_KEY,
+    CLAUDE_INSTALLED_PLUGINS_KEY,
+    CLAUDE_INSTALLED_PLUGINS_PATH,
+    CLAUDE_PLUGIN_FILE_PREFIX,
+    CLAUDE_PLUGIN_INSTALL_PATH_KEY,
+    CLAUDE_SETTINGS_FILE_NAME,
     CLAUDE_CODE_CLI,
     CLAUDE_CONFIG_DIR_VARIABLE,
     CLAUDE_USER_HOME_NAME,
@@ -57,7 +67,7 @@ from trial_support.config.user_config_constants import (
 )
 from trial_support.definitions import TrialRunFatal
 from trial_support.provenance import framed_sha256
-from trial_support.user_config import broker_account_home, user_config_files
+from trial_support.user_config import broker_account_home, plugin_folder_files, user_config_files
 
 
 def managed_claude_home() -> Path:
@@ -80,7 +90,7 @@ def _opt_in_path(managed_home: Path) -> Path:
 def _import_path(memory_path: Path, import_text: str) -> Path:
     if import_text.startswith(USER_HOME_IMPORT_PREFIX):
         return Path.home() / import_text.removeprefix(USER_HOME_IMPORT_PREFIX)
-    return memory_path.parent / import_text
+    return memory_path.resolve().parent / import_text
 
 
 def _imported_files(memory_name: str, memory_path: Path, depth: int) -> list[tuple[str, Path]]:
@@ -108,6 +118,33 @@ def _with_imports(all_files: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
             for each_import in _imported_files(each_name, each_path, 0)
         ),
     ]
+
+
+def _json_document(json_path: Path) -> dict[str, object]:
+    try:
+        decoded = json.loads(json_path.read_bytes().decode(TEXT_ENCODING))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
+
+
+def _enabled_plugin_files(account_home: Path) -> list[tuple[str, Path]]:
+    all_enabled = _json_document(account_home / CLAUDE_SETTINGS_FILE_NAME).get(CLAUDE_ENABLED_PLUGINS_KEY)
+    all_installed = _json_document(account_home / CLAUDE_INSTALLED_PLUGINS_PATH).get(CLAUDE_INSTALLED_PLUGINS_KEY)
+    if not isinstance(all_enabled, dict) or not isinstance(all_installed, dict):
+        return []
+    all_files: list[tuple[str, Path]] = []
+    for each_plugin_key in sorted(each_key for each_key, is_enabled in all_enabled.items() if is_enabled is True):
+        all_installs = all_installed.get(each_plugin_key)
+        for each_install in all_installs if isinstance(all_installs, list) else []:
+            install_text = each_install.get(CLAUDE_PLUGIN_INSTALL_PATH_KEY) if isinstance(each_install, dict) else None
+            if not isinstance(install_text, str) or not Path(install_text).is_dir():
+                continue
+            all_files.extend(
+                (f"{CLAUDE_PLUGIN_FILE_PREFIX}{each_plugin_key}/{each_name}", each_path)
+                for each_name, each_path in plugin_folder_files(Path(install_text))
+            )
+    return all_files
 
 
 def claude_config_files(
@@ -141,6 +178,7 @@ def claude_config_files(
             for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, account_home)
         ]
     )
+    all_files.extend(_enabled_plugin_files(account_home))
     opt_in_path = _opt_in_path(managed_home)
     if opt_in_path.is_file():
         all_files.append((OPT_IN_FILE_LABEL, opt_in_path))
