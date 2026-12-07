@@ -51,8 +51,9 @@ def compare_ladder_arms(
         refuses the pair, for every ladder arm whose step's baseline holds trials.
 
     Raises:
-        TableBuildRunFatal: ``ladder.json`` is missing or malformed while a
-            ladder pair exists, as ``compare_arms.py`` refuses it.
+        TableBuildRunFatal: A pair passes the task and grading checks while
+            ``ladder.json`` is missing or malformed, or ``arms.json`` holds a
+            malformed ``reference_arm``; ``compare_arms.py`` refuses both.
     """
     arm_names_by_harness: dict[str, set[str]] = {}
     for each_row in all_rows:

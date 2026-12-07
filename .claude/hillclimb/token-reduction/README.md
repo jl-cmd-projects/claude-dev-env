@@ -54,8 +54,9 @@ baseline arm. It is the pooled factor that `compare_arms.py` reports for that
 pair: the sum over tasks of the baseline's per-task mean cumulative input,
 divided by the same sum for the arm. Above 1x the arm used less input than
 the baseline; below 1x, as `0.56x`, it used more. The table gets
-it from the same `comparison_support` code, through
-`token_table_support/reduction.py`, so the two files cannot disagree. The cell
+the factor from the same `comparison_support` code, through
+`token_table_support/reduction.py`, and rounds it with the same constants as
+`comparisons.md`, so both files show one number for one pair. The cell
 shows `-` for a baseline arm, a legacy arm, and an arm whose step has no
 baseline with trials. It shows `not comparable` when `compare_arms.py` would
 refuse the pair, such as an arm with an ungraded trial or a task the baseline
@@ -63,8 +64,8 @@ lacks. It shows `undefined` when the arm's summed means are zero. A
 reference pair, an arm against the `reference_arm` it names in `arms.json`,
 never fills this cell. A pair that passes those checks also needs
 `ladder.json`, so `build_table.py` exits 2 without it, as `compare_arms.py`
-does. Once any ladder arm has a step baseline, a `reference_arm` that
-`compare_arms.py` refuses also makes the build exit 2. The build loads each
+does. Once any ladder arm has a step baseline, a malformed `reference_arm`
+in `arms.json` also makes the build exit 2. The build loads each
 pair with the comparison code, so it rereads the records once per ladder arm.
 
 Each token column but one is a mean over the arm's trials, and its title
