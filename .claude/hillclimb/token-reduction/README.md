@@ -240,6 +240,9 @@ a table.
 | `harness_launchers/relay.py` | Sits between the broker and `codex` and copies each stream line to a live file as it arrives |
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
+| `trial_support/web_capture.py` | Checks a saved Claude web events page and reduces it to one trial's records |
+| `trial_support/web_suite_run.py` | Pre-registers, dry-runs and imports Claude web trials from saved events pages |
+| `trial_support/config/web_capture_constants.py` | Capture field names, provenance keys and refusal labels of Claude web imports |
 | `trial_support/suite_flag.py` | Tells a suite command line from a Claude Code one, so `run_trials.py` loads the suite code only for a suite |
 | `trial_support/suite_cli.py` | Parses `run_trials.py --suite` and starts the run, the dry run or the pre-registration writer |
 | `trial_support/suite_run.py` | Runs, dry-runs or pre-registers one suite at one ladder step under the runner's exit codes |
@@ -405,6 +408,34 @@ CLI.
 `run_trials.py` loads the suite code with `importlib`, so a Claude Code
 `runner_digest` leaves it out. A suite run's `runner_digest` also covers
 `trial_support/suite_cli.py` and what it imports.
+
+### Import a Claude web trial
+
+```
+python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --write-preregistration
+python run_trials.py --suite claude-web --ladder-step 1 [--arm all-off] [--task-id ID] --dry-run
+python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --arm baseline --task-id ID --capture <events.json>
+```
+
+A web driver runs each trial as one chat on claude.ai and saves the chat's
+events page. One import turns one saved page into the next missing trial,
+`t1` to `t5`, of one arm and task. The import refuses the page, exit 2, when
+it holds more than `max_capture_events` events, when it holds no prompt or
+more than `max_turns` prompts, when its sequence numbers do not start at 1,
+when its one prompt does not hold the task's prompt, or when an earlier trial
+came from the same chat. A chat served by another model or effort, or whose
+totals disagree with its `result` event, is blocked and writes nothing (exit
+1). Otherwise the grader reads the `result` event's final message, and the
+manifest row, records and provenance line are written together under the
+record harness `claude-web` and the ladder arm name `<arm>-s<step>`.
+
+The pre-registration `preregistration/claude-web/s<step>-<8 hex>.json` pins
+the ladder step, the suite file, the code digests, the fixture, both task
+files, the seed and the declared account. Every command refuses an arm that
+waits for approval and a fixture whose archive digest does not start with the
+suite's `fixture_archive_sha256_prefix`. The provenance line keeps the first
+12 hex digits of the chat's session id digest, never the id. `--dry-run`
+prints every planned trial in the seeded interleaved order a driver follows.
 
 ## Run trials
 
