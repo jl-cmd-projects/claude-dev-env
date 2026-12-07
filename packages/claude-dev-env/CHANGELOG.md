@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.156.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.155.0...claude-dev-env-v8.156.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** leave the user CLAUDE.md and rules out of opted-in brokered print runs ([#2687](https://github.com/jl-cmd-projects/claude-dev-env/issues/2687)) ([7bd88d4](https://github.com/jl-cmd-projects/claude-dev-env/commit/7bd88d4b728749df2edf21a19e3535826e31de18))
+
 ## [8.155.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.154.0...claude-dev-env-v8.155.0) (2026-12-07)
 
 
