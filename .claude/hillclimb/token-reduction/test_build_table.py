@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import build_table
+from comparison_support.tests.sample_arms import write_ladder_file
 from token_table_support.aggregate import build_rows
 from token_table_support.config.constants import INVALID_INPUT_EXIT_CODE
 from token_table_support.records import load_trials
@@ -36,11 +37,11 @@ def test_prints_sorted_table_with_expected_cells(tmp_path: Path) -> None:
     assert all_lines[0] == HEADER_LINE
     assert all_lines[2] == (
         "| harness-a | arm-zero | - | model-z | unset | 1 | 1 | 1.0 | 11"
-        " | 7 | 3 | 1 | 11 | 11 to 11 | 1 | ungraded | unrecorded (1) | unrecorded (1) |"
+        " | 7 | 3 | 1 | 11 | 11 to 11 | - | 1 | ungraded | unrecorded (1) | unrecorded (1) |"
     )
     assert all_lines[3] == (
         "| harness-b | arm-one | - | model-a | high | 2 | 3 | 2.0 | 1,336"
-        " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | 22 | 1/2 | unrecorded (3) | unrecorded (3) |"
+        " | 4 | 907 | 1,333 | 2,244 | 1,505 to 3,023 | - | 22 | 1/2 | unrecorded (3) | unrecorded (3) |"
     )
     assert all_lines[4] == ""
     assert all_lines[5].startswith("Records digest: `") and len(all_lines[5]) == len("Records digest: ``") + 64
@@ -63,7 +64,7 @@ def test_rounding_is_half_up(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.split("\n")[2] == (
         "| h | a | - | model-a | high | 1 | 2 | 1.5 | 2"
-        " | 2 | 0 | 0 | 2 | 1 to 2 | 2,500 | ungraded | unrecorded (2) | unrecorded (2) |"
+        " | 2 | 0 | 0 | 2 | 1 to 2 | - | 2,500 | ungraded | unrecorded (2) | unrecorded (2) |"
     )
 
 
@@ -367,6 +368,7 @@ def _build_ladder_table_root(root: Path) -> list[dict[str, object]]:
     (root / "arms.json").write_bytes(
         b'{"arms": [{"harness": "claude-code", "arm": "plain", "ladder_step": 3}]}\n'
     )
+    write_ladder_file(root)
     return all_manifest_rows
 
 
@@ -395,6 +397,12 @@ def test_check_fails_on_a_one_token_change_in_a_ladder_record(tmp_path: Path) ->
     assert check_result.returncode == 1
     assert "-| claude-code | lean-s1 | 1 |" in check_result.stdout
     assert "+| claude-code | lean-s1 | 1 |" in check_result.stdout
+
+
+def test_a_ladder_pair_without_the_ladder_file_is_invalid_input(tmp_path: Path) -> None:
+    _build_ladder_table_root(tmp_path)
+    (tmp_path / "ladder.json").unlink()
+    assert_fails_naming(tmp_path, "ladder.json", "is missing")
 
 
 def test_arms_file_step_that_disagrees_with_the_arm_name_is_invalid_input(tmp_path: Path) -> None:

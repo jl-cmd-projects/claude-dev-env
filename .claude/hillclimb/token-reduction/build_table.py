@@ -16,6 +16,12 @@ Each row names its model-ladder step (``comparison_support.ladder``: the
 model and its reasoning effort, so every step's arms show as their own rows;
 legacy arms show ``-``. The rounding rule lives in ``token_table_support.render``.
 
+Each ladder arm's ``input reduction vs step baseline`` cell is the pooled
+factor of its comparison with its step's baseline arm, computed by the same
+``comparison_support`` code ``compare_arms.py`` runs
+(``token_table_support.reduction``). A ladder arm with a step baseline
+therefore needs ``ladder.json``, as ``compare_arms.py`` does.
+
 The table ends with a digest over the exact bytes of every records input it
 read: ``trials.jsonl``, each records file and each provenance log
 (``token_table_support.records_digest``), so ``--check`` exits 1 on any byte
@@ -45,6 +51,7 @@ from token_table_support.config.constants import (
 from token_table_support.console import escape_unencodable_stdout
 from token_table_support.records import TableBuildRunFatal, load_trials, read_utf8_text
 from token_table_support.records_digest import table_records_digest
+from token_table_support.reduction import compare_ladder_arms, reduction_cells
 from token_table_support.render import drift_diff, render_table
 
 table_logger = logging.getLogger("build_table.table")
@@ -105,6 +112,7 @@ def _run(parsed: argparse.Namespace) -> int:
         all_rows,
         table_records_digest(root, all_trials),
         {(each.harness, each.arm): arm_step(each.harness, each.arm, step_by_arm).ladder_step for each in all_rows},
+        reduction_cells(compare_ladder_arms(root, all_rows, step_by_arm)),
     )
     committed_table_path = root / RESULTS_FILE_NAME
     if parsed.write or parsed.check:

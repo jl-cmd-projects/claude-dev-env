@@ -49,6 +49,19 @@ the `ladder step` column. The column layout lives in
 `token_table_support/config/table_layout.py`, outside the files the grader
 imports, so a table change leaves `grader_digest` as it is.
 
+`input reduction vs step baseline` is how many times less cumulative input
+the arm used than its own step's baseline arm. It is the pooled factor that
+`compare_arms.py` reports for that pair: the sum over tasks of the
+baseline's per-task mean, divided by the same sum for the arm. The table gets
+it from the same `comparison_support` code, through
+`token_table_support/reduction.py`, so the two files cannot disagree. The cell
+shows `-` for a baseline arm, a legacy arm, and an arm whose step has no
+baseline with trials. It shows `not comparable` when `compare_arms.py` would
+refuse the pair, such as an arm with an ungraded trial or a task the baseline
+lacks. A reference pair, an arm against the `reference_arm` it names in
+`arms.json`, never fills this cell. A ladder arm with a step baseline needs
+`ladder.json`, so `build_table.py` exits 2 without it.
+
 Each token column but one is a mean over the arm's trials, and its title
 says so; `cumulative input per trial (range)` gives the smallest and largest
 trial. `first request input (mean)` is the uncached input, cache write and
