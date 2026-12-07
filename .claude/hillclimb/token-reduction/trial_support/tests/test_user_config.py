@@ -175,6 +175,9 @@ def should_read_a_skill_agent_policy_and_skip_hidden_folders(tmp_path: Path) -> 
     hidden_folder = tmp_path / ".agents" / "skills" / ".hidden" / "two"
     hidden_folder.mkdir(parents=True)
     (hidden_folder / "SKILL.md").write_text("# two\n", encoding="utf-8")
+    stray_policy = tmp_path / ".agents" / "skills" / "loose" / "agents"
+    stray_policy.mkdir(parents=True)
+    (stray_policy / "openai.yaml").write_text("policy: {}\n", encoding="utf-8")
     assert [each_name for each_name, _ in shared_config_files("codex", tmp_path)] == [
         "user-home/.agents/skills/one/SKILL.md",
         "user-home/.agents/skills/one/agents/openai.yaml",
