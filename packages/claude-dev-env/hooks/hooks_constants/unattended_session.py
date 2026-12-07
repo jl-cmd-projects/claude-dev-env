@@ -23,7 +23,10 @@ in this order, and the first one that holds the adapter module wins:
     packages/claude-dev-env/hooks                             -> packages/claude-dev-env/_shared/unattended-adapter/scripts
 
 A hook that cannot load the adapter treats the session as attended, so a
-missing or broken adapter leaves every hook as it was.
+missing or broken adapter leaves every hook as it was. An error of a type in
+``ALL_ADAPTER_FAILURE_TYPES``, a copy of the broker's list that a test keeps in
+step, raised while the adapter is looked for, imported, or called, counts as a
+broken adapter.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from types import ModuleType
 
 from hooks_constants.unattended_session_constants import (
     AGENTS_DIRECTORY_SUFFIX,
+    ALL_ADAPTER_FAILURE_TYPES,
     CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE,
     DEFAULT_MANAGED_ROOT_NAME,
     HOOKS_DIRECTORY_NAME,
@@ -106,14 +110,14 @@ def adapter_scripts_directory(all_environment: Mapping[str, str]) -> Path | None
 
 
 def _adapter_module(all_environment: Mapping[str, str]) -> ModuleType | None:
-    scripts_directory = adapter_scripts_directory(all_environment)
-    if scripts_directory is None:
-        return None
-    if str(scripts_directory) not in sys.path:
-        sys.path.insert(0, str(scripts_directory))
     try:
+        scripts_directory = adapter_scripts_directory(all_environment)
+        if scripts_directory is None:
+            return None
+        if str(scripts_directory) not in sys.path:
+            sys.path.insert(0, str(scripts_directory))
         return importlib.import_module(UNATTENDED_ADAPTER_MODULE_NAME)
-    except (ImportError, OSError, ValueError, SyntaxError):
+    except ALL_ADAPTER_FAILURE_TYPES:
         return None
 
 
@@ -136,7 +140,7 @@ def is_unattended_adapter_session(all_environment: Mapping[str, str] | None = No
         return False
     try:
         return bool(adapter.is_adapter_active(environment, home_directory))
-    except (OSError, ValueError, KeyError, TypeError):
+    except ALL_ADAPTER_FAILURE_TYPES:
         return False
 
 
@@ -157,6 +161,6 @@ def unattended_batching_paragraph(all_environment: Mapping[str, str] | None = No
         return None
     try:
         paragraph = adapter.adapter_batching_paragraph(environment, home_directory)
-    except (OSError, ValueError, KeyError, TypeError):
+    except ALL_ADAPTER_FAILURE_TYPES:
         return None
     return paragraph if isinstance(paragraph, str) else None

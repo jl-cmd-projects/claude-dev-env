@@ -221,3 +221,42 @@ test('a run on an account home the profile script linked, given the opt-in path 
     assert.ok(existsSync(join(accountHome, '_shared', 'unattended-adapter', 'scripts', 'unattended_adapter.py')));
     assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome);
 });
+
+function hookOutcomes(install, extraEnvironment) {
+    const sessionStartPayload = JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' });
+    const allSessionStartOutcomes = ['session/working_style_prompt.py', 'session/task_tool_prompt.py'].map((eachHook) => {
+        const hookRun = runInstalledHook(install, eachHook, sessionStartPayload, extraEnvironment);
+        return { hook: eachHook, status: hookRun.status, stdout: hookRun.stdout, stderr: hookRun.stderr };
+    });
+    return [...allSessionStartOutcomes, { hook: 'blocking/open_tasks_stop_gate.py', status: stopGateExitCode(install, extraEnvironment) }];
+}
+
+const ALL_ADAPTER_BREAKS = [
+    ['raises RuntimeError on import', () => "raise RuntimeError('adapter broke at import')\n"],
+    ['has no is_adapter_active', (adapterText) => adapterText.replace('def is_adapter_active(', 'def renamed_is_adapter_active(')],
+];
+
+for (const [eachBreakName, eachBreak] of ALL_ADAPTER_BREAKS) {
+    test(`an installed adapter that ${eachBreakName} leaves every hook as it is with no adapter on`, (context) => {
+        const install = installIntoFreshHome(context);
+        const adapterPath = join(install.targetDirectory, '_shared', 'unattended-adapter', 'scripts', 'unattended_adapter.py');
+        const optInPath = join(install.targetDirectory, OPT_IN_FILE_NAME);
+        const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1' };
+        const unattended = { CLAUDE_CODE_SESSION_ATTENDED: '0' };
+        const intactAttendedOutcomes = hookOutcomes(install, attended);
+        writeFileSync(optInPath, JSON.stringify({ enabled: true, send_batching_paragraph: true }));
+        const intactUnattendedOutcomes = hookOutcomes(install, unattended);
+        rmSync(optInPath);
+
+        assert.deepEqual(intactAttendedOutcomes.map(eachOutcome => eachOutcome.status), [0, 0, 2]);
+        assert.deepEqual(intactUnattendedOutcomes.map(eachOutcome => eachOutcome.status), [0, 0, 0]);
+        assert.notDeepEqual(intactUnattendedOutcomes, intactAttendedOutcomes);
+        writeFileSync(adapterPath, eachBreak(readFileSync(adapterPath, 'utf8')));
+        assert.deepEqual(hookOutcomes(install, attended), intactAttendedOutcomes);
+        assert.deepEqual(hookOutcomes(install, unattended), intactAttendedOutcomes);
+
+        writeFileSync(optInPath, JSON.stringify({ enabled: true, send_batching_paragraph: true }));
+        assert.deepEqual(hookOutcomes(install, attended), intactAttendedOutcomes);
+        assert.deepEqual(hookOutcomes(install, unattended), intactAttendedOutcomes);
+    });
+}
