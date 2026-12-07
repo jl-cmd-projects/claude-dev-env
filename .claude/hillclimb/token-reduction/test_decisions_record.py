@@ -95,7 +95,9 @@ FIELD_LABEL_PATTERN = re.compile(
     r"^[\s>#*_+\-\d.()]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
-BOLD_DECISION_PATTERN = re.compile(r"(\*\*|__)\s*(ship|drop)[^*_\n]*(\*\*|__)", re.IGNORECASE)
+BOLD_SPAN_PATTERN = re.compile(r"\*\*(?P<starred>[^*\n]+?)\*\*|__(?P<underscored>[^_\n]+?)__")
+ALL_DECISION_STEMS = ("ship", "drop")
+BOLD_SPAN_TRIM_CHARACTERS = " .,;:!?"
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
 ALL_VERDICT_NAMES = (
     INSUFFICIENT_DATA_VERDICT,
@@ -103,10 +105,6 @@ ALL_VERDICT_NAMES = (
     INFERIOR_SUCCESS_VERDICT,
     SHIP_ELIGIBLE_VERDICT,
     NO_EFFECT_VERDICT,
-)
-BOLD_VERDICT_PATTERN = re.compile(
-    r"(\*\*|__)(" + "|".join(re.escape(each_name) for each_name in ALL_VERDICT_NAMES) + r")(\*\*|__)",
-    re.IGNORECASE,
 )
 VERSUS_WORD = " versus "
 PRIMARY_ROLE = "Primary section"
@@ -196,8 +194,20 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
     }
 
 
+def _bold_spans(line: str) -> list[str]:
+    line_without_code = BACKTICK_TOKEN_PATTERN.sub("", line)
+    return [
+        (each_match["starred"] or each_match["underscored"]).strip(BOLD_SPAN_TRIM_CHARACTERS).lower()
+        for each_match in BOLD_SPAN_PATTERN.finditer(line_without_code)
+    ]
+
+
+def _holds_a_bold_decision(line: str) -> bool:
+    return any(each_span.startswith(ALL_DECISION_STEMS) for each_span in _bold_spans(line))
+
+
 def _looks_like_a_citation(line: str) -> bool:
-    if BOLD_VERDICT_PATTERN.search(line):
+    if any(each_span in ALL_VERDICT_NAMES for each_span in _bold_spans(line)):
         return True
     return any(
         VERSUS_WORD in each_token for each_token in BACKTICK_TOKEN_PATTERN.findall(line)
@@ -209,7 +219,7 @@ def _is_malformed_field_line(line: str) -> bool:
         return False
     if _looks_like_a_citation(line):
         return True
-    if BOLD_DECISION_PATTERN.search(line) and not DECISION_LINE_PATTERN.match(line):
+    if _holds_a_bold_decision(line) and not DECISION_LINE_PATTERN.match(line):
         return True
     if not FIELD_LABEL_PATTERN.match(line):
         return False
@@ -769,6 +779,8 @@ def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str)
         "decision may follow. The evidence: weak.",
         "Primary sections judge the increment: see above.",
         "Limit: `no-mcp-servers-s1` used 4,209,181 tokens: 1.16x versus 1.00x for `baseline-s1`.",
+        "The **lean prefix** ships on top of the **combined change**.",
+        "With MCP gating, tools such as `mcp__dropbox__list_files` no longer load.",
     ],
 )
 def test_a_prose_line_that_opens_with_a_label_word_is_not_reported(prose_line: str) -> None:
