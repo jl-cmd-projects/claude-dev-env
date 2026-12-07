@@ -22,8 +22,9 @@ Run every command from this folder.
    A records file the runner writes may end with `modelusage.<model>`
    aggregate records. Each one holds the billed totals of a model that ran
    auxiliary calls with no request in the stream. The table adds their tokens
-   to every token sum and leaves them out of the request count and the initial
-   context length. A file that holds only aggregate records is refused.
+   to every token sum and leaves them out of the request count and the
+   `first request input (mean)` column. A file that holds only aggregate
+   records is refused.
 
 2. Add one row to `trials.jsonl` with these keys: `harness`, `arm`, `task_id`,
    `trial_id`, `model`, `reasoning_effort` (a string or `null`), `outcome`
@@ -53,9 +54,10 @@ says so; `cumulative input per trial (range)` gives the smallest and largest
 trial. `first request input (mean)` is the uncached input, cache write and
 cache read of each trial's first request only: the context a session starts
 with. `uncached input per trial (mean)` is the uncached input summed over
-every request of a trial, about 2 tokens per request, because almost all
-input comes from the cache. Read the first column for start-up context and
-the second for uncached tokens.
+every record of a trial, aggregate records included. In the committed
+claude-code records it is about 2 tokens per request, because almost all
+input comes from the cache. Read `first request input (mean)` for start-up
+context and `uncached input per trial (mean)` for uncached tokens.
 
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
