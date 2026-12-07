@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 import account_broker_support as support
+from account_broker_unattended import unattended_launch_arguments
 import codex_account_meters
 from codex_account_chooser import choose_codex
 from account_broker_support import (
@@ -493,9 +494,16 @@ def _job_environment(context: _RunContext, account: Account) -> dict[str, str]:
     return environment
 
 
+def _launch_arguments(context: _RunContext, all_environment: dict[str, str]) -> list[str]:
+    if context.product is not Product.CLAUDE:
+        return context.all_argv
+    account_home = Path(all_environment[context.active.environment_variable])
+    return unattended_launch_arguments(context.all_argv, account_home, broker_state_path().parent)
+
+
 def _invoke(context: _RunContext, all_environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return support.subprocess_runner(
-        context.all_argv,
+        _launch_arguments(context, all_environment),
         env=all_environment,
         input=context.stdin_bytes,
         timeout=context.timeout_seconds,
@@ -643,7 +651,9 @@ def run_job(
 
     Args:
         product: Account product.
-        all_argv: The command to run.
+        all_argv: The command to run. A ``claude`` print run gets the unattended
+            launch profile when the local opt-in is on, as
+            ``account_broker_unattended.py`` describes.
         timeout_seconds: Seconds before the job is stopped, or None for no limit.
         stdin_text: Bytes or text sent to the command's stdin on each attempt.
         cwd: Working directory of the command.

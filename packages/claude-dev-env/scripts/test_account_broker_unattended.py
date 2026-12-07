@@ -1,0 +1,219 @@
+"""Tests for the broker's unattended launch profile: off on a fresh install, and only ever added to a claude print run."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import account_broker
+import pytest
+from account_broker_support import Account, Meters, Product, ProductAdapter
+
+NOW = datetime(2026, 10, 3, tzinfo=timezone.utc)
+
+SECURITY_REVIEW_ARGUMENTS = (
+    "claude",
+    "-p",
+    "--model",
+    "claude-opus-5-5",
+    "--effort",
+    "low",
+    "--restricted",
+    "--tools",
+    "Read,Glob,Grep,Bash,Task,LS",
+    "--permission-mode",
+    "dontAsk",
+    "--mcp-config",
+    '{"mcpServers":{}}',
+    "--strict-mcp-config",
+    "--output-format",
+    "json",
+    "--json-schema",
+    "schema.json",
+    "Review the diff.",
+)
+TRIAL_ARGUMENTS = (
+    "claude",
+    "-p",
+    "--model",
+    "claude-sonnet-5-5",
+    "--effort",
+    "medium",
+    "--max-turns",
+    "60",
+    "--allowedTools",
+    "Bash",
+    "--permission-mode",
+    "acceptEdits",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "Fix the bug.",
+)
+
+
+def _meters() -> Meters:
+    return Meters(
+        80,
+        NOW + timedelta(hours=5),
+        80,
+        NOW + timedelta(days=3),
+        "team",
+        False,
+        False,
+        None,
+    )
+
+
+@pytest.fixture
+def account_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "profiles" / "editor"
+    (home / "rules").mkdir(parents=True)
+    (home / "CLAUDE.md").write_text("@../AGENTS.md\n", encoding="utf-8")
+    account = Account(Product.CLAUDE, "editor", home, profile="editor")
+    adapter = ProductAdapter(
+        lambda: (account,),
+        lambda each_account: _meters(),
+        "CLAUDE_CONFIG_DIR",
+        ("rate limit",),
+    )
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CLAUDE, adapter)
+    return home
+
+
+@pytest.fixture
+def codex_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "codex" / "one"
+    home.mkdir(parents=True)
+    account = Account(Product.CODEX, "one", home)
+    adapter = ProductAdapter(
+        lambda: (account,),
+        lambda each_account: _meters(),
+        "CODEX_HOME",
+        ("rate limit",),
+    )
+    monkeypatch.setitem(account_broker.all_product_adapters, Product.CODEX, adapter)
+    return home
+
+
+def _opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object]
+) -> Path:
+    opt_in_path = tmp_path / "live-home" / "unattended-adapter.json"
+    opt_in_path.parent.mkdir(parents=True, exist_ok=True)
+    opt_in_path.write_text(json.dumps(all_fields), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(opt_in_path.parent))
+    return opt_in_path
+
+
+def _launched(
+    product: Product, all_argv: tuple[str, ...]
+) -> tuple[list[str], dict[str, str], int]:
+    all_launches: list[tuple[list[str], dict[str, str]]] = []
+
+    def runner(command: object, **options: object) -> subprocess.CompletedProcess[str]:
+        all_launches.append((list(command), dict(options["env"])))
+        return subprocess.CompletedProcess(command, 3, "served", "")
+
+    with account_broker.override_subprocess_runner(runner):
+        outcome, _ = account_broker._execute(product, all_argv, now=NOW)
+    assert len(all_launches) == 1
+    return all_launches[0][0], all_launches[0][1], outcome.returncode
+
+
+@pytest.mark.usefixtures("account_home")
+def test_fresh_install_launches_a_print_trial_unchanged() -> None:
+    launched_argv, launched_environment, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    assert launched_argv == list(TRIAL_ARGUMENTS)
+    assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in launched_environment
+
+
+def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_user_claude_md_and_rules(
+    account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opt_in_path = _opt_in(tmp_path, monkeypatch, {"enabled": True})
+
+    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    assert launched_argv[0] == "claude"
+    assert launched_argv[1] == "--settings"
+    assert launched_argv[3:] == list(TRIAL_ARGUMENTS[1:])
+    profile = json.loads(Path(launched_argv[2]).read_text(encoding="utf-8"))
+    assert profile["claudeMdExcludes"][:2] == [
+        (account_home / "CLAUDE.md").as_posix(),
+        f"{(account_home / 'rules').as_posix()}/**",
+    ]
+    assert profile["env"] == {"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)}
+    assert exit_code == 3
+
+
+@pytest.mark.usefixtures("account_home")
+@pytest.mark.parametrize(
+    "all_fields",
+    [{"enabled": True}, {"enabled": True, "prune_tools_and_mcp": True}],
+    ids=["profile-on", "u6-on"],
+)
+def test_security_review_argv_and_environment_pass_the_broker_byte_identical(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object]
+) -> None:
+    _opt_in(tmp_path, monkeypatch, all_fields)
+
+    launched_argv, launched_environment, _ = _launched(
+        Product.CLAUDE, SECURITY_REVIEW_ARGUMENTS
+    )
+
+    assert launched_argv == list(SECURITY_REVIEW_ARGUMENTS)
+    assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in launched_environment
+
+
+@pytest.mark.usefixtures("account_home")
+def test_opted_in_interactive_claude_command_launches_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+
+    assert _launched(Product.CLAUDE, ("claude", "--resume", "abc"))[0] == [
+        "claude",
+        "--resume",
+        "abc",
+    ]
+
+
+@pytest.mark.usefixtures("codex_home")
+def test_opted_in_codex_child_launches_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+    codex_arguments = ("codex", "exec", "-p", "profile", "--json", "Fix the bug.")
+
+    assert _launched(Product.CODEX, codex_arguments)[0] == list(codex_arguments)
+
+
+@pytest.mark.usefixtures("account_home")
+def test_u6_adds_the_six_tools_and_the_empty_server_list_to_a_plain_print_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, ("claude", "-p", "hello"))
+
+    assert launched_argv[:3] == ["claude", "--tools", "Read,Edit,Write,Glob,Grep,Bash"]
+    assert launched_argv[3] == "--mcp-config"
+    assert json.loads(Path(launched_argv[4]).read_text(encoding="utf-8")) == {
+        "mcpServers": {}
+    }
+    assert launched_argv[5:7] == ["--strict-mcp-config", "--settings"]
+    assert launched_argv[8:] == ["-p", "hello"]
+
+
+@pytest.mark.usefixtures("account_home")
+def test_ci_exemption_launches_a_github_actions_print_run_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "exempt_ci_jobs": True})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    assert _launched(Product.CLAUDE, TRIAL_ARGUMENTS)[0] == list(TRIAL_ARGUMENTS)

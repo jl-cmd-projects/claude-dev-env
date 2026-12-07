@@ -5,6 +5,9 @@ Default off. When CLAUDE_ORCHESTRATOR_AUTO_STARTER_ENABLED is set, emit an
 additionalContext directive that points the session at the orchestrator skill.
 Disabled paths exit without calling the injector (no timeout budget spent).
 
+An opted-in unattended run gets no directive, as
+``hooks_constants/unattended_session.py`` describes.
+
 Manual /orchestrator and the orchestrator agent definition are unchanged.
 """
 
@@ -21,6 +24,7 @@ if _hooks_dir not in sys.path:
 
 from hooks_constants.mod_handoff import is_mod_plugin_enabled
 from hooks_constants.mod_handoff_constants import SESSION_PROMPTS_PLUGIN_NAME
+from hooks_constants.unattended_session import is_unattended_adapter_session
 from hooks_constants.orchestrator_auto_starter_constants import (  # noqa: E402
     ALL_ORCHESTRATOR_STARTER_ENABLED_ENV_VALUES,
     ORCHESTRATOR_AUTO_STARTER_ENABLED_ENV_VAR,
@@ -90,8 +94,8 @@ def run_orchestrator_auto_starter(
 
 
 def main() -> None:
-    """Emit orchestrator additionalContext when opt-in is enabled and the session-prompts mod is off; else exit 0."""
-    if is_mod_plugin_enabled(SESSION_PROMPTS_PLUGIN_NAME):
+    """Emit orchestrator additionalContext when opt-in is enabled, the session-prompts mod is off, and the run is not an opted-in unattended run; else exit 0."""
+    if is_mod_plugin_enabled(SESSION_PROMPTS_PLUGIN_NAME) or is_unattended_adapter_session():
         return
     payload_by_key = read_hook_input_dictionary_from_stdin()
     if payload_by_key is None:

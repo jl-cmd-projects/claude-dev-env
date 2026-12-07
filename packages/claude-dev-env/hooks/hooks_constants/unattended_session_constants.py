@@ -1,0 +1,11 @@
+"""Names the hooks use to find the shared unattended adapter."""
+
+from __future__ import annotations
+
+SHARED_DIRECTORY_NAME: str = "_shared"
+UNATTENDED_ADAPTER_DIRECTORY_NAME: str = "unattended-adapter"
+SCRIPTS_DIRECTORY_NAME: str = "scripts"
+UNATTENDED_ADAPTER_MODULE_NAME: str = "unattended_adapter"
+UNATTENDED_ADAPTER_MODULE_FILE_NAME: str = "unattended_adapter.py"
+CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE: str = "CLAUDE_CONFIG_DIR"
+INSTALL_ROOT_ANCHOR_DEPTH: int = 2

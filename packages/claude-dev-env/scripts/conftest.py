@@ -123,3 +123,18 @@ def create_directory_link() -> Callable[..., None]:
         The helper, called as ``create_directory_link(from_link=..., to_target=...)``.
     """
     return _link_directory
+
+
+@pytest.fixture(autouse=True)
+def isolate_from_live_unattended_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove a named unattended opt-in file before each scripts test.
+
+    A print run that the broker started with the unattended profile carries
+    ``CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE``, and the broker under test would
+    then read the machine's opt-in. Tests of the profile write their own opt-in
+    under the per-test home.
+
+    Args:
+        monkeypatch: Pytest's environment-variable patcher, torn down after the test.
+    """
+    monkeypatch.delenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", raising=False)

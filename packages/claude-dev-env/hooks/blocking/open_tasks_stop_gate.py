@@ -112,6 +112,13 @@ of the prompt record that started the turn. A hold on the first stop writes it
 too, so the gate costs at most one extra step per turn. The judge runs only
 while the turn has no marker, so a stop after the hold makes no second call.
 
+An unattended run lets every stop go ahead at once, with no own check and no
+closing round, when the local opt-in for the unattended adapter is on, as
+``hooks_constants/unattended_session.py`` describes::
+
+    allow: opt-in on, a print run or CLAUDE_CODE_SESSION_ATTENDED=0
+    unchanged: no opt-in file (a fresh install), or an attended session
+
 A hold exits with code 2 and writes the reason to stdout and stderr. Claude
 Code marks a held stop with ``stop_hook_active``. Codex turns the reason into
 a continuation prompt. A Cursor payload (it carries ``conversation_id``) exits
@@ -145,6 +152,7 @@ from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_s
 from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY
 from hooks_constants.once_per_session_constants import SESSION_ID_KEY
 from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.unattended_session import is_unattended_adapter_session
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask
 from open_tasks_transcript import TaskItem, TranscriptReplay, normalized_text, parsed_object, replayed_transcript
@@ -747,6 +755,8 @@ def main() -> int:
         block_reason = continuation_review(hook_input.get(LAST_ASSISTANT_MESSAGE_KEY), child_turn.turn_prompt_text, child_turn.has_turn_question_tool)
         own_reason = block_reason
     else:
+        if is_unattended_adapter_session():
+            return ALLOW_EXIT_CODE
         stop_reasons = _stop_reasons_with_closing_round(hook_input)
         block_reason = stop_reasons.joined()
         own_reason = stop_reasons.own_reason
