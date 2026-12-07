@@ -467,6 +467,63 @@ def test_pruning_reads_space_separated_values_of_one_allowed_tools_flag() -> Non
     ]
 
 
+@pytest.mark.parametrize(
+    "permission_words",
+    [
+        ["--permission-mode", "bypassPermissions"],
+        ["--permission-mode=bypassPermissions"],
+        ["--permission-mode", "auto"],
+        ["--permission-mode=auto"],
+        ["--dangerously-skip-permissions"],
+        ["--permission-mode", "dontAsk", "--permission-mode", "auto"],
+    ],
+    ids=["bypass", "bypass-joined", "auto", "auto-joined", "skip-permissions", "last-mode-wins"],
+)
+def test_pruning_adds_no_tools_flag_to_a_child_that_asks_for_every_tool(permission_words: list[str]) -> None:
+    all_argv = ["claude", "-p", "--output-format", "json", *permission_words, "hello"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False)) == [
+        "claude",
+        "--mcp-config",
+        "mcp.json",
+        "--strict-mcp-config",
+        "--settings",
+        "profile.json",
+        *all_argv[1:],
+    ]
+
+
+@pytest.mark.parametrize(
+    "permission_words",
+    [
+        ["--permission-mode", "bypassPermissions"],
+        ["--dangerously-skip-permissions"],
+    ],
+    ids=["bypass", "skip-permissions"],
+)
+def test_pruning_keeps_the_union_rule_for_a_child_that_asks_for_every_tool_and_allows_tools(
+    permission_words: list[str],
+) -> None:
+    all_argv = ["claude", "-p", "hello", *permission_words, "--allowedTools", "Bash"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False))[:3] == [
+        "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash",
+    ]
+
+
+@pytest.mark.parametrize("permission_mode", ["default", "acceptEdits", "dontAsk", "plan"])
+def test_pruning_adds_the_six_tools_to_a_child_in_a_mode_that_asks_before_tools(permission_mode: str) -> None:
+    all_argv = ["claude", "-p", "--permission-mode", permission_mode, "hello"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False))[:3] == [
+        "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash",
+    ]
+
+
 def test_pruning_adds_the_six_built_in_tools_to_a_child_with_no_tool_flag() -> None:
     all_argv = ["claude", "-p", "hello"]
 
