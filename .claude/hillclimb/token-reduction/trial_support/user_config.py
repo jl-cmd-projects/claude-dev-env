@@ -1,0 +1,379 @@
+"""Digest the user-level configuration a harness CLI loads, and read the CLI's version, for each trial's provenance.
+
+A trial records only the first 12 hex digits of the digest, never a path, a
+file name or a byte of the files. The digest frames each file's path relative
+to the home (``provenance.framed_sha256``), so it changes when a file is added,
+removed, renamed or edited::
+
+    codex  (the Codex home the trial ran under)
+        config.toml, AGENTS.md, AGENTS.override.md, hooks.json,
+        every file under hooks/, rules/, agents/, memories/ and memories_v2/memories/,
+        each file config.toml names in model_instructions_file or
+        experimental_compact_prompt_file (named config-named/<key>),
+        each existing script a hooks.json command names by path (named hooks-named/<path>),
+        every skill file under skills/ and ~/.agents/skills/, the latter named
+        user-home/.agents/skills/...,
+        and for each plugin config.toml enables ([plugins."<name>@<marketplace>"]
+        enabled = true), in every version folder under
+        plugins/cache/<marketplace>/<name>/: .codex-plugin/plugin.json, .mcp.json,
+        .app.json, every skill file under skills/, every file under hooks/, the
+        hooks file plugin.json names, and each script its hooks name by path
+    agy    (~/.gemini)
+        GEMINI.md, settings.json, config/hooks.json, config/config.json,
+        mcp_config.json, antigravity-cli/settings.json,
+        antigravity-cli/GEMINI.md, antigravity-cli/AGENTS.md,
+        every file under antigravity-cli/agents/, antigravity-cli/rules/,
+        antigravity-cli/mcp/ and config/plugins/,
+        every skill file under antigravity-cli/skills/ and skills/
+
+A skill file is a ``SKILL.md``, or the ``agents/openai.yaml`` beside one, whose
+policy decides whether Codex puts the skill in the model context.
+
+A missing file or folder adds nothing. A linked folder is read where it
+points, at any depth. A plugin sync links skill folders into
+``~/.agents/skills`` this way. A folder reached twice is read once.
+``__pycache__`` folders and hidden folders below a tree's root are left out,
+as Codex skips them when it finds skills, except ``.system``, the folder of
+Codex's own skills under ``skills/``. A ``config.toml`` that does not parse
+enables no plugin; its bytes still count.
+
+The CLI version is the first line ``<cli> --version`` prints. It is None when
+the CLI is not on ``PATH``, cannot start, exits non-zero, times out or prints
+nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tomllib
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from token_table_support.config.constants import TEXT_ENCODING
+from trial_support.config.user_config_constants import (
+    ALL_CODEX_SHARED_SKILL_TREES,
+    ALL_USER_CONFIG_LAYOUT_BY_CLI,
+    ANTIGRAVITY_USER_HOME_NAME,
+    CLI_VERSION_FLAG,
+    CLI_VERSION_TIMEOUT_SECONDS,
+    CODEX_CLI_NAME,
+    ALL_CODEX_CONFIG_FILE_KEYS,
+    ALL_CODEX_PLUGIN_MANIFEST_FILES,
+    CODEX_CONFIG_NAMED_FILE_PREFIX,
+    CODEX_HOOKS_FILE_NAME,
+    ALL_HOOK_SCRIPT_SUFFIXES,
+    ALL_PLUGIN_ROOT_PLACEHOLDERS,
+    CODEX_HOOKS_NAMED_FILE_PREFIX,
+    CODEX_PLUGIN_HOOK_TREE,
+    CODEX_PLUGIN_HOOKS_KEY,
+    CODEX_PLUGIN_MANIFEST_PATH,
+    PLUGIN_NAMED_FILE_SEGMENT,
+    HOOK_COMMAND_PATH_PATTERN,
+    QUOTED_HOOK_PATH_PATTERN,
+    USER_HOME_PATH_PREFIX,
+    ALL_LOADED_HIDDEN_FOLDER_NAMES,
+    CODEX_CONFIG_FILE_NAME,
+    CODEX_PLUGIN_CACHE_PATH,
+    CODEX_PLUGIN_ENABLED_KEY,
+    CODEX_PLUGIN_NAME_SEPARATOR,
+    CODEX_PLUGIN_SKILL_TREE,
+    CODEX_PLUGINS_TABLE_KEY,
+    HIDDEN_NAME_PREFIX,
+    PYCACHE_DIRECTORY_NAME,
+    SKILL_AGENT_FILE_NAME,
+    SKILL_AGENT_FOLDER_NAME,
+    SKILL_FILE_NAME,
+    USER_CONFIG_DIGEST_LENGTH,
+    USER_HOME_FILE_PREFIX,
+)
+from trial_support.provenance import framed_sha256
+
+
+def _is_skill_file(path: Path) -> bool:
+    return path.name == SKILL_FILE_NAME or (
+        path.name == SKILL_AGENT_FILE_NAME
+        and path.parent.name == SKILL_AGENT_FOLDER_NAME
+        and (path.parent.parent / SKILL_FILE_NAME).is_file()
+    )
+
+
+def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[str, Path]]:
+    tree_root = home / tree_name
+    if not tree_root.is_dir():
+        return []
+    all_files: list[tuple[str, Path]] = []
+    all_read_directories: set[Path] = set()
+    for each_directory, each_child_names, each_file_names in os.walk(tree_root, followlinks=True):
+        directory_path = Path(each_directory)
+        resolved_directory = directory_path.resolve()
+        if resolved_directory in all_read_directories:
+            each_child_names.clear()
+            continue
+        all_read_directories.add(resolved_directory)
+        each_child_names[:] = [
+            each_name
+            for each_name in each_child_names
+            if each_name != PYCACHE_DIRECTORY_NAME
+            and (not each_name.startswith(HIDDEN_NAME_PREFIX) or each_name in ALL_LOADED_HIDDEN_FOLDER_NAMES)
+        ]
+        for each_file_name in each_file_names:
+            each_path = directory_path / each_file_name
+            if (is_skill_only and not _is_skill_file(each_path)) or not each_path.is_file():
+                continue
+            all_files.append((f"{tree_name}/{each_path.relative_to(tree_root).as_posix()}", each_path))
+    return all_files
+
+
+def _codex_config(home: Path) -> dict[str, object]:
+    try:
+        return tomllib.loads((home / CODEX_CONFIG_FILE_NAME).read_bytes().decode(TEXT_ENCODING))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def _codex_config_named_files(home: Path) -> list[tuple[str, Path]]:
+    all_config = _codex_config(home)
+    all_files: list[tuple[str, Path]] = []
+    for each_key in ALL_CODEX_CONFIG_FILE_KEYS:
+        named_text = all_config.get(each_key)
+        if not isinstance(named_text, str) or not named_text:
+            continue
+        named_path = (
+            Path.home() / named_text.removeprefix(USER_HOME_PATH_PREFIX)
+            if named_text.startswith(USER_HOME_PATH_PREFIX)
+            else home / named_text
+        )
+        if named_path.is_file():
+            all_files.append((CODEX_CONFIG_NAMED_FILE_PREFIX + each_key, named_path))
+    return all_files
+
+
+def _json_strings(json_node: object) -> list[str]:
+    if isinstance(json_node, str):
+        return [json_node]
+    if isinstance(json_node, dict):
+        return [each_text for each_member in json_node.values() for each_text in _json_strings(each_member)]
+    if isinstance(json_node, list):
+        return [each_text for each_member in json_node for each_text in _json_strings(each_member)]
+    return []
+
+
+def _json_file_strings(json_path: Path) -> list[str]:
+    try:
+        return _json_strings(json.loads(json_path.read_bytes().decode(TEXT_ENCODING)))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return []
+
+
+def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple[str, Path]]:
+    all_named_paths: set[str] = set()
+    for each_text in all_texts:
+        command_text = each_text
+        for each_placeholder in ALL_PLUGIN_ROOT_PLACEHOLDERS:
+            if plugin_root is not None:
+                command_text = command_text.replace(each_placeholder, plugin_root.as_posix())
+        all_named_paths.update(HOOK_COMMAND_PATH_PATTERN.findall(command_text))
+        all_named_paths.update(QUOTED_HOOK_PATH_PATTERN.findall(command_text))
+    all_scripts: list[tuple[str, Path]] = []
+    for each_named in sorted(all_named_paths):
+        if not each_named.casefold().endswith(ALL_HOOK_SCRIPT_SUFFIXES):
+            continue
+        named_path = (
+            Path.home() / each_named.removeprefix(USER_HOME_PATH_PREFIX)
+            if each_named.startswith(USER_HOME_PATH_PREFIX)
+            else Path(each_named)
+        )
+        if named_path.is_file():
+            all_scripts.append((each_named, named_path))
+    return all_scripts
+
+
+def _codex_hook_named_files(home: Path) -> list[tuple[str, Path]]:
+    return [
+        (CODEX_HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
+        for each_named, each_path in _named_scripts(_json_file_strings(home / CODEX_HOOKS_FILE_NAME), None)
+    ]
+
+
+def _plugin_hook_files(version_folder: Path, version_name: str) -> list[tuple[str, Path]]:
+    all_files = [
+        (f"{version_name}/{each_name}", each_path)
+        for each_name, each_path in _tree_files(version_folder, CODEX_PLUGIN_HOOK_TREE, False)
+    ]
+    all_texts = _json_file_strings(version_folder / CODEX_PLUGIN_MANIFEST_PATH)
+    try:
+        declared_hooks = json.loads(
+            (version_folder / CODEX_PLUGIN_MANIFEST_PATH).read_bytes().decode(TEXT_ENCODING)
+        ).get(CODEX_PLUGIN_HOOKS_KEY)
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError):
+        declared_hooks = None
+    if isinstance(declared_hooks, str) and (version_folder / declared_hooks).is_file():
+        declared_path = version_folder / declared_hooks
+        all_files.append((f"{version_name}/{declared_path.relative_to(version_folder).as_posix()}", declared_path))
+        all_texts.extend(_json_file_strings(declared_path))
+    for each_named, each_path in _named_scripts(all_texts, version_folder):
+        if each_path.resolve().is_relative_to(version_folder.resolve()):
+            relative_name = each_path.resolve().relative_to(version_folder.resolve()).as_posix()
+            all_files.append((f"{version_name}/{relative_name}", each_path))
+        else:
+            all_files.append((f"{version_name}/{PLUGIN_NAMED_FILE_SEGMENT}{each_named}", each_path))
+    return all_files
+
+
+def _enabled_codex_plugins(home: Path) -> list[tuple[str, str]]:
+    all_plugins = _codex_config(home).get(CODEX_PLUGINS_TABLE_KEY)
+    if not isinstance(all_plugins, dict):
+        return []
+    return sorted(
+        tuple(each_key.rsplit(CODEX_PLUGIN_NAME_SEPARATOR, 1))
+        for each_key, each_table in all_plugins.items()
+        if CODEX_PLUGIN_NAME_SEPARATOR in each_key
+        and isinstance(each_table, dict)
+        and each_table.get(CODEX_PLUGIN_ENABLED_KEY) is True
+    )
+
+
+def _codex_plugin_files(home: Path) -> list[tuple[str, Path]]:
+    """Return the manifest and skill files of every plugin the Codex home's ``config.toml`` enables.
+
+    ::
+
+        [plugins."documents@openai-primary-runtime"] enabled = true
+            -> plugins/cache/openai-primary-runtime/documents/<version>/.codex-plugin/plugin.json,
+               .../<version>/skills/documents/SKILL.md, ...
+        enabled = false, or no such table                 -> nothing
+
+    Args:
+        home: The Codex home the trial ran under.
+
+    Returns:
+        ``(home-relative name, path)`` pairs sorted by name.
+    """
+    all_files: list[tuple[str, Path]] = []
+    for each_plugin_name, each_marketplace in _enabled_codex_plugins(home):
+        plugin_root = home / CODEX_PLUGIN_CACHE_PATH / each_marketplace / each_plugin_name
+        if not plugin_root.is_dir():
+            continue
+        for each_version in sorted(each_path for each_path in plugin_root.iterdir() if each_path.is_dir()):
+            version_name = each_version.relative_to(home).as_posix()
+            all_files.extend(
+                (f"{version_name}/{each_manifest}", each_version / each_manifest)
+                for each_manifest in ALL_CODEX_PLUGIN_MANIFEST_FILES
+                if (each_version / each_manifest).is_file()
+            )
+            all_files.extend(
+                (f"{version_name}/{each_name}", each_path)
+                for each_name, each_path in _tree_files(each_version, CODEX_PLUGIN_SKILL_TREE, True)
+            )
+            all_files.extend(_plugin_hook_files(each_version, version_name))
+    return sorted(dict(all_files).items())
+
+
+def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
+    """Return the user-level configuration files a CLI loads from a home, with their home-relative names.
+
+    Args:
+        cli: ``codex`` or ``agy``.
+        home: The Codex home the trial ran under, or ``~/.gemini`` for ``agy``.
+
+    Returns:
+        ``(relative name, path)`` pairs sorted by name.
+    """
+    all_file_names, all_tree_names, all_skill_tree_names = ALL_USER_CONFIG_LAYOUT_BY_CLI[cli]
+    all_files = [(each_name, home / each_name) for each_name in all_file_names if (home / each_name).is_file()]
+    for each_tree_name in all_tree_names:
+        all_files.extend(_tree_files(home, each_tree_name, False))
+    for each_tree_name in all_skill_tree_names:
+        all_files.extend(_tree_files(home, each_tree_name, True))
+    if cli == CODEX_CLI_NAME:
+        all_files.extend(_codex_plugin_files(home))
+        all_files.extend(_codex_config_named_files(home))
+        all_files.extend(_codex_hook_named_files(home))
+    return sorted(all_files)
+
+
+def shared_config_files(cli: str, user_home: Path) -> list[tuple[str, Path]]:
+    """Return the configuration files a CLI loads from the user's own home, outside its home folder.
+
+    Args:
+        cli: ``codex`` or ``agy``.
+        user_home: The user's home folder.
+
+    Returns:
+        For ``codex``, every skill file under ``~/.agents/skills`` (each
+        ``SKILL.md`` and the ``agents/openai.yaml`` beside one), named
+        ``user-home/.agents/skills/...``; nothing for ``agy``.
+    """
+    all_tree_names = ALL_CODEX_SHARED_SKILL_TREES if cli == CODEX_CLI_NAME else ()
+    return sorted(
+        (USER_HOME_FILE_PREFIX + each_name, each_path)
+        for each_tree_name in all_tree_names
+        for each_name, each_path in _tree_files(user_home, each_tree_name, True)
+    )
+
+
+def user_config_digest(cli: str, home: Path) -> str:
+    """Return the first 12 hex digits of the framed SHA-256 over the CLI's user-level configuration.
+
+    Args:
+        cli: ``codex`` or ``agy``.
+        home: The Codex home the trial ran under, or ``~/.gemini`` for ``agy``.
+
+    Returns:
+        The digest.
+
+    Raises:
+        OSError: A listed file cannot be read.
+    """
+    all_files = [*user_config_files(cli, home), *shared_config_files(cli, Path.home())]
+    all_inputs = [(each_name, each_path.read_bytes()) for each_name, each_path in all_files]
+    return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
+
+
+def antigravity_user_home() -> Path:
+    """Return the folder ``agy`` reads its user configuration from.
+
+    Returns:
+        ``~/.gemini``.
+    """
+    return Path.home() / ANTIGRAVITY_USER_HOME_NAME
+
+
+def cli_version(all_executable_words: tuple[str, ...]) -> str | None:
+    """Return the first line a CLI prints for ``--version``.
+
+    The first word is looked up on ``PATH`` with ``shutil.which``, so the npm
+    ``codex.cmd`` shim on Windows starts. The output goes to a temporary file,
+    so the timeout returns even when the shim's own child keeps running.
+
+    Args:
+        all_executable_words: The words that start the CLI, such as ``("codex",)``.
+
+    Returns:
+        The stripped first line, or None when the CLI is not on ``PATH``, cannot
+        start, exits non-zero, times out, or prints nothing.
+    """
+    executable_path = shutil.which(all_executable_words[0])
+    if executable_path is None:
+        return None
+    try:
+        with tempfile.TemporaryFile() as version_capture_file:
+            completed = subprocess.run(
+                [executable_path, *all_executable_words[1:], CLI_VERSION_FLAG],
+                stdin=subprocess.DEVNULL,
+                stdout=version_capture_file,
+                stderr=subprocess.DEVNULL,
+                timeout=CLI_VERSION_TIMEOUT_SECONDS,
+                check=False,
+            )
+            version_capture_file.seek(0)
+            version_bytes = version_capture_file.read()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    all_lines = version_bytes.decode(TEXT_ENCODING, "replace").strip().splitlines()
+    if completed.returncode != 0 or not all_lines:
+        return None
+    return all_lines[0].strip()

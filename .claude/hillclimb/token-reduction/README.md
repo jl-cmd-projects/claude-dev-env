@@ -231,13 +231,15 @@ harness. `run_trials.py` does not call them yet, and nothing here writes
 | `harness_suites/fields.py` | The suite refusal and the field readers both loaders share |
 | `harness_suites/fixture_archive.py` | Builds the fixture zip a Claude web trial uploads, the same bytes on every machine |
 | `harness_suites/config/constants.py` | Suite paths, schema keys, efforts, hypotheses, web settings and the flags each launcher sets itself |
-| `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, and the rollout and final-message lookup |
+| `harness_launchers/codex.py` | `codex exec` words, the broker wrapper, the Codex turn count, the rollout and final-message lookup, and the Codex home of a pinned account (`codex_account_home`, `default_codex_home`) |
 | `harness_launchers/antigravity.py` | `agy` print-mode words, the Antigravity turn count and the `result` event reader |
 | `harness_launchers/process.py` | Runs one session with stdout captured byte for byte, under a turn cap and a wall-clock cap |
 | `harness_launchers/launch.py` | Launches one trial and labels how it ended |
 | `harness_launchers/relay.py` | Sits between the broker and `codex` and copies each stream line to a live file as it arrives |
 | `harness_launchers/smoke.py` | Runs one trial end to end into a scratch folder: launch, extract, grade, print counts |
 | `harness_launchers/config/constants.py` | Command words, file names, stream field names and exit labels |
+| `trial_support/user_config.py` | Digests the user-level configuration a CLI loads and reads `<cli> --version` |
+| `trial_support/config/user_config_constants.py` | The user-home files a Codex or Antigravity session loads, and the version probe |
 
 A suite lists its model ladder, cheapest step first, and a run loads it at
 one step, so every arm of that run uses one model and one reasoning effort.
