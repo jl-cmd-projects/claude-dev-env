@@ -17,6 +17,7 @@ Every other case launches the child exactly as the caller wrote it::
     the adapter folder cannot be found or read    -> unchanged
     an adapter call or a profile write raises     -> unchanged
     a profile folder path with a cmd.exe metacharacter -> unchanged
+    CI exemption on and a GitHub Actions job      -> unchanged
 """
 
 from __future__ import annotations
@@ -93,7 +94,7 @@ def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], account_ho
     profile_path = profile_directory / f"{profile_digest}{PROFILE_FILE_SUFFIX}"
     mcp_config_path = profile_directory / EMPTY_MCP_CONFIG_FILE_NAME
     launch_arguments = list(
-        adapter.launch_profile_arguments(all_argv, opt_in, profile_path, mcp_config_path)
+        adapter.launch_profile_arguments(all_argv, opt_in, os.environ, profile_path, mcp_config_path)
     )
     if launch_arguments == list(all_argv):
         return launch_arguments
