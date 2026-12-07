@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from harness_suites.web_suite import load_answer_tasks, load_web_suite
 from token_table_support.records import load_records, load_trials
+from trial_support.order import trial_order
 from trial_support.tests.suite_runs import (
     OTHER_ACCOUNT_DIGEST,
     manifest_rows,
@@ -18,14 +20,17 @@ from trial_support.tests.suite_runs import (
 from trial_support.tests.web_captures import (
     FIXTURE_SESSION,
     RESULT_SEQUENCE,
+    approve_arm,
     build_web_eval_root,
     capture_page,
     task_prompt,
     web_request,
     web_seams,
+    without_memory_server,
     write_capture,
 )
 from trial_support.web_suite_run import (
+    WebRequest,
     dry_run_web_suite,
     import_web_capture,
     write_web_preregistration_file,
@@ -225,7 +230,7 @@ def should_refuse_an_import_without_one_arm_one_task_and_a_capture(
     assert _import(eval_root, None) == 2
 
 
-def should_dry_run_the_interleaved_plan_quickly_and_write_nothing(
+def should_dry_run_the_plan_quickly_and_write_nothing(
     eval_root: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level("INFO", logger="run_trials.summary")
@@ -255,13 +260,8 @@ def should_write_the_preregistration_with_the_web_tasks_digest(eval_root: Path) 
     all_fields = json.loads(registered_file.read_text(encoding="utf-8"))
     assert all_fields["ladder_step"] == 3
     assert all_fields["harness"] == all_fields["suite_harness"] == "claude-web"
-    assert all_fields["run_arms"] == [
-        "all-off",
-        "baseline",
-        "no-connectors",
-        "no-memory",
-        "no-web-search",
-    ]
+    assert all_fields["run_arms"] == ["all-off", "baseline"]
+    assert all_fields["prior_trial_counts"] == {}
     assert len(all_fields["web_tasks_sha256"]) == 64
     assert "cli_version" not in all_fields
 
@@ -272,14 +272,189 @@ def should_name_no_path_or_session_in_the_provenance_fields(eval_root: Path) -> 
     assert not any(str(eval_root.parent) in str(each) for each in line.values())
 
 
-def should_refuse_an_import_whose_arm_holds_trials_under_other_terms(eval_root: Path) -> None:
+def should_refuse_an_import_whose_arm_holds_trials_under_other_terms(
+    eval_root: Path,
+) -> None:
     assert _import(eval_root, _capture(eval_root, "one")) == 0
     log_path = eval_root / "run_logs" / "claude-web" / "baseline-s3.jsonl"
-    all_lines = [json.loads(each_line) for each_line in log_path.read_text(encoding="utf-8").splitlines()]
+    all_lines = [
+        json.loads(each_line)
+        for each_line in log_path.read_text(encoding="utf-8").splitlines()
+    ]
     log_path.write_text(
-        "".join(json.dumps({**each_line, "grader_digest": "0" * 12}) + chr(10) for each_line in all_lines),
+        "".join(
+            json.dumps({**each_line, "grader_digest": "0" * 12}) + chr(10)
+            for each_line in all_lines
+        ),
         encoding="utf-8",
     )
     second_capture = _capture(eval_root, "two", session_identity="session-fixture-2")
     assert _import(eval_root, second_capture) == 2
     assert [each_row["trial_id"] for each_row in manifest_rows(eval_root)] == ["t1"]
+
+
+def _write_preregistration(root: Path) -> int:
+    return write_web_preregistration_file(
+        web_request(root, arm_name=None, task_id=None), web_seams()
+    )
+
+
+def _registered_files(root: Path) -> dict[str, dict[str, object]]:
+    return {
+        each_path.name: json.loads(each_path.read_text(encoding="utf-8"))
+        for each_path in sorted(
+            (root / "preregistration" / "claude-web").glob("*.json")
+        )
+    }
+
+
+def should_run_an_arm_approved_after_trials_ran_under_its_own_preregistration(
+    eval_root: Path,
+) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    (first_name,) = _registered_files(eval_root)
+    first_bytes = (
+        eval_root / "preregistration" / "claude-web" / first_name
+    ).read_bytes()
+    approve_arm(eval_root, "no-memory")
+    assert _write_preregistration(eval_root) == 0
+    all_files = _registered_files(eval_root)
+    assert len(all_files) == 2
+    (approved_name,) = set(all_files) - {first_name}
+    assert all_files[approved_name]["run_arms"] == ["all-off", "baseline", "no-memory"]
+    assert all_files[approved_name]["prior_trial_counts"] == {"baseline-s3": 1}
+    assert (
+        all_files[approved_name]["suite_digest"]
+        == all_files[first_name]["suite_digest"]
+    )
+    assert (
+        eval_root / "preregistration" / "claude-web" / first_name
+    ).read_bytes() == first_bytes
+    no_memory_page = without_memory_server(
+        capture_page(task_prompt(eval_root, TASK), session_identity="session-fixture-2")
+    )
+    no_memory_capture = write_capture(
+        eval_root.parent / "no-memory.json", no_memory_page
+    )
+    assert _import(eval_root, no_memory_capture, all_arm_names=("no-memory",)) == 0
+    assert (
+        _import(
+            eval_root,
+            _capture(eval_root, "three", session_identity="session-fixture-3"),
+        )
+        == 0
+    )
+    assert [
+        (each_row["arm"], each_row["trial_id"]) for each_row in manifest_rows(eval_root)
+    ] == [
+        ("baseline-s3", "t1"),
+        ("no-memory-s3", "t1"),
+        ("baseline-s3", "t2"),
+    ]
+
+
+def should_refuse_to_replace_a_preregistration_after_its_trials_ran(
+    eval_root: Path,
+) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    assert _write_preregistration(eval_root) == 2
+    approve_arm(eval_root, "no-memory")
+    assert _write_preregistration(eval_root) == 0
+    assert (
+        _import(
+            eval_root, _capture(eval_root, "two", session_identity="session-fixture-2")
+        )
+        == 0
+    )
+    assert _write_preregistration(eval_root) == 2
+
+
+def should_refuse_an_approval_preregistration_under_another_seed(
+    eval_root: Path,
+) -> None:
+    assert _import(eval_root, _capture(eval_root, "one")) == 0
+    approve_arm(eval_root, "no-memory")
+    request = replace(web_request(eval_root, arm_name=None, task_id=None), order_seed=7)
+    assert write_web_preregistration_file(request, web_seams()) == 2
+    assert len(_registered_files(eval_root)) == 1
+
+
+def should_refuse_a_page_whose_init_event_contradicts_the_arm_settings(
+    eval_root: Path,
+) -> None:
+    memory_capture = _capture(eval_root, "memory")
+    assert _import(eval_root, memory_capture, all_arm_names=("all-off",)) == 2
+    assert _nothing_imported(eval_root)
+    no_memory_page = without_memory_server(capture_page(task_prompt(eval_root, TASK)))
+    no_memory_capture = write_capture(eval_root.parent / "all-off.json", no_memory_page)
+    assert _import(eval_root, no_memory_capture, all_arm_names=("all-off",)) == 0
+    assert [each_row["arm"] for each_row in manifest_rows(eval_root)] == ["all-off-s3"]
+
+
+def _dry_run_lines(
+    caplog: pytest.LogCaptureFixture, request: WebRequest
+) -> tuple[int, list[str]]:
+    caplog.set_level("INFO", logger="run_trials.summary")
+    exit_code = dry_run_web_suite(request)
+    return exit_code, [each.getMessage() for each in caplog.records]
+
+
+def should_dry_run_a_pilot_then_each_arm_whole_in_a_seeded_task_order(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    exit_code, all_lines = _dry_run_lines(
+        caplog, web_request(eval_root, arm_name=None, task_id=None)
+    )
+    assert exit_code == 0
+    all_steps = [
+        each_line
+        for each_line in all_lines
+        if each_line.startswith(("pilot: ", "arm: ", "plan: "))
+    ]
+    assert all_steps[0].startswith("pilot: baseline-s3 ")
+    assert all_steps[1].startswith("arm: baseline-s3 settings ")
+    assert all_steps[27].startswith("arm: baseline-s3 done")
+    assert all_steps[28].startswith("arm: all-off-s3 settings ")
+    assert all_steps[-1].startswith("arm: all-off-s3 done")
+    suite = load_web_suite(
+        eval_root / "harness_suites" / "claude_web.json",
+        3,
+        eval_root / "tasks.json",
+        eval_root / "harness_suites" / "claude_web_tasks.json",
+    )
+    task_by_id = load_answer_tasks(
+        eval_root / "tasks.json", eval_root / "harness_suites" / "claude_web_tasks.json"
+    )
+    all_expected = [
+        f"{each_task.task_id} {each_trial}"
+        for each_task, each_trial in trial_order(
+            [task_by_id[each_id] for each_id in suite.task_ids], 5, 20261205
+        )
+    ]
+    for each_arm, each_lines in (
+        ("baseline-s3", all_steps[2:27]),
+        ("all-off-s3", all_steps[29:54]),
+    ):
+        assert [each_line.split()[1] for each_line in each_lines] == [each_arm] * 25
+        assert [
+            " ".join(each_line.split()[2:4]) for each_line in each_lines
+        ] == all_expected
+    first_task, first_trial = all_expected[0].split()
+    assert f"--task-id {first_task}" in all_steps[0]
+    assert first_trial == "t1"
+
+
+def should_check_a_pilot_page_and_write_nothing(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pilot_request = web_request(eval_root, _capture(eval_root, "pilot"))
+    exit_code, all_lines = _dry_run_lines(caplog, pilot_request)
+    assert exit_code == 0
+    assert any(each_line.startswith("pilot: checked ") for each_line in all_lines)
+    assert not any(each_line.startswith("plan: ") for each_line in all_lines)
+    assert _nothing_imported(eval_root)
+    all_off_request = replace(pilot_request, all_arm_names=("all-off",))
+    assert dry_run_web_suite(all_off_request) == 2
+    other_task_request = replace(pilot_request, task_id="sum-settled-cents")
+    assert dry_run_web_suite(other_task_request) == 2
+    assert _nothing_imported(eval_root)

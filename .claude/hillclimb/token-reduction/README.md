@@ -416,6 +416,7 @@ CLI.
 ```
 python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --write-preregistration
 python run_trials.py --suite claude-web --ladder-step 1 [--arm all-off] [--task-id ID] --dry-run
+python run_trials.py --suite claude-web --ladder-step 1 --arm baseline --task-id ID --dry-run --capture <pilot.json>
 python run_trials.py --suite claude-web --ladder-step 1 --account-digest <12 hex digits> --arm baseline --task-id ID --capture <events.json>
 ```
 
@@ -424,8 +425,15 @@ events page. One import turns one saved page into the next missing trial,
 `t1` to `t5`, of one arm and task. The import refuses the page, exit 2, when
 it holds more than `max_capture_events` events, when it holds no prompt or
 more than `max_turns` prompts, when its sequence numbers do not start at 1,
-when its one prompt does not hold the task's prompt, or when an earlier trial
-came from the same chat. A chat served by another model or effort, or whose
+when its one prompt does not hold the task's prompt, when an earlier trial
+came from the same chat, or when the page shows a setting on that the named
+arm turns off (`arm-settings-mismatch`). For an arm that turns `memory` off,
+the page's `init` event must hold an `mcp_servers` list without a `memory`
+server. For an arm that turns `web_search` off, no `result` event may count a
+`server_tool_use.web_search_requests` above 0. The import cannot check the
+`connectors` setting, since the page shows no sign of it, nor a web search
+setting that was on in a chat that made no search, nor the account settings a
+`baseline` chat kept. A chat served by another model or effort, or whose
 totals disagree with its `result` event, is blocked and writes nothing (exit
 1). Otherwise the grader reads the `result` event's final message, and the
 manifest row, records and provenance line are written together under the
@@ -433,11 +441,42 @@ record harness `claude-web` and the ladder arm name `<arm>-s<step>`.
 
 The pre-registration `preregistration/claude-web/s<step>-<8 hex>.json` pins
 the ladder step, the suite file, the code digests, the fixture, both task
-files, the seed and the declared account. Every command refuses an arm that
+files, the seed and the declared account. Its `run_arms` lists the arms with
+`run_approved` true, and its `suite_digest` hashes the suite with each arm's
+`run_approved` left out. So when the owner approves a waiting arm after trials
+ran, the trials already imported still count, and the approved set gets its
+own file: run `--write-preregistration` again before the new arm's first
+import. The new file lists each arm that already holds trials, and that an
+earlier file of the step lists, in `prior_trial_counts`. The writer refuses,
+exit 2, an arm that holds trials and no other file lists, an earlier file
+that lists one of its arms under another account, decision digest, seed or
+trial count, and a file it would replace that governs a trial beyond its
+`prior_trial_counts`. Every command refuses an arm that
 waits for approval and a fixture whose archive digest does not start with the
 suite's `fixture_archive_sha256_prefix`. The provenance line keeps the first
-12 hex digits of the chat's session id digest, never the id. `--dry-run`
-prints every planned trial in the seeded interleaved order a driver follows.
+12 hex digits of the chat's session id digest, never the id.
+
+`--dry-run` prints the plan a driver follows, in this order:
+
+1. A pilot: one chat of the first arm and the first task in the order below.
+   The driver saves its page, checks it with
+   `--dry-run --arm <arm> --task-id <task> --capture <page>`, which runs the
+   import's page checks (events, prompt, arm settings, effort, model, totals
+   and an earlier import of the chat) and writes nothing, and deletes the chat. The
+   pilot is never imported. Fix the driver before any trial when the check
+   refuses the page.
+2. The arms one at a time: `baseline` first, then the other approved arms in
+   suite order. Before an arm's first chat the driver records the account's
+   settings and sets the arm's settings (the `arm: ... settings` line). After
+   its last chat it restores the recorded settings (the `arm: ... done` line).
+   So the account settings change once per arm, never between two chats of
+   one arm.
+3. Inside each arm, every task's `t1`, then every task's `t2`, and so on. The
+   task order of trial `tK` is shuffled by `random.Random(seed + K)`, so every
+   arm runs the same seeded task order.
+
+The driver deletes each chat once its page is saved. The import does not
+check this order; it takes the next missing trial id of the arm and task.
 
 ## Run trials
 
