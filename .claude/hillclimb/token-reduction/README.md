@@ -673,8 +673,10 @@ The runner refuses with exit 2 a run of ladder arms with no `--ladder-step` or
 another step, a run whose arms mix steps, and an arm whose model or effort
 differs from `ladder.json`. Each step's arms write their own records, so a run of
 one step never touches another step's records. The pre-registration holds
-`ladder.json` and the `arm_digest` of every ladder arm, so it fixes all steps
-before the first trial of step 1.
+`ladder.json` and the `arm_digest` of every ladder arm, so it fixes the arms
+of every step. The writer counts only the trials of the named arms, so a step
+that ran before the file was written keeps its records, and it holds the run
+lock of every arm the file lists.
 
 The runner refuses, with exit 2 before any launch, two task ids in
 `tasks.json` or two arms of `arms.json` whose names differ only in letter

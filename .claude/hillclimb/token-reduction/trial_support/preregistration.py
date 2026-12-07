@@ -24,7 +24,11 @@ from a clean checkout, sorted keys, two-space indent, LF, one final newline::
     }
 
 The writer refuses a named arm that already holds a trial the file would
-count, one whose account, arm, grader and launch digests match.
+count, one whose account, arm, grader and launch digests match. It lists the
+ladder arms of the other steps by digest and does not count their trials, so
+a step that ran before the file was written keeps its records and a later
+step can still be pre-registered. It holds the run lock of every arm it
+lists.
 
 ``require_preregistration`` runs before any record changes::
 
@@ -282,6 +286,33 @@ def _require_no_governed_trials(eval_root: Path, harness: str, claude_version: s
         _require_no_countable_trials(eval_root, all_governed, registered_account, claude_version)
 
 
+def registered_arms(eval_root: Path, all_arms: list[Arm]) -> list[Arm]:
+    """Return the arms a pre-registration of ``all_arms`` lists in ``arm_digests``.
+
+    Args:
+        eval_root: The eval root holding ``arms.json`` and ``ladder.json``.
+        all_arms: The named arms, of one harness.
+
+    Returns:
+        The named arms, then every ladder arm of their harness that is not
+        named; only the named arms when the eval root has no ladder.
+
+    Raises:
+        TrialRunFatal: The arms span two harnesses, or ``arms.json`` or
+            ``ladder.json`` breaks a rule.
+        OSError: A file exists and cannot be read.
+    """
+    harness = _one_harness(all_arms)
+    if load_ladder(eval_root) is None:
+        return list(all_arms)
+    all_ladder_arms = [
+        each_arm
+        for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
+        if each_arm.harness == harness and each_arm.ladder_step is not None
+    ]
+    return all_arms + [each_arm for each_arm in all_ladder_arms if each_arm not in all_arms]
+
+
 def write_preregistration(
     eval_root: Path,
     all_arms: list[Arm],
@@ -321,17 +352,8 @@ def write_preregistration(
             "a pre-registration pins one account; pass --account-digest"
         )
     harness = _one_harness(all_arms)
-    all_ladder_arms = (
-        []
-        if load_ladder(eval_root) is None
-        else [
-            each_arm
-            for each_arm in load_arms(eval_root / ARMS_FILE_NAME)
-            if each_arm.harness == harness and each_arm.ladder_step is not None
-        ]
-    )
-    all_registered_arms = all_arms + [each_arm for each_arm in all_ladder_arms if each_arm not in all_arms]
-    _require_no_countable_trials(eval_root, all_registered_arms, terms.account_digest, claude_version)
+    all_registered_arms = registered_arms(eval_root, all_arms)
+    _require_no_countable_trials(eval_root, all_arms, terms.account_digest, claude_version)
     _require_no_governed_trials(eval_root, harness, claude_version)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),

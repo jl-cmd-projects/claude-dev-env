@@ -16,6 +16,7 @@ from trial_support.config.constants import EVAL_ROOT
 from trial_support.definitions import TrialRunFatal, load_arms
 from trial_support.dry_run import dry_run_arms
 from trial_support.ladder import load_ladder, require_one_step
+from trial_support.preflight import held_run_lock
 from trial_support.preregistration import (
     PreregistrationTerms,
     preregistration_path,
@@ -462,3 +463,48 @@ def test_step_one_records_without_the_new_provenance_keys_survive_a_pinned_inter
     assert superseding.all_requests == []
     after = {each_name: (eval_root / each_name).read_bytes() for each_name in before}
     assert after == before
+
+
+STEP_TWO = ["baseline-s2", "no-mcp-servers-s2"]
+
+
+def test_the_writer_writes_a_later_step_after_step_one_holds_trials(eval_root: Path) -> None:
+    assert _run(eval_root, _launcher("claude-sonnet-5-5"), STEP_ONE, 1) == 0
+    write_preregistration(
+        eval_root,
+        read_arms(eval_root, STEP_TWO),
+        PreregistrationTerms(1, SEED, PINNED_DIGEST),
+        None,
+        "2.5.0 (Claude Code)",
+    )
+    registered = json.loads(preregistration_path(eval_root, "claude-code").read_bytes())
+    assert set(STEP_ONE) | set(STEP_TWO) <= set(registered["arm_digests"])
+    with pytest.raises(TrialRunFatal, match="already holds"):
+        write_preregistration(
+            eval_root,
+            read_arms(eval_root, STEP_ONE),
+            PreregistrationTerms(1, SEED, PINNED_DIGEST),
+            None,
+            "2.5.0 (Claude Code)",
+        )
+
+
+def test_command_line_writer_locks_every_ladder_arm_it_registers(
+    eval_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lock_directory = tmp_path / "ladder-locks"
+    lock_directory.mkdir()
+    monkeypatch.setattr(run_trials.tempfile, "gettempdir", lambda: str(lock_directory))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_trials.py", "--arm", "baseline-s1", "--arm", "no-mcp-servers-s1", "--interleave",
+            "--ladder-step", "1", "--trials", "1", "--account-digest", PINNED_DIGEST, "--write-preregistration",
+        ],
+    )
+    monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
+    (step_two_arm,) = read_arms(eval_root, ["baseline-s2"])
+    with held_run_lock(lock_directory, step_two_arm):
+        assert run_trials.main(eval_root=eval_root, checkout=lambda root: "f" * 40) == 2
+    assert not preregistration_path(eval_root, "claude-code").exists()

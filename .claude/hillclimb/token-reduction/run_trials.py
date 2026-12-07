@@ -290,6 +290,7 @@ from trial_support.preregistration import (
     PreregistrationTerms,
     governed_arms,
     preregistration_path,
+    registered_arms,
     require_preregistration,
     write_preregistration,
 )
@@ -999,7 +1000,8 @@ def _write_preregistration(
         all_arms = read_arms(eval_root, parsed.arm)
         require_one_step(all_arms, parsed.ladder_step)
         all_governed, _ = governed_arms(eval_root, all_arms[0].harness)
-        all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
+        all_listed = registered_arms(eval_root, all_arms)
+        all_locked = all_listed + [each_arm for each_arm in all_governed if each_arm not in all_listed]
         with held_run_locks(lock_directory, all_locked):
             file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
