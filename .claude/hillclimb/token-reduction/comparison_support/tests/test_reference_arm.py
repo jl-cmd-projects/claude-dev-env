@@ -122,7 +122,7 @@ def test_should_refuse_a_treatment_pair_no_reference_arm_declares(
         load_arm_pair(tmp_path, "h", "batched-turns-s1", "lean-prefix-s1")
 
 
-def test_should_refuse_a_reference_arm_of_another_step(tmp_path: Path) -> None:
+def test_should_refuse_a_declared_reference_arm_without_trials(tmp_path: Path) -> None:
     build_reference_root(tmp_path)
     write_arms_file(
         tmp_path,
@@ -293,4 +293,42 @@ def test_should_exit_two_when_a_declared_reference_with_trials_sits_on_another_s
 def test_should_refuse_a_baseline_arm_that_declares_a_reference(tmp_path: Path, arm: str) -> None:
     write_arms_file(tmp_path, [{"harness": "h", "arm": arm, "reference_arm": "lean-prefix-s1"}])
     with pytest.raises(TableBuildRunFatal, match="only a treatment arm names a reference"):
+        load_reference_arms(tmp_path)
+
+
+def test_should_refuse_reference_arms_that_form_a_cycle(tmp_path: Path) -> None:
+    write_arms_file(
+        tmp_path,
+        [
+            {"harness": "h", "arm": "batched-turns-s1", "reference_arm": "lean-prefix-s1"},
+            {"harness": "h", "arm": "lean-prefix-s1", "reference_arm": "batched-turns-s1"},
+        ],
+    )
+    with pytest.raises(TableBuildRunFatal, match="form a cycle"):
+        load_reference_arms(tmp_path)
+
+
+def test_should_accept_a_chain_of_reference_arms(tmp_path: Path) -> None:
+    write_arms_file(
+        tmp_path,
+        [
+            {"harness": "h", "arm": "output-hygiene-s1", "reference_arm": "batched-turns-s1"},
+            {"harness": "h", "arm": "batched-turns-s1", "reference_arm": "lean-prefix-s1"},
+        ],
+    )
+    assert load_reference_arms(tmp_path) == {
+        ("h", "output-hygiene-s1"): "batched-turns-s1",
+        ("h", "batched-turns-s1"): "lean-prefix-s1",
+    }
+
+
+def test_should_refuse_an_arm_that_declares_two_references(tmp_path: Path) -> None:
+    write_arms_file(
+        tmp_path,
+        [
+            {"harness": "h", "arm": "batched-turns-s1", "ladder_step": 1, "reference_arm": "lean-prefix-s1"},
+            {"harness": "h", "arm": "batched-turns-s1", "reference_arm": "tidy-s1"},
+        ],
+    )
+    with pytest.raises(TableBuildRunFatal, match="declares a reference_arm twice"):
         load_reference_arms(tmp_path)

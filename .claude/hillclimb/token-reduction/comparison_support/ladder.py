@@ -185,7 +185,8 @@ def load_reference_arms(root: Path) -> dict[tuple[str, str], str]:
     Raises:
         TableBuildRunFatal: The file is unreadable or malformed, a reference is
             not an identifier, an entry names its own arm or a baseline arm, or
-            a baseline arm declares a reference.
+            a baseline arm declares a reference, an arm declares two references,
+            or the references form a cycle.
     """
     step_by_arm = load_ladder_steps(root)
     reference_by_arm: dict[tuple[str, str], str] = {}
@@ -210,8 +211,27 @@ def load_reference_arms(root: Path) -> dict[tuple[str, str], str]:
                 f"{each_location}: {REFERENCE_ARM_KEY} {reference_arm!r} names a baseline arm;"
                 f" the pair against the step's baseline already compares it"
             )
+        if arm_key in reference_by_arm:
+            raise TableBuildRunFatal(
+                f"{each_location}: harness {arm_key[0]!r} arm {arm_key[1]!r} declares a {REFERENCE_ARM_KEY} twice"
+            )
         reference_by_arm[arm_key] = reference_arm
+    _require_no_reference_cycle(reference_by_arm)
     return reference_by_arm
+
+
+def _require_no_reference_cycle(reference_by_arm: Mapping[tuple[str, str], str]) -> None:
+    for each_harness, each_arm in sorted(reference_by_arm):
+        all_visited = [each_arm]
+        reference_arm = reference_by_arm.get((each_harness, each_arm))
+        while reference_arm is not None:
+            if reference_arm in all_visited:
+                raise TableBuildRunFatal(
+                    f"{ARMS_FILE_NAME}: harness {each_harness!r} {REFERENCE_ARM_KEY} entries form a cycle:"
+                    f" {' -> '.join([*all_visited, reference_arm])}"
+                )
+            all_visited.append(reference_arm)
+            reference_arm = reference_by_arm.get((each_harness, reference_arm))
 
 
 def arm_step(
