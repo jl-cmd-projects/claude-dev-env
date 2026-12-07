@@ -150,8 +150,9 @@ def render_table(
             placed between the arm table and the digest line; empty for none.
 
     Returns:
-        The header, the alignment line, one line per row, a blank line and the
-        ``Records digest`` line, ending with one newline.
+        The header, the alignment line, one line per row, a blank line, then
+        ``harness_section`` and another blank line when it is not empty, and
+        the ``Records digest`` line, ending with one newline.
     """
     all_steps = step_by_arm or {}
     all_reductions = reduction_by_arm or {}

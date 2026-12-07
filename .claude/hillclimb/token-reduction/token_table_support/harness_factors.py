@@ -23,7 +23,7 @@ test reads the exact factor, so ``99.996`` shows as ``100.00x`` beside
 ``no``. Every factor cell is the arm table's cell for the arm, including
 ``not comparable`` for a pair the comparison refuses. A harness with ladder
 arms that the file does not declare gets a headline line whose arm is
-``not declared``. With no ``shipped_arms.json`` the table has no section.
+``not declared`` and whose factor is ``-``. With no ``shipped_arms.json`` the table has no section.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from pathlib import Path
 
 from comparison_support.config.constants import SHIP_ELIGIBLE_VERDICT
 from comparison_support.decision import Comparison
-from comparison_support.ladder import arm_step
+from comparison_support.ladder import arm_step, baseline_arm_of
 from token_table_support.aggregate import ArmRow
 from token_table_support.config.constants import (
     CELL_SEPARATOR,
@@ -183,6 +183,14 @@ def _placeholder_cells(harness: str, label: str, arm_cell: str, reduction_cell: 
     ]
 
 
+def _step_baseline_row(harness: str, arm: str, ladder_step: int | None, inputs: FactorInputs) -> ArmRow | None:
+    if ladder_step is None:
+        return None
+    all_arm_names = {each_arm for each_harness, each_arm in inputs.row_by_arm if each_harness == harness}
+    baseline_arm = baseline_arm_of(harness, arm, all_arm_names, inputs.step_by_arm)
+    return None if baseline_arm is None else inputs.row_by_arm[(harness, baseline_arm)]
+
+
 def _arm_cells(
     harness: str, label: str, arm: str, inputs: FactorInputs, *, can_meet_target: bool
 ) -> list[str]:
@@ -192,11 +200,7 @@ def _arm_cells(
         return _placeholder_cells(harness, label, arm, NOT_RUN_CELL)
     ladder_step = arm_step(harness, arm, inputs.step_by_arm).ladder_step
     comparison = inputs.comparison_by_arm.get(arm_key)
-    baseline_row = (
-        None
-        if comparison is None
-        else inputs.row_by_arm[(harness, comparison.baseline.arm)]
-    )
+    baseline_row = _step_baseline_row(harness, arm, ladder_step, inputs)
     is_target_met = (
         can_meet_target and comparison is not None and _is_target_met(comparison)
     )
@@ -244,7 +248,7 @@ def _harness_lines(
     harness: str, shipped: ShippedArms | None, inputs: FactorInputs
 ) -> list[list[str]]:
     if shipped is None:
-        all_lines = [_placeholder_cells(harness, HEADLINE_LINE_LABEL, NOT_DECLARED_CELL, NOT_RUN_CELL)]
+        all_lines = [_placeholder_cells(harness, HEADLINE_LINE_LABEL, NOT_DECLARED_CELL, EMPTY_SECTION_CELL)]
     else:
         all_lines = [
             _arm_cells(

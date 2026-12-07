@@ -236,7 +236,7 @@ def test_a_harness_with_ladder_arms_and_no_declaration_shows_not_declared(
         ["other", HEADLINE, "cold-s1"],
         ["other", BEST, "none"],
     ]
-    assert all_lines[0][6] == "not run"
+    assert all_lines[0][6] == "-"
 
 
 def test_partial_output_is_marked_beside_the_factor(tmp_path: Path) -> None:
@@ -344,3 +344,19 @@ def test_a_refused_headline_pair_shows_not_comparable(tmp_path: Path) -> None:
     _declare(tmp_path, "h", "cold-s1", ["cold-s1"])
     headline_line = _section_lines(tmp_path)[0]
     assert headline_line[2:9] == ["cold-s1", "1", "model-a", "high", "not comparable", "-", "no"]
+    assert headline_line[10] == "0"
+
+
+def test_a_cold_arm_line_never_meets_the_target(tmp_path: Path) -> None:
+    all_manifest_rows: list[dict[str, object]] = []
+    add_arm(tmp_path, all_manifest_rows, "baseline-s1", tasks_of([each * 100 for each in SEPARATED_BASELINE]))
+    add_arm(tmp_path, all_manifest_rows, "cold-s1", tasks_of(SEPARATED_BASELINE))
+    add_arm(tmp_path, all_manifest_rows, "cold-tools-s1", tasks_of(SEPARATED_TREATMENT))
+    write_jsonl(tmp_path / "trials.jsonl", all_manifest_rows)
+    write_ladder_file(tmp_path)
+    _declare(tmp_path, "h", "cold-s1", ["cold-s1", "cold-tools-s1"])
+    headline_line, cold_line, best_line = _section_lines(tmp_path)
+    assert headline_line[6:9] == ["100.00x", "ship-eligible", "yes"]
+    assert cold_line[2] == "cold-tools-s1"
+    assert cold_line[6:9] == ["1,000.00x", "ship-eligible", "no"]
+    assert best_line[2] == "cold-tools-s1"
