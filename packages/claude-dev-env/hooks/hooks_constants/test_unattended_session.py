@@ -18,6 +18,17 @@ def test_bridge_finds_the_adapter_beside_the_hooks_folder() -> None:
     )
 
 
+@pytest.mark.parametrize("is_switch_on", [False, True], ids=["switch-off", "switch-on"])
+def test_bridge_reads_the_batching_paragraph_only_when_its_switch_is_on(tmp_path: Path, is_switch_on: bool) -> None:
+    source = json.loads((PACKAGE_ROOT / "_shared" / "unattended-adapter" / "unattended.json").read_text(encoding="utf-8"))
+    opt_in_path = tmp_path / "unattended-adapter.json"
+    opt_in_path.write_text(json.dumps({"enabled": True, "send_batching_paragraph": is_switch_on}), encoding="utf-8")
+
+    paragraph = unattended_session.unattended_batching_paragraph({"CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE": str(opt_in_path)})
+
+    assert paragraph == (source["batching_paragraph"] if is_switch_on else None)
+
+
 def test_bridge_reports_attended_when_the_adapter_folder_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

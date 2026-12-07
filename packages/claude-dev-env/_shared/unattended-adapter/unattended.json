@@ -1,0 +1,22 @@
+{
+  "batching_paragraph": "Plan every search and read first, issue them together as parallel tool calls in one response, do not re-run a search to double-check, answer once the evidence supports it.",
+  "skipped_in_unattended_runs": [
+    {
+      "id": "open_tasks_stop_gate",
+      "description": "The open-tasks Stop gate lets the run stop at once."
+    },
+    {
+      "id": "user_claude_md",
+      "description": "The user CLAUDE.md and every file it imports stay out of the context."
+    },
+    {
+      "id": "user_rules",
+      "description": "The user rules folder stays out of the context."
+    },
+    {
+      "id": "session_start_notes",
+      "description": "The SessionStart notes stay out; the batching paragraph is the only SessionStart text."
+    }
+  ],
+  "pruned_built_in_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Bash"]
+}

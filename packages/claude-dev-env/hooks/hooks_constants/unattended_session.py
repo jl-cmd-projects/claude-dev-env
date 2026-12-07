@@ -1,4 +1,4 @@
-"""Tell a hook whether the unattended adapter is on for this session.
+"""Tell a hook whether the unattended adapter is on for this session, and hand it the batching paragraph.
 
 The adapter lives in ``_shared/unattended-adapter/scripts`` beside the
 ``hooks`` folder of the install. The folder is looked for beside the hooks
@@ -89,3 +89,23 @@ def is_unattended_adapter_session(all_environment: Mapping[str, str] | None = No
         return bool(adapter.is_adapter_active(environment, Path.home()))
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def unattended_batching_paragraph(all_environment: Mapping[str, str] | None = None) -> str | None:
+    """Return the batching paragraph when the opt-in turns its own switch on, else None.
+
+    ::
+
+        "send_batching_paragraph": true    -> the paragraph from the instruction source
+        switch missing or off              -> None
+        adapter directory missing or broken -> None
+    """
+    environment = os.environ if all_environment is None else all_environment
+    adapter = _adapter_module(environment)
+    if adapter is None:
+        return None
+    try:
+        paragraph = adapter.adapter_batching_paragraph(environment, Path.home())
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return paragraph if isinstance(paragraph, str) else None

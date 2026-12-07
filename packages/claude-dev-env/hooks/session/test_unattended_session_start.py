@@ -1,4 +1,4 @@
-"""Tests that the SessionStart notes go quiet only in an opted-in unattended run."""
+"""Tests that the SessionStart notes go quiet, and the batching paragraph arrives on its own switch, only in an opted-in unattended run."""
 
 from __future__ import annotations
 
@@ -29,6 +29,11 @@ TASK_TOOL_DIRECTIVE = importlib.import_module(
     "hooks_constants.task_tool_prompt_constants"
 ).TASK_TOOL_DIRECTIVE
 
+RECORDED_BATCHING_PARAGRAPH = (
+    "Plan every search and read first, issue them together as parallel tool calls in one response, "
+    "do not re-run a search to double-check, answer once the evidence supports it."
+)
+
 
 def _write_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object]) -> None:
     opt_in_path = tmp_path / "unattended-adapter.json"
@@ -39,6 +44,11 @@ def _write_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: d
 @pytest.fixture
 def opted_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_opt_in(tmp_path, monkeypatch, {"enabled": True})
+
+
+@pytest.fixture
+def opted_in_with_paragraph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_opt_in(tmp_path, monkeypatch, {"enabled": True, "send_batching_paragraph": True})
 
 
 @pytest.fixture
@@ -81,8 +91,13 @@ def _context_of(stdout_text: str) -> str:
 
 
 @pytest.mark.usefixtures("opted_in", "unattended_run")
-def test_working_style_hook_sends_nothing_in_an_opted_in_unattended_run() -> None:
+def test_working_style_hook_sends_nothing_while_the_paragraph_switch_is_off() -> None:
     assert _stdout_of(working_style_prompt.main) == ""
+
+
+@pytest.mark.usefixtures("opted_in_with_paragraph", "unattended_run")
+def test_working_style_hook_sends_only_the_batching_paragraph_once_its_switch_is_on() -> None:
+    assert _context_of(_stdout_of(working_style_prompt.main)) == RECORDED_BATCHING_PARAGRAPH
 
 
 @pytest.mark.usefixtures("opted_in", "unattended_run", "advisor_configured")
@@ -105,7 +120,7 @@ def test_notes_stay_as_they_were_in_an_unattended_run_without_the_opt_in() -> No
     assert _context_of(_stdout_of(task_tool_prompt.main)) == TASK_TOOL_DIRECTIVE
 
 
-@pytest.mark.usefixtures("opted_in", "attended_session", "advisor_configured")
+@pytest.mark.usefixtures("opted_in_with_paragraph", "attended_session", "advisor_configured")
 def test_notes_stay_as_they_were_in_an_attended_session_with_the_opt_in() -> None:
     assert _context_of(_stdout_of(working_style_prompt.main)) == WORKING_STYLE_PROMPT
     assert _context_of(_stdout_of(task_tool_prompt.main)) == TASK_TOOL_DIRECTIVE

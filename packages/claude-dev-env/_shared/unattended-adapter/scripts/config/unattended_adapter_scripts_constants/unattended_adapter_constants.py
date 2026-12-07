@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+INSTRUCTION_SOURCE_FILE_NAME: str = "unattended.json"
+BATCHING_PARAGRAPH_KEY: str = "batching_paragraph"
+SKIPPED_PARTS_KEY: str = "skipped_in_unattended_runs"
+SKIPPED_PART_ID_KEY: str = "id"
+PRUNED_BUILT_IN_TOOLS_KEY: str = "pruned_built_in_tools"
+
 OPT_IN_FILE_NAME: str = "unattended-adapter.json"
 OPT_IN_FILE_ENVIRONMENT_VARIABLE: str = "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE"
 OPT_IN_ENABLED_KEY: str = "enabled"
+OPT_IN_BATCHING_KEY: str = "send_batching_paragraph"
 
 CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE: str = "CLAUDE_CONFIG_DIR"
 DEFAULT_MANAGED_ROOT_NAME: str = ".claude"
