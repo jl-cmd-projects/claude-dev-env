@@ -212,10 +212,7 @@ def claude_config_files(
     return sorted(all_files)
 
 
-def _user_mcp_servers_input(account_home: Path) -> list[tuple[str, bytes]]:
-    state_path = account_home / CLAUDE_STATE_FILE_NAME
-    if not state_path.is_file() and account_home.name == CLAUDE_USER_HOME_NAME:
-        state_path = account_home.parent / CLAUDE_STATE_FILE_NAME
+def _user_mcp_servers_input(state_path: Path) -> list[tuple[str, bytes]]:
     all_servers = _json_document(state_path).get(CLAUDE_MCP_SERVERS_KEY)
     if not isinstance(all_servers, dict):
         return []
@@ -224,18 +221,24 @@ def _user_mcp_servers_input(account_home: Path) -> list[tuple[str, bytes]]:
 
 
 def claude_config_digest(
-    account_home: Path, managed_home: Path, package_root: Path
+    account_home: Path,
+    managed_home: Path,
+    package_root: Path,
+    state_path: Path | None = None,
 ) -> str:
     """Return the first 12 hex digits of the framed SHA-256 over ``claude_config_files``.
 
-    The input also holds the ``mcpServers`` member of the account's ``.claude.json``
-    (``~/.claude.json`` for the default home), as canonical JSON; the rest of that
-    file changes on every session and stays out.
+    The input also holds the ``mcpServers`` member of the Claude state file the
+    child loads, as canonical JSON; the rest of that file changes on every
+    session and stays out.
 
     Args:
         account_home: The Claude home the trials run under.
         managed_home: The runner's own Claude home.
         package_root: The ``packages/claude-dev-env`` folder of this checkout.
+        state_path: The ``.claude.json`` the child loads; None means
+            ``<account_home>/.claude.json``, the file a child with
+            ``CLAUDE_CONFIG_DIR`` set to that home loads.
 
     Returns:
         The digest.
@@ -250,7 +253,9 @@ def claude_config_digest(
             account_home, managed_home, package_root
         )
     ]
-    all_inputs.extend(_user_mcp_servers_input(account_home))
+    all_inputs.extend(
+        _user_mcp_servers_input(state_path or account_home / CLAUDE_STATE_FILE_NAME)
+    )
     return framed_sha256(sorted(all_inputs))[:USER_CONFIG_DIGEST_LENGTH]
 
 
@@ -272,8 +277,11 @@ def live_claude_config_digest(
         TrialRunFatal: A repository adapter file is missing.
     """
     managed_home = managed_claude_home()
+    state_path: Path | None = None
     if is_direct:
         account_home: Path | None = managed_home
+        if not os.environ.get(CLAUDE_CONFIG_DIR_VARIABLE):
+            state_path = Path.home() / CLAUDE_STATE_FILE_NAME
     elif account_digest is None:
         return None
     else:
@@ -283,6 +291,6 @@ def live_claude_config_digest(
     if account_home is None:
         return None
     try:
-        return claude_config_digest(account_home, managed_home, PACKAGE_ROOT)
+        return claude_config_digest(account_home, managed_home, PACKAGE_ROOT, state_path)
     except OSError:
         return None

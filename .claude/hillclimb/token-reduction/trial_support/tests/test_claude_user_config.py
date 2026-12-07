@@ -326,3 +326,22 @@ def should_digest_the_user_mcp_servers_of_the_account_state_file_and_nothing_els
     two_servers = {**one_server, "probe-two": {"command": "probe", "args": ["2"]}}
     state_path.write_text(json.dumps({"numStartups": 2, "mcpServers": two_servers}), encoding="utf-8")
     assert claude_config_digest(home, home, package_root) != first_digest
+
+
+def should_digest_the_home_state_file_a_direct_child_loads_when_no_config_folder_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(tmp_path / "opt-in.json"))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    claude_home = _claude_home(tmp_path / ".claude")
+    one_server = {"probe-one": {"command": "probe", "args": []}}
+    (claude_home / ".claude.json").write_text(json.dumps({"mcpServers": one_server}), encoding="utf-8")
+    home_state = tmp_path / ".claude.json"
+    home_state.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    first_digest = live_claude_config_digest((), None, True)
+    home_state.write_text(json.dumps({"mcpServers": one_server}), encoding="utf-8")
+    second_digest = live_claude_config_digest((), None, True)
+    assert second_digest != first_digest
+    (claude_home / ".claude.json").write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    assert live_claude_config_digest((), None, True) == second_digest

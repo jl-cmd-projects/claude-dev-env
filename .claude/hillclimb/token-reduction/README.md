@@ -630,8 +630,10 @@ Run every command from this folder.
    `plugins/installed_plugins.json`, with the component files and folders its
    `plugin.json` names inside the install folder, each install folder once, since a trial
    runs in a fresh temporary fixture copy that no `project` or `local` record
-   names; the `mcpServers` member of the account's `.claude.json`, the user
-   MCP servers a trial without MCP flags loads; the opt-in file the broker
+   names; the `mcpServers` member of the `.claude.json` the child loads
+   (`<CLAUDE_CONFIG_DIR>/.claude.json`, or `~/.claude.json` for a direct run
+   with no config folder set), the user MCP servers a trial without MCP flags
+   loads; the opt-in file the broker
    reads from the runner's own home;
    and the adapter source this checkout's broker loads).
    Each trial's provenance line records the digest, and a change at the start
