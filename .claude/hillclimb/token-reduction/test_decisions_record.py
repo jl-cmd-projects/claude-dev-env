@@ -82,7 +82,7 @@ CITED_LINE_PATTERN = re.compile(
 DROP_REASON_LINE_PATTERN = re.compile(r"^- Drop reason: (?P<reason>\S.*)$")
 VERDICT_LINE_PATTERN = re.compile(r"^Verdict: \*\*(?P<verdict>[a-z-]+)\*\*$")
 FIELD_LABEL_PATTERN = re.compile(
-    r"^[\s>*+\-\d.)]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*\**\s*:",
+    r"^[\s>*_+\-\d.)]*(arm|decision|primary section|also cited|drop reason)\s*(\([^)\n]*\))?\s*[*_]*\s*:",
     re.IGNORECASE,
 )
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
@@ -539,6 +539,8 @@ def test_an_also_cited_line_with_a_drifted_format_is_reported() -> None:
         "- See also `claude-code: baseline-s1 versus batched-turns-s1`",
         "- Secondary section: `baseline-s1 versus batched-turns-s1`, "
         "verdict ship-eligible, pooled reduction factor 99.99x",
+        "- __Also cited:__ `claude-code: baseline-s1 versus batched-turns-s1`, "
+        "verdict **no-effect**, pooled reduction factor 99.99x",
     ],
 )
 def test_a_cited_line_in_another_bullet_case_or_with_trailing_text_is_reported(
@@ -898,7 +900,7 @@ def test_a_stated_factor_that_differs_from_the_cited_section_is_reported() -> No
     ]
 
 
-def test_a_primary_section_for_another_arm_is_reported() -> None:
+def test_an_arm_line_for_another_arm_is_reported() -> None:
     broken_text = _replace_in_hypothesis(
         _committed_decisions_text(),
         "Context compaction",
