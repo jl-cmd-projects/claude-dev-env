@@ -735,6 +735,23 @@ when that baseline has trials: `<harness>: baseline-s1 versus <arm>-s1`, or
 names each required section the file lacks, so a treatment arm committed
 without its section, or a deleted section, fails CI.
 
+An arm that stacks a change on another treatment names that treatment in its
+`arms.json` entry as `"reference_arm": "<arm>"`, such as `batched-turns-s1`
+naming `lean-prefix-s1`. Such an arm then needs a second section,
+`<harness>: lean-prefix-s1 versus batched-turns-s1`, once the reference arm
+has trials, with the reference in the baseline role. That section judges the
+increment over the reference: the noise floor is the range of the reference
+arm's own run totals, and the section says so under its model line. The pair
+must share one step, model, reasoning effort, `account_digest` and
+`grader_digest`, as a baseline pair must. A reference of another step, or one
+with no trials, exits 2 on the command line. The section against the step's
+baseline stays. A treatment pair that no `reference_arm` declares still exits
+2. A reference pair is listed in the `Ladder summary` with `-` as its ladder
+failure, because it judges one hypothesis and never moves the ladder. An
+`arms.json` with no `reference_arm` key writes no reference section, and a
+`reference_arm` that names a baseline arm, one a baseline arm declares, an
+arm that declares two, or references that form a cycle exits 2.
+
 When any step holds a trial, `comparisons.md` ends with a
 `Ladder summary`. It lists each step pair's model, reasoning effort and verdict, and says, per step,
 `failed`, `undecided` or `passed`. A step fails when any of its pairs is
