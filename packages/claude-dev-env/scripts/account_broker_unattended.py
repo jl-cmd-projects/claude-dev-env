@@ -2,9 +2,11 @@
 
 The rules live in ``_shared/unattended-adapter/scripts/unattended_adapter.py``.
 This module finds that file, reads the opt-in the broker's own environment
-names, and writes the settings file the profile points at, beside the broker state::
+names, and writes the files a profile points at, beside the broker state; the
+empty MCP config only when the pruning switch passes it::
 
     ~/.claude/account-broker/unattended-profiles/<digest of the profile text>.json
+    ~/.claude/account-broker/unattended-profiles/empty-mcp-config.json
 
 Every other case launches the child exactly as the caller wrote it::
 
@@ -30,6 +32,7 @@ from types import ModuleType
 
 from dev_env_scripts_constants.account_broker_constants import CMD_SHELL_METACHARACTERS
 from dev_env_scripts_constants.account_broker_unattended_constants import (
+    EMPTY_MCP_CONFIG_FILE_NAME,
     PROFILE_DIRECTORY_NAME,
     PROFILE_FILE_SUFFIX,
     PROFILE_JSON_INDENT,
@@ -88,12 +91,15 @@ def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], account_ho
         return list(all_argv)
     profile_digest = hashlib.sha256(profile_text.encode("utf-8")).hexdigest()[:PROFILE_NAME_DIGEST_LENGTH]
     profile_path = profile_directory / f"{profile_digest}{PROFILE_FILE_SUFFIX}"
+    mcp_config_path = profile_directory / EMPTY_MCP_CONFIG_FILE_NAME
     launch_arguments = list(
-        adapter.launch_profile_arguments(all_argv, opt_in, profile_path)
+        adapter.launch_profile_arguments(all_argv, opt_in, profile_path, mcp_config_path)
     )
     if launch_arguments == list(all_argv):
         return launch_arguments
     _write_if_changed(profile_path, profile_text)
+    if str(mcp_config_path) in launch_arguments:
+        _write_if_changed(mcp_config_path, adapter.empty_mcp_config_text() + "\n")
     return launch_arguments
 
 

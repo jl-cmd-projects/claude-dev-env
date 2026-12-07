@@ -8,5 +8,6 @@ UNATTENDED_ADAPTER_MODULE_FILE_NAME: str = "unattended_adapter.py"
 SCRIPTS_PARENT_ANCHOR_DEPTH: int = 1
 PROFILE_DIRECTORY_NAME: str = "unattended-profiles"
 PROFILE_FILE_SUFFIX: str = ".json"
+EMPTY_MCP_CONFIG_FILE_NAME: str = "empty-mcp-config.json"
 PROFILE_NAME_DIGEST_LENGTH: int = 12
 PROFILE_JSON_INDENT: int = 2
