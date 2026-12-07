@@ -28,6 +28,9 @@ ALL_GUARDED_CHECKOUT_PATHS = (
     "fixture",
     "grade.py",
     "grade_support",
+    "harness_extractors",
+    "harness_launchers",
+    "harness_suites",
     "ladder.json",
     "preregistration",
     "run_trials.py",
@@ -67,6 +70,8 @@ COMPARISON_DIGEST_PATTERN = re.compile(f"[0-9a-f]{{{COMPARISON_DIGEST_LENGTH}}}"
 PREREGISTRATION_JSON_INDENT = 2
 DECISION_RULE_ENTRY_PATH = "comparison_support/decision.py"
 RUNNER_ENTRY_PATH = "run_trials.py"
+SUITE_RUNNER_ENTRY_PATH = "trial_support/suite_cli.py"
+SUITE_CLI_MODULE_NAME = "trial_support.suite_cli"
 SESSION_ENTRY_PATH = "session_eval_support/session.py"
 ALL_RULES_LAUNCH_MODULE_PATHS = ("rules_eval_support/launch.py", "rules_eval_support/config/constants.py")
 RUNNER_DIGEST_LENGTH = 12
