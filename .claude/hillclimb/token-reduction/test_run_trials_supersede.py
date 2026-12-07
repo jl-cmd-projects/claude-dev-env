@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 import sys
 import time
 from dataclasses import dataclass, field
@@ -29,6 +28,7 @@ from trial_support.tests.scripted_streams import (
     agreeing_stream,
     answer_grader,
     build_eval_root,
+    copy_arms_outside_the_ladder,
     two_request_events,
 )
 
@@ -160,7 +160,7 @@ def eval_root(tmp_path: Path) -> Path:
     root = tmp_path / "eval"
     root.mkdir()
     build_eval_root(root, task_count=2)
-    shutil.copyfile(EVAL_ROOT / "arms.json", root / "arms.json")
+    copy_arms_outside_the_ladder(EVAL_ROOT / "arms.json", root)
     return root
 
 
@@ -446,7 +446,7 @@ def m2_shaped_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("m2") / "eval"
     root.mkdir()
     build_eval_root(root, task_count=7)
-    shutil.copyfile(EVAL_ROOT / "arms.json", root / "arms.json")
+    copy_arms_outside_the_ladder(EVAL_ROOT / "arms.json", root)
     assert (
         _run(
             root,

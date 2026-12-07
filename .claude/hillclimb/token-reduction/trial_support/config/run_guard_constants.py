@@ -28,6 +28,7 @@ ALL_GUARDED_CHECKOUT_PATHS = (
     "fixture",
     "grade.py",
     "grade_support",
+    "ladder.json",
     "preregistration",
     "run_trials.py",
     "tasks.json",

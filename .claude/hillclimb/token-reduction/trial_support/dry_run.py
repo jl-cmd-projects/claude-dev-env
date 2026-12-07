@@ -50,6 +50,7 @@ from trial_support.config.constants import (
     UNKNOWN_MODEL_FAMILY,
 )
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
+from trial_support.ladder import require_one_step
 from trial_support.launcher import LaunchRequest, arm_launch_request, launch_argv
 from trial_support.manifest import is_trial_done
 from trial_support.order import interleaved_order, trial_order
@@ -195,6 +196,9 @@ def _planned_inputs(settings: RunSettings, all_arm_names: list[str]) -> tuple[li
     all_arms = read_arms(settings.eval_root, all_arm_names)
     all_inputs = [read_inputs(settings.eval_root, each_arm, settings.task_id) for each_arm in all_arms]
     terms = PreregistrationTerms(settings.trial_count, settings.order_seed, settings.account_digest)
+    ladder_line = require_one_step(all_arms, settings.ladder_step)
+    if ladder_line is not None:
+        summary_logger.info("ladder: %s", ladder_line)
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, is_required=False):
         summary_logger.info("pre-registration: %s", each_line)
     is_preregistered = any(preregistration_path(settings.eval_root, each_arm.harness).is_file() for each_arm in all_arms)
@@ -233,6 +237,7 @@ def dry_run_arms(
     account_digest: str | None = None,
     is_superseding: bool = False,
     source_check: Callable[[Path], str] | None = None,
+    ladder_step: int | None = None,
 ) -> int:
     """Validate the inputs and print the planned trials and argv of one arm, or of several interleaved.
 
@@ -254,13 +259,15 @@ def dry_run_arms(
         source_check: Returns the checkout commit a live run would record,
             or raises ``TrialRunFatal`` naming why it would refuse; None
             prints no source line.
+        ladder_step: The model-ladder step of the named arms, or None.
 
     Returns:
         0 when every input is valid, 2 when an input, the pre-registration
         or the launcher is refused, 3 when ``trials.jsonl`` cannot be read.
     """
     settings = RunSettings(
-        eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest, is_superseding
+        eval_root, all_arm_names[0], trial_count, task_id, is_direct, order_seed, account_digest, is_superseding,
+        ladder_step,
     )
     try:
         all_inputs, all_stale_by_arm = _planned_inputs(settings, all_arm_names)

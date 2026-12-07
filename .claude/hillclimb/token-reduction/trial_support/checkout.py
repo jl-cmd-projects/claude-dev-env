@@ -11,7 +11,7 @@
 
 The guarded paths, relative to the eval root, are what decides a trial's
 launch, grade and verdict: ``arms.json``, ``tasks.json``, ``fixture/``,
-``grade.py``, ``grade_support/``, ``token_table_support/``,
+``grade.py``, ``grade_support/``, ``ladder.json``, ``token_table_support/``,
 ``trial_support/``, ``comparison_support/``, ``preregistration/``,
 ``run_trials.py`` and ``extract_usage.py``, and, relative to the repository
 top, the two modules the launcher loads from beside the eval root:

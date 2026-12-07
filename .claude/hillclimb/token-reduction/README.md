@@ -280,7 +280,7 @@ Run every command from this folder.
 1. Check the plan without launching anything:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --dry-run
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --dry-run
    ```
 
    It lists each task and trial as run, skip or blocked, with the order seed
@@ -294,7 +294,7 @@ Run every command from this folder.
 2. Run the arm:
 
    ```
-   python run_trials.py --arm baseline --trials 5
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5
    ```
 
    Sessions start through the account broker of this checkout,
@@ -348,7 +348,7 @@ Run every command from this folder.
    second account, add `--recollect <task_id>:<trial_id>`:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --recollect fix-chargeback-parsing:t5
    ```
 
    Under the arm's lock the runner removes that trial's manifest row,
@@ -366,7 +366,7 @@ Run every command from this folder.
    records:
 
    ```
-   python run_trials.py --arm baseline --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
+   python run_trials.py --arm baseline-s1 --ladder-step 1 --trials 5 --recollect fix-chargeback-parsing:t5 --account-digest 0d6e4079e367
    ```
 
    The broker then runs only on that account, and it waits when that account
@@ -378,7 +378,7 @@ Run every command from this folder.
 
    A live run starts only from a checkout whose run inputs equal its HEAD
    commit: `arms.json`, `tasks.json`, `fixture/`, `grade.py`,
-   `grade_support/`, `token_table_support/`, `trial_support/`,
+   `grade_support/`, `ladder.json`, `token_table_support/`, `trial_support/`,
    `comparison_support/`, `preregistration/`, `run_trials.py`,
    `extract_usage.py`, and the two modules the launcher loads from beside
    the eval root, `features-start-with-an-eval/session_eval_support/` and
@@ -393,7 +393,7 @@ Run every command from this folder.
    from a clean checkout of main and commit it in its own pull request:
 
    ```
-   python run_trials.py --arm baseline --arm reduced-tool-schema --arm no-mcp-servers --arm reduced-tools-no-mcp --interleave --trials 5 --account-digest 0d6e4079e367 --write-preregistration
+   python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --write-preregistration
    ```
 
    `preregistration/<harness>.json` holds the `grader_digest`, a
@@ -403,11 +403,12 @@ Run every command from this folder.
    the launcher, `extract_usage.py`, `order.py` and `trial.py`, plus the
    session and launch modules it loads from beside the eval root), the SHA-256 of
    `tasks.json`, the fixture hash, the order seed, the trials per task, the
-   pinned `account_digest`, the arm names a run must name (`run_arms`), each
-   arm's `arm_digest`, and the commit it was written from. Once it exists,
-   every run of that harness must match it, the run's `--trials`, `--seed`,
-   `--account-digest` and arm names included; a `--recollect` run of one listed
-   arm passes. A difference refuses the run
+   pinned `account_digest`, the arm names a run must name with any `-s<step>`
+   ending left out (`run_arms`), each arm's `arm_digest`, `ladder.json` with
+   the `arm_digest` of every ladder arm, and the commit it was written from.
+   Once it exists, every run of that harness must match it, the run's
+   `--trials`, `--seed`, `--account-digest` and arm names included; a
+   `--recollect` run of one listed arm passes. A difference refuses the run
    with exit 2 before any record changes, and the last line names each
    differing field. Such a run also refuses, exit 2, when `claude --version`
    gives no answer, or when a record it keeps ran on another version than
@@ -415,14 +416,14 @@ Run every command from this folder.
    asks `claude --version` again before each launch and stops with exit 2
    when the answer changes; the trials written before the stop stay. Add
    `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when a named arm
-   already holds a trial the file would count, since a pre-registration comes
-   before the first trial it governs.
+   or a ladder arm already holds a trial the file would count, since a
+   pre-registration comes before the first trial it governs.
 
    To collect again every record of the named arms that this run's digests do
    not match, add `--supersede-stale` to a pinned run:
 
    ```
-   python run_trials.py --arm baseline --arm reduced-tool-schema --arm no-mcp-servers --arm reduced-tools-no-mcp --interleave --trials 5 --account-digest 0d6e4079e367 --supersede-stale
+   python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367 --supersede-stale
    ```
 
    A record is stale when its trial has no provenance line, or its line lacks
@@ -633,6 +634,58 @@ loads no MCP server. `reduced-tools-no-mcp` does both. Model, effort, turn cap,
 setting sources and permission flags match the baseline. Run several arms with
 `--arm` repeated and `--interleave`, so the arms alternate on each task inside
 every trial index.
+
+Those four arms run `claude-fable-5-2` at effort `high` and hold the first
+baseline records. The model ladder adds the same four arms once per step, named
+`<arm>-s<step>` with `"ladder_step": <step>`. `ladder.json` lists, under
+`steps`, each harness's steps in climbing order with each step's model and
+effort, so a harness whose model names differ keeps its own list:
+
+| Step | Arms | Claude Code model | Effort |
+|---|---|---|---|
+| 1 | `baseline-s1`, `reduced-tool-schema-s1`, `no-mcp-servers-s1`, `reduced-tools-no-mcp-s1` | `claude-sonnet-5-5` | `medium` |
+| 2 | the same four names ending `-s2` | `claude-opus-5-5` | `medium` |
+| 3 | the same four names ending `-s3` | `claude-fable-5-2` | `high` |
+
+The model ids are the full names in the model table of the installed
+`claude` 2.1.337. `ladder.json` also holds `baseline_too_weak`, the pass
+floors `compare_arms.py` reads: a step's baseline is too weak when it passes
+fewer than 4/5 of its graded trials pooled, or fewer than 3/5 of the trials of
+any task. The work moves to the next step when the comparison says
+`inferior-success` or the baseline is too weak. An optional
+`step_up_verdicts` list of verdict names may record that in the file.
+
+Loading `arms.json` refuses, with exit 2, a ladder arm whose model or effort
+differs from what `ladder.json` lists for its harness and step, or a ladder
+arm with no `ladder.json` or no such step. `arm_digest` leaves `ladder_step`
+out, since the `-s<step>` name already carries it, so the step 1 records
+collected before `ladder_step` joined `arms.json` keep matching their arms.
+
+Arms of one harness and one step share one model, one effort and one turn cap.
+An arm's `-s<step>` name ending and its `ladder_step` must agree, and an arm
+outside the ladder has neither. Run one step at a time with `--ladder-step`:
+
+```
+python run_trials.py --arm baseline-s1 --arm reduced-tool-schema-s1 --arm no-mcp-servers-s1 --arm reduced-tools-no-mcp-s1 --interleave --ladder-step 1 --trials 5 --account-digest 0d6e4079e367
+```
+
+The runner refuses with exit 2 a run of ladder arms with no `--ladder-step` or
+another step, a run whose arms mix steps, and an arm whose model or effort
+differs from `ladder.json`. Each step's arms write their own records, so a run of
+one step never touches another step's records. The pre-registration holds
+`ladder.json` and the `arm_digest` of every ladder arm, so it fixes the arms
+of every step. The writer counts only the trials of the named arms, so a step
+that ran before the file was written keeps its records, and it holds the run
+lock of every arm the file lists.
+
+Step 1 also holds four M3 arms, pre-registered in commit 77500b1a2 before
+their first trial: `lean-prefix-s1` (setting sources `project,local`, the six
+built-in tools, no MCP servers), and `batched-turns-s1`,
+`tool-output-compaction-s1` and `output-hygiene-s1`, which each add one prompt
+prefix to it. Those three carry `"reference_arm": "lean-prefix-s1"`, the arm
+each is compared against besides `baseline-s1`. The runner refuses, exit 2, a
+`reference_arm` that names no other arm of the same harness and ladder step.
+`arm_digest` leaves `reference_arm` out, as it leaves out `ladder_step`.
 
 The runner refuses, with exit 2 before any launch, two task ids in
 `tasks.json` or two arms of `arms.json` whose names differ only in letter
