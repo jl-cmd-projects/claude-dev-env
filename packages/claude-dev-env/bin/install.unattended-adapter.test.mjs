@@ -207,7 +207,7 @@ test('a run on an account home with no _shared, given the opt-in path the broker
     assertAccountRunWithBrokerOptInLoadsTheAdapter(install, accountHome);
 });
 
-test('a run on an account home the profile script linked, given the opt-in path the broker hands its child, loads the adapter', (context) => {
+test('a run on an account home the profile script linked, given the opt-in path the broker hands its child, keeps loading the adapter', (context) => {
     const install = installIntoFreshHome(context);
     const accountHome = join(install.homeDirectory, '.claude-profiles', 'linked');
     const profileRun = spawnSync(pythonCommand(), [

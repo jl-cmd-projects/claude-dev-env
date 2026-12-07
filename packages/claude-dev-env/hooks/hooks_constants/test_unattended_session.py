@@ -124,10 +124,10 @@ def test_bridge_skips_the_linked_managed_root_when_its_hooks_link_cannot_be_read
     unreadable_hooks = tmp_path / "install" / ".claude" / "hooks"
     original_is_dir = Path.is_dir
 
-    def is_dir_denied_for_the_hooks_link(self: Path) -> bool:
+    def is_dir_denied_for_the_hooks_link(self: Path, *all_arguments: object, **all_keywords: object) -> bool:
         if self == unreadable_hooks:
             raise PermissionError(13, "Access is denied", str(self))
-        return original_is_dir(self)
+        return original_is_dir(self, *all_arguments, **all_keywords)
 
     monkeypatch.setattr(unattended_session, "__file__", str(agents_home_module))
     monkeypatch.setattr(unattended_session.Path, "is_dir", is_dir_denied_for_the_hooks_link)

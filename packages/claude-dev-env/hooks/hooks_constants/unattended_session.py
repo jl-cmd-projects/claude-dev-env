@@ -19,7 +19,7 @@ in this order, and the first one that holds the adapter module wins:
 
     ~/.claude/hooks -> ~/.agents/hooks, any CLAUDE_CONFIG_DIR -> ~/.claude/_shared/unattended-adapter/scripts
     <name>/hooks -> <name>.agents/hooks, any CLAUDE_CONFIG_DIR -> <name>/_shared/unattended-adapter/scripts
-    hooks not linked, CLAUDE_CONFIG_DIR=<profile>             -> <profile>/_shared/unattended-adapter/scripts
+    hooks not linked, no adapter beside them, CLAUDE_CONFIG_DIR=<profile> -> <profile>/_shared/unattended-adapter/scripts
     packages/claude-dev-env/hooks                             -> packages/claude-dev-env/_shared/unattended-adapter/scripts
 
 A hook that cannot load the adapter treats the session as attended, so a
@@ -71,14 +71,19 @@ def _linked_managed_root(agents_root: Path) -> Path | None:
     return managed_root if is_linked else None
 
 
+def _home_directory() -> Path | None:
+    try:
+        return Path.home()
+    except RuntimeError:
+        return None
+
+
 def _managed_root(all_environment: Mapping[str, str]) -> Path | None:
     configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
     if configured_root:
         return Path(configured_root)
-    try:
-        return Path.home() / DEFAULT_MANAGED_ROOT_NAME
-    except RuntimeError:
-        return None
+    home_directory = _home_directory()
+    return None if home_directory is None else home_directory / DEFAULT_MANAGED_ROOT_NAME
 
 
 def adapter_scripts_directory(all_environment: Mapping[str, str]) -> Path | None:
@@ -126,11 +131,12 @@ def is_unattended_adapter_session(all_environment: Mapping[str, str] | None = No
     """
     environment = os.environ if all_environment is None else all_environment
     adapter = _adapter_module(environment)
-    if adapter is None:
+    home_directory = _home_directory()
+    if adapter is None or home_directory is None:
         return False
     try:
-        return bool(adapter.is_adapter_active(environment, Path.home()))
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        return bool(adapter.is_adapter_active(environment, home_directory))
+    except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
@@ -146,10 +152,11 @@ def unattended_batching_paragraph(all_environment: Mapping[str, str] | None = No
     """
     environment = os.environ if all_environment is None else all_environment
     adapter = _adapter_module(environment)
-    if adapter is None:
+    home_directory = _home_directory()
+    if adapter is None or home_directory is None:
         return None
     try:
-        paragraph = adapter.adapter_batching_paragraph(environment, Path.home())
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        paragraph = adapter.adapter_batching_paragraph(environment, home_directory)
+    except (OSError, ValueError, KeyError, TypeError):
         return None
     return paragraph if isinstance(paragraph, str) else None
