@@ -18,6 +18,10 @@ removed, renamed or edited::
         plugins/cache/<marketplace>/<name>/: .codex-plugin/plugin.json, .mcp.json,
         .app.json, every skill file under skills/, every file under hooks/, the
         hooks file plugin.json names, and each script its hooks name by path
+    claude (the Claude home a trial runs under: CLAUDE_CONFIG_DIR, or ~/.claude)
+        settings.json, CLAUDE.md, AGENTS.md, unattended-adapter.json,
+        every file under hooks/, rules/, agents/, commands/ and _shared/unattended-adapter/,
+        every skill file under skills/
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, config/config.json,
         mcp_config.json, antigravity-cli/settings.json,
@@ -44,6 +48,7 @@ nothing.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tomllib
@@ -54,9 +59,16 @@ from pathlib import Path
 
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.user_config_constants import (
+    ACCOUNT_DIGEST_PREFIX_LENGTH,
     ALL_CODEX_SHARED_SKILL_TREES,
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
     ANTIGRAVITY_USER_HOME_NAME,
+    BROKER_ACCOUNT_HOME_KEY,
+    BROKER_ACCOUNT_NAME_KEY,
+    BROKER_ACCOUNTS_ACTION,
+    BROKER_ACCOUNTS_KEY,
+    BROKER_ACCOUNTS_TIMEOUT_SECONDS,
+    BROKER_PRODUCT_FLAG,
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
     CODEX_CLI_NAME,
@@ -82,6 +94,7 @@ from trial_support.config.user_config_constants import (
     CODEX_PLUGIN_SKILL_TREE,
     CODEX_PLUGINS_TABLE_KEY,
     HIDDEN_NAME_PREFIX,
+    NO_ROSTER_ACCOUNT_NAME,
     PYCACHE_DIRECTORY_NAME,
     SKILL_AGENT_FILE_NAME,
     SKILL_AGENT_FOLDER_NAME,
@@ -331,6 +344,64 @@ def user_config_digest(cli: str, home: Path) -> str:
     all_files = [*user_config_files(cli, home), *shared_config_files(cli, Path.home())]
     all_inputs = [(each_name, each_path.read_bytes()) for each_name, each_path in all_files]
     return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
+
+
+def _roster(product: str, all_broker_words: tuple[str, ...]) -> list[object]:
+    try:
+        completed = subprocess.run(
+            [*all_broker_words, BROKER_ACCOUNTS_ACTION, BROKER_PRODUCT_FLAG, product],
+            capture_output=True,
+            timeout=BROKER_ACCOUNTS_TIMEOUT_SECONDS,
+            check=False,
+        )
+        all_listed = json.loads(completed.stdout.decode(TEXT_ENCODING)).get(BROKER_ACCOUNTS_KEY)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError, ValueError, AttributeError):
+        return []
+    return all_listed if isinstance(all_listed, list) else []
+
+
+def _name_digest(account_name: str) -> str | None:
+    try:
+        name_bytes = account_name.encode(TEXT_ENCODING)
+    except UnicodeEncodeError:
+        return None
+    return hashlib.sha256(name_bytes).hexdigest()[:ACCOUNT_DIGEST_PREFIX_LENGTH]
+
+
+def broker_account_home(
+    product: str, account_digest: str, all_broker_words: tuple[str, ...], default_home: Path | None = None
+) -> Path | None:
+    """Return the home of the broker roster account whose name has this digest.
+
+    ::
+
+        broker accounts --product claude  ->  {"accounts": [{"name": "a", "home": "C:/p/a", ...}, ...]}
+        sha256("a")[:12] == account_digest  ->  Path("C:/p/a")
+
+    Args:
+        product: The broker product, ``claude`` or ``codex``.
+        account_digest: The 12-hex-digit account digest the trials are pinned to.
+        all_broker_words: The interpreter and broker script, such as ``(python, account_broker.py)``.
+        default_home: The home of the broker's ``default`` account, which it uses when no roster is configured.
+
+    Returns:
+        The home; ``default_home`` when the roster is empty and the digest names
+        ``default``; None when the broker cannot list its accounts or exactly one
+        account does not have that digest.
+    """
+    all_listed = _roster(product, all_broker_words)
+    if not all_listed and account_digest == _name_digest(NO_ROSTER_ACCOUNT_NAME):
+        return default_home
+    all_homes = [
+        each_account.get(BROKER_ACCOUNT_HOME_KEY)
+        for each_account in all_listed
+        if isinstance(each_account, dict)
+        and isinstance(each_account.get(BROKER_ACCOUNT_NAME_KEY), str)
+        and _name_digest(each_account[BROKER_ACCOUNT_NAME_KEY]) == account_digest
+    ]
+    if len(all_homes) != 1 or not isinstance(all_homes[0], str):
+        return None
+    return Path(all_homes[0])
 
 
 def antigravity_user_home() -> Path:

@@ -117,6 +117,7 @@ class RunContext:
     source_commit: str | None = None
     runner_digest: str | None = None
     grader_digest: str | None = None
+    user_config_digest: str | None = None
 
 
 def provenance_relative_path(harness: str, arm_name: str) -> str:
@@ -607,6 +608,7 @@ def provenance_fields(
         "wall_seconds": stamp.wall_seconds,
         **all_session_fields,
         "claude_version": context.claude_version,
+        **({"user_config_digest": context.user_config_digest} if context.user_config_digest is not None else {}),
         "platform_system": platform.system(),
         "platform_release": platform.release(),
         "python_version": platform.python_version(),

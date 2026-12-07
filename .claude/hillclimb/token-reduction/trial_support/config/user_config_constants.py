@@ -1,7 +1,9 @@
-"""Files a Codex or Antigravity session loads from its user home, and the CLI version probe.
+"""Files a Claude Code, Codex or Antigravity session loads from its user home, and the CLI version probe.
 
 The grader's imports never load this module, so its values stay outside ``grader_digest``. It
-imports no harness package; the CLI names match ``harness_suites.config.constants``.
+imports no harness package, so the Claude Code ``runner_digest`` that reaches it through
+``trial_support.claude_user_config`` holds no suite code; the CLI names match
+``harness_suites.config.constants``.
 """
 
 import re
@@ -65,7 +67,47 @@ USER_HOME_FILE_PREFIX = "user-home/"
 CLI_VERSION_FLAG = "--version"
 CLI_VERSION_TIMEOUT_SECONDS = 60
 PYCACHE_DIRECTORY_NAME = "__pycache__"
+CLAUDE_CODE_CLI = "claude"
+ALL_CLAUDE_USER_CONFIG_FILES = (
+    "settings.json",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "unattended-adapter.json",
+)
+ALL_CLAUDE_USER_CONFIG_TREES = (
+    "hooks",
+    "rules",
+    "agents",
+    "commands",
+    "_shared/unattended-adapter",
+)
+ALL_CLAUDE_USER_SKILL_TREES = ("skills",)
+CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+CLAUDE_USER_HOME_NAME = ".claude"
+UNATTENDED_OPT_IN_FILE_VARIABLE = "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE"
+UNATTENDED_OPT_IN_FILE_NAME = "unattended-adapter.json"
+ALL_REPOSITORY_ADAPTER_SOURCES = (
+    "scripts/account_broker_unattended.py",
+    "scripts/dev_env_scripts_constants/account_broker_unattended_constants.py",
+)
+ACCOUNT_FILE_PREFIX = "account/"
+MANAGED_FILE_PREFIX = "managed/"
+REPOSITORY_FILE_PREFIX = "repository/"
+OPT_IN_FILE_LABEL = "opt-in/unattended-adapter.json"
+BROKER_ACCOUNTS_ACTION = "accounts"
+BROKER_PRODUCT_FLAG = "--product"
+BROKER_ACCOUNTS_KEY = "accounts"
+BROKER_ACCOUNT_NAME_KEY = "name"
+BROKER_ACCOUNT_HOME_KEY = "home"
+BROKER_ACCOUNTS_TIMEOUT_SECONDS = 120
+ACCOUNT_DIGEST_PREFIX_LENGTH = 12
+NO_ROSTER_ACCOUNT_NAME = "default"
 ALL_USER_CONFIG_LAYOUT_BY_CLI = {
+    CLAUDE_CODE_CLI: (
+        ALL_CLAUDE_USER_CONFIG_FILES,
+        ALL_CLAUDE_USER_CONFIG_TREES,
+        ALL_CLAUDE_USER_SKILL_TREES,
+    ),
     CODEX_CLI_NAME: (
         ALL_CODEX_USER_CONFIG_FILES,
         ALL_CODEX_USER_CONFIG_TREES,

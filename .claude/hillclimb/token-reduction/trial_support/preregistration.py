@@ -24,6 +24,8 @@ one final newline::
       "ladder": {...},                          ladder.json as decoded, or null when the eval root has none
       "runner_digest": "...",                   provenance.runner_digest(): run_trials.py and what it imports
       "order_seed": 20261205,
+      "claude_version": "2.5.0 (Claude Code)",  claude --version when the file was written
+      "user_config_digest": "...",              trial_support.claude_user_config for the pinned account
       "prior_trial_counts": {"baseline-s1": 35},  trials a named arm held when the file was written;
                                                 never compared
       "run_arms": ["baseline", ...],            the arm names a run must name, sorted, each
@@ -61,7 +63,10 @@ run's step whose ``run_arms`` hold the arm, and the run must match each::
                                      field (runner exit 2); a --recollect run of one arm passes
                                      when run_arms lists that arm
 
-``grader_digest`` and ``decision_digest`` hash the runner's own eval root.
+A run compares ``claude_version`` and ``user_config_digest`` only when both
+the file and the run name one: a dry run probes neither, and a file written
+without them pins neither. ``grader_digest`` and ``decision_digest`` hash the
+runner's own eval root.
 The arms, ``tasks.json`` and ``fixture/`` come from the eval root the run names.
 The file names no account, person or host.
 """
@@ -71,7 +76,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
@@ -88,8 +93,10 @@ from trial_support.config.ladder_constants import (
 )
 from trial_support.config.run_guard_constants import (
     ACCOUNT_DIGEST_KEY,
+    ALL_PROBED_PIN_KEYS,
     ARM_DIGESTS_KEY,
     BASELINE_RUN_ARM_NAME,
+    CLAUDE_VERSION_KEY,
     COMPARISON_ARM_SEPARATOR,
     COMPARISON_DIGEST_LENGTH,
     COMPARISON_DIGEST_PATTERN,
@@ -111,6 +118,7 @@ from trial_support.config.run_guard_constants import (
     TRIALS_PER_TASK_KEY,
     WRITTEN_FROM_COMMIT_KEY,
 )
+from trial_support.config.suite_constants import USER_CONFIG_DIGEST_KEY
 from trial_support.definitions import Arm, TrialRunFatal, load_arms
 from trial_support.fixture_tree import fixture_tree_hash
 from trial_support.ladder import load_ladder
@@ -133,6 +141,8 @@ class PreregistrationTerms:
     is_recollect: bool = False
     run_runner_digest: str | None = None
     run_grader_digest: str | None = None
+    run_claude_version: str | None = None
+    run_user_config_digest: str | None = None
 
 
 def _step_prefix(ladder_step: int | None) -> str:
@@ -368,6 +378,8 @@ def _frozen_fields(
             (eval_root / TASKS_FILE_NAME).read_bytes()
         ).hexdigest(),
         TRIALS_PER_TASK_KEY: terms.trial_count,
+        CLAUDE_VERSION_KEY: terms.run_claude_version,
+        USER_CONFIG_DIGEST_KEY: terms.run_user_config_digest,
     }
 
 
@@ -530,6 +542,7 @@ def write_preregistration(
     _require_shared_terms(eval_root, all_arms, terms, file_path)
     all_prior_counts = _countable_counts(eval_root, all_arms, terms.account_digest, claude_version)
     _require_listed_prior_arms(eval_root, all_arms, all_prior_counts, file_path)
+    terms = replace(terms, run_claude_version=terms.run_claude_version or claude_version)
     all_fields = {
         **_frozen_fields(eval_root, all_arms, terms),
         ARM_DIGESTS_KEY: {each_arm.arm: arm_digest(each_arm) for each_arm in all_arms},
@@ -586,6 +599,7 @@ def _differences(
         f"{each_key} pre-registered {all_registered.get(each_key)!r}, current {each_frozen!r}"
         for each_key, each_frozen in all_frozen.items()
         if all_registered.get(each_key) != each_frozen
+        and not (each_key in ALL_PROBED_PIN_KEYS and None in (all_registered.get(each_key), each_frozen))
     ]
     registered_arms = all_registered.get(ARM_DIGESTS_KEY)
     all_arm_digest_by_name = registered_arms if isinstance(registered_arms, dict) else {}

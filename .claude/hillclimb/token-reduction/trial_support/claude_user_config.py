@@ -1,0 +1,148 @@
+"""Digest the Claude Code configuration a run's trials load, for the pre-registration pin and each trial's provenance.
+
+::
+
+    account   the Claude home the trials run under: the broker roster home of the
+              pinned account, or for a --direct run CLAUDE_CONFIG_DIR, else ~/.claude
+    managed   the runner's own Claude home (CLAUDE_CONFIG_DIR, else ~/.claude), whose
+              hooks and unattended adapter a brokered run also loads; left out when
+              it is the account home
+    opt-in    the unattended adapter's opt-in file: CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE,
+              else unattended-adapter.json in the managed home
+    repository  the broker's unattended adapter module and its constants in this checkout
+
+Each home adds the ``claude`` files ``trial_support.user_config`` lists, named
+under ``account/`` or ``managed/``. The digest is the first 12 hex digits of
+``provenance.framed_sha256`` over every file, so turning the adapter on,
+editing a hook or updating the adapter code each changes it. It names no path
+or account.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from trial_support.config.constants import PACKAGE_ROOT
+from trial_support.config.suite_constants import CLAUDE_BROKER_PRODUCT
+from trial_support.config.user_config_constants import (
+    ACCOUNT_FILE_PREFIX,
+    ALL_REPOSITORY_ADAPTER_SOURCES,
+    CLAUDE_CODE_CLI,
+    CLAUDE_CONFIG_DIR_VARIABLE,
+    CLAUDE_USER_HOME_NAME,
+    MANAGED_FILE_PREFIX,
+    OPT_IN_FILE_LABEL,
+    REPOSITORY_FILE_PREFIX,
+    UNATTENDED_OPT_IN_FILE_NAME,
+    UNATTENDED_OPT_IN_FILE_VARIABLE,
+    USER_CONFIG_DIGEST_LENGTH,
+)
+from trial_support.provenance import framed_sha256
+from trial_support.user_config import broker_account_home, user_config_files
+
+
+def managed_claude_home() -> Path:
+    """Return the runner's own Claude home.
+
+    Returns:
+        ``CLAUDE_CONFIG_DIR`` when it is set, else ``~/.claude``.
+    """
+    configured = os.environ.get(CLAUDE_CONFIG_DIR_VARIABLE)
+    return Path(configured) if configured else Path.home() / CLAUDE_USER_HOME_NAME
+
+
+def _opt_in_path(managed_home: Path) -> Path:
+    configured = os.environ.get(UNATTENDED_OPT_IN_FILE_VARIABLE)
+    return (
+        Path(configured) if configured else managed_home / UNATTENDED_OPT_IN_FILE_NAME
+    )
+
+
+def claude_config_files(
+    account_home: Path, managed_home: Path, package_root: Path
+) -> list[tuple[str, Path]]:
+    """List every file the Claude Code configuration digest reads, with its framed name.
+
+    Args:
+        account_home: The Claude home the trials run under.
+        managed_home: The runner's own Claude home.
+        package_root: The ``packages/claude-dev-env`` folder of this checkout.
+
+    Returns:
+        ``(name, path)`` pairs sorted by name; a missing file adds nothing.
+    """
+    all_files = [
+        (ACCOUNT_FILE_PREFIX + each_name, each_path)
+        for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, account_home)
+    ]
+    if managed_home.resolve() != account_home.resolve():
+        all_files.extend(
+            (MANAGED_FILE_PREFIX + each_name, each_path)
+            for each_name, each_path in user_config_files(CLAUDE_CODE_CLI, managed_home)
+        )
+    opt_in_path = _opt_in_path(managed_home)
+    if opt_in_path.is_file():
+        all_files.append((OPT_IN_FILE_LABEL, opt_in_path))
+    all_files.extend(
+        (REPOSITORY_FILE_PREFIX + each_relative, package_root / each_relative)
+        for each_relative in ALL_REPOSITORY_ADAPTER_SOURCES
+        if (package_root / each_relative).is_file()
+    )
+    return sorted(all_files)
+
+
+def claude_config_digest(
+    account_home: Path, managed_home: Path, package_root: Path = PACKAGE_ROOT
+) -> str:
+    """Return the first 12 hex digits of the framed SHA-256 over ``claude_config_files``.
+
+    Args:
+        account_home: The Claude home the trials run under.
+        managed_home: The runner's own Claude home.
+        package_root: The ``packages/claude-dev-env`` folder of this checkout.
+
+    Returns:
+        The digest.
+
+    Raises:
+        OSError: A listed file cannot be read.
+    """
+    all_inputs = [
+        (each_name, each_path.read_bytes())
+        for each_name, each_path in claude_config_files(
+            account_home, managed_home, package_root
+        )
+    ]
+    return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
+
+
+def live_claude_config_digest(
+    all_broker_words: tuple[str, ...], account_digest: str | None, is_direct: bool
+) -> str | None:
+    """Return the configuration digest of the run's account, as the runner's probe.
+
+    Args:
+        all_broker_words: The interpreter and broker script, such as ``(python, account_broker.py)``.
+        account_digest: The pinned account, or None.
+        is_direct: Whether the trials run on the runner's own account.
+
+    Returns:
+        The digest, or None when a brokered run names no account, the broker
+        does not list exactly one account with that digest, or a file cannot be read.
+    """
+    managed_home = managed_claude_home()
+    if is_direct:
+        account_home: Path | None = managed_home
+    elif account_digest is None:
+        return None
+    else:
+        account_home = broker_account_home(
+            CLAUDE_BROKER_PRODUCT, account_digest, all_broker_words
+        )
+    if account_home is None:
+        return None
+    try:
+        return claude_config_digest(account_home, managed_home, PACKAGE_ROOT)
+    except OSError:
+        return None
