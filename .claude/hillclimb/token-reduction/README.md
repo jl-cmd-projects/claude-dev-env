@@ -48,16 +48,6 @@ the `ladder step` column. The column layout lives in
 `token_table_support/config/table_layout.py`, outside the files the grader
 imports, so a table change leaves `grader_digest` as it is.
 
-Each token column but one is a mean over the arm's trials, and its title
-says so; `cumulative input per trial (range)` gives the smallest and largest
-trial.
-`first request input (mean)` is the uncached input, cache write and cache
-read of each trial's first request only: the context a session starts with.
-`uncached input per trial (mean)` is the uncached input summed over every
-request of a trial, about 2 tokens per request, because almost all input
-comes from the cache. Read the first column for start-up context and the
-second for uncached tokens.
-
 The accounts column lists every `account_digest` in the arm's
 `run_logs/<harness>/<arm>.jsonl` with its trial count, such as
 `0d6e4079e367 (34), dc814dd1fe68 (1)`. A trial with no provenance line counts
