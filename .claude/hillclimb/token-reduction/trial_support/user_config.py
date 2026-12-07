@@ -16,14 +16,19 @@ removed, renamed or edited::
         every file under antigravity-cli/agents/ and antigravity-cli/rules/,
         every SKILL.md under antigravity-cli/skills/
 
-A missing file or folder adds nothing. A folder that is a link is read where
-it points; a link inside it is not followed. ``__pycache__`` folders are left
-out. The CLI version is the first line ``<cli> --version`` prints, or None
-when the CLI cannot be started, times out or prints nothing.
+A missing file or folder adds nothing. A linked folder is read where it
+points, at any depth. A plugin sync links skill folders into
+``~/.agents/skills`` this way. A folder reached twice is read once.
+``__pycache__`` folders are left out.
+
+The CLI version is the first line ``<cli> --version`` prints. It is None when
+the CLI is not on ``PATH``, cannot start, times out or prints nothing.
 """
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -47,15 +52,21 @@ def _tree_files(home: Path, tree_name: str, is_skill_only: bool) -> list[tuple[s
     tree_root = home / tree_name
     if not tree_root.is_dir():
         return []
-    resolved_root = tree_root.resolve()
     all_files: list[tuple[str, Path]] = []
-    for each_path in resolved_root.rglob("*"):
-        relative_path = each_path.relative_to(resolved_root)
-        if PYCACHE_DIRECTORY_NAME in relative_path.parts or not each_path.is_file():
+    all_read_directories: set[Path] = set()
+    for each_directory, each_child_names, each_file_names in os.walk(tree_root, followlinks=True):
+        directory_path = Path(each_directory)
+        resolved_directory = directory_path.resolve()
+        if resolved_directory in all_read_directories:
+            each_child_names.clear()
             continue
-        if is_skill_only and each_path.name != SKILL_FILE_NAME:
-            continue
-        all_files.append((f"{tree_name}/{relative_path.as_posix()}", each_path))
+        all_read_directories.add(resolved_directory)
+        each_child_names[:] = [each_name for each_name in each_child_names if each_name != PYCACHE_DIRECTORY_NAME]
+        for each_file_name in each_file_names:
+            each_path = directory_path / each_file_name
+            if (is_skill_only and each_file_name != SKILL_FILE_NAME) or not each_path.is_file():
+                continue
+            all_files.append((f"{tree_name}/{each_path.relative_to(tree_root).as_posix()}", each_path))
     return all_files
 
 
@@ -64,7 +75,7 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
 
     Args:
         cli: ``codex`` or ``agy``.
-        home: The Codex home the trial ran under, or the user's home for ``agy``.
+        home: The Codex home the trial ran under, or ``~/.gemini`` for ``agy``.
 
     Returns:
         ``(relative name, path)`` pairs sorted by name.
@@ -102,7 +113,7 @@ def user_config_digest(cli: str, home: Path) -> str:
 
     Args:
         cli: ``codex`` or ``agy``.
-        home: The Codex home the trial ran under, or the user's home for ``agy``.
+        home: The Codex home the trial ran under, or ``~/.gemini`` for ``agy``.
 
     Returns:
         The digest.
@@ -127,16 +138,22 @@ def antigravity_user_home() -> Path:
 def cli_version(all_executable_words: tuple[str, ...]) -> str | None:
     """Return the first line a CLI prints for ``--version``.
 
+    The first word is looked up on ``PATH`` with ``shutil.which``, so the npm
+    ``codex.cmd`` shim on Windows starts.
+
     Args:
         all_executable_words: The words that start the CLI, such as ``("codex",)``.
 
     Returns:
-        The stripped first line, or None when the CLI cannot start, exits
-        non-zero, times out, or prints nothing.
+        The stripped first line, or None when the CLI is not on ``PATH``, cannot
+        start, exits non-zero, times out, or prints nothing.
     """
+    executable_path = shutil.which(all_executable_words[0])
+    if executable_path is None:
+        return None
     try:
         completed = subprocess.run(
-            [*all_executable_words, CLI_VERSION_FLAG],
+            [executable_path, *all_executable_words[1:], CLI_VERSION_FLAG],
             capture_output=True,
             timeout=CLI_VERSION_TIMEOUT_SECONDS,
             check=False,

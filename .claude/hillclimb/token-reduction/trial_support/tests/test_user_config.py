@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -126,3 +127,39 @@ def should_read_the_agy_hooks_file(tmp_path: Path) -> None:
     assert [each_name for each_name, _ in user_config_files("agy", tmp_path)] == [
         "config/hooks.json"
     ]
+
+
+def _link_directory(link_path: Path, target_path: Path) -> None:
+    try:
+        link_path.symlink_to(target_path, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link_path), str(target_path)], check=True, capture_output=True)
+
+
+def should_read_a_linked_skill_folder_once_and_stop_at_a_link_back(tmp_path: Path) -> None:
+    linked_skill = tmp_path / "plugin" / "linked"
+    linked_skill.mkdir(parents=True)
+    (linked_skill / "SKILL.md").write_text("# linked\n", encoding="utf-8")
+    skills_root = tmp_path / "user" / ".agents" / "skills"
+    skills_root.mkdir(parents=True)
+    _link_directory(skills_root / "linked", linked_skill)
+    _link_directory(linked_skill / "back", skills_root)
+    assert shared_config_files("codex", tmp_path / "user") == [
+        ("user-home/.agents/skills/linked/SKILL.md", skills_root / "linked" / "SKILL.md")
+    ]
+
+
+def should_start_a_cli_through_the_shim_its_path_lists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shim_folder = tmp_path / "bin"
+    shim_folder.mkdir()
+    if sys.platform == "win32":
+        (shim_folder / "fakecli.cmd").write_text("@echo fakecli 4.5.6\r\n", encoding="utf-8")
+    else:
+        shim_path = shim_folder / "fakecli"
+        shim_path.write_text("#!/bin/sh\necho fakecli 4.5.6\n", encoding="utf-8")
+        shim_path.chmod(0o755)
+    monkeypatch.setenv("PATH", str(shim_folder) + os.pathsep + os.environ.get("PATH", ""))
+    assert cli_version(("fakecli",)) == "fakecli 4.5.6"
+    assert cli_version(("no-such-cli-on-path",)) is None
