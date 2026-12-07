@@ -31,6 +31,7 @@ ALL_GUARDED_CHECKOUT_PATHS = (
     "ladder.json",
     "preregistration",
     "run_trials.py",
+    "shipped_arms.json",
     "tasks.json",
     "token_table_support",
     "trial_support",

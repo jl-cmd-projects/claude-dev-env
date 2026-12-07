@@ -99,6 +99,7 @@ def test_a_clean_checkout_returns_its_head_commit(checkout_root: Path) -> None:
         "comparison_support/config/constants.py",
         "preregistration/claude-code/s1-0a1b2c3d.json",
         "run_trials.py",
+        "shipped_arms.json",
         "extract_usage.py",
         ".claude/hillclimb/features-start-with-an-eval/session_eval_support/session.py",
         ".claude/hillclimb/rules-index/rules_eval_support/launch.py",
