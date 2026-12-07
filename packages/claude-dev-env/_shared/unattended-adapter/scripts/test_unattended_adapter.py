@@ -356,17 +356,93 @@ def test_profile_adds_the_settings_file_to_a_print_trial() -> None:
     ]
 
 
-def test_pruning_adds_no_tools_flag_beside_a_child_tool_flag_and_adds_the_empty_server_list() -> (
-    None
-):
+def test_pruning_adds_the_six_built_in_tools_beside_a_child_permission_list() -> None:
     assert _profile_for(TRIAL_ARGUMENTS, OptIn(True, True, False, False)) == [
         "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash",
         "--mcp-config",
         "mcp.json",
         "--strict-mcp-config",
         "--settings",
         "profile.json",
         *TRIAL_ARGUMENTS[1:],
+    ]
+
+
+@pytest.mark.parametrize("tools_words", [["--tools", "Read"], ["--tools=Read"]], ids=["separate-value", "joined-value"])
+def test_pruning_adds_no_tools_flag_beside_the_child_tools_flag(tools_words: list[str]) -> None:
+    all_argv = ["claude", "-p", *tools_words, "hello"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False)) == [
+        "claude",
+        "--mcp-config",
+        "mcp.json",
+        "--strict-mcp-config",
+        "--settings",
+        "profile.json",
+        *all_argv[1:],
+    ]
+
+
+ADVISOR_REVIEW_ARGUMENTS = [
+    "claude",
+    "-p",
+    "Review the docs.",
+    "--advisor",
+    "opus",
+    "--plugin-dir",
+    "wrapper",
+    "--setting-sources",
+    "project",
+    "--strict-mcp-config",
+    "--allowedTools",
+    "Read,Glob,Grep,Skill,Agent,SendMessage,Write,Edit",
+    "--permission-mode",
+    "dontAsk",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+]
+
+
+def test_pruning_keeps_every_tool_the_advisor_review_command_allows() -> None:
+    assert _profile_for(ADVISOR_REVIEW_ARGUMENTS, OptIn(True, True, False, False)) == [
+        "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash,Skill,Agent,SendMessage",
+        "--settings",
+        "profile.json",
+        *ADVISOR_REVIEW_ARGUMENTS[1:],
+    ]
+
+
+@pytest.mark.parametrize(
+    "permission_words",
+    [
+        ["--allowedTools", "Bash(git:*)", "Bash", "mcp__drive__search"],
+        ["--allowed-tools=Bash(git:*),Read"],
+        ["--disallowedTools", "Skill", "Agent"],
+    ],
+    ids=["pattern-and-mcp-names", "joined-value", "disallowed-list"],
+)
+def test_pruning_adds_only_the_six_tools_for_these_permission_lists(permission_words: list[str]) -> None:
+    all_argv = ["claude", "-p", "hello", *permission_words, "--permission-mode", "dontAsk"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False))[:3] == [
+        "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash",
+    ]
+
+
+def test_pruning_reads_space_separated_values_of_one_allowed_tools_flag() -> None:
+    all_argv = ["claude", "-p", "hello", "--allowedTools", "Skill", "Agent SendMessage", "--verbose"]
+
+    assert _profile_for(all_argv, OptIn(True, True, False, False))[:3] == [
+        "claude",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash,Skill,Agent,SendMessage",
     ]
 
 

@@ -295,6 +295,30 @@ def test_pruning_adds_the_six_tools_and_the_empty_server_list_to_a_plain_print_r
 
 
 @pytest.mark.usefixtures("account_home")
+def test_pruning_limits_a_trial_that_allows_bash_to_the_six_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True, "prune_tools_and_mcp": True})
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    assert launched_argv[:3] == ["claude", "--tools", "Read,Edit,Write,Glob,Grep,Bash"]
+    assert launched_argv[launched_argv.index("--settings") + 2 :] == list(TRIAL_ARGUMENTS[1:])
+
+
+@pytest.mark.usefixtures("account_home")
+def test_profile_without_pruning_adds_no_tools_to_a_trial_that_allows_bash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": True})
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    assert launched_argv[1] == "--settings"
+    assert launched_argv[3:] == list(TRIAL_ARGUMENTS[1:])
+
+
+@pytest.mark.usefixtures("account_home")
 def test_pruning_with_a_broken_instruction_source_launches_the_child_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

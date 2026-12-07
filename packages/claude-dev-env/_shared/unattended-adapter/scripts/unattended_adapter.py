@@ -32,10 +32,12 @@ The broker launch profile adds flags to a ``claude`` print command only, in
 front of the child's own words, and leaves every other command untouched::
 
     claude -p ... --allowedTools Bash   -> claude --settings <profile> -p ...
-    pruning on, no child tool flag      -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
+    pruning on, no child --tools        -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
     child has --restricted or --bare    -> unchanged
     child has --settings                -> unchanged
-    child has a tool flag               -> no --tools
+    child has --tools                   -> no --tools
+    child has --allowedTools Skill,Agent -> --tools Read,Edit,Write,Glob,Grep,Bash,Skill,Agent
+    child has --disallowedTools only    -> --tools with the six alone
     child has an MCP flag               -> no MCP flags
     codex, an interactive claude, or a print flag after "--"   -> unchanged
     CI exemption on and a GitHub Actions job    -> unchanged
@@ -44,6 +46,7 @@ front of the child's own words, and leaves every other command untouched::
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -62,6 +65,7 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     ALL_MCP_FLAGS,
     ALL_PRINT_FLAGS,
     ALL_PROFILE_SKIPPING_FLAGS,
+    ALL_ALLOWED_TOOLS_FLAGS,
     ALL_TOOL_FLAGS,
     BATCHING_PARAGRAPH_KEY,
     CI_JOB_ENVIRONMENT_VARIABLE,
@@ -74,6 +78,7 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     EMPTY_MCP_CONFIG_TEXT,
     END_OF_OPTIONS_WORD,
     FLAG_VALUE_SEPARATOR,
+    MCP_TOOL_PREFIX,
     INSTRUCTION_SOURCE_FILE_NAME,
     MCP_CONFIG_FLAG,
     OPT_IN_BATCHING_KEY,
@@ -82,6 +87,7 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     OPT_IN_FILE_ENVIRONMENT_VARIABLE,
     OPT_IN_FILE_NAME,
     OPT_IN_PRUNE_KEY,
+    OPTION_PREFIX,
     PRUNED_BUILT_IN_TOOLS_KEY,
     SESSION_ATTENDED_ENVIRONMENT_VARIABLE,
     SETTINGS_ENVIRONMENT_KEY,
@@ -89,7 +95,9 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     SKIPPED_PART_ID_KEY,
     SKIPPED_PARTS_KEY,
     STRICT_MCP_CONFIG_FLAG,
+    TOOL_LIST_SPLIT_PATTERN,
     TOOL_NAME_SEPARATOR,
+    TOOL_PATTERN_OPENING,
     TOOLS_FLAG,
     UNATTENDED_SESSION_TEXT,
     USER_CLAUDE_MD_FILE_NAME,
@@ -277,10 +285,47 @@ def _is_claude_print_command(all_argv: Sequence[str]) -> bool:
     return bool(all_argv) and Path(all_argv[0]).stem.lower() == CLAUDE_PROGRAM_STEM and has_print_flag(all_argv)
 
 
+def _tool_names_in(tool_list_text: str) -> list[str]:
+    all_names = [each_entry.split(TOOL_PATTERN_OPENING, 1)[0] for each_entry in re.split(TOOL_LIST_SPLIT_PATTERN, tool_list_text)]
+    return [each_name for each_name in all_names if each_name and not each_name.startswith(MCP_TOOL_PREFIX)]
+
+
+def _allowed_tool_lists(all_option_words: Sequence[str]) -> list[str]:
+    all_tool_lists: list[str] = []
+    is_reading_allowed_tools = False
+    for each_word in all_option_words:
+        is_option = each_word.startswith(OPTION_PREFIX)
+        if is_reading_allowed_tools and not is_option:
+            all_tool_lists.append(each_word)
+            continue
+        flag, separator, joined_tool_list = each_word.partition(FLAG_VALUE_SEPARATOR)
+        is_allowed_tools_flag = is_option and flag in ALL_ALLOWED_TOOLS_FLAGS
+        is_reading_allowed_tools = is_allowed_tools_flag and not separator
+        if is_allowed_tools_flag and separator:
+            all_tool_lists.append(joined_tool_list)
+    return all_tool_lists
+
+
+def _allowed_tool_names(all_option_words: Sequence[str]) -> list[str]:
+    return [
+        each_name
+        for each_tool_list in _allowed_tool_lists(all_option_words)
+        for each_name in _tool_names_in(each_tool_list)
+    ]
+
+
+def _pruned_tool_names(all_option_words: Sequence[str]) -> list[str]:
+    all_tool_names = list(load_instruction_source().all_pruned_built_in_tools)
+    for each_name in _allowed_tool_names(all_option_words):
+        if each_name not in all_tool_names:
+            all_tool_names.append(each_name)
+    return all_tool_names
+
+
 def _pruning_words(all_option_words: Sequence[str], mcp_config_path: Path) -> list[str]:
     all_pruning_words: list[str] = []
     if not _sets_flag(all_option_words, ALL_TOOL_FLAGS):
-        pruned_tools = TOOL_NAME_SEPARATOR.join(load_instruction_source().all_pruned_built_in_tools)
+        pruned_tools = TOOL_NAME_SEPARATOR.join(_pruned_tool_names(all_option_words))
         all_pruning_words.extend([TOOLS_FLAG, pruned_tools])
     if not _sets_flag(all_option_words, ALL_MCP_FLAGS):
         all_pruning_words.extend([MCP_CONFIG_FLAG, str(mcp_config_path), STRICT_MCP_CONFIG_FLAG])
