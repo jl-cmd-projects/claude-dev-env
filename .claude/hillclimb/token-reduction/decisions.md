@@ -10,6 +10,8 @@ The verdicts come from the pre-registered rule in `comparison_support/decision.p
 - Decision: **ship** or **drop**.
 - Primary section: the comparison the decision follows. It is the arm against the reference arm that `arms.json` names for it, or against its step's baseline when it names none. A comparison against a reference arm measures what the change adds on top of that reference.
 - Also cited: other comparisons the decision mentions.
+- Drop reason: required when a drop follows a ship-eligible primary verdict.
+- A Decision line may add a note after a comma. The note holds no backticks, no asterisks and no word that starts with ship or drop.
 - Each cited line states the section's verdict and its pooled reduction factor: the baseline's summed per-task mean input divided by the treatment's. Above 1x means fewer input tokens.
 
 The test fails when any of these holds:
@@ -24,10 +26,10 @@ The test fails when any of these holds:
 - A Decision note holds a word that starts with ship or drop.
 - A line in a hypothesis section holds a backticked "versus" pair or a verdict name in bold outside the exact cited format.
 
-The test does not check the figures in the prose below.
+The test does not check the figures or the verdict words in the prose below.
 
 The rule gives one of five verdicts, first match wins: insufficient-data, baseline-too-weak, inferior-success, ship-eligible, no-effect. A verdict is ship-eligible when the pooled saving is larger than the gap between the largest and smallest baseline run totals (the noise floor) and the treatment loses at most one pass overall and at most one on any task. The rule has no verdict for "costs more": a treatment that uses more input and passes the earlier checks reads no-effect.
-Ship means the change is turned on by default from the single instruction source. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
+Ship means the change is turned on by default in an opted-in unattended run, through the unattended adapter. Its single instruction source is `packages/claude-dev-env/_shared/unattended-adapter/unattended.json`. Nothing changes until a person writes the opt-in file `unattended-adapter.json`. Only ship-eligible changes ship that way; the team decided this before the M3 decisions.
 
 ## Hypothesis: Tool-schema pruning
 
@@ -55,7 +57,7 @@ Limit: the pooled saving of 669,279 tokens is 1.73 times the noise floor of 387,
 - Primary section: `claude-code: baseline-s1 versus reduced-tools-no-mcp-s1`, verdict **ship-eligible**, pooled reduction factor 7.36x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
-It ships as the unattended-run setting that keeps the 6 basic tools and loads no MCP server.
+It ships through the unattended adapter as the setting that keeps the 6 basic tools and loads no MCP server. The instruction source lists the 6 tools as `pruned_built_in_tools`.
 
 ## Hypothesis: Lean static prefix
 
@@ -64,7 +66,7 @@ It ships as the unattended-run setting that keeps the 6 basic tools and loads no
 - Primary section: `claude-code: baseline-s1 versus lean-prefix-s1`, verdict **ship-eligible**, pooled reduction factor 11.19x
 
 Why: the verdict is ship-eligible. Every task's saving beat its own baseline range (7 of 7), and both arms passed 35 of 35. The same review found it ship-eligible in 100% of its resamples.
-M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships as the unattended-run setting that skips the user instructions, rules and session-start notes, together with the combined change above.
+M3 added this hypothesis. The arm loads only project and local settings, the 6 basic tools and no MCP server. It ships through the unattended adapter, together with the combined change above. The instruction source lists the parts the adapter skips under `skipped_in_unattended_runs`: the user CLAUDE.md, the user rules, the SessionStart notes, and the open-tasks Stop gate. No arm tested the Stop gate.
 Limit: the 11.19x includes the saving of the combined change it is built on. No pre-registered pair judges the lean prefix against the combined change alone, so the share of the saving that comes from skipping the user settings has no verdict.
 
 ## Hypothesis: Request-count compression
@@ -75,8 +77,8 @@ Limit: the 11.19x includes the saving of the combined change it is built on. No 
 - Also cited: `claude-code: baseline-s1 versus batched-turns-s1`, verdict **ship-eligible**, pooled reduction factor 12.36x
 
 Why: the arm adds a paragraph on top of the lean prefix that asks the model to plan its searches and reads first and send them together as parallel tool calls. Against the lean prefix, its pre-registered reference arm, the verdict is no-effect: a saving of 41,247 tokens against a noise floor of 59,031. Its 12.36x against the baseline comes almost all from the lean prefix it is built on.
-The paragraph stays out of the default setup. The team's plan puts it behind its own switch, off by default, when the single instruction source lands; on main that source is still in progress.
-`results.md` lists this arm as the best measured arm, selected after the run, because its 12.36x against the baseline is the largest. That row reads the baseline pair, and this decision follows the reference pair.
+The paragraph stays out of the default setup. The instruction source holds it as `batching_paragraph`, and the adapter sends it only when the opt-in file turns `send_batching_paragraph` on.
+`results.md` lists this arm as the best measured arm, selected after the run, because its 12.36x against the baseline is the largest. That row reads the baseline pair. This decision follows the reference pair; see Primary section choice below.
 Limit: this drop may be a missed effect (Type II error). In the same review, the bootstrap interval of the saving over the lean prefix ran from about 7k to 73k tokens and did not include 0. No committed script reproduces this interval. The pre-registered verdict stands.
 
 ## Hypothesis: Context compaction
@@ -86,7 +88,7 @@ Limit: this drop may be a missed effect (Type II error). In the same review, the
 - Primary section: `claude-code: lean-prefix-s1 versus tool-output-compaction-s1`, verdict **no-effect**, pooled reduction factor 0.93x
 - Also cited: `claude-code: baseline-s1 versus tool-output-compaction-s1`, verdict **ship-eligible**, pooled reduction factor 10.39x
 
-Why: against the lean prefix, its pre-registered reference arm, the verdict is no-effect. The compaction instruction raised input by 33,569 tokens pooled. Its 10.39x against the baseline comes from the lean prefix it is built on.
+Why: against the lean prefix, its pre-registered reference arm, the verdict is no-effect. With the compaction instruction, the arm used 33,569 more input tokens pooled, inside the noise floor of 59,031. Its 10.39x against the baseline comes from the lean prefix it is built on.
 
 ## Hypothesis: Output-hygiene instructions
 
@@ -95,11 +97,11 @@ Why: against the lean prefix, its pre-registered reference arm, the verdict is n
 - Primary section: `claude-code: lean-prefix-s1 versus output-hygiene-s1`, verdict **no-effect**, pooled reduction factor 1.00x
 - Also cited: `claude-code: baseline-s1 versus output-hygiene-s1`, verdict **ship-eligible**, pooled reduction factor 11.14x
 
-Why: against the lean prefix, its pre-registered reference arm, the verdict is no-effect. The instruction raised input by 1,885 tokens pooled. Its 11.14x against the baseline comes from the lean prefix it is built on.
+Why: against the lean prefix, its pre-registered reference arm, the verdict is no-effect. With the instruction, the arm used 1,885 more input tokens pooled, inside the noise floor of 59,031. Its 11.14x against the baseline comes from the lean prefix it is built on.
 
 ## Limits that apply to every decision
 
-- Reference pairs: the three arms built on the lean prefix (request-count compression, context compaction, output hygiene) named it as their reference arm in the message of commit 77500b1a2, 11 seconds before the first M3 trial. The tag `prereg/claude-code-m3-arms` points at that commit; the commit is not in main's history. The `reference_arm` key and the runner code that reads it reached main after the run (#2672), and the comparison code that uses it came later still (#2674). The decision rule in `comparison_support/decision.py` did not change.
+- Reference pairs: the three arms built on the lean prefix (request-count compression, context compaction, output hygiene) named it as their reference arm in the message of commit 77500b1a2, 11 seconds before the first M3 trial. The 11 seconds rests on the commit's own timestamp. The tag `prereg/claude-code-m3-arms` points at that commit and was made after the run, at 01:47 UTC; the commit is not in main's history. The `reference_arm` key and the runner code that reads it reached main after the run (#2672), and the comparison code that uses it came later still (#2674). The decision rule in `comparison_support/decision.py` did not change.
 - Primary section choice: the 77500b1a2 message names both comparisons for those three arms and does not say which one decides. This record takes the comparison against the reference arm as primary. That choice was made after the run.
 - One measure: every verdict measures the saving in cumulative input tokens, with pass counts as a guard. Requests per trial and output tokens per trial in `results.md` have no verdict, and several dropped arms show lower means on them. For example, request-count compression shows 4.3 requests per trial against 5.3 for the lean prefix, and output hygiene shows 225 output tokens per trial against 281 (output counts are partial).
 - One way per idea: request-count compression, context compaction and output hygiene were each tested as one instruction paragraph added to the prompt. A drop covers that paragraph. Other ways to make the same change, such as harness-level compaction, have no verdict.
