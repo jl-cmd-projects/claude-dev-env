@@ -80,6 +80,11 @@ from trial_support.config.run_guard_constants import (
     RUNNER_DIGEST_KEY,
     SOURCE_COMMIT_KEY,
 )
+from trial_support.config.suite_run_constants import (
+    CLI_VERSION_KEY,
+    SUITE_DIGEST_KEY,
+    USER_CONFIG_DIGEST_KEY,
+)
 from trial_support.definitions import Arm, Task, TrialItemBlocked, TrialRunFatal
 from trial_support.fixture_tree import (
     copy_fixture,
@@ -273,7 +278,7 @@ def _require_pinned_user_config(
         raise SuiteDriftStop(
             f"the CLI's user configuration cannot be read: {error}"
         ) from error
-    report.log_fields["user_config_digest"] = trial_digest
+    report.log_fields[USER_CONFIG_DIGEST_KEY] = trial_digest
     if trial_digest != plan.context.user_config_digest:
         raise SuiteDriftStop(
             f"the CLI's user configuration changed: digest {trial_digest}, pinned {plan.context.user_config_digest};"
@@ -440,10 +445,10 @@ def suite_provenance_fields(
         "request_count": len(facts.extraction.all_records),
         "stopped_before_result": facts.extraction.is_stopped_before_session_total,
         "suite_harness": plan.suite.harness,
-        "suite_digest": context.suite_digest,
+        SUITE_DIGEST_KEY: context.suite_digest,
         "ladder_step": plan.suite.ladder_step,
-        "cli_version": context.cli_version,
-        "user_config_digest": facts.user_config_digest,
+        CLI_VERSION_KEY: context.cli_version,
+        USER_CONFIG_DIGEST_KEY: facts.user_config_digest,
         "platform_system": platform.system(),
         "platform_release": platform.release(),
         "python_version": platform.python_version(),

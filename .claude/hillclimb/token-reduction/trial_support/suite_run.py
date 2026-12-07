@@ -16,6 +16,8 @@ refuses with exit 2 before any record changes in these cases::
     --account-digest is missing (a brokered suite pins each launch to it)
     <cli> --version gives no answer
     the step's pre-registration file is missing or differs from the run
+    a named arm holds trials recorded under another account, suite, code,
+      CLI version or user configuration
 
 The pre-registration's ``user_config_digest`` is the digest each trial's user
 configuration must equal (``trial_support.suite_preregistration``).
@@ -106,6 +108,7 @@ from trial_support.config.run_guard_constants import (
     FAILURE_LAUNCH_INPUTS_CHANGED,
 )
 from trial_support.config.suite_run_constants import (
+    CLI_VERSION_KEY,
     GPT_MODEL_FAMILY_PATTERN,
     SUITE_DIGEST_KEY,
     USER_CONFIG_DIGEST_KEY,
@@ -564,7 +567,7 @@ def _log_preregistration_status(
     except TrialRunFatal as error:
         summary_logger.info("pre-registration: %s; a live run refuses", error)
         return
-    registered_version = str(all_registered.get("cli_version"))
+    registered_version = str(all_registered.get(CLI_VERSION_KEY))
     registered_config = str(all_registered.get(USER_CONFIG_DIGEST_KEY))
     terms = _terms(
         request,
@@ -889,7 +892,7 @@ def _run_log_fields(setup: _SuiteSetup, context: SuiteRunContext) -> dict[str, o
         "ladder_step": setup.suite.ladder_step,
         "arms": [each.arm for each in setup.all_record_arms],
         SUITE_DIGEST_KEY: context.suite_digest,
-        "cli_version": context.cli_version,
+        CLI_VERSION_KEY: context.cli_version,
         "order_seed": context.order_seed,
     }
 

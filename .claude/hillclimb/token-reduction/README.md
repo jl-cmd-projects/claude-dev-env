@@ -377,8 +377,10 @@ account, `<cli> --version`, and the digest of the CLI's user configuration
 hooks, rules, agents and skill files). A run refuses, exit 2, when
 that file is missing or differs; when the CLI version or the code changes
 during the run; and when a trial's user configuration differs from the pinned
-digest, which then writes nothing. The writer refuses, exit 2, to replace a
-file whose trials ran.
+digest, which then writes nothing. A run also refuses, exit 2, when a named
+arm holds trials recorded under another account, suite, code, CLI version or
+user configuration. The writer refuses, exit 2, to replace a file whose
+trials ran.
 
 Each trial runs in a fresh fixture copy. A `turn-cap` trial is graded fail
 with its tokens counted. A `broker-retried`, `no-telemetry`, `timeout` or
