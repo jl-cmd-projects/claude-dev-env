@@ -11,8 +11,9 @@ reduction factor it states. The check reports a problem when:
 - a line does not match its field's exact format when it opens with a field
   label (after any bullet, number, quote or bold marker, in any letter case,
   with an optional note in parentheses before its colon), or when it holds
-  ``verdict **`` or a backticked span that contains `` versus ``;
-- a Decision line's note after the bold decision names ship or drop;
+  a verdict name in bold or a backticked span that contains `` versus ``;
+- a Decision line's note after the bold decision holds a word that starts
+  with ship or drop;
 - an Arm, Decision, Primary section or Drop reason line appears twice, or
   one Also cited line appears twice;
 - a decision is neither ship nor drop;
@@ -62,7 +63,7 @@ OPENING_LINE_COUNT = 5
 
 ARM_LINE_PATTERN = re.compile(r"^- Arm: `(?P<arm>[^`]+)`$")
 DECISION_LINE_PATTERN = re.compile(
-    r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*(, (?![^*`]*\b(?i:ship|drop)\b)[^*`]+)?$"
+    r"^- Decision: \*\*(?P<decision>[a-z]+)\*\*(, (?![^*`]*\b(?i:ship|drop))[^*`]+)?$"
 )
 CITED_LINE_PATTERN = re.compile(
     r"^- (?P<role>Primary section|Also cited): `(?P<heading>[^`]+)`, verdict \*\*(?P<verdict>[a-z-]+)\*\*, "
@@ -75,7 +76,9 @@ FIELD_LABEL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 BACKTICK_TOKEN_PATTERN = re.compile(r"`([^`\n]*)`")
-BOLD_VERDICT_MARKER = "verdict **"
+BOLD_VERDICT_PATTERN = re.compile(
+    r"\*\*(insufficient-data|baseline-too-weak|inferior-success|ship-eligible|no-effect)\*\*"
+)
 VERSUS_WORD = " versus "
 PRIMARY_ROLE = "Primary section"
 ARM_LABEL = "Arm"
@@ -165,7 +168,7 @@ def read_comparison_sections(comparisons_text: str) -> dict[str, CitedSection]:
 
 
 def _looks_like_a_citation(line: str) -> bool:
-    if BOLD_VERDICT_MARKER in line:
+    if BOLD_VERDICT_PATTERN.search(line):
         return True
     return any(
         VERSUS_WORD in each_token for each_token in BACKTICK_TOKEN_PATTERN.findall(line)
@@ -584,6 +587,7 @@ def test_a_repeated_also_cited_line_is_reported() -> None:
         "- Decision: **ship** (changed to **drop** after review)",
         "- Decision: **ship**, later reversed to drop",
         "- Decision: **ship**, or Drop if the cold run disagrees",
+        "- Decision: **ship**, dropped after the cold run",
     ],
 )
 def test_a_decision_line_naming_two_decisions_is_reported(revised_line: str) -> None:
@@ -593,6 +597,25 @@ def test_a_decision_line_naming_two_decisions_is_reported(revised_line: str) -> 
     assert _problems_against_committed_files(broken_text) == [
         f"Lean static prefix: malformed line: {revised_line}",
         "Lean static prefix: needs an Arm, a Decision and a Primary section line",
+    ]
+
+
+@pytest.mark.parametrize(
+    "bold_verdict_line",
+    [
+        "Why: against the lean prefix the verdict is **ship-eligible**.",
+        "Verdict: **ship-eligible**",
+    ],
+)
+def test_a_bold_verdict_outside_a_cited_line_is_reported(bold_verdict_line: str) -> None:
+    broken_text = _replace_in_hypothesis(
+        _committed_decisions_text(),
+        "Context compaction",
+        "Why: against the lean prefix",
+        f"{bold_verdict_line}\nWhy: against the lean prefix",
+    )
+    assert _problems_against_committed_files(broken_text) == [
+        f"Context compaction: malformed line: {bold_verdict_line}"
     ]
 
 
