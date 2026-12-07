@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.1...claude-dev-env-v8.159.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** launch the broker child unchanged when the adapter fails ([#2703](https://github.com/jl-cmd-projects/claude-dev-env/issues/2703)) ([66d6858](https://github.com/jl-cmd-projects/claude-dev-env/commit/66d68584dd5fc849b93524d970d60c02a38157dc))
+
 ## [8.159.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.0...claude-dev-env-v8.159.1) (2026-12-07)
 
 
