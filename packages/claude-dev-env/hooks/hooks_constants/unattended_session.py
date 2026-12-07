@@ -1,12 +1,20 @@
 """Tell a hook whether the unattended adapter is on for this session, and hand it the batching paragraph.
 
-The adapter lives in ``_shared/unattended-adapter/scripts`` beside the
-``hooks`` folder of the install. The folder is looked for beside the hooks
-folder as invoked, then under ``CLAUDE_CONFIG_DIR``, then beside the hooks
-folder a link leads to::
+The installer writes the adapter to ``_shared/unattended-adapter/scripts``
+in the managed root, while ``hooks`` in that root is a link to the agents
+home, so a hook module runs from the agents home. The folder is looked for
+in this order, and the first one that holds the adapter module wins:
 
-    ~/.claude/hooks/session/x.py   -> ~/.claude/_shared/unattended-adapter/scripts
-    a test home's hooks            -> <test home>/_shared/unattended-adapter/scripts
+1. Beside the hooks folder of the running module (a source checkout).
+2. In the managed root: ``CLAUDE_CONFIG_DIR`` when set, else ``~/.claude``
+   when the home folder can be read.
+3. Beside the hooks folder a link leads to.
+
+::
+
+    ~/.claude/hooks -> ~/.agents/hooks, no CLAUDE_CONFIG_DIR -> ~/.claude/_shared/unattended-adapter/scripts
+    CLAUDE_CONFIG_DIR=<profile>                               -> <profile>/_shared/unattended-adapter/scripts
+    packages/claude-dev-env/hooks                             -> packages/claude-dev-env/_shared/unattended-adapter/scripts
 
 A hook that cannot load the adapter treats the session as attended, so a
 missing or broken adapter leaves every hook as it was.
@@ -23,6 +31,7 @@ from types import ModuleType
 
 from hooks_constants.unattended_session_constants import (
     CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE,
+    DEFAULT_MANAGED_ROOT_NAME,
     INSTALL_ROOT_ANCHOR_DEPTH,
     SCRIPTS_DIRECTORY_NAME,
     SHARED_DIRECTORY_NAME,
@@ -41,15 +50,25 @@ def _adapter_scripts_directory(install_root: Path) -> Path:
     )
 
 
+def _managed_root(all_environment: Mapping[str, str]) -> Path | None:
+    configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
+    if configured_root:
+        return Path(configured_root)
+    try:
+        return Path.home() / DEFAULT_MANAGED_ROOT_NAME
+    except RuntimeError:
+        return None
+
+
 def adapter_scripts_directory(all_environment: Mapping[str, str]) -> Path | None:
-    """Return the first adapter scripts directory that holds the adapter module, or None."""
+    """Return the first adapter scripts directory that holds the adapter module, or None, in the module docstring's order."""
     module_path = Path(__file__)
     all_candidates = [
         _adapter_scripts_directory(module_path.absolute().parents[INSTALL_ROOT_ANCHOR_DEPTH])
     ]
-    configured_root = all_environment.get(CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE, "").strip()
-    if configured_root:
-        all_candidates.append(_adapter_scripts_directory(Path(configured_root)))
+    managed_root = _managed_root(all_environment)
+    if managed_root is not None:
+        all_candidates.append(_adapter_scripts_directory(managed_root))
     all_candidates.append(
         _adapter_scripts_directory(module_path.resolve().parents[INSTALL_ROOT_ANCHOR_DEPTH])
     )

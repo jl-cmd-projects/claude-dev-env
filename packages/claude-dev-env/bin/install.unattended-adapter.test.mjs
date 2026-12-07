@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +16,11 @@ const BATCHING_PARAGRAPH = JSON.parse(
     readFileSync(join(PACKAGE_ROOT, '_shared', 'unattended-adapter', 'unattended.json'), 'utf8'),
 ).batching_paragraph;
 
-function installIntoTarget(context) {
+function runInstaller(context, installArguments) {
     const sandbox = mkdtempSync(join(tmpdir(), 'cde-unattended-'));
     context.after(() => rmSync(sandbox, { recursive: true, force: true }));
     const homeDirectory = join(sandbox, 'home');
-    const targetDirectory = join(sandbox, 'test-home');
-    const installRun = spawnSync(process.execPath, [join(PACKAGE_ROOT, 'bin', 'install.mjs'), '--target', targetDirectory], {
+    const installRun = spawnSync(process.execPath, [join(PACKAGE_ROOT, 'bin', 'install.mjs'), ...installArguments(sandbox)], {
         cwd: PACKAGE_ROOT,
         encoding: 'utf8',
         env: {
@@ -49,7 +48,19 @@ function installIntoTarget(context) {
         },
     });
     assert.equal(installRun.status, 0, installRun.stderr);
-    return { sandbox, homeDirectory, targetDirectory };
+    return { sandbox, homeDirectory };
+}
+
+function installIntoTarget(context) {
+    const targetArguments = sandbox => ['--target', join(sandbox, 'test-home')];
+    const { sandbox, homeDirectory } = runInstaller(context, targetArguments);
+    const targetDirectory = join(sandbox, 'test-home');
+    return { sandbox, homeDirectory, targetDirectory, configDirectory: targetDirectory };
+}
+
+function installIntoFreshHome(context) {
+    const { sandbox, homeDirectory } = runInstaller(context, () => []);
+    return { sandbox, homeDirectory, targetDirectory: join(homeDirectory, '.claude'), configDirectory: undefined };
 }
 
 function pythonCommand() {
@@ -78,7 +89,7 @@ function runInstalledHook(install, relativeHookPath, stdinText, extraEnvironment
             ...process.env,
             HOME: install.homeDirectory,
             USERPROFILE: install.homeDirectory,
-            CLAUDE_CONFIG_DIR: install.targetDirectory,
+            CLAUDE_CONFIG_DIR: install.configDirectory,
             CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE: undefined,
             CLAUDE_PID: undefined,
             CLAUDE_TURN_REVIEW_CHILD: undefined,
@@ -154,4 +165,20 @@ test('a run under the target folder loads the adapter once the opt-in file is th
     writeFileSync(optInPath, JSON.stringify({ enabled: true, send_batching_paragraph: true }));
     assert.equal(sessionStartContext(install, unattended), BATCHING_PARAGRAPH);
     assert.equal(sessionStartContext(install, attended), attendedNotes);
+});
+
+test('a fresh install with no CLAUDE_CONFIG_DIR loads the adapter through the linked hooks folder', (context) => {
+    const install = installIntoFreshHome(context);
+    const unattended = { CLAUDE_CODE_SESSION_ATTENDED: '0' };
+    const attended = { CLAUDE_CODE_SESSION_ATTENDED: '1' };
+    const attendedNotes = sessionStartContext(install, attended);
+
+    assert.ok(lstatSync(join(install.targetDirectory, 'hooks')).isSymbolicLink());
+    assert.equal(stopGateExitCode(install, unattended), 2);
+
+    writeFileSync(join(install.targetDirectory, OPT_IN_FILE_NAME), JSON.stringify({ enabled: true }));
+    assert.equal(sessionStartContext(install, unattended), null);
+    assert.equal(stopGateExitCode(install, unattended), 0);
+    assert.equal(sessionStartContext(install, attended), attendedNotes);
+    assert.equal(stopGateExitCode(install, attended), 2);
 });
