@@ -1,0 +1,39 @@
+{
+  "account_digest": "0d6e4079e367",
+  "decision_digest": "d7575f44e77a",
+  "decision_rule_paths": [
+    "comparison_support/__init__.py",
+    "comparison_support/arm_samples.py",
+    "comparison_support/config/__init__.py",
+    "comparison_support/config/constants.py",
+    "comparison_support/decision.py",
+    "comparison_support/ladder.py",
+    "comparison_support/mann_whitney.py",
+    "token_table_support/__init__.py",
+    "token_table_support/aggregate.py",
+    "token_table_support/config/__init__.py",
+    "token_table_support/config/constants.py",
+    "token_table_support/provenance_log.py",
+    "token_table_support/records.py",
+    "token_table_support/records_digest.py",
+    "token_table_support/strict_json.py"
+  ],
+  "fixture_sha256": "f8df58de2ca2a820488c59e88b992d6bd816d052a1f70b8375278d10ce647985",
+  "grader_digest": "965dbd267294",
+  "harness": "claude-web",
+  "ladder_step": 1,
+  "order_seed": 20261205,
+  "prior_trial_counts": {},
+  "run_arms": [
+    "all-off",
+    "baseline"
+  ],
+  "runner_digest": "de40daa46a6a",
+  "suite_digest": "990db4318633",
+  "suite_harness": "claude-web",
+  "suite_path": "harness_suites/claude_web.json",
+  "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
+  "trials_per_task": 5,
+  "web_tasks_sha256": "c75bd659f31e4f9d130d5b684556e389f52bafdc7b3d1c8248504c68b3637274",
+  "written_from_commit": "4c50aa4acbb7ab49d79da1e1b32723a6ed210cb9"
+}
