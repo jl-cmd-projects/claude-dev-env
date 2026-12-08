@@ -3,6 +3,7 @@
 | claude-code | baseline | - | claude-fable-5-2 | high | 7 | 35 | 6.6 | 65,322 | 13 | 48,331 | 460,966 | 509,311 | 354,026 to 758,254 | - | 440 (partial) | 35/35 | 0d6e4079e367 (34), dc814dd1fe68 (1) | unrecorded (35) |
 | claude-code | baseline-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 9.8 | 65,715 | 20 | 38,180 | 658,723 | 696,923 | 552,158 to 874,982 | - | 429 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
 | claude-code | batched-turns-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 4.3 | 9,973 | 10 | 7,899 | 48,479 | 56,387 | 38,665 to 114,643 | 12.36x | 241 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
+| claude-code | cold-unattended-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 5.7 | 9,077 | 11 | 6,127 | 55,582 | 61,721 | 48,150 to 96,159 | 11.29x | 272 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
 | claude-code | lean-prefix-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 5.3 | 9,924 | 11 | 5,621 | 56,648 | 62,280 | 43,341 to 111,988 | 11.19x | 281 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
 | claude-code | no-mcp-servers-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 10.1 | 54,003 | 20 | 27,927 | 573,365 | 601,312 | 517,480 to 779,527 | 1.16x | 450 (partial) | 34/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
 | claude-code | output-hygiene-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 5.4 | 9,957 | 11 | 5,273 | 57,265 | 62,549 | 43,517 to 113,174 | 11.14x | 225 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
@@ -19,9 +20,9 @@ Reduction factor per harness against the 100x target: the summed per-task mean c
 
 | harness | line | arm | ladder step | model | reasoning effort | input reduction vs step baseline | verdict | 100x target met | output per trial (mean) | step baseline output per trial (mean) |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| claude-code | headline (zero configuration) | cold-unattended-s1 | - | - | - | not run | - | no | - | - |
+| claude-code | headline (zero configuration) | cold-unattended-s1 | 1 | claude-sonnet-5-5 | medium | 11.29x | ship-eligible | no | 272 (partial) | 429 (partial) |
 | claude-code | best measured arm (selected after the run) | batched-turns-s1 | 1 | claude-sonnet-5-5 | medium | 12.36x | ship-eligible | no | 241 (partial) | 429 (partial) |
 | codex-cli | headline (zero configuration) | not declared | - | - | - | - | - | no | - | - |
 | codex-cli | best measured arm (selected after the run) | request-compression-s1 | 1 | gpt-6.2-sol | medium | 2.91x | ship-eligible | no | 971 | 1,880 |
 
-Records digest: `e0e57f3f9bf5ebf3390fdbf67e762459df378d170e18fd3b7ab61246a7958dd8`
+Records digest: `932746b1a17e130e2a527c018fa2db4b67f850baca1e66b1de1ff478c0f0cb6a`

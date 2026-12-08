@@ -950,9 +950,9 @@ until each trial record holds the adapter files and the opt-in state
 under, so a run with the wrong opt-in would look the same as a correct one.
 The cold trials run on Claude Code 2.1.337, the `claude_version` of all 35
 `baseline-s1` and all 35 `lean-prefix-s1` runs in `run_logs/claude-code/`.
-The runner and `compare_arms.py` do not check that version, so the operator
-reads `claude --version` before the run, and a trial on any other version is
-left out of this comparison.
+The pre-registration pins that version, and the runner refuses, exit 2, a
+run whose `claude --version` differs from it or changes during the run.
+`compare_arms.py` does not check the version.
 The run: 7 tasks x 5 trials, order seed 20261205, brokered and pinned to
 account digest 0d6e4079e367, the settings of the `baseline-s1` and M3 runs.
 The decision rule returns insufficient-data when the two arms do not share

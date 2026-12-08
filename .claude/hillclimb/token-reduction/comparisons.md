@@ -32,6 +32,38 @@ Records digest: `d14a8826b164be9757780c54aafd9cb31b544978e75635a338a7d36018bbef2
 Verdict: **ship-eligible**
 Ladder failure: no
 
+## claude-code: baseline-s1 versus cold-unattended-s1
+
+Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 700,668 | 62,282 | 614,715 | 763,441 | 148,726 | 638,386 | 11.25x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 626,584 | 54,944 | 554,574 | 767,276 | 212,702 | 571,640 | 11.40x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 626,170 | 51,863 | 552,158 | 659,598 | 107,440 | 574,307 | 12.07x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 795,730 | 70,935 | 712,172 | 874,982 | 162,810 | 724,794 | 11.22x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 683,762 | 57,525 | 633,616 | 797,133 | 163,517 | 626,237 | 11.89x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 715,836 | 62,891 | 568,306 | 811,564 | 243,258 | 652,946 | 11.38x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 729,709 | 71,603 | 633,114 | 812,957 | 179,843 | 658,106 | 10.19x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,878,460 | 432,044 | - | - | - | 4,446,416 | 11.29x | 7 of 7 | 7 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: yes (difference 4,446,416, run totals from 4,741,933 to 5,129,045, range 387,112)
+- Tasks whose difference exceeds their own baseline range, reported only: 7 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline claude-sonnet-5-5 medium; treatment claude-sonnet-5-5 medium)
+- Both arms ran on one recorded account_digest: yes (baseline 0d6e4079e367 (35); treatment 0d6e4079e367 (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `b26a33751428b0c6e5c3318c5089d64d9417d6cb797c9199362e25958894da82`
+
+Verdict: **ship-eligible**
+Ladder failure: no
+
 ## claude-code: baseline-s1 versus lean-prefix-s1
 
 Ladder step 1. Model `claude-sonnet-5-5`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
@@ -392,6 +424,7 @@ Ladder failure: no
 | harness | ladder step | model | reasoning effort | baseline | treatment | verdict | ladder failure |
 | --- | ---: | --- | --- | --- | --- | --- | --- |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | batched-turns-s1 | ship-eligible | no |
+| claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | cold-unattended-s1 | ship-eligible | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | lean-prefix-s1 | ship-eligible | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | no-mcp-servers-s1 | ship-eligible | no |
 | claude-code | 1 | claude-sonnet-5-5 | medium | baseline-s1 | output-hygiene-s1 | ship-eligible | no |
@@ -404,5 +437,5 @@ Ladder failure: no
 | codex-cli | 1 | gpt-6.2-sol | medium | baseline-s1 | no-user-config-s1 | no-effect | no |
 | codex-cli | 1 | gpt-6.2-sol | medium | baseline-s1 | request-compression-s1 | ship-eligible | no |
 
-- claude-code step 1: undecided (not compared yet: cold-unattended-s1)
+- claude-code step 1: passed
 - codex-cli step 1: passed
