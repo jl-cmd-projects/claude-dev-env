@@ -195,15 +195,16 @@ def should_read_the_files_a_memory_file_imports(tmp_path: Path, monkeypatch: pyt
     home.mkdir()
     (home / "CLAUDE.md").write_text("@../.agents/AGENTS.md\nWrite to @someone about it.\n", encoding="utf-8")
     (tmp_path / ".agents").mkdir()
-    (tmp_path / ".agents" / "AGENTS.md").write_text("Rules.\n@more.md\n", encoding="utf-8")
-    (tmp_path / ".agents" / "more.md").write_text("More rules.\n", encoding="utf-8")
+    (tmp_path / ".agents" / "AGENTS.md").write_text("Rules.\n@extra/more.md\n", encoding="utf-8")
+    (tmp_path / ".agents" / "extra").mkdir()
+    (tmp_path / ".agents" / "extra" / "more.md").write_text("More rules.\n", encoding="utf-8")
     package_root = _package_root(tmp_path / "package")
     all_names = [each_name for each_name, _ in claude_config_files(home, home, package_root)]
     assert "account/CLAUDE.md@../.agents/AGENTS.md" in all_names
-    assert "account/CLAUDE.md@../.agents/AGENTS.md@more.md" in all_names
+    assert "account/CLAUDE.md@../.agents/AGENTS.md@extra/more.md" in all_names
     assert not any("someone" in each_name for each_name in all_names)
     first_digest = claude_config_digest(home, home, package_root, home / ".claude.json")
-    (tmp_path / ".agents" / "more.md").write_text("Other rules.\n", encoding="utf-8")
+    (tmp_path / ".agents" / "extra" / "more.md").write_text("Other rules.\n", encoding="utf-8")
     assert claude_config_digest(home, home, package_root, home / ".claude.json") != first_digest
 
 
