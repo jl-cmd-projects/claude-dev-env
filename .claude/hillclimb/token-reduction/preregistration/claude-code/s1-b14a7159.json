@@ -1,0 +1,63 @@
+{
+  "account_digest": "0d6e4079e367",
+  "arm_digests": {
+    "cold-unattended-s1": "c5c799b008ff"
+  },
+  "claude_version": "2.1.337 (Claude Code)",
+  "decision_digest": "d7575f44e77a",
+  "decision_rule_paths": [
+    "comparison_support/__init__.py",
+    "comparison_support/arm_samples.py",
+    "comparison_support/config/__init__.py",
+    "comparison_support/config/constants.py",
+    "comparison_support/decision.py",
+    "comparison_support/ladder.py",
+    "comparison_support/mann_whitney.py",
+    "token_table_support/__init__.py",
+    "token_table_support/aggregate.py",
+    "token_table_support/config/__init__.py",
+    "token_table_support/config/constants.py",
+    "token_table_support/provenance_log.py",
+    "token_table_support/records.py",
+    "token_table_support/records_digest.py",
+    "token_table_support/strict_json.py"
+  ],
+  "fixture_sha256": "f8df58de2ca2a820488c59e88b992d6bd816d052a1f70b8375278d10ce647985",
+  "grader_digest": "965dbd267294",
+  "harness": "claude-code",
+  "ladder": {
+    "baseline_too_weak": {
+      "pooled_pass_fraction_minimum": "4/5",
+      "task_pass_fraction_minimum": "3/5"
+    },
+    "steps": {
+      "claude-code": [
+        {
+          "ladder_step": 1,
+          "model": "claude-sonnet-5-5",
+          "reasoning_effort": "medium"
+        },
+        {
+          "ladder_step": 2,
+          "model": "claude-opus-5-5",
+          "reasoning_effort": "medium"
+        },
+        {
+          "ladder_step": 3,
+          "model": "claude-fable-5-2",
+          "reasoning_effort": "high"
+        }
+      ]
+    }
+  },
+  "order_seed": 20261205,
+  "prior_trial_counts": {},
+  "run_arms": [
+    "cold-unattended"
+  ],
+  "runner_digest": "3b544d51aefc",
+  "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
+  "trials_per_task": 5,
+  "user_config_digest": "621a700c8217",
+  "written_from_commit": "ba0c2bf628788f5bbd1e1311b7dec2991a4e0165"
+}
