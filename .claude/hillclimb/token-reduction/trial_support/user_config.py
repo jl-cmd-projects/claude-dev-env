@@ -461,7 +461,7 @@ def shared_config_files(cli: str, user_home: Path) -> list[tuple[str, Path]]:
 
 def _trusts_trial_workspaces(project_text: str) -> bool:
     project_folder = project_text.replace(WINDOWS_PATH_SEPARATOR, PATH_SEPARATOR).rstrip(PATH_SEPARATOR).casefold()
-    temporary_folder = Path(tempfile.gettempdir()).as_posix().rstrip(PATH_SEPARATOR).casefold()
+    temporary_folder = Path(tempfile.gettempdir()).resolve().as_posix().rstrip(PATH_SEPARATOR).casefold()
     return temporary_folder == project_folder or temporary_folder.startswith(project_folder + PATH_SEPARATOR)
 
 
