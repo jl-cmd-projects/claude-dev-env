@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.160.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.8...claude-dev-env-v8.160.0) (2026-12-08)
+
+
+### Features
+
+* **hooks:** send only what changed in the In progress footer ([#2738](https://github.com/jl-cmd-projects/claude-dev-env/issues/2738)) ([1907599](https://github.com/jl-cmd-projects/claude-dev-env/commit/1907599740ec0a0dfe7fcb40fd6be363756ab273))
+
 ## [8.159.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.7...claude-dev-env-v8.159.8) (2026-12-08)
 
 
