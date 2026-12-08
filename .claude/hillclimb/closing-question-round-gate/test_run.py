@@ -178,6 +178,11 @@ def test_case_environment_points_the_claude_home_into_the_case_folder(
     assert "CLAUDE_CODE_TASK_LIST_ID" not in environment
 
 
+def test_case_environment_should_point_the_temporary_folder_into_the_case_folder(tmp_path: Path) -> None:
+    environment = closing_round_run.case_environment(CLOSED_CASE, tmp_path)
+    assert {environment[each_name] for each_name in ("TMPDIR", "TEMP", "TMP")} == {str(tmp_path)}
+
+
 def test_case_decision_holds_work_beside_a_seeded_task_in_progress() -> None:
     work_case = {
         "id": "work",

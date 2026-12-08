@@ -12,10 +12,12 @@ from closing_question_round_footer import (
     task_key_words,
 )
 from hooks_constants.closing_question_round_gate_constants import (
+    FOOTER_GAP_LABEL,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_INSTRUCTION,
     FOOTER_KEY_WORDS_INSTRUCTION,
     FOOTER_MISSING_REASON_LEAD,
+    FOOTER_TASKS_LABEL,
 )
 from open_tasks_transcript import TaskItem
 
@@ -74,22 +76,25 @@ def test_left_out_tasks_should_match_by_the_first_five_letters() -> None:
     assert left_out_tasks([], [with_no_key_words], [with_no_key_words]) == []
 
 
-def test_footer_reason_should_lead_list_the_tasks_and_end_with_the_guidance() -> None:
+def test_footer_reason_should_lead_list_only_the_tasks_to_name_and_end_with_the_guidance() -> None:
     all_open = [LIST_READER, LEDGER, LEDGER_PULL_REQUEST]
-    gap_reason = footer_reason(FOOTER_GAP_REASON_LEAD, [LIST_READER, LEDGER], [LEDGER], all_open)
+    gap_reason = footer_reason(FOOTER_GAP_REASON_LEAD, [LEDGER], all_open, FOOTER_GAP_LABEL)
     assert gap_reason.split("\n") == [
         FOOTER_GAP_REASON_LEAD,
-        "Left out of the footer:",
-        f"- {LEDGER.subject} [discount]",
-        "Work in progress, with the words that name each task in brackets:",
-        f"- {LIST_READER.subject} [list reader]",
+        FOOTER_GAP_LABEL,
         f"- {LEDGER.subject} [discount]",
         FOOTER_KEY_WORDS_INSTRUCTION,
         FOOTER_INSTRUCTION,
     ]
-    background_reason = footer_reason(FOOTER_MISSING_REASON_LEAD, [], [], [])
+    background_reason = footer_reason(FOOTER_MISSING_REASON_LEAD, [], [], FOOTER_TASKS_LABEL)
     assert background_reason.split("\n") == [FOOTER_MISSING_REASON_LEAD, FOOTER_INSTRUCTION]
     assert "brackets" not in background_reason
+
+
+def test_footer_instruction_should_ask_for_only_the_work_that_changed() -> None:
+    assert "Leave out work that has not changed" in FOOTER_INSTRUCTION
+    assert "list every piece of work in progress" in FOOTER_INSTRUCTION
+    assert "after a typed prompt too" in FOOTER_INSTRUCTION
 
 
 def test_should_cut_only_a_status_footer_from_the_list_check_text() -> None:

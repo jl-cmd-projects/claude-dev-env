@@ -160,3 +160,64 @@ TOOL_NAME_KEY = "name"
 TOOL_ID_KEY = "id"
 TOOL_INPUT_KEY = "input"
 TOOL_USE_ID_KEY = "tool_use_id"
+
+REPORT_CHARACTERS_TEMPLATE = ", repeated characters {repeated_character_count}"
+COMPLIANT_POLICY = "compliant"
+ALL_REPLAY_POLICIES = (*ALL_POLICIES, COMPLIANT_POLICY)
+OLD_CONTRACT = "old"
+DELTA_CONTRACT = "delta"
+ALL_CONTRACTS = (OLD_CONTRACT, DELTA_CONTRACT)
+COMPLIANT_POLICY_LABEL_TEMPLATE = "{policy}-{contract}"
+
+LONG_SCENARIO_SEED = 371
+LONG_SCENARIO_STOP_COUNT = 60
+START_EVENT = "start"
+CHANGE_EVENT = "change"
+WAITING_EVENT = "waiting"
+READ_EVENT = "read"
+FINISH_EVENT = "finish"
+ALL_SEEDED_EVENTS = (CHANGE_EVENT, WAITING_EVENT, READ_EVENT, FINISH_EVENT)
+ALL_SEEDED_EVENT_WEIGHTS = (32, 36, 24, 8)
+ALL_LONG_SCENARIO_TOPICS = (
+    ("ledger export", 8590),
+    ("list reader", 8693),
+    ("discount prices", 8745),
+    ("invoice mailer", 8826),
+    ("search index", 8790),
+    ("login page", 8791),
+    ("report charts", 8792),
+    ("backup restore", 8794),
+    ("image uploads", 8678),
+)
+ALL_STAGE_DESCRIPTIONS = (
+    "getting its automated tests to pass",
+    "fixing the two tests that fail on its newest change",
+    "answering the review notes on its error messages",
+    "rerunning its automated tests after the review fixes",
+    "watching its automated tests finish before it merges",
+    "merging it now that every automated test passes",
+)
+TASK_SUBJECT_TEMPLATE = "Ship the {topic} pull request {number}"
+TASK_ACTIVE_FORM_TEMPLATE = "shipping the {topic} pull request {number}"
+FOOTER_LINE_TEMPLATE = "I'm {active_form}, {description}."
+FINISHED_FOOTER_LINE_TEMPLATE = "I finished {active_form}."
+IN_PROGRESS_STATUS = "in_progress"
+DELETED_STATUS = "deleted"
+TASK_SUBJECT_KEY = "subject"
+TASK_DESCRIPTION_KEY = "description"
+TASK_ACTIVE_FORM_KEY = "activeForm"
+TASK_STATUS_KEY = "status"
+TASK_BLOCKS_KEY = "blocks"
+TASK_BLOCKED_BY_KEY = "blockedBy"
+TASK_UPDATE_ID_KEY = "taskId"
+START_PROMPT_TEXT = "Ship these nine pull requests and keep me posted."
+START_BODY_TEXT = "I started on all nine pull requests."
+CHANGE_NOTICE_TEMPLATE = "Worker on pull request {number} reports a new step."
+CHANGE_BODY_TEMPLATE = "Notice {stop_number}: pull request {number} took its next step."
+WAITING_NOTICE_TEMPLATE = "Worker on pull request {number} is waiting on its own background work."
+WAITING_BODY_TEMPLATE = "Notice {stop_number}: nothing new on pull request {number} yet."
+READ_PROMPT_TEMPLATE = "Where does pull request {number} stand?"
+READ_BODY_TEMPLATE = "Read {stop_number}: pull request {number} stands where the footer last put it."
+READ_CALL_COUNT = 2
+FINISH_NOTICE_TEMPLATE = "Worker on pull request {number} reports it merged."
+FINISH_BODY_TEMPLATE = "Notice {stop_number}: pull request {number} merged."

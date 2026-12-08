@@ -256,7 +256,10 @@ def test_should_merge_todo_updates_by_id_advance_the_plan_and_read_a_codex_plan(
     ]
     plan_arguments = json.dumps({"plan": [{"step": "Port parser", "status": "completed"}, "skip", {"step": "Run tests"}]})
     plan_record = {"type": "response_item", "payload": {"type": "function_call", "name": "update_plan", "arguments": plan_arguments}}
-    assert codex_plan_items(plan_record) == [TaskItem("1", "Port parser", "completed"), TaskItem("2", "Run tests", "")]
+    assert codex_plan_items(plan_record) == [
+        TaskItem("1", "Port parser", "completed", is_position_id=True),
+        TaskItem("2", "Run tests", "", is_position_id=True),
+    ]
     assert codex_plan_items({"type": "response_item", "payload": {"type": "function_call", "name": "shell"}}) is None
 
 

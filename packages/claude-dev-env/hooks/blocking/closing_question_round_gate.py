@@ -11,8 +11,10 @@ The gate holds the stop for these shapes, and only in a session it covers::
     allow: an Edit call, then "Done."               nothing in progress, no closing line owed
     hold:  an Edit call, then "Done."               task #28 in_progress: the footer is owed
     allow: an Edit call, then the footer naming task #28
-    allow: the footer naming #28, a later Bash call, then "Read it."   no typed prompt or card between
-    hold:  the footer that names #28 and leaves out in-progress task #29
+    allow: the footer naming #28, a typed prompt, a Bash call, "Read it."   #28 unchanged since
+    hold:  the first footer of the session names #28 and leaves out in-progress task #29
+    allow: a later footer names only #29, whose description changed   #28 unchanged since
+    hold:  a later footer names #28 and leaves out #29, which started since the last footer
     hold:  "Open items: none." beside task #28 in_progress
     hold:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
     hold:  a task notification, then 40 words and the footer   task #28 in_progress
@@ -48,13 +50,23 @@ it.
   backticks stand where a code span sat.
 - A closing reply with no footer that ends with the old declaration ``Open
   items: none.`` beside an in-progress task holds the stop.
-- Work with work in progress and no footer holds the stop, unless a reply
-  since the later of the last typed prompt and the last question call that
-  reached the user already ended with a footer that still shows the work, as
-  ``is_footer_still_current`` reads it. The user saw that footer, so it is
-  not sent again.
-- A footer that leaves out an in-progress task holds the stop, as
-  ``closing_question_round_footer.left_out_tasks`` matches the tasks.
+- Work with work in progress and no footer holds the stop, unless the
+  newest footer of the session still shows the work, as
+  ``is_footer_still_current`` reads it: no task in progress started or
+  changed its id, subject, or description, and the background job set is the
+  same. The user saw that footer, so it is not sent again, after a typed
+  prompt too. The reason names only the tasks that started or changed.
+- A footer that leaves out a task in progress that started or changed since
+  the footer before it holds the stop, as ``unshown_tasks`` reads it and
+  ``closing_question_round_footer.left_out_tasks`` matches the tasks. The
+  first footer of the session, or one with no kept snapshot before it, must
+  name every task in progress. A footer the gate cannot tie to a snapshot of
+  its own is checked against the snapshot of the newest transcript footer.
+- Each footer the user saw is kept as a snapshot line in the temporary
+  folder: the digest of each task the user has seen as it stands, and the
+  job ids. A snapshot line an older gate wrote is skipped, so its footer is
+  read by its lines and must name every task. A file over the read limit is
+  read as no snapshot.
 - In a turn the footer check covers (work, a footer, or the old declaration),
   a carried ``in_progress`` task holds the stop in place of that check, with
   a reason that names each one and tells the agent to put it back on the
@@ -90,8 +102,8 @@ The gate leaves a stop alone, with exit code 0 and no output, when:
   starts a turn counts when ``CLAUDE_CODE_SESSION_ATTENDED`` is ``1``;
 - this gate already held twice since the later of the last typed prompt and
   the last question call that reached the user. A hold is a ``user`` record
-  whose text starts with "Stop hook feedback" and carries the first sentence
-  of any of its reasons within its first 200 characters;
+  whose text starts with "Stop hook feedback" and has a line that starts with
+  the first sentence of any of its reasons, after the bracketed hook command;
 - the payload is over 16 MiB, which the gate does not parse;
 - 7 seconds pass on a monotonic clock, checked before each transcript line
   read, and before each text, paragraph, line, and marker scan window;
@@ -109,8 +121,8 @@ not read ``stop_hook_active``. The closing round reason tells the agent to
 read the task list, its notes, and the live state of each item, to keep the
 turn's chat text inside the limit ``question_brief_gate.py`` counts, and to
 send each item as its own ``AskUserQuestion`` question. Each footer reason
-lists the in-progress tasks with their key words and asks for a footer in
-plain words for the user. A hold exits with code 2 and writes the reason to
+lists the tasks that started or changed with their key words and asks for a
+footer in plain words for the user that names only those. A hold exits with code 2 and writes the reason to
 stdout and stderr.
 """
 
@@ -126,6 +138,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from collections.abc import Sequence
 from typing import NamedTuple
 
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
@@ -137,7 +150,7 @@ if blocking_directory not in sys.path:
 
 from closing_question_gate_flag import is_bypass_on
 from closing_question_round_footer import footer_reason, left_out_tasks, split_footer
-from closing_question_round_lines import is_within_scan_cap, transcript_lines
+from closing_question_round_lines import before_deadline, is_within_scan_cap, transcript_lines
 from closing_question_round_open_items import (
     declares_no_open_items,
     lists_items_for_user,
@@ -154,6 +167,7 @@ from closing_question_round_tasks import SessionTasks, carried_tasks_reason, ses
 from closing_question_round_transcript import (
     _message_id,
     block_texts,
+    first_reply_record_after,
     has_work_call,
     is_same_reply,
     joined_reply_parts,
@@ -166,6 +180,7 @@ from closing_question_round_transcript import (
     stretch_start,
     top_level_records,
 )
+from open_tasks_transcript import TaskItem
 from open_tasks_transcript_records import _content_blocks, is_assistant_record
 
 from hooks_constants.closing_question_round_gate_constants import (
@@ -176,7 +191,8 @@ from hooks_constants.closing_question_round_gate_constants import (
     CLOSING_ROUND_REASON_LEAD,
     CODE_SPAN_SHOWN_TEXT,
     DECISION_PROCESS_FLAG,
-    FEEDBACK_OPENING_LENGTH,
+    HOOK_COMMAND_LABEL_END_PATTERN,
+    HOOK_COMMAND_LABEL_START,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
     FOOTER_CHANGED_REASON_LEAD,
@@ -204,10 +220,16 @@ from hooks_constants.closing_question_round_gate_constants import (
     FOOTER_JOBS_TEMP_SUFFIX,
     FOOTER_SNAPSHOT_KEPT_COUNT,
     FOOTER_SNAPSHOT_LINE_SEPARATOR,
-    FOOTER_SNAPSHOT_COVERING_MARK,
-    FOOTER_SNAPSHOT_GAP_MARK,
+    ALL_LEGACY_FOOTER_SNAPSHOT_PART_COUNTS,
+    FOOTER_ENDED_LINE_TEMPLATE,
+    FOOTER_ENDED_UNNAMED_LINE,
+    FOOTER_GAP_LABEL,
     FOOTER_SNAPSHOT_PART_COUNT,
-    FOOTER_SNAPSHOT_UNKNOWN_MARK,
+    FOOTER_TASKS_LABEL,
+    SHOWN_TASKS_PREFIX,
+    SHOWN_TASKS_SEPARATOR,
+    TASK_IDENTITY_KEY_LENGTH,
+    TASK_KEY_LENGTH,
     NO_REPLY_KEY,
     FOOTER_SNAPSHOT_PENDING_MARK,
     FOOTER_SNAPSHOT_SENT_MARK,
@@ -218,6 +240,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     NO_FOLLOW_FLAG,
     FOOTER_JOBS_KEY_TEMPLATE,
     LAST_ASSISTANT_MESSAGE_KEY,
+    LOWER_CASE_FOOTER_HEADING,
     FOOTER_JOBS_MARKER_NAME,
     SESSION_ID_KEY,
     STOP_DEADLINE_SECONDS,
@@ -290,17 +313,34 @@ def _is_own_hold(all_record_fields: dict[str, object]) -> bool:
     feedback_text = _record_text(all_record_fields).lstrip()
     if not feedback_text.startswith(STOP_HOOK_FEEDBACK_PREFIX):
         return False
-    feedback_opening = feedback_text[:FEEDBACK_OPENING_LENGTH]
-    return any(each_lead in feedback_opening for each_lead in ALL_REASON_LEADS)
+    all_reason_starts = (
+        each_start
+        for each_line in feedback_text.removeprefix(STOP_HOOK_FEEDBACK_PREFIX).lstrip(":").splitlines()
+        for each_start in _reason_line_starts(each_line.strip())
+    )
+    return any(
+        each_reason_start.startswith(each_lead)
+        for each_reason_start in all_reason_starts
+        for each_lead in ALL_REASON_LEADS
+    )
+
+
+def _reason_line_starts(reason_line: str) -> list[str]:
+    if not reason_line.startswith(HOOK_COMMAND_LABEL_START):
+        return [reason_line]
+    return [
+        reason_line[each_label_end.end() :] for each_label_end in HOOK_COMMAND_LABEL_END_PATTERN.finditer(reason_line)
+    ]
 
 
 def prior_hold_count(all_counted_records: list[dict[str, object]]) -> int:
     """Return how many times this gate already held a stop among the records.
 
     A hold is a ``user`` record whose text starts with "Stop hook feedback" and
-    carries the first sentence of either of this gate's reasons within its
-    first 200 characters. A record that quotes the sentence further in, such
-    as a worker's report, is no hold.
+    has a line that starts with the first sentence of one of this gate's
+    reasons, after the bracketed hook command the host puts before it, however
+    long that command is and whatever ``]:`` it holds. A line that quotes the
+    sentence further in, such as a worker's report, is no hold.
     """
     return sum(_is_own_hold(each_record) for each_record in all_counted_records)
 
@@ -341,17 +381,14 @@ def closing_round_reason(all_open_item_lines: list[str]) -> str:
 
 
 class FooterSeen(NamedTuple):
-    """One footer the user saw, and where it sits in the session.
+    """One footer the user saw, and where it sits among the session's footers.
 
     Attributes:
         lines: The footer's items.
-        count_start: The transcript line where footer counting starts: after the last
-            typed prompt, or after the last answered question when that comes later.
-        occurrence: How many footer replies since that line end with it, this one included.
+        occurrence: How many replies in the session end with a footer, up to and including this one.
     """
 
     lines: tuple[str, ...]
-    count_start: int
     occurrence: int
 
 
@@ -362,8 +399,10 @@ class CoveredSession(NamedTuple):
         all_payload_texts: The closing reply texts the payload adds.
         all_stretch_records: The top-level records after the last question call that reached the user.
         all_counted_records: The stretch records after the last typed prompt, where holds count.
-        newest_footer: The newest footer among the counted records, or None.
-        count_start: The transcript line where footer counting starts.
+        all_session_records: Every top-level record of the session, in order.
+        all_footer_messages: Each reply of the session that ends with the footer, as its
+            position in ``all_session_records`` and its text, oldest first.
+        all_lines: The transcript's lines.
         written_reply: The reply the transcript ends with, or None when a prompt or work comes after it.
         all_wake_counts: How many prompts came before each counted record, then the total.
         all_earlier_records: The top-level records before the counted ones, which the user already saw.
@@ -375,8 +414,9 @@ class CoveredSession(NamedTuple):
     all_payload_texts: list[str]
     all_stretch_records: list[dict[str, object]]
     all_counted_records: list[dict[str, object]]
-    newest_footer: FooterSeen | None
-    count_start: int
+    all_session_records: list[dict[str, object]]
+    all_footer_messages: list[tuple[int, str]]
+    all_lines: list[str]
     written_reply: str | None
     all_wake_counts: list[int]
     all_earlier_records: list[dict[str, object]]
@@ -385,6 +425,13 @@ class CoveredSession(NamedTuple):
 
 
 def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str, bool]]:
+    return [
+        (each_position, joined_reply_parts(all_parts), has_tool_call)
+        for each_position, all_parts, has_tool_call in _assistant_message_parts(all_records)
+    ]
+
+
+def _assistant_message_parts(all_records: list[dict[str, object]]) -> list[tuple[int, list[str], bool]]:
     all_parts_by_message: dict[object, list[str]] = {}
     last_text_positions: dict[object, int] = {}
     all_tool_message_keys: set[object] = set()
@@ -400,24 +447,28 @@ def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int,
         last_text_positions[message_key] = each_position
     return sorted(
         (
-            last_text_positions[each_key],
-            joined_reply_parts(all_parts),
-            each_key in all_tool_message_keys,
-        )
-        for each_key, all_parts in all_parts_by_message.items()
+            (last_text_positions[each_key], all_parts, each_key in all_tool_message_keys)
+            for each_key, all_parts in all_parts_by_message.items()
+        ),
+        key=lambda each_message: each_message[0],
     )
 
 
-def _footer_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str]]:
-    return [
-        (each_position, each_text)
-        for each_position, each_text, has_tool_call in _assistant_messages(all_records)
-        if not has_tool_call and split_footer(each_text).footer_items is not None
-    ]
+def _footer_messages(all_records: list[dict[str, object]], deadline_at: float) -> list[tuple[int, str]]:
+    all_footer_messages: list[tuple[int, str]] = []
+    for each_position, each_message_parts, each_has_tool_call in before_deadline(
+        _assistant_message_parts(all_records), deadline_at
+    ):
+        if each_has_tool_call or not any(LOWER_CASE_FOOTER_HEADING in each_part.lower() for each_part in each_message_parts):
+            continue
+        message_text = joined_reply_parts(each_message_parts)
+        if split_footer(message_text).footer_items is not None:
+            all_footer_messages.append((each_position, message_text))
+    return all_footer_messages
 
 
-def _footer_positions(all_records: list[dict[str, object]]) -> list[int]:
-    return [each_position for each_position, _ in _footer_messages(all_records)]
+def _footer_positions(all_records: list[dict[str, object]], deadline_at: float) -> list[int]:
+    return [each_position for each_position, _ in _footer_messages(all_records, deadline_at)]
 
 
 def _has_tool_call(all_record_fields: dict[str, object]) -> bool:
@@ -447,82 +498,193 @@ def _job_identities(all_background_tasks: object) -> list[str]:
 
 
 class FooterSnapshot(NamedTuple):
-    """What the gate keeps about the newest footer that went out while background work ran.
+    """What the gate keeps about one footer the user saw.
+
+    ::
+
+        footer "I'm fixing the list reader." sent while #28 and #29 ran and job a ran
+            -> FooterSnapshot(key of that footer, key of job a, {key of #28})
+
+    #29 is not in the shown set because the footer did not name it and no
+    earlier footer showed it as it stands.
 
     Attributes:
-        footer_key: Names the footer's lines and where it sits in the session.
-        state_key: Names the tasks in progress and the background jobs at that moment.
-        job_count: How many background jobs ran then.
+        footer_key: Names the footer's lines and its place among the session's footers.
+        jobs_key: Names the background jobs that ran when it went out.
+        all_shown_task_keys: The ``task_key`` of each task in progress the user
+            had seen as it stood once this footer went out: the ones it named,
+            and the ones an earlier footer showed that have not changed since.
         is_pending: Whether the footer came from the payload before the
             transcript held it, so a later stop that carries it again
-            writes its own jobs over this snapshot.
-        record_count: How many counted records the transcript held when a
-            pending footer was kept, so the reply written next is its own.
+            writes over this snapshot.
+        line_count: How many lines the transcript held when a pending footer
+            was kept, so the reply written next is its own.
         reply_key: Names the whole reply a pending footer came in, so only
-            that reply, written next, keeps its jobs.
-        wake_count: How many prompts, such as task notifications, the
-            transcript held after the last typed prompt when a pending
-            footer was kept, so a copy written after a later wake is not its reply.
-        is_covering: Whether the footer named every task in progress, as
-            the open tasks then set the words a task shares, so a later
-            stop with the same work keeps that verdict. None when a
-            snapshot kept before the verdict was saved does not say.
+            that reply, written next, keeps this snapshot.
     """
 
     footer_key: str
-    state_key: str
-    job_count: int
+    jobs_key: str
+    all_shown_task_keys: frozenset[str]
     is_pending: bool = False
-    record_count: int = 0
+    line_count: int = 0
     reply_key: str = NO_REPLY_KEY
-    wake_count: int = 0
-    is_covering: bool | None = True
 
 
-def _short_digest(all_parts: list[object]) -> str:
-    digest = hashlib.sha256(json.dumps(all_parts).encode()).hexdigest()
+def _short_digest(all_parts: Sequence[object]) -> str:
+    digest = hashlib.sha256(json.dumps(list(all_parts)).encode()).hexdigest()
     return FOOTER_JOBS_KEY_TEMPLATE.format(digest=digest[:FOOTER_JOBS_DIGEST_LENGTH])
 
 
 def footer_key(footer: FooterSeen) -> str:
-    """Return a short key that names one footer occurrence.
+    """Return a short key that names one footer occurrence in the session.
 
     ::
 
-        footer F, counting from line 4, first footer      -> "footer-jobs-<digest>"
-        the same words as the second footer since then    -> another key
-        the same words after another prompt or answer     -> another key
+        footer F, the first footer of the session    -> "footer-jobs-<digest>"
+        the same words as the session's second footer -> another key
     """
-    return _short_digest([list(footer.lines), footer.count_start, footer.occurrence])
+    return _short_digest([list(footer.lines), footer.occurrence])
 
 
-def footer_snapshot(
-    all_hook_input_fields: dict[str, object], footer: FooterSeen, all_tasks: SessionTasks
-) -> FooterSnapshot:
-    """Return the snapshot of one footer with the tasks in progress and the payload's background jobs.
+def task_key(task_item: TaskItem, twin_index: int = 0) -> str:
+    """Return a short key that names a task as it stands: which task it is, then its subject and description.
 
     ::
 
-        footer F, tasks #28, jobs [{"id": "b"}, {"id": "a"}]  -> (key of F, key of #28 and a, b, 2)
-        jobs ["ab", "c"] and ["a", "bc"]                       -> two different state keys
-        tasks #28 and #29, then #28 alone                      -> two different state keys
-        task #28, then #28 with a new subject                  -> two different state keys
-        task #28, then #28 with a new description              -> two different state keys
-        jobs "ledger" and {"ledger": {}}                       -> the same state key
+        #28 "Fix list reader", "Tests fail"       -> one key
+        #28 "Fix list reader", "Review notes"     -> another key, the same first half
+        #29 "Fix list reader", "Tests fail"       -> another key, another task
+        plan step 1 "Fix list reader", then step 2 after a step added above -> one key
+        two plan steps "Fix list reader", twin index 0 and 1 -> two keys
+
+    The first half names which task it is, so a task that finished with new
+    words is still found by its old key. A plan step or a TodoWrite entry
+    with no id has its list place as its id, and that place moves when a step
+    is added or removed above it, so such a task is named by its subject and
+    its twin index instead.
 
     Args:
-        all_hook_input_fields: The Stop hook payload.
-        footer: The footer the jobs went out with.
-        all_tasks: The session's tasks.
+        task_item: The task to name.
+        twin_index: For a task with no id of its own, how many tasks above it
+            in the user's list share its subject. Zero by default.
 
     Returns:
-        The snapshot for that footer, task set, and job set.
+        The key: ``TASK_IDENTITY_KEY_LENGTH`` characters for which task, then the rest for its words.
     """
-    all_identities = sorted(_job_identities(all_hook_input_fields.get(BACKGROUND_TASKS_KEY)))
-    all_task_entries = sorted(
-        [each_task.item_id, each_task.subject, each_task.description] for each_task in all_tasks.in_progress
+    all_identity_parts: list[object] = (
+        [task_item.subject, twin_index] if task_item.is_position_id else [task_item.item_id]
     )
-    return FooterSnapshot(footer_key(footer), _short_digest([all_task_entries, all_identities]), len(all_identities))
+    identity_digest = hashlib.sha256(json.dumps(all_identity_parts).encode()).hexdigest()
+    words_digest = hashlib.sha256(
+        json.dumps([*all_identity_parts, task_item.subject, task_item.description]).encode()
+    ).hexdigest()
+    return identity_digest[:TASK_IDENTITY_KEY_LENGTH] + words_digest[: TASK_KEY_LENGTH - TASK_IDENTITY_KEY_LENGTH]
+
+
+def _keyed_tasks(all_chosen: Sequence[TaskItem], all_listed: Sequence[TaskItem]) -> list[tuple[TaskItem, str]]:
+    twin_index_by_task: dict[TaskItem, int] = {}
+    count_by_subject: dict[str, int] = {}
+    for each_item in all_listed:
+        if each_item.is_position_id:
+            twin_index_by_task.setdefault(each_item, count_by_subject.get(each_item.subject, 0))
+            count_by_subject[each_item.subject] = count_by_subject.get(each_item.subject, 0) + 1
+    return [(each_task, task_key(each_task, twin_index_by_task.get(each_task, 0))) for each_task in all_chosen]
+
+
+def _task_identity_key(shown_task_key: str) -> str:
+    return shown_task_key[:TASK_IDENTITY_KEY_LENGTH]
+
+
+def _in_progress_keys(all_tasks: SessionTasks) -> set[str]:
+    return {each_key for _, each_key in _keyed_tasks(all_tasks.in_progress, all_tasks.listed)}
+
+
+def jobs_key(all_hook_input_fields: dict[str, object]) -> str:
+    """Return a short key that names the payload's background jobs in any order.
+
+    ::
+
+        [{"id": "b"}, {"id": "a", "status": "running"}]   -> the key of a and b
+        [{"id": "a"}, {"id": "b"}]                        -> the same key
+        ["ab", "c"] and ["a", "bc"]                       -> two keys
+        "ledger" and {"ledger": {}}                       -> one key
+    """
+    return _short_digest(sorted(_job_identities(all_hook_input_fields.get(BACKGROUND_TASKS_KEY))))
+
+
+def shown_task_keys(
+    all_footer_lines: Sequence[str], all_tasks: SessionTasks, all_shown_before: frozenset[str] | None
+) -> frozenset[str]:
+    """Return the tasks in progress the user has seen as they stand once this footer goes out.
+
+    ::
+
+        shown before {#28}, footer names #29, both in progress       -> {#28, #29}
+        shown before {#28}, #28's description changed, footer names #29 -> {#29}
+        nothing shown before, footer names #28 of #28 and #29         -> {#28}
+
+    Args:
+        all_footer_lines: The footer's items.
+        all_tasks: The session's tasks.
+        all_shown_before: The shown set of the footer the user saw before this one, or None.
+
+    Returns:
+        The ``task_key`` of each shown task.
+    """
+    all_current_keys = _in_progress_keys(all_tasks)
+    all_left_out_keys = {
+        each_key
+        for _, each_key in _keyed_tasks(
+            left_out_tasks(all_footer_lines, all_tasks.in_progress, all_tasks.still_open), all_tasks.listed
+        )
+    }
+    return frozenset(((all_shown_before or frozenset()) & all_current_keys) | (all_current_keys - all_left_out_keys))
+
+
+def unshown_tasks(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None) -> tuple[TaskItem, ...]:
+    """Return each task in progress that started or changed since the footer the snapshot keeps.
+
+    ::
+
+        snapshot shows #28, #28 and #29 in progress     -> (#29,)
+        snapshot shows #28, #28's description changed   -> (#28,)
+        no snapshot                                     -> every task in progress
+    """
+    if shown_snapshot is None:
+        return all_tasks.in_progress
+    return tuple(
+        each_task
+        for each_task, each_key in _keyed_tasks(all_tasks.in_progress, all_tasks.listed)
+        if each_key not in shown_snapshot.all_shown_task_keys
+    )
+
+
+def _ended_task_lines(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None) -> list[str]:
+    if shown_snapshot is None:
+        return []
+    all_in_progress_keys = _in_progress_keys(all_tasks)
+    all_in_progress_identities = {_task_identity_key(each_key) for each_key in all_in_progress_keys}
+    all_ended_identities = {
+        _task_identity_key(each_key) for each_key in shown_snapshot.all_shown_task_keys - all_in_progress_keys
+    } - all_in_progress_identities
+    all_ended_tasks = [
+        (each_task, _task_identity_key(each_key))
+        for each_task, each_key in _keyed_tasks(all_tasks.listed, all_tasks.listed)
+        if _task_identity_key(each_key) in all_ended_identities
+    ]
+    all_named_identities = {each_identity for _, each_identity in all_ended_tasks}
+    all_ended_lines = [
+        FOOTER_ENDED_LINE_TEMPLATE.format(subject=each_task.subject) for each_task, _ in all_ended_tasks
+    ]
+    all_shown_identities = {_task_identity_key(each_key) for each_key in shown_snapshot.all_shown_task_keys}
+    renamed_step_count = sum(
+        each_task.is_position_id and _task_identity_key(each_key) not in all_shown_identities
+        for each_task, each_key in _keyed_tasks(all_tasks.in_progress, all_tasks.listed)
+    )
+    if len(all_ended_identities - all_named_identities) > renamed_step_count:
+        all_ended_lines.append(FOOTER_ENDED_UNNAMED_LINE)
+    return all_ended_lines
 
 
 def _snapshot_path(all_hook_input_fields: dict[str, object]) -> Path | None:
@@ -538,41 +700,32 @@ def _snapshot_line(snapshot: FooterSnapshot) -> str:
     return FOOTER_SNAPSHOT_SEPARATOR.join(
         [
             snapshot.footer_key,
-            snapshot.state_key,
-            str(snapshot.job_count),
+            snapshot.jobs_key,
             pending_mark,
-            str(snapshot.record_count),
+            str(snapshot.line_count),
             snapshot.reply_key,
-            str(snapshot.wake_count),
-            _covering_mark(snapshot.is_covering),
+            SHOWN_TASKS_PREFIX + SHOWN_TASKS_SEPARATOR.join(sorted(snapshot.all_shown_task_keys)),
         ]
     )
-
-
-def _covering_mark(is_covering: bool | None) -> str:
-    if is_covering is None:
-        return FOOTER_SNAPSHOT_UNKNOWN_MARK
-    return FOOTER_SNAPSHOT_COVERING_MARK if is_covering else FOOTER_SNAPSHOT_GAP_MARK
 
 
 def record_footer_jobs(
     all_hook_input_fields: dict[str, object],
     footer: FooterSeen,
     all_tasks: SessionTasks,
+    all_shown_before: frozenset[str] | None = None,
     all_kept_snapshots: tuple[FooterSnapshot, ...] | None = None,
     is_pending: bool = False,
-    record_count: int = 0,
+    line_count: int = 0,
     closing_reply: str = "",
-    wake_count: int = 0,
-) -> None:
-    """Keep this footer, its tasks, and its jobs as the session's snapshot of that footer.
+) -> FooterSnapshot:
+    """Keep this footer, the tasks it showed, and its jobs as the session's snapshot of that footer.
 
     ::
 
         footer F with job a, then F with jobs a and b   -> the snapshot of F is F with a and b
-        footer F with no jobs                           -> the snapshot of F is F with no jobs
         footer F, then footer G                         -> both kept, G first
-        payload with no session id                      -> nothing kept
+        payload with no session id                      -> nothing kept, the snapshot returned
         the snapshot name is a symlink                  -> the new file takes the name, the target untouched
 
     The snapshot sits in the shared temp folder, so it is written to a new
@@ -583,19 +736,42 @@ def record_footer_jobs(
     holds it leaves the snapshot of the footer the transcript shows. A
     caller that already read the kept snapshots passes them, so the file
     is read once. A footer read only from the payload is kept as pending,
-    with how many counted records and wakes the transcript held then and
-    a digest of the whole reply it came in.
+    with how many lines the transcript held then and a digest of the whole
+    reply it came in.
+
+    Args:
+        all_hook_input_fields: The Stop payload, read for ``session_id`` and ``background_tasks``.
+        footer: The footer that went out.
+        all_tasks: The session's tasks.
+        all_shown_before: The shown set of the footer the user saw before this one, or None.
+        all_kept_snapshots: The kept snapshots when the caller already read them.
+        is_pending: Whether the footer came from the payload alone.
+        line_count: How many lines the transcript held, kept for a pending footer.
+        closing_reply: The whole reply a pending footer came in.
+
+    Returns:
+        The snapshot, whether or not the file could be written.
     """
+    snapshot = FooterSnapshot(
+        footer_key(footer),
+        jobs_key(all_hook_input_fields),
+        shown_task_keys(footer.lines, all_tasks, all_shown_before),
+        is_pending,
+        line_count if is_pending else 0,
+        reply_key(closing_reply) if is_pending else NO_REPLY_KEY,
+    )
+    _keep_snapshot(all_hook_input_fields, snapshot, all_kept_snapshots)
+    return snapshot
+
+
+def _keep_snapshot(
+    all_hook_input_fields: dict[str, object],
+    snapshot: FooterSnapshot,
+    all_kept_snapshots: tuple[FooterSnapshot, ...] | None,
+) -> None:
     snapshot_path = _snapshot_path(all_hook_input_fields)
     if snapshot_path is None:
         return
-    snapshot = footer_snapshot(all_hook_input_fields, footer, all_tasks)._replace(
-        is_pending=is_pending,
-        record_count=record_count if is_pending else 0,
-        reply_key=reply_key(closing_reply) if is_pending else NO_REPLY_KEY,
-        wake_count=wake_count if is_pending else 0,
-        is_covering=not left_out_tasks(footer.lines, all_tasks.in_progress, all_tasks.still_open),
-    )
     all_other_snapshots = [
         each_snapshot
         for each_snapshot in (
@@ -604,7 +780,27 @@ def record_footer_jobs(
         if each_snapshot.footer_key != snapshot.footer_key
     ]
     all_written_snapshots = [snapshot, *all_other_snapshots][:FOOTER_SNAPSHOT_KEPT_COUNT]
-    snapshot_text = FOOTER_SNAPSHOT_LINE_SEPARATOR.join(_snapshot_line(each) for each in all_written_snapshots)
+    _write_snapshot_file(snapshot_path, FOOTER_SNAPSHOT_LINE_SEPARATOR.join(_snapshot_line(each) for each in all_written_snapshots))
+
+
+def _with_unplaced_footer_shown(
+    all_hook_input_fields: dict[str, object],
+    all_footer_items: tuple[str, ...],
+    newest_snapshot: FooterSnapshot | None,
+    all_kept_snapshots: tuple[FooterSnapshot, ...],
+) -> tuple[FooterSnapshot | None, SessionTasks | None]:
+    if newest_snapshot is None:
+        return None, None
+    all_tasks = session_tasks(all_hook_input_fields)
+    widened_snapshot = newest_snapshot._replace(
+        all_shown_task_keys=shown_task_keys(all_footer_items, all_tasks, newest_snapshot.all_shown_task_keys)
+    )
+    if widened_snapshot != newest_snapshot:
+        _keep_snapshot(all_hook_input_fields, widened_snapshot, all_kept_snapshots)
+    return widened_snapshot, all_tasks
+
+
+def _write_snapshot_file(snapshot_path: Path, snapshot_text: str) -> None:
     try:
         file_descriptor, temporary_name = tempfile.mkstemp(
             prefix=snapshot_path.name, suffix=FOOTER_JOBS_TEMP_SUFFIX, dir=snapshot_path.parent
@@ -624,9 +820,9 @@ def record_footer_jobs(
 
 
 def kept_footer_snapshot(
-    all_hook_input_fields: dict[str, object], footer: FooterSeen | None
+    all_kept_snapshots: tuple[FooterSnapshot, ...], footer: FooterSeen | None
 ) -> FooterSnapshot | None:
-    """Return the session's kept snapshot of this footer, or None when none names it.
+    """Return the kept snapshot of this footer, or None when none names it.
 
     ::
 
@@ -638,11 +834,7 @@ def kept_footer_snapshot(
         return None
     wanted_key = footer_key(footer)
     return next(
-        (
-            each_snapshot
-            for each_snapshot in kept_footer_snapshots(all_hook_input_fields)
-            if each_snapshot.footer_key == wanted_key
-        ),
+        (each_snapshot for each_snapshot in all_kept_snapshots if each_snapshot.footer_key == wanted_key),
         None,
     )
 
@@ -654,11 +846,15 @@ def kept_footer_snapshots(all_hook_input_fields: dict[str, object]) -> tuple[Foo
 
         snapshots written by ``record_footer_jobs``      -> those snapshots
         the same lines ended by \r\n                       -> those snapshots
+        a line an older gate wrote, with 7 or 8 parts    -> left out, the others kept
         no snapshot, a symlink, or a damaged file       -> ()
+        a file longer than the 64 KiB read limit        -> (), its last line would be cut
 
     The read checks that the name holds a regular file, not a link, and that
     the file it opened is that same file, so a link is refused on Windows
-    too, where no open flag refuses one.
+    too, where no open flag refuses one. A line an older gate wrote keys its
+    footer by the stretch and holds no task keys, so no footer matches it
+    and that footer counts as one the gate kept nothing about.
     """
     snapshot_path = _snapshot_path(all_hook_input_fields)
     if snapshot_path is None:
@@ -673,8 +869,16 @@ def kept_footer_snapshots(all_hook_input_fields: dict[str, object]) -> tuple[Foo
     with os.fdopen(file_descriptor, "rb") as snapshot_file:
         if not os.path.samestat(name_status, os.fstat(snapshot_file.fileno())):
             return ()
-        kept_text = snapshot_file.read(FOOTER_JOBS_READ_LIMIT).decode(FOOTER_JOBS_TEXT_ENCODING, errors="replace")
-    all_snapshots = [_parsed_snapshot(each_line) for each_line in kept_text.splitlines()]
+        kept_bytes = snapshot_file.read(FOOTER_JOBS_READ_LIMIT + 1)
+    if len(kept_bytes) > FOOTER_JOBS_READ_LIMIT:
+        return ()
+    kept_text = kept_bytes.decode(FOOTER_JOBS_TEXT_ENCODING, errors="replace")
+    all_current_lines = [
+        each_line
+        for each_line in kept_text.splitlines()
+        if len(each_line.split(FOOTER_SNAPSHOT_SEPARATOR)) not in ALL_LEGACY_FOOTER_SNAPSHOT_PART_COUNTS
+    ]
+    all_snapshots = [_parsed_snapshot(each_line) for each_line in all_current_lines]
     if None in all_snapshots:
         return ()
     return tuple(each_snapshot for each_snapshot in all_snapshots if each_snapshot is not None)
@@ -682,75 +886,26 @@ def kept_footer_snapshots(all_hook_input_fields: dict[str, object]) -> tuple[Foo
 
 def _parsed_snapshot(snapshot_line: str) -> FooterSnapshot | None:
     all_parts = snapshot_line.split(FOOTER_SNAPSHOT_SEPARATOR)
-    if len(all_parts) == FOOTER_SNAPSHOT_PART_COUNT - 1:
-        all_parts.append(FOOTER_SNAPSHOT_UNKNOWN_MARK)
-    if len(all_parts) != FOOTER_SNAPSHOT_PART_COUNT or not all(
-        all_parts[each_position].isdigit() for each_position in (2, 4, 6)
+    if len(all_parts) != FOOTER_SNAPSHOT_PART_COUNT:
+        return None
+    footer_key_text, jobs_key_text, pending_mark, line_count_text, reply_key_text, shown_text = all_parts
+    if (
+        pending_mark not in (FOOTER_SNAPSHOT_PENDING_MARK, FOOTER_SNAPSHOT_SENT_MARK)
+        or not line_count_text.isdigit()
+        or not shown_text.startswith(SHOWN_TASKS_PREFIX)
     ):
         return None
-    if all_parts[3] not in (FOOTER_SNAPSHOT_PENDING_MARK, FOOTER_SNAPSHOT_SENT_MARK) or all_parts[7] not in (
-        FOOTER_SNAPSHOT_COVERING_MARK,
-        FOOTER_SNAPSHOT_GAP_MARK,
-        FOOTER_SNAPSHOT_UNKNOWN_MARK,
-    ):
-        return None
-    return FooterSnapshot(
-        all_parts[0],
-        all_parts[1],
-        int(all_parts[2]),
-        all_parts[3] == FOOTER_SNAPSHOT_PENDING_MARK,
-        int(all_parts[4]),
-        all_parts[5],
-        int(all_parts[6]),
-        None if all_parts[7] == FOOTER_SNAPSHOT_UNKNOWN_MARK else all_parts[7] == FOOTER_SNAPSHOT_COVERING_MARK,
+    all_shown_keys = frozenset(
+        each_key for each_key in shown_text.removeprefix(SHOWN_TASKS_PREFIX).split(SHOWN_TASKS_SEPARATOR) if each_key
     )
-
-
-def were_jobs_shown(
-    kept_snapshot: FooterSnapshot | None,
-    all_hook_input_fields: dict[str, object],
-    footer: FooterSeen | None,
-    all_tasks: SessionTasks,
-) -> bool:
-    """Return True when the kept snapshot is this footer with exactly these tasks and jobs.
-
-    ::
-
-        footer F sent while job a ran, F newest, job a runs now        -> True
-        footer F sent while job a ran, job b took its place            -> False
-        F with job a, then F again with jobs a and b, then job a alone -> False
-        F with tasks #28 and #29 and job a, #29 finished               -> False
-        no footer, or no snapshot kept for this session                -> False
-
-    Args:
-        kept_snapshot: The session's kept snapshot of the footer, from ``kept_footer_snapshot``.
-        all_hook_input_fields: The Stop hook payload.
-        footer: The newest footer the user saw, or None.
-        all_tasks: The session's tasks.
-
-    Returns:
-        Whether the snapshot names that footer with exactly these tasks and jobs.
-    """
-    if footer is None or kept_snapshot is None:
-        return False
-    return kept_snapshot._replace(
-        is_pending=False, record_count=0, reply_key=NO_REPLY_KEY, wake_count=0, is_covering=True
-    ) == footer_snapshot(all_hook_input_fields, footer, all_tasks)
-
-
-def is_footer_recorded(kept_snapshot: FooterSnapshot | None, footer: FooterSeen | None) -> bool:
-    """Return True when the kept snapshot names this footer, whatever tasks and jobs it holds.
-
-    ::
-
-        footer F sent while job a ran, F newest             -> True
-        footer F sent with no background work               -> True
-        a snapshot of another footer                        -> False
-        no footer, or no snapshot kept for this session     -> False
-    """
-    if footer is None or kept_snapshot is None:
-        return False
-    return kept_snapshot.footer_key == footer_key(footer)
+    return FooterSnapshot(
+        footer_key_text,
+        jobs_key_text,
+        all_shown_keys,
+        pending_mark == FOOTER_SNAPSHOT_PENDING_MARK,
+        int(line_count_text),
+        reply_key_text,
+    )
 
 
 def _covered_session(
@@ -769,34 +924,52 @@ def _covered_session(
         *top_level_records(all_lines[start_position:count_start], deadline_at),
         *all_counted_records,
     ]
+    all_earlier_records = top_level_records(all_lines[:count_start], deadline_at)
+    all_session_records = [*all_earlier_records, *all_counted_records]
     written_reply = last_written_reply(all_lines, deadline_at)
     return CoveredSession(
         payload_closing_texts(all_hook_input_fields, written_reply),
         all_stretch_records,
         all_counted_records,
-        _newest_footer(all_counted_records, count_start),
-        count_start,
+        all_session_records,
+        _footer_messages(all_session_records, deadline_at),
+        all_lines,
         written_reply,
         all_wake_counts,
-        top_level_records(all_lines[:count_start], deadline_at),
+        all_earlier_records,
         all_succeeded_call_ids,
         last_prompt_text(all_lines[count_start:], deadline_at) if all_wake_counts[-1] else "",
     )
 
 
-def _newest_footer(all_counted_records: list[dict[str, object]], count_start: int) -> FooterSeen | None:
-    all_footer_messages = _footer_messages(all_counted_records)
+def _newest_footer(all_footer_messages: list[tuple[int, str]]) -> FooterSeen | None:
     if not all_footer_messages:
         return None
-    return FooterSeen(
-        split_footer(all_footer_messages[-1][1]).footer_items or (),
-        count_start,
-        len(all_footer_messages),
-    )
+    return FooterSeen(split_footer(all_footer_messages[-1][1]).footer_items or (), len(all_footer_messages))
 
 
-def _has_work_since_footer(all_stretch_records: list[dict[str, object]]) -> bool:
-    all_footer_positions = _footer_positions(all_stretch_records)
+def _footer_before_newest(all_footer_messages: list[tuple[int, str]]) -> FooterSeen | None:
+    return _newest_footer(all_footer_messages[:-1])
+
+
+def _newest_known_footer(covered_session: CoveredSession, shown_snapshot: FooterSnapshot | None) -> FooterSeen | None:
+    """Return the newest footer the user saw, when the gate can tell what it showed.
+
+    ::
+
+        a kept snapshot of the newest footer                     -> that footer
+        no snapshot, the footer after the last typed prompt      -> that footer, read by its lines
+        no snapshot, the footer before the last typed prompt     -> None, owed again after work
+    """
+    newest_footer = _newest_footer(covered_session.all_footer_messages)
+    if newest_footer is None or shown_snapshot is not None:
+        return newest_footer
+    is_counted = covered_session.all_footer_messages[-1][0] >= len(covered_session.all_earlier_records)
+    return newest_footer if is_counted else None
+
+
+def _has_work_since_footer(all_stretch_records: list[dict[str, object]], deadline_at: float) -> bool:
+    all_footer_positions = _footer_positions(all_stretch_records, deadline_at)
     start_position = all_footer_positions[-1] + 1 if all_footer_positions else 0
     return has_work_call(all_stretch_records[start_position:])
 
@@ -829,65 +1002,49 @@ def _missing_footer_lead(
 def is_footer_still_current(
     all_last_footer_lines: tuple[str, ...] | None,
     all_tasks: SessionTasks,
-    background_count: int,
-    were_jobs_in_footer: bool = False,
-    is_recorded: bool = False,
-    was_covering: bool | None = None,
+    all_hook_input_fields: dict[str, object],
+    shown_snapshot: FooterSnapshot | None,
 ) -> bool:
     """Return True when the newest footer the user saw still shows the work in progress.
 
     ::
 
-        footer names #28 and #29, both in progress                -> True
-        footer names #28 and #29, #29 finished                    -> False, one line too many
-        footer names #28, #29 started since                       -> False, #29 left out
-        footer kept with #28, #30 took its place since            -> False, the tasks changed
-        footer names #28 and the jobs it went out with, still running -> True
-        footer sent with #28 alone, a pending task added since       -> True
-        footer names only #28, its line says the tests still run     -> True, the jobs it went out with still run
-        footer names #28, a job started in the background since    -> False, the jobs changed
-        one job took another's place since                         -> False, the jobs changed
-        the footer went out with a job that has ended since        -> False, the job ended
-        no footer since the typed prompt or answered card         -> False
+        snapshot shows #28 and #29 as they stand, the same jobs run  -> True
+        snapshot shows #28, #29 started since                        -> False
+        snapshot shows #28, #28's description changed since          -> False
+        snapshot shows #28 and #29, #29 finished                     -> False
+        snapshot kept with job a, job b took its place               -> False
+        no snapshot, footer names #28 and #29, both in progress      -> True
+        no snapshot, footer names #28 and #29, #29 finished          -> False, one line too many
+        no snapshot, background work runs                            -> False
+        no footer                                                    -> False
 
-    The footer has one line per piece of work. With no background work, a
-    footer with more lines than tasks in progress shows work that is done,
-    and a footer the gate kept a snapshot of must have gone out with exactly
-    these tasks in progress and no jobs. With background work, this footer
-    must have gone out while exactly these jobs ran. The footer may tell
-    the user about the jobs in a line of their own or in the line of the
-    task they serve, as the first stop accepts it. A job that starts, ends,
-    or takes another's place makes it owed, while a notice that a job is
-    still going does not. When the footer went out with exactly these tasks
-    and jobs, the verdict on its tasks from when it went out stands, so a
-    task added as pending since neither makes it owed nor lets a footer
-    that left a task out pass.
+    With a snapshot, the footer stands while the tasks in progress, by
+    ``task_key``, and the background jobs are the ones the user
+    had seen once it went out. Without one, the gate knows nothing of what
+    the footer showed, so the footer must name every task in progress, with
+    no more lines than tasks and no background work.
 
     Args:
         all_last_footer_lines: The lines of the newest footer sent, or None.
         all_tasks: The session's tasks.
-        background_count: How many background jobs the payload names.
-        were_jobs_in_footer: Whether this footer went out while exactly these jobs ran.
-        is_recorded: Whether the kept snapshot names this footer.
-        was_covering: Whether the footer named every task in progress when
-            it went out, read when ``were_jobs_in_footer`` is True. None
-            checks the footer against the tasks as they are now.
+        all_hook_input_fields: The Stop payload, read for ``background_tasks``.
+        shown_snapshot: The kept snapshot of that footer, or None.
 
     Returns:
         Whether the footer can stand for the reply.
     """
     if all_last_footer_lines is None:
         return False
-    if were_jobs_in_footer and was_covering is not None:
-        if not was_covering:
-            return False
-    elif left_out_tasks(all_last_footer_lines, all_tasks.in_progress, all_tasks.still_open):
+    if shown_snapshot is not None:
+        return shown_snapshot.all_shown_task_keys == _in_progress_keys(
+            all_tasks
+        ) and shown_snapshot.jobs_key == jobs_key(all_hook_input_fields)
+    if left_out_tasks(all_last_footer_lines, all_tasks.in_progress, all_tasks.still_open):
         return False
-    if background_count:
-        return were_jobs_in_footer
-    if len(all_last_footer_lines) > len(all_tasks.in_progress):
+    if has_background_work(all_hook_input_fields):
         return False
-    return were_jobs_in_footer or not is_recorded
+    return len(all_last_footer_lines) <= len(all_tasks.in_progress)
 
 
 def footer_hold_reason(
@@ -897,8 +1054,7 @@ def footer_hold_reason(
     deadline_at: float,
     newest_footer: FooterSeen | None = None,
     all_known_tasks: SessionTasks | None = None,
-    all_counted_records: list[dict[str, object]] | None = None,
-    all_wake_counts: list[int] | None = None,
+    shown_snapshot: FooterSnapshot | None = None,
     is_carried_checked: bool = True,
 ) -> str | None:
     """Return the footer hold reason for the closing reply, or None when the reply may end.
@@ -907,21 +1063,19 @@ def footer_hold_reason(
 
         a later plan list dropped in_progress "Run the rerun" -> the carried reason
         nothing in progress, no background work           -> None, no closing line owed,
-            and the newest footer is kept as sent with no work, so work
+            and the newest footer is kept as showing no work, so work
             that starts again owes a new footer
         "Open items: none."  task #28 in_progress          -> the declaration reason
-        work, no footer, task #28 or background work       -> the missing-footer reason
-        a footer that leaves out in-progress task #29      -> the gap reason
-        a footer that names every in-progress task         -> None
-        no work, no footer, no footer since the typed
-            prompt or answered card                        -> None, a chat-only turn
-        no work, no footer, the tasks or jobs changed
-            since the newest footer                        -> the changed-work reason
-        no work, no footer, nothing changed since the
-            newest footer                                  -> None, a waiting notice
-        work, no footer, an earlier footer since the typed
-            prompt or answered card still shows the work   -> None, the footer is not sent again
-        a pending snapshot of another reply's footer       -> the snapshot is not read
+        a footer that names #29, the one task new since the last footer -> None
+        a footer that leaves out #29, new since the last footer -> the gap reason, naming #29
+        no snapshot, a footer that leaves out in-progress #29 -> the gap reason, naming #29
+        no footer, nothing changed since the newest footer -> None, after a typed prompt and work too
+        no footer, a task or job changed since then        -> the missing-footer or changed-work
+                                                              reason, naming each changed task
+                                                              and each shown task that finished
+                                                              or paused
+        no work, no footer ever sent in the session        -> None, a chat-only turn
+        work, no footer ever sent in the session           -> the missing-footer reason, naming every task
 
     Args:
         all_hook_input_fields: The Stop payload, read for ``background_tasks``
@@ -930,17 +1084,13 @@ def footer_hold_reason(
         did_work: Whether the stretch holds work after the last reply that
             ended with the footer.
         deadline_at: The monotonic time the declaration scan stops at.
-        newest_footer: The newest footer sent since the later of the last
-            typed prompt and the last question call that reached the user, or
-            None when no reply since then ended with one.
+        newest_footer: The newest footer the session's transcript holds, or None.
         all_known_tasks: The session's tasks when the caller already read
             them, or None to read them here.
-        all_counted_records: The counted records, so a pending snapshot
-            counts only when the reply written next after its stop is the
-            reply it was kept for.
-        all_wake_counts: How many prompts came before each counted record,
-            then the total, so a pending snapshot counts only when no wake
-            came between its stop and its reply. None reads as no wakes.
+        shown_snapshot: The kept snapshot of the newest footer the user saw,
+            the closing reply's own footer when it has one, or None when the
+            gate kept none. A footer in the reply must name each task it
+            leaves out that this snapshot does not show as it stands.
         is_carried_checked: Whether a carried ``in_progress`` task holds the
             stop. A quiet wake reply whose turn changed no task passes False.
 
@@ -958,37 +1108,31 @@ def footer_hold_reason(
         if newest_footer is not None:
             record_footer_jobs(all_hook_input_fields, newest_footer, all_tasks)
         return None
-    if footer_items is None:
-        kept_snapshot = kept_footer_snapshot(all_hook_input_fields, newest_footer)
-        all_records = all_counted_records or []
-        if kept_snapshot is not None and kept_snapshot.is_pending and not _is_written_by_its_stop(
-            kept_snapshot,
-            all_records,
-            [0] * (len(all_records) + 1) if all_wake_counts is None else all_wake_counts,
-            _newest_footer_reply(all_records) or "",
-        ):
-            kept_snapshot = None
-        is_recorded = is_footer_recorded(kept_snapshot, newest_footer)
-        if not is_declared and not did_work and not is_recorded:
+    if footer_items is not None:
+        all_left_out_items = tuple(left_out_tasks(footer_items, all_tasks.in_progress, all_tasks.still_open))
+        if shown_snapshot is not None:
+            all_unshown = unshown_tasks(all_tasks, shown_snapshot)
+            all_left_out_items = tuple(each_task for each_task in all_left_out_items if each_task in all_unshown)
+        if not all_left_out_items:
             return None
-        if not is_declared and is_footer_still_current(
-            None if newest_footer is None else newest_footer.lines,
-            all_tasks,
-            background_job_count(all_hook_input_fields),
-            were_jobs_shown(kept_snapshot, all_hook_input_fields, newest_footer, all_tasks),
-            is_recorded,
-            None if kept_snapshot is None else kept_snapshot.is_covering,
-        ):
-            return None
-        reason_lead = _missing_footer_lead(all_tasks, is_declared, did_work, is_recorded)
-        if reason_lead is None:
-            return None
-        return footer_reason(reason_lead, all_tasks.in_progress, (), all_tasks.still_open)
-    all_left_out_items = left_out_tasks(footer_items, all_tasks.in_progress, all_tasks.still_open)
-    if not all_left_out_items:
+        return footer_reason(FOOTER_GAP_REASON_LEAD, all_left_out_items, all_tasks.still_open, FOOTER_GAP_LABEL)
+    if not is_declared and not did_work and shown_snapshot is None:
         return None
+    if not is_declared and is_footer_still_current(
+        None if newest_footer is None else newest_footer.lines, all_tasks, all_hook_input_fields, shown_snapshot
+    ):
+        return None
+    reason_lead = _missing_footer_lead(all_tasks, is_declared, did_work, shown_snapshot is not None)
+    if reason_lead is None:
+        return None
+    if is_declared:
+        return footer_reason(reason_lead, all_tasks.in_progress, all_tasks.still_open, FOOTER_TASKS_LABEL)
     return footer_reason(
-        FOOTER_GAP_REASON_LEAD, all_tasks.in_progress, all_left_out_items, all_tasks.still_open
+        reason_lead,
+        unshown_tasks(all_tasks, shown_snapshot),
+        all_tasks.still_open,
+        FOOTER_TASKS_LABEL,
+        _ended_task_lines(all_tasks, shown_snapshot),
     )
 
 
@@ -1030,29 +1174,23 @@ def _new_footer(
     )
     if not is_unwritten:
         return _closing_transcript_footer(all_footer_items, covered_session)
-    footer_count = len(_footer_positions(covered_session.all_counted_records))
-    return FooterSeen(tuple(all_footer_items), covered_session.count_start, footer_count + 1)
+    return FooterSeen(tuple(all_footer_items), len(covered_session.all_footer_messages) + 1)
 
 
 def _closing_transcript_footer(
     all_footer_items: tuple[str, ...] | None, covered_session: CoveredSession
 ) -> FooterSeen | None:
-    newest_footer = covered_session.newest_footer
-    written_reply = covered_session.written_reply
-    if newest_footer is None or written_reply is None or all_footer_items != newest_footer.lines:
+    newest_footer = _newest_footer(covered_session.all_footer_messages)
+    if newest_footer is None or covered_session.written_reply is None or all_footer_items != newest_footer.lines:
         return None
-    if split_footer(_newest_footer_reply(covered_session.all_counted_records) or "").footer_items != newest_footer.lines:
-        return None
-    return newest_footer if _is_newest_footer_last_text(covered_session.all_counted_records) else None
-
-
-def _is_newest_footer_last_text(all_counted_records: list[dict[str, object]]) -> bool:
-    all_text_positions = [
+    all_session_records = covered_session.all_session_records
+    last_text_position = next(
         each_position
-        for each_position, each_record in enumerate(all_counted_records)
-        if is_assistant_record(each_record) and block_texts(each_record)
-    ]
-    return all_text_positions[-1] == _footer_positions(all_counted_records)[-1]
+        for each_position in range(len(all_session_records) - 1, -1, -1)
+        if is_assistant_record(all_session_records[each_position]) and block_texts(all_session_records[each_position])
+    )
+    is_last_text = last_text_position == covered_session.all_footer_messages[-1][0]
+    return newest_footer if is_last_text else None
 
 
 def reply_key(closing_reply: str) -> str:
@@ -1076,38 +1214,45 @@ def reply_key(closing_reply: str) -> str:
 
 
 def _is_written_by_its_stop(
-    snapshot: FooterSnapshot,
-    all_counted_records: list[dict[str, object]],
-    all_wake_counts: list[int],
-    closing_reply: str,
+    snapshot: FooterSnapshot, covered_session: CoveredSession, deadline_at: float
 ) -> bool:
-    if snapshot.reply_key != reply_key(closing_reply):
+    footer_position, footer_reply = covered_session.all_footer_messages[-1]
+    if snapshot.reply_key != reply_key(footer_reply):
         return False
-    all_later_positions = [
-        each_position
-        for each_position, each_record in enumerate(all_counted_records)
-        if each_position >= snapshot.record_count and is_assistant_record(each_record)
-    ]
-    all_footer_positions = _footer_positions(all_counted_records)
-    if not all_later_positions or not all_footer_positions:
+    first_record = first_reply_record_after(covered_session.all_lines, snapshot.line_count, deadline_at)
+    if first_record is None:
         return False
-    if all_wake_counts[all_later_positions[0]] != snapshot.wake_count:
-        return False
-    first_record = all_counted_records[all_later_positions[0]]
-    footer_record = all_counted_records[all_footer_positions[-1]]
-    if all_later_positions[0] == all_footer_positions[-1]:
+    footer_record = covered_session.all_session_records[footer_position]
+    if first_record == footer_record:
         return True
     footer_message_id = _message_id(footer_record)
     return footer_message_id is not None and _message_id(first_record) == footer_message_id
+
+
+def _newest_shown_snapshot(
+    all_kept_snapshots: tuple[FooterSnapshot, ...], covered_session: CoveredSession, deadline_at: float
+) -> FooterSnapshot | None:
+    """Return the kept snapshot of the newest footer in the transcript, when it stands.
+
+    ::
+
+        a sent snapshot of the newest footer                       -> it
+        a pending snapshot, its reply the next one written         -> it
+        a pending snapshot, work or a prompt came before its reply -> None, the snapshot was stale
+        a pending snapshot, another reply with the same footer     -> None, the snapshot was stale
+    """
+    snapshot = kept_footer_snapshot(all_kept_snapshots, _newest_footer(covered_session.all_footer_messages))
+    if snapshot is None or not snapshot.is_pending:
+        return snapshot
+    return snapshot if _is_written_by_its_stop(snapshot, covered_session, deadline_at) else None
 
 
 def _is_unrecorded(
     all_kept_snapshots: tuple[FooterSnapshot, ...],
     new_footer: FooterSeen,
     is_pending: bool,
-    all_counted_records: list[dict[str, object]],
-    all_wake_counts: list[int],
-    closing_reply: str,
+    covered_session: CoveredSession,
+    deadline_at: float,
 ) -> bool:
     """Return True when no kept snapshot of this footer should stand.
 
@@ -1116,66 +1261,92 @@ def _is_unrecorded(
         no snapshot of the footer                                -> True
         a sent snapshot of it                                    -> False
         a pending snapshot, the footer read from the payload again -> True
-        a pending snapshot, the reply written right after its stop -> False, its jobs stand
+        a pending snapshot, the reply written right after its stop -> False, it stands
         a pending snapshot, other records written before the reply -> True, the snapshot was stale
         a pending snapshot, another reply with the same footer next -> True, the snapshot was stale
-        a pending snapshot, its reply written after a later wake  -> True, the snapshot was stale
+        a pending snapshot, its reply written after a later prompt -> True, the snapshot was stale
     """
-    new_footer_key = footer_key(new_footer)
-    return all(
-        each_snapshot.footer_key != new_footer_key
-        or (each_snapshot.is_pending and (is_pending or not _is_written_by_its_stop(each_snapshot, all_counted_records, all_wake_counts, closing_reply)))
-        for each_snapshot in all_kept_snapshots
+    snapshot = kept_footer_snapshot(all_kept_snapshots, new_footer)
+    if snapshot is None:
+        return True
+    if not snapshot.is_pending:
+        return False
+    return is_pending or not _is_written_by_its_stop(snapshot, covered_session, deadline_at)
+
+
+def _shown_keys(snapshot: FooterSnapshot | None) -> frozenset[str] | None:
+    return None if snapshot is None else snapshot.all_shown_task_keys
+
+
+def _written_line_count(all_lines: list[str]) -> int:
+    return len(all_lines) - int(bool(all_lines) and not all_lines[-1])
+
+
+def _closing_footer_snapshot(
+    all_hook_input_fields: dict[str, object],
+    closing_reply: str,
+    covered_session: CoveredSession,
+    deadline_at: float,
+) -> tuple[FooterSnapshot | None, SessionTasks | None]:
+    """Return the snapshot of the newest footer the user saw with this reply, and the tasks when read.
+
+    ::
+
+        a reply with no footer                         -> the newest transcript footer's snapshot
+        a new footer read from the payload             -> a snapshot kept now, its shown set built
+                                                          on the newest transcript footer's
+        a new footer the transcript already holds      -> a snapshot kept now, its shown set built
+                                                          on the footer before it
+        a footer already kept                          -> its kept snapshot
+        a footer the gate cannot place                 -> the newest transcript footer's snapshot,
+                                                          which the reply's footer is checked against,
+                                                          kept again with the tasks this footer named
+    """
+    newest_footer = _newest_footer(covered_session.all_footer_messages)
+    new_footer = _new_footer(all_hook_input_fields, closing_reply, covered_session)
+    if newest_footer is None and new_footer is None:
+        return None, None
+    all_kept_snapshots = kept_footer_snapshots(all_hook_input_fields)
+    newest_snapshot = _newest_shown_snapshot(all_kept_snapshots, covered_session, deadline_at)
+    all_footer_items = split_footer(closing_reply).footer_items
+    if all_footer_items is None:
+        return newest_snapshot, None
+    if new_footer is None:
+        return _with_unplaced_footer_shown(all_hook_input_fields, all_footer_items, newest_snapshot, all_kept_snapshots)
+    is_pending = new_footer != newest_footer
+    if not _is_unrecorded(all_kept_snapshots, new_footer, is_pending, covered_session, deadline_at):
+        return kept_footer_snapshot(all_kept_snapshots, new_footer), None
+    all_tasks = session_tasks(all_hook_input_fields)
+    shown_before_snapshot = (
+        newest_snapshot
+        if is_pending
+        else kept_footer_snapshot(all_kept_snapshots, _footer_before_newest(covered_session.all_footer_messages))
     )
+    recorded_snapshot = record_footer_jobs(
+        all_hook_input_fields, new_footer, all_tasks, _shown_keys(shown_before_snapshot),
+        all_kept_snapshots, is_pending, _written_line_count(covered_session.all_lines), closing_reply,
+    )
+    return recorded_snapshot, all_tasks
 
 
 def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -> str | None:
     covered_session = _covered_session(all_hook_input_fields, deadline_at)
     if covered_session is None:
         return None
-    (
-        all_payload_texts,
-        all_stretch_records,
-        all_counted_records,
-        newest_footer,
-        _,
-        written_reply,
-        all_wake_counts,
-        all_earlier_records,
-        all_succeeded_call_ids,
-        wake_prompt_text,
-    ) = covered_session
-    if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
-        return None
+    all_counted_records = covered_session.all_counted_records
+    all_wake_counts = covered_session.all_wake_counts
+    all_payload_texts = covered_session.all_payload_texts
     all_closing_texts = (
-        _closing_reply_texts(all_stretch_records, all_payload_texts)
-        if all_payload_texts or written_reply is not None
+        _closing_reply_texts(covered_session.all_stretch_records, all_payload_texts)
+        if all_payload_texts or covered_session.written_reply is not None
         else []
     )
     closing_reply = all_closing_texts[-1] if all_closing_texts else ""
-    new_footer = _new_footer(all_hook_input_fields, closing_reply, covered_session)
-    all_known_tasks = None
-    all_kept_snapshots = () if new_footer is None else kept_footer_snapshots(all_hook_input_fields)
-    is_pending = new_footer != newest_footer
-    if new_footer is not None and _is_unrecorded(
-        all_kept_snapshots,
-        new_footer,
-        is_pending,
-        all_counted_records,
-        all_wake_counts,
-        closing_reply if is_pending else _newest_footer_reply(all_counted_records) or closing_reply,
-    ):
-        all_known_tasks = session_tasks(all_hook_input_fields)
-        record_footer_jobs(
-            all_hook_input_fields,
-            new_footer,
-            all_known_tasks,
-            all_kept_snapshots,
-            is_pending,
-            len(all_counted_records),
-            closing_reply,
-            all_wake_counts[-1],
-        )
+    shown_snapshot, all_known_tasks = _closing_footer_snapshot(
+        all_hook_input_fields, closing_reply, covered_session, deadline_at
+    )
+    if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
+        return None
     is_quiet_wake = is_quiet_wake_reply(closing_reply, all_wake_counts)
     all_scanned_records = (
         _current_turn_records(all_counted_records, all_wake_counts) if is_quiet_wake else all_counted_records
@@ -1187,7 +1358,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     if not has_background_work(all_hook_input_fields):
         all_seen_lines = set(
             user_open_lines(
-                [_scanned_text(each_text) for each_text in _open_item_texts(all_earlier_records)],
+                [_scanned_text(each_text) for each_text in _open_item_texts(covered_session.all_earlier_records)],
                 deadline_at,
             )
         )
@@ -1202,19 +1373,18 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     if all_known_tasks is None and all_wake_counts[-1]:
         all_known_tasks = session_tasks(all_hook_input_fields)
     is_task_change_waived = is_quiet_wake and not changes_task_state(
-        all_counted_records, all_wake_counts, all_succeeded_call_ids
+        all_counted_records, all_wake_counts, covered_session.all_succeeded_call_ids
     )
-    if is_task_change_waived and is_monitor_wake(wake_prompt_text):
+    if is_task_change_waived and is_monitor_wake(covered_session.wake_prompt_text):
         return None
     footer_reason_text = footer_hold_reason(
         all_hook_input_fields,
         closing_reply,
-        _has_work_since_footer(all_stretch_records),
+        _has_work_since_footer(covered_session.all_stretch_records, deadline_at),
         deadline_at,
-        newest_footer,
+        _newest_known_footer(covered_session, shown_snapshot),
         all_known_tasks,
-        all_counted_records,
-        all_wake_counts,
+        shown_snapshot,
         not is_task_change_waived,
     )
     if footer_reason_text is not None or all_known_tasks is None:
@@ -1224,7 +1394,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_counted_records,
         all_wake_counts,
         bool(all_known_tasks.in_progress) or has_background_work(all_hook_input_fields),
-        all_succeeded_call_ids,
+        covered_session.all_succeeded_call_ids,
     )
 
 
@@ -1256,13 +1426,6 @@ def _open_item_texts(all_stretch_records: list[dict[str, object]]) -> list[str]:
         message_text = joined_reply_parts(each_message_parts)
         all_texts.extend([message_text] if is_within_scan_cap(message_text) else each_message_parts)
     return all_texts
-
-
-def _newest_footer_reply(all_counted_records: list[dict[str, object]]) -> str | None:
-    all_footer_messages = _footer_messages(all_counted_records)
-    if not all_footer_messages:
-        return None
-    return all_footer_messages[-1][1] or None
 
 
 def _capped_hook_input() -> dict[str, object] | None:
