@@ -440,7 +440,9 @@ server. For an arm that turns `web_search` off, no `result` event may count a
 setting that was on in a chat that made no search, nor the account settings a
 `baseline` chat kept. A chat served by another model or effort, or whose
 totals disagree with its `result` event, is blocked and writes nothing (exit
-1). Otherwise the grader reads the `result` event's final message, and the
+1). claude.ai sends no `effortLevel` while its effort picker shows its
+default, Medium, so a chat that sets no effort passes the effort check at a
+`medium` step and is blocked at any other step. Otherwise the grader reads the `result` event's final message, and the
 manifest row, records and provenance line are written together under the
 record harness `claude-web` and the ladder arm name `<arm>-s<step>`.
 
