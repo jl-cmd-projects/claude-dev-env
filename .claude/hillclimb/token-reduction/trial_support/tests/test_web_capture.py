@@ -168,13 +168,25 @@ def should_block_a_chat_that_sets_no_effort() -> None:
     assert "set no effort" in blocked.value.detail
 
 
-def should_accept_a_chat_that_sets_no_effort_at_a_medium_step() -> None:
+def should_accept_a_chat_that_sets_no_effort_at_the_sonnet_medium_step() -> None:
+    page_text = json.dumps(_without_effort(capture_page(PROMPT)))
     capture = read_web_capture(
-        json.dumps(_without_effort(capture_page(PROMPT))),
-        replace(_suite(), reasoning_effort="medium"),
+        page_text.replace(_suite().model, "claude-sonnet-5-5"),
+        replace(_suite(), model="claude-sonnet-5-5", reasoning_effort="medium"),
         _arm("baseline"),
     )
     assert capture.all_reasoning_efforts == ()
+
+
+def should_block_a_chat_that_sets_no_effort_at_the_opus_medium_step() -> None:
+    page_text = json.dumps(_without_effort(capture_page(PROMPT)))
+    with pytest.raises(TrialItemBlocked) as blocked:
+        read_web_capture(
+            page_text.replace(_suite().model, "claude-opus-5-5"),
+            replace(_suite(), model="claude-opus-5-5", reasoning_effort="medium"),
+            _arm("baseline"),
+        )
+    assert "set no effort" in blocked.value.detail
 
 
 def should_block_a_chat_served_by_another_model() -> None:

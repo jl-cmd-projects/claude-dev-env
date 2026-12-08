@@ -15,8 +15,8 @@
         server_tool_use.web_search_requests above 0             refused: arm-settings-mismatch
     efforts -> the effortLevel values of the apply_flag_settings requests
         any value other than the step's effort                 TrialItemBlocked: served-model-mismatch
-        no value, at a step that runs the client's default
-        effort, medium                                          accepted; claude.ai sends no effortLevel at its default
+        no value, at a step whose effort is the client's
+        checked default for the step's model                   accepted; claude.ai sends no effortLevel at its default
         no value, at any other step                            TrialItemBlocked: served-model-mismatch
     stream  -> the payloads as stream-json, then trial_support.reconcile.reduce_stream
         served model, input-side totals, terminal subtype      TrialItemBlocked, as for a Claude Code trial
@@ -61,7 +61,7 @@ from trial_support.config.constants import FAILURE_MODEL_MISMATCH
 from trial_support.config.web_capture_constants import (
     BLOCK_TEXT_KEY,
     BLOCK_TYPE_KEY,
-    CLAUDE_WEB_DEFAULT_EFFORT,
+    ALL_CLAUDE_WEB_DEFAULT_EFFORTS_BY_MODEL,
     FAILURE_ARM_SETTINGS,
     FAILURE_CAPTURE_TOO_LONG,
     FAILURE_CAPTURE_TURNS,
@@ -267,13 +267,13 @@ def prompt_texts(all_payloads: list[dict[str, object]]) -> list[str]:
 
 
 def _efforts(
-    all_payloads: list[dict[str, object]], step_effort: str
+    all_payloads: list[dict[str, object]], step_model: str, step_effort: str
 ) -> tuple[str, ...]:
     try:
         all_efforts = reasoning_efforts(all_payloads)
     except UsageExtractionRunFatal as error:
         raise CaptureRunFatal(FAILURE_CAPTURE_UNUSABLE, str(error)) from error
-    if not all_efforts and step_effort == CLAUDE_WEB_DEFAULT_EFFORT:
+    if not all_efforts and ALL_CLAUDE_WEB_DEFAULT_EFFORTS_BY_MODEL.get(step_model) == step_effort:
         return all_efforts
     if not all_efforts:
         raise TrialItemBlocked(
@@ -316,7 +316,7 @@ def read_web_capture(
             f"{len(all_prompts)} prompts; the suite allows 1 to {suite.max_turns}",
         )
     require_arm_settings(all_payloads, all_init_fields, arm)
-    all_efforts = _efforts(all_payloads, suite.reasoning_effort)
+    all_efforts = _efforts(all_payloads, suite.model, suite.reasoning_effort)
     reduction = reduce_stream(stream_text(all_payloads), suite.model)
     return WebCapture(
         len(all_payloads),
