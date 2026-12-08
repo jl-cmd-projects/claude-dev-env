@@ -281,6 +281,31 @@ def should_read_the_codex_system_skills_and_each_enabled_plugin(tmp_path: Path) 
     assert user_config_digest("codex", home) != first_digest
 
 
+def should_keep_the_digest_when_a_plugin_moves_to_a_new_version_folder_with_the_same_files(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "config.toml").write_text('[plugins."documents@runtime"]' + chr(10) + "enabled = true" + chr(10), encoding="utf-8")
+    plugin_root = home / "plugins" / "cache" / "runtime" / "documents"
+
+    def write_version(version_text: str) -> None:
+        version = plugin_root / version_text
+        (version / ".codex-plugin").mkdir(parents=True)
+        manifest = {"name": "documents", "version": version_text, "skills": "./skills/"}
+        (version / ".codex-plugin" / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (version / "skills" / "documents").mkdir(parents=True)
+        (version / "skills" / "documents" / "SKILL.md").write_text("# skill" + chr(10), encoding="utf-8")
+
+    write_version("26.1205.10035")
+    first_digest = user_config_digest("codex", home)
+    for each_path in sorted((plugin_root / "26.1205.10035").rglob("*"), reverse=True):
+        each_path.unlink() if each_path.is_file() else each_path.rmdir()
+    (plugin_root / "26.1205.10035").rmdir()
+    write_version("26.1207.11428")
+    assert user_config_digest("codex", home) == first_digest
+    (plugin_root / "26.1207.11428" / "skills" / "documents" / "SKILL.md").write_text("# changed" + chr(10), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest
+
+
 def should_read_the_files_codex_config_names_and_its_memories(tmp_path: Path) -> None:
     home = tmp_path / "codex-home"
     (home / "memories").mkdir(parents=True)
