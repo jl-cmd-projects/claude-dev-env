@@ -178,7 +178,10 @@ def should_route_a_suite_command_line_through_run_trials_to_the_suite_dry_run() 
     ), completed.stdout + completed.stderr
 
 
-def should_run_a_suite_dry_run_command_with_the_given_seams(tmp_path: Path) -> None:
+def should_run_a_suite_dry_run_command_with_the_given_seams(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="run_trials.summary")
     eval_root = build_suite_eval_root(tmp_path / "eval")
     launcher = FakeLauncher([FakeLaunch()])
     exit_code = run_suite_command(
@@ -196,6 +199,7 @@ def should_run_a_suite_dry_run_command_with_the_given_seams(tmp_path: Path) -> N
     )
     assert (exit_code, launcher.all_requests) == (0, [])
     assert (eval_root / "trials.jsonl").read_text(encoding="utf-8") == ""
+    assert "plan: baseline-s1 count-limit-failures t1 run" in caplog.messages
 
 
 def should_write_the_suite_preregistration_from_the_command(
