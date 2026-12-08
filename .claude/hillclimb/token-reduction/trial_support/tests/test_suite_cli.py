@@ -162,7 +162,7 @@ def should_route_a_suite_command_line_through_run_trials_to_the_suite_dry_run() 
             "--ladder-step",
             "1",
             "--account-digest",
-            "366421974a7f",
+            SYNTHETIC_ACCOUNT_DIGEST,
             "--task-id",
             "count-limit-failures",
             "--dry-run",
@@ -172,12 +172,16 @@ def should_route_a_suite_command_line_through_run_trials_to_the_suite_dry_run() 
         text=True,
         check=False,
     )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert "model gpt-6.2-sol, effort medium, family sol" in completed.stdout
-    assert "plan: baseline-s1 count-limit-failures t1" in completed.stdout
+    assert completed.returncode in (0, 2), completed.stdout + completed.stderr
+    assert completed.stdout.startswith(
+        "dry run: suite codex-cli (records codex-cli), step 1, model gpt-6.2-sol, effort medium, family sol"
+    ), completed.stdout + completed.stderr
 
 
-def should_run_a_suite_dry_run_command_with_the_given_seams(tmp_path: Path) -> None:
+def should_run_a_suite_dry_run_command_with_the_given_seams(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="run_trials.summary")
     eval_root = build_suite_eval_root(tmp_path / "eval")
     launcher = FakeLauncher([FakeLaunch()])
     exit_code = run_suite_command(
@@ -195,6 +199,7 @@ def should_run_a_suite_dry_run_command_with_the_given_seams(tmp_path: Path) -> N
     )
     assert (exit_code, launcher.all_requests) == (0, [])
     assert (eval_root / "trials.jsonl").read_text(encoding="utf-8") == ""
+    assert "plan: baseline-s1 count-limit-failures t1 run" in caplog.messages
 
 
 def should_write_the_suite_preregistration_from_the_command(

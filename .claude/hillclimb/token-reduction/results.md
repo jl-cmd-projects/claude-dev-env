@@ -11,6 +11,9 @@
 | claude-code | tool-output-compaction-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 6.0 | 9,963 | 12 | 4,597 | 62,466 | 67,075 | 42,200 to 106,467 | 10.39x | 273 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
 | claude-code-cloud | observed-post-clear | - | claude-fable-5-2 | high | 1 | 1 | 15.0 | 104,152 | 32 | 178,542 | 2,180,508 | 2,359,082 | 2,359,082 to 2,359,082 | - | 831 (partial) | ungraded | unrecorded (1) | unrecorded (1) |
 | claude-code-cloud | observed-pre-clear | - | claude-haiku-5-5 | unset | 1 | 1 | 16.0 | 97,772 | 32 | 126,589 | 1,708,670 | 1,835,291 | 1,835,291 to 1,835,291 | - | 106 (partial) | ungraded | unrecorded (1) | unrecorded (1) |
+| codex-cli | baseline-s1 | 1 | gpt-6.2-sol | medium | 7 | 35 | 12.2 | 32,059 | 35,006 | 0 | 606,647 | 641,653 | 277,908 to 1,268,662 | - | 1,880 | 35/35 | 366421974a7f (35) | 965dbd267294 (35) |
+| codex-cli | no-user-config-s1 | 1 | gpt-6.2-sol | medium | 7 | 35 | 11.2 | 32,770 | 49,504 | 0 | 527,422 | 576,926 | 205,478 to 1,121,854 | 1.11x | 1,841 | 35/35 | 366421974a7f (35) | 965dbd267294 (35) |
+| codex-cli | request-compression-s1 | 1 | gpt-6.2-sol | medium | 7 | 35 | 5.1 | 32,106 | 22,053 | 0 | 198,451 | 220,504 | 115,135 to 333,215 | 2.91x | 971 | 35/35 | 366421974a7f (35) | 965dbd267294 (35) |
 
 Reduction factor per harness against the 100x target: the summed per-task mean cumulative input of the baseline arm of the arm's model step, divided by the arm's. The verdict is the compare_arms.py verdict for that pair; insufficient-data covers a pair whose model or reasoning effort differs. The headline is the zero-configuration arm `shipped_arms.json` names. The best measured arm is picked after the run, so its factor can overstate what a cold session gets.
 
@@ -18,5 +21,7 @@ Reduction factor per harness against the 100x target: the summed per-task mean c
 | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | claude-code | headline (zero configuration) | cold-unattended-s1 | - | - | - | not run | - | no | - | - |
 | claude-code | best measured arm (selected after the run) | batched-turns-s1 | 1 | claude-sonnet-5-5 | medium | 12.36x | ship-eligible | no | 241 (partial) | 429 (partial) |
+| codex-cli | headline (zero configuration) | not declared | - | - | - | - | - | no | - | - |
+| codex-cli | best measured arm (selected after the run) | request-compression-s1 | 1 | gpt-6.2-sol | medium | 2.91x | ship-eligible | no | 971 | 1,880 |
 
-Records digest: `1a67b508a2687b136af81c2b99785cdbf38f86f99aaaf2272a98996fd5e6dac8`
+Records digest: `e0e57f3f9bf5ebf3390fdbf67e762459df378d170e18fd3b7ab61246a7958dd8`

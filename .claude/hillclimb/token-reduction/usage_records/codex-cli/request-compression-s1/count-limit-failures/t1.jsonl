@@ -1,0 +1,3 @@
+{"message_id": "resp_078103d8ebca2213016b176e3eade487d1a94a9ed93c022012", "model": "gpt-6.2-sol", "input_tokens": 255, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 31872, "output_tokens": 227}
+{"message_id": "resp_078103d8ebca2213016b176e45053487d1a071d922be3d5af2", "model": "gpt-6.2-sol", "input_tokens": 9153, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 31872, "output_tokens": 250}
+{"message_id": "resp_078103d8ebca2213016b176e4af4a087d1a3ab442c8e0c8a40", "model": "gpt-6.2-sol", "input_tokens": 1151, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 40832, "output_tokens": 52}

@@ -1,0 +1,15 @@
+{"message_id": "resp_09c3d9e02c117fe8016b17bed9fb9087d1b79b3e48d4b8e9fa", "model": "gpt-6.2-sol", "input_tokens": 25515, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 7296, "output_tokens": 234}
+{"message_id": "resp_09c3d9e02c117fe8016b17bee0adf487d1893642b781185488", "model": "gpt-6.2-sol", "input_tokens": 10257, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 32640, "output_tokens": 150}
+{"message_id": "resp_09c3d9e02c117fe8016b17bee590e087d19fda094bf245a0af", "model": "gpt-6.2-sol", "input_tokens": 2360, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 42880, "output_tokens": 260}
+{"message_id": "resp_09c3d9e02c117fe8016b17beec87bc87d1bed291469180eb37", "model": "gpt-6.2-sol", "input_tokens": 2061, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 45440, "output_tokens": 140}
+{"message_id": "resp_09c3d9e02c117fe8016b17bef097e087d19c17ff9f86c368d5", "model": "gpt-6.2-sol", "input_tokens": 176, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 47488, "output_tokens": 270}
+{"message_id": "resp_09c3d9e02c117fe8016b17bef76f1087d1a8e11aa8590d9f65", "model": "gpt-6.2-sol", "input_tokens": 4898, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 47488, "output_tokens": 154}
+{"message_id": "resp_09c3d9e02c117fe8016b17befc779087d1bc740c505065e40e", "model": "gpt-6.2-sol", "input_tokens": 340, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 52352, "output_tokens": 146}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf00e27887d1aeabeddecbc355dc", "model": "gpt-6.2-sol", "input_tokens": 343, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 52608, "output_tokens": 269}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf07fbc087d1b74be27265f548b0", "model": "gpt-6.2-sol", "input_tokens": 8520, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 53120, "output_tokens": 91}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf0bab5c87d1aa4af029491cd663", "model": "gpt-6.2-sol", "input_tokens": 2274, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 61568, "output_tokens": 120}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf0f624887d1bb8ce204498a73c0", "model": "gpt-6.2-sol", "input_tokens": 114, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 63872, "output_tokens": 150}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf138ef887d1a92ba0d0b708e35d", "model": "gpt-6.2-sol", "input_tokens": 286, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 63872, "output_tokens": 227}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf1a400c87d1a90b43a842d6939b", "model": "gpt-6.2-sol", "input_tokens": 3670, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 64128, "output_tokens": 458}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf25678087d18c50227cd718da97", "model": "gpt-6.2-sol", "input_tokens": 308, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 68224, "output_tokens": 435}
+{"message_id": "resp_09c3d9e02c117fe8016b17bf2fb06887d1907d09f472ecfbc7", "model": "gpt-6.2-sol", "input_tokens": 669, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 68480, "output_tokens": 159}
