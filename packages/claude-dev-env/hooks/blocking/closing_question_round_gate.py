@@ -531,8 +531,8 @@ class FooterSnapshot(NamedTuple):
     reply_key: str = NO_REPLY_KEY
 
 
-def _short_digest(all_parts: list[object]) -> str:
-    digest = hashlib.sha256(json.dumps(all_parts).encode()).hexdigest()
+def _short_digest(all_parts: Sequence[object]) -> str:
+    digest = hashlib.sha256(json.dumps(list(all_parts)).encode()).hexdigest()
     return FOOTER_JOBS_KEY_TEMPLATE.format(digest=digest[:FOOTER_JOBS_DIGEST_LENGTH])
 
 
