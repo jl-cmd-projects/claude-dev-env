@@ -1,0 +1,39 @@
+{
+  "account_digest": "f8d1a0e019d9",
+  "cli_version": "1.5.26",
+  "decision_digest": "d7575f44e77a",
+  "decision_rule_paths": [
+    "comparison_support/__init__.py",
+    "comparison_support/arm_samples.py",
+    "comparison_support/config/__init__.py",
+    "comparison_support/config/constants.py",
+    "comparison_support/decision.py",
+    "comparison_support/ladder.py",
+    "comparison_support/mann_whitney.py",
+    "token_table_support/__init__.py",
+    "token_table_support/aggregate.py",
+    "token_table_support/config/__init__.py",
+    "token_table_support/config/constants.py",
+    "token_table_support/provenance_log.py",
+    "token_table_support/records.py",
+    "token_table_support/records_digest.py",
+    "token_table_support/strict_json.py"
+  ],
+  "fixture_sha256": "f8df58de2ca2a820488c59e88b992d6bd816d052a1f70b8375278d10ce647985",
+  "grader_digest": "965dbd267294",
+  "harness": "antigravity-cli",
+  "ladder_step": 1,
+  "order_seed": 20261205,
+  "run_arms": [
+    "baseline",
+    "request-compression"
+  ],
+  "runner_digest": "e3ad45c5f2ee",
+  "suite_digest": "761be929bdc6",
+  "suite_harness": "antigravity-cli",
+  "suite_path": "harness_suites/antigravity.json",
+  "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
+  "trials_per_task": 5,
+  "user_config_digest": "b0ffa49819d9",
+  "written_from_commit": "936e4915fa6a95fcaf6c2828f03b069a60405bcc"
+}
