@@ -28,12 +28,12 @@
     "baseline",
     "request-compression"
   ],
-  "runner_digest": "e3ad45c5f2ee",
+  "runner_digest": "a46b719a773b",
   "suite_digest": "761be929bdc6",
   "suite_harness": "antigravity-cli",
   "suite_path": "harness_suites/antigravity.json",
   "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
   "trials_per_task": 5,
-  "user_config_digest": "b0ffa49819d9",
-  "written_from_commit": "936e4915fa6a95fcaf6c2828f03b069a60405bcc"
+  "user_config_digest": "87622c088faa",
+  "written_from_commit": "2376a63ceefd61b0a0612b295e6e6692471cf91b"
 }
