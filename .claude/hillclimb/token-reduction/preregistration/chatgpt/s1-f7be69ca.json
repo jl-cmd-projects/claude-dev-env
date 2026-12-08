@@ -29,12 +29,12 @@
     "no-apps-plugins",
     "request-compression"
   ],
-  "runner_digest": "a46b719a773b",
+  "runner_digest": "de40daa46a6a",
   "suite_digest": "033124c1c1f2",
   "suite_harness": "chatgpt-codex-exec",
   "suite_path": "harness_suites/chatgpt.json",
   "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
   "trials_per_task": 5,
-  "user_config_digest": "91d079b45863",
-  "written_from_commit": "36052ad038279f9a8851d600ebff01f078b724b6"
+  "user_config_digest": "c07c1a5a82a3",
+  "written_from_commit": "69dd176ebc768e89a4f0d4ced5f2ae304ab95ee3"
 }
