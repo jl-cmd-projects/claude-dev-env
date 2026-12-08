@@ -456,10 +456,12 @@ def _assistant_message_parts(all_records: list[dict[str, object]]) -> list[tuple
 
 def _footer_messages(all_records: list[dict[str, object]], deadline_at: float) -> list[tuple[int, str]]:
     all_footer_messages: list[tuple[int, str]] = []
-    for each_position, all_parts, has_tool_call in before_deadline(_assistant_message_parts(all_records), deadline_at):
-        if has_tool_call or not any(LOWER_CASE_FOOTER_HEADING in each_part.lower() for each_part in all_parts):
+    for each_position, each_message_parts, each_has_tool_call in before_deadline(
+        _assistant_message_parts(all_records), deadline_at
+    ):
+        if each_has_tool_call or not any(LOWER_CASE_FOOTER_HEADING in each_part.lower() for each_part in each_message_parts):
             continue
-        message_text = joined_reply_parts(all_parts)
+        message_text = joined_reply_parts(each_message_parts)
         if split_footer(message_text).footer_items is not None:
             all_footer_messages.append((each_position, message_text))
     return all_footer_messages
@@ -784,9 +786,11 @@ def _keep_snapshot(
 def _with_unplaced_footer_shown(
     all_hook_input_fields: dict[str, object],
     all_footer_items: tuple[str, ...],
-    newest_snapshot: FooterSnapshot,
+    newest_snapshot: FooterSnapshot | None,
     all_kept_snapshots: tuple[FooterSnapshot, ...],
-) -> tuple[FooterSnapshot, SessionTasks]:
+) -> tuple[FooterSnapshot | None, SessionTasks | None]:
+    if newest_snapshot is None:
+        return None, None
     all_tasks = session_tasks(all_hook_input_fields)
     widened_snapshot = newest_snapshot._replace(
         all_shown_task_keys=shown_task_keys(all_footer_items, all_tasks, newest_snapshot.all_shown_task_keys)
@@ -1297,7 +1301,6 @@ def _closing_footer_snapshot(
         a footer the gate cannot place                 -> the newest transcript footer's snapshot,
                                                           which the reply's footer is checked against,
                                                           kept again with the tasks this footer named
-                                                          added to its shown set
     """
     newest_footer = _newest_footer(covered_session.all_footer_messages)
     new_footer = _new_footer(all_hook_input_fields, closing_reply, covered_session)
@@ -1309,8 +1312,6 @@ def _closing_footer_snapshot(
     if all_footer_items is None:
         return newest_snapshot, None
     if new_footer is None:
-        if newest_snapshot is None:
-            return None, None
         return _with_unplaced_footer_shown(all_hook_input_fields, all_footer_items, newest_snapshot, all_kept_snapshots)
     is_pending = new_footer != newest_footer
     if not _is_unrecorded(all_kept_snapshots, new_footer, is_pending, covered_session, deadline_at):

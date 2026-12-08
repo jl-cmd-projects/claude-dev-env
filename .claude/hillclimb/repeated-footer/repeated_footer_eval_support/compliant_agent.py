@@ -95,8 +95,8 @@ class CompliantAgent:
 
         Under the delta contract, the ids of the tasks in progress that
         started or changed come first, in task order, then the id of each
-        task the user last saw in progress that is no longer in progress,
-        which the footer says finished.
+        task the user last saw in progress that has left the tasks in
+        progress, which the footer says finished.
 
         Args:
             all_states: The subject and description of each task in progress, by id.
