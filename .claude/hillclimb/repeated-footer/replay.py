@@ -29,12 +29,13 @@ Two agent policies write each turn's first reply::
 
 A third policy, ``compliant``, replays the long scenario that
 ``repeated_footer_eval_support.long_scenario`` draws from a seed: 60 stops
-over nine pull requests, with changes, "still waiting" notices, and typed
-questions followed by reads. The agent writes exactly the footer a contract
+over nine pull requests, with changes, "still waiting" notices, typed
+questions followed by reads, and pull requests that finish. The agent writes exactly the footer a contract
 asks for, as ``repeated_footer_eval_support.compliant_agent`` decides it::
 
     old     the full footer, once per stretch after work and again on a change
-    delta   only the tasks that changed since the last footer the user saw
+    delta   only the tasks that started, changed, or finished since the last
+            footer the user saw
 
 A compliant agent answers a footer hold with the full footer, and any other
 hold with the held reply again.
@@ -83,8 +84,10 @@ from repeated_footer_eval_support.config.constants import (
     PROMPT_TURN_KIND,
     REPORT_CHARACTERS_TEMPLATE,
     REPORT_TEMPLATE,
+    DELETED_STATUS,
     TASK_DESCRIPTION_KEY,
     TASK_ID_KEY,
+    TASK_STATUS_KEY,
     SCENARIO_FILE,
     SCENARIO_FOOTERS_KEY,
     SCENARIO_TASKS_KEY,
@@ -102,7 +105,13 @@ from repeated_footer_eval_support.config.constants import (
     UTF8_ENCODING,
 )
 from repeated_footer_eval_support.compliant_agent import CompliantAgent, task_states
-from repeated_footer_eval_support.long_scenario import LongScenario, LongStop, footer_line, long_scenario
+from repeated_footer_eval_support.long_scenario import (
+    LongScenario,
+    LongStop,
+    finished_footer_line,
+    footer_line,
+    long_scenario,
+)
 from repeated_footer_eval_support.replay_session import ReplaySession
 from repeated_lines import repeat_report
 
@@ -332,6 +341,9 @@ def _start_long_stop(session: ReplaySession, stop: LongStop, all_tasks_by_id: di
         task_id, new_description = stop.task_update
         all_tasks_by_id[task_id][TASK_DESCRIPTION_KEY] = new_description
         session.write_task(all_tasks_by_id[task_id])
+    if stop.finished_task_id is not None:
+        all_tasks_by_id[stop.finished_task_id][TASK_STATUS_KEY] = DELETED_STATUS
+        session.delete_task(stop.finished_task_id)
     if stop.kind == PROMPT_TURN_KIND:
         session.add_user_text(stop.text, HUMAN_TURN_ORIGIN)
     else:
@@ -349,8 +361,11 @@ def _compliant_stop_replies(
 ) -> tuple[list[str], list[str]]:
     all_states = task_states(all_tasks_by_id)
     all_named_ids = agent.footer_task_ids(all_states)
-    all_full_footer_lines = [footer_line(each_task) for each_task in all_tasks_by_id.values()]
-    all_named_lines = [footer_line(all_tasks_by_id[each_id]) for each_id in all_named_ids]
+    all_full_footer_lines = [footer_line(all_tasks_by_id[each_id]) for each_id in all_states]
+    all_named_lines = [
+        footer_line(all_tasks_by_id[each_id]) if each_id in all_states else finished_footer_line(all_tasks_by_id[each_id])
+        for each_id in all_named_ids
+    ]
     reply_text = with_footer(stop.body, all_named_lines) if all_named_ids else stop.body
     all_stop_replies, all_hold_leads = _held_turn_replies(
         session,

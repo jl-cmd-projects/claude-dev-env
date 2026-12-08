@@ -277,6 +277,14 @@ class ReplaySession:
         """
         write_task_store(self.claude_home, [all_task_fields])
 
+    def delete_task(self, task_id: str) -> None:
+        """Remove one task from the session's task store, as TaskUpdate with status deleted does.
+
+        Args:
+            task_id: The id of the task to remove.
+        """
+        (self.claude_home / TASKS_DIRECTORY_NAME / SESSION_ID / f"{task_id}{TASK_FILE_SUFFIX}").unlink(missing_ok=True)
+
     def add_reply(self, reply_text: str) -> None:
         """Add an assistant text record.
 

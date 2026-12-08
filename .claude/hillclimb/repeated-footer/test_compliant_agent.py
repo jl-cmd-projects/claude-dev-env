@@ -59,3 +59,25 @@ def test_should_name_a_task_whose_subject_changed_under_the_delta_contract() -> 
     agent.sent_footer(FIRST, ["1", "2"])
     agent.begin_stop(is_typed_prompt=True, has_work=True)
     assert agent.footer_task_ids(RENAMED) == ["1"]
+
+
+FINISHED = {"2": ("Watch the ledger", "tests")}
+
+
+def test_should_owe_a_footer_that_says_a_shown_task_finished_under_the_delta_contract() -> None:
+    agent = CompliantAgent("delta")
+    agent.begin_stop(is_typed_prompt=True, has_work=True)
+    agent.sent_footer(FIRST, ["1", "2"])
+    agent.begin_stop(is_typed_prompt=False, has_work=True)
+    assert agent.footer_task_ids(FINISHED) == ["1"]
+    agent.sent_footer(FINISHED, ["1"])
+    assert agent.shown_states == FINISHED
+    assert agent.footer_task_ids(FINISHED) == []
+
+
+def test_should_read_only_the_tasks_in_progress_as_task_states() -> None:
+    all_tasks_by_id = {
+        "1": {"id": "1", "subject": "Fix the reader", "description": "tests", "status": "deleted"},
+        "2": {"id": "2", "subject": "Watch the ledger", "description": "tests", "status": "in_progress"},
+    }
+    assert task_states(all_tasks_by_id) == FINISHED

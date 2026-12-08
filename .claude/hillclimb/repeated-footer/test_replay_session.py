@@ -89,6 +89,12 @@ def test_should_write_one_task_over_its_store_entry(tmp_path: Path) -> None:
     assert '"Answer the review notes."' in task_file.read_text(encoding="utf-8")
 
 
+def test_should_remove_one_task_from_the_store(tmp_path: Path) -> None:
+    session = ReplaySession(tmp_path, ALL_TASKS)
+    session.delete_task("1")
+    assert not (session.claude_home / "tasks" / "repeated-footer-eval" / "1.json").exists()
+
+
 def test_should_add_a_tool_call_with_its_input_and_its_result(tmp_path: Path) -> None:
     session = ReplaySession(tmp_path, ALL_TASKS)
     session.add_tool_call("TaskUpdate", {"taskId": "1", "description": "Review."})

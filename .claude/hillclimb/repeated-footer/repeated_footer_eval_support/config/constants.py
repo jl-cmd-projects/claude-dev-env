@@ -175,8 +175,9 @@ START_EVENT = "start"
 CHANGE_EVENT = "change"
 WAITING_EVENT = "waiting"
 READ_EVENT = "read"
-ALL_SEEDED_EVENTS = (CHANGE_EVENT, WAITING_EVENT, READ_EVENT)
-ALL_SEEDED_EVENT_WEIGHTS = (35, 40, 25)
+FINISH_EVENT = "finish"
+ALL_SEEDED_EVENTS = (CHANGE_EVENT, WAITING_EVENT, READ_EVENT, FINISH_EVENT)
+ALL_SEEDED_EVENT_WEIGHTS = (32, 36, 24, 8)
 ALL_LONG_SCENARIO_TOPICS = (
     ("ledger export", 8590),
     ("list reader", 8693),
@@ -199,7 +200,9 @@ ALL_STAGE_DESCRIPTIONS = (
 TASK_SUBJECT_TEMPLATE = "Ship the {topic} pull request {number}"
 TASK_ACTIVE_FORM_TEMPLATE = "shipping the {topic} pull request {number}"
 FOOTER_LINE_TEMPLATE = "I'm {active_form}, {description}."
+FINISHED_FOOTER_LINE_TEMPLATE = "I finished {active_form}."
 IN_PROGRESS_STATUS = "in_progress"
+DELETED_STATUS = "deleted"
 TASK_SUBJECT_KEY = "subject"
 TASK_DESCRIPTION_KEY = "description"
 TASK_ACTIVE_FORM_KEY = "activeForm"
@@ -216,3 +219,5 @@ WAITING_BODY_TEMPLATE = "Notice {stop_number}: nothing new on pull request {numb
 READ_PROMPT_TEMPLATE = "Where does pull request {number} stand?"
 READ_BODY_TEMPLATE = "Read {stop_number}: pull request {number} stands where the footer last put it."
 READ_CALL_COUNT = 2
+FINISH_NOTICE_TEMPLATE = "Worker on pull request {number} reports it merged."
+FINISH_BODY_TEMPLATE = "Notice {stop_number}: pull request {number} merged."

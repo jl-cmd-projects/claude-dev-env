@@ -10,10 +10,12 @@
         stop 4   typed prompt "Where does pull request 8826 stand?", two reads
         ...
 
-Each later stop is a change, a "still waiting" notice, or a typed question
-followed by reads, drawn with fixed weights from a seeded generator. A change
-gives one task the next of six descriptions, so a description never comes
-back and each footer line about a change is new text.
+Each later stop is a change, a "still waiting" notice, a typed question
+followed by reads, or a finish, drawn with fixed weights from a seeded
+generator. A change gives one task the next of six descriptions, so a
+description never comes back and each footer line about a change is new
+text. A finish deletes one task in progress from the task list, as the
+stop gates ask for work that is done.
 """
 
 from __future__ import annotations
@@ -29,6 +31,11 @@ from repeated_footer_eval_support.config.constants import (
     CHANGE_BODY_TEMPLATE,
     CHANGE_EVENT,
     CHANGE_NOTICE_TEMPLATE,
+    DELETED_STATUS,
+    FINISH_BODY_TEMPLATE,
+    FINISH_EVENT,
+    FINISH_NOTICE_TEMPLATE,
+    FINISHED_FOOTER_LINE_TEMPLATE,
     FOOTER_LINE_TEMPLATE,
     IN_PROGRESS_STATUS,
     LONG_SCENARIO_SEED,
@@ -69,12 +76,13 @@ class LongStop(NamedTuple):
                  (), None, "Notice 3: nothing new on pull request 8590 yet.")
 
     Attributes:
-        event: ``start``, ``change``, ``waiting``, or ``read``.
+        event: ``start``, ``change``, ``waiting``, ``read``, or ``finish``.
         kind: ``prompt`` for a typed prompt, ``notification`` for a task notification.
         text: The prompt or the notice summary.
         all_tool_calls: The tool name and input of each call the turn makes before it replies.
         task_update: The task id and its new description, for a change, or None.
         body: The reply text above any footer.
+        finished_task_id: The id of the task the stop deletes, for a finish, or None.
     """
 
     event: str
@@ -83,6 +91,7 @@ class LongStop(NamedTuple):
     all_tool_calls: tuple[tuple[str, dict[str, object]], ...]
     task_update: tuple[str, str] | None
     body: str
+    finished_task_id: str | None = None
 
 
 class LongScenario(NamedTuple):
@@ -143,6 +152,23 @@ def footer_line(all_task_fields: dict[str, object]) -> str:
     )
 
 
+def finished_footer_line(all_task_fields: dict[str, object]) -> str:
+    """Return the footer line that tells the user a task finished.
+
+    ::
+
+        the ledger export task
+            -> "I finished shipping the ledger export pull request 8590."
+
+    Args:
+        all_task_fields: The task store entry.
+
+    Returns:
+        One footer line, without its list marker.
+    """
+    return FINISHED_FOOTER_LINE_TEMPLATE.format(active_form=all_task_fields[TASK_ACTIVE_FORM_KEY])
+
+
 def _start_stop() -> LongStop:
     return LongStop(
         START_EVENT,
@@ -189,11 +215,28 @@ def _read_stop(stop_number: int, number: int) -> LongStop:
     )
 
 
+def _finish_stop(stop_number: int, task_id: str, number: int) -> LongStop:
+    task_update_input = {TASK_UPDATE_ID_KEY: task_id, TASK_STATUS_KEY: DELETED_STATUS}
+    return LongStop(
+        FINISH_EVENT,
+        NOTIFICATION_TURN_KIND,
+        FINISH_NOTICE_TEMPLATE.format(number=number),
+        ((READ_TOOL_NAME, {}), (TASK_UPDATE_TOOL_NAME, task_update_input)),
+        None,
+        FINISH_BODY_TEMPLATE.format(stop_number=stop_number, number=number),
+        task_id,
+    )
+
+
 def _drawn_stop(seeded_draws: random.Random, stop_number: int, stage_by_id: dict[str, int], number_by_id: dict[str, int]) -> LongStop:
     event = seeded_draws.choices(ALL_SEEDED_EVENTS, ALL_SEEDED_EVENT_WEIGHTS)[0]
     all_movable_ids = [
         each_id for each_id, each_stage in stage_by_id.items() if each_stage < len(ALL_STAGE_DESCRIPTIONS) - 1
     ]
+    if event == FINISH_EVENT and len(stage_by_id) > 1:
+        task_id = seeded_draws.choice(list(stage_by_id))
+        del stage_by_id[task_id]
+        return _finish_stop(stop_number, task_id, number_by_id[task_id])
     if event == CHANGE_EVENT and all_movable_ids:
         task_id = seeded_draws.choice(all_movable_ids)
         stage_by_id[task_id] += 1
@@ -207,8 +250,11 @@ def _drawn_stop(seeded_draws: random.Random, stop_number: int, stage_by_id: dict
 def long_scenario(seed: int = LONG_SCENARIO_SEED, stop_count: int = LONG_SCENARIO_STOP_COUNT) -> LongScenario:
     """Return the long scenario the seed draws.
 
-    A change picks a task that still has a later description. When every
-    task is at its last one, a change turns into a "still waiting" notice.
+    A change picks a task in progress that still has a later description.
+    When every such task is at its last one, a change turns into a "still
+    waiting" notice. A finish picks a task in progress and deletes it,
+    so it never changes again. A finish while one task is left
+    in progress turns into a "still waiting" notice.
 
     Args:
         seed: Seeds the generator that draws each stop's event and task.
