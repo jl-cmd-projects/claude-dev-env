@@ -461,8 +461,14 @@ def shared_config_files(cli: str, user_home: Path) -> list[tuple[str, Path]]:
 
 def _trusts_trial_workspaces(project_text: str) -> bool:
     project_folder = project_text.replace(WINDOWS_PATH_SEPARATOR, PATH_SEPARATOR).rstrip(PATH_SEPARATOR).casefold()
-    temporary_folder = Path(tempfile.gettempdir()).resolve().as_posix().rstrip(PATH_SEPARATOR).casefold()
-    return temporary_folder == project_folder or temporary_folder.startswith(project_folder + PATH_SEPARATOR)
+    temporary_path = Path(tempfile.gettempdir())
+    return any(
+        each_folder == project_folder or each_folder.startswith(project_folder + PATH_SEPARATOR)
+        for each_folder in {
+            each_path.as_posix().rstrip(PATH_SEPARATOR).casefold()
+            for each_path in (temporary_path, temporary_path.resolve())
+        }
+    )
 
 
 def _canonical_json_bytes(json_node: object) -> bytes:
