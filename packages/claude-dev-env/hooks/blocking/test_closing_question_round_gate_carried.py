@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from hooks_constants.closing_question_round_gate_constants import (
+    FOOTER_GAP_LABEL,
     FOOTER_GAP_REASON_LEAD,
 )
 from test_closing_question_round_gate import (
@@ -148,4 +149,4 @@ def test_should_ask_the_footer_for_dropped_work_that_is_listed_again(
     ]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
     assert reason.startswith(FOOTER_GAP_REASON_LEAD)
-    assert f"Left out of the footer:\n- {RERUN_SUBJECT} [" in reason
+    assert f"{FOOTER_GAP_LABEL}\n- {RERUN_SUBJECT} [" in reason

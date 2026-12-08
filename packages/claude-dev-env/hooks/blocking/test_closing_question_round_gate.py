@@ -1117,34 +1117,79 @@ def test_should_hold_a_declaration_beside_an_in_progress_task_in_the_store(
 NO_TASKS = SessionTasks((), ())
 
 
-LEDGER_SEEN = closing_question_round_gate.FooterSeen(("I am watching the ledger.",), 4, 1)
+LEDGER_SEEN = closing_question_round_gate.FooterSeen(("I am watching the ledger.",), 1)
+LIST_READER_TASK = TaskItem("28", "Fix the list reader", "in_progress", "Tests fail")
+LEDGER_TASK = TaskItem("29", "Watch the ledger", "in_progress", "Waiting on the export")
+TWO_TASKS = SessionTasks((LIST_READER_TASK, LEDGER_TASK), (LIST_READER_TASK, LEDGER_TASK))
 
 
-def shown(all_fields: dict[str, object], footer: object, all_tasks: SessionTasks) -> bool:
-    kept_snapshot = closing_question_round_gate.kept_footer_snapshot(all_fields, footer)
-    return closing_question_round_gate.were_jobs_shown(kept_snapshot, all_fields, footer, all_tasks)
-
-
-def recorded(all_fields: dict[str, object], footer: object) -> bool:
-    kept_snapshot = closing_question_round_gate.kept_footer_snapshot(all_fields, footer)
-    return closing_question_round_gate.is_footer_recorded(kept_snapshot, footer)
-
-
-def test_should_name_the_footer_tasks_and_background_jobs_the_same_in_any_order() -> None:
-    two_tasks = SessionTasks(
-        (TaskItem("28", "Fix the list reader", "in_progress"), TaskItem("29", "Watch the ledger", "in_progress")), ()
+def kept(all_fields: dict[str, object], footer: object) -> object:
+    return closing_question_round_gate.kept_footer_snapshot(
+        closing_question_round_gate.kept_footer_snapshots(all_fields), footer
     )
 
-    def snapshot(all_jobs: object, footer: object = LEDGER_SEEN, all_tasks: SessionTasks = NO_TASKS) -> object:
-        return closing_question_round_gate.footer_snapshot({"background_tasks": all_jobs}, footer, all_tasks)
 
-    first_snapshot = snapshot([{"id": "b"}, {"id": "a", "status": "running"}])
-    assert first_snapshot == snapshot([{"id": "a"}, {"id": "b"}])
-    assert first_snapshot.job_count == 2
-    assert first_snapshot.state_key != snapshot([{"id": "a"}, {"id": "c"}]).state_key
-    assert first_snapshot.state_key != snapshot([{"id": "a"}, {"id": "b"}], all_tasks=two_tasks).state_key
-    assert snapshot(["ab", "c"]).state_key != snapshot(["a", "bc"]).state_key
-    assert snapshot("ledger") == snapshot({"ledger": {}})
+def test_should_name_the_background_jobs_the_same_in_any_order() -> None:
+    def key(all_jobs: object) -> str:
+        return closing_question_round_gate.jobs_key({"background_tasks": all_jobs})
+
+    assert key([{"id": "b"}, {"id": "a", "status": "running"}]) == key([{"id": "a"}, {"id": "b"}])
+    assert key([{"id": "a"}, {"id": "b"}]) != key([{"id": "a"}, {"id": "c"}])
+    assert key(["ab", "c"]) != key(["a", "bc"])
+    assert key("ledger") == key({"ledger": {}})
+
+
+def test_should_name_a_task_apart_by_its_id_subject_and_description() -> None:
+    first_key = closing_question_round_gate.task_key(LIST_READER_TASK)
+    assert first_key == closing_question_round_gate.task_key(LIST_READER_TASK._replace())
+    assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(description="Review notes"))
+    assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(subject="Fix the list writer"))
+    assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(item_id="30"))
+
+
+def test_should_show_the_named_tasks_and_keep_the_unchanged_ones_shown_before() -> None:
+    reader_key = closing_question_round_gate.task_key(LIST_READER_TASK)
+    ledger_key = closing_question_round_gate.task_key(LEDGER_TASK)
+    reader_footer = ("I am fixing the list reader.",)
+    assert closing_question_round_gate.shown_task_keys(reader_footer, TWO_TASKS, None) == {reader_key}
+    ledger_footer = ("I am watching the ledger.",)
+    assert closing_question_round_gate.shown_task_keys(ledger_footer, TWO_TASKS, frozenset({reader_key})) == {
+        reader_key,
+        ledger_key,
+    }
+    moved_reader = LIST_READER_TASK._replace(description="Review notes")
+    moved_tasks = SessionTasks((moved_reader, LEDGER_TASK), (moved_reader, LEDGER_TASK))
+    assert closing_question_round_gate.shown_task_keys(ledger_footer, moved_tasks, frozenset({reader_key})) == {
+        ledger_key
+    }
+
+
+def test_should_find_the_tasks_that_started_or_changed_since_a_kept_footer() -> None:
+    reader_only = closing_question_round_gate.FooterSnapshot(
+        "footer", "jobs", frozenset({closing_question_round_gate.task_key(LIST_READER_TASK)})
+    )
+    assert closing_question_round_gate.unshown_tasks(TWO_TASKS, reader_only) == (LEDGER_TASK,)
+    assert closing_question_round_gate.unshown_tasks(TWO_TASKS, None) == TWO_TASKS.in_progress
+
+
+def test_should_hold_a_footer_current_only_while_the_shown_tasks_and_jobs_stand() -> None:
+    job_fields = {"background_tasks": [{"id": "ledger"}]}
+    both_keys = frozenset(closing_question_round_gate.task_key(each) for each in TWO_TASKS.in_progress)
+    snapshot = closing_question_round_gate.FooterSnapshot(
+        "footer", closing_question_round_gate.jobs_key(job_fields), both_keys
+    )
+    lines = ("I am fixing the list reader.",)
+    assert closing_question_round_gate.is_footer_still_current(lines, TWO_TASKS, job_fields, snapshot)
+    assert not closing_question_round_gate.is_footer_still_current(
+        lines, TWO_TASKS, {"background_tasks": [{"id": "tests"}]}, snapshot
+    )
+    one_task = SessionTasks((LIST_READER_TASK,), (LIST_READER_TASK,))
+    assert not closing_question_round_gate.is_footer_still_current(lines, one_task, job_fields, snapshot)
+    both_lines = ("I am fixing the list reader.", "I am watching the ledger.")
+    assert closing_question_round_gate.is_footer_still_current(both_lines, TWO_TASKS, {}, None)
+    assert not closing_question_round_gate.is_footer_still_current(lines, TWO_TASKS, {}, None)
+    assert not closing_question_round_gate.is_footer_still_current(both_lines, TWO_TASKS, job_fields, None)
+    assert not closing_question_round_gate.is_footer_still_current(None, TWO_TASKS, {}, snapshot)
 
 
 def test_should_name_two_replies_that_share_a_footer_apart() -> None:
@@ -1161,25 +1206,21 @@ def test_should_name_each_footer_occurrence_apart() -> None:
     first_key = closing_question_round_gate.footer_key(LEDGER_SEEN)
     assert first_key == closing_question_round_gate.footer_key(LEDGER_SEEN._replace())
     assert first_key != closing_question_round_gate.footer_key(LEDGER_SEEN._replace(occurrence=2))
-    assert first_key != closing_question_round_gate.footer_key(LEDGER_SEEN._replace(count_start=9))
     assert first_key != closing_question_round_gate.footer_key(LEDGER_SEEN._replace(lines=("I am running the tests.",)))
 
 
-def test_should_know_only_the_newest_footer_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_should_keep_only_the_newest_snapshot_of_a_footer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     ledger_fields = {"session_id": SESSION_ID, "background_tasks": [{"id": "ledger"}]}
     both_fields = {**ledger_fields, "background_tasks": [{"id": "ledger"}, {"id": "tests"}]}
-    assert closing_question_round_gate.kept_footer_snapshot(ledger_fields, LEDGER_SEEN) is None
-    assert not shown(ledger_fields, LEDGER_SEEN, NO_TASKS)
-    closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN, NO_TASKS)
-    assert shown(ledger_fields, LEDGER_SEEN, NO_TASKS)
-    closing_question_round_gate.record_footer_jobs(both_fields, LEDGER_SEEN, NO_TASKS)
-    assert closing_question_round_gate.kept_footer_snapshot(ledger_fields, LEDGER_SEEN) == (
-        closing_question_round_gate.footer_snapshot(both_fields, LEDGER_SEEN, NO_TASKS)
-    )
-    assert shown(both_fields, LEDGER_SEEN, NO_TASKS)
-    assert not shown(ledger_fields, LEDGER_SEEN, NO_TASKS)
-    assert not shown(ledger_fields, None, NO_TASKS)
+    assert kept(ledger_fields, LEDGER_SEEN) is None
+    first_snapshot = closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN, TWO_TASKS)
+    assert kept(ledger_fields, LEDGER_SEEN) == first_snapshot
+    second_snapshot = closing_question_round_gate.record_footer_jobs(both_fields, LEDGER_SEEN, NO_TASKS)
+    assert kept(ledger_fields, LEDGER_SEEN) == second_snapshot
+    assert second_snapshot.jobs_key == closing_question_round_gate.jobs_key(both_fields)
+    assert first_snapshot.all_shown_task_keys == {closing_question_round_gate.task_key(LEDGER_TASK)}
+    assert kept(ledger_fields, None) is None
 
 
 def test_should_keep_the_snapshots_of_the_newest_three_footers(
@@ -1187,20 +1228,22 @@ def test_should_keep_the_snapshots_of_the_newest_three_footers(
 ) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     ledger_fields = {"session_id": SESSION_ID, "background_tasks": [{"id": "ledger"}]}
-    tests_fields = {**ledger_fields, "background_tasks": [{"id": "tests"}]}
     all_footers = [LEDGER_SEEN._replace(occurrence=each_occurrence) for each_occurrence in range(1, 5)]
     closing_question_round_gate.record_footer_jobs(ledger_fields, all_footers[0], NO_TASKS)
-    closing_question_round_gate.record_footer_jobs(tests_fields, all_footers[1], NO_TASKS, is_pending=True)
-    assert shown(ledger_fields, all_footers[0], NO_TASKS)
-    assert shown(tests_fields, all_footers[1], NO_TASKS)
-    assert closing_question_round_gate.kept_footer_snapshot(tests_fields, all_footers[1]).is_pending
-    assert not closing_question_round_gate.kept_footer_snapshot(ledger_fields, all_footers[0]).is_pending
+    closing_question_round_gate.record_footer_jobs(
+        ledger_fields, all_footers[1], TWO_TASKS, is_pending=True, line_count=12, closing_reply="Done."
+    )
+    pending_snapshot = kept(ledger_fields, all_footers[1])
+    assert pending_snapshot.is_pending
+    assert pending_snapshot.line_count == 12
+    assert pending_snapshot.reply_key == closing_question_round_gate.reply_key("Done.")
+    assert not kept(ledger_fields, all_footers[0]).is_pending
     closing_question_round_gate.record_footer_jobs(ledger_fields, all_footers[2], NO_TASKS)
     closing_question_round_gate.record_footer_jobs(ledger_fields, all_footers[3], NO_TASKS)
     assert [each.footer_key for each in closing_question_round_gate.kept_footer_snapshots(ledger_fields)] == [
         closing_question_round_gate.footer_key(each_footer) for each_footer in reversed(all_footers[1:])
     ]
-    assert not recorded(ledger_fields, all_footers[0])
+    assert kept(ledger_fields, all_footers[0]) is None
 
 
 def test_should_read_snapshots_whose_lines_end_in_a_carriage_return(
@@ -1209,17 +1252,17 @@ def test_should_read_snapshots_whose_lines_end_in_a_carriage_return(
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     ledger_fields = {"session_id": SESSION_ID, "background_tasks": [{"id": "ledger"}]}
     second_footer = LEDGER_SEEN._replace(occurrence=2)
-    closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN, NO_TASKS)
+    closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN, TWO_TASKS)
     closing_question_round_gate.record_footer_jobs(ledger_fields, second_footer, NO_TASKS)
     snapshot_path = closing_question_round_gate._snapshot_path(ledger_fields)
     assert snapshot_path is not None
     assert b"\r" not in snapshot_path.read_bytes()
     snapshot_path.write_bytes(snapshot_path.read_bytes().replace(b"\n", b"\r\n"))
-    assert shown(ledger_fields, LEDGER_SEEN, NO_TASKS)
-    assert shown(ledger_fields, second_footer, NO_TASKS)
+    assert kept(ledger_fields, LEDGER_SEEN).all_shown_task_keys == {closing_question_round_gate.task_key(LEDGER_TASK)}
+    assert kept(ledger_fields, second_footer) is not None
 
 
-def test_should_read_a_snapshot_kept_before_the_footer_task_verdict(
+def test_should_skip_a_snapshot_line_an_older_gate_wrote_and_refuse_a_damaged_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
@@ -1227,42 +1270,31 @@ def test_should_read_a_snapshot_kept_before_the_footer_task_verdict(
     closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN, NO_TASKS)
     snapshot_path = closing_question_round_gate._snapshot_path(ledger_fields)
     assert snapshot_path is not None
-    kept_line = snapshot_path.read_text()
-    snapshot_path.write_text(kept_line.rsplit(" ", 1)[0])
-    kept_snapshot = closing_question_round_gate.kept_footer_snapshot(ledger_fields, LEDGER_SEEN)
-    assert kept_snapshot is not None
-    assert kept_snapshot.is_covering is None
-    assert shown(ledger_fields, LEDGER_SEEN, NO_TASKS)
-    assert not shown({**ledger_fields, "background_tasks": [{"id": "tests"}]}, LEDGER_SEEN, NO_TASKS)
-    closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN._replace(occurrence=2), NO_TASKS)
-    reread_snapshot = closing_question_round_gate.kept_footer_snapshot(ledger_fields, LEDGER_SEEN)
-    assert reread_snapshot is not None
-    assert reread_snapshot.is_covering is None
+    current_line = snapshot_path.read_text()
+    older_lines = [
+        "footer-jobs-aa footer-jobs-bb 1 sent 0 - 0 covers",
+        "footer-jobs-cc footer-jobs-dd 0 pending 4 footer-jobs-ee 1",
+    ]
+    snapshot_path.write_text("\n".join([*older_lines, current_line]))
+    assert [each.footer_key for each in closing_question_round_gate.kept_footer_snapshots(ledger_fields)] == [
+        closing_question_round_gate.footer_key(LEDGER_SEEN)
+    ]
+    snapshot_path.write_text("\n".join([current_line, "footer-jobs-aa footer-jobs-bb sent x - shown:"]))
+    assert closing_question_round_gate.kept_footer_snapshots(ledger_fields) == ()
 
 
-def test_should_compare_a_kept_footer_with_many_tasks_in_linear_time(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    session_fields = {"session_id": SESSION_ID}
+def test_should_compare_a_kept_footer_with_many_tasks_in_linear_time() -> None:
     all_running = tuple(TaskItem(str(each_index), f"Watch ledger {each_index}", "in_progress") for each_index in range(2000))
     all_pending = tuple(TaskItem(str(2000 + each_index), f"Open ledger {each_index}", "pending") for each_index in range(2000))
     many_tasks = SessionTasks(all_running, (*all_running, *all_pending))
-    closing_question_round_gate.record_footer_jobs(session_fields, LEDGER_SEEN, NO_TASKS)
+    all_shown_keys = frozenset(closing_question_round_gate.task_key(each_task) for each_task in all_running[1:])
+    snapshot = closing_question_round_gate.FooterSnapshot("footer", closing_question_round_gate.jobs_key({}), all_shown_keys)
     started_at = time.process_time()
-    is_shown = shown(session_fields, LEDGER_SEEN, many_tasks)
+    is_current = closing_question_round_gate.is_footer_still_current(LEDGER_SEEN.lines, many_tasks, {}, snapshot)
+    all_unshown = closing_question_round_gate.unshown_tasks(many_tasks, snapshot)
     assert time.process_time() - started_at < 1.0
-    assert not is_shown
-
-
-def test_should_know_the_kept_snapshot_names_a_footer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    session_fields = {"session_id": SESSION_ID}
-    assert not recorded(session_fields, LEDGER_SEEN)
-    closing_question_round_gate.record_footer_jobs(session_fields, LEDGER_SEEN, NO_TASKS)
-    assert recorded({"session_id": SESSION_ID, "background_tasks": [{"id": "ledger"}]}, LEDGER_SEEN)
-    assert not recorded(session_fields, LEDGER_SEEN._replace(occurrence=2))
-    assert not recorded(session_fields, None)
+    assert not is_current
+    assert all_unshown == (all_running[0],)
 
 
 def test_should_leave_a_symlink_target_untouched_when_it_keeps_the_snapshot(
@@ -1283,7 +1315,7 @@ def test_should_leave_a_symlink_target_untouched_when_it_keeps_the_snapshot(
     assert not snapshot_path.is_symlink()
     if os.name != "nt":
         assert oct(snapshot_path.stat().st_mode & 0o777) == oct(0o600)
-    assert shown(job_fields, LEDGER_SEEN, NO_TASKS)
+    assert kept(job_fields, LEDGER_SEEN) is not None
     assert sorted(each_path.name for each_path in tmp_path.iterdir()) == sorted(
         [target_path.name, snapshot_path.name]
     )
@@ -1305,21 +1337,25 @@ def test_should_refuse_a_snapshot_name_that_links_to_another_file(
         snapshot_path.symlink_to(planted_path)
     except OSError:
         pytest.skip("this runner cannot make a symlink")
-    assert closing_question_round_gate.kept_footer_snapshot(job_fields, LEDGER_SEEN) is None
+    assert kept(job_fields, LEDGER_SEEN) is None
     assert closing_question_round_gate.kept_footer_snapshots(job_fields) == ()
 
 
-def test_should_record_and_read_back_a_long_background_job_set(
+def test_should_record_and_read_back_a_long_background_job_set_and_many_shown_tasks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     all_long_jobs = [{"id": f"background-job-{each_index:07d}"} for each_index in range(10)]
     job_fields = {"session_id": SESSION_ID, "background_tasks": all_long_jobs}
-    closing_question_round_gate.record_footer_jobs(job_fields, LEDGER_SEEN, NO_TASKS)
-    assert shown(job_fields, LEDGER_SEEN, NO_TASKS)
-    assert not shown(
-        {**job_fields, "background_tasks": all_long_jobs[:9]}, LEDGER_SEEN, NO_TASKS
-    )
+    all_running = tuple(TaskItem(str(each_index), f"Watch ledger {each_index}", "in_progress") for each_index in range(300))
+    many_tasks = SessionTasks(all_running, all_running)
+    for each_occurrence in range(1, 4):
+        closing_question_round_gate.record_footer_jobs(
+            job_fields, LEDGER_SEEN._replace(occurrence=each_occurrence), many_tasks
+        )
+    kept_snapshot = kept(job_fields, LEDGER_SEEN)
+    assert kept_snapshot.jobs_key == closing_question_round_gate.jobs_key(job_fields)
+    assert len(kept_snapshot.all_shown_task_keys) == 300
 
 
 def test_should_hold_a_long_reply_in_a_task_notification_turn_while_background_work_runs(

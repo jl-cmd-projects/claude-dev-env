@@ -18,6 +18,7 @@ from replay import (
 )
 from repeated_footer_eval_support.config.constants import HOOKS_DIRECTORY, SCENARIO_FILE
 from repeated_footer_eval_support.long_scenario import long_scenario
+from repeated_lines import repeat_report
 
 ALL_FOOTER_ITEMS = ["I am shipping pull request 8590 once its automated tests pass."]
 TURN_FIELDS = {
@@ -126,3 +127,12 @@ def test_should_replay_the_old_contract_through_this_checkout_gates_with_no_hold
     outcome = replay_compliant(HOOKS_DIRECTORY, long_scenario(371, 20), "old")
     assert outcome.all_holds == []
     assert sum("In progress:" in each_reply for each_reply in outcome.all_replies) > 1
+
+
+def test_should_replay_the_delta_contract_through_this_checkout_gates_with_no_hold_and_fifty_times_fewer_repeats() -> None:
+    scenario = long_scenario(371, 20)
+    old_report = repeat_report(replay_compliant(HOOKS_DIRECTORY, scenario, "old").all_replies)
+    delta_outcome = replay_compliant(HOOKS_DIRECTORY, scenario, "delta")
+    delta_report = repeat_report(delta_outcome.all_replies)
+    assert delta_outcome.all_holds == []
+    assert old_report.repeated_line_count >= 50 * max(delta_report.repeated_line_count, 1)

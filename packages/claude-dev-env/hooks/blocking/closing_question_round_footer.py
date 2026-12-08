@@ -41,7 +41,6 @@ from hooks_constants.closing_question_round_gate_constants import (
     LEAD_LABEL_END,
     LEAD_PARAGRAPH_JOINER,
     FOOTER_CONTINUATION_LINE_PATTERN,
-    FOOTER_GAP_LABEL,
     FOOTER_HEADING_PATTERN,
     FOOTER_INSTRUCTION,
     FOOTER_ITEM_LINE_PATTERN,
@@ -63,7 +62,6 @@ from hooks_constants.closing_question_round_gate_constants import (
     SENTENCE_BREAK_PATTERN,
     USER_CHOICE_LEAD_PATTERN,
     USER_MENTION_PATTERN,
-    FOOTER_TASKS_LABEL,
     FOOTER_WORD_PATTERN,
     MATCH_PREFIX_LENGTH,
     POSSESSIVE_ENDING,
@@ -486,43 +484,38 @@ def _task_line(task_item: TaskItem, all_open_items: Sequence[TaskItem]) -> str:
 
 def footer_reason(
     reason_lead: str,
-    all_in_progress_items: Sequence[TaskItem],
-    all_left_out_items: Sequence[TaskItem],
+    all_named_items: Sequence[TaskItem],
     all_open_items: Sequence[TaskItem],
+    tasks_label: str,
 ) -> str:
-    """Return a footer hold reason: its lead, the tasks with their key words, and the plain-words guidance.
+    """Return a footer hold reason: its lead, the tasks the footer must name with their key words, and the guidance.
 
-    The sentence that asks to keep the bracketed key words appears only when the reason lists tasks.
+    The label and the sentence that asks to keep the bracketed key words
+    appear only when the reason lists tasks.
 
     ::
 
-        This session's In progress footer leaves out work that is still in progress.
-        Left out of the footer:
-        - Watch discount ledger scheduled wake [discount]
-        Work in progress, with the words that name each task in brackets:
-        - Fix list reader lint finding [list reader]
+        This session's In progress footer leaves out work that started or changed since ...
+        Left out of the footer, with the words that name each task in brackets:
         - Watch discount ledger scheduled wake [discount]
         Keep the words in brackets above, so the footer names each task.
         End the reply with the In progress footer: ...
 
     Args:
         reason_lead: The reason's fixed first sentence, which the hold count reads.
-        all_in_progress_items: The session's tasks with status ``in_progress``.
-        all_left_out_items: The tasks the footer leaves out, listed first when there are any.
+        all_named_items: The tasks the footer must name: the ones that started or
+            changed since the last footer the user saw, or every task in progress
+            when the gate knows of no such footer.
         all_open_items: Every task not yet completed, which sets each task's key words.
+        tasks_label: The line above the tasks.
 
     Returns:
         The reason, one part per line.
     """
     all_parts = [reason_lead]
-    if all_left_out_items:
-        all_parts.append(FOOTER_GAP_LABEL)
-        all_parts.extend(_task_line(each_task, all_open_items) for each_task in all_left_out_items)
-    if all_in_progress_items:
-        all_parts.append(FOOTER_TASKS_LABEL)
-        all_parts.extend(
-            _task_line(each_task, all_open_items) for each_task in all_in_progress_items
-        )
+    if all_named_items:
+        all_parts.append(tasks_label)
+        all_parts.extend(_task_line(each_task, all_open_items) for each_task in all_named_items)
         all_parts.append(FOOTER_KEY_WORDS_INSTRUCTION)
     all_parts.append(FOOTER_INSTRUCTION)
     return REASON_PART_SEPARATOR.join(all_parts)

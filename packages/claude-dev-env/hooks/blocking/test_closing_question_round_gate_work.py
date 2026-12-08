@@ -7,6 +7,7 @@ import pytest
 import closing_question_round_gate
 
 from hooks_constants.closing_question_round_gate_constants import (
+    FOOTER_GAP_LABEL,
     CLOSING_ROUND_REASON_LEAD,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
@@ -169,8 +170,8 @@ def test_should_hold_a_footer_that_leaves_out_a_task_in_progress(
     all_records = [typed_prompt_record(), *edit_records(), reply_record(closing_reply)]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
     assert reason.startswith(FOOTER_GAP_REASON_LEAD)
-    assert f"Left out of the footer:\n- {LEDGER_SUBJECT} [discount]\n" in reason
-    assert f"- {LIST_READER_SUBJECT} [list reader]" in reason
+    assert f"{FOOTER_GAP_LABEL}\n- {LEDGER_SUBJECT} [discount]\n" in reason
+    assert LIST_READER_SUBJECT not in reason
 
 
 def test_should_check_a_footer_in_a_chat_only_turn(
@@ -1358,13 +1359,13 @@ def test_should_read_the_footer_snapshot_once_when_later_work_has_no_footer(
     all_footer_records, all_records = _footer_then_work()
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, footer_stop_fields([{"id": "ledger"}])) is None
     all_snapshot_reads: list[object] = []
-    original_read = closing_question_round_gate.kept_footer_snapshot
+    original_read = closing_question_round_gate.kept_footer_snapshots
 
-    def counted_read(all_hook_input_fields: dict[str, object], footer: object) -> object:
+    def counted_read(all_hook_input_fields: dict[str, object]) -> object:
         all_snapshot_reads.append(all_hook_input_fields)
-        return original_read(all_hook_input_fields, footer)
+        return original_read(all_hook_input_fields)
 
-    monkeypatch.setattr(closing_question_round_gate, "kept_footer_snapshot", counted_read)
+    monkeypatch.setattr(closing_question_round_gate, "kept_footer_snapshots", counted_read)
     assert held_reason(monkeypatch, capsys, tmp_path, all_records, {"background_tasks": [{"id": "ledger"}]}) is None
     assert len(all_snapshot_reads) == 1
 
