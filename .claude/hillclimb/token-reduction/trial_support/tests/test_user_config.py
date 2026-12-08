@@ -302,7 +302,26 @@ def should_keep_the_digest_when_a_plugin_moves_to_a_new_version_folder_with_the_
     (plugin_root / "26.1205.10035").rmdir()
     write_version("26.1207.11428")
     assert user_config_digest("codex", home) == first_digest
+    manifest_path = plugin_root / "26.1207.11428" / ".codex-plugin" / "plugin.json"
+    manifest_path.write_text(json.dumps({"name": "documents", "version": "x", "description": "new"}), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest
+    manifest_path.write_text(json.dumps({"name": "documents", "version": "x", "skills": "./skills/"}), encoding="utf-8")
+    assert user_config_digest("codex", home) == first_digest
     (plugin_root / "26.1207.11428" / "skills" / "documents" / "SKILL.md").write_text("# changed" + chr(10), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest
+
+
+def should_count_the_highest_numbered_version_folder_when_two_coexist(tmp_path: Path) -> None:
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "config.toml").write_text('[plugins."tools@market"]' + chr(10) + "enabled = true" + chr(10), encoding="utf-8")
+    for each_version in ("1.9.0", "1.10.0"):
+        skill_folder = home / "plugins" / "cache" / "market" / "tools" / each_version / "skills" / "tools"
+        skill_folder.mkdir(parents=True)
+        (skill_folder / "SKILL.md").write_text("# " + each_version + chr(10), encoding="utf-8")
+    first_digest = user_config_digest("codex", home)
+    newest_skill = home / "plugins" / "cache" / "market" / "tools" / "1.10.0" / "skills" / "tools" / "SKILL.md"
+    newest_skill.write_text("# edited" + chr(10), encoding="utf-8")
     assert user_config_digest("codex", home) != first_digest
 
 

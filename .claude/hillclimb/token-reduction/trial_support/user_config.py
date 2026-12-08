@@ -48,7 +48,7 @@ A Codex plugin file counts under its plugin's name without the version
 folder, and its ``.codex-plugin/plugin.json`` without the ``version`` member,
 so a plugin update that only moves the same files to a new version folder
 leaves the digest unchanged. When two version folders hold a file of one
-name, the folder that sorts last counts.
+name, the highest version counts, compared part by part as numbers.
 
 A skill file is a ``SKILL.md``, or the ``agents/openai.yaml`` beside one, whose
 policy decides whether Codex puts the skill in the model context.
@@ -118,6 +118,7 @@ from trial_support.config.user_config_constants import (
     CODEX_PLUGIN_VERSION_FOLDER_LABEL,
     CODEX_PLUGIN_VERSION_FOLDER_PATTERN,
     CODEX_PLUGIN_VERSION_KEY,
+    VERSION_PART_SEPARATOR,
     PLUGIN_NAMED_FILE_SEGMENT,
     PLUGIN_SKILL_TREE,
     HOOK_COMMAND_PATH_PATTERN,
@@ -531,6 +532,19 @@ def _digest_name(cli: str, name: str) -> str:
     return CODEX_PLUGIN_VERSION_FOLDER_PATTERN.sub(CODEX_PLUGIN_VERSION_FOLDER_LABEL, name)
 
 
+def _version_order(cli: str, name: str) -> tuple[tuple[int, int | str], ...]:
+    if cli != CODEX_CLI_NAME:
+        return ()
+    folder_match = CODEX_PLUGIN_VERSION_FOLDER_PATTERN.match(name)
+    if folder_match is None:
+        return ()
+    version_text = name[folder_match.end(1) : folder_match.end()].rstrip(PATH_SEPARATOR)
+    return tuple(
+        (0, int(each_part)) if each_part.isdigit() else (1, each_part)
+        for each_part in version_text.split(VERSION_PART_SEPARATOR)
+    )
+
+
 def _digested_bytes(cli: str, name: str, path: Path) -> bytes:
     if cli == CODEX_CLI_NAME and name == CODEX_CONFIG_FILE_NAME:
         return _codex_config_bytes(path)
@@ -559,8 +573,12 @@ def user_config_digest(cli: str, home: Path) -> str:
         OSError: A listed file cannot be read.
     """
     all_files = [*user_config_files(cli, home), *shared_config_files(cli, Path.home())]
+    all_ordered_files = sorted(
+        all_files, key=lambda each_file: (_digest_name(cli, each_file[0]), _version_order(cli, each_file[0]))
+    )
     all_inputs_by_name = {
-        _digest_name(cli, each_name): _digested_bytes(cli, each_name, each_path) for each_name, each_path in all_files
+        _digest_name(cli, each_name): _digested_bytes(cli, each_name, each_path)
+        for each_name, each_path in all_ordered_files
     }
     return framed_sha256(sorted(all_inputs_by_name.items()))[:USER_CONFIG_DIGEST_LENGTH]
 

@@ -49,6 +49,7 @@ CODEX_PLUGIN_MANIFEST_PATH = ".codex-plugin/plugin.json"
 CODEX_PLUGIN_VERSION_FOLDER_PATTERN = re.compile(r"^(plugins/cache/[^/]+/[^/]+/)[^/]+/")
 CODEX_PLUGIN_VERSION_FOLDER_LABEL = r"version/"
 CODEX_PLUGIN_VERSION_KEY = "version"
+VERSION_PART_SEPARATOR = "."
 CODEX_PLUGIN_HOOKS_KEY = "hooks"
 CODEX_PLUGIN_HOOK_TREE = "hooks"
 PLUGIN_NAMED_FILE_SEGMENT = "named/"
