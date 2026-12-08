@@ -59,9 +59,9 @@ from harness_suites.web_suite import ClaudeWebSuite, WebSuiteArm
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.constants import FAILURE_MODEL_MISMATCH
 from trial_support.config.web_capture_constants import (
+    ALL_CLAUDE_WEB_DEFAULT_EFFORTS_BY_MODEL,
     BLOCK_TEXT_KEY,
     BLOCK_TYPE_KEY,
-    ALL_CLAUDE_WEB_DEFAULT_EFFORTS_BY_MODEL,
     FAILURE_ARM_SETTINGS,
     FAILURE_CAPTURE_TOO_LONG,
     FAILURE_CAPTURE_TURNS,
@@ -273,7 +273,10 @@ def _efforts(
         all_efforts = reasoning_efforts(all_payloads)
     except UsageExtractionRunFatal as error:
         raise CaptureRunFatal(FAILURE_CAPTURE_UNUSABLE, str(error)) from error
-    if not all_efforts and ALL_CLAUDE_WEB_DEFAULT_EFFORTS_BY_MODEL.get(step_model) == step_effort:
+    if (
+        not all_efforts
+        and ALL_CLAUDE_WEB_DEFAULT_EFFORTS_BY_MODEL.get(step_model) == step_effort
+    ):
         return all_efforts
     if not all_efforts:
         raise TrialItemBlocked(
