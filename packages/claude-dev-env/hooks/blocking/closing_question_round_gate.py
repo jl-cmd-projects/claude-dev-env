@@ -150,7 +150,7 @@ if blocking_directory not in sys.path:
 
 from closing_question_gate_flag import is_bypass_on
 from closing_question_round_footer import footer_reason, left_out_tasks, split_footer
-from closing_question_round_lines import is_within_scan_cap, transcript_lines
+from closing_question_round_lines import before_deadline, is_within_scan_cap, transcript_lines
 from closing_question_round_open_items import (
     declares_no_open_items,
     lists_items_for_user,
@@ -191,7 +191,8 @@ from hooks_constants.closing_question_round_gate_constants import (
     CLOSING_ROUND_REASON_LEAD,
     CODE_SPAN_SHOWN_TEXT,
     DECISION_PROCESS_FLAG,
-    HOOK_COMMAND_LABEL_PATTERN,
+    HOOK_COMMAND_LABEL_END_PATTERN,
+    HOOK_COMMAND_LABEL_START,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
     FOOTER_CHANGED_REASON_LEAD,
@@ -239,6 +240,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     NO_FOLLOW_FLAG,
     FOOTER_JOBS_KEY_TEMPLATE,
     LAST_ASSISTANT_MESSAGE_KEY,
+    LOWER_CASE_FOOTER_HEADING,
     FOOTER_JOBS_MARKER_NAME,
     SESSION_ID_KEY,
     STOP_DEADLINE_SECONDS,
@@ -311,15 +313,24 @@ def _is_own_hold(all_record_fields: dict[str, object]) -> bool:
     feedback_text = _record_text(all_record_fields).lstrip()
     if not feedback_text.startswith(STOP_HOOK_FEEDBACK_PREFIX):
         return False
-    all_reason_lines = (
-        HOOK_COMMAND_LABEL_PATTERN.sub("", each_line.strip(), count=1)
+    all_reason_starts = (
+        each_start
         for each_line in feedback_text.removeprefix(STOP_HOOK_FEEDBACK_PREFIX).lstrip(":").splitlines()
+        for each_start in _reason_line_starts(each_line.strip())
     )
     return any(
-        each_reason_line.startswith(each_lead)
-        for each_reason_line in all_reason_lines
+        each_reason_start.startswith(each_lead)
+        for each_reason_start in all_reason_starts
         for each_lead in ALL_REASON_LEADS
     )
+
+
+def _reason_line_starts(reason_line: str) -> list[str]:
+    if not reason_line.startswith(HOOK_COMMAND_LABEL_START):
+        return [reason_line]
+    return [
+        reason_line[each_label_end.end() :] for each_label_end in HOOK_COMMAND_LABEL_END_PATTERN.finditer(reason_line)
+    ]
 
 
 def prior_hold_count(all_counted_records: list[dict[str, object]]) -> int:
@@ -328,8 +339,8 @@ def prior_hold_count(all_counted_records: list[dict[str, object]]) -> int:
     A hold is a ``user`` record whose text starts with "Stop hook feedback" and
     has a line that starts with the first sentence of one of this gate's
     reasons, after the bracketed hook command the host puts before it, however
-    long that command is. A line that quotes the sentence further in, such as
-    a worker's report, is no hold.
+    long that command is and whatever ``]:`` it holds. A line that quotes the
+    sentence further in, such as a worker's report, is no hold.
     """
     return sum(_is_own_hold(each_record) for each_record in all_counted_records)
 
@@ -414,6 +425,13 @@ class CoveredSession(NamedTuple):
 
 
 def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str, bool]]:
+    return [
+        (each_position, joined_reply_parts(all_parts), has_tool_call)
+        for each_position, all_parts, has_tool_call in _assistant_message_parts(all_records)
+    ]
+
+
+def _assistant_message_parts(all_records: list[dict[str, object]]) -> list[tuple[int, list[str], bool]]:
     all_parts_by_message: dict[object, list[str]] = {}
     last_text_positions: dict[object, int] = {}
     all_tool_message_keys: set[object] = set()
@@ -429,24 +447,26 @@ def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int,
         last_text_positions[message_key] = each_position
     return sorted(
         (
-            last_text_positions[each_key],
-            joined_reply_parts(all_parts),
-            each_key in all_tool_message_keys,
-        )
-        for each_key, all_parts in all_parts_by_message.items()
+            (last_text_positions[each_key], all_parts, each_key in all_tool_message_keys)
+            for each_key, all_parts in all_parts_by_message.items()
+        ),
+        key=lambda each_message: each_message[0],
     )
 
 
-def _footer_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str]]:
-    return [
-        (each_position, each_text)
-        for each_position, each_text, has_tool_call in _assistant_messages(all_records)
-        if not has_tool_call and split_footer(each_text).footer_items is not None
-    ]
+def _footer_messages(all_records: list[dict[str, object]], deadline_at: float) -> list[tuple[int, str]]:
+    all_footer_messages: list[tuple[int, str]] = []
+    for each_position, all_parts, has_tool_call in before_deadline(_assistant_message_parts(all_records), deadline_at):
+        if has_tool_call or not any(LOWER_CASE_FOOTER_HEADING in each_part.lower() for each_part in all_parts):
+            continue
+        message_text = joined_reply_parts(all_parts)
+        if split_footer(message_text).footer_items is not None:
+            all_footer_messages.append((each_position, message_text))
+    return all_footer_messages
 
 
-def _footer_positions(all_records: list[dict[str, object]]) -> list[int]:
-    return [each_position for each_position, _ in _footer_messages(all_records)]
+def _footer_positions(all_records: list[dict[str, object]], deadline_at: float) -> list[int]:
+    return [each_position for each_position, _ in _footer_messages(all_records, deadline_at)]
 
 
 def _has_tool_call(all_record_fields: dict[str, object]) -> bool:
@@ -655,7 +675,12 @@ def _ended_task_lines(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | 
     all_ended_lines = [
         FOOTER_ENDED_LINE_TEMPLATE.format(subject=each_task.subject) for each_task, _ in all_ended_tasks
     ]
-    if all_ended_identities - all_named_identities:
+    all_shown_identities = {_task_identity_key(each_key) for each_key in shown_snapshot.all_shown_task_keys}
+    renamed_step_count = sum(
+        each_task.is_position_id and _task_identity_key(each_key) not in all_shown_identities
+        for each_task, each_key in _keyed_tasks(all_tasks.in_progress, all_tasks.listed)
+    )
+    if len(all_ended_identities - all_named_identities) > renamed_step_count:
         all_ended_lines.append(FOOTER_ENDED_UNNAMED_LINE)
     return all_ended_lines
 
@@ -733,9 +758,18 @@ def record_footer_jobs(
         line_count if is_pending else 0,
         reply_key(closing_reply) if is_pending else NO_REPLY_KEY,
     )
+    _keep_snapshot(all_hook_input_fields, snapshot, all_kept_snapshots)
+    return snapshot
+
+
+def _keep_snapshot(
+    all_hook_input_fields: dict[str, object],
+    snapshot: FooterSnapshot,
+    all_kept_snapshots: tuple[FooterSnapshot, ...] | None,
+) -> None:
     snapshot_path = _snapshot_path(all_hook_input_fields)
     if snapshot_path is None:
-        return snapshot
+        return
     all_other_snapshots = [
         each_snapshot
         for each_snapshot in (
@@ -745,7 +779,21 @@ def record_footer_jobs(
     ]
     all_written_snapshots = [snapshot, *all_other_snapshots][:FOOTER_SNAPSHOT_KEPT_COUNT]
     _write_snapshot_file(snapshot_path, FOOTER_SNAPSHOT_LINE_SEPARATOR.join(_snapshot_line(each) for each in all_written_snapshots))
-    return snapshot
+
+
+def _with_unplaced_footer_shown(
+    all_hook_input_fields: dict[str, object],
+    all_footer_items: tuple[str, ...],
+    newest_snapshot: FooterSnapshot,
+    all_kept_snapshots: tuple[FooterSnapshot, ...],
+) -> tuple[FooterSnapshot, SessionTasks]:
+    all_tasks = session_tasks(all_hook_input_fields)
+    widened_snapshot = newest_snapshot._replace(
+        all_shown_task_keys=shown_task_keys(all_footer_items, all_tasks, newest_snapshot.all_shown_task_keys)
+    )
+    if widened_snapshot != newest_snapshot:
+        _keep_snapshot(all_hook_input_fields, widened_snapshot, all_kept_snapshots)
+    return widened_snapshot, all_tasks
 
 
 def _write_snapshot_file(snapshot_path: Path, snapshot_text: str) -> None:
@@ -880,7 +928,7 @@ def _covered_session(
         all_stretch_records,
         all_counted_records,
         all_session_records,
-        _footer_messages(all_session_records),
+        _footer_messages(all_session_records, deadline_at),
         all_lines,
         written_reply,
         all_wake_counts,
@@ -916,8 +964,8 @@ def _newest_known_footer(covered_session: CoveredSession, shown_snapshot: Footer
     return newest_footer if is_counted else None
 
 
-def _has_work_since_footer(all_stretch_records: list[dict[str, object]]) -> bool:
-    all_footer_positions = _footer_positions(all_stretch_records)
+def _has_work_since_footer(all_stretch_records: list[dict[str, object]], deadline_at: float) -> bool:
+    all_footer_positions = _footer_positions(all_stretch_records, deadline_at)
     start_position = all_footer_positions[-1] + 1 if all_footer_positions else 0
     return has_work_call(all_stretch_records[start_position:])
 
@@ -1131,12 +1179,13 @@ def _closing_transcript_footer(
     newest_footer = _newest_footer(covered_session.all_footer_messages)
     if newest_footer is None or covered_session.written_reply is None or all_footer_items != newest_footer.lines:
         return None
-    all_text_positions = [
+    all_session_records = covered_session.all_session_records
+    last_text_position = next(
         each_position
-        for each_position, each_record in enumerate(covered_session.all_session_records)
-        if is_assistant_record(each_record) and block_texts(each_record)
-    ]
-    is_last_text = all_text_positions[-1] == covered_session.all_footer_messages[-1][0]
+        for each_position in range(len(all_session_records) - 1, -1, -1)
+        if is_assistant_record(all_session_records[each_position]) and block_texts(all_session_records[each_position])
+    )
+    is_last_text = last_text_position == covered_session.all_footer_messages[-1][0]
     return newest_footer if is_last_text else None
 
 
@@ -1246,7 +1295,9 @@ def _closing_footer_snapshot(
                                                           on the footer before it
         a footer already kept                          -> its kept snapshot
         a footer the gate cannot place                 -> the newest transcript footer's snapshot,
-                                                          which the reply's footer is checked against
+                                                          which the reply's footer is checked against,
+                                                          kept again with the tasks this footer named
+                                                          added to its shown set
     """
     newest_footer = _newest_footer(covered_session.all_footer_messages)
     new_footer = _new_footer(all_hook_input_fields, closing_reply, covered_session)
@@ -1254,10 +1305,13 @@ def _closing_footer_snapshot(
         return None, None
     all_kept_snapshots = kept_footer_snapshots(all_hook_input_fields)
     newest_snapshot = _newest_shown_snapshot(all_kept_snapshots, covered_session, deadline_at)
-    if split_footer(closing_reply).footer_items is None:
+    all_footer_items = split_footer(closing_reply).footer_items
+    if all_footer_items is None:
         return newest_snapshot, None
     if new_footer is None:
-        return newest_snapshot, None
+        if newest_snapshot is None:
+            return None, None
+        return _with_unplaced_footer_shown(all_hook_input_fields, all_footer_items, newest_snapshot, all_kept_snapshots)
     is_pending = new_footer != newest_footer
     if not _is_unrecorded(all_kept_snapshots, new_footer, is_pending, covered_session, deadline_at):
         return kept_footer_snapshot(all_kept_snapshots, new_footer), None
@@ -1325,7 +1379,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     footer_reason_text = footer_hold_reason(
         all_hook_input_fields,
         closing_reply,
-        _has_work_since_footer(covered_session.all_stretch_records),
+        _has_work_since_footer(covered_session.all_stretch_records, deadline_at),
         deadline_at,
         _newest_known_footer(covered_session, shown_snapshot),
         all_known_tasks,

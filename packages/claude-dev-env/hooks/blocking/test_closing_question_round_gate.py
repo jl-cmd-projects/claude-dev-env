@@ -751,6 +751,17 @@ def test_should_count_a_hold_whose_lead_follows_a_long_plugin_install_command_li
     assert closing_question_round_gate.prior_hold_count([held_record]) == 1
 
 
+BRACKETED_COMMAND_LABEL = (
+    "[python3 -c \"print('[ok]: done')\" && python3 /root/.claude/hooks/blocking/closing_question_round_gate.py]: "
+)
+
+
+@pytest.mark.parametrize("reason_lead", ALL_REASON_LEADS)
+def test_should_count_a_hold_whose_hook_command_holds_a_closing_bracket_and_colon(reason_lead: str) -> None:
+    held_record = stop_feedback_record(f"Stop hook feedback:\n{BRACKETED_COMMAND_LABEL}{reason_lead}\nThe lines:")
+    assert closing_question_round_gate.prior_hold_count([held_record]) == 1
+
+
 def test_should_not_count_a_lead_quoted_inside_another_hook_reason_line() -> None:
     quoting_record = stop_feedback_record(
         f"Stop hook feedback:\n{PLUGIN_INSTALL_COMMAND_LABEL}The worker wrote: {CLOSING_ROUND_REASON_LEAD}"

@@ -1457,9 +1457,30 @@ def test_should_find_the_footers_of_many_messages_in_linear_time() -> None:
         for each_index in range(message_count)
     ]
     started_at = time.process_time()
-    all_positions = closing_question_round_gate._footer_positions(all_records)
+    all_positions = closing_question_round_gate._footer_positions(all_records, float("inf"))
     assert time.process_time() - started_at < 1.0
     assert all_positions == list(range(message_count))
+
+
+def long_reply_records(message_count: int, line_count: int) -> list[dict[str, object]]:
+    long_reply = "\n".join(f"Line {each_line} of a long reply about the export job." for each_line in range(line_count))
+    return [
+        {"type": "assistant", "message": {"id": f"m-{each_index}", "role": "assistant", "content": [{"type": "text", "text": long_reply}]}}
+        for each_index in range(message_count)
+    ]
+
+
+def test_should_find_the_footers_of_a_long_session_of_long_replies_without_a_footer_quickly() -> None:
+    all_records = [*long_reply_records(15000, 200), reply_record(FOOTER)]
+    started_at = time.process_time()
+    all_positions = closing_question_round_gate._footer_positions(all_records, float("inf"))
+    assert time.process_time() - started_at < 0.5
+    assert all_positions == [15000]
+
+
+def test_should_stop_finding_footers_once_the_deadline_passes() -> None:
+    with pytest.raises(TimeoutError):
+        closing_question_round_gate._footer_positions(long_reply_records(3, 2), 0.0)
 
 
 def test_should_save_the_jobs_of_a_split_footer_when_the_payload_reply_is_blank(

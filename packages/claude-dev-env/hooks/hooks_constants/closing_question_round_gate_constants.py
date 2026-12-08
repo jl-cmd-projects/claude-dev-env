@@ -240,7 +240,8 @@ DECLARATION_LINE_PATTERN = re.compile(
 )
 
 MAXIMUM_HOLD_COUNT = 2
-HOOK_COMMAND_LABEL_PATTERN = re.compile(r"^\[.*?\]:\s*")
+HOOK_COMMAND_LABEL_START = "["
+HOOK_COMMAND_LABEL_END_PATTERN = re.compile(r"\]:\s*")
 MAXIMUM_QUOTED_LINE_COUNT = 8
 MAXIMUM_QUOTED_LINE_LENGTH = 160
 CLIPPED_LINE_END = "..."
@@ -319,6 +320,7 @@ FOOTER_HEADING = "In progress:"
 FOOTER_HEADING_PATTERN = re.compile(
     r"(?P<mark>\*\*|__|)" + re.escape(FOOTER_HEADING) + r"(?P=mark)", re.IGNORECASE
 )
+LOWER_CASE_FOOTER_HEADING = FOOTER_HEADING.lower()
 FOOTER_ITEM_LINE_PATTERN = re.compile(r"^ {0,3}[-*+][ \t]+(?P<item>\S.*)$")
 FOOTER_CONTINUATION_LINE_PATTERN = re.compile(r"^[ \t]+\S")
 FOOTER_WORD_PATTERN = re.compile(r"[a-z][a-z']+")
