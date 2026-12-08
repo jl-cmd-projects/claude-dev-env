@@ -323,6 +323,70 @@ Records digest: `2a65fa87f5da18b54ff13611be6528b401b5615efdd0d445f123f5fbb2809b9
 
 Verdict: **no-effect**
 
+## codex-cli: baseline-s1 versus no-user-config-s1
+
+Ladder step 1. Model `gpt-6.2-sol`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 331,104 | 287,163 | 277,908 | 376,869 | 98,961 | 43,941 | 1.15x | no | no | 13/84 (0.1548) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 353,389 | 346,298 | 284,979 | 397,845 | 112,866 | 7,092 | 1.02x | no | no | 23/84 (0.2738) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 989,672 | 877,942 | 846,455 | 1,149,572 | 303,117 | 111,730 | 1.13x | no | no | 1/21 (0.0476) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 1,083,015 | 998,766 | 893,980 | 1,268,662 | 374,682 | 84,249 | 1.08x | no | no | 53/252 (0.2103) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 954,659 | 747,372 | 858,560 | 1,032,977 | 174,417 | 207,287 | 1.28x | yes | no | 1/21 (0.0476) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 416,476 | 413,149 | 357,542 | 504,565 | 147,023 | 3,327 | 1.01x | no | no | 53/126 (0.4206) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 363,255 | 367,793 | 322,327 | 401,345 | 79,018 | -4,538 | 0.99x | no | no | 53/126 (0.4206) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,491,570 | 4,038,484 | - | - | - | 453,087 | 1.11x | 1 of 7 | 0 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: no (difference 453,087, run totals from 3,966,903 to 4,913,187, range 946,284)
+- Tasks whose difference exceeds their own baseline range, reported only: 1 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline gpt-6.2-sol medium; treatment gpt-6.2-sol medium)
+- Both arms ran on one recorded account_digest: yes (baseline 366421974a7f (35); treatment 366421974a7f (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `87fe36aa4934c3a3bc5425a1c7d7548f0356b0db9edcb8d1e7e17ebfe42ea1a8`
+
+Verdict: **no-effect**
+Ladder failure: no
+
+## codex-cli: baseline-s1 versus request-compression-s1
+
+Ladder step 1. Model `gpt-6.2-sol`, reasoning effort `medium`. Unit: one trial, blocked by task. Outcome: cumulative input tokens per trial (uncached, cache write and cache read). Pooled figures sum the per-task means.
+
+| task | baseline trials | treatment trials | baseline mean | treatment mean | baseline min | baseline max | baseline range | difference | reduction factor | exceeds baseline range | complete separation | Mann-Whitney p (treatment lower) | baseline passes | treatment passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| count-limit-failures | 5 | 5 | 331,104 | 124,953 | 277,908 | 376,869 | 98,961 | 206,152 | 2.65x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| find-most-failed-merchant | 5 | 5 | 353,389 | 211,663 | 284,979 | 397,845 | 112,866 | 141,727 | 1.67x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-chargeback-parsing | 5 | 5 | 989,672 | 270,353 | 846,455 | 1,149,572 | 303,117 | 719,319 | 3.66x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-rounding-default | 5 | 5 | 1,083,015 | 298,560 | 893,980 | 1,268,662 | 374,682 | 784,455 | 3.63x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| fix-window-off-by-one | 5 | 5 | 954,659 | 220,757 | 858,560 | 1,032,977 | 174,417 | 733,902 | 4.32x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| resolve-retry-budget | 5 | 5 | 416,476 | 245,338 | 357,542 | 504,565 | 147,023 | 171,138 | 1.70x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| trace-file-writer | 5 | 5 | 363,255 | 171,907 | 322,327 | 401,345 | 79,018 | 191,348 | 2.11x | yes | yes | 1/252 (0.0040) | 5/5 | 5/5 |
+| all tasks | 35 | 35 | 4,491,570 | 1,543,531 | - | - | - | 2,948,039 | 2.91x | 7 of 7 | 7 of 7 | - | 35/35 | 35/35 |
+
+- Baseline passes enough trials to test non-inferiority: yes (pooled passes 35 of 35, minimum 4/5; weakest task count-limit-failures 5 of 5, minimum 3/5)
+- Pooled difference exceeds the range of the baseline run totals: yes (difference 2,948,039, run totals from 3,966,903 to 4,913,187, range 946,284)
+- Tasks whose difference exceeds their own baseline range, reported only: 7 of 7
+- Non-inferior task success: yes (pooled passes 35 against 35, largest task loss 0, allowed loss 1)
+- At least 5 trials per arm in every task: yes
+- Arms hold the same trial count in every task: yes
+- Arms agree on output_tokens_final: yes
+- Both arms ran on one model and reasoning effort: yes (baseline gpt-6.2-sol medium; treatment gpt-6.2-sol medium)
+- Both arms ran on one recorded account_digest: yes (baseline 366421974a7f (35); treatment 366421974a7f (35))
+- Each arm ran one arm definition: yes
+- Both arms ran on one recorded grader_digest: yes (baseline 965dbd267294 (35); treatment 965dbd267294 (35))
+
+Records digest: `28811dbe605100d735037e0c04b710596b64377ec4a85e449298a37a1f4eb3b8`
+
+Verdict: **ship-eligible**
+Ladder failure: no
+
 ## Ladder summary
 
 | harness | ladder step | model | reasoning effort | baseline | treatment | verdict | ladder failure |
@@ -337,5 +401,8 @@ Verdict: **no-effect**
 | claude-code | 1 | claude-sonnet-5-5 | medium | lean-prefix-s1 | batched-turns-s1 | no-effect | - |
 | claude-code | 1 | claude-sonnet-5-5 | medium | lean-prefix-s1 | output-hygiene-s1 | no-effect | - |
 | claude-code | 1 | claude-sonnet-5-5 | medium | lean-prefix-s1 | tool-output-compaction-s1 | no-effect | - |
+| codex-cli | 1 | gpt-6.2-sol | medium | baseline-s1 | no-user-config-s1 | no-effect | no |
+| codex-cli | 1 | gpt-6.2-sol | medium | baseline-s1 | request-compression-s1 | ship-eligible | no |
 
 - claude-code step 1: undecided (not compared yet: cold-unattended-s1)
+- codex-cli step 1: passed

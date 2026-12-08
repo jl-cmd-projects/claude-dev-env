@@ -1,0 +1,10 @@
+{"message_id": "resp_0134ff8f6fb40a39016b176eb9886887d19e1d6022947fe6b7", "model": "gpt-6.2-sol", "input_tokens": 225, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 31872, "output_tokens": 195}
+{"message_id": "resp_0134ff8f6fb40a39016b176ebf1bf087d1a40352f4993b00c6", "model": "gpt-6.2-sol", "input_tokens": 9376, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 31872, "output_tokens": 212}
+{"message_id": "resp_0134ff8f6fb40a39016b176ec496dc87d1a0730c03b68efc7a", "model": "gpt-6.2-sol", "input_tokens": 3500, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 41344, "output_tokens": 148}
+{"message_id": "resp_0134ff8f6fb40a39016b176ec8e4b087d19cbbf3890ad97ec9", "model": "gpt-6.2-sol", "input_tokens": 6212, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 44928, "output_tokens": 115}
+{"message_id": "resp_0134ff8f6fb40a39016b176eccf93c87d187853cf0b1a8f8be", "model": "gpt-6.2-sol", "input_tokens": 204, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 51072, "output_tokens": 158}
+{"message_id": "resp_0134ff8f6fb40a39016b176ed0eb5c87d1b56d4ee6b21c7aab", "model": "gpt-6.2-sol", "input_tokens": 2993, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 51328, "output_tokens": 67}
+{"message_id": "resp_0134ff8f6fb40a39016b176ed41e4c87d1a7fa3c4f7e49c9e4", "model": "gpt-6.2-sol", "input_tokens": 2822, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 54144, "output_tokens": 138}
+{"message_id": "resp_0134ff8f6fb40a39016b176ed84d1c87d1a8b288bdd5aa58e2", "model": "gpt-6.2-sol", "input_tokens": 575, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 56704, "output_tokens": 94}
+{"message_id": "resp_0134ff8f6fb40a39016b176edb157c87d1bdd096ec47fd2cc7", "model": "gpt-6.2-sol", "input_tokens": 169, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 57216, "output_tokens": 60}
+{"message_id": "resp_0134ff8f6fb40a39016b176eddd62887d19d6d192f38506a64", "model": "gpt-6.2-sol", "input_tokens": 793, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 57216, "output_tokens": 322}
