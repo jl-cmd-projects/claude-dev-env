@@ -52,7 +52,11 @@ sleep_log = Path(os.environ["CLI_TEST_SLEEP_LOG"])
 def record_sleep(seconds):
     with sleep_log.open("a", encoding="utf-8") as sleep_file:
         sleep_file.write(f"{seconds}\\n")
-seam = {"eval_root": Path(os.environ["CLI_TEST_EVAL_ROOT"]), "sleep": record_sleep}
+seam = {
+    "eval_root": Path(os.environ["CLI_TEST_EVAL_ROOT"]),
+    "sleep": record_sleep,
+    "config_probe": lambda account_digest, is_direct: "0a1b2c3d4e5f",
+}
 if os.environ.get("CLI_TEST_BROKER"):
     seam["broker_script"] = Path(os.environ["CLI_TEST_BROKER"])
 sys.exit(run_trials.main(**seam))

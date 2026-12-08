@@ -18,6 +18,12 @@ removed, renamed or edited::
         plugins/cache/<marketplace>/<name>/: .codex-plugin/plugin.json, .mcp.json,
         .app.json, every skill file under skills/, every file under hooks/, the
         hooks file plugin.json names, and each script its hooks name by path
+    claude (the Claude home a trial runs under: CLAUDE_CONFIG_DIR, or ~/.claude)
+        settings.json, CLAUDE.md, AGENTS.md, unattended-adapter.json,
+        every file under hooks/, rules/, agents/, commands/, output-styles/ and _shared/unattended-adapter/,
+        every skill file under skills/,
+        each existing program or script a command under the "hooks" key of settings.json
+        names by path (named hooks-named/<path>), such as a hook binary in another home
     agy    (~/.gemini)
         GEMINI.md, settings.json, config/hooks.json, config/config.json,
         each existing script a config/hooks.json command names by path (named hooks-named/<path>),
@@ -47,6 +53,7 @@ nothing.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tomllib
@@ -57,15 +64,27 @@ from pathlib import Path
 
 from token_table_support.config.constants import TEXT_ENCODING
 from trial_support.config.user_config_constants import (
+    ACCOUNT_DIGEST_PREFIX_LENGTH,
     ALL_CODEX_SHARED_SKILL_TREES,
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
     ANTIGRAVITY_HOOKS_FILE_NAME,
     ANTIGRAVITY_USER_HOME_NAME,
+    BROKER_ACCOUNT_HOME_KEY,
+    BROKER_ACCOUNT_NAME_KEY,
+    BROKER_ACCOUNTS_ACTION,
+    BROKER_ACCOUNTS_KEY,
+    BROKER_ACCOUNTS_TIMEOUT_SECONDS,
+    BROKER_PRODUCT_FLAG,
     CLI_VERSION_FLAG,
     CLI_VERSION_TIMEOUT_SECONDS,
     CODEX_CLI_NAME,
     ALL_CODEX_CONFIG_FILE_KEYS,
     ALL_CODEX_PLUGIN_MANIFEST_FILES,
+    ALL_PLUGIN_COMPONENT_KEYS,
+    ALL_PLUGIN_CONFIG_TREES,
+    ALL_PLUGIN_MANIFEST_FILES,
+    CLAUDE_PLUGIN_MANIFEST_PATH,
+    PLUGIN_SKILL_COMPONENT_KEY,
     CODEX_CONFIG_NAMED_FILE_PREFIX,
     CODEX_HOOKS_FILE_NAME,
     ALL_HOOK_SCRIPT_SUFFIXES,
@@ -74,11 +93,14 @@ from trial_support.config.user_config_constants import (
     CLAUDE_HOME_FLAG_PATTERN,
     CLAUDE_HOME_FILE_PREFIX,
     CLAUDE_HOME_NAMED_FILE_PREFIX,
+    CLAUDE_CODE_CLI,
     CLAUDE_SETTINGS_FILE_NAME,
+    CLAUDE_SETTINGS_HOOKS_KEY,
     CODEX_PLUGIN_HOOK_TREE,
     CODEX_PLUGIN_HOOKS_KEY,
     CODEX_PLUGIN_MANIFEST_PATH,
     PLUGIN_NAMED_FILE_SEGMENT,
+    PLUGIN_SKILL_TREE,
     HOOK_COMMAND_PATH_PATTERN,
     QUOTED_HOOK_PATH_PATTERN,
     USER_HOME_PATH_PREFIX,
@@ -90,6 +112,7 @@ from trial_support.config.user_config_constants import (
     CODEX_PLUGIN_SKILL_TREE,
     CODEX_PLUGINS_TABLE_KEY,
     HIDDEN_NAME_PREFIX,
+    NO_ROSTER_ACCOUNT_NAME,
     PYCACHE_DIRECTORY_NAME,
     SKILL_AGENT_FILE_NAME,
     SKILL_AGENT_FOLDER_NAME,
@@ -176,6 +199,18 @@ def _json_file_strings(json_path: Path) -> list[str]:
         return []
 
 
+def _json_object(json_path: Path) -> dict[str, object]:
+    try:
+        decoded = json.loads(json_path.read_bytes().decode(TEXT_ENCODING))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
+
+
+def _json_member_strings(json_path: Path, member_key: str) -> list[str]:
+    return _json_strings(_json_object(json_path).get(member_key))
+
+
 def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple[str, Path]]:
     all_named_paths: set[str] = set()
     for each_text in all_texts:
@@ -199,11 +234,13 @@ def _named_scripts(all_texts: list[str], plugin_root: Path | None) -> list[tuple
     return all_scripts
 
 
-def _hook_named_files(home: Path, hooks_file_name: str) -> list[tuple[str, Path]]:
-    return [
-        (HOOKS_NAMED_FILE_PREFIX + each_named, each_path)
-        for each_named, each_path in _named_scripts(_json_file_strings(home / hooks_file_name), None)
-    ]
+def _hook_named_files(home: Path, hooks_file_name: str, member_key: str | None = None) -> list[tuple[str, Path]]:
+    all_texts = (
+        _json_file_strings(home / hooks_file_name)
+        if member_key is None
+        else _json_member_strings(home / hooks_file_name, member_key)
+    )
+    return [(HOOKS_NAMED_FILE_PREFIX + each_named, each_path) for each_named, each_path in _named_scripts(all_texts, None)]
 
 
 def _bridged_claude_files(home: Path) -> list[tuple[str, Path]]:
@@ -299,12 +336,72 @@ def _codex_plugin_files(home: Path) -> list[tuple[str, Path]]:
     return sorted(dict(all_files).items())
 
 
+def _declared_component_files(plugin_folder: Path) -> list[tuple[str, Path]]:
+    plugin_root = plugin_folder.resolve()
+    all_manifest = _json_object(plugin_folder / CLAUDE_PLUGIN_MANIFEST_PATH)
+    all_files: list[tuple[str, Path]] = []
+    for each_key in ALL_PLUGIN_COMPONENT_KEYS:
+        declared = all_manifest.get(each_key)
+        all_declared = [declared] if isinstance(declared, str) else declared if isinstance(declared, list) else []
+        for each_text in all_declared:
+            if not isinstance(each_text, str):
+                continue
+            declared_path = (plugin_folder / each_text).resolve()
+            if not declared_path.is_relative_to(plugin_root) or declared_path == plugin_root:
+                continue
+            relative_name = declared_path.relative_to(plugin_root).as_posix()
+            if declared_path.is_file():
+                all_files.append((relative_name, plugin_folder / relative_name))
+            elif declared_path.is_dir():
+                all_files.extend(_tree_files(plugin_folder, relative_name, each_key == PLUGIN_SKILL_COMPONENT_KEY))
+    return all_files
+
+
+def plugin_folder_files(plugin_folder: Path) -> list[tuple[str, Path]]:
+    """Return the files of one installed plugin folder that shape a session, with folder-relative names.
+
+    ::
+
+        <folder>/.claude-plugin/plugin.json, <folder>/.mcp.json   -> listed
+        every file under hooks/, agents/, commands/, output-styles/ -> listed
+        every skill file under skills/                            -> listed
+        a file plugin.json names in agents, commands, hooks,
+        outputStyles, skills, mcpServers or lspServers            -> listed
+        every file under a folder those fields name (every skill
+        file under one ``skills`` names)                          -> listed
+        such a path outside the folder or naming the folder
+        itself, or an inline object                               -> left out
+        assets/icon.png, node_modules/...                         -> left out
+
+    A field holds one path or a list of paths, relative to the folder, such as
+    ``"agents": ["./effort-agents/effort-low.md", ...]``. A path that is
+    missing or resolves outside the folder adds nothing.
+
+    Args:
+        plugin_folder: The plugin's install folder.
+
+    Returns:
+        ``(relative name, path)`` pairs sorted by name.
+    """
+    all_files = [
+        (each_name, plugin_folder / each_name)
+        for each_name in ALL_PLUGIN_MANIFEST_FILES
+        if (plugin_folder / each_name).is_file()
+    ]
+    for each_tree_name in ALL_PLUGIN_CONFIG_TREES:
+        all_files.extend(_tree_files(plugin_folder, each_tree_name, False))
+    all_files.extend(_tree_files(plugin_folder, PLUGIN_SKILL_TREE, True))
+    all_files.extend(_declared_component_files(plugin_folder))
+    return sorted(dict(all_files).items())
+
+
 def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
     """Return the user-level configuration files a CLI loads from a home, with their home-relative names.
 
     Args:
-        cli: ``codex`` or ``agy``.
-        home: The Codex home the trial ran under, or ``~/.gemini`` for ``agy``.
+        cli: ``codex``, ``agy`` or ``claude``.
+        home: The Codex home the trial ran under, ``~/.gemini`` for ``agy``,
+            or the Claude home for ``claude``.
 
     Returns:
         ``(relative name, path)`` pairs sorted by name.
@@ -319,6 +416,8 @@ def user_config_files(cli: str, home: Path) -> list[tuple[str, Path]]:
         all_files.extend(_codex_plugin_files(home))
         all_files.extend(_codex_config_named_files(home))
         all_files.extend(_hook_named_files(home, CODEX_HOOKS_FILE_NAME))
+    elif cli == CLAUDE_CODE_CLI:
+        all_files.extend(_hook_named_files(home, CLAUDE_SETTINGS_FILE_NAME, CLAUDE_SETTINGS_HOOKS_KEY))
     else:
         all_files.extend(_hook_named_files(home, ANTIGRAVITY_HOOKS_FILE_NAME))
         all_files.extend(_bridged_claude_files(home))
@@ -361,6 +460,64 @@ def user_config_digest(cli: str, home: Path) -> str:
     all_files = [*user_config_files(cli, home), *shared_config_files(cli, Path.home())]
     all_inputs = [(each_name, each_path.read_bytes()) for each_name, each_path in all_files]
     return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
+
+
+def _roster(product: str, all_broker_words: tuple[str, ...]) -> list[object]:
+    try:
+        completed = subprocess.run(
+            [*all_broker_words, BROKER_ACCOUNTS_ACTION, BROKER_PRODUCT_FLAG, product],
+            capture_output=True,
+            timeout=BROKER_ACCOUNTS_TIMEOUT_SECONDS,
+            check=False,
+        )
+        all_listed = json.loads(completed.stdout.decode(TEXT_ENCODING)).get(BROKER_ACCOUNTS_KEY)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError, ValueError, AttributeError):
+        return []
+    return all_listed if isinstance(all_listed, list) else []
+
+
+def _name_digest(account_name: str) -> str | None:
+    try:
+        name_bytes = account_name.encode(TEXT_ENCODING)
+    except UnicodeEncodeError:
+        return None
+    return hashlib.sha256(name_bytes).hexdigest()[:ACCOUNT_DIGEST_PREFIX_LENGTH]
+
+
+def broker_account_home(
+    product: str, account_digest: str, all_broker_words: tuple[str, ...], default_home: Path | None = None
+) -> Path | None:
+    """Return the home of the broker roster account whose name has this digest.
+
+    ::
+
+        broker accounts --product claude  ->  {"accounts": [{"name": "a", "home": "C:/p/a", ...}, ...]}
+        sha256("a")[:12] == account_digest  ->  Path("C:/p/a")
+
+    Args:
+        product: The broker product, ``claude`` or ``codex``.
+        account_digest: The 12-hex-digit account digest the trials are pinned to.
+        all_broker_words: The interpreter and broker script, such as ``(python, account_broker.py)``.
+        default_home: The home of the broker's ``default`` account, which it uses when no roster is configured.
+
+    Returns:
+        The home; ``default_home`` when the roster is empty and the digest names
+        ``default``; None when the broker cannot list its accounts or exactly one
+        account does not have that digest.
+    """
+    all_listed = _roster(product, all_broker_words)
+    if not all_listed and account_digest == _name_digest(NO_ROSTER_ACCOUNT_NAME):
+        return default_home
+    all_homes = [
+        each_account.get(BROKER_ACCOUNT_HOME_KEY)
+        for each_account in all_listed
+        if isinstance(each_account, dict)
+        and isinstance(each_account.get(BROKER_ACCOUNT_NAME_KEY), str)
+        and _name_digest(each_account[BROKER_ACCOUNT_NAME_KEY]) == account_digest
+    ]
+    if len(all_homes) != 1 or not isinstance(all_homes[0], str):
+        return None
+    return Path(all_homes[0])
 
 
 def antigravity_user_home() -> Path:

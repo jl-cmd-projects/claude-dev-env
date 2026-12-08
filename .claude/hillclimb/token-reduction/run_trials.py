@@ -71,7 +71,11 @@ runner and grader digests (read once at run start, before the checkout
 check, and recorded on each trial), the decision-rule digest, the SHA-256 of ``tasks.json``, the
 fixture hash, ``--trials``, ``--seed``, ``--account-digest``, and each arm's
 ``arm_digest``, the arm listed, and the run's arm names equal to the ones
-it lists in ``run_arms``. A difference, an unlisted arm, or a missing file
+it lists in ``run_arms``. A file written by the command line also pins
+``claude --version`` and the Claude Code user configuration digest of the
+pinned account (``trial_support.claude_user_config``); the run reads that
+digest at the start and before each launch, records it on each trial, and
+stops with exit 2 when it changes. A difference, an unlisted arm, or a missing file
 under ``--supersede-stale``, refuses the run with exit 2 before any record
 changes. Such a pre-registered run also refuses, exit 2, when
 ``claude --version`` gives no answer, or, without ``--supersede-stale``, when
@@ -91,12 +95,14 @@ another account, decision digest, seed or trials per task.
 ``--supersede-stale`` (with ``--account-digest``, without ``--recollect`` or
 ``--task-id``) re-collects every stale record of the named arms
 (``trial_support.supersede``): a manifest row whose provenance line is
-missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest`` or
-``claude_version`` (an older line may lack ``runner_digest`` and
-``source_commit``), or holds one of those or ``runner_digest`` that differs
-from the pinned digest, the arm's current ``arm_digest``, the runner's
-``grader_digest`` or ``runner_digest``, or this run's ``claude --version``
-(left out by the dry run, which starts no ``claude``). After the meter preflight
+missing, lacks ``account_digest``, ``arm_digest``, ``grader_digest``,
+``claude_version`` or ``user_config_digest`` (an older line may lack
+``runner_digest`` and ``source_commit``), or holds one of those or
+``runner_digest`` that differs from the pinned digest, the arm's current
+``arm_digest``, the runner's ``grader_digest`` or ``runner_digest``, this
+run's ``claude --version``, or this run's Claude Code user configuration
+digest (the last two left out by the dry run, which starts no ``claude`` and
+reads no configuration). After the meter preflight
 and before the first launch, under the arms' locks, the runner removes each
 arm's stale rows, records files and run log lines, logging each, then runs
 every missing trial through the normal path. A record whose digests match is
@@ -237,7 +243,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -246,6 +252,7 @@ from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
 from token_table_support.console import escape_unencodable_stdout
 from trial_support.broker_refusal import wait_seconds
 from trial_support.checkout import clean_checkout_commit
+from trial_support.claude_user_config import live_claude_config_digest
 from trial_support.config.constants import (
     ACCOUNT_DIGEST_PATTERN,
     ACCOUNT_MISMATCH_EXIT_CODE,
@@ -473,7 +480,22 @@ def _stop_exit_code(report: TrialReport) -> int | None:
     return report.refusal.runner_exit_code
 
 
-def _require_unchanged_launch_inputs(version_probe: Callable[[], str | None], run_start: RunStart) -> None:
+def _require_unchanged_launch_inputs(
+    version_probe: Callable[[], str | None],
+    run_start: RunStart,
+    config_check: Callable[[], str | None] | None = None,
+) -> None:
+    current_config = None if config_check is None else config_check()
+    if config_check is not None and current_config is None:
+        raise TrialRunFatal(
+            "cannot read the Claude Code user configuration before a launch (user_config_digest);"
+            " the trials written so far stay; run again once the broker lists the account and its files read"
+        )
+    if config_check is not None and current_config != run_start.user_config_digest:
+        raise TrialRunFatal(
+            "the Claude Code user configuration changed during the run (user_config_digest);"
+            " the trials written so far stay; run again"
+        )
     current_claude_version = version_probe()
     if current_claude_version != run_start.claude_version:
         raise TrialRunFatal(
@@ -644,11 +666,27 @@ def _recollect(
         summary_logger.info("recollect %s %s: removed from %s", settings.task_id, recollect_trial_id, each_changed)
 
 
+ConfigProbe = Callable[[str | None, bool], str | None]
+
+
 @dataclass(frozen=True)
 class RunStart:
     claude_version: str | None
     runner_digest: str
     grader_digest: str
+    user_config_digest: str | None = None
+
+
+def _probed_config(config_check: Callable[[], str | None] | None) -> str | None:
+    if config_check is None:
+        return None
+    config_digest = config_check()
+    if config_digest is None:
+        raise TrialRunFatal(
+            "cannot read the Claude Code user configuration of the run's account;"
+            " the broker lists no single account with that digest, or a file cannot be read"
+        )
+    return config_digest
 
 
 def _planned_inputs(settings: RunSettings, all_arms: list[Arm], run_start: RunStart) -> list[RunInputs]:
@@ -661,7 +699,7 @@ def _planned_inputs(settings: RunSettings, all_arms: list[Arm], run_start: RunSt
             each_inputs,
             stale_trials(
                 settings.eval_root, each_arm, pinned_digest, run_start.grader_digest, run_start.claude_version,
-                run_start.runner_digest,
+                run_start.runner_digest, run_start.user_config_digest,
             ),
         )
         for each_arm, each_inputs in zip(all_arms, all_inputs)
@@ -673,7 +711,7 @@ def _supersede(settings: RunSettings, all_arms: list[Arm], log_path: Path, run_s
     for each_arm in all_arms:
         all_removed, all_changed = remove_stale(
             settings.eval_root, each_arm, pinned_digest, run_start.grader_digest, run_start.claude_version,
-            run_start.runner_digest,
+            run_start.runner_digest, run_start.user_config_digest,
         )
         for each_stale in all_removed:
             summary_logger.info(
@@ -711,6 +749,8 @@ def _require_run_terms(
         is_recollect,
         run_start.runner_digest,
         run_start.grader_digest,
+        run_start.claude_version,
+        run_start.user_config_digest,
     )
     for each_line in require_preregistration(settings.eval_root, all_arms, terms, settings.is_superseding):
         summary_logger.info("pre-registration: %s", each_line)
@@ -727,7 +767,7 @@ def _require_no_stale_records(settings: RunSettings, all_arms: list[Arm], run_st
         return
     require_no_stale(
         settings.eval_root, all_arms, settings.account_digest, run_start.grader_digest, run_start.claude_version,
-        run_start.runner_digest,
+        run_start.runner_digest, run_start.user_config_digest,
     )
 
 
@@ -741,10 +781,15 @@ def _run_locked(
     recollect_trial_id: str | None,
     meter_preflight: MeterPreflight | None,
     source_check: Callable[[Path], str] | None,
+    config_probe: ConfigProbe | None = None,
 ) -> int:
     is_interleaved = len(all_arms) > 1
+    is_unpinned = settings.account_digest is None and not settings.is_direct
+    config_check = (
+        None if config_probe is None or is_unpinned else partial(config_probe, settings.account_digest, settings.is_direct)
+    )
     run_runner_digest, run_grader_digest = runner_digest(), grader_digest()
-    run_start = RunStart(version_probe(), run_runner_digest, run_grader_digest)
+    run_start = RunStart(version_probe(), run_runner_digest, run_grader_digest, _probed_config(config_check))
     source_commit = _require_run_terms(settings, all_arms, source_check, recollect_trial_id is not None, run_start)
     _require_no_stale_records(settings, all_arms, run_start)
     waits = meter_preflight if meter_preflight is not None else live_meter_preflight()
@@ -755,25 +800,25 @@ def _run_locked(
     )
     if recollect_trial_id is not None:
         _recollect(settings, all_arms, recollect_trial_id, meter_check)
-        _require_unchanged_launch_inputs(version_probe, run_start)
+        _require_unchanged_launch_inputs(version_probe, run_start, config_check)
         meter_check = None
     all_inputs = _planned_inputs(settings, all_arms, run_start)
     context = RunContext(
         run_start.claude_version, settings.order_seed, settings.is_direct, settings.account_digest, source_commit,
-        run_start.runner_digest, run_start.grader_digest,
+        run_start.runner_digest, run_start.grader_digest, run_start.user_config_digest,
     )
     all_plan_parts = (context, launcher_factory(settings.is_direct), grader, run_directory)
     all_prepared = _prepared_plans(settings, all_arms, all_inputs, all_plan_parts)
     all_scheduled = _scheduled_trials(all_prepared, settings.trial_count, settings.order_seed, is_interleaved)
     if meter_check is not None and _has_pending_trial(all_scheduled):
         meter_check()
-    _require_unchanged_launch_inputs(version_probe, run_start)
+    _require_unchanged_launch_inputs(version_probe, run_start, config_check)
     if settings.is_superseding:
         _supersede(settings, all_arms, run_directory / RUN_LOG_FILE_NAME, run_start)
     for each_arm, each_inputs in zip(all_arms, all_inputs):
         for each_removed in remove_orphan_records(settings.eval_root, each_arm, each_inputs.all_keys):
             summary_logger.info("removed orphan records file %s", each_removed)
-    launch_check = partial(_require_unchanged_launch_inputs, version_probe, run_start)
+    launch_check = partial(_require_unchanged_launch_inputs, version_probe, run_start, config_check)
     all_reports, run_stop = _run_every_trial(
         all_scheduled, run_directory / RUN_LOG_FILE_NAME, is_interleaved, waits, launch_check
     )
@@ -804,6 +849,7 @@ def run_arms(
     is_superseding: bool = False,
     source_check: Callable[[Path], str] | None = None,
     ladder_step: int | None = None,
+    config_probe: ConfigProbe | None = None,
 ) -> int:
     """Run every missing trial of one arm, or of several arms interleaved, and report what is still missing.
 
@@ -848,6 +894,11 @@ def run_arms(
             None records no commit.
         ladder_step: The model-ladder step every named arm belongs to, or
             None for arms outside the ladder.
+        config_probe: Returns the digest of the Claude Code user configuration
+            of an account digest and a direct flag; called at the start and
+            before each launch, a changed answer stops the run with exit 2.
+            The command line passes ``claude_user_config.live_claude_config_digest``.
+            None records no digest.
 
     Returns:
         The exit code described in the module docstring.
@@ -861,7 +912,7 @@ def run_arms(
         with held_run_locks(lock_directory, all_arms):
             return _run_locked(
                 settings, all_arms, launcher_factory, grader, version_probe, run_directory, recollect_trial_id,
-                meter_preflight, source_check,
+                meter_preflight, source_check, config_probe,
             )
     except MeterPreflightRunFatal as refusal:
         summary_logger.error("refused: meter preflight: %s", refusal.message)
@@ -998,15 +1049,21 @@ def _apply_recollect(parser: argparse.ArgumentParser, parsed: argparse.Namespace
 
 
 def _write_checked_preregistration(
-    eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, source_commit: str
+    eval_root: Path, all_arms: list[Arm], terms: PreregistrationTerms, source_commit: str, config_probe: ConfigProbe
 ) -> Path:
     for each_arm in all_arms:
         read_inputs(eval_root, each_arm, None)
-    return write_preregistration(eval_root, all_arms, terms, source_commit, probe_claude_version())
+    config_digest = _probed_config(partial(config_probe, terms.account_digest, False))
+    pinned_terms = replace(terms, run_user_config_digest=config_digest)
+    return write_preregistration(eval_root, all_arms, pinned_terms, source_commit, probe_claude_version())
 
 
 def _write_preregistration(
-    parsed: argparse.Namespace, eval_root: Path, checkout: Callable[[Path], str], lock_directory: Path
+    parsed: argparse.Namespace,
+    eval_root: Path,
+    checkout: Callable[[Path], str],
+    lock_directory: Path,
+    config_probe: ConfigProbe,
 ) -> int:
     terms = PreregistrationTerms(parsed.trials, parsed.seed, parsed.account_digest)
     try:
@@ -1016,7 +1073,7 @@ def _write_preregistration(
         all_governed, _ = governed_arms(eval_root, arms_comparison_path(eval_root, all_arms))
         all_locked = all_arms + [each_arm for each_arm in all_governed if each_arm not in all_arms]
         with held_run_locks(lock_directory, all_locked):
-            file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit)
+            file_path = _write_checked_preregistration(eval_root, all_arms, terms, source_commit, config_probe)
         file_text = file_path.read_bytes().decode(TEXT_ENCODING)
     except SyntaxError as error:
         summary_logger.error("refused: %s does not parse: %s", error.filename, error.msg)
@@ -1039,6 +1096,7 @@ def _run_command_line(
     broker_script: Path,
     sleep: Callable[[float], None],
     checkout: Callable[[Path], str],
+    config_probe: ConfigProbe,
 ) -> int:
     try:
         run_directory = Path(tempfile.mkdtemp(prefix=RUN_DIRECTORY_PREFIX))
@@ -1063,6 +1121,7 @@ def _run_command_line(
         is_superseding=parsed.supersede_stale,
         source_check=checkout,
         ladder_step=parsed.ladder_step,
+        config_probe=config_probe,
     )
 
 
@@ -1071,6 +1130,7 @@ def main(
     broker_script: Path = REPOSITORY_BROKER_SCRIPT,
     sleep: Callable[[float], None] = time.sleep,
     checkout: Callable[[Path], str] = clean_checkout_commit,
+    config_probe: ConfigProbe | None = None,
 ) -> int:
     """Run the command line.
 
@@ -1085,6 +1145,9 @@ def main(
         checkout: Returns the checkout commit a run records, or refuses a
             checkout whose run inputs differ from it; the live run and the
             pre-registration writer refuse, the dry run prints its answer.
+        config_probe: Returns the Claude Code user configuration digest of an
+            account digest and a direct flag; None uses
+            ``live_claude_config_digest`` through ``broker_script``.
 
     Returns:
         The exit code described in the module docstring.
@@ -1101,8 +1164,9 @@ def main(
             sys.argv[1:], eval_root, suite_cli.live_seams_factory(broker_script, default_grader, checkout, sleep)
         )
     parsed = _parse_arguments()
+    live_config_probe = config_probe or partial(live_claude_config_digest, (sys.executable, str(broker_script)))
     if parsed.write_preregistration:
-        return _write_preregistration(parsed, eval_root, checkout, Path(tempfile.gettempdir()))
+        return _write_preregistration(parsed, eval_root, checkout, Path(tempfile.gettempdir()), live_config_probe)
     if parsed.dry_run:
         return dry_run_arms(
             eval_root,
@@ -1117,7 +1181,7 @@ def main(
             checkout,
             parsed.ladder_step,
         )
-    return _run_command_line(parsed, eval_root, broker_script, sleep, checkout)
+    return _run_command_line(parsed, eval_root, broker_script, sleep, checkout, live_config_probe)
 
 if __name__ == "__main__":
     sys.exit(main())

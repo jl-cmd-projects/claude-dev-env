@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -14,7 +15,9 @@ import pytest
 from trial_support import user_config
 from trial_support.user_config import (
     antigravity_user_home,
+    broker_account_home,
     cli_version,
+    plugin_folder_files,
     shared_config_files,
     user_config_digest,
     user_config_files,
@@ -366,3 +369,101 @@ def should_read_a_quoted_hook_script_whose_path_holds_a_space(tmp_path: Path) ->
     hook_fields = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command_text}]}]}}
     (home / "hooks.json").write_text(json.dumps(hook_fields), encoding="utf-8")
     assert dict(user_config_files("codex", home))["hooks-named/" + hook_script.as_posix()] == hook_script
+
+
+
+
+def _roster_broker(folder: Path, all_accounts: list[dict[str, str]]) -> tuple[str, ...]:
+    folder.mkdir(parents=True, exist_ok=True)
+    broker_script = folder / "roster_broker.py"
+    printed = json.dumps({"accounts": all_accounts})
+    broker_script.write_text(
+        "import sys\n"
+        "assert sys.argv[1:] == ['accounts', '--product', 'claude'], sys.argv\n"
+        f"sys.stdout.write({printed!r})\n",
+        encoding="utf-8",
+    )
+    return (sys.executable, str(broker_script))
+
+
+def should_find_the_roster_home_of_an_account_digest_or_the_default_home(
+    tmp_path: Path,
+) -> None:
+    second_digest = hashlib.sha256(b"second").hexdigest()[:12]
+    default_digest = hashlib.sha256(b"default").hexdigest()[:12]
+    named_words = _roster_broker(
+        tmp_path / "named", [{"name": "second", "home": "C:/p/second"}]
+    )
+    assert broker_account_home("claude", second_digest, named_words) == Path(
+        "C:/p/second"
+    )
+    assert broker_account_home("claude", "0" * 12, named_words) is None
+    empty_words = _roster_broker(tmp_path / "empty", [])
+    assert (
+        broker_account_home("claude", default_digest, empty_words, tmp_path / "home")
+        == tmp_path / "home"
+    )
+    assert (
+        broker_account_home("claude", second_digest, empty_words, tmp_path / "home")
+        is None
+    )
+
+
+def should_list_the_session_files_of_a_plugin_folder(tmp_path: Path) -> None:
+    for each_relative in (".claude-plugin/plugin.json", "hooks/hooks.json", "skills/one/SKILL.md", "assets/icon.png"):
+        (tmp_path / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / each_relative).write_text("{}" + chr(10), encoding="utf-8")
+    assert [each_name for each_name, _ in plugin_folder_files(tmp_path)] == [
+        ".claude-plugin/plugin.json",
+        "hooks/hooks.json",
+        "skills/one/SKILL.md",
+    ]
+
+
+def should_list_the_component_paths_a_plugin_manifest_declares_inside_the_plugin_folder(tmp_path: Path) -> None:
+    plugin_folder = tmp_path / "plugin"
+    for each_relative in (
+        "agents/main.md",
+        "effort-agents/low.md",
+        "effort-agents/unlisted.md",
+        "extra-commands/a.md",
+        "extra-commands/nested/b.md",
+        "more-skills/two/SKILL.md",
+        "more-skills/two/notes.txt",
+        "styles/terse.md",
+        "config/hooks.json",
+        "assets/icon.png",
+    ):
+        (plugin_folder / each_relative).parent.mkdir(parents=True, exist_ok=True)
+        (plugin_folder / each_relative).write_text("{}" + chr(10), encoding="utf-8")
+    outside_agent = tmp_path / "outside" / "agent.md"
+    outside_agent.parent.mkdir()
+    outside_agent.write_text("outside" + chr(10), encoding="utf-8")
+    (plugin_folder / ".claude-plugin").mkdir()
+    (plugin_folder / ".claude-plugin" / "plugin.json").write_text(
+        json.dumps(
+            {
+                "name": "tools",
+                "agents": ["./agents/main.md", "./effort-agents/low.md", "../outside/agent.md", 7],
+                "commands": "./extra-commands",
+                "skills": ["./more-skills"],
+                "outputStyles": "./styles/terse.md",
+                "hooks": "./config/hooks.json",
+                "mcpServers": {"server": {"command": "node", "args": ["./assets/icon.png"]}},
+                "lspServers": "./missing.json",
+            }
+        ),
+        encoding="utf-8",
+    )
+    all_files = plugin_folder_files(plugin_folder)
+    assert [each_name for each_name, _ in all_files] == [
+        ".claude-plugin/plugin.json",
+        "agents/main.md",
+        "config/hooks.json",
+        "effort-agents/low.md",
+        "extra-commands/a.md",
+        "extra-commands/nested/b.md",
+        "more-skills/two/SKILL.md",
+        "styles/terse.md",
+    ]
+    assert dict(all_files)["effort-agents/low.md"] == plugin_folder / "effort-agents" / "low.md"

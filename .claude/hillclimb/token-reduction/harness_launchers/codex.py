@@ -27,25 +27,17 @@ home is the one the broker chose for the attempt, or ``CODEX_HOME`` (else
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 
 from harness_launchers.config.constants import (
-    ACCOUNT_DIGEST_HEX_LENGTH,
-    ALL_CODEX_BROKER_ACCOUNTS_WORDS,
     ALL_CODEX_BROKER_RUN_WORDS,
     ALL_CODEX_EXEC_WORDS,
     ALL_CODEX_ITEM_EVENT_TYPES,
     ALL_CODEX_NON_TURN_ITEM_TYPES,
     ALL_CODEX_SANDBOX_WORDS,
     BROKER_ACCOUNT_DIGEST_FLAG,
-    BROKER_ACCOUNT_HOME_KEY,
-    BROKER_ACCOUNT_NAME_KEY,
-    BROKER_ACCOUNTS_KEY,
-    BROKER_ACCOUNTS_TIMEOUT_SECONDS,
     BROKER_COMMAND_SEPARATOR,
     BROKER_FINAL_DECISION_KEY,
     BROKER_HOME_KEY,
@@ -63,10 +55,11 @@ from harness_launchers.config.constants import (
     CODEX_WORKSPACE_FLAG,
     DECODE_ERROR_HANDLER,
     DEFAULT_CODEX_HOME_NAME,
-    NO_ROSTER_ACCOUNT_NAME,
     TEXT_ENCODING,
 )
 from harness_suites.suite import HarnessSuite, SuiteArm
+from trial_support.config.suite_constants import CODEX_BROKER_PRODUCT
+from trial_support.user_config import broker_account_home
 
 
 def codex_words(
@@ -304,14 +297,6 @@ def codex_final_message(last_message_path: Path) -> str:
         return ""
 
 
-def _name_digest(account_name: str) -> str | None:
-    try:
-        name_bytes = account_name.encode(TEXT_ENCODING)
-    except UnicodeEncodeError:
-        return None
-    return hashlib.sha256(name_bytes).hexdigest()[:ACCOUNT_DIGEST_HEX_LENGTH]
-
-
 def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -> Path | None:
     """Return the Codex home of the roster account whose name has this digest.
 
@@ -330,25 +315,4 @@ def codex_account_home(account_digest: str, all_broker_words: tuple[str, ...]) -
         when the broker cannot list its accounts, or when no account or more than
         one account has that digest.
     """
-    try:
-        completed = subprocess.run(
-            [*all_broker_words, *ALL_CODEX_BROKER_ACCOUNTS_WORDS],
-            capture_output=True,
-            timeout=BROKER_ACCOUNTS_TIMEOUT_SECONDS,
-            check=False,
-        )
-        all_listed = json.loads(completed.stdout.decode(TEXT_ENCODING)).get(BROKER_ACCOUNTS_KEY)
-    except (OSError, subprocess.SubprocessError, UnicodeDecodeError, ValueError, AttributeError):
-        return None
-    all_homes = [
-        each_account.get(BROKER_ACCOUNT_HOME_KEY)
-        for each_account in (all_listed if isinstance(all_listed, list) else [])
-        if isinstance(each_account, dict)
-        and isinstance(each_account.get(BROKER_ACCOUNT_NAME_KEY), str)
-        and _name_digest(each_account[BROKER_ACCOUNT_NAME_KEY]) == account_digest
-    ]
-    if not all_listed and account_digest == _name_digest(NO_ROSTER_ACCOUNT_NAME):
-        return default_codex_home()
-    if len(all_homes) != 1 or not isinstance(all_homes[0], str):
-        return None
-    return Path(all_homes[0])
+    return broker_account_home(CODEX_BROKER_PRODUCT, account_digest, all_broker_words, default_codex_home())

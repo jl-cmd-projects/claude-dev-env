@@ -1,7 +1,9 @@
-"""Files a Codex or Antigravity session loads from its user home, and the CLI version probe.
+"""Files a Claude Code, Codex or Antigravity session loads from its user home, and the CLI version probe.
 
 The grader's imports never load this module, so its values stay outside ``grader_digest``. It
-imports no harness package; the CLI names match ``harness_suites.config.constants``.
+imports no harness package, so the Claude Code ``runner_digest`` that reaches it through
+``trial_support.claude_user_config`` holds no suite code; the CLI names match
+``harness_suites.config.constants``.
 """
 
 import re
@@ -10,6 +12,12 @@ CODEX_CLI_NAME = "codex"
 ANTIGRAVITY_CLI_NAME = "agy"
 USER_CONFIG_DIGEST_LENGTH = 12
 SKILL_FILE_NAME = "SKILL.md"
+MEMORY_IMPORT_PATTERN = re.compile(r"(?:^|(?<=\s))@(\S+)")
+MEMORY_IMPORT_MAX_DEPTH = 5
+MEMORY_FILE_SUFFIX = ".md"
+MEMORY_IMPORT_NAME_SEPARATOR = "@"
+USER_HOME_IMPORT_PREFIX = "~/"
+SKILL_TREE_NAME_SEGMENT = "skills/"
 SKILL_AGENT_FOLDER_NAME = "agents"
 SKILL_AGENT_FILE_NAME = "openai.yaml"
 HIDDEN_NAME_PREFIX = "."
@@ -70,7 +78,69 @@ USER_HOME_FILE_PREFIX = "user-home/"
 CLI_VERSION_FLAG = "--version"
 CLI_VERSION_TIMEOUT_SECONDS = 60
 PYCACHE_DIRECTORY_NAME = "__pycache__"
+CLAUDE_CODE_CLI = "claude"
+ALL_CLAUDE_USER_CONFIG_FILES = (
+    "settings.json",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "unattended-adapter.json",
+)
+ALL_CLAUDE_USER_CONFIG_TREES = (
+    "hooks",
+    "rules",
+    "agents",
+    "commands",
+    "output-styles",
+    "_shared/unattended-adapter",
+)
+CLAUDE_SETTINGS_FILE_NAME = "settings.json"
+CLAUDE_SETTINGS_HOOKS_KEY = "hooks"
+CLAUDE_ENABLED_PLUGINS_KEY = "enabledPlugins"
+CLAUDE_INSTALLED_PLUGINS_PATH = "plugins/installed_plugins.json"
+CLAUDE_INSTALLED_PLUGINS_KEY = "plugins"
+CLAUDE_PLUGIN_INSTALL_PATH_KEY = "installPath"
+CLAUDE_PLUGIN_SCOPE_KEY = "scope"
+CLAUDE_USER_PLUGIN_SCOPE = "user"
+CLAUDE_PLUGIN_FILE_PREFIX = "plugin/"
+ALL_PLUGIN_MANIFEST_FILES = (".claude-plugin/plugin.json", ".mcp.json")
+CLAUDE_PLUGIN_MANIFEST_PATH = ".claude-plugin/plugin.json"
+ALL_PLUGIN_COMPONENT_KEYS = ("agents", "commands", "hooks", "outputStyles", "skills", "mcpServers", "lspServers")
+PLUGIN_SKILL_COMPONENT_KEY = "skills"
+ALL_PLUGIN_CONFIG_TREES = ("hooks", "agents", "commands", "output-styles")
+PLUGIN_SKILL_TREE = "skills"
+ALL_CLAUDE_USER_SKILL_TREES = ("skills",)
+CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+CLAUDE_USER_HOME_NAME = ".claude"
+UNATTENDED_OPT_IN_FILE_VARIABLE = "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE"
+UNATTENDED_OPT_IN_FILE_NAME = "unattended-adapter.json"
+ALL_REPOSITORY_ADAPTER_SOURCES = (
+    "_shared/unattended-adapter/unattended.json",
+    "_shared/unattended-adapter/scripts/unattended_adapter.py",
+    "_shared/unattended-adapter/scripts/process_command_line.py",
+    "_shared/unattended-adapter/scripts/config/unattended_adapter_scripts_constants/unattended_adapter_constants.py",
+    "scripts/account_broker_unattended.py",
+    "scripts/dev_env_scripts_constants/account_broker_unattended_constants.py",
+)
+ACCOUNT_FILE_PREFIX = "account/"
+REPOSITORY_FILE_PREFIX = "repository/"
+OPT_IN_FILE_LABEL = "opt-in/unattended-adapter.json"
+CLAUDE_STATE_FILE_NAME = ".claude.json"
+CLAUDE_MCP_SERVERS_KEY = "mcpServers"
+CLAUDE_MCP_SERVERS_LABEL = "account/.claude.json#mcpServers"
+BROKER_ACCOUNTS_ACTION = "accounts"
+BROKER_PRODUCT_FLAG = "--product"
+BROKER_ACCOUNTS_KEY = "accounts"
+BROKER_ACCOUNT_NAME_KEY = "name"
+BROKER_ACCOUNT_HOME_KEY = "home"
+BROKER_ACCOUNTS_TIMEOUT_SECONDS = 120
+ACCOUNT_DIGEST_PREFIX_LENGTH = 12
+NO_ROSTER_ACCOUNT_NAME = "default"
 ALL_USER_CONFIG_LAYOUT_BY_CLI = {
+    CLAUDE_CODE_CLI: (
+        ALL_CLAUDE_USER_CONFIG_FILES,
+        ALL_CLAUDE_USER_CONFIG_TREES,
+        ALL_CLAUDE_USER_SKILL_TREES,
+    ),
     CODEX_CLI_NAME: (
         ALL_CODEX_USER_CONFIG_FILES,
         ALL_CODEX_USER_CONFIG_TREES,

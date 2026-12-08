@@ -47,6 +47,8 @@ SEED = 20261205
 PINNED_ACCOUNT = "pinned-account"
 PINNED_DIGEST = account_digest_of(PINNED_ACCOUNT)
 PAIR = ["baseline", "no-mcp-servers"]
+CONFIG_DIGEST = "0a1b2c3d4e5f"
+OTHER_CONFIG_DIGEST = "5f4e3d2c1b0a"
 TERMS = PreregistrationTerms(2, SEED, PINNED_DIGEST)
 
 def _registered_files(root: Path) -> list[Path]:
@@ -127,6 +129,8 @@ def test_writer_records_every_frozen_input_as_canonical_line_feed_json(
     assert all_fields == {
         "account_digest": PINNED_DIGEST,
         "arm_digests": {each.arm: arm_digest(each) for each in all_arms},
+        "claude_version": None,
+        "user_config_digest": None,
         "decision_digest": decision_digest(),
         "decision_rule_paths": decision_rule_paths(),
         "fixture_sha256": fixture_tree_hash(registered_root / "fixture"),
@@ -382,11 +386,19 @@ def test_command_line_writes_the_preregistration_from_a_clean_checkout(
     )
     monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
     monkeypatch.setattr(run_trials.summary_logger, "propagate", True)
-    assert run_trials.main(eval_root=eval_root, checkout=lambda root: "b" * 40) == 0
+    assert (
+        run_trials.main(
+            eval_root=eval_root,
+            checkout=lambda root: "b" * 40,
+            config_probe=lambda account_digest, is_direct: CONFIG_DIGEST,
+        )
+        == 0
+    )
     assert _registered(eval_root)["arm_digests"].keys() == {
         "baseline",
         "no-mcp-servers",
     }
+    assert _registered(eval_root)["user_config_digest"] == CONFIG_DIGEST
 
 
 def test_command_line_writer_refuses_a_dirty_checkout(
@@ -464,6 +476,210 @@ def _recollect(root: Path, launcher: ScriptedLauncher, claude_version: str) -> i
         recollect_trial_id="t1",
         account_digest=PINNED_DIGEST,
     )
+
+
+def _pinned_run(root: Path, launcher: ScriptedLauncher, all_config_answers: list[str]) -> int:
+    run_directory = root.parent / f"{root.name}-pinned-run"
+    run_directory.mkdir(exist_ok=True)
+    all_answers = iter(all_config_answers)
+    return run_trials.run_arms(
+        eval_root=root,
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        config_probe=lambda account_digest, is_direct: next(all_answers, all_config_answers[-1]),
+    )
+
+
+def _pinned_root(eval_root: Path) -> Path:
+    write_preregistration(
+        eval_root,
+        read_arms(eval_root, PAIR),
+        PreregistrationTerms(2, SEED, PINNED_DIGEST, run_user_config_digest=CONFIG_DIGEST),
+        None,
+        "2.5.0 (Claude Code)",
+    )
+    return eval_root
+
+
+def test_a_pinned_run_records_the_user_configuration_digest(eval_root: Path) -> None:
+    assert _pinned_run(_pinned_root(eval_root), _launcher(), [CONFIG_DIGEST]) == 0
+    all_lines = [
+        json.loads(each_line)
+        for each_line in (eval_root / "run_logs/claude-code/baseline.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert {each_line["user_config_digest"] for each_line in all_lines} == {CONFIG_DIGEST}
+    assert {each_line["claude_version"] for each_line in all_lines} == {"2.5.0 (Claude Code)"}
+
+
+def test_a_run_whose_user_configuration_differs_from_the_preregistration_is_refused(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _pinned_run(_pinned_root(eval_root), launcher, [OTHER_CONFIG_DIGEST]) == 2
+    assert launcher.all_requests == []
+    assert "user_config_digest" in caplog.text
+
+
+def test_a_run_whose_claude_version_differs_from_the_preregistration_is_refused(eval_root: Path) -> None:
+    _pinned_root(eval_root)
+    launcher = _launcher()
+    assert _run(eval_root, launcher, claude_version="2.6.0 (Claude Code)") == 2
+    assert launcher.all_requests == []
+
+
+def test_a_user_configuration_change_during_the_run_stops_it_with_exit_two(eval_root: Path) -> None:
+    launcher = _launcher()
+    assert _pinned_run(_pinned_root(eval_root), launcher, [CONFIG_DIGEST, CONFIG_DIGEST, CONFIG_DIGEST, OTHER_CONFIG_DIGEST]) == 2
+    assert 0 < len(launcher.all_requests) < 8
+
+
+def test_a_resume_after_a_user_configuration_change_is_refused_and_writes_nothing(eval_root: Path) -> None:
+    pinned_root = _pinned_root(eval_root)
+    first_launcher = _launcher()
+    assert _pinned_run(pinned_root, first_launcher, [CONFIG_DIGEST, CONFIG_DIGEST, CONFIG_DIGEST, OTHER_CONFIG_DIGEST]) == 2
+    manifest_before = (pinned_root / "trials.jsonl").read_bytes()
+    all_logs_before = {
+        each_path.name: each_path.read_bytes() for each_path in (pinned_root / "run_logs" / "claude-code").glob("*.jsonl")
+    }
+    resume_launcher = _launcher()
+    assert _pinned_run(pinned_root, resume_launcher, [OTHER_CONFIG_DIGEST]) == 2
+    assert resume_launcher.all_requests == []
+    assert (pinned_root / "trials.jsonl").read_bytes() == manifest_before
+    assert {
+        each_path.name: each_path.read_bytes() for each_path in (pinned_root / "run_logs" / "claude-code").glob("*.jsonl")
+    } == all_logs_before
+
+
+def _config_run(
+    root: Path,
+    launcher: ScriptedLauncher,
+    all_arm_names: list[str],
+    trial_count: int,
+    config_digest: str,
+    is_superseding: bool = False,
+) -> int:
+    run_directory = root.parent / f"{root.name}-config-run"
+    run_directory.mkdir(exist_ok=True)
+    return run_trials.run_arms(
+        eval_root=root,
+        all_arm_names=all_arm_names,
+        trial_count=trial_count,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        is_superseding=is_superseding,
+        config_probe=lambda account_digest, is_direct: config_digest,
+    )
+
+
+def _baseline_config_digests(root: Path) -> list[object]:
+    log_path = root / "run_logs/claude-code/baseline.jsonl"
+    return [json.loads(each).get("user_config_digest") for each in log_path.read_bytes().decode("utf-8").splitlines()]
+
+
+def test_a_baseline_trial_of_another_user_configuration_is_refused_by_the_pinned_pair(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert _config_run(eval_root, _launcher(), ["baseline"], 1, OTHER_CONFIG_DIGEST) == 0
+    _pinned_root(eval_root)
+    assert _registered(eval_root)["prior_trial_counts"] == {}
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _config_run(eval_root, launcher, PAIR, 2, CONFIG_DIGEST) == 2
+    assert launcher.all_requests == []
+    assert f"user_config_digest {OTHER_CONFIG_DIGEST}, current {CONFIG_DIGEST}" in caplog.text
+    assert set(_baseline_config_digests(eval_root)) == {OTHER_CONFIG_DIGEST}
+
+
+def test_a_baseline_trial_without_a_user_configuration_digest_is_refused_by_the_pinned_pair(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert _run(eval_root, _launcher(), ["baseline"], 1) == 0
+    assert _baseline_config_digests(eval_root) == [None, None]
+    _pinned_root(eval_root)
+    launcher = _launcher()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        assert _config_run(eval_root, launcher, PAIR, 2, CONFIG_DIGEST) == 2
+    assert launcher.all_requests == []
+    assert "no user_config_digest" in caplog.text
+
+
+def test_supersede_collects_again_the_baseline_trials_of_another_user_configuration(eval_root: Path) -> None:
+    assert _config_run(eval_root, _launcher(), ["baseline"], 1, OTHER_CONFIG_DIGEST) == 0
+    _pinned_root(eval_root)
+    launcher = _launcher()
+    assert _config_run(eval_root, launcher, PAIR, 2, CONFIG_DIGEST, is_superseding=True) == 0
+    assert len(launcher.all_requests) == 8
+    assert _baseline_config_digests(eval_root) == [CONFIG_DIGEST] * 4
+
+
+def test_a_run_whose_account_configuration_cannot_be_read_is_refused(eval_root: Path) -> None:
+    launcher = _launcher()
+    run_directory = eval_root.parent / "unread-run"
+    run_directory.mkdir()
+    exit_code = run_trials.run_arms(
+        eval_root=_pinned_root(eval_root),
+        all_arm_names=PAIR,
+        trial_count=2,
+        task_id=None,
+        is_direct=False,
+        launcher_factory=lambda is_direct: launcher,
+        grader=answer_grader,
+        version_probe=lambda: "2.5.0 (Claude Code)",
+        run_directory=run_directory,
+        order_seed=SEED,
+        lock_directory=run_directory,
+        account_digest=PINNED_DIGEST,
+        config_probe=lambda account_digest, is_direct: None,
+    )
+    assert exit_code == 2
+    assert launcher.all_requests == []
+
+
+def test_a_run_whose_adapter_file_is_missing_is_refused_with_its_path(
+    eval_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def missing_adapter_probe(account_digest: str | None, is_direct: bool) -> str:
+        raise TrialRunFatal("the unattended adapter files ['_shared/unattended-adapter/unattended.json'] are missing")
+
+    launcher = _launcher()
+    run_directory = eval_root.parent / "missing-adapter-run"
+    run_directory.mkdir()
+    with caplog.at_level(logging.ERROR, logger="run_trials.summary"):
+        exit_code = run_trials.run_arms(
+            eval_root=_pinned_root(eval_root),
+            all_arm_names=PAIR,
+            trial_count=2,
+            task_id=None,
+            is_direct=False,
+            launcher_factory=lambda is_direct: launcher,
+            grader=answer_grader,
+            version_probe=lambda: "2.5.0 (Claude Code)",
+            run_directory=run_directory,
+            order_seed=SEED,
+            lock_directory=run_directory,
+            account_digest=PINNED_DIGEST,
+            config_probe=missing_adapter_probe,
+        )
+    assert exit_code == 2
+    assert launcher.all_requests == []
+    assert "_shared/unattended-adapter/unattended.json" in caplog.text
 
 
 def test_a_recollect_of_one_preregistered_arm_proceeds(registered_root: Path) -> None:

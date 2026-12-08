@@ -620,9 +620,28 @@ Run every command from this folder.
    names included; a `--recollect` run of one listed arm passes. A run whose
    arms another file of its step names, with other arms, is refused. A difference refuses the run
    with exit 2 before any record changes, and the last line names each
-   differing field. Such a run also refuses, exit 2, when `claude --version`
-   gives no answer, or when a record it keeps ran on another version than
-   this run, so a compared pair never mixes Claude Code versions. Every run
+   differing field. A file the command line writes also pins `claude --version`
+   and `user_config_digest`: the digest of the Claude Code configuration the
+   pinned account loads (`trial_support/claude_user_config.py`: the account
+   home's `settings.json`, `CLAUDE.md`, `AGENTS.md`, the files they import,
+   hooks, rules, agents, commands, skills, installed unattended adapter and
+   opt-in file; each program or script a `settings.json` hook command names
+   by path, also outside the home; the files of each enabled plugin's `user`-scope install in
+   `plugins/installed_plugins.json`, with the component files and folders its
+   `plugin.json` names inside the install folder, each install folder once, since a trial
+   runs in a fresh temporary fixture copy that no `project` or `local` record
+   names; the `mcpServers` member of the `.claude.json` the child loads
+   (`<CLAUDE_CONFIG_DIR>/.claude.json`, or `~/.claude.json` for a direct run
+   with no config folder set), the user MCP servers a trial without MCP flags
+   loads; the opt-in file the broker
+   reads from the runner's own home;
+   and the adapter source this checkout's broker loads).
+   Each trial's provenance line records the digest, and a change at the start
+   or before any launch refuses the run with exit 2. Such a run also refuses, exit 2, when `claude --version`
+   gives no answer, or when a record it keeps ran on another version or
+   another user configuration digest than this run, or records no such
+   digest, so a compared pair never mixes Claude Code versions or
+   configurations. Every run
    asks `claude --version` again before each launch and stops with exit 2
    when the answer changes; the trials written before the stop stay. Add
    `--supersede-stale` to collect those records again on the current version. The writer refuses, exit 2, when the file it
@@ -640,13 +659,16 @@ Run every command from this folder.
    ```
 
    A record is stale when its trial has no provenance line, or its line lacks
-   `account_digest`, `arm_digest`, `grader_digest` or `claude_version`, or
-   one of those or `runner_digest` differs from the pinned digest, the arm's
-   current `arm_digest`, the runner's `grader_digest` or `runner_digest`, or
-   this run's `claude --version`. A line written before the runner recorded
-   `runner_digest` and `source_commit` stays valid without them, so the step 1
-   records collected before this change keep counting. The dry run does
-   not start `claude`, so it leaves the version out of its list. After the meter preflight and before the first launch,
+   `account_digest`, `arm_digest`, `grader_digest`, `claude_version` or
+   `user_config_digest`, or one of those or `runner_digest` differs from the
+   pinned digest, the arm's current `arm_digest`, the runner's `grader_digest`
+   or `runner_digest`, this run's `claude --version`, or this run's user
+   configuration digest. A line written before the runner recorded
+   `runner_digest` and `source_commit` stays valid without them. A line
+   without `user_config_digest` ran under a configuration nobody recorded, so a
+   live run counts it as stale and collects it again under `--supersede-stale`.
+   The dry run does not start `claude` or read the configuration, so it leaves
+   the version and the configuration digest out of its list. After the meter preflight and before the first launch,
    under the arms' locks, the runner removes each arm's stale rows, records
    files and run log lines, through a temporary file and `os.replace` in
    binary with LF line ends, logs each removal, then runs every missing trial
