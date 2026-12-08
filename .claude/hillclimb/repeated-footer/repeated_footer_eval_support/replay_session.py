@@ -91,7 +91,7 @@ def write_task_store(claude_home: Path, all_tasks: list[dict[str, object]]) -> N
         all_tasks: The task entries, each with its ``id``.
     """
     task_directory = claude_home / TASKS_DIRECTORY_NAME / SESSION_ID
-    task_directory.mkdir(parents=True)
+    task_directory.mkdir(parents=True, exist_ok=True)
     for each_task in all_tasks:
         (task_directory / f"{each_task[TASK_ID_KEY]}{TASK_FILE_SUFFIX}").write_text(
             json.dumps(each_task), encoding=UTF8_ENCODING
@@ -210,6 +210,7 @@ class ReplaySession:
         claude_home = (
             session_directory / HOME_DIRECTORY_NAME / CLAUDE_HOME_DIRECTORY_NAME
         )
+        self.claude_home = claude_home
         write_task_store(claude_home, all_tasks)
         stub_directory = write_stub_judge(session_directory)
         self.environment = gate_environment(
@@ -238,26 +239,43 @@ class ReplaySession:
         self._append(all_record_fields)
 
     def add_tool_calls(self, all_tool_names: list[str]) -> None:
-        """Add one assistant tool call and its result for each tool name.
+        """Add one assistant tool call with no input and its result for each tool name.
 
         Args:
             all_tool_names: The tools called, in order.
         """
         for each_tool_name in all_tool_names:
-            tool_use_id = TOOL_USE_ID_TEMPLATE.format(number=len(self.all_records))
-            tool_call_block = {
-                RECORD_TYPE_KEY: TOOL_USE_BLOCK_TYPE,
-                TOOL_ID_KEY: tool_use_id,
-                TOOL_NAME_KEY: each_tool_name,
-                TOOL_INPUT_KEY: {},
-            }
-            tool_answer_block = {
-                RECORD_TYPE_KEY: TOOL_RESULT_BLOCK_TYPE,
-                TOOL_USE_ID_KEY: tool_use_id,
-                CONTENT_KEY: TOOL_RESULT_TEXT,
-            }
-            self._append(_message_record(ASSISTANT_RECORD_TYPE, [tool_call_block]))
-            self._append(_message_record(USER_RECORD_TYPE, [tool_answer_block]))
+            self.add_tool_call(each_tool_name, {})
+
+    def add_tool_call(self, tool_name: str, all_input_fields: dict[str, object]) -> None:
+        """Add one assistant tool call and its result.
+
+        Args:
+            tool_name: The tool called.
+            all_input_fields: The call's input.
+        """
+        tool_use_id = TOOL_USE_ID_TEMPLATE.format(number=len(self.all_records))
+        tool_call_block = {
+            RECORD_TYPE_KEY: TOOL_USE_BLOCK_TYPE,
+            TOOL_ID_KEY: tool_use_id,
+            TOOL_NAME_KEY: tool_name,
+            TOOL_INPUT_KEY: all_input_fields,
+        }
+        tool_answer_block = {
+            RECORD_TYPE_KEY: TOOL_RESULT_BLOCK_TYPE,
+            TOOL_USE_ID_KEY: tool_use_id,
+            CONTENT_KEY: TOOL_RESULT_TEXT,
+        }
+        self._append(_message_record(ASSISTANT_RECORD_TYPE, [tool_call_block]))
+        self._append(_message_record(USER_RECORD_TYPE, [tool_answer_block]))
+
+    def write_task(self, all_task_fields: dict[str, object]) -> None:
+        """Write one task over its entry in the session's task store.
+
+        Args:
+            all_task_fields: The task entry, with its ``id``.
+        """
+        write_task_store(self.claude_home, [all_task_fields])
 
     def add_reply(self, reply_text: str) -> None:
         """Add an assistant text record.

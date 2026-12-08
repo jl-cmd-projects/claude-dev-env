@@ -73,3 +73,9 @@ def test_should_print_the_summary_then_each_line_sent_more_than_once() -> None:
     all_rows = report_rows(repeat_report([FOOTER, FOOTER]))
     assert all_rows[0] == "replies 2, counted lines 4, footer copies 2, repeated lines 2"
     assert all_rows[1] == f"  x2 {FOOTER_ITEM}"
+
+
+def test_should_count_the_characters_of_each_repeated_line() -> None:
+    report = repeat_report([FOOTER, f"Nothing is new here.\n\n{FOOTER}"])
+    assert report.repeated_line_count == 2
+    assert report.repeated_character_count == len(FOOTER_ITEM) + len("I am shipping pull request 8693 once 8590 is in.")

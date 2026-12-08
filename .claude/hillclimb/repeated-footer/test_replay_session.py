@@ -80,3 +80,19 @@ def test_should_run_the_gates_from_a_relative_hooks_path(
     monkeypatch.chdir(HOOKS_DIRECTORY.parent)
     all_reasons = session.stop_reasons(Path(HOOKS_DIRECTORY.name), "Done.", False)
     assert any("In progress footer" in each_reason for each_reason in all_reasons)
+
+
+def test_should_write_one_task_over_its_store_entry(tmp_path: Path) -> None:
+    session = ReplaySession(tmp_path, ALL_TASKS)
+    session.write_task({**ALL_TASKS[0], "description": "Answer the review notes."})
+    task_file = session.claude_home / "tasks" / "repeated-footer-eval" / "1.json"
+    assert '"Answer the review notes."' in task_file.read_text(encoding="utf-8")
+
+
+def test_should_add_a_tool_call_with_its_input_and_its_result(tmp_path: Path) -> None:
+    session = ReplaySession(tmp_path, ALL_TASKS)
+    session.add_tool_call("TaskUpdate", {"taskId": "1", "description": "Review."})
+    call_record, result_record = session.all_records
+    call_block = call_record["message"]["content"][0]
+    assert call_block["input"] == {"taskId": "1", "description": "Review."}
+    assert result_record["message"]["content"][0]["tool_use_id"] == call_block["id"]

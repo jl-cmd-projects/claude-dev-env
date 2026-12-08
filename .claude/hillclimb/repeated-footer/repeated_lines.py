@@ -75,6 +75,7 @@ class RepeatReport(NamedTuple):
         line_count: How many counted lines the replies hold.
         footer_count: How many replies carry an In progress footer heading.
         repeated_line_count: How many counted lines an earlier reply already sent.
+        repeated_character_count: How many characters those repeated lines hold.
         all_top_lines: The lines sent more than once, most sent first, with their counts.
     """
 
@@ -83,6 +84,7 @@ class RepeatReport(NamedTuple):
     footer_count: int
     repeated_line_count: int
     all_top_lines: list[tuple[str, int]]
+    repeated_character_count: int = 0
 
 
 def counted_lines(reply_text: str) -> list[str]:
@@ -143,11 +145,11 @@ def repeat_report(all_replies: list[str]) -> RepeatReport:
     all_seen_lines: set[str] = set()
     line_counts: Counter[str] = Counter()
     reply_counts: Counter[str] = Counter()
-    repeated_line_count = 0
+    all_repeated_lines: list[str] = []
     for each_reply in all_replies:
         all_reply_lines = counted_lines(each_reply)
-        repeated_line_count += sum(
-            each_line in all_seen_lines for each_line in all_reply_lines
+        all_repeated_lines.extend(
+            each_line for each_line in all_reply_lines if each_line in all_seen_lines
         )
         all_seen_lines.update(all_reply_lines)
         line_counts.update(all_reply_lines)
@@ -161,8 +163,9 @@ def repeat_report(all_replies: list[str]) -> RepeatReport:
         reply_count=len(all_replies),
         line_count=sum(line_counts.values()),
         footer_count=sum(has_footer(each_reply) for each_reply in all_replies),
-        repeated_line_count=repeated_line_count,
+        repeated_line_count=len(all_repeated_lines),
         all_top_lines=all_top_lines,
+        repeated_character_count=sum(len(each_line) for each_line in all_repeated_lines),
     )
 
 
