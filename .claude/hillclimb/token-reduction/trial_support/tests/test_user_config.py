@@ -69,6 +69,39 @@ def should_change_the_digest_when_a_loaded_file_changes_and_only_then(
     assert user_config_digest("codex", home) != first_digest
 
 
+def should_keep_the_digest_when_config_toml_gains_a_trust_entry_for_another_folder(
+    tmp_path: Path,
+) -> None:
+    home = _codex_home(tmp_path / "codex-home")
+    first_digest = user_config_digest("codex", home)
+    with (home / "config.toml").open("a", encoding="utf-8") as config_file:
+        config_file.write("[projects.'c:\\reviews\\attempt-8285']" + chr(10) + 'trust_level = "trusted"' + chr(10))
+    assert user_config_digest("codex", home) == first_digest
+
+
+def should_change_the_digest_when_config_toml_trusts_a_folder_above_the_trial_workspaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temp_root = tmp_path / "temp-root"
+    temp_root.mkdir()
+    monkeypatch.setattr(user_config.tempfile, "gettempdir", lambda: str(temp_root))
+    home = _codex_home(tmp_path / "codex-home")
+    first_digest = user_config_digest("codex", home)
+    trusted_text = tmp_path.as_posix().replace("'", "")
+    with (home / "config.toml").open("a", encoding="utf-8") as config_file:
+        config_file.write(f"[projects.'{trusted_text}']" + chr(10) + 'trust_level = "trusted"' + chr(10))
+    assert user_config_digest("codex", home) != first_digest
+
+
+def should_change_the_digest_when_config_toml_changes_outside_the_trust_entries(
+    tmp_path: Path,
+) -> None:
+    home = _codex_home(tmp_path / "codex-home")
+    first_digest = user_config_digest("codex", home)
+    (home / "config.toml").write_text('model = "y"' + chr(10), encoding="utf-8")
+    assert user_config_digest("codex", home) != first_digest
+
+
 def should_frame_names_relative_to_the_home_so_two_homes_with_equal_files_agree(
     tmp_path: Path,
 ) -> None:
@@ -332,6 +365,11 @@ def should_read_the_claude_settings_and_hook_scripts_an_antigravity_bridge_runs(
     assert all_paths["claude-home/settings.json"] == claude_settings
     assert all_paths["claude-home-named/" + claude_hook.as_posix()] == claude_hook
     first_digest = user_config_digest("agy", home)
+    claude_settings.write_text(
+        json.dumps({"permissions": {"allow": ["Bash(git status)"]}, **json.loads(claude_settings.read_text(encoding="utf-8"))}),
+        encoding="utf-8",
+    )
+    assert user_config_digest("agy", home) == first_digest
     claude_settings.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
     second_digest = user_config_digest("agy", home)
     assert second_digest != first_digest

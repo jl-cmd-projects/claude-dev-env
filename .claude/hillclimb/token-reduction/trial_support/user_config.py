@@ -35,6 +35,15 @@ removed, renamed or edited::
         antigravity-cli/mcp/ and config/plugins/,
         every skill file under antigravity-cli/skills/ and skills/
 
+Two files count by the part the CLI reads, so a write the trial never sees
+leaves the digest unchanged. Codex's ``config.toml`` counts as its parsed
+table without the ``projects`` entries that trust another folder: an entry
+counts only when it names the temporary folder or a folder above it, where
+the trial's workspace is made. A Claude home's ``settings.json`` that an
+Antigravity bridge reads counts as its ``hooks`` member, the only part the
+bridge runs, and only the scripts those hooks name count beside it. A file
+of either kind that does not parse counts by its bytes.
+
 A skill file is a ``SKILL.md``, or the ``agents/openai.yaml`` beside one, whose
 policy decides whether Codex puts the skill in the model context.
 
@@ -67,6 +76,7 @@ from trial_support.config.user_config_constants import (
     ACCOUNT_DIGEST_PREFIX_LENGTH,
     ALL_CODEX_SHARED_SKILL_TREES,
     ALL_USER_CONFIG_LAYOUT_BY_CLI,
+    ANTIGRAVITY_CLI_NAME,
     ANTIGRAVITY_HOOKS_FILE_NAME,
     ANTIGRAVITY_USER_HOME_NAME,
     BROKER_ACCOUNT_HOME_KEY,
@@ -111,6 +121,9 @@ from trial_support.config.user_config_constants import (
     CODEX_PLUGIN_NAME_SEPARATOR,
     CODEX_PLUGIN_SKILL_TREE,
     CODEX_PLUGINS_TABLE_KEY,
+    CODEX_PROJECTS_TABLE_KEY,
+    PATH_SEPARATOR,
+    WINDOWS_PATH_SEPARATOR,
     HIDDEN_NAME_PREFIX,
     NO_ROSTER_ACCOUNT_NAME,
     PYCACHE_DIRECTORY_NAME,
@@ -257,7 +270,9 @@ def _bridged_claude_files(home: Path) -> list[tuple[str, Path]]:
         all_files.append((CLAUDE_HOME_FILE_PREFIX + CLAUDE_SETTINGS_FILE_NAME, settings_path))
         all_files.extend(
             (CLAUDE_HOME_NAMED_FILE_PREFIX + each_named, each_path)
-            for each_named, each_path in _named_scripts(_json_file_strings(settings_path), None)
+            for each_named, each_path in _named_scripts(
+                _json_member_strings(settings_path, CLAUDE_SETTINGS_HOOKS_KEY), None
+            )
         )
     return all_files
 
@@ -444,6 +459,53 @@ def shared_config_files(cli: str, user_home: Path) -> list[tuple[str, Path]]:
     )
 
 
+def _trusts_trial_workspaces(project_text: str) -> bool:
+    project_folder = project_text.replace(WINDOWS_PATH_SEPARATOR, PATH_SEPARATOR).rstrip(PATH_SEPARATOR).casefold()
+    temporary_folder = Path(tempfile.gettempdir()).as_posix().rstrip(PATH_SEPARATOR).casefold()
+    return temporary_folder == project_folder or temporary_folder.startswith(project_folder + PATH_SEPARATOR)
+
+
+def _canonical_json_bytes(json_node: object) -> bytes:
+    return json.dumps(json_node, sort_keys=True, ensure_ascii=False, default=str).encode(TEXT_ENCODING)
+
+
+def _codex_config_bytes(config_path: Path) -> bytes:
+    raw_bytes = config_path.read_bytes()
+    try:
+        all_config = tomllib.loads(raw_bytes.decode(TEXT_ENCODING))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return raw_bytes
+    all_projects = all_config.pop(CODEX_PROJECTS_TABLE_KEY, None)
+    if isinstance(all_projects, dict):
+        all_projects = {
+            each_folder: each_entry
+            for each_folder, each_entry in all_projects.items()
+            if _trusts_trial_workspaces(each_folder)
+        }
+    if all_projects:
+        all_config[CODEX_PROJECTS_TABLE_KEY] = all_projects
+    return _canonical_json_bytes(all_config)
+
+
+def _bridged_settings_bytes(settings_path: Path) -> bytes:
+    raw_bytes = settings_path.read_bytes()
+    try:
+        decoded = json.loads(raw_bytes.decode(TEXT_ENCODING))
+    except (UnicodeDecodeError, ValueError):
+        return raw_bytes
+    if not isinstance(decoded, dict):
+        return raw_bytes
+    return _canonical_json_bytes(decoded.get(CLAUDE_SETTINGS_HOOKS_KEY))
+
+
+def _digested_bytes(cli: str, name: str, path: Path) -> bytes:
+    if cli == CODEX_CLI_NAME and name == CODEX_CONFIG_FILE_NAME:
+        return _codex_config_bytes(path)
+    if cli == ANTIGRAVITY_CLI_NAME and name == CLAUDE_HOME_FILE_PREFIX + CLAUDE_SETTINGS_FILE_NAME:
+        return _bridged_settings_bytes(path)
+    return path.read_bytes()
+
+
 def user_config_digest(cli: str, home: Path) -> str:
     """Return the first 12 hex digits of the framed SHA-256 over the CLI's user-level configuration.
 
@@ -458,7 +520,7 @@ def user_config_digest(cli: str, home: Path) -> str:
         OSError: A listed file cannot be read.
     """
     all_files = [*user_config_files(cli, home), *shared_config_files(cli, Path.home())]
-    all_inputs = [(each_name, each_path.read_bytes()) for each_name, each_path in all_files]
+    all_inputs = [(each_name, _digested_bytes(cli, each_name, each_path)) for each_name, each_path in all_files]
     return framed_sha256(all_inputs)[:USER_CONFIG_DIGEST_LENGTH]
 
 
