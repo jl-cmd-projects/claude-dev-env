@@ -1,7 +1,8 @@
-from repeated_footer_eval_support.compliant_agent import CompliantAgent
+from repeated_footer_eval_support.compliant_agent import CompliantAgent, task_states
 
-FIRST = {"1": "tests", "2": "tests"}
-MOVED = {"1": "review", "2": "tests"}
+FIRST = {"1": ("Fix the reader", "tests"), "2": ("Watch the ledger", "tests")}
+MOVED = {"1": ("Fix the reader", "review"), "2": ("Watch the ledger", "tests")}
+RENAMED = {"1": ("Fix the list reader", "tests"), "2": ("Watch the ledger", "tests")}
 
 
 def test_should_name_every_task_in_the_first_footer_under_either_contract() -> None:
@@ -43,5 +44,18 @@ def test_should_name_only_the_changed_task_under_the_delta_contract() -> None:
     assert agent.footer_task_ids(FIRST) == []
     assert agent.footer_task_ids(MOVED) == ["1"]
     agent.sent_footer(MOVED, ["1"])
-    assert agent.shown_descriptions == MOVED
+    assert agent.shown_states == MOVED
     assert agent.footer_task_ids(MOVED) == []
+
+
+def test_should_name_a_task_whose_subject_changed_under_the_delta_contract() -> None:
+    all_tasks_by_id = {
+        each_id: {"id": each_id, "subject": each_subject, "description": each_description, "status": "in_progress"}
+        for each_id, (each_subject, each_description) in RENAMED.items()
+    }
+    assert task_states(all_tasks_by_id) == RENAMED
+    agent = CompliantAgent("delta")
+    agent.begin_stop(is_typed_prompt=True, has_work=True)
+    agent.sent_footer(FIRST, ["1", "2"])
+    agent.begin_stop(is_typed_prompt=True, has_work=True)
+    assert agent.footer_task_ids(RENAMED) == ["1"]

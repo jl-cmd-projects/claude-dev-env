@@ -218,6 +218,8 @@ from hooks_constants.closing_question_round_gate_constants import (
     FOOTER_SNAPSHOT_KEPT_COUNT,
     FOOTER_SNAPSHOT_LINE_SEPARATOR,
     ALL_LEGACY_FOOTER_SNAPSHOT_PART_COUNTS,
+    FOOTER_ENDED_LINE_TEMPLATE,
+    FOOTER_ENDED_UNNAMED_LINE,
     FOOTER_GAP_LABEL,
     FOOTER_SNAPSHOT_PART_COUNT,
     FOOTER_TASKS_LABEL,
@@ -520,8 +522,15 @@ def task_key(task_item: TaskItem) -> str:
         #28 "Fix list reader", "Tests fail"       -> one key
         #28 "Fix list reader", "Review notes"     -> another key, the description changed
         #29 "Fix list reader", "Tests fail"       -> another key, another task
+        plan step 1 "Fix list reader", then step 2 after a step added above -> one key
+
+    A plan step or a TodoWrite entry with no id has its list place as its id,
+    and that place moves when a step is added or removed above it, so such a
+    task is named by its subject and description alone.
     """
-    all_parts = [task_item.item_id, task_item.subject, task_item.description]
+    all_parts = [task_item.subject, task_item.description]
+    if not task_item.is_position_id:
+        all_parts.insert(0, task_item.item_id)
     return hashlib.sha256(json.dumps(all_parts).encode()).hexdigest()[:TASK_KEY_LENGTH]
 
 
@@ -581,6 +590,21 @@ def unshown_tasks(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None
         for each_task in all_tasks.in_progress
         if task_key(each_task) not in shown_snapshot.all_shown_task_keys
     )
+
+
+def _ended_task_lines(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None) -> list[str]:
+    if shown_snapshot is None:
+        return []
+    all_in_progress_keys = {task_key(each_task) for each_task in all_tasks.in_progress}
+    all_ended_keys = shown_snapshot.all_shown_task_keys - all_in_progress_keys
+    all_ended_lines = [
+        FOOTER_ENDED_LINE_TEMPLATE.format(subject=each_task.subject)
+        for each_task in all_tasks.listed
+        if task_key(each_task) in all_ended_keys
+    ]
+    if all_ended_lines or not all_ended_keys or unshown_tasks(all_tasks, shown_snapshot):
+        return all_ended_lines
+    return [FOOTER_ENDED_UNNAMED_LINE]
 
 
 def _snapshot_path(all_hook_input_fields: dict[str, object]) -> Path | None:
@@ -886,8 +910,8 @@ def is_footer_still_current(
         no snapshot, background work runs                            -> False
         no footer                                                    -> False
 
-    With a snapshot, the footer stands while the tasks in progress, by id,
-    subject, and description, and the background jobs are the ones the user
+    With a snapshot, the footer stands while the tasks in progress, by
+    ``task_key``, and the background jobs are the ones the user
     had seen once it went out. Without one, the gate knows nothing of what
     the footer showed, so the footer must name every task in progress, with
     no more lines than tasks and no background work.
@@ -939,6 +963,8 @@ def footer_hold_reason(
         no footer, nothing changed since the newest footer -> None, after a typed prompt and work too
         no footer, a task or job changed since then        -> the missing-footer or changed-work
                                                               reason, naming each changed task
+                                                              and each shown task that finished
+                                                              or paused
         no work, no footer ever sent in the session        -> None, a chat-only turn
         work, no footer ever sent in the session           -> the missing-footer reason, naming every task
 
@@ -990,8 +1016,15 @@ def footer_hold_reason(
     reason_lead = _missing_footer_lead(all_tasks, is_declared, did_work, shown_snapshot is not None)
     if reason_lead is None:
         return None
-    all_named_items = all_tasks.in_progress if is_declared else unshown_tasks(all_tasks, shown_snapshot)
-    return footer_reason(reason_lead, all_named_items, all_tasks.still_open, FOOTER_TASKS_LABEL)
+    if is_declared:
+        return footer_reason(reason_lead, all_tasks.in_progress, all_tasks.still_open, FOOTER_TASKS_LABEL)
+    return footer_reason(
+        reason_lead,
+        unshown_tasks(all_tasks, shown_snapshot),
+        all_tasks.still_open,
+        FOOTER_TASKS_LABEL,
+        _ended_task_lines(all_tasks, shown_snapshot),
+    )
 
 
 def _scanned_text(reply_text: str) -> str:
@@ -1190,8 +1223,6 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     all_counted_records = covered_session.all_counted_records
     all_wake_counts = covered_session.all_wake_counts
     all_payload_texts = covered_session.all_payload_texts
-    if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
-        return None
     all_closing_texts = (
         _closing_reply_texts(covered_session.all_stretch_records, all_payload_texts)
         if all_payload_texts or covered_session.written_reply is not None
@@ -1201,6 +1232,8 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     shown_snapshot, all_known_tasks = _closing_footer_snapshot(
         all_hook_input_fields, closing_reply, covered_session, deadline_at
     )
+    if prior_hold_count(all_counted_records) >= MAXIMUM_HOLD_COUNT:
+        return None
     is_quiet_wake = is_quiet_wake_reply(closing_reply, all_wake_counts)
     all_scanned_records = (
         _current_turn_records(all_counted_records, all_wake_counts) if is_quiet_wake else all_counted_records

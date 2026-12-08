@@ -339,6 +339,9 @@ FOOTER_TASKS_LABEL = (
     "Work that started or changed since the last footer the user saw, with the words that name each task in brackets:"
 )
 FOOTER_GAP_LABEL = "Left out of the footer, with the words that name each task in brackets:"
+FOOTER_ENDED_LABEL = "Work the last footer the user saw showed in progress that finished or paused since:"
+FOOTER_ENDED_LINE_TEMPLATE = "- {subject}"
+FOOTER_ENDED_UNNAMED_LINE = "- A task the last footer the user saw showed in progress finished or paused."
 FOOTER_KEY_WORDS_INSTRUCTION = "Keep the words in brackets above, so the footer names each task."
 FOOTER_INSTRUCTION = (
     f"End the reply with the In progress footer: a line that holds only {FOOTER_HEADING}, then"

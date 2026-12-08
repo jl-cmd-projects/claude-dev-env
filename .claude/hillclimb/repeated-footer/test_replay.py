@@ -117,10 +117,20 @@ FOOTER_HOLD = "This session did work while work is still in progress and ended w
 def test_should_answer_a_footer_hold_with_the_full_footer_under_the_compliant_policy() -> None:
     assert is_footer_hold([FOOTER_HOLD])
     assert not is_footer_hold(["This turn worked on the user's ask and left the task list unchanged."])
-    assert compliant_held_reply([FOOTER_HOLD], "Done.", ALL_FOOTER_ITEMS) == ([], with_footer("Done.", ALL_FOOTER_ITEMS))
+    assert compliant_held_reply([FOOTER_HOLD], "Done.", "Done.", ALL_FOOTER_ITEMS) == (
+        [],
+        with_footer("Done.", ALL_FOOTER_ITEMS),
+    )
     assert compliant_held_reply(
-        ["This turn worked on the user's ask and left the task list unchanged."], "Done.", ALL_FOOTER_ITEMS
+        ["This turn worked on the user's ask and left the task list unchanged."], "Done.", "Done.", ALL_FOOTER_ITEMS
     ) == (["TaskUpdate"], "Done.")
+
+
+def test_should_send_the_held_reply_again_with_its_own_footer_after_a_task_list_hold() -> None:
+    delta_reply = with_footer("Done.", ALL_FOOTER_ITEMS[:1])
+    assert compliant_held_reply(
+        ["This turn worked on the user's ask and left the task list unchanged."], delta_reply, "Done.", ALL_FOOTER_ITEMS
+    ) == (["TaskUpdate"], delta_reply)
 
 
 def test_should_replay_the_old_contract_through_this_checkout_gates_with_no_hold() -> None:

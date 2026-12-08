@@ -11,7 +11,7 @@ import pytest
 
 import closing_question_round_gate
 from closing_question_round_tasks import SessionTasks
-from open_tasks_transcript import TaskItem
+from open_tasks_transcript import TaskItem, TranscriptReplay
 from hooks_constants.closing_question_round_gate_constants import (
     CLOSING_ROUND_REASON_LEAD,
     FOOTER_GAP_REASON_LEAD,
@@ -1145,6 +1145,27 @@ def test_should_name_a_task_apart_by_its_id_subject_and_description() -> None:
     assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(description="Review notes"))
     assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(subject="Fix the list writer"))
     assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(item_id="30"))
+
+
+def test_should_keep_the_key_of_a_task_named_by_its_list_position_when_a_step_is_added_above_it() -> None:
+    reader_step = {"content": "Fix the list reader", "status": "in_progress"}
+    log_step = {"content": "Read the logs", "status": "completed"}
+    plan_replay = TranscriptReplay()
+    plan_replay.replace_desktop_plan([reader_step])
+    reader_before = (plan_replay.shown_items() or [])[0]
+    plan_replay.replace_desktop_plan([log_step, reader_step])
+    reader_after = (plan_replay.shown_items() or [])[1]
+    assert closing_question_round_gate.task_key(reader_before) == closing_question_round_gate.task_key(reader_after)
+    todo_replay = TranscriptReplay()
+    todo_replay.apply_tool_use("TodoWrite", "id-todo", {"todos": [reader_step]})
+    todo_before = (todo_replay.shown_items() or [])[0]
+    todo_replay.apply_tool_use("TodoWrite", "id-todo", {"todos": [log_step, reader_step]})
+    todo_after = (todo_replay.shown_items() or [])[1]
+    assert closing_question_round_gate.task_key(todo_before) == closing_question_round_gate.task_key(todo_after)
+    first_named = TaskItem("a", "Fix the list reader", "in_progress")
+    assert closing_question_round_gate.task_key(first_named) != closing_question_round_gate.task_key(
+        first_named._replace(item_id="b")
+    )
 
 
 def test_should_show_the_named_tasks_and_keep_the_unchanged_ones_shown_before() -> None:

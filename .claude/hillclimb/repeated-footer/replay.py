@@ -36,7 +36,8 @@ asks for, as ``repeated_footer_eval_support.compliant_agent`` decides it::
     old     the full footer, once per stretch after work and again on a change
     delta   only the tasks that changed since the last footer the user saw
 
-A compliant agent answers a footer hold with the full footer.
+A compliant agent answers a footer hold with the full footer, and any other
+hold with the held reply again.
 
 The run prints the replies, holds, footer copies, repeated lines, and
 repeated characters per policy, as ``repeated_lines.repeat_report`` counts
@@ -100,7 +101,7 @@ from repeated_footer_eval_support.config.constants import (
     TURN_TRACKER_BODY_KEY,
     UTF8_ENCODING,
 )
-from repeated_footer_eval_support.compliant_agent import CompliantAgent
+from repeated_footer_eval_support.compliant_agent import CompliantAgent, task_states
 from repeated_footer_eval_support.long_scenario import LongScenario, LongStop, footer_line, long_scenario
 from repeated_footer_eval_support.replay_session import ReplaySession
 from repeated_lines import repeat_report
@@ -295,7 +296,9 @@ def is_footer_hold(all_reasons: list[str]) -> bool:
     return any(each_text in joined_reasons for each_text in ALL_FOOTER_HOLD_TEXTS)
 
 
-def compliant_held_reply(all_reasons: list[str], body: str, all_full_footer_lines: list[str]) -> tuple[list[str], str]:
+def compliant_held_reply(
+    all_reasons: list[str], last_reply: str, body: str, all_full_footer_lines: list[str]
+) -> tuple[list[str], str]:
     """Return the tool calls and the reply a compliant agent sends after a hold.
 
     ::
@@ -306,6 +309,7 @@ def compliant_held_reply(all_reasons: list[str], body: str, all_full_footer_line
 
     Args:
         all_reasons: The reason of each gate that held.
+        last_reply: The reply the gates held, footer and all.
         body: The reply above any footer.
         all_full_footer_lines: One footer line for each task in progress.
 
@@ -320,7 +324,7 @@ def compliant_held_reply(all_reasons: list[str], body: str, all_full_footer_line
     ]
     if is_footer_hold(all_reasons):
         return all_tool_names, with_footer(body, all_full_footer_lines)
-    return all_tool_names, body
+    return all_tool_names, last_reply
 
 
 def _start_long_stop(session: ReplaySession, stop: LongStop, all_tasks_by_id: dict[str, dict[str, object]]) -> None:
@@ -343,8 +347,8 @@ def _compliant_stop_replies(
     stop: LongStop,
     all_tasks_by_id: dict[str, dict[str, object]],
 ) -> tuple[list[str], list[str]]:
-    all_descriptions = {each_id: str(each_task[TASK_DESCRIPTION_KEY]) for each_id, each_task in all_tasks_by_id.items()}
-    all_named_ids = agent.footer_task_ids(all_descriptions)
+    all_states = task_states(all_tasks_by_id)
+    all_named_ids = agent.footer_task_ids(all_states)
     all_full_footer_lines = [footer_line(each_task) for each_task in all_tasks_by_id.values()]
     all_named_lines = [footer_line(all_tasks_by_id[each_id]) for each_id in all_named_ids]
     reply_text = with_footer(stop.body, all_named_lines) if all_named_ids else stop.body
@@ -352,12 +356,14 @@ def _compliant_stop_replies(
         session,
         hooks_directory,
         reply_text,
-        lambda all_reasons, _: compliant_held_reply(all_reasons, stop.body, all_full_footer_lines),
+        lambda all_reasons, last_reply: compliant_held_reply(
+            all_reasons, last_reply, stop.body, all_full_footer_lines
+        ),
     )
-    if all_stop_replies[-1] != reply_text:
-        all_named_ids = list(all_descriptions)
+    if all_stop_replies[-1] == with_footer(stop.body, all_full_footer_lines):
+        all_named_ids = list(all_states)
     if any(FOOTER_HEADING_LINE in each_reply for each_reply in all_stop_replies):
-        agent.sent_footer(all_descriptions, all_named_ids)
+        agent.sent_footer(all_states, all_named_ids)
     return all_stop_replies, all_hold_leads
 
 

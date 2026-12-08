@@ -3,12 +3,14 @@ from pathlib import Path
 import pytest
 
 from hooks_constants.closing_question_round_gate_constants import (
+    FOOTER_ENDED_LABEL,
+    FOOTER_ENDED_UNNAMED_LINE,
     FOOTER_GAP_LABEL,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
     FOOTER_TASKS_LABEL,
 )
-from test_closing_question_round_gate import held_reason, reply_record, typed_prompt_record
+from test_closing_question_round_gate import held_reason, reply_record, stop_feedback_record, typed_prompt_record
 from test_closing_question_round_gate_work import LEDGER_SUBJECT, LIST_READER_SUBJECT, edit_records, write_tasks
 
 LIST_READER_TASK = {"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress", "description": "Tests fail."}
@@ -106,3 +108,45 @@ def test_should_allow_a_footer_that_names_only_the_changed_task_before_the_trans
     delta_reply = f"The export finished.\n\nIn progress:\n{LEDGER_LINE}"
     all_records = [*all_footer_records, typed_prompt_record(), *edit_records()]
     assert held_reason(monkeypatch, capsys, tmp_path, all_records, {"last_assistant_message": delta_reply}) is None
+
+
+def test_should_name_the_task_that_finished_since_the_last_footer_in_the_reason(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_footer_records = first_footer_records(monkeypatch, capsys, tmp_path, BOTH_FOOTER_REPLY)
+    write_tasks(tmp_path, [{**LEDGER_TASK, "status": "completed"}])
+    reason = str(next_turn_reason(monkeypatch, capsys, tmp_path, all_footer_records, "The ledger check is done."))
+    assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+    assert f"{FOOTER_ENDED_LABEL}\n- {LEDGER_SUBJECT}\n" in reason
+    assert LIST_READER_SUBJECT not in reason
+    assert FOOTER_TASKS_LABEL not in reason
+
+
+def test_should_say_a_shown_task_finished_when_the_list_no_longer_holds_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_footer_records = first_footer_records(monkeypatch, capsys, tmp_path, BOTH_FOOTER_REPLY)
+    (tmp_path / ".claude" / "tasks" / "s-123" / "29.json").unlink()
+    reason = str(next_turn_reason(monkeypatch, capsys, tmp_path, all_footer_records, "The ledger check is done."))
+    assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+    assert f"{FOOTER_ENDED_LABEL}\n{FOOTER_ENDED_UNNAMED_LINE}\n" in reason
+
+
+def test_should_keep_a_footer_sent_past_the_hold_cap_as_the_last_footer_the_user_saw(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_footer_records = first_footer_records(monkeypatch, capsys, tmp_path, BOTH_FOOTER_REPLY)
+    write_tasks(tmp_path, [{**LEDGER_TASK, "description": "The export finished; checking prices."}])
+    delta_reply = f"The export finished.\n\nIn progress:\n{LEDGER_LINE}"
+    all_capped_records = [
+        *all_footer_records,
+        typed_prompt_record(),
+        *edit_records(),
+        reply_record("Checked the export."),
+        stop_feedback_record(),
+        reply_record("Still checking."),
+        stop_feedback_record(),
+        reply_record(delta_reply),
+    ]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_capped_records, {"last_assistant_message": delta_reply}) is None
+    assert next_turn_reason(monkeypatch, capsys, tmp_path, all_capped_records, "Nothing moved.") is None

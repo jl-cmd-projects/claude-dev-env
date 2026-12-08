@@ -45,6 +45,7 @@ from hooks_constants.closing_question_round_gate_constants import (
     FOOTER_INSTRUCTION,
     FOOTER_ITEM_LINE_PATTERN,
     FOOTER_ITEM_PART_SEPARATOR,
+    FOOTER_ENDED_LABEL,
     FOOTER_KEY_WORDS_INSTRUCTION,
     FOOTER_STATUS_MARKER_PATTERN,
     FOOTER_STATUS_STAND_IN,
@@ -487,11 +488,14 @@ def footer_reason(
     all_named_items: Sequence[TaskItem],
     all_open_items: Sequence[TaskItem],
     tasks_label: str,
+    all_ended_lines: Sequence[str] = (),
 ) -> str:
     """Return a footer hold reason: its lead, the tasks the footer must name with their key words, and the guidance.
 
     The label and the sentence that asks to keep the bracketed key words
-    appear only when the reason lists tasks.
+    appear only when the reason lists tasks. The work that finished or
+    paused since the last footer the user saw follows under its own label
+    when the caller passes it.
 
     ::
 
@@ -508,6 +512,8 @@ def footer_reason(
             when the gate knows of no such footer.
         all_open_items: Every task not yet completed, which sets each task's key words.
         tasks_label: The line above the tasks.
+        all_ended_lines: One line for each task the last footer the user saw
+            showed in progress that finished or paused since. Empty by default.
 
     Returns:
         The reason, one part per line.
@@ -517,5 +523,8 @@ def footer_reason(
         all_parts.append(tasks_label)
         all_parts.extend(_task_line(each_task, all_open_items) for each_task in all_named_items)
         all_parts.append(FOOTER_KEY_WORDS_INSTRUCTION)
+    if all_ended_lines:
+        all_parts.append(FOOTER_ENDED_LABEL)
+        all_parts.extend(all_ended_lines)
     all_parts.append(FOOTER_INSTRUCTION)
     return REASON_PART_SEPARATOR.join(all_parts)
