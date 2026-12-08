@@ -13,13 +13,17 @@ import closing_question_round_gate
 from closing_question_round_tasks import SessionTasks
 from open_tasks_transcript import TaskItem, TranscriptReplay
 from hooks_constants.closing_question_round_gate_constants import (
+    ALL_REASON_LEADS,
     CLOSING_ROUND_REASON_LEAD,
+    FOOTER_JOBS_READ_LIMIT,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
     IN_PROGRESS_TASKS_REASON_LEAD,
     MAXIMUM_QUOTED_LINE_COUNT,
     MAXIMUM_QUOTED_LINE_LENGTH,
     QUIET_WAKE_REASON_LEAD,
+    TASK_IDENTITY_KEY_LENGTH,
+    TASK_KEY_LENGTH,
 )
 
 GATE_PATH = Path(closing_question_round_gate.__file__)
@@ -735,6 +739,25 @@ def test_prior_hold_count_counts_feedback_records_that_carry_the_lead() -> None:
     assert closing_question_round_gate.prior_hold_count(all_stretch_records) == 3
 
 
+PLUGIN_INSTALL_COMMAND_LABEL = (
+    "[python3 /root/.claude/plugins/cache/claude-dev-env-marketplace/claude-dev-env/0.48.12/"
+    "hooks/blocking/closing_question_round_gate.py]: "
+)
+
+
+@pytest.mark.parametrize("reason_lead", ALL_REASON_LEADS)
+def test_should_count_a_hold_whose_lead_follows_a_long_plugin_install_command_line(reason_lead: str) -> None:
+    held_record = stop_feedback_record(f"Stop hook feedback:\n{PLUGIN_INSTALL_COMMAND_LABEL}{reason_lead}\nThe lines:")
+    assert closing_question_round_gate.prior_hold_count([held_record]) == 1
+
+
+def test_should_not_count_a_lead_quoted_inside_another_hook_reason_line() -> None:
+    quoting_record = stop_feedback_record(
+        f"Stop hook feedback:\n{PLUGIN_INSTALL_COMMAND_LABEL}The worker wrote: {CLOSING_ROUND_REASON_LEAD}"
+    )
+    assert closing_question_round_gate.prior_hold_count([quoting_record]) == 0
+
+
 def test_closing_round_reason_leads_with_the_fixed_sentence_and_ends_with_the_instruction() -> None:
     reason = closing_question_round_gate.closing_round_reason(
         ["The cleanup is parked.", "The cache is unverified."]
@@ -1147,6 +1170,17 @@ def test_should_name_a_task_apart_by_its_id_subject_and_description() -> None:
     assert first_key != closing_question_round_gate.task_key(LIST_READER_TASK._replace(item_id="30"))
 
 
+def test_should_keep_which_task_it_is_in_the_first_half_of_its_key() -> None:
+    identity_length = TASK_IDENTITY_KEY_LENGTH
+    first_key = closing_question_round_gate.task_key(LIST_READER_TASK)
+    reworded_key = closing_question_round_gate.task_key(LIST_READER_TASK._replace(description="Review notes"))
+    assert reworded_key[:identity_length] == first_key[:identity_length]
+    assert closing_question_round_gate.task_key(LEDGER_TASK)[:identity_length] != first_key[:identity_length]
+    plan_step = TaskItem("plan-1", "Fix the list reader", "in_progress", is_position_id=True)
+    assert closing_question_round_gate.task_key(plan_step, 1) != closing_question_round_gate.task_key(plan_step)
+    assert closing_question_round_gate.task_key(LIST_READER_TASK, 1) == first_key
+
+
 def test_should_keep_the_key_of_a_task_named_by_its_list_position_when_a_step_is_added_above_it() -> None:
     reader_step = {"content": "Fix the list reader", "status": "in_progress"}
     log_step = {"content": "Read the logs", "status": "completed"}
@@ -1166,6 +1200,29 @@ def test_should_keep_the_key_of_a_task_named_by_its_list_position_when_a_step_is
     assert closing_question_round_gate.task_key(first_named) != closing_question_round_gate.task_key(
         first_named._replace(item_id="b")
     )
+
+
+def test_should_see_one_of_two_same_worded_plan_steps_go_back_to_pending() -> None:
+    running_step = {"content": "Fix the list reader", "status": "in_progress"}
+    plan_replay = TranscriptReplay()
+    plan_replay.replace_desktop_plan([running_step, running_step])
+    all_running = tuple(plan_replay.shown_items() or [])
+    both_running = SessionTasks(all_running, all_running, (), all_running)
+    both_lines = ("I am fixing the list reader.", "I am fixing the list reader.")
+    snapshot = closing_question_round_gate.FooterSnapshot(
+        "footer",
+        closing_question_round_gate.jobs_key({}),
+        closing_question_round_gate.shown_task_keys(both_lines, both_running, None),
+    )
+    assert closing_question_round_gate.is_footer_still_current(both_lines, both_running, {}, snapshot)
+    for each_paused_place in range(len(all_running)):
+        all_steps = [running_step, running_step]
+        all_steps[each_paused_place] = {**running_step, "status": "pending"}
+        plan_replay.replace_desktop_plan(all_steps)
+        all_listed = tuple(plan_replay.shown_items() or [])
+        all_still_running = tuple(each for each in all_listed if each.status == "in_progress")
+        one_running = SessionTasks(all_still_running, all_listed, (), all_listed)
+        assert not closing_question_round_gate.is_footer_still_current(both_lines, one_running, {}, snapshot)
 
 
 def test_should_show_the_named_tasks_and_keep_the_unchanged_ones_shown_before() -> None:
@@ -1301,6 +1358,22 @@ def test_should_skip_a_snapshot_line_an_older_gate_wrote_and_refuse_a_damaged_on
         closing_question_round_gate.footer_key(LEDGER_SEEN)
     ]
     snapshot_path.write_text("\n".join([current_line, "footer-jobs-aa footer-jobs-bb sent x - shown:"]))
+    assert closing_question_round_gate.kept_footer_snapshots(ledger_fields) == ()
+
+
+def test_should_refuse_a_snapshot_file_longer_than_the_read_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    ledger_fields = {"session_id": SESSION_ID}
+    closing_question_round_gate.record_footer_jobs(ledger_fields, LEDGER_SEEN, NO_TASKS)
+    snapshot_path = closing_question_round_gate._snapshot_path(ledger_fields)
+    assert snapshot_path is not None
+    current_line = snapshot_path.read_text()
+    key_count = FOOTER_JOBS_READ_LIMIT // TASK_KEY_LENGTH
+    all_many_keys = ",".join(f"{each_index:0{TASK_KEY_LENGTH}x}" for each_index in range(key_count))
+    snapshot_path.write_text(current_line + all_many_keys)
+    assert snapshot_path.stat().st_size > FOOTER_JOBS_READ_LIMIT
     assert closing_question_round_gate.kept_footer_snapshots(ledger_fields) == ()
 
 
