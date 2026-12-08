@@ -387,7 +387,9 @@ command passes with `--claude-home` and the scripts its hooks name,
 `config/plugins/` and skill files). The digest reads `config.toml` without
 the `projects` trust entries of other folders, and a bridged Claude
 `settings.json` by its `hooks` member only, so a trust entry another tool adds
-or a permission edit does not stop a run. A run refuses, exit 2, when
+or a permission edit does not stop a run. A Codex plugin file counts without
+its version folder, and its `plugin.json` without its `version`, so a plugin
+update that keeps the same files does not stop a run either. A run refuses, exit 2, when
 that file is missing or differs; when the CLI version or the code changes
 during the run; and when a trial's user configuration differs from the pinned
 digest, which then writes nothing. A run also refuses, exit 2, when a named
