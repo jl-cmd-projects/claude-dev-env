@@ -38,6 +38,7 @@ if flow_directory not in sys.path:
 from closing_round_eval_support.config.constants import (
     ALL_BASE_PAYLOAD_FIELDS,
     ALL_HOME_ENVIRONMENT_VARIABLES,
+    ALL_TEMPORARY_DIRECTORY_ENVIRONMENT_VARIABLES,
     ALLOW_DECISION,
     ALLOW_EXIT_CODE,
     CASE_ENVIRONMENT_KEY,
@@ -152,8 +153,9 @@ def case_environment(
 ) -> dict[str, str]:
     """Return the environment the hook runs in for a case.
 
-    The base is an interactive session with its home and its Claude home
-    inside the case folder, and without the caller's task list id. The case's
+    The base is an interactive session with its home, its Claude home, and
+    its temporary folder inside the case folder, and without the caller's
+    task list id, so no footer snapshot one case keeps reaches the next. The case's
     own variables go on top.
 
     Args:
@@ -174,6 +176,7 @@ def case_environment(
     return {
         **all_caller_variables,
         **dict.fromkeys(ALL_HOME_ENVIRONMENT_VARIABLES, str(home_directory)),
+        **dict.fromkeys(ALL_TEMPORARY_DIRECTORY_ENVIRONMENT_VARIABLES, str(case_directory)),
         CLAUDE_CONFIG_DIRECTORY_ENVIRONMENT_VARIABLE: str(_claude_home(case_directory)),
         SESSION_ATTENDED_ENVIRONMENT_VARIABLE: INTERACTIVE_SESSION_ATTENDED_TEXT,
         **(all_case_variables if isinstance(all_case_variables, dict) else {}),
