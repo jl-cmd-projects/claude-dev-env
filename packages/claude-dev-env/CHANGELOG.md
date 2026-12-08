@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.159.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.7...claude-dev-env-v8.159.8) (2026-12-08)
+
+
+### Performance
+
+* **repository-policy:** match CLAUDE.md references against the tracked tree ([#2732](https://github.com/jl-cmd-projects/claude-dev-env/issues/2732)) ([071e2bd](https://github.com/jl-cmd-projects/claude-dev-env/commit/071e2bdd82f870e11bdda8bc47d2c710eb87af12))
+
 ## [8.159.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.6...claude-dev-env-v8.159.7) (2026-12-07)
 
 
