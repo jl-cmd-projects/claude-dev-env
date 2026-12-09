@@ -27,11 +27,6 @@ def test_roster_runs_the_note_hooks_first_and_the_resolve_gate_last() -> None:
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
         BashHostedHookEntry(
-            script_relative_path="blocking/headless_claude_broker_gate.py",
-            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
-            replaced_by_plugin_name="shell-guards",
-        ),
-        BashHostedHookEntry(
             script_relative_path="blocking/gh_global_account_switch_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
             replaced_by_plugin_name="shell-guards",
