@@ -108,7 +108,7 @@ Open [details](code-rules/design-and-structure.md) when removing consumers.
 
 ## 9.9 REPAIR THE PART THE REQUEST NAMES
 
-A change that reaches the request's outcome by a second path, while the part the request names stays broken, is a finding. A step only a person can do, such as a fresh sign-in or an approval, prepared as one easy action, is part of a fix. A workaround the user granted in their own words passes.
+A change that reaches the request's outcome by a second path, while the part the request names stays broken, is a finding. A step only a person can do once, such as a first sign-in or an approval, prepared as one easy action, is part of a fix. A fix that needs a person on each run or at each expiry is a finding. A workaround the user granted in their own words passes.
 
 Open [guide](rule-guides/fix-the-root-problem.md) when a change adds a second path, a fallback, or a bypass.
 

@@ -4,7 +4,7 @@ Back to the [rules index](../../rules/index.md).
 
 ## In brief
 
-Repair the part of the system the user named. A workaround reaches the user's outcome by a second path and leaves that part broken. Do not build one. A step that needs something only a person holds, such as a password, a fresh sign-in after a session expires, or an approval, is part of the fix. Make that step one easy action for the person. Any other exception comes from the user, in the user's own words, for one named case.
+Repair the part of the system the user named. A workaround reaches the user's outcome by a second path and leaves that part broken. Do not build one. A step that needs something only a person holds, such as a password or an owner's approval, is part of the fix when the person gives it once. Make that step one easy action for the person. A fix that needs a person to click, sign in, or approve on each run of an automation leaves the part broken. Any other exception comes from the user, in the user's own words, for one named case.
 
 **When this applies:** You plan, build, or review a fix for a part the user named as broken. A fix that waits on a sign-in, a password, or another input only a person holds also starts this rule, and so does a request to add a second path, a fallback, or a bypass around a broken part.
 
@@ -34,7 +34,7 @@ A change that passes the test can still be large. A redesign of the named part i
 
 ## A step only a person can do is part of the fix
 
-Some systems need a person by design. A password belongs to a person. A session token expires on a schedule, and a person signs in again. An approval or a decision on the goal belongs to the owner. A device can need a hand on it. Such a step passes the workaround test, because the named part works again after the person acts.
+Some systems need a person by design. A password belongs to a person. An approval or a decision on the goal belongs to the owner. A device can need a hand on it. Such a step passes the workaround test when the person acts once and the named part then works on every later run with no person.
 
 Ask one question: can an agent supply this input with the access it holds, or with access it can get through a normal request? When the answer is no, the step belongs to a person.
 
@@ -44,7 +44,7 @@ Make that step one easy action:
 - Say what the action does and how long it takes.
 - Keep working on everything that does not wait on the step.
 - After the person acts, check that the named part works, and report the result.
-- When the step comes back on a schedule, such as a sign-in that expires each month, keep the shortcut ready and warn before the next expiry.
+- When the input expires on a schedule, such as a token that lasts 30 days, the fix renews it with no person. Store what the person gave once where the job reads it, renew the session before it expires, and keep the signed-in state the job reuses. When renewal fails, the job stops the run as authentication required, and that failure gets its own fix. A person who signs in again at each expiry is the job's fallback, and that is a workaround.
 
 ## Exceptions the user grants
 
@@ -57,5 +57,6 @@ A granted workaround names the root problem it leaves open and who owns that pro
 - pstack `principle-fix-root-causes` applies the same idea inside code during debugging: fix the first place the system went wrong. This rule applies it to the part the user named.
 - DeepStack `principle-outcome-above-the-task` and the DeepStack intake trigger cover this rule. Intake sets the outcome of a task, and this rule holds that outcome to the part the user named. When the user names a part, a working part is that outcome, and a wider goal gives no license for a second path around it.
 - pstack `principle-never-block-on-the-human` keeps the rest of the work moving while a person-only step waits.
+- The alwaysfix skill holds the same line for a long-running automation: the operator is never the fallback, and no step of a run needs a person.
 
 **Enforcement:** review. [`CODE_RULES.md`](../CODE_RULES.md) §9.9 asks the reviewer to compare each change with the request. No hook can hold this rule: a program cannot tell a repair from a workaround without the user's goal. The cases whose `group` is `root-problem` in `.claude/hillclimb/rules-index/cases.json` measure the rule. Run them with `python3 .claude/hillclimb/rules-index/run.py --variant index --label root-problem --cases <ids> --reps 2`, passing the IDs of those cases, and compare with the `pre-root-problem` variant, the commit before this rule.

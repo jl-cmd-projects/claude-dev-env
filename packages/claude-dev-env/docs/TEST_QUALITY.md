@@ -67,7 +67,7 @@ Test helpers drift toward over-engineering faster than production code, because 
 
 **Mock too much** - Prefer integration tests
 - Bad: Mock every hook and function
-- Good: Render with unmocked hooks, mock only API calls
+- Good: Render with unmocked hooks, and serve API responses from a local stand-in that replays captured responses
 
 **Test implementation details** - Test what user experiences
 - Bad: Assert on state values, hook return values
@@ -82,5 +82,5 @@ Test helpers drift toward over-engineering faster than production code, because 
 - **Use React Testing Library** - Not Enzyme
 - **Query by accessibility** - Role, label, text (not test-id as first choice)
 - **Test user flows** - Render, interact, assert on visible changes
-- **Mock API boundaries** - Not internal functions
+- **Stand in for API boundaries** - Serve captured responses locally and keep the app's own fetch code live
 - **Colocate tests** - `Component.test.tsx` next to `Component.tsx`
