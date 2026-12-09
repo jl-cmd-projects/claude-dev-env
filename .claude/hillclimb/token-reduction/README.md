@@ -296,11 +296,13 @@ runs. With that option the relay adds
 `exec` for each Git marketplace in the `config.toml` of the home the broker
 chose, when its name is a bare TOML key and its installed folder exists. A
 direct launch adds the same words for its own home, and a command with
-`--ignore-user-config` gets none. Codex then skips its startup marketplace
+`--ignore-user-config` gets none. Codex then skips its startup Git marketplace
 upgrade, which would reinstall plugins into the shared plugin cache that the
 user-configuration digest reads. Codex still installs a configured plugin
 whose version in the home's marketplace folder differs from the cache's, so a
-run starts only when the pinned home's folder matches the cache. The relay also
+run starts only when the pinned home's folder matches the cache. Codex's sync
+of its own curated plugin repository also runs at session start, and the
+freeze leaves it on. The relay also
 records its own process id, because on Linux and macOS the broker starts it
 in a process group of its own, and a stop ends that group too. It records the
 `CODEX_HOME` the broker gave it, so a trial the launcher stops

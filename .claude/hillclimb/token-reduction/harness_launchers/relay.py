@@ -140,13 +140,13 @@ def ascii_line(line_bytes: bytes) -> bytes:
     return (escaped_body + line_ending).encode("ascii")
 
 
-def relay(live_path: Path, all_command_words: list[str], freeze_marketplaces: bool = False) -> int:
+def relay(live_path: Path, all_command_words: list[str], should_freeze_marketplaces: bool = False) -> int:
     """Run the command and copy its stdout lines to the live file and to stdout.
 
     Args:
         live_path: The file that receives each line as it arrives.
         all_command_words: The command and its arguments.
-        freeze_marketplaces: Add the marketplace overrides of the Codex home this
+        should_freeze_marketplaces: Add the marketplace overrides of the Codex home this
             process runs under before the command's ``exec`` word
             (``harness_launchers.codex.frozen_codex_command``).
 
@@ -157,7 +157,7 @@ def relay(live_path: Path, all_command_words: list[str], freeze_marketplaces: bo
     start_failed_exit_code = int(constants.RELAY_START_FAILED_EXIT_CODE)
     pid_record_path(live_path).write_text(str(os.getpid()), encoding="utf-8")
     home_record_path(live_path).write_text(os.environ.get(constants.CODEX_HOME_VARIABLE, ""), encoding="utf-8")
-    if freeze_marketplaces:
+    if should_freeze_marketplaces:
         codex_launcher = importlib.import_module("harness_launchers.codex")
         all_command_words = codex_launcher.frozen_codex_command(
             all_command_words, codex_launcher.default_codex_home()
@@ -193,13 +193,14 @@ def main() -> int:
     logging.basicConfig(format="%(name)s: %(message)s", stream=sys.stderr)
     constants = _constants()
     all_words = sys.argv[1:]
-    freeze_marketplaces = len(all_words) > 1 and all_words[1] == constants.RELAY_FREEZE_MARKETPLACES_FLAG
-    if freeze_marketplaces:
-        all_words = [all_words[0], *all_words[2:]]
+    all_words_after_live_file = all_words[1:]
+    should_freeze_marketplaces = all_words_after_live_file[:1] == [constants.RELAY_FREEZE_MARKETPLACES_FLAG]
+    if should_freeze_marketplaces:
+        del all_words[1]
     if len(all_words) < constants.RELAY_MINIMUM_WORD_COUNT - 1:
         logger.error("usage: relay.py <live file> [%s] <command> [arguments...]", constants.RELAY_FREEZE_MARKETPLACES_FLAG)
         return int(constants.RELAY_USAGE_EXIT_CODE)
-    return relay(Path(all_words[0]), all_words[1:], freeze_marketplaces)
+    return relay(Path(all_words[0]), all_words[1:], should_freeze_marketplaces)
 
 
 if __name__ == "__main__":

@@ -318,11 +318,11 @@ def should_route_a_claude_web_dry_run_through_run_trials(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     root = _web_step_one_root(tmp_path)
-    exit_code, output = _run_trials_web_dry_run(root, monkeypatch, capsys)
-    assert exit_code == 0, output
-    assert "model claude-sonnet-5-5, effort medium, family sonnet" in output
-    assert "pre-registration: matches" in output
-    assert "plan: baseline-s1 sum-settled-cents t1 run" in output
+    exit_code, printed_text = _run_trials_web_dry_run(root, monkeypatch, capsys)
+    assert exit_code == 0, printed_text
+    assert "model claude-sonnet-5-5, effort medium, family sonnet" in printed_text
+    assert "pre-registration: matches" in printed_text
+    assert "plan: baseline-s1 sum-settled-cents t1 run" in printed_text
 
 
 def should_refuse_a_claude_web_dry_run_whose_pinned_runner_digest_moved(
@@ -338,13 +338,13 @@ def should_refuse_a_claude_web_dry_run_whose_pinned_runner_digest_moved(
     registered_file.write_text(
         json.dumps(all_fields, indent=2) + "\n", encoding="utf-8"
     )
-    exit_code, output = _run_trials_web_dry_run(root, monkeypatch, capsys)
-    assert exit_code == 2, output
+    exit_code, printed_text = _run_trials_web_dry_run(root, monkeypatch, capsys)
+    assert exit_code == 2, printed_text
     assert (
         f"runner_digest pre-registered {MOVED_RUNNER_DIGEST!r},"
         f" current {suite_runner_digest()!r}"
-    ) in output
-    assert "plan: " not in output
+    ) in printed_text
+    assert "plan: " not in printed_text
 
 
 def should_build_live_seams_with_the_given_grader_and_checkout(tmp_path: Path) -> None:

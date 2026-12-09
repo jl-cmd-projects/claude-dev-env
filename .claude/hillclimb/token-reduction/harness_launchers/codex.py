@@ -264,15 +264,16 @@ def marketplace_freeze_words(home: Path) -> list[str]:
     installed it in, so the same marketplace and the same plugins load and
     no upgrade or forced reinstall runs. Codex still installs a plugin whose
     version in that folder differs from the cache's. The overrides last one
-    launch; ``config.toml`` stays as it is.
-
-    Args:
-        home: The Codex home the launch runs under.
+    launch; ``config.toml`` stays as it is. Codex's curated plugin repository
+    sync is a separate startup task that these overrides leave on.
 
     A marketplace whose name is not a bare TOML key, or whose installed folder
     is missing, gets no override: its key would name another table, or its
     source would name nothing. Codex may then sync it, and the run's drift
     check reports that.
+
+    Args:
+        home: The Codex home the launch runs under.
 
     Returns:
         Two ``--config`` pairs per Git marketplace, in name order, with the home
