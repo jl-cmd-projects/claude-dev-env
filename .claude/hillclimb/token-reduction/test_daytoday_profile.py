@@ -24,7 +24,7 @@ from daytoday_profile import (
 )
 from harness_suites.config.constants import EVAL_ROOT
 
-REAL_TASK_IDS = (
+SUITE_TASK_IDS = (
     "fix-adapter-refunds",
     "fix-regional-reports",
     "fix-webhook-v2",
@@ -264,14 +264,16 @@ def should_expect_as_many_trials_per_task_as_the_pilot_log_names_trial_ids(
         ],
     )
     expectation = pilot_expectation(tmp_path, _eval_root(tmp_path))
-    assert expectation == ProfileExpectation(REAL_TASK_IDS, 2)
+    assert expectation == ProfileExpectation(SUITE_TASK_IDS, 2)
 
 
 def should_fail_a_pilot_folder_that_lacks_a_task_of_the_task_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pilot = tmp_path / "pilot"
-    _write_pilot(pilot, [(each, "t1", "written", "pass") for each in REAL_TASK_IDS[:4]])
+    _write_pilot(
+        pilot, [(each, "t1", "written", "pass") for each in SUITE_TASK_IDS[:4]]
+    )
     exit_code, printed = _profile_main(pilot, _eval_root(tmp_path), capsys)
     assert exit_code == 1
     assert "  task find-incident-account: absent" in printed
@@ -282,7 +284,7 @@ def should_pass_a_pilot_folder_that_holds_every_task(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pilot = tmp_path / "pilot"
-    _write_pilot(pilot, [(each, "t1", "written", "pass") for each in REAL_TASK_IDS])
+    _write_pilot(pilot, [(each, "t1", "written", "pass") for each in SUITE_TASK_IDS])
     exit_code, printed = _profile_main(pilot, _eval_root(tmp_path), capsys)
     assert exit_code == 0
     assert "absent" not in printed
@@ -295,10 +297,10 @@ def should_count_a_failed_pilot_trial_against_its_task(
     pilot = tmp_path / "pilot"
     all_entries = [
         (each_task, each_trial, "written", "pass")
-        for each_task in REAL_TASK_IDS
+        for each_task in SUITE_TASK_IDS
         for each_trial in ("t1", "t2")
     ]
-    all_entries[1] = (REAL_TASK_IDS[0], "t2", "failed", "pass")
+    all_entries[1] = (SUITE_TASK_IDS[0], "t2", "failed", "pass")
     _write_pilot(pilot, all_entries)
     exit_code, printed = _profile_main(pilot, _eval_root(tmp_path), capsys)
     assert exit_code == 1
@@ -309,7 +311,7 @@ def should_refuse_a_profile_whose_task_file_cannot_be_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pilot = tmp_path / "pilot"
-    _write_pilot(pilot, [(each, "t1", "written", "pass") for each in REAL_TASK_IDS])
+    _write_pilot(pilot, [(each, "t1", "written", "pass") for each in SUITE_TASK_IDS])
     exit_code, printed = _profile_main(pilot, tmp_path / "no-eval-root", capsys)
     assert exit_code == 2
     assert printed.startswith("refused: the task file: ")
@@ -346,7 +348,7 @@ def should_expect_the_suite_trial_count_of_each_task_in_the_committed_records(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     eval_root = _eval_root(tmp_path)
-    _write_committed(eval_root, 3, REAL_TASK_IDS)
+    _write_committed(eval_root, 3, SUITE_TASK_IDS)
     exit_code = main(["--records", "--eval-root", str(eval_root)], sys.stdout)
     printed = capsys.readouterr().out
     assert exit_code == 1
@@ -358,17 +360,17 @@ def should_read_the_owed_tasks_and_trial_count_from_the_suite_and_task_files(
     tmp_path: Path,
 ) -> None:
     eval_root = _eval_root(tmp_path)
-    assert committed_expectation(eval_root, []) == ProfileExpectation(REAL_TASK_IDS, 5)
+    assert committed_expectation(eval_root, []) == ProfileExpectation(SUITE_TASK_IDS, 5)
     assert committed_expectation(
         eval_root, [_trial("task-a", "t1")]
-    ) == ProfileExpectation(REAL_TASK_IDS, 5)
+    ) == ProfileExpectation(SUITE_TASK_IDS, 5)
 
 
 def should_pass_the_committed_records_that_hold_every_owed_trial(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     eval_root = _eval_root(tmp_path)
-    _write_committed(eval_root, 5, REAL_TASK_IDS)
+    _write_committed(eval_root, 5, SUITE_TASK_IDS)
     exit_code = main(["--records", "--eval-root", str(eval_root)], sys.stdout)
     assert exit_code == 0
     assert capsys.readouterr().out.rstrip().endswith("suite profile: PASS")
@@ -378,7 +380,7 @@ def should_fail_committed_records_that_lack_a_task(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     eval_root = _eval_root(tmp_path)
-    _write_committed(eval_root, 5, REAL_TASK_IDS[:4])
+    _write_committed(eval_root, 5, SUITE_TASK_IDS[:4])
     exit_code = main(["--records", "--eval-root", str(eval_root)], sys.stdout)
     printed = capsys.readouterr().out
     assert exit_code == 1

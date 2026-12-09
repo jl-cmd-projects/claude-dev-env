@@ -497,7 +497,9 @@ trials, passes, context per request, subagent share of the input, requests
 and cache write per trial and the residual share, and a PASS or FAIL line for
 the suite gates: the baseline's context per request at least 150,000, its
 subagent share at least 40%, and its passes at least 4 in 5 pooled and 3 in 5
-on every task.
+on every task. Each task in the task file counts: a trial the run log names but that wrote
+nothing counts as not passing, and a task with no trial fails the gates, so a
+pilot of one task (`--task-id`) prints FAIL with the other tasks listed absent.
 
 `--write-preregistration` writes `preregistration/claude-daytoday/s<step>-<8 hex>.json`
 with the suite, tasks, fixture, agent-file (agent and overlay files),
