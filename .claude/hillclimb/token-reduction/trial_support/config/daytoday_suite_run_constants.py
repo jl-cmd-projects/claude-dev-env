@@ -10,7 +10,7 @@ DAYTODAY_TASKS_RELATIVE_PATH = PurePosixPath(
     "harness_suites", "claude_daytoday_tasks.json"
 )
 
-CLAUDE_VERSION_WORDS = ("claude",)
+ALL_CLAUDE_VERSION_WORDS = ("claude",)
 BROKER_SCRIPT_CHECKOUT_DEPTH = 3
 
 AGENT_FILES_DIGEST_KEY = "agent_files_sha256"
@@ -87,3 +87,6 @@ RUN_LOG_SUFFIX = ".jsonl"
 LADDER_ARM_SEPARATOR = "-s"
 PERCENT_SCALE = 100
 DRY_RUN_WORKER_COUNT = 2
+WORD_SEPARATOR = " "
+REASON_SEPARATOR = "; "
+LINE_END = "\n"

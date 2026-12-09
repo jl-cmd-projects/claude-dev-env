@@ -654,7 +654,7 @@ def should_run_a_pilot_that_writes_only_under_its_folder(
         assert (trial_folder / each_name).is_file()
     assert (trial_folder / "transcripts" / "main.jsonl").is_file()
     assert (trial_folder / "transcripts" / "subagents" / "agent-a1.jsonl").is_file()
-    assert daytoday_profile.main(["--pilot-dir", str(pilot)]) == 0
+    assert daytoday_profile.main(["--pilot-dir", str(pilot)], sys.stdout) == 0
     printed = capsys.readouterr().out
     assert "arm baseline-s1: trials 2, passes 2, context/request 250,509" in printed
     assert printed.rstrip().endswith("suite profile: PASS")

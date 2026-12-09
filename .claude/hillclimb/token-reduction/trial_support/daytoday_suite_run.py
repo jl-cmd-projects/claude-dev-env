@@ -11,13 +11,13 @@
 The suite (``harness_suites/claude_daytoday.json``), its tasks
 (``harness_suites/claude_daytoday_tasks.json``) and its fixture
 (``harness_suites/daytoday_fixture/``, built on demand and held to
-``DAYTODAY_FIXTURE_TREE_SHA256``) sit outside the grader's inputs. Each trial:
+``DAYTODAY_FIXTURE_TREE_SHA256``) sit outside the grader's inputs. Each trial::
 
     copy the daytoday fixture -> hash the copy        differs: fixture-drift, nothing written
     harness_launchers.claude_daytoday                 the broker runs claude -p in the copy; the arm's
                                                       agent files go into <workspace>/.claude/agents/
                                                       and its overlay files into <workspace>/.claude/
-    settings delta that no longer applies             the account home's settings.json changed: the
+    settings delta that fails to apply                the account home's settings.json changed: the
                                                       run stops, exit 2, and this trial writes nothing
     no exit (wall timeout)                            timeout, nothing written
     broker exit with claude never started             a waitable refusal waits and launches again, up
@@ -42,7 +42,7 @@ fingerprint this process's interpreter with the grader's own
 ``library_fingerprints``, ``site_fingerprints`` and
 ``interpreter_fingerprints``. The runner grades in its own process, so an
 interpreter file this account cannot read would stop the run at the first
-edit task; the command refuses with exit 2 instead, naming the file, and a
+edit task. The command refuses with exit 2 instead and names the file. A
 dry run prints the check's result.
 
 The pinned ``user_config_digest`` is ``claude_user_config``'s digest of the
@@ -65,7 +65,7 @@ when an arm's settings delta does not apply to the account home's
 
 Every trial's manifest row sets ``output_tokens_final`` false. A day-to-day
 session's transcripts hold streaming snapshots, so a generated count can
-fall short of the billed one; one value for every row keeps each arm uniform
+fall short of the billed one. One value for every row keeps each arm uniform
 and every pair of arms comparable. The run log line keeps the trial's own
 ``generated_totals_agree``. Every committed line names its session by
 ``session_digest`` only: no session id, account name or path.
@@ -127,7 +127,7 @@ from grade_support.edit_scope import (
     session_paths,
 )
 from harness_extractors.claude_daytoday_usage import (
-    ClaudeDaytodayUsageFatal,
+    ClaudeDaytodayUsageRunFatal,
     compaction_count,
     extract_claude_daytoday_usage,
     main_transcript_path,
@@ -223,11 +223,11 @@ from trial_support.config.constants import (
 )
 from trial_support.config.daytoday_suite_run_constants import (
     AGENT_FILES_DIGEST_KEY,
+    ALL_CLAUDE_VERSION_WORDS,
     ARM_KEY,
     ATTEMPT_SUFFIX_TEMPLATE,
     BROKER_SCRIPT_CHECKOUT_DEPTH,
     CACHE_WRITE_KEY,
-    CLAUDE_VERSION_WORDS,
     COMPACTION_COUNT_KEY,
     CUMULATIVE_INPUT_KEY,
     DAYTODAY_AGENTS_RELATIVE_PATH,
@@ -452,15 +452,15 @@ def _require_grader_interpreter(seams: DaytodaySeams) -> None:
 
 @contextlib.contextmanager
 def _opt_in_variable(opt_in_path: Path) -> Iterator[None]:
-    prior_value = os.environ.get(UNATTENDED_OPT_IN_FILE_VARIABLE)
+    prior_setting = os.environ.get(UNATTENDED_OPT_IN_FILE_VARIABLE)
     os.environ[UNATTENDED_OPT_IN_FILE_VARIABLE] = str(opt_in_path)
     try:
         yield
     finally:
-        if prior_value is None:
+        if prior_setting is None:
             os.environ.pop(UNATTENDED_OPT_IN_FILE_VARIABLE, None)
         else:
-            os.environ[UNATTENDED_OPT_IN_FILE_VARIABLE] = prior_value
+            os.environ[UNATTENDED_OPT_IN_FILE_VARIABLE] = prior_setting
 
 
 def live_pinned_user_config(
@@ -534,7 +534,7 @@ def live_daytoday_seams(
     return DaytodaySeams(
         launcher=launch_daytoday_trial,
         grader=grader,
-        version_probe=partial(cli_version, CLAUDE_VERSION_WORDS),
+        version_probe=partial(cli_version, ALL_CLAUDE_VERSION_WORDS),
         pinned_user_config=partial(live_pinned_user_config, all_broker_words),
         trial_user_config=trial_user_config,
         source_check=source_check,
@@ -968,13 +968,15 @@ def _dry_run(request: DaytodayRequest, seams: DaytodaySeams) -> int:
     return SUCCESS_EXIT_CODE
 
 
-def _log_dry_run(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -> None:
+def _dry_run_trial_count(request: DaytodayRequest, setup: _Setup) -> int:
+    if request.pilot_directory is not None:
+        return request.pilot_trial_count
+    return setup.suite.trials_per_task_per_arm
+
+
+def _log_dry_run_header(request: DaytodayRequest, setup: _Setup) -> None:
     suite = setup.suite
-    trial_count = (
-        request.pilot_trial_count
-        if request.pilot_directory is not None
-        else suite.trials_per_task_per_arm
-    )
+    trial_count = _dry_run_trial_count(request, setup)
     summary_logger.info(
         "dry run: suite %s (records %s), step %d, model %s, effort %s, family %s, %d arms x %d tasks x %d trials",
         DAYTODAY_HARNESS,
@@ -1002,6 +1004,11 @@ def _log_dry_run(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) 
         suite.agent_files_sha256,
         suite.settings_delta_sha256,
     )
+
+
+def _log_dry_run_arms(
+    request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams
+) -> None:
     for each_arm, each_record in zip(setup.all_arms, setup.all_record_arms):
         first_request = _dry_run_launch_request(
             setup, each_arm, setup.all_tasks[0], seams, request.account_digest
@@ -1015,6 +1022,10 @@ def _log_dry_run(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) 
                 each_task.task_id,
                 prompt_metadata(each_arm.prompt_prefix, each_task.prompt),
             )
+
+
+def _log_dry_run_plan(request: DaytodayRequest, setup: _Setup) -> None:
+    trial_count = _dry_run_trial_count(request, setup)
     if request.pilot_directory is not None:
         summary_logger.info(
             "pilot: writes only under %s; no pre-registration is read",
@@ -1035,6 +1046,12 @@ def _log_dry_run(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) 
                 request.eval_root, all_keys, each_record, each_task, each_trial
             ),
         )
+
+
+def _log_dry_run(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -> None:
+    _log_dry_run_header(request, setup)
+    _log_dry_run_arms(request, setup, seams)
+    _log_dry_run_plan(request, setup)
 
 
 def dry_run_daytoday_suite(request: DaytodayRequest, seams: DaytodaySeams) -> int:
@@ -1145,7 +1162,7 @@ def trial_metrics(
         The fields; main thread, subagent and residual add up to the cumulative input.
 
     Raises:
-        ClaudeDaytodayUsageFatal: A source is unusable.
+        ClaudeDaytodayUsageRunFatal: A source is unusable.
     """
     threads = thread_input_tokens(stream_text, all_transcript_texts)
     all_records = extraction.all_records
@@ -1423,10 +1440,53 @@ def _extract(
             texts.all_transcript_texts(),
             texts.all_compaction_texts(),
         )
-    except ClaudeDaytodayUsageFatal as error:
+    except ClaudeDaytodayUsageRunFatal as error:
         raise TrialItemBlocked(error.failure_code, str(error)) from error
     state.all_log_fields.update(all_metrics)
     return extraction, all_metrics
+
+
+def _trial_launch_request(
+    context: _TrialContext,
+    all_scheduled: tuple[DaytodayArm, Arm, Task, str],
+    attempt: int,
+    workspace: Path,
+) -> DaytodayLaunchRequest:
+    arm, record, task, trial_id = all_scheduled
+    scratch = (
+        context.scratch_root
+        / record.arm
+        / task.task_id
+        / ATTEMPT_SUFFIX_TEMPLATE.format(trial_id=trial_id, attempt=attempt)
+    )
+    return DaytodayLaunchRequest(
+        workspace=workspace,
+        prompt=task.prompt,
+        arm=arm,
+        step=context.setup.suite.step,
+        account_digest=context.pinned_account_digest,
+        scratch_directory=scratch,
+        checkout_path=context.seams.checkout_path,
+    )
+
+
+def _trial_outcome(
+    context: _TrialContext,
+    task: Task,
+    launch: DaytodayLaunch,
+    workspace: Path,
+    is_failed_early: bool,
+) -> str:
+    if is_failed_early:
+        return FAIL_OUTCOME
+    return graded_outcome(
+        context.seams.grader,
+        task,
+        launch.final_message or "",
+        workspace,
+        context.setup.fixture_root,
+        context.setup.task_set.all_production_paths,
+    )
 
 
 def _run_in_workspace(
@@ -1436,23 +1496,10 @@ def _run_in_workspace(
     workspace: Path,
     state: _TrialState,
 ) -> _GradedTrial:
-    arm, record, task, trial_id = all_scheduled
+    _, record, task, trial_id = all_scheduled
     _require_fixture_hash(workspace, "workspace copy")
-    scratch = (
-        context.scratch_root
-        / record.arm
-        / task.task_id
-        / ATTEMPT_SUFFIX_TEMPLATE.format(trial_id=trial_id, attempt=attempt)
-    )
-    request = DaytodayLaunchRequest(
-        workspace=workspace,
-        prompt=task.prompt,
-        arm=arm,
-        step=context.setup.suite.step,
-        account_digest=context.pinned_account_digest,
-        scratch_directory=scratch,
-        checkout_path=context.seams.checkout_path,
-    )
+    request = _trial_launch_request(context, all_scheduled, attempt, workspace)
+    scratch = request.scratch_directory
     started_utc = context.seams.clock().strftime(UTC_SECONDS_FORMAT)
     launch = _launch(context, request, state)
     trial_account = _trial_account(context, record, task, trial_id, launch)
@@ -1466,17 +1513,13 @@ def _run_in_workspace(
         context, task, launch, workspace, scratch, texts, state
     )
     _require_fixture_hash(context.setup.fixture_root, "fixture")
-    if subtype == MAX_TURNS_SUBTYPE or is_out_of_scope:
-        outcome = FAIL_OUTCOME
-    else:
-        outcome = graded_outcome(
-            context.seams.grader,
-            task,
-            launch.final_message or "",
-            workspace,
-            context.setup.fixture_root,
-            context.setup.task_set.all_production_paths,
-        )
+    outcome = _trial_outcome(
+        context,
+        task,
+        launch,
+        workspace,
+        subtype == MAX_TURNS_SUBTYPE or is_out_of_scope,
+    )
     state.all_log_fields[OUTCOME_KEY] = outcome
     return _GradedTrial(
         task=task,
@@ -1707,6 +1750,32 @@ def _run_one(
     return WRITTEN_STATUS, None, state, trial
 
 
+def _record_skipped(
+    tally: _RunTally, log_path: Path, record: Arm, task: Task, trial_id: str
+) -> None:
+    tally.count_by_status[SKIPPED_STATUS] += 1
+    _append_log(log_path, _trial_line(record, task, trial_id, SKIPPED_STATUS, None, {}))
+
+
+def _log_trial_summary(
+    record: Arm,
+    task: Task,
+    trial_id: str,
+    status: str,
+    all_failure: tuple[str, str] | None,
+) -> None:
+    summary_logger.info(
+        "%s %s %s: %s%s",
+        record.arm,
+        task.task_id,
+        trial_id,
+        status,
+        ""
+        if all_failure is None
+        else f" ({all_failure[0]}: {_sanitized(all_failure[1])})",
+    )
+
+
 def _run_schedule(
     context: _TrialContext,
     all_scheduled: list[tuple[DaytodayArm, Arm, Task, str]],
@@ -1720,10 +1789,7 @@ def _run_schedule(
     for each_scheduled in all_scheduled:
         _, record, task, trial_id = each_scheduled
         if is_done(record, task, trial_id):
-            tally.count_by_status[SKIPPED_STATUS] += 1
-            _append_log(
-                log_path, _trial_line(record, task, trial_id, SKIPPED_STATUS, None, {})
-            )
+            _record_skipped(tally, log_path, record, task, trial_id)
             continue
         try:
             status, failure, state, trial = _run_one(
@@ -1748,14 +1814,7 @@ def _run_schedule(
             log_path,
             _trial_line(record, task, trial_id, status, failure, state.all_log_fields),
         )
-        summary_logger.info(
-            "%s %s %s: %s%s",
-            record.arm,
-            task.task_id,
-            trial_id,
-            status,
-            "" if failure is None else f" ({failure[0]}: {_sanitized(failure[1])})",
-        )
+        _log_trial_summary(record, task, trial_id, status, failure)
         if failure is not None:
             tally.all_missing.append(
                 f"{record.arm} {task.task_id} {trial_id}: {failure[0]}"
@@ -1793,24 +1852,10 @@ def _log_tally(tally: _RunTally, log_path: Path) -> None:
     summary_logger.info("run log: %s", log_path)
 
 
-def _run_locked(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -> int:
-    account_digest = _require_account(request.account_digest)
-    source_commit = (
-        None if seams.source_check is None else seams.source_check(request.eval_root)
-    )
-    run_start = _RunStart(_require_version(seams), *_code_digests())
-    pinned_config = _pinned_user_config(seams, account_digest)
-    all_frozen = frozen_fields(
-        setup,
-        _Terms(
-            account_digest,
-            run_start.cli_version,
-            pinned_config,
-            run_start.runner_digest,
-            run_start.grader_digest,
-            request.order_seed,
-        ),
-    )
+def _require_preregistered(
+    request: DaytodayRequest, setup: _Setup, terms: _Terms
+) -> dict[str, object]:
+    all_frozen = frozen_fields(setup, terms)
     summary_logger.info(
         "pre-registration: %s",
         require_suite_preregistration(
@@ -1818,6 +1863,10 @@ def _run_locked(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -
         ),
     )
     require_no_stale_suite_trials(request.eval_root, setup.all_record_arms, all_frozen)
+    return all_frozen
+
+
+def _prepare_manifest(request: DaytodayRequest, setup: _Setup) -> set[TrialKey]:
     require_manifest_framing(request.eval_root)
     all_keys = manifest_keys(request.eval_root)
     guard_fixture_hash(
@@ -1831,6 +1880,29 @@ def _run_locked(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -
             request.eval_root, each_record, all_keys
         ):
             summary_logger.info("removed orphan records file %s", each_removed)
+    return all_keys
+
+
+def _run_locked(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -> int:
+    account_digest = _require_account(request.account_digest)
+    source_commit = (
+        None if seams.source_check is None else seams.source_check(request.eval_root)
+    )
+    run_start = _RunStart(_require_version(seams), *_code_digests())
+    pinned_config = _pinned_user_config(seams, account_digest)
+    all_frozen = _require_preregistered(
+        request,
+        setup,
+        _Terms(
+            account_digest,
+            run_start.cli_version,
+            pinned_config,
+            run_start.runner_digest,
+            run_start.grader_digest,
+            request.order_seed,
+        ),
+    )
+    all_keys = _prepare_manifest(request, setup)
     context = _TrialContext(
         eval_root=request.eval_root,
         setup=setup,
@@ -1972,6 +2044,32 @@ def _write_pilot_files(
     )
 
 
+def _pilot_is_done(
+    pilot_directory: Path, record: Arm, task: Task, trial_id: str
+) -> bool:
+    return (
+        _pilot_trial_directory(pilot_directory, record, task, trial_id)
+        / PILOT_GRADE_FILE_NAME
+    ).is_file()
+
+
+def _ignore_graded(record: Arm, trial: _GradedTrial) -> None:
+    del record, trial
+
+
+def _write_pilot_trial(
+    pilot_directory: Path,
+    record: Arm,
+    task: Task,
+    trial_id: str,
+    state: _TrialState,
+    trial: _GradedTrial | None,
+) -> None:
+    _write_pilot_files(
+        _pilot_trial_directory(pilot_directory, record, task, trial_id), state, trial
+    )
+
+
 def _pilot(request: DaytodayRequest, seams: DaytodaySeams) -> int:
     pilot_directory = _pilot_directory(request)
     _require_grader_interpreter(seams)
@@ -2001,55 +2099,13 @@ def _pilot(request: DaytodayRequest, seams: DaytodaySeams) -> int:
         is_committed=False,
     )
     log_path = pilot_directory / PILOT_RUN_LOG_FILE_NAME
-
-    def is_done(record: Arm, task: Task, trial_id: str) -> bool:
-        """Return whether a pilot trial already wrote its grade.
-
-        Args:
-            record: The arm being run.
-            task: The trial's task.
-            trial_id: The trial's id.
-
-        Returns:
-            Whether the trial's grade file exists in the pilot folder.
-        """
-        return (
-            _pilot_trial_directory(pilot_directory, record, task, trial_id)
-            / PILOT_GRADE_FILE_NAME
-        ).is_file()
-
-    def ignore_graded(record: Arm, trial: _GradedTrial) -> None:
-        del record, trial
-
-    def write_trial(
-        record: Arm,
-        task: Task,
-        trial_id: str,
-        state: _TrialState,
-        trial: _GradedTrial | None,
-    ) -> None:
-        """Write one pilot trial's files into the pilot folder.
-
-        Args:
-            record: The arm being run.
-            task: The trial's task.
-            trial_id: The trial's id.
-            state: The trial's launch state.
-            trial: The graded trial, or None when grading did not run.
-        """
-        _write_pilot_files(
-            _pilot_trial_directory(pilot_directory, record, task, trial_id),
-            state,
-            trial,
-        )
-
     tally = _run_schedule(
         context,
         _scheduled(setup, request.pilot_trial_count, request.order_seed),
-        is_done,
+        partial(_pilot_is_done, pilot_directory),
         _no_launch_check,
-        ignore_graded,
-        write_trial,
+        _ignore_graded,
+        partial(_write_pilot_trial, pilot_directory),
         log_path,
     )
     _log_tally(tally, log_path)

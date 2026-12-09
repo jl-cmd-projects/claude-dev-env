@@ -754,6 +754,10 @@ def should_refuse_an_unknown_optional_key_beside_the_new_ones(tmp_path: Path) ->
         _parse_audit(tmp_path, arms_root, _audit_entry(settings_from_user=None))
 
 
+def _home_spellings() -> set[str]:
+    return {str(Path.home()), Path.home().as_posix()}
+
+
 def should_load_the_committed_harness_audit_files() -> None:
     entry = _audit_entry("harness-audit")
     suite = parse_daytoday_suite(
@@ -769,7 +773,7 @@ def should_load_the_committed_harness_audit_files() -> None:
         "agents/dev-env-session.md",
         "rules/correction-lens.md",
     }
-    home_spellings = {str(Path.home()), Path.home().as_posix()}
+    home_spellings = _home_spellings()
     for each_path in (DAYTODAY_ARMS_ROOT / "harness-audit").rglob("*"):
         if each_path.is_file():
             text = each_path.read_text(encoding="utf-8")

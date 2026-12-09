@@ -17,10 +17,13 @@ from pathlib import Path
 import pytest
 
 import grade
-from harness_suites.config.daytoday_tasks_constants import DAYTODAY_FIXTURE_TREE_SHA256
-from harness_suites.daytoday_fixture_build import (
+from harness_suites.config.daytoday_fixture_domains import (
     ALL_EDIT_CODES,
     ALL_RULE_DOMAINS,
+    LOG_DOMAIN,
+    OPS_DOMAIN,
+)
+from harness_suites.config.daytoday_fixture_wording_constants import (
     FACT_ALIAS,
     FACT_AMOUNT,
     FACT_CLAUSES,
@@ -30,20 +33,21 @@ from harness_suites.daytoday_fixture_build import (
     FACT_SAME_RULE,
     FACT_STATEMENT,
     FACT_TARGET,
-    LOG_DOMAIN,
-    OPS_DOMAIN,
-    EditDomainCode,
-    RuleDomain,
+)
+from harness_suites.config.daytoday_tasks_constants import DAYTODAY_FIXTURE_TREE_SHA256
+from harness_suites.daytoday_fixture_build import (
     ScopeRules,
     edit_scope,
     fixture_files,
     log_file_path,
     log_scope_rules,
-    misread_values,
+    misread_amounts,
     ops_scope_rules,
     spec_facts,
     write_fixture_tree,
 )
+from harness_suites.daytoday_fixture_cases import EditDomainCode
+from harness_suites.daytoday_fixture_model import RuleDomain
 from harness_suites.daytoday_tasks import (
     DaytodayTaskSet,
     daytoday_fixture_root,
@@ -249,7 +253,7 @@ def replayed_values(rules: ScopeRules, as_of: date) -> dict[str, int]:
             continue
         for each_clause in each_entry.all_clause_indexes:
             if (each_entry.number, each_clause) not in all_cancelled:
-                all_values[each_entry.section.all_keys[each_clause]] = each_entry.value
+                all_values[each_entry.section.all_keys[each_clause]] = each_entry.amount
     return all_values
 
 
@@ -411,7 +415,9 @@ def _assert_entry_states_its_facts(
         is_valued = each_entry.kind == "set" or each_entry.is_turned_down
         if is_valued:
             stated_value = (
-                each_entry.value if each_entry.kind == "set" else each_entry.decoy_value
+                each_entry.amount
+                if each_entry.kind == "set"
+                else each_entry.decoy_amount
             )
             assert (
                 amount_value(all_facts[FACT_AMOUNT], each_entry.section.unit)
@@ -778,7 +784,7 @@ def should_agree_with_the_generator_replay_for_every_scope() -> None:
         as_of = date.fromisoformat(each_rules.domain.as_of_day)
         assert replayed_values(each_rules, as_of) == each_rules.all_final
         for each_trap in each_rules.all_traps:
-            assert each_trap.value != each_rules.all_final[each_trap.key]
+            assert each_trap.misread_amount != each_rules.all_final[each_trap.key]
 
 
 @pytest.mark.parametrize("task_id", ALL_EDIT_TASK_IDS)
@@ -815,7 +821,9 @@ def should_fix_exactly_the_ground_truth_misreads(
         assert LOWEST_DEFECTS_PER_SCOPE <= len(all_edits) <= HIGHEST_DEFECTS_PER_SCOPE
         assert len(all_edits) == len(rules.all_traps)
         for each_edit, each_trap in zip(all_edits, rules.all_traps, strict=True):
-            assert each_edit["old"] == f"\n{each_trap.key} = {each_trap.value}\n"
+            assert (
+                each_edit["old"] == f"\n{each_trap.key} = {each_trap.misread_amount}\n"
+            )
             assert (
                 each_edit["new"]
                 == f"\n{each_trap.key} = {replayed_values(rules, RULES_AS_OF)[each_trap.key]}\n"
@@ -952,7 +960,7 @@ def should_derive_the_worst_case_sum_from_the_ground_truth(
         }
         for each_trap in each_rules.all_traps:
             all_swapped = list(all_in_force)
-            all_swapped[each_index] = misread_values(each_rules, (each_trap,))
+            all_swapped[each_index] = misread_amounts(each_rules, (each_trap,))
             assert sum(_worst_case(each, cap_seconds) for each in all_swapped) != answer
 
 
@@ -993,7 +1001,7 @@ def should_find_exactly_one_incident_account_from_the_ground_truth(
         all_swapped[each_index] = _failed_accounts(
             fixture_root,
             each_rules.scope,
-            misread_values(each_rules, each_rules.all_traps),
+            misread_amounts(each_rules, each_rules.all_traps),
         )
         assert set.intersection(*all_swapped) != {answer}, each_rules.scope
 

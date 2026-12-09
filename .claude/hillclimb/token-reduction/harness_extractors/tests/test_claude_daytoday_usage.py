@@ -10,7 +10,7 @@ import pytest
 
 from extract_usage import UsageExtractionRunFatal
 from harness_extractors.claude_daytoday_usage import (
-    ClaudeDaytodayUsageFatal,
+    ClaudeDaytodayUsageRunFatal,
     extract_claude_daytoday_usage,
     main_transcript_path,
     subagent_transcript_paths,
@@ -147,7 +147,7 @@ def record_rows(extraction: HarnessExtraction) -> list[tuple[str, str, Counts]]:
 def failure_code_of(
     stream_text: str, all_transcript_texts: list[str], step_model: str = STEP_MODEL
 ) -> str:
-    with pytest.raises(ClaudeDaytodayUsageFatal) as raised:
+    with pytest.raises(ClaudeDaytodayUsageRunFatal) as raised:
         extract_claude_daytoday_usage(stream_text, all_transcript_texts, step_model)
     return raised.value.failure_code
 
@@ -485,7 +485,7 @@ def test_records_above_billing_stop_the_extraction() -> None:
         result_event({STEP_MODEL: summed(FIRST, (0, 0, SECOND[2], 0))}),
     )
 
-    with pytest.raises(ClaudeDaytodayUsageFatal, match="records exceed") as raised:
+    with pytest.raises(ClaudeDaytodayUsageRunFatal, match="records exceed") as raised:
         extract_claude_daytoday_usage(stream_text, [], STEP_MODEL)
     assert raised.value.failure_code == "input-mismatch"
 
@@ -620,7 +620,7 @@ def test_an_unusable_transcript_line_stops_the_extraction(transcript_text: str) 
         stream_request("msg_0001", FIRST), result_event({STEP_MODEL: FIRST})
     )
 
-    with pytest.raises(ClaudeDaytodayUsageFatal, match="transcript 0") as raised:
+    with pytest.raises(ClaudeDaytodayUsageRunFatal, match="transcript 0") as raised:
         extract_claude_daytoday_usage(stream_text, [transcript_text], STEP_MODEL)
     assert raised.value.failure_code == "unusable-stream"
 

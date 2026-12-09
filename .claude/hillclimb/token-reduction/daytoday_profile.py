@@ -38,6 +38,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+from typing import TextIO
 
 from harness_suites.config.daytoday_suite_constants import DAYTODAY_HARNESS
 from trial_support.config.constants import WRITTEN_STATUS
@@ -48,6 +49,7 @@ from trial_support.config.daytoday_suite_run_constants import (
     HARNESS_KEY,
     KIND_KEY,
     LADDER_ARM_SEPARATOR,
+    LINE_END,
     MANIFEST_FILE_NAME,
     MINIMUM_BASELINE_CONTEXT_PER_REQUEST,
     MINIMUM_POOLED_PASS_SHARE,
@@ -63,6 +65,7 @@ from trial_support.config.daytoday_suite_run_constants import (
     PROFILE_GATES_PASS_EXIT_CODE,
     PROFILE_INPUT_EXIT_CODE,
     PROFILE_PASS_WORD,
+    REASON_SEPARATOR,
     REQUEST_COUNT_KEY,
     RUN_LOG_SUFFIX,
     RUN_LOGS_DIRECTORY_NAME,
@@ -72,10 +75,11 @@ from trial_support.config.daytoday_suite_run_constants import (
     TRIAL_ID_KEY,
     TRIAL_LINE_KIND,
     UNLOGGED_INPUT_KEY,
+    WORD_SEPARATOR,
 )
 
 
-class ProfileInputError(ValueError):
+class ProfileInputRunFatal(ValueError):
     """A pilot folder or a committed file cannot be read as day-to-day trials."""
 
 
@@ -107,7 +111,7 @@ def _json_lines(file_path: Path) -> list[dict[str, object]]:
     try:
         all_texts = file_path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as error:
-        raise ProfileInputError(
+        raise ProfileInputRunFatal(
             f"{file_path.name}: cannot be read ({error})"
         ) from error
     all_objects: list[dict[str, object]] = []
@@ -117,7 +121,7 @@ def _json_lines(file_path: Path) -> list[dict[str, object]]:
         try:
             decoded = json.loads(each_text)
         except ValueError as error:
-            raise ProfileInputError(
+            raise ProfileInputRunFatal(
                 f"{file_path.name}: a line is not JSON ({error})"
             ) from error
         if isinstance(decoded, dict):
@@ -128,14 +132,18 @@ def _json_lines(file_path: Path) -> list[dict[str, object]]:
 def _count(all_fields: dict[str, object], key: str, location: str) -> int:
     candidate = all_fields.get(key)
     if not isinstance(candidate, int) or isinstance(candidate, bool) or candidate < 0:
-        raise ProfileInputError(f"{location}: {key} must be a count, got {candidate!r}")
+        raise ProfileInputRunFatal(
+            f"{location}: {key} must be a count, got {candidate!r}"
+        )
     return candidate
 
 
 def _residual(all_fields: dict[str, object], location: str) -> int:
     all_residual = all_fields.get(UNLOGGED_INPUT_KEY)
     if not isinstance(all_residual, dict):
-        raise ProfileInputError(f"{location}: {UNLOGGED_INPUT_KEY} must be an object")
+        raise ProfileInputRunFatal(
+            f"{location}: {UNLOGGED_INPUT_KEY} must be an object"
+        )
     return sum(
         _count(all_residual, each_model, location) for each_model in all_residual
     )
@@ -167,7 +175,7 @@ def load_pilot_trials(pilot_directory: Path) -> list[ProfileTrial]:
         One trial per arm, task and trial id: its last ``written`` line.
 
     Raises:
-        ProfileInputError: The run log is missing, holds a line that is not
+        ProfileInputRunFatal: The run log is missing, holds a line that is not
             JSON, or a written line lacks a usage count.
     """
     log_path = pilot_directory / PILOT_RUN_LOG_FILE_NAME
@@ -189,7 +197,7 @@ def load_pilot_trials(pilot_directory: Path) -> list[ProfileTrial]:
             each_fields,
             each_key[0],
             each_fields.get(OUTCOME_KEY) == PASS_OUTCOME,
-            f"{log_path.name} {' '.join(each_key)}",
+            f"{log_path.name} {WORD_SEPARATOR.join(each_key)}",
         )
         for each_key, each_fields in sorted(last_by_key.items())
     ]
@@ -205,7 +213,7 @@ def load_committed_trials(eval_root: Path) -> list[ProfileTrial]:
         One trial per ``claude-daytoday`` manifest row.
 
     Raises:
-        ProfileInputError: A file cannot be read, or a row has no run log line.
+        ProfileInputRunFatal: A file cannot be read, or a row has no run log line.
     """
     all_trials: list[ProfileTrial] = []
     lines_by_arm: dict[str, dict[tuple[str, str], dict[str, object]]] = {}
@@ -226,9 +234,11 @@ def load_committed_trials(eval_root: Path) -> list[ProfileTrial]:
             }
         trial_key = (str(each_row.get(TASK_ID_KEY)), str(each_row.get(TRIAL_ID_KEY)))
         log_fields = lines_by_arm[arm].get(trial_key)
-        location = f"{arm} {' '.join(trial_key)}"
+        location = f"{arm} {WORD_SEPARATOR.join(trial_key)}"
         if log_fields is None:
-            raise ProfileInputError(f"{location}: the manifest row has no run log line")
+            raise ProfileInputRunFatal(
+                f"{location}: the manifest row has no run log line"
+            )
         all_trials.append(
             _trial(log_fields, arm, each_row.get(OUTCOME_KEY) == PASS_OUTCOME, location)
         )
@@ -363,7 +373,7 @@ def profile_lines(all_trials: Sequence[ProfileTrial]) -> list[str]:
     all_lines.append(
         f"suite profile: {PROFILE_PASS_WORD}"
         if not all_failures
-        else f"suite profile: {PROFILE_FAIL_WORD}: {'; '.join(all_failures)}"
+        else f"suite profile: {PROFILE_FAIL_WORD}: {REASON_SEPARATOR.join(all_failures)}"
     )
     return all_lines
 
@@ -390,11 +400,12 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(all_arguments: Sequence[str]) -> int:
+def main(all_arguments: Sequence[str], profile_stream: TextIO) -> int:
     """Print the profile of a pilot folder or of the committed trials.
 
     Args:
         all_arguments: The command line words after the script name.
+        profile_stream: Where the profile lines and a refusal are written.
 
     Returns:
         0 when every gate holds, 1 when one fails, 2 when the input cannot be read.
@@ -406,12 +417,11 @@ def main(all_arguments: Sequence[str]) -> int:
             if parsed.pilot_dir is not None
             else load_committed_trials(parsed.eval_root)
         )
-    except ProfileInputError as error:
-        print(f"refused: {error}")
+    except ProfileInputRunFatal as error:
+        profile_stream.write(f"refused: {error}{LINE_END}")
         return PROFILE_INPUT_EXIT_CODE
     all_lines = profile_lines(all_trials)
-    for each_line in all_lines:
-        print(each_line)
+    profile_stream.writelines(f"{each_line}{LINE_END}" for each_line in all_lines)
     return (
         PROFILE_GATES_PASS_EXIT_CODE
         if all_lines[-1].endswith(PROFILE_PASS_WORD)
@@ -420,4 +430,4 @@ def main(all_arguments: Sequence[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:], sys.stdout))

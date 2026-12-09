@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from fractions import Fraction
 from pathlib import Path
 
@@ -158,7 +159,7 @@ def should_read_the_last_written_line_of_each_pilot_trial(tmp_path: Path) -> Non
         True,
         6_000,
     )
-    assert main(["--pilot-dir", str(tmp_path)]) == 0
+    assert main(["--pilot-dir", str(tmp_path)], sys.stdout) == 0
 
 
 def should_join_committed_rows_with_their_run_log_lines(tmp_path: Path) -> None:
@@ -192,7 +193,7 @@ def should_join_committed_rows_with_their_run_log_lines(tmp_path: Path) -> None:
         True,
         600_000,
     )
-    assert main(["--records", "--eval-root", str(tmp_path)]) == 0
+    assert main(["--records", "--eval-root", str(tmp_path)], sys.stdout) == 0
 
 
 def should_refuse_a_row_without_a_run_log_line(
@@ -209,9 +210,9 @@ def should_refuse_a_row_without_a_run_log_line(
     log_path = tmp_path / "run_logs" / "claude-daytoday" / "baseline-s1.jsonl"
     log_path.parent.mkdir(parents=True)
     log_path.write_text("", encoding="utf-8")
-    assert main(["--records", "--eval-root", str(tmp_path)]) == 2
+    assert main(["--records", "--eval-root", str(tmp_path)], sys.stdout) == 2
     assert "has no run log line" in capsys.readouterr().out
 
 
 def should_refuse_a_missing_pilot_folder(tmp_path: Path) -> None:
-    assert main(["--pilot-dir", str(tmp_path / "absent")]) == 2
+    assert main(["--pilot-dir", str(tmp_path / "absent")], sys.stdout) == 2

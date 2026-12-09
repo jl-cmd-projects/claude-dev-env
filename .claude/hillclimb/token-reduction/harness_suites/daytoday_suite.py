@@ -15,11 +15,11 @@
 Every key above is required and no other key is accepted, at the suite level
 and in each arm, except that an arm may also hold ``setting_sources``,
 ``settings_from_user_delta`` and ``overlay_files``. The ladder follows
-``harness_suites/ladder.py``; the turn cap, wall timeout and main-thread agent
+``harness_suites/ladder.py``. The turn cap, wall timeout and main-thread agent
 hold for every step and every arm, and the setting sources hold for every arm
 that does not set its own, so a compared pair differs only in its arm.
 
-An arm sets any of these levers:
+An arm sets any of these levers::
 
     env                             a string map added to the session's environment
     settings                        an object the launcher writes to a file for ``--settings``
@@ -47,14 +47,14 @@ A settings delta is strict JSON with exactly these keys::
 
 ``remove_hooks`` names each hook registration by its event and the script or
 program its command runs, as a relative path whose parts each match
-``[A-Za-z0-9][A-Za-z0-9._-]*``; ``remove_keys`` and ``set_keys`` name top-level
+``[A-Za-z0-9][A-Za-z0-9._-]*``. ``remove_keys`` and ``set_keys`` name top-level
 settings keys other than ``hooks``, and a ``set_keys`` ``env`` follows the
 ``env`` rules below.
 
-The loader refuses:
+The loader refuses::
 
     an env key outside ``[A-Z_][A-Z0-9_]*``, or one that moves transcripts, memory or the
-    account (``CLAUDE_CONFIG_DIR``, ``HOME``, ...), or one the launcher sets itself, in
+    account (the Claude config directory, ``HOME``, ...), or one the launcher sets itself, in
     ``env`` or in ``settings.env``
     an extra word naming a flag the launcher sets (``-p``, ``--model``, ``--settings``, ...),
     alone or as ``--flag=value``
@@ -70,9 +70,9 @@ The loader refuses:
     or two arms that set the same levers
 
 The suite carries ``suite_sha256``, the first 12 hex digits of the SHA-256 of
-the file's bytes; ``agent_files_sha256``, the first 12 hex digits of the
-framed SHA-256 over every arm's agent files, each named ``<folder>/<file>``,
-and overlay files, each named ``<arm>/<folder>/<relative path>``; and
+the file's bytes. It carries ``agent_files_sha256``, the first 12 hex digits of
+the framed SHA-256 over every arm's agent files, each named ``<folder>/<file>``,
+and overlay files, each named ``<arm>/<folder>/<relative path>``. It carries
 ``settings_delta_sha256``, the same digest over every arm's delta file, named
 by its path. Each arm with agent files, overlay files or a delta carries the
 same digest over its own.
@@ -92,9 +92,10 @@ from harness_suites.config.constants import (
     BASELINE_HYPOTHESIS,
 )
 from harness_suites.config.daytoday_suite_constants import (
-    AGENT_DEFINITION_TEXT_KEYS,
     AGENT_FILE_NAME_SEPARATOR,
-    AGENT_FILE_SUFFIX,
+    AGENT_MARKDOWN_SUFFIX,
+    ALL_AGENT_DEFINITION_TEXT_KEYS,
+    ALL_CANONICAL_JSON_SEPARATORS,
     ALL_CLAUDE_CODE_REASONING_EFFORTS,
     ALL_DAYTODAY_ARM_KEYS,
     ALL_DAYTODAY_SUITE_KEYS,
@@ -106,7 +107,6 @@ from harness_suites.config.daytoday_suite_constants import (
     ALL_SETTINGS_DELTA_KEYS,
     ARM_FILE_PATH_SEPARATOR,
     ARM_FILE_SEGMENT_PATTERN,
-    CANONICAL_JSON_SEPARATORS,
     DAYTODAY_AGENTS_ROOT,
     DAYTODAY_ARMS_ROOT,
     DAYTODAY_DIGEST_LENGTH,
@@ -121,11 +121,12 @@ from harness_suites.config.daytoday_suite_constants import (
     HOOK_EVENT_KEY,
     HOOK_EVENT_PATTERN,
     HOOK_SCRIPT_KEY,
+    MINIMUM_ARM_PATH_SEGMENTS,
     MINIMUM_MAX_TURNS,
     MINIMUM_TIMEOUT_SECONDS,
     OVERLAY_AGENTS_DIRECTORY,
-    OVERLAY_FILE_SUFFIX,
     OVERLAY_FILES_KEY,
+    OVERLAY_MARKDOWN_SUFFIX,
     SETTING_SOURCE_SEPARATOR,
     SETTING_SOURCES_KEY,
     SETTINGS_DELTA_FILE_SUFFIX,
@@ -275,7 +276,7 @@ def _canonical_json(json_node: object) -> str:
     return json.dumps(
         json_node,
         sort_keys=True,
-        separators=CANONICAL_JSON_SEPARATORS,
+        separators=ALL_CANONICAL_JSON_SEPARATORS,
         ensure_ascii=False,
     )
 
@@ -303,11 +304,11 @@ def _parse_environment(candidate: object, location: str) -> tuple[tuple[str, str
     if not isinstance(candidate, dict):
         raise SuiteRunFatal(f"{location}: must be an object of strings")
     all_pairs: list[tuple[str, str]] = []
-    for each_key, each_value in candidate.items():
+    for each_key, each_setting in candidate.items():
         environment_key = _require_environment_key(each_key, location)
-        if not isinstance(each_value, str):
+        if not isinstance(each_setting, str):
             raise SuiteRunFatal(f"{location}.{environment_key}: must be a string")
-        all_pairs.append((environment_key, each_value))
+        all_pairs.append((environment_key, each_setting))
     return tuple(sorted(all_pairs))
 
 
@@ -330,11 +331,11 @@ def _parse_agents_json(candidate: object, location: str) -> str:
         is_definition = isinstance(each_definition, dict) and all(
             isinstance(each_definition.get(each_key), str)
             and each_definition.get(each_key)
-            for each_key in AGENT_DEFINITION_TEXT_KEYS
+            for each_key in ALL_AGENT_DEFINITION_TEXT_KEYS
         )
         if not is_definition:
             raise SuiteRunFatal(
-                f"{location}.{each_name}: must be an object with nonempty strings {list(AGENT_DEFINITION_TEXT_KEYS)}"
+                f"{location}.{each_name}: must be an object with nonempty strings {list(ALL_AGENT_DEFINITION_TEXT_KEYS)}"
             )
     return _canonical_json(candidate)
 
@@ -351,11 +352,11 @@ def _agent_file_paths(
     all_refused = [
         each_entry.name
         for each_entry in all_entries
-        if not each_entry.is_file() or each_entry.suffix != AGENT_FILE_SUFFIX
+        if not each_entry.is_file() or each_entry.suffix != AGENT_MARKDOWN_SUFFIX
     ]
     if all_refused or not all_entries:
         raise SuiteRunFatal(
-            f"{location}: folder {folder_name!r} must hold one or more {AGENT_FILE_SUFFIX} files and nothing else, found {all_refused}"
+            f"{location}: folder {folder_name!r} must hold one or more {AGENT_MARKDOWN_SUFFIX} files and nothing else, found {all_refused}"
         )
     return tuple(all_entries)
 
@@ -414,18 +415,20 @@ def _require_arm_keys(all_fields: object, location: str) -> dict[str, object]:
     return all_fields
 
 
+def _path_segments(candidate: object) -> tuple[str, ...]:
+    if not isinstance(candidate, str):
+        return ()
+    return tuple(candidate.split(ARM_FILE_PATH_SEPARATOR))
+
+
 def _arm_path_segments(
     candidate: object, arm_name: str, location: str
 ) -> tuple[str, ...] | None:
     if candidate is None:
         return None
-    all_segments = (
-        tuple(candidate.split(ARM_FILE_PATH_SEPARATOR))
-        if isinstance(candidate, str)
-        else ()
-    )
+    all_segments = _path_segments(candidate)
     is_valid = (
-        len(all_segments) >= 2
+        len(all_segments) >= MINIMUM_ARM_PATH_SEGMENTS
         and all_segments[0] == arm_name
         and all(
             ARM_FILE_SEGMENT_PATTERN.fullmatch(each_segment) is not None
@@ -441,9 +444,7 @@ def _arm_path_segments(
 
 
 def _relative_script(candidate: object, location: str) -> str:
-    all_segments = (
-        candidate.split(ARM_FILE_PATH_SEPARATOR) if isinstance(candidate, str) else []
-    )
+    all_segments = _path_segments(candidate)
     if not all_segments or any(
         ARM_FILE_SEGMENT_PATTERN.fullmatch(each_segment) is None
         for each_segment in all_segments
@@ -572,7 +573,7 @@ def _is_overlay_entry_refused(entry: Path, folder: Path) -> bool:
         return False
     return (
         not entry.is_file()
-        or entry.suffix != OVERLAY_FILE_SUFFIX
+        or entry.suffix != OVERLAY_MARKDOWN_SUFFIX
         or any(
             ARM_FILE_SEGMENT_PATTERN.fullmatch(each_part) is None
             for each_part in entry.relative_to(folder).parts
@@ -611,7 +612,7 @@ def _parse_overlay_files(
     ]
     if all_refused or not all_files:
         raise SuiteRunFatal(
-            f"{location}: folder {folder_name!r} must hold one or more {OVERLAY_FILE_SUFFIX} files,"
+            f"{location}: folder {folder_name!r} must hold one or more {OVERLAY_MARKDOWN_SUFFIX} files,"
             f" in subfolders or not, and nothing else, found {all_refused}"
         )
     return folder_name, tuple(all_files)
@@ -686,14 +687,27 @@ class _ArmRoots:
     suite_setting_sources: str
 
 
-def _parse_arm(all_fields: object, roots: _ArmRoots, location: str) -> DaytodayArm:
-    all_arm_fields = _require_arm_keys(all_fields, location)
-    arm_name = identifier(all_arm_fields["arm"], f"{location}.arm")
+def _arm_hypothesis(all_arm_fields: dict[str, object], location: str) -> str:
     hypothesis = all_arm_fields["hypothesis"]
     if hypothesis not in ALL_HYPOTHESES:
         raise SuiteRunFatal(
             f"{location}.hypothesis: must be one of {sorted(ALL_HYPOTHESES)}, got {hypothesis!r}"
         )
+    return str(hypothesis)
+
+
+def _overlay_files_sha256(
+    overlay_files: str | None, all_overlay_files: tuple[OverlayFile, ...]
+) -> str | None:
+    if overlay_files is None:
+        return None
+    return _short_sha256(_named_overlay_files(overlay_files, all_overlay_files))
+
+
+def _parse_arm(all_fields: object, roots: _ArmRoots, location: str) -> DaytodayArm:
+    all_arm_fields = _require_arm_keys(all_fields, location)
+    arm_name = identifier(all_arm_fields["arm"], f"{location}.arm")
+    hypothesis = _arm_hypothesis(all_arm_fields, location)
     agent_files, all_agent_file_paths, agent_files_sha256 = _parse_agent_files(
         all_arm_fields["agent_files"], roots.agents_root, f"{location}.agent_files"
     )
@@ -717,7 +731,7 @@ def _parse_arm(all_fields: object, roots: _ArmRoots, location: str) -> DaytodayA
     _require_no_agent_overlap(all_agent_file_paths, all_overlay_files, location)
     return DaytodayArm(
         arm=arm_name,
-        hypothesis=str(hypothesis),
+        hypothesis=hypothesis,
         all_environment=_parse_environment(all_arm_fields["env"], f"{location}.env"),
         settings_text=settings_text,
         agents_text=_parse_agents_json(
@@ -741,11 +755,7 @@ def _parse_arm(all_fields: object, roots: _ArmRoots, location: str) -> DaytodayA
         settings_delta=settings_delta,
         overlay_files=overlay_files,
         all_overlay_files=all_overlay_files,
-        overlay_files_sha256=(
-            None
-            if overlay_files is None
-            else _short_sha256(_named_overlay_files(overlay_files, all_overlay_files))
-        ),
+        overlay_files_sha256=_overlay_files_sha256(overlay_files, all_overlay_files),
     )
 
 
@@ -818,6 +828,42 @@ def _all_settings_delta_sha256(
     )
 
 
+def _parse_arms(
+    all_arm_entries: object, roots: _ArmRoots, location: str
+) -> tuple[DaytodayArm, ...]:
+    if not isinstance(all_arm_entries, list):
+        raise SuiteRunFatal(f"{location}.arms: must be a list")
+    all_arms = tuple(
+        _parse_arm(each_entry, roots, f"{location}.arms[{each_index}]")
+        for each_index, each_entry in enumerate(all_arm_entries)
+    )
+    _require_arm_set(all_arms, f"{location}.arms")
+    return all_arms
+
+
+def _parse_step(
+    all_suite_fields: dict[str, object],
+    selected_step: LadderStep,
+    suite_setting_sources: str,
+    location: str,
+) -> DaytodayStep:
+    return DaytodayStep(
+        ladder_step=selected_step.ladder_step,
+        model=selected_step.model,
+        reasoning_effort=selected_step.reasoning_effort,
+        max_turns=positive_count(
+            all_suite_fields["max_turns"], f"{location}.max_turns", MINIMUM_MAX_TURNS
+        ),
+        timeout_seconds=positive_count(
+            all_suite_fields["timeout_seconds"],
+            f"{location}.timeout_seconds",
+            MINIMUM_TIMEOUT_SECONDS,
+        ),
+        setting_sources=suite_setting_sources,
+        agent=identifier(all_suite_fields["agent"], f"{location}.agent"),
+    )
+
+
 def parse_daytoday_suite(
     all_fields: object,
     location: str,
@@ -857,30 +903,12 @@ def parse_daytoday_suite(
     suite_setting_sources = _parse_setting_sources(
         all_suite_fields["setting_sources"], f"{location}.setting_sources"
     )
-    all_arm_entries = all_suite_fields["arms"]
-    if not isinstance(all_arm_entries, list):
-        raise SuiteRunFatal(f"{location}.arms: must be a list")
-    roots = _ArmRoots(agents_root, arms_root, suite_setting_sources)
-    all_arms = tuple(
-        _parse_arm(each_entry, roots, f"{location}.arms[{each_index}]")
-        for each_index, each_entry in enumerate(all_arm_entries)
+    all_arms = _parse_arms(
+        all_suite_fields["arms"],
+        _ArmRoots(agents_root, arms_root, suite_setting_sources),
+        location,
     )
-    _require_arm_set(all_arms, f"{location}.arms")
-    step = DaytodayStep(
-        ladder_step=selected_step.ladder_step,
-        model=selected_step.model,
-        reasoning_effort=selected_step.reasoning_effort,
-        max_turns=positive_count(
-            all_suite_fields["max_turns"], f"{location}.max_turns", MINIMUM_MAX_TURNS
-        ),
-        timeout_seconds=positive_count(
-            all_suite_fields["timeout_seconds"],
-            f"{location}.timeout_seconds",
-            MINIMUM_TIMEOUT_SECONDS,
-        ),
-        setting_sources=suite_setting_sources,
-        agent=identifier(all_suite_fields["agent"], f"{location}.agent"),
-    )
+    step = _parse_step(all_suite_fields, selected_step, suite_setting_sources, location)
     return DaytodaySuite(
         harness=DAYTODAY_HARNESS,
         step=step,

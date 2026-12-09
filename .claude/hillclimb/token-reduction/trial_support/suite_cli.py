@@ -126,6 +126,27 @@ def live_seams_factory(
     return LiveSeamsFactory(broker_script, grader, source_check, sleep)
 
 
+def _add_suite_specific_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        CAPTURE_FLAG,
+        type=Path,
+        default=None,
+        help="claude-web only: the saved events page to import as one trial, or to check as the pilot under --dry-run.",
+    )
+    parser.add_argument(
+        PILOT_OUT_FLAG,
+        type=Path,
+        default=None,
+        help="claude-daytoday only: run a pilot without a pre-registration and write only under this folder outside the repository.",
+    )
+    parser.add_argument(
+        PILOT_TRIALS_FLAG,
+        type=int,
+        default=None,
+        help=f"claude-daytoday pilot only: trials per task per arm, {DEFAULT_PILOT_TRIAL_COUNT} by default.",
+    )
+
+
 def _suite_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run, dry-run, pre-register or import one harness suite at one ladder step."
@@ -168,24 +189,7 @@ def _suite_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write the step's pre-registration file and exit.",
     )
-    parser.add_argument(
-        CAPTURE_FLAG,
-        type=Path,
-        default=None,
-        help="claude-web only: the saved events page to import as one trial, or to check as the pilot under --dry-run.",
-    )
-    parser.add_argument(
-        PILOT_OUT_FLAG,
-        type=Path,
-        default=None,
-        help="claude-daytoday only: run a pilot without a pre-registration and write only under this folder outside the repository.",
-    )
-    parser.add_argument(
-        PILOT_TRIALS_FLAG,
-        type=int,
-        default=None,
-        help=f"claude-daytoday pilot only: trials per task per arm, {DEFAULT_PILOT_TRIAL_COUNT} by default.",
-    )
+    _add_suite_specific_flags(parser)
     return parser
 
 

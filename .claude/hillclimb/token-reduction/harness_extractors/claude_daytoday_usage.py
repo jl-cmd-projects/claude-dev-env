@@ -6,7 +6,7 @@ tool. The main transcript ``<config>/projects/<project>/<session>.jsonl``
 holds every main-thread request. Each subagent transcript
 ``<config>/projects/<project>/<session>/subagents/agent-*.jsonl`` holds every
 request of one subagent, text-only requests included. This module reads all
-of them and keeps one record per ``message.id``:
+of them and keeps one record per ``message.id``::
 
     stdout       msg_a (main), msg_b (subagent tool call)
     transcripts  msg_a (main), msg_b, msg_c (subagent text only)
@@ -42,7 +42,7 @@ as a request, so the cumulative input of the records equals the billed input.
 A request model with no ``modelUsage`` entry stops the extraction.
 ``output_tokens_final`` is set only when each billed model's generated sum
 over all records equals its ``outputTokens``. Every stop raises
-``ClaudeDaytodayUsageFatal``, which names the ``trial_support`` failure label.
+``ClaudeDaytodayUsageRunFatal``, which names the ``trial_support`` failure label.
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ from trial_support.config.constants import (
 )
 
 
-class ClaudeDaytodayUsageFatal(UsageExtractionRunFatal):
+class ClaudeDaytodayUsageRunFatal(UsageExtractionRunFatal):
     """Stop the extraction and name the ``trial_support`` failure label for the trial log."""
 
     def __init__(self, failure_code: str, detail: str) -> None:
@@ -218,7 +218,7 @@ def _source_lines(source: str, text: str, is_stdout: bool) -> _SourceLines:
     try:
         all_lines = tuple(iter_telemetry_objects(text))
     except UsageExtractionRunFatal as error:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_UNUSABLE_STREAM, f"{source} {error}"
         ) from error
     return _SourceLines(source=source, is_stdout=is_stdout, all_lines=all_lines)
@@ -231,7 +231,7 @@ def _is_main_thread(
         return all_line_fields.get(PARENT_TOOL_USE_KEY) is None
     is_sidechain = all_line_fields.get(SIDECHAIN_KEY)
     if not isinstance(is_sidechain, bool):
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_UNUSABLE_STREAM,
             f"{source_lines.source} line {line_number}: {SIDECHAIN_KEY} must be a boolean",
         )
@@ -249,20 +249,20 @@ def _input_side(record: UsageRecord) -> tuple[int, int, int]:
 def _merged(earlier: _Request, later: _Request, location: str) -> _Request:
     message_id = earlier.record.message_id
     if earlier.record.model != later.record.model:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_UNUSABLE_STREAM,
             f"{location}: message.id {message_id} seen with models"
             f" {earlier.record.model} in {earlier.source} and {later.record.model}",
         )
     if _input_side(earlier.record) != _input_side(later.record):
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_UNUSABLE_STREAM,
             f"{location}: message.id {message_id} seen with input-side counts"
             f" {_input_side(earlier.record)} in {earlier.source}"
             f" and {_input_side(later.record)}",
         )
     if earlier.is_main_thread != later.is_main_thread:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_UNUSABLE_STREAM,
             f"{location}: message.id {message_id} is main-thread in one source"
             f" and a subagent request in another, first seen in {earlier.source}",
@@ -285,7 +285,7 @@ def _collect_requests(
             try:
                 record = parse_record(each_fields, each_line_number)
             except UsageExtractionRunFatal as error:
-                raise ClaudeDaytodayUsageFatal(
+                raise ClaudeDaytodayUsageRunFatal(
                     FAILURE_UNUSABLE_STREAM, f"{each_source_lines.source} {error}"
                 ) from error
             if record is None:
@@ -309,11 +309,11 @@ def _require_requests(all_requests: list[_Request], placeholder_count: int) -> N
     if all_requests:
         return
     if placeholder_count:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_API_ERROR,
             f"only {placeholder_count} API-error placeholder messages",
         )
-    raise ClaudeDaytodayUsageFatal(
+    raise ClaudeDaytodayUsageRunFatal(
         FAILURE_NO_REQUESTS, "the stream and transcripts hold no assistant requests"
     )
 
@@ -327,24 +327,24 @@ def _terminal_event(
         if each_line[1].get(EVENT_TYPE_KEY) == TERMINAL_EVENT_TYPE
     ]
     if not all_terminal:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_NO_TERMINAL_EVENT, "the stream has no result event"
         )
     line_number, all_terminal_fields = all_terminal[-1]
     subtype = all_terminal_fields.get(RESULT_SUBTYPE_KEY)
     is_error = all_terminal_fields.get(RESULT_IS_ERROR_KEY)
     if subtype == SUCCESS_SUBTYPE and is_error is True:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_API_ERROR,
             f"result event subtype {subtype!r}, is_error {is_error!r}",
         )
     if subtype == MAX_TURNS_SUBTYPE and placeholder_count:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_API_ERROR,
             f"result event subtype {subtype!r} after an API-error placeholder",
         )
     if subtype not in (SUCCESS_SUBTYPE, MAX_TURNS_SUBTYPE):
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_TERMINAL_SUBTYPE,
             f"result event subtype {subtype!r}, is_error {is_error!r}",
         )
@@ -356,7 +356,7 @@ def _require_served_model(all_requests: list[_Request], step_model: str) -> None
         {each.record.model for each in all_requests if each.is_main_thread}
     )
     if all_main_models != [step_model]:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_MODEL_MISMATCH,
             f"step model {step_model!r}, main-thread request models {all_main_models}",
         )
@@ -367,7 +367,7 @@ def _billed_counts_by_model(
 ) -> dict[str, dict[str, int]]:
     model_usage = all_terminal_fields.get(RESULT_MODEL_USAGE_KEY)
     if not isinstance(model_usage, dict) or not model_usage:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_INPUT_MISMATCH,
             "result event has no modelUsage to reconcile against",
         )
@@ -383,7 +383,7 @@ def _billed_counts_by_model(
                 for each_record_key, each_billed_key in ALL_BILLED_KEYS_BY_RECORD_KEY.items()
             }
     except UsageExtractionRunFatal as error:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_INPUT_MISMATCH, f"{STDOUT_SOURCE} {error}"
         ) from error
     return all_billed_by_model
@@ -422,7 +422,7 @@ def _aggregate_counts(
         if all_recorded_counts[each_key] > all_billed_counts[each_key]
     ]
     if all_excess_keys:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_INPUT_MISMATCH,
             f"model {model!r}: records exceed {RESULT_MODEL_USAGE_SOURCE} in"
             f" {all_excess_keys}; records {dict(all_recorded_counts)}"
@@ -444,7 +444,7 @@ def _aggregate_records(
     all_recorded_by_model = _totals_by_model(all_request_records)
     all_unbilled_models = sorted(set(all_recorded_by_model) - set(all_billed_by_model))
     if all_unbilled_models:
-        raise ClaudeDaytodayUsageFatal(
+        raise ClaudeDaytodayUsageRunFatal(
             FAILURE_INPUT_MISMATCH,
             f"{RESULT_MODEL_USAGE_SOURCE}: no entry for request models {all_unbilled_models}",
         )
@@ -463,7 +463,7 @@ def _aggregate_records(
             IDENTIFIER_PATTERN.fullmatch(message_id) is None
             or message_id in all_message_ids
         ):
-            raise ClaudeDaytodayUsageFatal(
+            raise ClaudeDaytodayUsageRunFatal(
                 FAILURE_INPUT_MISMATCH,
                 f"{RESULT_MODEL_USAGE_SOURCE} model {each_model!r} cannot name a record",
             )
@@ -534,7 +534,7 @@ def thread_input_tokens(
         The main-thread and the subagent input-side sums.
 
     Raises:
-        ClaudeDaytodayUsageFatal: A source is unusable as
+        ClaudeDaytodayUsageRunFatal: A source is unusable as
             ``extract_claude_daytoday_usage`` reads it.
     """
     all_requests, _ = _collect_requests(
@@ -568,7 +568,7 @@ def compaction_count(all_texts: Sequence[str]) -> int:
         The number of compaction boundaries.
 
     Raises:
-        ClaudeDaytodayUsageFatal: A text is not strict JSON lines.
+        ClaudeDaytodayUsageRunFatal: A text is not strict JSON lines.
     """
     return sum(
         1
@@ -599,7 +599,7 @@ def extract_claude_daytoday_usage(
         request, in model order.
 
     Raises:
-        ClaudeDaytodayUsageFatal: A line is not strict JSON or not an object,
+        ClaudeDaytodayUsageRunFatal: A line is not strict JSON or not an object,
             an assistant line or a transcript ``isSidechain`` is malformed,
             one id carries two models, two input-side counts or two threads,
             no request remains, the result event is missing or not scored,

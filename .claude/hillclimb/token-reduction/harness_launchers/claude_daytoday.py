@@ -16,7 +16,7 @@
 
 The session's environment is this process's environment, then the
 rules-index session environment (``CLAUDE_CODE_DISABLE_AUTO_MEMORY=1``, as the
-Claude Code suite's launcher sets), then:
+Claude Code suite's launcher sets), then::
 
     CLAUDE_CODE_PROJECT_DIR_NAME           a name unique to the trial, so the broker's
                                            account home holds the transcripts at
@@ -27,9 +27,9 @@ Claude Code suite's launcher sets), then:
     the arm's ``env``                      last; the suite loader refuses any key above
 
 Every per-trial file goes in the trial's scratch folder, which must sit outside
-the workspace. The ``--settings`` file holds the arm's ``settings``; for an arm
+the workspace. The ``--settings`` file holds the arm's ``settings``. For an arm
 with a settings delta it holds instead the account home's ``settings.json``
-with the delta applied:
+with the delta applied::
 
     account home                          the home of the pinned account in the broker's
                                           roster, the one the user config digest reads;
@@ -39,7 +39,7 @@ with the delta applied:
                                           ``/`` and the script, after each backslash
                                           becomes ``/``
     remove_keys                           the top-level keys are left out
-    set_keys                              each key replaces the user's value, except that
+    set_keys                              each key overrides the user's value, except that
                                           two objects merge one level, the delta winning
 
 A removal that matches no registration, a removed key the user's settings
@@ -58,7 +58,7 @@ wall timeout has its whole process tree ended, and its exit code is None.
 
 The session id comes from the stream's last ``result`` line, else its
 ``system`` ``init`` line. The final message is the ``result`` line's text. The
-account home is the broker report's ``final_decision.home``; when the report
+account home is the broker report's ``final_decision.home``. When the report
 names none and the trial is pinned to an account, it is that account's roster
 home, read from the same broker.
 """
@@ -90,6 +90,7 @@ from harness_launchers.config.claude_daytoday_constants import (
     CLAUDE_BROKER_PRODUCT,
     COMMAND_PATH_SEPARATOR,
     DRY_RUN_ENVIRONMENT_SEPARATOR,
+    DRY_RUN_LINE_SEPARATOR,
     DRY_RUN_LIST_SEPARATOR,
     HOOK_COMMAND_KEY,
     HOOK_GROUP_HANDLERS_KEY,
@@ -117,9 +118,9 @@ from harness_launchers.config.claude_daytoday_constants import (
     WORKSPACE_AGENTS_DIRECTORY,
     WORKSPACE_CLAUDE_DIRECTORY,
 )
-from harness_launchers.process import _process_tree_module
+from harness_launchers.process import _process_tree_module, _write_input
 from harness_suites.config.daytoday_suite_constants import (
-    CANONICAL_JSON_SEPARATORS,
+    ALL_CANONICAL_JSON_SEPARATORS,
     PROJECT_DIR_NAME_VARIABLE,
     SETTINGS_HOOKS_KEY,
     TEXT_ENCODING,
@@ -238,7 +239,7 @@ def trial_files(request: DaytodayLaunchRequest) -> DaytodayTrialFiles:
 
 
 def _has_agents_json(arm: DaytodayArm) -> bool:
-    return arm.agents_text != json.dumps({}, separators=CANONICAL_JSON_SEPARATORS)
+    return arm.agents_text != json.dumps({}, separators=ALL_CANONICAL_JSON_SEPARATORS)
 
 
 def _command_words(command: str) -> list[str]:
@@ -363,12 +364,12 @@ def apply_settings_delta(
             " the user configuration changed, so this arm would run other settings than the pre-registered ones"
         )
     all_settings = {
-        each_key: each_value
-        for each_key, each_value in all_user_settings.items()
+        each_key: each_setting
+        for each_key, each_setting in all_user_settings.items()
         if each_key not in delta.all_removed_keys and each_key != SETTINGS_HOOKS_KEY
     }
-    for each_key, each_value in json.loads(delta.set_keys_text).items():
-        _set_key(all_settings, each_key, each_value)
+    for each_key, each_setting in json.loads(delta.set_keys_text).items():
+        _set_key(all_settings, each_key, each_setting)
     if SETTINGS_HOOKS_KEY in all_user_settings:
         all_settings[SETTINGS_HOOKS_KEY] = all_kept_hooks
     before_count = _handler_count(all_hooks)
@@ -579,7 +580,7 @@ def daytoday_dry_run_text(request: DaytodayLaunchRequest) -> str:
         DaytodayUserSettingsError: The delta does not apply to that file.
     """
     all_keys = sorted(launcher_environment(request, project_dir_name_for(request)))
-    return "\n".join(
+    return DRY_RUN_LINE_SEPARATOR.join(
         [
             f"model: {request.step.model}",
             f"effort: {request.step.reasoning_effort}",
@@ -599,8 +600,8 @@ def project_dir_name_for(request: DaytodayLaunchRequest) -> str:
         request: The trial's arm and optional project folder name.
 
     Returns:
-        ``daytoday-<arm>-<32 hex digits>`` with any character outside letters,
-        digits and ``-`` replaced by ``-``, unless the request names one.
+        ``daytoday-<arm>-<32 hex digits>`` with every character outside letters,
+        digits and ``-`` written as ``-``, unless the request names one.
     """
     if request.project_dir_name is not None:
         return request.project_dir_name
@@ -703,19 +704,10 @@ def install_overlay_files(request: DaytodayLaunchRequest) -> tuple[Path, ...]:
     return tuple(each_target for _, each_target in all_targets)
 
 
-def _write_input(process: subprocess.Popen[bytes], input_bytes: bytes) -> None:
-    if process.stdin is None:
-        return
-    with contextlib.suppress(OSError):
-        process.stdin.write(input_bytes)
-    with contextlib.suppress(OSError):
-        process.stdin.close()
-
-
 def _run_until_timeout(
     all_argv: list[str],
     request: DaytodayLaunchRequest,
-    environment: dict[str, str],
+    all_environment: dict[str, str],
     files: DaytodayTrialFiles,
 ) -> tuple[int | None, float]:
     process_tree = _process_tree_module()
@@ -727,7 +719,7 @@ def _run_until_timeout(
         process = subprocess.Popen(
             all_argv,
             cwd=request.workspace,
-            env=environment,
+            env=all_environment,
             stdin=subprocess.PIPE,
             stdout=stream_file,
             stderr=stderr_file,
@@ -778,7 +770,7 @@ def stream_session(stream_path: Path) -> tuple[str | None, str | None]:
         text, else None.
     """
     init_session_id: str | None = None
-    result_session_id: str | None = None
+    final_session_id: str | None = None
     final_message: str | None = None
     for each_event in _decoded_lines(stream_path):
         session_id = each_event.get(STREAM_SESSION_ID_KEY)
@@ -792,12 +784,10 @@ def stream_session(stream_path: Path) -> tuple[str | None, str | None]:
         ):
             init_session_id = session_text or init_session_id
         if event_type == RESULT_EVENT_TYPE:
-            result_session_id = session_text or result_session_id
-            result_text = each_event.get(STREAM_RESULT_KEY)
-            final_message = (
-                result_text if isinstance(result_text, str) else final_message
-            )
-    return result_session_id or init_session_id, final_message
+            final_session_id = session_text or final_session_id
+            final_text = each_event.get(STREAM_RESULT_KEY)
+            final_message = final_text if isinstance(final_text, str) else final_message
+    return final_session_id or init_session_id, final_message
 
 
 def reported_account_home(report_path: Path) -> Path | None:
@@ -832,7 +822,9 @@ def _account_home(
     if reported_home is not None or request.account_digest is None:
         return reported_home
     return broker_account_home(
-        CLAUDE_BROKER_PRODUCT, request.account_digest, tuple(all_argv[:2])
+        CLAUDE_BROKER_PRODUCT,
+        request.account_digest,
+        tuple(all_argv[:BROKER_WORD_COUNT]),
     )
 
 
@@ -866,8 +858,10 @@ def launch_daytoday_trial(request: DaytodayLaunchRequest) -> DaytodayLaunch:
     )
     project_dir_name = project_dir_name_for(request)
     all_argv = daytoday_argv(request)
-    environment = {**os.environ, **launcher_environment(request, project_dir_name)}
-    exit_code, wall_seconds = _run_until_timeout(all_argv, request, environment, files)
+    all_environment = {**os.environ, **launcher_environment(request, project_dir_name)}
+    exit_code, wall_seconds = _run_until_timeout(
+        all_argv, request, all_environment, files
+    )
     session_id, final_message = stream_session(files.stream_path)
     return DaytodayLaunch(
         exit_code=exit_code,
