@@ -35,6 +35,6 @@
   "suite_path": "harness_suites/chatgpt.json",
   "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
   "trials_per_task": 5,
-  "user_config_digest": "c07c1a5a82a3",
-  "written_from_commit": "69dd176ebc768e89a4f0d4ced5f2ae304ab95ee3"
+  "user_config_digest": "9dc21824a783",
+  "written_from_commit": "a2b0d82ea3fd0d501f5066128241a53d58a18957"
 }
