@@ -236,6 +236,7 @@ from trial_support.config.daytoday_suite_run_constants import (
     DAYTODAY_SUITE_RELATIVE_PATH,
     DAYTODAY_TASKS_RELATIVE_PATH,
     DEFAULT_PILOT_TRIAL_COUNT,
+    DRY_RUN_WORKER_COUNT,
     FIXTURE_SHA256_KEY,
     GENERATED_TOTALS_AGREE_KEY,
     GRADER_INTERPRETER_READABLE_TEMPLATE,
@@ -654,11 +655,10 @@ class _Terms:
     order_seed: int
 
 
-def frozen_fields(eval_root: Path, setup: _Setup, terms: _Terms) -> dict[str, object]:
+def frozen_fields(setup: _Setup, terms: _Terms) -> dict[str, object]:
     """Return every field of the day-to-day pre-registration a run must match.
 
     Args:
-        eval_root: The eval root.
         setup: The suite at its ladder step and its tasks.
         terms: The account, CLI version, user configuration, code digests and seed.
 
@@ -827,7 +827,6 @@ def _write_preregistration(request: DaytodayRequest, seams: DaytodaySeams) -> in
         _require_settings_deltas_apply(setup, seams, account_digest)
         runner_text, grader_text = _code_digests()
         all_frozen = frozen_fields(
-            request.eval_root,
             setup,
             _Terms(
                 account_digest,
@@ -910,9 +909,9 @@ def _dry_run_preregistration_status(
         summary_logger.info("pre-registration: %s; a live run refuses", error)
         return
     all_differences = [
-        f"{each_key} pre-registered {all_registered.get(each_key)!r}, current {each_value!r}"
-        for each_key, each_value in all_read.items()
-        if all_registered.get(each_key) != each_value
+        f"{each_key} pre-registered {all_registered.get(each_key)!r}, current {each_current!r}"
+        for each_key, each_current in all_read.items()
+        if all_registered.get(each_key) != each_current
     ]
     if all_differences:
         summary_logger.info(
@@ -932,7 +931,7 @@ def _dry_run_preregistration_status(
 
 
 def _dry_run(request: DaytodayRequest, seams: DaytodaySeams) -> int:
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=DRY_RUN_WORKER_COUNT) as executor:
         interpreter_future = executor.submit(_require_grader_interpreter, seams)
         config_future: Future[str | None] | None = (
             None
@@ -1432,12 +1431,12 @@ def _extract(
 
 def _run_in_workspace(
     context: _TrialContext,
-    scheduled: tuple[DaytodayArm, Arm, Task, str],
+    all_scheduled: tuple[DaytodayArm, Arm, Task, str],
     attempt: int,
     workspace: Path,
     state: _TrialState,
 ) -> _GradedTrial:
-    arm, record, task, trial_id = scheduled
+    arm, record, task, trial_id = all_scheduled
     _require_fixture_hash(workspace, "workspace copy")
     scratch = (
         context.scratch_root
@@ -1494,7 +1493,7 @@ def _run_in_workspace(
 
 def _execute_trial(
     context: _TrialContext,
-    scheduled: tuple[DaytodayArm, Arm, Task, str],
+    all_scheduled: tuple[DaytodayArm, Arm, Task, str],
     attempt: int,
     state: _TrialState,
 ) -> _GradedTrial:
@@ -1505,25 +1504,25 @@ def _execute_trial(
             FAILURE_LAUNCH, _sanitized(f"fixture copy: {error}")
         ) from error
     try:
-        return _run_in_workspace(context, scheduled, attempt, workspace, state)
+        return _run_in_workspace(context, all_scheduled, attempt, workspace, state)
     finally:
         remove_workspace(workspace)
 
 
 def _with_waits(
     context: _TrialContext,
-    scheduled: tuple[DaytodayArm, Arm, Task, str],
+    all_scheduled: tuple[DaytodayArm, Arm, Task, str],
     launch_check: Callable[[], None],
     state: _TrialState,
 ) -> _GradedTrial:
-    _, record, task, trial_id = scheduled
+    _, record, task, trial_id = all_scheduled
     attempt = 1
     while True:
         launch_check()
         state.launch, state.all_transcript_paths = None, ()
         state.all_log_fields.clear()
         try:
-            return _execute_trial(context, scheduled, attempt, state)
+            return _execute_trial(context, all_scheduled, attempt, state)
         except _LaunchRefused as refused:
             refusal = refused.refusal
             if not refusal.is_waitable or attempt >= METER_PREFLIGHT_READ_ATTEMPTS:
@@ -1605,7 +1604,7 @@ def _trial_line(
     task: Task,
     trial_id: str,
     status: str,
-    failure: tuple[str, str] | None,
+    all_failure_parts: tuple[str, str] | None,
     all_log_fields: dict[str, object],
 ) -> dict[str, object]:
     return {
@@ -1614,8 +1613,10 @@ def _trial_line(
         TASK_ID_KEY: task.task_id,
         TRIAL_ID_KEY: trial_id,
         STATUS_KEY: status,
-        "failure": None if failure is None else failure[0],
-        "detail": None if failure is None else _sanitized(failure[1]),
+        "failure": None if all_failure_parts is None else all_failure_parts[0],
+        "detail": None
+        if all_failure_parts is None
+        else _sanitized(all_failure_parts[1]),
         **all_log_fields,
     }
 
@@ -1685,15 +1686,15 @@ TrialEnd = Callable[[Arm, Task, str, _TrialState, _GradedTrial | None], None]
 
 def _run_one(
     context: _TrialContext,
-    scheduled: tuple[DaytodayArm, Arm, Task, str],
+    all_scheduled: tuple[DaytodayArm, Arm, Task, str],
     launch_check: Callable[[], None],
     sink: TrialSink,
     tally: _RunTally,
 ) -> tuple[str, tuple[str, str] | None, _TrialState, _GradedTrial | None]:
-    _, record, _, _ = scheduled
+    _, record, _, _ = all_scheduled
     state = _TrialState()
     try:
-        trial = _with_waits(context, scheduled, launch_check, state)
+        trial = _with_waits(context, all_scheduled, launch_check, state)
         sink(record, trial)
     except _LaunchRefused as refused:
         refusal = refused.refusal
@@ -1800,7 +1801,6 @@ def _run_locked(request: DaytodayRequest, setup: _Setup, seams: DaytodaySeams) -
     run_start = _RunStart(_require_version(seams), *_code_digests())
     pinned_config = _pinned_user_config(seams, account_digest)
     all_frozen = frozen_fields(
-        request.eval_root,
         setup,
         _Terms(
             account_digest,
@@ -2003,6 +2003,16 @@ def _pilot(request: DaytodayRequest, seams: DaytodaySeams) -> int:
     log_path = pilot_directory / PILOT_RUN_LOG_FILE_NAME
 
     def is_done(record: Arm, task: Task, trial_id: str) -> bool:
+        """Return whether a pilot trial already wrote its grade.
+
+        Args:
+            record: The arm being run.
+            task: The trial's task.
+            trial_id: The trial's id.
+
+        Returns:
+            Whether the trial's grade file exists in the pilot folder.
+        """
         return (
             _pilot_trial_directory(pilot_directory, record, task, trial_id)
             / PILOT_GRADE_FILE_NAME
@@ -2018,6 +2028,15 @@ def _pilot(request: DaytodayRequest, seams: DaytodaySeams) -> int:
         state: _TrialState,
         trial: _GradedTrial | None,
     ) -> None:
+        """Write one pilot trial's files into the pilot folder.
+
+        Args:
+            record: The arm being run.
+            task: The trial's task.
+            trial_id: The trial's id.
+            state: The trial's launch state.
+            trial: The graded trial, or None when grading did not run.
+        """
         _write_pilot_files(
             _pilot_trial_directory(pilot_directory, record, task, trial_id),
             state,

@@ -537,7 +537,6 @@ def should_run_brokered_trials_and_commit_records_the_table_builder_loads(
         SESSION,
         ACCOUNT_NAME,
         str(world.account_home),
-        str(Path.home()),
     ):
         assert each_private not in committed_text
 
