@@ -325,6 +325,8 @@ def _home_with_config(tmp_path: Path, config_text: str) -> Path:
     home = tmp_path / "account-home"
     home.mkdir()
     (home / "config.toml").write_text(config_text, encoding="utf-8")
+    for each_name in ("team-tools", "Alpha", "acme.tools"):
+        (home / ".tmp" / "marketplaces" / each_name).mkdir(parents=True)
     return home
 
 
@@ -351,6 +353,34 @@ def should_freeze_nothing_without_a_readable_config_or_a_git_marketplace(tmp_pat
         '[marketplaces.bundled]\nsource_type = "local"\nsource = "C:/bundled"\n', encoding="utf-8"
     )
     assert marketplace_freeze_words(local_only) == []
+
+
+def should_leave_a_git_marketplace_without_its_installed_folder_unfrozen(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    (home / ".tmp" / "marketplaces" / "Alpha").rmdir()
+    assert marketplace_freeze_words(home) == [
+        "--config",
+        "marketplaces.team-tools.source_type=local",
+        "--config",
+        f"marketplaces.team-tools.source={home.as_posix()}/.tmp/marketplaces/team-tools",
+    ]
+
+
+def should_leave_a_git_marketplace_whose_name_is_not_a_bare_key_unfrozen(tmp_path: Path) -> None:
+    home = _home_with_config(
+        tmp_path,
+        '[marketplaces."acme.tools"]\nsource_type = "git"\nsource = "https://example.invalid/acme.git"\n',
+    )
+    assert marketplace_freeze_words(home) == []
+
+
+def should_name_the_installed_folder_of_a_relative_home_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    monkeypatch.chdir(tmp_path)
+    all_words = marketplace_freeze_words(Path(home.name))
+    assert all_words[3] == f"marketplaces.Alpha.source={home.as_posix()}/.tmp/marketplaces/Alpha"
 
 
 def should_put_the_freeze_words_before_exec_in_every_chatgpt_arm(tmp_path: Path) -> None:

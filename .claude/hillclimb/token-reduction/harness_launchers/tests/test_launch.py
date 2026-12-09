@@ -411,6 +411,7 @@ def should_start_a_brokered_codex_trial_with_the_marketplaces_of_the_broker_home
     broker_home = tmp_path / "codex-home"
     broker_home.mkdir()
     (broker_home / "config.toml").write_text(_GIT_MARKETPLACE_CONFIG, encoding="utf-8")
+    (broker_home / ".tmp" / "marketplaces" / "team-tools").mkdir(parents=True)
     record_path = write_spec(
         monkeypatch,
         tmp_path,
@@ -434,6 +435,7 @@ def should_start_a_direct_codex_trial_with_the_marketplaces_of_its_home_frozen(
     home = tmp_path / "codex-home"
     home.mkdir()
     (home / "config.toml").write_text(_GIT_MARKETPLACE_CONFIG, encoding="utf-8")
+    (home / ".tmp" / "marketplaces" / "team-tools").mkdir(parents=True)
     monkeypatch.setenv("CODEX_HOME", str(home))
     launch = launch_trial(launch_request(codex_suite("direct"), tmp_path), FAKE_WORDS)
     assert (launch.label, launch.final_message) == ("ok", "ANSWER: 7")

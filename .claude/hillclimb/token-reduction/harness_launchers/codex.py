@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import tomllib
@@ -50,6 +51,7 @@ from harness_launchers.config.constants import (
     BROKER_FINAL_DECISION_KEY,
     BROKER_HOME_KEY,
     CODEX_APPROVAL_OVERRIDE,
+    CODEX_BARE_TOML_KEY_PATTERN,
     CODEX_CONFIG_FILE_NAME,
     CODEX_CONFIG_FLAG,
     CODEX_EFFORT_OVERRIDE_TEMPLATE,
@@ -262,9 +264,15 @@ def marketplace_freeze_words(home: Path) -> list[str]:
     Args:
         home: The Codex home the launch runs under.
 
+    A marketplace whose name is not a bare TOML key, or whose installed folder
+    is missing, gets no override: its key would name another table, or its
+    source would name nothing. Codex may then sync it, and the run's drift
+    check reports that.
+
     Returns:
-        Two ``--config`` pairs per Git marketplace, in name order; none when the
-        home holds no readable ``config.toml`` or no Git marketplace.
+        Two ``--config`` pairs per Git marketplace, in name order, with the home
+        made absolute; none when the home holds no readable ``config.toml`` or
+        no Git marketplace.
     """
     try:
         all_config_fields = tomllib.loads((home / CODEX_CONFIG_FILE_NAME).read_bytes().decode(TEXT_ENCODING))
@@ -279,7 +287,12 @@ def marketplace_freeze_words(home: Path) -> list[str]:
             continue
         if each_marketplace.get(CODEX_MARKETPLACE_SOURCE_TYPE_KEY) != CODEX_GIT_MARKETPLACE_SOURCE_TYPE:
             continue
-        installed_root = (home / CODEX_INSTALLED_MARKETPLACES_PATH / each_name).as_posix()
+        if not re.fullmatch(CODEX_BARE_TOML_KEY_PATTERN, each_name):
+            continue
+        installed_folder = home.absolute() / CODEX_INSTALLED_MARKETPLACES_PATH / each_name
+        if not installed_folder.is_dir():
+            continue
+        installed_root = installed_folder.as_posix()
         all_freeze_words += [
             CODEX_CONFIG_FLAG,
             CODEX_MARKETPLACE_LOCAL_OVERRIDE_TEMPLATE.format(name=each_name),

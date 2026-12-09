@@ -20,7 +20,9 @@ A Codex command whose ``codex`` resolves to a ``.cmd`` file is checked for
 cmd.exe metacharacters before anything starts, on either route, and a refused
 one is ``launch-error``. On the brokered route the marketplace overrides name
 the home the broker chooses, so the relay checks them after the broker starts,
-and a refusal there ends as ``codex-not-started``. Broker exit 5 with a child exit of 127 means the relay
+and a refusal there ends as ``codex-not-started``. On the direct route the
+overrides carry the home path, so a home path that holds one of those
+characters refuses the launch. Broker exit 5 with a child exit of 127 means the relay
 could not start ``codex``: ``codex-not-started``. A live file with two
 ``thread.started`` events means the broker moved the trial to another account
 after a usage limit, in the same workspace the first attempt edited. That

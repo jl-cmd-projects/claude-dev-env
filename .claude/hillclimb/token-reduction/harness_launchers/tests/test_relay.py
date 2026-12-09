@@ -115,6 +115,7 @@ def _git_marketplace_home(tmp_path: Path) -> Path:
         '[marketplaces.team-tools]\nsource_type = "git"\nsource = "https://example.invalid/team-tools.git"\n',
         encoding="utf-8",
     )
+    (home / ".tmp" / "marketplaces" / "team-tools").mkdir(parents=True)
     return home
 
 
