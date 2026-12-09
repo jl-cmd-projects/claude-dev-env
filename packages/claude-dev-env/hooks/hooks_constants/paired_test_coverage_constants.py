@@ -14,6 +14,7 @@ INIT_MODULE_FILENAME: str = "__init__.py"
 STEM_TEST_FILENAME_PREFIX: str = "test_"
 STEM_TEST_FILENAME_SUFFIX: str = "_test.py"
 ALL_TEST_FILENAME_GLOBS: tuple[str, ...] = ("test_*.py", "*_test.py")
+ALL_END_TO_END_TEST_MARKERS: tuple[str, ...] = ("e2e", "end_to_end")
 EXEMPT_PUBLIC_FUNCTION_NAMES: frozenset[str] = frozenset({"main"})
 ANCESTOR_DIRECTORY_WALK_LIMIT: int = 10
 MAX_TEST_FILES_SCANNED: int = 200
@@ -22,14 +23,17 @@ MAX_PAIRED_TEST_COVERAGE_ISSUES: int = 25
 MISSING_PAIRED_TEST_GUIDANCE: str = (
     "is exercised by no test in the module's paired test suite, though that"
     " suite already exercises this module (covering another public function or"
-    " referencing a private helper) - add a behavioral test that calls this"
-    " function and asserts on its return value or side effect (CODE_RULES TDD"
-    " paired-test rule)"
+    " referencing a private helper) - reach it through an end-to-end test that"
+    " drives the job's entry point against a local stand-in, named with e2e or"
+    " placed under an e2e folder of the suite, or add a behavioral test that"
+    " calls it and asserts on its result (CODE_RULES paired-test rule)"
 )
 TEST_SUITE_OMITS_FUNCTION_GUIDANCE: str = (
     "is a public function this stem-matched test suite defines its module for"
     " but exercises nowhere, though the suite already covers another public"
-    " function in that module - add a behavioral test that calls this function"
-    " and asserts on its return value or side effect, or remove the function"
-    " (CODE_RULES TDD paired-test rule)"
+    " function in that module - reach it through an end-to-end test that"
+    " drives the job's entry point against a local stand-in, named with e2e or"
+    " placed under an e2e folder of the suite, add a behavioral test that calls"
+    " it and asserts on its result, or remove the function (CODE_RULES"
+    " paired-test rule)"
 )

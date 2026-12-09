@@ -37,6 +37,12 @@ Both checks stay conservative to keep false positives near zero:
 - A public function counts as covered when its name appears in any test file in
   the suite directory — imported, called, or named — so a function exercised by
   a differently-named sibling test still counts.
+- An end-to-end test of the suite, a test file whose stem carries ``e2e`` or
+  ``end_to_end`` as whole words or a test file under an ``e2e`` or
+  ``end_to_end`` folder of the suite, covers every public function of a module
+  it names, by the module's stem or an import path inside its package: it
+  reaches them through the job's entry point, and a per-function unit test is
+  not required.
 - ``main`` and underscore-prefixed functions are never required to carry a test.
 - Test modules, hook infrastructure, config modules, migrations, workflow
   registries, and ``__init__`` modules are exempt as production targets.
@@ -44,6 +50,7 @@ Both checks stay conservative to keep false positives near zero:
 
 import ast
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -66,6 +73,7 @@ from code_rules_shared import (  # noqa: E402
 )
 
 from hooks_constants.paired_test_coverage_constants import (  # noqa: E402
+    ALL_END_TO_END_TEST_MARKERS,
     ALL_TEST_FILENAME_GLOBS,
     ANCESTOR_DIRECTORY_WALK_LIMIT,
     EXEMPT_PUBLIC_FUNCTION_NAMES,
@@ -253,6 +261,80 @@ def _suite_referenced_identifiers(stem_test_path: Path) -> set[str]:
     return all_referenced_identifiers
 
 
+def _is_end_to_end_test_stem(test_stem: str) -> bool:
+    """Return whether a test file's stem marks it as an end-to-end test.
+
+    A marker counts only as whole underscore-separated words, so
+    ``test_checkout_e2e`` is an end-to-end test and ``test_send_to_endpoint``
+    is not.
+
+    Args:
+        test_stem: The test filename without its suffix.
+
+    Returns:
+        True when the lowercased stem carries one of the end-to-end markers as
+        whole words.
+    """
+    bounded_stem = f"_{test_stem.lower()}_"
+    return any(f"_{each_marker}_" in bounded_stem for each_marker in ALL_END_TO_END_TEST_MARKERS)
+
+
+def _suite_end_to_end_tests(suite_directory: Path) -> list[Path]:
+    """Return the end-to-end test files a suite directory holds.
+
+    An end-to-end test is a ``test_*.py`` or ``*_test.py`` file in the suite
+    directory whose stem carries an end-to-end marker, or any such test file in
+    an ``e2e`` or ``end_to_end`` folder of the suite directory.
+
+    Args:
+        suite_directory: The directory holding the module's paired suite.
+
+    Returns:
+        The end-to-end test files, in no particular order.
+    """
+    all_marked_tests = [
+        each_test_path
+        for each_glob in ALL_TEST_FILENAME_GLOBS
+        for each_test_path in suite_directory.glob(each_glob)
+        if _is_end_to_end_test_stem(each_test_path.stem)
+    ]
+    all_folder_tests = [
+        each_test_path
+        for each_marker in ALL_END_TO_END_TEST_MARKERS
+        for each_glob in ALL_TEST_FILENAME_GLOBS
+        for each_test_path in (suite_directory / each_marker).glob(each_glob)
+    ]
+    return all_marked_tests + all_folder_tests
+
+
+def _end_to_end_test_reaches_module(suite_directory: Path, module_path: Path) -> bool:
+    """Return whether an end-to-end test of the suite names the module.
+
+    An end-to-end test reaches the module when its text names the module's stem
+    as a whole word, or names an import path inside the module's package, such
+    as ``pkg.job`` for a module of ``pkg``.
+
+    Args:
+        suite_directory: The directory holding the module's paired suite.
+        module_path: The production module the suite pairs with.
+
+    Returns:
+        True when an end-to-end test in the suite names the module or a path
+        inside its package.
+    """
+    module_pattern = re.compile(
+        rf"\b{re.escape(module_path.stem)}\b|\b{re.escape(module_path.parent.name)}\."
+    )
+    for each_test_path in _suite_end_to_end_tests(suite_directory):
+        try:
+            test_source = each_test_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if module_pattern.search(test_source):
+            return True
+    return False
+
+
 def _module_is_exempt(file_path: str) -> bool:
     """Return whether a path is exempt from the paired-test coverage check.
 
@@ -308,7 +390,8 @@ def check_public_function_missing_paired_test(
     Returns:
         One violation per uncovered public function, capped at the configured
         maximum, scoped to the changed lines unless deferred or unscoped. Empty
-        when the module is exempt, has no dedicated test file, the suite neither
+        when the module is exempt, has no dedicated test file, an end-to-end
+        test of the suite names the module, the suite neither
         covers a public function nor references a private helper of the module,
         or the content fails to parse.
     """
@@ -323,6 +406,8 @@ def check_public_function_missing_paired_test(
         return []
     stem_test_path = _stem_matched_test_path(Path(file_path).resolve())
     if stem_test_path is None:
+        return []
+    if _end_to_end_test_reaches_module(stem_test_path.parent, Path(file_path).resolve()):
         return []
     all_referenced_identifiers = _suite_referenced_identifiers(stem_test_path)
     covered_function_count = sum(
@@ -476,6 +561,7 @@ def check_test_file_omits_module_public_function(
     Returns:
         One violation per public function the suite omits, capped at the
         configured maximum. Empty when the file is not a stem-matched test file,
+        an end-to-end test of the suite names the module,
         no paired production module exists on disk, the production module is
         exempt or defines no public function, or the suite covers none of the
         module's public functions.
@@ -486,6 +572,8 @@ def check_test_file_omits_module_public_function(
     test_path = Path(file_path).resolve()
     production_module_path = _paired_production_module_path(test_path, production_stem)
     if production_module_path is None:
+        return []
+    if _end_to_end_test_reaches_module(test_path.parent, production_module_path):
         return []
     if _module_is_exempt(str(production_module_path)):
         return []

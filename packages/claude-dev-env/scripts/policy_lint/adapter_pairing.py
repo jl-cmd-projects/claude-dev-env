@@ -276,11 +276,63 @@ def _has_changed_approved_test(
     return not all_approved_test_paths.isdisjoint(all_changed_test_paths)
 
 
+def _is_test_filename(test_path: PurePosixPath) -> bool:
+    normalized_name = test_path.name.lower()
+    return normalized_name.startswith(
+        constants.ALL_TEST_FILE_PREFIXES
+    ) or normalized_name.endswith(constants.ALL_TEST_MODULE_SUFFIXES)
+
+
+def _is_end_to_end_test_path(test_path: PurePosixPath) -> bool:
+    if not _is_test_filename(test_path):
+        return False
+    bounded_stem = f"_{test_path.stem.lower()}_"
+    if any(
+        f"_{each_marker}_" in bounded_stem
+        for each_marker in constants.ALL_END_TO_END_TEST_MARKERS
+    ):
+        return True
+    return any(
+        each_part.lower() in constants.ALL_END_TO_END_TEST_MARKERS
+        for each_part in test_path.parent.parts
+    )
+
+
+def _end_to_end_test_root(test_path: PurePosixPath) -> PurePosixPath | None:
+    all_root_parts: list[str] = []
+    for each_part in test_path.parent.parts:
+        normalized_part = each_part.lower()
+        if (
+            normalized_part in constants.ALL_TEST_DIRECTORY_NAMES
+            or normalized_part in constants.ALL_END_TO_END_TEST_MARKERS
+        ):
+            break
+        all_root_parts.append(each_part)
+    if not all_root_parts:
+        return None
+    return PurePosixPath(*all_root_parts)
+
+
+def _has_changed_end_to_end_test(
+    production_path: PurePosixPath,
+    all_changed_test_paths: frozenset[PurePosixPath],
+) -> bool:
+    for each_test_path in all_changed_test_paths:
+        if not _is_end_to_end_test_path(each_test_path):
+            continue
+        test_root = _end_to_end_test_root(each_test_path)
+        if test_root is not None and production_path.is_relative_to(test_root):
+            return True
+    return False
+
+
 def _has_changed_test(
     production_path: PurePosixPath,
     all_changed_test_paths: frozenset[PurePosixPath],
 ) -> bool:
     if _has_changed_approved_test(production_path, all_changed_test_paths):
+        return True
+    if _has_changed_end_to_end_test(production_path, all_changed_test_paths):
         return True
     all_candidate_names = _candidate_test_names(production_path)
     return any(
@@ -325,7 +377,8 @@ def _pairing_diagnostic(document: Document) -> Diagnostic:
     return Diagnostic(
         "test-pairing",
         severity_for_check_id("test-pairing"),
-        "Changed production file has no changed matching test",
+        "Changed production file has no changed matching test; a changed"
+        " end-to-end test whose package holds this file also pairs it",
         Location(document.path, 1, 1),
         "test-pairing",
     )

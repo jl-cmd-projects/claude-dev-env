@@ -344,3 +344,110 @@ def test_skips_when_paired_production_module_is_exempt(
     )
     all_issues = check_test_file_omits_module_public_function(suite_covers_all, beside_test_path)
     assert all_issues == []
+
+
+_END_TO_END_SUITE_BODY = (
+    "import subprocess\n\n"
+    "def test_job_publishes_every_item():\n"
+    "    completed = subprocess.run(['python', '-m', 'pkg.job'], check=False)\n"
+    "    assert completed.returncode == 0\n"
+)
+
+
+def test_end_to_end_test_in_the_suite_covers_the_module_public_functions(
+    neutral_package_directory: Path,
+) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    _write_test_file(neutral_package_directory, "test_job_e2e.py", _END_TO_END_SUITE_BODY)
+    all_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    assert all_issues == []
+
+
+def test_end_to_end_folder_of_the_suite_covers_the_module_public_functions(
+    neutral_package_directory: Path,
+) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    end_to_end_directory = neutral_package_directory / "tests" / "e2e"
+    end_to_end_directory.mkdir()
+    (end_to_end_directory / "test_job.py").write_text(_END_TO_END_SUITE_BODY, encoding="utf-8")
+    all_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    assert all_issues == []
+
+
+def test_end_to_end_test_in_the_suite_covers_the_module_on_test_write(
+    neutral_package_directory: Path,
+) -> None:
+    _write_module(neutral_package_directory, _THREE_PUBLIC_FUNCTIONS)
+    _write_test_file(neutral_package_directory, "test_job_e2e.py", _END_TO_END_SUITE_BODY)
+    test_path = str(neutral_package_directory / "tests" / "test_mod.py")
+    all_issues = check_test_file_omits_module_public_function(_SUITE_COVERS_ALPHA_BETA, test_path)
+    assert all_issues == []
+
+
+def test_messages_name_the_end_to_end_route(neutral_package_directory: Path) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    production_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    _write_module(neutral_package_directory, _THREE_PUBLIC_FUNCTIONS)
+    test_side_issues = check_test_file_omits_module_public_function(
+        _SUITE_COVERS_ALPHA_BETA, str(neutral_package_directory / "tests" / "test_mod.py")
+    )
+    assert "end-to-end test" in production_issues[0]
+    assert "end-to-end test" in test_side_issues[0]
+
+
+@pytest.mark.parametrize(
+    "unrelated_filename",
+    ["test_send_to_endpoint.py", "test_append_to_end.py", "test_e2eish.py"],
+)
+def test_marker_inside_a_word_is_no_end_to_end_test(
+    neutral_package_directory: Path, unrelated_filename: str
+) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    _write_test_file(neutral_package_directory, unrelated_filename, _END_TO_END_SUITE_BODY)
+    all_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    assert len(all_issues) == 1
+    assert "beta" in all_issues[0]
+
+
+def test_end_to_end_test_that_never_names_the_module_leaves_it_uncovered(
+    neutral_package_directory: Path,
+) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    _write_test_file(
+        neutral_package_directory,
+        "test_naming_e2e.py",
+        "def test_names_are_checked():\n    assert 'x'.isalpha()\n",
+    )
+    all_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    assert len(all_issues) == 1
+    assert "beta" in all_issues[0]

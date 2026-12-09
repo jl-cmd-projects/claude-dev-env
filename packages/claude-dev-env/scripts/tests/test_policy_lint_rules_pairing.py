@@ -682,3 +682,77 @@ def test_pairing_rejects_a_module_beside_only_its_changed_test_support(
         ),
     )
     assert all_paths == (production_path,)
+
+
+def test_one_changed_end_to_end_test_pairs_every_module_of_its_package(
+    tmp_path: Path,
+) -> None:
+    transport_path = PurePosixPath("packages/job/job/transport.py")
+    retry_path = PurePosixPath("packages/job/job/retry.py")
+    end_to_end_test_path = PurePosixPath("packages/job/tests/e2e/test_job.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(transport_path),
+        _body_change_at(retry_path),
+        _body_change_at(end_to_end_test_path),
+    ) == ()
+
+
+def test_a_changed_end_to_end_test_named_with_e2e_pairs_its_package(
+    tmp_path: Path,
+) -> None:
+    transport_path = PurePosixPath("packages/job/job/transport.py")
+    end_to_end_test_path = PurePosixPath("packages/job/tests/test_job_e2e.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(transport_path),
+        _body_change_at(end_to_end_test_path),
+    ) == ()
+
+
+def test_a_changed_end_to_end_test_leaves_another_package_unpaired(
+    tmp_path: Path,
+) -> None:
+    other_package_path = PurePosixPath("packages/other/other/work.py")
+    end_to_end_test_path = PurePosixPath("packages/job/tests/e2e/test_job.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(other_package_path),
+        _body_change_at(end_to_end_test_path),
+    ) == (other_package_path,)
+
+
+def test_a_test_named_with_end_to_end_inside_a_word_pairs_nothing(
+    tmp_path: Path,
+) -> None:
+    transport_path = PurePosixPath("packages/job/job/transport.py")
+    unrelated_test_path = PurePosixPath("packages/job/tests/test_send_to_endpoint.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(transport_path),
+        _body_change_at(unrelated_test_path),
+    ) == (transport_path,)
+
+
+def test_a_top_level_end_to_end_folder_pairs_no_package(
+    tmp_path: Path,
+) -> None:
+    other_package_path = PurePosixPath("packages/other/other/work.py")
+    end_to_end_test_path = PurePosixPath("tests/e2e/test_job.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(other_package_path),
+        _body_change_at(end_to_end_test_path),
+    ) == (other_package_path,)
+
+
+def test_an_end_to_end_test_support_file_pairs_nothing(
+    tmp_path: Path,
+) -> None:
+    transport_path = PurePosixPath("packages/job/job/transport.py")
+    support_path = PurePosixPath("packages/job/tests/e2e_test_support.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(transport_path),
+        _body_change_at(support_path),
+    ) == (transport_path,)
