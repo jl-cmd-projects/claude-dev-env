@@ -28,8 +28,10 @@ The relay resolves the command on PATH, as a shell would. A ``.cmd`` or
 ``.bat`` command runs through cmd.exe, which reads ``& | < > ^ % ! "`` itself,
 so the relay refuses such a command when an argument holds one, as the broker
 does. Run as a plain script, it puts the eval root on its own import path to read
-``harness_launchers/config/constants.py``. That path change stays inside the
-relay process, so ``codex`` and the commands it runs never see it.
+``harness_launchers/config/constants.py``, and with ``--freeze-codex-marketplaces``
+to load ``harness_launchers.codex`` and the eval packages it imports. That path
+change stays inside the relay process, so ``codex`` and the commands it runs
+never see it.
 """
 
 import importlib
@@ -183,7 +185,7 @@ def relay(live_path: Path, all_command_words: list[str], freeze_marketplaces: bo
 
 
 def main() -> int:
-    """Run the command line: the live file, then the command words.
+    """Run the command line: the live file, an optional ``--freeze-codex-marketplaces``, then the command words.
 
     Returns:
         The command's exit code, or 2 when the words are missing.
