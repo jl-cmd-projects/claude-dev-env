@@ -57,6 +57,8 @@ def should_name_the_trial_files_after_arm_task_and_trial(tmp_path: Path) -> None
         str(tmp_path / "run" / "baseline+count-limit-failures+t1.last-message.txt")
         in all_words
     )
+    live_position = all_words.index(str(tmp_path / "run" / "baseline+count-limit-failures+t1.live.jsonl"))
+    assert all_words[live_position + 1 : live_position + 4] == ["--freeze-codex-marketplaces", "codex", "exec"]
 
 
 def should_return_the_rollout_and_final_message_of_a_direct_codex_trial(
@@ -389,3 +391,51 @@ def should_label_a_trial_the_broker_moved_to_another_account(monkeypatch: pytest
     launch = launch_trial(launch_request(codex_suite("broker"), tmp_path), FAKE_WORDS, FAKE_WORDS)
     assert launch.label == "broker-retried"
     assert "2 times" in launch.detail
+
+
+_GIT_MARKETPLACE_CONFIG = '[marketplaces.team-tools]\nsource_type = "git"\nsource = "https://example.invalid/team-tools.git"\n'
+
+
+def _freeze_words(home: Path) -> list[str]:
+    return [
+        "--config",
+        "marketplaces.team-tools.source_type=local",
+        "--config",
+        f"marketplaces.team-tools.source={home.as_posix()}/.tmp/marketplaces/team-tools",
+    ]
+
+
+def should_start_a_brokered_codex_trial_with_the_marketplaces_of_the_broker_home_frozen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    broker_home = tmp_path / "codex-home"
+    broker_home.mkdir()
+    (broker_home / "config.toml").write_text(_GIT_MARKETPLACE_CONFIG, encoding="utf-8")
+    record_path = write_spec(
+        monkeypatch,
+        tmp_path,
+        **codex_home_spec(tmp_path),
+        report=_broker_report(broker_home, "synthetic-account"),
+        broker_exit_code=0,
+        broker_runs_child=True,
+        broker_home=str(broker_home),
+    )
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "elsewhere"))
+    launch = launch_trial(launch_request(chatgpt_suite(), tmp_path, pin="0d6e4079e367"), FAKE_WORDS, FAKE_WORDS)
+    assert (launch.label, launch.final_message) == ("ok", "ANSWER: 7")
+    all_child_words = json.loads(record_path.read_text(encoding="utf-8"))["argv"]
+    assert all_child_words[:5] == [*_freeze_words(broker_home), "exec"]
+
+
+def should_start_a_direct_codex_trial_with_the_marketplaces_of_its_home_frozen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record_path = write_spec(monkeypatch, tmp_path, **codex_home_spec(tmp_path))
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "config.toml").write_text(_GIT_MARKETPLACE_CONFIG, encoding="utf-8")
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    launch = launch_trial(launch_request(codex_suite("direct"), tmp_path), FAKE_WORDS)
+    assert (launch.label, launch.final_message) == ("ok", "ANSWER: 7")
+    all_recorded_words = json.loads(record_path.read_text(encoding="utf-8"))["argv"]
+    assert all_recorded_words[:5] == [*_freeze_words(home), "exec"]

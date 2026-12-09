@@ -2,9 +2,11 @@
 
 ::
 
-    python relay.py <live file> codex exec --json ...
+    python relay.py <live file> [--freeze-codex-marketplaces] codex exec --json ...
         relay starts              ->  <live file>.home holds the Codex home it runs under,
                                       <live file>.pid holds the relay's process id
+        --freeze-codex-marketplaces  ->  codex starts with the marketplace overrides of that
+                                      home before exec (harness_launchers.codex.frozen_codex_command)
         codex prints a line       ->  the line lands in <live file> as printed, and on
                                       stdout at once with non-ASCII characters escaped
         codex exits N             ->  relay exits N
@@ -136,12 +138,15 @@ def ascii_line(line_bytes: bytes) -> bytes:
     return (escaped_body + line_ending).encode("ascii")
 
 
-def relay(live_path: Path, all_command_words: list[str]) -> int:
+def relay(live_path: Path, all_command_words: list[str], freeze_marketplaces: bool = False) -> int:
     """Run the command and copy its stdout lines to the live file and to stdout.
 
     Args:
         live_path: The file that receives each line as it arrives.
         all_command_words: The command and its arguments.
+        freeze_marketplaces: Add the marketplace overrides of the Codex home this
+            process runs under before the command's ``exec`` word
+            (``harness_launchers.codex.frozen_codex_command``).
 
     Returns:
         The command's exit code; 127 when it cannot start or cmd.exe would misread its arguments.
@@ -150,6 +155,11 @@ def relay(live_path: Path, all_command_words: list[str]) -> int:
     start_failed_exit_code = int(constants.RELAY_START_FAILED_EXIT_CODE)
     pid_record_path(live_path).write_text(str(os.getpid()), encoding="utf-8")
     home_record_path(live_path).write_text(os.environ.get(constants.CODEX_HOME_VARIABLE, ""), encoding="utf-8")
+    if freeze_marketplaces:
+        codex_launcher = importlib.import_module("harness_launchers.codex")
+        all_command_words = codex_launcher.frozen_codex_command(
+            all_command_words, codex_launcher.default_codex_home()
+        )
     resolved_command = shutil.which(all_command_words[0]) or all_command_words[0]
     refusal = batch_argument_refusal(resolved_command, all_command_words[1:])
     if refusal is not None:
@@ -180,10 +190,14 @@ def main() -> int:
     """
     logging.basicConfig(format="%(name)s: %(message)s", stream=sys.stderr)
     constants = _constants()
-    if len(sys.argv) < constants.RELAY_MINIMUM_WORD_COUNT:
-        logger.error("usage: relay.py <live file> <command> [arguments...]")
+    all_words = sys.argv[1:]
+    freeze_marketplaces = len(all_words) > 1 and all_words[1] == constants.RELAY_FREEZE_MARKETPLACES_FLAG
+    if freeze_marketplaces:
+        all_words = [all_words[0], *all_words[2:]]
+    if len(all_words) < constants.RELAY_MINIMUM_WORD_COUNT - 1:
+        logger.error("usage: relay.py <live file> [%s] <command> [arguments...]", constants.RELAY_FREEZE_MARKETPLACES_FLAG)
         return int(constants.RELAY_USAGE_EXIT_CODE)
-    return relay(Path(sys.argv[1]), sys.argv[2:])
+    return relay(Path(all_words[0]), all_words[1:], freeze_marketplaces)
 
 
 if __name__ == "__main__":

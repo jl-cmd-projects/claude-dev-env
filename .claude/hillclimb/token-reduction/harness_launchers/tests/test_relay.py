@@ -106,3 +106,68 @@ def should_escape_every_character_outside_ascii_and_keep_the_event() -> None:
     assert json.loads(escaped_line) == {"text": "a \u2014 b \u2192 c"}
     assert ascii_line("plain \u2014\r\n".encode("utf-8")) == b"plain \\u2014\r\n"
     assert ascii_line(b'{"type": "turn.started"}\n') == b'{"type": "turn.started"}\n'
+
+
+def _git_marketplace_home(tmp_path: Path) -> Path:
+    home = tmp_path / "account-home"
+    home.mkdir()
+    (home / "config.toml").write_text(
+        '[marketplaces.team-tools]\nsource_type = "git"\nsource = "https://example.invalid/team-tools.git"\n',
+        encoding="utf-8",
+    )
+    return home
+
+
+def should_start_codex_with_the_marketplace_overrides_of_its_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record_path = write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE))
+    home = _git_marketplace_home(tmp_path)
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    live_path = tmp_path / "live.jsonl"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(RELAY_SCRIPT),
+            str(live_path),
+            "--freeze-codex-marketplaces",
+            sys.executable,
+            str(FAKE_HARNESS_SCRIPT),
+            "exec",
+            "--json",
+            "-",
+        ],
+        input=b"prompt",
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0
+    assert json.loads(record_path.read_text(encoding="utf-8"))["argv"] == [
+        "--config",
+        "marketplaces.team-tools.source_type=local",
+        "--config",
+        f"marketplaces.team-tools.source={home.as_posix()}/.tmp/marketplaces/team-tools",
+        "exec",
+        "--json",
+        "-",
+    ]
+    assert live_path.read_bytes() == CODEX_STREAM_FIXTURE.read_bytes()
+
+
+def should_pass_the_command_unchanged_without_the_freeze_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record_path = write_spec(monkeypatch, tmp_path, stdout_source=str(CODEX_STREAM_FIXTURE))
+    monkeypatch.setenv("CODEX_HOME", str(_git_marketplace_home(tmp_path)))
+    live_path = tmp_path / "live.jsonl"
+    assert relay(live_path, [sys.executable, str(FAKE_HARNESS_SCRIPT), "exec", "-"]) == 0
+    assert json.loads(record_path.read_text(encoding="utf-8"))["argv"] == ["exec", "-"]
+
+
+def should_refuse_the_freeze_flag_without_a_command(tmp_path: Path) -> None:
+    completed = subprocess.run(
+        [sys.executable, str(RELAY_SCRIPT), str(tmp_path / "live.jsonl"), "--freeze-codex-marketplaces"],
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 2
