@@ -20,8 +20,10 @@ A value that is not valid TOML reaches Codex as a string.
 
 Every launch also names each Git marketplace of the home's ``config.toml`` a
 local marketplace at the folder Codex already installed it in
-(``marketplace_freeze_words``), so a session never syncs a marketplace and
-never reinstalls the plugin files the user-config digest reads. The relay adds
+(``marketplace_freeze_words``), so a session never upgrades a marketplace and
+never force-reinstalls the plugin files the user-config digest reads. Codex
+still installs a configured plugin whose version in that folder differs from
+the one in ``plugins/cache``, so a run starts only when they match. The relay adds
 these words on the brokered route, where only the broker knows the home.
 
 Codex writes its per-request usage to a rollout file, not to the ``--json``
@@ -52,6 +54,7 @@ from harness_launchers.config.constants import (
     BROKER_HOME_KEY,
     CODEX_APPROVAL_OVERRIDE,
     CODEX_BARE_TOML_KEY_PATTERN,
+    CODEX_CONFIG_ENCODING,
     CODEX_CONFIG_FILE_NAME,
     CODEX_CONFIG_FLAG,
     CODEX_EFFORT_OVERRIDE_TEMPLATE,
@@ -259,7 +262,9 @@ def marketplace_freeze_words(home: Path) -> list[str]:
     under a running suite. Codex never upgrades a local marketplace. These
     overrides name each Git marketplace local at the folder Codex already
     installed it in, so the same marketplace and the same plugins load and
-    nothing is written. They last one launch; ``config.toml`` stays as it is.
+    no upgrade or forced reinstall runs. Codex still installs a plugin whose
+    version in that folder differs from the cache's. The overrides last one
+    launch; ``config.toml`` stays as it is.
 
     Args:
         home: The Codex home the launch runs under.
@@ -275,7 +280,7 @@ def marketplace_freeze_words(home: Path) -> list[str]:
         no Git marketplace.
     """
     try:
-        all_config_fields = tomllib.loads((home / CODEX_CONFIG_FILE_NAME).read_bytes().decode(TEXT_ENCODING))
+        all_config_fields = tomllib.loads((home / CODEX_CONFIG_FILE_NAME).read_bytes().decode(CODEX_CONFIG_ENCODING))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return []
     all_marketplaces = all_config_fields.get(CODEX_MARKETPLACES_TABLE_KEY)

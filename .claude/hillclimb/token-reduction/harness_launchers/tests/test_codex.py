@@ -383,6 +383,11 @@ def should_name_the_installed_folder_of_a_relative_home_absolute(
     assert all_words[3] == f"marketplaces.Alpha.source={home.as_posix()}/.tmp/marketplaces/Alpha"
 
 
+def should_read_a_config_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, "﻿" + _MARKETPLACE_CONFIG)
+    assert marketplace_freeze_words(home)[1] == "marketplaces.Alpha.source_type=local"
+
+
 def should_put_the_freeze_words_before_exec_in_every_chatgpt_arm(tmp_path: Path) -> None:
     home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
     suite = chatgpt_suite()

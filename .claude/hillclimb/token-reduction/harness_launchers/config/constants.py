@@ -41,6 +41,7 @@ CODEX_INSTALLED_MARKETPLACES_PATH = ".tmp/marketplaces"
 CODEX_MARKETPLACE_LOCAL_OVERRIDE_TEMPLATE = "marketplaces.{name}.source_type=local"
 CODEX_MARKETPLACE_ROOT_OVERRIDE_TEMPLATE = "marketplaces.{name}.source={root}"
 CODEX_BARE_TOML_KEY_PATTERN = r"[A-Za-z0-9_-]+"
+CODEX_CONFIG_ENCODING = "utf-8-sig"
 
 ANTIGRAVITY_MODEL_FLAG = "--model"
 ANTIGRAVITY_EFFORT_FLAG = "--effort"
