@@ -302,14 +302,14 @@ def test_should_pass_a_headless_claude_command_while_the_shell_guards_mod_is_on(
     assert _decision_from_stdout(completed.stdout) == ("", "")
 
 
-def test_should_deny_a_headless_claude_command_while_no_mod_is_on(
+def test_should_pass_a_headless_claude_command_while_no_mod_is_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     completed = _run_process(_DISPATCHER_SCRIPT, _bash_payload("claude -p 'say hello'"))
-    assert _decision_from_stdout(completed.stdout)[0] == "deny"
+    assert _decision_from_stdout(completed.stdout) == ("", "")
 
 
 _EXIT_PROBE_SOURCE = "import sys\nsys.stderr.write('probe child says stop\\n')\nsys.exit({exit_code})\n"

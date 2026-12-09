@@ -12,8 +12,9 @@ Interactive ``claude`` and its subcommands, such as ``claude plugin eval`` or
 A Claude Code cloud session, where ``CLAUDE_CODE_REMOTE`` is ``true``, has one
 account, so the gate passes every command there.
 
-Hosted by ``blocking/bash_pre_tool_use_dispatcher.py`` for the Bash and
-PowerShell tools.
+Off: the ``blocking/bash_pre_tool_use_dispatcher.py`` roster does not list
+this gate, so no tool call runs it. The ``shell-guards`` mod's parity test
+reads this module as its reference.
 """
 
 from __future__ import annotations

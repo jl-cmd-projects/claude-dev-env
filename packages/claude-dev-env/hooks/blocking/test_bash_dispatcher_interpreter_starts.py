@@ -3,7 +3,7 @@
 A Bash tool call starts one interpreter, the dispatcher's own. Each roster
 entry then runs in that process through runpy, so the roster's exact content is
 the chain's cost after that single start. The roster holds the MSYS rewriter,
-the npx pele and pieces-per-level notes, the headless Claude broker gate, the
+the npx pele and pieces-per-level notes, the
 gh global account gate, the gh API budget gate, the cloud GraphQL gate, the
 Python Windows invocation gate, the transcript root search gate, the pull
 request lifecycle gate, the merge review gate, and the resolve thread gate;
@@ -25,7 +25,7 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
 )
 
 
-def test_bash_roster_starts_only_the_rewriter_the_two_note_hooks_and_the_nine_gates() -> None:
+def test_bash_roster_starts_only_the_rewriter_the_two_note_hooks_and_the_eight_gates() -> None:
     assert ALL_BASH_HOSTED_HOOK_ENTRIES == (
         BashHostedHookEntry(
             script_relative_path="blocking/msys_rev_path_rewriter.py",
@@ -38,11 +38,6 @@ def test_bash_roster_starts_only_the_rewriter_the_two_note_hooks_and_the_nine_ga
         BashHostedHookEntry(
             script_relative_path="advisory/pieces_per_level_note.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
-        ),
-        BashHostedHookEntry(
-            script_relative_path="blocking/headless_claude_broker_gate.py",
-            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
-            replaced_by_plugin_name="shell-guards",
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/gh_global_account_switch_gate.py",
