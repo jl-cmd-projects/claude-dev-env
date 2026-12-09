@@ -21,7 +21,6 @@ import account_broker_support as support
 import claude_chain_usage
 from account_broker_support import Account, Meters, Product, ProductAdapter
 from codex_account_meters import CodexAccountMeters, UsageWindow
-from dev_env_scripts_constants.claude_account_constants import ALL_DEACTIVATED_PROFILE_NAMES
 from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIGNATURES
 
 
@@ -175,34 +174,21 @@ def test_should_assign_claude_priorities_from_the_order_file(
     }
 
 
-def test_should_leave_a_deactivated_account_out_of_the_claude_roster(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    main_home = _claude_home_with_extras(monkeypatch, tmp_path, ["org-mel", "ev"])
-    (main_home / "claude-account-order.json").write_text(
-        json.dumps(["ev", "claude-org-mel"]), encoding="utf-8"
-    )
-
-    accounts = support.load_claude_accounts()
-
-    assert [each_account.name for each_account in accounts] == ["main", "ev"]
-
-
-@pytest.mark.parametrize("deactivated_profile_name", ALL_DEACTIVATED_PROFILE_NAMES)
+@pytest.mark.parametrize("deactivated_profile_name", ("org-jon", "org-mel"))
 def test_should_leave_each_deactivated_profile_out_of_the_roster_and_its_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deactivated_profile_name: str
 ) -> None:
     main_home = _claude_home_with_extras(monkeypatch, tmp_path, [deactivated_profile_name, "ev", "mel"])
     (main_home / "claude-account-order.json").write_text(
-        json.dumps(["claude-mel", "claude", "claude-ev", f"claude-{deactivated_profile_name}"]), encoding="utf-8"
+        json.dumps([f"claude-{deactivated_profile_name}", "claude-mel", "claude", "claude-ev"]), encoding="utf-8"
     )
 
     accounts = support.load_claude_accounts()
 
     assert [(each_account.name, each_account.priority) for each_account in accounts] == [
-        ("main", 1),
-        ("ev", 2),
-        ("mel", 0),
+        ("main", 2),
+        ("ev", 3),
+        ("mel", 1),
     ]
 
 
@@ -871,7 +857,7 @@ def test_should_read_claude_meters_after_transient_failures_with_growing_delays(
     all_paths_read = _claude_meter_reads(monkeypatch, [unread, unread, usage])
     all_delays = _recorded_sleeps(monkeypatch)
 
-    reading = _first_reading(Account(Product.CLAUDE, "org-jon", tmp_path), support.read_claude_meters)[0]
+    reading = _first_reading(Account(Product.CLAUDE, "editor", tmp_path), support.read_claude_meters)[0]
 
     assert reading.meters is not None
     assert reading.meters.weekly_percent_left == 70.0
@@ -921,7 +907,7 @@ def test_should_keep_the_unread_reason_after_every_claude_read_fails(
     all_paths_read = _claude_meter_reads(monkeypatch, all_failures)
     all_delays = _recorded_sleeps(monkeypatch)
 
-    reading, adapter, state, now = _first_reading(Account(Product.CLAUDE, "org-jon", tmp_path), support.read_claude_meters)
+    reading, adapter, state, now = _first_reading(Account(Product.CLAUDE, "editor", tmp_path), support.read_claude_meters)
     cached_reading = support.read_accounts(Product.CLAUDE, adapter, all_state=state, now=now)[0]
 
     assert reading.meters is None
@@ -1645,7 +1631,7 @@ def test_should_match_order_names_to_an_account_named_by_its_windows_launcher_pa
         "C:\\Users\\someone\\.local\\bin\\claude-editor.cmd",
     )
 
-    ranked = support._with_priorities((launcher_account,), ("claude-org-jon", "claude-editor"))
+    ranked = support._with_priorities((launcher_account,), ("claude-other", "claude-editor"))
 
     assert ranked[0].priority == 1
 
