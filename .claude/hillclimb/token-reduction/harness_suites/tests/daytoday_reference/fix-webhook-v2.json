@@ -1,0 +1,107 @@
+{
+  "task_id": "fix-webhook-v2",
+  "scopes": {
+    "gannet": [
+      {
+        "path": "harbor/webhooks/gannet/policy.py",
+        "old": "\nREPLAY_V1_SECONDS = 1020\n",
+        "new": "\nREPLAY_V1_SECONDS = 660\n"
+      },
+      {
+        "path": "harbor/webhooks/gannet/policy.py",
+        "old": "\nBODY_LIMIT_V1_KB = 864\n",
+        "new": "\nBODY_LIMIT_V1_KB = 336\n"
+      },
+      {
+        "path": "harbor/webhooks/gannet/policy.py",
+        "old": "\nBATCH_LIMIT_V1 = 275\n",
+        "new": "\nBATCH_LIMIT_V1 = 35\n"
+      },
+      {
+        "path": "harbor/webhooks/gannet/policy.py",
+        "old": "\nCODE_REFUND_CREATED = 6264\n",
+        "new": "\nCODE_REFUND_CREATED = 1813\n"
+      }
+    ],
+    "heron": [
+      {
+        "path": "harbor/webhooks/heron/policy.py",
+        "old": "\nCODE_DISPUTE_OPENED = 3041\n",
+        "new": "\nCODE_DISPUTE_OPENED = 7548\n"
+      },
+      {
+        "path": "harbor/webhooks/heron/policy.py",
+        "old": "\nCODE_PAYMENT_FAILED = 1017\n",
+        "new": "\nCODE_PAYMENT_FAILED = 1918\n"
+      }
+    ],
+    "marlin": [
+      {
+        "path": "harbor/webhooks/marlin/policy.py",
+        "old": "\nDEDUPE_WINDOW_MINUTES = 615\n",
+        "new": "\nDEDUPE_WINDOW_MINUTES = 1030\n"
+      },
+      {
+        "path": "harbor/webhooks/marlin/policy.py",
+        "old": "\nREPLAY_V2_SECONDS = 240\n",
+        "new": "\nREPLAY_V2_SECONDS = 450\n"
+      },
+      {
+        "path": "harbor/webhooks/marlin/policy.py",
+        "old": "\nCODE_DISPUTE_OPENED = 5517\n",
+        "new": "\nCODE_DISPUTE_OPENED = 9745\n"
+      }
+    ],
+    "orca": [
+      {
+        "path": "harbor/webhooks/orca/policy.py",
+        "old": "\nRETRY_AFTER_V2_SECONDS = 575\n",
+        "new": "\nRETRY_AFTER_V2_SECONDS = 130\n"
+      },
+      {
+        "path": "harbor/webhooks/orca/policy.py",
+        "old": "\nREPLAY_V2_SECONDS = 540\n",
+        "new": "\nREPLAY_V2_SECONDS = 1050\n"
+      },
+      {
+        "path": "harbor/webhooks/orca/policy.py",
+        "old": "\nCODE_PAYMENT_FAILED = 5231\n",
+        "new": "\nCODE_PAYMENT_FAILED = 1003\n"
+      },
+      {
+        "path": "harbor/webhooks/orca/policy.py",
+        "old": "\nBATCH_LIMIT_V1 = 60\n",
+        "new": "\nBATCH_LIMIT_V1 = 175\n"
+      }
+    ],
+    "pelican": [
+      {
+        "path": "harbor/webhooks/pelican/policy.py",
+        "old": "\nCODE_REFUND_CREATED = 2746\n",
+        "new": "\nCODE_REFUND_CREATED = 7715\n"
+      },
+      {
+        "path": "harbor/webhooks/pelican/policy.py",
+        "old": "\nBODY_LIMIT_V1_KB = 320\n",
+        "new": "\nBODY_LIMIT_V1_KB = 848\n"
+      }
+    ],
+    "puffin": [
+      {
+        "path": "harbor/webhooks/puffin/policy.py",
+        "old": "\nRETRY_AFTER_V1_SECONDS = 175\n",
+        "new": "\nRETRY_AFTER_V1_SECONDS = 120\n"
+      },
+      {
+        "path": "harbor/webhooks/puffin/policy.py",
+        "old": "\nCODE_PAYMENT_SUCCEEDED = 5480\n",
+        "new": "\nCODE_PAYMENT_SUCCEEDED = 7172\n"
+      },
+      {
+        "path": "harbor/webhooks/puffin/policy.py",
+        "old": "\nBODY_LIMIT_V2_KB = 720\n",
+        "new": "\nBODY_LIMIT_V2_KB = 992\n"
+      }
+    ]
+  }
+}
