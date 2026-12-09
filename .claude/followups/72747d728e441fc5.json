@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/blocking/code_rules_paired_test.py",
+  "message": "packages/claude-dev-env/hooks/blocking/code_rules_paired_test.py:276: Function '_suite_has_end_to_end_test' has nesting depth 3 (max 2)",
+  "check_id": "validators/nesting-depth",
+  "severity": "smell",
+  "origin_commit": "99e3b765a5ffbf1a3a6afefcba006688ad3cdda4"
+}

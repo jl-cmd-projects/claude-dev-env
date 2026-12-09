@@ -89,6 +89,7 @@ ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/task_subject_length_gate.py",
 )
 ALL_TEST_DIRECTORY_NAMES = frozenset({"tests"})
+ALL_END_TO_END_TEST_MARKERS = ("e2e", "end_to_end")
 ALL_TEST_FILE_PREFIXES = ("test_",)
 ALL_TEST_FILE_SUFFIXES = ("_test.py", "_test_support.py")
 POLICY_LINT_DIRECTORY_NAME = "policy_lint"

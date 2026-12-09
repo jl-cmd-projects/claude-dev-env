@@ -37,6 +37,11 @@ Both checks stay conservative to keep false positives near zero:
 - A public function counts as covered when its name appears in any test file in
   the suite directory — imported, called, or named — so a function exercised by
   a differently-named sibling test still counts.
+- A suite directory that holds an end-to-end test, a test file whose stem
+  carries ``e2e`` or ``end_to_end`` or a test file under an ``e2e`` or
+  ``end_to_end`` folder of the suite, covers every public function of the
+  modules it pairs with: the end-to-end test reaches them through the job's
+  entry point, and a per-function unit test is not required.
 - ``main`` and underscore-prefixed functions are never required to carry a test.
 - Test modules, hook infrastructure, config modules, migrations, workflow
   registries, and ``__init__`` modules are exempt as production targets.
@@ -66,6 +71,7 @@ from code_rules_shared import (  # noqa: E402
 )
 
 from hooks_constants.paired_test_coverage_constants import (  # noqa: E402
+    ALL_END_TO_END_TEST_MARKERS,
     ALL_TEST_FILENAME_GLOBS,
     ANCESTOR_DIRECTORY_WALK_LIMIT,
     EXEMPT_PUBLIC_FUNCTION_NAMES,
@@ -253,6 +259,48 @@ def _suite_referenced_identifiers(stem_test_path: Path) -> set[str]:
     return all_referenced_identifiers
 
 
+def _is_end_to_end_test_stem(test_stem: str) -> bool:
+    """Return whether a test file's stem marks it as an end-to-end test.
+
+    Args:
+        test_stem: The test filename without its suffix.
+
+    Returns:
+        True when the lowercased stem carries one of the end-to-end markers,
+        such as ``test_checkout_e2e``.
+    """
+    normalized_stem = test_stem.lower()
+    return any(each_marker in normalized_stem for each_marker in ALL_END_TO_END_TEST_MARKERS)
+
+
+def _suite_has_end_to_end_test(suite_directory: Path) -> bool:
+    """Return whether a suite directory holds an end-to-end test.
+
+    An end-to-end test is a ``test_*.py`` or ``*_test.py`` file in the suite
+    directory whose stem carries an end-to-end marker, or any such test file in
+    an ``e2e`` or ``end_to_end`` folder of the suite directory.
+
+    Args:
+        suite_directory: The directory holding the module's paired suite.
+
+    Returns:
+        True when the suite carries an end-to-end test that reaches the module
+        through the job's entry point.
+    """
+    all_end_to_end_directories = [
+        suite_directory / each_marker for each_marker in ALL_END_TO_END_TEST_MARKERS
+    ]
+    for each_glob in ALL_TEST_FILENAME_GLOBS:
+        if any(
+            _is_end_to_end_test_stem(each_test_path.stem)
+            for each_test_path in suite_directory.glob(each_glob)
+        ):
+            return True
+        if any(any(each_directory.glob(each_glob)) for each_directory in all_end_to_end_directories):
+            return True
+    return False
+
+
 def _module_is_exempt(file_path: str) -> bool:
     """Return whether a path is exempt from the paired-test coverage check.
 
@@ -308,7 +356,8 @@ def check_public_function_missing_paired_test(
     Returns:
         One violation per uncovered public function, capped at the configured
         maximum, scoped to the changed lines unless deferred or unscoped. Empty
-        when the module is exempt, has no dedicated test file, the suite neither
+        when the module is exempt, has no dedicated test file, the suite holds
+        an end-to-end test, the suite neither
         covers a public function nor references a private helper of the module,
         or the content fails to parse.
     """
@@ -323,6 +372,8 @@ def check_public_function_missing_paired_test(
         return []
     stem_test_path = _stem_matched_test_path(Path(file_path).resolve())
     if stem_test_path is None:
+        return []
+    if _suite_has_end_to_end_test(stem_test_path.parent):
         return []
     all_referenced_identifiers = _suite_referenced_identifiers(stem_test_path)
     covered_function_count = sum(
@@ -476,6 +527,7 @@ def check_test_file_omits_module_public_function(
     Returns:
         One violation per public function the suite omits, capped at the
         configured maximum. Empty when the file is not a stem-matched test file,
+        the file or its suite is an end-to-end test,
         no paired production module exists on disk, the production module is
         exempt or defines no public function, or the suite covers none of the
         module's public functions.
@@ -484,6 +536,8 @@ def check_test_file_omits_module_public_function(
     if production_stem is None:
         return []
     test_path = Path(file_path).resolve()
+    if _is_end_to_end_test_stem(test_path.stem) or _suite_has_end_to_end_test(test_path.parent):
+        return []
     production_module_path = _paired_production_module_path(test_path, production_stem)
     if production_module_path is None:
         return []
