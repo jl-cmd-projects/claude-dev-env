@@ -84,5 +84,4 @@ Write it in `<working directory>/.teamwork/request.md`:
 
 Show it to the user and get one approval before Phase 2, except on the
 `[skip-interview]` and do-not-block paths in `SKILL.md` step 4. Paste the full
-contents of `request.md` inline in the approval message rather than only naming
-its file path.
+contents of `request.md` inline in the approval message.

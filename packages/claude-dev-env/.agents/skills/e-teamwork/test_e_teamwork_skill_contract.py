@@ -250,7 +250,7 @@ def test_interview_required_when_core_topics_are_unset() -> None:
 def test_approval_displays_full_request_inline() -> None:
     loaded_text = _loaded_text()
     assert "Display the full\n   contents of `request.md` inline" in loaded_text
-    assert "rather than only naming\nits file path" in loaded_text
+    assert "full\ncontents of `request.md` inline in the approval" in loaded_text
 
 
 def test_orchestrator_forbids_nested_claude_cli_shellout_and_uses_sentinel_proxy() -> None:

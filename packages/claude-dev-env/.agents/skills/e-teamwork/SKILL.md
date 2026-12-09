@@ -40,9 +40,8 @@ Auditor before it reports. The team does all of the execution.
    criteria, or Off-limits shortcuts are not explicitly stated in the request;
    never silently default them.
 4. **Approve:** Show `request.md` and get one approval. Display the full
-   contents of `request.md` inline in your message to the user (not just its
-   file path or a one-line summary) before asking for approval. With
-   `[skip-interview]`,
+   contents of `request.md` inline in your message to the user before asking
+   for approval. With `[skip-interview]`,
    or when the user said to not wait on them ("do not block"), fill each open
    topic with the safest default, list each default under Assumptions in
    `request.md`, and start without the approval. On the do-not-block path, also
