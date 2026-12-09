@@ -175,7 +175,7 @@ def test_should_assign_claude_priorities_from_the_order_file(
 
 
 @pytest.mark.parametrize("deactivated_profile_name", ("org-jon", "org-mel"))
-def test_should_leave_each_deactivated_profile_out_of_the_roster_and_its_order(
+def test_should_leave_each_deactivated_profile_out_while_live_accounts_keep_their_order_slots(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deactivated_profile_name: str
 ) -> None:
     main_home = _claude_home_with_extras(monkeypatch, tmp_path, [deactivated_profile_name, "ev", "mel"])

@@ -79,7 +79,12 @@ CLAUDE_LAUNCHER_PROGRAM: LauncherProgram = LauncherProgram(
 """Launcher that runs Claude with ``CLAUDE_CONFIG_DIR`` set to the profile home."""
 
 ALL_DEACTIVATED_PROFILE_NAMES: tuple[str, ...] = ("org-jon", "org-mel")
-"""Lowercase profile names of deactivated Claude accounts the broker never picks."""
+"""Lowercase profile names of deactivated Claude accounts the broker never picks.
+
+The package owner's retired accounts. The list ships in the package, so every
+install drops them from the roster even where a local ``extra-profiles.json``
+or ``claude-chain.json`` still names them.
+"""
 
 ALL_DEACTIVATED_ACCOUNT_NAMES: frozenset[str] = frozenset(
     each_name.casefold()
