@@ -4,7 +4,7 @@ Back to the [rules index](../../rules/index.md).
 
 ## In brief
 
-Repair the part of the system the user named. A workaround reaches the user's outcome by a second path and leaves that part broken. Do not build one. A step that needs something only a person holds, such as a password or an owner's approval, is part of the fix when the person gives it once. Make that step one easy action for the person. A fix that needs a person to click, sign in, or approve on each run of an automation leaves the part broken. Any other exception comes from the user, in the user's own words, for one named case.
+Repair the part of the system the user named. A workaround reaches the user's outcome by a second path and leaves that part broken. Do not build one. A step that needs something only a person holds, such as a password, a fresh sign-in after a session expires, or an approval, is part of the fix. Make that step one easy action for the person. In an automation, the person gives that input once: a fix that needs a person to click, sign in, or approve on each run of an automation leaves the part broken. Any other exception comes from the user, in the user's own words, for one named case.
 
 **When this applies:** You plan, build, or review a fix for a part the user named as broken. A fix that waits on a sign-in, a password, or another input only a person holds also starts this rule, and so does a request to add a second path, a fallback, or a bypass around a broken part.
 
@@ -34,7 +34,7 @@ A change that passes the test can still be large. A redesign of the named part i
 
 ## A step only a person can do is part of the fix
 
-Some systems need a person by design. A password belongs to a person. An approval or a decision on the goal belongs to the owner. A device can need a hand on it. Such a step passes the workaround test when the person acts once and the named part then works on every later run with no person.
+Some systems need a person by design. A password belongs to a person. A session token expires on a schedule, and a person at an interactive tool signs in again. An approval or a decision on the goal belongs to the owner. A device can need a hand on it. Such a step passes the workaround test, because the named part works again after the person acts. In an automation or a long-running job, the person acts once and the named part then works on every later run with no person.
 
 Ask one question: can an agent supply this input with the access it holds, or with access it can get through a normal request? When the answer is no, the step belongs to a person.
 
@@ -44,7 +44,8 @@ Make that step one easy action:
 - Say what the action does and how long it takes.
 - Keep working on everything that does not wait on the step.
 - After the person acts, check that the named part works, and report the result.
-- When the input expires on a schedule, such as a token that lasts 30 days, the fix renews it with no person. Store what the person gave once where the job reads it, renew the session before it expires, and keep the signed-in state the job reuses. When renewal fails, the job stops the run as authentication required, and that failure gets its own fix. A person who signs in again at each expiry is the job's fallback, and that is a workaround.
+- When a sign-in a person uses by hand expires on a schedule, keep the shortcut ready and warn before the next expiry.
+- When an input an automation or a long-running job reads expires on a schedule, such as a token that lasts 30 days, the fix renews it with no person. Store what the person gave once where the job reads it, renew the session before it expires, and keep the signed-in state the job reuses. When renewal fails, the job stops the run as authentication required, and that failure gets its own fix. A person who signs in again at each expiry is the job's fallback, and that is a workaround.
 
 ## Exceptions the user grants
 
