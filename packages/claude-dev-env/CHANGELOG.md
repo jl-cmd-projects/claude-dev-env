@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.161.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.161.1...claude-dev-env-v8.161.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **broker:** leave the unused org-jon account out of the Claude roster ([#2756](https://github.com/jl-cmd-projects/claude-dev-env/issues/2756)) ([ec300b1](https://github.com/jl-cmd-projects/claude-dev-env/commit/ec300b12a593dad256a43c37558f4639b15f68e5))
+
 ## [8.161.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.161.0...claude-dev-env-v8.161.1) (2026-12-09)
 
 
