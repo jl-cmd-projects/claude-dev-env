@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.161.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.161.0...claude-dev-env-v8.161.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **hooks:** turn off the headless Claude broker gate ([#2752](https://github.com/jl-cmd-projects/claude-dev-env/issues/2752)) ([ad8e55d](https://github.com/jl-cmd-projects/claude-dev-env/commit/ad8e55dcbbcc5d6ce461e49928e5b3a5d233f3fd))
+
 ## [8.161.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.160.2...claude-dev-env-v8.161.0) (2026-12-09)
 
 
