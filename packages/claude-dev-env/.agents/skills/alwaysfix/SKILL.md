@@ -1,9 +1,9 @@
 ---
-name: never-twice
-description: Keep a long automated job running while every obstacle it hits ends as a merged fix whose end-to-end test reproduces it, so the same problem never stops the job twice. Use for /never-twice, or when a long-running automation or production run keeps hitting failures.
+name: alwaysfix
+description: Keep a long automated job running while every obstacle it hits ends as a merged fix whose end-to-end test reproduces it, so the same problem never stops the job twice. Use for /alwaysfix, or when a long-running automation or production run keeps hitting failures.
 ---
 
-# Never twice
+# Always fix
 
 ## What this does
 

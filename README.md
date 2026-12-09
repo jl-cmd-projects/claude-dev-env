@@ -216,6 +216,7 @@ that carry them.
 
 | Skill | Purpose |
 |-------|---------|
+| `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `build-eval` | Evaluate skills with a direct Codex review suite or `claude plugin eval` |
 | `codex-cleanse` | [Preview or archive local Codex sessions on demand after seven days without activity](packages/claude-dev-env/.agents/skills/codex-cleanse/SKILL.md) |
 | `context-audit` | Inventory every file an agent loads from a checkout and list what to clean up |
@@ -232,7 +233,6 @@ that carry them.
 | `handoff` | Pause work and write a first-person handoff for a new session in a different environment |
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |
 | `mod-playbooks` | Drive a mod, open its menus and panes, and capture each screen |
-| `never-twice` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents |
 | `orchestrator-refresh` | Re-assert orchestrator discipline on a delayed wake |
 | `pr-lifecycle` | Rules for commits, pushes, pull requests, review threads, and merges |
