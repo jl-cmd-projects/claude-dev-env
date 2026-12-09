@@ -21,6 +21,7 @@ import account_broker_support as support
 import claude_chain_usage
 from account_broker_support import Account, Meters, Product, ProductAdapter
 from codex_account_meters import CodexAccountMeters, UsageWindow
+from dev_env_scripts_constants.claude_account_constants import ALL_DEACTIVATED_PROFILE_NAMES
 from dev_env_scripts_constants.claude_chain_constants import ALL_USAGE_LIMIT_SIGNATURES
 
 
@@ -187,17 +188,22 @@ def test_should_leave_a_deactivated_account_out_of_the_claude_roster(
     assert [each_account.name for each_account in accounts] == ["main", "ev"]
 
 
-def test_should_leave_the_deactivated_org_jon_account_out_of_the_claude_roster(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("deactivated_profile_name", ALL_DEACTIVATED_PROFILE_NAMES)
+def test_should_leave_each_deactivated_profile_out_of_the_roster_and_its_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deactivated_profile_name: str
 ) -> None:
-    main_home = _claude_home_with_extras(monkeypatch, tmp_path, ["org-jon", "org-mel", "ev", "mel"])
+    main_home = _claude_home_with_extras(monkeypatch, tmp_path, [deactivated_profile_name, "ev", "mel"])
     (main_home / "claude-account-order.json").write_text(
-        json.dumps(["claude-mel", "claude", "claude-ev", "claude-org-jon"]), encoding="utf-8"
+        json.dumps(["claude-mel", "claude", "claude-ev", f"claude-{deactivated_profile_name}"]), encoding="utf-8"
     )
 
     accounts = support.load_claude_accounts()
 
-    assert [each_account.name for each_account in accounts] == ["main", "ev", "mel"]
+    assert [(each_account.name, each_account.priority) for each_account in accounts] == [
+        ("main", 1),
+        ("ev", 2),
+        ("mel", 0),
+    ]
 
 
 def test_should_leave_a_deactivated_chain_account_out_of_the_claude_roster(
