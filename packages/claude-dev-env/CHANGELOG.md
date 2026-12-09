@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.161.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.160.2...claude-dev-env-v8.161.0) (2026-12-09)
+
+
+### Features
+
+* **skills:** add alwaysfix skill for supervised long-running jobs ([#2748](https://github.com/jl-cmd-projects/claude-dev-env/issues/2748)) ([da5fced](https://github.com/jl-cmd-projects/claude-dev-env/commit/da5fced9e2a8f9b25b7199488ebfdbf8d1e29eec))
+
 ## [8.160.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.160.1...claude-dev-env-v8.160.2) (2026-12-09)
 
 
