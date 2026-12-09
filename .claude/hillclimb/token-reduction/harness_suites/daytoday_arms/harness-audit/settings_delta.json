@@ -32,9 +32,9 @@
     "claudeMdExcludes": [
       "**/.claude-profiles/*/CLAUDE.md",
       "**/.claude-profiles/*/rules/**",
-      "**/Users/*/.claude/CLAUDE.md",
-      "**/Users/*/.claude/rules/**",
-      "**/Users/*/.agents/AGENTS.md"
+      "~/.claude/CLAUDE.md",
+      "~/.claude/rules/**",
+      "~/.agents/AGENTS.md"
     ]
   }
 }

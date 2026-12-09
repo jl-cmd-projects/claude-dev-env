@@ -434,7 +434,7 @@ def _pass_failures(
 
 
 def gate_failures(
-    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None = None
+    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None
 ) -> list[str]:
     """List the suite gates the baseline arm misses.
 
@@ -466,7 +466,7 @@ def gate_failures(
 
 
 def profile_lines(
-    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None = None
+    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None
 ) -> list[str]:
     """Render the per-arm and per-task profile and the gate verdict.
 

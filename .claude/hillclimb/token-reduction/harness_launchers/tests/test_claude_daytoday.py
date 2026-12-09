@@ -698,7 +698,34 @@ def should_keep_user_settings_without_hooks_free_of_a_hooks_key(
     )
     delta = suite.arm_named("audit").settings_delta
     assert delta is not None
-    assert apply_settings_delta({"model": "m"}, delta) == ({"model": "m", "a": 1}, 0, 0)
+    assert apply_settings_delta({"model": "m"}, delta, tmp_path) == (
+        {"model": "m", "a": 1},
+        0,
+        0,
+    )
+
+
+def should_root_each_home_exclusion_pattern_at_the_home_folder(
+    tmp_path: Path,
+) -> None:
+    all_patterns = ["~/.claude/CLAUDE.md", "**/.claude-profiles/*/rules/**"]
+    suite = _audit_suite(
+        tmp_path,
+        {
+            "remove_hooks": [],
+            "remove_keys": [],
+            "set_keys": {"claudeMdExcludes": all_patterns},
+        },
+    )
+    delta = suite.arm_named("audit").settings_delta
+    assert delta is not None
+    home_folder = tmp_path / "home" / "person"
+    home_glob = "**/" + "/".join(home_folder.parts[1:])
+    all_settings, _, _ = apply_settings_delta({"model": "m"}, delta, home_folder)
+    assert all_settings["claudeMdExcludes"] == [
+        home_glob + "/.claude/CLAUDE.md",
+        "**/.claude-profiles/*/rules/**",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -732,7 +759,7 @@ def should_refuse_a_hook_removal_that_matches_nothing(
     delta = suite.arm_named("audit").settings_delta
     assert delta is not None
     with pytest.raises(DaytodayUserSettingsError, match=re.escape(f"['{unmatched}']")):
-        apply_settings_delta(USER_SETTINGS, delta)
+        apply_settings_delta(USER_SETTINGS, delta, tmp_path)
 
 
 def should_refuse_a_removed_key_the_user_settings_lack(tmp_path: Path) -> None:
@@ -747,7 +774,7 @@ def should_refuse_a_removed_key_the_user_settings_lack(tmp_path: Path) -> None:
         DaytodayUserSettingsError,
         match=re.escape("removed keys missing ['statusLine']"),
     ):
-        apply_settings_delta(all_without_status, delta)
+        apply_settings_delta(all_without_status, delta, tmp_path)
 
 
 def should_refuse_a_trial_whose_user_settings_changed_before_any_file_is_written(

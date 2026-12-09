@@ -809,7 +809,7 @@ def build_scope_rules(
     domain: RuleDomain,
     scope: str,
     all_trap_specs: Sequence[tuple[str, str]],
-    attempt: int = 0,
+    attempt: int,
 ) -> ScopeRules:
     """Generate one scope's first values and rendered log, with chosen values set up to be misread.
 
@@ -1584,7 +1584,7 @@ def worst_case_seconds(
     return deployed * (retry_count + 1)
 
 
-def _ops_worst_case(all_amounts: Mapping[str, int], is_capped: bool = True) -> int:
+def _ops_worst_case(all_amounts: Mapping[str, int], is_capped: bool) -> int:
     return worst_case_seconds(
         all_amounts[OPS_TIMEOUT_KEY], all_amounts[OPS_RETRIES_KEY], is_capped
     )
@@ -1619,9 +1619,10 @@ def ops_scope_rules() -> tuple[ScopeRules, ...]:
                 )
             except TrapUnusableItemBlocked:
                 continue
-            in_force = _ops_worst_case(rules.all_final)
+            in_force = _ops_worst_case(rules.all_final, is_capped=True)
             is_each_shown = all(
-                _ops_worst_case(misread_amounts(rules, (each_trap,))) != in_force
+                _ops_worst_case(misread_amounts(rules, (each_trap,)), is_capped=True)
+                != in_force
                 for each_trap in rules.all_traps
             )
             is_capped_as_needed = (
@@ -1646,7 +1647,7 @@ def ops_answer() -> tuple[int, int]:
     """
     all_rules = ops_scope_rules()
     return (
-        sum(_ops_worst_case(each.all_final) for each in all_rules),
+        sum(_ops_worst_case(each.all_final, is_capped=True) for each in all_rules),
         sum(_ops_worst_case(each.all_final, is_capped=False) for each in all_rules),
     )
 

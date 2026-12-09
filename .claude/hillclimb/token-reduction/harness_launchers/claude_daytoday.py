@@ -40,7 +40,10 @@ with the delta applied::
                                           becomes ``/``
     remove_keys                           the top-level keys are left out
     set_keys                              each key overrides the user's value, except that
-                                          two objects merge one level, the delta winning
+                                          two objects merge one level, the delta winning;
+                                          a ``claudeMdExcludes`` pattern that starts with
+                                          ``~/`` starts with ``**/`` and the home folder's
+                                          path below its drive or root instead
 
 A removal that matches no registration, a removed key the user's settings
 lack, or a ``settings.json`` that is missing or not a JSON object refuses the
@@ -88,10 +91,14 @@ from harness_launchers.config.claude_daytoday_constants import (
     BROKER_SCRIPT_RELATIVE_PATH,
     BROKER_WORD_COUNT,
     CLAUDE_BROKER_PRODUCT,
+    CLAUDE_MD_EXCLUDES_KEY,
     COMMAND_PATH_SEPARATOR,
     DRY_RUN_ENVIRONMENT_SEPARATOR,
     DRY_RUN_LINE_SEPARATOR,
     DRY_RUN_LIST_SEPARATOR,
+    GLOB_PATH_SEPARATOR,
+    HOME_GLOB_LEAD,
+    HOME_PATTERN_PREFIX,
     HOOK_COMMAND_KEY,
     HOOK_GROUP_HANDLERS_KEY,
     INIT_EVENT_SUBTYPE,
@@ -313,14 +320,40 @@ def _set_key(all_settings: dict[str, object], key: str, value: object) -> None:
         all_settings[key] = value
 
 
+def home_patterns(setting_key: str, setting: object, home_folder: Path) -> object:
+    """Return a set key's value with each ``~/`` exclusion pattern rooted at the home folder.
+
+    Args:
+        setting_key: The top-level settings key.
+        setting: The delta's value for that key.
+        home_folder: The folder ``~/`` stands for.
+
+    Returns:
+        The value unchanged, except that for ``claudeMdExcludes`` each pattern
+        starting with ``~/`` starts with ``**/`` and the home folder's path
+        below its drive or root, so the committed delta names no user folder.
+    """
+    if setting_key != CLAUDE_MD_EXCLUDES_KEY or not isinstance(setting, list):
+        return setting
+    home_glob = HOME_GLOB_LEAD + GLOB_PATH_SEPARATOR.join(home_folder.parts[1:])
+    return [
+        home_glob + GLOB_PATH_SEPARATOR + each_pattern.removeprefix(HOME_PATTERN_PREFIX)
+        if isinstance(each_pattern, str)
+        and each_pattern.startswith(HOME_PATTERN_PREFIX)
+        else each_pattern
+        for each_pattern in setting
+    ]
+
+
 def apply_settings_delta(
-    all_user_settings: dict[str, object], delta: SettingsDelta
+    all_user_settings: dict[str, object], delta: SettingsDelta, home_folder: Path
 ) -> tuple[dict[str, object], int, int]:
     """Apply a settings delta to a decoded user ``settings.json``.
 
     Args:
         all_user_settings: The decoded file; it is not changed.
         delta: The arm's delta.
+        home_folder: The folder a ``~/`` exclusion pattern stands for.
 
     Returns:
         The settings with the named hook registrations and keys left out and
@@ -369,7 +402,9 @@ def apply_settings_delta(
         if each_key not in delta.all_removed_keys and each_key != SETTINGS_HOOKS_KEY
     }
     for each_key, each_setting in json.loads(delta.set_keys_text).items():
-        _set_key(all_settings, each_key, each_setting)
+        _set_key(
+            all_settings, each_key, home_patterns(each_key, each_setting, home_folder)
+        )
     if SETTINGS_HOOKS_KEY in all_user_settings:
         all_settings[SETTINGS_HOOKS_KEY] = all_kept_hooks
     before_count = _handler_count(all_hooks)
@@ -445,7 +480,7 @@ def arm_settings(request: DaytodayLaunchRequest) -> ArmSettings:
         user_settings_home(request) / USER_SETTINGS_FILE_NAME
     )
     all_settings, removed_count, kept_count = apply_settings_delta(
-        all_user_settings, delta
+        all_user_settings, delta, Path.home()
     )
     settings_text = (
         json.dumps(all_settings, indent=USER_SETTINGS_INDENT, ensure_ascii=False) + "\n"

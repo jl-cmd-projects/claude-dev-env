@@ -91,7 +91,7 @@ def should_pool_the_figures_of_a_group() -> None:
 
 
 def should_pass_every_gate_for_a_profile_that_holds() -> None:
-    all_lines = profile_lines(_five_tasks())
+    all_lines = profile_lines(_five_tasks(), None)
     assert all_lines[-1] == "suite profile: PASS"
     assert all_lines[0].startswith(
         "arm baseline-s1: trials 25, passes 25, context/request 200,000"
@@ -118,12 +118,12 @@ def should_pass_every_gate_for_a_profile_that_holds() -> None:
     ],
 )
 def should_name_each_missed_gate(all_trials: list[ProfileTrial], reason: str) -> None:
-    assert any(reason in each for each in gate_failures(all_trials))
-    assert profile_lines(all_trials)[-1].startswith("suite profile: FAIL: ")
+    assert any(reason in each for each in gate_failures(all_trials, None))
+    assert profile_lines(all_trials, None)[-1].startswith("suite profile: FAIL: ")
 
 
 def should_hold_a_task_at_three_of_five() -> None:
-    assert gate_failures(_five_tasks("task-b", 2)) == []
+    assert gate_failures(_five_tasks("task-b", 2), None) == []
 
 
 def should_read_the_last_written_line_of_each_pilot_trial(tmp_path: Path) -> None:
@@ -229,7 +229,7 @@ def should_count_a_trial_that_was_not_written_as_not_passing() -> None:
     assert "pooled passes 19/25 < 80.0%" in all_failures
     assert "task-b passes 1/5 < 60.0%" in all_failures
     assert not [each for each in all_failures if each.startswith("task-c")]
-    assert gate_failures(all_kept) == []
+    assert gate_failures(all_kept, None) == []
 
 
 def should_fail_the_gates_when_a_task_has_no_written_trial() -> None:
@@ -237,7 +237,7 @@ def should_fail_the_gates_when_a_task_has_no_written_trial() -> None:
     assert len(four_tasks) == 20
     all_failures = gate_failures(four_tasks, FIVE_TASK_EXPECTATION)
     assert [each for each in all_failures if each.startswith("tasks absent: task-e")]
-    assert gate_failures(four_tasks) == []
+    assert gate_failures(four_tasks, None) == []
     all_lines = profile_lines(four_tasks, FIVE_TASK_EXPECTATION)
     assert "  task task-e: absent" in all_lines
     assert all_lines[-1].startswith("suite profile: FAIL: ")
@@ -246,7 +246,9 @@ def should_fail_the_gates_when_a_task_has_no_written_trial() -> None:
 
 def should_print_the_same_lines_for_a_complete_run_with_an_expectation() -> None:
     all_trials = _five_tasks()
-    assert profile_lines(all_trials, FIVE_TASK_EXPECTATION) == profile_lines(all_trials)
+    assert profile_lines(all_trials, FIVE_TASK_EXPECTATION) == profile_lines(
+        all_trials, None
+    )
     assert profile_lines(all_trials, FIVE_TASK_EXPECTATION)[-1] == "suite profile: PASS"
 
 
