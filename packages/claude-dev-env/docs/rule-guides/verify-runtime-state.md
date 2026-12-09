@@ -4,7 +4,7 @@ Back to the [rules index](../../rules/index.md).
 
 ## In brief
 
-Gather a live signal this session: process list, port probe, log, status code, or fresh reproduction. Read the user's terminal and named error log while a reported failure is still visible. Check the effect the work should produce, including each job result, loaded config, or deployed artifact; a success status alone does not establish the effect. When testing code, identify the loaded module path.
+Gather a live signal this session: process list, port probe, log, status code, or fresh reproduction. Read the user's terminal and named error log while a reported failure is still visible. Check the effect the work should produce, including each job result, loaded config, or deployed artifact; a success status alone does not establish the effect. When testing code, identify the loaded module path. For a production system a long-running job acts on, the live signal is the job's own log, artifacts, and snapshot, and no hand-made probe touches that system.
 
 **Enforcement:** none.
 
@@ -35,8 +35,11 @@ Before stating a runtime claim, gather the matching live signal:
 | The release or deploy shipped | Read what it makes: the tag, the published version, the file on disk. |
 | The pipeline did the work | Read each job's own result. A run reports success while a job inside it is skipped. |
 | The automation works | Drive the branch that matters. A green run of the do-nothing branch proves nothing. |
+| A long-running job failed on a production system | Read the item log, the run artifacts, and the saved state snapshot at the failure time. Reproduce through the job's own entry point or its end-to-end test against a local stand-in. |
 
 Only after a live signal backs the claim do you state it.
+
+A production system that a long-running job acts on is read through the job's own evidence: its logs, artifacts, and snapshots. No hand-made request or ad-hoc script touches that system, for a diagnosis or any other step. The alwaysfix skill carries this rule for supervised runs.
 
 ## Examples
 

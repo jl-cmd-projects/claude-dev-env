@@ -118,7 +118,7 @@ components/
 - **Use React Testing Library** - Not Enzyme
 - **Query by accessibility** - Role, label, text (not test-id as first choice)
 - **Test user flows** - Render, interact, assert on visible changes
-- **Mock API boundaries** - Not internal functions
+- **Stand in for API boundaries** - Serve captured responses locally and keep the app's own fetch code live
 - **Colocate tests** - `Component.test.tsx` next to `Component.tsx`
 
 **Testing anti-patterns:**

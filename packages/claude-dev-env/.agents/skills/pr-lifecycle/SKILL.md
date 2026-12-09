@@ -24,7 +24,7 @@ User-level rule: applies to **every** git repo that uses GitHub with `gh`. Small
 
 **Test the change before opening a PR.** Run the tests for what you changed, and name the commands in the body. A `feat` PR that changes a file agents read or load also carries an "Eval" section; read `~/.claude/docs/rule-guides/features-start-with-an-eval.md` before you build the feature.
 
-**Open PRs ready for review; use `--draft` when the owner requests it.** Before you commit copied files or open a PR, list the open PRs that change a file whose path starts with yours, then read each hit, with `gh pr list --state open --limit 1000 --json number,files --jq '.[] | select(any(.files[]; .path | startswith("<path>"))) | .number'`, so you do not duplicate a peer's PR. Each pre-existing failure or remaining defect the PR body names links a tracked issue.
+**Open PRs ready for review; use `--draft` when the owner requests it.** Before you commit copied files or open a PR, list the open PRs that change a file whose path starts with yours, then read each hit, with `gh pr list --state open --limit 1000 --json number,files --jq '.[] | select(any(.files[]; .path | startswith("<path>"))) | .number'`, so you do not duplicate a peer's PR. Each pre-existing failure the PR body names gives its exact test and numbers and links the base-branch pull request or issue that fixes it. Each remaining defect links a tracked issue.
 
 **A release bot's PR body is machine input. Leave it alone.** Release automation reads
 back the body of its own merged pull request to decide it owns that merge. Rewriting the
@@ -300,7 +300,7 @@ Three things stay with the owner, and nothing else does:
 
 General words such as "do not babysit" or "just put the PR up", with no word on who merges, are no hold. Where the branch rule requires zero approvals and one status check, that check is the gate, and the agent merges on its verdict. Before any merge, the agent runs [the review loop](reference/review-loop-before-merge.md): three full passes with fixes, then one more pass on the new head. When that pass still reports findings, the agent files one issue for them and merges.
 
-Validation is the precondition, and green means every check reported on the exact head commit. A branch rule that requires one status check names the floor a merge needs; a pull request whose other checks are red or still running is held until they report.
+Validation is the precondition, and green means every check reported on the exact head commit. A branch rule that requires one status check names the floor a merge needs; a pull request whose other checks are red or still running is held until they report. The agent also holds a fix for a long-running job that is live until its live run passes: apply the pushed head to the job's separate run worktree, restart the job, and merge once the run gets past the failure the fix targets. The alwaysfix skill carries that loop.
 
 ### The precondition is mechanical
 
@@ -318,10 +318,10 @@ Each hold reason names its own repair, and each repair belongs to the agent:
 |---|---|
 | Head behind the base | Merge the base branch in and push |
 | Head conflicts with the base | Merge the base branch in, resolve, push |
-| A required check is red | Read the failing check, fix it, push |
+| A required check is red | Read the failing test. When the base branch fails it too, name the test and its numbers, fix it in its own pull request on the base branch, then merge the base in and push. Otherwise fix it and push |
 | A check is red, cancelled, or still running | Fix a red one, re-run a cancelled one, or wait for a running one, then read the verdict again |
 | A review thread is open | Answer it, push the fix, resolve the thread |
-| Ejected from the merge queue for failed checks on this head | Read the merge_group run, fix the failure, push, then read the verdict again |
+| Ejected from the merge queue for failed checks on this head | Read the merge_group run and name the failing test. Fix a failure this head brought in and push; a failure the base branch also shows goes to the base branch as above. Then read the verdict again |
 | The pull request is a draft | Mark it ready once the checks pass |
 
 ### When a gate elsewhere holds the merge command

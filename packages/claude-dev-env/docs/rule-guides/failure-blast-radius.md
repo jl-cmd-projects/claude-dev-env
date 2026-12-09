@@ -44,13 +44,14 @@ The re-raise comes first, sending an escalation directly through the boundary.
 
 **The boundary recognizes declared types.** A runtime crash inside member work — a `TypeError`, an `AttributeError` — ends the run because its type identifies a code defect. `except Exception` triggers the rule (`CODE_RULES.md` §9.7).
 
-## Repair, park, and the deliverable
+## Park, fix, and the deliverable
 
-An agent that hits a member failure keeps working the problem. Three things bound how:
+An agent that hits a member failure keeps working the problem. Four things bound how:
 
-- **Repair in place.** The current run preserves every completed member.
-- **Three attempts, then park.** An attempt is a theory of the cause, acted on. Re-running the same code on the same input counts as one attempt. Three theories cover the obvious cause, the second guess, and the cause revealed by the first two attempts. Judgment selects each theory; the third attempt sets the stopping point. After the third theory fails, park the member with its reason and move to the next. Parked members return after the batch.
-- **The batch always reaches a deliverable.** Complete every member that can complete, produce the packaged artifact, then work the parked list. A run with 34 of 37 members complete and 3 parked records progress and continues to delivery.
+- **Park first.** Park the member with its reason, its log, and any snapshot of a state the code could not identify. The current run preserves every completed member and moves to the next.
+- **Evidence before a theory.** Read the member's log and artifacts at the failure time before you name a cause. Rule out each cause with evidence before you move to the next one. Change no member and no production system by hand, for a repair or for a diagnosis.
+- **Fix through the job's own code.** Each cause becomes a pull request: an end-to-end test that drives the job's entry point against a local stand-in and fails on the old code, then the fix, then a live run in a separate run worktree, then a merge. The parked members then run again through the job.
+- **The batch always reaches a deliverable.** Complete every member that can complete, produce the packaged artifact, then run the parked list again once its fixes merge. A run with 34 of 37 members complete and 3 parked records progress and continues to delivery.
 
 ## Three alike means one cause
 
@@ -60,9 +61,9 @@ The run report groups parked members by that signature and names every group of 
 
 ## Close the run with every outcome
 
-Every issue the run hit gets one line in the closing report: what failed, and how it ended — repaired, worked around, or parked. Members that finished after a repair belong in that list beside the parked ones. A workaround patched past mid-run is the likeliest defect in the batch, because the closing report becomes its durable record.
+Every issue the run hit gets one line in the closing report: what failed, how it ended (fixed and merged, or still parked), and its pull request. Members that finished after a fix belong in that list beside the parked ones. A workaround patched past mid-run hides the cause, so the next run hits it again; the fix goes through the job's code instead.
 
-The report then presents each candidate to the owner for a durable-fix decision and names the fix the run recommends for each one. The report is a statement. The current run completes its deliverable and ends. A later run builds whichever fixes the owner selects, and the recommendation stands as the default for any the owner does not rule on.
+Each fix is built in the run's own loop, so the same failure never stops the job twice. The report is a statement to the owner, and the owner is no gate on a fix. A fix that needs the owner's word, such as a change of scope, names that one answer and keeps the other fixes moving. The alwaysfix skill carries the full loop.
 
 ## Enforcement
 
@@ -82,17 +83,18 @@ Failure handling for this run — from rules/failure-blast-radius.md.
 Keep solving problems. You own the fix. Each blast radius sets the repair
 scope, and the deliverable remains the run priority.
 
-Repair in place and preserve every completed asset in the current run.
+Park, then fix through the job's code. Park a failed asset with its reason,
+its log, and any snapshot of a state the code could not identify, and continue.
+Preserve every completed asset in the current run.
 
-Three attempts, then park. An attempt is a theory of the cause, acted
-on. Repeated execution of one theory remains one attempt.
-Three theories cover the obvious cause, the second guess, and the cause
-revealed by the first two attempts. Use your judgment to select each theory;
-the third attempt sets the stopping point. After the third theory fails, park
-the asset with its reason and continue. Parked assets return after the batch.
+Read the evidence before you name a cause. Rule out each cause with evidence
+before you move to the next. Change no asset and no production system by hand,
+for a repair or for a diagnosis. Each cause becomes a pull request: an
+end-to-end test that fails on the old code, the fix, a live run, a merge.
+Parked assets then run again through the job.
 
 The batch always reaches a deliverable. Finish every asset you can, produce
-the packaged artifact, then work the parked list.
+the packaged artifact, then run the parked list again once its fixes merge.
 
 When three or more assets fail the same way, one shared defect affects all
 three assets. Route repair to the shared cause.
@@ -108,16 +110,11 @@ RunFatal when the whole run stops, or ItemBlocked when a single asset
 stops. For an asset-level stop, put the handling inside the loop body.
 
 Close the run by reporting what broke and what you did about it. Every issue
-gets one line: what failed, and how it ended — repaired, worked around, or
-parked. Include the ones you solved; a workaround you patched past in attempt
-two is the likeliest defect in the list, because the closing report becomes
-its durable record.
-Present each candidate for the owner's durable-fix decision and state which
-fix you recommend for each and why. Do not wait on the answer. Complete this
-run's deliverable and end. A later run builds whichever fixes the owner
-selects, and your recommendation stands as the default for the rest.
+gets one line: what failed, how it ended (fixed and merged, or still parked),
+and its pull request. Include the ones you solved. Build each fix in this
+run's loop, so the same failure never stops the job twice. A fix that needs
+the owner's word names that one answer and keeps the other fixes moving.
 
 Report as: N of M complete, K parked, and what you are working now.
-Close with: what broke, how each one ended, and which of them deserve a
-durable fix.
+Close with: what broke, how each one ended, and the pull request for each.
 ```
