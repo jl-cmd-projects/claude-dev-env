@@ -187,6 +187,19 @@ def test_should_leave_a_deactivated_account_out_of_the_claude_roster(
     assert [each_account.name for each_account in accounts] == ["main", "ev"]
 
 
+def test_should_leave_the_deactivated_org_jon_account_out_of_the_claude_roster(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    main_home = _claude_home_with_extras(monkeypatch, tmp_path, ["org-jon", "org-mel", "ev", "mel"])
+    (main_home / "claude-account-order.json").write_text(
+        json.dumps(["claude-mel", "claude", "claude-ev", "claude-org-jon"]), encoding="utf-8"
+    )
+
+    accounts = support.load_claude_accounts()
+
+    assert [each_account.name for each_account in accounts] == ["main", "ev", "mel"]
+
+
 def test_should_leave_a_deactivated_chain_account_out_of_the_claude_roster(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -258,7 +271,7 @@ def test_should_keep_the_main_command_when_a_deactivated_chain_entry_names_the_m
 
 
 def test_should_name_each_deactivated_account_by_its_profile_and_launcher() -> None:
-    assert support.ALL_DEACTIVATED_ACCOUNT_NAMES == {"org-mel", "claude-org-mel"}
+    assert support.ALL_DEACTIVATED_ACCOUNT_NAMES == {"org-jon", "claude-org-jon", "org-mel", "claude-org-mel"}
 
 
 def test_should_read_an_order_file_saved_with_a_byte_order_mark(

@@ -78,7 +78,7 @@ CLAUDE_LAUNCHER_PROGRAM: LauncherProgram = LauncherProgram(
 )
 """Launcher that runs Claude with ``CLAUDE_CONFIG_DIR`` set to the profile home."""
 
-ALL_DEACTIVATED_PROFILE_NAMES: tuple[str, ...] = ("org-mel",)
+ALL_DEACTIVATED_PROFILE_NAMES: tuple[str, ...] = ("org-jon", "org-mel")
 """Lowercase profile names of deactivated Claude accounts the broker never picks."""
 
 ALL_DEACTIVATED_ACCOUNT_NAMES: frozenset[str] = frozenset(
