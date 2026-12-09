@@ -87,11 +87,17 @@ DIRTY_HOLD_REASON = (
 )
 BLOCKED_HOLD_REASON = (
     "A required status check is not passing on this head. Read the failing "
-    "check, fix it, and push."
+    "check and name its failing test. "
+    "When the base branch fails it too, fix it in its own pull request on "
+    "the base branch and merge the base branch in; otherwise fix it here "
+    "and push."
 )
 UNSTABLE_HOLD_REASON = (
-    "A check on this head is failing or still running. Wait for it, and fix "
-    "it when it comes back red."
+    "A check on this head is failing or still running. Wait for it, and when "
+    "it comes back red, name its failing test. "
+    "When the base branch fails it too, fix it in its own pull request on "
+    "the base branch and merge the base branch in; otherwise fix it here "
+    "and push."
 )
 ALL_HOLD_REASONS_BY_STATE = {
     MERGEABLE_STATE_BEHIND: BEHIND_HOLD_REASON,
@@ -101,11 +107,18 @@ ALL_HOLD_REASONS_BY_STATE = {
 }
 FAILING_REQUIRED_CHECKS_HOLD_TEMPLATE = (
     "A required check is not passing on this head: {checks}. Read the "
-    "failing check, fix it, and push."
+    "failing check and name its failing test. "
+    "When the base branch fails it too, fix it in its own pull request on "
+    "the base branch and merge the base branch in; otherwise fix it here "
+    "and push."
 )
 UNSTABLE_CHECKS_HOLD_TEMPLATE = (
     "A check on this head is not passing: {checks}. Wait for a pending "
-    "check, re-run a cancelled one, and fix a failing one."
+    "check, re-run a cancelled one, and name the failing test of a failing "
+    "one. "
+    "When the base branch fails it too, fix it in its own pull request on "
+    "the base branch and merge the base branch in; otherwise fix it here "
+    "and push."
 )
 REQUIRED_CHECK_STATE_TEMPLATE = "{context} ({state})"
 REQUIRED_CHECK_SEPARATOR = ", "
@@ -126,8 +139,10 @@ UNRESOLVED_THREADS_HOLD_TEMPLATE = (
 MERGE_QUEUE_EJECTION_HOLD_TEMPLATE = (
     "The merge queue ejected this head for failed checks, and no commit has "
     "landed since. Read the merge_group run for the "
-    "gh-readonly-queue/{base}/pr-{number}-<sha> branch, fix the failure, and "
-    "push before you enqueue it again."
+    "gh-readonly-queue/{base}/pr-{number}-<sha> branch and name its failing "
+    "test. When the base branch fails it too, fix it in its own pull request "
+    "on the base branch and merge the base branch in; otherwise fix it here "
+    "and push before you enqueue it again."
 )
 FAILED_CHECKS_REMOVAL_REASON = "failed_checks"
 
