@@ -792,6 +792,7 @@ def should_load_the_committed_harness_audit_files() -> None:
     assert arm.settings_delta is not None and arm.settings_delta.all_hook_removals
     assert {each.relative_target.as_posix() for each in arm.all_overlay_files} >= {
         "CLAUDE.md",
+        "AGENTS.md",
         "agents/dev-env-session.md",
         "rules/correction-lens.md",
     }
