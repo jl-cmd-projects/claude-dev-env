@@ -1,0 +1,35 @@
+{
+  "harness": "claude-daytoday",
+  "ladder": [
+    {
+      "ladder_step": 1,
+      "model": "claude-sonnet-5-5",
+      "reasoning_effort": "medium"
+    }
+  ],
+  "max_turns": 200,
+  "timeout_seconds": 3600,
+  "setting_sources": "user,project,local",
+  "agent": "dev-env-session",
+  "trials_per_task_per_arm": 5,
+  "parity_caveats": [
+    "Each trial is one brokered claude -p session in a fresh copy of the day-to-day fixture, with --setting-sources user,project,local, the default of an interactive session, and --agent dev-env-session, so it loads the account home's settings.json, agents and hooks as the user's attended sessions do, and an arm's agent files copied into the workspace's .claude/agents/ load as project agents.",
+    "Every account home's settings.json and agents folder resolve to the user's own Claude home, so the baseline keeps the user's compaction settings without copying any value into this file; the pre-registration pins them through the live Claude config digest.",
+    "Each trial passes its own --settings file, and names an opt-in file that turns the unattended adapter off, so neither the broker's launch profile nor the child's adapter hooks act, as in an attended session.",
+    "Each trial sets CLAUDE_CODE_PROJECT_DIR_NAME to a name of its own, so its main and subagent transcripts land in a project folder no other trial writes, and CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, as the Claude Code suite's launcher does, so no trial reads memory an earlier trial wrote.",
+    "Model ladder step 1 is Sonnet 5.5 at medium; a harness steps up only when the treatment is inferior or the step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on any task."
+  ],
+  "arms": [
+    {
+      "arm": "baseline",
+      "hypothesis": "baseline",
+      "env": {},
+      "settings": {},
+      "agents_json": {},
+      "agent_files": null,
+      "prompt_prefix": "",
+      "append_subagent_system_prompt": "",
+      "extra_cli_arguments": []
+    }
+  ]
+}

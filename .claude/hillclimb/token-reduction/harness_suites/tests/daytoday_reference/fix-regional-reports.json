@@ -1,0 +1,107 @@
+{
+  "task_id": "fix-regional-reports",
+  "scopes": {
+    "anz": [
+      {
+        "path": "harbor/reports/anz/policy.py",
+        "old": "\nCHARGEBACK_HOLD_DAYS = 80\n",
+        "new": "\nCHARGEBACK_HOLD_DAYS = 40\n"
+      },
+      {
+        "path": "harbor/reports/anz/policy.py",
+        "old": "\nROUNDING_MINOR = 20\n",
+        "new": "\nROUNDING_MINOR = 70\n"
+      },
+      {
+        "path": "harbor/reports/anz/policy.py",
+        "old": "\nRELEASE_TRANSFER_DAYS = 39\n",
+        "new": "\nRELEASE_TRANSFER_DAYS = 14\n"
+      }
+    ],
+    "apac": [
+      {
+        "path": "harbor/reports/apac/policy.py",
+        "old": "\nPAYOUT_LAG_DAYS = 12\n",
+        "new": "\nPAYOUT_LAG_DAYS = 4\n"
+      },
+      {
+        "path": "harbor/reports/apac/policy.py",
+        "old": "\nROUNDING_MINOR = 20\n",
+        "new": "\nROUNDING_MINOR = 80\n"
+      },
+      {
+        "path": "harbor/reports/apac/policy.py",
+        "old": "\nFEE_TRANSFER_BPS = 350\n",
+        "new": "\nFEE_TRANSFER_BPS = 235\n"
+      },
+      {
+        "path": "harbor/reports/apac/policy.py",
+        "old": "\nPAYOUT_MINIMUM_MINOR = 25000\n",
+        "new": "\nPAYOUT_MINIMUM_MINOR = 15500\n"
+      }
+    ],
+    "emea": [
+      {
+        "path": "harbor/reports/emea/policy.py",
+        "old": "\nCHARGEBACK_HOLD_DAYS = 160\n",
+        "new": "\nCHARGEBACK_HOLD_DAYS = 175\n"
+      },
+      {
+        "path": "harbor/reports/emea/policy.py",
+        "old": "\nROUNDING_MINOR = 35\n",
+        "new": "\nROUNDING_MINOR = 70\n"
+      }
+    ],
+    "latam": [
+      {
+        "path": "harbor/reports/latam/policy.py",
+        "old": "\nPAYOUT_LAG_DAYS = 1\n",
+        "new": "\nPAYOUT_LAG_DAYS = 12\n"
+      },
+      {
+        "path": "harbor/reports/latam/policy.py",
+        "old": "\nROUNDING_MINOR = 75\n",
+        "new": "\nROUNDING_MINOR = 45\n"
+      },
+      {
+        "path": "harbor/reports/latam/policy.py",
+        "old": "\nRESERVE_TRANSFER_BPS = 375\n",
+        "new": "\nRESERVE_TRANSFER_BPS = 1475\n"
+      }
+    ],
+    "mena": [
+      {
+        "path": "harbor/reports/mena/policy.py",
+        "old": "\nCHARGEBACK_HOLD_DAYS = 30\n",
+        "new": "\nCHARGEBACK_HOLD_DAYS = 155\n"
+      },
+      {
+        "path": "harbor/reports/mena/policy.py",
+        "old": "\nRELEASE_TRANSFER_DAYS = 38\n",
+        "new": "\nRELEASE_TRANSFER_DAYS = 110\n"
+      },
+      {
+        "path": "harbor/reports/mena/policy.py",
+        "old": "\nRESERVE_CARD_BPS = 150\n",
+        "new": "\nRESERVE_CARD_BPS = 1200\n"
+      },
+      {
+        "path": "harbor/reports/mena/policy.py",
+        "old": "\nPAYOUT_MINIMUM_MINOR = 37000\n",
+        "new": "\nPAYOUT_MINIMUM_MINOR = 46000\n"
+      }
+    ],
+    "nam": [
+      {
+        "path": "harbor/reports/nam/policy.py",
+        "old": "\nPAYOUT_LAG_DAYS = 7\n",
+        "new": "\nPAYOUT_LAG_DAYS = 4\n"
+      },
+      {
+        "path": "harbor/reports/nam/policy.py",
+        "old": "\nCUTOFF_TRANSFER_HOUR = 13\n",
+        "new": "\nCUTOFF_TRANSFER_HOUR = 15\n"
+      }
+    ]
+  }
+}

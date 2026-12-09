@@ -227,6 +227,22 @@ a table.
 | `harness_suites/antigravity.json` | Antigravity eval set: ladder `claude-sonnet-5-5-medium`, `claude-opus-5-5-medium`, `claude-opus-5-5-high`; signed-in route; 7 tasks, 5 trials per task per arm; arms `baseline` and `request-compression` |
 | `harness_suites/claude_web.json` | Claude web eval set: ladder Sonnet 5.5 medium, Opus 5.5 medium, Fable 5.2 high; 5 answer tasks, 5 trials per task per arm; arms `baseline` and `all-off` run now, `no-memory`, `no-web-search` and `no-connectors` wait for approval |
 | `harness_suites/claude_web_tasks.json` | The web-only answer task `sum-settled-cents` and its ground truth, outside the grader's files |
+| `harness_suites/claude_daytoday.json` | Day-to-day eval set: brokered `claude -p` sessions; ladder Sonnet 5.5 at `medium`; setting sources `user,project,local` and agent `dev-env-session`; 5 tasks, 5 trials per task per arm; arm `baseline` |
+| `harness_suites/claude_daytoday_tasks.json` | The 5 day-to-day tasks (3 edit, 2 answer; 6 adapters, regions, partners or services each) and their production path `harbor`, outside the grader's files; each prompt asks the main session to read `docs/platform/` itself, then for three named pairs of scopes run in parallel, one worker helper per pair that takes its two scopes one after the other in its own context, a separate checker per pair, disputes sent back to the same worker, a second review by each checker, a spot-check of one row per pair by the main session, and a closing table across the scopes |
+| `harness_suites/daytoday_suite.py` | Loads the day-to-day suite at one ladder step, with each arm's own setting sources, settings delta and overlay files; digests its file, its arms' agent and overlay files and their settings deltas, and refuses one that breaks its schema |
+| `harness_suites/daytoday_arms/harness-audit/settings_delta.json` | The audited lean arm's settings delta: the hook registrations it removes from the account home's `settings.json`, named by event and script, and the plugins it turns off and the user instruction files it leaves out |
+| `harness_suites/daytoday_arms/harness-audit/overlay/` | The audited lean arm's files copied into the workspace's `.claude/`: a short `CLAUDE.md` of the user's standing rules, `reference/` pages it points to, the correction-lens rule, and the `dev-env-session` agent with one completion check and optional delegation |
+| `harness_suites/daytoday_tasks.py` | Loads the day-to-day tasks and returns the pristine fixture, built on demand and held to its pinned tree digest |
+| `harness_suites/daytoday_fixture_build.py` | Writes the day-to-day fixture tree, the same bytes on every machine: per scope a rule document and a numbered change log of prose notes (about 315 KB, in parts of at most 52 KB) whose effect sentences vary in shape, name rules and other entries indirectly and write some amounts in words, so a script cannot lift them; code that holds two to four misread values per scope; digest-only checks that run each scope's cases in stages, so each fix brings the next misread value into view, and print about 25 to 27 KB; a reading guide with worked examples; and six service logs. The generator's model of each log is the ground truth the tests use; the built `harness_suites/daytoday_fixture/` is ignored by git |
+| `harness_suites/config/daytoday_suite_constants.py` | Day-to-day suite paths, schema and settings-delta keys, and the environment keys and flags an arm may not set |
+| `harness_suites/config/daytoday_tasks_constants.py` | Day-to-day task schema, the pinned fixture digest and the fixture generator settings |
+| `harness_launchers/claude_daytoday.py` | Starts one brokered `claude -p` day-to-day session with the arm's setting sources, environment, settings (or the account home's `settings.json` with the arm's delta applied), agent files and overlay files, and reads its session id, final message and account home |
+| `harness_launchers/config/claude_daytoday_constants.py` | Day-to-day launcher flags, per-trial file names, workspace folders, settings and hook field names, and stream field names |
+| `harness_extractors/claude_daytoday_usage.py` | Reduces a day-to-day trial's stdout and main and subagent transcripts to records reconciled with `modelUsage`, splits input between the main thread and subagents, and counts compactions |
+| `harness_extractors/config/claude_daytoday_constants.py` | Day-to-day transcript layout and field names |
+| `trial_support/daytoday_suite_run.py` | Dry-runs, pre-registers, runs and pilots the day-to-day suite |
+| `trial_support/config/daytoday_suite_run_constants.py` | Day-to-day suite, agent and arm folder paths, pre-registration and run-log keys, pilot layout and profile gates |
+| `daytoday_profile.py` | Prints the day-to-day acceptance profile of a pilot folder or of the committed records |
 | `harness_suites/suite.py` | Loads a Codex, ChatGPT or Antigravity suite at one ladder step with the strict JSON decoder and refuses one that breaks its schema |
 | `harness_suites/web_suite.py` | Loads the Claude web suite at one ladder step and refuses one that breaks its schema |
 | `harness_suites/ladder.py` | Reads a suite's model ladder and selects one step |
@@ -428,6 +444,77 @@ CLI.
 `run_trials.py` loads the suite code with `importlib`, so a Claude Code
 `runner_digest` leaves it out. A suite run's `runner_digest` also covers
 `trial_support/suite_cli.py` and what it imports.
+
+### Run the day-to-day suite
+
+```
+python run_trials.py --suite claude-daytoday --ladder-step 1 [--account-digest <12 hex digits>] --dry-run
+python run_trials.py --suite claude-daytoday --ladder-step 1 --task-id ID --pilot-out <folder outside the repository> [--pilot-trials N]
+python daytoday_profile.py --pilot-dir <that folder>
+python run_trials.py --suite claude-daytoday --ladder-step 1 --account-digest <12 hex digits> --write-preregistration
+python run_trials.py --suite claude-daytoday --ladder-step 1 --account-digest <12 hex digits> [--arm A ...] [--task-id ID]
+python daytoday_profile.py --records
+```
+
+`claude-daytoday` runs each trial as one brokered `claude -p` session in a
+fresh copy of `harness_suites/daytoday_fixture/`, through
+`trial_support/daytoday_suite_run.py`. The account digest is the first 12 hex
+digits of the SHA-256 of the broker roster account's name. `--dry-run` prints
+the model, effort, model family, argv, environment keys, prompt metadata, the
+suite, tasks, fixture, agent-file and settings-delta digests, and per arm its
+setting sources, its settings and its overlay files; with `--account-digest`
+it adds the account's Claude config digest and, for an arm with a settings
+delta, how many hook registrations the delta removes and keeps. It takes under
+2 seconds and starts no `claude`.
+
+An arm may set its own `setting_sources`, a `settings_from_user_delta` file
+and an `overlay_files` folder, both under `harness_suites/daytoday_arms/<arm>/`.
+For such an arm the launcher reads the pinned account home's `settings.json`,
+the file the Claude config digest covers, removes the hook registrations and
+keys the delta names, sets its keys, and writes the result as the trial's
+`--settings` file outside the workspace; the arm leaves the `user` setting
+source out, since hooks merge across settings files. A removal that matches
+nothing stops the run with exit 2. The overlay files go into the workspace's
+`.claude/`, refuse to overwrite a file, and stay out of the workspace checks
+as the arm's agent files do.
+
+The runner grades in its own process, and the grader hashes the interpreter's
+standard library, its site-packages top level and its loaded modules around
+every check. Before the first launch, a run, a pilot, a pre-registration and a
+dry run hash those same files with the grader's own functions (about 0.5 to
+1.5 seconds) and refuse with exit 2, naming the file, when this account cannot
+read one; the dry run prints `grader interpreter: <path> readable, ...`. A
+`python` on `PATH` can be a CI runner's tool-cache interpreter whose
+site-packages this account cannot read, so start `run_trials.py` with the full
+path of an interpreter that passes.
+
+`--pilot-out` runs the named arms and tasks for `--pilot-trials` trials each
+(1 by default) without a pre-registration, and writes the stream copy,
+records, extraction summary, grade, transcripts and one run-log line per trial
+under that folder only. It refuses a folder inside the repository.
+`daytoday_profile.py` reads that folder and prints, per arm and task, the
+trials, passes, context per request, subagent share of the input, requests
+and cache write per trial and the residual share, and a PASS or FAIL line for
+the suite gates: the baseline's context per request at least 150,000, its
+subagent share at least 40%, and its passes at least 4 in 5 pooled and 3 in 5
+on every task.
+
+`--write-preregistration` writes `preregistration/claude-daytoday/s<step>-<8 hex>.json`
+with the suite, tasks, fixture, agent-file (agent and overlay files),
+settings-delta, runner, grader and decision digests, the seed, the trial count,
+the arms, `claude --version`, the account and its Claude config digest. It
+reads that digest twice, at least 60 seconds apart, and refuses when the two
+reads differ, when an arm's settings delta does not apply, or once any trial
+of the suite exists. The digest is read with the opt-in file every trial's child reads, a
+per-trial `{"enabled": false}` file, so the user's own opt-in file does not
+move it. A run refuses without a matching pre-registration, interleaves the
+arms by seed, and stops with exit 2 when a trial's Claude config digest
+differs from the pinned one. Records go to the record harness
+`claude-daytoday` and the arm `<arm>-s<step>`; every row sets
+`output_tokens_final` false, and each run-log line adds the request count, the
+main-thread and subagent input, the residual input by model, the cache write,
+the compaction count and the wall seconds, and names the session by digest
+only.
 
 ### Import a Claude web trial
 

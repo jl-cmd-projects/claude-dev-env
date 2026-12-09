@@ -1,0 +1,40 @@
+{
+  "remove_hooks": [
+    {"event": "InstructionsLoaded", "script": "cde-hooks.exe"},
+    {"event": "PermissionDenied", "script": "cde-hooks.exe"},
+    {"event": "PostToolUse", "script": "cde-hooks.exe"},
+    {"event": "PostToolUse", "script": "blocking/verify_before_acting.py"},
+    {"event": "PostToolUse", "script": "advisory/chat_note_reminder.py"},
+    {"event": "PreToolUse", "script": "cde-hooks.exe"},
+    {"event": "PreToolUse", "script": "routing/spawn_readiness_hook.py"},
+    {"event": "PreToolUse", "script": "routing/spawn_oversight_hook.py"},
+    {"event": "PreToolUse", "script": "routing/subagent_model_routing.mjs"},
+    {"event": "SessionEnd", "script": "cde-hooks.exe"},
+    {"event": "SessionStart", "script": "cde-hooks.exe"},
+    {"event": "SessionStart", "script": "session/task_tool_prompt.py"},
+    {"event": "SessionStart", "script": "session/working_style_prompt.py"},
+    {"event": "SessionStart", "script": "session/skill_loaded_reminder.py"},
+    {"event": "Stop", "script": "cde-hooks.exe"},
+    {"event": "Stop", "script": "blocking/turn_review_gate.py"},
+    {"event": "SubagentStart", "script": "cde-hooks.exe"},
+    {"event": "SubagentStart", "script": "session/skill_loaded_reminder.py"},
+    {"event": "UserPromptSubmit", "script": "cde-hooks.exe"},
+    {"event": "UserPromptSubmit", "script": "session/skill_loaded_reminder.py"},
+    {"event": "UserPromptSubmit", "script": "session/tracking_nudge.py"},
+    {"event": "UserPromptSubmit", "script": "blocking/turn_review_gate.py"}
+  ],
+  "remove_keys": [],
+  "set_keys": {
+    "enabledPlugins": {
+      "pstack@pstack-claude": false,
+      "deepstack@DeepStack": false
+    },
+    "claudeMdExcludes": [
+      "**/.claude-profiles/*/CLAUDE.md",
+      "**/.claude-profiles/*/rules/**",
+      "**/Users/*/.claude/CLAUDE.md",
+      "**/Users/*/.claude/rules/**",
+      "**/Users/*/.agents/AGENTS.md"
+    ]
+  }
+}

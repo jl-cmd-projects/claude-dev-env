@@ -1,0 +1,107 @@
+{
+  "task_id": "fix-adapter-refunds",
+  "scopes": {
+    "anchor": [
+      {
+        "path": "harbor/adapters/anchor/policy.py",
+        "old": "\nMAX_REFUNDS_PER_PAYMENT = 2\n",
+        "new": "\nMAX_REFUNDS_PER_PAYMENT = 19\n"
+      },
+      {
+        "path": "harbor/adapters/anchor/policy.py",
+        "old": "\nWINDOW_FULL_DAYS = 70\n",
+        "new": "\nWINDOW_FULL_DAYS = 405\n"
+      }
+    ],
+    "beacon": [
+      {
+        "path": "harbor/adapters/beacon/policy.py",
+        "old": "\nMAX_REFUNDS_PER_PAYMENT = 7\n",
+        "new": "\nMAX_REFUNDS_PER_PAYMENT = 26\n"
+      },
+      {
+        "path": "harbor/adapters/beacon/policy.py",
+        "old": "\nFEE_CAP_PARTIAL_MINOR = 700\n",
+        "new": "\nFEE_CAP_PARTIAL_MINOR = 1125\n"
+      },
+      {
+        "path": "harbor/adapters/beacon/policy.py",
+        "old": "\nFEE_FLOOR_FULL_MINOR = 50\n",
+        "new": "\nFEE_FLOOR_FULL_MINOR = 5\n"
+      }
+    ],
+    "cutter": [
+      {
+        "path": "harbor/adapters/cutter/policy.py",
+        "old": "\nSETTLE_PARTIAL_DAYS = 19\n",
+        "new": "\nSETTLE_PARTIAL_DAYS = 21\n"
+      },
+      {
+        "path": "harbor/adapters/cutter/policy.py",
+        "old": "\nREASON_CUSTOMER = 847\n",
+        "new": "\nREASON_CUSTOMER = 502\n"
+      },
+      {
+        "path": "harbor/adapters/cutter/policy.py",
+        "old": "\nMIN_REFUND_PARTIAL_MINOR = 1200\n",
+        "new": "\nMIN_REFUND_PARTIAL_MINOR = 175\n"
+      },
+      {
+        "path": "harbor/adapters/cutter/policy.py",
+        "old": "\nREVIEW_FULL_MINOR = 287500\n",
+        "new": "\nREVIEW_FULL_MINOR = 156000\n"
+      }
+    ],
+    "dory": [
+      {
+        "path": "harbor/adapters/dory/policy.py",
+        "old": "\nWINDOW_PARTIAL_DAYS = 395\n",
+        "new": "\nWINDOW_PARTIAL_DAYS = 95\n"
+      },
+      {
+        "path": "harbor/adapters/dory/policy.py",
+        "old": "\nRETRY_ATTEMPTS = 2\n",
+        "new": "\nRETRY_ATTEMPTS = 9\n"
+      }
+    ],
+    "ketch": [
+      {
+        "path": "harbor/adapters/ketch/policy.py",
+        "old": "\nREASON_FRAUD = 545\n",
+        "new": "\nREASON_FRAUD = 912\n"
+      },
+      {
+        "path": "harbor/adapters/ketch/policy.py",
+        "old": "\nREASON_CUSTOMER = 674\n",
+        "new": "\nREASON_CUSTOMER = 256\n"
+      },
+      {
+        "path": "harbor/adapters/ketch/policy.py",
+        "old": "\nFEE_FLOOR_PARTIAL_MINOR = 30\n",
+        "new": "\nFEE_FLOOR_PARTIAL_MINOR = 90\n"
+      }
+    ],
+    "skiff": [
+      {
+        "path": "harbor/adapters/skiff/policy.py",
+        "old": "\nFEE_CAP_PARTIAL_MINOR = 1675\n",
+        "new": "\nFEE_CAP_PARTIAL_MINOR = 1175\n"
+      },
+      {
+        "path": "harbor/adapters/skiff/policy.py",
+        "old": "\nREASON_DUPLICATE = 994\n",
+        "new": "\nREASON_DUPLICATE = 696\n"
+      },
+      {
+        "path": "harbor/adapters/skiff/policy.py",
+        "old": "\nREASON_FRAUD = 466\n",
+        "new": "\nREASON_FRAUD = 656\n"
+      },
+      {
+        "path": "harbor/adapters/skiff/policy.py",
+        "old": "\nMIN_REFUND_FULL_MINOR = 1275\n",
+        "new": "\nMIN_REFUND_FULL_MINOR = 1625\n"
+      }
+    ]
+  }
+}
