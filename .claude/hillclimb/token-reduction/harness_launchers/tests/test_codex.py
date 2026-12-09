@@ -20,7 +20,9 @@ from harness_launchers.codex import (
     codex_words,
     default_codex_home,
     find_rollout,
+    frozen_codex_command,
     is_thread_start,
+    marketplace_freeze_words,
 )
 from harness_launchers.tests.fake_runs import (
     CODEX_STREAM_FIXTURE,
@@ -296,3 +298,121 @@ def should_use_the_codex_home_variable_or_the_user_codex_folder(
     assert default_codex_home() == tmp_path / ".codex"
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "chosen"))
     assert default_codex_home() == tmp_path / "chosen"
+
+
+_MARKETPLACE_CONFIG = """
+model = "gpt-6.2-sol"
+
+[marketplaces.team-tools]
+source_type = "git"
+source = "https://example.invalid/team-tools.git"
+last_revision = "0000000000000000000000000000000000000001"
+
+[marketplaces.bundled]
+source_type = "local"
+source = "C:/bundled"
+
+[marketplaces.Alpha]
+source_type = "git"
+source = "https://example.invalid/alpha.git"
+
+[plugins."lint@team-tools"]
+enabled = true
+"""
+
+
+def _home_with_config(tmp_path: Path, config_text: str) -> Path:
+    home = tmp_path / "account-home"
+    home.mkdir()
+    (home / "config.toml").write_text(config_text, encoding="utf-8")
+    for each_name in ("team-tools", "Alpha", "acme.tools"):
+        (home / ".tmp" / "marketplaces" / each_name).mkdir(parents=True)
+    return home
+
+
+def should_name_each_git_marketplace_local_at_its_installed_folder(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    assert marketplace_freeze_words(home) == [
+        "--config",
+        "marketplaces.Alpha.source_type=local",
+        "--config",
+        f"marketplaces.Alpha.source={home.as_posix()}/.tmp/marketplaces/Alpha",
+        "--config",
+        "marketplaces.team-tools.source_type=local",
+        "--config",
+        f"marketplaces.team-tools.source={home.as_posix()}/.tmp/marketplaces/team-tools",
+    ]
+
+
+def should_freeze_nothing_without_a_readable_config_or_a_git_marketplace(tmp_path: Path) -> None:
+    assert marketplace_freeze_words(tmp_path / "no-home") == []
+    assert marketplace_freeze_words(_home_with_config(tmp_path, "marketplaces = [")) == []
+    local_only = tmp_path / "local-only"
+    local_only.mkdir()
+    (local_only / "config.toml").write_text(
+        '[marketplaces.bundled]\nsource_type = "local"\nsource = "C:/bundled"\n', encoding="utf-8"
+    )
+    assert marketplace_freeze_words(local_only) == []
+
+
+def should_leave_a_git_marketplace_without_its_installed_folder_unfrozen(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    (home / ".tmp" / "marketplaces" / "Alpha").rmdir()
+    assert marketplace_freeze_words(home) == [
+        "--config",
+        "marketplaces.team-tools.source_type=local",
+        "--config",
+        f"marketplaces.team-tools.source={home.as_posix()}/.tmp/marketplaces/team-tools",
+    ]
+
+
+def should_leave_a_git_marketplace_whose_name_is_not_a_bare_key_unfrozen(tmp_path: Path) -> None:
+    home = _home_with_config(
+        tmp_path,
+        '[marketplaces."acme.tools"]\nsource_type = "git"\nsource = "https://example.invalid/acme.git"\n',
+    )
+    assert marketplace_freeze_words(home) == []
+
+
+def should_name_the_installed_folder_of_a_relative_home_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    monkeypatch.chdir(tmp_path)
+    all_words = marketplace_freeze_words(Path(home.name))
+    assert all_words[3] == f"marketplaces.Alpha.source={home.as_posix()}/.tmp/marketplaces/Alpha"
+
+
+def should_read_a_config_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, "﻿" + _MARKETPLACE_CONFIG)
+    assert marketplace_freeze_words(home)[1] == "marketplaces.Alpha.source_type=local"
+
+
+def should_put_the_freeze_words_before_exec_in_every_chatgpt_arm(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    suite = chatgpt_suite()
+    all_freeze_words = marketplace_freeze_words(home)
+    for each_arm in suite.arms:
+        all_plain_words = codex_words(suite, each_arm, tmp_path, tmp_path / "last.txt", ("codex",))
+        all_frozen_words = frozen_codex_command(all_plain_words, home)
+        assert all_frozen_words == ["codex", *all_freeze_words, *all_plain_words[1:]]
+        assert all('"' not in each_word for each_word in all_frozen_words)
+
+
+def should_leave_a_command_that_drops_the_user_config_unchanged(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    suite = codex_suite()
+    all_words = codex_words(
+        suite, suite.arm_named("no-user-config"), tmp_path, tmp_path / "last.txt", ("codex",)
+    )
+    assert "--ignore-user-config" in all_words
+    assert frozen_codex_command(all_words, home) == all_words
+    assert frozen_codex_command(["codex", "--version"], home) == ["codex", "--version"]
+
+
+def should_put_the_freeze_words_after_every_word_that_starts_codex(tmp_path: Path) -> None:
+    home = _home_with_config(tmp_path, _MARKETPLACE_CONFIG)
+    all_frozen_words = frozen_codex_command([sys.executable, "fake.py", "exec", "--json", "-"], home)
+    assert all_frozen_words[:2] == [sys.executable, "fake.py"]
+    assert all_frozen_words[2:-3] == marketplace_freeze_words(home)
+    assert all_frozen_words[-3:] == ["exec", "--json", "-"]

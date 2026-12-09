@@ -18,6 +18,14 @@ the same permissions as the baseline. The overrides carry no quote marks.
 itself, so the relay and the direct launch refuse an argument that holds one.
 A value that is not valid TOML reaches Codex as a string.
 
+Every launch also names each Git marketplace of the home's ``config.toml`` a
+local marketplace at the folder Codex already installed it in
+(``marketplace_freeze_words``), so a session never upgrades a marketplace and
+never force-reinstalls the plugin files the user-config digest reads. Codex
+still installs a configured plugin whose version in that folder differs from
+the one in ``plugins/cache``, so a run starts only when they match. The relay adds
+these words on the brokered route, where only the broker knows the home.
+
 Codex writes its per-request usage to a rollout file, not to the ``--json``
 stream. The stream's ``thread.started`` event names the thread, and the
 rollout is ``<home>/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl``. The
@@ -29,7 +37,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
+
+import tomllib
 
 from harness_launchers.config.constants import (
     ALL_CODEX_BROKER_RUN_WORDS,
@@ -42,10 +53,20 @@ from harness_launchers.config.constants import (
     BROKER_FINAL_DECISION_KEY,
     BROKER_HOME_KEY,
     CODEX_APPROVAL_OVERRIDE,
+    CODEX_BARE_TOML_KEY_PATTERN,
+    CODEX_CONFIG_ENCODING,
+    CODEX_CONFIG_FILE_NAME,
     CODEX_CONFIG_FLAG,
     CODEX_EFFORT_OVERRIDE_TEMPLATE,
+    CODEX_GIT_MARKETPLACE_SOURCE_TYPE,
     CODEX_HOME_VARIABLE,
+    CODEX_IGNORE_USER_CONFIG_FLAG,
+    CODEX_INSTALLED_MARKETPLACES_PATH,
     CODEX_LAST_MESSAGE_FLAG,
+    CODEX_MARKETPLACE_LOCAL_OVERRIDE_TEMPLATE,
+    CODEX_MARKETPLACE_ROOT_OVERRIDE_TEMPLATE,
+    CODEX_MARKETPLACE_SOURCE_TYPE_KEY,
+    CODEX_MARKETPLACES_TABLE_KEY,
     CODEX_MEMORY_OVERRIDE,
     CODEX_MODEL_FLAG,
     CODEX_ROLLOUT_GLOB_TEMPLATE,
@@ -223,6 +244,99 @@ def is_thread_start(all_line_fields: dict[str, object]) -> bool:
         True for a ``thread.started`` event.
     """
     return all_line_fields.get("type") == CODEX_THREAD_STARTED_TYPE
+
+
+def marketplace_freeze_words(home: Path) -> list[str]:
+    """Return the overrides that keep Codex from syncing the home's Git marketplaces when a session starts.
+
+    ::
+
+        config.toml  [marketplaces.m] source_type = "git"
+            ->  --config marketplaces.m.source_type=local
+                --config marketplaces.m.source=<home>/.tmp/marketplaces/m
+
+    Codex 0.174 upgrades every configured Git marketplace in the background
+    when a session with plugins on starts. When the remote revision has moved,
+    it clones the marketplace again and reinstalls every configured plugin from
+    it into ``plugins/cache``, so the files the user-config digest reads change
+    under a running suite. Codex never upgrades a local marketplace. These
+    overrides name each Git marketplace local at the folder Codex already
+    installed it in, so the same marketplace and the same plugins load and
+    no upgrade or forced reinstall runs. Codex still installs a plugin whose
+    version in that folder differs from the cache's. The overrides last one
+    launch; ``config.toml`` stays as it is. Codex's curated plugin repository
+    sync is a separate startup task that these overrides leave on.
+
+    A marketplace whose name is not a bare TOML key, or whose installed folder
+    is missing, gets no override: its key would name another table, or its
+    source would name nothing. Codex may then sync it, and the run's drift
+    check reports that.
+
+    Args:
+        home: The Codex home the launch runs under.
+
+    Returns:
+        Two ``--config`` pairs per Git marketplace, in name order, with the home
+        made absolute; none when the home holds no readable ``config.toml`` or
+        no Git marketplace.
+    """
+    try:
+        all_config_fields = tomllib.loads((home / CODEX_CONFIG_FILE_NAME).read_bytes().decode(CODEX_CONFIG_ENCODING))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return []
+    all_marketplaces = all_config_fields.get(CODEX_MARKETPLACES_TABLE_KEY)
+    if not isinstance(all_marketplaces, dict):
+        return []
+    all_freeze_words: list[str] = []
+    for each_name, each_marketplace in sorted(all_marketplaces.items()):
+        if not isinstance(each_marketplace, dict):
+            continue
+        if each_marketplace.get(CODEX_MARKETPLACE_SOURCE_TYPE_KEY) != CODEX_GIT_MARKETPLACE_SOURCE_TYPE:
+            continue
+        if not re.fullmatch(CODEX_BARE_TOML_KEY_PATTERN, each_name):
+            continue
+        installed_folder = home.absolute() / CODEX_INSTALLED_MARKETPLACES_PATH / each_name
+        if not installed_folder.is_dir():
+            continue
+        installed_root = installed_folder.as_posix()
+        all_freeze_words += [
+            CODEX_CONFIG_FLAG,
+            CODEX_MARKETPLACE_LOCAL_OVERRIDE_TEMPLATE.format(name=each_name),
+            CODEX_CONFIG_FLAG,
+            CODEX_MARKETPLACE_ROOT_OVERRIDE_TEMPLATE.format(name=each_name, root=installed_root),
+        ]
+    return all_freeze_words
+
+
+def frozen_codex_command(all_command_words: list[str], home: Path) -> list[str]:
+    """Return a ``codex exec`` command with the home's marketplace overrides just before ``exec``.
+
+    ::
+
+        ["codex", "exec", ...]                          ->  ["codex", "--config", "marketplaces.m.source_type=local", ..., "exec", ...]
+        ["codex", "exec", "--ignore-user-config", ...]  ->  unchanged
+        a command with no "exec" word                   ->  unchanged
+
+    Codex applies a ``--config`` given before the subcommand to the subcommand.
+    A command that drops the user's config file reads no marketplace from it,
+    so it comes back unchanged: an override there would add a marketplace.
+
+    Args:
+        all_command_words: The words that start ``codex``, then ``exec`` and its options.
+        home: The Codex home the command runs under.
+
+    Returns:
+        The command with the overrides before its first ``exec`` word.
+    """
+    exec_word = ALL_CODEX_EXEC_WORDS[0]
+    if CODEX_IGNORE_USER_CONFIG_FLAG in all_command_words or exec_word not in all_command_words:
+        return list(all_command_words)
+    exec_position = all_command_words.index(exec_word)
+    return [
+        *all_command_words[:exec_position],
+        *marketplace_freeze_words(home),
+        *all_command_words[exec_position:],
+    ]
 
 
 def codex_home(all_report_fields: dict[str, object] | None, recorded_home: str = "") -> Path:

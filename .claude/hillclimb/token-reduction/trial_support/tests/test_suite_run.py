@@ -383,6 +383,22 @@ def should_stop_with_the_refusal_runner_exit(eval_root: Path, tmp_path: Path) ->
     assert _nothing_written(eval_root)
 
 
+def should_resume_a_no_room_stop_under_the_same_pre_registration(
+    eval_root: Path, tmp_path: Path
+) -> None:
+    _registered(eval_root, "chatgpt-codex-exec")
+    served = FakeLaunch(telemetry_path=_codex_rollout(tmp_path), codex_home=tmp_path)
+    stopped_launcher = FakeLauncher(
+        [served, served, FakeLaunch(label="broker-wait-no-room", refusal=_refusal(False, 6))]
+    )
+    assert _run(eval_root, "chatgpt-codex-exec", stopped_launcher) == 6
+    assert len(manifest_rows(eval_root)) == 2
+    resumed_launcher = FakeLauncher([served])
+    assert _run(eval_root, "chatgpt-codex-exec", resumed_launcher) == 0
+    assert len(resumed_launcher.all_requests) == 3
+    assert len(manifest_rows(eval_root)) == 5
+
+
 def should_interleave_every_named_arm_and_skip_finished_trials(
     eval_root: Path, tmp_path: Path
 ) -> None:

@@ -18,7 +18,11 @@ label leaves nothing to grade.
 
 A Codex command whose ``codex`` resolves to a ``.cmd`` file is checked for
 cmd.exe metacharacters before anything starts, on either route, and a refused
-one is ``launch-error``. Broker exit 5 with a child exit of 127 means the relay
+one is ``launch-error``. On the brokered route the marketplace overrides name
+the home the broker chooses, so the relay checks them after the broker starts,
+and a refusal there ends as ``codex-not-started``. On the direct route the
+overrides carry the home path, so a home path that holds one of those
+characters refuses the launch. Broker exit 5 with a child exit of 127 means the relay
 could not start ``codex``: ``codex-not-started``. A live file with two
 ``thread.started`` events means the broker moved the trial to another account
 after a usage limit, in the same workspace the first attempt edited. That
@@ -61,7 +65,9 @@ from harness_launchers.codex import (
     codex_thread_identity,
     codex_turn_key,
     codex_words,
+    default_codex_home,
     find_rollout,
+    frozen_codex_command,
     is_thread_start,
 )
 from harness_launchers.config.constants import (
@@ -78,6 +84,7 @@ from harness_launchers.config.constants import (
     LABEL_SESSION_ERROR,
     LAST_MESSAGE_FILE_TEMPLATE,
     LIVE_STREAM_FILE_TEMPLATE,
+    RELAY_FREEZE_MARKETPLACES_FLAG,
     RELAY_SCRIPT,
     REPOSITORY_BROKER_SCRIPT,
     STDERR_FILE_TEMPLATE,
@@ -174,15 +181,23 @@ def launch_words(
 
     Returns:
         The argv. For a brokered Codex suite it is the broker's ``run`` around
-        ``relay.py <live file> codex exec ...``, so the live file shows each line
-        while the broker holds the stream.
+        ``relay.py <live file> --freeze-codex-marketplaces codex exec ...``, so
+        the live file shows each line while the broker holds the stream, and the
+        relay adds the marketplace overrides of the home the broker chose. A
+        direct Codex launch carries the overrides of ``CODEX_HOME`` (else ``~/.codex``).
     """
     paths = _trial_paths(request)
     if request.suite.cli == ANTIGRAVITY_CLI:
         return antigravity_words(request.suite, request.arm, request.prompt, paths.log_path, all_executable_words)
     if not is_brokered(request.suite):
-        return codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
-    all_relayed_words = (sys.executable, str(RELAY_SCRIPT), str(paths.live_path), *all_executable_words)
+        return _direct_codex_words(request, paths, all_executable_words)
+    all_relayed_words = (
+        sys.executable,
+        str(RELAY_SCRIPT),
+        str(paths.live_path),
+        RELAY_FREEZE_MARKETPLACES_FLAG,
+        *all_executable_words,
+    )
     all_codex_words = codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_relayed_words)
     return brokered_words(
         all_codex_words,
@@ -211,10 +226,21 @@ def _launched_account(request: HarnessLaunchRequest, paths: _TrialPaths) -> str 
         return request.pinned_account_digest
 
 
+def _direct_codex_words(
+    request: HarnessLaunchRequest, paths: _TrialPaths, all_executable_words: tuple[str, ...]
+) -> list[str]:
+    all_codex_words = codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
+    return frozen_codex_command(all_codex_words, default_codex_home())
+
+
 def _start_refusal(request: HarnessLaunchRequest, all_executable_words: tuple[str, ...], paths: _TrialPaths) -> str | None:
     if request.suite.cli != CODEX_CLI:
         return None
-    all_codex_words = codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
+    all_codex_words = (
+        codex_words(request.suite, request.arm, request.workspace, paths.last_message_path, all_executable_words)
+        if is_brokered(request.suite)
+        else _direct_codex_words(request, paths, all_executable_words)
+    )
     resolved_command = shutil.which(all_codex_words[0]) or all_codex_words[0]
     return batch_argument_refusal(resolved_command, all_codex_words[1:])
 

@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+import run_trials
 from trial_support.suite_cli import (
     live_seams_factory,
     parse_suite_arguments,
     run_suite_command,
 )
 from trial_support.suite_flag import is_suite_command
+from trial_support.suite_preregistration import suite_runner_digest
 from trial_support.tests.suite_runs import (
     SYNTHETIC_ACCOUNT_DIGEST,
     FakeLaunch,
@@ -22,8 +26,24 @@ from trial_support.tests.suite_runs import (
     build_suite_eval_root,
     fake_seams,
 )
+from trial_support.tests.web_captures import (
+    build_web_eval_root,
+    web_request,
+    web_seams,
+)
+from trial_support.web_suite_run import write_web_preregistration_file
 
 EVAL_ROOT = Path(__file__).resolve().parents[2]
+WEB_DRY_RUN_WORDS = [
+    "run_trials.py",
+    "--suite=claude-web",
+    "--ladder-step",
+    "1",
+    "--task-id",
+    "sum-settled-cents",
+    "--dry-run",
+]
+MOVED_RUNNER_DIGEST = "0" * 12
 
 
 @pytest.mark.parametrize(
@@ -205,7 +225,9 @@ def should_run_a_suite_dry_run_command_with_the_given_seams(
 def should_write_the_suite_preregistration_from_the_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("trial_support.suite_cli.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(
+        "trial_support.suite_cli.tempfile.gettempdir", lambda: str(tmp_path)
+    )
     eval_root = build_suite_eval_root(tmp_path / "eval")
     exit_code = run_suite_command(
         [
@@ -271,26 +293,58 @@ def should_parse_a_claude_web_pilot_check() -> None:
     )
 
 
-def should_route_a_claude_web_dry_run_through_run_trials() -> None:
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "run_trials.py",
-            "--suite=claude-web",
-            "--ladder-step",
-            "1",
-            "--task-id",
-            "sum-settled-cents",
-            "--dry-run",
-        ],
-        cwd=EVAL_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+def _web_step_one_root(tmp_path: Path) -> Path:
+    root = build_web_eval_root(tmp_path / "eval")
+    request = dataclasses.replace(
+        web_request(root, arm_name=None, task_id=None), ladder_step=1
     )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert "model claude-sonnet-5-5, effort medium, family sonnet" in completed.stdout
-    assert "plan: baseline-s1 sum-settled-cents t1" in completed.stdout
+    assert write_web_preregistration_file(request, web_seams()) == 0
+    return root
+
+
+def _run_trials_web_dry_run(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, str]:
+    monkeypatch.setattr(run_trials.summary_logger, "handlers", [])
+    monkeypatch.setattr(run_trials.summary_logger, "propagate", True)
+    monkeypatch.setattr(sys, "argv", WEB_DRY_RUN_WORDS)
+    exit_code = run_trials.main(root)
+    return exit_code, capsys.readouterr().out
+
+
+def should_route_a_claude_web_dry_run_through_run_trials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _web_step_one_root(tmp_path)
+    exit_code, printed_text = _run_trials_web_dry_run(root, monkeypatch, capsys)
+    assert exit_code == 0, printed_text
+    assert "model claude-sonnet-5-5, effort medium, family sonnet" in printed_text
+    assert "pre-registration: matches" in printed_text
+    assert "plan: baseline-s1 sum-settled-cents t1 run" in printed_text
+
+
+def should_refuse_a_claude_web_dry_run_whose_pinned_runner_digest_moved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _web_step_one_root(tmp_path)
+    (registered_file,) = (root / "preregistration" / "claude-web").glob("s1-*.json")
+    all_fields = json.loads(registered_file.read_text(encoding="utf-8"))
+    assert all_fields["runner_digest"] == suite_runner_digest()
+    all_fields["runner_digest"] = MOVED_RUNNER_DIGEST
+    registered_file.write_text(
+        json.dumps(all_fields, indent=2) + "\n", encoding="utf-8"
+    )
+    exit_code, printed_text = _run_trials_web_dry_run(root, monkeypatch, capsys)
+    assert exit_code == 2, printed_text
+    assert (
+        f"runner_digest pre-registered {MOVED_RUNNER_DIGEST!r},"
+        f" current {suite_runner_digest()!r}"
+    ) in printed_text
+    assert "plan: " not in printed_text
 
 
 def should_build_live_seams_with_the_given_grader_and_checkout(tmp_path: Path) -> None:
