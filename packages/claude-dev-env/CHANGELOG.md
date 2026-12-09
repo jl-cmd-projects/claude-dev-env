@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.160.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.160.0...claude-dev-env-v8.160.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **skills:** close empirical e-teamwork parity gaps from live Claude runs ([#2663](https://github.com/jl-cmd-projects/claude-dev-env/issues/2663)) ([2bbd92b](https://github.com/jl-cmd-projects/claude-dev-env/commit/2bbd92b57f8bdc02743dbac7729f32a3084ddabb))
+
 ## [8.160.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.8...claude-dev-env-v8.160.0) (2026-12-08)
 
 
