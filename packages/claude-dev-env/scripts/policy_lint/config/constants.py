@@ -92,6 +92,7 @@ ALL_TEST_DIRECTORY_NAMES = frozenset({"tests"})
 ALL_END_TO_END_TEST_MARKERS = ("e2e", "end_to_end")
 ALL_TEST_FILE_PREFIXES = ("test_",)
 ALL_TEST_FILE_SUFFIXES = ("_test.py", "_test_support.py")
+ALL_TEST_MODULE_SUFFIXES = ("_test.py",)
 POLICY_LINT_DIRECTORY_NAME = "policy_lint"
 POLICY_LINT_RULES_TEST_PREFIX = "test_policy_lint_rules"
 POLICY_LINT_SELECTION_TEST_PREFIX = "test_policy_lint_selection"

@@ -411,3 +411,43 @@ def test_messages_name_the_end_to_end_route(neutral_package_directory: Path) -> 
     )
     assert "end-to-end test" in production_issues[0]
     assert "end-to-end test" in test_side_issues[0]
+
+
+@pytest.mark.parametrize(
+    "unrelated_filename",
+    ["test_send_to_endpoint.py", "test_append_to_end.py", "test_e2eish.py"],
+)
+def test_marker_inside_a_word_is_no_end_to_end_test(
+    neutral_package_directory: Path, unrelated_filename: str
+) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    _write_test_file(neutral_package_directory, unrelated_filename, _END_TO_END_SUITE_BODY)
+    all_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    assert len(all_issues) == 1
+    assert "beta" in all_issues[0]
+
+
+def test_end_to_end_test_that_never_names_the_module_leaves_it_uncovered(
+    neutral_package_directory: Path,
+) -> None:
+    _write_test_file(
+        neutral_package_directory,
+        "test_mod.py",
+        "from pkg.mod import alpha\n\ndef test_alpha():\n    assert alpha() == 1\n",
+    )
+    _write_test_file(
+        neutral_package_directory,
+        "test_naming_e2e.py",
+        "def test_names_are_checked():\n    assert 'x'.isalpha()\n",
+    )
+    all_issues = check_public_function_missing_paired_test(
+        _TWO_PUBLIC_FUNCTIONS, str(neutral_package_directory / "mod.py")
+    )
+    assert len(all_issues) == 1
+    assert "beta" in all_issues[0]
