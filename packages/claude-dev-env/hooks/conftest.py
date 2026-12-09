@@ -81,3 +81,19 @@ def ephemeral_exempt_off(monkeypatch: pytest.MonkeyPatch) -> None:
         "that stops reading the disable flag must fail here, not silently return "
         "every test in the file to deciding nothing"
     )
+
+
+@pytest.fixture(autouse=True)
+def isolate_from_live_unattended_opt_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the unattended adapter at an opt-in file that does not exist before each hooks test.
+
+    The machine running the suite may have opted in to the unattended adapter,
+    and a suite run from a print-mode session would then see the hooks that
+    read the adapter go quiet. Tests that exercise the adapter write their own
+    opt-in file and name it.
+
+    Args:
+        monkeypatch: Pytest's environment-variable patcher, torn down after the test.
+        tmp_path: The test's own temporary folder, which holds no opt-in file.
+    """
+    monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(tmp_path / "no-unattended-opt-in.json"))

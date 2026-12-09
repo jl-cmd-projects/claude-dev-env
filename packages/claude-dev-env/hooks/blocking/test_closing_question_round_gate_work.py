@@ -7,6 +7,7 @@ import pytest
 import closing_question_round_gate
 
 from hooks_constants.closing_question_round_gate_constants import (
+    FOOTER_GAP_LABEL,
     CLOSING_ROUND_REASON_LEAD,
     FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
@@ -169,8 +170,8 @@ def test_should_hold_a_footer_that_leaves_out_a_task_in_progress(
     all_records = [typed_prompt_record(), *edit_records(), reply_record(closing_reply)]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
     assert reason.startswith(FOOTER_GAP_REASON_LEAD)
-    assert f"Left out of the footer:\n- {LEDGER_SUBJECT} [discount]\n" in reason
-    assert f"- {LIST_READER_SUBJECT} [list reader]" in reason
+    assert f"{FOOTER_GAP_LABEL}\n- {LEDGER_SUBJECT} [discount]\n" in reason
+    assert LIST_READER_SUBJECT not in reason
 
 
 def test_should_check_a_footer_in_a_chat_only_turn(
@@ -1358,13 +1359,13 @@ def test_should_read_the_footer_snapshot_once_when_later_work_has_no_footer(
     all_footer_records, all_records = _footer_then_work()
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, footer_stop_fields([{"id": "ledger"}])) is None
     all_snapshot_reads: list[object] = []
-    original_read = closing_question_round_gate.kept_footer_snapshot
+    original_read = closing_question_round_gate.kept_footer_snapshots
 
-    def counted_read(all_hook_input_fields: dict[str, object], footer: object) -> object:
+    def counted_read(all_hook_input_fields: dict[str, object]) -> object:
         all_snapshot_reads.append(all_hook_input_fields)
-        return original_read(all_hook_input_fields, footer)
+        return original_read(all_hook_input_fields)
 
-    monkeypatch.setattr(closing_question_round_gate, "kept_footer_snapshot", counted_read)
+    monkeypatch.setattr(closing_question_round_gate, "kept_footer_snapshots", counted_read)
     assert held_reason(monkeypatch, capsys, tmp_path, all_records, {"background_tasks": [{"id": "ledger"}]}) is None
     assert len(all_snapshot_reads) == 1
 
@@ -1456,9 +1457,30 @@ def test_should_find_the_footers_of_many_messages_in_linear_time() -> None:
         for each_index in range(message_count)
     ]
     started_at = time.process_time()
-    all_positions = closing_question_round_gate._footer_positions(all_records)
+    all_positions = closing_question_round_gate._footer_positions(all_records, float("inf"))
     assert time.process_time() - started_at < 1.0
     assert all_positions == list(range(message_count))
+
+
+def long_reply_records(message_count: int, line_count: int) -> list[dict[str, object]]:
+    long_reply = "\n".join(f"Line {each_line} of a long reply about the export job." for each_line in range(line_count))
+    return [
+        {"type": "assistant", "message": {"id": f"m-{each_index}", "role": "assistant", "content": [{"type": "text", "text": long_reply}]}}
+        for each_index in range(message_count)
+    ]
+
+
+def test_should_find_the_footers_of_a_long_session_of_long_replies_without_a_footer_quickly() -> None:
+    all_records = [*long_reply_records(15000, 200), reply_record(FOOTER)]
+    started_at = time.process_time()
+    all_positions = closing_question_round_gate._footer_positions(all_records, float("inf"))
+    assert time.process_time() - started_at < 0.5
+    assert all_positions == [15000]
+
+
+def test_should_stop_finding_footers_once_the_deadline_passes() -> None:
+    with pytest.raises(TimeoutError):
+        closing_question_round_gate._footer_positions(long_reply_records(3, 2), 0.0)
 
 
 def test_should_save_the_jobs_of_a_split_footer_when_the_payload_reply_is_blank(

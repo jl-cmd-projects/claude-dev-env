@@ -119,7 +119,7 @@ def test_extra_arguments_that_override_runner_flags_are_refused(tmp_path: Path, 
 
 
 def test_other_extra_arguments_are_kept(tmp_path: Path) -> None:
-    all_extra = ["--add-dir", "notes", "--modelx"]
+    all_extra = ["--betas", "notes", "--modelx"]
     (arm,) = load_arms(_write(tmp_path / "arms.json", {"arms": [{**BASE_ARM, "extra_cli_arguments": all_extra}]}))
     assert arm.extra_cli_arguments == tuple(all_extra)
 

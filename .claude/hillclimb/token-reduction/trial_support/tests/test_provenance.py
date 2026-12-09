@@ -10,8 +10,23 @@ from pathlib import Path
 import pytest
 
 from trial_support.config.constants import EVAL_ROOT, FAILURE_BROKER_ACCOUNT
-from trial_support.definitions import TrialItemBlocked
-from trial_support.provenance import account_digest, grader_digest, grader_source_paths
+from trial_support.definitions import Arm, TrialItemBlocked
+from trial_support.provenance import (
+    account_digest,
+    broker_digest,
+    established_account_digests,
+    framed_sha256,
+    grader_digest,
+    grader_source_paths,
+    import_closure,
+    last_attempt_event,
+    provenance_relative_path,
+    read_broker_report,
+    report_mapping,
+    report_text,
+    require_expected_account,
+    runner_digest,
+)
 
 ALL_CODE_ROOT_ENTRIES = (
     "grade.py",
@@ -297,3 +312,76 @@ def test_should_digest_a_report_account_name(tmp_path: Path) -> None:
     report_path = _report_with_account(tmp_path, json.dumps("alpha"))
 
     assert account_digest(report_path, is_direct=False) == hashlib.sha256(b"alpha").hexdigest()[:12]
+
+
+def test_framed_sha256_frames_each_input_by_name_and_length() -> None:
+    expected = hashlib.sha256(b"a" + bytes(1) + (2).to_bytes(8, "big") + b"xy").hexdigest()
+    assert framed_sha256([("a", b"xy")]) == expected
+    assert framed_sha256([("a", b"xy"), ("b", b"")]) != framed_sha256([("a", b"xyb")])
+    assert framed_sha256([]) == hashlib.sha256(b"").hexdigest()
+
+
+def should_leave_the_suite_code_out_of_the_claude_code_runner_digest() -> None:
+    all_runner_files = {
+        each_path.relative_to(EVAL_ROOT).as_posix()
+        for each_path in import_closure(EVAL_ROOT, [EVAL_ROOT / "run_trials.py"])
+    }
+    assert not any(
+        each_name.startswith(("harness_", "trial_support/suite_run", "trial_support/web_"))
+        for each_name in all_runner_files
+    )
+    assert runner_digest() != runner_digest(EVAL_ROOT, ("trial_support/suite_cli.py",))
+    assert runner_digest(EVAL_ROOT, ("trial_support/suite_cli.py",)) == runner_digest(
+        EVAL_ROOT, ["trial_support/suite_cli.py"]
+    )
+
+
+def should_read_a_broker_report_and_its_text_and_mapping_fields(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "wait_cause": "no_room",
+                "final_decision": {"status": "ok"},
+                "events": [
+                    {"type": "attempt", "account": "first"},
+                    {"type": "note"},
+                    {"type": "attempt", "account": "second"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = read_broker_report(report_path)
+    assert (report_text(report, "wait_cause"), report_text(report, "events")) == ("no_room", None)
+    assert (report_mapping(report, "final_decision"), report_mapping(report, "wait_cause")) == ({"status": "ok"}, {})
+    assert last_attempt_event(report) == {"type": "attempt", "account": "second"}
+    assert last_attempt_event({"events": "none"}) == {}
+    report_path.write_bytes(b"[1, 2]")
+    assert read_broker_report(report_path) == {}
+    assert read_broker_report(tmp_path / "absent.json") == {}
+
+
+def should_list_the_accounts_of_an_arms_other_trials_and_refuse_a_new_one(tmp_path: Path) -> None:
+    arm = Arm("claude-code", "baseline-s1", "m", "high", (), "", None, 10)
+    assert provenance_relative_path("claude-code", "baseline-s1") == "run_logs/claude-code/baseline-s1.jsonl"
+    log_path = tmp_path / provenance_relative_path("claude-code", "baseline-s1")
+    log_path.parent.mkdir(parents=True)
+    log_path.write_text(
+        "".join(
+            json.dumps({"task_id": "a", "trial_id": each_trial, "account_digest": each_account}) + "\n"
+            for each_trial, each_account in (("t1", "aaaaaaaaaaaa"), ("t2", "bbbbbbbbbbbb"))
+        ),
+        encoding="utf-8",
+    )
+    all_established = established_account_digests(tmp_path, arm, "a", "t2")
+    assert all_established == frozenset({"aaaaaaaaaaaa"})
+    require_expected_account("aaaaaaaaaaaa", "aaaaaaaaaaaa", all_established)
+    with pytest.raises(TrialItemBlocked) as blocked:
+        require_expected_account("bbbbbbbbbbbb", None, all_established)
+    assert blocked.value.label == "account-mismatch"
+
+
+def should_digest_the_broker_sources_in_twelve_hex_digits() -> None:
+    first_digest = broker_digest()
+    assert len(first_digest) == 12 and first_digest == broker_digest()

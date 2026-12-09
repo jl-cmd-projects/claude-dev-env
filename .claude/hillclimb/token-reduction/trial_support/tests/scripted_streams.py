@@ -174,3 +174,10 @@ def account_digest_of(account_name: str) -> str:
 def answer_grader(task: dict[str, object], final_message_text: str, workspace_path: Path, *all_clean_room_inputs: object) -> str:
     """Pass when the final line names the first accepted answer."""
     return "pass" if final_message_text.endswith(f"ANSWER: {task['accepted_answers'][0]}") else "fail"
+
+
+def copy_arms_outside_the_ladder(source_arms_path: Path, root: Path) -> None:
+    """Copy the committed arms that have no ladder step into ``root/arms.json``, so a test root needs no ``ladder.json``."""
+    all_arms = json.loads(source_arms_path.read_bytes())["arms"]
+    all_kept = [each_arm for each_arm in all_arms if "ladder_step" not in each_arm]
+    (root / "arms.json").write_bytes(json.dumps({"arms": all_kept}).encode("utf-8"))

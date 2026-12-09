@@ -11,14 +11,22 @@
     any invalid input                  -> exit 2, stderr names the offending path or manifest row
 
 A section is required for every arm with trials in ``trials.jsonl`` whose
-harness also holds trials of the arm named ``baseline``: the section
-``<harness>: baseline versus <arm>``. ``--check`` exits 1 and names each
-required section the file lacks, so a treatment arm with trials and no
+harness also holds trials of the baseline arm of the same model-ladder step
+(``comparison_support.ladder``): ``<harness>: baseline-s1 versus <arm>-s1`` for
+a step-1 arm, and ``<harness>: baseline versus <arm>`` for a legacy arm. A
+legacy arm never pairs with a ladder arm, and arms of two steps never pair. An
+arm whose ``arms.json`` entry names a ``reference_arm`` that holds trials also
+needs ``<harness>: <reference_arm> versus <arm>``, the reference in the
+baseline role. ``--check`` exits 1 and names each required section the file lacks, so a treatment arm with trials and no
 section, or a deleted section, fails. ``--write`` with a triple writes that
 section and keeps the others as committed. ``--write`` with no triple
 regenerates every committed section and adds every required one; with none,
 as before any treatment arm holds data, it writes the title line alone, so
 ``--check`` exits 0 on that file.
+
+When any ladder step holds a trial, the file ends with a ladder summary
+(``comparison_support.ladder_summary``) regenerated on every write: each
+pair's verdict and whether its step failed.
 
 The rule lives in ``comparison_support.decision``. A ``comparisons.md`` that is
 a symbolic link or not a regular file is invalid input under ``--write`` and
@@ -33,11 +41,29 @@ import sys
 from pathlib import Path
 
 from comparison_support.arm_samples import load_arm_pair
-from comparison_support.config.constants import BASELINE_ARM_NAME, COMPARISONS_FILE_NAME
+from comparison_support.config.constants import COMPARISONS_FILE_NAME
 from comparison_support.decision import compare
+from comparison_support.ladder import (
+    arm_step,
+    baseline_arm_of,
+    load_defined_arms,
+    load_ladder_steps,
+    load_reference_arms,
+)
+from comparison_support.ladder_summary import render_ladder_summary
 from comparison_support.report import render_comparison
-from comparison_support.sections import SectionKey, compose_sections, drift_diff, parse_sections, section_heading
-from token_table_support.config.constants import DRIFT_EXIT_CODE, INVALID_INPUT_EXIT_CODE, TEXT_ENCODING
+from comparison_support.sections import (
+    SectionKey,
+    compose_sections,
+    drift_diff,
+    parse_sections,
+    section_heading,
+)
+from token_table_support.config.constants import (
+    DRIFT_EXIT_CODE,
+    INVALID_INPUT_EXIT_CODE,
+    TEXT_ENCODING,
+)
 from token_table_support.console import escape_unencodable_stdout
 from token_table_support.records import TableBuildRunFatal, load_trials, read_utf8_text
 
@@ -75,7 +101,8 @@ def _configure_logging() -> None:
 
 
 def _regenerated_section(root: Path, key: SectionKey) -> str:
-    return render_comparison(compare(load_arm_pair(root, key.harness, key.baseline, key.treatment)))
+    arm_pair = load_arm_pair(root, key.harness, key.baseline, key.treatment)
+    return render_comparison(compare(arm_pair), arm_pair.is_reference_pair)
 
 
 def _require_plain_file(comparisons_path: Path) -> None:
@@ -92,29 +119,86 @@ def _committed_text(comparisons_path: Path) -> str:
 
 
 def required_section_keys(root: Path) -> set[SectionKey]:
-    """Return the section every treatment arm with trials needs against its harness's baseline arm.
+    """Return the sections every treatment arm with trials needs: against its step's baseline and its reference.
 
     Args:
-        root: Eval root holding ``trials.jsonl``.
+        root: Eval root holding ``trials.jsonl`` and, when the ladder runs, ``arms.json``.
 
     Returns:
-        ``(harness, baseline, arm)`` for every arm other than ``baseline``
-        that has trials in a harness whose ``baseline`` arm has trials.
+        ``(harness, baseline arm, arm)`` for every arm that is not a baseline
+        and whose harness holds trials of the baseline arm of the same step,
+        and ``(harness, reference arm, arm)`` for every arm whose ``arms.json``
+        entry names a ``reference_arm`` with trials in the same harness.
 
     Raises:
-        TableBuildRunFatal: The manifest fails the table builder's checks.
+        TableBuildRunFatal: The manifest fails the table builder's checks, or
+            ``comparison_support.ladder`` refuses an arm's step or reference.
     """
-    all_arm_keys = {(each.harness, each.arm) for each in load_trials(root)}
-    return {
-        SectionKey(each_harness, BASELINE_ARM_NAME, each_arm)
-        for each_harness, each_arm in all_arm_keys
-        if each_arm != BASELINE_ARM_NAME and (each_harness, BASELINE_ARM_NAME) in all_arm_keys
-    }
+    step_by_arm = load_ladder_steps(root)
+    arm_names_by_harness: dict[str, set[str]] = {}
+    for each_trial in load_trials(root):
+        arm_names_by_harness.setdefault(each_trial.harness, set()).add(each_trial.arm)
+    reference_by_arm = load_reference_arms(root)
+    all_keys: set[SectionKey] = set()
+    for each_harness, each_harness_arm_names in arm_names_by_harness.items():
+        for each_arm in each_harness_arm_names:
+            baseline_arm = baseline_arm_of(each_harness, each_arm, each_harness_arm_names, step_by_arm)
+            if baseline_arm is not None:
+                all_keys.add(SectionKey(each_harness, baseline_arm, each_arm))
+            reference_arm = reference_by_arm.get((each_harness, each_arm))
+            if reference_arm in each_harness_arm_names:
+                all_keys.add(SectionKey(each_harness, reference_arm, each_arm))
+    return all_keys
 
 
 def _regenerated_sections(root: Path, comparisons_path: Path) -> dict[SectionKey, str]:
     all_keys = set(parse_sections(_committed_text(comparisons_path))) | required_section_keys(root)
     return {each_key: _regenerated_section(root, each_key) for each_key in all_keys}
+
+
+def planned_treatment_arms(root: Path) -> dict[tuple[str, int], frozenset[str]]:
+    """Return the treatment arms planned for each ladder step that holds a trial.
+
+    Args:
+        root: Eval root holding ``trials.jsonl`` and, when the ladder runs, ``arms.json``.
+
+    Returns:
+        ``(harness, step)`` to every arm of that step that is not a baseline:
+        the step's arms with trials and every ``arms.json`` arm of that step,
+        whether its step comes from ``ladder_step`` or from its name, for each
+        step with at least one trial.
+
+    Raises:
+        TableBuildRunFatal: The manifest fails the table builder's checks, or
+            ``comparison_support.ladder`` refuses an arm's step.
+    """
+    step_by_arm = load_ladder_steps(root)
+    all_arm_keys = {(each.harness, each.arm) for each in load_trials(root)}
+    all_active_steps = {
+        (each_harness, each_step)
+        for each_harness, each_arm in all_arm_keys
+        if (each_step := arm_step(each_harness, each_arm, step_by_arm).ladder_step) is not None
+    }
+    planned_by_step: dict[tuple[str, int], set[str]] = {each_step: set() for each_step in all_active_steps}
+    for each_harness, each_arm in all_arm_keys | load_defined_arms(root):
+        identity = arm_step(each_harness, each_arm, step_by_arm)
+        step_key = (each_harness, identity.ladder_step)
+        if identity.ladder_step is not None and not identity.is_baseline and step_key in planned_by_step:
+            planned_by_step[(each_harness, identity.ladder_step)].add(each_arm)
+    return {each_step: frozenset(all_arms) for each_step, all_arms in planned_by_step.items()}
+
+
+def _composed_text(root: Path, text_by_key: dict[SectionKey, str]) -> str:
+    step_by_arm = load_ladder_steps(root)
+    step_by_key = {
+        each_key: arm_step(each_key.harness, each_key.baseline, step_by_arm).ladder_step for each_key in text_by_key
+    }
+    reference_by_arm = load_reference_arms(root)
+    all_reference_keys = frozenset(
+        each_key for each_key in text_by_key if reference_by_arm.get((each_key.harness, each_key.treatment)) == each_key.baseline
+    )
+    summary_text = render_ladder_summary(text_by_key, step_by_key, planned_treatment_arms(root), all_reference_keys)
+    return compose_sections(text_by_key, summary_text)
 
 
 def _write(root: Path, comparisons_path: Path, key: SectionKey | None) -> int:
@@ -124,7 +208,7 @@ def _write(root: Path, comparisons_path: Path, key: SectionKey | None) -> int:
         text_by_key = parse_sections(_committed_text(comparisons_path))
         text_by_key[key] = _regenerated_section(root, key)
     try:
-        comparisons_path.write_bytes(compose_sections(text_by_key).encode(TEXT_ENCODING))
+        comparisons_path.write_bytes(_composed_text(root, text_by_key).encode(TEXT_ENCODING))
     except OSError as error:
         raise TableBuildRunFatal(f"{COMPARISONS_FILE_NAME}: cannot be written ({error.strerror})") from error
     return 0
@@ -135,7 +219,7 @@ def _check(root: Path, comparisons_path: Path) -> int:
         error_logger.error("%s: committed comparisons file is missing", COMPARISONS_FILE_NAME)
         return DRIFT_EXIT_CODE
     committed_text = _committed_text(comparisons_path)
-    regenerated_text = compose_sections(_regenerated_sections(root, comparisons_path))
+    regenerated_text = _composed_text(root, _regenerated_sections(root, comparisons_path))
     if committed_text == regenerated_text:
         return 0
     all_missing = sorted(required_section_keys(root) - set(parse_sections(committed_text)))

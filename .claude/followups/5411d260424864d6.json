@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/blocking/closing_question_round_gate.py",
+  "message": "packages/claude-dev-env/hooks/blocking/closing_question_round_gate.py:1285: Function '_closing_footer_snapshot' is 31 lines (max 30)",
+  "check_id": "validators/function-line-cap",
+  "severity": "smell",
+  "origin_commit": "a6600dcf6a0fe95f816bd03196bbeef2efea656a"
+}

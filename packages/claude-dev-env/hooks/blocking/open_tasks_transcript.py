@@ -156,12 +156,16 @@ class TaskItem(NamedTuple):
         subject: The item's wording.
         status: The item's status, such as ``pending`` or ``completed``.
         description: The item's details, such as where the work stands.
+        is_position_id: Whether ``item_id`` is the item's place in its list,
+            given because the tracker named no id, so the id moves when a step
+            is added or removed above it.
     """
 
     item_id: str
     subject: str
     status: str
     description: str = ""
+    is_position_id: bool = False
 
 
 def _result_text(all_block_fields: dict[str, object]) -> str:
@@ -180,7 +184,12 @@ def _numbered_items(all_entries: object, subject_key: str) -> list[TaskItem]:
         return []
     all_dictionaries = [each_entry for each_entry in all_entries if isinstance(each_entry, dict)]
     return [
-        TaskItem(str(each_number), str(each_entry.get(subject_key, "")), str(each_entry.get(TASK_STATUS_KEY, "")))
+        TaskItem(
+            str(each_number),
+            str(each_entry.get(subject_key, "")),
+            str(each_entry.get(TASK_STATUS_KEY, "")),
+            is_position_id=True,
+        )
         for each_number, each_entry in enumerate(all_dictionaries, start=FIRST_ITEM_NUMBER)
     ]
 
@@ -194,6 +203,7 @@ def _todo_items(all_todo_entries: object) -> list[TaskItem]:
             str(each_entry.get(TODO_ID_KEY, each_number)),
             str(each_entry.get(TODO_CONTENT_KEY, "")),
             str(each_entry.get(TASK_STATUS_KEY, "")),
+            is_position_id=TODO_ID_KEY not in each_entry,
         )
         for each_number, each_entry in enumerate(all_dictionaries, start=FIRST_ITEM_NUMBER)
     ]

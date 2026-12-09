@@ -32,6 +32,7 @@ def test_should_split_the_task_store_into_in_progress_and_still_open_tasks(
     all_tasks = session_tasks({"session_id": SESSION_ID})
     assert [each_task.item_id for each_task in all_tasks.in_progress] == ["3"]
     assert [each_task.item_id for each_task in all_tasks.still_open] == ["3", "4"]
+    assert [each_task.item_id for each_task in all_tasks.listed] == ["2", "3", "4"]
 
 
 def test_should_read_the_transcript_task_calls_when_no_store_exists(

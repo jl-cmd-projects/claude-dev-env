@@ -56,7 +56,9 @@ ALL_GIT_LS_FILES_ARGUMENTS = (GIT_FILES_ARGUMENT, GIT_ZERO_TERMINATED_FLAG)
 PYPROJECT_FILENAME = "pyproject.toml"
 WINDOWS_PATH_SEPARATOR = "\\"
 
-CLAUDE_MD_SCAN_MODULE_NAME = "blocking.claude_md_orphan_file_blocker_parts.subtree_scan"
+CLAUDE_MD_REFERENCES_MODULE_NAME = (
+    "blocking.claude_md_orphan_file_blocker_parts.references"
+)
 CLAUDE_MD_CONSTANTS_MODULE_NAME = (
     "hooks_constants.claude_md_orphan_file_blocker_constants"
 )

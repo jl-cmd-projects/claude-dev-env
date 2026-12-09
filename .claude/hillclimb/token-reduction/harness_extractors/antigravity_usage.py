@@ -24,10 +24,22 @@ of all five counts must equal the ``result`` event's ``usage``, the session
 total. The summary sets ``cache_write_reported`` to ``false``, lists no reasoning
 effort, and sets ``output_tokens_final`` to ``true``, because each step's usage
 arrives once the step is done and the session total reconciles with them.
+
+A session the launcher stopped at its turn or time cap can end before the
+``result`` event. With ``--stopped`` such a stream still yields one record per
+finished step, drops a last line the stop cut short, reconciles against
+nothing, and sets ``stopped_before_result`` to ``true``, so the trial grades
+as a fail with its tokens counted::
+
+    ... step_update usage (step 1) ... step_update usage (step 3)   <- stream ends, no result
+        ->  records step-1, step-3; reconciled_against []; stopped_before_result true
+
+A stopped stream that still holds its ``result`` event reconciles as usual.
+Without ``--stopped`` a stream with no ``result`` event fails.
 An unusable input exits 1 before either output file is written, and a
 failed write exits 1 and leaves both files as they were::
 
-    python -m harness_extractors.antigravity_usage stream.jsonl --output records.jsonl --summary summary.json
+    python -m harness_extractors.antigravity_usage stream.jsonl --output records.jsonl --summary summary.json [--stopped]
 """
 
 from __future__ import annotations
@@ -67,6 +79,7 @@ from harness_extractors.telemetry_lines import (
     require_text,
     write_extraction,
 )
+from token_table_support.config.constants import LINE_TERMINATOR, TEXT_ENCODING
 
 logger = logging.getLogger("antigravity_usage")
 
@@ -163,14 +176,55 @@ def _records_from_steps(model: str, all_counts_by_step: dict[int, dict[str, int]
     )
 
 
-def extract_antigravity_usage(stream_text: str) -> HarnessExtraction:
+def _whole_lines(stream_text: str) -> str:
+    last_terminator_index = stream_text.rfind(LINE_TERMINATOR)
+    return stream_text[: last_terminator_index + 1]
+
+
+def read_antigravity_stream(stream_path: Path, was_stopped: bool) -> str:
+    """Read a stream file as strict UTF-8, dropping the last line a stop cut short.
+
+    ::
+
+        init line, line ending, half a step_update line   stopped      ->  the init line and its line ending
+        the same bytes                                    not stopped  ->  the whole text
+
+    The cut can fall inside a character, so the bytes after the last line
+    ending are dropped before the text is decoded.
+
+    Args:
+        stream_path: The ``agy --output-format stream-json`` stdout file.
+        was_stopped: The launcher stopped the session at its turn or time cap.
+
+    Returns:
+        The decoded text.
+
+    Raises:
+        UsageExtractionRunFatal: The file cannot be read or is not UTF-8.
+    """
+    if not was_stopped:
+        return read_transcript(stream_path)
+    try:
+        stream_bytes = stream_path.read_bytes()
+        line_terminator_bytes = LINE_TERMINATOR.encode(TEXT_ENCODING)
+        whole_line_bytes = stream_bytes[: stream_bytes.rfind(line_terminator_bytes) + 1]
+        return whole_line_bytes.decode(TEXT_ENCODING)
+    except (OSError, UnicodeDecodeError) as error:
+        raise UsageExtractionRunFatal(f"cannot read {stream_path}: {error}") from error
+
+
+def extract_antigravity_usage(stream_text: str, was_stopped: bool = False) -> HarnessExtraction:
     """Reduce a stream to one record per model step and reconcile it with the session total.
 
     Args:
         stream_text: The stream-json stdout text.
+        was_stopped: The launcher stopped the session at its turn or time cap,
+            so the stream may end without a ``result`` event or with a cut line.
 
     Returns:
-        The records in first-occurrence order with the summary fields.
+        The records in first-occurrence order with the summary fields. A
+        stopped stream with no ``result`` event reconciles against nothing and
+        is marked ``is_stopped_before_session_total``.
 
     Raises:
         UsageExtractionRunFatal: A line is malformed, an event repeats or is
@@ -178,23 +232,27 @@ def extract_antigravity_usage(stream_text: str) -> HarnessExtraction:
             the ``result`` event's usage.
     """
     reader = _StreamReader()
-    for each_line_number, each_event_fields in iter_telemetry_objects(stream_text):
+    readable_text = _whole_lines(stream_text) if was_stopped else stream_text
+    for each_line_number, each_event_fields in iter_telemetry_objects(readable_text):
         reader.read_event(each_event_fields, each_line_number)
     if not reader.all_counts_by_step or reader.model is None:
         raise UsageExtractionRunFatal("stream has no step_update usage")
-    if reader.all_session_totals is None:
+    is_stopped_before_session_total = was_stopped and reader.all_session_totals is None
+    if reader.all_session_totals is not None:
+        all_summed_counts: dict[str, int] = {}
+        for each_step_counts in reader.all_counts_by_step.values():
+            add_counts(all_summed_counts, each_step_counts)
+        reconcile_counts(all_summed_counts, reader.all_session_totals, ANTIGRAVITY_RESULT_SOURCE)
+    elif not is_stopped_before_session_total:
         raise UsageExtractionRunFatal("stream has no result event, so no session total to reconcile against")
-    all_summed_counts: dict[str, int] = {}
-    for each_step_counts in reader.all_counts_by_step.values():
-        add_counts(all_summed_counts, each_step_counts)
-    reconcile_counts(all_summed_counts, reader.all_session_totals, ANTIGRAVITY_RESULT_SOURCE)
     return HarnessExtraction(
         harness=ANTIGRAVITY_HARNESS,
         all_records=_records_from_steps(reader.model, reader.all_counts_by_step),
         has_final_generation_counts=True,
         is_cache_write_reported=False,
         all_reasoning_efforts=(),
-        all_reconciliation_sources=(ANTIGRAVITY_RESULT_SOURCE,),
+        all_reconciliation_sources=() if is_stopped_before_session_total else (ANTIGRAVITY_RESULT_SOURCE,),
+        is_stopped_before_session_total=is_stopped_before_session_total,
     )
 
 
@@ -209,11 +267,17 @@ def main() -> int:
     parser.add_argument("stream", type=Path, help="agy --output-format stream-json stdout file.")
     parser.add_argument("--output", type=Path, required=True, help="Usage records JSONL file to write.")
     parser.add_argument("--summary", type=Path, required=True, help="Extraction summary JSON file to write.")
+    parser.add_argument(
+        "--stopped",
+        action="store_true",
+        help="The launcher stopped the session at its turn or time cap, so the stream may end before its result.",
+    )
     parsed = parser.parse_args()
     logging.basicConfig(format="%(name)s: %(message)s", stream=sys.stderr)
     try:
         refuse_overlapping_paths([parsed.stream], [parsed.output, parsed.summary])
-        extraction = extract_antigravity_usage(read_transcript(parsed.stream))
+        stream_text = read_antigravity_stream(parsed.stream, parsed.stopped)
+        extraction = extract_antigravity_usage(stream_text, parsed.stopped)
         write_extraction(extraction, parsed.output, parsed.summary)
     except UsageExtractionRunFatal as error:
         logger.error("%s: %s", parsed.stream, error)

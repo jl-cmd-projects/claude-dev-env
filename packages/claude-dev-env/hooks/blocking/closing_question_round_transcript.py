@@ -425,6 +425,44 @@ def has_work_call(all_stretch_records: list[dict[str, object]]) -> bool:
     )
 
 
+def first_reply_record_after(
+    all_lines: list[str], line_position: int, deadline_at: float
+) -> dict[str, object] | None:
+    """Return the first top-level assistant record at or after a line, or None when a prompt comes first.
+
+    ::
+
+        from line 0 of [tool result, Bash call, reply]     -> the Bash call
+        from line 0 of [task notification, reply "Done."]  -> None, a prompt came first
+        from line 0 of [Stop hook feedback, reply]         -> the reply, feedback is no prompt
+        no assistant record at or after the line           -> None
+
+    A stop that keeps a footer read from its payload notes how many lines the
+    transcript held, so the next reply written after that line is the reply
+    the stop read, unless a prompt came first.
+
+    Args:
+        all_lines: The transcript, one JSON record per line.
+        line_position: The first line to read.
+        deadline_at: The monotonic clock reading at which the scan gives up.
+
+    Returns:
+        The record, or None.
+
+    Raises:
+        TimeoutError: The deadline passed before the scan ended.
+    """
+    for each_line in before_deadline(all_lines[line_position:], deadline_at):
+        if _is_prompt_line(each_line):
+            return None
+        if ASSISTANT_SCAN_TEXT not in each_line:
+            continue
+        each_record = _top_level_record(each_line)
+        if each_record is not None and is_assistant_record(each_record):
+            return each_record
+    return None
+
+
 def last_written_reply(all_lines: list[str], deadline_at: float) -> str | None:
     """Return the text the transcript's last assistant message ends with, or None.
 

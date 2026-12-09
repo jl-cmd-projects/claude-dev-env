@@ -12,6 +12,7 @@ from closing_question_round_transcript import (
     assistant_texts,
     block_texts,
     closing_reply_texts,
+    first_reply_record_after,
     last_written_reply,
     payload_closing_texts,
     has_work_call,
@@ -451,3 +452,15 @@ def test_last_prompt_text_should_return_the_newest_prompt_or_an_empty_text() -> 
     deadline_at = time.monotonic() + 60
     assert closing_question_round_transcript.last_prompt_text(all_lines, deadline_at) == notice_text
     assert closing_question_round_transcript.last_prompt_text(all_lines[3:], deadline_at) == ""
+
+
+def test_first_reply_record_after_should_return_the_first_reply_unless_a_prompt_comes_first() -> None:
+    bash_call = tool_call_record("Bash")
+    done_reply = reply_record("Done.")
+    all_lines = json_lines([tool_result_record("Read", "The file."), bash_call, done_reply])
+    assert first_reply_record_after(all_lines, 0, NO_DEADLINE) == bash_call
+    assert first_reply_record_after(all_lines, 2, NO_DEADLINE) == done_reply
+    assert first_reply_record_after(all_lines, 3, NO_DEADLINE) is None
+    assert first_reply_record_after(json_lines([typed_prompt_record(), done_reply]), 0, NO_DEADLINE) is None
+    feedback_record = {"type": "user", "isMeta": True, "message": {"role": "user", "content": "Stop hook feedback:\nFix it."}}
+    assert first_reply_record_after(json_lines([feedback_record, done_reply]), 0, NO_DEADLINE) == done_reply

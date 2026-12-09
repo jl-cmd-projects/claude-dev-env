@@ -3,8 +3,22 @@ from pathlib import Path
 
 import pytest
 
-from replay import ReplayHoldsUnclearedRunFatal, ReplayOutcome, first_reply, footer_text, held_reply, outcome_rows, replay, with_footer
+from replay import (
+    ReplayHoldsUnclearedRunFatal,
+    ReplayOutcome,
+    compliant_held_reply,
+    first_reply,
+    footer_text,
+    held_reply,
+    is_footer_hold,
+    outcome_rows,
+    replay,
+    replay_compliant,
+    with_footer,
+)
 from repeated_footer_eval_support.config.constants import HOOKS_DIRECTORY, SCENARIO_FILE
+from repeated_footer_eval_support.long_scenario import long_scenario
+from repeated_lines import repeat_report
 
 ALL_FOOTER_ITEMS = ["I am shipping pull request 8590 once its automated tests pass."]
 TURN_FIELDS = {
@@ -53,7 +67,7 @@ def test_should_send_the_footer_once_per_change_through_this_checkout_gates() ->
 def test_should_print_the_summary_then_each_hold_of_a_replay() -> None:
     outcome = ReplayOutcome([footer_text(ALL_FOOTER_ITEMS), "Done."], [(1, "This turn worked on the user's ask")])
     assert outcome_rows("main", "minimal", outcome) == [
-        "main [minimal]: replies 2, holds 1, footer copies 1, repeated lines 0",
+        "main [minimal]: replies 2, holds 1, footer copies 1, repeated lines 0, repeated characters 0",
         "  turn 1 hold: This turn worked on the user's ask",
     ]
 
@@ -95,3 +109,40 @@ def test_should_stop_the_replay_when_a_turn_never_clears_its_holds(tmp_path: Pat
     all_scenario_fields = json.loads(SCENARIO_FILE.read_text(encoding="utf-8"))
     with pytest.raises(ReplayHoldsUnclearedRunFatal, match="still held after 5 stops"):
         replay(tmp_path / "hooks", all_scenario_fields, "minimal")
+
+
+FOOTER_HOLD = "This session did work while work is still in progress and ended without the In progress footer."
+
+
+def test_should_answer_a_footer_hold_with_the_full_footer_under_the_compliant_policy() -> None:
+    assert is_footer_hold([FOOTER_HOLD])
+    assert not is_footer_hold(["This turn worked on the user's ask and left the task list unchanged."])
+    assert compliant_held_reply([FOOTER_HOLD], "Done.", "Done.", ALL_FOOTER_ITEMS) == (
+        [],
+        with_footer("Done.", ALL_FOOTER_ITEMS),
+    )
+    assert compliant_held_reply(
+        ["This turn worked on the user's ask and left the task list unchanged."], "Done.", "Done.", ALL_FOOTER_ITEMS
+    ) == (["TaskUpdate"], "Done.")
+
+
+def test_should_send_the_held_reply_again_with_its_own_footer_after_a_task_list_hold() -> None:
+    delta_reply = with_footer("Done.", ALL_FOOTER_ITEMS[:1])
+    assert compliant_held_reply(
+        ["This turn worked on the user's ask and left the task list unchanged."], delta_reply, "Done.", ALL_FOOTER_ITEMS
+    ) == (["TaskUpdate"], delta_reply)
+
+
+def test_should_replay_the_old_contract_through_this_checkout_gates_with_no_hold() -> None:
+    outcome = replay_compliant(HOOKS_DIRECTORY, long_scenario(371, 20), "old")
+    assert outcome.all_holds == []
+    assert sum("In progress:" in each_reply for each_reply in outcome.all_replies) > 1
+
+
+def test_should_replay_the_delta_contract_through_this_checkout_gates_with_no_hold_and_fifty_times_fewer_repeats() -> None:
+    scenario = long_scenario(371, 20)
+    old_report = repeat_report(replay_compliant(HOOKS_DIRECTORY, scenario, "old").all_replies)
+    delta_outcome = replay_compliant(HOOKS_DIRECTORY, scenario, "delta")
+    delta_report = repeat_report(delta_outcome.all_replies)
+    assert delta_outcome.all_holds == []
+    assert old_report.repeated_line_count >= 50 * max(delta_report.repeated_line_count, 1)

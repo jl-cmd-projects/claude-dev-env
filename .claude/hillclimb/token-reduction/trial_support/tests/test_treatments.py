@@ -126,9 +126,9 @@ def test_treatment_arm_argv_appends_only_its_treatment_words(arm_name: str, all_
 
 
 def test_extra_words_follow_the_treatment_words(tmp_path: Path) -> None:
-    treated = {**BASE_ARM, "arm": "treated", "built_in_tools": ["Bash"], "extra_cli_arguments": ["--add-dir", "notes"]}
+    treated = {**BASE_ARM, "arm": "treated", "built_in_tools": ["Bash"], "extra_cli_arguments": ["--betas", "notes"]}
     _, arm = _load(tmp_path, BASE_ARM, treated)
-    assert claude_words(arm_launch_request(arm, TASK, "t2", tmp_path, tmp_path, 60))[-4:] == ["--tools", "Bash", "--add-dir", "notes"]
+    assert claude_words(arm_launch_request(arm, TASK, "t2", tmp_path, tmp_path, 60))[-4:] == ["--tools", "Bash", "--betas", "notes"]
 
 
 def test_launcher_writes_the_empty_mcp_config_before_the_session_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -158,7 +158,7 @@ def test_arm_digest_is_stable_and_covers_every_resolved_field(tmp_path: Path) ->
     assert arm_digest(implicit) == arm_digest(Arm("claude-code", "baseline", "claude-fable-5-2", "high", (), "", None, 60))
     assert arm_digest(implicit) == "53ab9be6d6aa" and arm_digest(explicit) != arm_digest(implicit)
     all_digests = {arm_digest(each_arm) for each_arm in load_arms(EVAL_ROOT / "arms.json")}
-    assert len(all_digests) == 4 and all(len(each) == 12 and int(each, 16) >= 0 for each in all_digests)
+    assert len(all_digests) == 21 and all(len(each) == 12 and int(each, 16) >= 0 for each in all_digests)
 
 
 def test_parsers_read_one_arm_object_directly() -> None:

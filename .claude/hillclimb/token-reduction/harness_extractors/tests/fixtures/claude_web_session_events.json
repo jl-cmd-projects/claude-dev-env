@@ -1,0 +1,913 @@
+{
+ "data": [
+  {
+   "created_at": "2026-01-01T00:00:30Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-30",
+   "event_type": "result",
+   "payload": {
+    "type": "result",
+    "subtype": "success",
+    "is_error": false,
+    "session_id": "session-fixture-1",
+    "num_turns": 8,
+    "result": "ANSWER: placeholder",
+    "total_cost_usd": 0.7633656,
+    "first_request_input_tokens": 161780,
+    "usage": {
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 34053,
+      "ephemeral_5m_input_tokens": 0
+     },
+     "cache_creation_input_tokens": 34053,
+     "cache_read_input_tokens": 797588,
+     "input_tokens": 10,
+     "iterations": [
+      {
+       "cache_creation_input_tokens": 3486,
+       "cache_read_input_tokens": 169481,
+       "input_tokens": 2,
+       "output_tokens": 497,
+       "type": "message"
+      }
+     ],
+     "output_tokens": 1473,
+     "output_tokens_details": {
+      "thinking_tokens": 448
+     },
+     "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+     },
+     "service_tier": "standard",
+     "speed": "standard"
+    },
+    "modelUsage": {
+     "claude-fable-5-2": {
+      "inputTokens": 10,
+      "cacheCreationInputTokens": 34053,
+      "cacheReadInputTokens": 797588,
+      "outputTokens": 1473,
+      "thinkingTokens": 448,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "costUSD": 0.7633656,
+      "provider": "firstParty"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "30",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:29Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-29",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_05",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "text",
+       "text": "placeholder"
+      }
+     ],
+     "stop_reason": "end_turn",
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 3486,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 3486,
+      "cache_read_input_tokens": 169481,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 497,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "29",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:28Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-28",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_05",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "thinking",
+       "thinking": "placeholder",
+       "signature": "placeholder"
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 3486,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 3486,
+      "cache_read_input_tokens": 169481,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 5,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "28",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:27Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-27",
+   "event_type": "user",
+   "payload": {
+    "type": "user",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "toolu_fixture_11",
+       "content": "placeholder"
+      }
+     ]
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "27",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:26Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-26",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_04",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_11",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 4844,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 4844,
+      "cache_read_input_tokens": 164637,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 32,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "26",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:25Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-25",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_04",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_10",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 4844,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 4844,
+      "cache_read_input_tokens": 164637,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 32,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "25",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:24Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-24",
+   "event_type": "user",
+   "payload": {
+    "type": "user",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "toolu_fixture_09",
+       "content": "placeholder"
+      }
+     ]
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "24",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:23Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-23",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_03",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_09",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1859,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 1859,
+      "cache_read_input_tokens": 162778,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 8,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "23",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:22Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-22",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_03",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_08",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1859,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 1859,
+      "cache_read_input_tokens": 162778,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 8,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "22",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:21Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-21",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_03",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "thinking",
+       "thinking": "placeholder",
+       "signature": "placeholder"
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1859,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 1859,
+      "cache_read_input_tokens": 162778,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 8,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "21",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:20Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-20",
+   "event_type": "user",
+   "payload": {
+    "type": "user",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "toolu_fixture_06",
+       "content": "placeholder"
+      }
+     ]
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "20",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:19Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-19",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_02",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_06",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1000,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 1000,
+      "cache_read_input_tokens": 161778,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 2,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "19",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:18Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-18",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_02",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_05",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1000,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 1000,
+      "cache_read_input_tokens": 161778,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 2,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "18",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:17Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-17",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_02",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "thinking",
+       "thinking": "placeholder",
+       "signature": "placeholder"
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 1000,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 1000,
+      "cache_read_input_tokens": 161778,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 2,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "17",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:16Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-16",
+   "event_type": "rate_limit_event",
+   "payload": {
+    "type": "rate_limit_event",
+    "session_id": "session-fixture-1",
+    "rate_limit_info": {
+     "rateLimitType": "seven_day",
+     "status": "allowed"
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "16",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:15Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-15",
+   "event_type": "user",
+   "payload": {
+    "type": "user",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "toolu_fixture_03",
+       "content": "placeholder"
+      }
+     ]
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "15",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:14Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-14",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_01",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_fixture_03",
+       "name": "Bash",
+       "input": {}
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 22864,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 22864,
+      "cache_read_input_tokens": 138914,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 8,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "14",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:13Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-13",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_01",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "text",
+       "text": "placeholder"
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 22864,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 22864,
+      "cache_read_input_tokens": 138914,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 8,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "13",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:12Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-12",
+   "event_type": "assistant",
+   "payload": {
+    "type": "assistant",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "id": "msg_fixture_01",
+     "type": "message",
+     "role": "assistant",
+     "model": "claude-fable-5-2",
+     "content": [
+      {
+       "type": "thinking",
+       "thinking": "placeholder",
+       "signature": "placeholder"
+      }
+     ],
+     "stop_reason": null,
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 22864,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 22864,
+      "cache_read_input_tokens": 138914,
+      "inference_geo": "global",
+      "input_tokens": 2,
+      "output_tokens": 8,
+      "service_tier": "standard",
+      "speed": "standard"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "12",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:11Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-11",
+   "event_type": "user",
+   "payload": {
+    "type": "user",
+    "session_id": "session-fixture-1",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "placeholder task text"
+      }
+     ]
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "11",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:10Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-10",
+   "event_type": "system",
+   "payload": {
+    "type": "system",
+    "subtype": "init",
+    "session_id": "session-fixture-1",
+    "model": "claude-fable-5-2",
+    "permissionMode": "auto",
+    "tools": [
+     "Bash",
+     "ToolSearch"
+    ],
+    "mcp_servers": [
+     {
+      "name": "memory",
+      "status": "connected"
+     }
+    ]
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "10",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:09Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-09",
+   "event_type": "control_response",
+   "payload": {
+    "type": "control_response",
+    "response": {
+     "subtype": "success",
+     "request_id": "request-fixture-03"
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "9",
+   "source": "client"
+  },
+  {
+   "created_at": "2026-01-01T00:00:08Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-08",
+   "event_type": "control_response",
+   "payload": {
+    "type": "control_response",
+    "response": {
+     "subtype": "success",
+     "request_id": "request-fixture-02"
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "8",
+   "source": "client"
+  },
+  {
+   "created_at": "2026-01-01T00:00:07Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-07",
+   "event_type": "control_response",
+   "payload": {
+    "type": "control_response",
+    "response": {
+     "subtype": "success",
+     "request_id": "request-fixture-01"
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "7",
+   "source": "client"
+  },
+  {
+   "created_at": "2026-01-01T00:00:06Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-06",
+   "event_type": "control_request",
+   "payload": {
+    "type": "control_request",
+    "request_id": "request-fixture-03",
+    "request": {
+     "subtype": "apply_flag_settings",
+     "settings": {
+      "effortLevel": "high"
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "6",
+   "source": "client"
+  },
+  {
+   "created_at": "2026-01-01T00:00:05Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-05",
+   "event_type": "control_request",
+   "payload": {
+    "type": "control_request",
+    "request_id": "request-fixture-02",
+    "request": {
+     "subtype": "apply_flag_settings",
+     "settings": {
+      "switchModelsOnFlag": true
+     }
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "5",
+   "source": "client"
+  },
+  {
+   "created_at": "2026-01-01T00:00:04Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-04",
+   "event_type": "system",
+   "payload": {
+    "type": "system",
+    "subtype": "status",
+    "session_id": "session-fixture-1",
+    "permissionMode": "auto"
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "4",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:03Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-03",
+   "event_type": "control_request",
+   "payload": {
+    "type": "control_request",
+    "request_id": "request-fixture-01",
+    "request": {
+     "subtype": "set_permission_mode",
+     "mode": "auto"
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "3",
+   "source": "client"
+  },
+  {
+   "created_at": "2026-01-01T00:00:02Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-02",
+   "event_type": "system",
+   "payload": {
+    "type": "system",
+    "subtype": "turn_handoff_available",
+    "session_id": "handoff-fixture-1"
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "2",
+   "source": "worker"
+  },
+  {
+   "created_at": "2026-01-01T00:00:01Z",
+   "device_attestation_status": "DEVICE_ATTESTATION_STATUS_UNSPECIFIED",
+   "event_id": "event-fixture-01",
+   "event_type": "autocompact_state",
+   "payload": {
+    "type": "autocompact_state",
+    "session_id": "session-fixture-1",
+    "value": {
+     "enabled": true
+    }
+   },
+   "sent_by_account_id": null,
+   "sequence_num": "1",
+   "source": "worker"
+  }
+ ],
+ "resume_cursor": "cursor-fixture"
+}

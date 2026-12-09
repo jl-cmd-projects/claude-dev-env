@@ -13,7 +13,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from trial_support.config.constants import ARMS_FILE_NAME, FIXTURE_DIRECTORY_NAME, TASKS_FILE_NAME
+from trial_support.config.constants import (
+    ARMS_FILE_NAME,
+    FIXTURE_DIRECTORY_NAME,
+    TASKS_FILE_NAME,
+)
 from trial_support.definitions import (
     Arm,
     Task,
@@ -37,6 +41,8 @@ class RunSettings:
     is_direct: bool
     order_seed: int
     account_digest: str | None = None
+    is_superseding: bool = False
+    ladder_step: int | None = None
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,40 @@
+{
+  "account_digest": "366421974a7f",
+  "cli_version": "codex-cli 0.174.0",
+  "decision_digest": "d7575f44e77a",
+  "decision_rule_paths": [
+    "comparison_support/__init__.py",
+    "comparison_support/arm_samples.py",
+    "comparison_support/config/__init__.py",
+    "comparison_support/config/constants.py",
+    "comparison_support/decision.py",
+    "comparison_support/ladder.py",
+    "comparison_support/mann_whitney.py",
+    "token_table_support/__init__.py",
+    "token_table_support/aggregate.py",
+    "token_table_support/config/__init__.py",
+    "token_table_support/config/constants.py",
+    "token_table_support/provenance_log.py",
+    "token_table_support/records.py",
+    "token_table_support/records_digest.py",
+    "token_table_support/strict_json.py"
+  ],
+  "fixture_sha256": "f8df58de2ca2a820488c59e88b992d6bd816d052a1f70b8375278d10ce647985",
+  "grader_digest": "965dbd267294",
+  "harness": "codex-cli",
+  "ladder_step": 1,
+  "order_seed": 20261205,
+  "run_arms": [
+    "baseline",
+    "no-user-config",
+    "request-compression"
+  ],
+  "runner_digest": "e3ad45c5f2ee",
+  "suite_digest": "ee8a981c7746",
+  "suite_harness": "codex-cli",
+  "suite_path": "harness_suites/codex.json",
+  "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
+  "trials_per_task": 5,
+  "user_config_digest": "094d44b5757c",
+  "written_from_commit": "c71b19c8f366eec82e46666f5da0d8918fe313c7"
+}

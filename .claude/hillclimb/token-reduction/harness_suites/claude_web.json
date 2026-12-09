@@ -1,0 +1,83 @@
+{
+  "harness": "claude-web",
+  "ladder": [
+    {
+      "ladder_step": 1,
+      "model": "claude-sonnet-5-5",
+      "reasoning_effort": "medium"
+    },
+    {
+      "ladder_step": 2,
+      "model": "claude-opus-5-5",
+      "reasoning_effort": "medium"
+    },
+    {
+      "ladder_step": 3,
+      "model": "claude-fable-5-2",
+      "reasoning_effort": "high"
+    }
+  ],
+  "account_route": "signed-in",
+  "max_turns": 1,
+  "max_capture_events": 200,
+  "trials_per_task_per_arm": 5,
+  "task_ids": [
+    "resolve-retry-budget",
+    "trace-file-writer",
+    "count-limit-failures",
+    "find-most-failed-merchant",
+    "sum-settled-cents"
+  ],
+  "fixture_archive_sha256_prefix": "09a15e02e818",
+  "parity_caveats": [
+    "Model ladder, cheapest first, as the user set it: step 1 Sonnet 5.5 at medium, step 2 Opus 5.5 at medium, step 3 Fable 5.2 at high. A harness steps up only when the treatment is inferior or the step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on any task.",
+    "Claude web runs answer tasks only, since a reply in a chat cannot edit the fixture. The four answer tasks of tasks.json run with sum-settled-cents from claude_web_tasks.json, which sits outside the grader's frozen files.",
+    "Each trial uploads the fixture as one zip built by harness_suites/fixture_archive.py; its sha256 starts with fixture_archive_sha256_prefix.",
+    "A trial is one chat with one prompt. A saved capture with more than max_capture_events events or more than max_turns turns is refused.",
+    "Only the arms with run_approved true run now: baseline and all-off. The single-setting arms run only after the user approves their extra trials, and each approval writes its own pre-registration.",
+    "Each arm's settings are recorded before it runs, set for it, and restored after it. Each trial chat is deleted once its capture is saved.",
+    "The usage the web events report may count the main thread only, so a reduction factor compares arms inside this harness."
+  ],
+  "arms": [
+    {
+      "arm": "baseline",
+      "hypothesis": "baseline",
+      "settings": {},
+      "run_approved": true
+    },
+    {
+      "arm": "all-off",
+      "hypothesis": "combined-gating",
+      "settings": {
+        "memory": "off",
+        "web_search": "off",
+        "connectors": "off"
+      },
+      "run_approved": true
+    },
+    {
+      "arm": "no-memory",
+      "hypothesis": "user-config-gating",
+      "settings": {
+        "memory": "off"
+      },
+      "run_approved": false
+    },
+    {
+      "arm": "no-web-search",
+      "hypothesis": "tool-schema-pruning",
+      "settings": {
+        "web_search": "off"
+      },
+      "run_approved": false
+    },
+    {
+      "arm": "no-connectors",
+      "hypothesis": "mcp-connector-gating",
+      "settings": {
+        "connectors": "off"
+      },
+      "run_approved": false
+    }
+  ]
+}

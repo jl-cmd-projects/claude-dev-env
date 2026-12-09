@@ -445,6 +445,9 @@ ALL_LOGIN_REFRESH_ENVIRONMENT: dict[str, str] = {
     "DISABLE_AUTOUPDATER": "1",
 }
 LOGIN_REFRESH_TIMEOUT_SECONDS = 120.0
+UNATTENDED_LAUNCH_MODULE_NAME: str = "account_broker_unattended"
+ALL_ADAPTER_FAILURE_TYPES: tuple[type[Exception], ...] = (Exception,)
+
 ALL_PARENT_CLAUDE_SESSION_VARIABLES: frozenset[str] = frozenset({
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_REMOTE",

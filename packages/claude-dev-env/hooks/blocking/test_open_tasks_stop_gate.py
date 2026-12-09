@@ -1505,3 +1505,41 @@ def test_should_log_only_the_own_findings_of_a_hold(
     run_gate(monkeypatch, capsys, transcript_path, reply_text="I'll report back once CI ends.")
     assert len(all_logged_reasons) == 1
     assert all_logged_reasons[0].startswith(PROMISE_REASON_START)
+
+
+def _opt_in_to_the_unattended_adapter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    opt_in_path = tmp_path / "unattended-adapter.json"
+    opt_in_path.write_text(json.dumps({"enabled": True}), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE", str(opt_in_path))
+
+
+def _untracked_work_transcript(tmp_path: Path) -> Path:
+    return write_records(tmp_path / "s.jsonl", [user_prompt_record(WORK_PROMPT), tool_call_record("Bash")])
+
+
+def test_should_allow_at_once_an_untracked_work_turn_in_an_opted_in_unattended_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _opt_in_to_the_unattended_adapter(monkeypatch, tmp_path)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "0")
+    monkeypatch.setattr(open_tasks_stop_gate, "closing_round_hold_reason", lambda payload_bytes: "closing round hold")
+
+    assert run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path)) == {}
+
+
+def test_should_block_an_untracked_work_turn_in_an_unattended_run_without_the_opt_in(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "0")
+
+    assert run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))["decision"] == "block"
+
+
+def test_should_block_an_untracked_work_turn_in_an_attended_session_with_the_opt_in(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _opt_in_to_the_unattended_adapter(monkeypatch, tmp_path)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "1")
+    monkeypatch.delenv("CLAUDE_PID", raising=False)
+
+    assert run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))["decision"] == "block"

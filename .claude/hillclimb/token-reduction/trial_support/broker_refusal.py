@@ -18,14 +18,23 @@ the reason text is never parsed. ``classify_broker_exit`` reads, in order::
     broker exit 4, every meter_unread_details entry signed_out
                                              broker-sign-in-refused    runner exit 7
     broker exit 4, otherwise                 broker-no-usable-account  runner exit 5
-    broker exit 5                            advisor-blocked           no stop
+    broker exit 5, product codex, child exit 127
+                                             codex-not-started         runner exit 5; codex never ran
+    broker exit 5, product codex, otherwise  codex-command-failed      no stop; codex ran and exited non-zero
+    broker exit 5, product claude            advisor-blocked           no stop
+    (the exit 5 rows apply after the three attempt statuses above)
     broker exit 6                            broker-unknown-account-digest, broker-ambiguous-account-digest
                                              or broker-account-digest-refused; runner exit 5
     any other exit                           nonzero-exit              runner exit 5
 
-``has_claude_run`` is true when the report holds an ``attempt`` event whose
-status is not ``start_failed``. A refusal from a launch where claude never ran
-always carries a runner exit: the one the table names, else runner exit 5.
+The product is ``claude`` unless the caller names ``codex``. For Codex the
+broker's exit 5 means the command it ran exited non-zero, and the report's
+``child_exit_code`` 127 means the relay could not start ``codex`` at all.
+``has_claude_run`` reads "the product's command ran": the report holds an
+``attempt`` event whose status is not ``start_failed``. For the two Codex
+exit 5 labels, ``child_exit_code`` decides it instead: ``codex-not-started``
+reads as not run, and ``codex-command-failed`` reads as run. A refusal from a
+launch where claude never ran always carries a runner exit: the one the table names, else runner exit 5.
 After claude ran, only an attempt status the table names (runner exit 8, 7 or
 6) carries one, so a broker exit 3 or 4 that follows another attempt status
 carries none, and the runner records that trial and goes on.
@@ -95,6 +104,14 @@ from trial_support.config.constants import (
     USAGE_LIMITED_STATUS,
     WAIT_CAUSE_KEY,
     WAIT_CAUSE_WORD_SEPARATOR,
+)
+from trial_support.config.suite_constants import (
+    BROKER_CHILD_EXIT_CODE_KEY,
+    CHILD_NOT_STARTED_EXIT_CODE,
+    CLAUDE_BROKER_PRODUCT,
+    CODEX_BROKER_PRODUCT,
+    FAILURE_CODEX_COMMAND_FAILED,
+    FAILURE_CODEX_NOT_STARTED,
 )
 from trial_support.provenance import report_mapping, report_text
 
@@ -424,14 +441,37 @@ def _exit_cause(
     return FAILURE_EXIT_CODE, "", RUNNER_NO_METER_READING_EXIT_CODE, False
 
 
+def _codex_command_exit(all_report_fields: dict[str, object]) -> BrokerRefusal:
+    all_decision_fields = report_mapping(all_report_fields, FINAL_DECISION_KEY)
+    child_exit_code = all_report_fields.get(BROKER_CHILD_EXIT_CODE_KEY)
+    if child_exit_code == CHILD_NOT_STARTED_EXIT_CODE:
+        return BrokerRefusal(
+            FAILURE_CODEX_NOT_STARTED,
+            f"account broker exited {BROKER_ADVISOR_BLOCKED_EXIT_CODE}; the relay could not start codex",
+            RUNNER_NO_METER_READING_EXIT_CODE,
+            False,
+            False,
+            all_decision_fields,
+        )
+    return BrokerRefusal(
+        FAILURE_CODEX_COMMAND_FAILED,
+        f"account broker exited {BROKER_ADVISOR_BLOCKED_EXIT_CODE}; codex exited {child_exit_code}",
+        None,
+        False,
+        True,
+        all_decision_fields,
+    )
+
+
 def classify_broker_exit(
-    exit_code: int, all_report_fields: dict[str, object]
+    exit_code: int, all_report_fields: dict[str, object], product: str = CLAUDE_BROKER_PRODUCT
 ) -> BrokerRefusal:
     """Return the cause of one brokered launch's non-zero exit, as the module docstring's table lists it.
 
     Args:
         exit_code: The account broker's exit code.
         all_report_fields: The decoded broker report, ``{}`` when unreadable.
+        product: The broker product the launch ran, ``claude`` or ``codex``.
 
     Returns:
         The label; a detail that opens with ``account broker exited N``, or is
@@ -457,6 +497,8 @@ def classify_broker_exit(
             has_claude_run,
             all_decision_fields,
         )
+    if product == CODEX_BROKER_PRODUCT and exit_code == BROKER_ADVISOR_BLOCKED_EXIT_CODE:
+        return _codex_command_exit(all_report_fields)
     label, cause_detail, cause_exit_code, is_waitable = _exit_cause(
         exit_code, all_report_fields, all_attempt_fields
     )

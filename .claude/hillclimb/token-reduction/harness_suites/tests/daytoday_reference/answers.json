@@ -1,0 +1,10 @@
+{
+  "sum-adapter-timeouts": {
+    "reference": "2270",
+    "wrong": "2945"
+  },
+  "find-incident-account": {
+    "reference": "ma_K7Q2M",
+    "wrong": "ma_D1RW4"
+  }
+}

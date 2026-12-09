@@ -4,7 +4,8 @@ Both files decode through ``strict_json``. Every name follows the identifier
 grammar the table builder enforces. Two task ids, or two ``(harness, arm)``
 pairs, that differ only in letter case are refused, because they would share
 one run file, lock file and records path on a case-insensitive filesystem.
-The arms of one harness share one model and one reasoning effort (requirement R6)::
+The arms of one harness and one ladder step share one model and one reasoning
+effort (requirement R6). An arm with no ``ladder_step`` is in no step::
 
     {"arms": [{"harness": "claude-code", "arm": "baseline", "model": "m",
                "reasoning_effort": "high", "extra_cli_arguments": [], "prompt_prefix": "",
@@ -17,9 +18,14 @@ The arms of one harness share one model and one reasoning effort (requirement R6
     setting_sources: null              ->  no flag; the harness default applies
     max_turns: 60                      ->  --max-turns 60
     built_in_tools, mcp_servers        ->  optional; see trial_support.treatments
+    ladder_step: 1                     ->  optional; the arm's name must end with -s1,
+                                           and a name ending -s<step> needs it
+    reference_arm: "lean-prefix-s1"    ->  optional; another arm of the same harness
+                                           and ladder step that this arm is compared
+                                           against; it changes no launch
 
-Arms of one harness may differ in ``setting_sources``, ``built_in_tools`` and
-``mcp_servers``. They share one model,
+Arms of one harness and one ladder step may differ in ``setting_sources``,
+``built_in_tools`` and ``mcp_servers``. They share one model,
 one reasoning effort (R6) and one ``max_turns``, so a turn-cap stop means the
 same thing in every arm. ``extra_cli_arguments`` may not hold a flag the runner
 sets itself, or one that changes tools, permissions, model, settings, system
@@ -30,6 +36,7 @@ prompt or session, alone or as ``--flag=value``::
     --fallback-model --effort --max-turns --setting-sources --settings
     --output-format --system-prompt --append-system-prompt --resume --continue
     --mcp-config --strict-mcp-config --bare --restricted --safe-mode
+    --agent --agents --plugin-dir --add-dir --disable-slash-commands
 
 ``tasks.json`` holds the task list and ``production_paths``, the workspace
 trees an edit task's clean-room check takes from the session.
@@ -40,22 +47,44 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from token_table_support.config.constants import IDENTIFIER_PATTERN, IDENTIFIER_RULE, TEXT_ENCODING
 from grade_support.clean_room import require_production_paths
 from grade_support.input_errors import GradeInputRunFatal
+from token_table_support.config.constants import (
+    IDENTIFIER_PATTERN,
+    IDENTIFIER_RULE,
+    TEXT_ENCODING,
+)
 from token_table_support.strict_json import decode_strict_json
+from trial_support.config.arm_flag_constants import ALL_SESSION_SURFACE_FLAGS
 from trial_support.config.constants import (
     ALL_ARM_KEYS,
     ALL_OPTIONAL_ARM_KEYS,
     ALL_RESERVED_ARM_FLAGS,
     ALL_TASK_KINDS,
     ALL_TASKS_FILE_KEYS,
-    FLAG_VALUE_SEPARATOR,
     DEFAULT_MCP_SERVERS,
+    FLAG_VALUE_SEPARATOR,
     PRODUCTION_PATHS_KEY,
     TASKS_LIST_KEY,
 )
-from trial_support.treatments import TreatmentRefused, parse_built_in_tools, parse_mcp_servers
+from trial_support.config.ladder_constants import (
+    LADDER_EFFORT_KEY,
+    LADDER_FILE_NAME,
+    LADDER_MODEL_KEY,
+    LADDER_STEP_KEY,
+    LADDER_STEP_SUFFIX_PATTERN,
+    REFERENCE_ARM_KEY,
+)
+from trial_support.ladder_file import (
+    LadderFileRunFatal,
+    ladder_step_entry,
+    load_ladder_document,
+)
+from trial_support.treatments import (
+    TreatmentRefused,
+    parse_built_in_tools,
+    parse_mcp_servers,
+)
 
 
 class TrialRunFatal(ValueError):
@@ -83,6 +112,8 @@ class Arm:
     max_turns: int
     built_in_tools: tuple[str, ...] | None = None
     mcp_servers: str = DEFAULT_MCP_SERVERS
+    ladder_step: int | None = None
+    reference_arm: str | None = None
 
 
 @dataclass(frozen=True)
@@ -144,7 +175,8 @@ def _max_turns(all_fields: dict[str, object], location: str) -> int:
 
 def _is_reserved_flag(word: str) -> bool:
     return any(
-        word == each_flag or word.startswith(each_flag + FLAG_VALUE_SEPARATOR) for each_flag in ALL_RESERVED_ARM_FLAGS
+        word == each_flag or word.startswith(each_flag + FLAG_VALUE_SEPARATOR)
+        for each_flag in (*ALL_RESERVED_ARM_FLAGS, *ALL_SESSION_SURFACE_FLAGS)
     )
 
 
@@ -158,10 +190,46 @@ def _extra_arguments(all_fields: dict[str, object], location: str) -> tuple[str,
     return tuple(all_extra)
 
 
-def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
-    if not ALL_ARM_KEYS <= set(all_fields) <= ALL_ARM_KEYS | ALL_OPTIONAL_ARM_KEYS:
+def _ladder_step(all_fields: dict[str, object], location: str) -> int | None:
+    arm_name = _identifier(all_fields, "arm", location)
+    candidate = all_fields.get(LADDER_STEP_KEY)
+    if candidate is not None and (isinstance(candidate, bool) or not isinstance(candidate, int) or candidate < 1):
+        raise TrialRunFatal(f"{location}: {LADDER_STEP_KEY} must be a positive integer, got {candidate!r}")
+    suffix_match = LADDER_STEP_SUFFIX_PATTERN.search(arm_name)
+    suffix_step = int(suffix_match.group(1)) if suffix_match and suffix_match.end() == len(arm_name) else None
+    if suffix_step != candidate:
         raise TrialRunFatal(
-            f"{location}: keys must be {sorted(ALL_ARM_KEYS)} plus optional {sorted(ALL_OPTIONAL_ARM_KEYS)},"
+            f"{location}: arm {arm_name!r} has {LADDER_STEP_KEY} {candidate!r}; a ladder arm's name ends with"
+            f" -s<step> equal to its {LADDER_STEP_KEY}, and any other arm has neither"
+        )
+    return candidate
+
+
+def _reference_arm(all_fields: dict[str, object], location: str) -> str | None:
+    if REFERENCE_ARM_KEY not in all_fields:
+        return None
+    return _identifier(all_fields, REFERENCE_ARM_KEY, location)
+
+
+def _require_reference_arms(arms_path: Path, all_arms: list[Arm]) -> None:
+    all_step_by_key = {(each_arm.harness, each_arm.arm): each_arm.ladder_step for each_arm in all_arms}
+    for each_arm in all_arms:
+        if each_arm.reference_arm is None:
+            continue
+        reference_key = (each_arm.harness, each_arm.reference_arm)
+        is_other_arm = each_arm.reference_arm != each_arm.arm and reference_key in all_step_by_key
+        if not is_other_arm or all_step_by_key[reference_key] != each_arm.ladder_step:
+            raise TrialRunFatal(
+                f"{arms_path.name}: arm {each_arm.arm!r} has {REFERENCE_ARM_KEY} {each_arm.reference_arm!r};"
+                f" it must name another arm of its harness and ladder step"
+            )
+
+
+def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
+    all_optional_keys = ALL_OPTIONAL_ARM_KEYS | {LADDER_STEP_KEY, REFERENCE_ARM_KEY}
+    if not ALL_ARM_KEYS <= set(all_fields) <= ALL_ARM_KEYS | all_optional_keys:
+        raise TrialRunFatal(
+            f"{location}: keys must be {sorted(ALL_ARM_KEYS)} plus optional {sorted(all_optional_keys)},"
             f" got {sorted(all_fields)}"
         )
     try:
@@ -180,11 +248,35 @@ def _parse_arm(all_fields: dict[str, object], location: str) -> Arm:
         max_turns=_max_turns(all_fields, location),
         built_in_tools=built_in_tools,
         mcp_servers=mcp_servers,
+        ladder_step=_ladder_step(all_fields, location),
+        reference_arm=_reference_arm(all_fields, location),
     )
 
 
+def _require_step_plan(arm: Arm, ladder_step: int, all_ladder_fields: dict[str, object] | None) -> None:
+    entry = ladder_step_entry(all_ladder_fields, ladder_step, arm.harness)
+    if (arm.model, arm.reasoning_effort) != (entry[LADDER_MODEL_KEY], entry[LADDER_EFFORT_KEY]):
+        raise LadderFileRunFatal(
+            f"arm {arm.arm} runs {arm.model} at {arm.reasoning_effort}; {LADDER_FILE_NAME}"
+            f" step {ladder_step} names {entry[LADDER_MODEL_KEY]} at {entry[LADDER_EFFORT_KEY]}"
+            f" for {arm.harness}"
+        )
+
+
+def _require_ladder_plan(arms_path: Path, all_arms: list[Arm]) -> None:
+    all_ladder_arms = [(each_arm, each_arm.ladder_step) for each_arm in all_arms if each_arm.ladder_step is not None]
+    if not all_ladder_arms:
+        return
+    try:
+        all_ladder_fields = load_ladder_document(arms_path.parent)
+        for each_arm, each_step in all_ladder_arms:
+            _require_step_plan(each_arm, each_step, all_ladder_fields)
+    except LadderFileRunFatal as error:
+        raise TrialRunFatal(f"{arms_path.name}: {error}") from error
+
+
 def load_arms(arms_path: Path) -> list[Arm]:
-    """Read every arm and check that one harness keeps one model and one effort.
+    """Read every arm and check that each harness and ladder step keeps one model and one effort.
 
     Args:
         arms_path: The ``arms.json`` file.
@@ -195,8 +287,13 @@ def load_arms(arms_path: Path) -> list[Arm]:
     Raises:
         TrialRunFatal: The file is malformed, an arm's extra arguments set a
             runner flag, an arm of a harness repeats, two ``(harness, arm)``
-            pairs differ only in letter case, or two arms of one harness
-            disagree on model, reasoning effort or ``max_turns``.
+            pairs differ only in letter case, an arm's ``ladder_step`` and
+            ``-s<step>`` name suffix disagree, or two arms of one harness and
+            one ladder step disagree on model, reasoning effort or ``max_turns``,
+            or a ladder arm's model or reasoning effort differs from what
+            ``ladder.json`` beside ``arms.json`` names for its step and
+            harness, the file or that entry missing, or a ``reference_arm``
+            names no other arm of the same harness and ladder step.
             Setting sources, built-in tools and MCP servers may differ
             between arms.
     """
@@ -204,7 +301,7 @@ def load_arms(arms_path: Path) -> list[Arm]:
     arms_document = _read_document(arms_path)
     for each_position, each_fields in enumerate(_listed_entries(arms_document, "arms", arms_path.name, frozenset({"arms"}))):
         all_arms.append(_parse_arm(each_fields, f"{arms_path.name}: arms[{each_position}]"))
-    first_arm_by_harness: dict[str, Arm] = {}
+    first_arm_by_group: dict[tuple[str, int | None], Arm] = {}
     seen_key_by_folded: dict[tuple[str, str], tuple[str, str]] = {}
     for each_arm in all_arms:
         each_key = (each_arm.harness, each_arm.arm)
@@ -218,17 +315,19 @@ def load_arms(arms_path: Path) -> list[Arm]:
                 f" from arm {prior_key[1]!r} of {prior_key[0]!r}"
             )
         seen_key_by_folded[folded_key] = each_key
-        first_arm = first_arm_by_harness.setdefault(each_arm.harness, each_arm)
+        first_arm = first_arm_by_group.setdefault((each_arm.harness, each_arm.ladder_step), each_arm)
         if (first_arm.model, first_arm.reasoning_effort) != (each_arm.model, each_arm.reasoning_effort):
             raise TrialRunFatal(
                 f"{arms_path.name}: arms {first_arm.arm!r} and {each_arm.arm!r} of {each_arm.harness!r}"
-                " must share one model and one reasoning_effort"
+                f" ladder step {each_arm.ladder_step!r} must share one model and one reasoning_effort"
             )
         if first_arm.max_turns != each_arm.max_turns:
             raise TrialRunFatal(
                 f"{arms_path.name}: arms {first_arm.arm!r} and {each_arm.arm!r} of {each_arm.harness!r}"
-                " must share one max_turns"
+                f" ladder step {each_arm.ladder_step!r} must share one max_turns"
             )
+    _require_ladder_plan(arms_path, all_arms)
+    _require_reference_arms(arms_path, all_arms)
     return all_arms
 
 

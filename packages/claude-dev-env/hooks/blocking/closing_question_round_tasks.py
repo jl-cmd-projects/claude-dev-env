@@ -63,11 +63,13 @@ class SessionTasks(NamedTuple):
         still_open: The tasks the user sees with status ``in_progress`` or ``pending``, in task list order.
         carried_in_progress: The desktop plan tasks with status ``in_progress`` that a later list
             left out, which the user's list does not show. Empty by default.
+        listed: Every task the user's list shows, whatever its status. Empty by default.
     """
 
     in_progress: tuple[TaskItem, ...]
     still_open: tuple[TaskItem, ...]
     carried_in_progress: tuple[TaskItem, ...] = ()
+    listed: tuple[TaskItem, ...] = ()
 
 
 def _replay(transcript_path: object) -> TranscriptReplay | None:
@@ -83,7 +85,7 @@ def _replay(transcript_path: object) -> TranscriptReplay | None:
 
 
 def session_tasks(all_hook_input_fields: dict[str, object]) -> SessionTasks:
-    """Return the session's in-progress, open, and carried in-progress tasks.
+    """Return the session's in-progress, open, carried in-progress, and listed tasks.
 
     Args:
         all_hook_input_fields: The Stop payload, read for ``session_id`` and
@@ -104,6 +106,7 @@ def session_tasks(all_hook_input_fields: dict[str, object]) -> SessionTasks:
         tuple(each_item for each_item in all_shown_items if each_item.status == IN_PROGRESS_STATUS),
         tuple(each_item for each_item in all_shown_items if each_item.status in INCOMPLETE_STATUSES),
         tuple(each_item for each_item in all_carried_items if each_item.status == IN_PROGRESS_STATUS),
+        tuple(all_shown_items),
     )
 
 

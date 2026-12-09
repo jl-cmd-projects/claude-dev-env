@@ -1,0 +1,57 @@
+{
+  "harness": "codex-cli",
+  "ladder": [
+    {
+      "ladder_step": 1,
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "medium"
+    },
+    {
+      "ladder_step": 2,
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high"
+    }
+  ],
+  "account_route": "broker",
+  "max_turns": 60,
+  "timeout_seconds": 1800,
+  "trials_per_task_per_arm": 5,
+  "task_ids": [
+    "resolve-retry-budget",
+    "trace-file-writer",
+    "count-limit-failures",
+    "find-most-failed-merchant",
+    "fix-window-off-by-one",
+    "fix-rounding-default",
+    "fix-chargeback-parsing"
+  ],
+  "parity_caveats": [
+    "Model ladder, cheapest first: step 1 gpt-6.2-sol at medium, step 2 gpt-6.2-sol at high. codex debug models on codex-cli 0.174.0 lists no smaller model of the gpt-6.2 generation (gpt-6.2-astra is described as the most capable), so step 1 is gpt-6.2-sol at medium and the separate gpt-6.2-sol medium step is not repeated. A harness steps up only when the treatment is inferior or the step's baseline passes fewer than 4 in 5 trials pooled or fewer than 3 of 5 on any task.",
+    "Codex CLI 0.174 reports cache_write_input_tokens and it has read 0 on every request so far, so cumulative input is uncached input plus cache read.",
+    "The model is a Codex model, so a reduction factor compares arms inside this harness and never against the claude-code rows.",
+    "Every trial is pinned to one account with --account-digest, so both arms of a compared pair run on one account."
+  ],
+  "arms": [
+    {
+      "arm": "baseline",
+      "hypothesis": "baseline",
+      "extra_cli_arguments": [],
+      "prompt_prefix": ""
+    },
+    {
+      "arm": "no-user-config",
+      "hypothesis": "user-config-gating",
+      "extra_cli_arguments": [
+        "--ignore-user-config",
+        "--ignore-rules"
+      ],
+      "prompt_prefix": ""
+    },
+    {
+      "arm": "request-compression",
+      "hypothesis": "request-count-compression",
+      "extra_cli_arguments": [],
+      "prompt_prefix": "Use as few model requests as you can. Plan the whole investigation first, run independent reads and searches together in one shell command, and stop as soon as the result is checked.\n\n"
+    }
+  ]
+}

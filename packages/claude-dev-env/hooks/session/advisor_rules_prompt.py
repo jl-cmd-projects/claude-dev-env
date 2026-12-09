@@ -10,6 +10,8 @@ It also stays silent when the SessionStart payload's ``model`` is the
 ``advisorModel`` value or belongs to its model family, so a session is never
 told to consult itself. When the payload has no ``model``, the guidance names the advisor model
 so the session can tell for itself.
+An opted-in unattended run gets no guidance, as
+``hooks_constants/unattended_session.py`` describes.
 The hook writes nothing and runs no tools itself.
 """
 
@@ -38,6 +40,7 @@ from hooks_constants.advisor_rules_prompt_constants import (
 from hooks_constants.mod_handoff import is_mod_plugin_enabled
 from hooks_constants.mod_handoff_constants import SESSION_PROMPTS_PLUGIN_NAME
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+from hooks_constants.unattended_session import is_unattended_adapter_session
 
 
 def user_settings_path() -> Path:
@@ -100,8 +103,8 @@ def runs_on_advisor_model(session_model: object, advisor_model: str) -> bool:
 
 
 def main() -> None:
-    """Emit the advisor guidance as SessionStart additionalContext when the advisor is on, the session runs on another model, and the session-prompts mod is off."""
-    if is_mod_plugin_enabled(SESSION_PROMPTS_PLUGIN_NAME):
+    """Emit the advisor guidance as SessionStart additionalContext when the advisor is on, the session runs on another model, the session-prompts mod is off, and the run is not an opted-in unattended run."""
+    if is_mod_plugin_enabled(SESSION_PROMPTS_PLUGIN_NAME) or is_unattended_adapter_session():
         return
     if is_advisor_disabled_by_environment():
         return

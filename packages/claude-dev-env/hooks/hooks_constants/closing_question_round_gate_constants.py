@@ -32,17 +32,19 @@ FOOTER_JOBS_FILE_MODE = 0o600
 FOOTER_JOBS_TEMP_SUFFIX = ".part"
 MESSAGE_ID_KEY = "id"
 FOOTER_SNAPSHOT_SEPARATOR = " "
-FOOTER_SNAPSHOT_PART_COUNT = 8
+FOOTER_SNAPSHOT_PART_COUNT = 6
+ALL_LEGACY_FOOTER_SNAPSHOT_PART_COUNTS = frozenset({7, 8})
+SHOWN_TASKS_PREFIX = "shown:"
+SHOWN_TASKS_SEPARATOR = ","
+TASK_KEY_LENGTH = 16
+TASK_IDENTITY_KEY_LENGTH = 8
 NO_REPLY_KEY = "-"
 FOOTER_SNAPSHOT_LINE_SEPARATOR = "\n"
 FOOTER_SNAPSHOT_KEPT_COUNT = 3
 FOOTER_SNAPSHOT_PENDING_MARK = "pending"
 FOOTER_SNAPSHOT_SENT_MARK = "sent"
-FOOTER_SNAPSHOT_COVERING_MARK = "covers"
-FOOTER_SNAPSHOT_GAP_MARK = "gap"
-FOOTER_SNAPSHOT_UNKNOWN_MARK = ""
 NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
-FOOTER_JOBS_READ_LIMIT = 1024
+FOOTER_JOBS_READ_LIMIT = 65536
 FOOTER_JOBS_TEXT_ENCODING = "ascii"
 FOOTER_JOBS_DIGEST_LENGTH = 32
 FIRST_PERSON_ITEM_PATTERN = re.compile(r"^\W*I(?:\s|['’](?:m|ve|ll|d)\b)")
@@ -238,7 +240,8 @@ DECLARATION_LINE_PATTERN = re.compile(
 )
 
 MAXIMUM_HOLD_COUNT = 2
-FEEDBACK_OPENING_LENGTH = 200
+HOOK_COMMAND_LABEL_START = "["
+HOOK_COMMAND_LABEL_END_PATTERN = re.compile(r"\]:\s*")
 MAXIMUM_QUOTED_LINE_COUNT = 8
 MAXIMUM_QUOTED_LINE_LENGTH = 160
 CLIPPED_LINE_END = "..."
@@ -256,7 +259,7 @@ FOOTER_CHANGED_REASON_LEAD = (
     "This session's work changed since its last In progress footer, and the reply ended without a new one."
 )
 FOOTER_GAP_REASON_LEAD = (
-    "This session's In progress footer leaves out work that is still in progress."
+    "This session's In progress footer leaves out work that started or changed since the last footer the user saw."
 )
 CARRIED_TASKS_REASON_LEAD = (
     "This session's task list dropped work that was still in progress, and the user's list does not show it."
@@ -317,6 +320,7 @@ FOOTER_HEADING = "In progress:"
 FOOTER_HEADING_PATTERN = re.compile(
     r"(?P<mark>\*\*|__|)" + re.escape(FOOTER_HEADING) + r"(?P=mark)", re.IGNORECASE
 )
+LOWER_CASE_FOOTER_HEADING = FOOTER_HEADING.lower()
 FOOTER_ITEM_LINE_PATTERN = re.compile(r"^ {0,3}[-*+][ \t]+(?P<item>\S.*)$")
 FOOTER_CONTINUATION_LINE_PATTERN = re.compile(r"^[ \t]+\S")
 FOOTER_WORD_PATTERN = re.compile(r"[a-z][a-z']+")
@@ -334,12 +338,21 @@ ALL_SUBJECT_SKIP_WORDS = frozenset(
 TASK_KEY_WORD_SEPARATOR = " "
 FOOTER_ITEM_PART_SEPARATOR = " "
 FOOTER_TASK_LINE_TEMPLATE = "- {subject} [{key_words}]"
-FOOTER_TASKS_LABEL = "Work in progress, with the words that name each task in brackets:"
-FOOTER_GAP_LABEL = "Left out of the footer:"
+FOOTER_TASKS_LABEL = (
+    "Work that started or changed since the last footer the user saw, with the words that name each task in brackets:"
+)
+FOOTER_GAP_LABEL = "Left out of the footer, with the words that name each task in brackets:"
+FOOTER_ENDED_LABEL = "Work the last footer the user saw showed in progress that finished or paused since:"
+FOOTER_ENDED_LINE_TEMPLATE = "- {subject}"
+FOOTER_ENDED_UNNAMED_LINE = "- A task the last footer the user saw showed in progress finished or paused."
 FOOTER_KEY_WORDS_INSTRUCTION = "Keep the words in brackets above, so the footer names each task."
 FOOTER_INSTRUCTION = (
     f"End the reply with the In progress footer: a line that holds only {FOOTER_HEADING}, then"
-    " one list item for each piece of work still in progress. The user reads this footer on a"
+    " one list item for each piece of work that started, finished, or changed where it stands"
+    " since the last footer the user saw. Leave out work that has not changed, because the task"
+    " list shows the whole set. When no earlier footer shows the work, as in the first footer of"
+    " the session or the first after nothing was in progress, list every piece of work in"
+    " progress. The user reads this footer on a"
     " phone and does not read the code, so write it for them in plain words. Write each item in"
     " first person, as one Claude, and say what the work does for the user and where it stands,"
     " in at most 25 words. Leave out task numbers, run, build, and check numbers, commit ids, agent, session, schedule, or"
@@ -352,9 +365,9 @@ FOOTER_INSTRUCTION = (
     " Give the work that runs on its own one short clause that says what it gets the user, and do"
     " not list each job or each preparation step. Write the footer in your own words for this"
     " session. Do not end with the line Open items: none. When nothing is in progress and no"
-    " background work runs, end the reply with no closing line. Send the footer once: a later"
-    " reply ends with it again only when a piece of work started, finished, or changed where it"
-    " stands, so a reply that says nothing is new ends with no footer."
+    " background work runs, end the reply with no closing line. Send a footer only when a piece"
+    " of work started, finished, or changed where it stands since the last footer the user saw,"
+    " so a reply that says nothing is new ends with no footer, after a typed prompt too."
 )
 REASON_PART_SEPARATOR = "\n"
 SCANNED_PARAGRAPH_SEPARATOR = "\n\n"

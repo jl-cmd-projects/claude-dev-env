@@ -1,5 +1,117 @@
 # Changelog
 
+## [8.160.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.8...claude-dev-env-v8.160.0) (2026-12-08)
+
+
+### Features
+
+* **hooks:** send only what changed in the In progress footer ([#2738](https://github.com/jl-cmd-projects/claude-dev-env/issues/2738)) ([1907599](https://github.com/jl-cmd-projects/claude-dev-env/commit/1907599740ec0a0dfe7fcb40fd6be363756ab273))
+
+## [8.159.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.7...claude-dev-env-v8.159.8) (2026-12-08)
+
+
+### Performance
+
+* **repository-policy:** match CLAUDE.md references against the tracked tree ([#2732](https://github.com/jl-cmd-projects/claude-dev-env/issues/2732)) ([071e2bd](https://github.com/jl-cmd-projects/claude-dev-env/commit/071e2bdd82f870e11bdda8bc47d2c710eb87af12))
+
+## [8.159.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.6...claude-dev-env-v8.159.7) (2026-12-07)
+
+
+### Tests
+
+* **hooks:** write the turn review stub's call logs in one step ([#2722](https://github.com/jl-cmd-projects/claude-dev-env/issues/2722)) ([e06d9cc](https://github.com/jl-cmd-projects/claude-dev-env/commit/e06d9cc17b9032d1ab88c03b07eca6b63d79b75e))
+
+## [8.159.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.5...claude-dev-env-v8.159.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** count any adapter exception as the adapter being off ([#2720](https://github.com/jl-cmd-projects/claude-dev-env/issues/2720)) ([b935bd5](https://github.com/jl-cmd-projects/claude-dev-env/commit/b935bd5326435a57163736222820a734a17de2c9))
+
+## [8.159.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.4...claude-dev-env-v8.159.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** count an adapter error the broker lists as the adapter being off in hooks ([#2716](https://github.com/jl-cmd-projects/claude-dev-env/issues/2716)) ([9415e2f](https://github.com/jl-cmd-projects/claude-dev-env/commit/9415e2f075c5f15dcbdf770221e84eec2f05e49b))
+
+## [8.159.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.3...claude-dev-env-v8.159.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** find the unattended adapter for an account home with no _shared ([#2715](https://github.com/jl-cmd-projects/claude-dev-env/issues/2715)) ([9651f61](https://github.com/jl-cmd-projects/claude-dev-env/commit/9651f617b1213ea84f6f153c16bdad1b01651e8f))
+
+## [8.159.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.2...claude-dev-env-v8.159.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** add no tool limit to print runs that ask for every tool ([#2704](https://github.com/jl-cmd-projects/claude-dev-env/issues/2704)) ([a3beb64](https://github.com/jl-cmd-projects/claude-dev-env/commit/a3beb64651a4ea7910e9c63b74cb1a508eb1f59e))
+
+## [8.159.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.1...claude-dev-env-v8.159.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** launch the broker child unchanged when the adapter fails ([#2703](https://github.com/jl-cmd-projects/claude-dev-env/issues/2703)) ([66d6858](https://github.com/jl-cmd-projects/claude-dev-env/commit/66d68584dd5fc849b93524d970d60c02a38157dc))
+
+## [8.159.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.159.0...claude-dev-env-v8.159.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dev-env:** find the unattended adapter on a fresh install ([#2702](https://github.com/jl-cmd-projects/claude-dev-env/issues/2702)) ([0f278f3](https://github.com/jl-cmd-projects/claude-dev-env/commit/0f278f3de80a018b8887015033cb6a7d58310a18))
+
+## [8.159.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.158.0...claude-dev-env-v8.159.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** limit pruned print runs to the six tools plus the ones they allow ([#2690](https://github.com/jl-cmd-projects/claude-dev-env/issues/2690)) ([3fc5aa2](https://github.com/jl-cmd-projects/claude-dev-env/commit/3fc5aa2c7ed4fc49a673796c3d6d0e8cb18015b6))
+
+## [8.158.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.157.0...claude-dev-env-v8.158.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** add the CI exemption switch, off by default ([#2689](https://github.com/jl-cmd-projects/claude-dev-env/issues/2689)) ([c71b82e](https://github.com/jl-cmd-projects/claude-dev-env/commit/c71b82e05f7de5903b83bac4c2ec2df78ac3f7a9))
+
+## [8.157.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.156.0...claude-dev-env-v8.157.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** add the tool and MCP pruning switch, off by default ([#2688](https://github.com/jl-cmd-projects/claude-dev-env/issues/2688)) ([0d284f9](https://github.com/jl-cmd-projects/claude-dev-env/commit/0d284f99dc42031194795fe8285fe6cf78faf270))
+
+## [8.156.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.155.0...claude-dev-env-v8.156.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** leave the user CLAUDE.md and rules out of opted-in brokered print runs ([#2687](https://github.com/jl-cmd-projects/claude-dev-env/issues/2687)) ([7bd88d4](https://github.com/jl-cmd-projects/claude-dev-env/commit/7bd88d4b728749df2edf21a19e3535826e31de18))
+
+## [8.155.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.154.0...claude-dev-env-v8.155.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** add the unattended instruction source and its batching paragraph switch ([#2686](https://github.com/jl-cmd-projects/claude-dev-env/issues/2686)) ([e9f61e2](https://github.com/jl-cmd-projects/claude-dev-env/commit/e9f61e2354918580d47b44f633ad163213e3f83c))
+
+## [8.154.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.153.0...claude-dev-env-v8.154.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** send no SessionStart notes in an opted-in unattended run ([#2684](https://github.com/jl-cmd-projects/claude-dev-env/issues/2684)) ([7bd1684](https://github.com/jl-cmd-projects/claude-dev-env/commit/7bd16844edbd03f254594f31290ebf7803dc867b))
+
+## [8.153.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.152.0...claude-dev-env-v8.153.0) (2026-12-07)
+
+
+### Features
+
+* **dev-env:** let the open-tasks Stop gate pass in an opted-in unattended run ([#2683](https://github.com/jl-cmd-projects/claude-dev-env/issues/2683)) ([c18c43e](https://github.com/jl-cmd-projects/claude-dev-env/commit/c18c43e9911d526a9f23d82fd12b312982e14598))
+
 ## [8.152.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.151.9...claude-dev-env-v8.152.0) (2026-12-06)
 
 

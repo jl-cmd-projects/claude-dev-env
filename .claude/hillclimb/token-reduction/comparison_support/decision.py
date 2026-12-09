@@ -6,12 +6,15 @@ same. Separation and the exact Mann-Whitney p-value are reported beside the
 rule and never change the verdict. The first matching line decides::
 
     task with < 5 trials in either arm, output_tokens_final differs,
+        model or reasoning_effort differs between the arms,
         baseline tasks hold unequal trial counts, a task holds
         a different trial count in each arm, the two arms' trials do
         not share one recorded brokered account_digest, the two arms' trials
         do not share one recorded grader_digest, one arm's run
         log names two arm_digest values, or one arm's lines carry
         arm_digest while a line that is not legacy lacks it             -> insufficient-data
+    ladder pair: baseline passes / trials pooled < the pooled minimum,
+        or in any task < the task minimum (ladder.json)                -> baseline-too-weak
     pooled treatment passes < pooled baseline passes - 1                 -> inferior-success
     any task loses more than 1 pass                                      -> inferior-success
     pooled difference > range of the baseline run totals                 -> ship-eligible
@@ -40,6 +43,16 @@ a partly unrecorded definition and is ``insufficient-data``. Every trial of
 both arms must also carry one ``grader_digest``: a pair graded by two grader
 versions, or with a trial whose grader is unrecorded, measured success with
 two instruments and is ``insufficient-data``.
+
+Both arms must share one model and one reasoning effort from their manifest
+rows, the arm definition the runner copied; the table loader already refuses
+a trial whose usage records hold no request on its manifest model. A pair
+inside one model-ladder step (``comparison_support.ladder``) is judged first
+for baseline strength: with ``ALLOWED_PASS_LOSS`` = 1, a baseline that
+passes too few trials cannot show a treatment loss, so the pair is
+``baseline-too-weak``. Both ``inferior-success`` and ``baseline-too-weak``
+are ladder failures: the next step re-runs every arm on the next model. A
+legacy pair carries no thresholds and skips that line.
 """
 
 from __future__ import annotations
@@ -49,13 +62,17 @@ from fractions import Fraction
 
 from comparison_support.arm_samples import ArmPair, ArmSamples
 from comparison_support.config.constants import (
+    ALL_LADDER_FAILURE_VERDICTS,
+    ALL_SHARED_SETTING_FIELDS,
     ALLOWED_PASS_LOSS,
+    BASELINE_TOO_WEAK_VERDICT,
     INFERIOR_SUCCESS_VERDICT,
     INSUFFICIENT_DATA_VERDICT,
     MINIMUM_TRIALS_PER_TASK_PER_ARM,
     NO_EFFECT_VERDICT,
     SHIP_ELIGIBLE_VERDICT,
 )
+from comparison_support.ladder import BaselineTooWeakThresholds
 from comparison_support.mann_whitney import exact_treatment_lower_p
 from token_table_support.config.constants import DIRECT_ACCOUNT, UNRECORDED_ACCOUNT
 
@@ -144,6 +161,8 @@ class Comparison:
     treatment: ArmSamples
     all_tasks: tuple[TaskComparison, ...]
     records_digest: str = ""
+    ladder_step: int | None = None
+    thresholds: BaselineTooWeakThresholds | None = None
 
     @property
     def baseline_trial_count(self) -> int:
@@ -240,6 +259,36 @@ class Comparison:
         )
 
     @property
+    def has_shared_settings(self) -> bool:
+        return all(
+            getattr(self.baseline, each_field) == getattr(self.treatment, each_field)
+            for each_field in ALL_SHARED_SETTING_FIELDS
+        )
+
+    @property
+    def baseline_pass_fraction(self) -> Fraction:
+        return Fraction(self.baseline_pass_count, self.baseline_trial_count)
+
+    @property
+    def weakest_baseline_task(self) -> TaskComparison:
+        return min(self.all_tasks, key=lambda each: (Fraction(each.baseline_passes, each.baseline_count), each.task_id))
+
+    @property
+    def is_baseline_too_weak(self) -> bool:
+        if self.thresholds is None:
+            return False
+        weakest_task = self.weakest_baseline_task
+        return (
+            self.baseline_pass_fraction < self.thresholds.pooled_pass_fraction_minimum
+            or Fraction(weakest_task.baseline_passes, weakest_task.baseline_count)
+            < self.thresholds.task_pass_fraction_minimum
+        )
+
+    @property
+    def is_ladder_failure(self) -> bool:
+        return self.verdict in ALL_LADDER_FAILURE_VERDICTS
+
+    @property
     def has_matching_final_usage(self) -> bool:
         return self.baseline.has_final_usage == self.treatment.has_final_usage
 
@@ -248,6 +297,7 @@ class Comparison:
         if not (
             self.has_enough_trials
             and self.has_matching_final_usage
+            and self.has_shared_settings
             and self.has_balanced_baseline
             and self.has_matched_trial_counts
             and self.has_shared_account
@@ -255,6 +305,8 @@ class Comparison:
             and self.has_one_arm_definition_per_arm
         ):
             return INSUFFICIENT_DATA_VERDICT
+        if self.is_baseline_too_weak:
+            return BASELINE_TOO_WEAK_VERDICT
         if not self.is_non_inferior:
             return INFERIOR_SUCCESS_VERDICT
         if self.exceeds_baseline_run_range:
@@ -287,4 +339,6 @@ def compare(arm_pair: ArmPair) -> Comparison:
         treatment=arm_pair.treatment,
         all_tasks=all_tasks,
         records_digest=arm_pair.records_digest,
+        ladder_step=arm_pair.ladder_step,
+        thresholds=arm_pair.thresholds,
     )
