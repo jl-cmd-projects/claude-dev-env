@@ -288,8 +288,15 @@ keeps the account's settings.
 Neither CLI has a turn-cap flag, so the launcher counts turns in the stream
 and ends the process tree one turn past `max_turns`. The account broker holds
 its child's output until the child ends, so a brokered Codex launch runs
-`relay.py <live file> codex exec ...` under the broker, and the launcher
-counts turns from the live file while the session runs. The relay also
+`relay.py <live file> --freeze-codex-marketplaces codex exec ...` under the
+broker, and the launcher counts turns from the live file while the session
+runs. With that option the relay adds
+`--config marketplaces.<name>.source_type=local` and
+`--config marketplaces.<name>.source=<home>/.tmp/marketplaces/<name>` before
+`exec` for each Git marketplace in the `config.toml` of the home the broker
+chose. A direct launch adds the same words for its own home. Codex then skips
+its startup marketplace upgrade, which would reinstall plugins into the shared
+plugin cache that the user-configuration digest reads. The relay also
 records its own process id, because on Linux and macOS the broker starts it
 in a process group of its own, and a stop ends that group too. It records the
 `CODEX_HOME` the broker gave it, so a trial the launcher stops
