@@ -509,11 +509,22 @@ function accountSyncedHostOutcome(allSyncedSpecs, host, executable) {
     };
 }
 
+function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, environment, runCommand) {
+    if (allSyncedSpecs.length === 0) return;
+    removeRetiredMarketplacePlugins(allSyncedSpecs, { claudeRoot: homeDirectory, environment }, { runCommand });
+}
+
 function installForHost(allRequestedSpecs, host, homeDirectory, environment, runCommand, findLockers) {
     const requestedPlan = marketplacePluginsPlan(allRequestedSpecs, host);
     const executable = environment[requestedPlan.executableVariable] || requestedPlan.executable;
     const allSyncedIdentifiers = HOST_DEFINITIONS[host].accountSyncedPluginIdentifiers?.(homeDirectory) ?? new Set();
     const allSpecs = allRequestedSpecs.filter(eachSpec => !allSyncedIdentifiers.has(eachSpec.pluginIdentifier));
+    removeMarketplaceCopiesOfSyncedPlugins(
+        allRequestedSpecs.filter(eachSpec => allSyncedIdentifiers.has(eachSpec.pluginIdentifier)),
+        homeDirectory,
+        environment,
+        runCommand,
+    );
     if (allSpecs.length === 0) return accountSyncedHostOutcome(allRequestedSpecs, host, executable);
     const plan = allSpecs.length === allRequestedSpecs.length ? requestedPlan : marketplacePluginsPlan(allSpecs, host);
     const commandEnvironment = { [plan.homeVariable]: homeDirectory };
@@ -618,8 +629,9 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * Before each Claude marketplace add, the install deletes the half-made clone
  * folder an interrupted earlier add left, so the add starts in an empty slot.
  * A Claude home whose account plugin sync already supplies a plugin keeps
- * that synced copy: the install runs no command for it, and the host reports
- * skipped when the sync supplies every plugin in the set.
+ * that synced copy: the install uninstalls a marketplace copy an earlier run
+ * left under the same identifier, installs nothing for it, and the host
+ * reports skipped when the sync supplies every plugin in the set.
  *
  * Each host is one member of the batch. A host without its command-line tool
  * is skipped and a host whose command fails is reported, so the rules, hooks,

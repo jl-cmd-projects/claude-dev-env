@@ -866,3 +866,20 @@ test('should install pstack for Claude when the sync manifest lists it but its f
     assert.equal(outcome.status, 'installed');
     assert.ok(runner.calls.some(call => call.commandArguments.includes(PSTACK_PLUGIN_IDENTIFIER)));
 });
+
+test('should uninstall a marketplace pstack an earlier run left beside the account-synced copy', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    const versionsDirectory = join(claudeRoot, 'plugins', 'cache', 'pstack-claude', 'pstack');
+    mkdirSync(join(versionsDirectory, '0.9.155'), { recursive: true });
+    const runner = recordingRunner();
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'skipped');
+    assert.deepEqual(runner.calls.map(call => call.commandArguments), [
+        ['plugin', 'uninstall', PSTACK_PLUGIN_IDENTIFIER],
+    ]);
+    assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
+});
