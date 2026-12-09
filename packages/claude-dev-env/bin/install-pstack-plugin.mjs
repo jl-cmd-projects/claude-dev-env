@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
 
@@ -181,6 +181,7 @@ const HOST_DEFINITIONS = Object.freeze({
         installVerb: 'install',
         uninstallVerb: 'uninstall',
         updateVerb: 'update',
+        accountSyncedPluginIdentifiers,
     }),
     codex: Object.freeze({
         executable: 'codex',
@@ -286,6 +287,47 @@ export function shouldInstallMarketplacePlugin(
 ) {
     if (argumentList.includes(spec.optOutFlag)) return false;
     return environment[spec.optOutVariable] !== '0';
+}
+
+const ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH = join('plugins', 'synced');
+const ACCOUNT_SYNC_MANIFEST_FILENAME = 'manifest.json';
+
+/**
+ * Read the plugins a Claude home already gets from its claude.ai account.
+ *
+ * Claude Code downloads each plugin the account enables into
+ * `plugins/synced/<organization>_<account>/<plugin>` before a session starts
+ * and lists it in that folder's `manifest.json`. A marketplace install of the
+ * same `<plugin>@<marketplace>` identifier takes that identifier over from the
+ * synced copy, so a session that listed the synced copy's skills at start can
+ * no longer render them. Only plugins whose folder is on disk count.
+ *
+ * @param {string|undefined} claudeRoot The Claude home.
+ * @returns {Set<string>} Each synced plugin as `<plugin>@<marketplace>`.
+ */
+export function accountSyncedPluginIdentifiers(claudeRoot) {
+    const allIdentifiers = new Set();
+    if (!claudeRoot) return allIdentifiers;
+    const syncedDirectory = join(claudeRoot, ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH);
+    if (!existsSync(syncedDirectory)) return allIdentifiers;
+    for (const eachEntry of readdirSync(syncedDirectory, { withFileTypes: true })) {
+        if (!eachEntry.isDirectory()) continue;
+        const accountDirectory = join(syncedDirectory, eachEntry.name);
+        let manifest;
+        try {
+            manifest = JSON.parse(readFileSync(join(accountDirectory, ACCOUNT_SYNC_MANIFEST_FILENAME), 'utf8'));
+        } catch {
+            continue;
+        }
+        const allPlugins = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
+        for (const eachPlugin of allPlugins) {
+            const { name, marketplaceName } = eachPlugin ?? {};
+            if (typeof name !== 'string' || typeof marketplaceName !== 'string') continue;
+            if (!existsSync(join(accountDirectory, name))) continue;
+            allIdentifiers.add(`${name}@${marketplaceName}`);
+        }
+    }
+    return allIdentifiers;
 }
 
 const BARE_COMMAND_NAME_PATTERN = /^[A-Za-z0-9_][\w.-]*$/;
@@ -457,9 +499,34 @@ function removeOrphanedVersionsForHost(allSpecs, host, homeDirectory) {
     }
 }
 
-function installForHost(allSpecs, host, homeDirectory, environment, runCommand, findLockers) {
-    const plan = marketplacePluginsPlan(allSpecs, host);
-    const executable = environment[plan.executableVariable] || plan.executable;
+function accountSyncedHostOutcome(allSyncedSpecs, host, executable) {
+    const pluginNames = allSyncedSpecs.map(eachSpec => eachSpec.name).join(', ');
+    return {
+        host,
+        executable,
+        status: 'skipped',
+        warning: `${pluginNames} comes from this ${host} home's account plugin sync, so the marketplace install was skipped.`,
+    };
+}
+
+function removeMarketplaceCopiesOfSyncedPlugins(allSyncedSpecs, homeDirectory, environment, runCommand) {
+    if (allSyncedSpecs.length === 0) return;
+    removeRetiredMarketplacePlugins(allSyncedSpecs, { claudeRoot: homeDirectory, environment }, { runCommand });
+}
+
+function installForHost(allRequestedSpecs, host, homeDirectory, environment, runCommand, findLockers) {
+    const requestedPlan = marketplacePluginsPlan(allRequestedSpecs, host);
+    const executable = environment[requestedPlan.executableVariable] || requestedPlan.executable;
+    const allSyncedIdentifiers = HOST_DEFINITIONS[host].accountSyncedPluginIdentifiers?.(homeDirectory) ?? new Set();
+    const allSpecs = allRequestedSpecs.filter(eachSpec => !allSyncedIdentifiers.has(eachSpec.pluginIdentifier));
+    removeMarketplaceCopiesOfSyncedPlugins(
+        allRequestedSpecs.filter(eachSpec => allSyncedIdentifiers.has(eachSpec.pluginIdentifier)),
+        homeDirectory,
+        environment,
+        runCommand,
+    );
+    if (allSpecs.length === 0) return accountSyncedHostOutcome(allRequestedSpecs, host, executable);
+    const plan = allSpecs.length === allRequestedSpecs.length ? requestedPlan : marketplacePluginsPlan(allSpecs, host);
     const commandEnvironment = { [plan.homeVariable]: homeDirectory };
     const staleCloneDirectory = HOST_DEFINITIONS[host].staleCloneDirectory;
     if (staleCloneDirectory && homeDirectory) {
@@ -561,6 +628,10 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * refresh failure reports the host failed.
  * Before each Claude marketplace add, the install deletes the half-made clone
  * folder an interrupted earlier add left, so the add starts in an empty slot.
+ * A Claude home whose account plugin sync already supplies a plugin keeps
+ * that synced copy: the install uninstalls a marketplace copy an earlier run
+ * left under the same identifier, installs nothing for it, and the host
+ * reports skipped when the sync supplies every plugin in the set.
  *
  * Each host is one member of the batch. A host without its command-line tool
  * is skipped and a host whose command fails is reported, so the rules, hooks,
