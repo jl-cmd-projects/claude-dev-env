@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.160.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.160.1...claude-dev-env-v8.160.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **installer:** leave account-synced plugins to the account sync ([#2750](https://github.com/jl-cmd-projects/claude-dev-env/issues/2750)) ([b43d158](https://github.com/jl-cmd-projects/claude-dev-env/commit/b43d158c8bd5ffaac25bcca1c0bae04d473bb497))
+
 ## [8.160.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.160.0...claude-dev-env-v8.160.1) (2026-12-09)
 
 
