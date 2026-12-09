@@ -1,6 +1,6 @@
 {
   "account_digest": "366421974a7f",
-  "cli_version": "codex-cli 0.174.0",
+  "cli_version": "codex-cli 0.175.0",
   "decision_digest": "d7575f44e77a",
   "decision_rule_paths": [
     "comparison_support/__init__.py",
@@ -29,12 +29,12 @@
     "no-apps-plugins",
     "request-compression"
   ],
-  "runner_digest": "de40daa46a6a",
+  "runner_digest": "fcfa1bfdb0a9",
   "suite_digest": "033124c1c1f2",
   "suite_harness": "chatgpt-codex-exec",
   "suite_path": "harness_suites/chatgpt.json",
   "tasks_sha256": "c9546bc863c8dd8187644ceedcac28cadb159ae70e75e048b49bcd8abb46606d",
   "trials_per_task": 5,
-  "user_config_digest": "9dc21824a783",
-  "written_from_commit": "a2b0d82ea3fd0d501f5066128241a53d58a18957"
+  "user_config_digest": "e8f7ba60397f",
+  "written_from_commit": "c7dbafdd4e85978ec588ad201f2b6aa318246e76"
 }
