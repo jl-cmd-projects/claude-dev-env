@@ -25,6 +25,14 @@ The gates read the ``baseline`` arm::
     subagent share      >= 40%
     passes              >= 4/5 of the trials pooled, and >= 3/5 on every task
 
+The pass shares divide by the trials the run owes, not by the trials written.
+The task ids come from ``harness_suites/claude_daytoday_tasks.json`` below
+``--eval-root``. For ``--records`` each arm owes ``trials_per_task_per_arm`` of
+``harness_suites/claude_daytoday.json`` per task. A pilot folder holds no
+schedule line, so it owes as many trials per task as its run log names
+distinct trial ids. A trial that was not written counts as not passing, a task
+with no written trial is listed as absent, and an absent task fails the gate.
+
 The last line is ``suite profile: PASS`` or ``suite profile: FAIL: <reasons>``.
 Exit 0 on PASS, 1 on FAIL, 2 when the input cannot be read.
 """
@@ -41,11 +49,19 @@ from pathlib import Path
 from typing import TextIO
 
 from harness_suites.config.daytoday_suite_constants import DAYTODAY_HARNESS
+from harness_suites.config.daytoday_tasks_constants import TASK_ID_FIELD
+from harness_suites.daytoday_suite import load_daytoday_suite
+from harness_suites.daytoday_tasks import load_daytoday_tasks
+from harness_suites.fields import SuiteRunFatal
 from trial_support.config.constants import WRITTEN_STATUS
 from trial_support.config.daytoday_suite_run_constants import (
     ARM_KEY,
     CACHE_WRITE_KEY,
     CUMULATIVE_INPUT_KEY,
+    DAYTODAY_AGENTS_RELATIVE_PATH,
+    DAYTODAY_ARMS_RELATIVE_PATH,
+    DAYTODAY_SUITE_RELATIVE_PATH,
+    DEFAULT_LADDER_STEP,
     HARNESS_KEY,
     KIND_KEY,
     LADDER_ARM_SEPARATOR,
@@ -94,6 +110,12 @@ class ProfileTrial:
     subagent_input: int
     residual_input: int
     cache_write: int
+
+
+@dataclass(frozen=True)
+class ProfileExpectation:
+    all_task_ids: tuple[str, ...]
+    trials_per_task: int
 
 
 @dataclass(frozen=True)
@@ -245,6 +267,69 @@ def load_committed_trials(eval_root: Path) -> list[ProfileTrial]:
     return all_trials
 
 
+def _task_ids(eval_root: Path) -> tuple[str, ...]:
+    try:
+        all_tasks = load_daytoday_tasks(eval_root).all_tasks
+    except SuiteRunFatal as error:
+        raise ProfileInputRunFatal(f"the task file: {error}") from error
+    return tuple(str(each_task[TASK_ID_FIELD]) for each_task in all_tasks)
+
+
+def _ladder_step(record_arm: str) -> int:
+    _, separator, step = record_arm.rpartition(LADDER_ARM_SEPARATOR)
+    return int(step) if separator and step.isdigit() else DEFAULT_LADDER_STEP
+
+
+def pilot_expectation(pilot_directory: Path, eval_root: Path) -> ProfileExpectation:
+    """Return the trials a pilot folder owes: every task of the task file, each as often as the run log names a trial id.
+
+    Args:
+        pilot_directory: A folder ``--pilot-out`` wrote.
+        eval_root: The eval root whose task file names the tasks.
+
+    Returns:
+        The task ids, and the count of distinct trial ids among the run log's
+        trial lines of any status.
+
+    Raises:
+        ProfileInputRunFatal: The run log or the task file cannot be read.
+    """
+    all_trial_ids = {
+        str(each_fields.get(TRIAL_ID_KEY))
+        for each_fields in _json_lines(pilot_directory / PILOT_RUN_LOG_FILE_NAME)
+        if each_fields.get(KIND_KEY) == TRIAL_LINE_KIND
+    }
+    return ProfileExpectation(_task_ids(eval_root), len(all_trial_ids))
+
+
+def committed_expectation(
+    eval_root: Path, all_trials: Sequence[ProfileTrial]
+) -> ProfileExpectation:
+    """Return the trials the committed run owes: every task of the task file, ``trials_per_task_per_arm`` each.
+
+    Args:
+        eval_root: The eval root holding the suite file and the task file.
+        all_trials: The committed trials; the first one's ladder step selects the suite step.
+
+    Returns:
+        The task ids and the suite's trial count per task and arm.
+
+    Raises:
+        ProfileInputRunFatal: The suite file or the task file cannot be read.
+    """
+    ladder_step = _ladder_step(all_trials[0].arm) if all_trials else DEFAULT_LADDER_STEP
+    try:
+        suite = load_daytoday_suite(
+            eval_root / DAYTODAY_SUITE_RELATIVE_PATH,
+            ladder_step,
+            eval_root / DAYTODAY_AGENTS_RELATIVE_PATH,
+            eval_root / DAYTODAY_ARMS_RELATIVE_PATH,
+        )
+    except SuiteRunFatal as error:
+        raise ProfileInputRunFatal(f"the suite file: {error}") from error
+    return ProfileExpectation(_task_ids(eval_root), suite.trials_per_task_per_arm)
+
+
 def _share(numerator: int, denominator: int) -> Fraction:
     return Fraction(numerator, denominator) if denominator else Fraction(0)
 
@@ -304,11 +389,59 @@ def _by_task(all_trials: Sequence[ProfileTrial]) -> dict[str, list[ProfileTrial]
     return dict(sorted(trials_by_task.items()))
 
 
-def gate_failures(all_trials: Sequence[ProfileTrial]) -> list[str]:
+def _absent_tasks(
+    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None
+) -> list[str]:
+    if expectation is None:
+        return []
+    all_written = {each.task_id for each in all_trials}
+    return [each for each in expectation.all_task_ids if each not in all_written]
+
+
+def _pass_failures(
+    all_baseline: Sequence[ProfileTrial],
+    summary: ProfileSummary,
+    expectation: ProfileExpectation | None,
+) -> list[str]:
+    arm_count = len({each.arm for each in all_baseline})
+    owed_per_task = (
+        0 if expectation is None else arm_count * expectation.trials_per_task
+    )
+    owed_total = (
+        0 if expectation is None else owed_per_task * len(expectation.all_task_ids)
+    )
+    pooled_total = max(summary.trial_count, owed_total)
+    all_failures: list[str] = []
+    if _share(summary.pass_count, pooled_total) < MINIMUM_POOLED_PASS_SHARE:
+        all_failures.append(
+            f"pooled passes {summary.pass_count}/{pooled_total} < {_percent(MINIMUM_POOLED_PASS_SHARE)}"
+        )
+    all_absent = _absent_tasks(all_baseline, expectation)
+    if all_absent:
+        all_failures.append(
+            f"tasks absent: {WORD_SEPARATOR.join(all_absent)}"
+            f" (no written {PROFILE_GATE_ARM} trial of {owed_per_task} owed each)"
+        )
+    for each_task_id, each_trials in _by_task(all_baseline).items():
+        task_summary = summarize(each_trials)
+        task_total = max(task_summary.trial_count, owed_per_task)
+        if _share(task_summary.pass_count, task_total) < MINIMUM_TASK_PASS_SHARE:
+            all_failures.append(
+                f"{each_task_id} passes {task_summary.pass_count}/{task_total}"
+                f" < {_percent(MINIMUM_TASK_PASS_SHARE)}"
+            )
+    return all_failures
+
+
+def gate_failures(
+    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None = None
+) -> list[str]:
     """List the suite gates the baseline arm misses.
 
     Args:
         all_trials: Every trial read.
+        expectation: The tasks and the trial count the run owes; None divides
+            the pass shares by the trials written.
 
     Returns:
         One reason per missed gate; empty when every gate holds.
@@ -328,31 +461,22 @@ def gate_failures(all_trials: Sequence[ProfileTrial]) -> list[str]:
         all_failures.append(
             f"subagent share {_percent(summary.subagent_share)} < {_percent(MINIMUM_SUBAGENT_SHARE)}"
         )
-    if _share(summary.pass_count, summary.trial_count) < MINIMUM_POOLED_PASS_SHARE:
-        all_failures.append(
-            f"pooled passes {summary.pass_count}/{summary.trial_count} < {_percent(MINIMUM_POOLED_PASS_SHARE)}"
-        )
-    for each_task_id, each_trials in _by_task(all_baseline).items():
-        task_summary = summarize(each_trials)
-        if (
-            _share(task_summary.pass_count, task_summary.trial_count)
-            < MINIMUM_TASK_PASS_SHARE
-        ):
-            all_failures.append(
-                f"{each_task_id} passes {task_summary.pass_count}/{task_summary.trial_count}"
-                f" < {_percent(MINIMUM_TASK_PASS_SHARE)}"
-            )
+    all_failures.extend(_pass_failures(all_baseline, summary, expectation))
     return all_failures
 
 
-def profile_lines(all_trials: Sequence[ProfileTrial]) -> list[str]:
+def profile_lines(
+    all_trials: Sequence[ProfileTrial], expectation: ProfileExpectation | None = None
+) -> list[str]:
     """Render the per-arm and per-task profile and the gate verdict.
 
     Args:
         all_trials: Every trial read.
+        expectation: The tasks and the trial count the run owes, or None.
 
     Returns:
-        The report lines, the verdict last.
+        The report lines, the verdict last; an arm lists each owed task it has
+        no written trial for as absent.
     """
     trials_by_arm: dict[str, list[ProfileTrial]] = {}
     for each_trial in all_trials:
@@ -364,7 +488,11 @@ def profile_lines(all_trials: Sequence[ProfileTrial]) -> list[str]:
             f"  task {each_task_id}: {_summary_text(summarize(each_task_trials))}"
             for each_task_id, each_task_trials in _by_task(each_trials).items()
         )
-    all_failures = gate_failures(all_trials)
+        all_lines.extend(
+            f"  task {each_task_id}: absent"
+            for each_task_id in _absent_tasks(each_trials, expectation)
+        )
+    all_failures = gate_failures(all_trials, expectation)
     all_lines.append(
         f"gates: {PROFILE_GATE_ARM} context/request >= {MINIMUM_BASELINE_CONTEXT_PER_REQUEST:,},"
         f" subagent share >= {_percent(MINIMUM_SUBAGENT_SHARE)},"
@@ -395,7 +523,7 @@ def _parser() -> argparse.ArgumentParser:
         "--eval-root",
         type=Path,
         default=Path(__file__).resolve().parent,
-        help="The eval root --records reads.",
+        help="The eval root whose task file names the tasks, and --records reads.",
     )
     return parser
 
@@ -412,15 +540,16 @@ def main(all_arguments: Sequence[str], profile_stream: TextIO) -> int:
     """
     parsed = _parser().parse_args(list(all_arguments))
     try:
-        all_trials = (
-            load_pilot_trials(parsed.pilot_dir)
-            if parsed.pilot_dir is not None
-            else load_committed_trials(parsed.eval_root)
-        )
+        if parsed.pilot_dir is not None:
+            all_trials = load_pilot_trials(parsed.pilot_dir)
+            expectation = pilot_expectation(parsed.pilot_dir, parsed.eval_root)
+        else:
+            all_trials = load_committed_trials(parsed.eval_root)
+            expectation = committed_expectation(parsed.eval_root, all_trials)
     except ProfileInputRunFatal as error:
         profile_stream.write(f"refused: {error}{LINE_END}")
         return PROFILE_INPUT_EXIT_CODE
-    all_lines = profile_lines(all_trials)
+    all_lines = profile_lines(all_trials, expectation)
     profile_stream.writelines(f"{each_line}{LINE_END}" for each_line in all_lines)
     return (
         PROFILE_GATES_PASS_EXIT_CODE

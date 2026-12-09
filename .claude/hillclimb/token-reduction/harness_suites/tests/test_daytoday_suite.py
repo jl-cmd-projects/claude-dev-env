@@ -182,6 +182,28 @@ def should_refuse_an_extra_word_naming_a_launcher_flag(flag_name: str) -> None:
         _parse(_with_arms(_baseline_entry(), entry))
 
 
+@pytest.mark.parametrize(
+    "flag_name",
+    [
+        "--resume",
+        "-r",
+        "--continue",
+        "-c",
+        "--session-id",
+        "--add-dir",
+        "--mcp-config",
+        "--plugin-dir",
+    ],
+)
+def should_refuse_an_extra_word_that_resumes_a_session_or_adds_files_servers_or_plugins(
+    flag_name: str,
+) -> None:
+    for each_words in ([flag_name, "value"], [f"{flag_name}=value"]):
+        entry = _treatment_entry(extra_cli_arguments=each_words)
+        with pytest.raises(SuiteRunFatal, match=f"the launcher sets {flag_name}"):
+            _parse(_with_arms(_baseline_entry(), entry))
+
+
 def should_refuse_a_launcher_flag_written_with_its_value() -> None:
     entry = _treatment_entry(extra_cli_arguments=["--model=claude-opus-5-5"])
     with pytest.raises(SuiteRunFatal, match="the launcher sets --model"):

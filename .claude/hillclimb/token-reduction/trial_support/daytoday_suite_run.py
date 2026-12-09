@@ -135,6 +135,7 @@ from harness_extractors.claude_daytoday_usage import (
     thread_input_tokens,
     unlogged_input_tokens_by_model,
 )
+from harness_extractors.config.claude_daytoday_constants import SIDECHAIN_KEY
 from harness_extractors.telemetry_lines import HarnessExtraction
 from harness_launchers.claude_daytoday import (
     DaytodayLaunch,
@@ -188,9 +189,11 @@ from trial_support.claude_user_config import (
 )
 from trial_support.config.constants import (
     ACCOUNT_MISMATCH_EXIT_CODE,
+    ASSISTANT_EVENT_TYPE,
     DRY_RUN_RUN_DIRECTORY,
     DRY_RUN_WORKSPACE,
     EDIT_TASK_KIND,
+    EVENT_TYPE_KEY,
     FAIL_OUTCOME,
     FAILED_STATUS,
     FAILURE_ACCOUNT_MISMATCH,
@@ -207,6 +210,7 @@ from trial_support.config.constants import (
     METER_PREFLIGHT_READ_ATTEMPTS,
     MISSING_TRIALS_EXIT_CODE,
     PACKAGE_ROOT,
+    PARENT_TOOL_USE_KEY,
     PLANNED_BLOCKED,
     PLANNED_RUN,
     PLANNED_SKIP,
@@ -237,6 +241,7 @@ from trial_support.config.daytoday_suite_run_constants import (
     DAYTODAY_TASKS_RELATIVE_PATH,
     DEFAULT_PILOT_TRIAL_COUNT,
     DRY_RUN_WORKER_COUNT,
+    FAILURE_TRANSCRIPT_INCOMPLETE,
     FIXTURE_SHA256_KEY,
     GENERATED_TOTALS_AGREE_KEY,
     GRADER_INTERPRETER_READABLE_TEMPLATE,
@@ -1305,16 +1310,48 @@ def _read_text(path: Path) -> str:
 @dataclass(frozen=True)
 class _SessionTexts:
     stream_text: str
-    main_text: str | None
+    main_text: str
     all_subagent_texts: tuple[str, ...]
 
     def all_transcript_texts(self) -> tuple[str, ...]:
-        main_texts = () if self.main_text is None else (self.main_text,)
-        return (*main_texts, *self.all_subagent_texts)
+        return (self.main_text, *self.all_subagent_texts)
 
     def all_compaction_texts(self) -> tuple[str, ...]:
-        main_text = self.stream_text if self.main_text is None else self.main_text
-        return (main_text, *self.all_subagent_texts)
+        return self.all_transcript_texts()
+
+
+def _has_subagent_requests(stream_text: str) -> bool:
+    for each_line in stream_text.split(LINE_TERMINATOR):
+        try:
+            decoded = json.loads(each_line)
+        except ValueError:
+            continue
+        if (
+            not isinstance(decoded, dict)
+            or decoded.get(EVENT_TYPE_KEY) != ASSISTANT_EVENT_TYPE
+        ):
+            continue
+        if (
+            decoded.get(PARENT_TOOL_USE_KEY) is not None
+            or decoded.get(SIDECHAIN_KEY) is True
+        ):
+            return True
+    return False
+
+
+def _require_complete_transcripts(
+    stream_text: str, main_path: Path, all_subagent_paths: tuple[Path, ...]
+) -> None:
+    if not main_path.is_file():
+        raise TrialItemBlocked(
+            FAILURE_TRANSCRIPT_INCOMPLETE,
+            "the session left no main transcript; the stream alone understates its requests",
+        )
+    if not all_subagent_paths and _has_subagent_requests(stream_text):
+        raise TrialItemBlocked(
+            FAILURE_TRANSCRIPT_INCOMPLETE,
+            "the stream shows subagent requests, and the session left no subagent transcript",
+        )
 
 
 def _session_texts(launch: DaytodayLaunch, state: _TrialState) -> _SessionTexts:
@@ -1339,9 +1376,10 @@ def _session_texts(launch: DaytodayLaunch, state: _TrialState) -> _SessionTexts:
     )
     state.all_log_fields["main_transcript_found"] = main_path.is_file()
     state.all_log_fields["subagent_transcript_count"] = len(all_subagent_paths)
+    _require_complete_transcripts(stream_text, main_path, all_subagent_paths)
     return _SessionTexts(
         stream_text=stream_text,
-        main_text=_read_text(main_path) if main_path.is_file() else None,
+        main_text=_read_text(main_path),
         all_subagent_texts=tuple(_read_text(each) for each in all_subagent_paths),
     )
 

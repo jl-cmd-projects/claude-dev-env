@@ -79,6 +79,15 @@ all_own, all_child = all_arguments[:separator_index], all_arguments[separator_in
 report_path = Path(all_own[all_own.index("--report") + 1])
 mode = os.environ.get("FAKE_BROKER_MODE", "")
 status = "usage_limited" if mode == "usage-limited" else "ok"
+if mode == "wait-once":
+    marker = Path(os.environ["FAKE_BROKER_MARKER"])
+    if not marker.exists():
+        marker.write_text("waited", encoding="utf-8")
+        report_path.write_text(json.dumps({
+            "final_decision": {"wait_cause": "meter_unread"},
+            "events": [],
+        }), encoding="utf-8")
+        raise SystemExit(3)
 report = {
     "final_decision": {"home": os.environ["FAKE_ACCOUNT_HOME"]},
     "events": [{"type": "attempt", "account": os.environ["FAKE_ACCOUNT_NAME"], "status": status}],
@@ -98,7 +107,7 @@ raise SystemExit(completed.returncode)
 """
 
 FAKE_CLAUDE_SOURCE = """
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 
 prompt = sys.stdin.buffer.read().decode("utf-8")
@@ -112,6 +121,8 @@ Path(os.environ["FAKE_RECORD_PATH"]).write_text(json.dumps({
     "opt_in": opt_in_path.read_text(encoding="utf-8"),
     "prompt": prompt,
 }), encoding="utf-8")
+if mode == "hang":
+    time.sleep(300)
 config_dir = Path(os.environ["CLAUDE_CONFIG_DIR"])
 if mode == "drift":
     (config_dir / "settings.json").write_text('{"model": "changed"}', encoding="utf-8")
@@ -149,9 +160,10 @@ all_stdout = [
     {"type": "system", "subtype": "init", "session_id": session, "cwd": os.getcwd(), "model": main_model},
     {"type": "assistant", "parent_tool_use_id": None, "session_id": session,
      "message": message("msg_main", main_model, main_counts, text)},
-    {"type": "assistant", "parent_tool_use_id": "toolu_1", "session_id": session,
-     "message": message("msg_sub_tool", subagent_model, tool_counts, tool)},
 ]
+if mode != "main-only":
+    all_stdout.append({"type": "assistant", "parent_tool_use_id": "toolu_1", "session_id": session,
+                       "message": message("msg_sub_tool", subagent_model, tool_counts, tool)})
 if mode != "no-result":
     all_stdout.append({
         "type": "result", "subtype": "success", "is_error": False,
@@ -163,18 +175,20 @@ if mode != "no-result":
     })
 project = config_dir / "projects" / os.environ["CLAUDE_CODE_PROJECT_DIR_NAME"]
 (project / session / "subagents").mkdir(parents=True, exist_ok=True)
-(project / f"{session}.jsonl").write_text("".join(json.dumps(each) + "\\n" for each in [
-    {"type": "assistant", "isSidechain": False, "sessionId": session,
-     "message": message("msg_main", main_model, main_counts, text)},
-    {"type": "system", "subtype": "compact_boundary", "isSidechain": False, "sessionId": session},
-]), encoding="utf-8")
-(project / session / "subagents" / "agent-a1.jsonl").write_text("".join(json.dumps(each) + "\\n" for each in [
-    {"type": "assistant", "isSidechain": True, "sessionId": session,
-     "message": message("msg_sub_tool", subagent_model, tool_counts, tool)},
-    {"type": "assistant", "isSidechain": True, "sessionId": session,
-     "message": message("msg_sub_text", subagent_model, text_counts, text)},
-    {"type": "system", "subtype": "compact_boundary", "isSidechain": True, "sessionId": session},
-]), encoding="utf-8")
+if mode != "no-main-transcript":
+    (project / f"{session}.jsonl").write_text("".join(json.dumps(each) + "\\n" for each in [
+        {"type": "assistant", "isSidechain": False, "sessionId": session,
+         "message": message("msg_main", main_model, main_counts, text)},
+        {"type": "system", "subtype": "compact_boundary", "isSidechain": False, "sessionId": session},
+    ]), encoding="utf-8")
+if mode not in ("no-subagent-transcripts", "main-only"):
+    (project / session / "subagents" / "agent-a1.jsonl").write_text("".join(json.dumps(each) + "\\n" for each in [
+        {"type": "assistant", "isSidechain": True, "sessionId": session,
+         "message": message("msg_sub_tool", subagent_model, tool_counts, tool)},
+        {"type": "assistant", "isSidechain": True, "sessionId": session,
+         "message": message("msg_sub_text", subagent_model, text_counts, text)},
+        {"type": "system", "subtype": "compact_boundary", "isSidechain": True, "sessionId": session},
+    ]), encoding="utf-8")
 for each_event in all_stdout:
     print(json.dumps(each_event))
 """
@@ -600,6 +614,102 @@ def should_stop_the_run_on_a_broker_refusal_that_names_a_runner_exit(
     assert len(_local_run_log(world)) == 1
 
 
+def _set_timeout_seconds(world: FakeWorld, seconds: int) -> None:
+    suite_path = world.eval_root / "harness_suites" / "claude_daytoday.json"
+    document = json.loads(suite_path.read_text(encoding="utf-8"))
+    document["timeout_seconds"] = seconds
+    suite_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+
+
+def should_block_a_trial_that_runs_past_the_wall_timeout(
+    world: FakeWorld, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _set_timeout_seconds(world, 2)
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
+    exit_code, all_lines = _pilot(world, tmp_path)
+    assert exit_code == 1
+    (line,) = all_lines
+    assert (line["status"], line["failure"], line["exit_code"]) == (
+        "failed",
+        "timeout",
+        None,
+    )
+    assert "ran past 2 s" in str(line["detail"])
+    assert float(str(line["wall_seconds"])) < 60
+    trial_folder = tmp_path / "outside" / "pilot" / "baseline-s1" / ANSWER_TASK / "t1"
+    assert not (trial_folder / "grade.json").exists()
+    assert not (trial_folder / "records.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    ("mode", "detail", "is_main_found", "subagent_count"),
+    [
+        ("no-main-transcript", "no main transcript", False, 1),
+        ("no-subagent-transcripts", "no subagent transcript", True, 0),
+    ],
+)
+def should_commit_nothing_for_a_trial_that_left_a_transcript_out(
+    world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    detail: str,
+    is_main_found: bool,
+    subagent_count: int,
+) -> None:
+    assert _preregister(world) == 0
+    before = _tree_snapshot(world.eval_root)
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
+    assert _run_answer_task(world) == 1
+    assert _tree_snapshot(world.eval_root) == before
+    assert _manifest_rows(world.eval_root) == []
+    all_trial_lines = [
+        each for each in _local_run_log(world) if each.get("kind") == "trial"
+    ]
+    assert len(all_trial_lines) == 5
+    for each_line in all_trial_lines:
+        assert (each_line["status"], each_line["failure"]) == (
+            "failed",
+            "transcript-incomplete",
+        )
+        assert detail in str(each_line["detail"])
+        assert each_line["main_transcript_found"] is is_main_found
+        assert each_line["subagent_transcript_count"] == subagent_count
+
+
+def should_keep_a_trial_whose_stream_shows_no_subagent_request_and_left_none(
+    world: FakeWorld, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "main-only")
+    exit_code, all_lines = _pilot(world, tmp_path)
+    assert exit_code == 0
+    (line,) = all_lines
+    assert (line["status"], line["outcome"]) == ("written", "pass")
+    assert line["subagent_transcript_count"] == 0
+
+
+def should_launch_again_after_a_waitable_broker_refusal(
+    world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="run_trials.summary")
+    monkeypatch.setenv("FAKE_BROKER_MODE", "wait-once")
+    marker = tmp_path / "broker-wait-marker"
+    monkeypatch.setenv("FAKE_BROKER_MARKER", str(marker))
+    exit_code, all_lines = _pilot(world, tmp_path)
+    assert exit_code == 0
+    assert marker.read_text(encoding="utf-8") == "waited"
+    (line,) = all_lines
+    assert (line["status"], line["outcome"]) == ("written", "pass")
+    assert world.clock.all_sleeps == [60]
+    assert (
+        f"baseline-s1 {ANSWER_TASK} t1: launch 1 refused: broker-wait-meter-unread;"
+        " launching again in 60 s"
+    ) in "\n".join(caplog.messages)
+    assert json.loads(world.record_path.read_text(encoding="utf-8"))["prompt"]
+
+
 @pytest.mark.parametrize(
     ("mode", "outcome"),
     [("write-scratch", "pass"), ("write-workspace", "pass"), ("write-outside", "fail")],
@@ -654,10 +764,12 @@ def should_run_a_pilot_that_writes_only_under_its_folder(
         assert (trial_folder / each_name).is_file()
     assert (trial_folder / "transcripts" / "main.jsonl").is_file()
     assert (trial_folder / "transcripts" / "subagents" / "agent-a1.jsonl").is_file()
-    assert daytoday_profile.main(["--pilot-dir", str(pilot)], sys.stdout) == 0
+    assert daytoday_profile.main(["--pilot-dir", str(pilot)], sys.stdout) == 1
     printed = capsys.readouterr().out
     assert "arm baseline-s1: trials 2, passes 2, context/request 250,509" in printed
-    assert printed.rstrip().endswith("suite profile: PASS")
+    assert "  task fix-adapter-refunds: absent" in printed
+    assert "  task find-incident-account: absent" not in printed
+    assert "tasks absent: fix-adapter-refunds fix-regional-reports" in printed
     assert (
         _command(
             world,

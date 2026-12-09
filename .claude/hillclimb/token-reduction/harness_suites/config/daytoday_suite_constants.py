@@ -87,6 +87,14 @@ ALL_LAUNCHER_SET_FLAGS = frozenset(
         "--allowed-tools",
         "--append-subagent-system-prompt",
         "--append-subagent-system-prompt-file",
+        "--resume",
+        "-r",
+        "--continue",
+        "-c",
+        "--session-id",
+        "--add-dir",
+        "--mcp-config",
+        "--plugin-dir",
     }
 )
 FLAG_PREFIX = "-"
