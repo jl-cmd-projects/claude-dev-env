@@ -1154,3 +1154,39 @@ def test_read_unstable_checks_reports_nothing_read_for_an_empty_head(
         )
         is None
     )
+
+
+BASE_BRANCH_ROUTE = "in its own pull request on the base branch"
+
+
+@pytest.mark.parametrize(
+    "red_check_reason",
+    [
+        agent_merge_check.hold_reason(_pull_request(mergeable_state="blocked"), 0),
+        agent_merge_check.hold_reason(_pull_request(mergeable_state="unstable"), 0),
+        agent_merge_check.hold_reason(
+            _pull_request(mergeable_state="unstable"),
+            0,
+            all_unstable_checks=("Ruff (failure)",),
+        ),
+        agent_merge_check.hold_reason(
+            CLEAN_PULL_REQUEST, 0, is_ejected_from_merge_queue=True
+        ),
+    ],
+)
+def test_a_red_check_hold_sends_a_base_branch_failure_to_the_base_branch(
+    red_check_reason: str | None,
+) -> None:
+    assert red_check_reason is not None
+    assert "failing test" in red_check_reason
+    assert BASE_BRANCH_ROUTE in red_check_reason
+
+
+def test_a_failing_required_check_hold_sends_a_base_branch_failure_to_the_base_branch() -> (
+    None
+):
+    reason = agent_merge_check.blocked_hold_reason(
+        _evidence(all_unmet_checks=("Ruff (failure)",), behind_by=0)
+    )
+    assert "Ruff (failure)" in reason
+    assert BASE_BRANCH_ROUTE in reason
