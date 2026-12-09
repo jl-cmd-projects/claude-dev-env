@@ -26,7 +26,7 @@ test('EVER_SHIPPED_SKILL_NAMES includes every current shipped skill', () => {
         eachSkillName => !EVER_SHIPPED_SKILL_NAMES.has(eachSkillName),
     );
 
-    assert.deepEqual(allUncoveredSkillNames, [], 'every current skill must enter the fallback set');
+    assert.deepEqual(allUncoveredSkillNames, [], 'add each listed skill name to EVER_SHIPPED_SKILL_NAMES in bin/ever-shipped-skills.mjs');
 });
 
 test('EVER_SHIPPED_SKILL_NAMES retains the explicit test runner', () => {

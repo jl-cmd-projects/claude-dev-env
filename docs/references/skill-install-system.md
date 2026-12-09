@@ -12,7 +12,7 @@ Each skill is a directory under `packages/claude-dev-env/.agents/skills/<name>/`
 - `description` — one line covering what the skill does and its trigger phrases.
 - `argument-hint` — optional, shown in the slash-command UI.
 
-Skills are auto-discovered from `packages/claude-dev-env/.agents/skills/`. `packages/claude-dev-env/.claude/skills` is a directory pointer to that folder. There is no manifest that lists them, so a new directory with a valid `SKILL.md` is a complete new skill on the source side.
+Skills are auto-discovered from `packages/claude-dev-env/.agents/skills/`. `packages/claude-dev-env/.claude/skills` is a directory pointer to that folder. No manifest picks which skills install, but `packages/claude-dev-env/bin/ever-shipped-skills.mjs` must name every skill the package has ever shipped, so that a later reinstall can prune it once it retires. `bin/ever-shipped-skills.test.mjs` fails until a new skill's name is in that set.
 
 Installed skills live at `~/.agents/skills/<name>/`. Claude Code discovers them at `~/.claude/skills/<name>/`. `~/.claude/skills` is a folder that holds one directory pointer (a POSIX symlink, or a Windows junction) per skill directory in `~/.agents/skills/` (symbolic links there, such as plugin links, are left out), so Claude and Codex both reach the shipped skills while the agents home keeps the skill files. Agent definition files follow the pointer rule: they live at `~/.agents/agents/` and `~/.claude/agents` points there. Rules, hooks, commands, docs, and `settings.json` stay under `~/.claude/`.
 
@@ -83,7 +83,8 @@ Once the file loop ends, the purge walks up from each directory a removal touche
 1. Create `packages/claude-dev-env/.agents/skills/<name>/SKILL.md` with `name`, `description`, and trigger phrases.
 2. To ship it in a scoped group, add `<name>` to that group's `skills` array in `packages/claude-dev-env/bin/install.mjs` (for example the `core` group).
 3. Add a row to the matching group table in `README.md` so the documented skill set stays correct.
-4. A full install copies the skill on its own; a scoped install relies on step 2.
+4. Add `<name>` to `EVER_SHIPPED_SKILL_NAMES` in `packages/claude-dev-env/bin/ever-shipped-skills.mjs`. Keep it there after the skill retires.
+5. A full install copies the skill on its own; a scoped install relies on step 2.
 
 ## Related files
 

@@ -216,6 +216,7 @@ that carry them.
 
 | Skill | Purpose |
 |-------|---------|
+| `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `build-eval` | Evaluate skills with a direct Codex review suite or `claude plugin eval` |
 | `codex-cleanse` | [Preview or archive local Codex sessions on demand after seven days without activity](packages/claude-dev-env/.agents/skills/codex-cleanse/SKILL.md) |
 | `context-audit` | Inventory every file an agent loads from a checkout and list what to clean up |
