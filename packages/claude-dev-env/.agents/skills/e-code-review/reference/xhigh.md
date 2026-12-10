@@ -128,7 +128,7 @@ the list. If nothing new, return nothing from this phase — do not pad.
 
 ## Output
 
-Emit the findings that hold. An empty list is a valid review.
+An empty list is a valid review.
 
 Call the ReportFindings tool once to report this review's results
 with `{level, findings}`. `findings` is at most 15 entries ranked
