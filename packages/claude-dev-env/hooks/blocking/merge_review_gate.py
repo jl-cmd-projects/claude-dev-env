@@ -33,7 +33,7 @@ the pass saw or a fix commit on top of it::
     open or merge whose check raises                                  -> deny, naming the error
 
 The deny reason names the review command CLAUDE_MERGE_REVIEW_COMMAND sets,
-or ``/code-review high --max-findings all`` when it is unset.
+or ``/code-review high`` when it is unset.
 
 ``scripts/merge_review_receipt.py`` writes the receipt this reads.
 
