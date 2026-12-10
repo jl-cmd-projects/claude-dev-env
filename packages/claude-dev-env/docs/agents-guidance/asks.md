@@ -10,7 +10,7 @@ Work every ask from the user now, without pause, until it is done with proof you
 
 - Work every ask as soon as it arrives, and keep working it until it is done with proof you saw. Asks have no due dates and no deadlines. Every ask is worked now, continuously.
 - Stop working an ask only when it is done with proof, or when it is blocked on something only the user can give: a decision, an approval, an account, or a credential. Put a blocked ask in front of the user in the same reply.
-- "Later", "next time", and "parked" are not outcomes. A follow-up counts as one only when an issue or an open pull request names the work.
+- "Later", "next time", and "parked" are not outcomes. A defect found along the way that is not part of the ask counts as handled once an issue or an open pull request names it.
 - Record each ask as one item in the session tracker: `TaskCreate`, `TodoWrite`, or the Codex `update_plan` tool. The user follows your work there.
 - Keep each item's status current as the work moves: in progress when you start it, completed only after you saw the proof. A long turn updates the list at each step, so the list never lags the work.
 - An item blocked on the user stays open, and the reply says what the user must give.

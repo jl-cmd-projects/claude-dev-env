@@ -18,4 +18,4 @@ An empty list is a valid review. End with a json block. Each finding has `file`,
 
 ## Loop
 
-Fix every finding that holds on code the diff changed. List a finding in a file the diff did not touch in one issue. Before a pull request opens, run a full-ruleset pass with a strong model, fix every valid finding in new commits, re-verify the new head with a fresh pass until clean, and push the verified head. On the pull request, the review stops after three full passes with fixes, and a later pass files what it still finds in one issue. [The pr-lifecycle review loop](../../pr-lifecycle/reference/review-loop-before-merge.md) holds both rules.
+Fix every finding that holds, including a file the diff did not touch. Before a pull request opens, run a full-ruleset pass with a strong model, fix every valid finding in new commits, re-verify the new head with a fresh pass until clean, and push the verified head. On the pull request, the review stops after three full passes with fixes, and a later pass files what it still finds in one issue. [The pr-lifecycle review loop](../../pr-lifecycle/reference/review-loop-before-merge.md) holds both rules.
