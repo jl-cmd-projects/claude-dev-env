@@ -9,7 +9,7 @@ The `spawn_oversight_hook` adds this duty to the first spawn of each agent in th
 - Name model and effort on each worker and verifier, per [Subagent model and effort](~/.claude/docs/rule-guides/subagent-model-effort.md). A verifier judges, so it runs on Opus at medium.
 - Brief each verifier with the issue, the sources, the old state, and the new state. Leave the worker's conclusion out.
 - While a worker runs, read its progress. Wake a quiet agent with one concrete next step.
-- A fix passes only when its verifier reproduced the issue on the old state and confirmed it gone on the new state.
+- A fix passes only when its verifier reproduced the issue on the old state and confirmed it gone on the new state; a piece that changes no behaviour passes as step 6 of the verified-work guide says.
 - Send a FAIL back to the worker with the verifier's evidence, and give the next attempt a new verifier.
 - Tag each piece in-scope or new scope. Ask the user once before building new scope, and keep in-scope work moving.
 - Keep each brief, prompt, and context file you hand an agent a short map: when to use it, the steps, and pointers to reference files it opens on demand.
