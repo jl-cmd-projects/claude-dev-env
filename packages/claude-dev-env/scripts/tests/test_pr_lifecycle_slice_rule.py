@@ -137,6 +137,7 @@ def test_the_submission_rules_compare_the_test_count_before_push() -> None:
     all_required_phrases = (
         "**Compare the test count before you push.**",
         "`python -m pytest --collect-only -q`",
+        "`git worktree add <scratch folder> $(git merge-base HEAD origin/<default branch>)`",
         "For a stack level, the base is the level below it.",
         "When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.",
     )
@@ -162,6 +163,7 @@ def test_the_reference_opens_dependent_slices_one_at_a_time() -> None:
     assert "git rebase --onto origin/<default branch> <old base> <branch>" in after_merge
     assert "git rebase --abort" in after_merge
     assert "the last commit of the merged slice that your branch was built on" in after_merge
+    assert "When that list holds only this slice's commits" in after_merge
     assert "skip the rebase" in after_merge
     assert "(#open-dependent-slices-one-at-a-time)" in reference_text
     size_bar = reference_text[reference_text.index("## Size bar"):reference_text.index("## Split a pull request that is already open")]
