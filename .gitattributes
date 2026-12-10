@@ -59,3 +59,20 @@ Makefile text eol=lf
 *.pdf binary
 *.whl binary
 *.pyc binary
+
+# Recorded data and vendored code. GitHub collapses these in a pull
+# request's diff, and the pr-lifecycle size bar leaves them out, so a pull
+# request is sized and read by the code it changes.
+# Vendored libraries
+packages/claude-dev-env/hooks/_vendor/** linguist-generated=true
+# Recorded logs and usage records
+.claude/hillclimb/**/fixture/logs/** linguist-generated=true
+.claude/hillclimb/token-reduction/usage_records/** linguist-generated=true
+.claude/hillclimb/token-reduction/run_logs/** linguist-generated=true
+.claude/hillclimb/token-reduction/harness_extractors/tests/fixtures/** linguist-generated=true
+# Hill-climb results and evidence
+.claude/hillclimb/**/results*.jsonl linguist-generated=true
+.claude/hillclimb/**/trials.jsonl linguist-generated=true
+.claude/hillclimb/**/*evidence.json linguist-generated=true
+# Recorded review comments
+packages/claude-dev-env/scripts/test_files/review_closure/codex_comments.json linguist-generated=true
