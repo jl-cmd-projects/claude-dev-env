@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.0...claude-dev-env-v8.162.1) (2026-12-10)
+
+
+### Documentation
+
+* **skills:** compare collected test counts before push ([#2762](https://github.com/jl-cmd-projects/claude-dev-env/issues/2762)) ([f555b54](https://github.com/jl-cmd-projects/claude-dev-env/commit/f555b5445cff875c4df407d408d73bee71ba6373))
+
 ## [8.162.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.161.2...claude-dev-env-v8.162.0) (2026-12-10)
 
 
