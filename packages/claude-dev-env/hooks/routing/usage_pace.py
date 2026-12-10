@@ -16,7 +16,9 @@ where any spend outruns the clock, from reading as over pace. The account is
 over pace when any window is. An account with only a weekly window reports
 ``five_hour`` as null or leaves it out, and the verdict then covers the weekly
 window alone. The script reads the OAuth usage endpoint with the session
-ingress bearer token, the same probe the usage-pause skill's
+ingress bearer token, or, when no ingress token file is named, the Claude Code
+OAuth access token in the credential file under ``CLAUDE_CONFIG_DIR`` (else the
+home directory's ``.claude``). It is the same probe the usage-pause skill's
 ``resolve_usage_window.py`` uses. It never prints or stores the token.
 
 Exit codes: 0 over pace, 1 under pace, 2 unreadable. ``--payload-file`` and
@@ -46,9 +48,14 @@ from hooks_constants.usage_pace_constants import (
     ANTHROPIC_BETA_HEADER,
     AUTHORIZATION_HEADER,
     BEARER_PREFIX,
+    CONFIG_DIR_ENV_VAR,
     CONTAINER_PROXY_CA_BUNDLE_PATH,
     CONTENT_TYPE_HEADER_NAME,
     CONTENT_TYPE_JSON,
+    CLI_LOGIN_ACCESS_FIELD_KEY,
+    CLI_LOGIN_FILE_NAME,
+    CLI_LOGIN_SECTION_KEY,
+    DEFAULT_CONFIG_DIRECTORY_NAME,
     EXIT_CODE_OVER_PACE,
     EXIT_CODE_UNDER_PACE,
     EXIT_CODE_UNREADABLE,
@@ -236,7 +243,7 @@ def build_verdict(
 def _read_session_ingress_bearer() -> str:
     configured_path = os.environ.get(INGRESS_BEARER_FILE_ENV_VAR)
     if not configured_path:
-        raise UsageUnreadable(f"{INGRESS_BEARER_FILE_ENV_VAR} is unset")
+        return _read_cli_credentials_bearer()
     try:
         file_text = Path(configured_path).read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError) as read_error:
@@ -244,6 +251,26 @@ def _read_session_ingress_bearer() -> str:
     if not file_text:
         raise UsageUnreadable("session ingress token file is empty")
     return file_text
+
+
+def _credentials_file_path() -> Path:
+    config_directory = os.environ.get(CONFIG_DIR_ENV_VAR)
+    base_directory = Path(config_directory) if config_directory else Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME
+    return base_directory / CLI_LOGIN_FILE_NAME
+
+
+def _read_cli_credentials_bearer() -> str:
+    try:
+        decoded = json.loads(_credentials_file_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError) as read_error:
+        raise UsageUnreadable(
+            f"{INGRESS_BEARER_FILE_ENV_VAR} is unset and the CLI credential file is unreadable"
+        ) from read_error
+    oauth_section = decoded.get(CLI_LOGIN_SECTION_KEY) if isinstance(decoded, dict) else None
+    access_token = oauth_section.get(CLI_LOGIN_ACCESS_FIELD_KEY) if isinstance(oauth_section, dict) else None
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise UsageUnreadable("the CLI credential file holds no OAuth access token")
+    return access_token.strip()
 
 
 def _certificate_context() -> ssl.SSLContext:

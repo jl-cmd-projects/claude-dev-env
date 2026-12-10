@@ -543,6 +543,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 		case "Agent", "Task":
 			calls = append(calls,
 				r.py("blocking/haiku_spawn_slim_gate.py"),
+				r.py("routing/agent_quota_throttle_hook.py"),
 				r.py("routing/subagent_effort_route_hook.py"),
 				r.py("routing/spawn_readiness_hook.py"),
 				r.py("routing/spawn_oversight_hook.py"),
