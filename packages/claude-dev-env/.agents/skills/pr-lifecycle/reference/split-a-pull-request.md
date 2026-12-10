@@ -3,7 +3,7 @@
 A slice is worth its own pull request when all four tests hold:
 
 1. It merges alone and leaves the trunk working.
-2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it; a docs, rename, data, or library slice keeps every existing check green.
+2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A proof harness lands as the stack level below the change it proves.
 3. It reverts alone.
 4. One sentence states its purpose, and a reviewer can judge it without reading later levels. A slice that needs two sentences is usually two slices.
 
