@@ -1,4 +1,4 @@
-"""The pr-lifecycle skill points at the slice rule and compares test counts before push, and the reference carries the four tests, the size bar, the retro-split steps, and the one-at-a-time rule for dependent slices."""
+"""The pr-lifecycle skill points at the slice rule and compares test counts before push, and the reference carries the four tests, the size bar, and the retro-split steps."""
 
 from pathlib import Path
 
@@ -144,28 +144,3 @@ def test_the_submission_rules_compare_the_test_count_before_push() -> None:
     for each_phrase in all_required_phrases:
         assert each_phrase in skill_text, each_phrase
 
-
-def test_the_reference_opens_dependent_slices_one_at_a_time() -> None:
-    reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
-    section_position = reference_text.index("## Open dependent slices one at a time")
-    after_merge_position = reference_text.index("## After a level merges")
-    assert section_position < after_merge_position
-    section = reference_text[section_position:after_merge_position]
-    all_required_phrases = (
-        "When a slice needs the slice below it, open only the bottom slice.",
-        "N(N-1)/2",
-        "Open the whole stack at once only when the reviewer asks to see it together.",
-        "with no `Part k/N` anywhere in it",
-    )
-    for each_phrase in all_required_phrases:
-        assert each_phrase in section, each_phrase
-    after_merge = reference_text[after_merge_position:]
-    assert "git rebase --onto origin/<default branch> <old base> <branch>" in after_merge
-    assert "git rebase --abort" in after_merge
-    assert "the last commit of the merged slice that your branch was built on" in after_merge
-    assert "When that list holds only this slice's commits" in after_merge
-    assert "skip the rebase" in after_merge
-    assert "(#open-dependent-slices-one-at-a-time)" in reference_text
-    size_bar = reference_text[reference_text.index("## Size bar"):reference_text.index("## Split a pull request that is already open")]
-    assert "Open each dependent level against the default branch after the level below it merges" in size_bar
-    assert "When the reviewer asks to see the stack together, open each level with `--base` set to the branch below it" in size_bar

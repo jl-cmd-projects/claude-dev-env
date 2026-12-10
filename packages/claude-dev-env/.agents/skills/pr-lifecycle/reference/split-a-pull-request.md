@@ -23,7 +23,7 @@ Apply the bar to each pull request, including each stack level. The bar only say
 - Over 400 lines, look for a seam that passes the four tests. When none passes, keep the slice whole and state the reason in the pull request body.
 - Over 1,000 lines, split first. Keep it whole only when no seam passes the four tests.
 
-Open each dependent level against the default branch after the level below it merges, as [Open dependent slices one at a time](#open-dependent-slices-one-at-a-time) says. When the reviewer asks to see the stack together, open each level with `--base` set to the branch below it, so each shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
+Create each stacked level with `--base` set to the branch below it, so each shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
 
 Sources: [Google small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html) and [SmartBear code review practices](https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/).
 
@@ -35,16 +35,8 @@ Sources: [Google small CLs](https://google.github.io/eng-practices/review/develo
 4. Post the plan as a comment on the original pull request: the slices in order, the purpose sentence and proof command for each, and the cuts that failed the tests. Then build without waiting for a reply. The split only adds new branches, so the owner can redirect it after.
 5. Change no code during the split. The tree at the top of the stack equals the tree at the pinned head, so `git diff <pinned-sha> <tip> --stat` prints nothing.
 6. Prove each level alone, as [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own) describes. Where CI runs only on the stack tip, a lower level has no verdict until you run its checks.
-7. Each new pull request links the original pull request and carries its own proof. Approvals do not carry over, so name the approvals each one still needs. Open them in order, as [Open dependent slices one at a time](#open-dependent-slices-one-at-a-time) says.
-
-## Open dependent slices one at a time
-
-When a slice needs the slice below it, open only the bottom slice. Build the next slice in its own worktree on top of it, and open it after the slice below merges. An open child takes one more CI run each time a slice below it merges, so a stack of N slices opened together costs N(N-1)/2 extra runs. Open the whole stack at once only when the reviewer asks to see it together.
-
-Give each slice a title that states its own purpose, with no `Part k/N` anywhere in it.
+7. Each new pull request links the original pull request and carries its own proof. Approvals do not carry over, so name the approvals each one still needs.
 
 ## After a level merges
 
 The levels above a merged level restack themselves. A workflow rebases each one onto its new base and pushes it. A level with the `status: needs-rebase` label and a restack comment needs a hand restack, so run the commands in that comment.
-
-A slice that is not open yet has no workflow to restack it. Before you open it, run `git fetch origin`, then `git rebase --onto origin/<default branch> <old base> <branch>`, where `<old base>` is the last commit of the merged slice that your branch was built on. `git log --oneline origin/<default branch>..<branch>` lists it as the newest commit that is not this slice's own. When that list holds only this slice's commits, the slice below merged with a merge commit, so skip the rebase. Resolve a conflict and run `git rebase --continue`, or run `git rebase --abort` to back out. Then push the branch and open it against the default branch.
