@@ -1,4 +1,4 @@
-"""The pr-lifecycle skill points at the slice rule, and the reference carries the four tests, the size bar, and the retro-split steps."""
+"""The pr-lifecycle skill points at the slice rule and compares test counts before push, and the reference carries the four tests, the size bar, the retro-split steps, and the one-at-a-time rule for dependent slices."""
 
 from pathlib import Path
 
@@ -161,4 +161,5 @@ def test_the_reference_opens_dependent_slices_one_at_a_time() -> None:
     after_merge = reference_text[after_merge_position:]
     assert "git rebase --onto origin/<default branch> <old base> <branch>" in after_merge
     assert "git rebase --abort" in after_merge
+    assert "the last commit of the merged slice that your branch was built on" in after_merge
     assert "(#open-dependent-slices-one-at-a-time)" in reference_text
