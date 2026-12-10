@@ -17,7 +17,7 @@ Every piece of work runs in six steps: research, verify the research, plan, veri
 3. **Plan.** List the pieces of the fix. Tag each piece in-scope or new scope (see [Scope](#scope)).
 4. **Verify the plan.** Spawn a fresh `verifier` in plan mode. It reports SOUND or GAP for each piece: does it close part of the researched issue, and does it break a test, a budget, or a constraint. It checks each scope tag against the user's words. Revise the plan for each GAP.
 5. **Implement.** Build the in-scope pieces.
-6. **Verify the fix.** Spawn a fresh `verifier` in fix mode. It reproduces the issue on the old state, confirms the issue is gone on the new state, and confirms an undo of the fix fails again. When no scratch copy can revert the fix, such as an installed setting, it reports UNDO NOT RUN with the reason, and REPRODUCED plus FIXED still pass. A fix whose issue did not reproduce does not pass. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour, so it has no issue to reproduce: it passes when every existing check stays green.
+6. **Verify the fix.** Spawn a fresh `verifier` in fix mode. It reproduces the issue on the old state, confirms the issue is gone on the new state, and confirms an undo of the fix fails again. When no scratch copy can revert the fix, such as an installed setting, it reports UNDO NOT RUN with the reason, and REPRODUCED plus FIXED still pass. A fix whose issue did not reproduce does not pass. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour, so it has no issue to reproduce: it passes when the verifier confirms from the diff that no behaviour changed and every existing check stays green.
 
 ## Delivery
 

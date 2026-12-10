@@ -106,6 +106,6 @@ def test_the_fix_check_passes_a_preparatory_piece_on_green_existing_checks() -> 
     guide_text = GUIDE_PATH.read_text(encoding="utf-8")
     fix_step = guide_text.split("6. **Verify the fix.**", 1)[1].split("\n", 1)[0]
     assert (
-        "A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour, so it has no issue to reproduce: it passes when every existing check stays green."
+        "A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour, so it has no issue to reproduce: it passes when the verifier confirms from the diff that no behaviour changed and every existing check stays green."
         in fix_step
     )
