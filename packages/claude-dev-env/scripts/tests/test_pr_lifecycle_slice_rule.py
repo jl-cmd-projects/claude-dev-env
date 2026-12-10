@@ -1,4 +1,4 @@
-"""The pr-lifecycle skill points at the slice rule, and the reference carries the four tests, the size bar, and the retro-split steps."""
+"""The pr-lifecycle skill points at the slice rule and compares test counts before push, and the reference carries the four tests, the size bar, and the retro-split steps."""
 
 from pathlib import Path
 
@@ -130,3 +130,16 @@ def test_the_reference_sets_a_size_bar_after_the_four_tests() -> None:
         size_bar.index("- Over 1,000 lines"),
     ]
     assert all_bullet_positions == sorted(all_bullet_positions)
+
+
+def test_the_submission_rules_compare_the_test_count_before_push() -> None:
+    skill_text = PR_LIFECYCLE_PATH.read_text(encoding="utf-8")
+    all_required_phrases = (
+        "**Compare the test count before you push.**",
+        "`python -m pytest --collect-only -q` once for each pytest command CI runs",
+        "`git worktree add <scratch folder> $(git merge-base HEAD origin/<default branch>)`",
+        "For a stack level, the base is the level below it.",
+        "When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.",
+    )
+    for each_phrase in all_required_phrases:
+        assert each_phrase in skill_text, each_phrase
