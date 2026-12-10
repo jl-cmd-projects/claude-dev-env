@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.1...claude-dev-env-v8.162.2) (2026-12-10)
+
+
+### Documentation
+
+* let a defect found along the way go to its own issue or pull request ([#2765](https://github.com/jl-cmd-projects/claude-dev-env/issues/2765)) ([b80f558](https://github.com/jl-cmd-projects/claude-dev-env/commit/b80f558503af3e096cfc926b56ac620b570b8fa9))
+
 ## [8.162.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.0...claude-dev-env-v8.162.1) (2026-12-10)
 
 
