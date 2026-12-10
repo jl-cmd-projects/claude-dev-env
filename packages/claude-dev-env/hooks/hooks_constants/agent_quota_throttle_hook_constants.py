@@ -71,7 +71,9 @@ TASK_ID_PATTERN = re.compile(r"<task-id>\s*([^<\s]+)\s*</task-id>")
 TRANSCRIPT_ENCODING = "utf-8"
 TRANSCRIPT_DECODE_ERRORS = "replace"
 
-READING_CACHE_FILE_NAME = "claude_agent_quota_throttle_reading.json"
+READING_CACHE_FILE_TEMPLATE = "claude_agent_quota_throttle_reading_{account_key}.json"
+READING_CACHE_ACCOUNT_KEY_LENGTH = 12
+CONFIG_DIR_ENV_VAR = "CLAUDE_CONFIG_DIR"
 READING_CACHE_MAXIMUM_AGE_SECONDS = 60.0
 CACHE_FETCHED_AT_KEY = "fetched_at"
 CACHE_EXIT_CODE_KEY = "exit_code"

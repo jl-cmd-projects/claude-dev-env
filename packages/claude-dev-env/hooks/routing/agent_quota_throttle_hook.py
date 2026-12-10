@@ -3,7 +3,7 @@
 
 Registered on ``Agent``. The cap comes from the remaining percent of the
 5-hour usage window, read through ``usage_pace.py`` (or the script
-``COORDINATOR_USAGE_PACE_SCRIPT`` names) and cached for a minute.
+``COORDINATOR_USAGE_PACE_SCRIPT`` names) and cached for a minute per Claude config directory.
 
 ::
 
@@ -23,7 +23,9 @@ agents are counted from the transcript by ``live_background_agents.py``.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
 import tempfile
 import time
@@ -43,6 +45,7 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
     CACHE_EXIT_CODE_KEY,
     CACHE_FETCHED_AT_KEY,
     CACHE_STDOUT_KEY,
+    CONFIG_DIR_ENV_VAR,
     DENY_REASON_TEMPLATE,
     DENY_REASON_UNREADABLE_TEMPLATE,
     EARLY_OVER_PACE_ELAPSED_MULTIPLE,
@@ -59,7 +62,8 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
     PERMISSION_DENY,
     PERMISSION_DECISION_REASON_KEY,
     PRE_TOOL_USE_EVENT_NAME,
-    READING_CACHE_FILE_NAME,
+    READING_CACHE_ACCOUNT_KEY_LENGTH,
+    READING_CACHE_FILE_TEMPLATE,
     READING_CACHE_MAXIMUM_AGE_SECONDS,
     RESETS_AT_KEY,
     SEVEN_DAY_WINDOW_NAME,
@@ -84,7 +88,10 @@ from thread_spawn_pace_hook import _session_ignores_usage, run_usage_pace
 
 
 def _cache_path() -> Path:
-    return Path(tempfile.gettempdir()) / READING_CACHE_FILE_NAME
+    account_key = hashlib.sha256(os.environ.get(CONFIG_DIR_ENV_VAR, "").encode(CACHE_ENCODING)).hexdigest()
+    return Path(tempfile.gettempdir()) / READING_CACHE_FILE_TEMPLATE.format(
+        account_key=account_key[:READING_CACHE_ACCOUNT_KEY_LENGTH]
+    )
 
 
 def _cached_reading() -> tuple[int, str] | None:
