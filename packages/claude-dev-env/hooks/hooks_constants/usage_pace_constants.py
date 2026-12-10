@@ -1,6 +1,6 @@
 """Constants for the usage-pace reader that the thread spawn pace hook runs.
 
-Groups: the OAuth usage endpoint probe, the token and certificate sources,
+Groups: the OAuth usage endpoint probe, the token (session ingress file or CLI credential file) and certificate sources,
 the rate windows and their lengths, the exit codes, and the JSON keys of the
 verdict.
 """
@@ -20,6 +20,11 @@ PROBE_TIMEOUT_SECONDS = 8
 
 INGRESS_BEARER_FILE_ENV_VAR = "CLAUDE_SESSION_INGRESS_TOKEN_FILE"
 SSL_CERT_FILE_ENV_VAR = "SSL_CERT_FILE"
+CONFIG_DIR_ENV_VAR = "CLAUDE_CONFIG_DIR"
+DEFAULT_CONFIG_DIRECTORY_NAME = ".claude"
+CLI_LOGIN_FILE_NAME = ".credentials.json"
+CLI_LOGIN_SECTION_KEY = "claudeAiOauth"
+CLI_LOGIN_ACCESS_FIELD_KEY = "accessToken"
 CONTAINER_PROXY_CA_BUNDLE_PATH = "/root/.ccr/ca-bundle.crt"
 
 UTILIZATION_KEY = "utilization"

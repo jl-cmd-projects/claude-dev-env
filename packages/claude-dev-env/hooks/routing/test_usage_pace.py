@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+
+import usage_pace
 from usage_pace import (
     UsageUnreadable,
     build_verdict,
@@ -198,3 +200,15 @@ def test_should_exit_two_with_a_null_verdict_when_unreadable(tmp_path: Path) -> 
     assert exit_code == 2
     assert verdict["over_pace"] is None
     assert verdict["error"] == "usage response has no seven_day window"
+
+
+def test_should_read_the_cli_credential_file_when_no_ingress_token_file_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".credentials.json").write_text(
+        json.dumps({"claudeAiOauth": {"accessToken": "token-from-cli"}}), encoding="utf-8"
+    )
+    monkeypatch.delenv("CLAUDE_SESSION_INGRESS_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+
+    assert usage_pace._read_session_ingress_bearer() == "token-from-cli"
