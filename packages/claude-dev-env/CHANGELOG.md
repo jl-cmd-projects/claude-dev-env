@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.161.2...claude-dev-env-v8.162.0) (2026-12-10)
+
+
+### Features
+
+* **hooks:** cap live background agents by remaining 5-hour quota ([#2760](https://github.com/jl-cmd-projects/claude-dev-env/issues/2760)) ([dbf1306](https://github.com/jl-cmd-projects/claude-dev-env/commit/dbf1306bad759c06e4d021970fb9b1a21aa0529d))
+
 ## [8.161.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.161.1...claude-dev-env-v8.161.2) (2026-12-09)
 
 
