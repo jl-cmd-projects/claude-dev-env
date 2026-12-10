@@ -21,7 +21,7 @@ def test_the_reference_lists_the_four_slice_tests_in_order() -> None:
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
     all_test_markers = (
         "1. It merges alone and leaves the trunk working.",
-        "2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it; a docs, rename, data, or library slice keeps every existing check green.",
+        "2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it.",
         "3. It reverts alone.",
         "4. One sentence states its purpose, and a reviewer can judge it without reading later levels.",
     )
@@ -145,7 +145,16 @@ def test_the_submission_rules_compare_the_test_count_before_push() -> None:
         assert each_phrase in skill_text, each_phrase
 
 
-def test_the_proof_test_lets_a_docs_or_library_slice_stand_without_a_new_failing_test() -> None:
+def test_the_proof_test_lets_a_preparatory_slice_stand_without_a_new_failing_test() -> None:
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
     proof_test = reference_text.split("2. It has its own proof", 1)[1].split("\n", 1)[0]
-    assert "a docs, rename, data, or library slice keeps every existing check green" in proof_test
+    assert (
+        "A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green."
+        in proof_test
+    )
+
+
+def test_the_proof_test_lands_a_proof_harness_below_the_change_it_proves() -> None:
+    reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
+    proof_test = reference_text.split("2. It has its own proof", 1)[1].split("\n", 1)[0]
+    assert "A proof harness lands as the stack level below the change it proves." in proof_test

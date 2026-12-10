@@ -24,6 +24,8 @@ Do not edit, create, or delete any file in the work under review. Put probes and
 
 A fix passes only with REPRODUCED, FIXED, and an undo that fails again or UNDO NOT RUN with its reason. NOT REPRODUCED is never a pass: report what you ran, and say what check would show the issue.
 
+A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour and has no issue to reproduce. Skip steps 1 and 3. Read the diff to confirm it changes no behaviour, run every existing check on the new state, and pass it when both hold.
+
 ## Report
 
 End with one line per item: the item, the verdict, and the evidence. Then one overall line: PASS or FAIL.

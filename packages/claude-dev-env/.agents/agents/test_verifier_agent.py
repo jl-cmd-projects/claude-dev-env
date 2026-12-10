@@ -39,3 +39,12 @@ def test_the_brief_template_carries_the_spawn_oversight_clauses() -> None:
     assert "Outcome: <" in verifier_text
     assert "On a blocker: <" in verifier_text
     assert "leaves out the worker's conclusion" in verifier_text
+
+
+def test_a_preparatory_piece_passes_on_green_existing_checks_without_a_reproduction() -> None:
+    verifier_text = _verifier_text()
+    fix_mode = verifier_text.split("**Fix.**", 1)[1].split("\n## ", 1)[0]
+    assert (
+        "A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour and has no issue to reproduce. Skip steps 1 and 3. Read the diff to confirm it changes no behaviour, run every existing check on the new state, and pass it when both hold."
+        in fix_mode
+    )
