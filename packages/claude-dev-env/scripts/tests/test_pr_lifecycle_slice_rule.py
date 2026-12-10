@@ -130,3 +130,35 @@ def test_the_reference_sets_a_size_bar_after_the_four_tests() -> None:
         size_bar.index("- Over 1,000 lines"),
     ]
     assert all_bullet_positions == sorted(all_bullet_positions)
+
+
+def test_the_submission_rules_compare_the_test_count_before_push() -> None:
+    skill_text = PR_LIFECYCLE_PATH.read_text(encoding="utf-8")
+    all_required_phrases = (
+        "**Compare the test count before you push.**",
+        "`python -m pytest --collect-only -q`",
+        "For a stack level, the base is the level below it.",
+        "When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.",
+    )
+    for each_phrase in all_required_phrases:
+        assert each_phrase in skill_text, each_phrase
+
+
+def test_the_reference_opens_dependent_slices_one_at_a_time() -> None:
+    reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
+    section_position = reference_text.index("## Open dependent slices one at a time")
+    after_merge_position = reference_text.index("## After a level merges")
+    assert section_position < after_merge_position
+    section = reference_text[section_position:after_merge_position]
+    all_required_phrases = (
+        "When a slice needs the slice below it, open only the bottom slice.",
+        "N(N-1)/2",
+        "Open the whole stack at once only when the reviewer asks to see it together.",
+        "with no `Part k/N` anywhere in it",
+    )
+    for each_phrase in all_required_phrases:
+        assert each_phrase in section, each_phrase
+    after_merge = reference_text[after_merge_position:]
+    assert "git rebase --onto origin/<default branch> <old base> <branch>" in after_merge
+    assert "git rebase --abort" in after_merge
+    assert "(#open-dependent-slices-one-at-a-time)" in reference_text
