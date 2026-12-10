@@ -101,7 +101,7 @@ Pool all candidates. Dedup near-duplicates only (same defect, same location, sam
 
 ## Output
 
-Target **at least 5 findings**. If fewer findings exist, emit what you have — do not invent to hit the floor.
+An empty list is a valid review.
 
 Call the ReportFindings tool once to report this review's results
 with `{level, findings}`. `findings` is at most 10 entries ranked

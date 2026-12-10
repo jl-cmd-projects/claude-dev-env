@@ -293,7 +293,7 @@ def test_should_name_every_step_and_skill_in_the_context() -> None:
         }
     )
     assert "jl-cmd-projects/claude-dev-env#42" in context
-    assert "In Claude Code, run /code-review high --max-findings all 42" in context
+    assert "In Claude Code, run /code-review high --max-findings default 42" in context
     assert "in this session" in context
     assert "In Codex, load the efficient-review skill" in context
     assert "pr-lifecycle/reference/review-loop-before-merge.md" in context
@@ -328,7 +328,7 @@ def test_main_should_emit_the_loop_after_gh_pr_create_on_an_owned_repository() -
     stdout = _run_hook(_shell_payload("gh pr create --fill", f"{OWNED_PR_URL}\n"))
     payload = json.loads(stdout)
     assert payload["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
-    assert "/code-review high --max-findings all 42" in _context_of(stdout)
+    assert "/code-review high --max-findings default 42" in _context_of(stdout)
 
 
 def test_main_should_emit_the_loop_after_a_gh_api_pulls_post() -> None:
