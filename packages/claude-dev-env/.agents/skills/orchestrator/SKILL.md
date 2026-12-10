@@ -106,7 +106,7 @@ Send follow-ups only through a transport authorized by the current runtime and u
 Read the evidence needed for your decision. Keep lengthy output in files and return short evidence pointers.
 Check scope, acceptance results, and unresolved work before accepting a worker's conclusion.
 Review every close a worker reports. Send a close back to that worker when it routes a defect the worker found in its own subject to another issue or epic. The issue stays open until that defect's fix merges, in its own pull request when the fix has its own purpose.
-Run every piece through the verified-work flow: a fresh `verifier` agent checks the research, the plan, and the fix, and the fix check reproduces the issue before it confirms the fix.
+Run every piece through the verified-work flow: a fresh `verifier` agent checks the research, the plan, and the fix, and the fix check reproduces the issue before it confirms the fix; a piece that changes no behaviour passes as step 6 of `~/.claude/docs/rule-guides/verified-work.md` says.
 Checkpoint after decisions and state changes, before waiting, and before a known compaction.
 
 ### Complete the requested outcome

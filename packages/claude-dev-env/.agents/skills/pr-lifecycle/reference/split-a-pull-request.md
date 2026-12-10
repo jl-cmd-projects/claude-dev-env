@@ -3,7 +3,7 @@
 A slice is worth its own pull request when all four tests hold:
 
 1. It merges alone and leaves the trunk working.
-2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A proof harness lands as the stack level below the change it proves.
+2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A scaffolding or types slice must already have a caller at its own level, per [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own). A proof harness lands as the stack level below the change it proves. That level holds only support code, such as fixtures, drivers, and helpers, and stays green alone. The test that fails without the change lands in the same level as the change.
 3. It reverts alone.
 4. One sentence states its purpose, and a reviewer can judge it without reading later levels. A slice that needs two sentences is usually two slices.
 
