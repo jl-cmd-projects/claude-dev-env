@@ -162,4 +162,8 @@ def test_the_reference_opens_dependent_slices_one_at_a_time() -> None:
     assert "git rebase --onto origin/<default branch> <old base> <branch>" in after_merge
     assert "git rebase --abort" in after_merge
     assert "the last commit of the merged slice that your branch was built on" in after_merge
+    assert "skip the rebase" in after_merge
     assert "(#open-dependent-slices-one-at-a-time)" in reference_text
+    size_bar = reference_text[reference_text.index("## Size bar"):reference_text.index("## Split a pull request that is already open")]
+    assert "Open each dependent level against the default branch after the level below it merges" in size_bar
+    assert "When the reviewer asks to see the stack together, open each level with `--base` set to the branch below it" in size_bar

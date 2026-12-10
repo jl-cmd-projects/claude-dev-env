@@ -23,7 +23,7 @@ Apply the bar to each pull request, including each stack level. The bar only say
 - Over 400 lines, look for a seam that passes the four tests. When none passes, keep the slice whole and state the reason in the pull request body.
 - Over 1,000 lines, split first. Keep it whole only when no seam passes the four tests.
 
-Create each stacked level with `--base` set to the branch below it, so each shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
+Open each dependent level against the default branch after the level below it merges, as [Open dependent slices one at a time](#open-dependent-slices-one-at-a-time) says. When the reviewer asks to see the stack together, open each level with `--base` set to the branch below it, so each shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
 
 Sources: [Google small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html) and [SmartBear code review practices](https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/).
 
@@ -47,4 +47,4 @@ Give each slice a title that states its own purpose, with no `Part k/N` anywhere
 
 The levels above a merged level restack themselves. A workflow rebases each one onto its new base and pushes it. A level with the `status: needs-rebase` label and a restack comment needs a hand restack, so run the commands in that comment.
 
-A slice that is not open yet has no workflow to restack it. Before you open it, run `git fetch origin`, then `git rebase --onto origin/<default branch> <old base> <branch>`, where `<old base>` is the last commit of the merged slice that your branch was built on. `git log --oneline origin/<default branch>..<branch>` lists it as the newest commit that is not yours. Resolve a conflict and run `git rebase --continue`, or run `git rebase --abort` to back out. Then push the branch and open it against the default branch.
+A slice that is not open yet has no workflow to restack it. Before you open it, run `git fetch origin`, then `git rebase --onto origin/<default branch> <old base> <branch>`, where `<old base>` is the last commit of the merged slice that your branch was built on. `git log --oneline origin/<default branch>..<branch>` lists it as the newest commit that is not yours. When that list holds only your commits, the slice below merged with a merge commit, so skip the rebase. Resolve a conflict and run `git rebase --continue`, or run `git rebase --abort` to back out. Then push the branch and open it against the default branch.
