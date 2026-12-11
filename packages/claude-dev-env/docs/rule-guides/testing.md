@@ -4,13 +4,9 @@ Full text behind [`rules/testing.md`](../../rules/testing.md).
 
 > **Reference:** [`TEST_QUALITY.md`](../TEST_QUALITY.md) for test review.
 
-## Complete mocks for testability
+## Test the job through its entry point
 
-If a component renders field X, a mock with a valid X value lets the test reach rendering behavior. An omitted field can make a failing render ambiguous.
-
-## Tests exercise production behavior
-
-A stand-in can satisfy an assertion while the production path stays untested. The behavior under review is the result of the production call.
+For a live job fix, keep the job's transport, retries, and wrappers active. Serve recorded external responses from a local stand-in. Assert the result the job's user sees. Follow [`alwaysfix`](../../.agents/skills/alwaysfix/SKILL.md) for the required proof.
 
 ## Test order
 

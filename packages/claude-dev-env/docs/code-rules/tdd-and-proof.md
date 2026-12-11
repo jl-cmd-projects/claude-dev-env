@@ -23,7 +23,7 @@ I write a failing behavior test, make it pass, then refactor when the change ben
 
 The code-rules enforcer runs test assertion, paired-test, isolation, and layout checks on test_*.py, *_test.py, and tests/ paths. Paired-test checks also read linked *.py production modules.
 
-The TDD loop is the default for bug fixes and new behavior. A prototype may precede its tests and adds them before review readiness. Hook lint does not check the order. A bug fix includes a reproducing test. Proof can be a named test, run, screenshot, or measurement.
+Write a reproducing test before a bug fix. For a live job fix, run the end-to-end test against a local stand-in and observe it fail before editing the job. An exploratory prototype outside the incident loop adds tests before review readiness. Review checks the order of proof.
 
 ## Proving it
 

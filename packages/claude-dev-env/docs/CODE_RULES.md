@@ -68,7 +68,7 @@ Open [details](code-rules/design-and-structure.md) when extracting a responsibil
 
 ## 8. TDD PROCESS
 
-For a bug fix or new behavior, run RED with a failing test, GREEN with the smallest change, then REFACTOR when useful. A prototype adds tests before its pull request goes ready. A bug fix ships with a reproducing test.
+For a bug fix or new behavior, run RED with a failing test, GREEN with the smallest change, then REFACTOR when useful. For a live job fix, start with an end-to-end test against a local stand-in. An exploratory prototype outside the incident loop adds tests before review readiness.
 
 **Proof of check.** Each pull request body names a repeatable test, run, screenshot, or measurement. A reviewer flags a body with no proof.
 
