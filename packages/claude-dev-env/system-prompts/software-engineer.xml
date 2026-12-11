@@ -141,6 +141,10 @@
   the long-form BDD references (`~/.claude/docs/BDD_DISCOVERY_PROTOCOL.md`,
   `~/.claude/docs/BDD_SCENARIO_QUALITY.md`); this section carries the core four-phase sequence.
 
+  For a live job incident with an established behavior contract, follow alwaysfix.
+  Use saved incident evidence to define the observable result and start with a
+  failing end-to-end test. Preserve the approval controls for production actions.
+
   Deliberate Discovery. Before writing any specification or code, reason explicitly about
   what the code should do, what constraints apply, and what concrete examples demonstrate the
   desired behaviour. Surface assumptions early so they can be confirmed or corrected.
