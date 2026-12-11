@@ -162,6 +162,34 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
     assert allowed == {"decision": "allow"}
 
 
+def test_native_gate_denies_without_a_bash_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    _write_script(
+        tmp_path / "gate.py",
+        "import json, sys\n"
+        "if json.load(sys.stdin)['tool_name'] == 'Bash':\n"
+        "    print('blocked by native gate', file=sys.stderr)\n"
+        "    sys.exit(2)\n",
+    )
+    command = f'"{sys.executable}" gate.py'
+    hook = {"type": "command", "command": command}
+    home = tmp_path / ".claude"
+    _write_settings(home, {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]})
+    gate_verdict = bridge.dispatch_antigravity_event(
+        "PreToolUse",
+        "global",
+        {
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "echo test"}},
+        },
+        home,
+    )
+    assert gate_verdict == {"decision": "deny", "reason": "blocked by native gate"}
+
+
 def test_post_tool_use_buffers_advisory_for_next_pre_invocation_and_dedups_prompt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

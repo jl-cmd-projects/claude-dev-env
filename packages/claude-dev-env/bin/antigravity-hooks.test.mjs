@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync, execSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
     buildAntigravityHookEntry,
@@ -75,6 +77,58 @@ test('writeAntigravityHooks writes managed entry, preserves user entries, and re
         const afterRemove = JSON.parse(readFileSync(firstPath, 'utf8'));
         assert.equal('claude-dev-env' in afterRemove, false);
         assert.deepEqual(afterRemove['custom-user-hook'], parsed['custom-user-hook']);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('registered Windows hook enforces native decisions with no Bash on PATH', {
+    skip: process.platform !== 'win32',
+}, () => {
+    const root = mkdtempSync(join(tmpdir(), 'native hook '));
+    try {
+        const python = execFileSync('python', ['-c', 'import sys; print(sys.executable)'], {
+            encoding: 'utf8',
+        }).trim();
+        const quote = value => `"${value}"`;
+        const registration = writeAntigravityHooks({
+            antigravityConfigDirectory: join(root, 'config'),
+            scriptsDirectory: fileURLToPath(new URL('../scripts/', import.meta.url)),
+            claudeHomeDirectory: root,
+            pythonCommand: quote(python),
+            formatPathArgument: quote,
+        });
+        const entries = JSON.parse(readFileSync(registration, 'utf8'));
+        const { command } = entries['claude-dev-env'].PreToolUse[0].hooks[0];
+        const gate = join(root, 'native gate.py');
+        writeFileSync(gate, [
+            'import json, sys',
+            'from pathlib import Path',
+            'request = json.load(sys.stdin)',
+            'action = request["tool_input"]["command"]',
+            'with Path("calls.txt").open("a") as log: print(action, file=log)',
+            'if action == "blocked":',
+            '    print("denied by native gate", file=sys.stderr)',
+            '    sys.exit(2)',
+        ].join('\n'));
+        const hook = { type: 'command', command: `${quote(python)} ${quote(gate)}` };
+        writeFileSync(join(root, 'settings.json'), JSON.stringify({
+            hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook] }] },
+        }));
+        const invoke = action => JSON.parse(execSync(command, {
+            cwd: root,
+            env: { ...process.env, PATH: root },
+            encoding: 'utf8',
+            timeout: 15000,
+            input: JSON.stringify({
+                workspacePaths: [root],
+                toolCall: { name: 'run_command', args: { CommandLine: action } },
+            }),
+        }));
+        assert.deepEqual(invoke('blocked'), { decision: 'deny', reason: 'denied by native gate' });
+        assert.deepEqual(invoke('permitted'), { decision: 'allow' });
+        assert.deepEqual(readFileSync(join(root, 'calls.txt'), 'utf8').trim().split(/\r?\n/),
+            ['blocked', 'permitted']);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
