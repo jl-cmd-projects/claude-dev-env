@@ -16,6 +16,8 @@ Inspect files, directories, configuration, environment, databases, and available
 
 If a question can be answered by inspecting files, running a command, querying a database, reading a config, or using any available tool, answer it yourself. Only ask the user questions that require their judgment, preference, or knowledge that is not accessible to automated inspection.
 
+For a production system a long-running job acts on, read the job's logs, artifacts, and sanitized snapshots. Keep direct queries and ad hoc probes off that system. Follow [the evidence guide](../agents-guidance/evidence.md).
+
 ## Decision checklist
 
 Before using the current session's native question tool or asking a clarifying question in chat, evaluate:
@@ -24,7 +26,7 @@ Before using the current session's native question tool or asking a clarifying q
 |---|---|
 | Does the answer live in a file on disk? | Read the file. |
 | Does the answer live in a directory structure? | List the directory. |
-| Does the answer live in a database? | Query the database. |
+| Does the answer live in a database outside that production boundary? | Query the database. |
 | Does the answer live in git history? | Run `git log` or `git blame`. |
 | Is the answer determined by file naming patterns or contents? | Glob a sample and inspect. |
 | Is the answer a value in a config or environment variable? | Read the config or check the env. |
@@ -56,7 +58,7 @@ A preference question is one where the user has not yet given the line. Once the
 **Right:** List the folder contents directly, then state what was found.
 
 **Wrong:** "What columns does the themes table have?"
-**Right:** Query `information_schema.columns` and report the schema.
+**Right:** Read the checked-in schema or migrations. For a live incident, use the job's saved evidence.
 
 **Wrong:** "Is there a Prisma schema in this project?"
 **Right:** Glob for `schema.prisma` and check.
