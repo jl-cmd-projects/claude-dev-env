@@ -32,7 +32,7 @@ A public function counts as covered when its name appears — imported, called, 
 
 ## Relationship to the file-level TDD order
 
-No hook or lint checks the order in which a test and its module are written. Red-green-refactor is the default loop, and the TDD skill (`pstack:tdd`) carries it; a prototype may run ahead of its tests and adds them before the pull request goes ready. This check judges coverage one function at a time for a module that already carries a stem-matched test file, and reports any public function that file leaves uncovered.
+Follow [the test order guide](../code-rules/tdd-and-proof.md). The paired-test check reports uncovered functions in a module with a stem-matched test file. An end-to-end test can cover the module as described above.
 
 ## Why this check is mechanical
 
