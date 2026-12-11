@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.7...claude-dev-env-v8.162.8) (2026-12-11)
+
+
+### Bug Fixes
+
+* **lint:** count named root end-to-end tests ([#2785](https://github.com/jl-cmd-projects/claude-dev-env/issues/2785)) ([dada39c](https://github.com/jl-cmd-projects/claude-dev-env/commit/dada39c990bb767d473bd2f342415b7959cb11bf))
+
 ## [8.162.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.6...claude-dev-env-v8.162.7) (2026-12-11)
 
 
