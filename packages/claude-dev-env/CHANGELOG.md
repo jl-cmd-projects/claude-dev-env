@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.10](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.9...claude-dev-env-v8.162.10) (2026-12-11)
+
+
+### Bug Fixes
+
+* **hooks:** accept Antigravity read_file skill loads in pr-lifecycle gate ([#2789](https://github.com/jl-cmd-projects/claude-dev-env/issues/2789)) ([7e30d46](https://github.com/jl-cmd-projects/claude-dev-env/commit/7e30d469d62c9184dc587d4ecc843aaa014fab61))
+
 ## [8.162.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.8...claude-dev-env-v8.162.9) (2026-12-11)
 
 
