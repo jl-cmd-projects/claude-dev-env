@@ -56,16 +56,12 @@ file and the line.
 |---|---|
 | Authored Markdown in the repository | The staged policy lint's `contrast-framing` rule, on every changed file, graded against the file's prior text |
 | A pull request or issue title and body, and a comment | `scripts/durable_post_lint.py`, which every post passes through before it reaches GitHub |
-| A chat reply | The writer, reading the sentence back before sending |
+| A chat reply or report | The writer runs `scripts/reply_prose_check.py` before delivery. See the [reply check](../agents-guidance/prose.md#reply-check). |
 
 The pattern list lives in
-`scripts/dev_env_scripts_constants/contrast_framing_constants.py`, and both
-lints read that one list. A synchronization test requires the rule file
+`scripts/dev_env_scripts_constants/contrast_framing_constants.py`. All three
+checks read that one list. A synchronization test requires the rule file
 `docs/rule-guides/no-contrast-framing.md` to name every form the list carries.
-
-A chat reply reaches no check, so the same list is what the writer reads the
-sentence against: a comma followed by `not`, a `rather than`, a `not just`, a
-ranking of one thing over another.
 
 ## Sibling rules
 
