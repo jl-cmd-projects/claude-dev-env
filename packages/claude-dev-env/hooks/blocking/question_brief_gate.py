@@ -94,6 +94,7 @@ from hooks_constants.question_brief_gate_constants import (
     USER_ENTRY_TYPE,
     WORD_LIMIT_PART_TEMPLATE,
 )
+from hooks_constants.transcript_poll import transcript_scans
 
 
 def _content_blocks(entry: dict) -> list[dict]:
@@ -330,16 +331,18 @@ def _is_readable_file(transcript_path: Path) -> bool:
 
 
 def _wait_for_brief(transcript_path: Path, tool_use_id: str) -> str | None:
-    deadline = time.monotonic() + TRANSCRIPT_POLL_LIMIT_SECONDS
-    while True:
+    for _ in transcript_scans(
+        transcript_path, TRANSCRIPT_POLL_LIMIT_SECONDS, TRANSCRIPT_POLL_INTERVAL_SECONDS, time
+    ):
         try:
             all_entries = read_transcript_tail(transcript_path)
         except RecursionError:
             return None
         brief_text = brief_before_question(all_entries, tool_use_id)
-        if brief_text is not None or time.monotonic() >= deadline:
+        del all_entries
+        if brief_text is not None:
             return brief_text
-        time.sleep(TRANSCRIPT_POLL_INTERVAL_SECONDS)
+    return None
 
 
 def _read_payload() -> dict[str, object] | None:

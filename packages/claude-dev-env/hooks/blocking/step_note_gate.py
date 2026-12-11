@@ -47,6 +47,7 @@ from hooks_constants.step_note_gate_constants import (
     TOOL_USE_BLOCK_TYPE,
     USER_ROLE,
 )
+from hooks_constants.transcript_poll import transcript_scans
 
 
 class NoteCheck(enum.Enum):
@@ -133,12 +134,11 @@ def check_step_note(all_entries: list[dict], tool_use_id: str) -> NoteCheck:
 
 
 def wait_for_note_check(transcript_path: Path, tool_use_id: str) -> NoteCheck:
-    deadline = time.monotonic() + POLL_LIMIT_SECONDS
-    while True:
+    for _ in transcript_scans(transcript_path, POLL_LIMIT_SECONDS, POLL_INTERVAL_SECONDS, time):
         note_check = check_step_note(read_transcript_tail(transcript_path), tool_use_id)
-        if note_check is not NoteCheck.CALL_NOT_WRITTEN or time.monotonic() >= deadline:
+        if note_check is not NoteCheck.CALL_NOT_WRITTEN:
             return note_check
-        time.sleep(POLL_INTERVAL_SECONDS)
+    return NoteCheck.CALL_NOT_WRITTEN
 
 
 def main() -> int:
