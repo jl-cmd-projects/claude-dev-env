@@ -336,9 +336,17 @@ def _run_hook_command(
     if project_dir is not None:
         process_env[CLAUDE_PROJECT_DIR_ENV] = str(project_dir)
     run_cwd = str(project_dir) if project_dir is not None else (cwd or None)
+    argv: str | list[str] = ["bash", "-c", command]
+    if os.name == "nt" and re.fullmatch(
+        r'(?:[A-Za-z]:/[-\w./]+\.exe|"[A-Za-z]:[/\\][-\w ./\\]+\.exe")'
+        r'(?:[ \t]+(?:[-\w./:=]+|"[-\w ./\\:=]*[^"\\$`\r\n]"))*',
+        command,
+        re.IGNORECASE,
+    ):
+        argv = command
     try:
         completed = subprocess.run(
-            ["bash", "-c", command],
+            argv,
             input=json.dumps(all_stdin_fields),
             capture_output=True,
             text=True,
