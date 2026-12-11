@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.5...claude-dev-env-v8.162.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **pull-request:** draw the flow of the system that holds the pull request ([#2779](https://github.com/jl-cmd-projects/claude-dev-env/issues/2779)) ([68a6396](https://github.com/jl-cmd-projects/claude-dev-env/commit/68a6396bc6365bb6a9aa67525c228f278ab41109))
+
 ## [8.162.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.4...claude-dev-env-v8.162.5) (2026-12-11)
 
 
