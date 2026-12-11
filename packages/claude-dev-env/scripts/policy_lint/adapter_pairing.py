@@ -323,6 +323,15 @@ def _has_changed_end_to_end_test(
         test_root = _end_to_end_test_root(each_test_path)
         if test_root is not None and production_path.is_relative_to(test_root):
             return True
+        if test_root is None and any(
+            each_test_path.stem.endswith(f"_{each_marker}")
+            and (
+                each_test_path.stem.removesuffix(f"_{each_marker}")
+                + each_test_path.suffix
+            ) in _candidate_test_names(production_path)
+            for each_marker in constants.ALL_END_TO_END_TEST_MARKERS
+        ):
+            return True
     return False
 
 

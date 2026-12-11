@@ -746,6 +746,18 @@ def test_a_top_level_end_to_end_folder_pairs_no_package(
     ) == (other_package_path,)
 
 
+def test_root_end_to_end_test_pairs_only_its_named_module(tmp_path: Path) -> None:
+    job_path = PurePosixPath("src/batch_export.py")
+    unrelated_path = PurePosixPath("src/other_export.py")
+    end_to_end_path = PurePosixPath("tests/e2e/test_batch_export_e2e.py")
+    assert _diagnostic_paths(
+        tmp_path,
+        _body_change_at(job_path),
+        _body_change_at(unrelated_path),
+        _body_change_at(end_to_end_path),
+    ) == (unrelated_path,)
+
+
 def test_an_end_to_end_test_support_file_pairs_nothing(
     tmp_path: Path,
 ) -> None:
