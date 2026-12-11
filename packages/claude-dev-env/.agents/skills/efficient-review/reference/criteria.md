@@ -18,4 +18,4 @@ An empty list is a valid review. End with a json block. Each finding has `file`,
 
 ## Loop
 
-Follow [the pull request review loop](../../pr-lifecycle/reference/review-loop-before-merge.md). Under `alwaysfix`, answer every finding and keep reviewing until the pushed head records a clean pass.
+Follow [the pull request review loop](../../pr-lifecycle/reference/review-loop-before-merge.md). Fix every finding that holds, and re-verify each new head with a fresh pass. Under `alwaysfix`, answer every finding and keep reviewing until the pushed head records a clean pass.
