@@ -283,6 +283,96 @@ def test_subagent_read_of_the_skill_file_before_a_compaction_should_stay_denied(
     _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
 
 
+def _antigravity_read_lines(
+    tool_name: str,
+    path_key: str,
+    file_path: str,
+    all_extra_args: dict[str, object] | None = None,
+    result_status: str | None = "DONE",
+) -> list[str]:
+    all_args: dict[str, object] = {path_key: json.dumps(file_path)}
+    for each_key, each_value in (all_extra_args or {}).items():
+        all_args[each_key] = json.dumps(each_value)
+    all_lines = [
+        json.dumps(
+            {
+                "step_index": 10,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "tool_calls": [{"name": tool_name, "args": all_args}],
+            }
+        )
+    ]
+    if result_status is not None:
+        all_lines.append(
+            json.dumps(
+                {
+                    "step_index": 11,
+                    "source": "MODEL",
+                    "type": "GENERIC",
+                    "status": result_status,
+                    "content": "Showing lines 1-470 of 470",
+                }
+            )
+        )
+    return all_lines
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "path_key", "skill_file_path"),
+    [
+        ("read_file", "Path", WINDOWS_SKILL_FILE_PATH),
+        ("read_file", "Path", POSIX_SKILL_FILE_PATH),
+        ("view_file", "AbsolutePath", WINDOWS_SKILL_FILE_PATH),
+    ],
+)
+def test_antigravity_whole_skill_file_read_should_satisfy_the_gate(
+    tmp_path: Path, tool_name: str, path_key: str, skill_file_path: str
+) -> None:
+    session_path = tmp_path / "antigravity-transcript.jsonl"
+    session_path.write_text(
+        "\n".join(_antigravity_read_lines(tool_name, path_key, skill_file_path)) + "\n",
+        encoding="utf-8",
+    )
+    assert gate.decision_for(_payload("git commit -m test", session_path)) is None
+
+
+@pytest.mark.parametrize(
+    ("skill_file_path", "all_extra_args", "result_status"),
+    [
+        (WINDOWS_SKILL_FILE_PATH, None, "ERROR"),
+        (WINDOWS_SKILL_FILE_PATH, None, None),
+        (WINDOWS_SKILL_FILE_PATH, {"EndLine": 50}, "DONE"),
+        (WINDOWS_SKILL_FILE_PATH, {"StartLine": 10}, "DONE"),
+        (WINDOWS_SKILL_FILE_PATH, {"ByteOffset": 128}, "DONE"),
+        ("C:\\Users\\dev\\.agents\\skills\\not-pr-lifecycle\\SKILL.md", None, "DONE"),
+    ],
+)
+def test_antigravity_read_that_failed_was_partial_or_named_another_file_should_stay_denied(
+    tmp_path: Path,
+    skill_file_path: str,
+    all_extra_args: dict[str, object] | None,
+    result_status: str | None,
+) -> None:
+    session_path = tmp_path / "antigravity-transcript.jsonl"
+    session_path.write_text(
+        "\n".join(_antigravity_read_lines("read_file", "Path", skill_file_path, all_extra_args, result_status)) + "\n",
+        encoding="utf-8",
+    )
+    _assert_denied(_payload("git commit -m test", session_path))
+
+
+def test_antigravity_read_before_a_checkpoint_should_stay_denied(tmp_path: Path) -> None:
+    session_path = tmp_path / "antigravity-transcript.jsonl"
+    all_lines = [
+        *_antigravity_read_lines("read_file", "Path", WINDOWS_SKILL_FILE_PATH),
+        json.dumps({"step_index": 12, "source": "SYSTEM", "type": "CHECKPOINT", "status": "DONE"}),
+    ]
+    session_path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    _assert_denied(_payload("git commit -m test", session_path))
+
+
 def test_deny_reason_should_name_the_read_route_for_a_subagent_with_no_skill_tool() -> None:
     assert "Skill tool" in DENY_REASON
     assert "same command again" in DENY_REASON
