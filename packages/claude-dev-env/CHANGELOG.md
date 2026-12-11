@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.162.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.4...claude-dev-env-v8.162.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **hooks:** keep live acceptance ahead of merge ([#2775](https://github.com/jl-cmd-projects/claude-dev-env/issues/2775)) ([78ef06b](https://github.com/jl-cmd-projects/claude-dev-env/commit/78ef06b989d605a9f184dca4feb15f03869363c7))
+
+
+### Documentation
+
+* **rules:** route production diagnosis through saved evidence ([#2773](https://github.com/jl-cmd-projects/claude-dev-env/issues/2773)) ([0621cea](https://github.com/jl-cmd-projects/claude-dev-env/commit/0621cea2b6852ab23e4249f2e0e46d4b25c87ae2))
+
 ## [8.162.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.3...claude-dev-env-v8.162.4) (2026-12-11)
 
 
