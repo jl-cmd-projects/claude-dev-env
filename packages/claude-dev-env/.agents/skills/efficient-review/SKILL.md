@@ -23,7 +23,7 @@ Every spawn names model and effort as an allowed pair from [Subagent model and e
 
 ## Loop
 
-Check each finding against the code. Fix every one that holds. Before a pull request opens, run a full-ruleset pass with a strong model, fix every valid finding in new commits, re-verify the new head with a fresh pass until clean, and push the verified head. On the pull request, three full passes with fixes run, and findings a later pass still reports go into one issue. [The pr-lifecycle review loop](../pr-lifecycle/reference/review-loop-before-merge.md) holds both rules. The steps are in [reference/criteria.md](reference/criteria.md).
+Check each finding against the code. Fix every finding that holds. Before opening a pull request, run a full-ruleset review with a strong model. Re-verify each new head with a fresh review until it is clean, then push it. Follow [the pull request review loop](../pr-lifecycle/reference/review-loop-before-merge.md) after opening. Keep reviewing and fixing until the pushed head is clean. See [the review criteria](reference/criteria.md).
 
 ## Reading guide
 

@@ -71,6 +71,8 @@ loop. Three full passes with fixes is the cap: findings a later pass still
 reports go into one issue and do not hold the merge. A security finding is
 always fixed in the PR. The owner never merges. Load the efficient-review skill from the user's dev environment.
 
+For a live job fix, keep reviewing until the pushed head is clean. Confirm live acceptance of that head in the dedicated run worktree before queue entry. The three-pass cap and filed receipt apply to other pull requests.
+
 No agent overrides a red check. Writes to production systems, to production
 databases, and to the owner's machine outside a self-hosted runner job stay
 behind the owner's word.

@@ -14,8 +14,8 @@ Apply these to the diff. Report a finding only after checking it against the cod
 
 ## Finding block
 
-An empty list is a valid review. End with a json block. Each finding has `file`, `line`, `priority`, `summary`, and `failure_scenario`. Priority 0 blocks the merge. Priority 1 is fixed before the merge. Priority 2 can follow the merge. Priority 3 is a style nit.
+An empty list is a valid review. End with a json block. Each finding has `file`, `line`, `priority`, `summary`, and `failure_scenario`. Priority 0 blocks the merge. Priority 1 requires a fix before merge. Priority 2 can follow the merge on a pull request eligible for a filed receipt. Priority 3 is a style nit.
 
 ## Loop
 
-Fix every finding that holds, including a file the diff did not touch. Before a pull request opens, run a full-ruleset pass with a strong model, fix every valid finding in new commits, re-verify the new head with a fresh pass until clean, and push the verified head. On the pull request, the review stops after three full passes with fixes, and a later pass files what it still finds in one issue. [The pr-lifecycle review loop](../../pr-lifecycle/reference/review-loop-before-merge.md) holds both rules.
+Follow [the pull request review loop](../../pr-lifecycle/reference/review-loop-before-merge.md). Fix every finding that holds, and re-verify each new head with a fresh pass. Under `alwaysfix`, answer every finding and keep reviewing until the pushed head records a clean pass.
