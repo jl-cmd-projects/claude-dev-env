@@ -10,6 +10,21 @@ Plain, positive, present, task-only, specific. No em dashes, AI vocab, filler, o
 
 Positive. Present. What to do, what it does, what was done, what's left. Task-only. Outcomes. No filler, failed attempts, or process talk.
 
+## Reply check
+
+Before delivery, check the final reply and any report it presents.
+
+1. Apply [plain language](../rule-guides/asd-ste100-language.md#writing-policy),
+   [no contrast framing](../rule-guides/no-contrast-framing.md#rule), and
+   [hedging claims](../references/prose-style-enforcement.md#hedging-claims).
+   Review each claim against its source. For an unverified claim, name the check that settles it.
+2. Pass the draft reply as UTF-8 on standard input to `python ~/.claude/scripts/reply_prose_check.py`.
+   Use the active managed root when it differs from `~/.claude`.
+   Fix each reported location and check the revised draft.
+3. For an HTML report, open it in a browser and inspect the rendered page before sending its link.
+   Check the visible prose with the same command. Preserve code and quoted excerpts as Markdown code and block quotes in the checker input.
+   When the page fails to render or the checker cannot run, report the exact blocker.
+
 ## Voice
 
 Opinions. Varied rhythm. "I" when it fits. Specific. A little mess beats sterile polish.
