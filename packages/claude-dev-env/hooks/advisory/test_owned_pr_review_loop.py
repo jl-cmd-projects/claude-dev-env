@@ -309,26 +309,19 @@ def test_should_name_every_step_and_skill_in_the_context() -> None:
     assert "merged" in context
 
 
-def test_should_carry_the_owner_approval_to_merge() -> None:
-    context = owned_pr_review_loop.build_review_loop_context(
-        {
-            "owner": "jl-cmd-projects",
-            "repository": "claude-dev-env",
-            "number": "42",
-            "url": OWNED_PR_URL,
-        }
-    )
-    assert "The repository owner installed this hook" in context
-    assert "approves every step above, the merge included" in context
-    assert "without asking first" in context
-    assert "Your task now runs past opening this PR to its merge" in context
-
-
 def test_main_should_emit_the_loop_after_gh_pr_create_on_an_owned_repository() -> None:
     stdout = _run_hook(_shell_payload("gh pr create --fill", f"{OWNED_PR_URL}\n"))
     payload = json.loads(stdout)
     assert payload["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
     assert "/code-review high --max-findings default 42" in _context_of(stdout)
+
+
+def test_main_should_hold_a_live_job_fix_for_acceptance() -> None:
+    stdout = _run_hook(_shell_payload("gh pr create --fill", f"{OWNED_PR_URL}\n"))
+    context = _context_of(stdout)
+    assert "For a live job fix, wait for live acceptance of the pushed head" in context
+    assert "separate run worktree" in context
+    assert "Follow the delivery brief's handoff" in context
 
 
 def test_main_should_emit_the_loop_after_a_gh_api_pulls_post() -> None:
@@ -429,7 +422,7 @@ def test_should_leave_a_held_pull_request_with_the_user() -> None:
     assert "Blocked: jl-cmd-projects/claude-dev-env#42 - the user holds the merge." in context
 
 
-def test_should_define_a_hold_and_name_general_words_as_no_hold() -> None:
+def test_should_define_a_hold_and_preserve_delivery_handoffs() -> None:
     context = owned_pr_review_loop.build_review_loop_context(
         {
             "owner": "jl-cmd-projects",
@@ -439,6 +432,5 @@ def test_should_define_a_hold_and_name_general_words_as_no_hold() -> None:
         }
     )
     assert "A hold is the user asking to hold this PR, or saying they will read or merge it" in context
-    assert '"do not babysit"' in context
-    assert "with no word on who merges, are no hold" in context
+    assert "Follow an explicit delivery handoff." in context
     assert context.index("the user holds the merge.") < context.index("A hold is the user")
