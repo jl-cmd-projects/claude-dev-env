@@ -12,6 +12,8 @@
 | claude-code | tool-output-compaction-s1 | 1 | claude-sonnet-5-5 | medium | 7 | 35 | 6.0 | 9,963 | 12 | 4,597 | 62,466 | 67,075 | 42,200 to 106,467 | 10.39x | 273 (partial) | 35/35 | 0d6e4079e367 (35) | 965dbd267294 (35) |
 | claude-code-cloud | observed-post-clear | - | claude-fable-5-2 | high | 1 | 1 | 15.0 | 104,152 | 32 | 178,542 | 2,180,508 | 2,359,082 | 2,359,082 to 2,359,082 | - | 831 (partial) | ungraded | unrecorded (1) | unrecorded (1) |
 | claude-code-cloud | observed-pre-clear | - | claude-haiku-5-5 | unset | 1 | 1 | 16.0 | 97,772 | 32 | 126,589 | 1,708,670 | 1,835,291 | 1,835,291 to 1,835,291 | - | 106 (partial) | ungraded | unrecorded (1) | unrecorded (1) |
+| claude-web | all-off-s1 | 1 | claude-sonnet-5-5 | medium | 5 | 25 | 4.4 | 112,022 | 9 | 20,003 | 490,495 | 510,506 | 445,391 to 591,814 | 1.32x | 318 (partial) | 25/25 | 0d6e4079e367 (25) | 965dbd267294 (25) |
+| claude-web | baseline-s1 | 1 | claude-sonnet-5-5 | medium | 5 | 25 | 4.5 | 147,846 | 9 | 25,191 | 649,629 | 674,829 | 587,070 to 762,037 | - | 271 (partial) | 25/25 | 0d6e4079e367 (25) | 965dbd267294 (25) |
 | codex-cli | baseline-s1 | 1 | gpt-6.2-sol | medium | 7 | 35 | 12.2 | 32,059 | 35,006 | 0 | 606,647 | 641,653 | 277,908 to 1,268,662 | - | 1,880 | 35/35 | 366421974a7f (35) | 965dbd267294 (35) |
 | codex-cli | no-user-config-s1 | 1 | gpt-6.2-sol | medium | 7 | 35 | 11.2 | 32,770 | 49,504 | 0 | 527,422 | 576,926 | 205,478 to 1,121,854 | 1.11x | 1,841 | 35/35 | 366421974a7f (35) | 965dbd267294 (35) |
 | codex-cli | request-compression-s1 | 1 | gpt-6.2-sol | medium | 7 | 35 | 5.1 | 32,106 | 22,053 | 0 | 198,451 | 220,504 | 115,135 to 333,215 | 2.91x | 971 | 35/35 | 366421974a7f (35) | 965dbd267294 (35) |
@@ -22,7 +24,9 @@ Reduction factor per harness against the 100x target: the summed per-task mean c
 | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | claude-code | headline (zero configuration) | cold-unattended-s1 | 1 | claude-sonnet-5-5 | medium | 11.29x | ship-eligible | no | 272 (partial) | 429 (partial) |
 | claude-code | best measured arm (selected after the run) | batched-turns-s1 | 1 | claude-sonnet-5-5 | medium | 12.36x | ship-eligible | no | 241 (partial) | 429 (partial) |
+| claude-web | headline (zero configuration) | not declared | - | - | - | - | - | no | - | - |
+| claude-web | best measured arm (selected after the run) | all-off-s1 | 1 | claude-sonnet-5-5 | medium | 1.32x | ship-eligible | no | 318 (partial) | 271 (partial) |
 | codex-cli | headline (zero configuration) | not declared | - | - | - | - | - | no | - | - |
 | codex-cli | best measured arm (selected after the run) | request-compression-s1 | 1 | gpt-6.2-sol | medium | 2.91x | ship-eligible | no | 971 | 1,880 |
 
-Records digest: `932746b1a17e130e2a527c018fa2db4b67f850baca1e66b1de1ff478c0f0cb6a`
+Records digest: `cac53706446909d6776d0a0286343f96296591db7f5dfe938af2dbe71d62d6bc`
