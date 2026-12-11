@@ -10,13 +10,11 @@ tool and repeats it until a pass returns zero new findings.
 Use `docs/rule-guides/asd-ste100-language.md` for user-facing wording. Keep the loop's
 cleanup, verification, commit, push, and finish-report fields.
 
-### Nit-only terminal
+### Completion rule
 
-When a pass finds only nits, apply them, run scoped checks, commit, and push.
-Treat that phase as clean. Do not run another simplify or review pass without
-the user's request. If later work creates an uncommitted out-of-scope diff,
-stop and report it. Do not inspect, repair, commit, or adopt that diff without
-new user instruction.
+For a live job fix under `alwaysfix`, answer every finding and verify the pushed head with a clean review pass. For other work, a phase can end after you apply, test, commit, and push its nit-only fixes.
+
+If later work creates an uncommitted out-of-scope diff, stop and report it. Leave the diff untouched.
 
 ## Effort
 
@@ -42,16 +40,11 @@ stack's design, intent, and changes.
    written with the Write tool, Co-Authored-By line, 10-minute timeout — the
    pre-commit gate runs its own tests), and push to the PR head branch. The PR
    keeps its draft or ready state.
-3. Repeat the invocation only after substantive findings or a user request.
+3. Repeat after substantive findings, under `alwaysfix`, or at the user's request.
    **Skips are sticky:** carry every adjudicated skip
    forward into the next pass as "already adjudicated — do not re-report: ..."
    context, or the loop never converges.
-4. Phase A converges when a full pass returns zero new findings, or when a
-   pass's new findings are all nits — doc phrasing, naming, comment altitude,
-   or any fix below a behavior change. On a nit-only pass: apply the fixes,
-   test, commit, push, and stop with no confirming pass. When the previous
-   pass changed only a line or two, a single combined-lens confirmation agent
-   may serve as the final pass.
+4. Phase A converges when a full pass returns zero new findings or the completion rule permits ending after a nit-only pass. For a one-line or two-line change, a single combined-lens agent can run the confirmation pass.
 
 ## Phase B — loop /code-review low --fix
 
@@ -60,15 +53,11 @@ stack's design, intent, and changes.
    `code-review` skill, invoke the `e-code-review` skill with `low --fix`
    instead. It runs the same review and fix steps.
 2. After any pass that changed files: test, commit, push as in Phase A.
-3. Repeat until a pass reports zero findings, or until a pass reports only
-   nits — then fix, test, commit, push, and stop with no confirming pass.
-   Phase B usually converges in one pass when Phase A ran first.
+3. Repeat until a pass reports zero findings. Apply the completion rule after a nit-only pass.
 
 ## Finish
 
-When both phases are clean, or only fixed nits remain, a target PR that is a
-draft goes ready with `gh pr ready`. Confirm that it now reads ready. A
-ready target PR stays as it is.
+When both phases meet the completion rule, mark a draft pull request ready with `gh pr ready`. Confirm its ready state.
 
 Report: passes run per phase, commits pushed with hashes, fixes applied, and
 the standing skip list with reasons.
