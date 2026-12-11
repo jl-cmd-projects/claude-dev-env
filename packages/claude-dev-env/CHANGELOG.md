@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.9](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.8...claude-dev-env-v8.162.9) (2026-12-11)
+
+
+### Bug Fixes
+
+* **antigravity:** run native Windows hooks without Bash ([#2787](https://github.com/jl-cmd-projects/claude-dev-env/issues/2787)) ([fa80136](https://github.com/jl-cmd-projects/claude-dev-env/commit/fa80136904879cea2091b347614a1d08439f48a8))
+
 ## [8.162.8](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.7...claude-dev-env-v8.162.8) (2026-12-11)
 
 
