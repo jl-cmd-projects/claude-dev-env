@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.162.7](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.6...claude-dev-env-v8.162.7) (2026-12-11)
+
+
+### Bug Fixes
+
+* **guidance:** check reply prose before delivery ([#2780](https://github.com/jl-cmd-projects/claude-dev-env/issues/2780)) ([65832cf](https://github.com/jl-cmd-projects/claude-dev-env/commit/65832cf2e1ed8fa28e299e88f5be67726a32620c))
+
+
+### Documentation
+
+* **review:** keep live job fixes in review until clean ([#2776](https://github.com/jl-cmd-projects/claude-dev-env/issues/2776)) ([d58bb8c](https://github.com/jl-cmd-projects/claude-dev-env/commit/d58bb8c78e92c31ea592028e84ad976cbf665f62))
+* **review:** verify live job fixes after nit-only passes ([#2782](https://github.com/jl-cmd-projects/claude-dev-env/issues/2782)) ([2f64f29](https://github.com/jl-cmd-projects/claude-dev-env/commit/2f64f299cc36d3ea078f8a7f77e36c9fb4d9735a))
+
 ## [8.162.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.5...claude-dev-env-v8.162.6) (2026-12-11)
 
 
