@@ -87,6 +87,7 @@ from hooks_constants.open_tasks_stop_gate_constants import ALL_QUESTION_TOOL_NAM
 from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.step_note_gate_constants import STEP_NOTES_ON_FLAG_PATH
+from hooks_constants.transcript_poll import transcript_scans
 
 
 def _message_of(transcript_line: str) -> dict[str, object]:
@@ -219,25 +220,28 @@ def _call_note(all_hook_fields: dict[str, object]) -> str:
     """Return the note before the call, polling to a deadline while its record is unwritten.
 
     PostToolUse can start before the harness appends the tool-use record, so a
-    missing record is read again until TRANSCRIPT_POLL_LIMIT_SECONDS passes. A
+    missing record gets another read on change and at the deadline. A
     call whose own record is larger than the tail window shows only in the cut
     line, and it gets no note and no further read.
     """
     tool_use_id = all_hook_fields.get(TOOL_USE_ID_KEY)
     if not isinstance(tool_use_id, str) or not tool_use_id:
         return ""
-    deadline = time.monotonic() + TRANSCRIPT_POLL_LIMIT_SECONDS
-    while True:
-        tail = transcript_tail(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
+    transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
+    for _ in transcript_scans(
+        transcript_path, TRANSCRIPT_POLL_LIMIT_SECONDS, TRANSCRIPT_POLL_INTERVAL_SECONDS, time
+    ):
+        tail = transcript_tail(transcript_path)
         if tail is None:
             return ""
         cut_line, all_transcript_lines = tail
         note = note_before_call(all_transcript_lines, tool_use_id)
         if note is not None:
             return note
-        if tool_use_id in cut_line or time.monotonic() >= deadline:
+        if tool_use_id in cut_line:
             return ""
-        time.sleep(TRANSCRIPT_POLL_INTERVAL_SECONDS)
+        del tail, cut_line, all_transcript_lines
+    return ""
 
 
 def shows_text_as_brief(tool_name: str) -> bool:

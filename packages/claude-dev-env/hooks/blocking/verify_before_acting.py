@@ -71,6 +71,7 @@ from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.shell_command_mutation import is_mutating_shell_command
+from hooks_constants.transcript_poll import transcript_scans
 from hooks_constants.verify_before_acting_constants import (
     ADVISORY_CONTEXT_TEMPLATE,
     ALL_ADVISORY_TOOL_NAMES,
@@ -348,20 +349,23 @@ def _call_reasoning(all_hook_fields: dict[str, object]) -> str | None:
     """Return the call's reasoning, polling to a deadline while its record is unwritten.
 
     PostToolUse can start before the harness appends the tool-use record, so a
-    missing record is read again until TRANSCRIPT_POLL_LIMIT_SECONDS passes.
+    missing record gets another read on change and at the deadline.
     """
     tool_use_id = all_hook_fields.get(TOOL_USE_ID_KEY)
     if not isinstance(tool_use_id, str) or not tool_use_id:
         return None
-    deadline = time.monotonic() + TRANSCRIPT_POLL_LIMIT_SECONDS
-    while True:
-        all_transcript_lines = _transcript_lines(all_hook_fields.get(TRANSCRIPT_PATH_KEY))
+    transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
+    for _ in transcript_scans(
+        transcript_path, TRANSCRIPT_POLL_LIMIT_SECONDS, TRANSCRIPT_POLL_INTERVAL_SECONDS, time
+    ):
+        all_transcript_lines = _transcript_lines(transcript_path)
         if all_transcript_lines is None:
             return None
         reasoning = acting_reasoning(all_transcript_lines, tool_use_id)
-        if reasoning is not None or time.monotonic() >= deadline:
+        del all_transcript_lines
+        if reasoning is not None:
             return reasoning
-        time.sleep(TRANSCRIPT_POLL_INTERVAL_SECONDS)
+    return None
 
 
 def _emit_block(tool_name: str, tool_use_id: object, hedge_phrase: str) -> None:
