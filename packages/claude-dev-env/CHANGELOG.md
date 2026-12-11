@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.2...claude-dev-env-v8.162.3) (2026-12-10)
+
+
+### Documentation
+
+* **pr-lifecycle:** let a preparatory slice stand on green existing checks ([#2768](https://github.com/jl-cmd-projects/claude-dev-env/issues/2768)) ([3388b56](https://github.com/jl-cmd-projects/claude-dev-env/commit/3388b56f0ea48e91f09bd4d9c71dfd6b9b178c8f))
+
 ## [8.162.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.1...claude-dev-env-v8.162.2) (2026-12-10)
 
 
