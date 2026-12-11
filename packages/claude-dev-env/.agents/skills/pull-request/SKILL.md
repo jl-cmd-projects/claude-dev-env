@@ -92,7 +92,7 @@ added from tests run. Refresh these claims after a rebase or correction.
 
 Write the body in the section order `reference/body-sections.md` gives: What this does, What changed, Risk, How to revert, with Before and after when the change is visible. Keep every existing heading as it is and include only claims supported by the final diff.
 
-Follow `reference/body-sections.md` for the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule (ship risky new features behind a kill-switch flag that starts on at merge and turns off right away as Step 1 of `## How to revert`). Agents have creative freedom above the quality floor and never ship sparser descriptions below it. Keep paths, code names, flags, hashes, and raw logs in a closed Machine details fold.
+Follow `reference/body-sections.md` for the Big picture drawing, which shows the stage line of the repository the pull request targets and never another repository's line, the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule (ship risky new features behind a kill-switch flag that starts on at merge and turns off right away as Step 1 of `## How to revert`). Agents have creative freedom above the quality floor and never ship sparser descriptions below it. Keep paths, code names, flags, hashes, and raw logs in a closed Machine details fold.
 
 Load a repository's PR-description skill and run the checker command it supplies.
 Apply these steps to automated publishers too. A green code check proves no

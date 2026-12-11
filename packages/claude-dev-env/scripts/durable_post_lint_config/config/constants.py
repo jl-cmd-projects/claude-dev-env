@@ -103,3 +103,27 @@ REWRITTEN_RELEASE_BODY_MESSAGE = (
     "keep the generated text whole"
 )
 REPOSITORY_OWNER_SEPARATOR = "/"
+ALL_DRAWING_CHECK_ACTIONS: frozenset[str] = frozenset(
+    {
+        ACTION_GITHUB_MCP_POST,
+        ACTION_ISSUE_CREATE,
+        ACTION_ISSUE_EDIT,
+        ACTION_PR_CREATE,
+        ACTION_PR_EDIT,
+    }
+)
+MERMAID_BLOCK_PATTERN: re.Pattern[str] = re.compile(
+    r"^```mermaid[ \t]*$(.*?)^```", re.DOTALL | re.MULTILINE
+)
+HTML_TAG_PATTERN: re.Pattern[str] = re.compile(r"<[^<>]*>")
+ALL_THEME_LINE_STAGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(rf"(?<![0-9A-Za-z]){each_label}(?![0-9A-Za-z])")
+    for each_label in ("1 Plan", "2 Draw", "3 Preview", "5 Convert", "6 Store")
+)
+MINIMUM_THEME_LINE_STAGE_COUNT = 3
+FOREIGN_PRODUCTION_LINE_CODE = "foreign-production-line"
+FOREIGN_PRODUCTION_LINE_MESSAGE = (
+    "the drawing shows the theme production line, which belongs to another "
+    "system; draw the flow of the system that holds this pull request, as the "
+    "Big picture part of the pull-request skill's body-sections guide says"
+)

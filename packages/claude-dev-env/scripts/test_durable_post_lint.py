@@ -7,9 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import durable_post_lint
+import pytest
 from dev_env_scripts_constants.private_term_constants import PrivateTermDigest
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "durable_post_lint.py"
@@ -654,3 +653,107 @@ def test_cli_accepts_a_repository(tmp_path: Path) -> None:
     assert completed_process.stderr == ""
 
 
+THEME_LINE_DRAWING = """```mermaid
+flowchart TD
+  SP(( )) ~~~ S1
+  S1("📋 <b>1 Plan</b><br/>topics, briefs") --> S2("🎨 <b>2 Draw</b><br/>home and lock")
+  S2 --> S3("📱 <b>3 Preview</b><br/>phone screens")
+  S3 --> S4("👤 <b>4 Owner</b><br/>approves")
+  S4 --> S5("⚙️ <b>5 Convert</b><br/>whole theme")
+  S5 --> S6("🛒 <b>6 Store</b><br/>submit, ship")
+  S6 -.- H("⭐ <b>THIS CHANGE</b><br/>Job guidance")
+```"""
+SESSION_LINE_DRAWING = """```mermaid
+flowchart TD
+  SP(( )) ~~~ S1
+  S1("🧰 <b>1 Install</b><br/>into home") --> S2("🚀 <b>2 Start</b><br/>rules load")
+  S2 --> S3("💬 <b>3 Prompt</b><br/>user turn")
+  S3 --> S4("🛠️ <b>4 Tool call</b><br/>hooks gate it")
+  S4 --> S5("📤 <b>5 Publish</b><br/>commit, PR")
+  S5 --> S6("🏁 <b>6 Stop</b><br/>end checks")
+  S2 -.- H("⭐ <b>THIS CHANGE</b><br/>Rule text")
+```"""
+_THEME_FIXTURE_REPOSITORY = "Acme-Widgets/theme-line"
+
+
+def _body_with_drawing(drawing: str) -> str:
+    return VALID_PR_BODY.replace(FLOWCHART_BLOCK, drawing)
+
+
+def _run_pr_create_lint(
+    tmp_path: Path, body_text: str, repository: str
+) -> subprocess.CompletedProcess[str]:
+    body_file = tmp_path / "body.md"
+    body_file.write_text(body_text, encoding="utf-8")
+    return subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT_PATH),
+            "--action",
+            "pr-create",
+            "--title",
+            "docs(rules): route diagnosis through saved evidence",
+            "--repository",
+            repository,
+            "--body-file",
+            str(body_file),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_cli_refuses_the_theme_line_in_a_pull_request_for_another_system(
+    tmp_path: Path,
+) -> None:
+    completed_process = _run_pr_create_lint(
+        tmp_path,
+        _body_with_drawing(THEME_LINE_DRAWING),
+        "jl-cmd-projects/claude-dev-env",
+    )
+
+    assert completed_process.returncode == 1
+    assert "flow of the system that holds this pull request" in (
+        completed_process.stderr
+    )
+
+
+def test_cli_passes_the_session_line_in_a_claude_dev_env_pull_request(
+    tmp_path: Path,
+) -> None:
+    completed_process = _run_pr_create_lint(
+        tmp_path,
+        _body_with_drawing(SESSION_LINE_DRAWING),
+        "jl-cmd-projects/claude-dev-env",
+    )
+
+    assert completed_process.returncode == 0
+    assert completed_process.stderr == ""
+
+
+def test_the_theme_repository_may_draw_its_own_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalized_repository = "".join(
+        each_character
+        for each_character in _THEME_FIXTURE_REPOSITORY.lower()
+        if each_character.isalnum()
+    )
+    monkeypatch.setattr(
+        durable_post_lint,
+        "THEME_REPOSITORY_DIGEST",
+        PrivateTermDigest(
+            length=len(normalized_repository),
+            sha256=hashlib.sha256(normalized_repository.encode("utf-8")).hexdigest(),
+        ),
+    )
+
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-create",
+        title="docs(rules): route diagnosis through saved evidence",
+        body_text=_body_with_drawing(THEME_LINE_DRAWING),
+        repository=_THEME_FIXTURE_REPOSITORY,
+    )
+
+    assert all_findings == ()

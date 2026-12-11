@@ -24,7 +24,7 @@ Keep every one of those out of every human section, table, and diagram. Put supp
 
 The five rules below are a strict minimum. Agents have creative freedom above this bar (extra diagrams, hero KPI grids, or transparent bar charts when they clarify the change) and never ship sparser descriptions below it:
 
-1. **Reader-first opening.** `## What this does` opens with 2 to 3 short plain-language bullets (6 to 12 words each, max 15) followed by a vertical `flowchart TD` with an invisible top spacer.
+1. **Reader-first opening.** `## What this does` opens with 2 to 3 short plain-language bullets (6 to 12 words each, max 15) followed by the [Big picture](#big-picture) drawing of the system that holds the pull request.
 2. **Phone-first visual cards.** Every detail section uses flush 2-column `<table width="100%">` cards with pixel width hints summing to `1000` (`500 + 500`, `340 + 660`, `400 + 600`, `320 + 680`, `300 + 700`), `<kbd>` status or spec pills, zero `<blockquote>` callouts, and zero `<sub>` captions.
 3. **Proof and explicit scope.** Measurable outcomes appear in a 2-column scorecard (with a portrait transparent `xychart-beta` when numbers compare cleanly), and out-of-scope conditions live in a bordered `## Not covered` notice box.
 4. **Risk and revert runbook.** `## Risk` carries a tier banner and three concrete rows (`Impact now`, `What could go wrong`, `How you spot it`). `## How to revert` gives exact step order, surviving state cleanup, and the kill-switch rule below.
@@ -40,7 +40,7 @@ The order follows the Claude Code team's [code review article](https://claude.de
 
 | Section | Shape and limits |
 |---|---|
-| `## What this does` | Two or three short bullets (6 to 12 words each, max 15, one bold phrase each): what it is for, why we need it, and what changes for the reader. A visible change swaps the third bullet for one before and after image line. Zero jargon. Follow with a vertical dual-mode Mermaid `flowchart TD` (`width <= 340px`, invisible top spacer clearing GitHub's top-right toolbar). |
+| `## What this does` | Two or three short bullets (6 to 12 words each, max 15, one bold phrase each): what it is for, why we need it, and what changes for the reader. A visible change swaps the third bullet for one before and after image line. Zero jargon. Follow with the [Big picture](#big-picture) drawing: the stage line of the system that holds the pull request, with the change marked on it. |
 | `## What changed` | Open the detail area with a 2x2 hero KPI grid (`500 + 500`, oversized value + `<kbd>` status pill + full-size caption) when headline metrics exist. Under `## What changed`, add a compact vertical `flowchart TD` rollout stack for multi-PR series and a flush 2-column table (`340 + 660`) pairing `<kbd>` spec chips with plain descriptions. |
 | `## Existing work` | When a workflow changes shape, open with a vertical `flowchart TD` showing `Before` (dashed slate) over `Now` (saturated cards) with an invisible top spacer. Follow with a flush 2-column table (`340 + 660`) using `<kbd>Replaced</kbd>`, `<kbd>Reused</kbd>`, and `<kbd>New</kbd>` pills, or name where you searched when nothing existed. |
 | `## Proof in practice` | When measured numbers compare cleanly, lead with a bold headline + portrait transparent `xychart-beta` (`360 x 260`, zero white background, zero toolbar overlap). Follow with a flush 2-column scorecard (`400 + 600`) stating each claim, before and after observations, how it was measured, and a `<kbd>` outcome pill, plus a closed `<details><summary>Machine details</summary>` drawer formatted with 2-column tables and fenced code blocks. Put out-of-scope caveats under `## Not covered`. |
@@ -53,6 +53,43 @@ An optional `## Why now` section goes after What this does (one short line or li
 
 A repository's own sections, such as a request record or a session link, follow these.
 
+## Big picture
+
+The drawing under What this does shows where the change runs in the system that holds the pull request. The system is the repository the pull request targets. Draw that system's own line, and never copy the line of another repository: a pull request in a tool repository does not draw a product line it does not run in. The linter refuses a body that draws the theme production line for a repository outside that line.
+
+1. **Pick the line.** When the target repository's own pull request guide defines a stage line, use that line as it says. In claude-dev-env, use the session line below. In a repository with neither, draw that system's main flow in at most six stages, in the order work moves through it.
+2. **Six stages.** Grey `stage` nodes, joined by solid arrows in order, each with a number, a bold name, and a short second line.
+3. **This change.** Exactly one amber `here` node, `⭐ <b>THIS CHANGE</b>`, with a short second line naming the change. Put it on the line between two stages when it runs between them (`S1 --> H` and `H --> S2` in place of `S1 --> S2`). Put it beside one stage with a dashed line (`S2 -.- H`) when it runs inside that stage.
+4. **Started by.** One blue node whose label starts `<b>Started by</b>`, with a dashed arrow `-.->` into the amber node, naming who or what runs the change: every session, a hook, a command, a schedule, or a CI check.
+5. **Setup.** `flowchart TD`, the invisible spacer `SP(( )) ~~~ S1` styled `fill:none,stroke:none,color:transparent`, `fontSize` `15px`, `nodeSpacing` 8, `rankSpacing` 22, each label line 14 characters or fewer (an emoji counts as 2), and plain words only.
+
+### The claude-dev-env session line
+
+claude-dev-env changes what an agent session loads and checks, so its line follows one session: install, start, prompt, tool call, publish, stop. A rule or memory file runs at `2 Start`, a prompt hook at `3 Prompt`, a tool gate at `4 Tool call`, a commit, pull request, or review skill at `5 Publish`, and a stop or wrap-up check at `6 Stop`. An installer change runs at `1 Install`.
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "15px"}, "flowchart": {"nodeSpacing": 8, "rankSpacing": 22, "padding": 8, "diagramPadding": 6}}}%%
+flowchart TD
+  SP(( )) ~~~ S1
+  S1("🧰 <b>1 Install</b><br/>into home") --> S2("🚀 <b>2 Start</b><br/>rules load")
+  S2 --> S3("💬 <b>3 Prompt</b><br/>user turn")
+  S3 --> S4("🛠️ <b>4 Tool call</b><br/>hooks gate it")
+  S4 --> S5("📤 <b>5 Publish</b><br/>commit, PR")
+  S5 --> S6("🏁 <b>6 Stop</b><br/>end checks")
+  S5 -.- H("⭐ <b>THIS CHANGE</b><br/>Short name")
+  R("<b>Started by</b><br/>who runs it") -.-> H
+  S1 ~~~ R
+  style SP fill:none,stroke:none,color:transparent
+  classDef stage fill:#1e293b,stroke:#64748b,color:#e2e8f0
+  classDef here fill:#b45309,stroke:#fbbf24,stroke-width:3px,color:#ffffff
+  classDef start fill:#1e3a8a,stroke:#93c5fd,color:#ffffff
+  class S1,S2,S3,S4,S5,S6 stage
+  class H here
+  class R start
+```
+
+The invisible link `S1 ~~~ R` moves the Started by node down, clear of GitHub's top-right Mermaid toolbar.
+
 ## Default blueprint
 
 ````markdown
@@ -63,21 +100,21 @@ A repository's own sections, such as a request record or a session link, follow 
 - Short bullet naming **what changes for the reader** (or one before/after image line when visible).
 
 ```mermaid
-%%{init: {"themeVariables": {"fontSize": "15px"}, "flowchart": {"nodeSpacing": 18, "rankSpacing": 24, "padding": 8, "diagramPadding": 6}}}%%
+%%{init: {"themeVariables": {"fontSize": "15px"}, "flowchart": {"nodeSpacing": 8, "rankSpacing": 22, "padding": 8, "diagramPadding": 6}}}%%
 flowchart TD
-  SP(( )) ~~~ A("Input or trigger<br/>Plain context")
-  A --> B{"Decision?"}
-  B -- Yes --> C("Flag or action<br/>Clear outcome")
-  B -- No --> D("Pass cleanly<br/>No change")
+  SP(( )) ~~~ S1
+  S1("<b>1 Stage</b><br/>short line") --> S2("<b>2 Stage</b><br/>short line")
+  S2 --> H("⭐ <b>THIS CHANGE</b><br/>Short name")
+  H --> S3("<b>3 Stage</b><br/>short line")
+  R("<b>Started by</b><br/>who runs it") -.-> H
+  S1 ~~~ R
   style SP fill:none,stroke:none,color:transparent
-  classDef step fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-  classDef ask fill:#6d28d9,stroke:#a78bfa,color:#ffffff
-  classDef warn fill:#dc2626,stroke:#f87171,color:#ffffff
-  classDef done fill:#15803d,stroke:#4ade80,color:#ffffff
-  class A step
-  class B ask
-  class C warn
-  class D done
+  classDef stage fill:#1e293b,stroke:#64748b,color:#e2e8f0
+  classDef here fill:#b45309,stroke:#fbbf24,stroke-width:3px,color:#ffffff
+  classDef start fill:#1e3a8a,stroke:#93c5fd,color:#ffffff
+  class S1,S2,S3 stage
+  class H here
+  class R start
 ```
 
 ## What changed
@@ -148,9 +185,10 @@ Run this check on the final body before publishing:
 
 - Renders cleanly at `390px` in Dark Mode and Light Mode with zero horizontal table scroll, zero `<blockquote>` callouts, and zero `<sub>` captions.
 - Every table has at most 2 columns with pixel widths summing to `1000`.
+- The drawing under What this does shows the stage line of the repository the pull request targets, with one amber THIS CHANGE node and one Started by node.
 - Every Mermaid `flowchart TD` has an invisible top spacer (`SP(( )) ~~~ FirstNode`), saturated fills, and `#ffffff` text; every `xychart-beta` is `360 x 260` with `"backgroundColor": "transparent"` and no `"theme"` override.
 - Zero file paths, code names, flags, commit hashes, or raw logs appear outside `Machine details` (or `Eval command`).
 - Any new feature that could break existing behavior ships behind a default-on kill-switch flag documented as Step 1 under `## How to revert`.
 - All prose is free of banned words, em dashes, and contrast framing.
 
-`pull_request.py template` writes the four core headings (`What this does`, `What changed`, `Risk`, `How to revert`) in order into a new body, and appends each missing heading to the end of a body that already has some. `durable_post_lint.py` reports a create body missing What this does, Risk, or How to revert.
+`pull_request.py template` writes the four core headings (`What this does`, `What changed`, `Risk`, `How to revert`) in order into a new body, and appends each missing heading to the end of a body that already has some. `durable_post_lint.py` reports a create body missing What this does, Risk, or How to revert, and a pull request or issue body that draws the theme production line for a repository outside that line.
