@@ -66,8 +66,8 @@ Before issue creation, a full issue body edit, or an issue comment, write the
 body to a UTF-8 file. Resolve the active managed root (`CLAUDE_CONFIG_DIR` when
 set, `~/.claude` otherwise), then run
 `<managed-root>/scripts/durable_post_lint.py`. Use `issue-create`, `issue-edit`,
-or `issue-comment` as the action. Send the server write only after exit code
-`0`.
+or `issue-comment` as the action, and pass `--repository <owner>/<name>` for the
+repository the issue goes to. Send the server write only after exit code `0`.
 
 ## Handoff input
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -57,7 +58,6 @@ from durable_post_lint_config.config.constants import (
     PATH_ANCHOR_CHARACTER,
     PATH_SEGMENT_START_CHARACTERS,
     RELEASE_BRANCH_PREFIX,
-    REPOSITORY_OWNER_SEPARATOR,
     REPOSITORY_PATH_SEPARATOR_PATTERN,
     REPOSITORY_SEGMENT_COUNT,
     REWRITTEN_RELEASE_BODY_CODE,
@@ -181,7 +181,7 @@ def _private_term_findings(
     if text is None:
         return []
     if repository is not None and private_term_line_numbers(
-        repository.split(REPOSITORY_OWNER_SEPARATOR)[0], ALL_PRIVATE_TERM_DIGESTS
+        _owner_and_name(repository)[0], ALL_PRIVATE_TERM_DIGESTS
     ):
         return []
     return [
@@ -195,13 +195,15 @@ def _private_term_findings(
     ]
 
 
-def _is_theme_repository(repository: str) -> bool:
+def _owner_and_name(repository: str) -> list[str]:
     repository_path = repository.strip().rstrip("/").removesuffix(GIT_SUFFIX)
-    owner_and_name = "".join(
-        REPOSITORY_PATH_SEPARATOR_PATTERN.split(repository_path)[
-            -REPOSITORY_SEGMENT_COUNT:
-        ]
-    )
+    return REPOSITORY_PATH_SEPARATOR_PATTERN.split(repository_path)[
+        -REPOSITORY_SEGMENT_COUNT:
+    ]
+
+
+def _is_theme_repository(repository: str) -> bool:
+    owner_and_name = "".join(_owner_and_name(repository))
     normalized_repository = "".join(
         each_character
         for each_character in owner_and_name.lower()
@@ -219,12 +221,16 @@ def _is_theme_repository(repository: str) -> bool:
 def _draws_theme_line(body_text: str) -> bool:
     """Say whether the drawing under What this does shows the theme production line.
 
-    A body with no What this does heading has each of its drawings read.
+    A drawing shows the line when it holds four of the five stage labels 1 Plan,
+    2 Draw, 3 Preview, 5 Convert and 6 Store, in any case, with tags, entities or
+    up to eight other characters between the number and the name. A body with no
+    What this does heading has each of its drawings read.
 
     ::
 
-        'S1("<b>1 Plan</b>") --> S2("<b>2 Draw</b>") --> S5("<b>5 Convert</b>")'  -> True
-        'S1("<b>1</b> <b>plan</b>") --> S2("2 draw") --> S5("5 convert")'         -> True
+        '"<b>1 Plan</b>" "<b>2 Draw</b>" "<b>5 Convert</b>" "<b>6 Store</b>"'  -> True
+        '"<b>1</b> <b>plan</b>" "2. draw" "3&nbsp;preview" "5 convert"'          -> True
+        'A("1 Plan") --> B("2 Draw") --> C("3 Preview")'                      -> False
         'S1("<b>1 Install</b>") --> S2("<b>2 Start</b>")'                       -> False
     """
     top_section = TOP_SECTION_PATTERN.search(body_text)
@@ -232,8 +238,8 @@ def _draws_theme_line(body_text: str) -> bool:
         body_text if top_section is None else top_section.group(TOP_SECTION_GROUP)
     )
     for each_block in MERMAID_BLOCK_PATTERN.finditer(searched_text):
-        drawing_text = HTML_TAG_PATTERN.sub(
-            " ", each_block.group(MERMAID_DRAWING_GROUP)
+        drawing_text = html.unescape(
+            HTML_TAG_PATTERN.sub(" ", each_block.group(MERMAID_DRAWING_GROUP))
         )
         stage_count = sum(
             1

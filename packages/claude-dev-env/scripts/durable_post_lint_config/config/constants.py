@@ -113,19 +113,20 @@ ALL_DRAWING_CHECK_ACTIONS: frozenset[str] = frozenset(
     }
 )
 MERMAID_BLOCK_PATTERN: re.Pattern[str] = re.compile(
-    r"^[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*mermaid[ \t]*$(?P<drawing>.*?)^[ \t]*(?P=fence)",
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*mermaid\b[^\n]*$(?P<drawing>.*?)^[ \t]*(?P=fence)",
     re.DOTALL | re.MULTILINE | re.IGNORECASE,
 )
 MERMAID_DRAWING_GROUP = "drawing"
 TOP_SECTION_PATTERN: re.Pattern[str] = re.compile(
-    r"^##[ \t]+What this does[ \t]*$(?P<top>.*?)(?=^##[ \t]|\Z)",
+    r"^##[ \t]+What this does\b[^\n]*$(?P<top>.*?)(?=^##[ \t]|\Z)",
     re.DOTALL | re.MULTILINE | re.IGNORECASE,
 )
 TOP_SECTION_GROUP = "top"
 HTML_TAG_PATTERN: re.Pattern[str] = re.compile(r"<[^<>]*>")
 ALL_THEME_LINE_STAGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(
-        rf"(?<![0-9A-Za-z]){each_number}\s+{each_name}(?![0-9A-Za-z])", re.IGNORECASE
+        rf"(?<![0-9A-Za-z]){each_number}[^0-9A-Za-z\n]{{1,8}}{each_name}(?![0-9A-Za-z])",
+        re.IGNORECASE,
     )
     for each_number, each_name in (
         ("1", "Plan"),
@@ -138,7 +139,7 @@ ALL_THEME_LINE_STAGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 REPOSITORY_PATH_SEPARATOR_PATTERN: re.Pattern[str] = re.compile(r"[/:]")
 GIT_SUFFIX = ".git"
 REPOSITORY_SEGMENT_COUNT = 2
-MINIMUM_THEME_LINE_STAGE_COUNT = 3
+MINIMUM_THEME_LINE_STAGE_COUNT = 4
 FOREIGN_PRODUCTION_LINE_CODE = "foreign-production-line"
 FOREIGN_PRODUCTION_LINE_MESSAGE = (
     "the drawing shows the theme production line, which belongs to another "

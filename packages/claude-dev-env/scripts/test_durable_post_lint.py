@@ -826,3 +826,68 @@ def test_cli_passes_a_theme_line_shown_as_earlier_state_below_the_top(
 
     assert completed_process.returncode == 0
     assert completed_process.stderr == ""
+
+
+@pytest.mark.parametrize(
+    "drawing",
+    [
+        THEME_LINE_DRAWING.replace("```mermaid", "```mermaid title"),
+        THEME_LINE_DRAWING.replace("1 Plan", "1. Plan")
+        .replace("2 Draw", "2. Draw")
+        .replace("5 Convert", "5. Convert"),
+        THEME_LINE_DRAWING.replace("1 Plan", "1&nbsp;Plan")
+        .replace("2 Draw", "2&nbsp;Draw")
+        .replace("5 Convert", "5&nbsp;Convert"),
+    ],
+)
+def test_cli_refuses_more_spellings_of_the_theme_line(
+    tmp_path: Path, drawing: str
+) -> None:
+    completed_process = _run_pr_create_lint(
+        tmp_path, _body_with_drawing(drawing), "jl-cmd-projects/claude-dev-env"
+    )
+
+    assert completed_process.returncode == 1
+
+
+def test_cli_passes_a_drawing_with_three_common_stage_words(tmp_path: Path) -> None:
+    drawing = """```mermaid
+flowchart TD
+  A("1 Plan") --> B("2 Draw") --> C("3 Preview")
+```"""
+
+    completed_process = _run_pr_create_lint(
+        tmp_path, _body_with_drawing(drawing), "jl-cmd-projects/claude-dev-env"
+    )
+
+    assert completed_process.returncode == 0
+
+
+def test_cli_reads_only_the_top_drawing_under_a_decorated_heading(
+    tmp_path: Path,
+) -> None:
+    body_text = (
+        _body_with_drawing(SESSION_LINE_DRAWING)
+        .replace("## What this does\n", "## What this does 🧭\n")
+        .replace("## Existing work\n", f"## Existing work\n\n{THEME_LINE_DRAWING}\n\n")
+    )
+
+    completed_process = _run_pr_create_lint(
+        tmp_path, body_text, "jl-cmd-projects/claude-dev-env"
+    )
+
+    assert "flow of the system that holds this pull request" not in (
+        completed_process.stderr
+    )
+
+
+@pytest.mark.usefixtures("private_fixture_terms")
+def test_a_post_inside_the_private_organization_may_name_it_in_url_form() -> None:
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-comment",
+        title=None,
+        body_text="See Acme-Widgets-Inc/tools#12.\n",
+        repository="https://github.com/Acme-Widgets-Inc/tools",
+    )
+
+    assert all_findings == ()
