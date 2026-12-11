@@ -162,7 +162,6 @@ def test_pre_tool_use_translates_claude_deny_and_allow(
     assert allowed == {"decision": "allow"}
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows executable dispatch")
 def test_native_gate_denies_without_a_bash_installation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,7 +178,7 @@ def test_native_gate_denies_without_a_bash_installation(
     hook = {"type": "command", "command": command}
     home = tmp_path / ".claude"
     _write_settings(home, {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]})
-    result = bridge.dispatch_antigravity_event(
+    gate_verdict = bridge.dispatch_antigravity_event(
         "PreToolUse",
         "global",
         {
@@ -188,7 +187,7 @@ def test_native_gate_denies_without_a_bash_installation(
         },
         home,
     )
-    assert result == {"decision": "deny", "reason": "blocked by native gate"}
+    assert gate_verdict == {"decision": "deny", "reason": "blocked by native gate"}
 
 
 def test_post_tool_use_buffers_advisory_for_next_pre_invocation_and_dedups_prompt(
