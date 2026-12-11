@@ -52,6 +52,10 @@ ALL_PRIVATE_TERM_DIGESTS: frozenset[PrivateTermDigest] = frozenset(
         ),
     }
 )
+THEME_REPOSITORY_DIGEST = PrivateTermDigest(
+    length=30,
+    sha256="d362bee4d80f5474921b917c127f2b0680c0a5261cb352e59de35cc87b00989f",
+)
 ALL_COMMIT_IDENTITY_ACCEPTED_DIGESTS: frozenset[PrivateTermDigest] = frozenset(
     {OWNER_HANDLE_DIGEST}
 )

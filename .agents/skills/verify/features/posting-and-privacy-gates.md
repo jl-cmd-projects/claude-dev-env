@@ -4,7 +4,7 @@ Every GitHub post passes a local linter before it leaves the machine. CI scans e
 
 ## Sub-features
 
-- `packages/claude-dev-env/scripts/durable_post_lint.py` checks one post before publication. It checks the Conventional Commit title, the `## What this does`, `## Risk` and `## How to revert` headings on a new pull request description, contrast framing, volatile local paths, private organization names, and a rewritten release body.
+- `packages/claude-dev-env/scripts/durable_post_lint.py` checks one post before publication. It checks the Conventional Commit title, the `## What this does`, `## Risk` and `## How to revert` headings on a new pull request description, contrast framing, volatile local paths, private organization names, a rewritten release body, and a pull request or issue body that draws the theme production line for a known repository other than the theme repository. The theme repository is held as a digest, like the private names.
 - `packages/claude-dev-env/.agents/skills/pull-request/scripts/pull_request.py` runs that linter first and calls `gh` only on a clean result. It opens each pull request ready for review, or as a draft with `--draft`.
 - `packages/claude-dev-env/scripts/private_term_scan.py` runs in `.github/workflows/private-terms.yml`. It scans the event text and, on a pull request, every commit message and author identity in `base..head`. The scan leaves an accepted ASCII address out of the identity text and scans the rest, so the author name, the committer, and any other address still fail when they name the organization. The shared agent account address is the one accepted address, and the owner handle passes in an identity. A commit message that names either still fails. In a pull request body, the scan skips the first non-blank line when that whole line is the platform attribution marker `<!-- claude-projects-attribution: {"github_login":"<login>"} -->` and its login matches the event's `pull_request.user.login`, ignoring case, since that login is public as the pull request author. A comment event on a pull request carries that body as `issue.body`, with a `pull_request` key on the issue, and the same skip applies there with `issue.user.login` as the author. A marker whose login is not the author, the same login on any other line, in a plain issue body or a comment body, or beside other text on the marker line still fails.
 - `packages/claude-dev-env/scripts/private_terms.py` holds the matcher. It compares SHA-256 digests of normalized text windows, so no file stores the names.
@@ -39,6 +39,8 @@ Expected results:
 | `pr-create` body with none of those sections | `body is missing required heading: What this does`, then `Risk`, then `How to revert` | 1 |
 | Body naming `/tmp/run/log.txt` | `body contains a volatile local artifact path` | 1 |
 | Body line `We park it rather than fix it.` | `Contrast framing (substitution-rather-than): ...` | 1 |
+| `pr-create` body whose drawing shows the theme stages, with `--repository jl-cmd-projects/claude-dev-env` | `the drawing shows the theme production line, which belongs to another system; ...` | 1 |
+| The same body with its drawing on the claude-dev-env session line | nothing | 0 |
 | `--head-branch release-please--branches--main` with a rewritten body | `release automation reads this body back ...` | 1 |
 | `--action pr-post`, a `pr-create` without `--title`, or a missing body file | a usage message | 2 |
 | Event JSON with clean title and body | nothing | 0 |

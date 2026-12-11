@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import html
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,16 +18,20 @@ from dev_env_scripts_constants.private_term_constants import (
     ALL_PRIVATE_TERM_DIGESTS,
     PRIVATE_TERM_FINDING_CODE,
     PRIVATE_TERM_MESSAGE_TEMPLATE,
+    PRIVATE_TERM_TEXT_ENCODING,
+    THEME_REPOSITORY_DIGEST,
 )
 from durable_post_lint_config.config.constants import (
     ACTION_PR_CREATE,
     ACTION_PR_EDIT,
     ALL_BARE_VOLATILE_PATH_MARKERS,
     ALL_BODY_REQUIRED_ACTIONS,
+    ALL_DRAWING_CHECK_ACTIONS,
     ALL_PATH_ANCHORED_VOLATILE_PATH_MARKERS,
     ALL_POST_ACTIONS,
     ALL_RELEASE_BODY_MARKERS,
     ALL_REQUIRED_PR_DESCRIPTION_HEADINGS,
+    ALL_THEME_LINE_STAGE_PATTERNS,
     ALL_TITLE_ACTIONS,
     BODY_FILE_ENCODING,
     BODY_FILE_UNREADABLE_MESSAGE,
@@ -35,26 +41,37 @@ from durable_post_lint_config.config.constants import (
     CONTENT_FINDING_EXIT_CODE,
     CONVENTIONAL_TITLE_PATTERN,
     EDIT_INPUT_REQUIRED_MESSAGE,
+    DRAWING_TEXT_SEPARATOR,
     EMPTY_BODY_CODE,
+    FOREIGN_PRODUCTION_LINE_CODE,
+    FOREIGN_PRODUCTION_LINE_MESSAGE,
+    GIT_SUFFIX,
+    HTML_TAG_PATTERN,
     INPUT_ERROR_EXIT_CODE,
     INVALID_ACTION_MESSAGE,
     INVALID_TITLE_CODE,
     INVALID_TITLE_MESSAGE,
+    MERMAID_BLOCK_PATTERN,
+    MERMAID_DRAWING_GROUP,
+    MINIMUM_THEME_LINE_STAGE_COUNT,
     MISSING_HEADING_CODE,
     MISSING_HEADING_MESSAGE_TEMPLATE,
     PATH_ANCHOR_CHARACTER,
     PATH_SEGMENT_START_CHARACTERS,
     RELEASE_BRANCH_PREFIX,
-    REPOSITORY_OWNER_SEPARATOR,
+    REPOSITORY_PATH_SEPARATOR,
+    REPOSITORY_PREFIX_PATTERN,
+    REPOSITORY_SEGMENT_COUNT,
     REWRITTEN_RELEASE_BODY_CODE,
     REWRITTEN_RELEASE_BODY_MESSAGE,
     TITLE_NOT_ALLOWED_MESSAGE,
     TITLE_REQUIRED_MESSAGE,
+    TOP_SECTION_GROUP,
+    TOP_SECTION_PATTERN,
     VOLATILE_PATH_CODE,
     VOLATILE_PATH_MESSAGE,
 )
 from private_terms import private_term_line_numbers
-
 
 
 class DurablePostUsageError(ValueError):
@@ -166,7 +183,7 @@ def _private_term_findings(
     if text is None:
         return []
     if repository is not None and private_term_line_numbers(
-        repository.split(REPOSITORY_OWNER_SEPARATOR)[0], ALL_PRIVATE_TERM_DIGESTS
+        _owner_and_name(repository)[0], ALL_PRIVATE_TERM_DIGESTS
     ):
         return []
     return [
@@ -176,6 +193,84 @@ def _private_term_findings(
         )
         for each_line_number in private_term_line_numbers(
             text, ALL_PRIVATE_TERM_DIGESTS
+        )
+    ]
+
+
+def _owner_and_name(repository: str) -> list[str]:
+    repository_path = REPOSITORY_PREFIX_PATTERN.sub("", repository.strip(), count=1)
+    owner_and_name = repository_path.split(REPOSITORY_PATH_SEPARATOR)[
+        :REPOSITORY_SEGMENT_COUNT
+    ]
+    return [each_part.removesuffix(GIT_SUFFIX) for each_part in owner_and_name]
+
+
+def _is_theme_repository(repository: str) -> bool:
+    owner_and_name = "".join(_owner_and_name(repository))
+    normalized_repository = "".join(
+        each_character
+        for each_character in owner_and_name.lower()
+        if each_character.isascii() and each_character.isalnum()
+    )
+    return (
+        len(normalized_repository) == THEME_REPOSITORY_DIGEST.length
+        and hashlib.sha256(
+            normalized_repository.encode(PRIVATE_TERM_TEXT_ENCODING)
+        ).hexdigest()
+        == THEME_REPOSITORY_DIGEST.sha256
+    )
+
+
+def _draws_theme_line(body_text: str) -> bool:
+    """Say whether the drawing under What this does shows the theme production line.
+
+    The drawings under What this does, and under a Why now section right after it,
+    are read together. They show the line when they hold four of the five stage
+    labels 1 Plan, 2 Draw, 3 Preview, 5 Convert and 6 Store, in any case, with
+    tags, entities or up to eight other characters between number and name. A
+    body with no What this does heading has each of its drawings read.
+
+    ::
+
+        '"<b>1 Plan</b>" "<b>2 Draw</b>" "<b>5 Convert</b>" "<b>6 Store</b>"'  -> True
+        '"<b>1</b> <b>plan</b>" "2. draw" "3&nbsp;preview" "5 &lt;b&gt;convert"'   -> True
+        'A("1 Plan") --> B("2 Draw") --> C("3 Preview")'                      -> False
+        'S1("<b>1 Install</b>") --> S2("<b>2 Start</b>")'                       -> False
+    """
+    top_section = TOP_SECTION_PATTERN.search(body_text)
+    searched_text = (
+        body_text if top_section is None else top_section.group(TOP_SECTION_GROUP)
+    )
+    drawing_text = DRAWING_TEXT_SEPARATOR.join(
+        HTML_TAG_PATTERN.sub(
+            DRAWING_TEXT_SEPARATOR,
+            html.unescape(each_block.group(MERMAID_DRAWING_GROUP)),
+        )
+        for each_block in MERMAID_BLOCK_PATTERN.finditer(searched_text)
+    )
+    stage_count = sum(
+        1
+        for each_pattern in ALL_THEME_LINE_STAGE_PATTERNS
+        if each_pattern.search(drawing_text) is not None
+    )
+    return stage_count >= MINIMUM_THEME_LINE_STAGE_COUNT
+
+
+def _foreign_production_line_findings(
+    action: str, body_text: str | None, repository: str | None
+) -> list[DurablePostFinding]:
+    if (
+        body_text is None
+        or repository is None
+        or action not in ALL_DRAWING_CHECK_ACTIONS
+        or _is_theme_repository(repository)
+        or not _draws_theme_line(body_text)
+    ):
+        return []
+    return [
+        DurablePostFinding(
+            code=FOREIGN_PRODUCTION_LINE_CODE,
+            message=FOREIGN_PRODUCTION_LINE_MESSAGE,
         )
     ]
 
@@ -248,6 +343,8 @@ def lint_durable_post(
 
     A post to a repository whose owner is a private organization may name that
     organization. Every other post, and a post with no repository given, may not.
+    A pull request or issue body for a known repository other than the theme
+    repository may not draw the theme production line.
 
     Args:
         action: The post action, such as ``pr-create`` or ``issue-comment``.
@@ -264,6 +361,7 @@ def lint_durable_post(
         *_title_findings(title),
         *_private_term_findings(title, repository),
         *_body_findings(action, body_text, head_branch),
+        *_foreign_production_line_findings(action, body_text, repository),
         *_private_term_findings(body_text, repository),
     )
 
