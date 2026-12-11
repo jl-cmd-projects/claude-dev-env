@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.11](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.10...claude-dev-env-v8.162.11) (2026-12-11)
+
+
+### Performance
+
+* **hooks:** skip repeated reads of unchanged transcripts ([#2791](https://github.com/jl-cmd-projects/claude-dev-env/issues/2791)) ([2c1c9d4](https://github.com/jl-cmd-projects/claude-dev-env/commit/2c1c9d42bb3a79fd1513ce2c6eafa2193f48fc4f))
+
 ## [8.162.10](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.9...claude-dev-env-v8.162.10) (2026-12-11)
 
 
