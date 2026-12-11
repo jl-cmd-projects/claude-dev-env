@@ -58,7 +58,7 @@ A repository's own sections, such as a request record or a session link, follow 
 The drawing under What this does shows where the change runs in the system that holds the pull request. The system is the repository the pull request targets. Draw that system's own line, and never copy the line of another repository: a pull request in a tool repository does not draw a product line it does not run in. The linter refuses a body that draws the theme production line for a repository outside that line.
 
 1. **Pick the line.** When the target repository's own pull request guide defines a stage line, use that line as it says. In claude-dev-env, use the session line below. In a repository with neither, draw that system's main flow in at most six stages, in the order work moves through it.
-2. **Six stages.** Grey `stage` nodes, joined by solid arrows in order, each with a number, a bold name, and a short second line.
+2. **Up to six stages.** Slate `stage` nodes, joined by solid arrows in order, each with a number, a bold name, and a short second line.
 3. **This change.** Exactly one amber `here` node, `⭐ <b>THIS CHANGE</b>`, with a short second line naming the change. Put it on the line between two stages when it runs between them (`S1 --> H` and `H --> S2` in place of `S1 --> S2`). Put it beside one stage with a dashed line (`S2 -.- H`) when it runs inside that stage.
 4. **Started by.** One blue node whose label starts `<b>Started by</b>`, with a dashed arrow `-.->` into the amber node, naming who or what runs the change: every session, a hook, a command, a schedule, or a CI check.
 5. **Setup.** `flowchart TD`, the invisible spacer `SP(( )) ~~~ S1` styled `fill:none,stroke:none,color:transparent`, `fontSize` `15px`, `nodeSpacing` 8, `rankSpacing` 22, each label line 14 characters or fewer (an emoji counts as 2), and plain words only.
@@ -80,7 +80,7 @@ flowchart TD
   R("<b>Started by</b><br/>who runs it") -.-> H
   S1 ~~~ R
   style SP fill:none,stroke:none,color:transparent
-  classDef stage fill:#1e293b,stroke:#64748b,color:#e2e8f0
+  classDef stage fill:#334155,stroke:#64748b,color:#ffffff
   classDef here fill:#b45309,stroke:#fbbf24,stroke-width:3px,color:#ffffff
   classDef start fill:#1e3a8a,stroke:#93c5fd,color:#ffffff
   class S1,S2,S3,S4,S5,S6 stage
@@ -109,7 +109,7 @@ flowchart TD
   R("<b>Started by</b><br/>who runs it") -.-> H
   S1 ~~~ R
   style SP fill:none,stroke:none,color:transparent
-  classDef stage fill:#1e293b,stroke:#64748b,color:#e2e8f0
+  classDef stage fill:#334155,stroke:#64748b,color:#ffffff
   classDef here fill:#b45309,stroke:#fbbf24,stroke-width:3px,color:#ffffff
   classDef start fill:#1e3a8a,stroke:#93c5fd,color:#ffffff
   class S1,S2,S3 stage

@@ -757,3 +757,72 @@ def test_the_theme_repository_may_draw_its_own_line(
     )
 
     assert all_findings == ()
+
+
+@pytest.mark.parametrize(
+    "drawing",
+    [
+        THEME_LINE_DRAWING.replace("<b>1 Plan</b>", "<b>1</b> <b>Plan</b>")
+        .replace("<b>2 Draw</b>", "<b>2</b> <b>Draw</b>")
+        .replace("<b>5 Convert</b>", "<b>5</b> <b>Convert</b>"),
+        THEME_LINE_DRAWING.replace("```mermaid", "~~~mermaid").replace("```", "~~~"),
+        THEME_LINE_DRAWING.lower(),
+    ],
+)
+def test_cli_refuses_other_spellings_of_the_theme_line(
+    tmp_path: Path, drawing: str
+) -> None:
+    completed_process = _run_pr_create_lint(
+        tmp_path, _body_with_drawing(drawing), "jl-cmd-projects/claude-dev-env"
+    )
+
+    assert completed_process.returncode == 1
+    assert "flow of the system that holds this pull request" in (
+        completed_process.stderr
+    )
+
+
+@pytest.mark.parametrize(
+    "repository_form",
+    [
+        "github.com/Acme-Widgets/theme-line",
+        "https://github.com/Acme-Widgets/theme-line",
+        "https://github.com/Acme-Widgets/theme-line.git",
+    ],
+)
+def test_the_theme_repository_may_draw_its_own_line_in_any_repo_form(
+    monkeypatch: pytest.MonkeyPatch, repository_form: str
+) -> None:
+    normalized_repository = "acmewidgetsthemeline"
+    monkeypatch.setattr(
+        durable_post_lint,
+        "THEME_REPOSITORY_DIGEST",
+        PrivateTermDigest(
+            length=len(normalized_repository),
+            sha256=hashlib.sha256(normalized_repository.encode("utf-8")).hexdigest(),
+        ),
+    )
+
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-create",
+        title="docs(rules): route diagnosis through saved evidence",
+        body_text=_body_with_drawing(THEME_LINE_DRAWING),
+        repository=repository_form,
+    )
+
+    assert all_findings == ()
+
+
+def test_cli_passes_a_theme_line_shown_as_earlier_state_below_the_top(
+    tmp_path: Path,
+) -> None:
+    body_text = _body_with_drawing(SESSION_LINE_DRAWING).replace(
+        "## Existing work\n", f"## Existing work\n\n{THEME_LINE_DRAWING}\n\n"
+    )
+
+    completed_process = _run_pr_create_lint(
+        tmp_path, body_text, "jl-cmd-projects/claude-dev-env"
+    )
+
+    assert completed_process.returncode == 0
+    assert completed_process.stderr == ""

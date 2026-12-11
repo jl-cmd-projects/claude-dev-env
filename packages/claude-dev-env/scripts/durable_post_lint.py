@@ -43,12 +43,14 @@ from durable_post_lint_config.config.constants import (
     EMPTY_BODY_CODE,
     FOREIGN_PRODUCTION_LINE_CODE,
     FOREIGN_PRODUCTION_LINE_MESSAGE,
+    GIT_SUFFIX,
     HTML_TAG_PATTERN,
     INPUT_ERROR_EXIT_CODE,
     INVALID_ACTION_MESSAGE,
     INVALID_TITLE_CODE,
     INVALID_TITLE_MESSAGE,
     MERMAID_BLOCK_PATTERN,
+    MERMAID_DRAWING_GROUP,
     MINIMUM_THEME_LINE_STAGE_COUNT,
     MISSING_HEADING_CODE,
     MISSING_HEADING_MESSAGE_TEMPLATE,
@@ -56,10 +58,14 @@ from durable_post_lint_config.config.constants import (
     PATH_SEGMENT_START_CHARACTERS,
     RELEASE_BRANCH_PREFIX,
     REPOSITORY_OWNER_SEPARATOR,
+    REPOSITORY_PATH_SEPARATOR_PATTERN,
+    REPOSITORY_SEGMENT_COUNT,
     REWRITTEN_RELEASE_BODY_CODE,
     REWRITTEN_RELEASE_BODY_MESSAGE,
     TITLE_NOT_ALLOWED_MESSAGE,
     TITLE_REQUIRED_MESSAGE,
+    TOP_SECTION_GROUP,
+    TOP_SECTION_PATTERN,
     VOLATILE_PATH_CODE,
     VOLATILE_PATH_MESSAGE,
 )
@@ -190,9 +196,15 @@ def _private_term_findings(
 
 
 def _is_theme_repository(repository: str) -> bool:
+    repository_path = repository.strip().rstrip("/").removesuffix(GIT_SUFFIX)
+    owner_and_name = "".join(
+        REPOSITORY_PATH_SEPARATOR_PATTERN.split(repository_path)[
+            -REPOSITORY_SEGMENT_COUNT:
+        ]
+    )
     normalized_repository = "".join(
         each_character
-        for each_character in repository.lower()
+        for each_character in owner_and_name.lower()
         if each_character.isascii() and each_character.isalnum()
     )
     return (
@@ -205,15 +217,24 @@ def _is_theme_repository(repository: str) -> bool:
 
 
 def _draws_theme_line(body_text: str) -> bool:
-    """Say whether a Mermaid drawing in the body shows the theme production line.
+    """Say whether the drawing under What this does shows the theme production line.
+
+    A body with no What this does heading has each of its drawings read.
 
     ::
 
-        '```mermaid\\n S1("<b>1 Plan</b>") --> S2("<b>2 Draw</b>") --> S5("<b>5 Convert</b>")'  -> True
-        '```mermaid\\n S1("<b>1 Install</b>") --> S2("<b>2 Start</b>")'                       -> False
+        'S1("<b>1 Plan</b>") --> S2("<b>2 Draw</b>") --> S5("<b>5 Convert</b>")'  -> True
+        'S1("<b>1</b> <b>plan</b>") --> S2("2 draw") --> S5("5 convert")'         -> True
+        'S1("<b>1 Install</b>") --> S2("<b>2 Start</b>")'                       -> False
     """
-    for each_block in MERMAID_BLOCK_PATTERN.finditer(body_text):
-        drawing_text = HTML_TAG_PATTERN.sub(" ", each_block.group(1))
+    top_section = TOP_SECTION_PATTERN.search(body_text)
+    searched_text = (
+        body_text if top_section is None else top_section.group(TOP_SECTION_GROUP)
+    )
+    for each_block in MERMAID_BLOCK_PATTERN.finditer(searched_text):
+        drawing_text = HTML_TAG_PATTERN.sub(
+            " ", each_block.group(MERMAID_DRAWING_GROUP)
+        )
         stage_count = sum(
             1
             for each_pattern in ALL_THEME_LINE_STAGE_PATTERNS
