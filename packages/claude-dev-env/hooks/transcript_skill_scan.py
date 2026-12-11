@@ -15,7 +15,20 @@ from io import SEEK_END
 from typing import BinaryIO, NamedTuple
 
 from hooks_constants.transcript_skill_scan_constants import (
+    ALL_ANTIGRAVITY_READ_PATH_KEYS,
     ALL_LINE_BREAK_BYTES,
+    ALL_WHOLE_FILE_BYTE_OFFSETS,
+    ANTIGRAVITY_BYTE_OFFSET_KEY,
+    ANTIGRAVITY_CHECKPOINT_TYPE,
+    ANTIGRAVITY_END_LINE_KEY,
+    ANTIGRAVITY_PLANNER_RESPONSE_TYPE,
+    ANTIGRAVITY_RESULT_DONE_STATUS,
+    ANTIGRAVITY_RESULT_TYPE,
+    ANTIGRAVITY_START_LINE_KEY,
+    ANTIGRAVITY_STATUS_FIELD,
+    ANTIGRAVITY_STEP_INDEX_FIELD,
+    ANTIGRAVITY_TOOL_ARGS_FIELD,
+    ANTIGRAVITY_TOOL_CALLS_FIELD,
     ASSISTANT_ENTRY_TYPE,
     ALL_BACKGROUND_SHELL_TOOL_NAMES,
     ATTACHMENT_ENTRY_TYPE,
@@ -127,8 +140,19 @@ def _parsed_entry(each_line: str) -> dict[str, object] | None:
     return all_entry_fields if isinstance(all_entry_fields, dict) else None
 
 
+def _is_compaction_boundary(all_entry_fields: dict[str, object]) -> bool:
+    return (
+        all_entry_fields.get("subtype") == COMPACT_BOUNDARY_SUBTYPE
+        or all_entry_fields.get("type") == ANTIGRAVITY_CHECKPOINT_TYPE
+    )
+
+
 def _relevant_entry(each_line: str, skill_names: Collection[str]) -> dict[str, object] | None:
-    if not any(name in each_line for name in skill_names) and COMPACT_BOUNDARY_SUBTYPE not in each_line:
+    if (
+        not any(name in each_line for name in skill_names)
+        and COMPACT_BOUNDARY_SUBTYPE not in each_line
+        and ANTIGRAVITY_CHECKPOINT_TYPE not in each_line
+    ):
         return None
     return _parsed_entry(each_line)
 
@@ -154,7 +178,7 @@ def skill_invocation_status(
     for each_line in all_transcript_lines:
         all_entry_fields = _relevant_entry(each_line, skill_names)
         if all_entry_fields is not None:
-            loaded = all_entry_fields.get("subtype") != COMPACT_BOUNDARY_SUBTYPE and (
+            loaded = not _is_compaction_boundary(all_entry_fields) and (
                 loaded or _invokes_skill(all_entry_fields, skill_names, slash_command_markers)
             )
             was_invoked = was_invoked or loaded
@@ -178,6 +202,72 @@ def is_skill_loaded_after_last_compaction(
 
 def _normalized_path(file_path: str) -> str:
     return file_path.replace(WINDOWS_PATH_SEPARATOR, POSIX_PATH_SEPARATOR).casefold()
+
+
+def _decoded_antigravity_arg(raw_value: object) -> object:
+    if not isinstance(raw_value, str):
+        return raw_value
+    try:
+        return json.loads(raw_value)
+    except json.JSONDecodeError:
+        return raw_value
+
+
+def _antigravity_done_step_index(each_line: str) -> int | None:
+    if ANTIGRAVITY_RESULT_TYPE not in each_line or ANTIGRAVITY_RESULT_DONE_STATUS not in each_line:
+        return None
+    all_entry_fields = _parsed_entry(each_line)
+    if all_entry_fields is None:
+        return None
+    if (
+        all_entry_fields.get("type") != ANTIGRAVITY_RESULT_TYPE
+        or all_entry_fields.get(ANTIGRAVITY_STATUS_FIELD) != ANTIGRAVITY_RESULT_DONE_STATUS
+    ):
+        return None
+    step_index = all_entry_fields.get(ANTIGRAVITY_STEP_INDEX_FIELD)
+    return step_index if isinstance(step_index, int) and not isinstance(step_index, bool) else None
+
+
+def _is_whole_antigravity_skill_read(
+    all_call_fields: dict[str, object],
+    all_folded_suffixes: tuple[str, ...],
+) -> bool:
+    tool_name = all_call_fields.get("name")
+    path_key = ALL_ANTIGRAVITY_READ_PATH_KEYS.get(tool_name) if isinstance(tool_name, str) else None
+    raw_args = all_call_fields.get(ANTIGRAVITY_TOOL_ARGS_FIELD)
+    if path_key is None or not isinstance(raw_args, dict):
+        return False
+    file_path = _decoded_antigravity_arg(raw_args.get(path_key))
+    if not isinstance(file_path, str):
+        return False
+    if _decoded_antigravity_arg(raw_args.get(ANTIGRAVITY_END_LINE_KEY)) is not None:
+        return False
+    byte_offset = _decoded_antigravity_arg(raw_args.get(ANTIGRAVITY_BYTE_OFFSET_KEY))
+    start_line = _decoded_antigravity_arg(raw_args.get(ANTIGRAVITY_START_LINE_KEY))
+    if isinstance(byte_offset, bool) or byte_offset not in ALL_WHOLE_FILE_BYTE_OFFSETS:
+        return False
+    if isinstance(start_line, bool) or start_line not in ALL_WHOLE_FILE_READ_OFFSETS:
+        return False
+    return _normalized_path(file_path).endswith(all_folded_suffixes)
+
+
+def _reads_whole_antigravity_skill_file(
+    all_entry_fields: dict[str, object],
+    all_folded_suffixes: tuple[str, ...],
+    all_done_step_indices: set[int],
+) -> bool:
+    if all_entry_fields.get("type") != ANTIGRAVITY_PLANNER_RESPONSE_TYPE:
+        return False
+    base_step = all_entry_fields.get(ANTIGRAVITY_STEP_INDEX_FIELD)
+    all_tool_calls = all_entry_fields.get(ANTIGRAVITY_TOOL_CALLS_FIELD)
+    if not isinstance(base_step, int) or isinstance(base_step, bool) or not isinstance(all_tool_calls, list):
+        return False
+    return any(
+        isinstance(each_call, dict)
+        and (base_step + 1 + each_offset) in all_done_step_indices
+        and _is_whole_antigravity_skill_read(each_call, all_folded_suffixes)
+        for each_offset, each_call in enumerate(all_tool_calls)
+    )
 
 
 def _reads_whole_skill_file(
@@ -219,10 +309,13 @@ def is_skill_loaded_after_last_compaction_newest_first(
     the same lines in file order. A ``Read`` call counts as a load when its
     ``file_path``, with backslashes read as slashes, ends with one of
     ``all_skill_file_suffixes``, it sets no ``limit`` and no ``offset`` past
-    line 1, and a newer tool result carries its id with no ``is_error``. The
-    ending is compared in any letter case, but only a line that holds a skill
-    name as written is read, so the path must hold the name in that case. A
-    subagent with no Skill tool loads a skill that way.
+    line 1, and a newer tool result carries its id with no ``is_error``. An
+    Antigravity ``PLANNER_RESPONSE`` ``read_file`` or ``view_file`` call counts
+    the same way when its paired ``GENERIC`` step has status ``DONE``, and an
+    Antigravity ``CHECKPOINT`` entry ends the scan as a compact boundary does.
+    The ending is compared in any letter case, but only a line that holds a
+    skill name as written is read, so the path must hold the name in that case.
+    A subagent or Antigravity session with no Skill tool loads a skill that way.
 
     Args:
         all_lines_newest_first: JSON transcript entries, one per line, newest first.
@@ -234,11 +327,16 @@ def is_skill_loaded_after_last_compaction_newest_first(
     """
     all_folded_suffixes = tuple(_normalized_path(each_suffix) for each_suffix in all_skill_file_suffixes)
     all_succeeded_ids: set[object] = set()
+    all_done_step_indices: set[int] = set()
     for each_line in all_lines_newest_first:
+        if all_folded_suffixes:
+            done_step = _antigravity_done_step_index(each_line)
+            if done_step is not None:
+                all_done_step_indices.add(done_step)
         all_entry_fields = _relevant_entry(each_line, skill_names)
         if all_entry_fields is None:
             continue
-        if all_entry_fields.get("subtype") == COMPACT_BOUNDARY_SUBTYPE:
+        if _is_compaction_boundary(all_entry_fields):
             return False
         if _invokes_skill(all_entry_fields, skill_names, slash_command_markers):
             return True
@@ -246,6 +344,8 @@ def is_skill_loaded_after_last_compaction_newest_first(
             continue
         all_succeeded_ids.update(_succeeded_result_ids(all_entry_fields))
         if _reads_whole_skill_file(all_entry_fields, all_folded_suffixes, all_succeeded_ids):
+            return True
+        if _reads_whole_antigravity_skill_file(all_entry_fields, all_folded_suffixes, all_done_step_indices):
             return True
     return False
 
@@ -483,7 +583,7 @@ def is_skill_loaded_since_last_prompt(
         all_entry_fields = _parsed_entry(each_line)
         if all_entry_fields is None:
             continue
-        if all_entry_fields.get("subtype") == COMPACT_BOUNDARY_SUBTYPE or _is_user_prompt(all_entry_fields):
+        if _is_compaction_boundary(all_entry_fields) or _is_user_prompt(all_entry_fields):
             loaded = False
             all_pending_ids = set()
         command_text = _user_command_text(all_entry_fields)

@@ -563,3 +563,31 @@ def test_stream_at_exactly_the_copy_cap_should_be_read() -> None:
         all_lines = _capped_lines(EndSeekRefusedTranscript(content), each_block_size, all_cuts)
         assert all_cuts == []
         assert is_skill_loaded_after_last_compaction_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
+
+
+def test_newest_first_scan_should_accept_antigravity_whole_skill_read_and_stop_at_checkpoint() -> None:
+    all_lines = [
+        json.dumps(
+            {
+                "step_index": 20,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [
+                    {
+                        "name": "read_file",
+                        "args": {"Path": json.dumps("/home/dev/.agents/skills/pr-lifecycle/SKILL.md")},
+                    }
+                ],
+            }
+        ),
+        json.dumps({"step_index": 21, "type": "GENERIC", "status": "DONE"}),
+    ]
+    assert is_skill_loaded_after_last_compaction_newest_first(
+        reversed(all_lines), NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS, ("/pr-lifecycle/SKILL.md",)
+    )
+    all_lines_after_checkpoint = [
+        *all_lines,
+        json.dumps({"step_index": 22, "type": "CHECKPOINT", "status": "DONE"}),
+    ]
+    assert not is_skill_loaded_after_last_compaction_newest_first(
+        reversed(all_lines_after_checkpoint), NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS, ("/pr-lifecycle/SKILL.md",)
+    )
