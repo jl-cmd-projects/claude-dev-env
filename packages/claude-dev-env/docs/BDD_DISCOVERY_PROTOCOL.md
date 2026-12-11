@@ -2,6 +2,8 @@
 
 This protocol guides Claude through **Example Mapping** to discover test ideas from user requests before writing code. Work **breadth-first**: map rules, examples, and unknowns first; park unresolved questions instead of guessing. Based on Smart & Molak *BDD in Action* §6.4 and Dan North, "Introducing BDD" (2006).
 
+Use the interactive approval steps for new behavior that needs a user decision. For a live job incident with an established behavior contract, follow [`alwaysfix`](../.agents/skills/alwaysfix/SKILL.md). Use the saved incident evidence to write the failing end-to-end test and keep the existing approval controls for production actions.
+
 > §6.4.2: "The team discuss the rules and asks for an example of each. Examples are often described using a short phrase that starts with the words 'The one where ...' This notation, originally described by Daniel Terhorst-North, is known as the 'Friends episode notation', from the 90s TV series of the same name."
 
 > §6.4.4: "Questions that can't be answered immediately are noted as pink cards."
