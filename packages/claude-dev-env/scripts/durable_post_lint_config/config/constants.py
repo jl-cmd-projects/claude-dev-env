@@ -102,7 +102,6 @@ REWRITTEN_RELEASE_BODY_MESSAGE = (
     "release automation reads this body back to recognize its own merge; "
     "keep the generated text whole"
 )
-REPOSITORY_OWNER_SEPARATOR = "/"
 ALL_DRAWING_CHECK_ACTIONS: frozenset[str] = frozenset(
     {
         ACTION_GITHUB_MCP_POST,
@@ -118,11 +117,12 @@ MERMAID_BLOCK_PATTERN: re.Pattern[str] = re.compile(
 )
 MERMAID_DRAWING_GROUP = "drawing"
 TOP_SECTION_PATTERN: re.Pattern[str] = re.compile(
-    r"^##[ \t]+What this does\b[^\n]*$(?P<top>.*?)(?=^##[ \t]|\Z)",
+    r"^##[ \t]+What this does\b[^\n]*$(?P<top>.*?)(?=^##[ \t]+(?!Why now\b)|\Z)",
     re.DOTALL | re.MULTILINE | re.IGNORECASE,
 )
 TOP_SECTION_GROUP = "top"
 HTML_TAG_PATTERN: re.Pattern[str] = re.compile(r"<[^<>]*>")
+DRAWING_TEXT_SEPARATOR = " "
 ALL_THEME_LINE_STAGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(
         rf"(?<![0-9A-Za-z]){each_number}[^0-9A-Za-z\n]{{1,8}}{each_name}(?![0-9A-Za-z])",
@@ -136,7 +136,10 @@ ALL_THEME_LINE_STAGE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         ("6", "Store"),
     )
 )
-REPOSITORY_PATH_SEPARATOR_PATTERN: re.Pattern[str] = re.compile(r"[/:]")
+REPOSITORY_PREFIX_PATTERN: re.Pattern[str] = re.compile(
+    r"^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^/@]+@)?(?:[^/:]*\.[^/:]*[/:])?"
+)
+REPOSITORY_PATH_SEPARATOR = "/"
 GIT_SUFFIX = ".git"
 REPOSITORY_SEGMENT_COUNT = 2
 MINIMUM_THEME_LINE_STAGE_COUNT = 4

@@ -7,8 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-import durable_post_lint
 import pytest
+
+import durable_post_lint
 from dev_env_scripts_constants.private_term_constants import PrivateTermDigest
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "durable_post_lint.py"
@@ -888,6 +889,49 @@ def test_a_post_inside_the_private_organization_may_name_it_in_url_form() -> Non
         title=None,
         body_text="See Acme-Widgets-Inc/tools#12.\n",
         repository="https://github.com/Acme-Widgets-Inc/tools",
+    )
+
+    assert all_findings == ()
+
+
+@pytest.mark.parametrize(
+    "top_text",
+    [
+        THEME_LINE_DRAWING.replace("  S3 --> S4", "```\n\n```mermaid\nflowchart TD\n  S3 --> S4"),
+        THEME_LINE_DRAWING.replace("<b>3 Preview</b>", "3 &lt;b&gt;Preview").replace(
+            "<b>6 Store</b>", "6 &lt;b&gt;Store"
+        ),
+        f"## Why now\n\nThe old drawing was wrong.\n\n{THEME_LINE_DRAWING}",
+    ],
+)
+def test_cli_refuses_the_theme_line_split_encoded_or_after_why_now(
+    tmp_path: Path, top_text: str
+) -> None:
+    completed_process = _run_pr_create_lint(
+        tmp_path, _body_with_drawing(top_text), "jl-cmd-projects/claude-dev-env"
+    )
+
+    assert completed_process.returncode == 1
+
+
+def test_the_theme_repository_may_draw_its_own_line_from_a_pull_request_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalized_repository = "acmewidgetsthemeline"
+    monkeypatch.setattr(
+        durable_post_lint,
+        "THEME_REPOSITORY_DIGEST",
+        PrivateTermDigest(
+            length=len(normalized_repository),
+            sha256=hashlib.sha256(normalized_repository.encode("utf-8")).hexdigest(),
+        ),
+    )
+
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-edit",
+        title=None,
+        body_text=_body_with_drawing(THEME_LINE_DRAWING),
+        repository="https://github.com/Acme-Widgets/theme-line/pull/12",
     )
 
     assert all_findings == ()

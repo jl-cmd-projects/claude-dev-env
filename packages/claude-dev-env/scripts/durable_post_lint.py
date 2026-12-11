@@ -41,6 +41,7 @@ from durable_post_lint_config.config.constants import (
     CONTENT_FINDING_EXIT_CODE,
     CONVENTIONAL_TITLE_PATTERN,
     EDIT_INPUT_REQUIRED_MESSAGE,
+    DRAWING_TEXT_SEPARATOR,
     EMPTY_BODY_CODE,
     FOREIGN_PRODUCTION_LINE_CODE,
     FOREIGN_PRODUCTION_LINE_MESSAGE,
@@ -58,7 +59,8 @@ from durable_post_lint_config.config.constants import (
     PATH_ANCHOR_CHARACTER,
     PATH_SEGMENT_START_CHARACTERS,
     RELEASE_BRANCH_PREFIX,
-    REPOSITORY_PATH_SEPARATOR_PATTERN,
+    REPOSITORY_PATH_SEPARATOR,
+    REPOSITORY_PREFIX_PATTERN,
     REPOSITORY_SEGMENT_COUNT,
     REWRITTEN_RELEASE_BODY_CODE,
     REWRITTEN_RELEASE_BODY_MESSAGE,
@@ -196,10 +198,11 @@ def _private_term_findings(
 
 
 def _owner_and_name(repository: str) -> list[str]:
-    repository_path = repository.strip().rstrip("/").removesuffix(GIT_SUFFIX)
-    return REPOSITORY_PATH_SEPARATOR_PATTERN.split(repository_path)[
-        -REPOSITORY_SEGMENT_COUNT:
+    repository_path = REPOSITORY_PREFIX_PATTERN.sub("", repository.strip(), count=1)
+    owner_and_name = repository_path.split(REPOSITORY_PATH_SEPARATOR)[
+        :REPOSITORY_SEGMENT_COUNT
     ]
+    return [each_part.removesuffix(GIT_SUFFIX) for each_part in owner_and_name]
 
 
 def _is_theme_repository(repository: str) -> bool:
@@ -221,15 +224,16 @@ def _is_theme_repository(repository: str) -> bool:
 def _draws_theme_line(body_text: str) -> bool:
     """Say whether the drawing under What this does shows the theme production line.
 
-    A drawing shows the line when it holds four of the five stage labels 1 Plan,
-    2 Draw, 3 Preview, 5 Convert and 6 Store, in any case, with tags, entities or
-    up to eight other characters between the number and the name. A body with no
-    What this does heading has each of its drawings read.
+    The drawings under What this does, and under a Why now section right after it,
+    are read together. They show the line when they hold four of the five stage
+    labels 1 Plan, 2 Draw, 3 Preview, 5 Convert and 6 Store, in any case, with
+    tags, entities or up to eight other characters between number and name. A
+    body with no What this does heading has each of its drawings read.
 
     ::
 
         '"<b>1 Plan</b>" "<b>2 Draw</b>" "<b>5 Convert</b>" "<b>6 Store</b>"'  -> True
-        '"<b>1</b> <b>plan</b>" "2. draw" "3&nbsp;preview" "5 convert"'          -> True
+        '"<b>1</b> <b>plan</b>" "2. draw" "3&nbsp;preview" "5 &lt;b&gt;convert"'   -> True
         'A("1 Plan") --> B("2 Draw") --> C("3 Preview")'                      -> False
         'S1("<b>1 Install</b>") --> S2("<b>2 Start</b>")'                       -> False
     """
@@ -237,18 +241,19 @@ def _draws_theme_line(body_text: str) -> bool:
     searched_text = (
         body_text if top_section is None else top_section.group(TOP_SECTION_GROUP)
     )
-    for each_block in MERMAID_BLOCK_PATTERN.finditer(searched_text):
-        drawing_text = html.unescape(
-            HTML_TAG_PATTERN.sub(" ", each_block.group(MERMAID_DRAWING_GROUP))
+    drawing_text = DRAWING_TEXT_SEPARATOR.join(
+        HTML_TAG_PATTERN.sub(
+            DRAWING_TEXT_SEPARATOR,
+            html.unescape(each_block.group(MERMAID_DRAWING_GROUP)),
         )
-        stage_count = sum(
-            1
-            for each_pattern in ALL_THEME_LINE_STAGE_PATTERNS
-            if each_pattern.search(drawing_text) is not None
-        )
-        if stage_count >= MINIMUM_THEME_LINE_STAGE_COUNT:
-            return True
-    return False
+        for each_block in MERMAID_BLOCK_PATTERN.finditer(searched_text)
+    )
+    stage_count = sum(
+        1
+        for each_pattern in ALL_THEME_LINE_STAGE_PATTERNS
+        if each_pattern.search(drawing_text) is not None
+    )
+    return stage_count >= MINIMUM_THEME_LINE_STAGE_COUNT
 
 
 def _foreign_production_line_findings(
