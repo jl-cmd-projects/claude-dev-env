@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.3...claude-dev-env-v8.162.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **rules:** let a preparatory slice pass the orchestrator and slice rules ([#2772](https://github.com/jl-cmd-projects/claude-dev-env/issues/2772)) ([01d1932](https://github.com/jl-cmd-projects/claude-dev-env/commit/01d1932d155904247b5ad838c0ec0885e556aea1))
+
 ## [8.162.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.2...claude-dev-env-v8.162.3) (2026-12-10)
 
 
