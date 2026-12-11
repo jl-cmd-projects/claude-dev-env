@@ -85,3 +85,9 @@ def test_completion_needs_a_passed_verifier() -> None:
     text = _COMPLETION_PATH.read_text(encoding="utf-8")
     assert "Confirm that a fresh `verifier` agent passed the result" in text
     assert "reported as waiting on verification" in text
+
+
+def test_a_piece_that_changes_no_behaviour_passes_without_a_reproduction() -> None:
+    for each_path in (_SKILL_DIR / "SKILL.md", _OVERSEE_PATH, _COMPLETION_PATH):
+        text = each_path.read_text(encoding="utf-8")
+        assert "a piece that changes no behaviour passes as step 6 of" in text.lower(), each_path.name

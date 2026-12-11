@@ -343,6 +343,14 @@ def test_the_emitted_directive_reproduces_the_issue_before_it_confirms_the_fix()
     )
 
 
+def test_the_emitted_directive_passes_a_piece_that_changes_no_behaviour_without_a_reproduction() -> None:
+    directive = _emitted_directive()
+    assert (
+        "a piece that changes no behaviour passes when the verifier confirms from the diff "
+        "that no behaviour changed and every existing check stays green"
+    ) in directive
+
+
 def test_the_emitted_directive_keeps_the_verifier_apart_from_the_worker() -> None:
     directive = _emitted_directive()
     assert "Spawn a fresh verifier agent for each check, never the agent that did the work" in directive
