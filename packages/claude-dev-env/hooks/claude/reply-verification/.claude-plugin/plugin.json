@@ -1,0 +1,6 @@
+{
+  "name": "reply-verification",
+  "version": "0.1.0",
+  "description": "Check assistant text before it appears",
+  "license": "MIT"
+}

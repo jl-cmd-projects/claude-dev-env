@@ -468,7 +468,7 @@
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/final_reply_gate.py",
-            "timeout": 10
+            "timeout": 35
           },
           {
             "type": "command",

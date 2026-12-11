@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop hook that checks the closing chat reply for a path the terminal garbles.
+"""Check closing reply prose, workspace HTML links, and terminal formatting.
 
 This gate checks the reply the session ends its turn with, which reaches the
 user with no tool call. It flags a path outside code whose backslash the
@@ -31,8 +31,13 @@ from pathlib import Path
 hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
+scripts_directory = str(Path(hooks_root_directory).parent / "scripts")
+if scripts_directory not in sys.path:
+    sys.path.insert(0, scripts_directory)
 
 from open_tasks_transcript import replayed_transcript
+from reply_report_check import report_violation
+from reply_prose_check import reply_prose_findings
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
@@ -263,7 +268,13 @@ def unbriefed_question_violation(reply_text: str, transcript_path: object) -> st
 
 def final_reply_violation(reply_text: str, transcript_path: object) -> str | None:
     """Return the block reason for the closing reply, or None when it passes."""
-    return windows_path_violation(reply_text)
+    path_violation = windows_path_violation(reply_text)
+    if path_violation is not None:
+        return path_violation
+    findings = reply_prose_findings(reply_text)
+    if findings:
+        return "The reply prose check found these locations:\n" + "\n".join(findings)
+    return None
 
 
 def main() -> int:
@@ -275,11 +286,18 @@ def main() -> int:
         return ALLOW_EXIT_CODE
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
     violation = final_reply_violation(reply_text, transcript_path)
-    block_reason = (
-        violation + REWRITE_INSTRUCTION
-        if violation is not None
-        else unbriefed_question_violation(reply_text, transcript_path)
-    )
+    if violation is not None:
+        block_reason = violation + REWRITE_INSTRUCTION
+    else:
+        cwd = hook_input.get("cwd")
+        workspace = Path(cwd).resolve() if isinstance(cwd, str) and cwd else Path.cwd()
+        unfenced = blocks_masked(reply_text, FENCE_OPENER_PATTERN, _fence_closer_for)
+        unquoted = QUOTED_LINE_PATTERN.sub("", unfenced)
+        block_reason = report_violation(code_spans_masked(unquoted), workspace, reply_prose_findings)
+        if block_reason is not None:
+            block_reason += " Fix the report and render it again, or state which check blocked delivery."
+        else:
+            block_reason = unbriefed_question_violation(reply_text, transcript_path)
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(

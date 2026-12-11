@@ -103,6 +103,25 @@ test('--only journal is rejected before the policy is seeded; --only core seeds 
 });
 
 
+test('installs the files needed to open verified native replies', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-verified-reply-install-'));
+    try {
+        const { managedRoot } = resolveInstallRoot({ homeDirectory, environment: {}, explicitTarget: null });
+        runInstaller(homeDirectory, ['--only', 'core']);
+        const plugin = join(managedRoot, 'hooks', 'claude', 'reply-verification');
+        const registration = JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8'));
+        assert.equal(existsSync(join(plugin, '.claude-plugin', 'plugin.json')), true);
+        for (const modulePath of registration.modules) {
+            assert.equal(existsSync(join(plugin, 'hooks', modulePath)), true);
+        }
+        assert.equal(existsSync(join(managedRoot, 'hooks', 'omp', 'verified-display.yml')), true);
+        assert.equal(existsSync(join(managedRoot, 'scripts', 'codex_verified_display.py')), true);
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
+
 test('registers the turn review Stop hook in the background on Claude Code only', () => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-turn-review-install-'));
     try {

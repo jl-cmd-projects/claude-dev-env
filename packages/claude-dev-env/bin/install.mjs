@@ -3410,7 +3410,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             );
             if (!existsSync(hooksSource)) continue;
             const filesToCopy = collectFiles(hooksSource)
-                .filter(file => !file.endsWith('hooks.json'))
+                .filter(file => relative(hooksSource, file) !== 'hooks.json')
                 .filter(file => {
                     if (shouldInstallAllHooks) return true;
                     const relativePath = relative(hooksSource, file).replace(/\\/g, '/');

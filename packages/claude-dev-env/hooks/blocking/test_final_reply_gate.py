@@ -48,6 +48,26 @@ def test_should_allow_a_closing_reply_the_removed_claim_checks_once_blocked(
     assert run_gate(monkeypatch, capsys, reply_text) == (0, "")
 
 
+@pytest.mark.parametrize(
+    ("reply_text", "expected"),
+    [
+        ("CPU load was 80%, not 100%.", "contrast-framing: trailing-comma-not"),
+        ("CPU was really busy.", "banned-word: really"),
+        ("CPU use ranged from 80% to 100%.", ""),
+        ("The identifier is `really`.\n> A diff regression, not shared code.", ""),
+    ],
+)
+def test_stop_checks_prose_without_an_agent_tool_call(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reply_text: str, expected: str
+) -> None:
+    exit_code, stdout_text = run_gate(monkeypatch, capsys, reply_text)
+    if expected:
+        assert exit_code == 2
+        assert expected in json.loads(stdout_text)["reason"]
+    else:
+        assert (exit_code, stdout_text) == (0, "")
+
+
 def test_should_allow_a_closing_reply_with_no_message(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -381,3 +401,13 @@ def test_should_write_the_block_reason_to_stderr_as_well(
     assert final_reply_gate.main() == 2
     captured = capsys.readouterr()
     assert captured.err == json.loads(captured.out)["reason"]
+
+
+def test_should_block_a_reply_that_links_a_missing_workspace_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    payload = {"last_assistant_message": "[Performance report](report.html)", "cwd": str(tmp_path)}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+
+    assert final_reply_gate.main() == 2
+    assert "The linked HTML report is missing: report.html." in capsys.readouterr().err
