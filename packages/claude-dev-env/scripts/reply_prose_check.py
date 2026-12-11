@@ -10,7 +10,11 @@ from contrast_framing import find_contrast_framing
 
 
 def main() -> int:
-    """Print each finding's location and rule, without echoing the input."""
+    """Print each finding's location and rule without echoing the input.
+
+    Returns:
+        Zero for clean prose and one when a rule reports a finding.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     try:
@@ -28,8 +32,8 @@ def main() -> int:
         (line, column, f"banned-word: {word}")
         for line, column, word in find_banned_prose_words(draft)
     )
-    for line, column, message in sorted(findings):
-        print(f"{line}:{column}: {message}")
+    for each_line, each_column, each_message in sorted(findings):
+        print(f"{each_line}:{each_column}: {each_message}")
     return int(bool(findings))
 
 

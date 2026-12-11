@@ -37,19 +37,19 @@ CHECKER = Path(__file__).resolve().parents[1] / "reply_prose_check.py"
     ),
 )
 def test_reply_preflight_replays_observed_output(draft: str, expected: str) -> None:
-    result = subprocess.run(
+    checker_run = subprocess.run(
         [sys.executable, str(CHECKER)], input=draft.encode(), capture_output=True, timeout=5
     )
-    assert result.returncode == int(bool(expected)), result.stderr.decode()
+    assert checker_run.returncode == int(bool(expected)), checker_run.stderr.decode()
     if expected:
-        assert result.stdout.decode().strip().split(": ", 1)[1] == expected
+        assert checker_run.stdout.decode().strip().split(": ", 1)[1] == expected
     else:
-        assert result.stdout == b""
+        assert checker_run.stdout == b""
 
 
 def test_reply_preflight_rejects_missing_report_text() -> None:
-    result = subprocess.run(
+    checker_run = subprocess.run(
         [sys.executable, str(CHECKER)], input=b"\n", capture_output=True, timeout=5
     )
-    assert result.returncode == 2
-    assert b"expected nonempty prose" in result.stderr
+    assert checker_run.returncode == 2
+    assert b"expected nonempty prose" in checker_run.stderr
