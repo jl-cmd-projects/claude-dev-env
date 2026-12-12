@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import lru_cache, partial
 from pathlib import Path
 from types import ModuleType
 
@@ -19,6 +20,8 @@ from repository_checks.config.constants import (
 from repository_checks.hook_modules import load_hooks_module
 from repository_checks.models import RepositoryFinding
 
+_InventoryParser = Callable[[tuple[str, ...], str | None], tuple[str, ...]]
+
 
 def collect_package_inventory_findings(
     repository_root: Path, all_tracked_paths: Sequence[str]
@@ -34,14 +37,19 @@ def collect_package_inventory_findings(
     """
     detection = load_hooks_module(PACKAGE_INVENTORY_DETECTION_MODULE_NAME)
     inventory_constants = load_hooks_module(PACKAGE_INVENTORY_CONSTANTS_MODULE_NAME)
+    max_cached_layouts = 4
+    find_finding = partial(
+        find_inventory_finding_for_path,
+        repository_root,
+        detection=detection,
+        inventory_constants=inventory_constants,
+        parse_inventories=lru_cache(maxsize=max_cached_layouts)(
+            detection.inventory_sibling_candidates
+        ),
+    )
     all_findings: list[RepositoryFinding] = []
     for each_relative_path in all_tracked_paths:
-        maybe_finding = find_inventory_finding_for_path(
-            repository_root,
-            each_relative_path,
-            detection,
-            inventory_constants,
-        )
+        maybe_finding = find_finding(each_relative_path)
         if maybe_finding is not None:
             all_findings.append(maybe_finding)
     return all_findings
@@ -52,6 +60,8 @@ def find_inventory_finding_for_path(
     relative_path: str,
     detection: ModuleType,
     inventory_constants: ModuleType,
+    *,
+    parse_inventories: _InventoryParser | None = None,
 ) -> RepositoryFinding | None:
     """Return an inventory finding for one tracked production file.
 
@@ -60,6 +70,7 @@ def find_inventory_finding_for_path(
         relative_path: Repository-relative production path.
         detection: Existing inventory detector module.
         inventory_constants: Existing detector constants module.
+        parse_inventories: Parser shared across this collection.
 
     Returns:
         The finding when the file is missing from its inventory.
@@ -72,7 +83,13 @@ def find_inventory_finding_for_path(
     if not detection.is_inventoried_production_file(str(absolute_path)):
         return None
     _require_readable_inventory_documents(absolute_path.parent, inventory_constants)
-    if detection.find_stale_inventory(str(absolute_path)) is None:
+    parse = (
+        detection.inventory_sibling_candidates
+        if parse_inventories is None
+        else parse_inventories
+    )
+    survey = detection.find_stale_inventory(str(absolute_path), parse_inventories=parse)
+    if survey is None:
         return None
     return _build_finding(relative_path)
 

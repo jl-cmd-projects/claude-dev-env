@@ -6,6 +6,7 @@ inventory omits the file being written.
 """
 
 import os
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from hooks_constants.package_inventory_stale_blocker_constants import (
@@ -146,6 +147,24 @@ class _InventorySurvey:
         self.named_basenames = all_named_basenames
 
 
+def _directory_documents(package_directory: Path) -> tuple[list[str], tuple[str, ...]]:
+    present_inventory_names: list[str] = []
+    contents: list[str] = []
+    for each_inventory_name in sorted(ALL_INVENTORY_DOCUMENT_NAMES):
+        inventory_content = _read_inventory_content(package_directory / each_inventory_name)
+        if inventory_content is not None:
+            present_inventory_names.append(each_inventory_name)
+            contents.append(inventory_content)
+    return present_inventory_names, tuple(contents)
+
+
+def _directory_basenames(all_documents: tuple[str, ...]) -> set[str]:
+    named_basenames: set[str] = set()
+    for each_document in all_documents:
+        named_basenames |= inventory_named_basenames(each_document)
+    return named_basenames
+
+
 def survey_directory_inventories(package_directory: Path) -> _InventorySurvey:
     """Return the inventory documents beside a file and the basenames they name.
 
@@ -156,16 +175,8 @@ def survey_directory_inventories(package_directory: Path) -> _InventorySurvey:
         The survey pairing the present inventory document names with the union of
         the basenames they name.
     """
-    present_inventory_names: list[str] = []
-    named_basenames: set[str] = set()
-    for each_inventory_name in sorted(ALL_INVENTORY_DOCUMENT_NAMES):
-        inventory_path = package_directory / each_inventory_name
-        inventory_content = _read_inventory_content(inventory_path)
-        if inventory_content is None:
-            continue
-        present_inventory_names.append(each_inventory_name)
-        named_basenames |= inventory_named_basenames(inventory_content)
-    return _InventorySurvey(present_inventory_names, named_basenames)
+    present_names, contents = _directory_documents(package_directory)
+    return _InventorySurvey(present_names, _directory_basenames(contents))
 
 
 def _is_test_file(basename: str) -> bool:
@@ -216,7 +227,9 @@ def is_inventoried_production_file(file_path: str) -> bool:
     return not _is_under_exempt_directory(Path(file_path).resolve().parent)
 
 
-def _sibling_named_basenames(package_directory: Path, all_named_basenames: set[str]) -> set[str]:
+def _sibling_named_basenames(
+    package_directory: Path, all_named_basenames: Sequence[str]
+) -> set[str]:
     """Return the named basenames that exist as files in *package_directory*.
 
     Args:
@@ -233,53 +246,31 @@ def _sibling_named_basenames(package_directory: Path, all_named_basenames: set[s
     return sibling_basenames
 
 
-def _parent_skill_inventory(package_directory: Path) -> _InventorySurvey | None:
-    """Return the parent skill ``SKILL.md`` survey for a ``scripts/`` directory.
-
-    A production file landing in a skill's ``scripts/`` directory is governed by
-    the parent ``SKILL.md`` Layout table one level up. Any other directory and a
-    missing or unreadable parent ``SKILL.md`` yield None.
+def inventory_sibling_candidates(
+    all_documents: tuple[str, ...], parent_skill: str | None
+) -> tuple[str, ...]:
+    """Return the names to check on disk in sibling probe order.
 
     Args:
-        package_directory: The directory that holds the file being written.
+        all_documents: The readable inventory documents beside the production file.
+        parent_skill: The parent skill layout for a scripts directory.
 
     Returns:
-        The parent ``SKILL.md`` survey, or None when there is none to read.
+        Ordered names before checking which siblings exist.
     """
-    if package_directory.name != SCRIPTS_SUBDIRECTORY_NAME:
-        return None
-    skill_inventory_path = package_directory.parent / SKILL_INVENTORY_DOCUMENT_NAME
-    inventory_content = _read_inventory_content(skill_inventory_path)
-    if inventory_content is None:
-        return None
-    return _InventorySurvey(
-        [SKILL_INVENTORY_DOCUMENT_NAME], inventory_named_basenames(inventory_content)
-    )
+    named_basenames = set(_directory_basenames(all_documents))
+    if parent_skill is not None:
+        named_basenames |= inventory_named_basenames(parent_skill)
+    return tuple(named_basenames)
 
 
-def _merged_survey_names(
-    package_directory: Path, survey: _InventorySurvey
-) -> tuple[list[str], set[str]]:
-    """Return the survey names merged with any parent skill ``SKILL.md`` survey.
-
-    Args:
-        package_directory: The directory that holds the file being written.
-        survey: The file's own directory inventory survey.
-
-    Returns:
-        The present inventory names and named basenames, unioned across the
-        directory's own inventories and the parent skill Layout table.
-    """
-    present_inventory_names = list(survey.present_inventory_names)
-    named_basenames = set(survey.named_basenames)
-    parent_skill_survey = _parent_skill_inventory(package_directory)
-    if parent_skill_survey is not None:
-        present_inventory_names += parent_skill_survey.present_inventory_names
-        named_basenames |= parent_skill_survey.named_basenames
-    return present_inventory_names, named_basenames
-
-
-def find_stale_inventory(file_path: str) -> _InventorySurvey | None:
+def find_stale_inventory(
+    file_path: str,
+    *,
+    parse_inventories: Callable[
+        [tuple[str, ...], str | None], tuple[str, ...]
+    ] = inventory_sibling_candidates,
+) -> _InventorySurvey | None:
     """Return the maintained inventory survey a new file is absent from, or None.
 
     The survey reports a stale inventory only when at least one inventory document
@@ -288,6 +279,7 @@ def find_stale_inventory(file_path: str) -> _InventorySurvey | None:
 
     Args:
         file_path: The destination path of the write.
+        parse_inventories: Extract names from the current documents.
 
     Returns:
         The inventory survey when the file is a stale omission, or None.
@@ -295,10 +287,17 @@ def find_stale_inventory(file_path: str) -> _InventorySurvey | None:
     package_directory = Path(file_path).resolve().parent
     if not package_directory.is_dir():
         return None
-    survey = survey_directory_inventories(package_directory)
-    present_inventory_names, named_basenames = _merged_survey_names(package_directory, survey)
+    present_inventory_names, contents = _directory_documents(package_directory)
+    parent_skill = None
+    if package_directory.name == SCRIPTS_SUBDIRECTORY_NAME:
+        parent_skill = _read_inventory_content(
+            package_directory.parent / SKILL_INVENTORY_DOCUMENT_NAME
+        )
+        if parent_skill is not None:
+            present_inventory_names.append(SKILL_INVENTORY_DOCUMENT_NAME)
     if not present_inventory_names:
         return None
+    named_basenames = parse_inventories(contents, parent_skill)
     sibling_basenames = _sibling_named_basenames(package_directory, named_basenames)
     if len(sibling_basenames) < MINIMUM_INVENTORY_ENTRY_COUNT:
         return None
