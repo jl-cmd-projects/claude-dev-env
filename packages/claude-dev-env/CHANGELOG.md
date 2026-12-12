@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.12](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.11...claude-dev-env-v8.162.12) (2026-12-12)
+
+
+### Performance
+
+* **policy:** read each pytest config once per repository scan ([#2793](https://github.com/jl-cmd-projects/claude-dev-env/issues/2793)) ([d5f4c5b](https://github.com/jl-cmd-projects/claude-dev-env/commit/d5f4c5b455f76c4f205fe7af08fc10c0e72cc613))
+
 ## [8.162.11](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.10...claude-dev-env-v8.162.11) (2026-12-11)
 
 
