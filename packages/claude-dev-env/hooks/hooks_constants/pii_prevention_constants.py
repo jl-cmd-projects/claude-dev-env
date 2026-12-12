@@ -210,6 +210,7 @@ ALL_RFC1918_NETWORK_CIDRS: tuple[str, ...] = (
     "172.16.0.0/12",
     "192.168.0.0/16",
 )
+IPV4_OCTET_BITS: int = 8
 
 CATEGORY_EMAIL: str = "email"
 CATEGORY_HOME_PATH: str = "home-path"
@@ -230,6 +231,8 @@ MINIMUM_LENGTH_FOR_PARTIAL_REDACTION: int = (
 )
 
 EMAIL_PATTERN: re.Pattern[str] = re.compile(r"(?i)\b([A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,})\b")
+EMAIL_MARKER_WINDOW: int = 256
+MINIMUM_EMAIL_LENGTH: int = 6
 
 IPV4_PATTERN: re.Pattern[str] = re.compile(
     r"\b((?:25[0-5]|2[0-4]\d|1?\d?\d)\."
@@ -238,18 +241,29 @@ IPV4_PATTERN: re.Pattern[str] = re.compile(
     r"(?:25[0-5]|2[0-4]\d|1?\d?\d))\b"
 )
 
-GITHUB_TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b")
+ALL_GITHUB_TOKEN_PREFIXES: tuple[str, ...] = ("ghp", "gho", "ghu", "ghs", "ghr")
+GITHUB_TOKEN_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(?:" + "|".join(ALL_GITHUB_TOKEN_PREFIXES) + r")_[A-Za-z0-9_]{20,}\b"
+)
 
-GITHUB_FINE_GRAINED_TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")
+GITHUB_FINE_GRAINED_TOKEN_PREFIX: str = "github_pat_"
+GITHUB_FINE_GRAINED_TOKEN_PATTERN: re.Pattern[str] = re.compile(
+    r"\b" + GITHUB_FINE_GRAINED_TOKEN_PREFIX + r"[A-Za-z0-9_]{20,}\b"
+)
 
-AWS_ACCESS_KEY_PATTERN: re.Pattern[str] = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
+AWS_ACCESS_KEY_PREFIX: str = "AKIA"
+AWS_ACCESS_KEY_PATTERN: re.Pattern[str] = re.compile(
+    r"\b" + AWS_ACCESS_KEY_PREFIX + r"[0-9A-Z]{16}\b"
+)
 
+PEM_PRIVATE_KEY_PREFIX: str = "-----BEGIN "
 PEM_PRIVATE_KEY_HEADER_PATTERN: re.Pattern[str] = re.compile(
-    r"-----BEGIN (?:RSA |OPENSSH |EC |DSA |ENCRYPTED )?PRIVATE KEY-----"
+    PEM_PRIVATE_KEY_PREFIX + r"(?:RSA |OPENSSH |EC |DSA |ENCRYPTED )?PRIVATE KEY-----"
 )
 
 HOME_PATH_PATTERN: re.Pattern[str] = HARDCODED_USER_PATH_PATTERN
 HOME_PATH_LINE_MARKER_PATTERN: re.Pattern[str] = re.compile(r"users|home", re.IGNORECASE)
+HOME_PATH_MARKER_BLOCK_SIZE: int = 4096
 HOME_PATH_SCAN_CHARACTERS_PAST_LINE_END: int = 2
 INTERPOLATED_HOME_USERNAME_PATTERN: re.Pattern[str] = re.compile(r"^\{[A-Za-z_][A-Za-z0-9_]*\}$")
 
@@ -261,6 +275,12 @@ ALL_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     AWS_ACCESS_KEY_PATTERN,
     PEM_PRIVATE_KEY_HEADER_PATTERN,
 )
+ALL_PREFIXES_BY_SECRET_PATTERN: dict[re.Pattern[str], tuple[str, ...]] = {
+    GITHUB_TOKEN_PATTERN: ALL_GITHUB_TOKEN_PREFIXES,
+    GITHUB_FINE_GRAINED_TOKEN_PATTERN: (GITHUB_FINE_GRAINED_TOKEN_PREFIX,),
+    AWS_ACCESS_KEY_PATTERN: (AWS_ACCESS_KEY_PREFIX,),
+    PEM_PRIVATE_KEY_HEADER_PATTERN: (PEM_PRIVATE_KEY_PREFIX,),
+}
 
 ANGLE_BRACKET_PLACEHOLDER_PATTERN: re.Pattern[str] = re.compile(r"^<[^>]+>$")
 

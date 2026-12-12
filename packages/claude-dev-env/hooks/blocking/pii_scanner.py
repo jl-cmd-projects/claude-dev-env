@@ -9,8 +9,9 @@ from __future__ import annotations
 import ipaddress
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 _hooks_directory = str(Path(__file__).resolve().parent.parent)
@@ -22,6 +23,7 @@ from hooks_constants.pii_prevention_constants import (
     ALL_ALLOWLISTED_PRIVATE_IP_ADDRESSES,
     ALL_EXACT_LEGAL_NOTICE_BASENAMES,
     ALL_PLACEHOLDER_HOME_USERNAMES,
+    ALL_PREFIXES_BY_SECRET_PATTERN,
     ALL_REDACTED_PREVIEW_CATEGORIES,
     ALL_RFC1918_NETWORK_CIDRS,
     ALL_SAFE_EMAIL_DOMAINS,
@@ -34,16 +36,21 @@ from hooks_constants.pii_prevention_constants import (
     CATEGORY_PRIVATE_IP,
     CATEGORY_SECRET,
     CONFTEST_BASENAME,
+    EMAIL_MARKER_WINDOW,
     EMAIL_PATTERN,
+    GITHUB_TOKEN_PATTERN,
     HOME_PATH_LINE_MARKER_PATTERN,
+    HOME_PATH_MARKER_BLOCK_SIZE,
     HOME_PATH_SCAN_CHARACTERS_PAST_LINE_END,
     HOME_PATH_PATTERN,
     HOME_USERNAME_MARKER_PATTERN,
     INTERPOLATED_HOME_USERNAME_PATTERN,
+    IPV4_OCTET_BITS,
     IPV4_PATTERN,
     IPV4_VERSION_NUMBER,
     MAXIMUM_FINDINGS_PER_SCAN,
     MAXIMUM_OFFENDING_PREVIEW_LENGTH,
+    MINIMUM_EMAIL_LENGTH,
     MINIMUM_ENV_STYLE_USERNAME_LENGTH,
     MINIMUM_LENGTH_FOR_PARTIAL_REDACTION,
     PYTHON_SOURCE_FILE_SUFFIX,
@@ -245,13 +252,31 @@ def _is_private_ipv4_address(address_text: str) -> bool:
     return False
 
 
+def _email_scan_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Group nearby email markers into spans that cover whole lines."""
+    marker = text.find("@")
+    if marker == -1 or "." not in text:
+        return
+    if text.count("@") * MINIMUM_EMAIL_LENGTH > len(text):
+        yield 0, len(text)
+        return
+    while marker != -1:
+        last_marker = text.rfind("@", marker, marker + EMAIL_MARKER_WINDOW)
+        span_end = text.find("\n", last_marker)
+        if span_end == -1:
+            span_end = len(text)
+        if text.find(".", marker + 1, span_end) != -1:
+            yield text.rfind("\n", 0, marker) + 1, span_end
+        marker = text.find("@", span_end + 1)
+
+
 def _find_emails(text: str) -> list[PiiFinding]:
     all_findings: list[PiiFinding] = []
-    for each_match in EMAIL_PATTERN.finditer(text):
-        email_address = each_match.group(1)
-        if _is_safe_example_email(email_address):
-            continue
-        all_findings.append(_finding(CATEGORY_EMAIL, email_address))
+    for each_start, each_end in _email_scan_spans(text):
+        for each_match in EMAIL_PATTERN.finditer(text, each_start, each_end):
+            email_address = each_match.group(1)
+            if not _is_safe_example_email(email_address):
+                all_findings.append(_finding(CATEGORY_EMAIL, email_address))
     return all_findings
 
 
@@ -316,7 +341,24 @@ def _home_path_matches(text: str) -> list[str]:
     ]
 
 
+def _has_home_path_marker(text: str) -> bool:
+    """Overlap blocks so a marker starting at the final character stays whole."""
+    users_marker = "/users/"
+    block_size = HOME_PATH_MARKER_BLOCK_SIZE
+    span = block_size + len(users_marker) - 1
+    for each_start in range(0, len(text), block_size):
+        block = text[each_start : each_start + span]
+        if "/" not in block and "\\" not in block:
+            continue
+        folded = block.casefold().replace("\\", "/")
+        if users_marker in folded or "/home/" in folded:
+            return True
+    return False
+
+
 def _find_home_paths(text: str) -> list[PiiFinding]:
+    if not _has_home_path_marker(text):
+        return []
     all_findings: list[PiiFinding] = []
     for each_matched_path in _home_path_matches(text):
         username = _username_from_home_path(each_matched_path)
@@ -350,7 +392,21 @@ def _all_allowlisted_private_ip_addresses() -> frozenset[str]:
     return ALL_ALLOWLISTED_PRIVATE_IP_ADDRESSES | {configured_nas_host}
 
 
+@cache
+def _private_ip_markers(all_cidrs: tuple[str, ...]) -> tuple[str, ...]:
+    """A network spanning several first octets needs a full scan."""
+    return tuple(
+        each_cidr.partition(".")[0] + "."
+        if ipaddress.IPv4Network(each_cidr, strict=False).prefixlen >= IPV4_OCTET_BITS
+        else ""
+        for each_cidr in all_cidrs
+    )
+
+
 def _find_private_ips(text: str) -> list[PiiFinding]:
+    all_markers = _private_ip_markers(ALL_RFC1918_NETWORK_CIDRS)
+    if not any(each_marker in text for each_marker in all_markers):
+        return []
     all_findings: list[PiiFinding] = []
     all_allowlisted_addresses: frozenset[str] | None = None
     for each_match in IPV4_PATTERN.finditer(text):
@@ -368,6 +424,12 @@ def _find_private_ips(text: str) -> list[PiiFinding]:
 def _find_secrets(text: str) -> list[PiiFinding]:
     all_findings: list[PiiFinding] = []
     for each_pattern in ALL_SECRET_PATTERNS:
+        all_prefixes = ALL_PREFIXES_BY_SECRET_PATTERN.get(each_pattern)
+        separator = "_" if each_pattern is GITHUB_TOKEN_PATTERN else ""
+        if all_prefixes and not any(
+            each_prefix + separator in text for each_prefix in all_prefixes
+        ):
+            continue
         for each_match in each_pattern.finditer(text):
             all_findings.append(_finding(CATEGORY_SECRET, each_match.group(0)))
     return all_findings
