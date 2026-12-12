@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
-import tomllib
 from policy_lint.config import constants as policy_constants
 
 from repository_checks.config import constants as repository_constants
@@ -27,10 +26,12 @@ def collect_pytest_testpath_findings(
         Findings for tests excluded by their package testpaths.
     """
     pytest_module = load_hooks_module(repository_constants.PYTEST_TESTPATHS_MODULE_NAME)
+    resolved_root = repository_root.resolve()
+    testpaths_by_directory: dict[Path, list[str] | None] = {}
     all_findings: list[RepositoryFinding] = []
     for each_relative_path in all_tracked_paths:
         maybe_finding = _find_testpath_finding(
-            repository_root, each_relative_path, pytest_module
+            resolved_root, each_relative_path, pytest_module, testpaths_by_directory
         )
         if maybe_finding is not None:
             all_findings.append(maybe_finding)
@@ -41,14 +42,21 @@ def _find_testpath_finding(
     repository_root: Path,
     relative_path: str,
     pytest_module: ModuleType,
+    testpaths_by_directory: dict[Path, list[str] | None],
 ) -> RepositoryFinding | None:
     if not pytest_module.is_test_file(relative_path):
         return None
     absolute_path = repository_root / relative_path
     if not absolute_path.is_file():
         return None
-    _require_readable_inputs(absolute_path, repository_root)
-    if pytest_module.find_unregistered_test_directory(str(absolute_path)) is None:
+    absolute_path.read_bytes()
+    _load_ancestor_testpaths(
+        absolute_path, repository_root, pytest_module, testpaths_by_directory
+    )
+    maybe_unregistered = pytest_module.find_unregistered_test_directory(
+        str(absolute_path), testpaths_by_directory=testpaths_by_directory
+    )
+    if maybe_unregistered is None:
         return None
     return RepositoryFinding(
         repository_constants.CHECK_ID_PYTEST_TESTPATHS,
@@ -64,16 +72,23 @@ def _to_posix_path(relative_path: str) -> str:
     )
 
 
-def _require_readable_inputs(test_file: Path, repository_root: Path) -> None:
-    test_file.read_bytes()
-    resolved_repository_root = repository_root.resolve()
+def _load_ancestor_testpaths(
+    test_file: Path,
+    resolved_repository_root: Path,
+    pytest_module: ModuleType,
+    testpaths_by_directory: dict[Path, list[str] | None],
+) -> None:
     for each_directory in test_file.parents:
+        if each_directory in testpaths_by_directory:
+            break
         if not _is_inside_repository(each_directory, resolved_repository_root):
             break
         pyproject_path = each_directory / repository_constants.PYPROJECT_FILENAME
-        if not pyproject_path.is_file():
-            continue
-        tomllib.loads(pyproject_path.read_text(encoding=policy_constants.UTF8_ENCODING))
+        testpaths_by_directory[each_directory] = (
+            pytest_module.read_testpaths(pyproject_path)
+            if pyproject_path.is_file()
+            else None
+        )
 
 
 def _is_inside_repository(directory: Path, resolved_repository_root: Path) -> bool:

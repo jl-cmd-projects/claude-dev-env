@@ -4,7 +4,10 @@ import json
 import os
 import subprocess
 import sys
+from io import StringIO
 from pathlib import Path
+
+import pytest
 
 HOOK_DIRECTORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOK_DIRECTORY))
@@ -14,6 +17,7 @@ from pytest_testpaths_orphan_blocker import (
     _is_collected_by_entry,
     find_unregistered_test_directory,
     is_test_file,
+    main,
 )
 
 HOOK_SCRIPT_PATH = HOOK_DIRECTORY / "pytest_testpaths_orphan_blocker.py"
@@ -138,6 +142,28 @@ def test_hook_blocks_create_of_unregistered_test_file(tmp_path: Path) -> None:
     assert hook_output["permissionDecision"] == "deny"
     assert "theme_assets/tests" in hook_output["permissionDecisionReason"]
     assert (tmp_path / ".claude" / "logs" / "hook-blocks.log").is_file()
+
+
+def test_hook_should_reload_the_allowlist_on_each_write_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    test_file = tmp_path / "package" / "extra" / "test_new.py"
+    payload = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(test_file)}})
+
+    def check_write(configuration: str) -> str:
+        _write_package(tmp_path / "package", configuration)
+        monkeypatch.setattr(sys, "stdin", StringIO(payload))
+        with pytest.raises(SystemExit) as stopped:
+            main()
+        assert stopped.value.code == 0
+        return capsys.readouterr().out
+
+    decision = json.loads(check_write(PYPROJECT_WITH_EXPLICIT_TESTPATHS))
+    assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert check_write(PYPROJECT_WITH_DOT_TESTPATHS) == ""
+    assert check_write("[broken") == ""
 
 
 def test_hook_allows_create_of_registered_test_file(tmp_path: Path) -> None:
