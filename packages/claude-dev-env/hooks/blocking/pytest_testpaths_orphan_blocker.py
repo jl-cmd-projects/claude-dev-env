@@ -85,6 +85,14 @@ def _nested_dict_table(parent_table: dict, table_key: str) -> dict | None:
 
 
 def _explicit_testpaths(pyproject_path: Path) -> list[str] | None:
+    """Let writes proceed when the hook cannot read the package configuration."""
+    try:
+        return read_testpaths(pyproject_path)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+
+
+def read_testpaths(pyproject_path: Path) -> list[str] | None:
     """Return the explicit testpaths entries a pyproject declares, when it has them.
 
     The pyproject declares an explicit allowlist only when its
@@ -99,13 +107,13 @@ def _explicit_testpaths(pyproject_path: Path) -> list[str] | None:
         pyproject_path: The path of the pyproject.toml to read.
 
     Returns:
-        The list of testpaths entries, or None when the pyproject declares no
-        explicit list or cannot be parsed.
+        The testpaths entries, or None when the project declares no explicit list.
+
+    Raises:
+        OSError: The file could not be read.
+        ValueError: The file could not be decoded or parsed.
     """
-    try:
-        parsed_pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return None
+    parsed_pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
     tool_table = _nested_dict_table(parsed_pyproject, "tool")
     pytest_table = _nested_dict_table(tool_table, "pytest") if tool_table is not None else None
     pytest_section = (
@@ -122,7 +130,20 @@ def _explicit_testpaths(pyproject_path: Path) -> list[str] | None:
     return string_entries
 
 
-def _find_governing_package(test_file: Path) -> _PytestPackage | None:
+def _testpaths_for_directory(
+    directory: Path, testpaths_by_directory: dict[Path, list[str] | None]
+) -> list[str] | None:
+    if directory in testpaths_by_directory:
+        return testpaths_by_directory[directory]
+    pyproject_path = directory / PYPROJECT_FILENAME
+    if not pyproject_path.is_file():
+        return None
+    return _explicit_testpaths(pyproject_path)
+
+
+def _find_governing_package(
+    test_file: Path, testpaths_by_directory: dict[Path, list[str] | None]
+) -> _PytestPackage | None:
     """Return the nearest ancestor package that governs *test_file* with an allowlist.
 
     Walks upward from the test file's directory, pruning noise directories, until
@@ -132,6 +153,7 @@ def _find_governing_package(test_file: Path) -> _PytestPackage | None:
 
     Args:
         test_file: The resolved path of the test file being written.
+        testpaths_by_directory: Directories already checked by the repository scan.
 
     Returns:
         The governing package paired with its testpaths entries, or None when no
@@ -144,10 +166,7 @@ def _find_governing_package(test_file: Path) -> _PytestPackage | None:
         searched_count += 1
         if searched_count > MAX_PARENT_DIRECTORIES_SEARCHED:
             return None
-        candidate_pyproject = each_directory / PYPROJECT_FILENAME
-        if not candidate_pyproject.is_file():
-            continue
-        all_testpaths = _explicit_testpaths(candidate_pyproject)
+        all_testpaths = _testpaths_for_directory(each_directory, testpaths_by_directory)
         if all_testpaths is None:
             continue
         return _PytestPackage(each_directory, all_testpaths)
@@ -225,7 +244,9 @@ def _suggested_testpaths_entry(relative_test_path: Path) -> str:
     return relative_test_path.parent.as_posix()
 
 
-def find_unregistered_test_directory(file_path: str) -> dict[str, str] | None:
+def find_unregistered_test_directory(
+    file_path: str, *, testpaths_by_directory: dict[Path, list[str] | None] | None = None
+) -> dict[str, str] | None:
     """Return the block details when a test file lands outside its package's allowlist.
 
     Resolves the test file, finds the nearest ancestor pyproject that declares an
@@ -238,12 +259,13 @@ def find_unregistered_test_directory(file_path: str) -> dict[str, str] | None:
 
     Args:
         file_path: The destination path of the test file being written.
+        testpaths_by_directory: Validated allowlists for this repository scan.
 
     Returns:
         A mapping of message fields when the file is unregistered, or None.
     """
     test_file = Path(file_path).resolve()
-    governing_package = _find_governing_package(test_file)
+    governing_package = _find_governing_package(test_file, testpaths_by_directory or {})
     if governing_package is None:
         return None
     try:
