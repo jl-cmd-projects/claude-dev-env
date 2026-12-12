@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from repository_checks.config.constants import (
@@ -62,6 +63,51 @@ def test_should_flag_a_tracked_secret(tmp_path: Path) -> None:
     assert CHECK_ID_TRACKED_PERSONAL_DATA in stdout_text
     assert "src/app.py" in stdout_text
     assert _SYNTHETIC_GITHUB_TOKEN not in stdout_text
+
+
+def test_policy_e2e_should_read_identity_once_per_file_with_private_addresses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    peer = "192.168.42.17"
+    repository_root = tmp_path / "repo"
+    _track_address_examples(repository_root, peer)
+    identity_path = tmp_path / "identity.json"
+    monkeypatch.setenv("CLAUDE_LOCAL_IDENTITY_PATH", str(identity_path))
+    monkeypatch.delenv("CLAUDE_NAS_HOST", raising=False)
+
+    write_text(identity_path, "{}")
+    _assert_private_address_report(
+        repository_root, identity_path, [_OWNED_ADDRESS, peer]
+    )
+    write_text(identity_path, json.dumps({"nas": {"host": peer}}))
+    _assert_private_address_report(repository_root, identity_path, [_OWNED_ADDRESS])
+
+
+def _track_address_examples(repository_root: Path, peer: str) -> None:
+    initialize_repository(repository_root)
+    write_text(repository_root / "empty.txt", "")
+    write_text(repository_root / "plain.txt", "ordinary prose")
+    write_text(repository_root / "public.txt", "8.8.8.8 127.0.0.1 10.00.1.2")
+    write_text(repository_root / "hosts.txt", f"{peer} {_OWNED_ADDRESS} {peer}")
+    commit_tracked_files(repository_root)
+
+
+def _assert_private_address_report(
+    repository_root: Path, identity_path: Path, all_expected_addresses: list[str]
+) -> None:
+    with patch.object(
+        Path, "open", autospec=True, side_effect=Path.open
+    ) as opened_files:
+        exit_code, stdout_text, stderr_text = run_policy(repository_root)
+
+    assert exit_code == FINDINGS_EXIT_CODE
+    assert stderr_text == ""
+    assert stdout_text.splitlines() == [
+        f"{CHECK_ID_TRACKED_PERSONAL_DATA}: hosts.txt: [private-ip] {each_address}"
+        for each_address in all_expected_addresses
+    ]
+    all_opened_paths = [each_call.args[0] for each_call in opened_files.call_args_list]
+    assert all_opened_paths.count(identity_path) == 1
 
 
 def test_should_fail_closed_for_malformed_repository_email_policy(

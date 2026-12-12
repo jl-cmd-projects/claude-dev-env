@@ -352,12 +352,14 @@ def _all_allowlisted_private_ip_addresses() -> frozenset[str]:
 
 def _find_private_ips(text: str) -> list[PiiFinding]:
     all_findings: list[PiiFinding] = []
-    allowlisted_addresses = _all_allowlisted_private_ip_addresses()
+    all_allowlisted_addresses: frozenset[str] | None = None
     for each_match in IPV4_PATTERN.finditer(text):
         address_text = each_match.group(1)
-        if address_text in allowlisted_addresses:
-            continue
         if not _is_private_ipv4_address(address_text):
+            continue
+        if all_allowlisted_addresses is None:
+            all_allowlisted_addresses = _all_allowlisted_private_ip_addresses()
+        if address_text in all_allowlisted_addresses:
             continue
         all_findings.append(_finding(CATEGORY_PRIVATE_IP, address_text))
     return all_findings
