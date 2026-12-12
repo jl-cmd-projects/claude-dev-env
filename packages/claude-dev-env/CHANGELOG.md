@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.13](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.12...claude-dev-env-v8.162.13) (2026-12-12)
+
+
+### Performance
+
+* **policy:** read local identity only for private address candidates ([#2795](https://github.com/jl-cmd-projects/claude-dev-env/issues/2795)) ([1a4bb11](https://github.com/jl-cmd-projects/claude-dev-env/commit/1a4bb11afaeeba07923020b2b95b5090b7c1dac8))
+
 ## [8.162.12](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.11...claude-dev-env-v8.162.12) (2026-12-12)
 
 
