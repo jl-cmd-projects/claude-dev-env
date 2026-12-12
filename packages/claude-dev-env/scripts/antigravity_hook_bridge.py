@@ -57,11 +57,13 @@ def _existing_directory(candidate: str | None) -> str | None:
         return None
 
 
-def _read_existing_text(file_path: str) -> str:
+def _read_existing_text(file_path: str, default_cwd: str | None = None) -> str:
     if not file_path or "\x00" in file_path:
         return ""
     try:
-        target_path = Path(file_path)
+        target_path = Path(file_path).expanduser()
+        if not target_path.is_absolute() and default_cwd:
+            target_path = Path(default_cwd) / target_path
         return target_path.read_text(encoding="utf-8") if target_path.is_file() else ""
     except (OSError, UnicodeDecodeError, ValueError):
         return ""
@@ -86,11 +88,12 @@ def _edit_pairs(
 
 def _translate_write_file(
     all_tool_arguments: dict[str, object],
+    default_cwd: str | None = None,
 ) -> dict[str, object]:
     file_path = _string_field(all_tool_arguments, "Path")
     content = _string_field(all_tool_arguments, "Content")
     if all_tool_arguments.get("Append") is True:
-        content = _read_existing_text(file_path) + content
+        content = _read_existing_text(file_path, default_cwd=default_cwd) + content
     return {
         "file_path": file_path,
         "content": content,
@@ -216,7 +219,9 @@ def _translate_swarm_add(
 
 
 def _translate_tool_arguments(
-    raw_name: str, all_tool_arguments: dict[str, object]
+    raw_name: str,
+    all_tool_arguments: dict[str, object],
+    default_cwd: str | None = None,
 ) -> dict[str, object]:
     if raw_name == "run_command":
         translated: dict[str, object] = {
@@ -227,7 +232,7 @@ def _translate_tool_arguments(
             translated["cwd"] = raw_cwd
         return translated
     if raw_name == "write_file":
-        return _translate_write_file(all_tool_arguments)
+        return _translate_write_file(all_tool_arguments, default_cwd=default_cwd)
     if raw_name == "edit_file":
         return _translate_edit_file(all_tool_arguments)
     if raw_name == "read_file":
@@ -262,11 +267,13 @@ def _translate_tool_arguments(
 
 def translate_tool_call(
     all_tool_call_fields: dict[str, object],
+    default_cwd: str | None = None,
 ) -> tuple[str, dict[str, object]]:
     """Map an Antigravity toolCall object to Claude tool_name and tool_input.
 
     Args:
         all_tool_call_fields: Tool call dictionary containing name and args.
+        default_cwd: Optional workspace directory for resolving relative paths.
 
     Returns:
         Tuple of translated Claude tool name and translated tool input mapping.
@@ -277,7 +284,9 @@ def translate_tool_call(
         raw_arguments if isinstance(raw_arguments, dict) else {}
     )
     claude_name = ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS.get(raw_name, raw_name)
-    tool_input = _translate_tool_arguments(raw_name, all_tool_arguments)
+    tool_input = _translate_tool_arguments(
+        raw_name, all_tool_arguments, default_cwd=default_cwd
+    )
     if raw_name == "edit_file" and "edits" in tool_input:
         claude_name = MULTI_EDIT_CLAUDE_TOOL_NAME
     if _is_swarm_add(raw_name, all_tool_arguments):
@@ -627,7 +636,9 @@ def _dispatch_pre_tool_use(
     raw_tool_call = all_payload_fields.get("toolCall")
     tool_call_dict = raw_tool_call if isinstance(raw_tool_call, dict) else {}
     raw_name = str(tool_call_dict.get("name", ""))
-    claude_name, tool_input = translate_tool_call(tool_call_dict)
+    claude_name, tool_input = translate_tool_call(
+        tool_call_dict, default_cwd=default_cwd
+    )
     tool_cwd = str(tool_input.get("cwd") or default_cwd)
     claude_payload = _base_claude_payload(all_payload_fields, "PreToolUse", tool_cwd)
     claude_payload["tool_name"] = claude_name
@@ -668,7 +679,9 @@ def _dispatch_post_tool_use(
     raw_tool_call = all_payload_fields.get("toolCall")
     tool_call_dict = raw_tool_call if isinstance(raw_tool_call, dict) else {}
     raw_name = str(tool_call_dict.get("name", ""))
-    claude_name, tool_input = translate_tool_call(tool_call_dict)
+    claude_name, tool_input = translate_tool_call(
+        tool_call_dict, default_cwd=default_cwd
+    )
     tool_cwd = str(tool_input.get("cwd") or default_cwd)
     error_text = str(all_payload_fields.get("error", ""))
     claude_event = "PostToolUseFailure" if error_text else "PostToolUse"

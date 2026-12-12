@@ -438,7 +438,7 @@ def _png_header(width: int, height: int) -> bytes:
     )
 
 
-def _real_hook_settings(claude_home: Path) -> None:
+def _installed_hook_settings(claude_home: Path) -> None:
     def _hook_group(matcher: str, *all_hook_scripts: Path) -> dict[str, object]:
         return {
             "matcher": matcher,
@@ -515,18 +515,18 @@ def _run_bridge_pre_tool_use(
 
 
 @pytest.fixture
-def real_hook_workspace(tmp_path: Path) -> tuple[Path, Path]:
+def installed_hook_workspace(tmp_path: Path) -> tuple[Path, Path]:
     workspace = tmp_path / "repo"
     (workspace / ".git").mkdir(parents=True)
     claude_home = tmp_path / ".claude"
-    _real_hook_settings(claude_home)
+    _installed_hook_settings(claude_home)
     return workspace, claude_home
 
 
 def test_current_invoke_subagent_reaches_spawn_oversight_hook(
-    real_hook_workspace: tuple[Path, Path],
+    installed_hook_workspace: tuple[Path, Path],
 ) -> None:
-    workspace, claude_home = real_hook_workspace
+    workspace, claude_home = installed_hook_workspace
     complete_verdict = _run_bridge_pre_tool_use(
         workspace,
         claude_home,
@@ -569,9 +569,9 @@ def test_current_invoke_subagent_reaches_spawn_oversight_hook(
 
 
 def test_current_run_workflow_and_swarm_add_reach_spawn_oversight_hook(
-    real_hook_workspace: tuple[Path, Path],
+    installed_hook_workspace: tuple[Path, Path],
 ) -> None:
-    workspace, claude_home = real_hook_workspace
+    workspace, claude_home = installed_hook_workspace
     incomplete_workflow = _run_bridge_pre_tool_use(
         workspace,
         claude_home,
@@ -619,9 +619,9 @@ def test_current_run_workflow_and_swarm_add_reach_spawn_oversight_hook(
 
 
 def test_current_read_file_reaches_image_size_gate(
-    real_hook_workspace: tuple[Path, Path],
+    installed_hook_workspace: tuple[Path, Path],
 ) -> None:
-    workspace, claude_home = real_hook_workspace
+    workspace, claude_home = installed_hook_workspace
     oversized_png = workspace / "huge.png"
     oversized_png.write_bytes(_png_header(1440, 2560))
     small_png = workspace / "small.png"
@@ -645,9 +645,9 @@ def test_current_read_file_reaches_image_size_gate(
 
 
 def test_current_write_file_reaches_write_hooks_with_file_path(
-    real_hook_workspace: tuple[Path, Path],
+    installed_hook_workspace: tuple[Path, Path],
 ) -> None:
-    workspace, claude_home = real_hook_workspace
+    workspace, claude_home = installed_hook_workspace
     agents_path = workspace / "AGENTS.md"
     over_budget_verdict = _run_bridge_pre_tool_use(
         workspace,
@@ -685,6 +685,20 @@ def test_current_write_file_reaches_write_hooks_with_file_path(
     )
     assert over_budget_append["decision"] == "deny"
 
+    relative_over_budget_append = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "write_file",
+        {
+            "Append": True,
+            "Content": "".join(
+                f"Detail line {each_index}.\n" for each_index in range(5, 9)
+            ),
+            "Path": "AGENTS.md",
+        },
+    )
+    assert relative_over_budget_append["decision"] == "deny"
+
     agents_path.write_text(_SHORT_AGENTS_TEXT, encoding="utf-8")
     valid_append = _run_bridge_pre_tool_use(
         workspace,
@@ -700,9 +714,9 @@ def test_current_write_file_reaches_write_hooks_with_file_path(
 
 
 def test_current_edit_file_reaches_edit_hooks_in_both_shapes(
-    real_hook_workspace: tuple[Path, Path],
+    installed_hook_workspace: tuple[Path, Path],
 ) -> None:
-    workspace, claude_home = real_hook_workspace
+    workspace, claude_home = installed_hook_workspace
     agents_path = workspace / "AGENTS.md"
     agents_path.write_text(_SHORT_AGENTS_TEXT, encoding="utf-8")
     single_edit_verdict = _run_bridge_pre_tool_use(
