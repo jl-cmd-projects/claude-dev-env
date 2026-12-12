@@ -171,6 +171,20 @@ def test_flags_private_ip_that_is_not_the_configured_nas_host(
     assert [each.matched_text for each in all_lan_hits] == [SYNTHETIC_PRIVATE_IP]
 
 
+def test_should_keep_first_seen_address_order_when_the_allowed_host_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    peer = "172.16.0.8"
+    text = f"{SYNTHETIC_PRIVATE_IP} {SYNTHETIC_NAS_PRIVATE_IP} {peer} {SYNTHETIC_PRIVATE_IP}"
+    monkeypatch.setenv(NAS_HOST_ENVIRONMENT_VARIABLE, SYNTHETIC_NAS_PRIVATE_IP)
+    all_first_hits = scan_text_for_pii(text)
+    assert [each_hit.matched_text for each_hit in all_first_hits] == [SYNTHETIC_PRIVATE_IP, peer]
+
+    monkeypatch.setenv(NAS_HOST_ENVIRONMENT_VARIABLE, SYNTHETIC_PRIVATE_IP)
+    all_next_hits = scan_text_for_pii(text)
+    assert [each_hit.matched_text for each_hit in all_next_hits] == [SYNTHETIC_NAS_PRIVATE_IP, peer]
+
+
 def test_flags_private_ip_when_the_configured_nas_host_is_a_hostname(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
