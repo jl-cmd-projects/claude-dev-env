@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.14](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.13...claude-dev-env-v8.162.14) (2026-12-12)
+
+
+### Performance
+
+* **policy:** reuse parsed inventory text within one check ([#2797](https://github.com/jl-cmd-projects/claude-dev-env/issues/2797)) ([b6a2b35](https://github.com/jl-cmd-projects/claude-dev-env/commit/b6a2b350b463d7f2a93f692276fb82d233794a37))
+
 ## [8.162.13](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.12...claude-dev-env-v8.162.13) (2026-12-12)
 
 
