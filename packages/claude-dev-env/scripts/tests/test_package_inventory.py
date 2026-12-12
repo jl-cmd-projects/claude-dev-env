@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -45,6 +46,79 @@ def test_should_report_a_stale_package_inventory_without_failing(
     assert exit_code == SUCCESS_EXIT_CODE
     assert CHECK_ID_PACKAGE_INVENTORY in stdout_text
     assert "pipeline/check_dialer_seam_cli.py" in stdout_text
+
+
+def test_should_reuse_inventory_reads_only_within_one_policy_scan_e2e(
+    tmp_path: Path,
+) -> None:
+    repository_root = tmp_path / "repo"
+    initialize_repository(repository_root)
+    package_directory = repository_root / "pipeline"
+    for each_filename in ("alpha.py", "beta.py", "gamma.py"):
+        write_text(package_directory / each_filename, "")
+    commit_tracked_files(repository_root)
+
+    inventory_path = package_directory / "README.md"
+    write_text(inventory_path, "`alpha.py` `beta.py` `missing.py`\n")
+    with (
+        patch.object(
+            Path, "read_text", autospec=True, side_effect=Path.read_text
+        ) as reads,
+        patch.object(
+            Path, "is_file", autospec=True, side_effect=Path.is_file
+        ) as probes,
+    ):
+        exit_code, stdout_text, _ = run_policy(repository_root)
+
+    assert exit_code == SUCCESS_EXIT_CODE
+    assert stdout_text.splitlines() == [
+        "advisory: package-inventory: pipeline/gamma.py: production file is absent from package inventory"
+    ]
+    read_count = sum(each.args[0] == inventory_path for each in reads.call_args_list)
+    missing_path = package_directory / "missing.py"
+    probe_count = sum(each.args[0] == missing_path for each in probes.call_args_list)
+    assert (read_count, probe_count) == (2, 1)
+
+    write_text(inventory_path, "`alpha.py` `gamma.py`\n")
+    assert run_policy(repository_root) == (
+        SUCCESS_EXIT_CODE,
+        "advisory: package-inventory: pipeline/beta.py: production file is absent from package inventory\n",
+        "",
+    )
+
+
+def test_should_check_distinct_directories_with_equal_windows_paths_e2e(
+    tmp_path: Path,
+) -> None:
+    repository_root = tmp_path / "repo"
+    initialize_repository(repository_root)
+    pipeline = repository_root / "pipeline"
+    first, second = (
+        ("k", "\N{KELVIN SIGN}") if sys.platform == "win32" else ("First", "Second")
+    )
+    for each_directory in (first, second):
+        for each_filename in ("alpha.py", "beta.py", "gamma.py"):
+            write_text(pipeline / each_directory / each_filename, "")
+    commit_tracked_files(repository_root)
+
+    write_text(pipeline / first / "README.md", "`alpha.py` `beta.py`\n")
+    second_inventory = pipeline / second / "README.md"
+    write_text(second_inventory, "`alpha.py` `gamma.py`\n")
+    assert run_policy(repository_root) == (
+        SUCCESS_EXIT_CODE,
+        (
+            f"advisory: package-inventory: pipeline/{first}/gamma.py: production file is absent from package inventory\n"
+            f"advisory: package-inventory: pipeline/{second}/beta.py: production file is absent from package inventory\n"
+        ),
+        "",
+    )
+
+    second_inventory.write_bytes(b"\xff")
+    assert run_policy(repository_root) == (
+        FAILED_CHECK_EXIT_CODE,
+        "error: rule failed: package-inventory\n",
+        "",
+    )
 
 
 def test_should_check_active_skills_and_exclude_archived_skills(tmp_path: Path) -> None:

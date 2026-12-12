@@ -279,20 +279,9 @@ def _merged_survey_names(
     return present_inventory_names, named_basenames
 
 
-def find_stale_inventory(file_path: str) -> _InventorySurvey | None:
-    """Return the maintained inventory survey a new file is absent from, or None.
-
-    The survey reports a stale inventory only when at least one inventory document
-    is present, those documents name at least the minimum count of on-disk sibling
-    files, and no inventory already names this file's basename.
-
-    Args:
-        file_path: The destination path of the write.
-
-    Returns:
-        The inventory survey when the file is a stale omission, or None.
-    """
-    package_directory = Path(file_path).resolve().parent
+def _maintained_inventory(
+    package_directory: Path,
+) -> tuple[set[str], _InventorySurvey] | None:
     if not package_directory.is_dir():
         return None
     survey = survey_directory_inventories(package_directory)
@@ -302,6 +291,37 @@ def find_stale_inventory(file_path: str) -> _InventorySurvey | None:
     sibling_basenames = _sibling_named_basenames(package_directory, named_basenames)
     if len(sibling_basenames) < MINIMUM_INVENTORY_ENTRY_COUNT:
         return None
+    return named_basenames, _InventorySurvey(present_inventory_names, sibling_basenames)
+
+
+def find_stale_inventory(
+    file_path: str,
+    *,
+    survey_by_directory: dict[str, tuple[set[str], _InventorySurvey] | None] | None = None,
+) -> _InventorySurvey | None:
+    """Return the maintained inventory survey a new file is absent from, or None.
+
+    The survey reports a stale inventory only when at least one inventory document
+    is present, those documents name at least the minimum count of on-disk sibling
+    files, and no inventory already names this file's basename.
+
+    Args:
+        file_path: The destination path of the write.
+        survey_by_directory: Surveys shared within one repository check.
+
+    Returns:
+        The inventory survey when the file is a stale omission, or None.
+    """
+    package_directory = Path(file_path).resolve().parent
+    if survey_by_directory is None:
+        survey_by_directory = {}
+    directory_key = str(package_directory)
+    if directory_key not in survey_by_directory:
+        survey_by_directory[directory_key] = _maintained_inventory(package_directory)
+    inventory = survey_by_directory[directory_key]
+    if inventory is None:
+        return None
+    named_basenames, sibling_survey = inventory
     if os.path.basename(file_path) in named_basenames:
         return None
-    return _InventorySurvey(present_inventory_names, sibling_basenames)
+    return sibling_survey
