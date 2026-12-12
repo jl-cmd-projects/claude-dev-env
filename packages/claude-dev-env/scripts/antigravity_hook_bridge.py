@@ -29,49 +29,159 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     DEFAULT_TIMEOUT_SECONDS,
     EXIT_CODE_BLOCK,
     MAX_TIMEOUT_SECONDS,
+    MULTI_EDIT_CLAUDE_TOOL_NAME,
     SCOPE_ALL,
     SCOPE_GLOBAL,
     SCOPE_WORKSPACE,
     SETTINGS_FILE_NAME,
     STATE_DIRECTORY_NAME,
+    SWARM_ADD_ACTION,
+    SWARM_ADD_CLAUDE_TOOL_NAME,
+    SWARM_TOOL_NAME,
 )
 
 _STATE_ROOT = Path(tempfile.gettempdir()) / STATE_DIRECTORY_NAME
 
 
+def _string_field(all_fields: dict[str, object], key: str) -> str:
+    raw_field = all_fields.get(key)
+    return "" if raw_field is None else str(raw_field)
+
+
+def _edit_pairs(
+    raw_chunks: object, target_key: str, replacement_key: str
+) -> list[dict[str, str]]:
+    if not isinstance(raw_chunks, list):
+        return []
+    edits: list[dict[str, str]] = []
+    for each_chunk in raw_chunks:
+        if isinstance(each_chunk, dict):
+            edits.append(
+                {
+                    "old_string": _string_field(each_chunk, target_key),
+                    "new_string": _string_field(each_chunk, replacement_key),
+                }
+            )
+    return edits
+
+
 def _translate_multi_replace(
     all_tool_arguments: dict[str, object],
 ) -> dict[str, object]:
-    chunks = all_tool_arguments.get("ReplacementChunks")
-    edits: list[dict[str, str]] = []
-    if isinstance(chunks, list):
-        for each_chunk in chunks:
-            if isinstance(each_chunk, dict):
-                edits.append(
-                    {
-                        "old_string": str(each_chunk.get("TargetContent", "")),
-                        "new_string": str(each_chunk.get("ReplacementContent", "")),
-                    }
-                )
     return {
-        "file_path": str(all_tool_arguments.get("TargetFile", "")),
-        "edits": edits,
+        "file_path": _string_field(all_tool_arguments, "TargetFile"),
+        "edits": _edit_pairs(
+            all_tool_arguments.get("ReplacementChunks"),
+            "TargetContent",
+            "ReplacementContent",
+        ),
     }
+
+
+def _translate_edit_file(
+    all_tool_arguments: dict[str, object],
+) -> dict[str, object]:
+    file_path = _string_field(all_tool_arguments, "Path")
+    raw_edits = all_tool_arguments.get("Edits")
+    if isinstance(raw_edits, list):
+        return {
+            "file_path": file_path,
+            "edits": _edit_pairs(raw_edits, "Target", "Replacement"),
+        }
+    return {
+        "file_path": file_path,
+        "old_string": _string_field(all_tool_arguments, "Target"),
+        "new_string": _string_field(all_tool_arguments, "Replacement"),
+    }
+
+
+def _translate_read_file(
+    all_tool_arguments: dict[str, object],
+) -> dict[str, object]:
+    translated: dict[str, object] = {
+        "file_path": _string_field(all_tool_arguments, "Path"),
+    }
+    start_line = all_tool_arguments.get("StartLine")
+    end_line = all_tool_arguments.get("EndLine")
+    first_line = (
+        start_line
+        if isinstance(start_line, int) and not isinstance(start_line, bool)
+        else 1
+    )
+    if isinstance(start_line, int) and not isinstance(start_line, bool):
+        translated["offset"] = start_line
+    if (
+        isinstance(end_line, int)
+        and not isinstance(end_line, bool)
+        and end_line >= first_line
+    ):
+        translated["limit"] = end_line - first_line + 1
+    return translated
+
+
+def _translate_run_workflow(
+    all_tool_arguments: dict[str, object],
+) -> dict[str, object]:
+    translated: dict[str, object] = {}
+    if isinstance(all_tool_arguments.get("Script"), str):
+        translated["script"] = all_tool_arguments["Script"]
+    if isinstance(all_tool_arguments.get("ScriptPath"), str):
+        translated["scriptPath"] = all_tool_arguments["ScriptPath"]
+    if isinstance(all_tool_arguments.get("Cwd"), str) and all_tool_arguments["Cwd"]:
+        translated["cwd"] = all_tool_arguments["Cwd"]
+    return translated
 
 
 def _translate_invoke_subagent(
     all_tool_arguments: dict[str, object],
 ) -> dict[str, object]:
     subagents = all_tool_arguments.get("Subagents")
+    if not isinstance(subagents, list):
+        translated: dict[str, object] = {
+            "prompt": _string_field(all_tool_arguments, "Prompt"),
+            "description": _string_field(all_tool_arguments, "Role"),
+        }
+        if (
+            isinstance(all_tool_arguments.get("TypeName"), str)
+            and all_tool_arguments["TypeName"]
+        ):
+            translated["subagent_type"] = all_tool_arguments["TypeName"]
+        if (
+            isinstance(all_tool_arguments.get("Model"), str)
+            and all_tool_arguments["Model"]
+        ):
+            translated["model"] = all_tool_arguments["Model"]
+        return translated
     prompts: list[str] = []
-    if isinstance(subagents, list):
-        for each_spec in subagents:
-            if isinstance(each_spec, dict) and each_spec.get("Prompt"):
-                prompts.append(str(each_spec["Prompt"]))
+    for each_spec in subagents:
+        if isinstance(each_spec, dict) and each_spec.get("Prompt"):
+            prompts.append(str(each_spec["Prompt"]))
     return {
         "prompt": CONTEXT_SEPARATOR.join(prompts),
-        "subagents": subagents if isinstance(subagents, list) else [],
+        "subagents": subagents,
     }
+
+
+def _is_swarm_add(raw_name: str, all_tool_arguments: dict[str, object]) -> bool:
+    return (
+        raw_name == SWARM_TOOL_NAME
+        and all_tool_arguments.get("action") == SWARM_ADD_ACTION
+    )
+
+
+def _translate_swarm_add(
+    all_tool_arguments: dict[str, object],
+) -> dict[str, object]:
+    translated: dict[str, object] = {
+        "prompt": _string_field(all_tool_arguments, "brief"),
+        "description": _string_field(all_tool_arguments, "name"),
+    }
+    if (
+        isinstance(all_tool_arguments.get("model"), str)
+        and all_tool_arguments["model"]
+    ):
+        translated["model"] = all_tool_arguments["model"]
+    return translated
 
 
 def _translate_tool_arguments(
@@ -79,11 +189,24 @@ def _translate_tool_arguments(
 ) -> dict[str, object]:
     if raw_name == "run_command":
         translated: dict[str, object] = {
-            "command": str(all_tool_arguments.get("CommandLine", "")),
+            "command": _string_field(all_tool_arguments, "CommandLine"),
         }
         if all_tool_arguments.get("Cwd"):
             translated["cwd"] = str(all_tool_arguments["Cwd"])
         return translated
+    if raw_name == "write_file":
+        return {
+            "file_path": _string_field(all_tool_arguments, "Path"),
+            "content": _string_field(all_tool_arguments, "Content"),
+        }
+    if raw_name == "edit_file":
+        return _translate_edit_file(all_tool_arguments)
+    if raw_name == "read_file":
+        return _translate_read_file(all_tool_arguments)
+    if raw_name == "run_workflow":
+        return _translate_run_workflow(all_tool_arguments)
+    if _is_swarm_add(raw_name, all_tool_arguments):
+        return _translate_swarm_add(all_tool_arguments)
     if raw_name == "write_to_file":
         return {
             "file_path": str(all_tool_arguments.get("TargetFile", "")),
@@ -125,7 +248,12 @@ def translate_tool_call(
         raw_arguments if isinstance(raw_arguments, dict) else {}
     )
     claude_name = ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS.get(raw_name, raw_name)
-    return claude_name, _translate_tool_arguments(raw_name, all_tool_arguments)
+    tool_input = _translate_tool_arguments(raw_name, all_tool_arguments)
+    if raw_name == "edit_file" and "edits" in tool_input:
+        claude_name = MULTI_EDIT_CLAUDE_TOOL_NAME
+    if _is_swarm_add(raw_name, all_tool_arguments):
+        claude_name = SWARM_ADD_CLAUDE_TOOL_NAME
+    return claude_name, tool_input
 
 
 def _conversation_key(conversation_id: str) -> str:
