@@ -85,6 +85,36 @@ def test_should_reduce_repeated_inventory_parsing_within_each_policy_scan_e2e(
         assert 0 < parsed_characters * 10 <= uncached_characters
 
 
+def test_should_reuse_four_alternating_inventory_layouts_e2e(tmp_path: Path) -> None:
+    initialize_repository(tmp_path)
+    expected_warnings: list[str] = []
+    for number in range(40):
+        package = tmp_path / f"package{number:02}"
+        schema = f"schema{number % 4}.json"
+        write_text(package / "worker.py", "")
+        write_text(package / "data.csv", "")
+        write_text(package / schema, "{}")
+        write_text(package / "README.md", f"`data.csv` `{schema}`")
+        expected_warnings.append(
+            f"advisory: package-inventory: {package.name}/worker.py: "
+            "production file is absent from package inventory\n"
+        )
+    run_git(tmp_path, ("add", "-A"))
+
+    detection = load_hooks_module(PACKAGE_INVENTORY_DETECTION_MODULE_NAME)
+    with patch.object(
+        detection,
+        "inventory_named_basenames",
+        wraps=detection.inventory_named_basenames,
+    ) as parser:
+        assert run_policy(tmp_path) == (
+            SUCCESS_EXIT_CODE,
+            "".join(expected_warnings),
+            "",
+        )
+    assert parser.call_count == 4
+
+
 def _track_scripts(root: Path) -> Path:
     initialize_repository(root)
     scripts = root / "scripts"

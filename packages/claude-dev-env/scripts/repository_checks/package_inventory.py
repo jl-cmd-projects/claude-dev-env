@@ -37,7 +37,7 @@ def collect_package_inventory_findings(
     """
     detection = load_hooks_module(PACKAGE_INVENTORY_DETECTION_MODULE_NAME)
     inventory_constants = load_hooks_module(PACKAGE_INVENTORY_CONSTANTS_MODULE_NAME)
-    max_cached_layouts = 3
+    max_cached_layouts = 4
     find_finding = partial(
         find_inventory_finding_for_path,
         repository_root,
