@@ -48,6 +48,25 @@ def _string_field(all_fields: dict[str, object], key: str) -> str:
     return "" if raw_field is None else str(raw_field)
 
 
+def _existing_directory(candidate: str | None) -> str | None:
+    if not candidate or "\x00" in candidate:
+        return None
+    try:
+        return candidate if Path(candidate).is_dir() else None
+    except OSError:
+        return None
+
+
+def _read_existing_text(file_path: str) -> str:
+    if not file_path or "\x00" in file_path:
+        return ""
+    try:
+        target_path = Path(file_path)
+        return target_path.read_text(encoding="utf-8") if target_path.is_file() else ""
+    except (OSError, UnicodeDecodeError, ValueError):
+        return ""
+
+
 def _edit_pairs(
     raw_chunks: object, target_key: str, replacement_key: str
 ) -> list[dict[str, str]]:
@@ -63,6 +82,19 @@ def _edit_pairs(
                 }
             )
     return edits
+
+
+def _translate_write_file(
+    all_tool_arguments: dict[str, object],
+) -> dict[str, object]:
+    file_path = _string_field(all_tool_arguments, "Path")
+    content = _string_field(all_tool_arguments, "Content")
+    if all_tool_arguments.get("Append") is True:
+        content = _read_existing_text(file_path) + content
+    return {
+        "file_path": file_path,
+        "content": content,
+    }
 
 
 def _translate_multi_replace(
@@ -82,11 +114,11 @@ def _translate_edit_file(
     all_tool_arguments: dict[str, object],
 ) -> dict[str, object]:
     file_path = _string_field(all_tool_arguments, "Path")
-    raw_edits = all_tool_arguments.get("Edits")
-    if isinstance(raw_edits, list):
+    all_edits = _edit_pairs(all_tool_arguments.get("Edits"), "Target", "Replacement")
+    if all_edits:
         return {
             "file_path": file_path,
-            "edits": _edit_pairs(raw_edits, "Target", "Replacement"),
+            "edits": all_edits,
         }
     return {
         "file_path": file_path,
@@ -123,12 +155,15 @@ def _translate_run_workflow(
     all_tool_arguments: dict[str, object],
 ) -> dict[str, object]:
     translated: dict[str, object] = {}
-    if isinstance(all_tool_arguments.get("Script"), str):
-        translated["script"] = all_tool_arguments["Script"]
-    if isinstance(all_tool_arguments.get("ScriptPath"), str):
-        translated["scriptPath"] = all_tool_arguments["ScriptPath"]
-    if isinstance(all_tool_arguments.get("Cwd"), str) and all_tool_arguments["Cwd"]:
-        translated["cwd"] = all_tool_arguments["Cwd"]
+    raw_script = all_tool_arguments.get("Script")
+    if isinstance(raw_script, str) and raw_script:
+        translated["script"] = raw_script
+    raw_script_path = all_tool_arguments.get("ScriptPath")
+    if isinstance(raw_script_path, str) and raw_script_path:
+        translated["scriptPath"] = raw_script_path
+    raw_cwd = all_tool_arguments.get("Cwd")
+    if isinstance(raw_cwd, str) and raw_cwd:
+        translated["cwd"] = raw_cwd
     return translated
 
 
@@ -136,21 +171,17 @@ def _translate_invoke_subagent(
     all_tool_arguments: dict[str, object],
 ) -> dict[str, object]:
     subagents = all_tool_arguments.get("Subagents")
-    if not isinstance(subagents, list):
+    if not isinstance(subagents, list) or not subagents:
         translated: dict[str, object] = {
             "prompt": _string_field(all_tool_arguments, "Prompt"),
             "description": _string_field(all_tool_arguments, "Role"),
         }
-        if (
-            isinstance(all_tool_arguments.get("TypeName"), str)
-            and all_tool_arguments["TypeName"]
-        ):
-            translated["subagent_type"] = all_tool_arguments["TypeName"]
-        if (
-            isinstance(all_tool_arguments.get("Model"), str)
-            and all_tool_arguments["Model"]
-        ):
-            translated["model"] = all_tool_arguments["Model"]
+        raw_type_name = all_tool_arguments.get("TypeName")
+        if isinstance(raw_type_name, str) and raw_type_name:
+            translated["subagent_type"] = raw_type_name
+        raw_model = all_tool_arguments.get("Model")
+        if isinstance(raw_model, str) and raw_model:
+            translated["model"] = raw_model
         return translated
     prompts: list[str] = []
     for each_spec in subagents:
@@ -163,9 +194,11 @@ def _translate_invoke_subagent(
 
 
 def _is_swarm_add(raw_name: str, all_tool_arguments: dict[str, object]) -> bool:
+    raw_action = all_tool_arguments.get("action")
     return (
         raw_name == SWARM_TOOL_NAME
-        and all_tool_arguments.get("action") == SWARM_ADD_ACTION
+        and isinstance(raw_action, str)
+        and raw_action.strip().lower() == SWARM_ADD_ACTION
     )
 
 
@@ -176,11 +209,9 @@ def _translate_swarm_add(
         "prompt": _string_field(all_tool_arguments, "brief"),
         "description": _string_field(all_tool_arguments, "name"),
     }
-    if (
-        isinstance(all_tool_arguments.get("model"), str)
-        and all_tool_arguments["model"]
-    ):
-        translated["model"] = all_tool_arguments["model"]
+    raw_model = all_tool_arguments.get("model")
+    if isinstance(raw_model, str) and raw_model:
+        translated["model"] = raw_model
     return translated
 
 
@@ -191,14 +222,12 @@ def _translate_tool_arguments(
         translated: dict[str, object] = {
             "command": _string_field(all_tool_arguments, "CommandLine"),
         }
-        if all_tool_arguments.get("Cwd"):
-            translated["cwd"] = str(all_tool_arguments["Cwd"])
+        raw_cwd = all_tool_arguments.get("Cwd")
+        if isinstance(raw_cwd, str) and raw_cwd:
+            translated["cwd"] = raw_cwd
         return translated
     if raw_name == "write_file":
-        return {
-            "file_path": _string_field(all_tool_arguments, "Path"),
-            "content": _string_field(all_tool_arguments, "Content"),
-        }
+        return _translate_write_file(all_tool_arguments)
     if raw_name == "edit_file":
         return _translate_edit_file(all_tool_arguments)
     if raw_name == "read_file":
@@ -463,7 +492,11 @@ def _run_hook_command(
     process_env.setdefault(CLAUDE_CODE_REMOTE_ENV, "true")
     if project_dir is not None:
         process_env[CLAUDE_PROJECT_DIR_ENV] = str(project_dir)
-    run_cwd = str(project_dir) if project_dir is not None else (cwd or None)
+    run_cwd = (
+        _existing_directory(str(project_dir))
+        if project_dir is not None
+        else _existing_directory(cwd)
+    )
     hook_invocation: str | list[str] = ["bash", "-c", command]
     if os.name == "nt" and re.fullmatch(
         r'(?:[A-Za-z]:/[-\w./]+\.exe|"[A-Za-z]:[/\\][-\w ./\\]+\.exe")'
