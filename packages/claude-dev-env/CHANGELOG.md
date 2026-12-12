@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.15](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.14...claude-dev-env-v8.162.15) (2026-12-12)
+
+
+### Bug Fixes
+
+* **alwaysfix:** stop log readers with their Git Bash monitor ([#2800](https://github.com/jl-cmd-projects/claude-dev-env/issues/2800)) ([9365719](https://github.com/jl-cmd-projects/claude-dev-env/commit/936571918507afa41fb1e41851c7303817167764))
+
 ## [8.162.14](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.13...claude-dev-env-v8.162.14) (2026-12-12)
 
 
