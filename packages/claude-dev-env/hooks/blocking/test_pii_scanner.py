@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import FrameType
 
 import pytest
 
 _HOOK_DIR = Path(__file__).parent
 _HOOKS_DIR = _HOOK_DIR.parent
+_POLICY_TESTS_DIR = _HOOKS_DIR.parent / "scripts" / "tests"
 if str(_HOOK_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOK_DIR))
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
+if str(_POLICY_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_POLICY_TESTS_DIR))
 
 from pii_scanner import (  # noqa: E402
     is_path_exempt_from_pii_scan,
     scan_text_for_pii,
 )
+from repository_policy_test_support import initialize_repository, run_git, run_policy
 
 SYNTHETIC_GITHUB_TOKEN = "ghp_" + ("A" * 36)
 SYNTHETIC_AWS_KEY = "AKIA" + ("B" * 16)
@@ -323,3 +328,67 @@ def test_preserves_apostrophes_and_parentheses_in_usernames() -> None:
 
 def test_escaped_placeholder_username_uses_complete_separator() -> None:
     assert scan_text_for_pii(r"C:\\Users\\example\\Documents") == []
+
+
+def test_repository_policy_e2e_should_limit_searches_and_keep_redacted_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(NAS_HOST_ENVIRONMENT_VARIABLE, SYNTHETIC_NAS_PRIVATE_IP)
+    initialize_repository(tmp_path)
+    plain_files = 24
+    for each_number in range(plain_files):
+        (tmp_path / f"guide-{each_number}.txt").write_text(
+            "Users can find the home link throughout docs/index.md.\n" * 20, encoding="utf-8"
+        )
+    (tmp_path / "decorators.txt").write_text(
+        "@fixture\n" * 1000 + "\u754c/" * 65536, encoding="utf-8"
+    )
+    notes = tmp_path / "notes.txt"
+    notes.write_text(
+        f"{SYNTHETIC_SAFE_EMAIL} {SYNTHETIC_NAS_PRIVATE_IP} 8.10.11.12.13\n"
+        f"/home/runner/work {SYNTHETIC_AWS_KEY[:-1]} ghp_short github_pat_short\n",
+        encoding="utf-8",
+    )
+    run_git(tmp_path, ("add", "-A"))
+    assert run_policy(tmp_path) == (0, "", "")
+    dense_prefix = ("@.\n" * 1000).ljust(4096 - len("\nC:/"), "\u754c")
+    notes.write_text(
+        f"{dense_prefix}\nC:/U\u017ferS\\fixture-user/docs\n"
+        f"{SYNTHETIC_PEM_HEADER}\n{SYNTHETIC_AWS_KEY}\n{SYNTHETIC_GITHUB_TOKEN}\n"
+        f"github_pat_{'C' * 20}\n"
+        "8.10.11.12.13 10.11.12.13\nowner@acme.io",
+        encoding="utf-8",
+    )
+    searches = 0
+
+    def count_search(frame: FrameType, event: str, operation: object) -> None:
+        nonlocal searches
+        if event != "c_call" or frame.f_globals.get("__name__") != "blocking.pii_scanner":
+            return
+        if getattr(operation, "__name__", "") == "finditer":
+            searches += 1
+        elif getattr(operation, "__name__", "") == "casefold":
+            fold_length = len(getattr(operation, "__self__", ""))
+            assert fold_length <= 65536
+
+    previous_profile = sys.getprofile()
+    try:
+        sys.setprofile(count_search)
+        exit_code, report, errors = run_policy(tmp_path)
+    finally:
+        sys.setprofile(previous_profile)
+    assert exit_code == 1
+    assert errors == ""
+    assert report.splitlines() == [
+        f"tracked-secrets: notes.txt: {each_finding}"
+        for each_finding in (
+            "[email] [redacted]",
+            "[home-path] C:/U\u017ferS\\[redacted]",
+            "[private-ip] 10.11.12.13",
+            "[secret] ----\u2026----",
+            "[secret] AKIA\u2026BBBB",
+            "[secret] ghp_\u2026AAAA",
+            "[secret] gith\u2026CCCC",
+        )
+    ]
+    assert 0 < searches <= 7 * (plain_files + 2) // 10
