@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from re import Match
 from types import FrameType
 
 import pytest
@@ -23,6 +25,8 @@ from pii_scanner import (  # noqa: E402
     scan_text_for_pii,
 )
 from repository_policy_test_support import initialize_repository, run_git, run_policy
+
+from blocking import pii_scanner as policy_scanner
 
 SYNTHETIC_GITHUB_TOKEN = "ghp_" + ("A" * 36)
 SYNTHETIC_AWS_KEY = "AKIA" + ("B" * 16)
@@ -343,6 +347,8 @@ def test_repository_policy_e2e_should_limit_searches_and_keep_redacted_findings(
     (tmp_path / "decorators.txt").write_text(
         "@fixture\n" * 1000 + "\u754c/" * 65536, encoding="utf-8"
     )
+    contacts = tmp_path / "contacts.txt"
+    contacts.write_text(SYNTHETIC_SAFE_EMAIL, encoding="utf-8")
     notes = tmp_path / "notes.txt"
     notes.write_text(
         f"{SYNTHETIC_SAFE_EMAIL} {SYNTHETIC_NAS_PRIVATE_IP} 8.10.11.12.13\n"
@@ -351,6 +357,7 @@ def test_repository_policy_e2e_should_limit_searches_and_keep_redacted_findings(
     )
     run_git(tmp_path, ("add", "-A"))
     assert run_policy(tmp_path) == (0, "", "")
+    contacts.write_text("a@b.co\n" * 96 + "contact@acme.net", encoding="utf-8")
     dense_prefix = ("@.\n" * 1000).ljust(4096 - len("\nC:/"), "\u754c")
     notes.write_text(
         f"{dense_prefix}\nC:/U\u017ferS\\fixture-user/docs\n"
@@ -380,6 +387,9 @@ def test_repository_policy_e2e_should_limit_searches_and_keep_redacted_findings(
     assert exit_code == 1
     assert errors == ""
     assert report.splitlines() == [
+        "tracked-secrets: contacts.txt: [email] [redacted]",
+        "tracked-secrets: contacts.txt: [email] cont\u2026.net",
+    ] + [
         f"tracked-secrets: notes.txt: {each_finding}"
         for each_finding in (
             "[email] [redacted]",
@@ -391,4 +401,29 @@ def test_repository_policy_e2e_should_limit_searches_and_keep_redacted_findings(
             "[secret] gith\u2026CCCC",
         )
     ]
-    assert 0 < searches <= 7 * (plain_files + 2) // 10
+    assert 0 < searches <= 7 * (plain_files + 3) // 10
+
+
+def test_repository_policy_e2e_should_bound_email_search_in_a_sparse_guide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    initialize_repository(tmp_path)
+    step = "Check the release notes before publishing the guide.\n"
+    guide = step * 512 + "Contact owner@acme.io for review.\n" + step * 64
+    (tmp_path / "guide.txt").write_text(guide, encoding="utf-8")
+    run_git(tmp_path, ("add", "-A"))
+    pattern = policy_scanner.EMAIL_PATTERN
+
+    class MeteredEmailPattern:
+        characters = 0
+
+        def finditer(
+            self, string: str, pos: int = 0, endpos: int = sys.maxsize
+        ) -> Iterator[Match[str]]:
+            self.characters += min(len(string), endpos) - pos
+            return pattern.finditer(string, pos, endpos)
+
+    meter = MeteredEmailPattern()
+    monkeypatch.setattr(policy_scanner, "EMAIL_PATTERN", meter)
+    assert run_policy(tmp_path) == (1, "tracked-secrets: guide.txt: [email] [redacted]\n", "")
+    assert 0 < meter.characters <= len(guide) // 10

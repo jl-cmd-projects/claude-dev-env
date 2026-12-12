@@ -231,6 +231,7 @@ MINIMUM_LENGTH_FOR_PARTIAL_REDACTION: int = (
 )
 
 EMAIL_PATTERN: re.Pattern[str] = re.compile(r"(?i)\b([A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,})\b")
+EMAIL_MARKER_WINDOW: int = 256
 MINIMUM_EMAIL_LENGTH: int = 6
 
 IPV4_PATTERN: re.Pattern[str] = re.compile(

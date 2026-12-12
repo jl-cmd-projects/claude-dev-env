@@ -36,6 +36,7 @@ from hooks_constants.pii_prevention_constants import (
     CATEGORY_PRIVATE_IP,
     CATEGORY_SECRET,
     CONFTEST_BASENAME,
+    EMAIL_MARKER_WINDOW,
     EMAIL_PATTERN,
     GITHUB_TOKEN_PATTERN,
     HOME_PATH_LINE_MARKER_PATTERN,
@@ -252,7 +253,7 @@ def _is_private_ipv4_address(address_text: str) -> bool:
 
 
 def _email_scan_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Scan dense markers in one pass and sparse markers by whole line."""
+    """Group nearby email markers into spans that cover whole lines."""
     marker = text.find("@")
     if marker == -1 or "." not in text:
         return
@@ -260,12 +261,13 @@ def _email_scan_spans(text: str) -> Iterator[tuple[int, int]]:
         yield 0, len(text)
         return
     while marker != -1:
-        line_start = text.rfind("\n", 0, marker) + 1
-        line_end = text.find("\n", marker)
-        if line_end == -1:
-            line_end = len(text)
-        yield line_start, line_end
-        marker = text.find("@", line_end + 1)
+        last_marker = text.rfind("@", marker, marker + EMAIL_MARKER_WINDOW)
+        span_end = text.find("\n", last_marker)
+        if span_end == -1:
+            span_end = len(text)
+        if text.find(".", marker + 1, span_end) != -1:
+            yield text.rfind("\n", 0, marker) + 1, span_end
+        marker = text.find("@", span_end + 1)
 
 
 def _find_emails(text: str) -> list[PiiFinding]:
