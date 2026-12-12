@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import mmap
+import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,12 +18,15 @@ if str(_TESTS_DIRECTORY) not in sys.path:
 from repository_checks.config.constants import (
     CHECK_ID_PACKAGE_INVENTORY,
     FAILED_CHECK_EXIT_CODE,
+    PACKAGE_INVENTORY_DETECTION_MODULE_NAME,
     SUCCESS_EXIT_CODE,
 )
+from repository_checks.hook_modules import load_hooks_module
 from repository_policy_test_support import (
     commit_tracked_files,
     initialize_repository,
     patch_unreadable_named_file,
+    run_git,
     run_policy,
     write_text,
 )
@@ -48,41 +54,155 @@ def test_should_report_a_stale_package_inventory_without_failing(
     assert "pipeline/check_dialer_seam_cli.py" in stdout_text
 
 
-def test_should_reuse_inventory_reads_only_within_one_policy_scan_e2e(
+def test_should_reduce_repeated_inventory_parsing_within_each_policy_scan_e2e(
     tmp_path: Path,
 ) -> None:
-    repository_root = tmp_path / "repo"
-    initialize_repository(repository_root)
-    package_directory = repository_root / "pipeline"
+    initialize_repository(tmp_path)
+    scripts = tmp_path / "scripts"
+    filenames = [f"entry{number:02}.py" for number in range(32)]
+    for each_filename in filenames:
+        write_text(scripts / each_filename, "")
+    readme = " ".join(f"`{name}`" for name in filenames[:15])
+    skill = " ".join(f"`scripts/{name}`" for name in filenames[15:-1])
+    write_text(scripts / "README.md", readme)
+    write_text(tmp_path / "SKILL.md", skill)
+    run_git(tmp_path, ("add", "-A"))
+
+    detection = load_hooks_module(PACKAGE_INVENTORY_DETECTION_MODULE_NAME)
+    uncached_characters = len(filenames) * (len(readme) + len(skill))
+    for _ in range(2):
+        with patch.object(
+            detection,
+            "inventory_named_basenames",
+            wraps=detection.inventory_named_basenames,
+        ) as parser:
+            assert run_policy(tmp_path) == (
+                SUCCESS_EXIT_CODE,
+                "advisory: package-inventory: scripts/entry31.py: production file is absent from package inventory\n",
+                "",
+            )
+        parsed_characters = sum(len(each.args[0]) for each in parser.call_args_list)
+        assert 0 < parsed_characters * 10 <= uncached_characters
+
+
+def _track_scripts(root: Path) -> Path:
+    initialize_repository(root)
+    scripts = root / "scripts"
     for each_filename in ("alpha.py", "beta.py", "gamma.py"):
-        write_text(package_directory / each_filename, "")
-    commit_tracked_files(repository_root)
+        write_text(scripts / each_filename, "")
+    run_git(root, ("add", "-A"))
+    return scripts
 
-    inventory_path = package_directory / "README.md"
-    write_text(inventory_path, "`alpha.py` `beta.py` `missing.py`\n")
-    with (
-        patch.object(
-            Path, "read_text", autospec=True, side_effect=Path.read_text
-        ) as reads,
-        patch.object(
-            Path, "is_file", autospec=True, side_effect=Path.is_file
-        ) as probes,
-    ):
-        exit_code, stdout_text, _ = run_policy(repository_root)
 
-    assert exit_code == SUCCESS_EXIT_CODE
-    assert stdout_text.splitlines() == [
-        "advisory: package-inventory: pipeline/gamma.py: production file is absent from package inventory"
-    ]
-    read_count = sum(each.args[0] == inventory_path for each in reads.call_args_list)
-    missing_path = package_directory / "missing.py"
-    probe_count = sum(each.args[0] == missing_path for each in probes.call_args_list)
-    assert (read_count, probe_count) == (2, 1)
+def _edit_before_gamma(
+    monkeypatch: pytest.MonkeyPatch, edit: Callable[[], None]
+) -> None:
+    detection = load_hooks_module(PACKAGE_INVENTORY_DETECTION_MODULE_NAME)
+    is_production = detection.is_inventoried_production_file
 
-    write_text(inventory_path, "`alpha.py` `gamma.py`\n")
-    assert run_policy(repository_root) == (
+    def check_path(file_path: str) -> bool:
+        is_eligible = is_production(file_path)
+        if is_eligible and Path(file_path).name == "gamma.py":
+            edit()
+        return is_eligible
+
+    monkeypatch.setattr(detection, "is_inventoried_production_file", check_path)
+
+
+_LISTED = b"`alpha.py` `beta.py` `gamma.py`"
+_OMITTED = b"`alpha.py` `beta.py` `omega.py`"
+_ERROR = (FAILED_CHECK_EXIT_CODE, "error: rule failed: package-inventory\n", "")
+_GAMMA_WARNING = (
+    SUCCESS_EXIT_CODE,
+    "advisory: package-inventory: scripts/gamma.py: production file is absent from package inventory\n",
+    "",
+)
+
+
+def test_should_recheck_inventory_edits_between_policy_scans_e2e(
+    tmp_path: Path,
+) -> None:
+    inventory = _track_scripts(tmp_path) / "README.md"
+    inventory.write_bytes(_OMITTED)
+    assert run_policy(tmp_path) == _GAMMA_WARNING
+    write_text(inventory, "`alpha.py` `gamma.py`\n")
+    assert run_policy(tmp_path) == (
         SUCCESS_EXIT_CODE,
-        "advisory: package-inventory: pipeline/beta.py: production file is absent from package inventory\n",
+        "advisory: package-inventory: scripts/beta.py: production file is absent from package inventory\n",
+        "",
+    )
+
+
+@pytest.mark.parametrize(
+    ("document", "before", "after", "expected"),
+    [
+        ("scripts/README.md", _LISTED, b"\xff", _ERROR),
+        ("SKILL.md", _LISTED, b" " * 200_000 + b"\xff", _ERROR),
+        ("scripts/README.md", _LISTED, _OMITTED, _GAMMA_WARNING),
+        ("SKILL.md", _OMITTED, _LISTED, (SUCCESS_EXIT_CODE, "", "")),
+    ],
+    ids=["unreadable", "oversized-skill", "removed", "added-to-skill"],
+)
+def test_should_recheck_edited_inventories_with_restored_mtime_e2e(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    document: str,
+    before: bytes,
+    after: bytes,
+    expected: tuple[int, str, str],
+) -> None:
+    _track_scripts(tmp_path)
+    inventory = tmp_path / document
+    inventory.write_bytes(before)
+
+    def rewrite() -> None:
+        previous = inventory.stat()
+        inventory.write_bytes(after)
+        os.utime(inventory, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+
+    _edit_before_gamma(monkeypatch, rewrite)
+    assert run_policy(tmp_path) == expected
+
+
+def test_should_fail_on_a_mapped_edit_that_breaks_utf8_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inventory = _track_scripts(tmp_path) / "README.md"
+    inventory.write_bytes(_LISTED)
+    with inventory.open("r+b") as document, mmap.mmap(document.fileno(), 0) as mapped:
+
+        def corrupt() -> None:
+            mapped[-1:] = b"\xff"
+            mapped.flush()
+
+        _edit_before_gamma(monkeypatch, corrupt)
+        assert run_policy(tmp_path) == _ERROR
+
+
+def test_should_fail_when_a_readable_inventory_loses_access_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _track_scripts(tmp_path)
+    (tmp_path / "SKILL.md").write_bytes(_LISTED)
+    _edit_before_gamma(
+        monkeypatch,
+        lambda: patch_unreadable_named_file(monkeypatch, "SKILL.md", "denied"),
+    )
+    assert run_policy(tmp_path) == _ERROR
+
+
+def test_should_recount_named_siblings_after_an_untracked_file_disappears_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scripts = _track_scripts(tmp_path)
+    untracked = scripts / "helper.py"
+    write_text(untracked, "")
+    write_text(scripts / "README.md", "`alpha.py` `helper.py`\n")
+
+    _edit_before_gamma(monkeypatch, untracked.unlink)
+    assert run_policy(tmp_path) == (
+        SUCCESS_EXIT_CODE,
+        "advisory: package-inventory: scripts/beta.py: production file is absent from package inventory\n",
         "",
     )
 
@@ -99,7 +219,7 @@ def test_should_check_distinct_directories_with_equal_windows_paths_e2e(
     for each_directory in (first, second):
         for each_filename in ("alpha.py", "beta.py", "gamma.py"):
             write_text(pipeline / each_directory / each_filename, "")
-    commit_tracked_files(repository_root)
+    run_git(repository_root, ("add", "-A"))
 
     write_text(pipeline / first / "README.md", "`alpha.py` `beta.py`\n")
     second_inventory = pipeline / second / "README.md"
