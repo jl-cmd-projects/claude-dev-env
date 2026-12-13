@@ -648,6 +648,15 @@ def test_should_report_no_usable_account_when_every_eligible_account_lacks_the_t
     )
 
 
+def test_should_refuse_an_empty_eligible_list_instead_of_running_on_the_default_home(
+    world: PoolWorld,
+) -> None:
+    exit_code, _ = world.select("review-pr-15", "--eligible", " , ")
+
+    assert exit_code == 2
+    assert world.ledger().get("reservations", {}) == {}
+
+
 def test_should_extend_a_reservation_on_heartbeat_and_free_its_capacity_on_release(
     world: PoolWorld,
 ) -> None:

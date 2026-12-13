@@ -46,8 +46,11 @@ from dev_env_scripts_constants.codex_pool_constants import (
     PROC_STAT_PATH_TEMPLATE,
     PROC_STAT_START_TIME_FIELD,
     TEXT_ENCODING,
+    WINDOWS_EXECUTABLE_NAME_CHARACTERS,
     WINDOWS_FILETIME_TICKS_PER_SECOND,
+    WINDOWS_PATH_CHARACTERS,
     WINDOWS_QUERY_LIMITED_INFORMATION,
+    WINDOWS_SNAPSHOT_PROCESSES,
     WINDOWS_STILL_ACTIVE,
 )
 
@@ -244,9 +247,91 @@ def read_process_start_time(process_id: int) -> int | None:
     return _read_posix_start_time(process_id)
 
 
-def current_owner() -> dict[str, object]:
-    """Name the process that asked for a reservation: this host, the broker's parent process, and its start time."""
+class _WindowsProcessEntry(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", ctypes.c_ulong),
+        ("cntUsage", ctypes.c_ulong),
+        ("th32ProcessID", ctypes.c_ulong),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", ctypes.c_ulong),
+        ("cntThreads", ctypes.c_ulong),
+        ("th32ParentProcessID", ctypes.c_ulong),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", ctypes.c_ulong),
+        ("szExeFile", ctypes.c_wchar * WINDOWS_EXECUTABLE_NAME_CHARACTERS),
+    ]
+
+
+def _read_windows_parent_id(process_id: int) -> int | None:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
+    kernel32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WindowsProcessEntry)]
+    kernel32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WindowsProcessEntry)]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    snapshot = kernel32.CreateToolhelp32Snapshot(WINDOWS_SNAPSHOT_PROCESSES, 0)
+    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+        return None
+    try:
+        entry = _WindowsProcessEntry()
+        entry.dwSize = ctypes.sizeof(_WindowsProcessEntry)
+        has_entry = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while has_entry:
+            if entry.th32ProcessID == process_id:
+                return int(entry.th32ParentProcessID)
+            has_entry = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return None
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def _read_windows_image_path(process_id: int) -> str | None:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulong)
+    ]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(WINDOWS_QUERY_LIMITED_INFORMATION, False, process_id)
+    if not handle:
+        return None
+    try:
+        path_buffer = ctypes.create_unicode_buffer(WINDOWS_PATH_CHARACTERS)
+        path_length = ctypes.c_ulong(WINDOWS_PATH_CHARACTERS)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, path_buffer, ctypes.byref(path_length)):
+            return None
+        return path_buffer.value
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _owner_process_id() -> int:
     parent_id = os.getppid()
+    base_executable = getattr(sys, "_base_executable", sys.executable)
+    if sys.platform != "win32" or os.path.normcase(base_executable) == os.path.normcase(sys.executable):
+        return parent_id
+    parent_image = _read_windows_image_path(parent_id)
+    if parent_image is None or os.path.normcase(parent_image) != os.path.normcase(sys.executable):
+        return parent_id
+    return _read_windows_parent_id(parent_id) or parent_id
+
+
+def current_owner() -> dict[str, object]:
+    """Name the process that asked for a reservation: this host, the caller's process, and its start time.
+
+    ::
+
+        caller -> python.exe broker                         ->  owner is the caller
+        caller -> venv Scripts\\python.exe launcher -> broker  ->  owner is the caller, past the launcher
+
+    On Windows a venv's ``python.exe`` is a launcher that starts the base
+    interpreter as its child and ends with it, so the owner skips it.
+
+    Returns:
+        The owner fields; ``started`` is None where no start time can be read.
+    """
+    parent_id = _owner_process_id()
     return {"host": platform.node(), "pid": parent_id, "started": read_process_start_time(parent_id)}
 
 

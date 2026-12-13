@@ -195,6 +195,9 @@ SPENT_CAUSE_EXHAUSTED: str = "exhausted"
 UNREAD_STALE_TEMPLATE: str = "meter reading is {age_minutes:.0f} minutes old"
 """Unread reason for an account whose newest good reading is older than ``METER_MAX_AGE_SECONDS``."""
 
+EMPTY_ELIGIBLE_MESSAGE: str = "--eligible names no account"
+"""Refusal for an ``--eligible`` list with no name in it."""
+
 UNKNOWN_ELIGIBLE_TEMPLATE: str = "eligible account {name} has no home under {root}"
 """Configuration error for an ``--eligible`` name with no Codex home."""
 
@@ -289,4 +292,13 @@ WINDOWS_QUERY_LIMITED_INFORMATION: int = 0x1000
 
 WINDOWS_STILL_ACTIVE: int = 259
 """Exit code Windows reports for a process that still runs."""
+
+WINDOWS_SNAPSHOT_PROCESSES: int = 0x2
+"""``CreateToolhelp32Snapshot`` flag that lists every process."""
+
+WINDOWS_PATH_CHARACTERS: int = 32768
+"""Longest path, in characters, that a Windows process image name can have."""
+
+WINDOWS_EXECUTABLE_NAME_CHARACTERS: int = 260
+"""Length of the image name field in a Windows process snapshot entry."""
 

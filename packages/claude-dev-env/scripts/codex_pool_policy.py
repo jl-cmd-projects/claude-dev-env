@@ -79,6 +79,7 @@ from dev_env_scripts_constants.codex_pool_constants import (
     STATUS_UNREAD,
     STATUS_UNUSABLE,
     THROTTLED_REASON_TEMPLATE,
+    EMPTY_ELIGIBLE_MESSAGE,
     UNKNOWN_ELIGIBLE_TEMPLATE,
     UNKNOWN_TIME_TEXT,
     UNREAD_STALE_TEMPLATE,
@@ -176,6 +177,7 @@ def pool_roster(eligible_text: str | None) -> list[Account]:
 
         roster team-mel, personal, codex-3 (personal links to codex-3)  ->  team-mel, personal
         --eligible team-jon,editor                                      ->  team-jon, editor
+        --eligible " , "                                                 ->  PoolRequestRunFatal, no default home
 
     Args:
         eligible_text: The ``--eligible`` names, comma-separated, or None for the roster.
@@ -184,7 +186,7 @@ def pool_roster(eligible_text: str | None) -> list[Account]:
         The accounts; the first name that reaches a home stands for it.
 
     Raises:
-        PoolRequestRunFatal: An eligible name is invalid or has no home.
+        PoolRequestRunFatal: An eligible name is invalid or has no home, or the list names no account.
     """
     if eligible_text is None:
         all_candidates = list(
@@ -197,6 +199,8 @@ def pool_roster(eligible_text: str | None) -> list[Account]:
             for each_part in eligible_text.split(ELIGIBLE_SEPARATOR)
             if each_part.strip()
         ]
+        if not all_names:
+            raise PoolRequestRunFatal(EMPTY_ELIGIBLE_MESSAGE)
         all_candidates = [_eligible_account(each_name, root) for each_name in all_names]
     all_by_home: dict[str, Account] = {}
     for each_account in all_candidates:
