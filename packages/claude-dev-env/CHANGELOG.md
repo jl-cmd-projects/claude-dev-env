@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.17](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.16...claude-dev-env-v8.162.17) (2026-12-13)
+
+
+### Bug Fixes
+
+* **hooks:** stop a held typed turn from reading as a hand-back ([#2804](https://github.com/jl-cmd-projects/claude-dev-env/issues/2804)) ([864ddbc](https://github.com/jl-cmd-projects/claude-dev-env/commit/864ddbc03e2521289b8bbc9a7f9cf3bbe5e1a042))
+
 ## [8.162.16](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.15...claude-dev-env-v8.162.16) (2026-12-13)
 
 
