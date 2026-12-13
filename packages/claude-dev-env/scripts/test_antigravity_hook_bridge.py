@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
+import struct
+import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -401,3 +405,481 @@ def test_workspace_scope_reads_repo_claude_settings(
         tmp_path / ".claude",
     )
     assert hook_outcome == {"decision": "deny", "reason": "repo rule enforced"}
+
+
+_BRIDGE_SCRIPT = _SCRIPTS_DIR / "antigravity_hook_bridge.py"
+_PACKAGE_HOOKS_DIR = _SCRIPTS_DIR.parent / "hooks"
+_SPAWN_OVERSIGHT_HOOK = _PACKAGE_HOOKS_DIR / "routing" / "spawn_oversight_hook.py"
+_HAIKU_SLIM_GATE_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "haiku_spawn_slim_gate.py"
+_IMAGE_READ_SIZE_GATE_HOOK = (
+    _PACKAGE_HOOKS_DIR / "blocking" / "image_read_size_gate.py"
+)
+_WRITE_DISPATCHER_HOOK = _PACKAGE_HOOKS_DIR / "blocking" / "pre_tool_use_dispatcher.py"
+_COMPLETE_BRIEF = (
+    "Outcome: reply with the single word PONG to the caller via send_message.\n"
+    "On a blocker: reply with the word BLOCKED and the reason.\n"
+    "This is a payload-capture probe. Do nothing else."
+)
+_INCOMPLETE_BRIEF = "This is a payload-capture probe. Reply with PONG."
+_OVER_LIMIT_SECTION = "## Steps\n" + "".join(
+    f"Detail line {each_index}.\n" for each_index in range(9)
+)
+_OVER_BUDGET_AGENTS_TEXT = "# Agents\n" + _OVER_LIMIT_SECTION
+_SHORT_AGENTS_TEXT = "# Agents\nSee [guide](docs/guide.md).\n"
+
+
+def _png_header(width: int, height: int) -> bytes:
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I", 13)
+        + b"IHDR"
+        + struct.pack(">II", width, height)
+        + b"\x08\x02\x00\x00\x00"
+    )
+
+
+def _installed_hook_settings(claude_home: Path) -> None:
+    def _hook_group(matcher: str, *all_hook_scripts: Path) -> dict[str, object]:
+        return {
+            "matcher": matcher,
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": f'"{sys.executable}" "{each_script}"',
+                }
+                for each_script in all_hook_scripts
+            ],
+        }
+
+    _write_settings(
+        claude_home,
+        {
+            "PreToolUse": [
+                _hook_group(
+                    "Agent|Task", _HAIKU_SLIM_GATE_HOOK, _SPAWN_OVERSIGHT_HOOK
+                ),
+                _hook_group("Workflow", _SPAWN_OVERSIGHT_HOOK),
+                _hook_group("Read", _IMAGE_READ_SIZE_GATE_HOOK),
+                _hook_group(
+                    "Write|Edit|MultiEdit|apply_patch", _WRITE_DISPATCHER_HOOK
+                ),
+            ]
+        },
+    )
+
+
+def _run_bridge_pre_tool_use(
+    workspace: Path, claude_home: Path, tool_name: str, tool_arguments: dict[str, object]
+) -> dict[str, object]:
+    sandbox_root = claude_home.parent
+    sandbox_temp = sandbox_root / "tmp"
+    sandbox_temp.mkdir(parents=True, exist_ok=True)
+    isolated_env = os.environ.copy()
+    isolated_env["HOME"] = str(sandbox_root)
+    isolated_env["USERPROFILE"] = str(sandbox_root)
+    isolated_env["CLAUDE_CONFIG_DIR"] = str(claude_home)
+    isolated_env["TMP"] = str(sandbox_temp)
+    isolated_env["TEMP"] = str(sandbox_temp)
+    isolated_env["TMPDIR"] = str(sandbox_temp)
+    antigravity_payload = {
+        "conversationId": str(uuid.uuid4()),
+        "workspacePaths": [str(workspace)],
+        "cwd": str(workspace),
+        "hookEventName": "PreToolUse",
+        "stepIdx": 7,
+        "toolCall": {
+            "id": "toolu_vrtx_recorded",
+            "name": tool_name,
+            "args": tool_arguments,
+        },
+    }
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(_BRIDGE_SCRIPT),
+            "--event",
+            "PreToolUse",
+            "--scope",
+            "global",
+            "--claude-home",
+            str(claude_home),
+        ],
+        input=json.dumps(antigravity_payload),
+        capture_output=True,
+        text=True,
+        env=isolated_env,
+        timeout=120,
+        check=True,
+    )
+    return json.loads(completed.stdout)
+
+
+@pytest.fixture
+def installed_hook_workspace(tmp_path: Path) -> tuple[Path, Path]:
+    workspace = tmp_path / "repo"
+    (workspace / ".git").mkdir(parents=True)
+    claude_home = tmp_path / ".claude"
+    _installed_hook_settings(claude_home)
+    return workspace, claude_home
+
+
+def test_current_invoke_subagent_reaches_spawn_oversight_hook(
+    installed_hook_workspace: tuple[Path, Path],
+) -> None:
+    workspace, claude_home = installed_hook_workspace
+    complete_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "invoke_subagent",
+        {
+            "Model": "flash_lite",
+            "Prompt": _COMPLETE_BRIEF,
+            "Role": "Payload Capture Probe",
+            "TypeName": "research",
+        },
+    )
+    assert complete_verdict == {"decision": "allow"}
+
+    incomplete_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "invoke_subagent",
+        {
+            "Prompt": _INCOMPLETE_BRIEF,
+            "Role": "Payload Capture Probe",
+            "TypeName": "research",
+        },
+    )
+    assert incomplete_verdict["decision"] == "deny"
+    assert "outcome" in str(incomplete_verdict["reason"]).lower()
+
+    haiku_with_empty_subagents = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "invoke_subagent",
+        {
+            "Model": "haiku",
+            "Prompt": _COMPLETE_BRIEF,
+            "Role": "Haiku Probe",
+            "Subagents": [],
+            "TypeName": "research",
+        },
+    )
+    assert haiku_with_empty_subagents["decision"] == "deny"
+
+
+def test_current_run_workflow_and_swarm_add_reach_spawn_oversight_hook(
+    installed_hook_workspace: tuple[Path, Path],
+) -> None:
+    workspace, claude_home = installed_hook_workspace
+    incomplete_workflow = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "run_workflow",
+        {
+            "Cwd": str(workspace / "missing-cwd"),
+            "Script": f"agent({_INCOMPLETE_BRIEF!r})",
+        },
+    )
+    assert incomplete_workflow["decision"] == "deny"
+
+    bad_script_file = workspace / "bad_workflow.py"
+    bad_script_file.write_text(f"agent({_INCOMPLETE_BRIEF!r})\n", encoding="utf-8")
+    empty_script_with_path = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "run_workflow",
+        {"Script": "", "ScriptPath": str(bad_script_file)},
+    )
+    assert empty_script_with_path["decision"] == "deny"
+
+    complete_workflow = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "run_workflow",
+        {"Script": f"agent({_COMPLETE_BRIEF!r})"},
+    )
+    assert complete_workflow == {"decision": "allow"}
+
+    incomplete_swarm = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "swarm",
+        {"action": " Add ", "brief": _INCOMPLETE_BRIEF, "name": "worker"},
+    )
+    assert incomplete_swarm["decision"] == "deny"
+
+    complete_swarm = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "swarm",
+        {"action": "add", "brief": _COMPLETE_BRIEF, "name": "worker"},
+    )
+    assert complete_swarm == {"decision": "allow"}
+
+
+def test_current_read_file_reaches_image_size_gate(
+    installed_hook_workspace: tuple[Path, Path],
+) -> None:
+    workspace, claude_home = installed_hook_workspace
+    oversized_png = workspace / "huge.png"
+    oversized_png.write_bytes(_png_header(1440, 2560))
+    small_png = workspace / "small.png"
+    small_png.write_bytes(_png_header(64, 64))
+
+    oversized_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "read_file",
+        {"Path": str(oversized_png)},
+    )
+    assert oversized_verdict["decision"] == "deny"
+
+    small_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "read_file",
+        {"Path": str(small_png)},
+    )
+    assert small_verdict == {"decision": "allow"}
+
+
+def test_current_write_file_reaches_write_hooks_with_file_path(
+    installed_hook_workspace: tuple[Path, Path],
+) -> None:
+    workspace, claude_home = installed_hook_workspace
+    agents_path = workspace / "AGENTS.md"
+    over_budget_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "write_file",
+        {"Content": _OVER_BUDGET_AGENTS_TEXT, "Path": str(agents_path)},
+    )
+    assert over_budget_verdict["decision"] == "deny"
+
+    short_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "write_file",
+        {"Content": _SHORT_AGENTS_TEXT, "Path": str(agents_path)},
+    )
+    assert short_verdict == {"decision": "allow"}
+
+    agents_path.write_text(
+        _SHORT_AGENTS_TEXT
+        + "## Steps\n"
+        + "".join(f"Detail line {each_index}.\n" for each_index in range(5)),
+        encoding="utf-8",
+    )
+    over_budget_append = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "write_file",
+        {
+            "Append": True,
+            "Content": "".join(
+                f"Detail line {each_index}.\n" for each_index in range(5, 9)
+            ),
+            "Path": str(agents_path),
+        },
+    )
+    assert over_budget_append["decision"] == "deny"
+
+    relative_over_budget_append = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "write_file",
+        {
+            "Append": True,
+            "Content": "".join(
+                f"Detail line {each_index}.\n" for each_index in range(5, 9)
+            ),
+            "Path": "AGENTS.md",
+        },
+    )
+    assert relative_over_budget_append["decision"] == "deny"
+
+    agents_path.write_text(_SHORT_AGENTS_TEXT, encoding="utf-8")
+    valid_append = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "write_file",
+        {
+            "Append": True,
+            "Content": "## Notes\nShort note.\n",
+            "Path": str(agents_path),
+        },
+    )
+    assert valid_append == {"decision": "allow"}
+
+
+def test_current_edit_file_reaches_edit_hooks_in_both_shapes(
+    installed_hook_workspace: tuple[Path, Path],
+) -> None:
+    workspace, claude_home = installed_hook_workspace
+    agents_path = workspace / "AGENTS.md"
+    agents_path.write_text(_SHORT_AGENTS_TEXT, encoding="utf-8")
+    single_edit_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "edit_file",
+        {
+            "Path": str(agents_path),
+            "Replacement": _OVER_BUDGET_AGENTS_TEXT,
+            "Target": _SHORT_AGENTS_TEXT,
+        },
+    )
+    assert single_edit_verdict["decision"] == "deny"
+
+    empty_edits_fallback = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "edit_file",
+        {
+            "Edits": [],
+            "Path": str(agents_path),
+            "Replacement": _OVER_BUDGET_AGENTS_TEXT,
+            "Target": _SHORT_AGENTS_TEXT,
+        },
+    )
+    assert empty_edits_fallback["decision"] == "deny"
+
+    multi_edit_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "edit_file",
+        {
+            "Edits": [
+                {"Replacement": "# Agents", "Target": "# Agents"},
+                {
+                    "Replacement": "See [guide](docs/guide.md).\n"
+                    + _OVER_LIMIT_SECTION,
+                    "Target": "See [guide](docs/guide.md).\n",
+                },
+            ],
+            "Path": str(agents_path),
+        },
+    )
+    assert multi_edit_verdict["decision"] == "deny"
+
+    clean_edit_verdict = _run_bridge_pre_tool_use(
+        workspace,
+        claude_home,
+        "edit_file",
+        {
+            "Path": str(agents_path),
+            "Replacement": "Read [guide](docs/guide.md).\n",
+            "Target": "See [guide](docs/guide.md).\n",
+        },
+    )
+    assert clean_edit_verdict == {"decision": "allow"}
+
+
+def test_translate_tool_call_maps_current_antigravity_tools() -> None:
+    assert bridge.translate_tool_call(
+        {
+            "name": "invoke_subagent",
+            "args": {
+                "Model": "flash_lite",
+                "Prompt": "Outcome: x",
+                "Role": "Probe",
+                "TypeName": "research",
+            },
+        }
+    ) == (
+        "Agent",
+        {
+            "prompt": "Outcome: x",
+            "description": "Probe",
+            "subagent_type": "research",
+            "model": "flash_lite",
+        },
+    )
+    assert bridge.translate_tool_call(
+        {"name": "invoke_subagent", "args": {"Prompt": None, "Role": None}}
+    ) == ("Agent", {"prompt": "", "description": ""})
+    assert bridge.translate_tool_call(
+        {
+            "name": "invoke_subagent",
+            "args": {"Prompt": "Outcome: x", "Role": "Probe", "Subagents": []},
+        }
+    ) == ("Agent", {"prompt": "Outcome: x", "description": "Probe"})
+    assert bridge.translate_tool_call(
+        {"name": "write_file", "args": {"Content": "x\n", "Path": "/repo/a.md"}}
+    ) == ("Write", {"file_path": "/repo/a.md", "content": "x\n"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "edit_file",
+            "args": {"Path": "/repo/a.md", "Replacement": "new", "Target": "old"},
+        }
+    ) == ("Edit", {"file_path": "/repo/a.md", "old_string": "old", "new_string": "new"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "edit_file",
+            "args": {
+                "Edits": [None],
+                "Path": "/repo/a.md",
+                "Replacement": "new",
+                "Target": "old",
+            },
+        }
+    ) == ("Edit", {"file_path": "/repo/a.md", "old_string": "old", "new_string": "new"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "edit_file",
+            "args": {
+                "Edits": [{"Replacement": "b", "Target": "a"}],
+                "Path": "/repo/a.md",
+            },
+        }
+    ) == (
+        "MultiEdit",
+        {"file_path": "/repo/a.md", "edits": [{"old_string": "a", "new_string": "b"}]},
+    )
+    assert bridge.translate_tool_call(
+        {
+            "name": "read_file",
+            "args": {"EndLine": 20, "Path": "/repo/a.md", "StartLine": 11},
+        }
+    ) == ("Read", {"file_path": "/repo/a.md", "offset": 11, "limit": 10})
+    assert bridge.translate_tool_call(
+        {"name": "read_file", "args": {"Path": "/repo/a.md", "StartLine": True}}
+    ) == ("Read", {"file_path": "/repo/a.md"})
+    assert bridge.translate_tool_call(
+        {"name": "read_file", "args": {"Path": "/repo/a.md"}}
+    ) == ("Read", {"file_path": "/repo/a.md"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "run_workflow",
+            "args": {"Script": "agent('Outcome: x')", "Cwd": "/repo"},
+        }
+    ) == ("Workflow", {"script": "agent('Outcome: x')", "cwd": "/repo"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "run_workflow",
+            "args": {"Script": "", "ScriptPath": "/repo/w.py"},
+        }
+    ) == ("Workflow", {"scriptPath": "/repo/w.py"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "run_command",
+            "args": {"CommandLine": "git status", "Cwd": True},
+        }
+    ) == ("Bash", {"command": "git status"})
+    assert bridge.translate_tool_call(
+        {
+            "name": "swarm",
+            "args": {
+                "action": " ADD ",
+                "brief": "Outcome: x",
+                "name": "w",
+                "model": "flash",
+            },
+        }
+    ) == ("Agent", {"prompt": "Outcome: x", "description": "w", "model": "flash"})
+    assert bridge.translate_tool_call(
+        {"name": "swarm", "args": {"action": 123}}
+    ) == ("swarm", {"action": 123})
+    assert bridge.translate_tool_call(
+        {"name": "swarm", "args": {"action": "status"}}
+    ) == ("swarm", {"action": "status"})

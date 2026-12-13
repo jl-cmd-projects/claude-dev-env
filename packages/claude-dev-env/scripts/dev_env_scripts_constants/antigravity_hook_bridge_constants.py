@@ -21,14 +21,22 @@ DECISION_ASK = "ask"
 
 ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS: dict[str, str] = {
     "run_command": "Bash",
+    "write_file": "Write",
     "write_to_file": "Write",
+    "edit_file": "Edit",
     "replace_file_content": "Edit",
     "multi_replace_file_content": "MultiEdit",
+    "read_file": "Read",
     "view_file": "Read",
     "read_url_content": "WebFetch",
     "invoke_subagent": "Agent",
+    "run_workflow": "Workflow",
     "ask_question": "AskUserQuestion",
     "grep_search": "Grep",
     "find_by_name": "Glob",
     "list_dir": "Glob",
 }
+MULTI_EDIT_CLAUDE_TOOL_NAME = "MultiEdit"
+SWARM_TOOL_NAME = "swarm"
+SWARM_ADD_ACTION = "add"
+SWARM_ADD_CLAUDE_TOOL_NAME = "Agent"
