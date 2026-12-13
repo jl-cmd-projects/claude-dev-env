@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.19](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.18...claude-dev-env-v8.162.19) (2026-12-13)
+
+
+### Bug Fixes
+
+* **install:** remove whole-event native dispatcher hook entries ([#2808](https://github.com/jl-cmd-projects/claude-dev-env/issues/2808)) ([027b1c5](https://github.com/jl-cmd-projects/claude-dev-env/commit/027b1c5b2655e7bcdc2f855b3a76fc2c221f7a4c))
+
 ## [8.162.18](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.17...claude-dev-env-v8.162.18) (2026-12-13)
 
 
