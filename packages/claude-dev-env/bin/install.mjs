@@ -122,6 +122,7 @@ import {
     continuityHostConfigurationPaths,
     removeContinuityHooks,
 } from './prune-session-continuity.mjs';
+import { removeNativeDispatchHooks } from './prune-native-dispatch-hooks.mjs';
 import { removeRetiredPstackInstallation } from './prune-retired-pstack-store.mjs';
 import {
     resolveInstallRoot,
@@ -564,6 +565,28 @@ function removeRetiredSessionContinuityHooks(hosts = ['claude', 'codex', 'cursor
         console.log(`  Session continuity: retired hook registrations removed from ${configurationPath}`);
     }
     return changedPaths;
+}
+
+/**
+ * Strip whole-event native dispatcher registrations from the Claude settings.
+ *
+ * The install registers each hook as its own command, so a dispatcher entry
+ * beside them runs every hook of that event twice. A missing or empty
+ * settings.json holds no registration and is left as it is.
+ *
+ * @returns {number} How many registrations this run removed.
+ */
+function removeNativeDispatchHookRegistrations() {
+    const settingsPath = continuityHostConfigurationPaths(INSTALL_ROOT_RESOLUTION).claude;
+    if (!existsSync(settingsPath)) return 0;
+    const settingsText = readFileSync(settingsPath, 'utf8');
+    if (!settingsText.trim()) return 0;
+    const settings = JSON.parse(settingsText);
+    const removedCount = removeNativeDispatchHooks(settings);
+    if (removedCount === 0) return 0;
+    writeFileAtomically(settingsPath, JSON.stringify(settings, null, hostConfigurationIndent(settingsText)) + '\n');
+    console.log(`  Native dispatcher: ${removedCount} duplicate hook registration(s) removed from ${settingsPath}`);
+    return removedCount;
 }
 
 /**
@@ -3238,6 +3261,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.retiredSessionContinuity = {
             changedPaths: removeRetiredSessionContinuityHooks(),
         };
+        summary.nativeDispatchHooksRemoved = removeNativeDispatchHookRegistrations();
         const retiredPstack = removeRetiredPstackInstallation(INSTALL_ROOT_RESOLUTION);
         summary.retiredPstackStore = retiredPstack;
         for (const pointerPath of retiredPstack.removedPointerPaths) {
