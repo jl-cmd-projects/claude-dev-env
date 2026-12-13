@@ -25,7 +25,8 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from account_broker_support import _state_lock, broker_state_path, retry_while_shared
+import codex_pool_ledger
+from account_broker_support import _state_lock, retry_while_shared
 from dev_env_scripts_constants.account_broker_constants import (
     BROKER_STATE_TEMP_SUFFIX,
     CONFIGURATION_ERROR_EXIT_CODE,
@@ -38,7 +39,6 @@ from dev_env_scripts_constants.codex_pool_jobs_constants import (
     ALL_LEGAL_NEXT_JOB_STATES,
     ALL_RESERVATION_HOLDING_STATES,
     ALL_TERMINAL_JOB_STATES,
-    CODEX_POOL_STATE_DIRECTORY_ENV_VAR,
     FIRST_STATE_MESSAGE_TEMPLATE,
     ILLEGAL_TRANSITION_MESSAGE_TEMPLATE,
     JOB_STATE_COMPLETED,
@@ -50,28 +50,12 @@ from dev_env_scripts_constants.codex_pool_jobs_constants import (
     JOBS_TEMP_PREFIX,
     PUT_STATUS_ALREADY_COMPLETED,
     PUT_STATUS_WRITTEN,
-    RESERVATIONS_FILE_NAME,
     RESERVATIONS_KEY,
     RETRY_AT_REQUIRED_MESSAGE_TEMPLATE,
     SELF_SUPERSEDE_MESSAGE_TEMPLATE,
     UNREADABLE_STORE_MESSAGE_TEMPLATE,
     WORKLOAD_MISMATCH_MESSAGE_TEMPLATE,
 )
-
-
-def pool_state_directory() -> Path:
-    """Return the folder that holds the pool's job store and reservation ledger.
-
-    ``CODEX_POOL_STATE_DIR`` names the folder when set. Otherwise it is the
-    broker's own state folder under the home directory.
-
-    Returns:
-        The pool state folder.
-    """
-    overridden_directory = os.environ.get(CODEX_POOL_STATE_DIRECTORY_ENV_VAR)
-    if overridden_directory:
-        return Path(overridden_directory)
-    return broker_state_path().parent
 
 
 def _read_document_section(
@@ -104,7 +88,7 @@ def _read_document_section(
 
 
 def _jobs_path() -> Path:
-    return pool_state_directory() / JOBS_FILE_NAME
+    return codex_pool_ledger.pool_state_directory() / JOBS_FILE_NAME
 
 
 def _write_jobs(path: Path, all_jobs: dict[str, dict[str, object]]) -> None:
@@ -331,13 +315,12 @@ def list_jobs(
 
 
 def _live_reservation_job_ids(now: float) -> set[str]:
-    all_reservations = _read_document_section(
-        pool_state_directory() / RESERVATIONS_FILE_NAME, RESERVATIONS_KEY
-    )
+    all_reservations = codex_pool_ledger.default_ledger().load()[0][RESERVATIONS_KEY]
     return {
         str(each_reservation.get("job_id"))
         for each_reservation in all_reservations.values()
-        if isinstance(each_reservation.get("expires_at"), (int, float))
+        if isinstance(each_reservation, dict)
+        and isinstance(each_reservation.get("expires_at"), (int, float))
         and each_reservation["expires_at"] > now
     }
 

@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-CODEX_POOL_STATE_DIRECTORY_ENV_VAR: str = "CODEX_POOL_STATE_DIR"
-"""Environment variable that moves every pool state file to another folder."""
-
 JOBS_FILE_NAME: str = "codex-pool-jobs.json"
 """Job store file under the pool state folder."""
-
-RESERVATIONS_FILE_NAME: str = "codex-reservations.json"
-"""Reservation ledger file under the pool state folder, written by the broker."""
 
 JOBS_TEMP_PREFIX: str = "codex-pool-jobs-"
 """Prefix of the temporary file swapped in over the job store."""

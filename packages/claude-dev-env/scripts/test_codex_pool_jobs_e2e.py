@@ -1,8 +1,9 @@
 """End-to-end checks of the pooled Codex job store, driven as separate processes.
 
-Each test runs ``codex_pool_jobs.py`` through its command line in new Python
-processes against a per-test state directory, the way a workload and a later
-recovery pass would, and reads back what the next process sees.
+Each test runs ``account_broker.py pool job <verb> --product codex ...``, which
+hands the verb to ``codex_pool_jobs``, in new Python processes against a
+per-test state directory, the way a workload and a later recovery pass would,
+and reads back what the next process sees.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-JOBS_SCRIPT = Path(__file__).resolve().parent / "codex_pool_jobs.py"
+BROKER_SCRIPT = Path(__file__).resolve().parent / "account_broker.py"
 LIVE_HOME = Path.home()
 ALL_LIVE_ACCOUNT_FOLDER_NAMES = (
     ".claude",
@@ -49,11 +50,24 @@ def _job_environment(state_directory: Path) -> dict[str, str]:
     }
 
 
+def _job_command(verb: str, *arguments: str) -> list[str]:
+    return [
+        sys.executable,
+        str(BROKER_SCRIPT),
+        "pool",
+        "job",
+        verb,
+        "--product",
+        "codex",
+        *arguments,
+    ]
+
+
 def _start_jobs_process(
     state_directory: Path, *arguments: str
 ) -> subprocess.Popen[str]:
     return subprocess.Popen(
-        [sys.executable, str(JOBS_SCRIPT), *arguments],
+        _job_command(*arguments),
         env=_job_environment(state_directory),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -66,7 +80,7 @@ def _run_jobs(
     state_directory: Path, *arguments: str
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(JOBS_SCRIPT), *arguments],
+        _job_command(*arguments),
         env=_job_environment(state_directory),
         capture_output=True,
         text=True,
