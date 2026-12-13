@@ -314,6 +314,22 @@ def load_codex_accounts() -> tuple[Account, ...]:
     Raises:
         BrokerConfigurationError: The configured roster is unreadable.
     """
+    return _configured_codex_accounts(codex_account_choice.codex_account_names)
+
+
+def load_codex_accounts_without_saving() -> tuple[Account, ...]:
+    """Read the Codex account list as ``load_codex_accounts`` does, and never write the saved roster.
+
+    Returns:
+        Configured accounts, or an empty tuple when none are configured.
+
+    Raises:
+        BrokerConfigurationError: The configured roster is unreadable.
+    """
+    return _configured_codex_accounts(codex_account_choice.codex_account_names_without_saving)
+
+
+def _configured_codex_accounts(name_reader: Callable[[Path], tuple[str, ...]]) -> tuple[Account, ...]:
     profiles_root = codex_account_choice.default_profiles_root().resolve()
     roster_path = profiles_root / CODEX_ACCOUNT_LAUNCHERS_FILE_NAME
     configured = bool(os.environ.get(CODEX_ACCOUNT_PROFILES_ENVIRONMENT_VARIABLE, "").strip())
@@ -322,7 +338,7 @@ def load_codex_accounts() -> tuple[Account, ...]:
     if not configured and _read_list(roster_path) == []:
         return ()
     try:
-        names = codex_account_choice.codex_account_names(profiles_root)
+        names = name_reader(profiles_root)
     except (OSError, ValueError) as error:
         raise BrokerConfigurationError(f"cannot read account list {roster_path}: {error}") from error
     return tuple(Account(Product.CODEX, name, (profiles_root / name).resolve()) for name in names)
@@ -1072,6 +1088,34 @@ def _cache_entry(account: Account, meter_read: MeterRead, all_cached_fields: dic
     if meter_read.http_status is not None:
         entry["http_status"] = meter_read.http_status
     return entry
+
+
+def refresh_account_reading(
+    account: Account, adapter: ProductAdapter, *, all_state: dict[str, object], now: datetime
+) -> Reading:
+    """Read one account's meter now, past the 60-second cache, and save it to the state file.
+
+    ::
+
+        cached read 20 s ago, job just finished  ->  a new read at now, saved over the cached entry
+        new read times out                       ->  the last good meters, with the timeout's reason
+
+    Args:
+        account: Account whose meter is read.
+        adapter: The product's meter reader.
+        all_state: Mutable broker state document; its meter entry is replaced.
+        now: The read time.
+
+    Returns:
+        The reading the new entry gives.
+    """
+    key = _state_key(account)
+    raw_cached = all_state["meters"].get(key)
+    cached = raw_cached if isinstance(raw_cached, dict) else {}
+    entry = _cache_entry(account, read_meters_with_backoff(adapter.read_meters, account, now), cached, now)
+    all_state["meters"][key] = entry
+    _save_state(broker_state_path(), all_state)
+    return _reading_from_entry(account, entry, now)
 
 
 def _reading_from_entry(account: Account, all_cached_fields: dict[str, object], now: datetime) -> Reading:

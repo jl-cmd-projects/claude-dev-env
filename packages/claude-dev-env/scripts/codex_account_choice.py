@@ -237,6 +237,26 @@ def codex_account_names(profiles_root: Path) -> tuple[str, ...]:
     return saved_codex_account_names(profiles_root) or ALL_CODEX_ACCOUNT_NAMES
 
 
+def codex_account_names_without_saving(profiles_root: Path) -> tuple[str, ...]:
+    """Name the same accounts as ``codex_account_names``, and never write the saved file.
+
+    ::
+
+        CODEX_ACCOUNT_PROFILES="alpha,beta", file ["gamma"]  ->  ("alpha", "beta"), file still ["gamma"]
+
+    The broker's pool verbs read the roster this way, so one job's roster
+    never becomes the saved roster every later process reads.
+
+    Args:
+        profiles_root: The directory that holds every account's Codex home.
+
+    Returns:
+        The environment's names, else the saved file's names, else ``codex-1``
+        through ``codex-4``.
+    """
+    return _environment_roster() or _saved_roster_file_names(profiles_root) or ALL_CODEX_ACCOUNT_NAMES
+
+
 def save_codex_account_names(profiles_root: Path, all_names: Sequence[str]) -> None:
     """Write the account list as a JSON list under the profiles root.
 
