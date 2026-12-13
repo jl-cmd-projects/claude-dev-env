@@ -3943,6 +3943,26 @@ test('a full install clears a retired session-continuity registration from every
     }
 });
 
+test('a full install removes a whole-event native dispatcher registration and runs each Stop gate once', t => {
+    const sandbox = pstackPluginSandbox(t);
+    const settingsPath = join(sandbox.homeDirectory, '.claude', 'settings.json');
+    const dispatchCommand = `${join(sandbox.homeDirectory, '.claude', 'bin', 'cde-hooks.exe').replaceAll('\\', '/')} claude Stop`;
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({
+        hooks: {
+            Stop: [{ matcher: '*', hooks: [{ type: 'command', command: dispatchCommand, timeout: 120 }] }],
+        },
+    }, null, 2) + '\n');
+
+    const installerOutput = runPstackInstaller(sandbox.homeDirectory, [], sandbox.environment);
+
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    const allStopCommands = settings.hooks.Stop.flatMap(eachGroup => eachGroup.hooks.map(eachHook => eachHook.command));
+    assert.deepEqual(allStopCommands.filter(eachCommand => eachCommand.includes('cde-hooks')), []);
+    assert.equal(allStopCommands.filter(eachCommand => eachCommand.includes('open_tasks_stop_gate.py')).length, 1);
+    assert.match(installerOutput, /Native dispatcher: 1 duplicate hook registration\(s\) removed/);
+});
+
 test('should install over an empty settings.json and leave a settings object', t => {
     const sandbox = pstackPluginSandbox(t);
     const settingsPath = join(sandbox.homeDirectory, '.claude', 'settings.json');
