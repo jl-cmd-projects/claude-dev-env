@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.20](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.19...claude-dev-env-v8.162.20) (2026-12-13)
+
+
+### Bug Fixes
+
+* **install:** remove the Codex whole-event dispatcher hook entries ([#2810](https://github.com/jl-cmd-projects/claude-dev-env/issues/2810)) ([b1bdfd3](https://github.com/jl-cmd-projects/claude-dev-env/commit/b1bdfd31011020736ef019ab37f0ca60e6c63469))
+
 ## [8.162.19](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.18...claude-dev-env-v8.162.19) (2026-12-13)
 
 
