@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,6 +13,7 @@ if scripts_directory not in sys.path:
 import link_plugin_skills
 
 PLUGIN_KEY = "kit@market"
+LINKER_SCRIPT_PATH = Path(__file__).resolve().parent / "link_plugin_skills.py"
 
 
 def install_plugin(
@@ -52,6 +55,37 @@ def agents_home(tmp_path: Path) -> Path:
     home = tmp_path / ".agents"
     (home / "skills").mkdir(parents=True)
     return home
+
+
+@pytest.fixture(autouse=True)
+def codex_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / ".codex"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    return home
+
+
+def write_codex_config(codex_home: Path, config_text: str) -> None:
+    (codex_home / "config.toml").write_text(config_text, encoding="utf-8")
+
+
+def run_linker_process(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            str(LINKER_SCRIPT_PATH),
+            "--claude-home",
+            str(claude_home),
+            "--agents-home",
+            str(agents_home),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "CODEX_HOME": str(codex_home)},
+    )
 
 
 def run_sync(
@@ -537,3 +571,117 @@ def test_should_canonicalize_aliased_profile_cache_paths(
     assert link_plugin_skills.normalize_path_for_compare(
         link_target
     ) == link_plugin_skills.normalize_path_for_compare(install_path / "skills" / "tdd")
+
+
+def test_should_not_link_a_plugin_that_codex_has_enabled(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> None:
+    install_plugin(claude_home, "1.0.0", ("tdd", "how"))
+    write_codex_config(codex_home, f'[plugins."{PLUGIN_KEY}"]\nenabled = true\n')
+
+    completed_run = run_linker_process(claude_home, agents_home, codex_home)
+
+    assert list((agents_home / "skills").iterdir()) == []
+    assert "0 linked, 0 re-pointed, 0 removed, 0 skipped, 0 unchanged" in (
+        completed_run.stdout
+    )
+
+
+def test_should_remove_an_earlier_link_for_a_plugin_that_codex_has_enabled(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
+    earlier_link = agents_home / "skills" / "tdd"
+    earlier_link.symlink_to(install_path / "skills" / "tdd", target_is_directory=True)
+    write_codex_config(codex_home, f'[plugins."{PLUGIN_KEY}"]\nenabled = true\n')
+
+    completed_run = run_linker_process(claude_home, agents_home, codex_home)
+
+    assert not earlier_link.is_symlink()
+    assert (install_path / "skills" / "tdd" / "SKILL.md").is_file()
+    assert "removed tdd" in completed_run.stdout
+    assert "0 linked, 0 re-pointed, 1 removed, 0 skipped, 0 unchanged" in (
+        completed_run.stdout
+    )
+
+
+def test_should_keep_the_link_when_codex_has_the_plugin_disabled(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
+    write_codex_config(codex_home, f'[plugins."{PLUGIN_KEY}"]\nenabled = false\n')
+
+    run_linker_process(claude_home, agents_home, codex_home)
+    run_linker_process(claude_home, agents_home, codex_home)
+
+    assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
+
+
+def test_should_keep_the_link_when_codex_enables_only_other_plugins(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
+    write_codex_config(
+        codex_home,
+        '[plugins."kit@other-market"]\nenabled = true\n\n'
+        '[plugins."other-kit@market"]\nenabled = true\n',
+    )
+
+    run_linker_process(claude_home, agents_home, codex_home)
+    run_linker_process(claude_home, agents_home, codex_home)
+
+    assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
+
+
+def test_should_keep_the_link_when_codex_has_no_config_file(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
+
+    run_linker_process(claude_home, agents_home, codex_home)
+
+    assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
+
+
+def test_should_leave_a_folder_and_a_user_link_alone_when_codex_has_the_plugin_enabled(
+    claude_home: Path, agents_home: Path, codex_home: Path, tmp_path: Path
+) -> None:
+    install_plugin(claude_home, "1.0.0", ("tdd", "how"))
+    own_skill = agents_home / "skills" / "tdd"
+    own_skill.mkdir()
+    (own_skill / "SKILL.md").write_text("mine")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    user_link = agents_home / "skills" / "how"
+    user_link.symlink_to(elsewhere, target_is_directory=True)
+    write_codex_config(codex_home, f'[plugins."{PLUGIN_KEY}"]\nenabled = true\n')
+
+    completed_run = run_linker_process(claude_home, agents_home, codex_home)
+
+    assert not own_skill.is_symlink()
+    assert (own_skill / "SKILL.md").read_text() == "mine"
+    assert user_link.resolve() == elsewhere
+    assert "0 linked, 0 re-pointed, 0 removed, 0 skipped, 0 unchanged" in (
+        completed_run.stdout
+    )
+
+
+def test_should_keep_the_link_and_say_so_when_the_codex_config_does_not_parse(
+    claude_home: Path, agents_home: Path, codex_home: Path
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd",))
+    write_codex_config(codex_home, f'[plugins."{PLUGIN_KEY}"\nenabled = true\n')
+
+    completed_run = run_linker_process(claude_home, agents_home, codex_home)
+
+    assert (agents_home / "skills" / "tdd").resolve() == install_path / "skills" / "tdd"
+    assert f"could not parse {codex_home / 'config.toml'}" in completed_run.stdout
+
+
+def test_should_read_the_home_codex_folder_when_codex_home_is_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODEX_HOME")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    assert link_plugin_skills.default_codex_home() == tmp_path / ".codex"

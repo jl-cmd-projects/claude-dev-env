@@ -24,6 +24,8 @@ Run `python3 "${CLAUDE_SKILL_DIR}/scripts/link_plugin_skills.py"`.
 
 The script reads `enabledPlugins` from `~/.claude/settings.json` and install records from `~/.claude/plugins/installed_plugins.json`. It prefers the newest install in the active cache, then uses the newest install on disk from the other recorded locations. It links each plugin skill by its bare name into `~/.agents/skills`, the folder Codex reads.
 
+Codex loads a plugin itself when its `config.toml` holds a `[plugins."<plugin>@<marketplace>"]` table with `enabled` on. A link for that plugin would list each of its skills twice in Codex, so the script makes no link for it and removes the owned links an earlier run made. It reads `config.toml` from `CODEX_HOME`, or from `~/.codex` when that variable is unset. A plugin that Codex has off, or does not name, keeps its links.
+
 The script owns links into the active cache and links to skills in recorded installs. It re-points an owned link to the selected version and removes an owned link when the skill is gone or the plugin is disabled. When `~/.claude/skills` is separate from `~/.agents/skills`, the script removes any owned links left in the Claude folder. It skips and reports names held by other skills.
 
 Tell the user the summary line. Report each skipped name, because a plugin skill that refers to a skipped sibling by `../<name>` reaches the other skill.
@@ -60,6 +62,6 @@ When the user asks to turn the trimmed prompt off for one session, start that se
 | File | Role |
 |---|---|
 | `SKILL.md` | This flow: install, link, schedule |
-| `scripts/link_plugin_skills.py` | Converges the agents skills directory on one link per enabled plugin skill, and clears plugin links from the Claude folder |
-| `scripts/test_link_plugin_skills.py` | Behavior tests for link, skip, re-point, remove, Claude folder cleanup, and a second run |
-| `scripts/sync_dev_env_constants/config/constants.py` | Plugin file paths, settings keys, outcome names, report lines |
+| `scripts/link_plugin_skills.py` | Converges the agents skills directory on one link per enabled plugin skill, leaves out each plugin Codex loads itself, and clears plugin links from the Claude folder |
+| `scripts/test_link_plugin_skills.py` | Behavior tests for link, skip, re-point, remove, plugins Codex loads itself, Claude folder cleanup, and a second run |
+| `scripts/sync_dev_env_constants/config/constants.py` | Plugin file paths, settings keys, Codex config names, outcome names, report lines |

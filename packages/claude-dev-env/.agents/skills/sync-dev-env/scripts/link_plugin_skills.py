@@ -7,10 +7,12 @@
     ok:   no entry named tdd           -> link created
     ok:   owned link at an old version -> link re-pointed
     ok:   owned link, skill now gone   -> link removed
+    ok:   Codex has the plugin enabled -> no link, and an owned link is removed
     flag: a user skill named tdd       -> left in place, reported as skipped
 
 A link is owned when it points inside the active plugin cache or at a recorded install's skill.
 An owned link left in a Claude skills directory that is separate from the agents one is removed, so Claude loads each plugin skill once.
+A plugin that the Codex config.toml enables is loaded by Codex itself, so its skills get no link and Codex lists each one once.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+import tomllib
 from collections import Counter
 from collections.abc import Container
 from pathlib import Path
@@ -31,6 +34,13 @@ from sync_dev_env_constants.config.constants import (
     AGENTS_HOME_DIRECTORY_NAME,
     CLAUDE_FOLDER_REMOVED_REPORT,
     CLAUDE_HOME_DIRECTORY_NAME,
+    CODEX_CONFIG_ENCODING,
+    CODEX_CONFIG_FILE_NAME,
+    CODEX_CONFIG_UNPARSED_REPORT,
+    CODEX_ENABLED_KEY,
+    CODEX_HOME_DIRECTORY_NAME,
+    CODEX_HOME_ENVIRONMENT_VARIABLE,
+    CODEX_PLUGINS_KEY,
     CREATED_REPORT,
     DEFAULT_CLAUDE_HOME,
     ENABLED_PLUGINS_KEY,
@@ -185,17 +195,63 @@ def _installed_records(claude_home: Path) -> dict[str, list[dict]]:
     )
 
 
+def default_codex_home() -> Path:
+    """Pick the Codex home the way Codex does.
+
+    Returns:
+        The CODEX_HOME folder when that variable is set, or `~/.codex`.
+    """
+    configured_home = os.environ.get(CODEX_HOME_ENVIRONMENT_VARIABLE, "").strip()
+    if configured_home:
+        return Path(configured_home)
+    return Path.home() / CODEX_HOME_DIRECTORY_NAME
+
+
+def _codex_enabled_plugins(codex_home: Path) -> set[str]:
+    """List the plugins that Codex loads from its own config.
+
+    Args:
+        codex_home: The Codex home directory that holds config.toml.
+
+    Returns:
+        Each `<plugin>@<marketplace>` key whose table sets enabled to the TOML
+        boolean for on. Empty when the file is absent or does not parse.
+    """
+    config_path = codex_home / CODEX_CONFIG_FILE_NAME
+    if not config_path.is_file():
+        return set()
+    try:
+        codex_config = tomllib.loads(
+            config_path.read_text(encoding=CODEX_CONFIG_ENCODING)
+        )
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        print(CODEX_CONFIG_UNPARSED_REPORT.format(path=config_path))
+        return set()
+    table_by_plugin = codex_config.get(CODEX_PLUGINS_KEY, {})
+    if not isinstance(table_by_plugin, dict):
+        return set()
+    return {
+        each_plugin
+        for each_plugin, each_table in table_by_plugin.items()
+        if isinstance(each_table, dict) and each_table.get(CODEX_ENABLED_KEY) is True
+    }
+
+
 def _enabled_install_paths(
-    claude_home: Path, records_by_plugin: dict[str, list[dict]]
+    claude_home: Path,
+    records_by_plugin: dict[str, list[dict]],
+    codex_loaded_plugins: Container[str],
 ) -> list[Path]:
-    """List the newest existing install directory of every enabled plugin.
+    """List the newest existing install directory of every plugin to link.
 
     Args:
         claude_home: The Claude Code home directory.
         records_by_plugin: Install records already read by the sync.
+        codex_loaded_plugins: The plugin keys that Codex loads itself.
 
     Returns:
-        One existing install directory per enabled plugin with an install on disk.
+        One existing install directory per plugin that Claude has enabled, that
+        Codex does not load itself, and that has an install on disk.
     """
     enabled_by_plugin = read_json_file(claude_home / SETTINGS_FILE_NAME).get(
         ENABLED_PLUGINS_KEY, {}
@@ -206,6 +262,8 @@ def _enabled_install_paths(
     all_install_paths = []
     for each_plugin, each_record_list in records_by_plugin.items():
         if enabled_by_plugin.get(each_plugin) is not True or not each_record_list:
+            continue
+        if each_plugin in codex_loaded_plugins:
             continue
         chosen_path = _select_plugin_install_path(each_record_list, normalized_cache)
         if chosen_path is not None:
@@ -233,19 +291,24 @@ def skill_directories_of(install_path: Path) -> list[Path]:
 
 
 def _desired_skill_targets(
-    claude_home: Path, records_by_plugin: dict[str, list[dict]]
+    claude_home: Path,
+    records_by_plugin: dict[str, list[dict]],
+    codex_home: Path,
 ) -> dict[str, Path]:
-    """Map each enabled plugin skill name to the directory its link points at.
+    """Map each skill name to link to the directory its link points at.
 
     Args:
         claude_home: The Claude Code home directory.
         records_by_plugin: Install records already read by the sync.
+        codex_home: The Codex home directory that holds config.toml.
 
     Returns:
         The target directory by skill name. The first plugin to ship a name keeps it.
     """
     target_by_name: dict[str, Path] = {}
-    for each_install_path in _enabled_install_paths(claude_home, records_by_plugin):
+    for each_install_path in _enabled_install_paths(
+        claude_home, records_by_plugin, _codex_enabled_plugins(codex_home)
+    ):
         for each_directory in skill_directories_of(each_install_path):
             target_by_name.setdefault(each_directory.name, each_directory)
     return target_by_name
@@ -329,15 +392,17 @@ def remove_owned_links(
     return removed_count
 
 
-def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
+def _sync_links(claude_home: Path, agents_home: Path, codex_home: Path) -> Counter:
     """Converge the agents skills directory on one link per enabled plugin skill.
 
     The Claude skills directory gets no plugin links. An owned link left there is removed,
-    unless that directory is the agents skills directory itself.
+    unless that directory is the agents skills directory itself. A plugin that Codex has
+    enabled in its own config gets no link, and an owned link left for it is removed.
 
     Args:
         claude_home: The Claude Code home directory.
         agents_home: The agents home directory that Codex reads.
+        codex_home: The Codex home directory that holds config.toml.
 
     Returns:
         The count of each outcome name across every entry the run touched.
@@ -347,7 +412,7 @@ def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
     plugin_cache = Path(os.path.realpath(claude_home / PLUGIN_CACHE_RELATIVE_PATH))
     records_by_plugin = _installed_records(claude_home)
     all_recorded_roots = _recorded_install_roots(records_by_plugin)
-    target_by_name = _desired_skill_targets(claude_home, records_by_plugin)
+    target_by_name = _desired_skill_targets(claude_home, records_by_plugin, codex_home)
     outcome_counts: Counter = Counter()
     claude_skills_directory = (claude_home / SKILLS_DIRECTORY_NAME).resolve()
     outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
@@ -449,7 +514,7 @@ def main() -> int:
     parsed_arguments = parser.parse_args()
     claude_home = Path(os.path.abspath(parsed_arguments.claude_home))
     agents_home = parsed_arguments.agents_home or default_agents_home(claude_home)
-    outcome_counts = _sync_links(claude_home, agents_home)
+    outcome_counts = _sync_links(claude_home, agents_home, default_codex_home())
     print(
         SUMMARY_REPORT.format(
             linked=outcome_counts[LINKED_OUTCOME],
