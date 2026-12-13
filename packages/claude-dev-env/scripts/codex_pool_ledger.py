@@ -43,8 +43,10 @@ from dev_env_scripts_constants.codex_pool_constants import (
     POOL_STATE_DIRECTORY_ENVIRONMENT_VARIABLE,
     RESERVATIONS_FILE_NAME,
     SELECTIONS_FILE_NAME,
+    PROC_STAT_PATH_TEMPLATE,
+    PROC_STAT_START_TIME_FIELD,
     TEXT_ENCODING,
-    WINDOWS_ACCESS_DENIED,
+    WINDOWS_FILETIME_TICKS_PER_SECOND,
     WINDOWS_QUERY_LIMITED_INFORMATION,
     WINDOWS_STILL_ACTIVE,
 )
@@ -187,37 +189,65 @@ def append_record(all_record_fields: dict[str, object]) -> None:
             stream.write(json.dumps(all_record_fields, sort_keys=True) + "\n")
 
 
-def current_owner() -> dict[str, object]:
-    """Name the process that asked for a reservation: this host and the broker's parent process."""
-    return {"host": platform.node(), "pid": os.getppid()}
-
-
-def _is_windows_process_running(process_id: int) -> bool:
+def _read_windows_start_time(process_id: int) -> int | None:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = ctypes.c_void_p
     kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
     kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    kernel32.GetProcessTimes.argtypes = [ctypes.c_void_p, *[ctypes.POINTER(ctypes.c_ulonglong)] * 4]
     kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     handle = kernel32.OpenProcess(WINDOWS_QUERY_LIMITED_INFORMATION, False, process_id)
     if not handle:
-        return ctypes.get_last_error() == WINDOWS_ACCESS_DENIED
+        return None
     try:
         exit_code = ctypes.c_ulong()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-            return True
-        return exit_code.value == WINDOWS_STILL_ACTIVE
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) or exit_code.value != WINDOWS_STILL_ACTIVE:
+            return None
+        all_times = [ctypes.c_ulonglong() for _ in range(4)]
+        if not kernel32.GetProcessTimes(handle, *[ctypes.byref(each_time) for each_time in all_times]):
+            return None
+        return all_times[0].value // WINDOWS_FILETIME_TICKS_PER_SECOND
     finally:
         kernel32.CloseHandle(handle)
 
 
-def _is_posix_process_running(process_id: int) -> bool:
+def _read_posix_start_time(process_id: int) -> int | None:
     try:
-        os.kill(process_id, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+        stat_text = Path(PROC_STAT_PATH_TEMPLATE.format(process_id=process_id)).read_text(encoding=TEXT_ENCODING)
+    except OSError:
+        return None
+    all_fields = stat_text.rpartition(")")[2].split()
+    if len(all_fields) <= PROC_STAT_START_TIME_FIELD or not all_fields[PROC_STAT_START_TIME_FIELD].isdigit():
+        return None
+    return int(all_fields[PROC_STAT_START_TIME_FIELD])
+
+
+def read_process_start_time(process_id: int) -> int | None:
+    """Return a running process's start time, so a reused process id never passes for the process that held a reservation.
+
+    ::
+
+        a running process on Windows   ->  its creation time, in whole seconds
+        a running process on Linux     ->  its start time in clock ticks since boot
+        an ended process, or no source ->  None
+
+    Args:
+        process_id: The process id.
+
+    Returns:
+        A start time that is stable while the process runs, or None.
+    """
+    if process_id <= 0:
+        return None
+    if sys.platform == "win32":
+        return _read_windows_start_time(process_id)
+    return _read_posix_start_time(process_id)
+
+
+def current_owner() -> dict[str, object]:
+    """Name the process that asked for a reservation: this host, the broker's parent process, and its start time."""
+    parent_id = os.getppid()
+    return {"host": platform.node(), "pid": parent_id, "started": read_process_start_time(parent_id)}
 
 
 def is_owner_running(owner: object) -> bool:
@@ -225,24 +255,25 @@ def is_owner_running(owner: object) -> bool:
 
     ::
 
-        {"host": <this host>, "pid": <a running process>}  ->  True
-        {"host": <this host>, "pid": <an ended process>}   ->  False
-        {"host": "other-host", "pid": 4242}                 ->  False, this host cannot check it
+        {"host": <this host>, "pid": 4242, "started": <4242's start time>}  ->  True
+        {"host": <this host>, "pid": 4242, "started": <an earlier time>}    ->  False, the id was reused
+        {"host": <this host>, "pid": <an ended process>, ...}                ->  False
+        {"host": "other-host", "pid": 4242, ...}                             ->  False, this host cannot check it
 
     Args:
         owner: The reservation's ``owner`` field.
 
     Returns:
-        True only when the owner is on this host and its process runs.
+        True only when the owner is on this host, its process runs, and its
+        start time matches the one recorded with the reservation.
     """
     if not isinstance(owner, dict):
         return False
     all_owner_fields: dict[str, object] = owner
     process_id = all_owner_fields.get("pid")
+    recorded_start = all_owner_fields.get("started")
     if all_owner_fields.get("host") != platform.node() or not isinstance(process_id, int) or isinstance(process_id, bool):
         return False
-    if process_id <= 0:
+    if not isinstance(recorded_start, int) or isinstance(recorded_start, bool):
         return False
-    if sys.platform == "win32":
-        return _is_windows_process_running(process_id)
-    return _is_posix_process_running(process_id)
+    return read_process_start_time(process_id) == recorded_start

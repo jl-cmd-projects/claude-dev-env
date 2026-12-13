@@ -90,6 +90,21 @@ MAX_SPENT_HOLD_SECONDS: int = 7 * 86400
 DEFAULT_THROTTLE_SECONDS: int = 300
 """Seconds a ``throttled`` release with no retry time holds its account."""
 
+MAX_THROTTLE_HOLD_SECONDS: int = 86400
+"""Longest hold a ``throttled`` release may set."""
+
+OWNER_GRACE_SECONDS: int = 3600
+"""Longest time past its expiry a reservation stays live while its owner process still runs."""
+
+WINDOWS_FILETIME_TICKS_PER_SECOND: int = 10_000_000
+"""Windows process times count 100-nanosecond ticks."""
+
+PROC_STAT_PATH_TEMPLATE: str = "/proc/{process_id}/stat"
+"""Linux file that holds a process's start time."""
+
+PROC_STAT_START_TIME_FIELD: int = 19
+"""Index of the start time in ``/proc/<pid>/stat`` after the closing parenthesis of the command name."""
+
 MINIMUM_HOURS_TO_RESET: float = 0.05
 """Smallest hours-to-reset a score divides by, so a window resetting now does not divide by zero."""
 
@@ -275,5 +290,3 @@ WINDOWS_QUERY_LIMITED_INFORMATION: int = 0x1000
 WINDOWS_STILL_ACTIVE: int = 259
 """Exit code Windows reports for a process that still runs."""
 
-WINDOWS_ACCESS_DENIED: int = 5
-"""Windows error for a process that exists but refuses this caller."""

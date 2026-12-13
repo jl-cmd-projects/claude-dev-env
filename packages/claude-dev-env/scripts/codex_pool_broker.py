@@ -23,6 +23,7 @@ import sys
 import time
 from collections.abc import Sequence
 from functools import partial
+from pathlib import Path
 
 import codex_pool_ledger as pool_ledger
 import codex_pool_policy as policy
@@ -56,6 +57,7 @@ from dev_env_scripts_constants.codex_pool_constants import (
     INVALID_EXCLUDE_TEMPLATE,
     INVALID_OUTCOME_TEMPLATE,
     MAX_SPENT_HOLD_SECONDS,
+    MAX_THROTTLE_HOLD_SECONDS,
     OUTCOME_AUTH_EXPIRED,
     OUTCOME_COMPLETED,
     OUTCOME_EXHAUSTED,
@@ -176,24 +178,38 @@ def _parse_outcome(outcome: str) -> tuple[str, str | None]:
     raise policy.PoolRequestRunFatal(INVALID_OUTCOME_TEMPLATE.format(outcome=outcome))
 
 
-def _refreshed_reading(account_name: str, now: int) -> Reading:
+def _reserved_account(all_reservation_fields: dict[str, object]) -> Account:
+    account_name = str(all_reservation_fields.get("account"))
+    home_text = all_reservation_fields.get("home")
+    if isinstance(home_text, str) and home_text:
+        return Account(Product.CODEX, account_name, Path(home_text))
     try:
         validate_profile_name(account_name)
     except ValueError as error:
         raise policy.PoolRequestRunFatal(str(error)) from error
-    account = Account(Product.CODEX, account_name, (policy.profiles_root() / account_name).resolve())
+    return Account(Product.CODEX, account_name, (policy.profiles_root() / account_name).resolve())
+
+
+def _refreshed_reading(all_reservation_fields: dict[str, object], now: int) -> Reading:
+    account = _reserved_account(all_reservation_fields)
     all_state = _load_state(broker_state_path())
     return refresh_account_reading(account, all_product_adapters[Product.CODEX], all_state=all_state, now=policy.moment(now))
 
 
 def _spent_until(detail: str | None, reading: Reading | None, now: int) -> int:
-    all_resets = []
-    if reading is not None and reading.meters is not None:
-        all_resets = [each_reset for _, each_reset in policy.window_resets(reading.meters, now) if each_reset > now]
-    until = int(detail) if detail is not None else min(all_resets, default=now + DEFAULT_SPENT_HOLD_SECONDS)
+    has_windows = reading is not None and reading.meters is not None and bool(policy.window_resets(reading.meters, now))
+    meter_reset = policy.limiting_reset(reading.meters, now) if has_windows else now + DEFAULT_SPENT_HOLD_SECONDS
+    until = int(detail) if detail is not None else meter_reset
     if until <= now:
         until = now + DEFAULT_SPENT_HOLD_SECONDS
     return min(until, now + MAX_SPENT_HOLD_SECONDS)
+
+
+def _throttle_until(detail: str | None, now: int) -> int:
+    retry_at = int(detail) if detail else now + DEFAULT_THROTTLE_SECONDS
+    if retry_at <= now:
+        retry_at = now + DEFAULT_THROTTLE_SECONDS
+    return min(retry_at, now + MAX_THROTTLE_HOLD_SECONDS)
 
 
 def _window_deltas(all_start: dict[str, object], reading: Reading) -> list[float]:
@@ -236,7 +252,7 @@ def _apply_outcome(
     elif outcome_name == OUTCOME_AUTH_EXPIRED:
         all_marks["signed_out_until"] = now + SIGNED_OUT_HOLD_SECONDS
     elif outcome_name == OUTCOME_THROTTLED:
-        all_marks["retry_at"] = int(detail) if detail else now + DEFAULT_THROTTLE_SECONDS
+        all_marks["retry_at"] = _throttle_until(detail, now)
     elif outcome_name == OUTCOME_MISSING_CAPABILITY:
         all_marks.setdefault("capabilities", {})[detail] = now + CAPABILITY_HOLD_SECONDS
     elif outcome_name == OUTCOME_COMPLETED:
@@ -262,7 +278,7 @@ def _release_cli(parsed: argparse.Namespace) -> int:
     outcome_name, detail = _parse_outcome(parsed.outcome)
     ledger = pool_ledger.default_ledger()
     known = _held_reservation(ledger.load()[0], parsed.reservation_id)
-    reading = _refreshed_reading(str(known.get("account")), now) if outcome_name in ALL_OUTCOMES_THAT_REFRESH_METERS else None
+    reading = _refreshed_reading(known, now) if outcome_name in ALL_OUTCOMES_THAT_REFRESH_METERS else None
     release_in = partial(
         _release_in, reservation_id=parsed.reservation_id, outcome_name=outcome_name, detail=detail, reading=reading, now=now
     )

@@ -29,6 +29,42 @@ printf "%s" "prompt" | python scripts/account_broker.py run --product claude --a
 
 The broker stores cached meters, spent marks, and Claude session bindings in one JSON file under `~/.claude/account-broker`. Every broker process for the same user reads that file, so a spent mark pauses that account for every job. A write holds an exclusive lock on the sibling `state.json.lock`, re-reads the file, merges, and swaps in a sibling temporary file with `os.replace`. On Windows another process that holds `state.json` open, such as a second broker reading it, makes the read or the swap fail with a sharing violation. The broker retries it with a backoff step from 10 ms to 250 ms, each wait drawn evenly from half the step to the whole step, so brokers that wait together do not retry in step with the readers. After each refusal it lists the processes that hold the file open. It stops when that set has stayed the same for 15 seconds, measured from the last refusal at which it changed, so one process that never releases the file stops it after 15 seconds, as does a host that cannot list the holders. While readers keep taking turns, none for 15 seconds, it retries for up to 120 seconds in all. When it stops it exits 2 and names the file, never with a traceback. The merge keeps the latest reset for each spent mark and the newest meter read for each account.
 
+## Pooled Codex selection
+
+`pool` is an opt-in mode for Codex jobs that share several accounts. It is separate from `choose` and `run`, which keep their behavior above. A job asks for an account, holds a reservation while it runs, and reports how it ended:
+
+```text
+python scripts/account_broker.py pool select --product codex --job-id review-pr-41 --workload review
+python scripts/account_broker.py pool select --product codex --job-id convert-7 --workload convert_image --exclude team-mel:missing_tool --require-tool image_gen
+python scripts/account_broker.py pool heartbeat --product codex --reservation-id res-0123456789abcdef
+python scripts/account_broker.py pool release --product codex --reservation-id res-0123456789abcdef --outcome exhausted:1900000000
+python scripts/account_broker.py pool status --product codex
+python scripts/account_broker.py pool job put --product codex --job-id review-pr-41 --workload review --state queued
+```
+
+`select` takes `--job-id`, `--workload`, and optionally `--eligible a,b`, `--exclude NAME:REASON` (repeatable), `--require-model M`, `--require-tool T` (repeatable), `--estimate PCT`, and `--observe`. It prints `decision` and `accounts`. The decision has `action` (`run` or `wait`), `account`, `canonical_account`, `home`, `tier`, `funding` (`included` or `credits`), `reason`, `reservation_id`, `retry_at`, `resets_at`, and `wait_cause`. Times are UNIX seconds. It exits `0` for a run, `3` for a wait, `4` when no eligible account can ever run the job (each is signed out, lacks a required capability, or is on a refused plan), and `2` for a configuration error. `--observe` decides and records, and takes no reservation. Each account entry has the fields `choose` prints, plus `canonical_account`, `reserved_estimate`, `spent` (`until` and `cause`), `capabilities`, `signed_out`, and `retry_at`.
+
+How an account is chosen:
+
+- The roster is read the way `choose` reads it, and it is never saved back, so a job's `CODEX_ACCOUNT_PROFILES` does not become the saved roster. `--eligible` limits the job to the named homes under the profiles root.
+- Names that resolve to one home are one account. Its `canonical_account` is the resolved folder name, so `personal`, a link to `codex-3`, is `codex-3`.
+- `--exclude` holds only for this call. It writes no spent mark and leaves the next job's choice alone. A caller lists the accounts its job already tried, so one pass tries each account once.
+- An account with included room ranks by its room per hour until its limiting window resets. No plan ranks first. Paid credits count only when no eligible account has included room, room that a reservation holds, a throttle that will lift, or a meter that went unread.
+- A meter reading older than 15 minutes leaves its account out. When no eligible account has a recent reading, the decision is `wait` with `wait_cause` `meter_unread`. Other wait causes are `no_room`, `reserved`, `throttled`, and `no_usable_account`.
+- Each live reservation subtracts its estimated cost from its account's room, so two jobs never take the same room. The estimate is `--estimate`, or the mean of the account's last 20 cost samples for the workload once 5 exist. Without an estimate, an account takes one job at a time.
+
+`release --outcome` takes `completed`, `failed`, `exhausted[:RESET_UNIX]`, `auth_expired`, `throttled[:RETRY_UNIX]`, or `missing_capability:CAP`. Only `exhausted` writes a spent mark, keyed by canonical account with the cause `exhausted`, until the given reset, else the reset of the account's tightest window, else one hour, and never more than 7 days out. `auth_expired` holds the account out for one hour. `throttled` holds it out until the retry time, or for 5 minutes, and never more than 24 hours. `missing_capability` keeps it out of jobs that require that capability for 24 hours, and other jobs still use it. After `completed`, `failed`, or `exhausted` the broker reads that account's meter again, past the 60-second cache. A `completed` job that had its account to itself adds a cost sample: the largest drop in percent left between the readings at select and at release.
+
+`heartbeat` extends a reservation by 15 minutes and prints `reservation_id` and `expires_at`. A reservation past its expiry is dropped at the next `select`. The one exception is a reservation whose owner still runs on this host with the start time recorded for it; the owner is the process that started the broker. That reservation stays for up to one hour past its expiry. `status` prints the accounts, the live reservations, the live spent marks with their cause, the capability map, the cost samples, and the pool state directory. `pool job ...` hands the rest of the line, without `--product codex`, to `codex_pool_jobs.main` when that module is installed beside the broker, and exits `2` when it is not.
+
+The pool keeps its files in the directory `CODEX_POOL_STATE_DIR` names, else the broker's state directory. These files are separate from `state.json` and from the Claude routine ledger:
+
+- `codex-reservations.json` holds the live reservations and each account's pool marks: the spent mark, the sign-in hold, the throttle, the capability map, and the cost samples.
+- `codex-pool-selections.jsonl` gets one line per selection and per release. It carries no home, credential, or account id.
+- `codex-pool-jobs.json` belongs to `codex_pool_jobs.py`.
+
+Every write locks a sibling `.lock` file, re-reads the ledger, and moves a staged copy over it with `os.replace` only while the ledger still holds the version read. A writer that lost the race decides again on the newer ledger. The file sits in one user's state directory on one host, so it keeps that user's jobs on that host apart. Jobs that run as another user or on another host do not see its reservations. A wider ledger attaches at the `load` and `compare_and_swap` interface in `codex_pool_ledger.py`.
+
 ## Exit codes and report
 
 Claude account entries, run decisions, and attempt events include

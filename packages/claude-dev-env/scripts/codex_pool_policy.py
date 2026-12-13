@@ -9,7 +9,7 @@ Each eligible account gets an assessment, then the decision follows::
 
 Included room ranks by room per hour until the limiting window resets, and no
 plan ranks first. Credits count only when no account has included room, held
-room, or a throttle that will lift. Live reservations subtract their
+room, a throttle that will lift, or a meter that went unread. Live reservations subtract their
 estimated cost, and an account with no estimate for a workload takes one job
 at a time.
 """
@@ -62,6 +62,7 @@ from dev_env_scripts_constants.codex_pool_constants import (
     MINIMUM_HOURS_TO_RESET,
     NO_ROOM_REASON_TEMPLATE,
     NO_USABLE_REASON,
+    OWNER_GRACE_SECONDS,
     RESERVATION_ID_BYTES,
     RESERVATION_ID_PREFIX,
     RESERVATION_TTL_SECONDS,
@@ -325,13 +326,15 @@ def is_reservation_live(reservation: object, now: int) -> bool:
         now: The current time.
 
     Returns:
-        True before its expiry, and after it while its owner process still runs on this host.
+        True before its expiry, and for up to ``OWNER_GRACE_SECONDS`` after it
+        while its owner process, with the start time it had, still runs on this host.
     """
     if not isinstance(reservation, dict):
         return False
-    return (
-        number_or_none(reservation.get("expires_at")) or 0
-    ) > now or pool_ledger.is_owner_running(reservation.get("owner"))
+    expires_at = number_or_none(reservation.get("expires_at")) or 0
+    if expires_at > now:
+        return True
+    return now < expires_at + OWNER_GRACE_SECONDS and pool_ledger.is_owner_running(reservation.get("owner"))
 
 
 def reclaim_abandoned(all_ledger: dict[str, object], now: int) -> None:
@@ -353,7 +356,16 @@ def reclaim_abandoned(all_ledger: dict[str, object], now: int) -> None:
 def live_reservations(
     all_ledger: dict[str, object], canonical: str, now: int
 ) -> list[dict[str, object]]:
-    """Return the live reservations on one canonical account."""
+    """Return the live reservations on one canonical account.
+
+    Args:
+        all_ledger: The ledger document.
+        canonical: The canonical account name.
+        now: The current time.
+
+    Returns:
+        Each reservation on that account that still holds its room.
+    """
     return [
         each_reservation
         for each_reservation in all_ledger["reservations"].values()
@@ -363,7 +375,14 @@ def live_reservations(
 
 
 def reserved_estimate(all_live: Sequence[dict[str, object]]) -> float:
-    """Return the summed known cost estimates of live reservations."""
+    """Add up the known cost estimates of live reservations.
+
+    Args:
+        all_live: Live reservations on one account.
+
+    Returns:
+        The summed estimates; a reservation with no estimate adds nothing.
+    """
     return sum(
         number_or_none(each_reservation.get("estimate")) or 0.0
         for each_reservation in all_live
@@ -389,7 +408,15 @@ def _less(meters: Meters, amount: float) -> Meters:
 
 
 def window_resets(meters: Meters, now: int) -> list[tuple[float, int]]:
-    """Return each read window's percent left and reset time, a missing reset counted as one window length away."""
+    """List each read window's percent left and reset time.
+
+    Args:
+        meters: One account's meters.
+        now: The current time.
+
+    Returns:
+        A pair per window with a percent; a missing reset counts as one window length away.
+    """
     all_windows = []
     for each_percent, each_reset, each_hours in (
         (meters.session_percent_left, meters.session_resets_at, SESSION_WINDOW_HOURS),
@@ -405,7 +432,16 @@ def window_resets(meters: Meters, now: int) -> list[tuple[float, int]]:
     return all_windows
 
 
-def _limiting_reset(meters: Meters, now: int) -> int:
+def limiting_reset(meters: Meters, now: int) -> int:
+    """Return when the tightest window resets.
+
+    Args:
+        meters: One account's meters, with at least one read window.
+        now: The current time.
+
+    Returns:
+        The latest reset among the windows with the least room left.
+    """
     all_windows = window_resets(meters, now)
     tightest = min(each_percent for each_percent, _ in all_windows)
     return max(
@@ -445,7 +481,7 @@ def _included_assessment(
     room = after_reservations.tightest_percent_left or 0.0
     hours = max(
         MINIMUM_HOURS_TO_RESET,
-        (_limiting_reset(after_reservations, now) - now) / SECONDS_PER_HOUR,
+        (limiting_reset(after_reservations, now) - now) / SECONDS_PER_HOUR,
     )
     tier = codex_tier(_less(included, reserved + (estimate or 0.0)))
     return Assessment(
@@ -477,7 +513,7 @@ def _room_assessment(
     estimate = _estimate(request, all_marks)
     if codex_tier(_less(included, estimate or 0.0)) is None:
         return Assessment(
-            pool_account, STATUS_NO_ROOM, until=_limiting_reset(included, now)
+            pool_account, STATUS_NO_ROOM, until=limiting_reset(included, now)
         )
     reserved = reserved_estimate(all_live)
     is_held_by_unknown_cost = any(
@@ -616,7 +652,7 @@ def run_decision(
         return _decision(
             ACTION_RUN, best, tier=best.tier, funding=FUNDING_INCLUDED, reason=reason
         ), best
-    if any(each.status in (STATUS_RESERVED, STATUS_THROTTLED) for each in all_open):
+    if any(each.status in (STATUS_RESERVED, STATUS_THROTTLED, STATUS_UNREAD) for each in all_open):
         return None
     all_credit_accounts = [
         each for each in all_open if each.status == STATUS_NO_ROOM and each.has_credits
@@ -750,6 +786,7 @@ def reserve(
         "job_id": request.job_id,
         "workload": request.workload,
         "account": chosen.pool_account.account.name,
+        "home": str(chosen.pool_account.account.home),
         "canonical_account": chosen.pool_account.canonical,
         "funding": funding,
         "estimate": request.estimate if funding == FUNDING_CREDITS else chosen.estimate,
@@ -765,7 +802,16 @@ def reserve(
 def account_entry(
     pool_account: PoolAccount, all_ledger: dict[str, object], now: int
 ) -> dict[str, object]:
-    """Describe one account the way ``choose`` does, plus its canonical name, reserved room and pool marks."""
+    """Describe one account the way ``choose`` does, plus its canonical name, reserved room and pool marks.
+
+    Args:
+        pool_account: The account and its reading.
+        all_ledger: The ledger document.
+        now: The current time.
+
+    Returns:
+        The JSON-compatible account entry.
+    """
     account = pool_account.account
     all_marks = account_marks(all_ledger, pool_account.canonical)
     return {
@@ -792,7 +838,14 @@ def account_entry(
 
 
 def record_account(pool_account: PoolAccount) -> dict[str, object]:
-    """Describe one account's meters for the selection record, with no home or account id."""
+    """Describe one account's meters for the selection record, with no home or account id.
+
+    Args:
+        pool_account: The account and its trusted meters.
+
+    Returns:
+        The JSON-compatible record entry.
+    """
     meters = pool_account.meters
     return {
         "canonical_account": pool_account.canonical,
