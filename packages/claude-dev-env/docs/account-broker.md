@@ -111,7 +111,7 @@ A caller that imports the broker and calls `run_job` gets a `JobOutcome`. Its `s
 
 ## Job states
 
-`pool job` keeps each pooled Codex job's state in `codex-pool-jobs.json`, in the pool state folder that `CODEX_POOL_STATE_DIR` names (the broker's state folder when it is unset). `codex_pool_jobs.py` serves the verbs. The state stays on disk, so a job that waits for capacity, loses its worker, or loses its answer is still there for the next process.
+`pool job` keeps each pooled Codex job's state in `codex-pool-jobs.json`, in the pool state directory that `CODEX_POOL_STATE_DIR` names (the broker's state folder when it is unset). `codex_pool_jobs.py` serves the verbs. The state stays on disk, so a job that waits for capacity, loses its worker, or loses its answer is still there for the next process.
 
 ```text
 python scripts/account_broker.py pool job put --product codex --job-id ID --workload W --state S [--retry-at UNIX] [--ref TEXT] [--supersedes ID]
