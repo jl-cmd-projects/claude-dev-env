@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.16](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.15...claude-dev-env-v8.162.16) (2026-12-13)
+
+
+### Bug Fixes
+
+* **antigravity:** translate current Antigravity tool payloads in hook bridge ([#2802](https://github.com/jl-cmd-projects/claude-dev-env/issues/2802)) ([244b336](https://github.com/jl-cmd-projects/claude-dev-env/commit/244b336b5a2fd4d0b139d1bb99e6477ccfd46b4d))
+
 ## [8.162.15](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.14...claude-dev-env-v8.162.15) (2026-12-12)
 
 
