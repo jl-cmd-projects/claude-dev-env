@@ -63,9 +63,6 @@ RESERVATION_TTL_SECONDS: int = 900
 RESERVATION_ID_PREFIX: str = "res-"
 """Prefix of every reservation id."""
 
-RESERVATION_ID_HEX_DIGITS: int = 16
-"""Random hexadecimal digits after the prefix in a reservation id."""
-
 METER_MAX_AGE_SECONDS: int = 900
 """Oldest meter reading a selection still trusts; an older one leaves its account out."""
 
@@ -104,6 +101,9 @@ WEEKLY_WINDOW_HOURS: float = 168.0
 
 SECONDS_PER_HOUR: int = 3600
 """Seconds in one hour."""
+
+SECONDS_PER_MINUTE: int = 60
+"""Seconds in one minute."""
 
 ACTION_RUN: str = "run"
 """Decision action when the job may start on the named account."""
@@ -223,3 +223,57 @@ NO_USABLE_REASON: str = "no eligible account can run this job: signed out, missi
 
 UNKNOWN_TIME_TEXT: str = "unknown"
 """Time text in a reason when no time is known."""
+
+STATUS_INCLUDED: str = "included"
+"""Assessment status: the account has included room for this job now."""
+
+STATUS_NO_ROOM: str = "no_room"
+"""Assessment status: the account is spent or out of included room until a reset."""
+
+STATUS_RESERVED: str = "reserved"
+"""Assessment status: live reservations hold the account's room."""
+
+STATUS_THROTTLED: str = "throttled"
+"""Assessment status: the account is throttled until a retry time."""
+
+STATUS_UNREAD: str = "unread"
+"""Assessment status: the account has no recent readable meter."""
+
+STATUS_UNUSABLE: str = "unusable"
+"""Assessment status: the account cannot run this job: signed out, lacking a capability, or on a refused plan."""
+
+SESSION_PERCENT_KEY: str = "session_percent_left"
+"""Key of the short-window percent left in a reservation's starting meter and in a selection record."""
+
+WEEKLY_PERCENT_KEY: str = "weekly_percent_left"
+"""Key of the weekly percent left in a reservation's starting meter and in a selection record."""
+
+RESERVATION_ID_BYTES: int = 8
+"""Random bytes in a reservation id, written as hexadecimal after the prefix."""
+
+LEDGER_JSON_INDENT: int = 2
+"""Indent of the saved ledger document."""
+
+PRODUCT_OPTION_TOKEN_COUNT: int = 2
+"""Tokens in the ``--product codex`` pair a ``pool job`` call may carry."""
+
+VERB_SELECT: str = "select"
+"""Pool verb that chooses an account and holds a reservation."""
+
+VERB_HEARTBEAT: str = "heartbeat"
+"""Pool verb that extends a live reservation."""
+
+VERB_RELEASE: str = "release"
+"""Pool verb that ends a reservation with the job's outcome."""
+
+VERB_STATUS: str = "status"
+"""Pool verb that prints accounts, live reservations and pool marks."""
+
+WINDOWS_QUERY_LIMITED_INFORMATION: int = 0x1000
+"""Windows process access right that reads a process's exit code."""
+
+WINDOWS_STILL_ACTIVE: int = 259
+"""Exit code Windows reports for a process that still runs."""
+
+WINDOWS_ACCESS_DENIED: int = 5
+"""Windows error for a process that exists but refuses this caller."""

@@ -11,8 +11,11 @@ A writer never overwrites a change it did not see. ``load`` returns the
 document with a version, and ``compare_and_swap`` writes only while the file
 still holds that version. The file backend guards the check and the write
 with an operating-system lock and moves a staged file over the ledger with
-``os.replace``, the same pattern the broker's own state file uses. Another
-backend, such as a cross-host store, can replace it behind the same two calls.
+``os.replace``, the same pattern the broker's own state file uses.
+
+The file sits in one user's state directory on one host. It keeps that
+user's processes on that host apart. A cross-host store can take its place
+behind the same two calls.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from account_broker_support import BrokerConfigurationError, broker_state_path
 from dev_env_scripts_constants.codex_pool_constants import (
     JSON_READ_ENCODING,
     LEDGER_BUSY_MESSAGE,
+    LEDGER_JSON_INDENT,
     LEDGER_SWAP_ATTEMPTS,
     LEDGER_TEMP_PREFIX,
     LEDGER_TEMP_SUFFIX,
@@ -40,24 +44,22 @@ from dev_env_scripts_constants.codex_pool_constants import (
     RESERVATIONS_FILE_NAME,
     SELECTIONS_FILE_NAME,
     TEXT_ENCODING,
+    WINDOWS_ACCESS_DENIED,
+    WINDOWS_QUERY_LIMITED_INFORMATION,
+    WINDOWS_STILL_ACTIVE,
 )
 
-MutationResult = TypeVar("MutationResult")
-
-WINDOWS_QUERY_LIMITED_INFORMATION = 0x1000
-WINDOWS_STILL_ACTIVE = 259
-WINDOWS_ACCESS_DENIED = 5
+MutationReturn = TypeVar("MutationReturn")
 
 
 def pool_state_directory() -> Path:
     """Locate the directory that holds the ledger, the job store and the selection record.
 
     Returns:
-        The directory ``CODEX_POOL_STATE_DIR`` names, else the broker's state directory.
+        The directory ``POOL_STATE_DIRECTORY_ENVIRONMENT_VARIABLE`` names, else
+        the broker's state directory.
     """
-    named_directory = os.environ.get(
-        POOL_STATE_DIRECTORY_ENVIRONMENT_VARIABLE, ""
-    ).strip()
+    named_directory = os.environ.get(POOL_STATE_DIRECTORY_ENVIRONMENT_VARIABLE, "").strip()
     return Path(named_directory) if named_directory else broker_state_path().parent
 
 
@@ -73,15 +75,30 @@ def _ledger_document(raw_text: str) -> dict[str, object]:
         return empty_ledger()
     if not isinstance(parsed, dict):
         return empty_ledger()
-    document = empty_ledger()
-    for each_key in document:
+    all_document = empty_ledger()
+    for each_key in all_document:
         if isinstance(parsed.get(each_key), dict):
-            document[each_key] = parsed[each_key]
-    return document
+            all_document[each_key] = parsed[each_key]
+    return all_document
+
+
+def _replace_file(path: Path, text: str) -> None:
+    temporary_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding=TEXT_ENCODING, dir=path.parent, prefix=LEDGER_TEMP_PREFIX,
+            suffix=LEDGER_TEMP_SUFFIX, delete=False, newline="\n",
+        ) as stream:
+            temporary_name = stream.name
+            stream.write(text)
+        support.retry_while_shared(path, lambda: os.replace(temporary_name, path))
+    finally:
+        if temporary_name is not None and os.path.exists(temporary_name):
+            os.unlink(temporary_name)
 
 
 class FileLedger:
-    """The ledger kept in one file in the pool state directory."""
+    """The ledger kept in one file in the pool state directory, read with ``load`` and written with ``compare_and_swap``."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -99,18 +116,15 @@ class FileLedger:
             the digest of the file's bytes as its version.
         """
         raw_bytes = self._read_bytes()
-        return _ledger_document(
-            raw_bytes.decode(JSON_READ_ENCODING, errors="replace")
-        ), hashlib.sha256(raw_bytes).hexdigest()
+        all_document = _ledger_document(raw_bytes.decode(JSON_READ_ENCODING, errors="replace"))
+        return all_document, hashlib.sha256(raw_bytes).hexdigest()
 
-    def compare_and_swap(
-        self, expected_version: str, document: dict[str, object]
-    ) -> bool:
-        """Write *document* only while the file still holds *expected_version*.
+    def compare_and_swap(self, expected_version: str, all_document: dict[str, object]) -> bool:
+        """Write *all_document* only while the file still holds *expected_version*.
 
         Args:
             expected_version: The version ``load`` returned.
-            document: The new ledger document.
+            all_document: The new ledger document.
 
         Returns:
             True when the document was written, False when another writer
@@ -120,30 +134,8 @@ class FileLedger:
         with support._state_lock(self.path):
             if hashlib.sha256(self._read_bytes()).hexdigest() != expected_version:
                 return False
-            _replace_file(
-                self.path, json.dumps(document, indent=2, sort_keys=True) + "\n"
-            )
+            _replace_file(self.path, json.dumps(all_document, indent=LEDGER_JSON_INDENT, sort_keys=True) + "\n")
         return True
-
-
-def _replace_file(path: Path, text: str) -> None:
-    temporary_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=TEXT_ENCODING,
-            dir=path.parent,
-            prefix=LEDGER_TEMP_PREFIX,
-            suffix=LEDGER_TEMP_SUFFIX,
-            delete=False,
-            newline="\n",
-        ) as stream:
-            temporary_name = stream.name
-            stream.write(text)
-        support.retry_while_shared(path, lambda: os.replace(temporary_name, path))
-    finally:
-        if temporary_name is not None and os.path.exists(temporary_name):
-            os.unlink(temporary_name)
 
 
 def default_ledger() -> FileLedger:
@@ -151,9 +143,7 @@ def default_ledger() -> FileLedger:
     return FileLedger(pool_state_directory() / RESERVATIONS_FILE_NAME)
 
 
-def update_ledger(
-    ledger: FileLedger, mutate: Callable[[dict[str, object]], MutationResult]
-) -> MutationResult:
+def update_ledger(ledger: FileLedger, mutate: Callable[[dict[str, object]], MutationReturn]) -> MutationReturn:
     """Apply *mutate* to the newest ledger and save it, repeating when another writer got in first.
 
     ::
@@ -161,9 +151,9 @@ def update_ledger(
         two processes reserve at once  ->  one swap wins; the other re-reads,
                                            sees the first reservation, and decides again
 
-    *mutate* changes the document in place and returns its result. It runs
-    again on each retry, so it reads only the document and its own inputs.
-    A mutation that leaves the document unchanged writes nothing.
+    *mutate* changes the document in place and returns what the caller needs.
+    It runs again on each retry, so it reads only the document and its own
+    inputs. A mutation that leaves the document unchanged writes nothing.
 
     Args:
         ledger: The ledger backend.
@@ -176,27 +166,25 @@ def update_ledger(
         BrokerConfigurationError: Every attempt lost to another writer.
     """
     for _ in range(LEDGER_SWAP_ATTEMPTS):
-        document, version = ledger.load()
-        before = json.dumps(document, sort_keys=True)
-        result = mutate(document)
-        if json.dumps(document, sort_keys=True) == before or ledger.compare_and_swap(
-            version, document
-        ):
-            return result
+        all_document, version = ledger.load()
+        before = json.dumps(all_document, sort_keys=True)
+        mutated_return = mutate(all_document)
+        if json.dumps(all_document, sort_keys=True) == before or ledger.compare_and_swap(version, all_document):
+            return mutated_return
     raise BrokerConfigurationError(LEDGER_BUSY_MESSAGE)
 
 
-def append_record(record: dict[str, object]) -> None:
+def append_record(all_record_fields: dict[str, object]) -> None:
     """Append one selection or release record to the selection record file.
 
     Args:
-        record: The JSON-compatible record; it holds no credential, home or account id.
+        all_record_fields: The JSON-compatible record; it holds no credential, home or account id.
     """
     records_path = pool_state_directory() / SELECTIONS_FILE_NAME
     records_path.parent.mkdir(parents=True, exist_ok=True)
     with support._state_lock(records_path):
         with records_path.open("a", encoding=TEXT_ENCODING, newline="\n") as stream:
-            stream.write(json.dumps(record, sort_keys=True) + "\n")
+            stream.write(json.dumps(all_record_fields, sort_keys=True) + "\n")
 
 
 def current_owner() -> dict[str, object]:
@@ -208,20 +196,17 @@ def _is_windows_process_running(process_id: int) -> bool:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = ctypes.c_void_p
     kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     handle = kernel32.OpenProcess(WINDOWS_QUERY_LIMITED_INFORMATION, False, process_id)
     if not handle:
         return ctypes.get_last_error() == WINDOWS_ACCESS_DENIED
     try:
         exit_code = ctypes.c_ulong()
-        kernel32.GetExitCodeProcess.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(ctypes.c_ulong),
-        ]
         if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
             return True
         return exit_code.value == WINDOWS_STILL_ACTIVE
     finally:
-        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         kernel32.CloseHandle(handle)
 
 
@@ -250,14 +235,13 @@ def is_owner_running(owner: object) -> bool:
     Returns:
         True only when the owner is on this host and its process runs.
     """
-    if not isinstance(owner, dict) or owner.get("host") != platform.node():
+    if not isinstance(owner, dict):
         return False
-    process_id = owner.get("pid")
-    if (
-        not isinstance(process_id, int)
-        or isinstance(process_id, bool)
-        or process_id <= 0
-    ):
+    all_owner_fields: dict[str, object] = owner
+    process_id = all_owner_fields.get("pid")
+    if all_owner_fields.get("host") != platform.node() or not isinstance(process_id, int) or isinstance(process_id, bool):
+        return False
+    if process_id <= 0:
         return False
     if sys.platform == "win32":
         return _is_windows_process_running(process_id)
