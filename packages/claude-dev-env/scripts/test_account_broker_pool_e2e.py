@@ -651,10 +651,30 @@ def test_should_report_no_usable_account_when_every_eligible_account_lacks_the_t
 def test_should_refuse_an_empty_eligible_list_instead_of_running_on_the_default_home(
     world: PoolWorld,
 ) -> None:
-    exit_code, _ = world.select("review-pr-15", "--eligible", " , ")
+    refusal = subprocess.run(
+        world.command(
+            "select",
+            "--product",
+            "codex",
+            "--job-id",
+            "review-pr-15",
+            "--workload",
+            "review",
+            "--eligible",
+            " , ",
+        ),
+        env=world.environment(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=PROCESS_TIMEOUT_SECONDS,
+        check=False,
+    )
 
-    assert exit_code == 2
-    assert world.ledger().get("reservations", {}) == {}
+    assert (refusal.returncode, refusal.stdout) == (2, "")
+    assert "--eligible names no account" in refusal.stderr
+    ledger_path = world.pool_state / "codex-reservations.json"
+    assert not ledger_path.exists() or world.ledger().get("reservations", {}) == {}
 
 
 def test_should_extend_a_reservation_on_heartbeat_and_free_its_capacity_on_release(
