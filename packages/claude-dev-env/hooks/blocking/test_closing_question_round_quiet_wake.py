@@ -21,6 +21,7 @@ from test_closing_question_round_gate import (
     held_reason,
     machine_prompt_record,
     reply_record,
+    stop_feedback_record,
     tool_call_record,
     tool_result_record,
     typed_prompt_record,
@@ -34,6 +35,19 @@ FOOTER = (
 LONG_FINDINGS = " ".join(["The worker found one more case in the list reader."] * 4)
 SHORT_NOTE = "The worker handed back its first part."
 HAND_BACK_TEXT = "<task-notification>The worker finished.</task-notification>"
+OTHER_GATE_FEEDBACK = (
+    "Stop hook feedback:\nThe closing reply promises the user a later report, and no typed prompt"
+    " in this turn asked for one."
+)
+
+
+def request_mirror_record(mirrored_text: str) -> dict[str, object]:
+    return {
+        "type": "api-request-blob",
+        "sessionId": "session-1",
+        "hash": "24a46e33",
+        "message": {"role": "user", "content": [{"type": "text", "text": mirrored_text}]},
+    }
 
 
 def succeeded_ids_of(all_records: list[dict[str, object]]) -> frozenset[str]:
@@ -255,6 +269,33 @@ def test_should_allow_a_long_reply_to_a_typed_prompt_through_the_gate(
         reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}"),
     ]
     assert held_reason(monkeypatch, capsys, tmp_path, all_records) is None
+
+
+def test_should_allow_a_long_reply_to_a_typed_prompt_after_another_gate_held_the_turn(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_records = [
+        typed_prompt_record(),
+        *agent_records(),
+        reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}"),
+        stop_feedback_record(OTHER_GATE_FEEDBACK),
+        request_mirror_record(f"<system-reminder>\n{OTHER_GATE_FEEDBACK}\n</system-reminder>"),
+        reply_record(f"{LONG_FINDINGS}\n\n{FOOTER}"),
+    ]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records) is None
+
+
+def test_records_with_wake_counts_should_not_count_a_request_mirror_record_as_a_prompt() -> None:
+    all_lines = [
+        json.dumps(each_record)
+        for each_record in [
+            request_mirror_record("<system-reminder>\nA hook wrote this.\n</system-reminder>"),
+            reply_record(SHORT_NOTE),
+            hand_back_record(),
+            reply_record(SHORT_NOTE),
+        ]
+    ]
+    assert records_with_wake_counts(all_lines, time.monotonic() + 60)[1] == [0, 1, 1]
 
 
 def test_should_give_the_footer_reason_first_when_a_hand_back_reply_after_work_has_no_footer(

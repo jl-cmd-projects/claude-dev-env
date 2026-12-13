@@ -64,6 +64,16 @@ def test_should_return_only_a_json_object_from_text() -> None:
         ({"type": "user", "isCompactSummary": True, "message": {"content": "Summary"}}, None),
         ({"type": "user", "message": {"content": "   "}}, None),
         ({"type": "user", "message": {"content": "  Stop hook feedback: hold"}}, None),
+        (
+            {
+                "type": "api-request-blob",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "<system-reminder>hold</system-reminder>"}],
+                },
+            },
+            None,
+        ),
     ],
 )
 def test_should_read_prompt_text_from_each_user_record_shape(

@@ -19,6 +19,7 @@ from hooks_constants.compaction_user_messages_constants import CODEX_EVENT_ENTRY
 from hooks_constants.codex_continuation_constants import COMPLETED_ITEM_TYPE, ITEM_KEY, USER_ITEM_TYPE
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALL_DEFERRED_TOOLS_DELTA_NAME_KEYS,
+    ALL_REQUEST_MIRROR_RECORD_TYPES,
     ALL_SKIPPED_PROMPT_FLAGS,
     ALL_CODEX_TOOL_CALL_TYPES,
     ATTACHMENT_KEY,
@@ -101,7 +102,19 @@ def _text_of_blocks(all_blocks: list[dict[str, object]]) -> str:
 
 
 def claude_prompt_text(all_record_fields: dict[str, object]) -> str | None:
-    """Return the prompt text of a record that starts a turn, or None for any other record."""
+    """Return the prompt text of a record that starts a turn, or None for any other record.
+
+    ::
+
+        {"type": "user", "message": {"role": "user", "content": "Add the flag."}}              -> "Add the flag."
+        {"type": "api-request-blob", "message": {"role": "user", "content": [a text block]}}  -> None
+
+    A record whose type is in ``ALL_REQUEST_MIRROR_RECORD_TYPES`` is the host's
+    copy of a request it sent to the model. It starts no turn, whatever role
+    its message carries.
+    """
+    if all_record_fields.get(RECORD_TYPE_KEY) in ALL_REQUEST_MIRROR_RECORD_TYPES:
+        return None
     message_body = all_record_fields.get(MESSAGE_KEY)
     message_role = message_body.get(ROLE_KEY) if isinstance(message_body, dict) else None
     if USER_RECORD_TYPE != all_record_fields.get(RECORD_TYPE_KEY) and USER_ROLE not in (all_record_fields.get(ROLE_KEY), message_role):
