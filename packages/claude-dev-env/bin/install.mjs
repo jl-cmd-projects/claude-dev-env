@@ -568,25 +568,36 @@ function removeRetiredSessionContinuityHooks(hosts = ['claude', 'codex', 'cursor
 }
 
 /**
- * Strip whole-event native dispatcher registrations from the Claude settings.
+ * Strip whole-event native dispatcher registrations from the Claude settings
+ * and the Codex hooks file.
  *
  * The install registers each hook as its own command, so a dispatcher entry
- * beside them runs every hook of that event twice. A missing or empty
- * settings.json holds no registration and is left as it is.
+ * beside them runs every hook of that event twice. A missing or empty file
+ * holds no registration and is left as it is. In the Codex hooks file, an
+ * event that holds only the dispatcher keeps it, because an install can leave
+ * Codex without single hook commands.
  *
  * @returns {number} How many registrations this run removed.
  */
 function removeNativeDispatchHookRegistrations() {
-    const settingsPath = continuityHostConfigurationPaths(INSTALL_ROOT_RESOLUTION).claude;
-    if (!existsSync(settingsPath)) return 0;
-    const settingsText = readFileSync(settingsPath, 'utf8');
-    if (!settingsText.trim()) return 0;
-    const settings = JSON.parse(settingsText);
-    const removedCount = removeNativeDispatchHooks(settings);
-    if (removedCount === 0) return 0;
-    writeFileAtomically(settingsPath, JSON.stringify(settings, null, hostConfigurationIndent(settingsText)) + '\n');
-    console.log(`  Native dispatcher: ${removedCount} duplicate hook registration(s) removed from ${settingsPath}`);
-    return removedCount;
+    const configurationPaths = continuityHostConfigurationPaths(INSTALL_ROOT_RESOLUTION);
+    let totalRemovedCount = 0;
+    for (const host of ['claude', 'codex']) {
+        const configurationPath = configurationPaths[host];
+        if (!existsSync(configurationPath)) continue;
+        const configurationText = readFileSync(configurationPath, 'utf8');
+        if (!configurationText.trim()) continue;
+        const configuration = JSON.parse(configurationText);
+        const removedCount = removeNativeDispatchHooks(configuration, { onlyBesideOtherCommands: host === 'codex' });
+        if (removedCount === 0) continue;
+        writeFileAtomically(
+            configurationPath,
+            JSON.stringify(configuration, null, hostConfigurationIndent(configurationText)) + '\n',
+        );
+        console.log(`  Native dispatcher: ${removedCount} duplicate hook registration(s) removed from ${configurationPath}`);
+        totalRemovedCount += removedCount;
+    }
+    return totalRemovedCount;
 }
 
 /**

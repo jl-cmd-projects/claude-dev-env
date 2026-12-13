@@ -18,6 +18,31 @@ test('a whole-event dispatcher command is recognized and a single hook command i
     assert.equal(isNativeDispatchHookCommand(undefined), false);
 });
 
+test('a Codex dispatcher command and a flat entry are recognized and a bridge command is not', () => {
+    assert.equal(isNativeDispatchHookCommand('C:/x/cde-hooks.exe codex SubagentStop'), true);
+    assert.equal(isNativeDispatchHookCommand('/x/cde-hooks bridge antigravity PreToolUse'), false);
+    const configuration = {
+        hooks: {
+            Stop: [
+                { command: 'C:/x/cde-hooks.exe codex Stop', timeout: 120 },
+                { command: GATE_COMMAND, timeout: 45 },
+            ],
+        },
+    };
+    assert.equal(removeNativeDispatchHooks(configuration, { onlyBesideOtherCommands: true }), 1);
+    assert.deepEqual(configuration.hooks.Stop, [{ command: GATE_COMMAND, timeout: 45 }]);
+});
+
+test('an event that holds only the dispatcher keeps it when the caller asks for duplicates alone', () => {
+    const configuration = {
+        hooks: {
+            Stop: [{ hooks: [{ type: 'command', command: 'C:/x/cde-hooks.exe codex Stop' }] }],
+        },
+    };
+    assert.equal(removeNativeDispatchHooks(configuration, { onlyBesideOtherCommands: true }), 0);
+    assert.equal(configuration.hooks.Stop.length, 1);
+});
+
 test('a dispatcher group beside the single hook commands is removed and each gate stays once', () => {
     const configuration = {
         hooks: {
