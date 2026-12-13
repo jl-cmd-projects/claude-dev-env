@@ -11,12 +11,15 @@ _SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIRECTORY))
 
-from local_verification import check_runner
+from local_verification import check_runner, git_state
 from local_verification.config.constants import (
+    ALL_GIT_HEAD_ARGUMENTS,
     COLLECTION_ERROR_KIND,
     FAILED_STATUS,
+    GIT_EXECUTABLE,
     NONZERO_EXIT_ERROR_KIND,
 )
+from local_verification.config.timing import GIT_METADATA_TIMEOUT_SECONDS
 from local_verification.manifest import (
     ManifestRunFatal,
     compute_manifest_digest,
@@ -448,3 +451,99 @@ def test_failed_command_keeps_failed_status_when_collection_also_fails() -> None
     )
 
     assert (status, error_kind) == (FAILED_STATUS, NONZERO_EXIT_ERROR_KIND)
+
+
+def test_run_verification_retries_transient_git_metadata_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository_path, base_revision = _create_git_repository(tmp_path)
+    original_run = git_state.subprocess.run
+    head_command = [GIT_EXECUTABLE, *ALL_GIT_HEAD_ARGUMENTS]
+    all_head_timeouts: list[float] = []
+
+    def intercepted_run(
+        command: list[str], *all_arguments: object, **all_keyword_arguments: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        if isinstance(command, (list, tuple)) and list(command) == head_command:
+            timeout_value = all_keyword_arguments.get("timeout")
+            assert isinstance(timeout_value, (int, float))
+            all_head_timeouts.append(float(timeout_value))
+            if len(all_head_timeouts) == 1:
+                raise subprocess.TimeoutExpired(command, timeout_value)
+        return original_run(command, *all_arguments, **all_keyword_arguments)
+
+    monkeypatch.setattr(git_state.subprocess, "run", intercepted_run)
+
+    report = run_verification(
+        _manifest(_python_check("passes", "")),
+        repository_path,
+        base_revision,
+        tmp_path / "verification.json",
+    )
+
+    assert report.head_revision == base_revision
+    assert report.publishable is True
+    assert GIT_METADATA_TIMEOUT_SECONDS >= 30.0
+    assert len(all_head_timeouts) == 3
+    assert all(
+        each_timeout == GIT_METADATA_TIMEOUT_SECONDS
+        for each_timeout in all_head_timeouts
+    )
+
+
+def test_run_verification_fails_closed_after_repeated_git_metadata_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository_path, base_revision = _create_git_repository(tmp_path)
+    original_run = git_state.subprocess.run
+    head_command = [GIT_EXECUTABLE, *ALL_GIT_HEAD_ARGUMENTS]
+    head_attempts = 0
+
+    def intercepted_run(
+        command: list[str], *all_arguments: object, **all_keyword_arguments: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        nonlocal head_attempts
+        if isinstance(command, (list, tuple)) and list(command) == head_command:
+            head_attempts += 1
+            timeout_value = all_keyword_arguments.get("timeout", 0.0)
+            assert isinstance(timeout_value, (int, float))
+            raise subprocess.TimeoutExpired(command, timeout_value)
+        return original_run(command, *all_arguments, **all_keyword_arguments)
+
+    monkeypatch.setattr(git_state.subprocess, "run", intercepted_run)
+
+    report = run_verification(
+        _manifest(_python_check("passes", "")),
+        repository_path,
+        base_revision,
+        tmp_path / "verification.json",
+    )
+
+    assert report.head_revision is None
+    assert report.publishable is False
+    assert head_attempts == 4
+
+
+def test_capture_candidate_snapshot_does_not_retry_nonzero_git_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository_path, base_revision = _create_git_repository(tmp_path)
+    original_run = git_state.subprocess.run
+    head_command = [GIT_EXECUTABLE, *ALL_GIT_HEAD_ARGUMENTS]
+    head_attempts = 0
+
+    def intercepted_run(
+        command: list[str], *all_arguments: object, **all_keyword_arguments: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        nonlocal head_attempts
+        if isinstance(command, (list, tuple)) and list(command) == head_command:
+            head_attempts += 1
+            return subprocess.CompletedProcess(command, 128, b"", b"fatal: bad head\n")
+        return original_run(command, *all_arguments, **all_keyword_arguments)
+
+    monkeypatch.setattr(git_state.subprocess, "run", intercepted_run)
+
+    snapshot = git_state.capture_candidate_snapshot(repository_path, base_revision)
+
+    assert snapshot.head_revision is None
+    assert head_attempts == 1
