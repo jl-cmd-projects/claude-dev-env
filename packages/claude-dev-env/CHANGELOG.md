@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.18](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.17...claude-dev-env-v8.162.18) (2026-12-13)
+
+
+### Bug Fixes
+
+* **local-verification:** raise git metadata timeout and retry transient timeouts ([#2805](https://github.com/jl-cmd-projects/claude-dev-env/issues/2805)) ([4256f1f](https://github.com/jl-cmd-projects/claude-dev-env/commit/4256f1fde701ec14498c828eeb1dd494acce2b95))
+
 ## [8.162.17](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.16...claude-dev-env-v8.162.17) (2026-12-13)
 
 
