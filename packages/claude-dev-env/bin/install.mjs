@@ -3272,7 +3272,6 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         summary.retiredSessionContinuity = {
             changedPaths: removeRetiredSessionContinuityHooks(),
         };
-        summary.nativeDispatchHooksRemoved = removeNativeDispatchHookRegistrations();
         const retiredPstack = removeRetiredPstackInstallation(INSTALL_ROOT_RESOLUTION);
         summary.retiredPstackStore = retiredPstack;
         for (const pointerPath of retiredPstack.removedPointerPaths) {
@@ -3482,6 +3481,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         console.log(`  Hook files: ${totalHooksCreated} new, ${totalHooksUpdated} updated`);
         summary.hookGroups = totalHookGroups;
         summary.codexHookGroups = totalCodexHookGroups;
+        if (!selectedGroups) summary.nativeDispatchHooksRemoved = removeNativeDispatchHookRegistrations();
         console.log(`  Hook groups: ${totalHookGroups} merged into settings.json, ${totalCodexHookGroups} merged into hooks.json`);
         syncWrittenPaths([...allInstalledFiles, ...allCodexGuidancePaths, ...publishedPointerPaths]);
         throwIfFault(FAULT_PHASES.AFTER_SETTINGS_WRITE);
