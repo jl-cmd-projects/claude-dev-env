@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 JOBS_FILE_NAME: str = "codex-pool-jobs.json"
-"""Job store file under the pool state folder."""
+"""Job store file in the pool state directory."""
 
 JOBS_TEMP_PREFIX: str = "codex-pool-jobs-"
 """Prefix of the temporary file swapped in over the job store."""
@@ -121,5 +121,5 @@ RETRY_AT_REQUIRED_MESSAGE_TEMPLATE: str = (
 )
 SELF_SUPERSEDE_MESSAGE_TEMPLATE: str = "job {job_id} cannot supersede itself"
 UNREADABLE_STORE_MESSAGE_TEMPLATE: str = (
-    "pool state file {path} cannot be read: {reason}"
+    "job store {path} cannot be read: {reason}"
 )

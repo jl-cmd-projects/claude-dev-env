@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -121,6 +122,35 @@ def _put_job(
     )
 
 
+def _put_from_ended_worker(
+    state_directory: Path, job_id: str, state: str, *extra_arguments: str
+) -> int:
+    worker_id = 0
+    for each_state in ("reserved", state):
+        worker = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)",
+                *_job_command(
+                    "put",
+                    "--job-id",
+                    job_id,
+                    "--workload",
+                    "repair",
+                    "--state",
+                    each_state,
+                    *extra_arguments,
+                ),
+            ],
+            env=_job_environment(state_directory),
+            stdout=subprocess.DEVNULL,
+        )
+        assert worker.wait(timeout=PROCESS_TIMEOUT_SECONDS) == 0
+        worker_id = worker.pid
+    return worker_id
+
+
 def _due_job_ids(state_directory: Path, *arguments: str) -> list[str]:
     due_payload = _run_jobs_json(state_directory, "due", *arguments)
     return [each_job["job_id"] for each_job in due_payload["jobs"]]
@@ -192,15 +222,20 @@ def test_should_return_a_waiting_job_from_due_once_its_reset_passes(
     ]
 
 
-def test_should_bring_back_a_running_job_with_an_expired_reservation_as_reconciling_with_its_recorded_work(
+def test_should_reconcile_only_jobs_whose_worker_and_reservation_are_both_gone(
     state_directory: Path,
 ) -> None:
-    for each_job_id, each_ref in (
-        ("repair-pr-7", "answer-request-77"),
-        ("repair-pr-8", "answer-request-88"),
-    ):
-        _put_job(state_directory, each_job_id, "repair", "reserved")
-        _put_job(state_directory, each_job_id, "repair", "running", "--ref", each_ref)
+    crashed_worker_id = _put_from_ended_worker(
+        state_directory, "repair-pr-7", "running", "--ref", "answer-request-77"
+    )
+    long_job_worker_id = _put_from_ended_worker(
+        state_directory, "repair-pr-8", "running", "--ref", "answer-request-88"
+    )
+    _put_from_ended_worker(
+        state_directory, "repair-pr-6", "running", "--ref", "answer-request-66"
+    )
+    _put_job(state_directory, "repair-pr-9", "repair", "reserved")
+    _put_job(state_directory, "repair-pr-9", "repair", "running")
     _write_reservations(
         state_directory,
         {
@@ -208,27 +243,34 @@ def test_should_bring_back_a_running_job_with_an_expired_reservation_as_reconcil
                 "job_id": "repair-pr-7",
                 "workload": "repair",
                 "expires_at": RESET_AT - 10,
+                "owner": {"host": platform.node(), "pid": crashed_worker_id},
             },
-            "res-live": {
+            "res-long-job": {
                 "job_id": "repair-pr-8",
                 "workload": "repair",
-                "expires_at": RESET_AT + 600,
+                "expires_at": RESET_AT - 10,
+                "owner": {"host": platform.node(), "pid": os.getpid()},
             },
         },
     )
 
     due_payload = _run_jobs_json(state_directory, "due", "--now", str(RESET_AT))
-    recovered_job = _run_jobs_json(state_directory, "get", "--job-id", "repair-pr-7")[
-        "job"
-    ]
-    live_job = _run_jobs_json(state_directory, "get", "--job-id", "repair-pr-8")["job"]
+    all_stored_states = {
+        each_job_id: _run_jobs_json(state_directory, "get", "--job-id", each_job_id)[
+            "job"
+        ]
+        for each_job_id in ("repair-pr-6", "repair-pr-7", "repair-pr-8", "repair-pr-9")
+    }
 
-    assert [
+    assert long_job_worker_id != crashed_worker_id
+    assert sorted(
         (each_job["job_id"], each_job["state"]) for each_job in due_payload["jobs"]
-    ] == [("repair-pr-7", "reconciling")]
-    assert recovered_job["state"] == "reconciling"
-    assert recovered_job["ref"] == "answer-request-77"
-    assert live_job["state"] == "running"
+    ) == [("repair-pr-6", "reconciling"), ("repair-pr-7", "reconciling")]
+    assert all_stored_states["repair-pr-7"]["state"] == "reconciling"
+    assert all_stored_states["repair-pr-7"]["ref"] == "answer-request-77"
+    assert all_stored_states["repair-pr-6"]["ref"] == "answer-request-66"
+    assert all_stored_states["repair-pr-8"]["state"] == "running"
+    assert all_stored_states["repair-pr-9"]["state"] == "running"
 
 
 def test_should_write_the_completion_marker_once_when_processes_race_to_complete_a_job(

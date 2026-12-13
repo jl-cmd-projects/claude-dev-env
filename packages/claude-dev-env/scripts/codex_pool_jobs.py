@@ -10,8 +10,9 @@ A workload's recurring entry point asks ``due`` what to resume.
     due --now 1900000001 --workload review     ->  {"jobs": [{"job_id": "review-41", ...}]}
     put --job-id review-41 ... --state completed  (twice)  ->  "written", then "already_completed"
 
-The store is ``codex-pool-jobs.json`` in the pool state folder. Every write
-holds the broker's state lock, re-reads the file, changes it, and swaps it in.
+The store is ``codex-pool-jobs.json`` in the pool state directory. Every write
+holds the lock file beside the store, ``codex-pool-jobs.json.lock``, re-reads
+the file, changes it, and swaps it in, as the broker's state file does.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import codex_pool_ledger
+import codex_pool_policy
 from account_broker_support import _state_lock, retry_while_shared
 from dev_env_scripts_constants.account_broker_constants import (
     BROKER_STATE_TEMP_SUFFIX,
@@ -174,7 +176,7 @@ def put_job(
     *,
     retry_at: int | None = None,
     ref: str | None = None,
-    supersedes: str | None = None,
+    stale_job_id: str | None = None,
 ) -> dict[str, object]:
     """Write one job's new state, keeping its earlier ``ref`` when none is given.
 
@@ -183,7 +185,7 @@ def put_job(
         running  -> completed                ->  status "written", completed_at set
         completed -> completed               ->  status "already_completed", nothing changes
         completed -> running                 ->  BrokerConfigurationError (exit 2)
-        new job, --supersedes old-id         ->  old job becomes superseded unless it already ended
+        new job naming a stale job id        ->  the stale job becomes superseded unless it already ended
 
     ``retry_at`` is kept only while the job waits for capacity, where it is
     required. A job keeps the workload it was first written with.
@@ -194,7 +196,7 @@ def put_job(
         state: The state to write.
         retry_at: Unix time at which waiting work may run again.
         ref: The caller's opaque pointer, such as a head commit or request id.
-        supersedes: The id of an older job this one replaces.
+        stale_job_id: The id of the older job for the same work, which ends as superseded.
 
     Returns:
         ``{"status", "job", "superseded"}``.
@@ -203,7 +205,7 @@ def put_job(
         BrokerConfigurationError: The move is not in the transition table, the
             workload differs, ``retry_at`` is missing, or the store is unreadable.
     """
-    if supersedes == job_id:
+    if stale_job_id == job_id:
         raise BrokerConfigurationError(
             SELF_SUPERSEDE_MESSAGE_TEMPLATE.format(job_id=job_id)
         )
@@ -231,9 +233,9 @@ def put_job(
             written_at,
         )
         superseded_id = None
-        if supersedes is not None:
-            written_job["supersedes"] = supersedes
-            superseded_id = _supersede(all_jobs, supersedes, job_id, written_at)
+        if stale_job_id is not None:
+            written_job["supersedes"] = stale_job_id
+            superseded_id = _supersede(all_jobs, stale_job_id, job_id, written_at)
         all_jobs[job_id] = written_job
         _write_jobs(path, all_jobs)
     return {
@@ -260,6 +262,11 @@ def _written_job(
         written_job["ref"] = ref
     if state == JOB_STATE_COMPLETED:
         written_job["completed_at"] = written_at
+    written_job["owner"] = (
+        codex_pool_ledger.current_owner()
+        if state in ALL_RESERVATION_HOLDING_STATES
+        else None
+    )
     return written_job
 
 
@@ -320,9 +327,37 @@ def _live_reservation_job_ids(now: float) -> set[str]:
         str(each_reservation.get("job_id"))
         for each_reservation in all_reservations.values()
         if isinstance(each_reservation, dict)
-        and isinstance(each_reservation.get("expires_at"), (int, float))
-        and each_reservation["expires_at"] > now
+        and codex_pool_policy.is_reservation_live(each_reservation, int(now))
     }
+
+
+def _is_abandoned(
+    all_job_fields: dict[str, object], all_live_job_ids: set[str]
+) -> bool:
+    return (
+        all_job_fields["state"] in ALL_RESERVATION_HOLDING_STATES
+        and all_job_fields["job_id"] not in all_live_job_ids
+        and not codex_pool_ledger.is_owner_running(all_job_fields.get("owner"))
+    )
+
+
+def _reconcile_abandoned(
+    all_jobs: dict[str, dict[str, object]], now: float, workload: str | None
+) -> bool:
+    all_live_job_ids = _live_reservation_job_ids(now)
+    all_abandoned_ids = [
+        each_job_id
+        for each_job_id, each_job in all_jobs.items()
+        if (workload is None or each_job["workload"] == workload)
+        and _is_abandoned(each_job, all_live_job_ids)
+    ]
+    for each_job_id in all_abandoned_ids:
+        all_jobs[each_job_id] = {
+            **all_jobs[each_job_id],
+            "state": JOB_STATE_RECONCILING,
+            "updated_at": time.time(),
+        }
+    return bool(all_abandoned_ids)
 
 
 def _is_due(all_job_fields: dict[str, object], now: float) -> bool:
@@ -341,16 +376,21 @@ def due_jobs(now: float, *, workload: str | None = None) -> list[dict[str, objec
 
     ::
 
-        waiting_for_capacity, retry_at <= now          ->  returned
-        waiting_for_capacity, retry_at >  now          ->  left waiting
-        reserved or running, no unexpired reservation  ->  saved as reconciling, returned
-        reserved or running, reservation still live    ->  left as it is
-        reconciling                                    ->  returned until the caller moves it on
+        waiting_for_capacity, retry_at <= now                ->  returned
+        waiting_for_capacity, retry_at >  now                ->  left waiting
+        reserved or running, no live reservation, owner gone ->  saved as reconciling, returned
+        reserved or running, reservation still live          ->  left as it is
+        reserved or running, owner process still running     ->  left as it is
+        reconciling                                          ->  returned until the caller moves it on
 
-    A reservation matches a job by ``job_id`` in ``codex-reservations.json``.
-    A running job whose reservation is gone may have finished before its answer
-    was recorded, so it comes back as reconciling. The caller inspects ``ref``
-    and the results it points to before running anything again.
+    A reservation matches a job by ``job_id`` in ``codex-reservations.json``
+    and is live by the broker's own rule: before its expiry, or while the
+    process that took it still runs on this host. The owner is the worker
+    process that wrote ``reserved`` or ``running``, so a job stays put while
+    its worker selects again between two reservations. A running job whose
+    worker ended may have finished before its answer was recorded, so it
+    comes back as reconciling. The caller inspects ``ref`` and the results it
+    points to before running anything again.
 
     Args:
         now: Unix time used for every comparison.
@@ -363,22 +403,7 @@ def due_jobs(now: float, *, workload: str | None = None) -> list[dict[str, objec
     path.parent.mkdir(parents=True, exist_ok=True)
     with _state_lock(path):
         all_jobs = _read_document_section(path, JOBS_KEY)
-        live_job_ids = _live_reservation_job_ids(now)
-        is_changed = False
-        for each_job_id, each_job in all_jobs.items():
-            if workload is not None and each_job["workload"] != workload:
-                continue
-            if (
-                each_job["state"] in ALL_RESERVATION_HOLDING_STATES
-                and each_job_id not in live_job_ids
-            ):
-                all_jobs[each_job_id] = {
-                    **each_job,
-                    "state": JOB_STATE_RECONCILING,
-                    "updated_at": time.time(),
-                }
-                is_changed = True
-        if is_changed:
+        if _reconcile_abandoned(all_jobs, now, workload):
             _write_jobs(path, all_jobs)
     return [
         each_job
@@ -419,7 +444,7 @@ def _run_verb(arguments: argparse.Namespace) -> dict[str, object]:
             arguments.state,
             retry_at=arguments.retry_at,
             ref=arguments.ref,
-            supersedes=arguments.supersedes,
+            stale_job_id=arguments.supersedes,
         )
     if arguments.verb == "get":
         return {"job": get_job(arguments.job_id)}
