@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+import codex_pool_ledger
+
 BROKER_SCRIPT = Path(__file__).resolve().parent / "account_broker.py"
 LIVE_HOME = Path.home()
 ALL_LIVE_ACCOUNT_FOLDER_NAMES = (
@@ -249,7 +251,11 @@ def test_should_reconcile_only_jobs_whose_worker_and_reservation_are_both_gone(
                 "job_id": "repair-pr-8",
                 "workload": "repair",
                 "expires_at": RESET_AT - 10,
-                "owner": {"host": platform.node(), "pid": os.getpid()},
+                "owner": {
+                    "host": platform.node(),
+                    "pid": os.getpid(),
+                    "started": codex_pool_ledger.read_process_start_time(os.getpid()),
+                },
             },
         },
     )
