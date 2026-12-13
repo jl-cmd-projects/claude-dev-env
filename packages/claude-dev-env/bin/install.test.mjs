@@ -3963,6 +3963,26 @@ test('a full install removes a whole-event native dispatcher registration and ru
     assert.match(installerOutput, /Native dispatcher: 1 duplicate hook registration\(s\) removed/);
 });
 
+test('one full install removes a Codex dispatcher registration and leaves each Codex Stop gate once', t => {
+    const sandbox = pstackPluginSandbox(t);
+    const codexHooksPath = join(sandbox.homeDirectory, '.codex', 'hooks.json');
+    mkdirSync(dirname(codexHooksPath), { recursive: true });
+    writeFileSync(codexHooksPath, JSON.stringify({
+        hooks: {
+            Stop: [
+                { hooks: [{ type: 'command', command: '/stale/bin/cde-hooks codex Stop', timeout: 120 }] },
+            ],
+        },
+    }, null, 2) + '\n');
+
+    runPstackInstaller(sandbox.homeDirectory, [], sandbox.environment);
+
+    const codexHooks = JSON.parse(readFileSync(codexHooksPath, 'utf8'));
+    const allStopCommands = codexHooks.hooks.Stop.flatMap(eachGroup => eachGroup.hooks.map(eachHook => eachHook.command));
+    assert.deepEqual(allStopCommands.filter(eachCommand => eachCommand.includes('cde-hooks')), []);
+    assert.equal(allStopCommands.filter(eachCommand => eachCommand.includes('open_tasks_stop_gate.py')).length, 1);
+});
+
 test('should install over an empty settings.json and leave a settings object', t => {
     const sandbox = pstackPluginSandbox(t);
     const settingsPath = join(sandbox.homeDirectory, '.claude', 'settings.json');
