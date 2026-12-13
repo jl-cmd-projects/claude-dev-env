@@ -3,9 +3,9 @@ const NATIVE_DISPATCH_COMMAND_PATTERN = /(?:^|[\\/])cde-hooks(?:\.exe)?["']?\s+c
 /**
  * True when a hook command hands a whole Claude event to the native dispatcher.
  *
- *     C:/Users/a/.claude/bin/cde-hooks.exe claude Stop           -> true
- *     "/home/a/.claude/hooks/cde-hooks" claude PreToolUse        -> true
- *     python3 /home/a/.claude/hooks/blocking/final_reply_gate.py -> false
+ *     <home>/.claude/bin/cde-hooks.exe claude Stop               -> true
+ *     "<home>/.claude/hooks/cde-hooks" claude PreToolUse         -> true
+ *     python3 <home>/.claude/hooks/blocking/final_reply_gate.py  -> false
  *     /bin/sh -c '...' cde-managed-launcher /x/cde-hooks <digest> managed-hook read-image python3 ... -> false
  *
  * @param {unknown} command The `command` field of one host hook entry.
