@@ -28,12 +28,14 @@ BeforeAll {
         <#
           Builds a bare remote plus a mirror clone one commit behind it. The
           remote's newer commit edits tracked.txt and adds added.txt. With
-          -WithUntouchedAndRemoved, the first commit also holds untouched.txt,
-          which the newer commit leaves alone, and removed.txt, which it deletes.
+          -WithUntouched, the first commit also holds untouched.txt, which the
+          newer commit leaves alone. With -WithRemoved, the first commit also
+          holds removed.txt, which the newer commit deletes.
         #>
         param(
             [string]$Name,
-            [switch]$WithUntouchedAndRemoved
+            [switch]$WithUntouched,
+            [switch]$WithRemoved
         )
         $rootPath = Join-Path $TestDrive $Name
         $remotePath = Join-Path $rootPath 'remote.git'
@@ -44,8 +46,10 @@ BeforeAll {
         Invoke-TestGit -RepoPath $remotePath -Arguments @('init', '-q', '--bare', '-b', 'main') | Out-Null
         Invoke-TestGit -RepoPath $authorPath -Arguments @('init', '-q', '-b', 'main') | Out-Null
         Write-TestFile -RepoPath $authorPath -RelativePath 'tracked.txt' -Content "old`n"
-        if ($WithUntouchedAndRemoved) {
+        if ($WithUntouched) {
             Write-TestFile -RepoPath $authorPath -RelativePath 'untouched.txt' -Content "untouched`n"
+        }
+        if ($WithRemoved) {
             Write-TestFile -RepoPath $authorPath -RelativePath 'removed.txt' -Content "removed`n"
         }
         Invoke-TestGit -RepoPath $authorPath -Arguments @('add', '-A') | Out-Null
@@ -59,7 +63,7 @@ BeforeAll {
 
         Write-TestFile -RepoPath $authorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $authorPath -RelativePath 'added.txt' -Content "added`n"
-        if ($WithUntouchedAndRemoved) {
+        if ($WithRemoved) {
             Remove-Item -LiteralPath (Join-Path $authorPath 'removed.txt')
         }
         Invoke-TestGit -RepoPath $authorPath -Arguments @('add', '-A') | Out-Null
@@ -192,31 +196,29 @@ Describe 'Sync-RepoMain' {
         (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('stash', 'list')) | Should -BeNullOrEmpty
     }
 
-    It 'keeps the old tip when a local edit sits on a file the remote left alone' {
-        $fixture = New-MirrorBehindRemote -Name 'local-edit-untouched' -WithUntouchedAndRemoved
+    It 'takes the stash path when a local edit sits on a file the remote left alone' {
+        $fixture = New-MirrorBehindRemote -Name 'local-edit-untouched' -WithUntouched
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "added`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'untouched.txt' -Content "local edit`n"
 
         $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
 
-        $exitCode | Should -Be 1
-        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.OldTip
+        $exitCode | Should -Be 0
+        (Get-Content -LiteralPath $fixture.LogPath -Raw) | Should -Match '\[STASH\]'
         [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'untouched.txt')) | Should -Be "local edit`n"
-        [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'tracked.txt')) | Should -Be "new`n"
     }
 
-    It 'keeps the old tip while a file the remote deleted is still on disk' {
-        $fixture = New-MirrorBehindRemote -Name 'deleted-left-behind' -WithUntouchedAndRemoved
+    It 'takes the stash path while a file the remote deleted is still on disk' {
+        $fixture = New-MirrorBehindRemote -Name 'deleted-left-behind' -WithRemoved
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
         Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "added`n"
 
         $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
 
-        $exitCode | Should -Be 1
-        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.OldTip
-        [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'tracked.txt')) | Should -Be "new`n"
-        Test-Path -LiteralPath (Join-Path $fixture.MirrorPath 'removed.txt') | Should -BeTrue
+        $exitCode | Should -Be 0
+        (Get-Content -LiteralPath $fixture.LogPath -Raw) | Should -Match '\[STASH\]'
+        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.RemoteTip
     }
 
     It 'refuses a diverged tree with exit 4 when -Mirror is absent' {

@@ -16,9 +16,11 @@
   - Uses merge --ff-only (never force, never hard reset, never clean)
   - When the tracked changes are files another process already copied in
     from the remote, moves HEAD with a mixed reset, which writes no files,
-    before any stash. It keeps that move only when every file the remote
-    changed now matches the remote. The same check runs again when the
-    fast-forward fails
+    before any stash. It keeps that move only when no tracked file differs
+    from the remote and no file the remote deleted is still on disk
+  - When the fast-forward fails because the files were already copied in,
+    moves HEAD with a mixed reset. It keeps that move only when every file
+    the remote changed now matches the remote
   - When a -Mirror tree diverged from the remote, keeps the old tip under
     refs/mirror-backup/, moves HEAD with a mixed reset, and stashes every
     tracked file that still differs from the remote
@@ -46,9 +48,9 @@
   the stash list for a human to inspect. Untracked files are never stashed.
   The stash runs only when the fast-forward is going to happen, so an
   already-up-to-date or diverged run creates no stash entry. A run whose
-  tracked changes are exactly the remote's content adopts the remote tip
-  instead and creates no stash entry; any other tracked change takes the
-  stash path. If the
+  tracked changes are exactly the remote's content, with no file the remote
+  deleted left on disk, adopts the remote tip instead and creates no stash
+  entry; any other tree takes the stash path. If the
   fast-forward then fails, the stash is popped back so the edits do not go
   missing; when that pop also fails, the log names the stash entry so the
   operator can recover it by hand.
@@ -261,15 +263,16 @@ function Get-NulSeparatedPaths {
 function Invoke-AdoptCopiedTree {
     <#
       Handles a mirror whose files are refreshed by copy while its HEAD stays
-      behind. The fast-forward then refuses to overwrite the copied files,
-      even though they already hold the remote content.
+      behind. It runs before any stash with -RequireCleanTree, and again
+      without it when the fast-forward refuses to overwrite the copied files.
 
       A mixed reset moves HEAD and the index to the remote tip and writes no
-      files. If any file the remote changed still differs afterwards, or a
-      file the remote deleted is still on disk, the reset goes back to the
-      old tip, so the tree ends as it started. With -RequireCleanTree, any
-      tracked file that still differs from the remote also sends the reset
-      back.
+      files. If any file the remote changed still differs afterwards, the
+      reset goes back to the old tip, so the tree ends as it started. With
+      -RequireCleanTree, any tracked file that still differs from the remote,
+      or a file the remote deleted that is still on disk, also sends the
+      reset back. When that reset back fails, the run exits 1, because HEAD
+      no longer matches the tree's starting state.
     #>
     param(
         [Parameter(Mandatory)]
@@ -290,12 +293,15 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
     $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new([string[]](Get-NulSeparatedPaths -Output $changedResult.Output))
-    $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $RemoteRef)
-    if ($deletedResult.ExitCode -ne 0) {
-        Write-SyncLog -Level 'ERROR' -Message "adopt skipped: cannot list remote deletions: $($deletedResult.Output)"
-        return $false
+    $allLeftoverDeletedPaths = @()
+    if ($RequireCleanTree) {
+        $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $RemoteRef)
+        if ($deletedResult.ExitCode -ne 0) {
+            Write-SyncLog -Level $RefusalLevel -Message "adopt skipped: cannot list remote deletions: $($deletedResult.Output)"
+            return $false
+        }
+        $allLeftoverDeletedPaths = @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) })
     }
-    $allLeftoverDeletedPaths = @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) })
 
     $resetResult = Invoke-Git -Arguments @('reset', '-q', $RemoteRef)
     if ($resetResult.ExitCode -ne 0) {
@@ -312,7 +318,7 @@ function Invoke-AdoptCopiedTree {
     $revertResult = Invoke-Git -Arguments @('reset', '-q', $LocalTip)
     if ($revertResult.ExitCode -ne 0) {
         Write-SyncLog -Level 'ERROR' -Message "adopt revert to $LocalTip failed; HEAD is at $RemoteRef with no file changed: $($revertResult.Output)"
-        return $false
+        exit 1
     }
     $shownPaths = ($allMismatchedPaths | Select-Object -First 20) -join '; '
     Write-SyncLog -Level $RefusalLevel -Message "adopt refused: $($allMismatchedPaths.Count) file(s) differ from the remote or outlive its deletion; HEAD kept at ${LocalTip}: $shownPaths"
