@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.21](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.20...claude-dev-env-v8.162.21) (2026-12-14)
+
+
+### Bug Fixes
+
+* **install:** install Claude plugins at user scope and link enabled plugin skills ([#2814](https://github.com/jl-cmd-projects/claude-dev-env/issues/2814)) ([ae0af19](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae0af19e5cc76d3a23348505ee2f6d58dbf69357))
+
 ## [8.162.20](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.19...claude-dev-env-v8.162.20) (2026-12-13)
 
 
