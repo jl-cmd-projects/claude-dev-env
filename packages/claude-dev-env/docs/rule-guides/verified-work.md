@@ -6,7 +6,7 @@ Back to the [rules index](../../rules/index.md).
 
 Research, plan, and build; a fresh `verifier` agent checks each step and reproduces the issue before it confirms the fix. Report only verified results. Ask before new scope.
 
-Every piece of work runs in six steps: research, verify the research, plan, verify the plan, implement, verify the fix. A separate `verifier` agent runs each verify step. The fix check reproduces the issue on the old state first, then confirms it is gone on the new state. The user gets only results a verifier passed. New scope goes to the user as one question before it is built. Each piece a verifier passes is committed alone, as its own stack level.
+Every piece of work runs in six steps: research, verify the research, plan, verify the plan, implement, verify the fix. A separate `verifier` agent runs each verify step. The fix check reproduces the issue on the old state first, then confirms it is gone on the new state. The user gets only results a verifier passed. New scope goes to the user as one question before it is built. Each piece a verifier passes is committed alone, as its own pull request onto `main`.
 
 **When this applies:** Any task: a change to code, configuration, rules, or a document, and any finding, cause, or fix reported to the user.
 
@@ -21,9 +21,9 @@ Every piece of work runs in six steps: research, verify the research, plan, veri
 
 ## Delivery
 
-When a piece's verifier passes, commit that piece alone, as its own stack level. The subject names that one behaviour. Start the next piece on top of it. A piece that depends on nothing earlier goes on its own branch from trunk.
+When a piece's verifier passes, commit that piece alone and open it as its own pull request based on `main`. The subject names that one behaviour. Start the next piece from the updated `main` after that pull request merges. A shared helper lands first as its own piece. Later pieces import it and never copy it.
 
-Stack with `gt create` where Graphite is installed. Without Graphite, use a plain branch from the previous level, made with `git switch -c <branch>`. The pieces in the plan set the levels, so a reviewer reads one purpose at a time.
+The pieces in the plan set the pull requests, so a reviewer reads one purpose at a time. Stack pull requests only as the last resort that [`direct-to-main.md`](direct-to-main.md) names.
 
 This applies where the brief and the user allow commits. A worker whose brief bars git writes hands the piece back uncommitted and says so.
 
@@ -58,4 +58,4 @@ Report only what a verifier passed. Name the verifier's verdict and the evidence
 
 ## Enforcement
 
-`hooks/routing/spawn_oversight_hook.py` adds the six steps, the separate verifier, the reproduce-first check, the one-piece-per-level delivery where the brief allows commits, the scope ask, and the reporting rule to the first passing spawn of each agent in the tree, and again after a compaction. A passing brief has an `Outcome:` line and an `On a blocker:` line; the hook denies a brief without them on every spawn, and the verifier brief template carries both. The flow itself adds context only. No hook refuses a report, a commit, or a spawn for a missing verifier run, so the flow never blocks work the user asked for. `hooks/advisory/pieces_per_level_note.py` adds a context note when a commit subject or a pull request opened by an agent names several pieces, and it never denies or exits non-zero. [Session context](../../hooks/features/session-context.md) describes what the note reads and what bounds its run.
+`hooks/routing/spawn_oversight_hook.py` adds the six steps, the separate verifier, the reproduce-first check, the one-piece-per-pull-request delivery where the brief allows commits, the scope ask, and the reporting rule to the first passing spawn of each agent in the tree, and again after a compaction. A passing brief has an `Outcome:` line and an `On a blocker:` line; the hook denies a brief without them on every spawn, and the verifier brief template carries both. The flow itself adds context only. No hook refuses a report, a commit, or a spawn for a missing verifier run, so the flow never blocks work the user asked for. `hooks/advisory/pieces_per_level_note.py` adds a context note when a commit subject or a pull request opened by an agent names several pieces, and it never denies or exits non-zero. [Session context](../../hooks/features/session-context.md) describes what the note reads and what bounds its run.

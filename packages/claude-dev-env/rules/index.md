@@ -6,6 +6,7 @@ Each line names a rule and its trigger. On a match, open the guide and follow it
 - **Research mode** ([guide](../docs/rule-guides/research-mode.md)). Any claim, recommendation, or advice.
 - **Verify before asking** ([guide](../docs/rule-guides/verify-before-asking.md)). Before a clarifying question.
 - **Verified work** ([guide](../docs/rule-guides/verified-work.md)). Any task.
+- **Direct to main** ([guide](../docs/rule-guides/direct-to-main.md)). Planning, committing, or opening a pull request for work in more than one piece.
 - **Verify runtime state** ([guide](../docs/rule-guides/verify-runtime-state.md)). Before you say a component works, is healthy, or is not the cause.
 - **Explore thoroughly** ([guide](../docs/rule-guides/explore-thoroughly.md)). Before you log, plan, delegate, or build an ask.
 - **Features start with an eval** ([guide](../docs/rule-guides/features-start-with-an-eval.md)). Feature changing an agent file.

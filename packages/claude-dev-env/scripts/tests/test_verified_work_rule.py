@@ -6,6 +6,8 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 INDEX_PATH = PACKAGE_ROOT / "rules" / "index.md"
 GUIDE_PATH = PACKAGE_ROOT / "docs" / "rule-guides" / "verified-work.md"
 PR_LIFECYCLE_PATH = PACKAGE_ROOT / ".agents" / "skills" / "pr-lifecycle" / "SKILL.md"
+DIRECT_TO_MAIN_GUIDE_PATH = PACKAGE_ROOT / "docs" / "rule-guides" / "direct-to-main.md"
+DIRECT_TO_MAIN_RULE_PATH = PACKAGE_ROOT / "rules" / "direct-to-main.md"
 
 
 def test_the_index_points_every_session_at_the_verified_work_guide() -> None:
@@ -45,18 +47,40 @@ def _delivery_section(guide_text: str) -> str:
     return guide_text.split("## Delivery", 1)[1].split("\n## ", 1)[0]
 
 
-def test_the_guide_delivers_each_passed_piece_as_its_own_stack_level() -> None:
+def test_the_guide_delivers_each_passed_piece_as_its_own_pull_request_onto_main() -> None:
     delivery_text = _delivery_section(GUIDE_PATH.read_text(encoding="utf-8"))
-    assert "When a piece's verifier passes, commit that piece alone, as its own stack level." in delivery_text
+    assert (
+        "When a piece's verifier passes, commit that piece alone and open it as its own pull request based on `main`."
+        in delivery_text
+    )
     assert "The subject names that one behaviour." in delivery_text
-    assert "Start the next piece on top of it." in delivery_text
-    assert "A piece that depends on nothing earlier goes on its own branch from trunk." in delivery_text
+    assert "Start the next piece from the updated `main` after that pull request merges." in delivery_text
+    assert "A shared helper lands first as its own piece. Later pieces import it and never copy it." in delivery_text
 
 
-def test_the_guide_names_the_stacking_command_for_each_setup() -> None:
+def test_the_guide_stacks_only_as_the_last_resort_the_direct_to_main_rule_names() -> None:
     delivery_text = _delivery_section(GUIDE_PATH.read_text(encoding="utf-8"))
-    assert "`gt create`" in delivery_text
-    assert "a plain branch from the previous level" in delivery_text
+    assert "[`direct-to-main.md`](direct-to-main.md)" in delivery_text
+    assert "stack level" not in delivery_text
+    assert "`gt create`" not in delivery_text
+    assert "a plain branch from the previous level" not in delivery_text
+    assert "Start the next piece on top of it." not in delivery_text
+
+
+def test_the_brief_and_the_enforcement_section_name_one_pull_request_per_piece() -> None:
+    guide_text = GUIDE_PATH.read_text(encoding="utf-8")
+    in_brief_text = guide_text.split("## In brief", 1)[1].split("\n## ", 1)[0]
+    enforcement_text = guide_text.split("## Enforcement", 1)[1]
+    assert "Each piece a verifier passes is committed alone, as its own pull request onto `main`." in in_brief_text
+    assert "the one-piece-per-pull-request delivery where the brief allows commits" in enforcement_text
+    assert "one-piece-per-level" not in guide_text
+
+
+def test_the_index_points_every_session_at_the_direct_to_main_rule() -> None:
+    index_text = INDEX_PATH.read_text(encoding="utf-8")
+    assert "- **Direct to main** ([guide](../docs/rule-guides/direct-to-main.md))." in index_text
+    assert DIRECT_TO_MAIN_GUIDE_PATH.is_file()
+    assert DIRECT_TO_MAIN_RULE_PATH.is_file()
 
 
 def test_the_guide_keeps_six_steps_and_sets_delivery_after_them() -> None:
@@ -81,8 +105,11 @@ def test_the_guide_limits_delivery_commits_to_where_the_brief_and_user_allow_the
 def test_the_pull_request_skill_points_its_decision_tree_at_the_delivery_section() -> None:
     skill_text = PR_LIFECYCLE_PATH.read_text(encoding="utf-8")
     decision_tree = skill_text.split("### Workflow decision tree", 1)[1].split("\n### ", 1)[0]
-    assert "Feature B depends on Feature A's implementation." in decision_tree
+    assert "Land Feature A on `main` first, then branch Feature B from the updated `main`." in decision_tree
+    assert "`~/.claude/docs/rule-guides/direct-to-main.md`" in decision_tree
     assert "Delivery section of `~/.claude/docs/rule-guides/verified-work.md`" in decision_tree
+    assert "When to use stacked PRs" not in decision_tree
+    assert "Feature B depends on Feature A's implementation." not in decision_tree
     assert "its own stack level" not in decision_tree
     assert "independent piece" not in decision_tree
     assert "`gt create`" not in decision_tree
