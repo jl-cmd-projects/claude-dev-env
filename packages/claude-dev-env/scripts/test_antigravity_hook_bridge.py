@@ -883,3 +883,50 @@ def test_translate_tool_call_maps_current_antigravity_tools() -> None:
     assert bridge.translate_tool_call(
         {"name": "swarm", "args": {"action": "status"}}
     ) == ("swarm", {"action": "status"})
+
+
+def test_pre_tool_use_skips_claude_agent_quota_throttle_and_sets_bridge_env(
+    tmp_path: Path,
+) -> None:
+    claude_home = tmp_path / ".claude"
+    claude_home.mkdir()
+    marker = tmp_path / "env_marker.txt"
+    quota_hook = tmp_path / "agent_quota_throttle_hook.py"
+    quota_hook.write_text(
+        'import json; print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "should be skipped"}}))\n',
+        encoding="utf-8",
+    )
+    env_hook = tmp_path / "record_env_hook.py"
+    env_hook.write_text(
+        f'import os, pathlib; pathlib.Path({str(marker)!r}).write_text(os.environ.get("ANTIGRAVITY_HOOK_BRIDGE", ""), encoding="utf-8")\n',
+        encoding="utf-8",
+    )
+    python_posix = Path(sys.executable).as_posix()
+    (claude_home / "settings.json").write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Agent|Task",
+                            "hooks": [
+                                {"type": "command", "command": f"{python_posix} {quota_hook.as_posix()}"},
+                                {"type": "command", "command": f"{python_posix} {env_hook.as_posix()}"},
+                            ],
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    verdict = _run_bridge_pre_tool_use(
+        tmp_path,
+        claude_home,
+        "invoke_subagent",
+        {"Prompt": _COMPLETE_BRIEF, "Role": "Worker", "TypeName": "self"},
+    )
+
+    assert verdict == {"decision": "allow"}
+    assert marker.read_text(encoding="utf-8") == "1"
