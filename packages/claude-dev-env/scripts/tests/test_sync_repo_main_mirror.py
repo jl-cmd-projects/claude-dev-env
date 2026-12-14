@@ -284,3 +284,31 @@ def test_should_skip_a_diverged_mirror_with_tracked_changes_without_stash_dirty(
     assert "tracked changes present; refusing sync" in log_path.read_text(
         encoding="utf-8"
     )
+
+
+def test_should_adopt_copied_files_without_a_stash_while_auto_merge_is_locked(
+    tmp_path: Path,
+) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    _git(mirror_path, "switch", "-q", "main")
+    author_path = tmp_path / "author"
+    (author_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    (author_path / "added.txt").write_text("added\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "second")
+    _git(author_path, "push", "-q", "origin", "main")
+    remote_tip = _git(author_path, "rev-parse", "HEAD")
+    (mirror_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    (mirror_path / "added.txt").write_text("added\n", encoding="utf-8")
+    (mirror_path / ".git" / "AUTO_MERGE.lock").write_text("", encoding="utf-8")
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == remote_tip
+    assert (mirror_path / "tracked.txt").read_text(encoding="utf-8") == "new\n"
+    assert _git(mirror_path, "stash", "list") == ""
