@@ -654,3 +654,44 @@ def test_should_repoint_account_synced_link_when_newer_synced_copy_arrives(
     assert (agents_home / "skills" / "poteto-mode").resolve() == (
         newer_plugin / "skills" / "poteto-mode"
     ).resolve()
+
+
+def test_should_prefer_generation_suffixed_synced_folder_and_skip_malformed_manifests(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (claude_home / "settings.json").write_text(json.dumps({"enabledPlugins": {}}))
+    broken_list_dir = claude_home / "plugins" / "synced" / "org_list"
+    broken_list_dir.mkdir(parents=True)
+    (broken_list_dir / "manifest.json").write_text("[]", encoding="utf-8")
+
+    broken_bytes_dir = claude_home / "plugins" / "synced" / "org_bytes"
+    broken_bytes_dir.mkdir(parents=True)
+    (broken_bytes_dir / "manifest.json").write_bytes(b"\xff\xfe")
+
+    account_directory = claude_home / "plugins" / "synced" / "org_gen"
+    stale_skill = account_directory / "cowork" / "skills" / "customize"
+    stale_skill.mkdir(parents=True)
+    (stale_skill / "SKILL.md").write_text("---\nname: customize\n---\n")
+
+    active_skill = account_directory / "cowork~g3" / "skills" / "customize"
+    active_skill.mkdir(parents=True)
+    (active_skill / "SKILL.md").write_text("---\nname: customize\n---\n")
+    (account_directory / "manifest.json").write_text(
+        json.dumps(
+            {
+                "plugins": [
+                    {
+                        "name": "cowork",
+                        "marketplaceName": "knowledge-work-plugins",
+                        "updatedAt": "2026-12-14T00:58:26Z",
+                        "generation": 3,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert (agents_home / "skills" / "customize").resolve() == active_skill.resolve()

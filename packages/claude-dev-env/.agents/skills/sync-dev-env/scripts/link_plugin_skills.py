@@ -52,6 +52,8 @@ from sync_dev_env_constants.config.constants import (
     SKIPPED_OUTCOME,
     SKIPPED_REPORT,
     SUMMARY_REPORT,
+    SYNCED_GENERATION_KEY,
+    SYNCED_GENERATION_MARKER,
     SYNCED_MANIFEST_FILE_NAME,
     SYNCED_MARKETPLACE_NAME_KEY,
     SYNCED_PLUGIN_NAME_KEY,
@@ -190,6 +192,24 @@ def _installed_records(claude_home: Path) -> dict[str, list[dict]]:
     )
 
 
+def _synced_plugin_directory(
+    account_directory: Path, plugin_name: str, generation: object
+) -> Path | None:
+    """Resolve the on-disk folder for one synced manifest entry."""
+    if (
+        isinstance(generation, int)
+        and not isinstance(generation, bool)
+        and generation > 1
+    ):
+        generation_directory = (
+            account_directory / f"{plugin_name}{SYNCED_GENERATION_MARKER}{generation}"
+        )
+        if generation_directory.is_dir():
+            return generation_directory
+    plain_directory = account_directory / plugin_name
+    return plain_directory if plain_directory.is_dir() else None
+
+
 def _synced_account_candidates(
     account_directory: Path, enabled_by_plugin: dict[str, object]
 ) -> list[tuple[str, str, Path]]:
@@ -199,7 +219,9 @@ def _synced_account_candidates(
         return []
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        return []
+    if not isinstance(manifest, dict):
         return []
     all_plugins = manifest.get(PLUGINS_KEY)
     if not isinstance(all_plugins, list):
@@ -213,8 +235,12 @@ def _synced_account_candidates(
         if not isinstance(plugin_name, str) or not isinstance(marketplace_name, str):
             continue
         identifier = f"{plugin_name}@{marketplace_name}"
-        plugin_directory = account_directory / plugin_name
-        if enabled_by_plugin.get(identifier) is False or not plugin_directory.is_dir():
+        if enabled_by_plugin.get(identifier) is False:
+            continue
+        plugin_directory = _synced_plugin_directory(
+            account_directory, plugin_name, each_plugin.get(SYNCED_GENERATION_KEY)
+        )
+        if plugin_directory is None:
             continue
         updated_at = each_plugin.get(SYNCED_UPDATED_AT_KEY)
         sort_key = updated_at if isinstance(updated_at, str) else ""
