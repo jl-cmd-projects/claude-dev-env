@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.24](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.23...claude-dev-env-v8.162.24) (2026-12-14)
+
+
+### Bug Fixes
+
+* **codex-accounts:** keep the saved roster when a job narrows CODEX_ACCOUNT_PROFILES ([#2820](https://github.com/jl-cmd-projects/claude-dev-env/issues/2820)) ([c3068f4](https://github.com/jl-cmd-projects/claude-dev-env/commit/c3068f4068a1657ec9f89937d94ad413ff34cfeb))
+
 ## [8.162.23](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.22...claude-dev-env-v8.162.23) (2026-12-14)
 
 
