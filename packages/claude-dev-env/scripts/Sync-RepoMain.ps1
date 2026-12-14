@@ -292,7 +292,10 @@ function Invoke-AdoptCopiedTree {
         Write-SyncLog -Level 'ERROR' -Message "adopt skipped: cannot list remote changes: $($changedResult.Output)"
         return $false
     }
-    $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new([string[]](Get-NulSeparatedPaths -Output $changedResult.Output))
+    $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($remoteChangedPath in Get-NulSeparatedPaths -Output $changedResult.Output) {
+        [void]$allRemoteChangedPaths.Add($remoteChangedPath)
+    }
     $allLeftoverDeletedPaths = @()
     if ($RequireCleanTree) {
         $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $RemoteRef)
