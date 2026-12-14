@@ -45,7 +45,10 @@
   <remote>/<branch>" right before the fast-forward, and the stash is left in
   the stash list for a human to inspect. Untracked files are never stashed.
   The stash runs only when the fast-forward is going to happen, so an
-  already-up-to-date or diverged run creates no stash entry. If the
+  already-up-to-date or diverged run creates no stash entry. A run whose
+  tracked changes are exactly the remote's content adopts the remote tip
+  instead and creates no stash entry; any other tracked change takes the
+  stash path. If the
   fast-forward then fails, the stash is popped back so the edits do not go
   missing; when that pop also fails, the log names the stash entry so the
   operator can recover it by hand.
@@ -262,15 +265,19 @@ function Invoke-AdoptCopiedTree {
       even though they already hold the remote content.
 
       A mixed reset moves HEAD and the index to the remote tip and writes no
-      files. If any file the remote changed still differs afterwards, the
-      reset goes back to the old tip, so the tree ends as it started.
+      files. If any file the remote changed still differs afterwards, or a
+      file the remote deleted is still on disk, the reset goes back to the
+      old tip, so the tree ends as it started. With -RequireCleanTree, any
+      tracked file that still differs from the remote also sends the reset
+      back.
     #>
     param(
         [Parameter(Mandatory)]
         [string]$LocalTip,
         [Parameter(Mandatory)]
         [string]$RemoteRef,
-        [string]$RefusalLevel = 'ERROR'
+        [string]$RefusalLevel = 'ERROR',
+        [switch]$RequireCleanTree
     )
     $stagedResult = Invoke-Git -Arguments @('diff', '--cached', '--quiet')
     if ($stagedResult.ExitCode -ne 0) {
@@ -283,6 +290,12 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
     $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new([string[]](Get-NulSeparatedPaths -Output $changedResult.Output))
+    $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $RemoteRef)
+    if ($deletedResult.ExitCode -ne 0) {
+        Write-SyncLog -Level 'ERROR' -Message "adopt skipped: cannot list remote deletions: $($deletedResult.Output)"
+        return $false
+    }
+    $allLeftoverDeletedPaths = @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) })
 
     $resetResult = Invoke-Git -Arguments @('reset', '-q', $RemoteRef)
     if ($resetResult.ExitCode -ne 0) {
@@ -290,7 +303,8 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
     $differResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z')
-    $allMismatchedPaths = @(Get-NulSeparatedPaths -Output $differResult.Output | Where-Object { $allRemoteChangedPaths.Contains($_) })
+    $allDifferingPaths = @(Get-NulSeparatedPaths -Output $differResult.Output)
+    $allMismatchedPaths = @($allDifferingPaths | Where-Object { $RequireCleanTree -or $allRemoteChangedPaths.Contains($_) }) + $allLeftoverDeletedPaths
     if ($differResult.ExitCode -eq 0 -and $allMismatchedPaths.Count -eq 0) {
         return $true
     }
@@ -301,7 +315,7 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
     $shownPaths = ($allMismatchedPaths | Select-Object -First 20) -join '; '
-    Write-SyncLog -Level $RefusalLevel -Message "adopt refused: $($allMismatchedPaths.Count) file(s) the remote changed differ from it; HEAD kept at ${LocalTip}: $shownPaths"
+    Write-SyncLog -Level $RefusalLevel -Message "adopt refused: $($allMismatchedPaths.Count) file(s) differ from the remote or outlive its deletion; HEAD kept at ${LocalTip}: $shownPaths"
     return $false
 }
 
@@ -456,7 +470,7 @@ try {
         exit 0
     }
 
-    if ($trackedDirtyLines.Count -gt 0 -and (Invoke-AdoptCopiedTree -LocalTip $localTip -RemoteRef "$Remote/$Branch" -RefusalLevel 'INFO')) {
+    if ($trackedDirtyLines.Count -gt 0 -and (Invoke-AdoptCopiedTree -LocalTip $localTip -RemoteRef "$Remote/$Branch" -RefusalLevel 'INFO' -RequireCleanTree)) {
         $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
         Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip adopted before any stash (files already matched) | $subject"
         exit 0
