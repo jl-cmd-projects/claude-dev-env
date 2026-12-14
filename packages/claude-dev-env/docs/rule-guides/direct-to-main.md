@@ -27,7 +27,7 @@ Stack a pull request on the branch of another open pull request only when every 
 - Put an independent slice first, so it does not wait on the other slice.
 - Move the shared part into its own slice and merge it first.
 
-The stacked pull request body names each path tried and why it failed. The stack tools, such as `.github/workflows/restack-after-merge.yml`, stay in the repository for this case, and their docs call them the last resort.
+The stacked pull request body names each path tried and why it failed. The stack tools, such as `.github/workflows/restack-after-merge.yml`, stay in the repository for this case.
 
 ## Why slices go to main
 
