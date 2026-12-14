@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/skills/pr-lifecycle/**"
+---
+
 # Direct to main
 
 **When:** Planning, committing, or opening a pull request for work in more than one piece.

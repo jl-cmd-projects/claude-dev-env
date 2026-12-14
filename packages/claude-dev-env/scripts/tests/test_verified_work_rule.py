@@ -76,11 +76,14 @@ def test_the_brief_and_the_enforcement_section_name_one_pull_request_per_piece()
     assert "one-piece-per-level" not in guide_text
 
 
-def test_the_index_points_every_session_at_the_direct_to_main_rule() -> None:
-    index_text = INDEX_PATH.read_text(encoding="utf-8")
-    assert "- **Direct to main** ([guide](../docs/rule-guides/direct-to-main.md))." in index_text
+def test_the_pull_request_skill_loads_the_direct_to_main_rule() -> None:
+    rule_text = DIRECT_TO_MAIN_RULE_PATH.read_text(encoding="utf-8")
+    assert rule_text.startswith('---\npaths:\n  - "**/skills/pr-lifecycle/**"\n---\n')
+    assert "[guide](../docs/rule-guides/direct-to-main.md)" in rule_text
+    skill_text = PR_LIFECYCLE_PATH.read_text(encoding="utf-8")
+    decision_tree = skill_text.split("### Workflow decision tree", 1)[1].split("\n### ", 1)[0]
+    assert "`~/.claude/rules/direct-to-main.md`" in decision_tree
     assert DIRECT_TO_MAIN_GUIDE_PATH.is_file()
-    assert DIRECT_TO_MAIN_RULE_PATH.is_file()
 
 
 def test_every_slice_names_a_functional_proof_in_the_rule_and_the_guide() -> None:

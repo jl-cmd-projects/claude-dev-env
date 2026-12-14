@@ -1,6 +1,6 @@
 # Direct to main
 
-Full text behind [`rules/direct-to-main.md`](../../rules/direct-to-main.md), which loads in sessions as the short form.
+Full text behind [`rules/direct-to-main.md`](../../rules/direct-to-main.md), which loads with the pr-lifecycle skill as the short form.
 
 ## Slices
 
