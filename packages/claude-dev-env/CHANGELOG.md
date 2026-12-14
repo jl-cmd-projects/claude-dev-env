@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.22](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.21...claude-dev-env-v8.162.22) (2026-12-14)
+
+
+### Bug Fixes
+
+* **antigravity:** skip Claude quota throttle hook on Antigravity sub-agent spawns ([#2816](https://github.com/jl-cmd-projects/claude-dev-env/issues/2816)) ([7f4def8](https://github.com/jl-cmd-projects/claude-dev-env/commit/7f4def8643434074b12cf37e105b5cf052389e94))
+
 ## [8.162.21](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.20...claude-dev-env-v8.162.21) (2026-12-14)
 
 
