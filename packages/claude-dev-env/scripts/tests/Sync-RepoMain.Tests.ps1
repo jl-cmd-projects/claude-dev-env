@@ -166,6 +166,20 @@ Describe 'Sync-RepoMain' {
         [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'tracked.txt')) | Should -Be "new`n"
     }
 
+    It 'adopts copied files that match the remote without stashing them while git cannot write AUTO_MERGE' {
+        $fixture = New-MirrorBehindRemote -Name 'copied-match-locked'
+        Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'tracked.txt' -Content "new`n"
+        Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath 'added.txt' -Content "added`n"
+        Write-TestFile -RepoPath $fixture.MirrorPath -RelativePath '.git/AUTO_MERGE.lock' -Content ''
+
+        $exitCode = Invoke-MirrorSyncScript -Fixture $fixture
+
+        $exitCode | Should -Be 0
+        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('rev-parse', 'HEAD')) | Should -Be $fixture.RemoteTip
+        [System.IO.File]::ReadAllText((Join-Path $fixture.MirrorPath 'tracked.txt')) | Should -Be "new`n"
+        (Invoke-TestGit -RepoPath $fixture.MirrorPath -Arguments @('stash', 'list')) | Should -BeNullOrEmpty
+    }
+
     It 'refuses a diverged tree with exit 4 when -Mirror is absent' {
         $fixture = New-MirrorDivergedFromRemote -Name 'diverged-no-mirror'
 
