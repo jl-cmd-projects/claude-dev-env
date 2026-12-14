@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.25](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.24...claude-dev-env-v8.162.25) (2026-12-14)
+
+
+### Documentation
+
+* **rules:** add the direct-to-main rule and deliver each piece onto main ([#2822](https://github.com/jl-cmd-projects/claude-dev-env/issues/2822)) ([968732e](https://github.com/jl-cmd-projects/claude-dev-env/commit/968732e2c233d79c1c5efc1a6ce47b6413748063))
+
 ## [8.162.24](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.23...claude-dev-env-v8.162.24) (2026-12-14)
 
 
