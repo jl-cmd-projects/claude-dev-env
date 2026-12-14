@@ -14,9 +14,13 @@
     unless -StashDirty is passed. A -Mirror return stashes the tree the old
     checkout left whatever -StashDirty says
   - Uses merge --ff-only (never force, never hard reset, never clean)
+  - When the tracked changes are files another process already copied in
+    from the remote, moves HEAD with a mixed reset, which writes no files,
+    before any stash. It keeps that move only when no tracked file differs
+    from the remote and no file the remote deleted is still on disk
   - When the fast-forward fails because the files were already copied in,
-    moves HEAD with a mixed reset, which writes no files. It keeps that move
-    only when every file the remote changed now matches the remote
+    moves HEAD with a mixed reset. It keeps that move only when every file
+    the remote changed now matches the remote
   - When a -Mirror tree diverged from the remote, keeps the old tip under
     refs/mirror-backup/, moves HEAD with a mixed reset, and stashes every
     tracked file that still differs from the remote
@@ -43,7 +47,10 @@
   <remote>/<branch>" right before the fast-forward, and the stash is left in
   the stash list for a human to inspect. Untracked files are never stashed.
   The stash runs only when the fast-forward is going to happen, so an
-  already-up-to-date or diverged run creates no stash entry. If the
+  already-up-to-date or diverged run creates no stash entry. A run whose
+  tracked changes are exactly the remote's content, with no file the remote
+  deleted left on disk, adopts the remote tip instead and creates no stash
+  entry; any other tree takes the stash path. If the
   fast-forward then fails, the stash is popped back so the edits do not go
   missing; when that pop also fails, the log names the stash entry so the
   operator can recover it by hand.
@@ -101,7 +108,12 @@ function Write-SyncLog {
     )
     $line = '{0} [{1}] {2}' -f (Get-Date -Format 'o'), $Level, $Message
     Add-Content -LiteralPath $LogPath -Value $line -Encoding utf8
-    Write-Host $line
+    try {
+        Write-Host $line
+    }
+    catch {
+        Add-Content -LiteralPath $LogPath -Value ('{0} [WARN] console write failed: {1}' -f (Get-Date -Format 'o'), $_.Exception.Message) -Encoding utf8
+    }
 }
 
 function Get-GitExecutable {
@@ -251,22 +263,28 @@ function Get-NulSeparatedPaths {
 function Invoke-AdoptCopiedTree {
     <#
       Handles a mirror whose files are refreshed by copy while its HEAD stays
-      behind. The fast-forward then refuses to overwrite the copied files,
-      even though they already hold the remote content.
+      behind. It runs before any stash with -RequireCleanTree, and again
+      without it when the fast-forward refuses to overwrite the copied files.
 
       A mixed reset moves HEAD and the index to the remote tip and writes no
       files. If any file the remote changed still differs afterwards, the
-      reset goes back to the old tip, so the tree ends as it started.
+      reset goes back to the old tip, so the tree ends as it started. With
+      -RequireCleanTree, any tracked file that still differs from the remote,
+      or a file the remote deleted that is still on disk, also sends the
+      reset back. When that reset back fails, the run exits 1, because HEAD
+      no longer matches the tree's starting state.
     #>
     param(
         [Parameter(Mandatory)]
         [string]$LocalTip,
         [Parameter(Mandatory)]
-        [string]$RemoteRef
+        [string]$RemoteRef,
+        [string]$RefusalLevel = 'ERROR',
+        [switch]$RequireCleanTree
     )
     $stagedResult = Invoke-Git -Arguments @('diff', '--cached', '--quiet')
     if ($stagedResult.ExitCode -ne 0) {
-        Write-SyncLog -Level 'ERROR' -Message 'adopt skipped: the index holds staged changes'
+        Write-SyncLog -Level $RefusalLevel -Message 'adopt skipped: the index holds staged changes'
         return $false
     }
     $changedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $LocalTip, $RemoteRef)
@@ -274,7 +292,19 @@ function Invoke-AdoptCopiedTree {
         Write-SyncLog -Level 'ERROR' -Message "adopt skipped: cannot list remote changes: $($changedResult.Output)"
         return $false
     }
-    $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new([string[]](Get-NulSeparatedPaths -Output $changedResult.Output))
+    $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($remoteChangedPath in Get-NulSeparatedPaths -Output $changedResult.Output) {
+        [void]$allRemoteChangedPaths.Add($remoteChangedPath)
+    }
+    $allLeftoverDeletedPaths = @()
+    if ($RequireCleanTree) {
+        $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $RemoteRef)
+        if ($deletedResult.ExitCode -ne 0) {
+            Write-SyncLog -Level $RefusalLevel -Message "adopt skipped: cannot list remote deletions: $($deletedResult.Output)"
+            return $false
+        }
+        $allLeftoverDeletedPaths = @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) })
+    }
 
     $resetResult = Invoke-Git -Arguments @('reset', '-q', $RemoteRef)
     if ($resetResult.ExitCode -ne 0) {
@@ -282,7 +312,8 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
     $differResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z')
-    $allMismatchedPaths = @(Get-NulSeparatedPaths -Output $differResult.Output | Where-Object { $allRemoteChangedPaths.Contains($_) })
+    $allDifferingPaths = @(Get-NulSeparatedPaths -Output $differResult.Output)
+    $allMismatchedPaths = @($allDifferingPaths | Where-Object { $RequireCleanTree -or $allRemoteChangedPaths.Contains($_) }) + $allLeftoverDeletedPaths
     if ($differResult.ExitCode -eq 0 -and $allMismatchedPaths.Count -eq 0) {
         return $true
     }
@@ -290,10 +321,10 @@ function Invoke-AdoptCopiedTree {
     $revertResult = Invoke-Git -Arguments @('reset', '-q', $LocalTip)
     if ($revertResult.ExitCode -ne 0) {
         Write-SyncLog -Level 'ERROR' -Message "adopt revert to $LocalTip failed; HEAD is at $RemoteRef with no file changed: $($revertResult.Output)"
-        return $false
+        exit 1
     }
     $shownPaths = ($allMismatchedPaths | Select-Object -First 20) -join '; '
-    Write-SyncLog -Level 'ERROR' -Message "adopt refused: $($allMismatchedPaths.Count) file(s) the remote changed differ from it; HEAD kept at ${LocalTip}: $shownPaths"
+    Write-SyncLog -Level $RefusalLevel -Message "adopt refused: $($allMismatchedPaths.Count) file(s) differ from the remote or outlive its deletion; HEAD kept at ${LocalTip}: $shownPaths"
     return $false
 }
 
@@ -445,6 +476,12 @@ try {
         }
         $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
         Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip realigned | $subject"
+        exit 0
+    }
+
+    if ($trackedDirtyLines.Count -gt 0 -and (Invoke-AdoptCopiedTree -LocalTip $localTip -RemoteRef "$Remote/$Branch" -RefusalLevel 'INFO' -RequireCleanTree)) {
+        $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
+        Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip adopted before any stash (files already matched) | $subject"
         exit 0
     }
 
