@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.23](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.22...claude-dev-env-v8.162.23) (2026-12-14)
+
+
+### Bug Fixes
+
+* **sync-dev-env:** link account-synced plugin skills into agents skills ([#2818](https://github.com/jl-cmd-projects/claude-dev-env/issues/2818)) ([d896159](https://github.com/jl-cmd-projects/claude-dev-env/commit/d896159dbda30ae9138753118f3b87082a2a8498))
+
 ## [8.162.22](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.21...claude-dev-env-v8.162.22) (2026-12-14)
 
 
