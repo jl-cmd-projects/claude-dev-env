@@ -185,14 +185,39 @@ class TestAccountRoster:
             choice.save_codex_account_names(tmp_path, ("alpha",))
         assert list(tmp_path.iterdir()) == []
 
-    @pytest.mark.parametrize("document", [["gamma"], ["alpha", "bad name"], {"alpha": 1}])
-    def should_replace_a_saved_file_that_differs_from_the_environment(
+    @pytest.mark.parametrize("document", [["alpha", "bad name"], {"alpha": 1}])
+    def should_replace_an_invalid_saved_file_with_the_environment_roster(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, document: object
     ) -> None:
         save_roster(tmp_path, document)
         monkeypatch.setenv("CODEX_ACCOUNT_PROFILES", "alpha")
         choice.saved_codex_account_names(tmp_path)
-        assert json.loads((tmp_path / "account-launchers.json").read_text(encoding="utf-8")) == ["alpha"]
+        assert json.loads((tmp_path / "account-launchers.json").read_text(encoding="utf-8-sig")) == ["alpha"]
+
+    def should_save_an_environment_roster_that_adds_to_the_saved_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        save_roster(tmp_path, ["alpha", "beta"])
+        monkeypatch.setenv("CODEX_ACCOUNT_PROFILES", "beta,alpha,gamma")
+        choice.saved_codex_account_names(tmp_path)
+        assert json.loads((tmp_path / "account-launchers.json").read_text(encoding="utf-8-sig")) == [
+            "beta",
+            "alpha",
+            "gamma",
+        ]
+
+    @pytest.mark.parametrize("environment_roster", ["beta", "delta", "beta,delta"])
+    def should_keep_the_saved_roster_when_the_environment_drops_a_saved_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, environment_roster: str
+    ) -> None:
+        save_roster(tmp_path, ["alpha", "beta", "gamma", "delta"])
+        saved_bytes = (tmp_path / "account-launchers.json").read_bytes()
+        monkeypatch.setenv("CODEX_ACCOUNT_PROFILES", environment_roster)
+        all_names = choice.saved_codex_account_names(tmp_path)
+        assert all_names == tuple(environment_roster.split(","))
+        assert (tmp_path / "account-launchers.json").read_bytes() == saved_bytes
+        monkeypatch.delenv("CODEX_ACCOUNT_PROFILES")
+        assert choice.saved_codex_account_names(tmp_path) == ("alpha", "beta", "gamma", "delta")
 
     def should_leave_a_saved_file_that_matches_the_environment_untouched(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
