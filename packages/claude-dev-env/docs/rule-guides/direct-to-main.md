@@ -15,9 +15,15 @@ Cut the work into slices that each pass [the slice test](../../.agents/skills/pr
 
 A helper that more than one slice uses lands first, as its own slice. Later slices import it from `main` and never copy it. No slice removes a shared helper.
 
-## A slice that nothing calls yet
+## Every slice shows it works
 
-A slice can add code that nothing calls yet when the next slice calls it. Name that next slice in the pull request body, so a reviewer knows where the caller comes from.
+A reviewer merges a slice after seeing it do what its pull request says. Give each slice a functional proof, and name the proof in the pull request body:
+
+- a test that drives the new behavior and checks its result,
+- a command and the output it prints, or
+- a screenshot of the screen the slice changes.
+
+A slice can add code that nothing calls yet when the next slice calls it. That slice still shows the code working, for example with a test that calls it. Name the next slice in the pull request body, so a reviewer knows where the caller comes from.
 
 ## Stacked pull requests are the last resort
 
