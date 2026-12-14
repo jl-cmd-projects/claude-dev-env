@@ -17,7 +17,10 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
+    ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
     ALL_ANTIGRAVITY_TO_CLAUDE_TOOLS,
+    ANTIGRAVITY_HOOK_BRIDGE_ENV,
+    ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE,
     CLAUDE_CODE_REMOTE_ENV,
     CLAUDE_CONFIG_DIR_ENV,
     CLAUDE_DIRECTORY_NAME,
@@ -499,6 +502,7 @@ def _run_hook_command(
 ) -> dict[str, str]:
     process_env = os.environ.copy()
     process_env.setdefault(CLAUDE_CODE_REMOTE_ENV, "true")
+    process_env[ANTIGRAVITY_HOOK_BRIDGE_ENV] = ANTIGRAVITY_HOOK_BRIDGE_ENV_VALUE
     if project_dir is not None:
         process_env[CLAUDE_PROJECT_DIR_ENV] = str(project_dir)
     run_cwd = (
@@ -649,6 +653,11 @@ def _dispatch_pre_tool_use(
         for each_command, each_timeout in _collect_commands(
             each_settings_path, "PreToolUse", candidates
         ):
+            if any(
+                each_skipped in each_command
+                for each_skipped in ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS
+            ):
+                continue
             outcome = _run_hook_command(
                 each_command,
                 each_timeout,

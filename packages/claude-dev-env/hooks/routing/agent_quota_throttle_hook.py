@@ -41,6 +41,8 @@ if routing_directory not in sys.path:
 from hooks_constants.agent_quota_throttle_hook_constants import (
     AGENT_TOOL_NAME,
     ALL_CAP_TIERS_BY_MINIMUM_REMAINING_PERCENT,
+    ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE,
+    ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR,
     CACHE_ENCODING,
     CACHE_EXIT_CODE_KEY,
     CACHE_FETCHED_AT_KEY,
@@ -244,6 +246,8 @@ def decide_hook_output(all_hook_fields: dict[str, object]) -> dict[str, object] 
         None to let the call run, else the deny output.
     """
     if all_hook_fields.get(TOOL_NAME_KEY) != AGENT_TOOL_NAME:
+        return None
+    if os.environ.get(ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR) == ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE:
         return None
     if _session_ignores_usage(all_hook_fields):
         return None
