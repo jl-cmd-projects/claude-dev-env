@@ -179,6 +179,7 @@ const HOST_DEFINITIONS = Object.freeze({
             homeDirectory, 'plugins', 'marketplaces', `${spec.marketplaceRepository.replaceAll('/', '-')}..clone`,
         ),
         installVerb: 'install',
+        installScopeArguments: Object.freeze(['--scope', 'user']),
         uninstallVerb: 'uninstall',
         updateVerb: 'update',
         accountSyncedPluginIdentifiers,
@@ -188,6 +189,7 @@ const HOST_DEFINITIONS = Object.freeze({
         executableVariable: 'CDE_CODEX_EXECUTABLE',
         homeVariable: 'CODEX_HOME',
         installVerb: 'add',
+        installScopeArguments: Object.freeze([]),
         uninstallVerb: 'remove',
         updateVerb: null,
     }),
@@ -245,7 +247,12 @@ export function marketplacePluginsPlan(allSpecs, host) {
     const sparseArguments = allSparsePaths.length > 0 ? ['--sparse', ...allSparsePaths] : [];
     const marketplaceAddCommand = ['plugin', 'marketplace', 'add', firstSpec.marketplaceRepository, ...sparseArguments];
     const allPluginInstallCommands = allSpecs.map(
-        eachSpec => ['plugin', hostDefinition.installVerb, eachSpec.pluginIdentifier],
+        eachSpec => [
+            'plugin',
+            hostDefinition.installVerb,
+            eachSpec.pluginIdentifier,
+            ...hostDefinition.installScopeArguments,
+        ],
     );
     const refreshCommands = hostDefinition.updateVerb
         ? [
