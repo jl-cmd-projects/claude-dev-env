@@ -16,6 +16,7 @@ ALWAYS_ON_RULE_NAMES = frozenset(
 )
 
 SKILL_SCOPED_RULES = {
+    "direct-to-main.md": ("pr-lifecycle",),
     "long-horizon-autonomy.md": ("orchestrator", "orchestrator-refresh"),
     "workers-done-before-complete.md": ("orchestrator", "orchestrator-refresh"),
 }
