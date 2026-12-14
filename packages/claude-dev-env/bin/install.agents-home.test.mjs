@@ -629,6 +629,41 @@ test('full install installs Claude marketplace plugins at user scope and links t
     }
 });
 
+test('full install links account-synced plugin skills into agents skills without marketplace settings', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-synced-plugin-'));
+    const claudeHome = join(homeDirectory, '.claude');
+    const agentsSkillsDirectory = join(homeDirectory, '.agents', MANAGED_SKILLS_DIRECTORY_NAME);
+    const skillsLookupDirectory = join(claudeHome, MANAGED_SKILLS_DIRECTORY_NAME);
+    const syncedAccountDirectory = join(claudeHome, 'plugins', 'synced', 'org_account');
+    const syncedSkillDirectory = join(syncedAccountDirectory, 'pstack', 'skills', 'poteto-mode');
+    try {
+        mkdirSync(syncedSkillDirectory, { recursive: true });
+        writeFileSync(join(syncedSkillDirectory, 'SKILL.md'), '---\nname: poteto-mode\n---\n');
+        writeFileSync(
+            join(syncedAccountDirectory, 'manifest.json'),
+            JSON.stringify({
+                plugins: [
+                    {
+                        name: 'pstack',
+                        marketplaceName: 'pstack-claude',
+                        updatedAt: '2026-12-14T00:58:26Z',
+                    },
+                ],
+            }, null, 2),
+        );
+
+        runInstaller(homeDirectory, []);
+
+        const linkedSkillPath = join(agentsSkillsDirectory, 'poteto-mode');
+        assert.equal(entryExistsWithoutFollowing(linkedSkillPath), true);
+        assert.equal(lstatSync(linkedSkillPath).isSymbolicLink(), true);
+        assert.equal(realpathSync(linkedSkillPath), realpathSync(syncedSkillDirectory));
+        assert.equal(entryExistsWithoutFollowing(join(skillsLookupDirectory, 'poteto-mode')), false);
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
 test('a link left behind by a retired skill is removed on the next install', () => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-retired-link-'));
     const claudeHome = join(homeDirectory, '.claude');
