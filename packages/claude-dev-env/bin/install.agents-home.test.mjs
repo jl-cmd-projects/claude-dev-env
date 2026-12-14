@@ -508,6 +508,127 @@ test('an old skills pointer becomes a folder that links each shipped skill', () 
     }
 });
 
+test('full install links enabled plugin skills into agents skills and removes them when disabled', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-plugin-links-'));
+    const claudeHome = join(homeDirectory, '.claude');
+    const agentsSkillsDirectory = join(homeDirectory, '.agents', MANAGED_SKILLS_DIRECTORY_NAME);
+    const skillsLookupDirectory = join(claudeHome, MANAGED_SKILLS_DIRECTORY_NAME);
+    const cachedPluginRoot = join(claudeHome, 'plugins', 'cache', 'pstack-claude', 'pstack', '0.9.155');
+    const cachedSkillDirectory = join(cachedPluginRoot, 'skills', 'poteto-mode');
+    const settingsPath = join(claudeHome, 'settings.json');
+    try {
+        mkdirSync(cachedSkillDirectory, { recursive: true });
+        writeFileSync(join(cachedSkillDirectory, 'SKILL.md'), '---\nname: poteto-mode\n---\n');
+        writeFileSync(
+            join(claudeHome, 'plugins', 'installed_plugins.json'),
+            JSON.stringify({
+                version: 2,
+                plugins: {
+                    'pstack@pstack-claude': [
+                        {
+                            scope: 'user',
+                            installPath: cachedPluginRoot,
+                            version: '0.9.155',
+                            lastUpdated: '2026-12-14T00:00:00.000Z',
+                        },
+                    ],
+                },
+            }, null, 2),
+        );
+        writeFileSync(
+            settingsPath,
+            JSON.stringify({ enabledPlugins: { 'pstack@pstack-claude': true } }, null, 2),
+        );
+
+        runInstaller(homeDirectory, []);
+
+        const linkedSkillPath = join(agentsSkillsDirectory, 'poteto-mode');
+        assert.equal(entryExistsWithoutFollowing(linkedSkillPath), true);
+        assert.equal(lstatSync(linkedSkillPath).isSymbolicLink(), true);
+        assert.equal(realpathSync(linkedSkillPath), realpathSync(cachedSkillDirectory));
+        assert.equal(entryExistsWithoutFollowing(join(skillsLookupDirectory, 'poteto-mode')), false);
+
+        runInstaller(homeDirectory, []);
+
+        assert.equal(lstatSync(linkedSkillPath).isSymbolicLink(), true);
+        assert.equal(realpathSync(linkedSkillPath), realpathSync(cachedSkillDirectory));
+
+        const updatedSettings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+        updatedSettings.enabledPlugins['pstack@pstack-claude'] = false;
+        writeFileSync(settingsPath, JSON.stringify(updatedSettings, null, 2));
+
+        runInstaller(homeDirectory, []);
+
+        assert.equal(entryExistsWithoutFollowing(linkedSkillPath), false);
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
+test('full install installs Claude marketplace plugins at user scope and links their skills into agents skills', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-plugin-scope-'));
+    const shimDirectory = join(homeDirectory, 'shim-bin');
+    const claudeHome = join(homeDirectory, '.claude');
+    const agentsSkillsDirectory = join(homeDirectory, '.agents', MANAGED_SKILLS_DIRECTORY_NAME);
+    const skillsLookupDirectory = join(claudeHome, MANAGED_SKILLS_DIRECTORY_NAME);
+    const fakeScriptPath = join(shimDirectory, 'fake-claude.mjs');
+    const shimPath = join(shimDirectory, process.platform === 'win32' ? 'fake-claude.cmd' : 'fake-claude');
+    const absentCodexPath = join(shimDirectory, 'missing-codex');
+    try {
+        mkdirSync(shimDirectory, { recursive: true });
+        writeFileSync(
+            fakeScriptPath,
+            [
+                "import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';",
+                "import { join } from 'node:path';",
+                'const args = process.argv.slice(2);',
+                'const claudeHome = process.env.CLAUDE_CONFIG_DIR;',
+                "if (args[0] === 'plugin' && args[1] === 'install') {",
+                "    const hasUserScope = args.includes('--scope') && args[args.indexOf('--scope') + 1] === 'user';",
+                '    if (!hasUserScope) {',
+                "        console.error('missing --scope user on plugin install');",
+                '        process.exit(1);',
+                '    }',
+                "    const pluginId = args[2];",
+                "    const [pluginName, marketplaceName] = pluginId.split('@');",
+                "    const cacheRoot = join(claudeHome, 'plugins', 'cache', marketplaceName, pluginName, '1.0.0');",
+                "    const skillDir = join(cacheRoot, 'skills', 'poteto-mode');",
+                '    mkdirSync(skillDir, { recursive: true });',
+                "    writeFileSync(join(skillDir, 'SKILL.md'), '---\\nname: poteto-mode\\n---\\n');",
+                "    const installedPath = join(claudeHome, 'plugins', 'installed_plugins.json');",
+                "    writeFileSync(installedPath, JSON.stringify({ version: 2, plugins: { [pluginId]: [{ scope: 'user', installPath: cacheRoot, version: '1.0.0', lastUpdated: '2026-12-14T00:00:00.000Z' }] } }, null, 2));",
+                "    const settingsPath = join(claudeHome, 'settings.json');",
+                "    const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {};",
+                '    settings.enabledPlugins = { ...(settings.enabledPlugins || {}), [pluginId]: true };',
+                '    writeFileSync(settingsPath, JSON.stringify(settings, null, 2));',
+                '}',
+            ].join('\n'),
+        );
+        if (process.platform === 'win32') {
+            writeFileSync(shimPath, `@echo off\r\n"${process.execPath}" "${fakeScriptPath}" %*\r\n`);
+        } else {
+            writeFileSync(shimPath, `#!/bin/sh\nexec "${process.execPath}" "${fakeScriptPath}" "$@"\n`, { mode: 0o755 });
+        }
+
+        runInstaller(homeDirectory, [], {
+            CDE_INSTALL_PSTACK: '1',
+            CDE_CLAUDE_EXECUTABLE: shimPath,
+            CDE_CODEX_EXECUTABLE: absentCodexPath,
+        });
+
+        const linkedSkillPath = join(agentsSkillsDirectory, 'poteto-mode');
+        const expectedCacheSkill = join(
+            claudeHome, 'plugins', 'cache', 'pstack-claude', 'pstack', '1.0.0', 'skills', 'poteto-mode',
+        );
+        assert.equal(entryExistsWithoutFollowing(linkedSkillPath), true);
+        assert.equal(lstatSync(linkedSkillPath).isSymbolicLink(), true);
+        assert.equal(realpathSync(linkedSkillPath), realpathSync(expectedCacheSkill));
+        assert.equal(entryExistsWithoutFollowing(join(skillsLookupDirectory, 'poteto-mode')), false);
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
 test('a link left behind by a retired skill is removed on the next install', () => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-retired-link-'));
     const claudeHome = join(homeDirectory, '.claude');

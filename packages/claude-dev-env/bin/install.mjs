@@ -488,6 +488,61 @@ export function installPstackPluginForHosts() {
     });
 }
 
+/**
+ * Link enabled Claude plugin skills into the agents skills folder so Codex and
+ * Antigravity load them without adding duplicates to the Claude skills folder.
+ *
+ * @param {object} options Target directories and Python command.
+ * @param {string} options.pythonCommand The detected Python interpreter command.
+ * @param {string} options.claudeHome The managed Claude root.
+ * @param {string} options.agentsHome The paired agents home.
+ * @param {string} options.skillsInstallDirectory The installed skills directory.
+ * @returns {{status: string, summaryLine: string|null, skippedLines: string[], warning: string|null}} The link outcome.
+ */
+export function linkEnabledPluginSkills({
+    pythonCommand,
+    claudeHome,
+    agentsHome,
+    skillsInstallDirectory,
+}) {
+    const linkerScriptPath = join(
+        skillsInstallDirectory,
+        'sync-dev-env',
+        'scripts',
+        'link_plugin_skills.py',
+    );
+    if (!existsSync(linkerScriptPath)) {
+        return { status: 'skipped', summaryLine: null, skippedLines: [], warning: null };
+    }
+    const { file, prefixArguments } = pythonFileAndPrefixArguments(pythonCommand);
+    const outcome = spawnSync(
+        file,
+        [...prefixArguments, linkerScriptPath, '--claude-home', claudeHome, '--agents-home', agentsHome],
+        { encoding: 'utf8' },
+    );
+    if (outcome.error || outcome.status !== 0) {
+        const detail = (outcome.stderr || outcome.stdout || outcome.error?.message || `exit ${outcome.status}`)
+            .trim()
+            .split(/\r?\n/)
+            .map(eachLine => eachLine.trim())
+            .filter(Boolean)
+            .join(' ');
+        return {
+            status: 'failed',
+            summaryLine: null,
+            skippedLines: [],
+            warning: `Plugin skill link sync failed: ${detail}`,
+        };
+    }
+    const outputLines = (outcome.stdout || '')
+        .split(/\r?\n/)
+        .map(eachLine => eachLine.trim())
+        .filter(Boolean);
+    const summaryLine = outputLines.at(-1) ?? null;
+    const skippedLines = outputLines.filter(eachLine => eachLine.startsWith('skipped '));
+    return { status: 'linked', summaryLine, skippedLines, warning: null };
+}
+
 /** Side steps that need the user, repeated at the end of the run so none scrolls past unseen. */
 const allActionNeededLines = [];
 
@@ -3647,6 +3702,24 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         join(currentRunBackupRoot(), MANAGED_SKILLS_DIRECTORY_NAME),
     );
     allInstalledFiles.push(...skillLinks.createdLinkPaths);
+    if (!selectedGroups) {
+        const linkedPluginSkills = linkEnabledPluginSkills({
+            pythonCommand,
+            claudeHome: CLAUDE_HOME,
+            agentsHome: AGENTS_HOME,
+            skillsInstallDirectory: INSTALL_ROOT_RESOLUTION.skillsInstallDirectory,
+        });
+        summary.linkedPluginSkills = linkedPluginSkills;
+        if (linkedPluginSkills.status === 'failed') {
+            console.warn(`  Warning: ${linkedPluginSkills.warning}`);
+            allActionNeededLines.push(`Plugin skill links: failed — ${linkedPluginSkills.warning}`);
+        } else if (linkedPluginSkills.summaryLine) {
+            console.log(`  Plugin skill links: ${linkedPluginSkills.summaryLine}`);
+            for (const eachSkippedLine of linkedPluginSkills.skippedLines) {
+                console.log(`    ${eachSkippedLine}`);
+            }
+        }
+    }
     const manifestSkillNames = didPruneFinish
         ? [...installedSkillNames].sort()
         : unionOfSkillNames(priorManifestSkills || [], [...installedSkillNames]).sort();

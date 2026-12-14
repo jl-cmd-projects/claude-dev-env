@@ -23,7 +23,7 @@ test('Claude and Codex plans name jl-cmd-projects/DeepStack', () => {
     const plan = deepStackInstallPlan();
     assert.deepEqual(plan.claude.commands, [
         ['plugin', 'marketplace', 'add', DEEPSTACK_MARKETPLACE_REPOSITORY],
-        ['plugin', 'install', DEEPSTACK_PLUGIN_IDENTIFIER],
+        ['plugin', 'install', DEEPSTACK_PLUGIN_IDENTIFIER, '--scope', 'user'],
     ]);
     assert.deepEqual(plan.codex.commands, [
         ['plugin', 'marketplace', 'add', DEEPSTACK_MARKETPLACE_REPOSITORY],
