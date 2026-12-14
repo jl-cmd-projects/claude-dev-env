@@ -52,6 +52,13 @@ from sync_dev_env_constants.config.constants import (
     SKIPPED_OUTCOME,
     SKIPPED_REPORT,
     SUMMARY_REPORT,
+    SYNCED_GENERATION_KEY,
+    SYNCED_GENERATION_MARKER,
+    SYNCED_MANIFEST_FILE_NAME,
+    SYNCED_MARKETPLACE_NAME_KEY,
+    SYNCED_PLUGIN_NAME_KEY,
+    SYNCED_PLUGINS_RELATIVE_PATH,
+    SYNCED_UPDATED_AT_KEY,
     WINDOWS_EXTENDED_PREFIX,
     WINDOWS_UNC_PREFIX,
 )
@@ -185,10 +192,104 @@ def _installed_records(claude_home: Path) -> dict[str, list[dict]]:
     )
 
 
+def _synced_plugin_directory(
+    account_directory: Path, plugin_name: str, generation: object
+) -> Path | None:
+    """Resolve the on-disk folder for one synced manifest entry."""
+    if (
+        isinstance(generation, int)
+        and not isinstance(generation, bool)
+        and generation > 1
+    ):
+        generation_directory = (
+            account_directory / f"{plugin_name}{SYNCED_GENERATION_MARKER}{generation}"
+        )
+        if generation_directory.is_dir():
+            return generation_directory
+    plain_directory = account_directory / plugin_name
+    return plain_directory if plain_directory.is_dir() else None
+
+
+def _synced_account_candidates(
+    account_directory: Path, enabled_by_plugin: dict[str, object]
+) -> list[tuple[str, str, Path]]:
+    """Collect enabled account-synced plugin directories from one account folder."""
+    manifest_path = account_directory / SYNCED_MANIFEST_FILE_NAME
+    if not manifest_path.is_file():
+        return []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(manifest, dict):
+        return []
+    all_plugins = manifest.get(PLUGINS_KEY)
+    if not isinstance(all_plugins, list):
+        return []
+    synced_candidates: list[tuple[str, str, Path]] = []
+    for each_plugin in all_plugins:
+        if not isinstance(each_plugin, dict):
+            continue
+        plugin_name = each_plugin.get(SYNCED_PLUGIN_NAME_KEY)
+        marketplace_name = each_plugin.get(SYNCED_MARKETPLACE_NAME_KEY)
+        if not isinstance(plugin_name, str) or not isinstance(marketplace_name, str):
+            continue
+        identifier = f"{plugin_name}@{marketplace_name}"
+        if enabled_by_plugin.get(identifier) is False:
+            continue
+        plugin_directory = _synced_plugin_directory(
+            account_directory, plugin_name, each_plugin.get(SYNCED_GENERATION_KEY)
+        )
+        if plugin_directory is None:
+            continue
+        updated_at = each_plugin.get(SYNCED_UPDATED_AT_KEY)
+        sort_key = updated_at if isinstance(updated_at, str) else ""
+        synced_candidates.append(
+            (identifier, sort_key, Path(os.path.realpath(plugin_directory)))
+        )
+    return synced_candidates
+
+
+def _synced_plugin_install_paths(
+    claude_home: Path, enabled_by_plugin: dict[str, object]
+) -> dict[str, Path]:
+    """List the newest existing account-synced install directory per plugin identifier.
+
+    Args:
+        claude_home: The Claude Code home directory.
+        enabled_by_plugin: The enabledPlugins map from settings.json.
+
+    Returns:
+        Mapping from `<plugin>@<marketplace>` to its newest synced install path on disk.
+    """
+    synced_directory = claude_home / SYNCED_PLUGINS_RELATIVE_PATH
+    if not synced_directory.is_dir():
+        return {}
+    candidates_by_plugin: dict[str, list[tuple[str, Path]]] = {}
+    for each_account in sorted(synced_directory.iterdir()):
+        if not each_account.is_dir():
+            continue
+        for each_identifier, each_updated_at, each_path in _synced_account_candidates(
+            each_account, enabled_by_plugin
+        ):
+            candidates_by_plugin.setdefault(each_identifier, []).append(
+                (each_updated_at, each_path)
+            )
+    return {
+        each_identifier: max(
+            each_candidates, key=lambda pair: (pair[0], str(pair[1]))
+        )[1]
+        for each_identifier, each_candidates in sorted(candidates_by_plugin.items())
+    }
+
+
 def _enabled_install_paths(
     claude_home: Path, records_by_plugin: dict[str, list[dict]]
 ) -> list[Path]:
     """List the newest existing install directory of every enabled plugin.
+
+    Includes both marketplace plugins enabled in settings.json and
+    account-synced plugins under plugins/synced that are not disabled.
 
     Args:
         claude_home: The Claude Code home directory.
@@ -203,13 +304,23 @@ def _enabled_install_paths(
     normalized_cache = normalize_path_for_compare(
         Path(os.path.realpath(claude_home / PLUGIN_CACHE_RELATIVE_PATH))
     )
-    all_install_paths = []
+    synced_by_plugin = _synced_plugin_install_paths(claude_home, enabled_by_plugin)
+    all_install_paths: list[Path] = []
+    seen_plugins: set[str] = set()
     for each_plugin, each_record_list in records_by_plugin.items():
+        if each_plugin in synced_by_plugin:
+            all_install_paths.append(synced_by_plugin[each_plugin])
+            seen_plugins.add(each_plugin)
+            continue
         if enabled_by_plugin.get(each_plugin) is not True or not each_record_list:
             continue
         chosen_path = _select_plugin_install_path(each_record_list, normalized_cache)
         if chosen_path is not None:
             all_install_paths.append(chosen_path)
+            seen_plugins.add(each_plugin)
+    for each_plugin, each_path in synced_by_plugin.items():
+        if each_plugin not in seen_plugins:
+            all_install_paths.append(each_path)
     return all_install_paths
 
 
@@ -252,25 +363,34 @@ def _desired_skill_targets(
 
 
 def _is_owned_link(
-    entry: Path, plugin_cache: Path, recorded_roots: Container[Path]
+    entry: Path,
+    plugin_cache: Path,
+    recorded_roots: Container[Path],
+    synced_root: Path | None = None,
 ) -> bool:
-    """Report whether an entry is a symlink managed for a plugin cache skill.
+    """Report whether an entry is a symlink managed for a plugin skill.
 
     Args:
         entry: One entry of the skills directory.
         plugin_cache: The resolved plugin cache directory.
         recorded_roots: Known plugin install roots, including disabled ones.
+        synced_root: Optional resolved account-synced plugins directory.
 
     Returns:
-        Whether the entry is a symlink pointing into a plugin cache.
+        Whether the entry is a symlink pointing into a managed plugin store.
     """
     if not entry.is_symlink():
         return False
-    return _is_managed_target(read_link_target(entry), plugin_cache, recorded_roots)
+    return _is_managed_target(
+        read_link_target(entry), plugin_cache, recorded_roots, synced_root
+    )
 
 
 def _is_managed_target(
-    link_target: Path, plugin_cache: Path, recorded_roots: Container[Path]
+    link_target: Path,
+    plugin_cache: Path,
+    recorded_roots: Container[Path],
+    synced_root: Path | None = None,
 ) -> bool:
     normalized_target = normalize_path_for_compare(link_target)
     normalized_cache = normalize_path_for_compare(plugin_cache)
@@ -279,6 +399,12 @@ def _is_managed_target(
     resolved_target = normalize_path_for_compare(Path(os.path.realpath(link_target)))
     if resolved_target.is_relative_to(normalized_cache):
         return True
+    if synced_root is not None:
+        normalized_synced = normalize_path_for_compare(synced_root)
+        if normalized_target.is_relative_to(
+            normalized_synced
+        ) or resolved_target.is_relative_to(normalized_synced):
+            return True
     return any(
         each_path.parent.name == SKILLS_DIRECTORY_NAME
         and each_path.parent.parent in recorded_roots
@@ -305,6 +431,7 @@ def remove_owned_links(
     wanted_names: Container[str],
     report_template: str,
     recorded_roots: Container[Path] = (),
+    synced_root: Path | None = None,
 ) -> int:
     """Remove each owned link in a skills directory whose name is not wanted.
 
@@ -314,6 +441,7 @@ def remove_owned_links(
         wanted_names: The skill names whose owned links stay in place.
         report_template: The line printed for each removed link, with a name field.
         recorded_roots: Known plugin install roots, including disabled ones.
+        synced_root: Optional resolved account-synced plugins directory.
 
     Returns:
         The number of links removed.
@@ -321,7 +449,7 @@ def remove_owned_links(
     removed_count = 0
     for each_entry in sorted(skills_directory.iterdir()):
         if each_entry.name not in wanted_names and _is_owned_link(
-            each_entry, plugin_cache, recorded_roots
+            each_entry, plugin_cache, recorded_roots, synced_root
         ):
             each_entry.unlink()
             print(report_template.format(name=each_entry.name))
@@ -345,6 +473,7 @@ def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
     agents_skills_directory = (agents_home / SKILLS_DIRECTORY_NAME).resolve()
     agents_skills_directory.mkdir(parents=True, exist_ok=True)
     plugin_cache = Path(os.path.realpath(claude_home / PLUGIN_CACHE_RELATIVE_PATH))
+    synced_root = Path(os.path.realpath(claude_home / SYNCED_PLUGINS_RELATIVE_PATH))
     records_by_plugin = _installed_records(claude_home)
     all_recorded_roots = _recorded_install_roots(records_by_plugin)
     target_by_name = _desired_skill_targets(claude_home, records_by_plugin)
@@ -356,6 +485,7 @@ def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
         target_by_name,
         REMOVED_REPORT,
         all_recorded_roots,
+        synced_root,
     )
     for each_name, each_target in sorted(target_by_name.items()):
         outcome_counts[
@@ -364,6 +494,7 @@ def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
                 each_target,
                 plugin_cache,
                 all_recorded_roots,
+                synced_root,
             )
         ] += 1
     if (
@@ -376,6 +507,7 @@ def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
             (),
             CLAUDE_FOLDER_REMOVED_REPORT,
             all_recorded_roots,
+            synced_root,
         )
     return outcome_counts
 
@@ -385,6 +517,7 @@ def _link_one_skill(
     target: Path,
     plugin_cache: Path,
     recorded_roots: Container[Path],
+    synced_root: Path | None = None,
 ) -> str:
     """Create or re-point one owned link, leaving any other entry of that name alone.
 
@@ -393,6 +526,7 @@ def _link_one_skill(
         target: The plugin skill directory the link points at.
         plugin_cache: The resolved plugin cache directory.
         recorded_roots: Known plugin install roots, including disabled ones.
+        synced_root: Optional resolved account-synced plugins directory.
 
     Returns:
         The outcome name: linked, repointed, kept, or skipped.
@@ -402,7 +536,9 @@ def _link_one_skill(
         normalized_previous = normalize_path_for_compare(previous_target)
         if normalized_previous == normalize_path_for_compare(target):
             return KEPT_OUTCOME
-        if not _is_managed_target(previous_target, plugin_cache, recorded_roots) and (
+        if not _is_managed_target(
+            previous_target, plugin_cache, recorded_roots, synced_root
+        ) and (
             link_path.exists()
             or normalized_previous.name != os.path.normcase(link_path.name)
             or not _is_plugin_cache_skill_path(normalized_previous)

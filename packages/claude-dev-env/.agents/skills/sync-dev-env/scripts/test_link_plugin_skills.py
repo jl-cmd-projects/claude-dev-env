@@ -537,3 +537,161 @@ def test_should_canonicalize_aliased_profile_cache_paths(
     assert link_plugin_skills.normalize_path_for_compare(
         link_target
     ) == link_plugin_skills.normalize_path_for_compare(install_path / "skills" / "tdd")
+
+
+def install_synced_plugin(
+    claude_home: Path,
+    account_folder: str,
+    plugin_name: str,
+    marketplace_name: str,
+    updated_at: str,
+    all_skill_names: tuple[str, ...],
+) -> Path:
+    account_directory = claude_home / "plugins" / "synced" / account_folder
+    plugin_directory = account_directory / plugin_name
+    for each_name in all_skill_names:
+        skill_directory = plugin_directory / "skills" / each_name
+        skill_directory.mkdir(parents=True, exist_ok=True)
+        (skill_directory / "SKILL.md").write_text(f"---\nname: {each_name}\n---\n")
+    manifest_path = account_directory / "manifest.json"
+    existing = (
+        json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.is_file()
+        else {"plugins": []}
+    )
+    existing["plugins"].append(
+        {
+            "name": plugin_name,
+            "marketplaceName": marketplace_name,
+            "updatedAt": updated_at,
+        }
+    )
+    manifest_path.write_text(json.dumps(existing), encoding="utf-8")
+    return plugin_directory
+
+
+def test_should_link_account_synced_plugin_skills_and_pick_newest_account_copy(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (claude_home / "settings.json").write_text(json.dumps({"enabledPlugins": {}}))
+    install_synced_plugin(
+        claude_home,
+        "org_old",
+        "pstack",
+        "pstack-claude",
+        "2026-12-09T20:00:00Z",
+        ("poteto-mode",),
+    )
+    newer_plugin = install_synced_plugin(
+        claude_home,
+        "org_new",
+        "pstack",
+        "pstack-claude",
+        "2026-12-14T00:58:26Z",
+        ("poteto-mode",),
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert (agents_home / "skills" / "poteto-mode").resolve() == (
+        newer_plugin / "skills" / "poteto-mode"
+    ).resolve()
+    assert list((claude_home / "skills").iterdir()) == []
+
+
+def test_should_remove_account_synced_plugin_links_when_disabled_or_removed(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (claude_home / "settings.json").write_text(json.dumps({"enabledPlugins": {}}))
+    synced_plugin = install_synced_plugin(
+        claude_home,
+        "org_acct",
+        "pstack",
+        "pstack-claude",
+        "2026-12-14T00:58:26Z",
+        ("poteto-mode",),
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+    assert (agents_home / "skills" / "poteto-mode").resolve() == (
+        synced_plugin / "skills" / "poteto-mode"
+    ).resolve()
+
+    (claude_home / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {"pstack@pstack-claude": False}})
+    )
+    run_sync(claude_home, agents_home, monkeypatch)
+    assert not (agents_home / "skills" / "poteto-mode").is_symlink()
+
+
+def test_should_repoint_account_synced_link_when_newer_synced_copy_arrives(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (claude_home / "settings.json").write_text(json.dumps({"enabledPlugins": {}}))
+    older_plugin = install_synced_plugin(
+        claude_home,
+        "org_old",
+        "pstack",
+        "pstack-claude",
+        "2026-12-09T20:00:00Z",
+        ("poteto-mode",),
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+    assert (agents_home / "skills" / "poteto-mode").resolve() == (
+        older_plugin / "skills" / "poteto-mode"
+    ).resolve()
+
+    newer_plugin = install_synced_plugin(
+        claude_home,
+        "org_new",
+        "pstack",
+        "pstack-claude",
+        "2026-12-14T00:58:26Z",
+        ("poteto-mode",),
+    )
+    run_sync(claude_home, agents_home, monkeypatch)
+    assert (agents_home / "skills" / "poteto-mode").resolve() == (
+        newer_plugin / "skills" / "poteto-mode"
+    ).resolve()
+
+
+def test_should_prefer_generation_suffixed_synced_folder_and_skip_malformed_manifests(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (claude_home / "settings.json").write_text(json.dumps({"enabledPlugins": {}}))
+    broken_list_dir = claude_home / "plugins" / "synced" / "org_list"
+    broken_list_dir.mkdir(parents=True)
+    (broken_list_dir / "manifest.json").write_text("[]", encoding="utf-8")
+
+    broken_bytes_dir = claude_home / "plugins" / "synced" / "org_bytes"
+    broken_bytes_dir.mkdir(parents=True)
+    (broken_bytes_dir / "manifest.json").write_bytes(b"\xff\xfe")
+
+    account_directory = claude_home / "plugins" / "synced" / "org_gen"
+    stale_skill = account_directory / "cowork" / "skills" / "customize"
+    stale_skill.mkdir(parents=True)
+    (stale_skill / "SKILL.md").write_text("---\nname: customize\n---\n")
+
+    active_skill = account_directory / "cowork~g3" / "skills" / "customize"
+    active_skill.mkdir(parents=True)
+    (active_skill / "SKILL.md").write_text("---\nname: customize\n---\n")
+    (account_directory / "manifest.json").write_text(
+        json.dumps(
+            {
+                "plugins": [
+                    {
+                        "name": "cowork",
+                        "marketplaceName": "knowledge-work-plugins",
+                        "updatedAt": "2026-12-14T00:58:26Z",
+                        "generation": 3,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert (agents_home / "skills" / "customize").resolve() == active_skill.resolve()
