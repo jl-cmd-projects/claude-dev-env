@@ -812,6 +812,52 @@ test('should read each account-synced plugin whose folder is on disk', (context)
     ]);
 });
 
+function addAccountSync(claudeRoot, accountFolderName, allSyncedPlugins) {
+    const accountDirectory = join(claudeRoot, 'plugins', 'synced', accountFolderName);
+    mkdirSync(accountDirectory, { recursive: true });
+    writeFileSync(join(accountDirectory, 'manifest.json'), JSON.stringify({ plugins: allSyncedPlugins }));
+    for (const eachPlugin of allSyncedPlugins) {
+        mkdirSync(join(accountDirectory, eachPlugin.name, 'skills'), { recursive: true });
+    }
+}
+
+test('should read only the plugins every account sync folder in the home supplies', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [
+        { name: 'pstack', marketplaceName: 'pstack-claude' },
+        { name: 'deepstack', marketplaceName: 'DeepStack' },
+    ]);
+    addAccountSync(claudeRoot, 'other-organization_other-account', [
+        { name: 'deepstack', marketplaceName: 'DeepStack' },
+        { name: 'cowork-plugin-management', marketplaceName: 'knowledge-work-plugins' },
+    ]);
+    assert.deepEqual([...accountSyncedPluginIdentifiers(claudeRoot)], ['deepstack@DeepStack']);
+});
+
+test('should read a synced plugin the account sync stored in its generation folder', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(
+        context,
+        [{ name: 'pstack', marketplaceName: 'pstack-claude', generation: 2 }],
+        ['pstack~g2'],
+    );
+    assert.deepEqual([...accountSyncedPluginIdentifiers(claudeRoot)], [PSTACK_PLUGIN_IDENTIFIER]);
+});
+
+test('should install pstack for Claude when another account sharing the home does not sync it', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
+    addAccountSync(claudeRoot, 'desktop-organization_desktop-account', [
+        { name: 'cowork-plugin-management', marketplaceName: 'knowledge-work-plugins' },
+    ]);
+    const runner = recordingRunner();
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'installed');
+    assert.ok(runner.calls.some(call => call.commandArguments.join(' ') === `plugin install ${PSTACK_PLUGIN_IDENTIFIER} --scope user`));
+    assert.ok(!runner.calls.some(call => call.commandArguments[1] === 'uninstall'));
+});
+
 test('should read no synced plugin from a home without a sync folder or with a broken manifest', (context) => {
     const claudeRoot = mkdtempSync(join(tmpdir(), 'account-sync-empty-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));

@@ -309,14 +309,22 @@ const ACCOUNT_SYNC_MANIFEST_FILENAME = 'manifest.json';
  * synced copy, so a session that listed the synced copy's skills at start can
  * no longer render them. Only plugins whose folder is on disk count.
  *
+ * One home can serve several accounts, such as a desktop app session and a
+ * terminal login, and a session loads only its own account's folder. A
+ * plugin counts only when every account folder with a readable manifest
+ * supplies it, so an account that does not sync it keeps the marketplace copy.
+ * A session that starts after that install loads the plugin under every
+ * account, and a session already open under a syncing account needs the
+ * restart the install's notice asks for.
+ *
  * @param {string|undefined} claudeRoot The Claude home.
- * @returns {Set<string>} Each synced plugin as `<plugin>@<marketplace>`.
+ * @returns {Set<string>} Each plugin every synced account supplies, as `<plugin>@<marketplace>`.
  */
 export function accountSyncedPluginIdentifiers(claudeRoot) {
-    const allIdentifiers = new Set();
-    if (!claudeRoot) return allIdentifiers;
+    if (!claudeRoot) return new Set();
     const syncedDirectory = join(claudeRoot, ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH);
-    if (!existsSync(syncedDirectory)) return allIdentifiers;
+    if (!existsSync(syncedDirectory)) return new Set();
+    const allIdentifierSetsPerAccount = [];
     for (const eachEntry of readdirSync(syncedDirectory, { withFileTypes: true })) {
         if (!eachEntry.isDirectory()) continue;
         const accountDirectory = join(syncedDirectory, eachEntry.name);
@@ -326,15 +334,22 @@ export function accountSyncedPluginIdentifiers(claudeRoot) {
         } catch {
             continue;
         }
+        const accountIdentifiers = new Set();
         const allPlugins = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
         for (const eachPlugin of allPlugins) {
-            const { name, marketplaceName } = eachPlugin ?? {};
+            const { name, marketplaceName, generation } = eachPlugin ?? {};
             if (typeof name !== 'string' || typeof marketplaceName !== 'string') continue;
-            if (!existsSync(join(accountDirectory, name))) continue;
-            allIdentifiers.add(`${name}@${marketplaceName}`);
+            const pluginFolderName = Number.isInteger(generation) ? `${name}~g${generation}` : name;
+            if (!existsSync(join(accountDirectory, pluginFolderName))) continue;
+            accountIdentifiers.add(`${name}@${marketplaceName}`);
         }
+        allIdentifierSetsPerAccount.push(accountIdentifiers);
     }
-    return allIdentifiers;
+    if (allIdentifierSetsPerAccount.length === 0) return new Set();
+    const [firstAccountIdentifiers, ...allOtherAccountIdentifiers] = allIdentifierSetsPerAccount;
+    return new Set([...firstAccountIdentifiers].filter(
+        eachIdentifier => allOtherAccountIdentifiers.every(eachAccount => eachAccount.has(eachIdentifier)),
+    ));
 }
 
 const BARE_COMMAND_NAME_PATTERN = /^[A-Za-z0-9_][\w.-]*$/;
@@ -635,7 +650,7 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * refresh failure reports the host failed.
  * Before each Claude marketplace add, the install deletes the half-made clone
  * folder an interrupted earlier add left, so the add starts in an empty slot.
- * A Claude home whose account plugin sync already supplies a plugin keeps
+ * A Claude home where every synced account already supplies a plugin keeps
  * that synced copy: the install uninstalls a marketplace copy an earlier run
  * left under the same identifier, installs nothing for it, and the host
  * reports skipped when the sync supplies every plugin in the set.
