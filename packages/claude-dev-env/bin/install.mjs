@@ -2498,13 +2498,27 @@ function withoutCodexExcludedPromptHooks(groups) {
 }
 
 function selectCodexNativeHooksConfig(hooksConfig) {
-    const preToolUseGroups = hooksConfig.hooks?.PreToolUse;
+    const preToolUseGroups = Array.isArray(hooksConfig.hooks?.PreToolUse) ? hooksConfig.hooks.PreToolUse : [];
+    const genericShellMatcher = 'exec_command|shell_command';
+    const shellDispatcherScript = 'bash_pre_tool_use_dispatcher.py';
+    const secretWriteGroup = preToolUseGroups.find(group => group?.matcher === genericShellMatcher);
+    const allSecretWriteGroups = selectCodexNativeGroupsByScriptName(
+        secretWriteGroup ? [secretWriteGroup] : [],
+        new Set([shellDispatcherScript]),
+    ).map(group => ({
+        matcher: `${CODEX_SHELL_TOOL_MATCHER}|${group.matcher}`,
+        hooks: group.hooks.map(hook => ({
+            ...hook,
+            command: hook.command.replace(shellDispatcherScript, 'secret_input_gate.py'),
+        })),
+    }));
     return {
         ...hooksConfig,
         hooks: {
-            PreToolUse: Array.isArray(preToolUseGroups)
-                ? preToolUseGroups.filter(group => group?.matcher === CODEX_NATIVE_ROUTING_MATCHER)
-                : [],
+            PreToolUse: [
+                ...preToolUseGroups.filter(group => group?.matcher === CODEX_NATIVE_ROUTING_MATCHER),
+                ...allSecretWriteGroups,
+            ],
             UserPromptSubmit: withoutCodexExcludedPromptHooks(hooksConfig.hooks?.UserPromptSubmit),
             PostToolUse: selectCodexNativeGroupsByScriptName(
                 hooksConfig.hooks?.PostToolUse,
