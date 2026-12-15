@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.163.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.1...claude-dev-env-v8.163.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** honor requests to stay quiet ([#2842](https://github.com/jl-cmd-projects/claude-dev-env/issues/2842)) ([4b6bbdc](https://github.com/jl-cmd-projects/claude-dev-env/commit/4b6bbdcf3723bf269276cec5c9f41fa85f932739))
+
 ## [8.163.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.0...claude-dev-env-v8.163.1) (2026-12-15)
 
 
