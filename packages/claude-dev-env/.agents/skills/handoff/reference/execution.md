@@ -14,7 +14,12 @@ Start new estimates at dispatch. Prefer measured runtimes. For longer work, chec
 
 Name the receiving app, local or hosted environment and tools each owner needs. Check available models, effort settings, inheritance, context, modalities, concurrency and permissions there. For unknowns, give the startup check. A handoff cannot switch a running lead. Carry explicit choices and ceilings for this task ahead of defaults. Flag any unavailable required setting and give the exact selection needed. Never silently substitute.
 
-Suggest only compatible rows. These Codex starting points apply when allowed. Use the receiving harness's native choices and controls in Claude Code, Gemini or Antigravity. Verify effective settings on dispatch. Keep work on the lead when delegation is unavailable or costs more than it saves.
+Suggest only compatible rows. Verify effective settings on dispatch. Keep work on the lead when delegation is unavailable or costs more than it saves. Adapt the split to the destination. Name the native model and effort shown there, marking a fixed or unavailable control explicitly.
+
+- **Codex Desktop or CLI.** Use the table below when allowed. Check local versus cloud access before sending a worker to inspect a screen or run a test.
+- **Claude Code.** Prefer Opus at High for integration and Sonnet at Medium for a bounded test in an isolated subagent when offered. Check inherited tool permissions.
+- **Gemini.** Prefer a Pro model for diagnosis and a Flash model for checked extraction. Use higher thinking for diagnosis and lower for extraction where exposed. Verify the selected model behind automatic routing.
+- **Antigravity.** Keep integration with a reasoning model in the editor. Assign a separate browser check to a vision-capable agent with browser access and the lowest effort that passes the fixture. Verify both can see the same build.
 
 | Work | Model | Effort | First proof / finish per item |
 | --- | --- | --- | --- |
@@ -38,6 +43,6 @@ When recommending models, include a compact refresh procedure with both links. U
 
 ## Pull requests
 
-For repository changes, name each PR's purpose, head, base, proof, rollback and requested finish (open, merge or verify deployment). Target `main` unless instructed otherwise. Preserve existing bases, approvals and holds. Raise a mismatch without silently retargeting. Start dependent work after its parent merges into `main`.
+For repository changes, name each PR's purpose, head, base, proof, rollback and requested finish (open, merge or verify deployment). Target `main` unless instructed otherwise. Preserve existing bases, approvals and holds. Raise a mismatch without silently retargeting. Start dependent work after its parent merges into the target branch.
 
 Give each PR one purpose that can merge, pass its checks and revert independently. Aim for 100 changed lines including tests. Above 400, look for a split. Above 1,000, split first. Explain any indivisible exception. Count additions plus deletions from the target merge base, excluding lockfiles and files marked `linguist-generated`. Count only edits for moves. Follow repository rules. Verify the requested state on GitHub at the candidate head.

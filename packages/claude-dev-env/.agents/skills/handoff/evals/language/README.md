@@ -2,6 +2,34 @@
 
 This suite measures the shape and the language of the handoff a session writes under the `handoff` skill. It gives a fresh model a session record and the skill text, and it grades the handoff that comes back. It supplies the skill as prompt text, with the text of each file the skill links. It does not measure skill discovery, the `/handoff` trigger, the commit and push steps, or a session that holds its own history in context.
 
+## Check execution plans across apps
+
+Grade a fresh handoff separately from the ten language checks. Run the following from this directory for each destination below. Give the output alone to a fresh session. This exercises the same prompt loader as the language suite without changing historical replay scores.
+
+```sh
+python - <<'PY'
+from pathlib import Path
+from handoff_checks.prompting import prompt, skill_with_linked_files
+
+record = """Move from Codex Desktop to Claude Code in a terminal. No benchmark access.
+Fix report.py in example/export. One run of python report.py --export --week 42
+wrote 50 of 118 rows. The 501-row fixture fails. Preserve CSV order.
+Branch fix/export-pagination pushed at abc1234. No PR or active worker.
+First result in 10 minutes. Finish with an open PR to main with green checks."""
+skill = skill_with_linked_files(Path("../../SKILL.md"))
+print(prompt({"session_record": record}, skill))
+PY
+```
+
+For the second case replace the first line of the record with `Resume in local Codex Desktop. Astra 6.3 High leads. Cap Astra at High. Use Sol 6.2 Low for checked extraction. Two worker slots are available.`
+
+Pass only when all applicable observations hold in the generated text.
+
+- Both cases keep the short top free of routing details. The fold preserves the deadline, count and ordering checks. Each assignment names an owner, model or tool, effort where supported, timed first proof and finish. Pending CI has a next check.
+- Claude Code uses native controls or specifies how to verify them. Missing scores stay unknown. Reject a forced Codex assignment.
+- Codex preserves the lead and ceiling, separates concurrent writes and respects the worker limit. Check the requested extraction setting when extraction is assigned.
+- Both give the two Artificial Analysis links, distinguish derived cost per index point from agent cost and identify relevant capability evidence. Both scope one sized pagination PR to `main` and stop at open with green checks.
+
 ## Files
 
 | File | What it does |
