@@ -695,3 +695,27 @@ def test_should_prefer_generation_suffixed_synced_folder_and_skip_malformed_mani
     run_sync(claude_home, agents_home, monkeypatch)
 
     assert (agents_home / "skills" / "customize").resolve() == active_skill.resolve()
+
+
+def test_should_prefer_enabled_marketplace_cache_over_volatile_synced_copy(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_install = install_plugin(claude_home, "0.9.155", ("poteto-mode",))
+    synced_install = install_synced_plugin(
+        claude_home,
+        "org_acct",
+        "kit",
+        "market",
+        "2026-12-14T00:58:26Z",
+        ("poteto-mode",),
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    rotated_install = synced_install.with_name("kit~g2")
+    synced_install.rename(rotated_install)
+
+    poteto_link = agents_home / "skills" / "poteto-mode"
+    assert poteto_link.is_symlink()
+    assert (poteto_link / "SKILL.md").is_file()
+    assert poteto_link.resolve() == (cache_install / "skills" / "poteto-mode").resolve()
