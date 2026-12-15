@@ -16,7 +16,7 @@ BWS_ASSIGNMENT_PREFIX = re.compile(
 )
 POWERSHELL_CONTINUATION = re.compile(r"\x60\r?\n")
 ALL_BWS_WRITE_OPERATIONS = (["secret", "create"], ["secret", "edit"])
-ALL_BWS_HELP_COMMANDS = (["secret", "create", "--help"], ["secret", "edit", "--help"])
+ALL_BWS_HELP_OPTIONS = ("--help", "-h")
 ALL_BWS_OPTIONS_WITH_ARGUMENTS = frozenset({
     "-c", "--color", "-o", "--output", "-t", "--access-token",
     "--profile", "--config-file", "--server-url",

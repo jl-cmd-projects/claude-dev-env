@@ -16,7 +16,7 @@ from hooks_constants.shell_command_wrappers import all_wrapped_command_segments,
 
 
 def _is_bws_write(all_arguments: list[str]) -> bool:
-    if all_arguments in patterns.ALL_BWS_HELP_COMMANDS:
+    if all_arguments[:-1] in patterns.ALL_BWS_WRITE_OPERATIONS and all_arguments[-1] in patterns.ALL_BWS_HELP_OPTIONS:
         return False
     all_positionals = []
     remaining_arguments = iter(all_arguments)
@@ -55,9 +55,18 @@ def main() -> None:
     if tool not in (*patterns.ALL_NATIVE_SHELL_TOOLS, *patterns.ALL_GENERIC_SHELL_TOOLS):
         return
     command = fields.get("command") or fields.get("cmd")
+    if not isinstance(command, str):
+        return
+    if (
+        tool == "Bash"
+        and "shell" not in fields
+        and fields.get("command") == command
+        and patterns.WINDOWS_WRITER.fullmatch(command.strip())
+    ):
+        return
     shell = tool if tool in patterns.ALL_NATIVE_SHELL_TOOLS else fields.get("shell", "")
     shell_name = Path(str(shell).replace("\\", "/")).name.lower().removesuffix(WINDOWS_EXECUTABLE_SUFFIX)
-    if isinstance(command, str) and _requires_safe_write(command, shell_name):
+    if _requires_safe_write(command, shell_name):
         log_hook_block("secret_input_gate.py", "PreToolUse", patterns.DENY_REASON, tool)
         decision = {
             "hookEventName": "PreToolUse",

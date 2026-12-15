@@ -60,6 +60,11 @@ def _decision(tool: str, fields: dict, directory: Path) -> str:
     ("Bash", {"command": POSIX_EDIT.replace('id', '"$env:ID"', 1)}),
     ("Bash", {"command": POSIX_EDIT.replace('/dev/null', '$null')}),
     ("Bash", {"command": f'echo ready && {POSIX_EDIT}'}),
+    ("Bash", {"command": WINDOWS_EDIT}),
+    ("Bash", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT, "shell": "bash"}),
+    ("Bash", {"cmd": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT}),
+    ("Bash", {"command": WINDOWS_NATIVE_MODE_GUARD.replace("Standard", "Legacy") + WINDOWS_EDIT}),
+    ("Bash", {"command": "bws secret edit id --value=-synthetic -h"}),
     ("PowerShell", {"command": WINDOWS_CREATE}),
     ("PowerShell", {"command": WINDOWS_EDIT}),
     ("PowerShell", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_CREATE.replace(' -- name', ' name')}),
@@ -69,6 +74,7 @@ def _decision(tool: str, fields: dict, directory: Path) -> str:
     ("PowerShell", {"command": r'[string] $reply=bws secret create name "-synthetic" project'}),
     ("PowerShell", {"command": f'{ABSOLUTE_WINDOWS_PROGRAM} secret edit id --value=-synthetic'}),
     ("exec_command", {"cmd": POSIX_CREATE}),
+    ("exec_command", {"cmd": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT}),
     ("exec_command", {"cmd": POSIX_CREATE, "shell": "cmd.exe"}),
     ("shell_command", {"command": WINDOWS_EDIT, "shell": "bash"}),
     ("exec_command", {"cmd": 'bws secret \x60\nedit id --value=-synthetic', "shell": "pwsh"}),
@@ -86,14 +92,26 @@ def test_should_deny_writes_without_copying_input(tool: str, fields: dict, tmp_p
     ("PowerShell", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT}),
     ("PowerShell", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_CREATE.replace('bws', ABSOLUTE_WINDOWS_PROGRAM, 1)}),
     ("PowerShell", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT.replace('bws.exe', ABSOLUTE_WINDOWS_PROGRAM, 1)}),
+    ("Bash", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_CREATE}),
+    ("Bash", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT.replace('bws.exe', ABSOLUTE_WINDOWS_PROGRAM, 1)}),
     ("exec_command", {"cmd": POSIX_CREATE, "shell": "/bin/bash"}),
     ("shell_command", {"command": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT, "shell": r"C:\Synthetic Tools\pwsh.exe"}),
-    ("Bash", {"command": "bws secret create --help"}),
+    *(("Bash", {"command": f"bws secret {operation} {help_flag}"})
+      for operation in ("create", "edit") for help_flag in ("--help", "-h")),
     ("Bash", {"command": "bws secret get create"}),
     ("Bash", {"command": "echo 'bws secret edit'"}),
 ])
 def test_should_pass_compliant_writes_and_other_commands(tool: str, fields: dict, tmp_path: Path) -> None:
     assert _decision(tool, fields, tmp_path) == ""
+
+
+def test_should_stop_at_the_windows_guard_when_bash_parses_the_command() -> None:
+    executable = shutil.which("bash")
+    if not executable:
+        pytest.skip("Requires Bash to check the guarded command syntax")
+    command = WINDOWS_NATIVE_MODE_GUARD + WINDOWS_CREATE
+    completed = subprocess.run([executable, "-n", "-c", command], capture_output=True, check=False, timeout=15)
+    assert completed.returncode == 2
 
 
 def _run_powershell(executable: str, script: str) -> subprocess.CompletedProcess[str]:

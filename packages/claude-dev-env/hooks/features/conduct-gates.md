@@ -35,7 +35,7 @@ This family stops a chat reply, edited message, or tool call when its payload br
 
 ## When it fires
 
-- `blocking/secret_input_gate.py` runs on Claude and Codex `PreToolUse` for Bash, PowerShell, `exec_command`, and `shell_command`. It runs first in the Claude shell dispatcher and alone in Codex. A generic shell tool must name a supported shell for writes. The timeout is 120 seconds.
+- `blocking/secret_input_gate.py` runs on Claude and Codex `PreToolUse` for Bash, PowerShell, `exec_command`, and `shell_command`. It runs first in the Claude shell dispatcher and alone in Codex. A generic shell tool must name a supported shell for writes. If Codex labels a PowerShell command as Bash and omits the shell field, the exact guarded PowerShell form also passes. The timeout is 120 seconds.
 
 - `blocking/final_reply_gate.py` runs on `Stop`, timeout `10` seconds in `hooks.json`.
 - `blocking/open_tasks_stop_gate.py` runs on `Stop`, timeout `45` seconds in `hooks.json`, so the judge call has room for its own 35 second timeout; the closing round runs beside it and ends within 10 seconds. The installer raises a profile's older 10 second entry to 45. The installer also registers it on Codex `Stop` and as a native Cursor `stop` entry in `~/.cursor/hooks.json`, where a block also returns `followup_message`. A Cursor stop with status `aborted` or `error` passes. A Cursor stop whose `loop_count` is above 0 passes, because a copy Cursor imports from `~/.claude/settings.json` has no follow-up limit.
