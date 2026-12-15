@@ -833,6 +833,15 @@ test('should read only the plugins every account sync folder in the home supplie
     assert.deepEqual([...accountSyncedPluginIdentifiers(claudeRoot)], ['deepstack@DeepStack']);
 });
 
+test('should read a synced plugin the account sync stored in its generation folder', (context) => {
+    const claudeRoot = claudeHomeWithAccountSync(
+        context,
+        [{ name: 'pstack', marketplaceName: 'pstack-claude', generation: 2 }],
+        ['pstack~g2'],
+    );
+    assert.deepEqual([...accountSyncedPluginIdentifiers(claudeRoot)], [PSTACK_PLUGIN_IDENTIFIER]);
+});
+
 test('should install pstack for Claude when another account sharing the home does not sync it', (context) => {
     const claudeRoot = claudeHomeWithAccountSync(context, [{ name: 'pstack', marketplaceName: 'pstack-claude' }]);
     addAccountSync(claudeRoot, 'desktop-organization_desktop-account', [

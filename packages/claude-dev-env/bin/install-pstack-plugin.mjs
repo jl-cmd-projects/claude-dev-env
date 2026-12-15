@@ -337,9 +337,10 @@ export function accountSyncedPluginIdentifiers(claudeRoot) {
         const accountIdentifiers = new Set();
         const allPlugins = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
         for (const eachPlugin of allPlugins) {
-            const { name, marketplaceName } = eachPlugin ?? {};
+            const { name, marketplaceName, generation } = eachPlugin ?? {};
             if (typeof name !== 'string' || typeof marketplaceName !== 'string') continue;
-            if (!existsSync(join(accountDirectory, name))) continue;
+            const pluginFolderName = Number.isInteger(generation) ? `${name}~g${generation}` : name;
+            if (!existsSync(join(accountDirectory, pluginFolderName))) continue;
             accountIdentifiers.add(`${name}@${marketplaceName}`);
         }
         allIdentifierSetsPerAccount.push(accountIdentifiers);
