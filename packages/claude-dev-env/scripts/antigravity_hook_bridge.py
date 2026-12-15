@@ -643,10 +643,11 @@ def _turn_prompt(
         content = step.get("content")
         if isinstance(content, str) and content.strip():
             prompt = content
-    elif step_type == ANTIGRAVITY_SYSTEM_TYPE or prompt.lstrip().startswith(
-        ALL_ANTIGRAVITY_WAKE_PREFIXES
-    ):
-        return ANTIGRAVITY_SYSTEM_TAG, ANTIGRAVITY_SYSTEM_TYPE
+    elif step_type == ANTIGRAVITY_SYSTEM_TYPE:
+        prompt = _string_field(step, "content").strip() or ANTIGRAVITY_SYSTEM_TAG
+        source = ANTIGRAVITY_SYSTEM_TYPE
+    elif prompt.lstrip().startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES):
+        source = ANTIGRAVITY_SYSTEM_TYPE
     elif step_type in ALL_ANTIGRAVITY_NON_PROMPTS:
         return "", ""
     if not prompt.strip():
@@ -676,7 +677,9 @@ def _dispatch_pre_invocation(
         claude_payload = _base_claude_payload(
             all_payload_fields, "UserPromptSubmit", default_cwd
         )
-        claude_payload["prompt"] = last_user_input
+        claude_payload["prompt"] = (
+            ANTIGRAVITY_SYSTEM_TAG if source == ANTIGRAVITY_SYSTEM_TYPE else last_user_input
+        )
         for each_settings_path, each_project_dir in all_sources:
             for each_command, each_timeout in _collect_commands(
                 each_settings_path, "UserPromptSubmit", ()

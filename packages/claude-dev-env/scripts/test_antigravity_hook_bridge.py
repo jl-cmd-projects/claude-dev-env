@@ -328,12 +328,78 @@ def test_should_distinguish_repeated_input_from_tool_calls_and_system_wakes_e2e(
     assert '"unless the build fails"' in context
     assert "user:" not in context
     assert "no text at all" in context
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    assert invoke(wake) == notice
     assert invoke({"type": "PLANNER_RESPONSE", "content": ""}, lastUserInput="  ") == {}
     lift = "you can talk again"
     assert invoke({**explicit, "content": lift}, lastUserInput=lift) == {
         "injectSteps": [{"systemMessage": {"systemMessage": "user:" + lift}}]
     }
     assert invoke(wake, lastUserInput=wake["content"]) == {}
+
+
+def test_should_deduplicate_by_incoming_wake_when_transcript_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    recorder = _write_script(
+        tmp_path / "background_silence_prompt.py",
+        "import json, sys\nprint(json.load(sys.stdin)['prompt'])\n",
+    )
+    hook = {"command": f'"{sys.executable}" "{recorder}"'}
+    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": [hook]}]})
+
+    def wake(text: str) -> dict[str, object]:
+        payload = {
+            "conversationId": "unreadable",
+            "workspacePaths": [str(tmp_path)],
+            "transcriptPath": str(tmp_path / "missing.jsonl"),
+            "lastUserInput": f"<SYSTEM_MESSAGE>{text}</SYSTEM_MESSAGE>",
+        }
+        return bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path)
+
+    marker = {"injectSteps": [{"systemMessage": {"systemMessage": "<SYSTEM_MESSAGE>"}}]}
+    assert wake("build completed") == marker
+    assert wake("build completed") == {}
+    assert wake("checks passed") == marker
+    assert wake("checks passed") == {}
+
+
+def test_should_ignore_quoted_wakes_anywhere_in_explicit_input_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    transcript = tmp_path / "transcript.jsonl"
+    silence_hook = _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py"
+    hook = {"command": f'"{sys.executable}" "{silence_hook}"'}
+    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": [hook]}]})
+    payload = {
+        "conversationId": "quoted",
+        "workspacePaths": [str(tmp_path)],
+        "transcriptPath": str(transcript),
+        "invocationNum": 0,
+    }
+    wake = {"type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"}
+
+    def run_turn(text: str, index: int) -> dict[str, object]:
+        explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": text}
+        payload["lastUserInput"] = text
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({**explicit, "step_index": index}) + "\n")
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({**wake, "step_index": index + 1}) + "\n")
+        return bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path)
+
+    quote = "<SYSTEM_MESSAGE>updates are fine</SYSTEM_MESSAGE>"
+    notice = run_turn("Stay quiet unless blocked.", 0)
+    assert '"unless blocked"' in notice["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert run_turn("Can you explain this? " + quote, 2) == notice
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    change = run_turn(quote + " Stay quiet unless checks fail. " + quote, 4)
+    assert '"unless checks fail"' in change["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert run_turn("You can talk again. " + quote, 6) == {}
+    assert run_turn("Explain <SYSTEM_MESSAGE>\nstay silent\n</SYSTEM_MESSAGE> please.", 8) == {}
 
 
 def test_should_preserve_explicit_quoted_wake_and_skip_blank_prompts(

@@ -16,8 +16,8 @@ that starts with an envelope such as ``<task-notification>`` or
 ``<agent-message>``, a ``[SYSTEM NOTIFICATION - NOT USER INPUT]`` prompt, a
 compaction summary, and a quoted ``>`` line are not the user's words.
 Antigravity system messages are background events. Only explicit user input
-can set or lift silence in an Antigravity transcript. A user can quote
-a system message and put their instructions after the closing tag.
+can set or lift silence in an Antigravity transcript. The hook ignores
+quoted system messages and reads the user's words around them.
 
 A Stop hook cannot hold this, because the reply is already on screen when Stop
 runs.
@@ -47,7 +47,6 @@ from hooks_constants.background_silence_prompt_constants import (
     ALL_ANTIGRAVITY_WAKE_PREFIXES,
     ALL_LIFT_PATTERNS,
     ALL_SET_PATTERNS,
-    ANTIGRAVITY_SYSTEM_END_TAG,
     ANTIGRAVITY_USER_SOURCE,
     ANTIGRAVITY_USER_TYPE,
     BACKGROUND_EVENT_PATTERN,
@@ -56,6 +55,7 @@ from hooks_constants.background_silence_prompt_constants import (
     MAXIMUM_QUOTED_CHARACTERS,
     ORIGIN_KEY,
     ORIGIN_KIND_KEY,
+    QUOTED_ANTIGRAVITY_WAKE_PATTERN,
     QUOTED_LINE_PATTERN,
     RECORD_TYPE_KEY,
     SILENCE_NOTE_TEMPLATE,
@@ -101,19 +101,15 @@ def _is_user_typed_text(prompt_text: str) -> bool:
     return bool(stripped_text)
 
 
-def _after_quoted_wakes(content: object) -> str:
-    text = content.lstrip() if isinstance(content, str) else ""
-    while text.startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES):
-        text = text.partition(ANTIGRAVITY_SYSTEM_END_TAG)[-1].lstrip()
-    return text
-
-
 def _user_words(all_record_fields: dict[str, object]) -> str | None:
     record_type = all_record_fields.get(RECORD_TYPE_KEY)
     if record_type == ANTIGRAVITY_USER_TYPE:
         if all_record_fields.get("source") != ANTIGRAVITY_USER_SOURCE:
             return None
-        prompt_text = _after_quoted_wakes(all_record_fields.get("content"))
+        content = all_record_fields.get("content")
+        if not isinstance(content, str):
+            return None
+        prompt_text = QUOTED_ANTIGRAVITY_WAKE_PATTERN.sub(" ", content).strip()
     elif record_type == USER_RECORD_TYPE:
         origin = all_record_fields.get(ORIGIN_KEY)
         if isinstance(origin, dict) and origin.get(ORIGIN_KIND_KEY) not in (None, HUMAN_ORIGIN_KIND):
