@@ -1,6 +1,6 @@
 # Sample handoff
 
-This template uses fields to keep the example portable. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
+Fill in the receiving `{app}`. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
 
 ````markdown
 ## What this does
@@ -32,7 +32,7 @@ Discipline: batch data export, paginated reads.
 
 ## Open route
 
-I can replace the implementation. I suggest these time targets from each start in the local desktop app. The lead needs cross-file reasoning. The test worker can run the fixtures independently. Check inherited effort, shell, GitHub access and worker slots at launch. Verify settings at dispatch.
+I can replace the implementation. Resume in `{app}` on the local desktop. The lead needs a shell and GitHub access, the test worker needs the fixture sandbox and the reviewer needs the combined diff. Check worker slots and inherited effort at launch. Verify settings at dispatch. Time each row from its start.
 
 | Owner and start | Model | Effort | First proof | Finish |
 | --- | --- | --- | --- | --- |
