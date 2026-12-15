@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.164.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.0...claude-dev-env-v8.164.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **skills:** separate missing handoff settings from known conflicts ([#2848](https://github.com/jl-cmd-projects/claude-dev-env/issues/2848)) ([e42e05f](https://github.com/jl-cmd-projects/claude-dev-env/commit/e42e05f5c2182ddf2b8771b450bc975ba317e750))
+
 ## [8.164.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.3...claude-dev-env-v8.164.0) (2026-12-15)
 
 
