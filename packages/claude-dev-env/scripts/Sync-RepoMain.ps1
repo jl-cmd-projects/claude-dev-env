@@ -134,13 +134,14 @@ function Get-GitExecutable {
 function Invoke-Git {
     param(
         [Parameter(Mandatory)]
-        [string[]]$Arguments
+        [string[]]$Arguments,
+        [switch]$KeepWhitespace
     )
     $output = & $script:gitPath -C $RepoPath @Arguments 2>&1
     $exitCode = $LASTEXITCODE
     return [pscustomobject]@{
         ExitCode = $exitCode
-        Output   = ($output | Out-String).Trim()
+        Output   = if ($KeepWhitespace) { $output -join "`n" } else { ($output | Out-String).Trim() }
     }
 }
 
@@ -415,8 +416,8 @@ function Test-SpentStash {
         return $false
     }
     foreach ($recordedCommit in @($StashCommit, $allParents[1])) {
-        $changedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $allParents[0], $recordedCommit)
-        $headDiffResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $HeadCommit, $recordedCommit)
+        $changedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $allParents[0], $recordedCommit) -KeepWhitespace
+        $headDiffResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $HeadCommit, $recordedCommit) -KeepWhitespace
         if ($changedResult.ExitCode -ne 0 -or $headDiffResult.ExitCode -ne 0) {
             return $false
         }
@@ -456,7 +457,8 @@ function Remove-StashEntry {
     }
     if ($dropResult.Output -match '\(([0-9a-f]{40,64})\)' -and $Matches[1] -ne $StashCommit) {
         $droppedCommit = $Matches[1]
-        $storeResult = Invoke-Git -Arguments @('stash', 'store', '-m', 'restored after a stash index moved during a sync drop', $droppedCommit)
+        $droppedSubject = Get-GitDecoration -Arguments @('log', '-1', '--format=%s', $droppedCommit) -Placeholder 'restored after a stash index moved during a sync drop'
+        $storeResult = Invoke-Git -Arguments @('stash', 'store', '-m', $droppedSubject, $droppedCommit)
         Write-SyncLog -Level 'ERROR' -Message "stash index moved during a drop; $droppedCommit was dropped in place of $StashCommit and storing it back exited $($storeResult.ExitCode): $($storeResult.Output)"
         return $false
     }
