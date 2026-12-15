@@ -134,3 +134,131 @@ def test_a_missing_installed_plugins_file_should_record_an_empty_baseline(
         "plugins": {},
         "warned": [],
     }
+
+
+def _copy_sync_dev_env_linker(agents_home: Path) -> Path:
+    repo_scripts = (
+        Path(__file__).resolve().parents[2]
+        / ".agents"
+        / "skills"
+        / "sync-dev-env"
+        / "scripts"
+    )
+    target_scripts = agents_home / "skills" / "sync-dev-env" / "scripts"
+    target_scripts.mkdir(parents=True, exist_ok=True)
+    for each_relative in (
+        Path("link_plugin_skills.py"),
+        Path("sync_dev_env_constants/__init__.py"),
+        Path("sync_dev_env_constants/config/__init__.py"),
+        Path("sync_dev_env_constants/config/constants.py"),
+    ):
+        destination = target_scripts / each_relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes((repo_scripts / each_relative).read_bytes())
+    return target_scripts / "link_plugin_skills.py"
+
+
+def test_session_start_should_heal_dangling_synced_plugin_skill_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude_home = tmp_path / ".claude"
+    agents_home = tmp_path / ".agents"
+    state_directory = tmp_path / "state"
+    state_directory.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+    monkeypatch.setattr(
+        plugin_session_baseline.tempfile, "gettempdir", lambda: str(state_directory)
+    )
+
+    claude_home.mkdir(parents=True, exist_ok=True)
+    (claude_home / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {}}), encoding="utf-8"
+    )
+    account_directory = claude_home / "plugins" / "synced" / "org_acct"
+    gen1_skill = account_directory / "pstack" / "skills" / "poteto-mode"
+    gen1_skill.mkdir(parents=True)
+    (gen1_skill / "SKILL.md").write_text("---\nname: poteto-mode\n---\n", encoding="utf-8")
+    manifest_path = account_directory / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "plugins": [
+                    {
+                        "name": "pstack",
+                        "marketplaceName": "pstack-claude",
+                        "updatedAt": "2026-12-14T00:58:26Z",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    _copy_sync_dev_env_linker(agents_home)
+    poteto_link = agents_home / "skills" / "poteto-mode"
+    poteto_link.symlink_to(gen1_skill, target_is_directory=True)
+    assert (poteto_link / "SKILL.md").is_file()
+
+    gen2_plugin = account_directory / "pstack~g2"
+    (account_directory / "pstack").rename(gen2_plugin)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "plugins": [
+                    {
+                        "name": "pstack",
+                        "marketplaceName": "pstack-claude",
+                        "updatedAt": "2026-12-15T00:09:29Z",
+                        "generation": 2,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert poteto_link.is_symlink()
+    assert not poteto_link.exists()
+
+    assert run_writer(SESSION_ID, "startup") == ""
+    assert (poteto_link / "SKILL.md").is_file()
+    assert poteto_link.resolve() == (gen2_plugin / "skills" / "poteto-mode").resolve()
+
+
+def test_session_start_should_skip_relink_when_no_skill_links_are_broken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude_home = tmp_path / ".claude"
+    agents_home = tmp_path / ".agents"
+    state_directory = tmp_path / "state"
+    state_directory.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+    monkeypatch.setattr(
+        plugin_session_baseline.tempfile, "gettempdir", lambda: str(state_directory)
+    )
+    _copy_sync_dev_env_linker(agents_home)
+    healthy_target = tmp_path / "healthy-skill"
+    healthy_target.mkdir()
+    (agents_home / "skills" / "poteto-mode").symlink_to(
+        healthy_target, target_is_directory=True
+    )
+
+    with patch("subprocess.run") as mock_run:
+        assert run_writer(SESSION_ID, "startup") == ""
+        mock_run.assert_not_called()
+
+
+def test_session_start_should_handle_relative_claude_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_directory = tmp_path / "state"
+    state_directory.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", ".")
+    monkeypatch.setattr(
+        plugin_session_baseline.tempfile, "gettempdir", lambda: str(state_directory)
+    )
+    assert run_writer(SESSION_ID, "startup") == ""
+    assert plugin_session_baseline.read_baseline_record(SESSION_ID) == {
+        "plugins": {},
+        "warned": [],
+    }

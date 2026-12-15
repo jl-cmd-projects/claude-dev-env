@@ -288,8 +288,9 @@ def _enabled_install_paths(
 ) -> list[Path]:
     """List the newest existing install directory of every enabled plugin.
 
-    Includes both marketplace plugins enabled in settings.json and
-    account-synced plugins under plugins/synced that are not disabled.
+    Prefers an enabled marketplace install on disk over an account-synced copy
+    under plugins/synced because account sync rotates generation folders in the
+    background. Falls back to account-synced installs that are not disabled.
 
     Args:
         claude_home: The Claude Code home directory.
@@ -308,13 +309,13 @@ def _enabled_install_paths(
     all_install_paths: list[Path] = []
     seen_plugins: set[str] = set()
     for each_plugin, each_record_list in records_by_plugin.items():
-        if each_plugin in synced_by_plugin:
-            all_install_paths.append(synced_by_plugin[each_plugin])
-            seen_plugins.add(each_plugin)
-            continue
-        if enabled_by_plugin.get(each_plugin) is not True or not each_record_list:
-            continue
-        chosen_path = _select_plugin_install_path(each_record_list, normalized_cache)
+        chosen_path = (
+            _select_plugin_install_path(each_record_list, normalized_cache)
+            if enabled_by_plugin.get(each_plugin) is True and each_record_list
+            else None
+        )
+        if chosen_path is None:
+            chosen_path = synced_by_plugin.get(each_plugin)
         if chosen_path is not None:
             all_install_paths.append(chosen_path)
             seen_plugins.add(each_plugin)
