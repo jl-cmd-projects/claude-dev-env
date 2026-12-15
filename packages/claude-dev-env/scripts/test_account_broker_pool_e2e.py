@@ -121,13 +121,15 @@ class PoolWorld:
         plan: str = "team",
         credit_balance: float = 0.0,
         session_reset_hours: float = 4.0,
-        weekly_reset_hours: float = 72.0,
+        weekly_reset_hours: float | None = 72.0,
     ) -> None:
         meter = {
             "session_used": 100.0 - session_left,
             "weekly_used": 100.0 - weekly_left,
             "session_reset": self.now + int(session_reset_hours * HOUR_SECONDS),
-            "weekly_reset": self.now + int(weekly_reset_hours * HOUR_SECONDS),
+            "weekly_reset": None
+            if weekly_reset_hours is None
+            else self.now + int(weekly_reset_hours * HOUR_SECONDS),
             "plan": plan,
             "credit_balance": credit_balance,
         }
@@ -135,9 +137,11 @@ class PoolWorld:
             json.dumps(meter), encoding="utf-8"
         )
 
-    def break_meter(self, folder_name: str) -> None:
+    def break_meter(
+        self, folder_name: str, message: str = "stand-in usage endpoint timed out"
+    ) -> None:
         (self.home_of(folder_name) / METER_FILE_NAME).write_text(
-            json.dumps({"error": "stand-in usage endpoint timed out"}), encoding="utf-8"
+            json.dumps({"error": message}), encoding="utf-8"
         )
 
     def read_count(self, folder_name: str) -> int:
@@ -784,3 +788,131 @@ def test_should_refresh_the_account_meter_on_release_and_keep_a_cost_sample(
 
     assert world.read_count("team-mel") == reads_before_release + 1
     assert status["samples"] == {"team-mel": {"review": [8.0]}}
+
+
+def test_should_refuse_a_negative_or_non_finite_estimate_before_taking_a_reservation(
+    world: PoolWorld,
+) -> None:
+    world.set_meter("team-mel", weekly_left=0.0)
+    world.set_meter("team-jon", weekly_left=0.0)
+    world.set_meter("codex-3", weekly_left=0.0, plan="pro")
+    world.set_meter("editor", weekly_left=0.0, plan="plus")
+
+    all_refusals = [
+        subprocess.run(
+            world.command(
+                "select",
+                "--product",
+                "codex",
+                "--job-id",
+                "review-pr-20",
+                "--workload",
+                "review",
+                f"--estimate={each_estimate}",
+            ),
+            env=world.environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=PROCESS_TIMEOUT_SECONDS,
+            check=False,
+        )
+        for each_estimate in ("-100", "nan", "inf")
+    ]
+
+    assert [(each.returncode, each.stdout) for each in all_refusals] == [(2, "")] * 3
+    assert all("--estimate" in each.stderr for each in all_refusals)
+    ledger_path = world.pool_state / "codex-reservations.json"
+    assert not ledger_path.exists() or world.ledger().get("reservations", {}) == {}
+
+
+def test_should_give_a_credit_funded_account_one_job_at_a_time(
+    world: PoolWorld,
+) -> None:
+    world.set_meter("team-mel", weekly_left=0.0)
+    world.set_meter("team-jon", weekly_left=0.0)
+    world.set_meter("codex-3", weekly_left=0.0, plan="pro", credit_balance=25.0)
+    world.set_meter("editor", weekly_left=0.0, plan="plus")
+
+    first_exit, first = world.select("convert-cell-21", workload="convert_image")
+    second_exit, second = world.select("convert-cell-22", workload="convert_image")
+    world.release(str(_decision(first)["reservation_id"]), "failed")
+    third_exit, third = world.select("convert-cell-22", workload="convert_image")
+
+    assert (first_exit, _decision(first)["funding"]) == (0, "credits")
+    assert second_exit == WAIT_EXIT_CODE
+    assert (_decision(second)["action"], _decision(second)["wait_cause"]) == (
+        "wait",
+        "reserved",
+    )
+    assert (third_exit, _decision(third)["funding"]) == (0, "credits")
+
+
+def test_should_wait_for_the_session_reset_when_only_the_session_floor_blocks_the_job(
+    world: PoolWorld,
+) -> None:
+    world.set_meter(
+        "team-mel",
+        weekly_left=9.0,
+        session_left=19.0,
+        session_reset_hours=2.0,
+        weekly_reset_hours=72.0,
+    )
+
+    exit_code, payload = world.select("review-pr-23", "--eligible", "team-mel")
+
+    assert exit_code == WAIT_EXIT_CODE
+    assert _decision(payload)["wait_cause"] == "no_room"
+    assert _decision(payload)["resets_at"] == world.now + 2 * HOUR_SECONDS
+
+
+def test_should_hold_an_exhausted_account_one_hour_when_its_tightest_window_reports_no_reset(
+    world: PoolWorld,
+) -> None:
+    held = _decision(world.select("review-pr-24", "--eligible", "team-mel")[1])
+    world.set_meter("team-mel", weekly_left=0.0, weekly_reset_hours=None)
+    world.release(str(held["reservation_id"]), "exhausted")
+
+    spent_until = world.status()["spent"]["team-mel"]["until"]
+
+    assert spent_until <= int(time.time()) + HOUR_SECONDS
+    assert spent_until > world.now
+
+
+def test_should_see_a_release_under_one_name_when_selecting_under_another_name_for_the_same_home(
+    world: PoolWorld,
+) -> None:
+    world.select("review-pr-25", "--observe")
+    world.select("review-pr-25", "--observe", "--eligible", "codex-3")
+    held = _decision(world.select("review-pr-26", "--eligible", "personal")[1])
+    world.set_meter("codex-3", weekly_left=0.0, plan="pro")
+    world.release(str(held["reservation_id"]), "completed")
+
+    exit_code, payload = world.select("review-pr-27", "--eligible", "codex-3")
+
+    assert held["account"] == "personal"
+    assert exit_code == WAIT_EXIT_CODE
+    assert _decision(payload)["wait_cause"] == "no_room"
+
+
+def test_should_report_a_meter_detected_sign_out_in_select_and_status(
+    world: PoolWorld,
+) -> None:
+    world.break_meter(
+        "team-mel",
+        "codex account authentication required to read rate limits",
+    )
+
+    _, payload = world.select("review-pr-28")
+    status = world.status()
+
+    all_selected = {
+        each_entry["canonical_account"]: each_entry for each_entry in payload["accounts"]
+    }
+    all_status = {
+        each_entry["canonical_account"]: each_entry for each_entry in status["accounts"]
+    }
+    assert _decision(payload)["canonical_account"] == "team-jon"
+    assert all_selected["team-mel"]["signed_out"] is True
+    assert all_status["team-mel"]["signed_out"] is True
+    assert all_status["team-jon"]["signed_out"] is False

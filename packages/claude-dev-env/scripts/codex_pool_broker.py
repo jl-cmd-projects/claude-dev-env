@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import sys
 import time
 from collections.abc import Sequence
@@ -54,8 +55,11 @@ from dev_env_scripts_constants.codex_pool_constants import (
     COST_SAMPLE_LIMIT,
     DEFAULT_SPENT_HOLD_SECONDS,
     DEFAULT_THROTTLE_SECONDS,
+    INVALID_ESTIMATE_TEMPLATE,
     INVALID_EXCLUDE_TEMPLATE,
     INVALID_OUTCOME_TEMPLATE,
+    LEDGER_BUSY_MESSAGE,
+    LEDGER_SWAP_ATTEMPTS,
     MAX_SPENT_HOLD_SECONDS,
     MAX_THROTTLE_HOLD_SECONDS,
     OUTCOME_AUTH_EXPIRED,
@@ -69,6 +73,7 @@ from dev_env_scripts_constants.codex_pool_constants import (
     POOL_JOBS_MODULE_NAME,
     PRODUCT_ARGUMENT,
     PRODUCT_OPTION_TOKEN_COUNT,
+    RELEASE_COUNT_KEY,
     RESERVATION_TTL_SECONDS,
     SESSION_PERCENT_KEY,
     SIGNED_OUT_HOLD_SECONDS,
@@ -98,15 +103,31 @@ def _parse_excluded(all_exclusions: Sequence[str]) -> frozenset[str]:
 
 
 def _select_request(parsed: argparse.Namespace) -> policy.SelectRequest:
+    if parsed.estimate is not None and not (math.isfinite(parsed.estimate) and parsed.estimate >= 0):
+        raise policy.PoolRequestRunFatal(INVALID_ESTIMATE_TEMPLATE.format(estimate=parsed.estimate))
     all_required = [*parsed.require_tool, *([parsed.require_model] if parsed.require_model else [])]
     return policy.SelectRequest(
         parsed.job_id, parsed.workload, _parse_excluded(parsed.exclude), frozenset(all_required), parsed.estimate, parsed.observe
     )
 
 
+def _release_counts(all_ledger: dict[str, object]) -> dict[str, object]:
+    return {
+        each_name: each_marks.get(RELEASE_COUNT_KEY)
+        for each_name, each_marks in all_ledger["accounts"].items()
+        if isinstance(each_marks, dict)
+    }
+
+
 def _select_in(
-    all_ledger: dict[str, object], request: policy.SelectRequest, all_pool_accounts: Sequence[policy.PoolAccount], now: int
-) -> tuple[dict[str, object], list[dict[str, object]]]:
+    all_ledger: dict[str, object],
+    request: policy.SelectRequest,
+    all_pool_accounts: Sequence[policy.PoolAccount],
+    all_release_counts_at_read: dict[str, object],
+    now: int,
+) -> tuple[dict[str, object], list[dict[str, object]]] | None:
+    if _release_counts(all_ledger) != all_release_counts_at_read:
+        return None
     policy.reclaim_abandoned(all_ledger, now)
     all_assessments = [policy.assess(each_account, all_ledger, request, now) for each_account in all_pool_accounts]
     chosen_run = policy.run_decision(all_assessments)
@@ -136,11 +157,27 @@ def _select_exit_code(all_decision: dict[str, object]) -> int:
 
 
 def _select_cli(parsed: argparse.Namespace) -> int:
-    now = _now()
     request = _select_request(parsed)
-    all_pool_accounts = policy.read_pool_accounts(policy.pool_roster(parsed.eligible), now)
-    select_in = partial(_select_in, request=request, all_pool_accounts=all_pool_accounts, now=now)
-    decision, all_entries = pool_ledger.update_ledger(pool_ledger.default_ledger(), select_in)
+    all_roster = policy.pool_roster(parsed.eligible)
+    ledger = pool_ledger.default_ledger()
+    selected = None
+    for _ in range(LEDGER_SWAP_ATTEMPTS):
+        now = _now()
+        all_release_counts_at_read = _release_counts(ledger.load()[0])
+        all_pool_accounts = policy.read_pool_accounts(all_roster, now)
+        select_in = partial(
+            _select_in,
+            request=request,
+            all_pool_accounts=all_pool_accounts,
+            all_release_counts_at_read=all_release_counts_at_read,
+            now=now,
+        )
+        selected = pool_ledger.update_ledger(ledger, select_in)
+        if selected is not None:
+            break
+    if selected is None:
+        raise BrokerConfigurationError(LEDGER_BUSY_MESSAGE)
+    decision, all_entries = selected
     _record_selection(decision, request, all_pool_accounts, now)
     print(json.dumps({"decision": decision, "accounts": all_entries}))
     return _select_exit_code(decision)
@@ -179,7 +216,7 @@ def _parse_outcome(outcome: str) -> tuple[str, str | None]:
 
 
 def _reserved_account(all_reservation_fields: dict[str, object]) -> Account:
-    account_name = str(all_reservation_fields.get("account"))
+    account_name = str(all_reservation_fields.get("canonical_account") or all_reservation_fields.get("account"))
     home_text = all_reservation_fields.get("home")
     if isinstance(home_text, str) and home_text:
         return Account(Product.CODEX, account_name, Path(home_text))
@@ -196,9 +233,26 @@ def _refreshed_reading(all_reservation_fields: dict[str, object], now: int) -> R
     return refresh_account_reading(account, all_product_adapters[Product.CODEX], all_state=all_state, now=policy.moment(now))
 
 
+def _reported_tightest_reset(reading: Reading | None) -> int | None:
+    if reading is None or reading.meters is None:
+        return None
+    all_windows = [
+        (each_percent, policy.unix_time(each_reset))
+        for each_percent, each_reset in (
+            (reading.meters.session_percent_left, reading.meters.session_resets_at),
+            (reading.meters.weekly_percent_left, reading.meters.weekly_resets_at),
+        )
+        if each_percent is not None
+    ]
+    if not all_windows:
+        return None
+    tightest = min(each_percent for each_percent, _ in all_windows)
+    all_tightest_resets = [each_reset for each_percent, each_reset in all_windows if each_percent == tightest]
+    return None if None in all_tightest_resets else max(all_tightest_resets)
+
+
 def _spent_until(detail: str | None, reading: Reading | None, now: int) -> int:
-    has_windows = reading is not None and reading.meters is not None and bool(policy.window_resets(reading.meters, now))
-    meter_reset = policy.limiting_reset(reading.meters, now) if has_windows else now + DEFAULT_SPENT_HOLD_SECONDS
+    meter_reset = _reported_tightest_reset(reading) or now + DEFAULT_SPENT_HOLD_SECONDS
     until = int(detail) if detail is not None else meter_reset
     if until <= now:
         until = now + DEFAULT_SPENT_HOLD_SECONDS
@@ -269,6 +323,8 @@ def _release_in(
     canonical = str(reservation.get("canonical_account"))
     if not isinstance(all_ledger["accounts"].get(canonical), dict):
         all_ledger["accounts"][canonical] = {}
+    all_marks = all_ledger["accounts"][canonical]
+    all_marks[RELEASE_COUNT_KEY] = int(policy.number_or_none(all_marks.get(RELEASE_COUNT_KEY)) or 0) + 1
     _apply_outcome(all_ledger["accounts"][canonical], reservation, outcome_name, detail, reading, now)
     return reservation
 

@@ -210,6 +210,12 @@ INVALID_OUTCOME_TEMPLATE: str = "release outcome {outcome!r} is not one the pool
 INVALID_EXCLUDE_TEMPLATE: str = "exclusion {exclude!r} needs NAME:REASON"
 """Configuration error for a malformed ``--exclude``."""
 
+INVALID_ESTIMATE_TEMPLATE: str = "--estimate {estimate} must be a finite percent of 0 or more"
+"""Configuration error for a negative, NaN or infinite ``--estimate``."""
+
+RELEASE_COUNT_KEY: str = "releases"
+"""Pool mark that counts an account's releases, so a selection can tell its meter read went stale."""
+
 RUN_REASON_TEMPLATE: str = (
     "{name} has {room:g}% left, {rate:.1f}% per hour until its window resets"
 )

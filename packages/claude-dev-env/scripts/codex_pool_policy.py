@@ -42,7 +42,7 @@ from account_broker_support import (
     read_accounts,
 )
 from claude_account_profile import validate_profile_name
-from codex_plan_rules import codex_tier, is_paid_plan
+from codex_plan_rules import codex_blocking_flags, codex_tier, is_paid_plan
 from dev_env_scripts_constants.account_broker_constants import (
     is_signed_out_meter_read,
     utc_time_text,
@@ -222,7 +222,14 @@ def _trusted(reading: Reading, now: int) -> tuple[Meters | None, str | None]:
 
 
 def read_pool_accounts(all_accounts: Sequence[Account], now: int) -> list[PoolAccount]:
-    """Read each account's meter through the broker's 60-second cache.
+    """Read each account's meter through the broker's 60-second cache, keyed by its home's folder name.
+
+    ::
+
+        personal, a link to the codex-3 home  ->  read and cached as codex-3, reported as personal
+
+    Every name for one home shares one cache entry, so a release under one
+    name refreshes the meter the next selection under another name reads.
 
     Args:
         all_accounts: The accounts to read.
@@ -232,8 +239,12 @@ def read_pool_accounts(all_accounts: Sequence[Account], now: int) -> list[PoolAc
         One entry per account. A reading older than ``METER_MAX_AGE_SECONDS``
         leaves the entry with no trusted meters.
     """
+    all_canonical_accounts = tuple(
+        dataclasses.replace(each_account, name=each_account.home.name)
+        for each_account in all_accounts
+    )
     adapter = dataclasses.replace(
-        all_product_adapters[Product.CODEX], load_accounts=lambda: tuple(all_accounts)
+        all_product_adapters[Product.CODEX], load_accounts=lambda: all_canonical_accounts
     )
     all_readings = read_accounts(
         Product.CODEX,
@@ -242,13 +253,13 @@ def read_pool_accounts(all_accounts: Sequence[Account], now: int) -> list[PoolAc
         now=moment(now),
     )
     all_pool_accounts = []
-    for each_reading in all_readings:
+    for each_account, each_reading in zip(all_accounts, all_readings):
         meters, unread_reason = _trusted(each_reading, now)
         all_pool_accounts.append(
             PoolAccount(
-                each_reading.account,
-                each_reading.account.home.name,
-                each_reading,
+                each_account,
+                each_account.home.name,
+                dataclasses.replace(each_reading, account=each_account),
                 meters,
                 unread_reason,
             )
@@ -281,6 +292,10 @@ def live_spent(all_marks: dict[str, object], now: int) -> dict[str, object] | No
 def is_signed_out(all_marks: dict[str, object], now: int) -> bool:
     """Tell whether an ``auth_expired`` hold keeps the account out now."""
     return (number_or_none(all_marks.get("signed_out_until")) or 0) > now
+
+
+def _is_signed_out_reading(reading: Reading) -> bool:
+    return reading.meters is None and is_signed_out_meter_read(reading.unread_reason)
 
 
 def throttled_until(all_marks: dict[str, object], now: int) -> int | None:
@@ -455,6 +470,19 @@ def limiting_reset(meters: Meters, now: int) -> int:
     )
 
 
+def _blocking_reset(meters: Meters, now: int) -> int:
+    all_blocked_resets = [
+        unix_time(each_reset) or now + int(each_hours * SECONDS_PER_HOUR)
+        for each_is_blocked, each_reset, each_hours in zip(
+            codex_blocking_flags(meters),
+            (meters.session_resets_at, meters.weekly_resets_at),
+            (SESSION_WINDOW_HOURS, WEEKLY_WINDOW_HOURS),
+        )
+        if each_is_blocked
+    ]
+    return max(all_blocked_resets) if all_blocked_resets else limiting_reset(meters, now)
+
+
 def _estimate(request: SelectRequest, all_marks: dict[str, object]) -> float | None:
     if request.estimate is not None:
         return request.estimate
@@ -515,9 +543,10 @@ def _room_assessment(
         )
     included = _without_credits(meters)
     estimate = _estimate(request, all_marks)
-    if codex_tier(_less(included, estimate or 0.0)) is None:
+    after_estimate = _less(included, estimate or 0.0)
+    if codex_tier(after_estimate) is None:
         return Assessment(
-            pool_account, STATUS_NO_ROOM, until=limiting_reset(included, now)
+            pool_account, STATUS_NO_ROOM, until=_blocking_reset(after_estimate, now)
         )
     reserved = reserved_estimate(all_live)
     is_held_by_unknown_cost = any(
@@ -538,13 +567,9 @@ def _unusable_or_unread(
     request: SelectRequest,
     now: int,
 ) -> str | None:
-    is_reading_signed_out = (
-        pool_account.reading.meters is None
-        and is_signed_out_meter_read(pool_account.reading.unread_reason)
-    )
     if (
         is_signed_out(all_marks, now)
-        or is_reading_signed_out
+        or _is_signed_out_reading(pool_account.reading)
         or request.all_required & missing_capabilities(all_marks, now)
     ):
         return STATUS_UNUSABLE
@@ -566,8 +591,9 @@ def assess(
         signed out, lacking a required tool, or on a refused plan  ->  unusable
         no recent meter                                            ->  unread
         throttled until 14:00                                      ->  throttled, until 14:00
-        spent, or out of included room                             ->  no_room, until the reset
+        spent, or out of included room                             ->  no_room, until the blocking window resets
         room held by live reservations                             ->  reserved, until the soonest expiry
+        out of included room, credits, and a live reservation      ->  reserved, until the soonest expiry
         room after reservations and this job's estimate            ->  included, with its room per hour
 
     Args:
@@ -594,17 +620,17 @@ def assess(
     retry_at = throttled_until(all_marks, now)
     if retry_at is not None:
         return Assessment(pool_account, STATUS_THROTTLED, is_excluded, until=retry_at)
-    assessment = _room_assessment(
-        pool_account,
-        all_marks,
-        request,
-        live_reservations(all_ledger, pool_account.canonical, now),
-        now,
-    )
+    all_live = live_reservations(all_ledger, pool_account.canonical, now)
+    has_credits = pool_account.meters.has_spendable_credits
+    assessment = _room_assessment(pool_account, all_marks, request, all_live, now)
+    if assessment.status == STATUS_NO_ROOM and has_credits and all_live:
+        assessment = Assessment(
+            pool_account, STATUS_RESERVED, until=_soonest_expiry(all_live, now)
+        )
     return dataclasses.replace(
         assessment,
         is_excluded=is_excluded,
-        has_credits=pool_account.meters.has_spendable_credits,
+        has_credits=has_credits,
     )
 
 
@@ -836,7 +862,8 @@ def account_entry(
             each_name: CAPABILITY_MISSING
             for each_name in sorted(missing_capabilities(all_marks, now))
         },
-        "signed_out": is_signed_out(all_marks, now),
+        "signed_out": is_signed_out(all_marks, now)
+        or _is_signed_out_reading(pool_account.reading),
         "retry_at": throttled_until(all_marks, now),
     }
 
