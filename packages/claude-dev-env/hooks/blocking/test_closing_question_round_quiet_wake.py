@@ -6,13 +6,15 @@ import pytest
 
 from closing_question_round_quiet_wake import (
     changes_task_state,
-    is_monitor_wake,
+    closes_task,
     is_quiet_wake_reply,
     quiet_wake_reason,
+    rewrites_task_list,
 )
 from closing_question_round_transcript import records_with_wake_counts
 from hooks_constants.closing_question_round_gate_constants import (
     CLOSING_ROUND_REASON_LEAD,
+    FOOTER_GAP_REASON_LEAD,
     FOOTER_MISSING_REASON_LEAD,
     QUIET_WAKE_REASON_LEAD,
     QUIET_WAKE_WORD_LIMIT,
@@ -298,7 +300,7 @@ def test_records_with_wake_counts_should_not_count_a_request_mirror_record_as_a_
     assert records_with_wake_counts(all_lines, time.monotonic() + 60)[1] == [0, 1, 1]
 
 
-def test_should_give_the_footer_reason_first_when_a_hand_back_reply_after_work_has_no_footer(
+def test_should_hold_a_long_hand_back_reply_after_work_for_its_length_and_ask_for_no_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     all_records = [
@@ -308,7 +310,9 @@ def test_should_give_the_footer_reason_first_when_a_hand_back_reply_after_work_h
         reply_record(LONG_FINDINGS),
     ]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
-    assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+    assert reason.startswith(QUIET_WAKE_REASON_LEAD)
+    assert "End this turn with no text." in reason
+    assert "End this turn with the In progress footer alone." not in reason
 
 
 @pytest.mark.parametrize(
@@ -377,25 +381,89 @@ def test_should_hold_a_short_question_to_the_user_in_a_hand_back_turn(
     assert '"Should I merge pull request 8801?"' in reason
 
 
-def test_should_hold_a_short_reply_with_no_footer_when_the_hand_back_turn_changed_a_task(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+EXPORT_RERUN_SUBJECT = "Worker: outside judge re-measures the export rerun"
+
+
+def started_export_rerun_records() -> list[dict[str, object]]:
+    return [
+        tool_call_record("TaskUpdate", {"taskId": "29", "status": "in_progress"}, tool_use_id="id-update-29"),
+        tool_result_record("TaskUpdate", "Updated task #29.", tool_use_id="id-update-29"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "closing_reply",
+    [
+        "I started the export rerun.",
+        "",
+        "In progress:\n- A separate checker is testing the build; when it ends I fix what it finds.",
+    ],
+)
+def test_should_let_a_hand_back_turn_that_only_started_work_end_with_no_footer_demand(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, closing_reply: str
 ) -> None:
     write_tasks(
         tmp_path,
         [
             {"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"},
-            {"id": "29", "subject": "Run the nightly export rerun", "status": "in_progress"},
+            {"id": "29", "subject": EXPORT_RERUN_SUBJECT, "status": "in_progress"},
         ],
     )
     all_records = [
         *started_worker_records(),
         hand_back_record(),
-        tool_call_record("TaskUpdate", {"taskId": "29", "status": "in_progress"}, tool_use_id="id-update-29"),
-        tool_result_record("TaskUpdate", "Updated task #29.", tool_use_id="id-update-29"),
-        reply_record("I started the export rerun."),
+        *started_export_rerun_records(),
+        *([reply_record(closing_reply)] if closing_reply else []),
+    ]
+    payload_fields = {"last_assistant_message": closing_reply}
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records, payload_fields) is None
+
+
+def test_should_still_owe_the_footer_in_a_hand_back_turn_that_closed_a_task(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_tasks(
+        tmp_path,
+        [
+            {"id": "28", "subject": LIST_READER_SUBJECT, "status": "completed"},
+            {"id": "29", "subject": EXPORT_RERUN_SUBJECT, "status": "in_progress"},
+        ],
+    )
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        task_update_record("completed"),
+        task_update_result_record("completed"),
+        reply_record("The list reader pull request is open."),
     ]
     reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records))
     assert reason.startswith(FOOTER_MISSING_REASON_LEAD)
+    assert EXPORT_RERUN_SUBJECT in reason
+
+
+def test_should_still_hold_a_milestone_footer_that_leaves_out_work_that_started(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    write_tasks(
+        tmp_path,
+        [
+            {"id": "28", "subject": LIST_READER_SUBJECT, "status": "completed"},
+            {"id": "29", "subject": EXPORT_RERUN_SUBJECT, "status": "in_progress"},
+            {"id": "30", "subject": "Open the discount ledger pull request", "status": "in_progress"},
+        ],
+    )
+    milestone_reply = "The list reader shipped.\n\nIn progress:\n- I am opening the discount ledger pull request."
+    all_records = [
+        *started_worker_records(),
+        hand_back_record(),
+        task_update_record("completed"),
+        task_update_result_record("completed"),
+        reply_record(milestone_reply),
+    ]
+    payload_fields = {"last_assistant_message": milestone_reply}
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records, payload_fields))
+    assert reason.startswith(FOOTER_GAP_REASON_LEAD)
+    assert EXPORT_RERUN_SUBJECT in reason
 
 
 def test_should_hold_a_short_reply_after_work_in_a_typed_turn(
@@ -447,30 +515,67 @@ def test_changes_task_state_should_count_a_status_change_or_new_task_that_succee
     assert changes_task_state(all_records, [1, 1, 1], all_succeeded_ids) is is_expected_change
 
 
+@pytest.mark.parametrize(
+    ("turn_record", "result_record", "is_expected_close"),
+    [
+        (task_update_record("completed"), task_update_result_record("completed"), True),
+        (task_update_record("deleted"), task_update_result_record("deleted"), True),
+        (task_update_record("in_progress"), task_update_result_record("in_progress"), False),
+        (task_update_record("completed"), task_update_result_record("completed", is_error=True), False),
+    ],
+)
+def test_closes_task_should_count_only_a_completed_or_deleted_status_that_succeeded(
+    turn_record: dict[str, object], result_record: dict[str, object], is_expected_close: bool
+) -> None:
+    all_records = [turn_record, reply_record(SHORT_NOTE)]
+    all_succeeded_ids = succeeded_ids_of([turn_record, result_record, reply_record(SHORT_NOTE)])
+    assert closes_task(all_records, [1, 1, 1], all_succeeded_ids) is is_expected_close
+
+
+@pytest.mark.parametrize(
+    ("turn_record", "result_record", "is_expected_rewrite"),
+    [
+        (
+            tool_call_record("TodoWrite", {"todos": []}, tool_use_id="id-todo"),
+            tool_result_record("TodoWrite", "Todos have been modified.", tool_use_id="id-todo"),
+            True,
+        ),
+        (
+            tool_call_record("mcp__ccd_turn__update_plan", {"done": [1]}, tool_use_id="id-plan"),
+            tool_result_record("mcp__ccd_turn__update_plan", "Plan updated.", tool_use_id="id-plan"),
+            True,
+        ),
+        (
+            tool_call_record("TodoWrite", {"todos": []}, tool_use_id="id-todo"),
+            tool_result_record("TodoWrite", "Refused.", is_error=True, tool_use_id="id-todo"),
+            False,
+        ),
+        (task_update_record("completed"), task_update_result_record("completed"), False),
+    ],
+)
+def test_rewrites_task_list_should_count_only_a_todo_or_plan_list_call_that_succeeded(
+    turn_record: dict[str, object], result_record: dict[str, object], is_expected_rewrite: bool
+) -> None:
+    all_records = [turn_record, reply_record(SHORT_NOTE)]
+    all_succeeded_ids = succeeded_ids_of([turn_record, result_record, reply_record(SHORT_NOTE)])
+    assert rewrites_task_list(all_records, [1, 1, 1], all_succeeded_ids) is is_expected_rewrite
+    assert rewrites_task_list(all_records, [1, 2, 2], all_succeeded_ids) is False
+
+
+def test_closes_task_should_read_only_the_turn_after_the_last_wake() -> None:
+    all_records = [task_update_record("completed"), reply_record(SHORT_NOTE)]
+    all_succeeded_ids = succeeded_ids_of(
+        [all_records[0], task_update_result_record("completed"), all_records[1]]
+    )
+    assert closes_task(all_records, [1, 2, 2], all_succeeded_ids) is False
+
+
 def test_changes_task_state_should_read_only_the_turn_after_the_last_wake() -> None:
     all_records = [task_update_record("in_progress"), reply_record(SHORT_NOTE)]
     all_succeeded_ids = succeeded_ids_of(
         [all_records[0], task_update_result_record("in_progress"), all_records[1]]
     )
     assert changes_task_state(all_records, [1, 2, 2], all_succeeded_ids) is False
-
-
-@pytest.mark.parametrize(
-    ("prompt_text", "is_expected_monitor"),
-    [
-        ('<task-notification>\n<summary>Monitor event: "CI watch"</summary>\n</task-notification>', True),
-        ('<task-notification>\n<summary>Monitor "CI watch" stream ended</summary>\n</task-notification>', True),
-        ('<task-notification>\n<summary>Agent "reader" completed</summary>\n</task-notification>', False),
-        ('<agent-message from="a1"><summary>Monitor event: "CI watch"</summary></agent-message>', False),
-        (
-            '<task-notification>A</task-notification>\n<task-notification><summary>Monitor event: "x"</summary>'
-            "</task-notification>",
-            False,
-        ),
-    ],
-)
-def test_is_monitor_wake_should_name_a_monitor_notice(prompt_text: str, is_expected_monitor: bool) -> None:
-    assert is_monitor_wake(prompt_text) is is_expected_monitor
 
 
 def test_should_hold_a_question_written_earlier_in_a_hand_back_turn_that_ends_with_a_short_reply(
