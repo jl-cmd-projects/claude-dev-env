@@ -20,6 +20,7 @@ from dev_env_scripts_constants.shared_tree_constants import (
     SCRIPTS_DIRECTORY_NAME,
     SHARED_PACKAGE_DIRECTORY_NAME,
     TIER_MODEL_IDS_MODULE_FILENAME,
+    UNTRUSTED_MOUNT_POINT,
 )
 
 
@@ -90,11 +91,21 @@ def resolve_shared_scripts_directory(
     un_resolved_candidate = _shared_scripts_directory(
         module_path.absolute().parents[anchor_depth], shared_subpackage_name
     )
-    all_candidates = [un_resolved_candidate]
-    linked_root = _linked_managed_root(module_path, anchor_depth)
+    if (un_resolved_candidate / marker_filename).is_file():
+        return un_resolved_candidate
+    configured_root_text = all_environment.get(CLAUDE_CONFIG_DIR_ENV_VAR, "").strip()
+    try:
+        linked_root = _linked_managed_root(module_path, anchor_depth)
+    except OSError as error:
+        if getattr(error, "winerror", None) != UNTRUSTED_MOUNT_POINT or not configured_root_text:
+            raise
+        configured = _shared_scripts_directory(Path(configured_root_text), shared_subpackage_name)
+        if not (configured / marker_filename).is_file():
+            raise
+        return configured
+    all_candidates = []
     if linked_root is not None:
         all_candidates.append(_shared_scripts_directory(linked_root, shared_subpackage_name))
-    configured_root_text = all_environment.get(CLAUDE_CONFIG_DIR_ENV_VAR, "").strip()
     if configured_root_text:
         all_candidates.append(
             _shared_scripts_directory(Path(configured_root_text), shared_subpackage_name)
