@@ -313,6 +313,9 @@ const ACCOUNT_SYNC_MANIFEST_FILENAME = 'manifest.json';
  * terminal login, and a session loads only its own account's folder. A
  * plugin counts only when every account folder with a readable manifest
  * supplies it, so an account that does not sync it keeps the marketplace copy.
+ * A session that starts after that install loads the plugin under every
+ * account, and a session already open under a syncing account needs the
+ * restart the install's notice asks for.
  *
  * @param {string|undefined} claudeRoot The Claude home.
  * @returns {Set<string>} Each plugin every synced account supplies, as `<plugin>@<marketplace>`.
