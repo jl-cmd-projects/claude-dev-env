@@ -212,3 +212,110 @@ def test_should_read_the_cli_credential_file_when_no_ingress_token_file_is_named
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
 
     assert usage_pace._read_session_ingress_bearer() == "token-from-cli"
+
+
+def _write_account_home(user_home: Path, folder_name: str, account_uuid: str, token: str) -> None:
+    config_home = user_home / folder_name
+    config_home.mkdir()
+    (config_home / ".claude.json").write_text(
+        json.dumps({"oauthAccount": {"accountUuid": account_uuid}}), encoding="utf-8"
+    )
+    (config_home / ".credentials.json").write_text(
+        json.dumps({"claudeAiOauth": {"accessToken": token}}), encoding="utf-8"
+    )
+
+
+@pytest.fixture
+def two_account_user_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    _write_account_home(tmp_path, ".claude", "uuid-main", "token-main")
+    _write_account_home(tmp_path, ".claude-editor", "uuid-editor", "token-editor")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("CLAUDE_SESSION_INGRESS_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_ACCOUNT_UUID", raising=False)
+    return tmp_path
+
+
+def test_should_read_the_home_signed_in_as_the_session_account_when_no_config_dir_is_set(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-editor")
+
+    assert usage_pace._read_session_ingress_bearer() == "token-editor"
+
+
+def test_should_read_the_default_home_when_the_session_account_is_signed_in_there(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-main")
+
+    assert usage_pace._read_session_ingress_bearer() == "token-main"
+
+
+def test_should_read_the_default_home_when_the_session_names_no_account(
+    two_account_user_home: Path,
+) -> None:
+    assert usage_pace._read_session_ingress_bearer() == "token-main"
+
+
+def test_should_be_unreadable_when_no_home_is_signed_in_as_the_session_account(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-of-no-home")
+
+    with pytest.raises(usage_pace.UsageUnreadable):
+        usage_pace._read_session_ingress_bearer()
+
+
+def _publish_editor_reading(two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch, read_at: datetime) -> None:
+    readings_folder = two_account_user_home / "readings"
+    readings_folder.mkdir()
+    all_editor_meters = {
+        "session_percent_left": None,
+        "session_resets_at": None,
+        "weekly_percent_left": 65.0,
+        "weekly_resets_at": "2026-12-19T20:00:00Z",
+    }
+    (readings_folder / "meters-EDITOR.json").write_text(
+        json.dumps(
+            {
+                "read_at": read_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "accounts": [{"name": "editor", "meters": all_editor_meters}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (two_account_user_home / ".claude-editor" / ".credentials.json").write_text(
+        json.dumps({"claudeAiOauth": {"accessToken": ""}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("CLAUDE_USAGE_READINGS_DIR", str(readings_folder))
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-editor")
+
+
+def test_should_read_the_published_reading_of_the_session_account_when_its_home_holds_no_token(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _publish_editor_reading(two_account_user_home, monkeypatch, datetime.now(timezone.utc) - timedelta(minutes=5))
+
+    assert usage_pace.fetch_usage_payload() == {
+        "five_hour": None,
+        "seven_day": {"utilization": 35.0, "resets_at": "2026-12-19T20:00:00Z"},
+    }
+
+
+def test_should_be_unreadable_when_the_published_reading_of_the_session_account_is_stale(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _publish_editor_reading(two_account_user_home, monkeypatch, datetime.now(timezone.utc) - timedelta(hours=2))
+
+    with pytest.raises(usage_pace.UsageUnreadable):
+        usage_pace.fetch_usage_payload()
+
+
+def test_should_keep_the_named_config_dir_over_the_session_account(
+    two_account_user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-editor")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(two_account_user_home / ".claude"))
+
+    assert usage_pace._read_session_ingress_bearer() == "token-main"
