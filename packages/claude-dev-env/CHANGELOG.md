@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.164.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.1...claude-dev-env-v8.164.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **install:** emit the Codex question policy once ([#2851](https://github.com/jl-cmd-projects/claude-dev-env/issues/2851)) ([9d3392f](https://github.com/jl-cmd-projects/claude-dev-env/commit/9d3392fd479c72d0337631d1e5ae215200b98eda))
+
 ## [8.164.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.0...claude-dev-env-v8.164.1) (2026-12-15)
 
 
