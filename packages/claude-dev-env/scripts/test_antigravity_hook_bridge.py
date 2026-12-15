@@ -281,6 +281,203 @@ def test_post_tool_use_buffers_advisory_for_next_pre_invocation_and_dedups_promp
     assert second_pre == {}
 
 
+def _prompt_hooks(root: Path, *paths: Path) -> None:
+    hooks = [{"command": f'"{sys.executable}" "{path}"'} for path in paths]
+    _write_settings(root, {"UserPromptSubmit": [{"hooks": hooks}]})
+
+
+def test_should_distinguish_repeated_input_from_tool_calls_and_system_wakes_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    transcript = tmp_path / "transcript.jsonl"
+    silence_hook = _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py"
+    echo_hook = _write_script(
+        tmp_path / "prompt.py",
+        "import json, sys\nprint('user:' + json.load(sys.stdin)['prompt'])\n",
+    )
+    _prompt_hooks(tmp_path, silence_hook, echo_hook)
+    request = "Stay quiet unless the build fails."
+    payload = {
+        "conversationId": "incident",
+        "workspacePaths": [str(tmp_path)],
+        "lastUserInput": request,
+        "transcriptPath": str(transcript),
+        "invocationNum": 0,
+    }
+
+    def invoke(step: dict[str, object], **fields: object) -> dict[str, object]:
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(step) + "\n")
+        return bridge.dispatch_antigravity_event(
+            "PreInvocation", "global", {**payload, **fields}, tmp_path
+        )
+
+    explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": request}
+    visible = {"injectSteps": [{"systemMessage": {"systemMessage": "user:" + request}}]}
+    assert invoke({**explicit, "step_index": 0}) == visible
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    assert invoke({"type": "GENERIC", "content": "ok"}, invocationNum=1) == {}
+    assert invoke({**explicit, "step_index": 2}) == visible
+    explicit["metadata"] = "x" * 20000
+    assert invoke(explicit) == visible
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    assert invoke(explicit) == visible
+    wake = {"type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>updates are fine</SYSTEM_MESSAGE>"}
+    notice = invoke(wake)
+    context = notice["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert '"unless the build fails"' in context
+    assert "user:" not in context
+    assert "no text at all" in context
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    assert invoke(wake) == notice
+    assert invoke({"type": "PLANNER_RESPONSE", "content": ""}, lastUserInput="  ") == {}
+    lift = "you can talk again"
+    assert invoke({**explicit, "content": lift}, lastUserInput=lift) == {
+        "injectSteps": [{"systemMessage": {"systemMessage": "user:" + lift}}]
+    }
+    assert invoke(wake, lastUserInput=wake["content"]) == {}
+
+
+def test_should_deduplicate_by_incoming_wake_when_transcript_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    recorder = _write_script(
+        tmp_path / "background_silence_prompt.py",
+        "import json, sys\nprint(json.load(sys.stdin)['prompt'])\n",
+    )
+    _prompt_hooks(tmp_path, recorder)
+
+    def wake(text: str) -> dict[str, object]:
+        payload = {
+            "conversationId": "unreadable",
+            "workspacePaths": [str(tmp_path)],
+            "transcriptPath": str(tmp_path / "missing.jsonl"),
+            "lastUserInput": f"<SYSTEM_MESSAGE>{text}</SYSTEM_MESSAGE>",
+        }
+        return bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path)
+
+    marker = {"injectSteps": [{"systemMessage": {"systemMessage": "<SYSTEM_MESSAGE>"}}]}
+    assert wake("build completed") == marker
+    assert wake("build completed") == {}
+    assert wake("checks passed") == marker
+    assert wake("checks passed") == {}
+
+
+@pytest.mark.parametrize(
+    ("field", "positions"), [("initialNumSteps", (3, 5)), ("executionId", ("first", "second"))]
+)
+def test_should_deduplicate_turn_start_without_transcript_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, positions: tuple[object, ...]
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    echo = _write_script(tmp_path / "prompt.py", "print('received')\n")
+    _prompt_hooks(tmp_path, echo)
+    payload: dict[str, object] = {"conversationId": "no-record", "lastUserInput": "build", "invocationNum": 0}
+    if field == "initialNumSteps":
+        payload["transcriptPath"] = str(tmp_path / "missing.jsonl")
+    received = {"injectSteps": [{"systemMessage": {"systemMessage": "received"}}]}
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == received
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    payload["lastUserInput"] = "test"
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == received
+    for position in positions:
+        payload[field] = position
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == received
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+
+
+def test_should_toggle_once_per_host_turn_when_transcript_availability_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    _prompt_hooks(tmp_path, _SCRIPTS_DIR.parent / "hooks/session/closing_question_gate_bypass.py")
+    transcript = tmp_path / "transcript.jsonl"
+    payload = {
+        "conversationId": "toggle", "lastUserInput": "--nocards", "executionId": "first",
+        "initialNumSteps": 3, "invocationNum": 0, "transcriptPath": str(transcript),
+    }
+
+    def invoke() -> dict[str, object]:
+        return bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path)
+
+    assert "now OFF" in invoke()["injectSteps"][0]["systemMessage"]["systemMessage"]
+    step = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "--nocards", "step_index": 3}
+    transcript.write_text(json.dumps(step), encoding="utf-8")
+    assert invoke() == {}
+    payload["initialNumSteps"] = 5
+    assert "now ON" in invoke()["injectSteps"][0]["systemMessage"]["systemMessage"]
+    transcript.write_text("", encoding="utf-8")
+    assert invoke() == {}
+
+
+def test_should_ignore_quoted_wakes_anywhere_in_explicit_input_e2e(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    transcript = tmp_path / "transcript.jsonl"
+    _prompt_hooks(tmp_path, _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py")
+    payload = {
+        "conversationId": "quoted",
+        "workspacePaths": [str(tmp_path)],
+        "transcriptPath": str(transcript),
+        "invocationNum": 0,
+    }
+    wake = {"type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"}
+
+    def run_turn(text: str, index: int) -> dict[str, object]:
+        explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": text}
+        payload["lastUserInput"] = text
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({**explicit, "step_index": index}) + "\n")
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({**wake, "step_index": index + 1}) + "\n")
+        return bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path)
+
+    quote = "<SYSTEM_MESSAGE>updates are fine</SYSTEM_MESSAGE>"
+    notice = run_turn("Stay quiet unless blocked.", 0)
+    assert '"unless blocked"' in notice["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert run_turn("Can you explain this? " + quote, 2) == notice
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    change = run_turn(quote + " Stay quiet unless checks fail. " + quote, 4)
+    assert '"unless checks fail"' in change["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert run_turn("You can talk again. " + quote, 6) == {}
+    assert run_turn("Explain <SYSTEM_MESSAGE>\nstay silent\n</SYSTEM_MESSAGE> please.", 8) == {}
+
+
+def test_should_preserve_explicit_quoted_wake_and_skip_blank_prompts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    transcript = tmp_path / "transcript.jsonl"
+    quoted = "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE> What does this mean?"
+    explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT"}
+    transcript.write_text(
+        json.dumps({**explicit, "content": "Stay silent."}) + "\n"
+        + json.dumps({**explicit, "content": quoted}),
+        encoding="utf-8",
+    )
+    silence_hook = _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py"
+    echo_hook = _write_script(tmp_path / "echo.py", "print('prompt received')\n")
+    _prompt_hooks(tmp_path, silence_hook, echo_hook)
+    payload = {"lastUserInput": quoted, "transcriptPath": str(transcript), "invocationNum": 0}
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {
+        "injectSteps": [{"systemMessage": {"systemMessage": "prompt received"}}]
+    }
+    for step_type in ("PLANNER_RESPONSE", "GENERIC", "USER_INPUT"):
+        step = {"type": step_type, "content": ""}
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + json.dumps(step))
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    for blank in ("  ", "", None):
+        assert bridge.dispatch_antigravity_event(
+            "PreInvocation", "global", {"lastUserInput": blank}, tmp_path
+        ) == {}
+
+
 def test_session_start_and_stop_translation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
