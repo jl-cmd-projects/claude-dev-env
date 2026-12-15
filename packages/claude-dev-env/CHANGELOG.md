@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.163.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.30...claude-dev-env-v8.163.0) (2026-12-15)
+
+
+### Features
+
+* **broker:** add pooled Codex selection verbs with a reservation ledger ([#2812](https://github.com/jl-cmd-projects/claude-dev-env/issues/2812)) ([0154883](https://github.com/jl-cmd-projects/claude-dev-env/commit/0154883cfdfa27a7132118c531429c870cbfcdf4))
+
 ## [8.162.30](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.29...claude-dev-env-v8.162.30) (2026-12-15)
 
 
