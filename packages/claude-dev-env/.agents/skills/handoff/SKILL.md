@@ -11,7 +11,7 @@ Then write one handoff, in the first person, as if I wrote it. It must be comple
 
 ## Structure
 
-Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold. The plan replaces the earlier rule "State only work that was done": the progress you report stays limited to verified work, and the Open route describes the work still to come.
+Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold. The plan overrides the trigger "State only work that was done": the progress you report stays limited to verified work, and the Open route describes the work still to come.
 
 ## Language
 
