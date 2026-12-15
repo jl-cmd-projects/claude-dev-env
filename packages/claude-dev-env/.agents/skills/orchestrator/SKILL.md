@@ -98,13 +98,19 @@ Reuse a reachable worker whose context fits. Give a fresh worker the saved assig
 Register each delegated task before spawn and set one owner before the worker writes.
 Keep one writer per shared file. Isolate concurrent writers in separate worktrees or output directories.
 Pass the user's relevant words, goal ID, assignment locator, owned files, constraints, and acceptance check.
-State the user's outcome on an `Outcome:` line. Any route you name is a suggested default. Add an `On a blocker:` line: the worker tries other routes that reach the outcome and hands the user a step only when it needs their hands.
+Start each of these four lines with the exact label shown, without a bullet or markup:
+
+- `Outcome:` State what the user can do when the work passes its check.
+- `Scope settled:` Say what the user authorized and why the scope is clear. Name the owned files and patch location.
+- `Suggested route:` Give a starting point the worker may change. For independent changes, start each branch in a separate worktree from freshly fetched main or the repository's default branch.
+- `On a blocker:` Try another permitted route. Report the obstacle and evidence promptly. Hand the user only a step that needs their action.
 Pass the active standing-instruction loading requirements to every descendant.
 Use [executor consult blocks](reference/executor-consult-block.md) and the [consult contract](reference/consult-the-orchestrator.md).
 Send follow-ups only through a transport authorized by the current runtime and user.
 
 Read the evidence needed for your decision. Keep lengthy output in files and return short evidence pointers.
 Check scope, acceptance results, and unresolved work before accepting a worker's conclusion.
+Repeat verification after each repair. Give a fresh verifier the request, the revised patch and the original checks. Let the verifier reach an independent conclusion.
 Review every close a worker reports. Send a close back to that worker when it routes a defect the worker found in its own subject to another issue or epic. The issue stays open until that defect's fix merges, in its own pull request when the fix has its own purpose.
 Run every piece through the verified-work flow: a fresh `verifier` agent checks the research, the plan, and the fix, and the fix check reproduces the issue before it confirms the fix; a piece that changes no behaviour passes as step 6 of `~/.claude/docs/rule-guides/verified-work.md` says.
 Checkpoint after decisions and state changes, before waiting, and before a known compaction.
