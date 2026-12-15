@@ -3341,8 +3341,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     const packageGuidanceText = shouldRefreshCodexGuidance
         ? readFileSync(join(PACKAGE_ROOT, 'AGENTS.md'), 'utf8')
         : '';
+    const codexRules = shouldRefreshCodexGuidance
+        ? renderCodexRuleGuidance(join(PACKAGE_ROOT, 'rules'), join(CLAUDE_HOME, 'rules'), {
+            codexHome: INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
+            shouldWriteQuestionBlock: !selectedGroups,
+        })
+        : '';
     const codexGuidanceText = shouldRefreshCodexGuidance
-        ? `${packageGuidanceText.trimEnd()}\n\n${renderCodexRuleGuidance(join(PACKAGE_ROOT, 'rules'), join(CLAUDE_HOME, 'rules'))}\n`
+        ? `${packageGuidanceText.trimEnd()}\n\n${codexRules}\n`
         : '';
     const allPackageGuidancePaths = [join(CLAUDE_HOME, 'AGENTS.md'), join(AGENTS_HOME, 'AGENTS.md')];
     if (!selectedGroups) {
@@ -3455,12 +3461,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         }
     }
     if (!selectedGroups) {
+        removeCodexDeepenGuidance(INSTALL_ROOT_RESOLUTION.codexHomeDirectory);
         const questionGuidancePath = writeCodexQuestionGuidance(
             INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
             readFileSync(join(PACKAGE_ROOT, 'rules', 'question-presentation.md'), 'utf8'),
         );
         if (questionGuidancePath) allCodexGuidancePaths.push(questionGuidancePath);
-        removeCodexDeepenGuidance(INSTALL_ROOT_RESOLUTION.codexHomeDirectory);
         const solPromptPath = installCodexSolPrompt(
             INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
             join(PACKAGE_ROOT, SOL_PROMPT_DIRECTORY_NAME, SOL_PROMPT_FILE_NAME),

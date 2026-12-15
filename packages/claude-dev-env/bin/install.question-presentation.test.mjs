@@ -53,11 +53,110 @@ test('full install with pstack disabled delivers one question policy to Claude a
     assert.equal(installation.status, 0, installation.stdout + installation.stderr);
     const policyText = readFileSync(policyPath, 'utf8');
     assert.equal(readFileSync(join(homeDirectory, '.claude', 'rules', 'question-presentation.md'), 'utf8'), policyText);
-    assert.match(readFileSync(codexGuidancePath, 'utf8'), /<!-- claude-dev-env question presentation: start -->/);
-    assert.ok(readFileSync(codexGuidancePath, 'utf8').includes(policyText));
+    const guidance = readFileSync(codexGuidancePath, 'utf8');
+    assert.ok(guidance.includes(`<!-- claude-dev-env question presentation: start -->\n${policyText}<!-- claude-dev-env question presentation: end -->`));
+    assert.equal(guidance.match(/^# Present questions clearly$/gmu)?.length, 1);
+    const guide = join(homeDirectory, '.claude', 'docs', 'rule-guides', 'question-presentation.md');
+    assert.ok(guidance.includes(`](<${guide.replaceAll('\\', '/')}>)`));
+    assert.match(readFileSync(guide, 'utf8'), /^# Present questions clearly/mu);
     assert.ok(readFileSync(codexHooksPath, 'utf8').endsWith(hooksConfiguration));
     const manifestPath = join(homeDirectory, '.claude', '.claude-dev-env-manifest.json');
     assert.equal(JSON.parse(readFileSync(manifestPath, 'utf8')).files.includes(codexGuidancePath), false);
+});
+
+test('full install should restore question guidance nested in the retired deepen block', (context) => {
+    const homeDirectory = makeScratchHome(context);
+    const guidancePath = join(homeDirectory, '.codex', 'AGENTS.md');
+    const policy = readFileSync(policyPath, 'utf8');
+    const nested = [
+        '<!-- claude-dev-env deepen: start -->',
+        '<!-- claude-dev-env question presentation: start -->',
+        policy.trimEnd(),
+        '<!-- claude-dev-env question presentation: end -->',
+        '<!-- claude-dev-env deepen: end -->',
+    ].join('\n');
+    mkdirSync(dirname(guidancePath), { recursive: true });
+    writeFileSync(guidancePath, `My notes  \r\n${nested}\nKeep this line.\r\n`);
+
+    const installation = installInScratchHome(homeDirectory);
+
+    assert.equal(installation.status, 0, installation.stdout + installation.stderr);
+    const guidance = readFileSync(guidancePath, 'utf8');
+    assert.ok(guidance.startsWith('My notes  \r\nKeep this line.\r\n'));
+    assert.doesNotMatch(guidance, /<!-- claude-dev-env deepen:/u);
+    assert.equal(guidance.match(/^Before each ask,/gmu)?.length ?? 0, 1);
+    assert.ok(guidance.includes(`<!-- claude-dev-env question presentation: start -->\n${policy}<!-- claude-dev-env question presentation: end -->`));
+});
+
+test('--only core should keep one current question policy after a full install', (context) => {
+    const homeDirectory = makeScratchHome(context);
+    const guidancePath = join(homeDirectory, '.codex', 'AGENTS.md');
+    const full = installInScratchHome(homeDirectory);
+    assert.equal(full.status, 0, full.stdout + full.stderr);
+    const original = readFileSync(guidancePath, 'utf8');
+
+    const refresh = installInScratchHome(homeDirectory, ['--only', 'core']);
+
+    assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
+    const guidance = readFileSync(guidancePath, 'utf8');
+    assert.equal(guidance.match(/^Before each ask,/gmu)?.length, 1);
+    assert.equal(guidance, original);
+});
+
+test('--only core should recognize the CRLF question block and preserve personal notes', (context) => {
+    const homeDirectory = makeScratchHome(context);
+    const guidancePath = join(homeDirectory, '.codex', 'AGENTS.md');
+    const full = installInScratchHome(homeDirectory);
+    assert.equal(full.status, 0, full.stdout + full.stderr);
+    const notes = 'My notes  \r\n';
+    const converted = readFileSync(guidancePath, 'utf8').replaceAll('\n', '\r\n');
+    const question = converted.slice(converted.indexOf('<!-- claude-dev-env question presentation: start -->'));
+    writeFileSync(guidancePath, notes + converted);
+
+    const refresh = installInScratchHome(homeDirectory, ['--only', 'core']);
+
+    assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
+    const guidance = readFileSync(guidancePath, 'utf8');
+    assert.equal(guidance.match(/^Before each ask,/gmu)?.length, 1);
+    assert.ok(guidance.startsWith(notes));
+    assert.ok(guidance.endsWith(question));
+});
+
+test('--only core should replace a question policy nested in the old package', (context) => {
+    const homeDirectory = makeScratchHome(context);
+    const guidancePath = join(homeDirectory, '.codex', 'AGENTS.md');
+    mkdirSync(dirname(guidancePath), { recursive: true });
+    writeFileSync(guidancePath, [
+        '<!-- claude-dev-env package guidance: start -->',
+        '<!-- claude-dev-env question presentation: start -->',
+        readFileSync(policyPath, 'utf8').trimEnd(),
+        '<!-- claude-dev-env question presentation: end -->',
+        '<!-- claude-dev-env package guidance: end -->',
+    ].join('\n'));
+
+    const refresh = installInScratchHome(homeDirectory, ['--only', 'core']);
+
+    assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
+    const guidance = readFileSync(guidancePath, 'utf8');
+    assert.match(guidance, /^Before each ask,/mu);
+    assert.doesNotMatch(guidance, /<!-- claude-dev-env question presentation: start -->/u);
+});
+
+test('--only core should supply the current question policy on fresh and stale installs', (context) => {
+    const homeDirectory = makeScratchHome(context);
+    const guidancePath = join(homeDirectory, '.codex', 'AGENTS.md');
+    const first = installInScratchHome(homeDirectory, ['--only', 'core']);
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    const fresh = readFileSync(guidancePath, 'utf8');
+    assert.match(fresh, /^Before each ask,/mu);
+    assert.doesNotMatch(fresh, /<!-- claude-dev-env question presentation: start -->/u);
+    const stale = '<!-- claude-dev-env question presentation: start -->\nOld policy\n<!-- claude-dev-env question presentation: end -->\n';
+    writeFileSync(guidancePath, stale);
+
+    const refresh = installInScratchHome(homeDirectory, ['--only', 'core']);
+
+    assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
+    assert.equal(readFileSync(guidancePath, 'utf8'), `${stale}\n${fresh}`);
 });
 
 test('full install preserves custom Codex notes and keeps the question block stable on repeat', (context) => {

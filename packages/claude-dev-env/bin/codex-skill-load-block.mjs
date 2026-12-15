@@ -116,7 +116,17 @@ export function writeCodexPackageGuidance(codexHome, packageGuidanceText, allPac
     );
 }
 
-export function renderCodexRuleGuidance(sourceDirectory, installedDirectory) {
+function hasCurrentQuestionBlock(codexHome, policyText) {
+    if (!codexHome) return false;
+    const agentsPath = join(codexHome, 'AGENTS.md');
+    if (!lstatSync(agentsPath, { throwIfNoEntry: false })?.isFile()) return false;
+    const current = withoutSkillLoadBlock(readFileSync(agentsPath, 'utf8'));
+    const retained = withBlockReplaced(current, PACKAGE_GUIDANCE_BLOCK_START, PACKAGE_GUIDANCE_BLOCK_END, '') ?? current;
+    const block = managedBlock(QUESTION_PRESENTATION_BLOCK_START, policyText, QUESTION_PRESENTATION_BLOCK_END);
+    return retained.replaceAll('\r\n', '\n').includes(block.trimEnd().replaceAll('\r\n', '\n'));
+}
+
+export function renderCodexRuleGuidance(sourceDirectory, installedDirectory, { codexHome, shouldWriteQuestionBlock } = {}) {
     const ruleFiles = readdirSync(sourceDirectory, { withFileTypes: true })
         .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
         .map(entry => entry.name)
@@ -124,7 +134,12 @@ export function renderCodexRuleGuidance(sourceDirectory, installedDirectory) {
     const globalRules = [];
     const scopedRules = [];
     for (const name of ruleFiles) {
-        const rule = readFileSync(join(sourceDirectory, name), 'utf8').trim();
+        const sourceText = readFileSync(join(sourceDirectory, name), 'utf8');
+        const hasSeparatePolicy = name === 'question-presentation.md'
+            && (shouldWriteQuestionBlock || hasCurrentQuestionBlock(codexHome, sourceText));
+        const rule = hasSeparatePolicy
+            ? `- [Question presentation guide](../docs/rule-guides/${name})`
+            : sourceText.trim();
         const scope = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(rule);
         if (!scope) {
             globalRules.push(rule.replace(/\]\((\.\.?\/[^)\s]+)\)/gu, (_, target) => {
