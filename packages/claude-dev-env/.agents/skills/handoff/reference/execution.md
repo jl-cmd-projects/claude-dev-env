@@ -24,10 +24,14 @@ Use capabilities to choose. Keep the baseline independent of providers. For each
 | Resolve conflicting evidence across components | Synthesize multiple sources with enough context for dependencies | High | 5 / 20 min |
 | Lead, integrate and settle high-risk decisions | Strong planning, tool use and judgment under uncertainty | High | 5 / 30 min |
 
-1. Carry my explicit model choices and effort ceilings for this task through retries and inheritance. Flag unavailable requirements and name the needed setting. Never silently substitute. A handoff cannot switch a running lead.
+1. Separate my explicit requirements for the receiving session from the departing session's local defaults. Carry my task choices and effort ceilings through retries and inheritance. A handoff cannot switch a running lead.
 2. Check the receiving app's current picker, model list or supplied configuration. Filter by effort support, context, modalities, permissions, quotas and worker slots. Confirm local or hosted access to the same checkout, build and tools. Keep work on the lead when delegation is unavailable or costs more than it saves.
 3. Compare eligible pairs using the evidence below and a representative acceptance check. Preserve quality, maximize accepted results per hour, then minimize tokens per accepted result. Count review and retries. For high-risk work favor demonstrated reasoning and reliability. Use a faster worker when its output can be checked independently.
-4. Write the selected pair on every agent row. Copy exact labels from the destination. For a fixed control, state its fixed value or that the app exposes no effort control. When access is missing, use documented compatible choices, label them unverified and give the startup check. If no supported pair can be identified, obtain the missing catalog or setting before claiming the plan is complete. Verify effective settings at dispatch, including automatic routing.
+4. Write the selected pair on every agent row. Copy exact labels from the destination. For a fixed control, state its fixed value or that the app exposes no effort control. When direct access is missing, use documented compatible choices, label them unverified and give the startup check. Verify effective settings at dispatch, including automatic routing.
+
+If remaining work needs an agent and the record, available tools and current documentation cannot identify a compatible pair, ask once for the missing destination app or supported model and effort options. Wait for that answer before issuing the handoff. Missing benchmark scores alone never require a question.
+
+Before sending, check every assignment against the destination catalog, including review and retry instructions outside the table. Discard source-only defaults. With one available pair and no workers, repeat that exact pair on every agent row and keep work on the lead. If a binding requirement conflicts with the catalog, flag the conflict, name the required setting and leave that assignment blocked. Never silently substitute.
 
 Parallelize disjoint work only. Give each worker its dependencies, write boundary and proof to return. Keep one integrator. Give independent review a fresh context and the candidate diff.
 
