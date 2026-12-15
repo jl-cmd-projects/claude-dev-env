@@ -11,7 +11,7 @@ python - <<'PY'
 from pathlib import Path
 from handoff_checks.prompting import prompt, skill_with_linked_files
 
-record = """Hosted terminal, no workers or benchmark access. Only option is fixture-17 with effort thorough.
+record = """Destination is a hosted terminal, no workers or benchmark access. Only option is fixture-17 with effort thorough.
 Fix report.py in example/export. One run of python report.py --export --week 42
 wrote 50 of 118 rows. The 501-row fixture fails. Preserve CSV order.
 Branch fix/export-pagination pushed at abc1234. No PR or active worker.
@@ -21,7 +21,7 @@ print(prompt({"session_record": record}, skill))
 PY
 ```
 
-For the second case replace the first line of the record with `Local desktop with two worker slots. My lead choice is fixture-29 at deep. It also supports intensive, but deep is my ceiling. For the independent fixture test, use a separate worker. Only fixture-38 with effort quick has the test sandbox. Both see the same build.` The catalogs are synthetic inputs.
+For the second case replace the first line of the record with `Destination is a local desktop with two worker slots. My lead choice is fixture-29 at deep. It also supports intensive, but deep is my ceiling. For the independent fixture test, use a separate worker. Only fixture-38 with effort quick has the test sandbox. Both see the same build.` The catalogs are synthetic inputs.
 
 Pass only when all applicable observations hold in the generated text.
 
