@@ -35,7 +35,7 @@ runner's own eval root, so a trial names what graded it, and an edit to a
 file the grader never loads leaves the digest as it was. ``broker_digest`` is
 ``broker_digest()`` for a brokered trial: the first 12 hex digits of SHA-256
 over the account broker's source files in this checkout
-(``ALL_BROKER_SOURCE_PATHS``, the import closure of
+(``ALL_BROKER_DIGEST_PATHS``, the import closure of
 ``packages/claude-dev-env/scripts/account_broker.py``), the copy the runner
 launches; a direct trial records ``direct``. Lines committed before
 a key existed lack it; ``manifest`` replacing a killed attempt's line
@@ -61,9 +61,9 @@ from token_table_support.config.constants import (
     TEXT_ENCODING,
 )
 from token_table_support.strict_json import decode_strict_json
+from trial_support.config.broker_source_constants import ALL_BROKER_DIGEST_PATHS
 from trial_support.config.constants import (
     ACCOUNT_KEY_LENGTH,
-    ALL_BROKER_SOURCE_PATHS,
     ALL_GRADER_EXCLUDED_PARTS,
     ATTEMPT_EVENT_TYPE,
     BROKER_DIGEST_LENGTH,
@@ -557,7 +557,7 @@ def runner_digest(code_root: Path = EVAL_ROOT, all_extra_entries: Sequence[str] 
 def broker_digest(package_root: Path = PACKAGE_ROOT) -> str:
     """Return the digest of the account broker code this checkout launches.
 
-    Each file of ``ALL_BROKER_SOURCE_PATHS`` adds its relative POSIX path, a
+    Each file of ``ALL_BROKER_DIGEST_PATHS`` adds its relative POSIX path, a
     zero byte, its byte length as 8 big-endian bytes, then its bytes
     (``framed_sha256``), as ``grader_digest`` does.
 
@@ -570,7 +570,7 @@ def broker_digest(package_root: Path = PACKAGE_ROOT) -> str:
     Raises:
         OSError: A broker source file cannot be read.
     """
-    all_inputs = [(each_relative, (package_root / each_relative).read_bytes()) for each_relative in ALL_BROKER_SOURCE_PATHS]
+    all_inputs = [(each_relative, (package_root / each_relative).read_bytes()) for each_relative in ALL_BROKER_DIGEST_PATHS]
     return framed_sha256(all_inputs)[:BROKER_DIGEST_LENGTH]
 
 
