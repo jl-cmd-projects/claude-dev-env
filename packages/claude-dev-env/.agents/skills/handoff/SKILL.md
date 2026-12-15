@@ -5,13 +5,13 @@ description: "Write a handoff for moving work to a new session in a different en
 
 # Handoff
 
-I'm moving this work to a new session in a totally different environment. First check whether you can identify the destination's model and effort for each remaining agent assignment, as [the execution plan](reference/execution.md) describes. If you cannot, ask me once and wait for the answer while your work keeps running. Then, if you have workers, background jobs or watchers running, pause that work now and stop them at a safe point. Commit and push everything to branches on the repo, so a session outside your environment can reach all of it. Confirm that no worktree has uncommitted or unpushed work.
+I'm moving this work to a new session in a totally different environment. First check whether you can identify the destination's model and effort for each remaining agent assignment, as [the execution plan](reference/execution.md) describes. If information is missing, ask me once and wait for the answer while your work keeps running. A known conflict between my requirements and the destination catalog needs no question: handle it as the execution plan says. Then, if you have workers, background jobs or watchers running, pause that work now and stop them at a safe point. Commit and push everything to branches on the repo, so a session outside your environment can reach all of it. Confirm that no worktree has uncommitted or unpushed work.
 
 Then write one handoff, in the first person, as if I wrote it. It must be complete on its own: everything the next session needs is either in the handoff or in a pushed branch, with no local files, scratch paths or session-only state.
 
 ## Structure
 
-Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold. The plan overrides the trigger "State only work that was done": the progress you report stays limited to verified work, and the Open route describes the work still to come.
+Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold. The plan overrides the trigger "State only work that was done": the progress you report stays limited to verified work, and the Open route describes the work still to come. It also overrides the how-to-work advice part of the trigger "Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment" for the plan's assignments. Blockers specific to the departing environment stay out.
 
 ## Language
 
