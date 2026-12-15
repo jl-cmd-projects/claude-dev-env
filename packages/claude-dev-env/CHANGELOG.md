@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.27](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.26...claude-dev-env-v8.162.27) (2026-12-15)
+
+
+### Bug Fixes
+
+* **installer:** update the home folder's pinned project install of each plugin ([#2827](https://github.com/jl-cmd-projects/claude-dev-env/issues/2827)) ([4279913](https://github.com/jl-cmd-projects/claude-dev-env/commit/42799139917fe74393d866d3ce82c41c66cbd241))
+
 ## [8.162.26](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.25...claude-dev-env-v8.162.26) (2026-12-15)
 
 
