@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.26](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.25...claude-dev-env-v8.162.26) (2026-12-15)
+
+
+### Bug Fixes
+
+* **installer:** install pstack when another account sharing the home does not sync it ([#2825](https://github.com/jl-cmd-projects/claude-dev-env/issues/2825)) ([cc81ba7](https://github.com/jl-cmd-projects/claude-dev-env/commit/cc81ba7c11eecc76a0d60910c59361be698636fa))
+
 ## [8.162.25](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.24...claude-dev-env-v8.162.25) (2026-12-14)
 
 
