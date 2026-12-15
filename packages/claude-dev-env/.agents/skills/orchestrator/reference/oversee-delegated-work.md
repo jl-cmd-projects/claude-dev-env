@@ -15,4 +15,11 @@ The `spawn_oversight_hook` adds this duty to the first spawn of each agent in th
 - Keep each brief, prompt, and context file you hand an agent a short map: when to use it, the steps, and pointers to reference files it opens on demand.
 - Report as done only what a verifier passed, and name the verdict and its evidence. Report the rest as waiting on verification.
 
+## Watcher updates
+
+- Report only changes in status, results, or evidence since the last update. Suppress duplicate updates.
+- Relay correctness blockers immediately. Name the affected caller, the observed failure, and the evidence.
+- Batch polish and other suggestions that leave behavior intact. Send them together at the next agreed review or handoff.
+- Before repeating rejected advice, check the caller's contract and the path the caller uses. Repeat the advice only if new evidence shows a reachable defect.
+
 When the user asks for silence, such as "silent unless something merges or you are blocked", the coordinator sets each watcher to emit only the events the user named. It briefs each delegate to send one final report and to start no watch loop that ends its turn. Every other event starts a turn the user did not ask to see, and `hooks/session/background_silence_prompt.py` tells that turn to end with no text.
