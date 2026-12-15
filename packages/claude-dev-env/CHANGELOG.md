@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.164.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.3...claude-dev-env-v8.164.0) (2026-12-15)
+
+
+### Features
+
+* **skills:** carry the execution plan into handoffs ([#2832](https://github.com/jl-cmd-projects/claude-dev-env/issues/2832)) ([f693fb3](https://github.com/jl-cmd-projects/claude-dev-env/commit/f693fb3049b02f9f01d76ec99cbd4dbfb213b4b8))
+
 ## [8.163.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.2...claude-dev-env-v8.163.3) (2026-12-15)
 
 
