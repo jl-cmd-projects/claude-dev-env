@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.162.28](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.27...claude-dev-env-v8.162.28) (2026-12-15)
+
+
+### Bug Fixes
+
+* **sync-dev-env:** keep plugin skill symlinks alive across account-sync rotations ([#2830](https://github.com/jl-cmd-projects/claude-dev-env/issues/2830)) ([640b1ec](https://github.com/jl-cmd-projects/claude-dev-env/commit/640b1ec0d017bc57b5129b4824f150e67ba6705e))
+
 ## [8.162.27](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.26...claude-dev-env-v8.162.27) (2026-12-15)
 
 
