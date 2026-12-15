@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import subprocess
@@ -223,7 +224,7 @@ def test_the_hook_allows_spawns_under_antigravity_hook_bridge_even_at_weekly_cap
 
 def test_should_keep_a_separate_cached_reading_for_each_session_account(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(HOOK_SCRIPT.parent))
-    import agent_quota_throttle_hook
+    agent_quota_throttle_hook = importlib.import_module("agent_quota_throttle_hook")
 
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_ACCOUNT_UUID", "uuid-main")
