@@ -19,6 +19,9 @@ The gate holds the stop for these shapes, and only in a session it covers::
     hold:  an Edit call, then any reply   a later plan list dropped in_progress "Run the rerun"
     hold:  a task notification, then 40 words and the footer   task #28 in_progress
     allow: a task notification, then the footer alone
+    allow: a task notification, TaskUpdate #29 in_progress, no reply text   the work only started
+    hold:  a task notification, TaskUpdate #28 completed, no footer   #29 in_progress, a milestone
+    allow: the footer naming #28 and #29, a typed prompt, work, #29 back to pending   it only paused
 
 The stretch is every top-level record after the last question call that
 reached the user, then the payload's closing reply. The open-item scan reads
@@ -53,8 +56,9 @@ it.
 - Work with work in progress and no footer holds the stop, unless the
   newest footer of the session still shows the work, as
   ``is_footer_still_current`` reads it: no task in progress started or
-  changed its id, subject, or description, and the background job set is the
-  same. The user saw that footer, so it is not sent again, after a typed
+  changed its id, subject, or description, no shown task finished, and the
+  background job set is the same. A shown task that went back to pending only
+  paused and owes no footer. The user saw that footer, so it is not sent again, after a typed
   prompt too. The reason names only the tasks that started or changed.
 - A footer that leaves out a task in progress that started or changed since
   the footer before it holds the stop, as ``unshown_tasks`` reads it and
@@ -73,6 +77,17 @@ it.
   list when it is still open, or to list it once as completed and then send
   the list again without it. A carried ``pending`` task is not held.
 - Nothing in progress and no background work: the reply owes no closing line.
+- A turn that a prompt after the last typed prompt started, such as a task
+  notification, a helper hand-back, or a scheduled wake, owes no footer
+  unless a ``TaskUpdate`` call in it that succeeded marked a task completed
+  or deleted, as ``closing_question_round_quiet_wake.closes_task`` reads it,
+  or a task the last footer showed has finished, whichever tool tracks it.
+  With no snapshot of a last footer left, a TodoWrite or desktop plan call
+  in the turn that succeeded owes the footer, as
+  ``closing_question_round_quiet_wake.rewrites_task_list`` reads it.
+  Work that only started, still runs, or changed where it stands does not
+  hold such a turn, whether its reply has a footer or none. The carried task
+  check and the ``Open items: none.`` check still run in it.
 - When no footer reason holds, a turn that a prompt after the last typed
   prompt started, such as a task notification, holds the stop while work is
   in progress and the reply has more than 25 words before its footer, as
@@ -83,9 +98,8 @@ it.
   share one read of the session's tasks.
 - A quiet wake reply, as ``closing_question_round_quiet_wake.is_quiet_wake_reply``
   names it, is held for open-item lines only when a line its turn wrote ends
-  with a question mark, and a carried task does not hold it. When a Monitor
-  notice started the turn and no task call in it changed a task, as
-  ``changes_task_state`` reads it, the footer checks do not hold it either.
+  with a question mark, and a carried task does not hold it when no task
+  call in its turn changed a task, as ``changes_task_state`` reads it.
 
 The gate leaves a stop alone, with exit code 0 and no output, when:
 
@@ -159,9 +173,10 @@ from closing_question_round_open_items import (
 )
 from closing_question_round_quiet_wake import (
     changes_task_state,
-    is_monitor_wake,
+    closes_task,
     is_quiet_wake_reply,
     quiet_wake_reason,
+    rewrites_task_list,
 )
 from closing_question_round_tasks import SessionTasks, carried_tasks_reason, session_tasks
 from closing_question_round_transcript import (
@@ -171,7 +186,6 @@ from closing_question_round_transcript import (
     has_work_call,
     is_same_reply,
     joined_reply_parts,
-    last_prompt_text,
     last_typed_prompt_position,
     reply_lines,
     last_written_reply,
@@ -407,8 +421,6 @@ class CoveredSession(NamedTuple):
         all_wake_counts: How many prompts came before each counted record, then the total.
         all_earlier_records: The top-level records before the counted ones, which the user already saw.
         all_succeeded_call_ids: The ids of the counted calls a tool result answered with no error.
-        wake_prompt_text: The text of the newest prompt after the last typed prompt, or an empty
-            text when no prompt came after it.
     """
 
     all_payload_texts: list[str]
@@ -421,7 +433,6 @@ class CoveredSession(NamedTuple):
     all_wake_counts: list[int]
     all_earlier_records: list[dict[str, object]]
     all_succeeded_call_ids: frozenset[str]
-    wake_prompt_text: str = ""
 
 
 def _assistant_messages(all_records: list[dict[str, object]]) -> list[tuple[int, str, bool]]:
@@ -660,6 +671,14 @@ def unshown_tasks(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None
     )
 
 
+def _renamed_step_count(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot) -> int:
+    all_shown_identities = {_task_identity_key(each_key) for each_key in shown_snapshot.all_shown_task_keys}
+    return sum(
+        each_task.is_position_id and _task_identity_key(each_key) not in all_shown_identities
+        for each_task, each_key in _keyed_tasks(all_tasks.in_progress, all_tasks.listed)
+    )
+
+
 def _ended_task_lines(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None) -> list[str]:
     if shown_snapshot is None:
         return []
@@ -677,12 +696,7 @@ def _ended_task_lines(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | 
     all_ended_lines = [
         FOOTER_ENDED_LINE_TEMPLATE.format(subject=each_task.subject) for each_task, _ in all_ended_tasks
     ]
-    all_shown_identities = {_task_identity_key(each_key) for each_key in shown_snapshot.all_shown_task_keys}
-    renamed_step_count = sum(
-        each_task.is_position_id and _task_identity_key(each_key) not in all_shown_identities
-        for each_task, each_key in _keyed_tasks(all_tasks.in_progress, all_tasks.listed)
-    )
-    if len(all_ended_identities - all_named_identities) > renamed_step_count:
+    if len(all_ended_identities - all_named_identities) > _renamed_step_count(all_tasks, shown_snapshot):
         all_ended_lines.append(FOOTER_ENDED_UNNAMED_LINE)
     return all_ended_lines
 
@@ -938,7 +952,6 @@ def _covered_session(
         all_wake_counts,
         all_earlier_records,
         all_succeeded_call_ids,
-        last_prompt_text(all_lines[count_start:], deadline_at) if all_wake_counts[-1] else "",
     )
 
 
@@ -999,6 +1012,43 @@ def _missing_footer_lead(
     return None
 
 
+def has_finished_shown_task(all_tasks: SessionTasks, shown_snapshot: FooterSnapshot | None) -> bool:
+    """Return True when a task the last footer showed in progress has finished or left the list.
+
+    ::
+
+        footer showed #28 and #29; #28 is now completed or deleted  -> True
+        footer showed #28; #28 went back to pending                 -> False, it only paused
+        footer showed a plan step; the step was reworded and runs   -> False, it only changed
+        footer showed two plan steps; one is gone, none reworded    -> True
+        no snapshot of a last footer                                -> False
+
+    A plan step or a TodoWrite entry with no id is known by its words, so a
+    reworded step looks like one step gone and one new step. Each step in
+    progress that the footer never showed can stand for one such gone step.
+    A gone step the list still holds, as a completed entry, always counts.
+
+    Args:
+        all_tasks: The session's tasks as they stand now.
+        shown_snapshot: What the last footer the user saw showed, or None.
+    """
+    if shown_snapshot is None:
+        return False
+    all_open_identities = {
+        _task_identity_key(each_key) for _, each_key in _keyed_tasks(all_tasks.still_open, all_tasks.listed)
+    }
+    all_closed_identities = {
+        _task_identity_key(each_key)
+        for each_key in shown_snapshot.all_shown_task_keys - _in_progress_keys(all_tasks)
+    } - all_open_identities
+    all_listed_identities = {
+        _task_identity_key(each_key) for _, each_key in _keyed_tasks(all_tasks.listed, all_tasks.listed)
+    }
+    if all_closed_identities & all_listed_identities:
+        return True
+    return len(all_closed_identities) > _renamed_step_count(all_tasks, shown_snapshot)
+
+
 def is_footer_still_current(
     all_last_footer_lines: tuple[str, ...] | None,
     all_tasks: SessionTasks,
@@ -1013,15 +1063,18 @@ def is_footer_still_current(
         snapshot shows #28, #29 started since                        -> False
         snapshot shows #28, #28's description changed since          -> False
         snapshot shows #28 and #29, #29 finished                     -> False
+        snapshot shows #28 and #29, #29 back to pending              -> True, the work only paused
         snapshot kept with job a, job b took its place               -> False
         no snapshot, footer names #28 and #29, both in progress      -> True
         no snapshot, footer names #28 and #29, #29 finished          -> False, one line too many
         no snapshot, background work runs                            -> False
         no footer                                                    -> False
 
-    With a snapshot, the footer stands while the tasks in progress, by
-    ``task_key``, and the background jobs are the ones the user
-    had seen once it went out. Without one, the gate knows nothing of what
+    With a snapshot, the footer stands while every task in progress, by
+    ``task_key``, is one the user had seen once it went out, each shown task
+    that left progress is still open, and the background jobs are the ones
+    the user had seen. A paused task owes no footer; a finished one does.
+    Without one, the gate knows nothing of what
     the footer showed, so the footer must name every task in progress, with
     no more lines than tasks and no background work.
 
@@ -1037,9 +1090,11 @@ def is_footer_still_current(
     if all_last_footer_lines is None:
         return False
     if shown_snapshot is not None:
-        return shown_snapshot.all_shown_task_keys == _in_progress_keys(
-            all_tasks
-        ) and shown_snapshot.jobs_key == jobs_key(all_hook_input_fields)
+        return (
+            _in_progress_keys(all_tasks) <= shown_snapshot.all_shown_task_keys
+            and not has_finished_shown_task(all_tasks, shown_snapshot)
+            and shown_snapshot.jobs_key == jobs_key(all_hook_input_fields)
+        )
     if left_out_tasks(all_last_footer_lines, all_tasks.in_progress, all_tasks.still_open):
         return False
     if has_background_work(all_hook_input_fields):
@@ -1056,6 +1111,7 @@ def footer_hold_reason(
     all_known_tasks: SessionTasks | None = None,
     shown_snapshot: FooterSnapshot | None = None,
     is_carried_checked: bool = True,
+    is_footer_owed: bool = True,
 ) -> str | None:
     """Return the footer hold reason for the closing reply, or None when the reply may end.
 
@@ -1076,6 +1132,7 @@ def footer_hold_reason(
                                                               or paused
         no work, no footer ever sent in the session        -> None, a chat-only turn
         work, no footer ever sent in the session           -> the missing-footer reason, naming every task
+        a hand-back turn that closed no task, any footer or none -> None, the work only started or moved
 
     Args:
         all_hook_input_fields: The Stop payload, read for ``background_tasks``
@@ -1093,6 +1150,11 @@ def footer_hold_reason(
             leaves out that this snapshot does not show as it stands.
         is_carried_checked: Whether a carried ``in_progress`` task holds the
             stop. A quiet wake reply whose turn changed no task passes False.
+        is_footer_owed: Whether the turn owes a footer at all. A turn that a
+            background event started, that marked no task completed or
+            deleted, in which no shown task finished, and that sent no
+            TodoWrite or plan call while no footer snapshot is left passes
+            False, so only the carried and declaration checks run.
 
     Returns:
         The reason, or None.
@@ -1107,6 +1169,8 @@ def footer_hold_reason(
     if not all_tasks.in_progress and not has_background_work(all_hook_input_fields):
         if newest_footer is not None:
             record_footer_jobs(all_hook_input_fields, newest_footer, all_tasks)
+        return None
+    if not is_footer_owed and not is_declared:
         return None
     if footer_items is not None:
         all_left_out_items = tuple(left_out_tasks(footer_items, all_tasks.in_progress, all_tasks.still_open))
@@ -1375,8 +1439,17 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
     is_task_change_waived = is_quiet_wake and not changes_task_state(
         all_counted_records, all_wake_counts, covered_session.all_succeeded_call_ids
     )
-    if is_task_change_waived and is_monitor_wake(covered_session.wake_prompt_text):
-        return None
+    is_footer_owed = (
+        not all_wake_counts[-1]
+        or closes_task(all_counted_records, all_wake_counts, covered_session.all_succeeded_call_ids)
+        or (all_known_tasks is not None and has_finished_shown_task(all_known_tasks, shown_snapshot))
+        or (
+            shown_snapshot is None
+            and rewrites_task_list(
+                all_counted_records, all_wake_counts, covered_session.all_succeeded_call_ids
+            )
+        )
+    )
     footer_reason_text = footer_hold_reason(
         all_hook_input_fields,
         closing_reply,
@@ -1386,6 +1459,7 @@ def _hold_reason(all_hook_input_fields: dict[str, object], deadline_at: float) -
         all_known_tasks,
         shown_snapshot,
         not is_task_change_waived,
+        is_footer_owed,
     )
     if footer_reason_text is not None or all_known_tasks is None:
         return footer_reason_text

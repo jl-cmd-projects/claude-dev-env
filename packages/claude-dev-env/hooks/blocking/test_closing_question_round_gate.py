@@ -1213,7 +1213,10 @@ def test_should_keep_the_key_of_a_task_named_by_its_list_position_when_a_step_is
     )
 
 
-def test_should_see_one_of_two_same_worded_plan_steps_go_back_to_pending() -> None:
+@pytest.mark.parametrize(("ended_status", "is_expected_current"), [("completed", False), ("pending", True)])
+def test_should_see_one_of_two_same_worded_plan_steps_finish_and_let_one_pause(
+    ended_status: str, is_expected_current: bool
+) -> None:
     running_step = {"content": "Fix the list reader", "status": "in_progress"}
     plan_replay = TranscriptReplay()
     plan_replay.replace_desktop_plan([running_step, running_step])
@@ -1228,12 +1231,16 @@ def test_should_see_one_of_two_same_worded_plan_steps_go_back_to_pending() -> No
     assert closing_question_round_gate.is_footer_still_current(both_lines, both_running, {}, snapshot)
     for each_paused_place in range(len(all_running)):
         all_steps = [running_step, running_step]
-        all_steps[each_paused_place] = {**running_step, "status": "pending"}
+        all_steps[each_paused_place] = {**running_step, "status": ended_status}
         plan_replay.replace_desktop_plan(all_steps)
         all_listed = tuple(plan_replay.shown_items() or [])
         all_still_running = tuple(each for each in all_listed if each.status == "in_progress")
-        one_running = SessionTasks(all_still_running, all_listed, (), all_listed)
-        assert not closing_question_round_gate.is_footer_still_current(both_lines, one_running, {}, snapshot)
+        all_still_open = tuple(each for each in all_listed if each.status != "completed")
+        one_running = SessionTasks(all_still_running, all_still_open, (), all_listed)
+        assert (
+            closing_question_round_gate.is_footer_still_current(both_lines, one_running, {}, snapshot)
+            is is_expected_current
+        )
 
 
 def test_should_show_the_named_tasks_and_keep_the_unchanged_ones_shown_before() -> None:

@@ -1,9 +1,10 @@
 """Hold a long reply in a turn that a background hand-back started while work is in progress.
 
 A worker hands back, a task notification starts a turn, and the user should
-see the In progress footer and nothing more until a milestone::
+see no text until a milestone or until something needs them::
 
     hand-back, 40 words of findings, footer, task #28 in_progress  -> hold
+    hand-back, no reply text                                       -> allow
     hand-back, footer alone                                        -> allow
     hand-back, 6 words, footer                                     -> allow, at most 25 words pass
     typed prompt, 40 words of findings, footer                     -> allow, the user asked
@@ -42,14 +43,19 @@ and the gate asks less of it::
     Monitor stream ended, no reply text, its job gone from the list    -> no footer owed
     hand-back, "Pull request 8801 needs your review."                  -> no question card owed
     hand-back, "Should I merge pull request 8801?"                     -> the question card is owed
-    hand-back, TaskUpdate #29 status in_progress, "I started it."      -> the footer is owed
+    hand-back, TaskUpdate #29 status in_progress, no reply text        -> no footer owed, the work only started
+    hand-back, TaskUpdate #28 status completed, no footer               -> the footer is owed, a milestone
 
 ``changes_task_state`` reads whether the turn started, finished, or moved a
 task: a ``TaskCreate``, ``TodoWrite``, or desktop plan call, or a
 ``TaskUpdate`` call that sets a ``status``, that a tool result answered with
-no error. ``is_monitor_wake`` reads whether a Monitor notice started the turn:
-a task notification whose summary starts with ``Monitor event:`` or
-``Monitor "``.
+no error. ``closes_task`` reads whether the turn reached a milestone: a
+``TaskUpdate`` call that sets ``completed`` or ``deleted`` and succeeded. A
+turn such a prompt started owes no footer without one, unless a task the
+last footer showed has finished, which the gate reads from the task list.
+``rewrites_task_list`` reads whether the turn sent a TodoWrite or desktop plan
+call that succeeded. With no snapshot of a last footer left, the gate cannot
+compare the list, so such a call owes the footer.
 """
 
 from __future__ import annotations
@@ -71,7 +77,6 @@ from open_tasks_transcript_records import _content_blocks, is_assistant_record
 from hooks_constants.closing_question_round_gate_constants import (
     ALL_MILESTONE_TASK_STATUSES,
     MILESTONE_LINE_PATTERN,
-    MONITOR_NOTICE_PATTERN,
     QUIET_WAKE_COUNT_TEMPLATE,
     QUIET_WAKE_INSTRUCTION,
     QUIET_WAKE_REASON_LEAD,
@@ -199,17 +204,61 @@ def changes_task_state(
     )
 
 
-def is_monitor_wake(prompt_text: str) -> bool:
-    """Return True when a Monitor notice started the turn.
+def closes_task(
+    all_counted_records: list[dict[str, object]],
+    all_wake_counts: list[int],
+    all_succeeded_call_ids: frozenset[str],
+) -> bool:
+    """Return True when the turn marked a task completed or deleted with a call that succeeded.
 
     ::
 
-        '<task-notification>...<summary>Monitor event: "CI watch"</summary>...'      -> True
-        '<task-notification>...<summary>Monitor "CI watch" stream ended</summary>...' -> True
-        '<task-notification>...<summary>Agent "reader" completed</summary>...'        -> False
-        '<agent-message from="a1">Monitor event: "CI watch"</agent-message>'          -> False
+        TaskUpdate #28 status completed, answered with no error  -> True
+        TaskUpdate #28 status deleted, answered with no error    -> True
+        TaskUpdate #29 status in_progress                        -> False, the work only started
+        TaskUpdate #28 status completed, errored or refused      -> False
+        a closing call before the last wake                      -> False
+
+    Args:
+        all_counted_records: The records after the last typed prompt or answered question.
+        all_wake_counts: How many prompts came before each counted record, then the total.
+        all_succeeded_call_ids: The ids of the calls a tool result answered with no error.
     """
-    return MONITOR_NOTICE_PATTERN.match(prompt_text) is not None
+    return any(
+        _is_task_closing_call(each_call) and each_call.get(TOOL_USE_BLOCK_ID_KEY) in all_succeeded_call_ids
+        for each_call in _turn_calls(all_counted_records, all_wake_counts)
+    )
+
+
+def rewrites_task_list(
+    all_counted_records: list[dict[str, object]],
+    all_wake_counts: list[int],
+    all_succeeded_call_ids: frozenset[str],
+) -> bool:
+    """Return True when the turn sent a TodoWrite or desktop plan call that succeeded.
+
+    ::
+
+        TodoWrite with the whole list, answered with no error  -> True
+        a desktop plan call, answered with no error            -> True
+        TaskUpdate #28 status completed                        -> False, closes_task reads it
+        the same list call refused, errored, or with no result -> False
+        a list call before the last wake                        -> False
+
+    Such a call sends the whole list, so the call alone does not say whether
+    a step finished. The gate compares the list with the last footer. With no
+    snapshot of that footer left, this call is the only sign that one may have.
+
+    Args:
+        all_counted_records: The records after the last typed prompt or answered question.
+        all_wake_counts: How many prompts came before each counted record, then the total.
+        all_succeeded_call_ids: The ids of the calls a tool result answered with no error.
+    """
+    return any(
+        each_call.get(TOOL_NAME_KEY) in (TODO_WRITE_TOOL_NAME, CCD_PLAN_TOOL_NAME)
+        and each_call.get(TOOL_USE_BLOCK_ID_KEY) in all_succeeded_call_ids
+        for each_call in _turn_calls(all_counted_records, all_wake_counts)
+    )
 
 
 def quiet_wake_reason(

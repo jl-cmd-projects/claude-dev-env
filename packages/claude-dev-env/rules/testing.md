@@ -12,8 +12,8 @@ paths:
 
 **When:** Write or review behavior tests.
 
-Use red, green, refactor for fixes and new behavior. For a live job fix, follow `alwaysfix`: write the failing end-to-end test first and drive the job's entry point against a local stand-in. Read [`TEST_QUALITY.md`](../docs/TEST_QUALITY.md) for assertion guidance. A production fix titled `fix` needs a changed Python or Node test that fails on base and passes on head.
+Use red, green, refactor for fixes and new behavior. Start at the public entry point and assert the result the caller sees. For each isolated test, name the uncovered boundary or prohibitive cost that warrants it. For a live job fix, follow `alwaysfix`. Read [`TEST_QUALITY.md`](../docs/TEST_QUALITY.md) for assertion guidance. A production fix titled `fix` needs a changed Python or Node test that fails on base and passes on head.
 
 **Enforcement:** `useless_test_checks.py` and `code_rules_test_assertions.py` catch weak assertions; `Fix test proof` checks fix tests.
 
-**Full text:** [guide](../docs/rule-guides/testing.md). Read it for test boundaries, test order, and fix proof.
+**Full text:** [guide](../docs/rule-guides/testing.md). Read it for test boundaries, worker briefs, test order, and fix proof.
