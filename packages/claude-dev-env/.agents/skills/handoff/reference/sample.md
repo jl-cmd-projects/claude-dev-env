@@ -30,7 +30,21 @@ Discipline: batch data export, paginated reads.
 
 ## Open route
 
-Reach the goal any way that works. Use the world as your oyster. Rebuild, replace or question anything on the branch.
+I can replace the implementation. I suggest the following targets from each start in local Codex Desktop. Check the picker, inherited effort, shell, GitHub access and worker slots at launch. Keep Astra at High or below. Verify settings at dispatch.
+
+| Owner and start | Model | Effort | First proof | Finish |
+| --- | --- | --- | --- | --- |
+| Lead at resume | gpt-6.3-astra | High | 2 min, reproduce truncation | 5 min, isolate page boundary |
+| Test worker at resume, tests only | gpt-6.3-astra | Medium | 3 min, failing fixture | 10 min, order and count assertions |
+| Lead after diagnosis, reader only | gpt-6.3-astra | High | 4 min, next page read | 15 min, both cases pass with worker tests |
+| Fresh reviewer on combined diff | gpt-6.3-astra | High | 4 min, boundary check | 15 min, findings returned to lead |
+| Lead after resolving findings | gpt-6.3-astra | High | 2 min, verify head | 5 min, open PR and check CI status |
+
+Recheck pending CI every 5 minutes until green. On a missed target, investigate within 2 minutes and revise the estimate.
+
+Within 5 minutes of resume, check [Models](https://artificialanalysis.ai/leaderboards/models) for Engineering, Frontier Code, context and derived USD/task per Intelligence Index point. Check [Coding Agents](https://artificialanalysis.ai/agents/coding-agents) for solve rate, minutes and USD/task at matching effort and harness. Record version and UTC date. Leave missing data unknown and test on the CSV fixtures.
+
+One pagination PR from `fix/export-pagination` to `main`, aiming for 100 changed lines including tests. Keep formatting changes out. Revert the PR to restore the old reader. Verify the open PR and green checks at the pushed head.
 
 ## Where it stands
 

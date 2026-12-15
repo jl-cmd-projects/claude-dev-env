@@ -16,4 +16,4 @@ The handoff has two readers, so it has two registers.
 - Name each thing by its own name: the exact identifier, API name, field name, repository path, error string, or the standard name of the method or measure.
 - Quote each line a tool printed whole, exactly as printed, in backticks: an error string, a log line, a result line. Put the expert terms beside the quoted line.
 - Leave a term of art as it is. Add no paraphrase of it and no definition an expert knows.
-- Give each number with its unit, its sample size, and what it measured.
+- Give each measurement with its unit, sample size and what it measured. Label deadlines, estimates and suggested targets separately.

@@ -11,7 +11,7 @@ Then write one handoff, in the first person, as if I wrote it. It must be comple
 
 ## Structure
 
-Read [the handoff structure](reference/structure.md) and [the sample](reference/sample.md) before you write. The handoff has a short top for me, which is What this does and a flowchart, and one `Full detail` fold for the next session.
+Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold.
 
 ## Language
 
@@ -19,8 +19,6 @@ Read [the language rules](reference/language.md) before you write. The top is in
 
 ## Rules
 
-- State only what is true now and needed to continue. Read the live state of each pull request, branch and run before you write it.
-- State only work that was done.
-- Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment.
-- Leave out every out: no optional steps, "if possible", "or report why", fallbacks, or any wording that lets an agent stop short of the goal.
-- Be concise. Every sentence states a fact the next session needs.
+- Read the live state of each pull request, branch and run. Claim only verified progress.
+- Keep my requirements separate from suggested assignments and time estimates. Neither a missed target nor an unavailable tool changes the finish line.
+- Leave out generic advice and blockers specific to the departing environment.
