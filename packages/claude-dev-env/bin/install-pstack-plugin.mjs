@@ -649,7 +649,7 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * refresh failure reports the host failed.
  * Before each Claude marketplace add, the install deletes the half-made clone
  * folder an interrupted earlier add left, so the add starts in an empty slot.
- * A Claude home whose account plugin sync already supplies a plugin keeps
+ * A Claude home where every synced account already supplies a plugin keeps
  * that synced copy: the install uninstalls a marketplace copy an earlier run
  * left under the same identifier, installs nothing for it, and the host
  * reports skipped when the sync supplies every plugin in the set.
