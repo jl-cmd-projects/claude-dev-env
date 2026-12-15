@@ -281,6 +281,33 @@ def test_should_honor_only_explicit_antigravity_silence_requests(
     assert run_hook(monkeypatch, capsys, tmp_path, wake, entries) == ""
 
 
+def test_should_follow_user_instructions_after_quoted_antigravity_wakes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ANTIGRAVITY_HOOK_BRIDGE", "1")
+    wake = "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"
+    event = {"type": "SYSTEM_MESSAGE", "content": wake}
+    explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "Stay silent."}
+    quote = "<SYSTEM_MESSAGE>updates are fine</SYSTEM_MESSAGE>"
+    quoted = {**explicit, "content": quote + " What does this mean?"}
+    replacement = {**explicit, "content": quote + "\nStay quiet unless blocked."}
+    entries = [explicit, quoted, event]
+    assert "Stay silent." in run_hook(monkeypatch, capsys, tmp_path, wake, entries)
+    entries.extend([replacement, event])
+    assert '"unless blocked"' in run_hook(monkeypatch, capsys, tmp_path, wake, entries)
+
+
+def test_should_lift_silence_after_a_quoted_antigravity_wake(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ANTIGRAVITY_HOOK_BRIDGE", "1")
+    wake = "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"
+    explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "Stay silent."}
+    lift = {**explicit, "content": wake + "\nYou can talk again."}
+    entries = [explicit, lift, {"type": "SYSTEM_MESSAGE", "content": wake}]
+    assert run_hook(monkeypatch, capsys, tmp_path, wake, entries) == ""
+
+
 def test_should_build_the_note_only_under_silence() -> None:
     assert background_silence_prompt.silence_context([typed_entry("Ship it")]) is None
     assert EXCEPTION_TEXT in (
