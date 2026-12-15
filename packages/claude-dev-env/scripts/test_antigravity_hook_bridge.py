@@ -281,6 +281,11 @@ def test_post_tool_use_buffers_advisory_for_next_pre_invocation_and_dedups_promp
     assert second_pre == {}
 
 
+def _prompt_hooks(root: Path, *paths: Path) -> None:
+    hooks = [{"command": f'"{sys.executable}" "{path}"'} for path in paths]
+    _write_settings(root, {"UserPromptSubmit": [{"hooks": hooks}]})
+
+
 def test_should_distinguish_repeated_input_from_tool_calls_and_system_wakes_e2e(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -291,11 +296,7 @@ def test_should_distinguish_repeated_input_from_tool_calls_and_system_wakes_e2e(
         tmp_path / "prompt.py",
         "import json, sys\nprint('user:' + json.load(sys.stdin)['prompt'])\n",
     )
-    hooks = [
-        {"command": f'"{sys.executable}" "{each_path}"'}
-        for each_path in (silence_hook, echo_hook)
-    ]
-    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": hooks}]})
+    _prompt_hooks(tmp_path, silence_hook, echo_hook)
     request = "Stay quiet unless the build fails."
     payload = {
         "conversationId": "incident",
@@ -346,8 +347,7 @@ def test_should_deduplicate_by_incoming_wake_when_transcript_is_unreadable(
         tmp_path / "background_silence_prompt.py",
         "import json, sys\nprint(json.load(sys.stdin)['prompt'])\n",
     )
-    hook = {"command": f'"{sys.executable}" "{recorder}"'}
-    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": [hook]}]})
+    _prompt_hooks(tmp_path, recorder)
 
     def wake(text: str) -> dict[str, object]:
         payload = {
@@ -373,8 +373,7 @@ def test_should_deduplicate_turn_start_without_transcript_identity(
 ) -> None:
     monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
     echo = _write_script(tmp_path / "prompt.py", "print('received')\n")
-    hook = {"command": f'"{sys.executable}" "{echo}"'}
-    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": [hook]}]})
+    _prompt_hooks(tmp_path, echo)
     payload: dict[str, object] = {"conversationId": "no-record", "lastUserInput": "build", "invocationNum": 0}
     if field == "initialNumSteps":
         payload["transcriptPath"] = str(tmp_path / "missing.jsonl")
@@ -389,14 +388,37 @@ def test_should_deduplicate_turn_start_without_transcript_identity(
         assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
 
 
+def test_should_toggle_once_per_host_turn_when_transcript_availability_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    _prompt_hooks(tmp_path, _SCRIPTS_DIR.parent / "hooks/session/closing_question_gate_bypass.py")
+    transcript = tmp_path / "transcript.jsonl"
+    payload = {
+        "conversationId": "toggle", "lastUserInput": "--nocards", "executionId": "first",
+        "initialNumSteps": 3, "invocationNum": 0, "transcriptPath": str(transcript),
+    }
+
+    def invoke() -> dict[str, object]:
+        return bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path)
+
+    assert "now OFF" in invoke()["injectSteps"][0]["systemMessage"]["systemMessage"]
+    step = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "--nocards", "step_index": 3}
+    transcript.write_text(json.dumps(step), encoding="utf-8")
+    assert invoke() == {}
+    payload["initialNumSteps"] = 5
+    assert "now ON" in invoke()["injectSteps"][0]["systemMessage"]["systemMessage"]
+    transcript.write_text("", encoding="utf-8")
+    assert invoke() == {}
+
+
 def test_should_ignore_quoted_wakes_anywhere_in_explicit_input_e2e(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
     transcript = tmp_path / "transcript.jsonl"
-    silence_hook = _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py"
-    hook = {"command": f'"{sys.executable}" "{silence_hook}"'}
-    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": [hook]}]})
+    _prompt_hooks(tmp_path, _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py")
     payload = {
         "conversationId": "quoted",
         "workspacePaths": [str(tmp_path)],
@@ -440,11 +462,7 @@ def test_should_preserve_explicit_quoted_wake_and_skip_blank_prompts(
     )
     silence_hook = _SCRIPTS_DIR.parent / "hooks/session/background_silence_prompt.py"
     echo_hook = _write_script(tmp_path / "echo.py", "print('prompt received')\n")
-    hooks = [
-        {"command": f'"{sys.executable}" "{each_path}"'}
-        for each_path in (silence_hook, echo_hook)
-    ]
-    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": hooks}]})
+    _prompt_hooks(tmp_path, silence_hook, echo_hook)
     payload = {"lastUserInput": quoted, "transcriptPath": str(transcript), "invocationNum": 0}
     assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {
         "injectSteps": [{"systemMessage": {"systemMessage": "prompt received"}}]

@@ -627,7 +627,7 @@ def _latest_step(transcript_path: object) -> tuple[dict[str, object], str]:
 
 
 def _delivery_identity(all_payload_fields: dict[str, object]) -> str:
-    """Use the host position when the transcript is unavailable.
+    """Keep the same host identity as the transcript appears or disappears.
 
     Without either position or an execution ID, equal consecutive prompts
     in one conversation are indistinguishable from a replay.
@@ -667,9 +667,8 @@ def _turn_prompt(
         source = ANTIGRAVITY_SYSTEM_TYPE
     if not prompt.strip():
         return "", ""
-    identity = identity or _delivery_identity(all_payload_fields)
-    turn_key = f"{source}:{identity}:{prompt}" if identity else prompt
-    if _is_new_user_prompt(conversation_id, turn_key):
+    fallback = f"{source}:{identity}:{prompt}" if identity else prompt
+    if _is_new_user_prompt(conversation_id, _delivery_identity(all_payload_fields) or fallback):
         return prompt, source
     return "", ""
 
