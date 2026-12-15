@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.163.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.0...claude-dev-env-v8.163.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **hooks:** read the usage of the account the active session runs on ([#2839](https://github.com/jl-cmd-projects/claude-dev-env/issues/2839)) ([6263fa1](https://github.com/jl-cmd-projects/claude-dev-env/commit/6263fa10c6885b81c27b2f633050865a306b3f3b))
+
 ## [8.163.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.30...claude-dev-env-v8.163.0) (2026-12-15)
 
 
