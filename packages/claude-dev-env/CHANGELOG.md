@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.163.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.2...claude-dev-env-v8.163.3) (2026-12-15)
+
+
+### Documentation
+
+* **orchestrator:** agree who edits what before work starts ([#2845](https://github.com/jl-cmd-projects/claude-dev-env/issues/2845)) ([8243d3f](https://github.com/jl-cmd-projects/claude-dev-env/commit/8243d3f029a42c93e7ecce58805c7e03cd1e1b91))
+
 ## [8.163.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.1...claude-dev-env-v8.163.2) (2026-12-15)
 
 
