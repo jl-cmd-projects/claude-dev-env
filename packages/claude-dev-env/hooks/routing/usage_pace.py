@@ -72,8 +72,9 @@ from hooks_constants.usage_pace_constants import (
     PERCENT_DECIMAL_PLACES,
     PERCENT_SCALE,
     PROBE_TIMEOUT_SECONDS,
+    PROFILES_ROOT_DIRECTORY_NAME,
+    PROFILES_ROOT_ENV_VAR,
     ALL_PUBLISHED_METER_KEYS_BY_WINDOW,
-    PUBLISHED_ACCOUNT_HOME_PREFIX,
     PUBLISHED_ACCOUNT_NAME_KEY,
     PUBLISHED_ACCOUNTS_KEY,
     PUBLISHED_MAIN_ACCOUNT_NAME,
@@ -295,10 +296,14 @@ def _active_session_config_home() -> Path:
         CLAUDE_CONFIG_DIR=/homes/ev                          -> /homes/ev
         no config dir, no CLAUDE_CODE_ACCOUNT_UUID           -> ~/.claude
         no config dir, account uuid of ~/.claude-editor      -> ~/.claude-editor
+        no config dir, account uuid of ~/.claude-profiles/ev -> ~/.claude-profiles/ev
         no config dir, account uuid no home is signed in as  -> UsageUnreadable
 
     A desktop session signs in through its host and leaves ``CLAUDE_CONFIG_DIR``
-    unset, so the default home can hold a different account's login.
+    unset, so the default home can hold a different account's login. The homes
+    searched are the default home, each ``~/.claude*`` folder, and each profile
+    under the profiles root ``LLM_SETTINGS_PROFILES_ROOT`` names, else under
+    ``~/.claude-profiles``.
     """
     config_directory = os.environ.get(CONFIG_DIR_ENV_VAR)
     if config_directory:
@@ -307,12 +312,19 @@ def _active_session_config_home() -> Path:
     session_account_uuid = os.environ.get(SESSION_ACCOUNT_UUID_ENV_VAR)
     if not session_account_uuid:
         return default_home
-    all_other_homes = sorted(
+    profiles_root_text = os.environ.get(PROFILES_ROOT_ENV_VAR)
+    profiles_root = Path(profiles_root_text) if profiles_root_text else Path.home() / PROFILES_ROOT_DIRECTORY_NAME
+    all_legacy_homes = sorted(
         each_home
         for each_home in Path.home().glob(ACCOUNT_HOME_GLOB)
         if each_home.is_dir() and each_home != default_home
     )
-    for each_home in (default_home, *all_other_homes):
+    all_profile_homes = (
+        sorted(each_home for each_home in profiles_root.iterdir() if each_home.is_dir())
+        if profiles_root.is_dir()
+        else []
+    )
+    for each_home in (default_home, *all_legacy_homes, *all_profile_homes):
         if (each_home / CLI_LOGIN_FILE_NAME).is_file() and _account_uuid_of(each_home) == session_account_uuid:
             return each_home
     raise UsageUnreadable("no Claude config home is signed in as the active session's account")
@@ -366,7 +378,7 @@ def _published_account_names() -> set[str]:
     folder_name = config_home.name.casefold()
     if config_home == Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME:
         return {folder_name, PUBLISHED_MAIN_ACCOUNT_NAME}
-    return {folder_name, folder_name.removeprefix(PUBLISHED_ACCOUNT_HOME_PREFIX)}
+    return {folder_name}
 
 
 def _fresh_published_rows(now: datetime) -> list[tuple[datetime, dict[object, object]]]:
@@ -393,14 +405,16 @@ def _published_usage_payload(now: datetime) -> dict[str, object] | None:
 
     ::
 
-        session account home ~/.claude-editor, CLAUDE_USAGE_READINGS_DIR=/readings
+        session account home ~/.claude-profiles/editor, CLAUDE_USAGE_READINGS_DIR=/readings
         /readings/meters-EDITOR.json  {"read_at": "<5 minutes ago>", "accounts": [{"name": "editor",
             "meters": {"session_percent_left": null, "weekly_percent_left": 65.0,
                        "weekly_resets_at": "2026-12-19T20:00:00Z"}}]}
             -> {"five_hour": None, "seven_day": {"utilization": 35.0, "resets_at": "2026-12-19T20:00:00Z"}}
 
-    A row matches on the home's folder name, on that name without ``.claude-``,
-    or on ``main`` for the default home. The newest fresh row wins.
+    A row matches on the home's full folder name, or on ``main`` for the
+    default home. The newest fresh row wins. A window whose reset has passed
+    starts over: it reads 0% used and resets one window length after its last
+    reset, or as many lengths as bring that reset past now.
 
     Returns:
         The usage buckets in the usage endpoint's shape, or None when no fresh
@@ -417,17 +431,36 @@ def _published_usage_payload(now: datetime) -> dict[str, object] | None:
     all_meters = max(all_matches, key=lambda each_match: each_match[0])[1].get(PUBLISHED_METERS_KEY)
     if not isinstance(all_meters, dict):
         return None
+    all_window_lengths = dict(ALL_RATE_WINDOW_LENGTHS)
     all_usage_buckets: dict[str, object] = {}
     for each_window, each_percent_key, each_reset_key in ALL_PUBLISHED_METER_KEYS_BY_WINDOW:
         percent_left = all_meters.get(each_percent_key)
         if isinstance(percent_left, bool) or not isinstance(percent_left, (int, float)):
             all_usage_buckets[each_window] = None
             continue
-        all_usage_buckets[each_window] = {
-            UTILIZATION_KEY: PERCENT_SCALE - float(percent_left),
-            RESETS_AT_KEY: all_meters.get(each_reset_key),
-        }
+        all_usage_buckets[each_window] = _rolled_forward_bucket(
+            PERCENT_SCALE - float(percent_left),
+            all_meters.get(each_reset_key),
+            all_window_lengths[each_window],
+            now,
+        )
     return all_usage_buckets
+
+
+def _rolled_forward_bucket(
+    utilization: float, raw_resets_at: object, window_length: timedelta, now: datetime
+) -> dict[str, object]:
+    try:
+        resets_at = _parse_resets_at(raw_resets_at, RESETS_AT_KEY)
+    except UsageUnreadable:
+        return {UTILIZATION_KEY: utilization, RESETS_AT_KEY: raw_resets_at}
+    if resets_at > now:
+        return {UTILIZATION_KEY: utilization, RESETS_AT_KEY: raw_resets_at}
+    passed_window_count = (now - resets_at) // window_length + 1
+    return {
+        UTILIZATION_KEY: 0.0,
+        RESETS_AT_KEY: (resets_at + passed_window_count * window_length).isoformat(),
+    }
 
 
 def fetch_usage_payload() -> dict[str, object]:

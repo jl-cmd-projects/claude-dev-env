@@ -27,6 +27,8 @@ CLI_LOGIN_SECTION_KEY = "claudeAiOauth"
 CLI_LOGIN_ACCESS_FIELD_KEY = "accessToken"
 SESSION_ACCOUNT_UUID_ENV_VAR = "CLAUDE_CODE_ACCOUNT_UUID"
 ACCOUNT_HOME_GLOB = ".claude*"
+PROFILES_ROOT_ENV_VAR = "LLM_SETTINGS_PROFILES_ROOT"
+PROFILES_ROOT_DIRECTORY_NAME = ".claude-profiles"
 ACCOUNT_PROFILE_FILE_NAME = ".claude.json"
 ACCOUNT_PROFILE_SECTION_KEY = "oauthAccount"
 ACCOUNT_PROFILE_UUID_KEY = "accountUuid"
@@ -40,7 +42,6 @@ PUBLISHED_ACCOUNTS_KEY = "accounts"
 PUBLISHED_ACCOUNT_NAME_KEY = "name"
 PUBLISHED_METERS_KEY = "meters"
 PUBLISHED_MAIN_ACCOUNT_NAME = "main"
-PUBLISHED_ACCOUNT_HOME_PREFIX = ".claude-"
 ALL_PUBLISHED_METER_KEYS_BY_WINDOW = (
     ("five_hour", "session_percent_left", "session_resets_at"),
     ("seven_day", "weekly_percent_left", "weekly_resets_at"),
