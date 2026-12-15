@@ -22,9 +22,14 @@ ALL_BWS_OPTIONS_WITH_ARGUMENTS = frozenset({
     "--profile", "--config-file", "--server-url",
 })
 QUIET_OUTPUT = r"(?:-o|--output)(?:[ \t]+|=)none"
+WINDOWS_NATIVE_MODE_GUARD = (
+    "if ($PSVersionTable.PSVersion -lt [version]'7.3') { exit 1 }; "
+    r"Microsoft.PowerShell.Utility\Set-Variable PSNativeCommandArgumentPassing Standard -ErrorAction Stop 2>$null; "
+)
 DENY_REASON = (
     "Use a quoted variable for the Bitwarden write. "
     "For generic shell tools, select Bash or PowerShell explicitly. "
+    f"For PowerShell, start the command with: {WINDOWS_NATIVE_MODE_GUARD}"
     "For create use --output none -- before the arguments. "
     "For edit bind --value= to the variable and use --output none. "
     "Discard error text. Report only status and size."
@@ -47,7 +52,7 @@ def _writer_pattern(program: str, expansion: str, error_sink: str) -> re.Pattern
 
 POSIX_WRITER = _writer_pattern(BWS_PROGRAM, r"\$[A-Za-z_][A-Za-z_0-9]*", r"/dev/null")
 WINDOWS_WRITER = _writer_pattern(
-    rf"(?:&[ \t]+)?(?i:{BWS_PROGRAM})|{WINDOWS_ABSOLUTE_BWS}",
+    rf"{re.escape(WINDOWS_NATIVE_MODE_GUARD)}(?:(?:&[ \t]+)?(?i:{BWS_PROGRAM})|{WINDOWS_ABSOLUTE_BWS})",
     r"\$(?:(?i:env):)?[A-Za-z_]\w*",
     r"(?i:\$null)",
 )
