@@ -14,18 +14,26 @@
     unless -StashDirty is passed. A -Mirror return stashes the tree the old
     checkout left whatever -StashDirty says
   - Uses merge --ff-only (never force, never hard reset, never clean)
+  - When the tracked changes are files another process already copied in
+    from the remote, moves HEAD with a mixed reset, which writes no files,
+    before any stash. It keeps that move only when no tracked file differs
+    from the remote and no file the remote deleted is still on disk
   - When the fast-forward fails because the files were already copied in,
-    moves HEAD with a mixed reset, which writes no files. It keeps that move
-    only when every file the remote changed now matches the remote
+    moves HEAD with a mixed reset. It keeps that move only when every file
+    the remote changed now matches the remote
   - When a -Mirror tree diverged from the remote, keeps the old tip under
     refs/mirror-backup/, moves HEAD with a mixed reset, and stashes every
     tracked file that still differs from the remote
+  - After a run that leaves the branch on the remote tip, drops each
+    pre-sync stash entry whose files all match HEAD, and exits 5 when more
+    than 5 pre-sync entries still differ from HEAD
   - Logs and exits non-zero on skip, diverge, or failure so a Task Scheduler
     history row can surface a problem instead of a silent no-op
 
   Exit codes: 0 success, 1 git operation failed, 2 configuration or repo
   problem, 3 skipped by a safety rule, 4 diverged from the remote (a -Mirror
-  tree realigns instead).
+  tree realigns instead), 5 synced but more than 5 pre-sync stash entries
+  still hold edits that differ from HEAD.
 
 .PARAMETER RepoPath
   Absolute path to the git working tree. Required.
@@ -40,10 +48,15 @@
   Changes the tracked-changes branch from skip to stash. With the switch, a
   tree carrying tracked modifications is stashed with the message
   "pre-sync stash <yyyy-MM-dd>: uncommitted other-stream edits before ff to
-  <remote>/<branch>" right before the fast-forward, and the stash is left in
-  the stash list for a human to inspect. Untracked files are never stashed.
+  <remote>/<branch>" right before the fast-forward. The entry stays in the
+  stash list while any file it holds differs from HEAD, and a run that ends
+  on the remote tip drops it once every such file matches HEAD. Untracked
+  files are never stashed.
   The stash runs only when the fast-forward is going to happen, so an
-  already-up-to-date or diverged run creates no stash entry. If the
+  already-up-to-date or diverged run creates no stash entry. A run whose
+  tracked changes are exactly the remote's content, with no file the remote
+  deleted left on disk, adopts the remote tip instead and creates no stash
+  entry; any other tree takes the stash path. If the
   fast-forward then fails, the stash is popped back so the edits do not go
   missing; when that pop also fails, the log names the stash entry so the
   operator can recover it by hand.
@@ -86,6 +99,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$script:maxKeptSyncStashes = 5
 
 $logDirectory = Split-Path -Parent $LogPath
 if (-not (Test-Path -LiteralPath $logDirectory)) {
@@ -101,7 +115,12 @@ function Write-SyncLog {
     )
     $line = '{0} [{1}] {2}' -f (Get-Date -Format 'o'), $Level, $Message
     Add-Content -LiteralPath $LogPath -Value $line -Encoding utf8
-    Write-Host $line
+    try {
+        Write-Host $line
+    }
+    catch {
+        Add-Content -LiteralPath $LogPath -Value ('{0} [WARN] console write failed: {1}' -f (Get-Date -Format 'o'), $_.Exception.Message) -Encoding utf8
+    }
 }
 
 function Get-GitExecutable {
@@ -115,13 +134,14 @@ function Get-GitExecutable {
 function Invoke-Git {
     param(
         [Parameter(Mandatory)]
-        [string[]]$Arguments
+        [string[]]$Arguments,
+        [switch]$KeepWhitespace
     )
     $output = & $script:gitPath -C $RepoPath @Arguments 2>&1
     $exitCode = $LASTEXITCODE
     return [pscustomobject]@{
         ExitCode = $exitCode
-        Output   = ($output | Out-String).Trim()
+        Output   = if ($KeepWhitespace) { $output -join "`n" } else { ($output | Out-String).Trim() }
     }
 }
 
@@ -251,22 +271,28 @@ function Get-NulSeparatedPaths {
 function Invoke-AdoptCopiedTree {
     <#
       Handles a mirror whose files are refreshed by copy while its HEAD stays
-      behind. The fast-forward then refuses to overwrite the copied files,
-      even though they already hold the remote content.
+      behind. It runs before any stash with -RequireCleanTree, and again
+      without it when the fast-forward refuses to overwrite the copied files.
 
       A mixed reset moves HEAD and the index to the remote tip and writes no
       files. If any file the remote changed still differs afterwards, the
-      reset goes back to the old tip, so the tree ends as it started.
+      reset goes back to the old tip, so the tree ends as it started. With
+      -RequireCleanTree, any tracked file that still differs from the remote,
+      or a file the remote deleted that is still on disk, also sends the
+      reset back. When that reset back fails, the run exits 1, because HEAD
+      no longer matches the tree's starting state.
     #>
     param(
         [Parameter(Mandatory)]
         [string]$LocalTip,
         [Parameter(Mandatory)]
-        [string]$RemoteRef
+        [string]$RemoteRef,
+        [string]$RefusalLevel = 'ERROR',
+        [switch]$RequireCleanTree
     )
     $stagedResult = Invoke-Git -Arguments @('diff', '--cached', '--quiet')
     if ($stagedResult.ExitCode -ne 0) {
-        Write-SyncLog -Level 'ERROR' -Message 'adopt skipped: the index holds staged changes'
+        Write-SyncLog -Level $RefusalLevel -Message 'adopt skipped: the index holds staged changes'
         return $false
     }
     $changedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $LocalTip, $RemoteRef)
@@ -274,7 +300,19 @@ function Invoke-AdoptCopiedTree {
         Write-SyncLog -Level 'ERROR' -Message "adopt skipped: cannot list remote changes: $($changedResult.Output)"
         return $false
     }
-    $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new([string[]](Get-NulSeparatedPaths -Output $changedResult.Output))
+    $allRemoteChangedPaths = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($remoteChangedPath in Get-NulSeparatedPaths -Output $changedResult.Output) {
+        [void]$allRemoteChangedPaths.Add($remoteChangedPath)
+    }
+    $allLeftoverDeletedPaths = @()
+    if ($RequireCleanTree) {
+        $deletedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', $LocalTip, $RemoteRef)
+        if ($deletedResult.ExitCode -ne 0) {
+            Write-SyncLog -Level $RefusalLevel -Message "adopt skipped: cannot list remote deletions: $($deletedResult.Output)"
+            return $false
+        }
+        $allLeftoverDeletedPaths = @(Get-NulSeparatedPaths -Output $deletedResult.Output | Where-Object { Test-Path -LiteralPath (Join-Path $RepoPath $_) })
+    }
 
     $resetResult = Invoke-Git -Arguments @('reset', '-q', $RemoteRef)
     if ($resetResult.ExitCode -ne 0) {
@@ -282,7 +320,8 @@ function Invoke-AdoptCopiedTree {
         return $false
     }
     $differResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z')
-    $allMismatchedPaths = @(Get-NulSeparatedPaths -Output $differResult.Output | Where-Object { $allRemoteChangedPaths.Contains($_) })
+    $allDifferingPaths = @(Get-NulSeparatedPaths -Output $differResult.Output)
+    $allMismatchedPaths = @($allDifferingPaths | Where-Object { $RequireCleanTree -or $allRemoteChangedPaths.Contains($_) }) + $allLeftoverDeletedPaths
     if ($differResult.ExitCode -eq 0 -and $allMismatchedPaths.Count -eq 0) {
         return $true
     }
@@ -290,10 +329,10 @@ function Invoke-AdoptCopiedTree {
     $revertResult = Invoke-Git -Arguments @('reset', '-q', $LocalTip)
     if ($revertResult.ExitCode -ne 0) {
         Write-SyncLog -Level 'ERROR' -Message "adopt revert to $LocalTip failed; HEAD is at $RemoteRef with no file changed: $($revertResult.Output)"
-        return $false
+        exit 1
     }
     $shownPaths = ($allMismatchedPaths | Select-Object -First 20) -join '; '
-    Write-SyncLog -Level 'ERROR' -Message "adopt refused: $($allMismatchedPaths.Count) file(s) the remote changed differ from it; HEAD kept at ${LocalTip}: $shownPaths"
+    Write-SyncLog -Level $RefusalLevel -Message "adopt refused: $($allMismatchedPaths.Count) file(s) differ from the remote or outlive its deletion; HEAD kept at ${LocalTip}: $shownPaths"
     return $false
 }
 
@@ -356,6 +395,112 @@ function Invoke-MirrorRealign {
     }
     Write-SyncLog -Level 'MIRROR' -Message "realigned onto ${RemoteRef}: old tip $LocalTip is kept as $backupRef; $stashNote"
     return $true
+}
+
+function Test-SpentStash {
+    <#
+      A stash entry is spent when restoring it would change nothing: every
+      path its work tree and its index changed against its base already holds
+      the same content, or the same absence, at HEAD. An entry with an
+      untracked-files part, or one whose parents cannot be read, is never spent.
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [string]$StashCommit,
+        [Parameter(Mandatory)]
+        [string]$HeadCommit
+    )
+    $parentResult = Invoke-Git -Arguments @('rev-list', '--parents', '-n', '1', $StashCommit)
+    $allParents = @(-split $parentResult.Output | Select-Object -Skip 1)
+    if ($parentResult.ExitCode -ne 0 -or $allParents.Count -ne 2) {
+        return $false
+    }
+    foreach ($recordedCommit in @($StashCommit, $allParents[1])) {
+        $changedResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $allParents[0], $recordedCommit) -KeepWhitespace
+        $headDiffResult = Invoke-Git -Arguments @('diff', '--name-only', '--no-renames', '-z', $HeadCommit, $recordedCommit) -KeepWhitespace
+        if ($changedResult.ExitCode -ne 0 -or $headDiffResult.ExitCode -ne 0) {
+            return $false
+        }
+        $allHeadDifferingPaths = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-NulSeparatedPaths -Output $headDiffResult.Output))
+        foreach ($changedPath in Get-NulSeparatedPaths -Output $changedResult.Output) {
+            if ($allHeadDifferingPaths.Contains($changedPath)) {
+                return $false
+            }
+        }
+    }
+    return $true
+}
+
+function Remove-StashEntry {
+    <#
+      Drops one stash entry by its commit. The stash list is read again right
+      before the drop, because another process may have pushed or dropped an
+      entry and moved every index. When the entry that git reports dropped is
+      not the one asked for, that entry is stored back under its own subject,
+      and the run exits 1 when that store fails.
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [string]$StashCommit
+    )
+    $listResult = Invoke-Git -Arguments @('stash', 'list', '--format=%gd %H')
+    if ($listResult.ExitCode -ne 0) {
+        return $false
+    }
+    $matchingLine = @($listResult.Output -split "`r?`n" | Where-Object { $_.EndsWith(" $StashCommit") }) | Select-Object -First 1
+    if (-not $matchingLine) {
+        return $false
+    }
+    $selector = $matchingLine.Substring(0, $matchingLine.Length - $StashCommit.Length - 1)
+    $dropResult = Invoke-Git -Arguments @('stash', 'drop', $selector)
+    if ($dropResult.ExitCode -ne 0) {
+        return $false
+    }
+    if ($dropResult.Output -match '\(([0-9a-f]{40,64})\)' -and $Matches[1] -ne $StashCommit) {
+        $droppedCommit = $Matches[1]
+        $droppedSubject = Get-GitDecoration -Arguments @('log', '-1', '--format=%s', $droppedCommit) -Placeholder 'restored after a stash index moved during a sync drop'
+        $storeResult = Invoke-Git -Arguments @('stash', 'store', '-m', $droppedSubject, $droppedCommit)
+        Write-SyncLog -Level 'ERROR' -Message "stash index moved during a drop; $droppedCommit was dropped in place of $StashCommit and storing it back exited $($storeResult.ExitCode): $($storeResult.Output)"
+        if ($storeResult.ExitCode -ne 0) {
+            exit 1
+        }
+        return $false
+    }
+    return $true
+}
+
+function Exit-SyncedRun {
+    <#
+      Ends a run that left the branch on the remote tip. Every pre-sync stash
+      entry that is spent against the new HEAD is dropped, since it holds
+      nothing the tree lacks. When more pre-sync entries than the cap still
+      hold edits that differ from HEAD, the run exits 5, so a pile of stashes
+      shows in the task history instead of growing in silence.
+    #>
+    $headResult = Invoke-Git -Arguments @('rev-parse', 'HEAD')
+    $listResult = Invoke-Git -Arguments @('stash', 'list', '--format=%H %gs')
+    if ($headResult.ExitCode -ne 0 -or $listResult.ExitCode -ne 0) {
+        Write-SyncLog -Level 'ERROR' -Message "cannot read HEAD or the stash list to drop spent pre-sync stash entries: $($headResult.Output) $($listResult.Output)"
+        exit 1
+    }
+    $headCommit = $headResult.Output
+    $keptCount = 0
+    foreach ($stashLine in @($listResult.Output -split "`r?`n" | Where-Object { $_ })) {
+        $stashCommit, $stashSubject = $stashLine -split ' ', 2
+        if ($stashSubject -notmatch '^On [^:]+: pre-sync stash ') {
+            continue
+        }
+        if ((Test-SpentStash -StashCommit $stashCommit -HeadCommit $headCommit) -and (Remove-StashEntry -StashCommit $stashCommit)) {
+            Write-SyncLog -Level 'STASH' -Message "dropped spent pre-sync stash entry $stashCommit; every file it held matches HEAD $headCommit"
+            continue
+        }
+        $keptCount++
+    }
+    if ($keptCount -gt $script:maxKeptSyncStashes) {
+        Write-SyncLog -Level 'ERROR' -Message "$keptCount pre-sync stash entries still differ from HEAD $headCommit (cap $($script:maxKeptSyncStashes)); inspect them with git stash list, then restore or drop each one"
+        exit 5
+    }
+    exit 0
 }
 
 function Get-RunLockName {
@@ -429,7 +574,7 @@ try {
     if ($localTip -eq $remoteTip) {
         $remoteUrl = Get-GitDecoration -Arguments @('remote', 'get-url', $Remote) -Placeholder '<url unavailable>'
         Write-SyncLog -Level 'OK' -Message "already up to date at $localTip ($Remote/$Branch $remoteUrl)"
-        exit 0
+        Exit-SyncedRun
     }
 
     $ancestorResult = Invoke-Git -Arguments @('merge-base', '--is-ancestor', $Branch, "$Remote/$Branch")
@@ -445,7 +590,13 @@ try {
         }
         $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
         Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip realigned | $subject"
-        exit 0
+        Exit-SyncedRun
+    }
+
+    if ($trackedDirtyLines.Count -gt 0 -and (Invoke-AdoptCopiedTree -LocalTip $localTip -RemoteRef "$Remote/$Branch" -RefusalLevel 'INFO' -RequireCleanTree)) {
+        $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
+        Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip adopted before any stash (files already matched) | $subject"
+        Exit-SyncedRun
     }
 
     $didStash = $false
@@ -476,13 +627,13 @@ try {
         }
         $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
         Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip adopted (files already matched) | $subject"
-        exit 0
+        Exit-SyncedRun
     }
 
     $subject = Get-GitDecoration -Arguments @('log', '-1', '--format=%h %s') -Placeholder '<subject unavailable>'
     $remoteUrl = Get-GitDecoration -Arguments @('remote', 'get-url', $Remote) -Placeholder '<url unavailable>'
     Write-SyncLog -Level 'OK' -Message "$Branch $localTip -> $remoteTip | $subject | $Remote/$Branch $remoteUrl"
-    exit 0
+    Exit-SyncedRun
 }
 catch {
     Write-SyncLog -Level 'ERROR' -Message $_.Exception.Message

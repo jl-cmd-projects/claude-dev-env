@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from subprocess_window_access import hidden_window_creation_flags
+
 from .config import (
     ALL_GIT_BASE_ARGUMENT_PREFIX,
     ALL_GIT_CHANGED_FILES_ARGUMENTS,
@@ -21,9 +23,10 @@ from .config import (
     GIT_PATH_SEPARATOR,
     UTF8_ENCODING,
 )
-from .config.timing import GIT_METADATA_TIMEOUT_SECONDS
-
-from subprocess_window_access import hidden_window_creation_flags
+from .config.timing import (
+    GIT_METADATA_MAX_ATTEMPTS,
+    GIT_METADATA_TIMEOUT_SECONDS,
+)
 
 
 @dataclass(frozen=True)
@@ -77,20 +80,24 @@ def _run_git_text(repository_path: Path, all_arguments: tuple[str, ...]) -> str 
 def _run_git_bytes(
     repository_path: Path, all_arguments: tuple[str, ...]
 ) -> bytes | None:
-    try:
-        completed_process = subprocess.run(
-            [GIT_EXECUTABLE, *all_arguments],
-            cwd=repository_path,
-            capture_output=True,
-            check=False,
-            timeout=GIT_METADATA_TIMEOUT_SECONDS,
-            creationflags=hidden_window_creation_flags(),
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if completed_process.returncode != 0:
-        return None
-    return completed_process.stdout
+    for _ in range(GIT_METADATA_MAX_ATTEMPTS):
+        try:
+            completed_process = subprocess.run(
+                [GIT_EXECUTABLE, *all_arguments],
+                cwd=repository_path,
+                capture_output=True,
+                check=False,
+                timeout=GIT_METADATA_TIMEOUT_SECONDS,
+                creationflags=hidden_window_creation_flags(),
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if completed_process.returncode != 0:
+            return None
+        return completed_process.stdout
+    return None
 
 
 def _compute_input_digest(repository_path: Path, is_worktree_clean: bool) -> str | None:

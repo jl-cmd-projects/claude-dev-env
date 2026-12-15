@@ -122,6 +122,7 @@ import {
     continuityHostConfigurationPaths,
     removeContinuityHooks,
 } from './prune-session-continuity.mjs';
+import { removeNativeDispatchHooks } from './prune-native-dispatch-hooks.mjs';
 import { removeRetiredPstackInstallation } from './prune-retired-pstack-store.mjs';
 import {
     resolveInstallRoot,
@@ -487,6 +488,61 @@ export function installPstackPluginForHosts() {
     });
 }
 
+/**
+ * Link enabled Claude plugin skills into the agents skills folder so Codex and
+ * Antigravity load them without adding duplicates to the Claude skills folder.
+ *
+ * @param {object} options Target directories and Python command.
+ * @param {string} options.pythonCommand The detected Python interpreter command.
+ * @param {string} options.claudeHome The managed Claude root.
+ * @param {string} options.agentsHome The paired agents home.
+ * @param {string} options.skillsInstallDirectory The installed skills directory.
+ * @returns {{status: string, summaryLine: string|null, skippedLines: string[], warning: string|null}} The link outcome.
+ */
+export function linkEnabledPluginSkills({
+    pythonCommand,
+    claudeHome,
+    agentsHome,
+    skillsInstallDirectory,
+}) {
+    const linkerScriptPath = join(
+        skillsInstallDirectory,
+        'sync-dev-env',
+        'scripts',
+        'link_plugin_skills.py',
+    );
+    if (!existsSync(linkerScriptPath)) {
+        return { status: 'skipped', summaryLine: null, skippedLines: [], warning: null };
+    }
+    const { file, prefixArguments } = pythonFileAndPrefixArguments(pythonCommand);
+    const outcome = spawnSync(
+        file,
+        [...prefixArguments, linkerScriptPath, '--claude-home', claudeHome, '--agents-home', agentsHome],
+        { encoding: 'utf8' },
+    );
+    if (outcome.error || outcome.status !== 0) {
+        const detail = (outcome.stderr || outcome.stdout || outcome.error?.message || `exit ${outcome.status}`)
+            .trim()
+            .split(/\r?\n/)
+            .map(eachLine => eachLine.trim())
+            .filter(Boolean)
+            .join(' ');
+        return {
+            status: 'failed',
+            summaryLine: null,
+            skippedLines: [],
+            warning: `Plugin skill link sync failed: ${detail}`,
+        };
+    }
+    const outputLines = (outcome.stdout || '')
+        .split(/\r?\n/)
+        .map(eachLine => eachLine.trim())
+        .filter(Boolean);
+    const summaryLine = outputLines.at(-1) ?? null;
+    const skippedLines = outputLines.filter(eachLine => eachLine.startsWith('skipped '));
+    return { status: 'linked', summaryLine, skippedLines, warning: null };
+}
+
 /** Side steps that need the user, repeated at the end of the run so none scrolls past unseen. */
 const allActionNeededLines = [];
 
@@ -564,6 +620,39 @@ function removeRetiredSessionContinuityHooks(hosts = ['claude', 'codex', 'cursor
         console.log(`  Session continuity: retired hook registrations removed from ${configurationPath}`);
     }
     return changedPaths;
+}
+
+/**
+ * Strip whole-event native dispatcher registrations from the Claude settings
+ * and the Codex hooks file.
+ *
+ * The install registers each hook as its own command, so a dispatcher entry
+ * beside them runs every hook of that event twice. A missing or empty file
+ * holds no registration and is left as it is. In the Codex hooks file, an
+ * event that holds only the dispatcher keeps it, because an install can leave
+ * Codex without single hook commands.
+ *
+ * @returns {number} How many registrations this run removed.
+ */
+function removeNativeDispatchHookRegistrations() {
+    const configurationPaths = continuityHostConfigurationPaths(INSTALL_ROOT_RESOLUTION);
+    let totalRemovedCount = 0;
+    for (const host of ['claude', 'codex']) {
+        const configurationPath = configurationPaths[host];
+        if (!existsSync(configurationPath)) continue;
+        const configurationText = readFileSync(configurationPath, 'utf8');
+        if (!configurationText.trim()) continue;
+        const configuration = JSON.parse(configurationText);
+        const removedCount = removeNativeDispatchHooks(configuration, { onlyBesideOtherCommands: host === 'codex' });
+        if (removedCount === 0) continue;
+        writeFileAtomically(
+            configurationPath,
+            JSON.stringify(configuration, null, hostConfigurationIndent(configurationText)) + '\n',
+        );
+        console.log(`  Native dispatcher: ${removedCount} duplicate hook registration(s) removed from ${configurationPath}`);
+        totalRemovedCount += removedCount;
+    }
+    return totalRemovedCount;
 }
 
 /**
@@ -3447,6 +3536,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         console.log(`  Hook files: ${totalHooksCreated} new, ${totalHooksUpdated} updated`);
         summary.hookGroups = totalHookGroups;
         summary.codexHookGroups = totalCodexHookGroups;
+        if (!selectedGroups) summary.nativeDispatchHooksRemoved = removeNativeDispatchHookRegistrations();
         console.log(`  Hook groups: ${totalHookGroups} merged into settings.json, ${totalCodexHookGroups} merged into hooks.json`);
         syncWrittenPaths([...allInstalledFiles, ...allCodexGuidancePaths, ...publishedPointerPaths]);
         throwIfFault(FAULT_PHASES.AFTER_SETTINGS_WRITE);
@@ -3612,6 +3702,24 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         join(currentRunBackupRoot(), MANAGED_SKILLS_DIRECTORY_NAME),
     );
     allInstalledFiles.push(...skillLinks.createdLinkPaths);
+    if (!selectedGroups) {
+        const linkedPluginSkills = linkEnabledPluginSkills({
+            pythonCommand,
+            claudeHome: CLAUDE_HOME,
+            agentsHome: AGENTS_HOME,
+            skillsInstallDirectory: INSTALL_ROOT_RESOLUTION.skillsInstallDirectory,
+        });
+        summary.linkedPluginSkills = linkedPluginSkills;
+        if (linkedPluginSkills.status === 'failed') {
+            console.warn(`  Warning: ${linkedPluginSkills.warning}`);
+            allActionNeededLines.push(`Plugin skill links: failed — ${linkedPluginSkills.warning}`);
+        } else if (linkedPluginSkills.summaryLine) {
+            console.log(`  Plugin skill links: ${linkedPluginSkills.summaryLine}`);
+            for (const eachSkippedLine of linkedPluginSkills.skippedLines) {
+                console.log(`    ${eachSkippedLine}`);
+            }
+        }
+    }
     const manifestSkillNames = didPruneFinish
         ? [...installedSkillNames].sort()
         : unionOfSkillNames(priorManifestSkills || [], [...installedSkillNames]).sort();

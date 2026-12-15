@@ -3377,7 +3377,7 @@ test('a full install adds the pstack marketplace and plugin on both hosts', t =>
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/pstack-claude',
         'claude plugin marketplace update pstack-claude',
-        'claude plugin install pstack@pstack-claude',
+        'claude plugin install pstack@pstack-claude --scope user',
         'claude plugin update pstack@pstack-claude --scope user',
         'codex plugin remove pstack@pstack-claude',
         'codex plugin marketplace remove pstack-claude',
@@ -3420,7 +3420,7 @@ test('a full install adds DeepStack for Claude, Codex, and Cursor', t => {
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/DeepStack',
         'claude plugin marketplace update DeepStack',
-        'claude plugin install deepstack@DeepStack',
+        'claude plugin install deepstack@DeepStack --scope user',
         'claude plugin update deepstack@DeepStack --scope user',
         'codex plugin remove deepstack@DeepStack',
         'codex plugin marketplace remove DeepStack',
@@ -3637,8 +3637,8 @@ test('a pstack install after a --no-pstack install seeds the Codex model sheet',
 const USAGE_WRAPUP_CLAUDE_COMMANDS = Object.freeze([
     'claude plugin marketplace add jl-cmd-projects/claude-mods-framework',
     'claude plugin marketplace update claude-mods-framework',
-    'claude plugin install drawer-core@claude-mods-framework',
-    'claude plugin install usage-wrapup@claude-mods-framework',
+    'claude plugin install drawer-core@claude-mods-framework --scope user',
+    'claude plugin install usage-wrapup@claude-mods-framework --scope user',
     'claude plugin update drawer-core@claude-mods-framework --scope user',
     'claude plugin update usage-wrapup@claude-mods-framework --scope user',
 ]);
@@ -3718,9 +3718,9 @@ test('the help output names the usage-wrapup opt-out beside the pstack one', () 
 const MODS_FRAMEWORK_PLUGIN_CLAUDE_COMMANDS = Object.freeze([
     'claude plugin marketplace add jl-cmd-projects/claude-mods-framework',
     'claude plugin marketplace update claude-mods-framework',
-    'claude plugin install drawer-core@claude-mods-framework',
-    'claude plugin install usage-wrapup@claude-mods-framework',
-    'claude plugin install subagent-models@claude-mods-framework',
+    'claude plugin install drawer-core@claude-mods-framework --scope user',
+    'claude plugin install usage-wrapup@claude-mods-framework --scope user',
+    'claude plugin install subagent-models@claude-mods-framework --scope user',
     'claude plugin update drawer-core@claude-mods-framework --scope user',
     'claude plugin update usage-wrapup@claude-mods-framework --scope user',
     'claude plugin update subagent-models@claude-mods-framework --scope user',
@@ -3774,7 +3774,7 @@ test('should install security-guidance from the official marketplace on a full i
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add anthropics/claude-plugins-official',
         'claude plugin marketplace update claude-plugins-official',
-        'claude plugin install security-guidance@claude-plugins-official',
+        'claude plugin install security-guidance@claude-plugins-official --scope user',
         'claude plugin update security-guidance@claude-plugins-official --scope user',
     ]);
     assert.match(installerOutput, /Security-guidance \(claude\): installed/);
@@ -3822,7 +3822,7 @@ test('should install ibelick-skills for Claude and Codex on a full install', t =
     assert.deepEqual(sandbox.recordedCommands(), [
         'claude plugin marketplace add jl-cmd-projects/ibelick-skills',
         'claude plugin marketplace update ibelick-skills',
-        'claude plugin install ibelick-skills@ibelick-skills',
+        'claude plugin install ibelick-skills@ibelick-skills --scope user',
         'claude plugin update ibelick-skills@ibelick-skills --scope user',
         'codex plugin remove ibelick-skills@ibelick-skills',
         'codex plugin marketplace remove ibelick-skills',
@@ -3941,6 +3941,46 @@ test('a full install clears a retired session-continuity registration from every
             `the install leaves no registration in ${configurationPath} pointing at a removed script`,
         );
     }
+});
+
+test('a full install removes a whole-event native dispatcher registration and runs each Stop gate once', t => {
+    const sandbox = pstackPluginSandbox(t);
+    const settingsPath = join(sandbox.homeDirectory, '.claude', 'settings.json');
+    const dispatchCommand = `${join(sandbox.homeDirectory, '.claude', 'bin', 'cde-hooks.exe').replaceAll('\\', '/')} claude Stop`;
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({
+        hooks: {
+            Stop: [{ matcher: '*', hooks: [{ type: 'command', command: dispatchCommand, timeout: 120 }] }],
+        },
+    }, null, 2) + '\n');
+
+    const installerOutput = runPstackInstaller(sandbox.homeDirectory, [], sandbox.environment);
+
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    const allStopCommands = settings.hooks.Stop.flatMap(eachGroup => eachGroup.hooks.map(eachHook => eachHook.command));
+    assert.deepEqual(allStopCommands.filter(eachCommand => eachCommand.includes('cde-hooks')), []);
+    assert.equal(allStopCommands.filter(eachCommand => eachCommand.includes('open_tasks_stop_gate.py')).length, 1);
+    assert.match(installerOutput, /Native dispatcher: 1 duplicate hook registration\(s\) removed/);
+});
+
+test('one full install removes a Codex dispatcher registration and leaves each Codex Stop gate once', t => {
+    const sandbox = pstackPluginSandbox(t);
+    const codexHooksPath = join(sandbox.homeDirectory, '.codex', 'hooks.json');
+    mkdirSync(dirname(codexHooksPath), { recursive: true });
+    writeFileSync(codexHooksPath, JSON.stringify({
+        hooks: {
+            Stop: [
+                { hooks: [{ type: 'command', command: '/stale/bin/cde-hooks codex Stop', timeout: 120 }] },
+            ],
+        },
+    }, null, 2) + '\n');
+
+    runPstackInstaller(sandbox.homeDirectory, [], sandbox.environment);
+
+    const codexHooks = JSON.parse(readFileSync(codexHooksPath, 'utf8'));
+    const allStopCommands = codexHooks.hooks.Stop.flatMap(eachGroup => eachGroup.hooks.map(eachHook => eachHook.command));
+    assert.deepEqual(allStopCommands.filter(eachCommand => eachCommand.includes('cde-hooks')), []);
+    assert.equal(allStopCommands.filter(eachCommand => eachCommand.includes('open_tasks_stop_gate.py')).length, 1);
 });
 
 test('should install over an empty settings.json and leave a settings object', t => {

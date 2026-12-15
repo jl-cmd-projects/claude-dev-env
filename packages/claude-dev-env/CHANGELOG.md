@@ -1,5 +1,89 @@
 # Changelog
 
+## [8.162.28](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.27...claude-dev-env-v8.162.28) (2026-12-15)
+
+
+### Bug Fixes
+
+* **sync-dev-env:** keep plugin skill symlinks alive across account-sync rotations ([#2830](https://github.com/jl-cmd-projects/claude-dev-env/issues/2830)) ([640b1ec](https://github.com/jl-cmd-projects/claude-dev-env/commit/640b1ec0d017bc57b5129b4824f150e67ba6705e))
+
+## [8.162.27](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.26...claude-dev-env-v8.162.27) (2026-12-15)
+
+
+### Bug Fixes
+
+* **installer:** update the home folder's pinned project install of each plugin ([#2827](https://github.com/jl-cmd-projects/claude-dev-env/issues/2827)) ([4279913](https://github.com/jl-cmd-projects/claude-dev-env/commit/42799139917fe74393d866d3ce82c41c66cbd241))
+
+## [8.162.26](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.25...claude-dev-env-v8.162.26) (2026-12-15)
+
+
+### Bug Fixes
+
+* **installer:** install pstack when another account sharing the home does not sync it ([#2825](https://github.com/jl-cmd-projects/claude-dev-env/issues/2825)) ([cc81ba7](https://github.com/jl-cmd-projects/claude-dev-env/commit/cc81ba7c11eecc76a0d60910c59361be698636fa))
+
+## [8.162.25](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.24...claude-dev-env-v8.162.25) (2026-12-14)
+
+
+### Documentation
+
+* **rules:** add the direct-to-main rule and deliver each piece onto main ([#2822](https://github.com/jl-cmd-projects/claude-dev-env/issues/2822)) ([968732e](https://github.com/jl-cmd-projects/claude-dev-env/commit/968732e2c233d79c1c5efc1a6ce47b6413748063))
+
+## [8.162.24](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.23...claude-dev-env-v8.162.24) (2026-12-14)
+
+
+### Bug Fixes
+
+* **codex-accounts:** keep the saved roster when a job narrows CODEX_ACCOUNT_PROFILES ([#2820](https://github.com/jl-cmd-projects/claude-dev-env/issues/2820)) ([c3068f4](https://github.com/jl-cmd-projects/claude-dev-env/commit/c3068f4068a1657ec9f89937d94ad413ff34cfeb))
+
+## [8.162.23](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.22...claude-dev-env-v8.162.23) (2026-12-14)
+
+
+### Bug Fixes
+
+* **sync-dev-env:** link account-synced plugin skills into agents skills ([#2818](https://github.com/jl-cmd-projects/claude-dev-env/issues/2818)) ([d896159](https://github.com/jl-cmd-projects/claude-dev-env/commit/d896159dbda30ae9138753118f3b87082a2a8498))
+
+## [8.162.22](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.21...claude-dev-env-v8.162.22) (2026-12-14)
+
+
+### Bug Fixes
+
+* **antigravity:** skip Claude quota throttle hook on Antigravity sub-agent spawns ([#2816](https://github.com/jl-cmd-projects/claude-dev-env/issues/2816)) ([7f4def8](https://github.com/jl-cmd-projects/claude-dev-env/commit/7f4def8643434074b12cf37e105b5cf052389e94))
+
+## [8.162.21](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.20...claude-dev-env-v8.162.21) (2026-12-14)
+
+
+### Bug Fixes
+
+* **install:** install Claude plugins at user scope and link enabled plugin skills ([#2814](https://github.com/jl-cmd-projects/claude-dev-env/issues/2814)) ([ae0af19](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae0af19e5cc76d3a23348505ee2f6d58dbf69357))
+
+## [8.162.20](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.19...claude-dev-env-v8.162.20) (2026-12-13)
+
+
+### Bug Fixes
+
+* **install:** remove the Codex whole-event dispatcher hook entries ([#2810](https://github.com/jl-cmd-projects/claude-dev-env/issues/2810)) ([b1bdfd3](https://github.com/jl-cmd-projects/claude-dev-env/commit/b1bdfd31011020736ef019ab37f0ca60e6c63469))
+
+## [8.162.19](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.18...claude-dev-env-v8.162.19) (2026-12-13)
+
+
+### Bug Fixes
+
+* **install:** remove whole-event native dispatcher hook entries ([#2808](https://github.com/jl-cmd-projects/claude-dev-env/issues/2808)) ([027b1c5](https://github.com/jl-cmd-projects/claude-dev-env/commit/027b1c5b2655e7bcdc2f855b3a76fc2c221f7a4c))
+
+## [8.162.18](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.17...claude-dev-env-v8.162.18) (2026-12-13)
+
+
+### Bug Fixes
+
+* **local-verification:** raise git metadata timeout and retry transient timeouts ([#2805](https://github.com/jl-cmd-projects/claude-dev-env/issues/2805)) ([4256f1f](https://github.com/jl-cmd-projects/claude-dev-env/commit/4256f1fde701ec14498c828eeb1dd494acce2b95))
+
+## [8.162.17](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.16...claude-dev-env-v8.162.17) (2026-12-13)
+
+
+### Bug Fixes
+
+* **hooks:** stop a held typed turn from reading as a hand-back ([#2804](https://github.com/jl-cmd-projects/claude-dev-env/issues/2804)) ([864ddbc](https://github.com/jl-cmd-projects/claude-dev-env/commit/864ddbc03e2521289b8bbc9a7f9cf3bbe5e1a042))
+
 ## [8.162.16](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.15...claude-dev-env-v8.162.16) (2026-12-13)
 
 

@@ -52,7 +52,14 @@ def _transcript_records(all_events: list[tuple[str, str]]) -> list[dict[str, obj
     return [ALL_RECORD_BUILDERS_BY_EVENT_KIND[each_kind](each_agent_id) for each_kind, each_agent_id in all_events]
 
 
-def _run_hook(tmp_path: Path, usage_payload: object, now: str, all_events: list[tuple[str, str]]) -> subprocess.CompletedProcess[str]:
+def _run_hook(
+    tmp_path: Path,
+    usage_payload: object,
+    now: str,
+    all_events: list[tuple[str, str]],
+    *,
+    all_extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     payload_path = tmp_path / "usage.json"
     if usage_payload is not None:
         payload_path.write_text(json.dumps(usage_payload), encoding="utf-8")
@@ -76,18 +83,26 @@ def _run_hook(tmp_path: Path, usage_payload: object, now: str, all_events: list[
         "session_id": "session-under-test",
         "transcript_path": str(transcript_path),
     }
+    process_env = {
+        each_key: each_value
+        for each_key, each_value in os.environ.items()
+        if each_key != "ANTIGRAVITY_HOOK_BRIDGE"
+    }
+    process_env.update(
+        {
+            "COORDINATOR_USAGE_PACE_SCRIPT": str(pace_script),
+            "TMP": str(state_directory),
+            "TEMP": str(state_directory),
+            "TMPDIR": str(state_directory),
+            **(all_extra_env or {}),
+        }
+    )
     return subprocess.run(
         [sys.executable, str(HOOK_SCRIPT)],
         input=json.dumps(hook_payload),
         capture_output=True,
         text=True,
-        env={
-            **os.environ,
-            "COORDINATOR_USAGE_PACE_SCRIPT": str(pace_script),
-            "TMP": str(state_directory),
-            "TEMP": str(state_directory),
-            "TMPDIR": str(state_directory),
-        },
+        env=process_env,
         check=False,
     )
 
@@ -189,3 +204,18 @@ def test_the_hook_decides_each_agent_spawn_by_live_agents_and_remaining_quota(
     assert "\n" not in reason
     for each_fragment in expected_fragments:
         assert each_fragment in reason
+
+
+def test_the_hook_allows_spawns_under_antigravity_hook_bridge_even_at_weekly_cap(
+    tmp_path: Path,
+) -> None:
+    completed = _run_hook(
+        tmp_path,
+        _usage_payload(10.0, weekly_used=95.0),
+        NOW_AT_60_PERCENT_ELAPSED,
+        [],
+        all_extra_env={"ANTIGRAVITY_HOOK_BRIDGE": "1"},
+    )
+
+    assert completed.returncode == 0
+    assert completed.stdout == ""

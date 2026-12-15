@@ -92,3 +92,12 @@ Each row names a retired path, the behavior it required, the trigger that covers
 | `bin/codex-skill-load-block.mjs` | Answer four things the prompt left out | DeepStack intake | none |
 | none | sharpen restates a task as the intake | DeepStack intake | The DeepStack plugin lives in jl-cmd-projects/DeepStack. |
 | none | Repair the part the user named, with no second path around it | DeepStack intake | `rules/index.md` line "Fix the root problem" and `docs/rule-guides/fix-the-root-problem.md` hold the rule and its person-only step. |
+
+## Direct-to-main replacements
+
+Each row names a retired instruction, the behavior it required, the trigger that covers it now, and the requirement that stays.
+
+| Retired path | Behavior it required | Trigger that covers it | Requirement that stays |
+|---|---|---|---|
+| `docs/rule-guides/verified-work.md` Delivery | Commit each passed piece as its own stack level, start the next piece on top of it, and stack with `gt create` or a branch from the previous level | `rules/direct-to-main.md`: planning, committing, or opening a pull request for work in more than one piece | Each passed piece is still committed alone, now as its own pull request based on `main`. |
+| `.agents/skills/pr-lifecycle/SKILL.md` "When to use stacked PRs" | Stack when Feature B depends on Feature A's implementation | `rules/direct-to-main.md` | Feature A lands on `main` first, and Feature B starts from the updated `main`. Stacking stays allowed when every direct-to-main path is proven unworkable. |

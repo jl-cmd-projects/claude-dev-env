@@ -31,8 +31,10 @@ roster is empty. The broker's `choose` and `check` then read the default Codex h
 as the account `default`, and `install` has no accounts. `sync` falls back to `codex-1`, `codex-2`, `codex-3` and `codex-4` when no list names an account. `choose` and `check` fall back to them only when `CODEX_ACCOUNT_PROFILES` holds only separators, such as `,`, and no saved list names an account.
 
 Each read of the variable's list saves it to `account-launchers.json` when the
-file holds a different list. A service, runner, or other process started
-without the variable then reads the same roster from the file. When the file
+file holds a different list and the variable's list keeps every name the file
+holds. A service, runner, or other process started without the variable then
+reads the same roster from the file. A job that narrows the variable to fewer
+accounts, such as one CI picker run per account, leaves the file as it is. When the file
 cannot be written, the read prints a warning and uses the variable's list.
 
 The broker's `choose` and `check` commands and the setup commands use that list.

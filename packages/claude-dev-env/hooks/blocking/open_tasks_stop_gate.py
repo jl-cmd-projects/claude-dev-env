@@ -95,7 +95,7 @@ once::
 Such a hold names what it found and the steps, then one line that ends the
 turn, then when the reply may stay as it is::
 
-    promise only   -> "Then send the reworked reply and end the turn. Leave the promise as it is only when ..."
+    promise only   -> "The user has already read the held reply, so do not send it again. Then send a short reply that holds only the corrected lines and end the turn. Leave the promise as it is only when ..."
     list present   -> "Then send a short reply that names what you did and end the turn. Leave the list as it is only when ..."
 
 One reason carries every finding. A Claude Code stop that a Stop hook already

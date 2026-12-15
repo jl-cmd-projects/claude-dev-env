@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
 
 export const PSTACK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/pstack-claude';
@@ -179,6 +179,7 @@ const HOST_DEFINITIONS = Object.freeze({
             homeDirectory, 'plugins', 'marketplaces', `${spec.marketplaceRepository.replaceAll('/', '-')}..clone`,
         ),
         installVerb: 'install',
+        installScopeArguments: Object.freeze(['--scope', 'user']),
         uninstallVerb: 'uninstall',
         updateVerb: 'update',
         accountSyncedPluginIdentifiers,
@@ -188,6 +189,7 @@ const HOST_DEFINITIONS = Object.freeze({
         executableVariable: 'CDE_CODEX_EXECUTABLE',
         homeVariable: 'CODEX_HOME',
         installVerb: 'add',
+        installScopeArguments: Object.freeze([]),
         uninstallVerb: 'remove',
         updateVerb: null,
     }),
@@ -245,7 +247,12 @@ export function marketplacePluginsPlan(allSpecs, host) {
     const sparseArguments = allSparsePaths.length > 0 ? ['--sparse', ...allSparsePaths] : [];
     const marketplaceAddCommand = ['plugin', 'marketplace', 'add', firstSpec.marketplaceRepository, ...sparseArguments];
     const allPluginInstallCommands = allSpecs.map(
-        eachSpec => ['plugin', hostDefinition.installVerb, eachSpec.pluginIdentifier],
+        eachSpec => [
+            'plugin',
+            hostDefinition.installVerb,
+            eachSpec.pluginIdentifier,
+            ...hostDefinition.installScopeArguments,
+        ],
     );
     const refreshCommands = hostDefinition.updateVerb
         ? [
@@ -302,14 +309,22 @@ const ACCOUNT_SYNC_MANIFEST_FILENAME = 'manifest.json';
  * synced copy, so a session that listed the synced copy's skills at start can
  * no longer render them. Only plugins whose folder is on disk count.
  *
+ * One home can serve several accounts, such as a desktop app session and a
+ * terminal login, and a session loads only its own account's folder. A
+ * plugin counts only when every account folder with a readable manifest
+ * supplies it, so an account that does not sync it keeps the marketplace copy.
+ * A session that starts after that install loads the plugin under every
+ * account, and a session already open under a syncing account needs the
+ * restart the install's notice asks for.
+ *
  * @param {string|undefined} claudeRoot The Claude home.
- * @returns {Set<string>} Each synced plugin as `<plugin>@<marketplace>`.
+ * @returns {Set<string>} Each plugin every synced account supplies, as `<plugin>@<marketplace>`.
  */
 export function accountSyncedPluginIdentifiers(claudeRoot) {
-    const allIdentifiers = new Set();
-    if (!claudeRoot) return allIdentifiers;
+    if (!claudeRoot) return new Set();
     const syncedDirectory = join(claudeRoot, ACCOUNT_SYNCED_PLUGINS_RELATIVE_PATH);
-    if (!existsSync(syncedDirectory)) return allIdentifiers;
+    if (!existsSync(syncedDirectory)) return new Set();
+    const allIdentifierSetsPerAccount = [];
     for (const eachEntry of readdirSync(syncedDirectory, { withFileTypes: true })) {
         if (!eachEntry.isDirectory()) continue;
         const accountDirectory = join(syncedDirectory, eachEntry.name);
@@ -319,15 +334,22 @@ export function accountSyncedPluginIdentifiers(claudeRoot) {
         } catch {
             continue;
         }
+        const accountIdentifiers = new Set();
         const allPlugins = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
         for (const eachPlugin of allPlugins) {
-            const { name, marketplaceName } = eachPlugin ?? {};
+            const { name, marketplaceName, generation } = eachPlugin ?? {};
             if (typeof name !== 'string' || typeof marketplaceName !== 'string') continue;
-            if (!existsSync(join(accountDirectory, name))) continue;
-            allIdentifiers.add(`${name}@${marketplaceName}`);
+            const pluginFolderName = Number.isInteger(generation) ? `${name}~g${generation}` : name;
+            if (!existsSync(join(accountDirectory, pluginFolderName))) continue;
+            accountIdentifiers.add(`${name}@${marketplaceName}`);
         }
+        allIdentifierSetsPerAccount.push(accountIdentifiers);
     }
-    return allIdentifiers;
+    if (allIdentifierSetsPerAccount.length === 0) return new Set();
+    const [firstAccountIdentifiers, ...allOtherAccountIdentifiers] = allIdentifierSetsPerAccount;
+    return new Set([...firstAccountIdentifiers].filter(
+        eachIdentifier => allOtherAccountIdentifiers.every(eachAccount => eachAccount.has(eachIdentifier)),
+    ));
 }
 
 const BARE_COMMAND_NAME_PATTERN = /^[A-Za-z0-9_][\w.-]*$/;
@@ -499,6 +521,71 @@ function removeOrphanedVersionsForHost(allSpecs, host, homeDirectory) {
     }
 }
 
+const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json');
+
+/**
+ * Read whether the home folder's project install of one plugin pins an older version than the user install.
+ *
+ * A session started in a folder whose `.claude/settings.json` enables a
+ * plugin records a project-scope install for that folder at the version
+ * then cached. For the folder that holds the Claude home, that settings file
+ * is the user settings file, so a session started there gives every enabled
+ * plugin such an entry. `plugin update --scope user` leaves the entry alone,
+ * and a session under that folder keeps loading the pinned version. Other
+ * folders enable a plugin in their own settings, so their entries stay theirs.
+ *
+ * @param {string|undefined} claudeRoot The Claude home.
+ * @param {string} pluginIdentifier The plugin as `<plugin>@<marketplace>`.
+ * @returns {string|null} The home folder when its entry differs from the user version, else null.
+ */
+export function staleHomeFolderInstall(claudeRoot, pluginIdentifier) {
+    if (!claudeRoot) return null;
+    let installedPlugins;
+    try {
+        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
+    } catch {
+        return null;
+    }
+    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
+    if (!Array.isArray(allEntries)) return null;
+    const userVersion = allEntries.find(eachEntry => eachEntry?.scope === 'user')?.version;
+    if (!userVersion) return null;
+    const homeFolder = dirname(resolve(claudeRoot));
+    const isStaleHomeEntry = eachEntry => eachEntry?.scope === 'project'
+        && typeof eachEntry.projectPath === 'string'
+        && resolve(eachEntry.projectPath).toLowerCase() === homeFolder.toLowerCase()
+        && eachEntry.version !== userVersion;
+    return allEntries.some(isStaleHomeEntry) ? homeFolder : null;
+}
+
+function updateStaleHomeFolderInstalls(allSpecs, executable, commandEnvironment, homeDirectory, runCommand) {
+    const allFailures = [];
+    for (const eachSpec of allSpecs) {
+        const homeFolder = staleHomeFolderInstall(homeDirectory, eachSpec.pluginIdentifier);
+        if (!homeFolder) continue;
+        const outcome = runCommand(
+            executable,
+            ['plugin', 'update', eachSpec.pluginIdentifier, '--scope', 'project'],
+            { environment: commandEnvironment, cwd: homeFolder },
+        );
+        if (outcome.status !== 0 || outcome.error) {
+            allFailures.push(`${eachSpec.pluginIdentifier} in ${homeFolder}: ${commandFailureDetail(outcome)}`);
+        }
+    }
+    return allFailures;
+}
+
+function installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand) {
+    const allFailures = HOST_DEFINITIONS[host].updateVerb
+        ? updateStaleHomeFolderInstalls(allSpecs, executable, commandEnvironment, homeDirectory, runCommand)
+        : [];
+    removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
+    const warning = allFailures.length > 0
+        ? `The home folder's project install still pins an older version: ${allFailures.join('; ')}`
+        : null;
+    return { host, executable, status: 'installed', warning };
+}
+
 function accountSyncedHostOutcome(allSyncedSpecs, host, executable) {
     const pluginNames = allSyncedSpecs.map(eachSpec => eachSpec.name).join(', ');
     return {
@@ -536,8 +623,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         const refreshOutcome = refreshInPlace(plan, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
-            removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
-            return { host, executable, status: 'installed', warning: null };
+            return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
         }
         const refreshOutput = `${refreshOutcome.outcome.stderr ?? ''}\n${refreshOutcome.outcome.stdout ?? ''}`;
         const marketplaceIsShared = allSpecs.some(eachSpec => eachSpec.sharesMarketplace);
@@ -549,8 +635,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
                 knownMarketplacePlan, executable, commandEnvironment, runCommand,
             );
             if (knownMarketplaceOutcome.state === 'refreshed') {
-                removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
-                return { host, executable, status: 'installed', warning: null };
+                return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
             }
             if (knownMarketplaceOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
             return failedCommandOutcome(
@@ -585,8 +670,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
             );
         }
     }
-    removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
-    return { host, executable, status: 'installed', warning: null };
+    return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
 }
 
 /**
@@ -628,10 +712,13 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * refresh failure reports the host failed.
  * Before each Claude marketplace add, the install deletes the half-made clone
  * folder an interrupted earlier add left, so the add starts in an empty slot.
- * A Claude home whose account plugin sync already supplies a plugin keeps
+ * A Claude home where every synced account already supplies a plugin keeps
  * that synced copy: the install uninstalls a marketplace copy an earlier run
  * left under the same identifier, installs nothing for it, and the host
  * reports skipped when the sync supplies every plugin in the set.
+ * After a Claude install, the home folder's project-scope install of a
+ * plugin, when it pins an older version than the user install, is updated
+ * from inside that folder, and a failed update is reported in the warning.
  *
  * Each host is one member of the batch. A host without its command-line tool
  * is skipped and a host whose command fails is reported, so the rules, hooks,

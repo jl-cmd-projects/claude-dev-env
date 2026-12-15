@@ -11,7 +11,8 @@ The broker's ``choose`` and ``check`` fall back to those four only when
 ``CODEX_ACCOUNT_PROFILES`` holds only separators and no saved list names an
 account; with the variable unset or blank they read the default Codex home as
 the account ``default``. An environment roster that differs from the saved file
-is saved to it, so a process without the variable reads the same roster.
+is saved to it when it keeps every saved name, so a process without the variable
+reads the same roster and a job that narrows the variable leaves the file alone.
 
 Three commands::
 
@@ -177,16 +178,24 @@ def _saved_roster_or_nothing(profiles_root: Path) -> tuple[str, ...]:
 def _save_environment_roster(
     profiles_root: Path, all_environment_names: tuple[str, ...]
 ) -> None:
-    """Copy the environment roster into the saved file when the two differ.
+    """Copy the environment roster into the saved file when it keeps every saved name.
 
     A process started without ``CODEX_ACCOUNT_PROFILES`` then reads the same
-    roster from the file.
+    roster from the file. A job that narrows the variable to one account leaves
+    the saved roster alone::
+
+        saved ["a", "b", "c"], environment "b"       -> file kept
+        saved ["a", "b"],      environment "b,a,c"   -> file becomes ["b", "a", "c"]
+        no saved file,         environment "b"       -> file becomes ["b"]
 
     Args:
         profiles_root: The directory that holds every account's Codex home.
         all_environment_names: The validated names the environment gives.
     """
-    if _saved_roster_or_nothing(profiles_root) == all_environment_names:
+    all_saved_names = _saved_roster_or_nothing(profiles_root)
+    if all_saved_names == all_environment_names:
+        return
+    if not set(all_saved_names) <= set(all_environment_names):
         return
     try:
         save_codex_account_names(profiles_root, all_environment_names)
@@ -205,6 +214,7 @@ def saved_codex_account_names(profiles_root: Path) -> tuple[str, ...]:
     ::
 
         CODEX_ACCOUNT_PROFILES="alpha, beta,alpha" -> ("alpha", "beta"), saved to the file
+        CODEX_ACCOUNT_PROFILES="beta", file ["alpha", "beta"] -> ("beta",), file kept
         unset, account-launchers.json ["gamma"]    -> ("gamma",)
         unset, no file                             -> ()
 
@@ -213,7 +223,8 @@ def saved_codex_account_names(profiles_root: Path) -> tuple[str, ...]:
 
     Returns:
         The environment's names when it names any, else the saved file's names.
-        Environment names that differ from the file are saved to it.
+        Environment names that differ from the file are saved to it when they
+        keep every name the file already holds.
 
     Raises:
         CodexAccountNameError: When the environment or the file names an invalid account.

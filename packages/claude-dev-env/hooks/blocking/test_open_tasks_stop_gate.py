@@ -782,7 +782,10 @@ THREE_BULLETS = "- The retry budget.\n- The docs page.\n- The stale branch."
 WAKE_CALL = tool_call_record("mcp__scheduler__send_later", {"delay_minutes": 30})
 PROMISE_REASON_START = "The closing reply promises the user a later report"
 LIST_REASON_START = "The closing reply lists"
-REWORKED_REPLY_INSTRUCTION = "Then send the reworked reply and end the turn."
+REWORKED_REPLY_INSTRUCTION = (
+    "The user has already read the held reply, so do not send it again. Then send a short reply that holds"
+    " only the corrected lines and end the turn."
+)
 SHORT_REPLY_INSTRUCTION = "Then send a short reply that names what you did and end the turn."
 PROMISE_KEEP_CONDITION = (
     "Leave the promise as it is only when the reply already says that in one sentence, or when the user's"

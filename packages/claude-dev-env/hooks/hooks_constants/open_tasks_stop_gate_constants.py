@@ -62,6 +62,7 @@ TASK_CREATED_PATTERN = r"Task #(\d+) created"
 CREATED_TASK_ID_GROUP_INDEX = 1
 TASK_NUMBER_REFERENCE_TEMPLATE = "#{task_id}"
 ALL_SKIPPED_PROMPT_FLAGS = ("isMeta", "isSidechain", "isCompactSummary")
+ALL_REQUEST_MIRROR_RECORD_TYPES = ("api-request-blob",)
 USER_ROLE = "user"
 USER_RECORD_TYPE = "user"
 CODEX_MESSAGE_TYPE = "message"
@@ -268,7 +269,10 @@ OPEN_ITEM_LIST_KEEP_CONDITION = (
     ' table in chat. A question such as "what did you defer?" asks for an answer, and the open decisions in'
     " that answer still go out as question cards."
 )
-REWORKED_REPLY_INSTRUCTION = "Then send the reworked reply and end the turn."
+REWORKED_REPLY_INSTRUCTION = (
+    "The user has already read the held reply, so do not send it again. Then send a short reply that holds"
+    " only the corrected lines and end the turn."
+)
 SHORT_REPLY_INSTRUCTION = "Then send a short reply that names what you did and end the turn."
 CLOSING_REPLY_HOLD_MARKER_NAME = "closing_reply_hold"
 ALL_OWN_REASON_OPENINGS = (

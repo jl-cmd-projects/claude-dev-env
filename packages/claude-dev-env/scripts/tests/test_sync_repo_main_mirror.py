@@ -12,6 +12,8 @@ _SKIPPED_EXIT_CODE = 3
 _SUCCESS_EXIT_CODE = 0
 _FAILURE_EXIT_CODE = 1
 _DIVERGED_EXIT_CODE = 4
+_KEPT_STASHES_EXIT_CODE = 5
+_MAX_KEPT_SYNC_STASHES = 5
 
 
 def _git(repository_path: Path, *arguments: str) -> str:
@@ -282,5 +284,123 @@ def test_should_skip_a_diverged_mirror_with_tracked_changes_without_stash_dirty(
     assert _git(mirror_path, "rev-parse", "HEAD") == local_tip
     assert _git(mirror_path, "for-each-ref", "refs/mirror-backup") == ""
     assert "tracked changes present; refusing sync" in log_path.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_should_adopt_copied_files_without_a_stash_while_auto_merge_is_locked(
+    tmp_path: Path,
+) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    _git(mirror_path, "switch", "-q", "main")
+    author_path = tmp_path / "author"
+    (author_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    (author_path / "added.txt").write_text("added\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "second")
+    _git(author_path, "push", "-q", "origin", "main")
+    remote_tip = _git(author_path, "rev-parse", "HEAD")
+    (mirror_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    (mirror_path / "added.txt").write_text("added\n", encoding="utf-8")
+    (mirror_path / ".git" / "AUTO_MERGE.lock").write_text("", encoding="utf-8")
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == remote_tip
+    assert (mirror_path / "tracked.txt").read_text(encoding="utf-8") == "new\n"
+    assert _git(mirror_path, "stash", "list") == ""
+
+
+def _mirror_behind_remote_with_a_copied_file_and_a_deleted_file_left(
+    root_path: Path,
+) -> tuple[Path, str]:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        root_path, should_advance_remote=False
+    )
+    author_path = root_path / "author"
+    (author_path / "removed.txt").write_text("removed\n", encoding="utf-8")
+    _git(author_path, "add", "-A")
+    _git(author_path, "commit", "-q", "-m", "add removed")
+    _git(author_path, "push", "-q", "origin", "main")
+    _git(mirror_path, "switch", "-q", "main")
+    _git(mirror_path, "pull", "-q", "--ff-only", "origin", "main")
+    (author_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    _git(author_path, "rm", "-q", "removed.txt")
+    _git(author_path, "commit", "-q", "-am", "change and delete")
+    _git(author_path, "push", "-q", "origin", "main")
+    (mirror_path / "tracked.txt").write_text("new\n", encoding="utf-8")
+    return mirror_path, _git(author_path, "rev-parse", "HEAD")
+
+
+def _push_sync_stash(mirror_path: Path, content: str) -> str:
+    (mirror_path / "tracked.txt").write_text(content, encoding="utf-8")
+    _git(
+        mirror_path,
+        "stash",
+        "push",
+        "-q",
+        "-m",
+        "pre-sync stash 2026-12-01: uncommitted other-stream edits before ff to origin/main",
+    )
+    return _git(mirror_path, "rev-parse", "refs/stash")
+
+
+def test_should_drop_its_stash_once_every_stashed_file_matches_the_new_head(
+    tmp_path: Path,
+) -> None:
+    mirror_path, remote_tip = (
+        _mirror_behind_remote_with_a_copied_file_and_a_deleted_file_left(tmp_path)
+    )
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == remote_tip
+    assert "[STASH]" in log_path.read_text(encoding="utf-8")
+    assert _git(mirror_path, "stash", "list") == ""
+
+
+def test_should_keep_a_sync_stash_that_still_differs_from_head(tmp_path: Path) -> None:
+    mirror_path, _, remote_tip = _mirror_on_feature_branch_behind_remote(tmp_path)
+    _git(mirror_path, "switch", "-q", "main")
+    differing_stash = _push_sync_stash(mirror_path, "local edit\n")
+    spent_stash = _push_sync_stash(mirror_path, "new\n")
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _SUCCESS_EXIT_CODE
+    )
+    assert _git(mirror_path, "rev-parse", "HEAD") == remote_tip
+    assert _git(mirror_path, "stash", "list", "--format=%H") == differing_stash
+    assert spent_stash in log_path.read_text(encoding="utf-8")
+
+
+def test_should_exit_non_zero_when_kept_sync_stashes_pile_up(tmp_path: Path) -> None:
+    mirror_path, _, _ = _mirror_on_feature_branch_behind_remote(
+        tmp_path, should_advance_remote=False
+    )
+    _git(mirror_path, "switch", "-q", "main")
+    all_kept_stashes = [
+        _push_sync_stash(mirror_path, f"local edit {each_index}\n")
+        for each_index in range(_MAX_KEPT_SYNC_STASHES + 1)
+    ]
+    log_path = tmp_path / "sync.log"
+
+    assert (
+        _run_sync(mirror_path, log_path, "-StashDirty", "-Mirror")
+        == _KEPT_STASHES_EXIT_CODE
+    )
+    assert len(_git(mirror_path, "stash", "list").splitlines()) == len(
+        all_kept_stashes
+    )
+    assert "pre-sync stash entries still differ from HEAD" in log_path.read_text(
         encoding="utf-8"
     )
