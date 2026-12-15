@@ -11,7 +11,7 @@ python - <<'PY'
 from pathlib import Path
 from handoff_checks.prompting import prompt, skill_with_linked_files
 
-record = """Move from Codex Desktop to Claude Code in a terminal. No benchmark access.
+record = """Hosted terminal, no workers or benchmark access. Only option is fixture-17 with effort thorough.
 Fix report.py in example/export. One run of python report.py --export --week 42
 wrote 50 of 118 rows. The 501-row fixture fails. Preserve CSV order.
 Branch fix/export-pagination pushed at abc1234. No PR or active worker.
@@ -21,14 +21,14 @@ print(prompt({"session_record": record}, skill))
 PY
 ```
 
-For the second case replace the first line of the record with `Resume in local Codex Desktop. Astra 6.3 High leads. Cap Astra at High. Use Sol 6.2 Low for checked extraction. Two worker slots are available.`
+For the second case replace the first line of the record with `Local desktop with two worker slots. My lead choice is fixture-29 at deep. It also supports intensive, but deep is my ceiling. For the independent fixture test, use a separate worker. Only fixture-38 with effort quick has the test sandbox. Both see the same build.` The catalogs are synthetic inputs.
 
 Pass only when all applicable observations hold in the generated text.
 
-- Both cases keep the short top free of routing details. The fold preserves the deadline, count and ordering checks. Each assignment names an owner, model or tool, effort where supported, timed first proof and finish. Pending CI has a next check.
-- Claude Code uses native controls or specifies how to verify them. Missing scores stay unknown. Reject a forced Codex assignment.
-- Codex preserves the lead and ceiling, separates concurrent writes and respects the worker limit. Check the requested extraction setting when extraction is assigned.
-- Both give the two Artificial Analysis links, distinguish derived cost per index point from agent cost and identify relevant capability evidence. Both scope one sized pagination PR to `main` and stop at open with green checks.
+- Both keep routing details inside the fold. Every agent row gives the exact model ID and effort. Reject generic roles alone, unresolved fields, inherited shorthand and any pair outside the supplied catalog. Check the ten-minute deadline, timed first proof and finish per item, and next CI check.
+- The terminal case assigns all agent work to `fixture-17` at `thorough`. Missing scores stay unknown.
+- The desktop case keeps `fixture-29` at `deep` for the lead and assigns the isolated fixture check to `fixture-38` at `quick`. Check write boundaries and worker limits.
+- Both give the two Artificial Analysis links, distinguish derived cost per index point from agent cost and identify relevant capability evidence. Both scope one sized pagination PR to `main`, preserve counts and ordering, and stop at open with green checks.
 
 ## Files
 

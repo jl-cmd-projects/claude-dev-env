@@ -1,5 +1,7 @@
 # Sample handoff
 
+This template uses fields to keep the example portable. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
+
 ````markdown
 ## What this does
 
@@ -30,15 +32,15 @@ Discipline: batch data export, paginated reads.
 
 ## Open route
 
-I can replace the implementation. I suggest the following targets from each start in local Codex Desktop. Check the picker, inherited effort, shell, GitHub access and worker slots at launch. Keep Astra at High or below. Verify settings at dispatch.
+I can replace the implementation. I suggest these time targets from each start in the local desktop app. The lead needs cross-file reasoning. The test worker can run the fixtures independently. Check inherited effort, shell, GitHub access and worker slots at launch. Verify settings at dispatch.
 
 | Owner and start | Model | Effort | First proof | Finish |
 | --- | --- | --- | --- | --- |
-| Lead at resume | gpt-6.3-astra | High | 2 min, reproduce truncation | 5 min, isolate page boundary |
-| Test worker at resume, tests only | gpt-6.3-astra | Medium | 3 min, failing fixture | 10 min, order and count assertions |
-| Lead after diagnosis, reader only | gpt-6.3-astra | High | 4 min, next page read | 15 min, both cases pass with worker tests |
-| Fresh reviewer on combined diff | gpt-6.3-astra | High | 4 min, boundary check | 15 min, findings returned to lead |
-| Lead after resolving findings | gpt-6.3-astra | High | 2 min, verify head | 5 min, open PR and check CI status |
+| Lead at resume | {model} | {effort} | 2 min, reproduce truncation | 5 min, isolate page boundary |
+| Test worker at resume, tests only | {model} | {effort} | 3 min, failing fixture | 10 min, order and count assertions |
+| Lead after diagnosis, reader only | {model} | {effort} | 4 min, next page read | 15 min, both cases pass with worker tests |
+| Fresh reviewer on combined diff | {model} | {effort} | 4 min, boundary check | 15 min, findings returned to lead |
+| Lead after resolving findings | {model} | {effort} | 2 min, verify head | 5 min, open PR and check CI status |
 
 Recheck pending CI every 5 minutes until green. On a missed target, investigate within 2 minutes and revise the estimate.
 

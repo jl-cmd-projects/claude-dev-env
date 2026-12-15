@@ -2,7 +2,7 @@
 
 Write only the rows needed to finish this task. Include enough detail to act without access to this skill. For completed work, give the verified outcome and omit empty assignments.
 
-Before sending, check every remaining row for owner, model, effort, first proof and finish. Even for one worker, suggest a native model and effort or give a capability requirement and a selection check when the picker is unknown. Include both benchmark links and the calculation below even when access is unavailable. For each planned PR include a size target, scope and base.
+In the handoff, give every agent assignment its owner, exact model name or ID, exact effort setting, first proof and finish. Resolve these before writing. A capability, family, placeholder or "same as above" leaves the assignment incomplete. Include both benchmark links and the cost calculations even when access is unavailable. For each planned PR include a size target, scope and base.
 
 ## Time and ownership
 
@@ -10,28 +10,26 @@ Carry my hard deadlines, time zone, elapsed time and remaining budget forward. P
 
 Start new estimates at dispatch. Prefer measured runtimes. For longer work, check progress at 30, 60 and 90 minutes and every 30 minutes thereafter. On a miss, inspect evidence within two minutes, update the forecast and split, unblock or take over stalled work. Keep independent work moving. Preserve coverage and the original acceptance checks.
 
-## Assign the work
+## Select models for the receiving environment
 
-Name the receiving app, local or hosted environment and tools each owner needs. Check available models, effort settings, inheritance, context, modalities, concurrency and permissions there. For unknowns, give the startup check. A handoff cannot switch a running lead. Carry explicit choices and ceilings for this task ahead of defaults. Flag any unavailable required setting and give the exact selection needed. Never silently substitute.
+Use capabilities to choose. Keep the baseline independent of providers. For each assignment, match the work to the capabilities below. The effort column describes relative reasoning needs. Translate it to the receiving app's supported settings.
 
-Suggest only compatible rows. Verify effective settings on dispatch. Keep work on the lead when delegation is unavailable or costs more than it saves. Adapt the split to the destination. Name the native model and effort shown there, marking a fixed or unavailable control explicitly.
-
-- **Codex Desktop or CLI.** Use the table below when allowed. Check local versus cloud access before sending a worker to inspect a screen or run a test.
-- **Claude Code.** Prefer Opus at High for integration and Sonnet at Medium for a bounded test in an isolated subagent when offered. Check inherited tool permissions.
-- **Gemini.** Prefer a Pro model for diagnosis and a Flash model for checked extraction. Use higher thinking for diagnosis and lower for extraction where exposed. Verify the selected model behind automatic routing.
-- **Antigravity.** Keep integration with a reasoning model in the editor. Assign a separate browser check to a vision-capable agent with browser access and the lowest effort that passes the fixture. Verify both can see the same build.
-
-| Work | Model | Effort | First proof / finish per item |
+| Work | Capability needed | Effort | First proof / finish per item |
 | --- | --- | --- | --- |
-| Exact counts, diffs and test commands | Direct tools | None | 1 / 3 min |
-| Extract fields with independent checks | gpt-6.2-sol | Low | 2 / 5 min |
-| Inspect a screen with image access and a visible pass condition | gpt-6.2-sol | Low | 3 / 8 min |
-| Bounded edit with a decisive test | gpt-6.3-astra | Medium | 3 / 10 min |
-| Diagnose, implement or independently review | gpt-6.3-astra | High | 4 / 15 min |
-| Resolve cross-component or conflicting evidence | gpt-6.3-astra | High | 5 / 20 min |
-| Lead, integrate and settle high-risk decisions | gpt-6.3-astra | High | 5 / 30 min |
+| Exact counts, diffs and test commands | Direct tools, no agent | None | 1 / 3 min |
+| Extract fields with independent checks | Fast structured extraction with reliable schema adherence | Low | 2 / 5 min |
+| Check a screen against a visible condition | Image understanding and browser control | Low | 3 / 8 min |
+| Bounded edit with a decisive test | Focused code editing and test execution | Medium | 3 / 10 min |
+| Diagnose, implement or independently review | Trace callers, reason about edge cases and verify behavior | High | 4 / 15 min |
+| Resolve conflicting evidence across components | Synthesize multiple sources with enough context for dependencies | High | 5 / 20 min |
+| Lead, integrate and settle high-risk decisions | Strong planning, tool use and judgment under uncertainty | High | 5 / 30 min |
 
-Cap Astra at High across retries and inherited settings for this profile. Parallelize disjoint work only. Give each worker its dependencies, write boundary and proof to return. Keep one integrator. Give independent review a fresh context and the candidate diff. Count retries and review when comparing accepted results per hour and tokens per accepted result. Preserve quality first.
+1. Carry my explicit model choices and effort ceilings for this task through retries and inheritance. Flag unavailable requirements and name the needed setting. Never silently substitute. A handoff cannot switch a running lead.
+2. Check the receiving app's current picker, model list or supplied configuration. Filter by effort support, context, modalities, permissions, quotas and worker slots. Confirm local or hosted access to the same checkout, build and tools. Keep work on the lead when delegation is unavailable or costs more than it saves.
+3. Compare eligible pairs using the evidence below and a representative acceptance check. Preserve quality, maximize accepted results per hour, then minimize tokens per accepted result. Count review and retries. For high-risk work favor demonstrated reasoning and reliability. Use a faster worker when its output can be checked independently.
+4. Write the selected pair on every agent row. Copy exact labels from the destination. For a fixed control, state its fixed value or that the app exposes no effort control. When access is missing, use documented compatible choices, label them unverified and give the startup check. If no supported pair can be identified, obtain the missing catalog or setting before claiming the plan is complete. Verify effective settings at dispatch, including automatic routing.
+
+Parallelize disjoint work only. Give each worker its dependencies, write boundary and proof to return. Keep one integrator. Give independent review a fresh context and the candidate diff.
 
 ## Check the model evidence
 
