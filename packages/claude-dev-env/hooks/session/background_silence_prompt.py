@@ -25,6 +25,7 @@ runs.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -36,6 +37,10 @@ blocking_directory = str(Path(__file__).resolve().parent.parent / "blocking")
 if blocking_directory not in sys.path:
     sys.path.insert(0, blocking_directory)
 
+from hooks_constants.agent_quota_throttle_hook_constants import (
+    ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE,
+    ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR,
+)
 from hooks_constants.background_silence_prompt_constants import (
     ADDITIONAL_CONTEXT_KEY,
     ALL_ANTIGRAVITY_WAKE_PREFIXES,
@@ -78,10 +83,15 @@ from open_tasks_transcript import claude_prompt_text
 from session_title_transcript import read_transcript_entries
 
 
+def _is_antigravity_wake(prompt_text: str) -> bool:
+    return (
+        os.environ.get(ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR) == ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE
+        and prompt_text.lstrip().startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES)
+    )
+
+
 def _is_user_typed_text(prompt_text: str) -> bool:
-    if BACKGROUND_EVENT_PATTERN.search(prompt_text) or prompt_text.lstrip().startswith(
-        ALL_ANTIGRAVITY_WAKE_PREFIXES
-    ):
+    if BACKGROUND_EVENT_PATTERN.search(prompt_text) or _is_antigravity_wake(prompt_text):
         return False
     stripped_text = prompt_without_reminders(prompt_text)
     if stripped_text.startswith((*ALL_HARNESS_ENVELOPE_MARKERS, *ALL_ASK_ONLY_ENVELOPE_MARKERS)):
@@ -128,9 +138,9 @@ def is_background_event(prompt_text: str) -> bool:
         True for a prompt that starts with ``<task-notification>`` after its
         ``<system-reminder>`` blocks, or that opens itself or a
         ``<system-reminder>`` block with the system notification marker,
-        or for an Antigravity system message.
+        or for a system message delivered through the Antigravity bridge.
     """
-    if prompt_text.lstrip().startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES):
+    if _is_antigravity_wake(prompt_text):
         return True
     if _is_user_typed_text(prompt_text):
         return False

@@ -318,7 +318,9 @@ def test_should_distinguish_repeated_input_from_tool_calls_and_system_wakes_e2e(
     assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
     assert invoke({"type": "GENERIC", "content": "ok"}, invocationNum=1) == {}
     assert invoke({**explicit, "step_index": 2}) == visible
+    explicit["metadata"] = "x" * 20000
     assert invoke(explicit) == visible
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
     assert invoke(explicit) == visible
     wake = {"type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>updates are fine</SYSTEM_MESSAGE>"}
     notice = invoke(wake)

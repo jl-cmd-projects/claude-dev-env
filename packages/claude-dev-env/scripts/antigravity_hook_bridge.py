@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import deque
+from io import DEFAULT_BUFFER_SIZE
 from pathlib import Path
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -602,16 +602,28 @@ def _dispatch_session_start(
     return _inject_system_message(contexts)
 
 
-def _latest_step(transcript_path: object) -> dict[str, object]:
+def _latest_step(transcript_path: object) -> tuple[dict[str, object], str]:
     if not isinstance(transcript_path, str) or not transcript_path:
-        return {}
+        return {}, ""
     try:
         with Path(transcript_path).open("rb") as transcript:
-            tail = deque((each_line for each_line in transcript if each_line.strip()), maxlen=1)
-        step = json.loads(tail[0]) if tail else {}
+            end = transcript.seek(0, os.SEEK_END)
+            width = DEFAULT_BUFFER_SIZE
+            while True:
+                start = transcript.seek(max(0, end - width))
+                tail = transcript.read(end - start).rstrip()
+                if not start or b"\n" in tail:
+                    break
+                width += width
+        line_start = tail.rfind(b"\n") + 1
+        step = json.loads(tail[line_start:])
     except (OSError, ValueError):
-        return {}
-    return step if isinstance(step, dict) else {}
+        return {}, ""
+    if not isinstance(step, dict):
+        return {}, ""
+    index = step.get("step_index")
+    identity = str(index) if isinstance(index, int) else f"offset:{start + line_start}"
+    return step, identity
 
 
 def _turn_prompt(
@@ -620,7 +632,7 @@ def _turn_prompt(
     invocation = all_payload_fields.get("invocationNum")
     if isinstance(invocation, int) and invocation > 0:
         return "", ""
-    step = _latest_step(all_payload_fields.get("transcriptPath"))
+    step, identity = _latest_step(all_payload_fields.get("transcriptPath"))
     prompt = all_payload_fields.get("lastUserInput")
     if not isinstance(prompt, str):
         prompt = ""
@@ -639,16 +651,16 @@ def _turn_prompt(
         return "", ""
     if not prompt.strip():
         return "", ""
-    if _is_new_turn(conversation_id, prompt, step.get("step_index"), invocation):
+    if _is_new_turn(conversation_id, prompt, identity, invocation):
         return prompt, source
     return "", ""
 
 
 def _is_new_turn(
-    conversation_id: str, prompt: str, step_index: object, invocation: object
+    conversation_id: str, prompt: str, identity: str, invocation: object
 ) -> bool:
-    if isinstance(step_index, int):
-        return _is_new_user_prompt(conversation_id, f"{step_index}:{prompt}")
+    if identity:
+        return _is_new_user_prompt(conversation_id, f"{identity}:{prompt}")
     return invocation == 0 or _is_new_user_prompt(conversation_id, prompt)
 
 
