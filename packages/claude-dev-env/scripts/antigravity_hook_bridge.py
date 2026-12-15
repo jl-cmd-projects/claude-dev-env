@@ -10,11 +10,15 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import deque
 from pathlib import Path
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
+_hooks_directory = str(_SCRIPTS_DIR.parent / "hooks")
+if _hooks_directory not in sys.path:
+    sys.path.append(_hooks_directory)
 
 from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     ALL_ANTIGRAVITY_SKIPPED_PRE_TOOL_USE_HOOKS,
@@ -41,6 +45,14 @@ from dev_env_scripts_constants.antigravity_hook_bridge_constants import (
     SWARM_ADD_ACTION,
     SWARM_ADD_CLAUDE_TOOL_NAME,
     SWARM_TOOL_NAME,
+)
+from hooks_constants.background_silence_prompt_constants import (
+    ALL_ANTIGRAVITY_NON_PROMPTS,
+    ALL_ANTIGRAVITY_WAKE_PREFIXES,
+    ANTIGRAVITY_SYSTEM_TAG,
+    ANTIGRAVITY_SYSTEM_TYPE,
+    ANTIGRAVITY_USER_SOURCE,
+    ANTIGRAVITY_USER_TYPE,
 )
 
 _STATE_ROOT = Path(tempfile.gettempdir()) / STATE_DIRECTORY_NAME
@@ -590,6 +602,56 @@ def _dispatch_session_start(
     return _inject_system_message(contexts)
 
 
+def _latest_step(transcript_path: object) -> dict[str, object]:
+    if not isinstance(transcript_path, str) or not transcript_path:
+        return {}
+    try:
+        with Path(transcript_path).open("rb") as transcript:
+            tail = deque((each_line for each_line in transcript if each_line.strip()), maxlen=1)
+        step = json.loads(tail[0]) if tail else {}
+    except (OSError, ValueError):
+        return {}
+    return step if isinstance(step, dict) else {}
+
+
+def _turn_prompt(
+    all_payload_fields: dict[str, object], conversation_id: str
+) -> tuple[str, str]:
+    invocation = all_payload_fields.get("invocationNum")
+    if isinstance(invocation, int) and invocation > 0:
+        return "", ""
+    step = _latest_step(all_payload_fields.get("transcriptPath"))
+    prompt = all_payload_fields.get("lastUserInput")
+    if not isinstance(prompt, str):
+        prompt = ""
+    step_type = step.get("type")
+    source = ""
+    if step_type == ANTIGRAVITY_USER_TYPE and step.get("source") == ANTIGRAVITY_USER_SOURCE:
+        source = ANTIGRAVITY_USER_SOURCE
+        content = step.get("content")
+        if isinstance(content, str) and content.strip():
+            prompt = content
+    elif step_type == ANTIGRAVITY_SYSTEM_TYPE or prompt.lstrip().startswith(
+        ALL_ANTIGRAVITY_WAKE_PREFIXES
+    ):
+        return ANTIGRAVITY_SYSTEM_TAG, ANTIGRAVITY_SYSTEM_TYPE
+    elif step_type in ALL_ANTIGRAVITY_NON_PROMPTS:
+        return "", ""
+    if not prompt.strip():
+        return "", ""
+    if _is_new_turn(conversation_id, prompt, step.get("step_index"), invocation):
+        return prompt, source
+    return "", ""
+
+
+def _is_new_turn(
+    conversation_id: str, prompt: str, step_index: object, invocation: object
+) -> bool:
+    if isinstance(step_index, int):
+        return _is_new_user_prompt(conversation_id, f"{step_index}:{prompt}")
+    return invocation == 0 or _is_new_user_prompt(conversation_id, prompt)
+
+
 def _dispatch_pre_invocation(
     all_payload_fields: dict[str, object],
     all_sources: list[tuple[Path, Path | None]],
@@ -597,8 +659,8 @@ def _dispatch_pre_invocation(
     default_cwd: str,
 ) -> dict[str, object]:
     contexts = _drain_advisories(conversation_id)
-    last_user_input = str(all_payload_fields.get("lastUserInput", ""))
-    if _is_new_user_prompt(conversation_id, last_user_input):
+    last_user_input, source = _turn_prompt(all_payload_fields, conversation_id)
+    if last_user_input:
         claude_payload = _base_claude_payload(
             all_payload_fields, "UserPromptSubmit", default_cwd
         )
@@ -607,6 +669,11 @@ def _dispatch_pre_invocation(
             for each_command, each_timeout in _collect_commands(
                 each_settings_path, "UserPromptSubmit", ()
             ):
+                is_silence_hook = "background_silence_prompt.py" in each_command
+                if source == ANTIGRAVITY_SYSTEM_TYPE and not is_silence_hook:
+                    continue
+                if source == ANTIGRAVITY_USER_SOURCE and is_silence_hook:
+                    continue
                 outcome = _run_hook_command(
                     each_command,
                     each_timeout,

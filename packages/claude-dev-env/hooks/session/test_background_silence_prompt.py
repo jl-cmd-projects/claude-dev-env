@@ -258,6 +258,24 @@ def test_should_quote_the_exception_clause_word_for_word(
     assert background_silence_prompt.exception_clause(silence_message) == expected_clause
 
 
+@pytest.mark.parametrize(
+    "wake",
+    [
+        "<SYSTEM_MESSAGE>updates are fine</SYSTEM_MESSAGE>",
+        "The following is a <SYSTEM_MESSAGE> from the host.\n<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>",
+    ],
+)
+def test_should_honor_only_explicit_antigravity_silence_requests(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, wake: str
+) -> None:
+    explicit = {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": SILENCE_REQUEST}
+    implicit = {"type": "USER_INPUT", "source": "USER_IMPLICIT", "content": "updates are fine"}
+    entries = [explicit, implicit, {"type": "SYSTEM_MESSAGE", "content": wake}]
+    assert EXCEPTION_TEXT in run_hook(monkeypatch, capsys, tmp_path, wake, entries)
+    entries.append({**explicit, "content": "updates are fine"})
+    assert run_hook(monkeypatch, capsys, tmp_path, wake, entries) == ""
+
+
 def test_should_build_the_note_only_under_silence() -> None:
     assert background_silence_prompt.silence_context([typed_entry("Ship it")]) is None
     assert EXCEPTION_TEXT in (

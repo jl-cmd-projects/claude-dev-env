@@ -15,6 +15,8 @@ The newest user-typed message that sets or lifts silence decides it. A prompt
 that starts with an envelope such as ``<task-notification>`` or
 ``<agent-message>``, a ``[SYSTEM NOTIFICATION - NOT USER INPUT]`` prompt, a
 compaction summary, and a quoted ``>`` line are not the user's words.
+Antigravity system messages are background events. Only explicit user input
+can set or lift silence in an Antigravity transcript.
 
 A Stop hook cannot hold this, because the reply is already on screen when Stop
 runs.
@@ -36,8 +38,11 @@ if blocking_directory not in sys.path:
 
 from hooks_constants.background_silence_prompt_constants import (
     ADDITIONAL_CONTEXT_KEY,
+    ALL_ANTIGRAVITY_WAKE_PREFIXES,
     ALL_LIFT_PATTERNS,
     ALL_SET_PATTERNS,
+    ANTIGRAVITY_USER_SOURCE,
+    ANTIGRAVITY_USER_TYPE,
     BACKGROUND_EVENT_PATTERN,
     EXCEPTION_CLAUSE_PATTERN,
     HUMAN_ORIGIN_KIND,
@@ -74,7 +79,9 @@ from session_title_transcript import read_transcript_entries
 
 
 def _is_user_typed_text(prompt_text: str) -> bool:
-    if BACKGROUND_EVENT_PATTERN.search(prompt_text):
+    if BACKGROUND_EVENT_PATTERN.search(prompt_text) or prompt_text.lstrip().startswith(
+        ALL_ANTIGRAVITY_WAKE_PREFIXES
+    ):
         return False
     stripped_text = prompt_without_reminders(prompt_text)
     if stripped_text.startswith((*ALL_HARNESS_ENVELOPE_MARKERS, *ALL_ASK_ONLY_ENVELOPE_MARKERS)):
@@ -83,13 +90,19 @@ def _is_user_typed_text(prompt_text: str) -> bool:
 
 
 def _user_words(all_record_fields: dict[str, object]) -> str | None:
-    if all_record_fields.get(RECORD_TYPE_KEY) != USER_RECORD_TYPE:
+    record_type = all_record_fields.get(RECORD_TYPE_KEY)
+    if record_type == ANTIGRAVITY_USER_TYPE:
+        if all_record_fields.get("source") != ANTIGRAVITY_USER_SOURCE:
+            return None
+        prompt_text = all_record_fields.get("content")
+    elif record_type == USER_RECORD_TYPE:
+        origin = all_record_fields.get(ORIGIN_KEY)
+        if isinstance(origin, dict) and origin.get(ORIGIN_KIND_KEY) not in (None, HUMAN_ORIGIN_KIND):
+            return None
+        prompt_text = claude_prompt_text(all_record_fields)
+    else:
         return None
-    origin = all_record_fields.get(ORIGIN_KEY)
-    if isinstance(origin, dict) and origin.get(ORIGIN_KIND_KEY) not in (None, HUMAN_ORIGIN_KIND):
-        return None
-    prompt_text = claude_prompt_text(all_record_fields)
-    if prompt_text is None or not _is_user_typed_text(prompt_text):
+    if not isinstance(prompt_text, str) or not _is_user_typed_text(prompt_text):
         return None
     return QUOTED_LINE_PATTERN.sub("", prompt_without_reminders(prompt_text)).strip()
 
@@ -114,8 +127,11 @@ def is_background_event(prompt_text: str) -> bool:
     Returns:
         True for a prompt that starts with ``<task-notification>`` after its
         ``<system-reminder>`` blocks, or that opens itself or a
-        ``<system-reminder>`` block with the system notification marker.
+        ``<system-reminder>`` block with the system notification marker,
+        or for an Antigravity system message.
     """
+    if prompt_text.lstrip().startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES):
+        return True
     if _is_user_typed_text(prompt_text):
         return False
     return bool(BACKGROUND_EVENT_PATTERN.search(prompt_text)) or prompt_without_reminders(
