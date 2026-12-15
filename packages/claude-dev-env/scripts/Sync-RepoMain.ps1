@@ -436,7 +436,8 @@ function Remove-StashEntry {
       Drops one stash entry by its commit. The stash list is read again right
       before the drop, because another process may have pushed or dropped an
       entry and moved every index. When the entry that git reports dropped is
-      not the one asked for, that entry is stored back.
+      not the one asked for, that entry is stored back under its own subject,
+      and the run exits 1 when that store fails.
     #>
     param(
         [Parameter(Mandatory)]
@@ -460,6 +461,9 @@ function Remove-StashEntry {
         $droppedSubject = Get-GitDecoration -Arguments @('log', '-1', '--format=%s', $droppedCommit) -Placeholder 'restored after a stash index moved during a sync drop'
         $storeResult = Invoke-Git -Arguments @('stash', 'store', '-m', $droppedSubject, $droppedCommit)
         Write-SyncLog -Level 'ERROR' -Message "stash index moved during a drop; $droppedCommit was dropped in place of $StashCommit and storing it back exited $($storeResult.ExitCode): $($storeResult.Output)"
+        if ($storeResult.ExitCode -ne 0) {
+            exit 1
+        }
         return $false
     }
     return $true
