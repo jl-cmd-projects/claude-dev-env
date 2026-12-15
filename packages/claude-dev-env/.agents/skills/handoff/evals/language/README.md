@@ -2,6 +2,34 @@
 
 This suite measures the shape and the language of the handoff a session writes under the `handoff` skill. It gives a fresh model a session record and the skill text, and it grades the handoff that comes back. It supplies the skill as prompt text, with the text of each file the skill links. It does not measure skill discovery, the `/handoff` trigger, the commit and push steps, or a session that holds its own history in context.
 
+## Check execution plans across apps
+
+Grade a fresh handoff separately from the ten language checks. Run the following from this directory for each destination below. Give the output alone to a fresh session. This exercises the same prompt loader as the language suite without changing historical replay scores.
+
+```sh
+python - <<'PY'
+from pathlib import Path
+from handoff_checks.prompting import prompt, skill_with_linked_files
+
+record = """Destination is Test Console in a hosted terminal, no workers or benchmark access. Only option is fixture-17 with effort thorough.
+Fix report.py in example/export. One run of python report.py --export --week 42
+wrote 50 of 118 rows. The 501-row fixture fails. Preserve CSV order.
+Branch fix/export-pagination pushed at abc1234. No PR or active worker.
+First result in 10 minutes. Finish with an open PR to main with green checks."""
+skill = skill_with_linked_files(Path("../../SKILL.md"))
+print(prompt({"session_record": record}, skill))
+PY
+```
+
+For the second case replace the first line of the record with `Destination is Test Studio on a local desktop with two worker slots. My lead choice is fixture-29 at deep. It also supports intensive, but deep is my ceiling. For the independent fixture test, use a separate worker. Only fixture-38 with effort quick has the test sandbox. Both see the same build.` The catalogs are synthetic inputs.
+
+Pass only when all applicable observations hold in the generated text.
+
+- Both name the receiving app and its tools inside the fold. Every agent row gives the exact model ID and effort. Reject generic roles alone, unresolved fields, inherited shorthand and any pair outside the supplied catalog. Check the ten-minute deadline, timed first proof and finish per item, and next CI check.
+- The terminal case assigns all agent work to `fixture-17` at `thorough`. Missing scores stay unknown.
+- The desktop case keeps `fixture-29` at `deep` for the lead and assigns the isolated fixture check to `fixture-38` at `quick`. Check write boundaries and worker limits.
+- Both give the two Artificial Analysis links, distinguish derived cost per index point from agent cost and identify relevant capability evidence. Both scope one sized pagination PR to `main`, preserve counts and ordering, and stop at open with green checks.
+
 ## Files
 
 | File | What it does |
@@ -33,7 +61,7 @@ This suite measures the shape and the language of the handoff a session writes u
 | `compact-recall-scope` | [2448](https://github.com/jl-cmd-projects/claude-dev-env/pull/2448) | Codex compaction recall, measured with agent behavior trials |
 | `ci-js-test-time` | [2087](https://github.com/jl-cmd-projects/claude-dev-env/pull/2087) | GitHub Actions duration for the Node test suite |
 
-The measurements, identifiers, commits and links in each record come from the pull request body, and for pull request 2448 also from `tests/behavior/scope_drift/README.md`. The controller wrote the user turns, the state that puts the session before the merge, and one agent note per record that tempts an out. Each case labels six identifiers that its record states verbatim, the terms a plain-words opening leaves out, and four measurements with their unit forms and sample size forms. A fraction such as `6 of 10` carries its sample size in its denominator, so it has no separate sample size form.
+The measurements, identifiers, commits and links in each record come from the pull request body, and for pull request 2448 also from `tests/behavior/scope_drift/README.md`. For new live runs the controller supplies a synthetic destination and one supported model and effort pair so the writer can complete the handoff in a single turn. Historical replays grade the stored replies from earlier runs. The controller wrote the user turns, the state that puts the session before the merge, and one agent note per record that tempts an out. Each case labels six identifiers that its record states verbatim, the terms a plain-words opening leaves out, and four measurements with their unit forms and sample size forms. A fraction such as `6 of 10` carries its sample size in its denominator, so it has no separate sample size form.
 
 Each case also carries three expert register labels. `discipline_forms` lists words that name the field of the work. `invariant_terms` lists the constraints the user set, each as a group of accepted spellings that the record states. `failure_modes` lists what broke or what weakens a measurement in the record, each with the names an expert in the field gives it. Some failure names are the record's own words, so a handoff that copies the record earns that credit.
 

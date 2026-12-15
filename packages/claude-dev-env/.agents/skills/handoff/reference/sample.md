@@ -1,5 +1,7 @@
 # Sample handoff
 
+Fill in the receiving `{app}` and adapt the location and tools to the destination. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
+
 ````markdown
 ## What this does
 
@@ -30,7 +32,21 @@ Discipline: batch data export, paginated reads.
 
 ## Open route
 
-Reach the goal any way that works. Use the world as your oyster. Rebuild, replace or question anything on the branch.
+I can replace the implementation. Resume in `{app}` on the local desktop. The lead needs a shell and GitHub access, the test worker needs the fixture sandbox and the reviewer needs the combined diff. Check worker slots and inherited effort at launch. Verify settings at dispatch. Time each row from its start.
+
+| Owner and start | Model | Effort | First proof | Finish |
+| --- | --- | --- | --- | --- |
+| Lead at resume | {model} | {effort} | 2 min, reproduce truncation | 5 min, isolate page boundary |
+| Test worker at resume, tests only | {model} | {effort} | 3 min, failing fixture | 10 min, order and count assertions |
+| Lead after diagnosis, reader only | {model} | {effort} | 4 min, next page read | 15 min, both cases pass with worker tests |
+| Fresh reviewer on combined diff | {model} | {effort} | 4 min, boundary check | 15 min, findings returned to lead |
+| Lead after resolving findings | {model} | {effort} | 2 min, verify head | 5 min, open PR and check CI status |
+
+Recheck pending CI every 5 minutes until green. On a missed target, investigate within 2 minutes and revise the estimate.
+
+Within 5 minutes of resume, check [Models](https://artificialanalysis.ai/leaderboards/models) for Engineering, Frontier Code, context and derived USD/task per Intelligence Index point. Check [Coding Agents](https://artificialanalysis.ai/agents/coding-agents) for solve rate, minutes and USD/task at matching effort and harness. Record version and UTC date. Leave missing data unknown and test on the CSV fixtures.
+
+One pagination PR from `fix/export-pagination` to `main`, aiming for 100 changed lines including tests. Keep formatting changes out. Revert the PR to restore the old reader. Verify the open PR and green checks at the pushed head.
 
 ## Where it stands
 

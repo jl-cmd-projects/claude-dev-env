@@ -5,13 +5,13 @@ description: "Write a handoff for moving work to a new session in a different en
 
 # Handoff
 
-I'm moving this work to a new session in a totally different environment. If you have workers, background jobs or watchers running, pause that work now and stop them at a safe point. Commit and push everything to branches on the repo, so a session outside your environment can reach all of it. Confirm that no worktree has uncommitted or unpushed work.
+I'm moving this work to a new session in a totally different environment. First check whether you can identify the destination's model and effort for each remaining agent assignment, as [the execution plan](reference/execution.md) describes. If you cannot, ask me once and wait for the answer while your work keeps running. Then, if you have workers, background jobs or watchers running, pause that work now and stop them at a safe point. Commit and push everything to branches on the repo, so a session outside your environment can reach all of it. Confirm that no worktree has uncommitted or unpushed work.
 
 Then write one handoff, in the first person, as if I wrote it. It must be complete on its own: everything the next session needs is either in the handoff or in a pushed branch, with no local files, scratch paths or session-only state.
 
 ## Structure
 
-Read [the handoff structure](reference/structure.md) and [the sample](reference/sample.md) before you write. The handoff has a short top for me, which is What this does and a flowchart, and one `Full detail` fold for the next session.
+Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold. The plan overrides the trigger "State only work that was done": the progress you report stays limited to verified work, and the Open route describes the work still to come.
 
 ## Language
 
@@ -19,8 +19,6 @@ Read [the language rules](reference/language.md) before you write. The top is in
 
 ## Rules
 
-- State only what is true now and needed to continue. Read the live state of each pull request, branch and run before you write it.
-- State only work that was done.
-- Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment.
-- Leave out every out: no optional steps, "if possible", "or report why", fallbacks, or any wording that lets an agent stop short of the goal.
-- Be concise. Every sentence states a fact the next session needs.
+- Read the live state of each pull request, branch and run. Claim only verified progress.
+- Keep my requirements separate from suggested assignments and time estimates. Neither a missed target nor an unavailable tool changes the finish line.
+- Leave out generic advice and blockers specific to the departing environment.
