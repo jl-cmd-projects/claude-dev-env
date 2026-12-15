@@ -3,7 +3,7 @@
 
 Registered on ``Agent``. The cap comes from the remaining percent of the
 5-hour usage window, read through ``usage_pace.py`` (or the script
-``COORDINATOR_USAGE_PACE_SCRIPT`` names) and cached for a minute per Claude config directory.
+``COORDINATOR_USAGE_PACE_SCRIPT`` names) and cached for a minute per Claude config directory and session account.
 
 ::
 
@@ -65,9 +65,11 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
     PERMISSION_DECISION_REASON_KEY,
     PRE_TOOL_USE_EVENT_NAME,
     READING_CACHE_ACCOUNT_KEY_LENGTH,
+    READING_CACHE_ACCOUNT_KEY_SEPARATOR,
     READING_CACHE_FILE_TEMPLATE,
     READING_CACHE_MAXIMUM_AGE_SECONDS,
     RESETS_AT_KEY,
+    SESSION_ACCOUNT_UUID_ENV_VAR,
     SEVEN_DAY_WINDOW_NAME,
     UNREADABLE_USAGE_AGENT_CAP,
     USED_PERCENT_KEY,
@@ -90,7 +92,10 @@ from thread_spawn_pace_hook import _session_ignores_usage, run_usage_pace
 
 
 def _cache_path() -> Path:
-    account_key = hashlib.sha256(os.environ.get(CONFIG_DIR_ENV_VAR, "").encode(CACHE_ENCODING)).hexdigest()
+    account_identity = READING_CACHE_ACCOUNT_KEY_SEPARATOR.join(
+        os.environ.get(each_name, "") for each_name in (CONFIG_DIR_ENV_VAR, SESSION_ACCOUNT_UUID_ENV_VAR)
+    )
+    account_key = hashlib.sha256(account_identity.encode(CACHE_ENCODING)).hexdigest()
     return Path(tempfile.gettempdir()) / READING_CACHE_FILE_TEMPLATE.format(
         account_key=account_key[:READING_CACHE_ACCOUNT_KEY_LENGTH]
     )

@@ -17,8 +17,10 @@ over pace when any window is. An account with only a weekly window reports
 ``five_hour`` as null or leaves it out, and the verdict then covers the weekly
 window alone. The script reads the OAuth usage endpoint with the session
 ingress bearer token, or, when no ingress token file is named, the Claude Code
-OAuth access token in the credential file under ``CLAUDE_CONFIG_DIR`` (else the
-home directory's ``.claude``). It is the same probe the usage-pause skill's
+OAuth access token in the credential file under ``CLAUDE_CONFIG_DIR``. With no
+config directory named, it reads the ``.claude*`` home signed in as the account
+``CLAUDE_CODE_ACCOUNT_UUID`` names, else the home directory's ``.claude``. When that probe is unreadable, the
+account's fresh reading under ``CLAUDE_USAGE_READINGS_DIR`` stands in. It is the same probe the usage-pause skill's
 ``resolve_usage_window.py`` uses. It never prints or stores the token.
 
 Exit codes: 0 over pace, 1 under pace, 2 unreadable. ``--payload-file`` and
@@ -45,6 +47,10 @@ if hooks_root_directory not in sys.path:
 from hooks_constants.usage_pace_constants import (
     ALL_OPTIONAL_WINDOW_NAMES,
     ALL_RATE_WINDOW_LENGTHS,
+    ACCOUNT_HOME_GLOB,
+    ACCOUNT_PROFILE_FILE_NAME,
+    ACCOUNT_PROFILE_SECTION_KEY,
+    ACCOUNT_PROFILE_UUID_KEY,
     ANTHROPIC_BETA_HEADER,
     AUTHORIZATION_HEADER,
     BEARER_PREFIX,
@@ -66,11 +72,23 @@ from hooks_constants.usage_pace_constants import (
     PERCENT_DECIMAL_PLACES,
     PERCENT_SCALE,
     PROBE_TIMEOUT_SECONDS,
+    ALL_PUBLISHED_METER_KEYS_BY_WINDOW,
+    PUBLISHED_ACCOUNT_HOME_PREFIX,
+    PUBLISHED_ACCOUNT_NAME_KEY,
+    PUBLISHED_ACCOUNTS_KEY,
+    PUBLISHED_MAIN_ACCOUNT_NAME,
+    PUBLISHED_METERS_KEY,
+    PUBLISHED_READ_AT_KEY,
+    PUBLISHED_READING_CLOCK_SKEW,
+    PUBLISHED_READING_MAXIMUM_AGE,
+    PUBLISHED_READINGS_DIRECTORY_ENV_VAR,
+    PUBLISHED_READINGS_FILE_PATTERN,
     RESETS_AT_KEY,
     RESULT_KEY_CHECKED_AT,
     RESULT_KEY_ERROR,
     RESULT_KEY_OVER_PACE,
     RESULT_KEY_WINDOWS,
+    SESSION_ACCOUNT_UUID_ENV_VAR,
     SSL_CERT_FILE_ENV_VAR,
     USAGE_BETA_VALUE,
     USAGE_ENDPOINT_URL,
@@ -253,10 +271,55 @@ def _read_session_ingress_bearer() -> str:
     return file_text
 
 
-def _credentials_file_path() -> Path:
+def _account_uuid_of(config_home: Path) -> str | None:
+    all_profile_paths = [config_home / ACCOUNT_PROFILE_FILE_NAME]
+    if config_home == Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME:
+        all_profile_paths.insert(0, Path.home() / ACCOUNT_PROFILE_FILE_NAME)
+    for each_profile_path in all_profile_paths:
+        try:
+            decoded = json.loads(each_profile_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        account_section = decoded.get(ACCOUNT_PROFILE_SECTION_KEY) if isinstance(decoded, dict) else None
+        account_uuid = account_section.get(ACCOUNT_PROFILE_UUID_KEY) if isinstance(account_section, dict) else None
+        if isinstance(account_uuid, str):
+            return account_uuid
+    return None
+
+
+def _active_session_config_home() -> Path:
+    """Return the Claude config home signed in as the account the active session runs on.
+
+    ::
+
+        CLAUDE_CONFIG_DIR=/homes/ev                          -> /homes/ev
+        no config dir, no CLAUDE_CODE_ACCOUNT_UUID           -> ~/.claude
+        no config dir, account uuid of ~/.claude-editor      -> ~/.claude-editor
+        no config dir, account uuid no home is signed in as  -> UsageUnreadable
+
+    A desktop session signs in through its host and leaves ``CLAUDE_CONFIG_DIR``
+    unset, so the default home can hold a different account's login.
+    """
     config_directory = os.environ.get(CONFIG_DIR_ENV_VAR)
-    base_directory = Path(config_directory) if config_directory else Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME
-    return base_directory / CLI_LOGIN_FILE_NAME
+    if config_directory:
+        return Path(config_directory)
+    default_home = Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME
+    session_account_uuid = os.environ.get(SESSION_ACCOUNT_UUID_ENV_VAR)
+    if not session_account_uuid:
+        return default_home
+    all_other_homes = sorted(
+        each_home
+        for each_home in Path.home().glob(ACCOUNT_HOME_GLOB)
+        if each_home.is_dir() and each_home != default_home
+    )
+    for each_home in (default_home, *all_other_homes):
+        if (each_home / CLI_LOGIN_FILE_NAME).is_file() and _account_uuid_of(each_home) == session_account_uuid:
+            return each_home
+    raise UsageUnreadable("no Claude config home is signed in as the active session's account")
+
+
+def _credentials_file_path() -> Path:
+    return _active_session_config_home() / CLI_LOGIN_FILE_NAME
 
 
 def _read_cli_credentials_bearer() -> str:
@@ -293,16 +356,103 @@ def _build_usage_request() -> urllib.request.Request:
     )
 
 
-def fetch_usage_payload() -> dict[str, object]:
-    """Read the usage of the account the session ingress token belongs to.
+def _published_account_names() -> set[str]:
+    if os.environ.get(INGRESS_BEARER_FILE_ENV_VAR):
+        return set()
+    try:
+        config_home = _active_session_config_home()
+    except UsageUnreadable:
+        return set()
+    folder_name = config_home.name.casefold()
+    if config_home == Path.home() / DEFAULT_CONFIG_DIRECTORY_NAME:
+        return {folder_name, PUBLISHED_MAIN_ACCOUNT_NAME}
+    return {folder_name, folder_name.removeprefix(PUBLISHED_ACCOUNT_HOME_PREFIX)}
+
+
+def _fresh_published_rows(now: datetime) -> list[tuple[datetime, dict[object, object]]]:
+    folder_text = os.environ.get(PUBLISHED_READINGS_DIRECTORY_ENV_VAR)
+    if not folder_text:
+        return []
+    all_fresh_rows: list[tuple[datetime, dict[object, object]]] = []
+    for each_path in sorted(Path(folder_text).glob(PUBLISHED_READINGS_FILE_PATTERN)):
+        try:
+            reading = json.loads(each_path.read_text(encoding="utf-8-sig"))
+            read_at = _parse_resets_at(reading[PUBLISHED_READ_AT_KEY], PUBLISHED_READ_AT_KEY)
+            all_rows = reading[PUBLISHED_ACCOUNTS_KEY]
+        except (OSError, ValueError, KeyError, TypeError, UsageUnreadable):
+            continue
+        if not -PUBLISHED_READING_CLOCK_SKEW <= now - read_at <= PUBLISHED_READING_MAXIMUM_AGE:
+            continue
+        if isinstance(all_rows, list):
+            all_fresh_rows.extend((read_at, each_row) for each_row in all_rows if isinstance(each_row, dict))
+    return all_fresh_rows
+
+
+def _published_usage_payload(now: datetime) -> dict[str, object] | None:
+    """Read the active session account's usage from the readings a usage reader publishes.
+
+    ::
+
+        session account home ~/.claude-editor, CLAUDE_USAGE_READINGS_DIR=/readings
+        /readings/meters-EDITOR.json  {"read_at": "<5 minutes ago>", "accounts": [{"name": "editor",
+            "meters": {"session_percent_left": null, "weekly_percent_left": 65.0,
+                       "weekly_resets_at": "2026-12-19T20:00:00Z"}}]}
+            -> {"five_hour": None, "seven_day": {"utilization": 35.0, "resets_at": "2026-12-19T20:00:00Z"}}
+
+    A row matches on the home's folder name, on that name without ``.claude-``,
+    or on ``main`` for the default home. The newest fresh row wins.
 
     Returns:
-        The decoded response body.
+        The usage buckets in the usage endpoint's shape, or None when no fresh
+        reading names the account or the reading has no weekly meter.
+    """
+    all_account_names = _published_account_names()
+    all_matches = [
+        (each_read_at, each_row)
+        for each_read_at, each_row in _fresh_published_rows(now)
+        if str(each_row.get(PUBLISHED_ACCOUNT_NAME_KEY, "")).casefold() in all_account_names
+    ]
+    if not all_matches:
+        return None
+    all_meters = max(all_matches, key=lambda each_match: each_match[0])[1].get(PUBLISHED_METERS_KEY)
+    if not isinstance(all_meters, dict):
+        return None
+    all_usage_buckets: dict[str, object] = {}
+    for each_window, each_percent_key, each_reset_key in ALL_PUBLISHED_METER_KEYS_BY_WINDOW:
+        percent_left = all_meters.get(each_percent_key)
+        if isinstance(percent_left, bool) or not isinstance(percent_left, (int, float)):
+            all_usage_buckets[each_window] = None
+            continue
+        all_usage_buckets[each_window] = {
+            UTILIZATION_KEY: PERCENT_SCALE - float(percent_left),
+            RESETS_AT_KEY: all_meters.get(each_reset_key),
+        }
+    return all_usage_buckets
+
+
+def fetch_usage_payload() -> dict[str, object]:
+    """Read the usage of the account the active session runs on.
+
+    The usage endpoint is probed with the session's token. When that probe is
+    unreadable, the account's published reading stands in.
+
+    Returns:
+        The usage buckets by window name.
 
     Raises:
-        UsageUnreadable: No token, a failed request, or a body that is not a
-            JSON object. The message names the failure type, never the token.
+        UsageUnreadable: The probe failed and no fresh published reading names
+            the account. The message names the failure type, never the token.
     """
+    try:
+        return _probe_usage_endpoint()
+    except UsageUnreadable:
+        published_payload = _published_usage_payload(datetime.now(timezone.utc))
+        if published_payload is None:
+            raise
+        return published_payload
+
+
+def _probe_usage_endpoint() -> dict[str, object]:
     try:
         with urllib.request.urlopen(
             _build_usage_request(),

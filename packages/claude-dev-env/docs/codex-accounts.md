@@ -14,6 +14,10 @@ A job asks the broker which account to use.
 | `scripts/codex_account_meters.py` | Reads one account's rate-limit windows, plan and credits through `codex app-server` with `CODEX_HOME` set to that account's home |
 | `scripts/codex_plan_rules.py` | Judges one account's meters: the paid-plan list, the free, unlisted and Pro plan rules, the floors, and the tier the account reaches |
 | `scripts/codex_account_chooser.py` | Picks the Codex account and tier from the readings, Pro plan accounts first, up to the tier a caller requires |
+| `scripts/codex_pool_broker.py` | Runs `account_broker.py pool`: `select`, `heartbeat`, `release` and `status`, and hands `pool job` to `codex_pool_jobs.py`; [Account broker](account-broker.md#pooled-codex-selection) has the details |
+| `scripts/codex_pool_policy.py` | Assesses each eligible account for one pooled job and decides the run or the wait, included room before credits, with no plan ranked first |
+| `scripts/codex_pool_ledger.py` | Keeps the pool's reservations and account marks in one locked ledger file behind `load` and `compare_and_swap`, appends the selection record, and checks whether a reservation's owner still runs |
+| `scripts/dev_env_scripts_constants/codex_pool_constants.py` | The pool's file names, hold times, cost-sample limits, statuses, wait causes, outcomes and reason texts |
 | `scripts/dev_env_scripts_constants/codex_account_constants.py` | The fallback account names, the roster variable and file, the launcher template, the shared entry names, the 10% bar, the 1% Luna stop, the 20% short-window floor for Luna, the switch that lifts the weekly stop, the Pro, other paid and free plan names, and the credit keys |
 
 ## Names and order

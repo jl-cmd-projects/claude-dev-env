@@ -25,6 +25,26 @@ DEFAULT_CONFIG_DIRECTORY_NAME = ".claude"
 CLI_LOGIN_FILE_NAME = ".credentials.json"
 CLI_LOGIN_SECTION_KEY = "claudeAiOauth"
 CLI_LOGIN_ACCESS_FIELD_KEY = "accessToken"
+SESSION_ACCOUNT_UUID_ENV_VAR = "CLAUDE_CODE_ACCOUNT_UUID"
+ACCOUNT_HOME_GLOB = ".claude*"
+ACCOUNT_PROFILE_FILE_NAME = ".claude.json"
+ACCOUNT_PROFILE_SECTION_KEY = "oauthAccount"
+ACCOUNT_PROFILE_UUID_KEY = "accountUuid"
+
+PUBLISHED_READINGS_DIRECTORY_ENV_VAR = "CLAUDE_USAGE_READINGS_DIR"
+PUBLISHED_READINGS_FILE_PATTERN = "meters-*.json"
+PUBLISHED_READING_MAXIMUM_AGE = timedelta(minutes=30)
+PUBLISHED_READING_CLOCK_SKEW = timedelta(minutes=5)
+PUBLISHED_READ_AT_KEY = "read_at"
+PUBLISHED_ACCOUNTS_KEY = "accounts"
+PUBLISHED_ACCOUNT_NAME_KEY = "name"
+PUBLISHED_METERS_KEY = "meters"
+PUBLISHED_MAIN_ACCOUNT_NAME = "main"
+PUBLISHED_ACCOUNT_HOME_PREFIX = ".claude-"
+ALL_PUBLISHED_METER_KEYS_BY_WINDOW = (
+    ("five_hour", "session_percent_left", "session_resets_at"),
+    ("seven_day", "weekly_percent_left", "weekly_resets_at"),
+)
 CONTAINER_PROXY_CA_BUNDLE_PATH = "/root/.ccr/ca-bundle.crt"
 
 UTILIZATION_KEY = "utilization"

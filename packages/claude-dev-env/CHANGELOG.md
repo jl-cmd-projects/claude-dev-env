@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.163.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.2...claude-dev-env-v8.163.3) (2026-12-15)
+
+
+### Documentation
+
+* **orchestrator:** agree who edits what before work starts ([#2845](https://github.com/jl-cmd-projects/claude-dev-env/issues/2845)) ([8243d3f](https://github.com/jl-cmd-projects/claude-dev-env/commit/8243d3f029a42c93e7ecce58805c7e03cd1e1b91))
+
+## [8.163.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.1...claude-dev-env-v8.163.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** honor requests to stay quiet ([#2842](https://github.com/jl-cmd-projects/claude-dev-env/issues/2842)) ([4b6bbdc](https://github.com/jl-cmd-projects/claude-dev-env/commit/4b6bbdcf3723bf269276cec5c9f41fa85f932739))
+
+## [8.163.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.0...claude-dev-env-v8.163.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **hooks:** read the usage of the account the active session runs on ([#2839](https://github.com/jl-cmd-projects/claude-dev-env/issues/2839)) ([6263fa1](https://github.com/jl-cmd-projects/claude-dev-env/commit/6263fa10c6885b81c27b2f633050865a306b3f3b))
+
+## [8.163.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.30...claude-dev-env-v8.163.0) (2026-12-15)
+
+
+### Features
+
+* **broker:** add pooled Codex selection verbs with a reservation ledger ([#2812](https://github.com/jl-cmd-projects/claude-dev-env/issues/2812)) ([0154883](https://github.com/jl-cmd-projects/claude-dev-env/commit/0154883cfdfa27a7132118c531429c870cbfcdf4))
+
 ## [8.162.30](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.29...claude-dev-env-v8.162.30) (2026-12-15)
 
 
