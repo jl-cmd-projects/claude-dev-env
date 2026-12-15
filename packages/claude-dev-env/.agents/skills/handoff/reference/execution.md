@@ -2,7 +2,7 @@
 
 Write only the rows needed to finish this task. Include enough detail to act without access to this skill. For completed work, give the verified outcome and omit empty assignments.
 
-Name the receiving app, local or hosted environment and tools each owner needs in the handoff. State shared settings once and mark exceptions on the affected rows.
+Name the receiving app, local or hosted environment and tools each owner needs in the handoff. When only an environment description is known, use it and mark the app name unknown. State shared settings once and mark exceptions on the affected rows.
 
 Give every agent assignment its owner, exact model name or ID, exact effort setting, first proof and finish. Resolve these before writing. A capability, family, placeholder or "same as above" leaves the assignment incomplete. Include both benchmark links and the cost calculations even when access is unavailable. For each planned PR include a size target, scope and base.
 

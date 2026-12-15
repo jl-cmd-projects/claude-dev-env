@@ -1,6 +1,6 @@
 # Sample handoff
 
-Fill in the receiving `{app}`. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
+Fill in the receiving `{app}` and adapt the location and tools to the destination. Replace `{model}` and `{effort}` separately for every row with the exact selections from the receiving environment. No fields remain in a delivered handoff.
 
 ````markdown
 ## What this does
