@@ -11,8 +11,18 @@ WINDOWS_ABSOLUTE_BWS = (
     r"""&[ \t]+(?P<quote>["'])(?:[A-Za-z]:[\\/]|\\\\|/)"""
     r"""(?:[^"'$\x60\r\n]*[\\/])?(?i:bws(?:\.exe)?)(?P=quote)"""
 )
+POWERSHELL_QUOTED_TEXT = r"""(?:"(?:[^"\x60\r\n]|\x60[^\r\n])*"|'[^'\r\n]*')"""
+POWERSHELL_INDEX_ATOM = rf"""(?:[^\[\]"'\r\n]|{POWERSHELL_QUOTED_TEXT})"""
+POWERSHELL_ASSIGNABLE = (
+    r"(?:\[[\w.\[\], \t]+\]\s*)?"
+    r"(?:\$(?:[\w:]+|\{[^{}\r\n]+\})|\[[\w.]+\]::\w+|\(\$[\w:]+\))"
+    rf"(?:\.(?:[\w$]+|{POWERSHELL_QUOTED_TEXT}|\([^()\r\n]*\))"
+    rf"|\[(?:{POWERSHELL_INDEX_ATOM}|\[(?:{POWERSHELL_INDEX_ATOM}|\[{POWERSHELL_INDEX_ATOM}*\])*\])*\])*"
+)
 BWS_ASSIGNMENT_PREFIX = re.compile(
-    r"(?im)(^|[;|&])\s*(?:\[[\w.]+\]\s*)?\$[\w:]+\s*=\s*(?=bws\b)"
+    r"(?im)(^|[;|&({])\s*"
+    rf"{POWERSHELL_ASSIGNABLE}(?:\s*,\s*{POWERSHELL_ASSIGNABLE})*"
+    r"""\s*(?:[+*/%\-]|\?\?)?=\s*(?=[^\s;|&"']*\bbws\b)"""
 )
 POWERSHELL_CONTINUATION = re.compile(r"\x60\r?\n")
 ALL_BWS_WRITE_OPERATIONS = (["secret", "create"], ["secret", "edit"])

@@ -72,6 +72,13 @@ def _decision(tool: str, fields: dict, directory: Path) -> str:
     ("PowerShell", {"command": WINDOWS_NATIVE_MODE_GUARD.replace("Standard", "Legacy") + WINDOWS_EDIT}),
     ("PowerShell", {"command": WINDOWS_NATIVE_MODE_GUARD.replace("7.3", "7.0") + WINDOWS_EDIT}),
     ("PowerShell", {"command": r'[string] $reply=bws secret create name "-synthetic" project'}),
+    *(("PowerShell", {"command": f"{target} {write}"})
+      for target in ("$reply +=", "$reply ??=", "$state.Last =", "$state['last write'] =", "$state.Items[$positions[0]] *=",
+                     "[string[]] $reply-=", "[Console]::Title =", "${last write} =", "$state.($name) =", "($state).Last =", "$state.Item[$positions[$index[0]]] =")
+      for write in ('bws secret create name "-synthetic" project', 'bws secret edit id --value="-synthetic"')),
+    ("PowerShell", {"command": r"$first,$state.Last = C:\SyntheticTools\bws.exe secret edit id --value=-synthetic"}),
+    ("PowerShell", {"command": 'if ($ready) { $state."last write" = bws secret edit id --value=-synthetic }'}),
+    ("exec_command", {"shell": "pwsh", "cmd": "$state[$position] /= bws secret edit id --value=-synthetic"}),
     ("PowerShell", {"command": f'{ABSOLUTE_WINDOWS_PROGRAM} secret edit id --value=-synthetic'}),
     ("exec_command", {"cmd": POSIX_CREATE}),
     ("exec_command", {"cmd": WINDOWS_NATIVE_MODE_GUARD + WINDOWS_EDIT}),
@@ -100,6 +107,9 @@ def test_should_deny_writes_without_copying_input(tool: str, fields: dict, tmp_p
       for operation in ("create", "edit") for help_flag in ("--help", "-h")),
     ("Bash", {"command": "bws secret get create"}),
     ("Bash", {"command": "echo 'bws secret edit'"}),
+    ("PowerShell", {"command": "$state.Items[0] = bws secret get id"}),
+    ("PowerShell", {"command": "$state['last] = bws secret edit']"}),
+    ("PowerShell", {"command": r'''Write-Output '; $state.Last = bws secret edit' '''}),
 ])
 def test_should_pass_compliant_writes_and_other_commands(tool: str, fields: dict, tmp_path: Path) -> None:
     assert _decision(tool, fields, tmp_path) == ""

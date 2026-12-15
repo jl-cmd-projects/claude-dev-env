@@ -38,7 +38,7 @@ def _requires_safe_write(command: str, shell_name: str) -> bool:
     writer = patterns.WRITERS.get(shell_name)
     if writer and writer.fullmatch(command.strip()):
         return False
-    normalized = patterns.BWS_ASSIGNMENT_PREFIX.sub(r"\1", command)
+    normalized = patterns.BWS_ASSIGNMENT_PREFIX.sub(r"\1;", command)
     return any(
         program == "bws" and _is_bws_write(all_arguments)
         for program, all_arguments in map(segment_program_and_arguments, all_wrapped_command_segments(normalized))
