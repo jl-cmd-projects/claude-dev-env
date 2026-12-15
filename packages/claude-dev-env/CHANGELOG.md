@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.162.29](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.28...claude-dev-env-v8.162.29) (2026-12-15)
+
+
+### Bug Fixes
+
+* **hooks:** stop the closing gate demanding footers on background turns ([#2834](https://github.com/jl-cmd-projects/claude-dev-env/issues/2834)) ([d052135](https://github.com/jl-cmd-projects/claude-dev-env/commit/d05213598cf7935e89c4c8007f53bdc69831610c))
+
+
+### Documentation
+
+* **testing:** start behavior tests at the public entry point ([#2833](https://github.com/jl-cmd-projects/claude-dev-env/issues/2833)) ([16cf6eb](https://github.com/jl-cmd-projects/claude-dev-env/commit/16cf6eb2bccd96226799beaf81d072ab8b253f38))
+
 ## [8.162.28](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.162.27...claude-dev-env-v8.162.28) (2026-12-15)
 
 
