@@ -626,6 +626,21 @@ def _latest_step(transcript_path: object) -> tuple[dict[str, object], str]:
     return step, identity
 
 
+def _delivery_identity(all_payload_fields: dict[str, object]) -> str:
+    """Use the host position when the transcript is unavailable.
+
+    Without either position or an execution ID, equal consecutive prompts
+    in one conversation are indistinguishable from a replay.
+    """
+    count = all_payload_fields.get("initialNumSteps")
+    execution = all_payload_fields.get("executionId")
+    position = count if type(count) is int and count >= 0 else None
+    execution_id = execution.strip() if isinstance(execution, str) else ""
+    if position is None and not execution_id:
+        return ""
+    return json.dumps([execution_id, position])
+
+
 def _turn_prompt(
     all_payload_fields: dict[str, object], conversation_id: str
 ) -> tuple[str, str]:
@@ -646,23 +661,17 @@ def _turn_prompt(
     elif step_type == ANTIGRAVITY_SYSTEM_TYPE:
         prompt = _string_field(step, "content").strip() or ANTIGRAVITY_SYSTEM_TAG
         source = ANTIGRAVITY_SYSTEM_TYPE
-    elif prompt.lstrip().startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES):
-        source = ANTIGRAVITY_SYSTEM_TYPE
     elif step_type in ALL_ANTIGRAVITY_NON_PROMPTS:
         return "", ""
+    elif prompt.lstrip().startswith(ALL_ANTIGRAVITY_WAKE_PREFIXES):
+        source = ANTIGRAVITY_SYSTEM_TYPE
     if not prompt.strip():
         return "", ""
-    if _is_new_turn(conversation_id, prompt, identity, invocation):
+    identity = identity or _delivery_identity(all_payload_fields)
+    turn_key = f"{source}:{identity}:{prompt}" if identity else prompt
+    if _is_new_user_prompt(conversation_id, turn_key):
         return prompt, source
     return "", ""
-
-
-def _is_new_turn(
-    conversation_id: str, prompt: str, identity: str, invocation: object
-) -> bool:
-    if identity:
-        return _is_new_user_prompt(conversation_id, f"{identity}:{prompt}")
-    return invocation == 0 or _is_new_user_prompt(conversation_id, prompt)
 
 
 def _dispatch_pre_invocation(

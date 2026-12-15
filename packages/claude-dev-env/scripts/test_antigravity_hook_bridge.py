@@ -365,6 +365,30 @@ def test_should_deduplicate_by_incoming_wake_when_transcript_is_unreadable(
     assert wake("checks passed") == {}
 
 
+@pytest.mark.parametrize(
+    ("field", "positions"), [("initialNumSteps", (3, 5)), ("executionId", ("first", "second"))]
+)
+def test_should_deduplicate_turn_start_without_transcript_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, positions: tuple[object, ...]
+) -> None:
+    monkeypatch.setattr(bridge, "_STATE_ROOT", tmp_path / "state")
+    echo = _write_script(tmp_path / "prompt.py", "print('received')\n")
+    hook = {"command": f'"{sys.executable}" "{echo}"'}
+    _write_settings(tmp_path, {"UserPromptSubmit": [{"hooks": [hook]}]})
+    payload: dict[str, object] = {"conversationId": "no-record", "lastUserInput": "build", "invocationNum": 0}
+    if field == "initialNumSteps":
+        payload["transcriptPath"] = str(tmp_path / "missing.jsonl")
+    received = {"injectSteps": [{"systemMessage": {"systemMessage": "received"}}]}
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == received
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+    payload["lastUserInput"] = "test"
+    assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == received
+    for position in positions:
+        payload[field] = position
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == received
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
+
+
 def test_should_ignore_quoted_wakes_anywhere_in_explicit_input_e2e(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -425,6 +449,11 @@ def test_should_preserve_explicit_quoted_wake_and_skip_blank_prompts(
     assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {
         "injectSteps": [{"systemMessage": {"systemMessage": "prompt received"}}]
     }
+    for step_type in ("PLANNER_RESPONSE", "GENERIC", "USER_INPUT"):
+        step = {"type": step_type, "content": ""}
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + json.dumps(step))
+        assert bridge.dispatch_antigravity_event("PreInvocation", "global", payload, tmp_path) == {}
     for blank in ("  ", "", None):
         assert bridge.dispatch_antigravity_event(
             "PreInvocation", "global", {"lastUserInput": blank}, tmp_path
