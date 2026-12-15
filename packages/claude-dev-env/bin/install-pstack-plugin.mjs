@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { findFolderLockers, lockedFolderAdvice, namesALockedFolder } from './folder-lockers.mjs';
 
 export const PSTACK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/pstack-claude';
@@ -521,6 +521,71 @@ function removeOrphanedVersionsForHost(allSpecs, host, homeDirectory) {
     }
 }
 
+const INSTALLED_PLUGINS_RELATIVE_PATH = join('plugins', 'installed_plugins.json');
+
+/**
+ * Read whether the home folder's project install of one plugin pins an older version than the user install.
+ *
+ * A session started in a folder whose `.claude/settings.json` enables a
+ * plugin records a project-scope install for that folder at the version
+ * then cached. For the folder that holds the Claude home, that settings file
+ * is the user settings file, so a session started there gives every enabled
+ * plugin such an entry. `plugin update --scope user` leaves the entry alone,
+ * and a session under that folder keeps loading the pinned version. Other
+ * folders enable a plugin in their own settings, so their entries stay theirs.
+ *
+ * @param {string|undefined} claudeRoot The Claude home.
+ * @param {string} pluginIdentifier The plugin as `<plugin>@<marketplace>`.
+ * @returns {string|null} The home folder when its entry differs from the user version, else null.
+ */
+export function staleHomeFolderInstall(claudeRoot, pluginIdentifier) {
+    if (!claudeRoot) return null;
+    let installedPlugins;
+    try {
+        installedPlugins = JSON.parse(readFileSync(join(claudeRoot, INSTALLED_PLUGINS_RELATIVE_PATH), 'utf8'));
+    } catch {
+        return null;
+    }
+    const allEntries = installedPlugins?.plugins?.[pluginIdentifier];
+    if (!Array.isArray(allEntries)) return null;
+    const userVersion = allEntries.find(eachEntry => eachEntry?.scope === 'user')?.version;
+    if (!userVersion) return null;
+    const homeFolder = dirname(resolve(claudeRoot));
+    const isStaleHomeEntry = eachEntry => eachEntry?.scope === 'project'
+        && typeof eachEntry.projectPath === 'string'
+        && resolve(eachEntry.projectPath).toLowerCase() === homeFolder.toLowerCase()
+        && eachEntry.version !== userVersion;
+    return allEntries.some(isStaleHomeEntry) ? homeFolder : null;
+}
+
+function updateStaleHomeFolderInstalls(allSpecs, executable, commandEnvironment, homeDirectory, runCommand) {
+    const allFailures = [];
+    for (const eachSpec of allSpecs) {
+        const homeFolder = staleHomeFolderInstall(homeDirectory, eachSpec.pluginIdentifier);
+        if (!homeFolder) continue;
+        const outcome = runCommand(
+            executable,
+            ['plugin', 'update', eachSpec.pluginIdentifier, '--scope', 'project'],
+            { environment: commandEnvironment, cwd: homeFolder },
+        );
+        if (outcome.status !== 0 || outcome.error) {
+            allFailures.push(`${eachSpec.pluginIdentifier} in ${homeFolder}: ${commandFailureDetail(outcome)}`);
+        }
+    }
+    return allFailures;
+}
+
+function installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand) {
+    const allFailures = HOST_DEFINITIONS[host].updateVerb
+        ? updateStaleHomeFolderInstalls(allSpecs, executable, commandEnvironment, homeDirectory, runCommand)
+        : [];
+    removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
+    const warning = allFailures.length > 0
+        ? `The home folder's project install still pins an older version: ${allFailures.join('; ')}`
+        : null;
+    return { host, executable, status: 'installed', warning };
+}
+
 function accountSyncedHostOutcome(allSyncedSpecs, host, executable) {
     const pluginNames = allSyncedSpecs.map(eachSpec => eachSpec.name).join(', ');
     return {
@@ -558,8 +623,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
         const refreshOutcome = refreshInPlace(plan, executable, commandEnvironment, runCommand);
         if (refreshOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
         if (refreshOutcome.state === 'refreshed') {
-            removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
-            return { host, executable, status: 'installed', warning: null };
+            return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
         }
         const refreshOutput = `${refreshOutcome.outcome.stderr ?? ''}\n${refreshOutcome.outcome.stdout ?? ''}`;
         const marketplaceIsShared = allSpecs.some(eachSpec => eachSpec.sharesMarketplace);
@@ -571,8 +635,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
                 knownMarketplacePlan, executable, commandEnvironment, runCommand,
             );
             if (knownMarketplaceOutcome.state === 'refreshed') {
-                removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
-                return { host, executable, status: 'installed', warning: null };
+                return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
             }
             if (knownMarketplaceOutcome.state === 'absent') return absentHostOutcome(allSpecs, host, executable);
             return failedCommandOutcome(
@@ -607,8 +670,7 @@ function installForHost(allRequestedSpecs, host, homeDirectory, environment, run
             );
         }
     }
-    removeOrphanedVersionsForHost(allSpecs, host, homeDirectory);
-    return { host, executable, status: 'installed', warning: null };
+    return installedHostOutcome(allSpecs, host, homeDirectory, executable, commandEnvironment, runCommand);
 }
 
 /**
@@ -654,6 +716,9 @@ export function restartNotice(allSpecs, allInstalledHosts) {
  * that synced copy: the install uninstalls a marketplace copy an earlier run
  * left under the same identifier, installs nothing for it, and the host
  * reports skipped when the sync supplies every plugin in the set.
+ * After a Claude install, the home folder's project-scope install of a
+ * plugin, when it pins an older version than the user install, is updated
+ * from inside that folder, and a failed update is reported in the warning.
  *
  * Each host is one member of the batch. A host without its command-line tool
  * is skipped and a host whose command fails is reported, so the rules, hooks,

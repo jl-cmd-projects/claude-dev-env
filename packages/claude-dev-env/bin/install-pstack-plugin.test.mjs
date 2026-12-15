@@ -37,7 +37,7 @@ function recordingRunner(outcomeForCommand = () => ({ status: 0, stderr: '' })) 
     return {
         calls,
         runCommand(executable, commandArguments, options) {
-            calls.push({ executable, commandArguments, environment: options.environment });
+            calls.push({ executable, commandArguments, environment: options.environment, cwd: options.cwd });
             return outcomeForCommand(executable, commandArguments);
         },
     };
@@ -856,6 +856,73 @@ test('should install pstack for Claude when another account sharing the home doe
     assert.equal(outcome.status, 'installed');
     assert.ok(runner.calls.some(call => call.commandArguments.join(' ') === `plugin install ${PSTACK_PLUGIN_IDENTIFIER} --scope user`));
     assert.ok(!runner.calls.some(call => call.commandArguments[1] === 'uninstall'));
+});
+
+function homeFolderWithInstalledEntries(context, entriesForHomeFolder) {
+    const homeFolder = mkdtempSync(join(tmpdir(), 'home-folder-'));
+    context.after(() => rmSync(homeFolder, { recursive: true, force: true }));
+    const claudeRoot = join(homeFolder, '.claude');
+    mkdirSync(join(claudeRoot, 'plugins'), { recursive: true });
+    writeFileSync(
+        join(claudeRoot, 'plugins', 'installed_plugins.json'),
+        JSON.stringify({ version: 2, plugins: { [PSTACK_PLUGIN_IDENTIFIER]: entriesForHomeFolder(homeFolder) } }),
+    );
+    return { homeFolder, claudeRoot };
+}
+
+test('should update the home folder project install that pins an older version than the user install', (context) => {
+    const { homeFolder, claudeRoot } = homeFolderWithInstalledEntries(context, eachHomeFolder => [
+        { scope: 'project', projectPath: eachHomeFolder, version: '0.9.100' },
+        { scope: 'project', projectPath: join(eachHomeFolder, 'some-repository'), version: '0.9.100' },
+        { scope: 'user', version: '0.9.155' },
+    ]);
+    const runner = recordingRunner();
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'installed');
+    const allProjectUpdates = runner.calls.filter(call => call.commandArguments.includes('project'));
+    assert.deepEqual(
+        allProjectUpdates.map(call => ({ commandArguments: call.commandArguments, cwd: call.cwd })),
+        [{ commandArguments: ['plugin', 'update', PSTACK_PLUGIN_IDENTIFIER, '--scope', 'project'], cwd: homeFolder }],
+    );
+    assert.equal(allProjectUpdates[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
+});
+
+test('should leave the home folder project install alone when it holds the user version', (context) => {
+    const { claudeRoot } = homeFolderWithInstalledEntries(context, eachHomeFolder => [
+        { scope: 'project', projectPath: eachHomeFolder, version: '0.9.155' },
+        { scope: 'user', version: '0.9.155' },
+    ]);
+    const runner = recordingRunner();
+    installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.deepEqual(runner.calls.filter(call => call.commandArguments.includes('project')), []);
+});
+
+test('should report a home folder project install it could not update and keep the host installed', (context) => {
+    const { homeFolder, claudeRoot } = homeFolderWithInstalledEntries(context, eachHomeFolder => [
+        { scope: 'project', projectPath: eachHomeFolder, version: '0.9.100' },
+        { scope: 'user', version: '0.9.155' },
+    ]);
+    const runner = recordingRunner((executable, commandArguments) => (
+        commandArguments.includes('project')
+            ? { status: 1, stderr: 'update failed: network' }
+            : { status: 0, stderr: '' }
+    ));
+    const outcome = installMarketplacePlugins(
+        [PSTACK_PLUGIN_SPEC],
+        { claudeRoot, hosts: ['claude'], environment: {} },
+        { ...runner, writeLine: () => {} },
+    );
+    assert.equal(outcome.status, 'installed');
+    assert.ok(outcome.warning.includes(homeFolder));
+    assert.match(outcome.warning, /update failed: network/);
 });
 
 test('should read no synced plugin from a home without a sync folder or with a broken manifest', (context) => {
