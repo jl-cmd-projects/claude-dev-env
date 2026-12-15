@@ -589,6 +589,17 @@ def notice_record(summary: str) -> dict[str, object]:
     }
 
 
+def milestone_records() -> list[dict[str, object]]:
+    return [
+        tool_call_record("TaskUpdate", {"taskId": "27", "status": "completed"}, tool_use_id="id-milestone"),
+        tool_result_record("TaskUpdate", "Updated task #27.", tool_use_id="id-milestone"),
+    ]
+
+
+def milestone_notice(summary: str) -> list[dict[str, object]]:
+    return [notice_record(summary), *milestone_records()]
+
+
 LEDGER_FOOTER = f"{FOOTER}\n- I am watching the discount ledger so you see its next update."
 LEDGER_FOOTER_REPLY = f"The retry flag is in place.\n\n{LEDGER_FOOTER}"
 
@@ -629,7 +640,7 @@ def test_should_hold_later_work_when_one_background_job_replaced_another_after_t
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
-    all_footer_records, all_records = _footer_then_work(notice_record("Ledger job ended"))
+    all_footer_records, all_records = _footer_then_work(*milestone_notice("Ledger job ended"))
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, footer_stop_fields([{"id": "ledger"}])) is None
     assert str(
         held_reason(monkeypatch, capsys, tmp_path, all_records, {"background_tasks": [{"id": "tests"}]})
@@ -640,9 +651,9 @@ def test_should_hold_later_work_when_a_textless_stop_came_after_a_job_took_anoth
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
-    all_footer_records, all_records = _footer_then_work(notice_record("Ledger job ended"))
+    all_footer_records, all_records = _footer_then_work(*milestone_notice("Ledger job ended"))
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, footer_stop_fields([{"id": "ledger"}])) is None
-    all_textless_records = [*all_footer_records, notice_record("Ledger job ended")]
+    all_textless_records = [*all_footer_records, *milestone_notice("Ledger job ended")]
     textless_fields = {"background_tasks": [{"id": "tests"}], "last_assistant_message": ""}
     held_reason(monkeypatch, capsys, tmp_path, all_textless_records, textless_fields)
     assert str(
@@ -920,7 +931,7 @@ def test_should_not_file_new_jobs_under_a_transcript_footer_sent_before_a_notifi
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
     all_footer_records = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
     all_after_notice = [*all_footer_records, notice_record("Ledger job ended")]
-    all_records = [*all_after_notice, *edit_records(), reply_record("The flag reads well.")]
+    all_records = [*all_after_notice, *milestone_records(), *edit_records(), reply_record("The flag reads well.")]
     assert held_reason(monkeypatch, capsys, tmp_path, all_after_notice, {"background_tasks": [{"id": "tests"}]}) is None
     assert str(
         held_reason(monkeypatch, capsys, tmp_path, all_records, {"background_tasks": [{"id": "tests"}]})
@@ -958,7 +969,7 @@ def test_should_keep_the_sent_snapshot_when_a_notification_stop_repeats_the_last
         ],
     )
     all_first_footer = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
-    all_after_notice = [*all_first_footer, notice_record("Ledger job ended")]
+    all_after_notice = [*all_first_footer, *milestone_notice("Ledger job ended")]
     all_records = [*all_after_notice, *edit_records(), reply_record("The flag reads well.")]
     assert held_reason(monkeypatch, capsys, tmp_path, all_first_footer, footer_stop_fields([{"id": "ledger"}])) is None
     assert held_reason(monkeypatch, capsys, tmp_path, all_after_notice, footer_stop_fields([])) is None
@@ -983,7 +994,7 @@ def test_should_save_the_jobs_of_a_footer_sent_again_after_a_stale_notification_
 
 
 @pytest.mark.parametrize("has_turn_origin", [True, False])
-def test_should_ask_for_a_new_footer_when_a_job_ends_and_the_reply_runs_no_tool(
+def test_should_owe_no_footer_when_a_job_ends_in_a_notification_turn_that_closes_no_task(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, has_turn_origin: bool
 ) -> None:
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
@@ -1000,9 +1011,7 @@ def test_should_ask_for_a_new_footer_when_a_job_ends_and_the_reply_runs_no_tool(
     assert held_reason(
         monkeypatch, capsys, tmp_path, all_records, {**done_fields, "background_tasks": [{"id": "ledger"}]}
     ) is None
-    assert str(
-        held_reason(monkeypatch, capsys, tmp_path, all_records, {**done_fields, "background_tasks": []})
-    ).startswith(FOOTER_CHANGED_REASON_LEAD)
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records, {**done_fields, "background_tasks": []}) is None
 
 
 def test_should_not_read_a_footer_from_before_a_notification_as_a_blank_stop_reply(
@@ -1010,7 +1019,7 @@ def test_should_not_read_a_footer_from_before_a_notification_as_a_blank_stop_rep
 ) -> None:
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
     all_first_footer = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
-    all_after_notice = [*all_first_footer, notice_record("Ledger job ended")]
+    all_after_notice = [*all_first_footer, *milestone_notice("Ledger job ended")]
     assert held_reason(monkeypatch, capsys, tmp_path, all_first_footer, footer_stop_fields([{"id": "ledger"}])) is None
     blank_fields = {"last_assistant_message": ""}
     assert held_reason(
@@ -1018,7 +1027,7 @@ def test_should_not_read_a_footer_from_before_a_notification_as_a_blank_stop_rep
     ) is None
     assert str(
         held_reason(monkeypatch, capsys, tmp_path, all_after_notice, {**blank_fields, "background_tasks": []})
-    ).startswith(FOOTER_CHANGED_REASON_LEAD)
+    ).startswith(FOOTER_MISSING_REASON_LEAD)
 
 
 MONITOR_STREAM_ENDED_SUMMARY = 'Monitor "ledger watch" stream ended'
@@ -1060,14 +1069,14 @@ def test_should_owe_no_footer_when_a_monitor_event_turn_re_arms_the_monitor_and_
     assert held_reason(monkeypatch, capsys, tmp_path, all_records, reply_fields) is None
 
 
-def test_should_owe_the_footer_when_a_hand_back_ends_a_job_and_the_reply_reads_its_output(
+def test_should_owe_the_footer_when_a_hand_back_ends_a_job_closes_a_task_and_the_reply_reads_its_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
     all_first_footer = [typed_prompt_record(), *edit_records(), reply_record(LEDGER_FOOTER_REPLY)]
     all_records = [
         *all_first_footer,
-        notice_record('Agent "ledger reader" completed'),
+        *milestone_notice('Agent "ledger reader" completed'),
         tool_call_record("Read", {"file_path": "ledger.out"}, tool_use_id="id-read"),
         tool_result_record("Read", "Ledger read.", tool_use_id="id-read"),
         reply_record("The ledger reader finished."),
@@ -1154,7 +1163,7 @@ def test_should_keep_the_jobs_of_a_split_reply_when_a_stop_without_a_payload_rep
     test_job = [{"id": "tests"}]
     all_before_footer = [typed_prompt_record(), *edit_records()]
     all_footer_records = [*all_before_footer, *split_reply_records("The retry flag is in place.", LEDGER_FOOTER)]
-    all_records = [*all_footer_records, notice_record("Ledger job ended"), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, typed_prompt_record(), reply_record("Still waiting.")]
     assert held_reason(monkeypatch, capsys, tmp_path, all_before_footer, footer_stop_fields([{"id": "ledger"}])) is None
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, {"background_tasks": test_job}) is None
     waiting_fields = {"last_assistant_message": "Still waiting.", "background_tasks": test_job}
@@ -1214,7 +1223,7 @@ def test_should_keep_the_jobs_a_footer_went_out_with_when_the_transcript_shows_i
     test_job = [{"id": "tests"}]
     all_before_footer = [typed_prompt_record(), *edit_records()]
     all_footer_records = [*all_before_footer, reply_record(LEDGER_FOOTER_REPLY)]
-    all_records = [*all_footer_records, notice_record("Ledger job ended"), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, typed_prompt_record(), reply_record("Still waiting.")]
     waiting_fields = {"last_assistant_message": "Still waiting.", "background_tasks": test_job}
     assert held_reason(monkeypatch, capsys, tmp_path, all_before_footer, footer_stop_fields([{"id": "ledger"}])) is None
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, footer_stop_fields(test_job)) is None
@@ -1298,7 +1307,7 @@ def test_should_allow_the_third_stop_after_two_changed_work_holds(
     changed_feedback = f"Stop hook feedback:\n{FOOTER_CHANGED_REASON_LEAD}\nWork in progress:"
     all_records = [
         *all_first_footer,
-        notice_record("Ledger job ended"),
+        *milestone_notice("Ledger job ended"),
         reply_record("The ledger is done."),
         stop_feedback_record(changed_feedback),
         reply_record("The ledger is done."),
@@ -1489,7 +1498,7 @@ def test_should_save_the_jobs_of_a_split_footer_when_the_payload_reply_is_blank(
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
     test_job = [{"id": "tests"}]
     all_footer_records = [typed_prompt_record(), *edit_records(), *split_reply_records("The retry flag is in place.\n\nIn progress:", LEDGER_FOOTER.split("\n", 1)[1])]
-    all_records = [*all_footer_records, notice_record("Ledger job ended"), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, typed_prompt_record(), reply_record("Still waiting.")]
     ledger_fields = {"last_assistant_message": "", "background_tasks": [{"id": "ledger"}]}
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, ledger_fields) is None
     waiting_fields = {"last_assistant_message": "Still waiting.", "background_tasks": test_job}
@@ -1503,7 +1512,7 @@ def test_should_record_a_split_footer_the_payload_repeats_from_the_transcript(
 ) -> None:
     write_tasks(tmp_path, [{"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}])
     all_footer_records = [typed_prompt_record(), *edit_records(), *split_reply_records("The retry flag is in place.", LEDGER_FOOTER)]
-    all_records = [*all_footer_records, notice_record("Ledger job ended"), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, typed_prompt_record(), reply_record("Still waiting.")]
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, footer_stop_fields([{"id": "ledger"}])) is None
     waiting_fields = {"last_assistant_message": "Still waiting.", "background_tasks": [{"id": "tests"}]}
     assert str(held_reason(monkeypatch, capsys, tmp_path, all_records, waiting_fields)).startswith(
@@ -1597,7 +1606,7 @@ def test_should_keep_the_jobs_of_a_footer_whose_heading_is_its_own_record(
     footer_reply = f"The retry flag is in place.\n{FOOTER}"
     all_before_footer = [typed_prompt_record(), *edit_records()]
     all_footer_records = [*all_before_footer, *split_reply_records("The retry flag is in place.", FOOTER)]
-    all_records = [*all_footer_records, notice_record("Ledger job ended"), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, typed_prompt_record(), reply_record("Still waiting.")]
     ledger_fields = {"last_assistant_message": footer_reply, "background_tasks": [{"id": "ledger"}]}
     assert held_reason(monkeypatch, capsys, tmp_path, all_before_footer, ledger_fields) is None
     waiting_fields = {"last_assistant_message": "Still waiting.", "background_tasks": [{"id": "tests"}]}
@@ -1612,8 +1621,8 @@ def test_should_owe_a_new_footer_when_a_finished_task_starts_again(
     task_fields = {"id": "28", "subject": LIST_READER_SUBJECT, "status": "in_progress"}
     footer_reply = f"The retry flag is in place.\n\n{FOOTER}"
     all_footer_records = [typed_prompt_record(), *edit_records(), reply_record(footer_reply)]
-    all_done_records = [*all_footer_records, notice_record("Tests job ended"), reply_record("The tests passed.")]
-    all_records = [*all_done_records, notice_record("Tests job failed"), *edit_records(), reply_record("Fixed it.")]
+    all_done_records = [*all_footer_records, *milestone_notice("Tests job ended"), reply_record("The tests passed.")]
+    all_records = [*all_done_records, *milestone_notice("Tests job failed"), *edit_records(), reply_record("Fixed it.")]
     assert held_reason(monkeypatch, capsys, tmp_path, all_footer_records, {"last_assistant_message": footer_reply}) is None
     write_tasks(tmp_path, [{**task_fields, "status": "completed"}])
     assert held_reason(monkeypatch, capsys, tmp_path, all_done_records, {"last_assistant_message": "The tests passed."}) is None
@@ -1648,7 +1657,7 @@ def test_should_still_owe_a_footer_that_left_a_task_out_when_the_work_has_not_ch
     )
     footer_reply = "The ledger is open.\n\nIn progress:\n- I am watching the ledger."
     all_footer_records = [typed_prompt_record(), *edit_records(), reply_record(footer_reply)]
-    all_records = [*all_footer_records, notice_record("Ledger checked in"), *edit_records(), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, *milestone_notice("Ledger checked in"), *edit_records(), reply_record("Still waiting.")]
     first_reason = held_reason(monkeypatch, capsys, tmp_path, all_footer_records, {"last_assistant_message": footer_reply})
     assert str(first_reason).startswith(FOOTER_GAP_REASON_LEAD)
     second_reason = held_reason(monkeypatch, capsys, tmp_path, all_records, {"last_assistant_message": "Still waiting."})
@@ -1712,7 +1721,7 @@ def test_should_keep_the_jobs_of_a_footer_whose_item_goes_on_in_another_record(
     footer_reply = f"The retry flag is in place.\n\n{FOOTER}\n{continuation}"
     all_before_footer = [typed_prompt_record(), *edit_records()]
     all_footer_records = [*all_before_footer, *split_reply_records(f"The retry flag is in place.\n\n{FOOTER}", continuation)]
-    all_records = [*all_footer_records, notice_record("Ledger job ended"), reply_record("Still waiting.")]
+    all_records = [*all_footer_records, typed_prompt_record(), reply_record("Still waiting.")]
     ledger_fields = {"last_assistant_message": footer_reply, "background_tasks": [{"id": "ledger"}]}
     assert held_reason(monkeypatch, capsys, tmp_path, all_before_footer, ledger_fields) is None
     waiting_fields = {"last_assistant_message": "Still waiting.", "background_tasks": [{"id": "tests"}]}

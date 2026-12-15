@@ -367,7 +367,13 @@ FOOTER_INSTRUCTION = (
     " session. Do not end with the line Open items: none. When nothing is in progress and no"
     " background work runs, end the reply with no closing line. Send a footer only when a piece"
     " of work started, finished, or changed where it stands since the last footer the user saw,"
-    " so a reply that says nothing is new ends with no footer, after a typed prompt too."
+    " so a reply that says nothing is new ends with no footer, after a typed prompt too. Work"
+    " that only paused owes no footer. A turn that a task notification, a helper hand-back, or a"
+    " scheduled wake started owes no footer and may end with no text, unless a task finished"
+    " because its deliverable shipped or something needs the user: the turn marks a task"
+    " completed or deleted, or the task list shows that a task the last footer showed has"
+    " finished. When no record of the last footer is left, a TodoWrite or plan call in the turn"
+    " counts as a finished task."
 )
 REASON_PART_SEPARATOR = "\n"
 SCANNED_PARAGRAPH_SEPARATOR = "\n\n"
@@ -387,17 +393,17 @@ GATE_TURNED_OFF_CONTEXT = "Question-card stop gate is now OFF"
 GATE_TURNED_ON_CONTEXT = "Question-card stop gate is now ON"
 
 QUIET_WAKE_WORD_LIMIT = 25
-MONITOR_NOTICE_PATTERN = re.compile(
-    r"\A\s*<task-notification>(?:(?!</task-notification>).)*?<summary>\s*Monitor (?:event:|\")", re.DOTALL
-)
 MILESTONE_LINE_PATTERN = re.compile(r"\A\s*(?:\*\*|__)?Milestone:")
 DELETED_STATUS = "deleted"
 ALL_MILESTONE_TASK_STATUSES = frozenset({COMPLETED_STATUS, DELETED_STATUS})
 QUIET_WAKE_COUNT_TEMPLATE = "The text before the footer has {word_count} words, and the limit is {word_limit}."
 QUIET_WAKE_INSTRUCTION = (
-    "Keep the findings for the milestone report. End this turn with the In progress footer alone."
-    " A reply in a turn that a background hand-back started, while work is in progress, is the"
-    " footer alone, or no text when the footer has not changed. A longer reply passes when the"
+    "Keep the findings for the milestone report. End this turn with no text."
+    " When a task the last footer showed has finished, end it with at most"
+    f" {QUIET_WAKE_WORD_LIMIT} words and the In progress footer."
+    " A turn that a background hand-back started, while work is in progress, owes no status"
+    " line, and it owes no footer for work that only started, still runs, or changed where it"
+    " stands, because that is not news for the user. A longer reply passes when the"
     " turn sends a question card, when the reply lists the items the user must act on under a"
     " Needs you: heading, or at a milestone: the turn marks a task completed or deleted with"
     " TaskUpdate because its deliverable shipped, or the reply starts with a line that begins"

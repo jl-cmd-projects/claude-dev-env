@@ -132,31 +132,6 @@ def _is_typed_prompt_line(transcript_line: str) -> bool:
     return prompt_text is not None and not is_wake_prompt(prompt_text)
 
 
-def last_prompt_text(all_lines: list[str], deadline_at: float) -> str:
-    """Return the text of the newest prompt among the lines, or an empty text when none starts a turn.
-
-    ::
-
-        typed prompt, reply, task notification, reply  -> the task notification's text
-        reply, tool result                             -> ""
-
-    The lines are read from the end, and only a line that holds ``"user"``
-    is parsed.
-
-    Raises:
-        TimeoutError: The deadline passed before the scan ended.
-    """
-    for each_position in before_deadline(range(len(all_lines) - 1, -1, -1), deadline_at):
-        each_line = all_lines[each_position]
-        if USER_ROLE_SCAN_TEXT not in each_line:
-            continue
-        each_record = parsed_object(each_line)
-        prompt_text = claude_prompt_text(each_record) if each_record is not None else None
-        if prompt_text is not None:
-            return prompt_text
-    return ""
-
-
 def _last_prompt_line_position(all_lines: list[str], deadline_at: float) -> int | None:
     all_positions = before_deadline(range(len(all_lines) - 1, -1, -1), deadline_at)
     return next(
