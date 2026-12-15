@@ -15,8 +15,8 @@ import pytest
 import run_trials
 from trial_support import meter_preflight
 from trial_support.broker_refusal import unread_details, wait_seconds
+from trial_support.config.broker_source_constants import ALL_BROKER_DIGEST_PATHS
 from trial_support.config.constants import (
-    ALL_BROKER_SOURCE_PATHS,
     PACKAGE_ROOT,
     REPOSITORY_BROKER_SCRIPT,
     RUNNER_NO_METER_READING_EXIT_CODE,
@@ -476,8 +476,8 @@ def _broker_loaded_paths(tmp_path: Path) -> list[str]:
 def test_broker_digest_lists_every_file_the_broker_loads_for_a_claude_meter_read(tmp_path: Path) -> None:
     all_loaded = _broker_loaded_paths(tmp_path)
     assert ".agents/skills/usage-pause/scripts/resolve_usage_window.py" in all_loaded
-    assert [each for each in all_loaded if each not in ALL_BROKER_SOURCE_PATHS] == []
-    assert sorted(ALL_BROKER_SOURCE_PATHS) == all_loaded
+    assert [each for each in all_loaded if each not in ALL_BROKER_DIGEST_PATHS] == []
+    assert sorted(ALL_BROKER_DIGEST_PATHS) == all_loaded
     assert len(broker_digest()) == 12 and broker_digest() == broker_digest()
 
 
@@ -492,7 +492,7 @@ def test_broker_digest_lists_every_file_the_broker_loads_for_a_claude_meter_read
 )
 def test_broker_digest_changes_when_a_loaded_file_changes(tmp_path: Path, relative_path: str) -> None:
     package_copy = tmp_path / "claude-dev-env"
-    for each_relative in ALL_BROKER_SOURCE_PATHS:
+    for each_relative in ALL_BROKER_DIGEST_PATHS:
         each_target = package_copy / each_relative
         each_target.parent.mkdir(parents=True, exist_ok=True)
         each_target.write_bytes((PACKAGE_ROOT / each_relative).read_bytes())

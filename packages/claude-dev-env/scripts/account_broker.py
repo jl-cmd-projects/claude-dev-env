@@ -17,6 +17,7 @@ from typing import Mapping, Sequence
 
 import account_broker_support as support
 import codex_account_meters
+import codex_pool_broker
 from codex_account_chooser import choose_codex
 from account_broker_support import (
     all_product_adapters,
@@ -99,6 +100,7 @@ from dev_env_scripts_constants.codex_account_constants import (
     NO_ROSTER_ACCOUNT_NAME,
     REQUIRE_TIER_ARGUMENT,
 )
+from dev_env_scripts_constants.codex_pool_constants import POOL_ACTION
 
 monotonic_clock = time.monotonic
 
@@ -825,12 +827,17 @@ def _choose_cli(product: Product, parsed: argparse.Namespace) -> int:
 def main(all_arguments: Sequence[str]) -> int:
     """Execute a broker command.
 
+    A first token of ``pool`` hands the tokens after it to
+    ``codex_pool_broker.main``; every other command runs here.
+
     Args:
         all_arguments: Command-line tokens.
 
     Returns:
         Process exit code.
     """
+    if list(all_arguments[:1]) == [POOL_ACTION]:
+        return codex_pool_broker.main(all_arguments[1:])
     parser = _parser()
     parsed = parser.parse_args(all_arguments)
     product = Product(parsed.product)
