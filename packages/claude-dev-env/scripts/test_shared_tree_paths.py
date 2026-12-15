@@ -204,6 +204,37 @@ def test_resolved_agents_scripts_find_the_verified_managed_root(
     assert resolved_directory == expected
 
 
+@pytest.mark.parametrize("failure", [448, 5], ids=["untrusted-junction", "access-denied"])
+def test_only_a_blocked_junction_can_yield_to_an_explicit_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: int
+) -> None:
+    module_file = tmp_path / ".agents" / "scripts" / "runner.py"
+    module_file.parent.mkdir(parents=True)
+    module_file.touch()
+    _write_process_tree_kill_stub(tmp_path / ".claude")
+    configured = tmp_path / "configured"
+    expected = _write_process_tree_kill_stub(configured)
+    is_directory = Path.is_dir
+
+    def probe(path: Path) -> bool:
+        if path == tmp_path / ".claude" / "scripts":
+            error = OSError("junction rejected")
+            error.winerror = failure
+            raise error
+        return is_directory(path)
+
+    monkeypatch.setattr(Path, "is_dir", probe)
+    resolve = shared_tree_paths.resolve_shared_process_tree_scripts_directory
+    with pytest.raises(OSError, match="junction rejected"):
+        resolve(module_file, {})
+    environment = {CLAUDE_CONFIG_DIR_ENV_VAR: str(configured)}
+    if failure == 5:
+        with pytest.raises(OSError, match="junction rejected"):
+            resolve(module_file, environment)
+    else:
+        assert resolve(module_file, environment) == expected
+
+
 def test_neighboring_managed_root_cannot_supply_a_foreign_shared_tree(tmp_path: Path) -> None:
     agents_root = tmp_path / ".agents"
     scripts_directory = agents_root / "scripts"
