@@ -160,6 +160,29 @@ def test_should_owe_the_footer_in_a_hand_back_turn_when_a_shown_task_finished_wi
     assert f"{FOOTER_ENDED_LABEL}\n- {LEDGER_SUBJECT}\n" in reason
 
 
+def test_should_point_a_long_hand_back_reply_at_the_footer_when_a_shown_task_finished_with_no_task_update_call(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    all_footer_records = first_footer_records(monkeypatch, capsys, tmp_path, BOTH_FOOTER_REPLY)
+    write_tasks(tmp_path, [{**LEDGER_TASK, "status": "completed"}])
+    long_report = " ".join(["The ledger watch found one more stale price."] * 5)
+    closing_reply = f"{long_report}\n\nIn progress:\n{LIST_READER_LINE}"
+    all_records = [*all_footer_records, hand_back_record(), *edit_records(), reply_record(closing_reply)]
+    reason = str(held_reason(monkeypatch, capsys, tmp_path, all_records, {"last_assistant_message": closing_reply}))
+    assert "When a task the last footer showed has finished, end it with at most 25 words and the In progress footer." in reason
+
+
+@pytest.mark.parametrize("report", ["The ledger watch is done.", "Milestone: the ledger watch is done. " * 8])
+def test_should_pass_a_short_or_milestone_reply_with_its_footer_when_a_shown_task_finished_with_no_task_update_call(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, report: str
+) -> None:
+    all_footer_records = first_footer_records(monkeypatch, capsys, tmp_path, BOTH_FOOTER_REPLY)
+    write_tasks(tmp_path, [{**LEDGER_TASK, "status": "completed"}])
+    closing_reply = f"{report.strip()}\n\nIn progress:\n{LIST_READER_LINE}"
+    all_records = [*all_footer_records, hand_back_record(), *edit_records(), reply_record(closing_reply)]
+    assert held_reason(monkeypatch, capsys, tmp_path, all_records, {"last_assistant_message": closing_reply}) is None
+
+
 def test_should_owe_no_footer_in_a_hand_back_turn_when_a_shown_task_only_paused(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
