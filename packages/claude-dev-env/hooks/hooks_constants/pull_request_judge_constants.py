@@ -26,13 +26,16 @@ DATA_PLACEHOLDER = "$DATA"
 ALL_MODEL_WORDS = ("--model", "sonnet", "--effort", "high")
 JUDGE_TIMEOUT_SECONDS = 60
 DIFF_CHARACTER_LIMIT = 120_000
+BODY_CHARACTER_LIMIT = 40_000
 COMMAND_NOTE = (
     "\n\n(The text above is the body as the hook read it, and it can be empty or old."
     " The command that opens the pull request follows, with each text file it names."
     " When the command writes or prints the body, judge that text."
     " When no text here is the body, do not raise fault 3.)\n"
 )
-EXCEPTION_PATTERN = re.compile(r"\bpull request points exception\b[\s:*_`(\[]*\w", re.IGNORECASE)
+EXCEPTION_PATTERN = re.compile(
+    r"(?:^|\0)[\s>*_`-]*pull request points exception[*_`]*\s*:\s*\S", re.IGNORECASE | re.MULTILINE
+)
 DENY_REASON_TEMPLATE = (
     "The pull request judge refused this. {reason}"
     " Fix it and run the same call again. ~/.claude/docs/rule-guides/direct-to-main.md describes the points."
@@ -42,4 +45,5 @@ DENY_REASON_TEMPLATE = (
 SWITCH_ENVIRONMENT_VARIABLE = "CLAUDE_PULL_REQUEST_JUDGE"
 SWITCH_OFF = "off"
 ALL_DIFF_WORDS = ("git", "diff", "--no-ext-diff", "--no-color", "-M", "--stat", "--patch")
-NO_ANSWER_LOG_TEMPLATE = "the pull request judge answered {answer!r}: {error}"
+UNUSABLE_VERDICT_TEXT = "a verdict needs ok true, or ok false with a reason"
+NO_ANSWER_LOG_TEMPLATE ="the pull request judge answered {answer!r}: {error}"

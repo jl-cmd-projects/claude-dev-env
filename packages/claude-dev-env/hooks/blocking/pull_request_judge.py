@@ -61,7 +61,12 @@ def judged_fault(title: str, body: str, diff: str) -> str | None:
         verdict_text = json.loads(answer or "")["result"]
         fence_match = ANSWER_FENCE_PATTERN.match(verdict_text)
         verdict = json.loads(fence_match.group(1) if fence_match else verdict_text)
-        return None if verdict["ok"] else str(verdict["reason"])
+        if verdict["ok"] is True:
+            return None
+        reason = verdict["reason"]
+        if verdict["ok"] is not False or not isinstance(reason, str) or not reason.strip():
+            raise TypeError(judge.UNUSABLE_VERDICT_TEXT)
+        return reason
     except (ValueError, KeyError, TypeError) as error:
         log_no_verdict(judge.NO_ANSWER_LOG_TEMPLATE.format(answer=answer, error=repr(error)))
         return None
@@ -90,7 +95,7 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         if each_opening.text:
             body += judge.COMMAND_NOTE + each_opening.text
         diff = diff_against_base(each_opening, judge.ALL_DIFF_WORDS)[: judge.DIFF_CHARACTER_LIMIT]
-        fault = judged_fault(each_opening.title, body, diff) if diff else None
+        fault = judged_fault(each_opening.title, body[: judge.BODY_CHARACTER_LIMIT], diff) if diff else None
         if fault is not None:
             return deny_decision(judge.DENY_REASON_TEMPLATE.format(reason=fault))
     return None
