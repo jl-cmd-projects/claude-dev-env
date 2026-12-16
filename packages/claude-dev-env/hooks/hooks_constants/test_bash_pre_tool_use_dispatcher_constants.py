@@ -59,4 +59,8 @@ def test_roster_runs_the_note_hooks_first_and_the_resolve_gate_last() -> None:
             script_relative_path="blocking/resolve_thread_reply_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/pull_request_judge.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
     )

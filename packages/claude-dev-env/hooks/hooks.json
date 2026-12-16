@@ -128,6 +128,16 @@
         ]
       },
       {
+        "matcher": "mcp__.*__(create_pull_request|actions_run_trigger)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/pull_request_judge.py",
+            "timeout": 90
+          }
+        ]
+      },
+      {
         "matcher": "mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge)",
         "hooks": [
           {

@@ -78,6 +78,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/pre_tool_use_dispatcher.py',
     'blocking/precommit_code_rules_gate.py',
     'blocking/prompt-workflow-stop-guard.py',
+    'blocking/pull_request_judge.py',
     'blocking/pyautogui-scroll-blocker.py',
     'blocking/pyautogui_scroll_blocker.py',
     'blocking/pytest_testpaths_orphan_blocker.py',
