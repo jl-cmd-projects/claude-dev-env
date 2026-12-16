@@ -273,6 +273,7 @@ def test_should_drop_the_gates_the_shell_guards_mod_holds_while_it_is_on(
     _enable_shell_guards(tmp_path, monkeypatch)
     all_script_paths = [each_entry.script_relative_path for each_entry in select_applicable_entries(BASH_TOOL_NAME)]
     assert all_script_paths == [
+        "blocking/secret_input_gate.py",
         "blocking/msys_rev_path_rewriter.py",
         "session/npx_pele_guidance.py",
         "advisory/pieces_per_level_note.py",
