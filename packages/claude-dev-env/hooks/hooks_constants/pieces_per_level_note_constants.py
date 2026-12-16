@@ -231,16 +231,15 @@ QUOTED_PIECE_TEMPLATE = '"{piece}"'
 COMMIT_NEXT_COMMAND = (
     "The commit that is running holds every piece. To split it, run `git reset --soft HEAD~1`, "
     "then `git add <paths of the first piece>` and commit, then put the next piece on its own "
-    "level with `gt create` (or `git switch -c <next-branch>` without Graphite)."
+    "branch with `git switch -c <next-branch> origin/main`."
 )
 PULL_REQUEST_NEXT_COMMAND = (
-    "Next command: `gt create` (or `git switch -c <next-branch>` from the previous level) for "
-    "each further piece, then open one pull request per level with `gh pr create --base "
-    "<previous-branch>`."
+    "Next command: `git switch -c <next-branch> origin/main` for each further piece, then open "
+    "one pull request per piece with `gh pr create --base main`."
 )
 NOTE_TEMPLATE = (
     "Your own words name several pieces in this {kind}: {pieces}. Each piece gets its own "
-    "commit and its own stack level, committed as its verifier passes, so a reviewer reads "
+    "commit and its own pull request based on `main`, opened as its verifier passes, so a reviewer reads "
     "one purpose at a time. {next_command} This note is context only, and the {kind} runs."
 )
 ALL_NEXT_COMMAND_BY_KIND = {

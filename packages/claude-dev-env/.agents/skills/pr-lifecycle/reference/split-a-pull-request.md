@@ -3,7 +3,7 @@
 A slice is worth its own pull request when all four tests hold:
 
 1. It merges alone and leaves the trunk working.
-2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A scaffolding or types slice must already have a caller at its own level, per [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own). A proof harness lands as the stack level below the change it proves. That level holds only support code, such as fixtures, drivers, and helpers, and stays green alone. The test that fails without the change lands in the same level as the change.
+2. It has its own proof. A slice that changes behaviour has an end-to-end test or command that fails without it and passes with it, and no unit test for an outcome that proof already checks. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A scaffolding or types slice must already have a caller at its own level, per [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own). A proof harness lands as the stack level below the change it proves. That level holds only support code, such as fixtures, drivers, and helpers, and stays green alone. The test that fails without the change lands in the same level as the change.
 3. It reverts alone.
 4. One sentence states its purpose, and a reviewer can judge it without reading later levels. A slice that needs two sentences is usually two slices.
 
@@ -13,7 +13,7 @@ Split when the change carries more than one purpose, or when one small part carr
 
 Try the cheaper move first. Mark generated or data files that swell the diff with a `linguist-generated` line in `.gitattributes`, then judge the size again against the [size bar](#size-bar).
 
-Decide the slices when you write the plan. The Delivery section of `~/.claude/docs/rule-guides/verified-work.md` already commits each verified piece as its own level. The steps in [Split a pull request that is already open](#split-a-pull-request-that-is-already-open) repair a pull request where that did not happen.
+Decide the slices when you write the plan. The Delivery section of `~/.claude/docs/rule-guides/verified-work.md` already delivers each verified piece as its own pull request based on `main`. The steps in [Split a pull request that is already open](#split-a-pull-request-that-is-already-open) repair a pull request where that did not happen.
 
 ## Size bar
 
@@ -23,7 +23,7 @@ Apply the bar to each pull request, including each stack level. The bar only say
 - Over 400 lines, look for a seam that passes the four tests. When none passes, keep the slice whole and state the reason in the pull request body.
 - Over 1,000 lines, split first. Keep it whole only when no seam passes the four tests.
 
-Create each stacked level with `--base` set to the branch below it, so each shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
+Base each pull request on `main`. A stacked level, the last resort, sets `--base` to the branch below it, so it shows only its own lines. Build the split yourself and never ask the user whether to split, since that question stops the work on the user.
 
 Sources: [Google small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html) and [SmartBear code review practices](https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/).
 

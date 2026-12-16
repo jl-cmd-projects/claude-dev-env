@@ -21,7 +21,7 @@ def test_the_reference_lists_the_four_slice_tests_in_order() -> None:
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
     all_test_markers = (
         "1. It merges alone and leaves the trunk working.",
-        "2. It has its own proof. A slice that changes behaviour has a test or command that fails without it and passes with it.",
+        "2. It has its own proof. A slice that changes behaviour has an end-to-end test or command that fails without it and passes with it,",
         "3. It reverts alone.",
         "4. One sentence states its purpose, and a reviewer can judge it without reading later levels.",
     )
