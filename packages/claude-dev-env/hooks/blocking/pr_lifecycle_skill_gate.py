@@ -92,6 +92,7 @@ from blocking.gate_run_reads import (
     read_deadlines_started,
     transcript_lines_within_slice,
 )
+from blocking.pull_request_size import oversize_or_base_reason, workflow_opening
 from hooks_constants.gate_fault import gate_fault_reason
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
 from transcript_skill_scan import (
@@ -312,7 +313,7 @@ def _wrapped_word_lists(all_command_words: list[str]) -> list[list[str]]:
 
 
 def _matches_shell_command(command: str) -> bool:
-    if next(all_create_argument_lists(command), None) is not None:
+    if next(all_create_argument_lists(command), None) is not None or workflow_opening(command) is not None:
         return True
     for each_command_words in executable_word_lists(command):
         executable = file_name(each_command_words[0])
@@ -378,6 +379,8 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         follow-up read of open pull requests unanswered   -> UNANSWERED_FOLLOWUP_REASON_TEMPLATE
         follow-up with no repository, origin unread       -> UNREAD_ORIGIN_FOLLOWUP_REASON_TEMPLATE
         skill deny from a scan the deadline stopped       -> that reason + SCAN_RAN_OUT_SENTENCE
+        over 400 changed lines, no reason in the body     -> OVERSIZE_REASON_TEMPLATE
+        a base other than main, no reason in the body     -> OTHER_BASE_REASON_TEMPLATE
         any deny above in a run whose deadline cut a read -> that reason + READS_RAN_OUT_SENTENCE
         a check raises once the call is known governed   -> gate_fault_reason naming the error
 
@@ -406,7 +409,7 @@ def _first_broken_rule_reason(all_fields: dict[str, object], run: GateRun) -> st
     cut_scan_count_before = run.cut_scan_count
     if _is_skill_unloaded(all_fields):
         return DENY_REASON + _scan_note(run, cut_scan_count_before)
-    return duplicate_followup_reason(all_fields)
+    return duplicate_followup_reason(all_fields) or oversize_or_base_reason(all_fields)
 
 
 def transcript_paths(all_payload_fields: dict[str, object]) -> list[str]:

@@ -26,6 +26,7 @@ ACCOUNT_A = "octocat"
 ACCOUNT_B = "ReviewBot"
 BODY_FILENAME = "pull-request-body.md"
 LINTER_PATH = _SCRIPTS_DIRECTORY.parents[3] / "scripts/durable_post_lint.py"
+SIZE_CHECK_PATH = _SCRIPTS_DIRECTORY.parents[3] / "hooks/blocking/pull_request_size.py"
 COMMENT_CLI = ["comment", "--repo", REPOSITORY, "--number", PR_NUMBER, "--body-file"]
 ACTION_CASES = [
     (
@@ -211,7 +212,7 @@ def _account_runner(
 def test_actions_run_exact_linter_then_gh_arguments(
     all_cli_arguments: list[str], linter_action: str, expected_gh: list[str]
 ) -> None:
-    command_runner = Mock(side_effect=[_completion([]), _completion([])])
+    command_runner = Mock(return_value=_completion([]))
     exit_code = pull_request.main(
         all_cli_arguments, all_environment={}, command_runner=command_runner
     )
@@ -234,7 +235,9 @@ def test_actions_run_exact_linter_then_gh_arguments(
         all_cli_arguments[all_cli_arguments.index("--repo") + 1],
     ]
     assert exit_code == 0
-    assert _calls(command_runner) == [expected_linter, expected_gh]
+    expected_size_check = [sys.executable, str(SIZE_CHECK_PATH), *expected_gh]
+    all_size_checks = [expected_size_check] if linter_action == "pr-create" else []
+    assert _calls(command_runner) == [expected_linter, *all_size_checks, expected_gh]
 
 
 def test_body_transport_uses_files_only(body_file: Path) -> None:
@@ -437,7 +440,7 @@ def test_cli_rejects_inline_body(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def should_hand_the_head_branch_to_the_linter_on_create(body_file: Path) -> None:
-    command_runner = Mock(side_effect=[_completion([]), _completion([])])
+    command_runner = Mock(return_value=_completion([]))
     exit_code = pull_request.main(
         [
             "create",
