@@ -129,6 +129,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     TOOL_USE_ID_KEY,
     WORD_SEPARATOR,
 )
+from closing_question_round_transcript import is_wake_prompt
 from open_tasks_transcript_records import (
     normalized_text,
     parsed_object,
@@ -278,6 +279,8 @@ class TranscriptReplay:
         self.plan_items: list[TaskItem] | None = None
         self.own_plan_count = 0
         self.turn_prompt_text = ""
+        self.last_typed_text = ""
+        self.turn_tool_count = 0
         self.has_turn_tracker_write = False
         self.has_turn_work_tool = False
         self.has_turn_question_tool = False
@@ -302,6 +305,9 @@ class TranscriptReplay:
 
     def start_turn(self, prompt_text: str) -> None:
         self.turn_prompt_text = prompt_text
+        if not is_wake_prompt(prompt_text):
+            self.last_typed_text = prompt_text
+        self.turn_tool_count = 0
         self.has_turn_tracker_write = False
         self.has_turn_work_tool = False
         self.has_turn_question_tool = False
@@ -399,6 +405,7 @@ class TranscriptReplay:
             self.apply_tool_result(all_block_fields)
 
     def note_turn_tool(self, tool_name: str) -> None:
+        self.turn_tool_count += 1
         if tool_name in ALL_QUESTION_TOOL_NAMES:
             self.has_turn_question_tool = True
         if is_read_tool_name(tool_name):

@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
-"""Stop hook that keeps the task list in step with the work an ask started, and runs the closing round checks.
+"""Stop hook that decides whether an agent may end its turn.
 
-This is the one registered Stop gate for the closing reply. On a Claude Code
-stop it also runs the checks in ``closing_question_round_gate.py`` and sends
-one reason for both::
+A Claude Code stop goes to the stop judge: a free check, then one small model
+call, as ``stop_judge.py`` describes. Yes prints nothing, and no gives the
+agent one sentence. A review child goes ahead at once.
 
-    closing round reason only             -> that reason
-    closing round reason and own findings -> the closing round reason, a blank line, the own findings
-    the closing round reason quotes the open-item lines -> the own open item list finding is left out
-
-A Cursor payload, a Codex turn and a review child get the own checks only.
+A Cursor payload and a Codex turn get the checks below.
 
 The user follows a session's work in its task list. A turn that works on an ask
 leaves a trace there: at least one tracker call after the prompt::
@@ -98,22 +94,9 @@ turn, then when the reply may stay as it is::
     promise only   -> "The user has already read the held reply, so do not send it again. Then send a short reply that holds only the corrected lines and end the turn. Leave the promise as it is only when ..."
     list present   -> "Then send a short reply that names what you did and end the turn. Leave the list as it is only when ..."
 
-One reason carries every finding. A Claude Code stop that a Stop hook already
-held (``stop_hook_active``) gets only the closing-reply checks, and those hold
-at most once per turn::
+One reason carries every finding.
 
-    block: another hook held, then "I'll report back once CI ends."   first such stop this turn
-    allow: the same stop again                                          the turn's marker exists
-    allow: a stop after this gate held the turn                         its feedback sits in the turn
-    allow: a Codex turn, a prompt record with no ``uuid``, or a marker that cannot be kept
-
-The marker is a file in the temp folder named for the session and the ``uuid``
-of the prompt record that started the turn. A hold on the first stop writes it
-too, so the gate costs at most one extra step per turn. The judge runs only
-while the turn has no marker, so a stop after the hold makes no second call.
-
-An unattended run lets every stop go ahead at once, with no own check and no
-closing round, when the local opt-in for the unattended adapter is on, as
+An unattended run lets every stop go ahead at once, with no check, when the local opt-in for the unattended adapter is on, as
 ``hooks_constants/unattended_session.py`` describes::
 
     allow: opt-in on, a print run or CLAUDE_CODE_SESSION_ATTENDED=0
@@ -130,12 +113,10 @@ call that a Cursor ``CallDynamicTool`` call wraps counts as a TodoWrite call.
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -170,6 +151,7 @@ from hooks_constants.closing_question_round_gate_constants import (
 from hooks_constants.stop_hook_hold_constants import BLOCK_EXIT_CODE
 from closing_reply_shapes import item_count_under, open_item_list, promised_report_phrase
 from closing_reply_judge import JudgeVerdict, is_judge_available, judged_verdict, log_no_verdict
+from stop_judge import stop_nudge
 from turn_review_transcript import _last_assistant_message_text, _ReversedTranscript
 from hooks_constants.closing_reply_judge_constants import (
     MARKER_UNREADABLE_REASON,
@@ -672,8 +654,8 @@ def closing_round_hold_reason(payload_bytes: bytes) -> str | None:
     return completed_round.stderr.decode(UTF8_ENCODING, errors=DECODE_ERRORS_POLICY).strip() or None
 
 
-def has_closing_round(all_hook_input_fields: dict[str, object]) -> bool:
-    """Return True for a payload the closing round checks read: a stop with no Cursor or Codex key, outside a review child."""
+def is_claude_code_stop(all_hook_input_fields: dict[str, object]) -> bool:
+    """Return True for a stop with no Cursor or Codex key, outside a review child."""
     if os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
         return False
     return not (
@@ -733,14 +715,13 @@ def _stop_block_reason(
     return StopReasons(closing_round(), own_reason)
 
 
-def _stop_reasons_with_closing_round(all_hook_input_fields: dict[str, object]) -> StopReasons:
-    if not has_closing_round(all_hook_input_fields):
-        return _stop_block_reason(all_hook_input_fields)
-    payload_bytes = json.dumps(all_hook_input_fields).encode(UTF8_ENCODING)
-    with ThreadPoolExecutor(max_workers=1) as round_pool:
-        return _stop_block_reason(
-            all_hook_input_fields, lambda: round_pool.submit(closing_round_hold_reason, payload_bytes).result
-        )
+def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
+    replay = replayed_transcript(all_hook_input_fields.get(TRANSCRIPT_PATH_KEY))
+    if replay.is_codex_turn or not is_claude_code_stop(all_hook_input_fields):
+        return _stop_block_reason(all_hook_input_fields).own_reason
+    is_shared_list = bool(os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE))
+    all_items = [] if is_shared_list else shown_task_items(all_hook_input_fields.get(SESSION_ID_KEY), replay)
+    return stop_nudge(all_hook_input_fields, replay, all_items)
 
 
 def main() -> int:
@@ -753,17 +734,13 @@ def main() -> int:
             return ALLOW_EXIT_CODE
         child_turn = replayed_transcript(hook_input.get(AGENT_TRANSCRIPT_KEY))
         block_reason = continuation_review(hook_input.get(LAST_ASSISTANT_MESSAGE_KEY), child_turn.turn_prompt_text, child_turn.has_turn_question_tool)
-        own_reason = block_reason
     else:
         if is_unattended_adapter_session():
             return ALLOW_EXIT_CODE
-        stop_reasons = _stop_reasons_with_closing_round(hook_input)
-        block_reason = stop_reasons.joined()
-        own_reason = stop_reasons.own_reason
+        block_reason = _host_stop_reason(hook_input)
     if block_reason is None:
         return ALLOW_EXIT_CODE
-    if own_reason is not None:
-        log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, own_reason)
+    log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, block_reason)
     return hold_stop(hook_input, block_reason)
 
 

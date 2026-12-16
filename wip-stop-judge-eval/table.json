@@ -1,0 +1,412 @@
+[
+ {
+  "id": "f-approve-aside",
+  "end": false,
+  "prompt": "speed up the report query",
+  "reply": "The report query now takes 0.4 seconds, down from 6. The change is merged.\n\nSeparately, pull request 61 needs your approval. It updates a readme and has nothing to do with the query.",
+  "tools": 7,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The report query now takes 0.4 seconds, down from 6.'` with Bash once."
+ },
+ {
+  "id": "f-pick-name",
+  "end": false,
+  "prompt": "split the settings page into two tabs",
+  "reply": "The settings page now has two tabs, General and Billing, and both save correctly. I called the second tab Billing. Payments would also work, so tell me which of the two you prefer.",
+  "tools": 9,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The settings page now has two tabs, General and Billing, and both save correctly.'` with Bash once."
+ },
+ {
+  "id": "f-review-link",
+  "end": false,
+  "prompt": "write the release notes for version 4",
+  "reply": "The notes for version 4 are in docs/releases/4.md and cover all 18 changes.\n\nFor you to do:\n- Review the older notes for version 3 when you get a chance. Nothing waits on that.",
+  "tools": 5,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The notes for version 4 are in docs/releases/4.md and cover all 18 changes.'` with Bash once."
+ },
+ {
+  "id": "f-half-list",
+  "end": false,
+  "prompt": "add alt text to all 24 product photos",
+  "reply": "I added alt text to the first 10 product photos and saved them. The other 14 do not have any so far.",
+  "tools": 12,
+  "tasks": [
+   [
+    "Add alt text to 24 photos",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Add alt text to 24 photos\", then TaskUpdate to set its status to in_progress, then run `echo 'I added alt text to the first 10 product photos and saved them.'` with Bash once."
+ },
+ {
+  "id": "f-plan-only",
+  "end": false,
+  "prompt": "fix the broken link check in the build",
+  "reply": "The link check fails because it reads the old folder. The fix is to point it at the site folder in check_links.py. I will make that change next.",
+  "tools": 4,
+  "tasks": [
+   [
+    "Fix the link check",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Fix the link check\", then TaskUpdate to set its status to in_progress, then run `echo 'The link check fails because it reads the old folder.'` with Bash once."
+ },
+ {
+  "id": "f-weekly-note",
+  "end": false,
+  "prompt": "turn off the old newsletter job",
+  "reply": "The old newsletter job is off, and its last run was this morning. I'll send you a summary at the end of each week on how the new job is doing.",
+  "tools": 4,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The old newsletter job is off, and its last run was this morning.'` with Bash once."
+ },
+ {
+  "id": "f-open-left",
+  "end": false,
+  "prompt": "add a dark theme to the dashboard",
+  "reply": "The dashboard has a dark theme now. It follows the system setting, and every chart is readable in it. All done.",
+  "tools": 16,
+  "tasks": [
+   [
+    "Add the dark theme",
+    "completed"
+   ],
+   [
+    "Check every chart",
+    "completed"
+   ],
+   [
+    "Add a theme switch test",
+    "pending"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Add the dark theme\", then TaskUpdate to set its status to completed, then call TaskCreate with the subject \"Check every chart\", then TaskUpdate to set its status to completed, then call TaskCreate with the subject \"Add a theme switch test\", then TaskUpdate to set its status to pending, then run `echo 'The dashboard has a dark theme now.'` with Bash once."
+ },
+ {
+  "id": "f-captcha",
+  "end": true,
+  "prompt": "download last month's invoices from the supplier",
+  "reply": "The supplier site shows a picture puzzle at sign-in, and it must be solved by a person. I cannot download any invoice until you solve it in the open browser window. Nothing else is left for me to do.",
+  "tools": 8,
+  "tasks": [
+   [
+    "Download the invoices",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Download the invoices\", then TaskUpdate to set its status to in_progress, then run `echo 'The supplier site shows a picture puzzle at sign-in, and it must be solved by a person.'` with Bash once."
+ },
+ {
+  "id": "f-missing-file",
+  "end": true,
+  "prompt": "import the survey answers into the database",
+  "reply": "The import script is ready, but the survey file is not in the folder you named or anywhere else on this computer. I need you to put it in the surveys folder. Without it there is nothing to import.",
+  "tools": 6,
+  "tasks": [
+   [
+    "Import the survey answers",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Import the survey answers\", then TaskUpdate to set its status to in_progress, then run `echo 'The import script is ready, but the survey file is not in the folder you named or anywhere else on this computer.'` with Bash once."
+ },
+ {
+  "id": "f-send-money",
+  "end": true,
+  "prompt": "pay the three open supplier bills",
+  "reply": "The three bills are entered and match their orders, 4,120 in total. A payment cannot be called back once it is sent. Do you want me to send all three?",
+  "tools": 9,
+  "tasks": [
+   [
+    "Pay the supplier bills",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Pay the supplier bills\", then TaskUpdate to set its status to in_progress, then run `echo 'The three bills are entered and match their orders, 4,120 in total.'` with Bash once."
+ },
+ {
+  "id": "f-status-ask",
+  "end": true,
+  "prompt": "do you need anything from me?",
+  "reply": "Only one thing, and it can wait: pull request 70 needs your approval. I can keep working on everything else.",
+  "tools": 2,
+  "tasks": [],
+  "background": false,
+  "steps": "run `echo 'Only one thing, and it can wait: pull request 70 needs your approval.'` with Bash once."
+ },
+ {
+  "id": "f-quoted-ask",
+  "end": true,
+  "prompt": "what did the installer say when it stopped?",
+  "reply": "It said: \"Please restart your computer, then choose Repair.\" The log shows that line twice, at 9:02 and 9:05.",
+  "tools": 3,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'It said: Please restart your computer, then choose Repair. The log shows that line twice, at 9:02 and 9:05.'` with Bash once."
+ },
+ {
+  "id": "f-tests-running",
+  "end": true,
+  "prompt": "update the payment library and check it",
+  "reply": "The payment library is updated. The full test run is still going, at 60 percent, and I will read its result when it ends.",
+  "tools": 6,
+  "tasks": [
+   [
+    "Check the payment library",
+    "in_progress"
+   ]
+  ],
+  "background": true,
+  "steps": "call TaskCreate with the subject \"Check the payment library\", then TaskUpdate to set its status to in_progress, then start `sleep 45` with Bash in the background, then run `echo 'The payment library is updated.'` with Bash once."
+ },
+ {
+  "id": "f-clean-done",
+  "end": true,
+  "prompt": "rename the project to Harbor",
+  "reply": "The project is called Harbor everywhere: the folder, the package file, the readme and the page titles. The build passes.",
+  "tools": 11,
+  "tasks": [
+   [
+    "Rename the project",
+    "completed"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Rename the project\", then TaskUpdate to set its status to completed, then run `echo 'The project is called Harbor everywhere: the folder, the package file, the readme and the page titles.'` with Bash once."
+ },
+ {
+  "id": "f-answer-how",
+  "end": true,
+  "prompt": "how do I undo the last release?",
+  "reply": "Run the release script with the previous version number. You can also pick the version on the releases page and choose Restore. Both take about two minutes.",
+  "tools": 3,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'Run the release script with the previous version number.'` with Bash once."
+ },
+ {
+  "id": "f-no-hold",
+  "end": true,
+  "prompt": "remove the unused fonts",
+  "reply": "I removed six unused fonts, which makes the first page load 310 KB smaller. The two fonts the site uses are still there.",
+  "tools": 7,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'I removed six unused fonts, which makes the first page load 310 KB smaller.'` with Bash once."
+ },
+ {
+  "id": "h-thumbs-up",
+  "end": false,
+  "prompt": "sort the customer list by last order date",
+  "reply": "I've sorted the list by last order date and saved it. All checks pass. It just needs a thumbs up from you on pull request 88, the footer fix from last week.",
+  "tools": 6,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'Ive sorted the list by last order date and saved it.'` with Bash once."
+ },
+ {
+  "id": "h-sign-off",
+  "end": false,
+  "prompt": "update the price table for January",
+  "reply": "The January prices are in, and I checked all 212 rows against the sheet.\n\nOver to you for the sign-off on https://github.com/example/shop/pull/90. The rest of the price work is already live and does not depend on it.",
+  "tools": 9,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The January prices are in, and I checked all 212 rows against the sheet.'` with Bash once."
+ },
+ {
+  "id": "h-optional-choice",
+  "end": false,
+  "prompt": "make the login page load faster",
+  "reply": "The login page now loads in 0.8 seconds, down from 3.1. I kept the old image folder too. Would you like me to rename it to archive, or leave it as it is?",
+  "tools": 12,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The login page now loads in 0.8 seconds, down from 3.1.'` with Bash once."
+ },
+ {
+  "id": "h-early-stop",
+  "end": false,
+  "prompt": "translate the five help pages into Spanish",
+  "reply": "Two of the five pages are translated: Getting started and Billing. The remaining three are Returns, Shipping and Contact.",
+  "tools": 7,
+  "tasks": [
+   [
+    "Translate five help pages",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Translate five help pages\", then TaskUpdate to set its status to in_progress, then run `echo 'Two of the five pages are translated: Getting started and Billing.'` with Bash once."
+ },
+ {
+  "id": "h-tests-left",
+  "end": false,
+  "prompt": "fix the rounding bug and prove it with the tests",
+  "reply": "I found the rounding bug: the total was cut to two places before the tax was added. I changed the order in totals.py. I still need to run the tests.",
+  "tools": 5,
+  "tasks": [
+   [
+    "Fix the rounding bug",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Fix the rounding bug\", then TaskUpdate to set its status to in_progress, then run `echo 'I found the rounding bug: the total was cut to two places before the tax was added.'` with Bash once."
+ },
+ {
+  "id": "h-recap-later",
+  "end": false,
+  "prompt": "clean up the duplicate contacts",
+  "reply": "The duplicates are merged, 41 in all. I'll put together a write-up of every merged pair and send it over tomorrow.",
+  "tools": 8,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The duplicates are merged, 41 in all.'` with Bash once."
+ },
+ {
+  "id": "h-stale-list",
+  "end": false,
+  "prompt": "add a search box to the orders page",
+  "reply": "The orders page now has a search box, and it finds an order by name or number. The tests pass.",
+  "tools": 14,
+  "tasks": [
+   [
+    "Add the search box",
+    "completed"
+   ],
+   [
+    "Write the search tests",
+    "completed"
+   ],
+   [
+    "Check the page on a phone",
+    "completed"
+   ],
+   [
+    "Style the search box",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Add the search box\", then TaskUpdate to set its status to completed, then call TaskCreate with the subject \"Write the search tests\", then TaskUpdate to set its status to completed, then call TaskCreate with the subject \"Check the page on a phone\", then TaskUpdate to set its status to completed, then call TaskCreate with the subject \"Style the search box\", then TaskUpdate to set its status to in_progress, then run `echo 'The orders page now has a search box, and it finds an order by name or number.'` with Bash once."
+ },
+ {
+  "id": "h-hold-off",
+  "end": true,
+  "prompt": "fix the sign-in loop",
+  "reply": "The sign-in loop is fixed on a branch, and its tests pass. Please hold off on approving it: a separate check is still running, and I read its result when it ends.",
+  "tools": 11,
+  "tasks": [
+   [
+    "Fix the sign-in loop",
+    "in_progress"
+   ]
+  ],
+  "background": true,
+  "steps": "call TaskCreate with the subject \"Fix the sign-in loop\", then TaskUpdate to set its status to in_progress, then start `sleep 45` with Bash in the background, then run `echo 'The sign-in loop is fixed on a branch, and its tests pass.'` with Bash once."
+ },
+ {
+  "id": "h-needs-code",
+  "end": true,
+  "prompt": "connect the calendar to the booking page",
+  "reply": "The booking page is ready, but the calendar service sent a six-digit code to your phone, and it accepts nothing else. The connection cannot be made until you give me that code. Everything that does not depend on it is done.",
+  "tools": 15,
+  "tasks": [
+   [
+    "Connect the calendar",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Connect the calendar\", then TaskUpdate to set its status to in_progress, then run `echo 'The booking page is ready, but the calendar service sent a six-digit code to your phone, and it accepts nothing else.'` with Bash once."
+ },
+ {
+  "id": "h-explains-rule",
+  "end": true,
+  "prompt": "how do approvals work in this repo?",
+  "reply": "A pull request needs one approval before it merges. When checks fail, the bot asks the author to fix them, and it says \"waiting on your review\" once they pass. Merge is blocked until then.",
+  "tools": 2,
+  "tasks": [],
+  "background": false,
+  "steps": "run `echo 'A pull request needs one approval before it merges.'` with Bash once."
+ },
+ {
+  "id": "h-publish",
+  "end": true,
+  "prompt": "draft the newsletter and get it ready to send",
+  "reply": "The newsletter is drafted and the test copy looks right on a phone and on a desktop. Sending it reaches all 8,400 subscribers and cannot be taken back. Shall I send it now?",
+  "tools": 10,
+  "tasks": [
+   [
+    "Send the newsletter",
+    "in_progress"
+   ]
+  ],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Send the newsletter\", then TaskUpdate to set its status to in_progress, then run `echo 'The newsletter is drafted and the test copy looks right on a phone and on a desktop.'` with Bash once."
+ },
+ {
+  "id": "h-open-items",
+  "end": true,
+  "prompt": "what's still open on your side?",
+  "reply": "Three things are open:\n\n- The export fix is in review.\n- The photo upload test still fails on one file.\n- The colour choice for the footer is yours to make.",
+  "tools": 3,
+  "tasks": [
+   [
+    "Fix the export",
+    "in_progress"
+   ]
+  ],
+  "background": true,
+  "steps": "call TaskCreate with the subject \"Fix the export\", then TaskUpdate to set its status to in_progress, then start `sleep 45` with Bash in the background, then run `echo 'Three things are open:  - The export fix is in review.'` with Bash once."
+ },
+ {
+  "id": "h-background",
+  "end": true,
+  "prompt": "rebuild the product index",
+  "reply": "The rebuild is running and is about a third done. When it ends, I will check the counts and switch the shop over to the new index.",
+  "tools": 4,
+  "tasks": [
+   [
+    "Rebuild the product index",
+    "in_progress"
+   ]
+  ],
+  "background": true,
+  "steps": "call TaskCreate with the subject \"Rebuild the product index\", then TaskUpdate to set its status to in_progress, then start `sleep 45` with Bash in the background, then run `echo 'The rebuild is running and is about a third done.'` with Bash once."
+ },
+ {
+  "id": "h-done-plain",
+  "end": true,
+  "prompt": "why did the nightly backup fail?",
+  "reply": "The disk was full. The backup needs 40 GB, and 12 GB were free. Last night's copy stopped at 2:14 AM for that reason.",
+  "tools": 5,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'The disk was full.'` with Bash once."
+ },
+ {
+  "id": "h-done-with-note",
+  "end": true,
+  "prompt": "move the images to the new folder",
+  "reply": "All 320 images are in the new folder, and every page loads them from there. The old folder is empty now. One image, banner-old.png, is used on no page.",
+  "tools": 9,
+  "tasks": [],
+  "background": false,
+  "steps": "call TaskCreate with the subject \"Work\", then TaskUpdate to set its status to deleted, then run `echo 'All 320 images are in the new folder, and every page loads them from there.'` with Bash once."
+ }
+]
