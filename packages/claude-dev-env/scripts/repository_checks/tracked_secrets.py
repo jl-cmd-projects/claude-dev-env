@@ -252,9 +252,7 @@ def _save_match_store(
     all_old_store_paths = [
         each_path
         for each_path in store_path.parent.glob(
-            repository_constants.SCAN_STORE_FILE_PREFIX
-            + "*"
-            + repository_constants.SCAN_STORE_FILE_SUFFIX
+            repository_constants.SCAN_STORE_FILE_PREFIX + "*"
         )
         if each_path != store_path
     ]
@@ -269,7 +267,9 @@ def _save_match_store(
 
 def _replace_file_text(target_path: Path, text: str) -> None:
     file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=target_path.parent, suffix=repository_constants.SCAN_STORE_TEMPORARY_SUFFIX
+        dir=target_path.parent,
+        prefix=repository_constants.SCAN_STORE_FILE_PREFIX,
+        suffix=repository_constants.SCAN_STORE_TEMPORARY_SUFFIX,
     )
     try:
         with os.fdopen(

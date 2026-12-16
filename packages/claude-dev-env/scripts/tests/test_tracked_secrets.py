@@ -169,18 +169,14 @@ def test_should_fail_closed_before_reading_a_tracked_symlink_outside_repository(
     write_text(outside_path, f"token = '{_SYNTHETIC_GITHUB_TOKEN}'\n")
     tracked_symlink = repository_root / "linked.py"
     tracked_symlink.symlink_to(outside_path)
-    original_read_text = Path.read_text
+    original_read_bytes = Path.read_bytes
     all_read_paths: list[Path] = []
 
-    def record_read_path(
-        file_path: Path,
-        encoding: str | None = None,
-        errors: str | None = None,
-    ) -> str:
+    def record_read_path(file_path: Path) -> bytes:
         all_read_paths.append(file_path)
-        return original_read_text(file_path, encoding=encoding, errors=errors)
+        return original_read_bytes(file_path)
 
-    monkeypatch.setattr(Path, "read_text", record_read_path)
+    monkeypatch.setattr(Path, "read_bytes", record_read_path)
     with pytest.raises(OSError):
         collect_tracked_secret_findings(repository_root, ["linked.py"])
     assert tracked_symlink not in all_read_paths
@@ -227,7 +223,13 @@ def test_should_store_tracked_secret_exemptions_as_digests() -> None:
         bytes.fromhex(each_digest)
 
 
-def test_should_keep_owned_checker_modules_free_of_tracked_secret_findings() -> None:
+def test_should_keep_owned_checker_modules_free_of_tracked_secret_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "repository_checks.tracked_secrets._match_store_path",
+        lambda _repository_root: None,
+    )
     checker_directory = (
         _REPOSITORY_ROOT
         / "packages"
