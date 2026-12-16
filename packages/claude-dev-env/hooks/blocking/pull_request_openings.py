@@ -52,10 +52,10 @@ class Opening:
     is_readable: bool = True
 
 
-def read(all_words: Iterable[str], folder: str | None, text: str | None = None) -> str | None:
+def read(all_words: Iterable[str], folder: str | None) -> str | None:
     """Return what a short read-only command prints, or None when it fails or runs too long."""
     seconds = openings.READ_SECONDS
-    return child_stdout(list(all_words), seconds, ReadSlice.FOLLOWUP, folder, None, text)
+    return child_stdout(list(all_words), seconds, ReadSlice.FOLLOWUP, folder, None, None)
 
 
 def normalized_command(all_payload_fields: Mapping[str, object]) -> str:
@@ -106,7 +106,7 @@ def _opening(all_fields: Mapping[str, object], folder: str | None, command: str)
     )
 
 
-def opening_from_words(all_words: list[str], folder: str | None, command: str = "") -> Opening:
+def opening_from_words(all_words: list[str], folder: str | None, command: str) -> Opening:
     """Return the pull request the options of one create name."""
     all_fields = {
         "repo": dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS),
