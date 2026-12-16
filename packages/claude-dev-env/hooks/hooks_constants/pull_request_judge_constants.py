@@ -54,6 +54,4 @@ ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
 ALL_OPENING_INPUT_NAMES = frozenset({"head", "title"})
 WINDOWS_PLATFORM = "win32"
 GIT_BASH_DRIVE_PATTERN = re.compile(r"(?<![\w./:~-])/([a-zA-Z])/")
-TEXT_ENCODING = "utf-8"
-DECODE_ERRORS = "replace"
-NO_ANSWER_LOG_TEMPLATE = "pull request judge, {program}: {error}"
+NO_ANSWER_LOG_TEMPLATE = "the pull request judge answered {answer!r}: {error}"

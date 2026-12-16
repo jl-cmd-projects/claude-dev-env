@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator, Mapping
@@ -28,6 +27,7 @@ for each_directory in (hooks_directory, str(Path(__file__).resolve().parent)):
 
 from blocking import followup_pr_dedupe as dedupe
 from blocking.closing_reply_judge import child_environment, judge_command, log_no_verdict
+from blocking.gate_run_reads import ReadSlice, child_stdout
 from blocking.merge_review_gate_parts.create_folders import all_placed_creates
 from blocking.pr_lifecycle_skill_gate import deny_decision
 from hooks_constants import pull_request_judge_constants as judge
@@ -37,29 +37,10 @@ from hooks_constants.closing_reply_judge_constants import (
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 from hooks_constants.pytest_invocation import unquoted_token
-from hooks_constants.subprocess_window import hidden_window_creation_flags
 
 
-def _child_stdout(
-    all_words: list[str], folder: str | None, timeout_seconds: int, text: str = ""
-) -> str | None:
-    try:
-        completed = subprocess.run(
-            all_words,
-            check=True,
-            capture_output=True,
-            encoding=judge.TEXT_ENCODING,
-            errors=judge.DECODE_ERRORS,
-            timeout=timeout_seconds,
-            cwd=folder,
-            env=child_environment(),
-            creationflags=hidden_window_creation_flags(),
-            input=text,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
-        log_no_verdict(judge.NO_ANSWER_LOG_TEMPLATE.format(program=all_words[0], error=repr(error)))
-        return None
-    return completed.stdout
+def _stdout(all_words: list[str], seconds: int, folder: str | None, text: str = "") -> str | None:
+    return child_stdout(all_words, seconds, ReadSlice.FOLLOWUP, folder, child_environment(), text)
 
 
 def _all_opened(
@@ -91,7 +72,7 @@ def _diff_text(base: object, head: object, folder: str | None) -> str:
     all_heads = (str(head), f"origin/{head}") if head else (judge.CURRENT_HEAD,)
     for each_base, each_head in product(all_bases, all_heads):
         all_words = [*judge.ALL_DIFF_WORDS, f"{each_base}...{each_head}", "--"]
-        diff = _child_stdout(all_words, folder, judge.DIFF_TIMEOUT_SECONDS)
+        diff = _stdout(all_words, judge.DIFF_TIMEOUT_SECONDS, folder)
         if diff is not None:
             return diff[: judge.DIFF_CHARACTER_LIMIT]
     return ""
@@ -109,17 +90,15 @@ def judged_fault(title: object, body: str, diff: str) -> str | None:
     prompt = judge.JUDGE_PROMPT_TEMPLATE.replace(judge.DATA_PLACEHOLDER, data)
     claude_path = shutil.which(CLAUDE_EXECUTABLE_NAME) or CLAUDE_EXECUTABLE_NAME
     all_words = [*judge_command(claude_path), *judge.ALL_MODEL_WORDS]
-    with tempfile.TemporaryDirectory() as empty_folder:
-        answer = _child_stdout(all_words, empty_folder, judge.JUDGE_TIMEOUT_SECONDS, prompt)
-    if answer is None:
-        return None
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty_folder:
+        answer = _stdout(all_words, judge.JUDGE_TIMEOUT_SECONDS, empty_folder, prompt)
     try:
-        verdict_text = json.loads(answer)["result"]
+        verdict_text = json.loads(answer or "")["result"]
         fence_match = ANSWER_FENCE_PATTERN.match(verdict_text)
         verdict = json.loads(fence_match.group(1) if fence_match else verdict_text)
         return None if verdict["ok"] else str(verdict["reason"])
     except (ValueError, KeyError, TypeError) as error:
-        log_no_verdict(judge.NO_ANSWER_LOG_TEMPLATE.format(program="judge", error=repr(error)))
+        log_no_verdict(judge.NO_ANSWER_LOG_TEMPLATE.format(answer=answer, error=repr(error)))
         return None
 
 
