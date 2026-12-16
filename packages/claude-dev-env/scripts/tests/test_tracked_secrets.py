@@ -110,6 +110,44 @@ def _assert_private_address_report(
     assert all_opened_paths.count(identity_path) == 1
 
 
+def test_policy_e2e_should_scan_only_changed_and_address_files_on_a_repeat_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_LOCAL_IDENTITY_PATH", str(tmp_path / "absent.json"))
+    monkeypatch.delenv("CLAUDE_NAS_HOST", raising=False)
+    repository_root = tmp_path / "repo"
+    initialize_repository(repository_root)
+    secret_text = f"token = '{_SYNTHETIC_GITHUB_TOKEN}'\n"
+    address_text = f"host = '{_OWNED_ADDRESS}'\n"
+    write_text(repository_root / "src" / "app.py", secret_text)
+    write_text(repository_root / "plain.txt", "ordinary prose\n")
+    write_text(repository_root / "hosts.txt", address_text)
+    commit_tracked_files(repository_root)
+    first_report = run_policy(repository_root)
+
+    assert _texts_scanned_by_policy_run(repository_root) == (
+        first_report,
+        [address_text],
+    )
+    edited_text = f"key = '{_SYNTHETIC_GITHUB_TOKEN}'\n"
+    write_text(repository_root / "plain.txt", edited_text)
+    edited_report, edited_scans = _texts_scanned_by_policy_run(repository_root)
+    assert sorted(edited_scans) == sorted([edited_text, address_text])
+    assert f"{CHECK_ID_TRACKED_PERSONAL_DATA}: plain.txt:" in edited_report[1]
+    assert first_report[0] == edited_report[0] == FINDINGS_EXIT_CODE
+
+
+def _texts_scanned_by_policy_run(
+    repository_root: Path,
+) -> tuple[tuple[int, str, str], list[str]]:
+    scanner = load_hooks_module("blocking.pii_scanner")
+    with patch.object(
+        scanner, "scan_text_for_pii", side_effect=scanner.scan_text_for_pii
+    ) as scan_calls:
+        report = run_policy(repository_root)
+    return report, [each_call.args[0] for each_call in scan_calls.call_args_list]
+
+
 def test_should_fail_closed_for_malformed_repository_email_policy(
     tmp_path: Path,
 ) -> None:
@@ -131,18 +169,14 @@ def test_should_fail_closed_before_reading_a_tracked_symlink_outside_repository(
     write_text(outside_path, f"token = '{_SYNTHETIC_GITHUB_TOKEN}'\n")
     tracked_symlink = repository_root / "linked.py"
     tracked_symlink.symlink_to(outside_path)
-    original_read_text = Path.read_text
+    original_read_bytes = Path.read_bytes
     all_read_paths: list[Path] = []
 
-    def record_read_path(
-        file_path: Path,
-        encoding: str | None = None,
-        errors: str | None = None,
-    ) -> str:
+    def record_read_path(file_path: Path) -> bytes:
         all_read_paths.append(file_path)
-        return original_read_text(file_path, encoding=encoding, errors=errors)
+        return original_read_bytes(file_path)
 
-    monkeypatch.setattr(Path, "read_text", record_read_path)
+    monkeypatch.setattr(Path, "read_bytes", record_read_path)
     with pytest.raises(OSError):
         collect_tracked_secret_findings(repository_root, ["linked.py"])
     assert tracked_symlink not in all_read_paths
@@ -189,7 +223,13 @@ def test_should_store_tracked_secret_exemptions_as_digests() -> None:
         bytes.fromhex(each_digest)
 
 
-def test_should_keep_owned_checker_modules_free_of_tracked_secret_findings() -> None:
+def test_should_keep_owned_checker_modules_free_of_tracked_secret_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "repository_checks.tracked_secrets._match_store_path",
+        lambda _repository_root: None,
+    )
     checker_directory = (
         _REPOSITORY_ROOT
         / "packages"
