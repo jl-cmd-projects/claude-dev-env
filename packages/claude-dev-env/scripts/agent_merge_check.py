@@ -60,6 +60,9 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     CHECK_RUNS_KEY,
     COMBINED_STATUS_ENDPOINT_TEMPLATE,
     COMMAND_DESCRIPTION,
+    COMMITTER_KEY,
+    COMMIT_DATE_KEY,
+    COMMIT_ENDPOINT_TEMPLATE,
     COMMIT_KEY,
     COMMITTED_DATE_KEY,
     COMPARE_ENDPOINT_TEMPLATE,
@@ -80,9 +83,12 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     HOLD_VERDICT_LABEL,
     INTEGRATION_ID_KEY,
     JSON_CONTENT_TYPE,
+    MANUAL_REMOVAL_REASON,
     MERGE_EXIT_CODE,
+    MERGE_QUEUE_BOT_LOGIN,
     MERGE_QUEUE_EJECTION_HOLD_TEMPLATE,
-    MERGE_QUEUE_GRAPHQL_FAILURE_TEMPLATE,
+    MERGE_QUEUE_READ_FAILURE_TEMPLATE,
+    MERGE_QUEUE_REMOVAL_EVENT,
     MERGE_QUEUE_REMOVAL_PAGE_SIZE,
     MERGE_QUEUE_REMOVAL_QUERY,
     MERGE_QUEUE_RULE_TYPE,
@@ -127,6 +133,11 @@ from dev_env_scripts_constants.agent_merge_check_constants import (
     STATUS_STATE_KEY,
     STATUSES_KEY,
     SUCCESS_STATUS_STATE,
+    TIMELINE_ACTOR_KEY,
+    TIMELINE_ACTOR_LOGIN_KEY,
+    TIMELINE_CREATED_AT_KEY,
+    TIMELINE_ENDPOINT_TEMPLATE,
+    TIMELINE_EVENT_KEY,
     UNKNOWN_STATE_HOLD_TEMPLATE,
     UNRESOLVED_THREAD_QUERY,
     UNRESOLVED_THREADS_HOLD_TEMPLATE,
@@ -908,9 +919,12 @@ def read_merge_queue_ejection(
 ) -> bool:
     """Read whether the merge queue ejected the pull request's current head.
 
-    Only GraphQL reports a merge queue removal, and a Claude Code session's
-    proxy refuses GraphQL. So the base branch rules come first, over REST.
-    Rules that show no merge queue skip the GraphQL query.
+    GraphQL names each merge queue removal's reason. A Claude Code session's
+    proxy refuses GraphQL, so a refused query falls back to the REST issue
+    timeline, where a removal by the merge queue's own bot stands for a
+    ``failed_checks`` removal and any other actor's removal is manual. The
+    base branch rules come first, over REST. Rules that show no merge queue
+    skip both reads.
 
     Args:
         slug: The repository as ``owner/name``.
@@ -925,32 +939,93 @@ def read_merge_queue_ejection(
         False when the base branch rules show no merge queue.
 
     Raises:
-        MergeCheckError: A read failed, or answered with another shape. A
-            refused GraphQL query names the merge queue that needed it.
+        MergeCheckError: A read answered with another shape, or both
+            routes failed. The message names the merge queue that needed them.
     """
     if not isinstance(all_rules, MergeCheckError) and not has_merge_queue_rule(
         all_rules
     ):
         return False
-    document = _merge_queue_removal_document(slug, number, base_ref, token)
+    payload = _pull_request_query_payload(
+        MERGE_QUEUE_REMOVAL_QUERY, MERGE_QUEUE_REMOVAL_PAGE_SIZE, slug, number
+    )
+    try:
+        document = _request_json(GITHUB_GRAPHQL_ENDPOINT, token, payload)
+    except MergeCheckError as graphql_failure:
+        try:
+            return _is_ejected_on_head(*_removals_over_rest(slug, number, token))
+        except MergeCheckError as rest_failure:
+            raise MergeCheckError(
+                MERGE_QUEUE_READ_FAILURE_TEMPLATE.format(
+                    base=base_ref,
+                    graphql_failure=graphql_failure,
+                    rest_failure=rest_failure,
+                )
+            ) from rest_failure
     return _is_ejected_on_head(
         _list_along(document, ALL_MERGE_QUEUE_REMOVAL_NODE_KEYS),
         _head_committed_at(document),
     )
 
 
-def _merge_queue_removal_document(
-    slug: str, number: int, base_ref: str, token: str
-) -> object:
-    payload = _pull_request_query_payload(
-        MERGE_QUEUE_REMOVAL_QUERY, MERGE_QUEUE_REMOVAL_PAGE_SIZE, slug, number
+def _removals_over_rest(slug: str, number: int, token: str) -> tuple[list[object], str]:
+    all_removal_records: list[object] = []
+    page_number = FIRST_PAGE_NUMBER
+    while True:
+        query = urllib.parse.urlencode(
+            {PER_PAGE_PARAMETER: CHECK_PAGE_SIZE, PAGE_PARAMETER: page_number}
+        )
+        all_events = _request_list(
+            TIMELINE_ENDPOINT_TEMPLATE.format(
+                api_root=GITHUB_API_ROOT, slug=slug, number=number, query=query
+            ),
+            token,
+        )
+        all_removal_records.extend(
+            _removal_record(each_event)
+            for each_event in all_events
+            if isinstance(each_event, Mapping)
+            and each_event.get(TIMELINE_EVENT_KEY) == MERGE_QUEUE_REMOVAL_EVENT
+        )
+        if len(all_events) < CHECK_PAGE_SIZE:
+            break
+        page_number += 1
+    return all_removal_records, _head_committed_at_over_rest(slug, number, token)
+
+
+def _removal_record(all_event_fields: Mapping[str, object]) -> dict[str, object]:
+    actor = all_event_fields.get(TIMELINE_ACTOR_KEY)
+    actor_login = (
+        actor.get(TIMELINE_ACTOR_LOGIN_KEY) if isinstance(actor, Mapping) else None
     )
-    try:
-        return _request_json(GITHUB_GRAPHQL_ENDPOINT, token, payload)
-    except MergeCheckError as failure:
-        raise MergeCheckError(
-            MERGE_QUEUE_GRAPHQL_FAILURE_TEMPLATE.format(base=base_ref, failure=failure)
-        ) from failure
+    return {
+        CREATED_AT_KEY: all_event_fields.get(TIMELINE_CREATED_AT_KEY),
+        REMOVAL_REASON_KEY: (
+            FAILED_CHECKS_REMOVAL_REASON
+            if actor_login == MERGE_QUEUE_BOT_LOGIN
+            else MANUAL_REMOVAL_REASON
+        ),
+    }
+
+
+def _head_committed_at_over_rest(slug: str, number: int, token: str) -> str:
+    all_pull_request_fields = read_pull_request(slug, number, token)
+    head_sha = _nested_field(all_pull_request_fields, HEAD_KEY, SHA_KEY)
+    document = _request_json(
+        COMMIT_ENDPOINT_TEMPLATE.format(
+            api_root=GITHUB_API_ROOT, slug=slug, sha=head_sha
+        ),
+        token,
+        None,
+    )
+    head_committed_at = functools.reduce(
+        functools.partial(_field_at, document),
+        (COMMIT_KEY, COMMITTER_KEY, COMMIT_DATE_KEY),
+        document,
+    )
+    if not isinstance(head_committed_at, str):
+        raise MergeCheckError(str(document))
+    return head_committed_at
 
 
 def _list_along(document: object, all_keys: Sequence[str]) -> list[object]:
