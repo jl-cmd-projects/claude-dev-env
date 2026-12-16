@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 from pathlib import Path
 
@@ -14,9 +15,16 @@ from blocking import followup_pr_dedupe as dedupe
 from blocking.gate_run_reads import ReadSlice, child_stdout
 from blocking.merge_review_gate_parts.create_folders import all_placed_creates
 from blocking.merge_review_gate_parts.create_options import all_option_values
+from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants.followup_pr_dedupe_constants import ALL_REPOSITORY_OPTIONS
 from hooks_constants.pytest_invocation import unquoted_token
+from hooks_constants.shell_command_pipeline import (
+    operator_aware_tokens,
+    segments_with_following_operator,
+)
+from hooks_constants.shell_command_segments import git_subcommand_tokens
+from hooks_constants.shell_command_wrappers import segment_program_and_arguments
 
 
 @dataclass(frozen=True)
@@ -31,6 +39,7 @@ class Opening:
         body: The body, or empty when the hook cannot read it.
         text: The shell command and each ``.md`` or ``.txt`` file it names.
         folder: The checkout the call runs in, or None for the process folder.
+        is_readable: False when the same command commits or checks out a branch as well.
     """
 
     repository: str
@@ -40,6 +49,7 @@ class Opening:
     body: str
     text: str
     folder: str | None
+    is_readable: bool = True
 
 
 def read(all_words: Iterable[str], folder: str | None, text: str | None = None) -> str | None:
@@ -108,10 +118,17 @@ def opening_from_words(all_words: list[str], folder: str | None, command: str = 
     return _opening(all_fields, folder, command)
 
 
-def _switches_branch(command: str) -> bool:
+def moves_branch(command: str) -> bool:
+    """Return whether a shell command commits or checks out a branch, outside quoted text."""
     return any(
-        openings.GIT_PROGRAM in all_words and not openings.ALL_SWITCH_WORDS.isdisjoint(all_words)
-        for all_words in map(set, dedupe.all_command_segments(command))
+        openings.BRANCH_MOVE_PATTERN.match(
+            shlex.join((program, *git_subcommand_tokens(all_arguments)))
+        )
+        for each_line in quote_aware_lines(command) or []
+        for each_segment, _ in segments_with_following_operator(
+            operator_aware_tokens(each_line, True) or []
+        )
+        for program, all_arguments in [segment_program_and_arguments(each_segment)]
     )
 
 
@@ -121,7 +138,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     ::
 
         gh pr create, gh pr new, pull_request.py create  -> one for each, in its own folder
-        git switch fix && gh pr create                   -> nothing, the branch is not known yet
+        git commit -m x && gh pr create                  -> one, with is_readable False
         gh workflow run <file> -f head=h -f title=t      -> one, from the inputs
         a create_pull_request tool                       -> one, from its fields
         gh pr create --help, or any other command        -> nothing
@@ -143,8 +160,8 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     ]
     for each_create in all_creates:
         opening = opening_from_words(list(each_create.all_arguments), each_create.folder, command)
-        if opening.head or each_create.is_head_settled or not _switches_branch(command):
-            yield opening
+        is_readable = each_create.is_head_settled or not moves_branch(command)
+        yield replace(opening, is_readable=is_readable)
 
 
 def _base_remote(opening: Opening) -> str:

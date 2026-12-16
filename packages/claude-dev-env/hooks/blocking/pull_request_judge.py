@@ -33,6 +33,7 @@ from hooks_constants.closing_reply_judge_constants import (
     CLAUDE_EXECUTABLE_NAME,
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
+from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
 
 
 def judged_fault(title: str, body: str, diff: str) -> str | None:
@@ -81,6 +82,8 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
     if os.environ.get(judge.SWITCH_ENVIRONMENT_VARIABLE) == judge.SWITCH_OFF:
         return None
     for each_opening in all_openings(all_payload_fields):
+        if not each_opening.is_readable:
+            return deny_decision(OWN_CALL_REASON)
         if judge.EXCEPTION_PATTERN.search(f"{each_opening.body}\n{each_opening.text}"):
             continue
         body = each_opening.body

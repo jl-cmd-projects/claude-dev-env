@@ -37,6 +37,7 @@ def _git(checkout: Path, *all_words: str) -> None:
         (CREATE, "Pull request points exception: `a.py` needs both.", FAULT, "", 0),
         (CAT_CREATE, "Old output. New output.", FAULT, "adds a filter and a download", 1),
         (CAT_CREATE, "Pull request points exception: `a.py` needs both.", FAULT, "", 0),
+        ("git commit -m x && " + CREATE, "", FAULT, "in a call of its own", 0),
         ("git log -1", "", FAULT, "", 0),
     ],
 )
