@@ -598,6 +598,8 @@ def _rate_limit_hold_seconds(
 
 
 def _is_rejected_sign_in(error: BaseException, unread_reason: str) -> bool:
+    if isinstance(error, codex_account_meters.CodexMeterUnreadError) and error.http_status is not None:
+        return error.http_status in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
     cause = error.__cause__
     if isinstance(cause, urllib.error.HTTPError):
         return cause.code in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
@@ -608,6 +610,8 @@ def _is_rejected_sign_in(error: BaseException, unread_reason: str) -> bool:
 
 
 def _http_status(error: BaseException, unread_reason: str) -> int | None:
+    if isinstance(error, codex_account_meters.CodexMeterUnreadError) and error.http_status is not None:
+        return error.http_status
     cause = error.__cause__
     if isinstance(cause, urllib.error.HTTPError):
         return cause.code

@@ -45,7 +45,7 @@ One pass per incident. [The failure modes](reference/failure-modes.md) lists wha
    - It asserts on the outcome a user of the job observes.
    - It fails on the old code before any fix is written.
 5. **Delegate the fix with a complete brief.** A fresh worker gets the evidence, the root cause, the invariants it must not break, the end-to-end test that must go red then green, and a one-line outcome. The worker adds no unit tests. The worker branches from the default branch, pushes, and answers every review finding until the review checks are green.
-6. **Run the fix live before merge.** Apply the pushed commits to a dedicated run worktree that is separate from development checkouts. Run the suites. Each failure must be a known one that you can explain. Then clear the stop file and restart the supervisor. The live run is the acceptance test.
+6. **Run the fix live before merge.** Apply the pushed commits to a dedicated run worktree that is separate from development checkouts. Run the suites. Each failure must be a known one that you can explain. Then clear the stop file and restart the supervisor. The live run is the acceptance test. Where the repository's own rules require an offline proof, that proof stands in for the live run before the merge.
 7. **Loop until it passes live.** Each live failure brings new evidence and goes back to step 3. One incident often peels in layers: detection, then the transport, then an unhandled branch of a state machine.
 8. **Close the loop.** Merge through the queue on green checks, and remove finished items from the task list. A red check caused by the default branch is named with its exact test and numbers, and fixed on the default branch. The feature branch carries no fix for it.
 

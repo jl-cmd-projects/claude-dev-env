@@ -86,20 +86,15 @@ def test_the_pull_request_skill_loads_the_direct_to_main_rule() -> None:
     assert DIRECT_TO_MAIN_GUIDE_PATH.is_file()
 
 
-def test_every_slice_names_a_functional_proof_in_the_rule_and_the_guide() -> None:
+def test_every_slice_names_an_end_to_end_proof_in_the_rule_and_the_guide() -> None:
     rule_text = DIRECT_TO_MAIN_RULE_PATH.read_text(encoding="utf-8")
-    assert (
-        "Every slice shows its change working with a functional proof: a test, a command and its output, or a screenshot."
-        in rule_text
-    )
+    assert "Each one carries an end-to-end proof" in rule_text
     assert "it still shows that code working" in rule_text
     guide_text = DIRECT_TO_MAIN_GUIDE_PATH.read_text(encoding="utf-8")
     proof_section = guide_text.split("## Every slice shows it works", 1)[1].split("\n## ", 1)[0]
-    assert "Give each slice a functional proof, and name the proof in the pull request body:" in proof_section
-    assert "- a test that drives the new behavior and checks its result," in proof_section
-    assert "- a command and the output it prints, or" in proof_section
-    assert "- a screenshot of the screen the slice changes." in proof_section
-    assert "That slice still shows the code working, for example with a test that calls it." in proof_section
+    assert "Give each slice an end-to-end proof, and put it in the pull request body." in proof_section
+    assert "- the command and the output it prints before and after, or" in proof_section
+    assert "That slice still shows the code working, for example with a run that calls it." in proof_section
 
 
 def test_the_guide_keeps_six_steps_and_sets_delivery_after_them() -> None:

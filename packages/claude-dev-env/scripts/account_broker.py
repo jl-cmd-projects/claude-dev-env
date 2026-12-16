@@ -76,7 +76,6 @@ from dev_env_scripts_constants.account_broker_constants import (
     NO_USABLE_ACCOUNT_EXIT_CODE,
     NO_USABLE_REASON_SEPARATOR,
     NO_USABLE_ACCOUNT_STATUS,
-    NO_USABLE_TOKEN_REASON_PREFIX,
     PLACEHOLDER_NAME_SLOT,
     REPORT_INDENT_SPACES,
     SIGN_IN_FAILED_STATUS,
@@ -86,9 +85,8 @@ from dev_env_scripts_constants.account_broker_constants import (
     UNKNOWN_ACCOUNT_DIGEST_STATUS,
     WAIT_CAUSE_OUTSIDE_ROSTER_SPENT,
     WAIT_EXIT_CODE,
-    ALL_REJECTED_SIGN_IN_HTTP_STATUSES,
     MODEL_BLOCKED_STATUS,
-    is_signed_out_meter_read,
+    is_signed_out_reading,
     unread_account_names,
     usage_limit_spent_until,
     utc_time_text as _time_text,
@@ -208,13 +206,6 @@ def _meter_unread_names(decision: Decision, all_readings: Sequence[Reading]) -> 
     return [each_reading.account.name for each_reading in all_readings if each_reading.meters is None]
 
 
-def _is_signed_out_reading(reading: Reading) -> bool:
-    return (
-        _is_no_token_reading(reading)
-        or reading.http_status in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
-    )
-
-
 def _meter_unread_details(all_unread_names: Sequence[str], all_readings: Sequence[Reading]) -> list[dict[str, object]]:
     all_readings_by_name = {each_reading.account.name: each_reading for each_reading in all_readings}
     return [
@@ -223,7 +214,7 @@ def _meter_unread_details(all_unread_names: Sequence[str], all_readings: Sequenc
             "unread_reason": reading.unread_reason,
             "http_status": reading.http_status,
             "retry_at": _time_text(reading.retry_at),
-            "signed_out": _is_signed_out_reading(reading),
+            "signed_out": is_signed_out_reading(reading),
         }
         for each_name in all_unread_names
         if (reading := all_readings_by_name.get(each_name)) is not None
@@ -433,19 +424,13 @@ def _record_model_block(context: _RunContext, account: Account, completion: subp
     _record_spent_attempt(context, account, MODEL_BLOCKED_STATUS, completion.returncode)
 
 
-def _is_no_token_reading(reading: Reading) -> bool:
-    if reading.meters is not None or reading.unread_reason is None:
-        return False
-    return reading.unread_reason.startswith(NO_USABLE_TOKEN_REASON_PREFIX) or is_signed_out_meter_read(reading.unread_reason)
-
-
 def _no_usable_account_reasons(context: _RunContext) -> list[str]:
     all_reasons: list[str] = []
     for each_reading in context.all_choice_readings:
         name = each_reading.account.name
         if name in context.all_skip_reasons:
             reason = context.all_skip_reasons[name]
-        elif each_reading.meters is None and _is_signed_out_reading(each_reading):
+        elif each_reading.meters is None and is_signed_out_reading(each_reading):
             reason = each_reading.unread_reason
         else:
             return []
