@@ -1,0 +1,42 @@
+{
+  "base_commit": "984fa6531c7ff2783295963d1120a7f662ae091f",
+  "delta_from_tree": null,
+  "excluded_directories": [
+    ".git",
+    ".claude",
+    ".github"
+  ],
+  "finished_at": "2026-12-16T22:57:25.248238+00:00",
+  "model": "haiku",
+  "passes": [
+    {
+      "command": "/simplify origin/feat/stop-judge",
+      "served_models": [
+        "claude-haiku-5-5"
+      ],
+      "token_count_by_kind": {
+        "cache_creation": 323351,
+        "cache_read": 1331077,
+        "input": 26705,
+        "output": 76036
+      },
+      "wall_seconds": 119.2
+    },
+    {
+      "command": "/code-review high --max-findings all origin/feat/stop-judge",
+      "served_models": [
+        "claude-haiku-5-5"
+      ],
+      "token_count_by_kind": {
+        "cache_creation": 98547,
+        "cache_read": 708324,
+        "input": 5642,
+        "output": 20007
+      },
+      "wall_seconds": 93.3
+    }
+  ],
+  "refused_read_calls": 0,
+  "review_scope": "source_tree",
+  "tree": "777448466f767116d4fe0311b132d417f3966902"
+}
