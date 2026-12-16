@@ -251,7 +251,8 @@ def test_session_read_of_the_whole_skill_file_should_satisfy_the_gate(tmp_path: 
             "\n".join(_skill_file_read_lines(POSIX_SKILL_FILE_PATH, {"offset": 1}, {"content": SKILL_FILE_TEXT}))
             + "\n"
         )
-    assert gate.decision_for(_payload("gh pr create", session_path)) is None
+    payload = _payload("gh pr create", session_path) | {"cwd": str(tmp_path)}
+    assert gate.decision_for(payload) is None
 
 
 @pytest.mark.parametrize(
