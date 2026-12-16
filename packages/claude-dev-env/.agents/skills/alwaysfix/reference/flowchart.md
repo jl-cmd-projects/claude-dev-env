@@ -10,8 +10,8 @@ flowchart TD
   B -- yes --> C[Pause safely and look at the proof]
   C --> D[Find the root cause]
   D --> E[Write a whole-job test that fails, then the fix]
-  E --> F[Try the fix on the live job, or in the offline proof the repository requires]
-  F --> G{Works there?}
+  E --> F[Try the fix on the live job]
+  F --> G{Works live?}
   G -- no --> D
   G -- yes --> H[Fix reviewed and merged]
   H --> A
