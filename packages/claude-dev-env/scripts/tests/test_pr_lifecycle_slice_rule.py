@@ -78,7 +78,7 @@ def test_the_retro_split_keeps_the_tree_and_names_the_approvals_each_slice_needs
     None
 ):
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
-    assert "`git diff <pinned-sha> <tip> --stat` prints nothing" in reference_text
+    assert "`git diff <pinned-sha> <last-slice> --stat` shows only what `main` gained since the pin" in reference_text
     assert "Approvals do not carry over" in reference_text
     assert "links the original pull request" in reference_text
 
@@ -154,10 +154,10 @@ def test_the_proof_test_lets_a_preparatory_slice_stand_without_a_new_failing_tes
     )
 
 
-def test_the_proof_test_lands_a_proof_harness_below_the_change_it_proves() -> None:
+def test_the_proof_test_lands_a_proof_harness_on_main_before_the_change_it_proves() -> None:
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
     proof_test = reference_text.split("2. It has its own proof", 1)[1].split("\n", 1)[0]
-    assert "A proof harness lands as the stack level below the change it proves." in proof_test
+    assert "A proof harness lands on `main` first, as its own pull request" in proof_test
 
 
 def test_the_proof_test_requires_a_scaffolding_or_types_slice_to_have_a_caller_at_its_level() -> None:
@@ -170,5 +170,5 @@ def test_the_proof_test_requires_a_scaffolding_or_types_slice_to_have_a_caller_a
 def test_the_proof_harness_level_holds_only_support_code_and_the_failing_test_rides_with_the_change() -> None:
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
     proof_test = reference_text.split("2. It has its own proof", 1)[1].split("\n", 1)[0]
-    assert "That level holds only support code, such as fixtures, drivers, and helpers, and stays green alone." in proof_test
-    assert "The test that fails without the change lands in the same level as the change." in proof_test
+    assert "That slice holds only support code, such as fixtures, drivers, and helpers, and stays green alone." in proof_test
+    assert "The test that fails without the change lands in the same pull request as the change." in proof_test

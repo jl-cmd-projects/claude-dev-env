@@ -3,7 +3,7 @@
 A slice is worth its own pull request when all four tests hold:
 
 1. It merges alone and leaves the trunk working.
-2. It has its own proof. A slice that changes behaviour has an end-to-end test or command that fails without it and passes with it, and no unit test for an outcome that proof already checks. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A scaffolding or types slice must already have a caller at its own level, per [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own). A proof harness lands as the stack level below the change it proves. That level holds only support code, such as fixtures, drivers, and helpers, and stays green alone. The test that fails without the change lands in the same level as the change.
+2. It has its own proof. A slice that changes behaviour has an end-to-end test or command that fails without it and passes with it, and no unit test for an outcome that proof already checks. A refactor, scaffolding, types, harness, vendored library, data, docs, or rename slice changes no behaviour and keeps every existing check green. A scaffolding or types slice must already have a caller at its own level or name the next slice that calls it, per [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own). A proof harness lands on `main` first, as its own pull request, before the change it proves. That slice holds only support code, such as fixtures, drivers, and helpers, and stays green alone. The test that fails without the change lands in the same pull request as the change.
 3. It reverts alone.
 4. One sentence states its purpose, and a reviewer can judge it without reading later levels. A slice that needs two sentences is usually two slices.
 
@@ -31,12 +31,12 @@ Sources: [Google small CLs](https://google.github.io/eng-practices/review/develo
 
 1. Pin the head SHA, and stop if it moves. Build the new branches from it. Never rewrite or push to a branch another session or person owns. The owner closes the original.
 2. Read the body, the open review threads, and the latest review findings, and map each open finding to the slice it lands in.
-3. Sort hunks by purpose. One file can hold hunks for two slices. Check imports across each seam before you fix the order, and put foundational work at the bottom.
+3. Sort hunks by purpose. One file can hold hunks for two slices. Check imports across each seam before you fix the order, and let foundational work merge first.
 4. Post the plan as a comment on the original pull request: the slices in order, the purpose sentence and proof command for each, and the cuts that failed the tests. Then build without waiting for a reply. The split only adds new branches, so the owner can redirect it after.
-5. Change no code during the split. The tree at the top of the stack equals the tree at the pinned head, so `git diff <pinned-sha> <tip> --stat` prints nothing.
-6. Prove each level alone, as [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own) describes. Where CI runs only on the stack tip, a lower level has no verdict until you run its checks.
+5. Change no code during the split. Cut each slice from the updated `main`. For the last one, `git diff <pinned-sha> <last-slice> --stat` shows only what `main` gained since the pin.
+6. Prove each slice alone, as [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own) describes. Where CI runs only on the stack tip, a lower level has no verdict until you run its checks.
 7. Each new pull request links the original pull request and carries its own proof. Approvals do not carry over, so name the approvals each one still needs.
 
 ## After a level merges
 
-The levels above a merged level restack themselves. A workflow rebases each one onto its new base and pushes it. A level with the `status: needs-rebase` label and a restack comment needs a hand restack, so run the commands in that comment.
+This applies to a stack, the last resort. The levels above a merged level restack themselves. A workflow rebases each one onto its new base and pushes it. A level with the `status: needs-rebase` label and a restack comment needs a hand restack, so run the commands in that comment.

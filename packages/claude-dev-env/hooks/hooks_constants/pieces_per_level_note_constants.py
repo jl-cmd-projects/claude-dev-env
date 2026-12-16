@@ -228,14 +228,16 @@ MORE_PIECES_TEMPLATE = "and {count} more"
 PROOF_PAIRS_PIECE_TEMPLATE = "{count} without/with proof pairs under Proof in practice"
 QUOTED_PIECE_TEMPLATE = '"{piece}"'
 
+PIECE_COMMANDS = (
+    "`git switch -c <piece-branch> origin/main`, then `git restore --source=<mixed-commit> --staged "
+    "--worktree -- <paths of that piece>`, then commit it"
+)
 COMMIT_NEXT_COMMAND = (
-    "The commit that is running holds every piece. To split it, run `git reset --soft HEAD~1`, "
-    "then `git add <paths of the first piece>` and commit, then put the next piece on its own "
-    "branch with `git switch -c <next-branch> origin/main`."
+    "The commit that is running holds every piece. To split it, let it finish and note its SHA. "
+    f"For each piece, run {PIECE_COMMANDS}."
 )
 PULL_REQUEST_NEXT_COMMAND = (
-    "Next command: `git switch -c <next-branch> origin/main` for each further piece, then open "
-    "one pull request per piece with `gh pr create --base main`."
+    f"For each piece, run {PIECE_COMMANDS}, and open its pull request with `gh pr create --base main`."
 )
 NOTE_TEMPLATE = (
     "Your own words name several pieces in this {kind}: {pieces}. Each piece gets its own "

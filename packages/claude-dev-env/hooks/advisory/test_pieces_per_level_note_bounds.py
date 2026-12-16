@@ -8,6 +8,7 @@ silence, the exit status, and the wall time.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -207,9 +208,26 @@ def test_a_heading_line_padded_past_the_line_cap_still_opens_its_section() -> No
     assert piece_clauses.proof_pair_count(body) == 2
 
 
-def test_the_commit_note_holds_the_commit_and_names_the_split_commands() -> None:
-    assert "git add -p" not in COMMIT_NEXT_COMMAND
-    assert "The commit that is running holds every piece." in COMMIT_NEXT_COMMAND
-    assert "`git reset --soft HEAD~1`" in COMMIT_NEXT_COMMAND
-    assert "`git add <paths of the first piece>`" in COMMIT_NEXT_COMMAND
+def test_the_split_commands_give_each_piece_its_own_branch_on_main(tmp_path: Path) -> None:
+    def git(*all_words: str) -> str:
+        all_identity_words = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        return subprocess.run(
+            ["git", *all_identity_words, *all_words], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "base")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    for each_name in ("one", "two"):
+        (tmp_path / each_name).write_text(each_name, encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "both pieces")
+    mixed_commit = git("rev-parse", "HEAD")
+    for each_name in ("one", "two"):
+        for each_command in re.findall(r"`git ([^`]+)`", COMMIT_NEXT_COMMAND):
+            filled_command = each_command.replace("<piece-branch>", f"piece-{each_name}")
+            filled_command = filled_command.replace("<mixed-commit>", mixed_commit)
+            git(*filled_command.replace("<paths of that piece>", each_name).split())
+        git("commit", "-m", each_name)
+        assert git("diff", "--name-only", "origin/main", "HEAD") == each_name
 

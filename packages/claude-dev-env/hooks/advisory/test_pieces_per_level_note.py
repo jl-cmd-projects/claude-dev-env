@@ -126,8 +126,7 @@ def test_the_mixed_commit_subject_gets_a_note_that_names_each_piece() -> None:
     assert '"put Tips on the tray"' in note
     assert '"stop the label smear"' in note
     assert "its own commit and its own pull request based on `main`" in note
-    assert "`git reset --soft HEAD~1`" in note
-    assert "`git switch -c <next-branch> origin/main`" in note
+    assert "`git switch -c <piece-branch> origin/main`" in note
 
 
 def test_a_heredoc_commit_message_gets_the_note() -> None:

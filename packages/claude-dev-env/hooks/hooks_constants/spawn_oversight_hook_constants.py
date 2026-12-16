@@ -48,7 +48,7 @@ SPAWN_OVERSIGHT_DIRECTIVE = (
     "the sources and leave the worker's conclusion out. A verifier's check ends "
     "the chain and gets no verifier of its own. When a piece's verifier passes "
     "and the brief allows commits, commit that piece alone as its own pull "
-    "request: based on main, one functional item, 400 changed lines or fewer, "
+    "request: based on main, one functional item, aim for 400 changed lines or fewer, "
     "proven end to end, no unit test that proof covers. Otherwise hand the piece "
     "back uncommitted and say so. Ask the user once before "
     "you build new scope the user's words do not name, and keep in-scope work "

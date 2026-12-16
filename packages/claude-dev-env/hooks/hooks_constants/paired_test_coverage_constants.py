@@ -25,15 +25,16 @@ MISSING_PAIRED_TEST_GUIDANCE: str = (
     " suite already exercises this module (covering another public function or"
     " referencing a private helper) - reach it through an end-to-end test that"
     " drives the job's entry point against a local stand-in, named with e2e or"
-    " placed under an e2e folder of the suite, or add a behavioral test that"
-    " calls it and asserts on its result (CODE_RULES paired-test rule)"
+    " placed under an e2e folder of the suite, or, for a boundary that test"
+    " cannot reach, add a behavioral test that calls it and asserts on its"
+    " result (CODE_RULES paired-test rule)"
 )
 TEST_SUITE_OMITS_FUNCTION_GUIDANCE: str = (
     "is a public function this stem-matched test suite defines its module for"
     " but exercises nowhere, though the suite already covers another public"
     " function in that module - reach it through an end-to-end test that"
     " drives the job's entry point against a local stand-in, named with e2e or"
-    " placed under an e2e folder of the suite, add a behavioral test that calls"
-    " it and asserts on its result, or remove the function (CODE_RULES"
+    " placed under an e2e folder of the suite, remove the function, or, for a"
+    " boundary that test cannot reach, add a behavioral test of it (CODE_RULES"
     " paired-test rule)"
 )

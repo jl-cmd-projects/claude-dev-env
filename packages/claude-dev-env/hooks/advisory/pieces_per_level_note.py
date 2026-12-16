@@ -10,7 +10,7 @@ name several pieces, it adds one short note as ``additionalContext``::
     Your own words name several pieces in this commit: "always publish drawn
     icons"; "put Tips on the tray". Each piece gets its own commit and its own
     pull request based on `main` ... The commit that is running holds every piece. To split it,
-    run `git reset --soft HEAD~1` ...
+    let it finish and note its SHA ...
 
 The analysis lives in ``pieces_per_level_analysis.py``. This script is the
 parent that runs it:

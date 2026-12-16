@@ -6,7 +6,7 @@ Full text behind [`rules/direct-to-main.md`](../../rules/direct-to-main.md), whi
 
 | Point | What it asks |
 |---|---|
-| Size | 400 changed lines or fewer, tests included. This is a target. [The size bar](../../.agents/skills/pr-lifecycle/reference/split-a-pull-request.md#size-bar) says how to count. A larger slice states its reason in the body. |
+| Size | 400 changed lines or fewer, tests included. This is a target. [The size bar](../../.agents/skills/pr-lifecycle/reference/split-a-pull-request.md#size-bar), installed under `~/.agents/skills/`, says how to count. A larger slice states its reason in the body. |
 | Base | `main`. |
 | One item | One functional item: a behavior a user or caller can see, or one preparatory step that the next slice calls. |
 | Proof | An end-to-end run, before and after the change. |
