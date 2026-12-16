@@ -24,3 +24,4 @@ TIER_MODEL_IDS_MODULE_FILENAME: str = "tier_model_ids.py"
 
 AGENTS_DIRECTORY_SUFFIX: str = ".agents"
 DEFAULT_MANAGED_ROOT_NAME: str = ".claude"
+UNTRUSTED_MOUNT_POINT: int = 448

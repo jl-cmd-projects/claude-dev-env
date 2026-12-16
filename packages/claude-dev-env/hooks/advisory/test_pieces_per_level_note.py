@@ -125,9 +125,8 @@ def test_the_mixed_commit_subject_gets_a_note_that_names_each_piece() -> None:
     assert '"always publish drawn icons"' in note
     assert '"put Tips on the tray"' in note
     assert '"stop the label smear"' in note
-    assert "its own commit and its own stack level" in note
-    assert "`git reset --soft HEAD~1`" in note
-    assert "`gt create`" in note
+    assert "its own commit and its own pull request based on `main`" in note
+    assert "`git switch -c <piece-branch> origin/main`" in note
 
 
 def test_a_heredoc_commit_message_gets_the_note() -> None:
@@ -200,7 +199,7 @@ def test_the_mixed_pull_request_title_gets_a_note_from_gh(tmp_path: Path) -> Non
     note = _context(_run(_shell_payload(command, str(tmp_path))))
     assert "this pull request" in note
     assert '"draw a plain home label"' in note
-    assert "`gh pr create --base <previous-branch>`" in note
+    assert "`gh pr create --base main`" in note
 
 
 def test_the_pull_request_script_create_call_gets_a_note(tmp_path: Path) -> None:

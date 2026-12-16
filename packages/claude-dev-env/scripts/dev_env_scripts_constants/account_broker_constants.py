@@ -906,6 +906,31 @@ def is_signed_out_meter_read(unread_reason: str | None) -> bool:
     return any(each_signature in folded_reason for each_signature in ALL_SIGNED_OUT_METER_READ_SIGNATURES)
 
 
+def is_signed_out_reading(reading: Reading) -> bool:
+    """Report whether a meter read that kept no meters shows the account signed out.
+
+    ::
+
+        no usable bearer token                                  ->  True
+        Codex home: authentication required to read rate limits ->  True
+        usage endpoint answered 401 or 403                      ->  True
+        timed out, HTTP 429, or the read kept meters            ->  False
+
+    Args:
+        reading: One account's reading.
+
+    Returns:
+        True when the read kept no meters and the token was refused or missing.
+    """
+    if reading.meters is not None or reading.unread_reason is None:
+        return False
+    return (
+        reading.unread_reason.startswith(NO_USABLE_TOKEN_REASON_PREFIX)
+        or is_signed_out_meter_read(reading.unread_reason)
+        or reading.http_status in ALL_REJECTED_SIGN_IN_HTTP_STATUSES
+    )
+
+
 def _limit_kind(limit_message: str) -> str | None:
     message_text = limit_line_text(limit_message)
     folded_text = message_text.casefold()

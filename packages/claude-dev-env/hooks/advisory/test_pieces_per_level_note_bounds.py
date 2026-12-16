@@ -8,6 +8,7 @@ silence, the exit status, and the wall time.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -207,9 +208,37 @@ def test_a_heading_line_padded_past_the_line_cap_still_opens_its_section() -> No
     assert piece_clauses.proof_pair_count(body) == 2
 
 
-def test_the_commit_note_holds_the_commit_and_names_the_split_commands() -> None:
-    assert "git add -p" not in COMMIT_NEXT_COMMAND
-    assert "The commit that is running holds every piece." in COMMIT_NEXT_COMMAND
-    assert "`git reset --soft HEAD~1`" in COMMIT_NEXT_COMMAND
-    assert "`git add <paths of the first piece>`" in COMMIT_NEXT_COMMAND
+def test_the_split_commands_give_each_piece_its_own_branch_on_main(tmp_path: Path) -> None:
+    def git(*all_words: str) -> str:
+        all_identity_words = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        return subprocess.run(
+            ["git", *all_identity_words, *all_words], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    shared_path = tmp_path / "shared"
+    git("init", "-b", "main")
+    shared_path.write_text("a\n\n\n\nb\n\n\n\nc\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "base")
+    git("switch", "-c", "mixed")
+    shared_path.write_text("a\n\n\n\nearlier\n\n\n\nc\n", encoding="utf-8")
+    git("commit", "-am", "earlier commit")
+    shared_path.write_text("piece\n\n\n\nearlier\n\n\n\nc\n", encoding="utf-8")
+    (tmp_path / "other").write_text("other", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "both pieces")
+    mixed_commit = git("rev-parse", "HEAD")
+    git("switch", "main")
+    shared_path.write_text("a\n\n\n\nb\n\n\n\nmain\n", encoding="utf-8")
+    git("commit", "-am", "main moves on")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    for each_name, each_first_line in (("shared", "piece"), ("other", "a")):
+        for each_command in re.findall(r"`git ([^`]+)`", COMMIT_NEXT_COMMAND):
+            filled_command = each_command.replace("<piece-branch>", f"piece-{each_name}")
+            filled_command = filled_command.replace("<mixed-commit>", mixed_commit)
+            filled_command = filled_command.replace("<patch-file>", f"{each_name}.patch")
+            git(*filled_command.replace("<paths of that piece>", each_name).split())
+        git("commit", "-m", each_name)
+        assert git("diff", "--name-only", "origin/main", "HEAD") == each_name
+        assert shared_path.read_text(encoding="utf-8").split() == [each_first_line, "b", "main"]
 

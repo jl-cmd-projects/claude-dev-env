@@ -16,6 +16,8 @@ from rules_eval_support.config.constants import (
     REPOSITORY_ROOT,
     RULES_SOURCE_DIRECTORY,
     RULES_TARGET_DIRECTORY,
+    SHARED_GUIDANCE_SOURCE_FILE,
+    SHARED_GUIDANCE_TARGET_FILE,
 )
 from session_eval_support.config.constants import PYTHON_CACHE_DIRECTORY_NAME
 
@@ -50,11 +52,11 @@ def _loads_in_every_session(rule_text: str) -> bool:
 
 
 def variant_files(ref: str) -> dict[str, str]:
-    """Return the always-loaded rules and every rule guide at a git ref.
+    """Return the shared guidance, the always-loaded rules and every rule guide at a git ref.
 
     ::
 
-        variant_files("HEAD") -> {".claude/rules/index.md": "...",
+        variant_files("HEAD") -> {"CLAUDE.md": "...", ".claude/rules/index.md": "...",
                                   ".claude/docs/rule-guides/research-mode.md": "...", ...}
 
     Args:
@@ -65,7 +67,7 @@ def variant_files(ref: str) -> dict[str, str]:
         stay out of both variants, so the comparison covers the
         always-loaded rules only.
     """
-    files_by_target: dict[str, str] = {}
+    files_by_target = {SHARED_GUIDANCE_TARGET_FILE: _read_git("show", f"{ref}:{SHARED_GUIDANCE_SOURCE_FILE}")}
     for each_name in _markdown_names(ref, RULES_SOURCE_DIRECTORY):
         rule_text = _read_git("show", f"{ref}:{RULES_SOURCE_DIRECTORY}/{each_name}")
         if _loads_in_every_session(rule_text):

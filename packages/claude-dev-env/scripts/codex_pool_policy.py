@@ -44,7 +44,7 @@ from account_broker_support import (
 from claude_account_profile import validate_profile_name
 from codex_plan_rules import codex_tier, is_paid_plan
 from dev_env_scripts_constants.account_broker_constants import (
-    is_signed_out_meter_read,
+    is_signed_out_reading,
     utc_time_text,
 )
 from dev_env_scripts_constants.codex_pool_constants import (
@@ -538,13 +538,9 @@ def _unusable_or_unread(
     request: SelectRequest,
     now: int,
 ) -> str | None:
-    is_reading_signed_out = (
-        pool_account.reading.meters is None
-        and is_signed_out_meter_read(pool_account.reading.unread_reason)
-    )
     if (
         is_signed_out(all_marks, now)
-        or is_reading_signed_out
+        or is_signed_out_reading(pool_account.reading)
         or request.all_required & missing_capabilities(all_marks, now)
     ):
         return STATUS_UNUSABLE
@@ -836,7 +832,8 @@ def account_entry(
             each_name: CAPABILITY_MISSING
             for each_name in sorted(missing_capabilities(all_marks, now))
         },
-        "signed_out": is_signed_out(all_marks, now),
+        "signed_out": is_signed_out(all_marks, now)
+        or is_signed_out_reading(pool_account.reading),
         "retry_at": throttled_until(all_marks, now),
     }
 

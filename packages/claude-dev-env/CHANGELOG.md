@@ -1,5 +1,31 @@
 # Changelog
 
+## [8.165.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.2...claude-dev-env-v8.165.0) (2026-12-16)
+
+
+### Features
+
+* **rules:** state the five pull request points in every session ([#2855](https://github.com/jl-cmd-projects/claude-dev-env/issues/2855)) ([48b6771](https://github.com/jl-cmd-projects/claude-dev-env/commit/48b6771c5cd18ec4f866a20412f9e17e0c37195c))
+
+
+### Documentation
+
+* **skills:** let a required offline proof stand in for the live run ([#2854](https://github.com/jl-cmd-projects/claude-dev-env/issues/2854)) ([fb381e6](https://github.com/jl-cmd-projects/claude-dev-env/commit/fb381e61097dc0b8f45845b69e9de5c3e817d58b))
+
+## [8.164.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.1...claude-dev-env-v8.164.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **install:** emit the Codex question policy once ([#2851](https://github.com/jl-cmd-projects/claude-dev-env/issues/2851)) ([9d3392f](https://github.com/jl-cmd-projects/claude-dev-env/commit/9d3392fd479c72d0337631d1e5ae215200b98eda))
+
+## [8.164.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.0...claude-dev-env-v8.164.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **skills:** separate missing handoff settings from known conflicts ([#2848](https://github.com/jl-cmd-projects/claude-dev-env/issues/2848)) ([e42e05f](https://github.com/jl-cmd-projects/claude-dev-env/commit/e42e05f5c2182ddf2b8771b450bc975ba317e750))
+
 ## [8.164.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.163.3...claude-dev-env-v8.164.0) (2026-12-15)
 
 

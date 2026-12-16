@@ -1,6 +1,18 @@
 # Direct to main
 
-Full text behind [`rules/direct-to-main.md`](../../rules/direct-to-main.md), which loads with the pr-lifecycle skill as the short form.
+Full text behind [`rules/direct-to-main.md`](../../rules/direct-to-main.md), which loads with the pr-lifecycle skill as the short form. The package `AGENTS.md` carries the five points in every session, so an agent that plans work or briefs a worker has them before any pull request exists.
+
+## The five points
+
+| Point | What it asks |
+|---|---|
+| Size | 400 changed lines or fewer, tests included. This is a target. [The size bar](../../.agents/skills/pr-lifecycle/reference/split-a-pull-request.md#size-bar), installed under `~/.agents/skills/`, says how to count. A larger slice states its reason in the body. |
+| Base | `main`. |
+| One item | One functional item: a behavior a user or caller can see, or one preparatory step that the next slice calls. |
+| Proof | An end-to-end run, before and after the change. |
+| Tests | No unit test for behavior the end-to-end proof already checks. |
+
+A plan names all five for each slice. A worker brief states all five, because a worker on another host may load no rules.
 
 ## Slices
 
@@ -17,13 +29,17 @@ A helper that more than one slice uses lands first, as its own slice. Later slic
 
 ## Every slice shows it works
 
-A reviewer merges a slice after seeing it do what its pull request says. Give each slice a functional proof, and name the proof in the pull request body:
+A reviewer merges a slice after seeing it do what its pull request says. Give each slice an end-to-end proof, and put it in the pull request body. The proof starts at the entry point a user or caller uses, such as the command, the request, the hook, or the page, and shows the result they get. Show it twice with the same input: without the change and with it. It takes one of these forms:
 
-- a test that drives the new behavior and checks its result,
-- a command and the output it prints, or
-- a screenshot of the screen the slice changes.
+- an end-to-end test that fails without the change and passes with it,
+- the command and the output it prints before and after, or
+- a screenshot of the screen before and after.
 
-A slice can add code that nothing calls yet when the next slice calls it. That slice still shows the code working, for example with a test that calls it. Name the next slice in the pull request body, so a reviewer knows where the caller comes from.
+A passing unit test alone is no end-to-end proof. Neither is a command with no result from before the change.
+
+Add a unit test only for a boundary the proof cannot reach, and [name that boundary](testing.md#justify-each-isolated-test). A test per function, or a second test of an outcome the proof already checks, is bloat, so leave it out.
+
+A slice can add code that nothing calls yet when the next slice calls it. That slice still shows the code working, for example with a run that calls it. Name the next slice in the pull request body, so a reviewer knows where the caller comes from.
 
 ## Stacked pull requests are the last resort
 

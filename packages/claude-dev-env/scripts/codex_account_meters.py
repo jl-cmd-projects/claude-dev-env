@@ -15,6 +15,7 @@ the smaller of the two. The reply also names the account's plan, such as
     credits unlimited                      -> is_credits_unlimited
     no credits object                      -> no credits, credit_balance None
     no window, error reply, no reply       -> CodexMeterUnreadError
+    usage endpoint answered 401            -> CodexMeterUnreadError, http_status 401
 
 Every read failure raises ``CodexMeterUnreadError``. A missing Codex
 executable raises ``CodexExecutableNotFoundError`` from ``resolve_codex_path``.
@@ -49,6 +50,7 @@ from dev_env_scripts_constants.codex_account_constants import (
     CODEX_HOME_ENVIRONMENT_VARIABLE,
     CREDIT_BALANCE_KEY,
     CREDITS_KEY,
+    ERROR_MESSAGE_KEY,
     FULL_PERCENT,
     HAS_CREDITS_KEY,
     INITIALIZE_REQUEST_ID,
@@ -61,6 +63,7 @@ from dev_env_scripts_constants.codex_account_constants import (
     READER_JOIN_TIMEOUT_SECONDS,
     TEXT_ENCODING,
     UNLIMITED_CREDITS_KEY,
+    USAGE_READ_STATUS_PATTERN,
     WEEKLY_WINDOW_MINUTES,
 )
 from shared_tree_paths import resolve_shared_process_tree_scripts_directory
@@ -79,7 +82,25 @@ ServerExchange = Callable[[Path, Path, Sequence[Mapping[str, object]]], list[str
 
 
 class CodexMeterUnreadError(Exception):
-    """Raised when one account's rate-limit windows cannot be read."""
+    """Raised when one account's rate-limit windows cannot be read.
+
+    ``http_status`` is the usage endpoint's HTTP status when the reply names
+    one, such as 401 for a sign-in the endpoint refuses, and None otherwise.
+    """
+
+    def __init__(self, message: str, http_status: int | None = None) -> None:
+        super().__init__(message)
+        self.http_status = http_status
+
+
+def _usage_read_status(error: object) -> int | None:
+    if not isinstance(error, Mapping):
+        return None
+    message = error.get(ERROR_MESSAGE_KEY)
+    if not isinstance(message, str):
+        return None
+    status_match = USAGE_READ_STATUS_PATTERN.search(message)
+    return int(status_match["status"]) if status_match is not None else None
 
 
 class CodexExecutableNotFoundError(FileNotFoundError):
@@ -189,7 +210,10 @@ def _reply_body(reply_text: str) -> Mapping[str, object]:
     if not isinstance(reply, dict):
         raise CodexMeterUnreadError("rate-limit reply is not an object")
     if reply.get("error") is not None:
-        raise CodexMeterUnreadError(f"rate-limit read failed: {reply['error']}")
+        raise CodexMeterUnreadError(
+            f"rate-limit read failed: {reply['error']}",
+            _usage_read_status(reply["error"]),
+        )
     body = reply.get("result")
     if not isinstance(body, dict):
         raise CodexMeterUnreadError("rate-limit reply has no result")

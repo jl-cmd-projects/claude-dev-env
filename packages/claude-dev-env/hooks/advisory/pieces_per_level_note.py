@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse context note: several pieces in one commit or pull request get one level each.
+"""PreToolUse context note: several pieces in one commit or pull request get one pull request each.
 
 This hook never blocks, denies, or exits non-zero. It reads the author's own
 words when an agent runs ``git commit`` (the subject from ``-m``, ``--message``,
@@ -9,8 +9,8 @@ name several pieces, it adds one short note as ``additionalContext``::
 
     Your own words name several pieces in this commit: "always publish drawn
     icons"; "put Tips on the tray". Each piece gets its own commit and its own
-    stack level ... The commit that is running holds every piece. To split it,
-    run `git reset --soft HEAD~1` ...
+    pull request based on `main` ... The commit that is running holds every piece. To split it,
+    let it finish and note its SHA ...
 
 The analysis lives in ``pieces_per_level_analysis.py``. This script is the
 parent that runs it:

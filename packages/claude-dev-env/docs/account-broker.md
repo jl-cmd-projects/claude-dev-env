@@ -108,3 +108,37 @@ When the usage endpoint refuses an unexpired token with HTTP 401 and the account
 A caller that imports the broker and calls `run_job` gets a `JobOutcome`. Its `status` tells the outcomes apart, and its `returncode` is the command's own code when an attempt ran to its end, with status `served`, `advisor_blocked`, or `command_failed`; for every other status it is the broker code from the table, such as 3 for `wait` and `exhausted`. Branch on `status`, never on `returncode` alone: a command that exits 3 and a broker wait both carry 3 there. `claude_account_worker.py` keeps the command's code as its own exit code and report `exit_code`, and names the broker status in its report `reason`. A wait report has `final_decision.action` equal to `wait` and a UTC `final_decision.resets_at`.
 
 `run --account-digest <12 hex digits>` pins the job to one account, so every trial of an eval arm runs under one account. The digest is the first 12 hex digits of the SHA-256 of the account's routing name in UTF-8, the same value an eval trial records as `account_digest`; the digit case does not matter. A roster account name with a lone surrogate, such as a `claude-chain.json` `command` written `"\ud800alpha"`, has no UTF-8 form and no digest, so a pinned run refuses it with exit 2 before any meter probe or attempt, and the message leaves the name out. The broker reads the meter of the account the digest names and no other, then chooses only that account. While that account has no room, or after a usage limit on it, the job waits with exit 3; it never moves to another account. A spent mark for an account outside the roster does not hold a pinned job, since the job can run on no account but the pinned one. A sign-in failure on that account, a model block on it, no usable token, an HTTP 401 or 403 from the Claude usage endpoint, or a signed-out Codex home exits 4, with no spent mark. A usage limit, a credit limit, or an account block on it, such as `Your organization is out of usage credits for Claude Code`, saves a spent mark, so the job waits with exit 3 and the next pinned job waits without starting the command. A rate limit saves no mark and exits 5. A digest that is not 12 hex digits exits 2, and a digest that no roster account has exits 6 with a message on stderr, before any attempt. A digest that two or more roster accounts share also exits 6, with the report event `ambiguous_account_digest`, before any meter probe or attempt, so a pinned job never moves between accounts that share a name. The report's `pinned_account_digest` holds the pin, or null when the job is not pinned, and `meter_unread` names only that account.
+
+## Job states
+
+`pool job` keeps each pooled Codex job's state in `codex-pool-jobs.json`, in the pool state directory that `CODEX_POOL_STATE_DIR` names (the broker's state folder when it is unset). `codex_pool_jobs.py` serves the verbs. The state stays on disk, so a job that waits for capacity, loses its worker, or loses its answer is still there for the next process.
+
+```text
+python scripts/account_broker.py pool job put --product codex --job-id ID --workload W --state S [--retry-at UNIX] [--ref TEXT] [--supersedes ID]
+python scripts/account_broker.py pool job get --product codex --job-id ID
+python scripts/account_broker.py pool job due --product codex [--now UNIX] [--workload W]
+python scripts/account_broker.py pool job list --product codex [--state S] [--workload W]
+```
+
+A job has one of eight states. A new job id starts in `queued`, `reserved` or `waiting_for_capacity`. Each state may move only to the states in its row:
+
+| State | Next states |
+| --- | --- |
+| `queued` | `reserved`, `waiting_for_capacity`, `superseded` |
+| `reserved` | `running`, `waiting_for_capacity`, `reconciling`, `failed`, `superseded` |
+| `running` | `reserved`, `waiting_for_capacity`, `reconciling`, `completed`, `failed`, `superseded` |
+| `waiting_for_capacity` | `reserved`, `failed`, `superseded` |
+| `reconciling` | `reserved`, `waiting_for_capacity`, `completed`, `failed`, `superseded` |
+| `completed`, `failed`, `superseded` | none |
+
+A pooled run writes `reserved`, then `running`, then its end state. It writes `running` to `reserved` each time it selects again after an account runs out. Any other move exits 2 and changes nothing, as does a put that names another workload for the job, or `waiting_for_capacity` without `--retry-at`. `retry_at` is kept only while the job waits. `ref` is the caller's pointer, such as a head commit or a request id; a put without `--ref` keeps the earlier one. It holds no secret.
+
+`put` prints `status`, `job` and `superseded`. `completed` is written once per job id: a second `completed` put prints `already_completed` with the stored job and changes nothing, so two workers that both finish the same job record one completion. `--supersedes OLD` marks the older job `superseded`, with `superseded_by` set to the new id, unless it already ended. `get` prints `{"job": null}` with exit 0 for an unknown job.
+
+`due` returns the jobs a workload's own recurring entry point should run again:
+
+- a `waiting_for_capacity` job whose `retry_at` is at or before `--now`, so work that waited for a reset starts again after that reset;
+- a `reserved` or `running` job that has no live reservation for its `job_id` in `codex-reservations.json` and whose worker has ended, which `due` saves as `reconciling`. A reservation is live by the broker's rule: before its expiry, or while the process that took it still runs on this host. The worker is the process that wrote `reserved` or `running`, which `put` records as the job's `owner`, so a job whose worker is between two reservations stays where it is. A worker that crashed leaves an expired reservation, and a worker that ended after its reservation was released, before it recorded its answer, leaves none. In both cases the caller inspects `ref` and the results it points to before it runs anything again;
+- a `reconciling` job, until the caller moves it on.
+
+`--workload` keeps `due` and `list` to one workload. Every `put` and `due` holds the lock on the sibling `codex-pool-jobs.json.lock`, re-reads the file, changes it, and swaps in a temporary file with `os.replace`, as the broker's state file does, so concurrent writers lose no update. A store that cannot be read exits 2 and names the file.
