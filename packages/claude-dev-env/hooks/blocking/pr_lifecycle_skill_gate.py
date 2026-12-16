@@ -92,7 +92,8 @@ from blocking.gate_run_reads import (
     read_deadlines_started,
     transcript_lines_within_slice,
 )
-from blocking.pull_request_size import oversize_or_base_reason, workflow_opening
+from blocking.pull_request_openings import workflow_opening
+from blocking.pull_request_size import oversize_or_base_reason
 from hooks_constants.gate_fault import gate_fault_reason
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
 from transcript_skill_scan import (
