@@ -46,4 +46,4 @@ SWITCH_ENVIRONMENT_VARIABLE = "CLAUDE_PULL_REQUEST_JUDGE"
 SWITCH_OFF = "off"
 ALL_DIFF_WORDS = ("git", "diff", "--no-ext-diff", "--no-color", "-M", "--stat", "--patch")
 UNUSABLE_VERDICT_TEXT = "a verdict needs ok true, or ok false with a reason"
-NO_ANSWER_LOG_TEMPLATE ="the pull request judge answered {answer!r}: {error}"
+NO_ANSWER_LOG_TEMPLATE = "the pull request judge answered {answer!r}: {error}"
