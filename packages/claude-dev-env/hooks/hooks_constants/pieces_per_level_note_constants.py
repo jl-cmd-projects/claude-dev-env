@@ -229,7 +229,7 @@ PROOF_PAIRS_PIECE_TEMPLATE = "{count} without/with proof pairs under Proof in pr
 QUOTED_PIECE_TEMPLATE = '"{piece}"'
 
 PIECE_COMMANDS_TEMPLATE = (
-    "For each piece, run `git switch -c <piece-branch> origin/main`, "
+    "From the repository root, for each piece, run `git switch -c <piece-branch> origin/main`, "
     "`git diff --binary --output=<patch-file> {piece_range} -- <paths of that piece>`, and "
     "`git apply --index --3way <patch-file>`, then commit it."
 )
