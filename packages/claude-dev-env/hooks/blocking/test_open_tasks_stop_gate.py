@@ -291,7 +291,8 @@ def test_should_allow_a_session_with_no_transcript(
 
 
 def test_should_block_through_a_subprocess_with_the_documented_contract(tmp_path: Path) -> None:
-    transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record(WORK_PROMPT), tool_call_record("Edit")])
+    shell_call = codex_record({"type": "function_call", "name": "shell", "arguments": "{}"})
+    transcript_path = write_records(tmp_path / "rollout.jsonl", [codex_prompt(WORK_PROMPT), shell_call])
     hook_input = {"hook_event_name": "Stop", "session_id": SESSION_ID, "transcript_path": str(transcript_path)}
     completed_process = subprocess.run(
         [sys.executable, str(GATE_PATH)],
@@ -1057,7 +1058,7 @@ NUDGE = "Take the merge request out of the reply."
 def test_stop_judge_sends_its_nudge_once_per_turn(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
 ) -> None:
-    judge_stub.answer(verdict={"kind": "unneeded_ask", "nudge": NUDGE})
+    judge_stub.answer(verdict={"kind": "unneeded_ask", "nudge": f"{NUDGE} Merging is done by the owner."})
     assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) == NUDGE
     assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) is None
     [judge_call] = judge_stub.calls()
@@ -1130,14 +1131,8 @@ def test_should_not_call_the_judge_on_codex_or_cursor_payloads(
     assert run_gate(monkeypatch, capsys, rollout_path, reply_text=PROMISE_REPLY)["reason"].startswith(
         PROMISE_REASON_START
     )
-    cursor_path = write_records(tmp_path / "cursor.jsonl", WORK_TURN)
-    cursor_output = run_gate(
-        monkeypatch,
-        capsys,
-        cursor_path,
-        reply_text=PROMISE_REPLY,
-        all_extra_fields={"conversation_id": "c-1", "status": "completed", "loop_count": 0},
-    )
+    cursor_path = write_cursor_work_turn(tmp_path, [{"type": "tool_use", "name": "Shell", "input": {}}])
+    cursor_output = run_cursor_gate(monkeypatch, capsys, cursor_path)
     assert cursor_output["followup_message"]
     assert judge_stub.calls() == []
 

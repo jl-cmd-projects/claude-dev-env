@@ -39,6 +39,7 @@ def run_gate(
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "0")
 
 
 @pytest.mark.parametrize("reply_text", [GUESSED_REPLY, UNCONFIRMED_REPLY, MEASURED_REPLY])
@@ -359,6 +360,16 @@ def test_should_put_the_given_text_in_place_of_each_code_span() -> None:
         "Not\ufffce",
         "The flag is \ufffc.",
     ]
+
+
+def test_should_leave_a_closing_question_to_the_stop_judge_when_it_reads_the_stop(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: object
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
+    transcript_path = write_records(
+        tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
+    )
+    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path) == (0, "")
 
 
 def test_should_block_a_closing_question_when_the_transcript_holds_an_undecodable_byte(

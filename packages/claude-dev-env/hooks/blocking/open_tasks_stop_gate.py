@@ -152,6 +152,7 @@ from hooks_constants.stop_hook_hold_constants import BLOCK_EXIT_CODE
 from closing_reply_shapes import item_count_under, open_item_list, promised_report_phrase
 from closing_reply_judge import JudgeVerdict, is_judge_available, judged_verdict, log_no_verdict
 from stop_judge import stop_nudge
+from stop_judge_readiness import is_claude_code_stop
 from turn_review_transcript import _last_assistant_message_text, _ReversedTranscript
 from hooks_constants.closing_reply_judge_constants import (
     MARKER_UNREADABLE_REASON,
@@ -652,15 +653,6 @@ def closing_round_hold_reason(payload_bytes: bytes) -> str | None:
     if completed_round.returncode != BLOCK_EXIT_CODE:
         return None
     return completed_round.stderr.decode(UTF8_ENCODING, errors=DECODE_ERRORS_POLICY).strip() or None
-
-
-def is_claude_code_stop(all_hook_input_fields: dict[str, object]) -> bool:
-    """Return True for a stop with no Cursor or Codex key, outside a review child."""
-    if os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
-        return False
-    return not (
-        all_hook_input_fields.get(CURSOR_CONVERSATION_ID_KEY) or all_hook_input_fields.get(CODEX_TURN_ID_KEY)
-    )
 
 
 class StopReasons(NamedTuple):

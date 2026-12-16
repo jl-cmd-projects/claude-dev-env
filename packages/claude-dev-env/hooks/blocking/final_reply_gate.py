@@ -9,7 +9,8 @@ ends the turn after eight blocks in a row.
 
 It also blocks a reply whose last paragraph ends with a question mark, or says a question still stands, when the
 turn sent no AskUserQuestion, hearthbot decision card, or Codex
-request_user_input call. Fences, HTML blocks, quoted paragraphs, and code spans
+request_user_input call. A Claude Code stop the stop judge reads leaves that
+question to the judge, so one Stop hook speaks on it. Fences, HTML blocks, quoted paragraphs, and code spans
 are left out first, and the check is skipped when the transcript cannot be read::
 
     flag: My question still stands. Keep it merged, or revert it?   (no question tool this turn)
@@ -33,6 +34,7 @@ if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
 from open_tasks_transcript import replayed_transcript
+from stop_judge_readiness import is_judge_ready
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
@@ -275,11 +277,12 @@ def main() -> int:
         return ALLOW_EXIT_CODE
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
     violation = final_reply_violation(reply_text, transcript_path)
-    block_reason = (
-        violation + REWRITE_INSTRUCTION
-        if violation is not None
-        else unbriefed_question_violation(reply_text, transcript_path)
-    )
+    if violation is not None:
+        block_reason = violation + REWRITE_INSTRUCTION
+    elif is_judge_ready(hook_input):
+        block_reason = None
+    else:
+        block_reason = unbriefed_question_violation(reply_text, transcript_path)
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(

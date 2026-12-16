@@ -62,6 +62,7 @@ from hooks_constants.stop_judge_constants import (
     PROMPT_CHARACTER_LIMIT,
     REPLY_CHARACTER_LIMIT,
     RULES_FILE_NAME,
+    SENTENCE_END_PATTERN,
     SESSION_ATTENDED_VARIABLE,
     SPEAKS_TO_USER_PATTERN,
     TASK_LIST_KIND,
@@ -74,6 +75,7 @@ from hooks_constants.stop_judge_constants import (
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import prompt_without_reminders
 from open_tasks_transcript import TaskItem, TranscriptReplay
+from stop_judge_readiness import is_claude_code_stop
 
 
 def _is_never_judged(all_hook_input_fields: dict[str, object], replay: TranscriptReplay, reply_text: str) -> bool:
@@ -171,7 +173,7 @@ def nudge_in(answer_text: str, all_possible_kinds: frozenset[str]) -> str | None
     if kind not in ALL_TROUBLE_KINDS or not isinstance(nudge, str) or not nudge.strip():
         log_no_verdict(VERDICT_SHAPE_REASON)
         return None
-    return nudge.strip()
+    return SENTENCE_END_PATTERN.split(nudge.strip(), maxsplit=1)[0]
 
 
 def stop_nudge(
