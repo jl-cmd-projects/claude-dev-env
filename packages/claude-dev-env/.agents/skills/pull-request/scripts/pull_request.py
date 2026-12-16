@@ -308,9 +308,9 @@ def main(
         return completed_lint.returncode
     if arguments.action == ACTION_CREATE:
         managed_root = _linter_path(all_environment).parents[1]
-        size_check = str(managed_root.joinpath(*ALL_SIZE_CHECK_RELATIVE_PATH_PARTS))
-        all_size_words = [sys.executable, size_check, *_create_arguments(arguments)]
-        if command_runner(all_size_words, check=False, shell=False).returncode != 0:
+        size_check = managed_root.joinpath(*ALL_SIZE_CHECK_RELATIVE_PATH_PARTS)
+        all_size_words = [sys.executable, str(size_check), *_create_arguments(arguments)]
+        if size_check.is_file() and command_runner(all_size_words, check=False, shell=False).returncode:
             return 1
     return _run_action(arguments, all_environment, command_runner)
 

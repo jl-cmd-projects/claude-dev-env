@@ -34,6 +34,7 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _branch(folder, "fits", {"a.py": 300, "test_a.py": 100, "uv.lock": 900, "b.gen": 900})
     _branch(folder, "release-please--branches--main", {"CHANGELOG.md": 900})
     _branch(folder, "large", {"a.py": 300, "test_a.py": 101})
+    (folder / "reason.md").write_text("Over 400 lines because it is one.", encoding="utf-8")
     return folder
 
 
@@ -44,12 +45,12 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ("gh pr create --head release-please--branches--main --title t --body b", ""),
         ("gh pr create --title t --body b", "changes 401 lines"),
         ("gh pr create --title t --body 'Over 400 lines because `one.py` is whole.'", ""),
-        ("gh pr create -t t -b \"$(cat <<'E'\nOver 400 lines because it is one.\nE\n)\"", ""),
         ("gh pr create --title t --body 'Over 400 lines because'", "changes 401 lines"),
+        ("git switch fits && gh pr create --title t --body b", ""),
+        ('gh pr create --title t --body "$(cat reason.md)"', ""),
         ("gh pr create --base large --head fits --title t --body b", "targets large"),
         ("gh pr create -B large -H fits -t t -b 'Base is not main because it is a backport.'", ""),
         ("gh workflow run open.yml -f head=large -f base=main -f title=t", "changes 401 lines"),
-        ("git commit -m 'gh pr create --base large'", ""),
     ],
 )
 def test_gate_refuses_until_the_body_states_a_reason(

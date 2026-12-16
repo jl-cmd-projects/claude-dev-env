@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+import tempfile
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,7 @@ class Proposal:
         repository: The ``owner/name`` the call names, or empty for the checkout's origin.
         base: The branch it names as its target, or empty for the default branch.
         head: The branch it comes from, or empty for the checkout's own.
-        body: The text that may state a reason: the body, and the shell command that carries it.
+        body: The text that may state a reason: the body, the shell command, and each file it names.
         folder: The checkout the call runs in, or None for the process folder.
         line_count_by_path: GitHub's changed lines per file, or None to read them from git.
     """
@@ -60,9 +61,9 @@ def _base_remote(proposed: Proposal) -> str:
     all_matches = (
         each_line.split(".")[1]
         for each_line in size.URL_END_PATTERN.sub("", remote_text).splitlines()
-        if proposed.repository and each_line.endswith(proposed.repository.lower())
+        if each_line.endswith(proposed.repository.lower() or size.GH_DEFAULT_REMOTE_END)
     )
-    return next(all_matches, size.ORIGIN_REMOTE)
+    return next(all_matches, "" if proposed.repository else size.ORIGIN_REMOTE)
 
 
 def _git_line_count_by_path(proposed: Proposal) -> dict[str, int]:
@@ -98,12 +99,9 @@ def refusal_reason(proposed: Proposal) -> str | None:
 
     ::
 
-        base main, 400 lines or fewer                     -> None
         base main, 401 lines, no reason in the body       -> OVERSIZE_REASON_TEMPLATE
         the same, body says "Over 400 lines because ..."  -> None
         base feature-a, no reason in the body             -> OTHER_BASE_REASON_TEMPLATE
-        head release-please--branches--main               -> None
-        a checkout that holds no such head or base        -> None, the size is unknown
 
     Lock files and files marked ``linguist-generated`` do not count, and a
     renamed file counts its edited lines.
@@ -135,16 +133,7 @@ def refusal_reason(proposed: Proposal) -> str | None:
 
 
 def workflow_opening(command: str) -> dict[str, str] | None:
-    """Return the inputs of the first ``gh workflow run`` when they name a head and a title.
-
-    ::
-
-        gh workflow run open.yml -f head=h -f title=t  -> {"head": "h", "title": "t"}
-        gh workflow run nightly.yml -f days=3          -> None
-
-    Args:
-        command: The shell command text.
-    """
+    """Return the inputs of the first ``gh workflow run`` when they name a head and a title."""
     all_runs = dedupe.all_pull_request_argument_lists(command, size.ALL_WORKFLOW_RUN_WORDS, "")
     all_inputs = [
         size.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)
@@ -154,92 +143,88 @@ def workflow_opening(command: str) -> dict[str, str] | None:
     return text_by_input if text_by_input.keys() >= size.ALL_OPENING_INPUT_NAMES else None
 
 
-def _from_fields(all_fields: Mapping[str, object], folder: str | None, command: str) -> Proposal:
+def _from_fields(all_fields: Mapping[str, object], folder: str | None, text: str) -> Proposal:
     all_repository_names = (all_fields.get("owner"), all_fields.get("repo"))
     return Proposal(
         repository=size.NAME_SEPARATOR.join(str(each) for each in all_repository_names if each),
         base=str(all_fields.get("base") or ""),
         head=str(all_fields.get("head") or ""),
-        body=f"{all_fields.get('body')}{size.FIELD_END}{command}",
+        body=f"{all_fields.get('body')}{size.FIELD_END}{text}",
         folder=folder,
     )
 
 
-def _from_words(all_words: list[str], folder: str | None, command: str) -> Proposal:
+def _from_words(all_words: list[str], folder: str | None, text: str) -> Proposal:
     all_fields = {
         "repo": dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS),
         "base": next(iter(all_option_values(all_words, "--base", "B")), ""),
         "head": next(iter(all_option_values(all_words, "--head", "H")), ""),
         "body": dedupe.body_from_arguments(all_words, folder or ""),
     }
-    return _from_fields(all_fields, folder, command)
+    return _from_fields(all_fields, folder, text)
 
 
-def _marked_ready_by_command(command: str, folder: str | None) -> Iterator[Proposal]:
+def _with_named_files(command: str, folder: str | None) -> str:
+    all_texts = [command]
+    for each_name in size.BODY_FILE_PATTERN.findall(command):
+        body_file = Path(folder or "", Path(each_name).expanduser())
+        if body_file.is_file():
+            all_texts.append(body_file.read_text(encoding="utf-8", errors="replace"))
+    return size.FIELD_END.join(all_texts)
+
+
+def _marked_ready_by_command(command: str, folder: str | None, text: str) -> Iterator[Proposal]:
     state = FolderState(folder, True)
     all_seen: list[list[str]] = []
     for each_segment in dedupe.all_command_segments(size.REDIRECT_PATTERN.sub("", command)):
         state = state_after_folder_change(each_segment, state)
-        text = shlex.join(unquoted_token(each) for each in each_segment if each != ")")
-        all_selectors = dedupe.all_pull_request_argument_lists(text, size.ALL_READY_WORDS, "")
+        ready_text = shlex.join(unquoted_token(each) for each in each_segment if each != ")")
+        all_selectors = dedupe.all_pull_request_argument_lists(ready_text, size.ALL_READY_WORDS, "")
         selector = next(all_selectors, [size.UNDO_OPTION])
         if selector in all_seen or size.UNDO_OPTION in selector or not state.is_followed:
             continue
         all_seen.append(selector)
         view = _read((*size.ALL_VIEW_WORDS, *selector, *size.ALL_VIEW_JSON_WORDS), state.folder)
-        if view is not None:
-            yield _viewed(json.loads(view), state.folder)
+        if view is not None and view.startswith(size.JSON_OBJECT_START):
+            yield _viewed(json.loads(view), state.folder, text)
 
 
-def _viewed(all_fields: dict[str, Any], folder: str | None) -> Proposal:
+def _viewed(all_fields: dict[str, Any], folder: str | None, text: str) -> Proposal:
     line_count_by_path = {
         each_file["path"]: each_file["additions"] + each_file["deletions"]
         for each_file in all_fields["files"]
     }
-    all_line_count = all_fields["additions"] + all_fields["deletions"]
     repository = size.URL_REPOSITORY_PATTERN.findall(all_fields["url"])[0]
     base, head, body = (all_fields[each_key] for each_key in size.ALL_VIEWED_KEYS)
+    all_line_count = all_fields["additions"] + all_fields["deletions"]
     line_count_by_path[size.UNLISTED_NAME] = all_line_count - sum(line_count_by_path.values())
-    return Proposal(repository, base, head, body, folder, line_count_by_path)
+    return Proposal(repository, base, head, body + text, folder, line_count_by_path)
 
 
 def oversize_or_base_reason(all_payload_fields: Mapping[str, object]) -> str | None:
-    """Return the first reason a pull request this tool call opens or marks ready must wait, or None.
-
-    ::
-
-        gh pr create, gh pr new, pull_request.py create  -> reads base, head, body and folder of each
-        gh workflow run <file> -f head=h -f title=t      -> reads them from its inputs
-        gh pr ready 7                                    -> reads pull request 7 from GitHub
-        a create_pull_request tool                       -> reads them from its fields
-
-    Args:
-        all_payload_fields: The parsed PreToolUse input.
-    """
+    """Return the first reason a pull request this tool call opens or marks ready must wait, or None."""
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
-    create_fields = dedupe.create_tool_fields(all_payload_fields)
     command = dedupe.shell_command(all_payload_fields) or ""
     if sys.platform == size.WINDOWS_PLATFORM:
         command = size.GIT_BASH_DRIVE_PATTERN.sub(r"\1:/", command)
-    opening_fields = create_fields or workflow_opening(command)
-    all_proposed = [_from_fields(opening_fields, folder, command)] if opening_fields else []
+        temporary_folder = Path(tempfile.gettempdir()).as_posix()
+        command = size.GIT_BASH_TEMPORARY_PATTERN.sub(temporary_folder, command)
+    text = _with_named_files(command, folder)
+    switched_branch = next(reversed(size.SWITCH_PATTERN.findall(command)), "")
+    opening_fields = dedupe.create_tool_fields(all_payload_fields) or workflow_opening(command)
+    all_proposed = [_from_fields(opening_fields, folder, text)] if opening_fields else []
     for each_create in all_placed_creates(command, folder):
         if each_create.is_folder_followed:
-            all_proposed.append(
-                _from_words(list(each_create.all_arguments), each_create.folder, command)
-            )
-    all_proposed.extend(_marked_ready_by_command(command, folder))
+            proposed = _from_words(list(each_create.all_arguments), each_create.folder, text)
+            all_proposed.append(replace(proposed, head=proposed.head or switched_branch))
+    all_proposed.extend(_marked_ready_by_command(command, folder, text))
     all_reasons = (refusal_reason(each_proposed) for each_proposed in all_proposed)
     return next((each_reason for each_reason in all_reasons if each_reason is not None), None)
 
 
 def main(all_arguments: list[str]) -> int:
-    """Check the create whose arguments these are, for callers that run outside the PreToolUse gate.
-
-    Args:
-        all_arguments: The ``--base``, ``--head`` and ``--body-file`` words of the create.
-    """
+    """Check the create whose arguments these are, for callers outside the PreToolUse gate."""
     reason = refusal_reason(_from_words(all_arguments, None, ""))
     if reason is not None:
         sys.stderr.write(reason + "\n")
