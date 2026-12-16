@@ -33,7 +33,7 @@ from hooks_constants.pytest_invocation import unquoted_token
 
 def _is_default_branch(opening: Opening) -> bool:
     all_words = [*size.ALL_DEFAULT_BRANCH_WORDS, opening.repository]
-    viewed = read(filter(None, all_words), opening.folder) or ""
+    viewed = read(filter(None, all_words), opening.folder, None) or ""
     return size.DEFAULT_BRANCH_TEXT_TEMPLATE.format(base=opening.base) in viewed
 
 
@@ -51,7 +51,7 @@ def _git_line_count_by_path(opening: Opening) -> dict[str, int]:
 
 
 def _generated_paths(all_paths: Iterable[str], folder: str | None) -> set[str]:
-    top_folder = (read(size.ALL_TOP_FOLDER_WORDS, folder) or "").strip() or folder
+    top_folder = (read(size.ALL_TOP_FOLDER_WORDS, folder, None) or "").strip() or folder
     all_path_text = size.FIELD_END.join(all_paths)
     printed_records = read(size.ALL_GENERATED_CHECK_WORDS, top_folder, all_path_text) or ""
     all_fields = iter(printed_records.split(size.FIELD_END)[:-1])
@@ -60,7 +60,7 @@ def _generated_paths(all_paths: Iterable[str], folder: str | None) -> set[str]:
 
 
 def refusal_reason(
-    opening: Opening, all_viewed_line_counts: Mapping[str, int] | None = None
+    opening: Opening, all_viewed_line_counts: Mapping[str, int] | None
 ) -> str | None:
     """Return why a pull request must be split or rebased before it opens, or None to let it open.
 
@@ -80,7 +80,7 @@ def refusal_reason(
     if not opening.is_readable:
         return OWN_CALL_REASON
     stated_text = f"{opening.body}{size.FIELD_END}{opening.text}"
-    head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder) or ""
+    head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
     if head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].startswith(size.RELEASE_BRANCH_PREFIX):
         return None
     if (
@@ -117,7 +117,8 @@ def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]
         if moves_branch(command):
             yield OWN_CALL_REASON
             return
-        view = read((*size.ALL_VIEW_WORDS, *selector, *size.ALL_VIEW_JSON_WORDS), state.folder)
+        all_view_words = (*size.ALL_VIEW_WORDS, *selector, *size.ALL_VIEW_JSON_WORDS)
+        view = read(all_view_words, state.folder, None)
         if view is not None and view.startswith(size.JSON_OBJECT_START):
             text = with_named_files(command, state.folder)
             yield _viewed_reason(json.loads(view), state.folder, text)
@@ -140,14 +141,16 @@ def oversize_or_base_reason(all_payload_fields: Mapping[str, object]) -> str | N
     """Return the first reason a pull request this tool call opens or marks ready must wait, or None."""
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
-    all_opened_reasons = map(refusal_reason, all_openings(all_payload_fields))
+    all_opened_reasons = (
+        refusal_reason(each_opening, None) for each_opening in all_openings(all_payload_fields)
+    )
     all_ready_reasons = _all_ready_reasons(normalized_command(all_payload_fields), folder)
     return next(filter(None, chain(all_opened_reasons, all_ready_reasons)), None)
 
 
 def main(all_arguments: list[str]) -> int:
     """Check the create whose arguments these are, for callers outside the PreToolUse gate."""
-    reason = refusal_reason(opening_from_words(all_arguments, None))
+    reason = refusal_reason(opening_from_words(all_arguments, None, ""), None)
     if reason is not None:
         sys.stderr.write(reason + "\n")
     return int(reason is not None)

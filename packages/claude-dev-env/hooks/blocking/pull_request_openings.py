@@ -52,7 +52,7 @@ class Opening:
     is_readable: bool = True
 
 
-def read(all_words: Iterable[str], folder: str | None, text: str | None = None) -> str | None:
+def read(all_words: Iterable[str], folder: str | None, text: str | None) -> str | None:
     """Return what a short read-only command prints, or None when it fails or runs too long."""
     seconds = openings.READ_SECONDS
     return child_stdout(list(all_words), seconds, ReadSlice.FOLLOWUP, folder, None, text)
@@ -106,7 +106,7 @@ def _opening(all_fields: Mapping[str, object], folder: str | None, command: str)
     )
 
 
-def opening_from_words(all_words: list[str], folder: str | None, command: str = "") -> Opening:
+def opening_from_words(all_words: list[str], folder: str | None, command: str) -> Opening:
     """Return the pull request the options of one create name."""
     all_fields = {
         "repo": dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS),
@@ -165,7 +165,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
 
 
 def _base_remote(opening: Opening) -> str:
-    remote_text = (read(openings.ALL_REMOTE_WORDS, opening.folder) or "").lower()
+    remote_text = (read(openings.ALL_REMOTE_WORDS, opening.folder, None) or "").lower()
     all_matches = (
         each_line.split(".")[1]
         for each_line in openings.URL_END_PATTERN.sub("", remote_text).splitlines()
@@ -186,5 +186,5 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str:
     all_bases = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
     all_ranges = (f"{remote}/{base}...{head}" for base, head in product(all_bases, all_heads))
-    all_answers = (read((*all_diff_words, each, "--"), opening.folder) for each in all_ranges)
+    all_answers = (read((*all_diff_words, each, "--"), opening.folder, None) for each in all_ranges)
     return next(filter(None, all_answers), "")
