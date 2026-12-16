@@ -78,7 +78,7 @@ def test_the_retro_split_keeps_the_tree_and_names_the_approvals_each_slice_needs
     None
 ):
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
-    assert "`git diff <pinned-sha> <last-slice> --stat` shows only what `main` gained since the pin" in reference_text
+    assert "`git diff <pinned-sha> <last-slice> --stat` shows only what `main` gained since the pinned branch forked" in reference_text
     assert "Approvals do not carry over" in reference_text
     assert "links the original pull request" in reference_text
 

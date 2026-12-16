@@ -215,19 +215,30 @@ def test_the_split_commands_give_each_piece_its_own_branch_on_main(tmp_path: Pat
             ["git", *all_identity_words, *all_words], cwd=tmp_path, check=True, capture_output=True, text=True
         ).stdout.strip()
 
+    shared_path = tmp_path / "shared"
     git("init", "-b", "main")
-    git("commit", "--allow-empty", "-m", "base")
-    git("update-ref", "refs/remotes/origin/main", "HEAD")
-    for each_name in ("one", "two"):
-        (tmp_path / each_name).write_text(each_name, encoding="utf-8")
+    shared_path.write_text("a\nb\nc\nd\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "base")
+    git("switch", "-c", "mixed")
+    shared_path.write_text("A\nb\nc\nd\n", encoding="utf-8")
+    (tmp_path / "other").write_text("other", encoding="utf-8")
     git("add", ".")
     git("commit", "-m", "both pieces")
     mixed_commit = git("rev-parse", "HEAD")
-    for each_name in ("one", "two"):
+    git("switch", "main")
+    shared_path.write_text("a\nb\nc\nD\n", encoding="utf-8")
+    git("commit", "-am", "main moves on")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    for each_name in ("shared", "other"):
+        fork_point = ""
         for each_command in re.findall(r"`git ([^`]+)`", COMMIT_NEXT_COMMAND):
             filled_command = each_command.replace("<piece-branch>", f"piece-{each_name}")
             filled_command = filled_command.replace("<mixed-commit>", mixed_commit)
-            git(*filled_command.replace("<paths of that piece>", each_name).split())
+            filled_command = filled_command.replace("<fork-point>", fork_point)
+            fork_point = git(*filled_command.replace("<paths of that piece>", each_name).split())
         git("commit", "-m", each_name)
+        git("merge", "origin/main")
         assert git("diff", "--name-only", "origin/main", "HEAD") == each_name
+        assert shared_path.read_text(encoding="utf-8").endswith("D\n")
 

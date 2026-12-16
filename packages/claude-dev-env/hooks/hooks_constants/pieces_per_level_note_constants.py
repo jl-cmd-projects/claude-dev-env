@@ -229,15 +229,16 @@ PROOF_PAIRS_PIECE_TEMPLATE = "{count} without/with proof pairs under Proof in pr
 QUOTED_PIECE_TEMPLATE = '"{piece}"'
 
 PIECE_COMMANDS = (
-    "`git switch -c <piece-branch> origin/main`, then `git restore --source=<mixed-commit> --staged "
-    "--worktree -- <paths of that piece>`, then commit it"
+    "`git merge-base origin/main <mixed-commit>` to print the fork point, `git switch -c <piece-branch> "
+    "<fork-point>`, and `git restore --source=<mixed-commit> --staged --worktree -- <paths of that piece>`, "
+    "then commit it. The mixed commit is the one that holds every piece"
 )
 COMMIT_NEXT_COMMAND = (
     "The commit that is running holds every piece. To split it, let it finish and note its SHA. "
     f"For each piece, run {PIECE_COMMANDS}."
 )
 PULL_REQUEST_NEXT_COMMAND = (
-    f"For each piece, run {PIECE_COMMANDS}, and open its pull request with `gh pr create --base main`."
+    f"For each piece, run {PIECE_COMMANDS}. Then open its pull request with `gh pr create --base main`."
 )
 NOTE_TEMPLATE = (
     "Your own words name several pieces in this {kind}: {pieces}. Each piece gets its own "
