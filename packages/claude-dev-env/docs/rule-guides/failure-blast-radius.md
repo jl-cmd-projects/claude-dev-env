@@ -50,7 +50,7 @@ An agent that hits a member failure keeps working the problem. Four things bound
 
 - **Park first.** Park the member with its reason, its log, and any snapshot of a state the code could not identify. The current run preserves every completed member and moves to the next.
 - **Evidence before a theory.** Read the member's log and artifacts at the failure time before you name a cause. Rule out each cause with evidence before you move to the next one. Change no member and no production system by hand, for a repair or for a diagnosis.
-- **Fix through the job's own code.** Each cause becomes a pull request: an end-to-end test that drives the job's entry point against a local stand-in and fails on the old code, then the fix, then a live run in a separate run worktree, then a merge. The parked members then run again through the job.
+- **Fix through the job's own code.** Each cause becomes a pull request: an end-to-end test that drives the job's entry point against a local stand-in and fails on the old code, then the fix, then a live run in a separate run worktree, then a merge. Where the repository's own rules require an offline proof, that proof stands in for the live run before the merge. The parked members then run again through the job.
 - **The batch always reaches a deliverable.** Complete every member that can complete, produce the packaged artifact, then run the parked list again once its fixes merge. A run with 34 of 37 members complete and 3 parked records progress and continues to delivery.
 
 ## Three alike means one cause
