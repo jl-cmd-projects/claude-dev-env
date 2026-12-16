@@ -90,7 +90,9 @@ Preserve every completed asset in the current run.
 Read the evidence before you name a cause. Rule out each cause with evidence
 before you move to the next. Change no asset and no production system by hand,
 for a repair or for a diagnosis. Each cause becomes a pull request: an
-end-to-end test that fails on the old code, the fix, a live run, a merge.
+end-to-end test that fails on the old code, the fix, a live run, a merge. Where
+the repository's own rules require an offline proof, that proof stands in for
+the live run before the merge.
 Parked assets then run again through the job.
 
 The batch always reaches a deliverable. Finish every asset you can, produce
