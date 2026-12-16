@@ -9,6 +9,7 @@
     "baseline": {"ref": "ff52917"},
     "index": {"ref": "HEAD"},
     "pre-no-outs": {"ref": "d121b2f"},
-    "pre-root-problem": {"ref": "180d564"}
+    "pre-root-problem": {"ref": "180d564"},
+    "pre-pull-request-slices": {"ref": "6ed0a2f8c"}
   }
 }
