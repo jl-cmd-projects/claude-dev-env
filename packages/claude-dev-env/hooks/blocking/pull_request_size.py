@@ -20,12 +20,14 @@ from blocking.pull_request_openings import (
     Opening,
     all_openings,
     diff_against_base,
+    moves_branch,
     normalized_command,
     opening_from_words,
     read,
     with_named_files,
 )
 from hooks_constants import pull_request_size_constants as size
+from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
 from hooks_constants.pytest_invocation import unquoted_token
 
 
@@ -75,6 +77,8 @@ def refusal_reason(
         opening: The pull request the call opens or marks ready.
         all_viewed_line_counts: GitHub's changed lines per file, or None to ask git.
     """
+    if not opening.is_readable:
+        return OWN_CALL_REASON
     stated_text = f"{opening.body}{size.FIELD_END}{opening.text}"
     head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder) or ""
     if head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].startswith(size.RELEASE_BRANCH_PREFIX):
@@ -110,6 +114,9 @@ def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]
         if selector in all_seen or size.UNDO_OPTION in selector or not state.is_followed:
             continue
         all_seen.append(selector)
+        if moves_branch(command):
+            yield OWN_CALL_REASON
+            return
         view = read((*size.ALL_VIEW_WORDS, *selector, *size.ALL_VIEW_JSON_WORDS), state.folder)
         if view is not None and view.startswith(size.JSON_OBJECT_START):
             text = with_named_files(command, state.folder)

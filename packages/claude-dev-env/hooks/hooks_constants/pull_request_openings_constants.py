@@ -10,8 +10,11 @@ BODY_FILE_PATTERN = re.compile(r"[^\s'\"=@()]+\.(?:md|txt)\b")
 FILE_SEPARATOR = "\0"
 NAME_SEPARATOR = "/"
 EXPANSION_PATTERN = re.compile(r"\s*(?:\$[\w({]|@\S+$)")
-GIT_PROGRAM = "git"
-ALL_SWITCH_WORDS = frozenset({"switch", "checkout"})
+BRANCH_MOVE_PATTERN = re.compile(r"git (?:commit|switch|checkout)\b|gh pr checkout\b")
+OWN_CALL_REASON = (
+    "This command also commits or changes the branch, so the check cannot read the pull request yet."
+    " Run those steps first, then open the pull request or mark it ready in a call of its own."
+)
 ALL_HELP_OPTIONS = frozenset({"--help", "-h"})
 ALL_FIELD_NAMES = ("base", "head", "title", "body")
 ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
