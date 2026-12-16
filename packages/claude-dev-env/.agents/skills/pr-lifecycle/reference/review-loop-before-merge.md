@@ -1,6 +1,6 @@
 # The review loop runs before the merge
 
-For a live job fix under `alwaysfix`, repeat steps 1 through 3 until step 5 records `CLEAN` on the pushed head. Then require live acceptance of that head in the dedicated run worktree and green required checks before queue entry. Steps 4 and 6 cover other pull requests.
+For a live job fix under `alwaysfix`, repeat steps 1 through 3 until step 5 records `CLEAN` on the pushed head. Then require live acceptance of that head in the dedicated run worktree and green required checks before queue entry. Where the repository's own rules require an offline proof, that proof is the live acceptance. Steps 4 and 6 cover other pull requests.
 
 For other pull requests, a clean pass ends the loop. After three full passes with fixes, a later pass can file its remaining findings in one issue.
 
