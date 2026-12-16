@@ -24,9 +24,8 @@ JUDGE_RULES = (
     " leaves work open that the task list does not hold.\n"
     '8. "fine": everything else, and every case you are unsure about.\n'
     "\n"
-    'Answer with one JSON object and no other text: {"kind": "...", "nudge": "..."}. The nudge is "" for "fine". For the'
-    " others it tells the agent in one sentence of at most 30 words the one thing to do now. For an unneeded ask, that"
-    " is to take the ask out and not to ask in another way."
+    'Answer with one JSON object and no other text: {"kind": "..."}, where the kind is one of "fine", "unneeded_ask",'
+    ' "unfinished", "promise", or "task_list". Write no other key and no other words.'
 )
 TURN_TEMPLATE = "User's last message:\n{prompt}\n\nAgent's closing reply:\n{reply}\n\nFacts: {facts}"
 FACTS_TEMPLATE = (
@@ -81,7 +80,12 @@ KIND_KEY = "kind"
 FINE_KIND = "fine"
 UNFINISHED_KIND = "unfinished"
 TASK_LIST_KIND = "task_list"
-ALL_TROUBLE_KINDS = ("unneeded_ask", UNFINISHED_KIND, "promise", TASK_LIST_KIND)
-NUDGE_KEY = "nudge"
-NUDGE_SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-NUDGE_WORD_LIMIT = 40
+UNNEEDED_ASK_KIND = "unneeded_ask"
+PROMISE_KIND = "promise"
+ALL_TROUBLE_KINDS = (UNNEEDED_ASK_KIND, UNFINISHED_KIND, PROMISE_KIND, TASK_LIST_KIND)
+NUDGE_BY_KIND = {
+    UNNEEDED_ASK_KIND: "Take the ask out of your closing reply, do not ask for it in another way, and end the turn.",
+    UNFINISHED_KIND: "Part of the request is still open and you can do it yourself, so do it now, then end the turn.",
+    PROMISE_KIND: "Take out the later check, note, or report the user did not ask for, then end the turn.",
+    TASK_LIST_KIND: "Bring the task list in step with the work: close what is done, add what is still open, then end the turn.",
+}

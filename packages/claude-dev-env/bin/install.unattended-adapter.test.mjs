@@ -117,7 +117,7 @@ function stopGateExitCode(install, extraEnvironment) {
         JSON.stringify({ type: 'user', message: { role: 'user', content: 'Export the APKs and submit them' } }),
         JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'id-Bash', name: 'Bash', input: {} }] } }),
     ].join('\n'));
-    const payload = { hook_event_name: 'Stop', session_id: 's-unattended', transcript_path: transcriptPath, stop_hook_active: false };
+    const payload = { hook_event_name: 'Stop', session_id: 's-unattended', turn_id: 'turn-unattended', transcript_path: transcriptPath, stop_hook_active: false };
     return runInstalledHook(install, 'blocking/open_tasks_stop_gate.py', JSON.stringify(payload), extraEnvironment).status;
 }
 
