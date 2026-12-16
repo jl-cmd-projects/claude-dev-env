@@ -42,8 +42,9 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     [
         ("gh pr create --base main --head fits --title t --body b", ""),
         ("gh pr create --head release-please--branches--main --title t --body b", ""),
-        ("gh pr create --title t --body b", "changes 401 lines against main"),
-        ("gh pr create --title t --body 'Over 400 lines because one parser.'", ""),
+        ("gh pr create --title t --body b", "changes 401 lines"),
+        ("gh pr create --title t --body 'Over 400 lines because `one.py` is whole.'", ""),
+        ("gh pr create -t t -b \"$(cat <<'E'\nOver 400 lines because it is one.\nE\n)\"", ""),
         ("gh pr create --title t --body 'Over 400 lines because'", "changes 401 lines"),
         ("gh pr create --base large --head fits --title t --body b", "targets large"),
         ("gh pr create -B large -H fits -t t -b 'Base is not main because it is a backport.'", ""),
