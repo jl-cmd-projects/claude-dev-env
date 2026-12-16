@@ -26,12 +26,11 @@ DATA_PLACEHOLDER = "$DATA"
 ALL_MODEL_WORDS = ("--model", "sonnet", "--effort", "high")
 JUDGE_TIMEOUT_SECONDS = 60
 DIFF_CHARACTER_LIMIT = 120_000
-COMMAND_SUBSTITUTION = "$("
 UNREAD_BODY_TEXT = (
     "(The hook could not read a body file. The command that opens the pull request follows."
     " When it holds the body, judge that. When it does not, do not raise fault 3.)\n"
 )
-EXCEPTION_PATTERN = re.compile(r"\bpull request points exception\b[\s:*_`]*\w", re.IGNORECASE)
+EXCEPTION_PATTERN = re.compile(r"\bpull request points exception\b[\s:*_`(\[]*\w", re.IGNORECASE)
 DENY_REASON_TEMPLATE = (
     "The pull request judge refused this. {reason}"
     " Fix it and run the same call again. ~/.claude/docs/rule-guides/direct-to-main.md describes the points."
@@ -41,17 +40,4 @@ DENY_REASON_TEMPLATE = (
 SWITCH_ENVIRONMENT_VARIABLE = "CLAUDE_PULL_REQUEST_JUDGE"
 SWITCH_OFF = "off"
 ALL_DIFF_WORDS = ("git", "diff", "--no-ext-diff", "--no-color", "-M", "--stat", "--patch")
-DIFF_TIMEOUT_SECONDS = 10
-ALL_DEFAULT_BASES = ("origin/HEAD", "origin/main")
-CURRENT_HEAD = "HEAD"
-SWITCH_PATTERN = re.compile(r"\bgit (?:switch|checkout) (?:-\w )?(\w[^\s;&|]*)(?![^\s;&|]| -- )")
-ALL_SPELLINGS_BY_FIELD = {
-    "base": frozenset({"-B", "--base"}),
-    "head": frozenset({"-H", "--head"}),
-    "title": frozenset({"-t", "--title"}),
-}
-ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
-ALL_OPENING_INPUT_NAMES = frozenset({"head", "title"})
-WINDOWS_PLATFORM = "win32"
-GIT_BASH_DRIVE_PATTERN = re.compile(r"(?<![\w./:~-])/([a-zA-Z])/")
 NO_ANSWER_LOG_TEMPLATE = "the pull request judge answered {answer!r}: {error}"
