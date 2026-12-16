@@ -60,6 +60,12 @@ SCAN_STORE_FILE_PREFIX = "tracked-secrets-"
 SCAN_STORE_FILE_SUFFIX = ".json"
 SCAN_STORE_TEMPORARY_SUFFIX = ".tmp"
 SCAN_STORE_DIGEST_LENGTH = 24
+ALL_SCAN_STORE_SOURCE_PATTERNS = (
+    "hooks/blocking/pii_scanner.py",
+    "hooks/hooks_constants/**/*.py",
+    "scripts/repository_checks/tracked_secrets.py",
+    "scripts/repository_checks/config/*.py",
+)
 SCAN_STORE_MATCH_FIELD_COUNT = 3
 REGEX_ALTERNATION_SEPARATOR = "|"
 ADDRESS_TAIL_PATTERN_TEXT = r"\d{1,3}\.\d{1,3}\.\d"

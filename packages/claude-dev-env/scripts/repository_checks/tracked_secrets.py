@@ -186,7 +186,8 @@ def _match_store_path(repository_root: Path) -> Path | None:
         common_directory_text = git_bytes_for(
             repository_root, repository_constants.ALL_GIT_COMMON_DIRECTORY_ARGUMENTS
         ).decode(policy_constants.UTF8_ENCODING)
-    except (GitSelectionError, OSError, UnicodeDecodeError):
+        scanner_digest = _scanner_digest()
+    except (GitSelectionError, OSError, RuntimeError, UnicodeDecodeError):
         return None
     store_directory = (
         repository_root
@@ -195,7 +196,7 @@ def _match_store_path(repository_root: Path) -> Path | None:
     )
     return store_directory / (
         repository_constants.SCAN_STORE_FILE_PREFIX
-        + _scanner_digest()[: repository_constants.SCAN_STORE_DIGEST_LENGTH]
+        + scanner_digest[: repository_constants.SCAN_STORE_DIGEST_LENGTH]
         + repository_constants.SCAN_STORE_FILE_SUFFIX
     )
 
@@ -205,9 +206,8 @@ def _scanner_digest() -> str:
     all_source_paths = sorted(
         {
             each_path
-            for each_module in list(sys.modules.values())
-            if (each_file := getattr(each_module, "__file__", None))
-            and (each_path := Path(each_file).resolve()).is_relative_to(package_root)
+            for each_pattern in repository_constants.ALL_SCAN_STORE_SOURCE_PATTERNS
+            for each_path in package_root.glob(each_pattern)
         }
     )
     hasher = hashlib.sha256(sys.version.encode(policy_constants.UTF8_ENCODING))
