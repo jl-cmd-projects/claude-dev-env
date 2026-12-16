@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.165.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.2...claude-dev-env-v8.165.0) (2026-12-16)
+
+
+### Features
+
+* **rules:** state the five pull request points in every session ([#2855](https://github.com/jl-cmd-projects/claude-dev-env/issues/2855)) ([48b6771](https://github.com/jl-cmd-projects/claude-dev-env/commit/48b6771c5cd18ec4f866a20412f9e17e0c37195c))
+
+
+### Documentation
+
+* **skills:** let a required offline proof stand in for the live run ([#2854](https://github.com/jl-cmd-projects/claude-dev-env/issues/2854)) ([fb381e6](https://github.com/jl-cmd-projects/claude-dev-env/commit/fb381e61097dc0b8f45845b69e9de5c3e817d58b))
+
 ## [8.164.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.1...claude-dev-env-v8.164.2) (2026-12-15)
 
 
