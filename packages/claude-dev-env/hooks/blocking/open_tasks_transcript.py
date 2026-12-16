@@ -325,9 +325,12 @@ class TranscriptReplay:
             return
         prompt_text = claude_prompt_text(all_record_fields)
         if prompt_text is not None:
+            typed_turn_key = self.turn_key
             self.start_turn(prompt_text)
             prompt_uuid = all_record_fields.get(RECORD_UUID_KEY)
             self.turn_key = prompt_uuid if isinstance(prompt_uuid, str) and prompt_uuid else None
+            if typed_turn_key is not None and is_wake_prompt(prompt_text):
+                self.turn_key = typed_turn_key
             return
         feedback_text = stop_feedback_text(all_record_fields)
         if feedback_text is not None:

@@ -6,6 +6,6 @@ One question per item, no chat list: two or three choices, each a label and sent
 
 Question and choices go in the tool: Claude `AskUserQuestion`, Codex `request_user_input_async` or `request_user_input`. Honor mode rules; if unusable, ask in chat.
 
-Ask only for a step your work stops without, never a merge or reply that stops nothing. While work runs, end with a plain-words `In progress:` list of what changed.
+End with a card per item the user acts on: only a step your work stops without, never a merge or reply. While work runs, end with an `In progress:` list of what changed.
 
 **Full text:** [`~/.claude/docs/rule-guides/question-presentation.md`](../docs/rule-guides/question-presentation.md); read it for `Needs you:` and handovers.

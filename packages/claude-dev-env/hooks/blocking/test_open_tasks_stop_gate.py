@@ -1058,9 +1058,12 @@ NUDGE = "Take the merge request out of the reply."
 def test_stop_judge_sends_its_nudge_once_per_turn(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
 ) -> None:
-    judge_stub.answer(verdict={"kind": "unneeded_ask", "nudge": f"{NUDGE} Merging is done by the owner."})
-    assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) == NUDGE
+    first_sentence = "Drop the merge ask, e.g. the one for pull request 12."
+    judge_stub.answer(verdict={"kind": "unneeded_ask", "nudge": f"{first_sentence} Merging is done by the owner."})
+    assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) == first_sentence
     assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, UNNEEDED_ASK) is None
+    keyed_wake_turn = [{**WAKE_TURN[0], "uuid": "wake-1"}, *WAKE_TURN[1:]]
+    assert judged_stop(monkeypatch, capsys, tmp_path, [*WORK_TURN, *keyed_wake_turn], UNNEEDED_ASK) is None
     [judge_call] = judge_stub.calls()
     assert WORK_PROMPT in judge_call["stdin"]
     assert UNNEEDED_ASK in judge_call["stdin"]
@@ -1068,7 +1071,12 @@ def test_stop_judge_sends_its_nudge_once_per_turn(
 
 @pytest.mark.parametrize(
     "judge_answer_text",
-    ['{"kind": "fine", "nudge": ""}', '{"kind": "task_list", "nudge": "Close the task."}', "The turn may end."],
+    [
+        '{"kind": "fine", "nudge": ""}',
+        '{"kind": "task_list", "nudge": "Close the task."}',
+        "The turn may end.",
+        json.dumps({"kind": "unneeded_ask", "nudge": " ".join(["Stop"] * 41)}),
+    ],
 )
 def test_stop_judge_ends_the_turn_in_silence_without_a_usable_no(
     monkeypatch: pytest.MonkeyPatch,

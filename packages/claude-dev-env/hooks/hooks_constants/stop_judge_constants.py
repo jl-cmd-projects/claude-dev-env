@@ -83,4 +83,5 @@ UNFINISHED_KIND = "unfinished"
 TASK_LIST_KIND = "task_list"
 ALL_TROUBLE_KINDS = ("unneeded_ask", UNFINISHED_KIND, "promise", TASK_LIST_KIND)
 NUDGE_KEY = "nudge"
-SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])\s+")
+NUDGE_SENTENCE_END_PATTERN = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+NUDGE_WORD_LIMIT = 40

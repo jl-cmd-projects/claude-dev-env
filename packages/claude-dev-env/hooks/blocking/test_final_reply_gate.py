@@ -20,10 +20,11 @@ def run_gate(
     capsys: pytest.CaptureFixture[str],
     reply_text: str,
     transcript_path: Path | None = None,
+    is_stop_hook_active: bool = False,
 ) -> tuple[int, str]:
     hook_input: dict[str, object] = {
         "hook_event_name": "Stop",
-        "stop_hook_active": False,
+        "stop_hook_active": is_stop_hook_active,
         "last_assistant_message": reply_text,
     }
     if transcript_path is not None:
@@ -362,14 +363,19 @@ def test_should_put_the_given_text_in_place_of_each_code_span() -> None:
     ]
 
 
+@pytest.mark.parametrize("is_stop_hook_active", [False, True])
 def test_should_leave_a_closing_question_to_the_stop_judge_when_it_reads_the_stop(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: object
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    judge_stub: object,
+    is_stop_hook_active: bool,
 ) -> None:
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
     transcript_path = write_records(
         tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
     )
-    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path) == (0, "")
+    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path, is_stop_hook_active) == (0, "")
 
 
 def test_should_block_a_closing_question_when_the_transcript_holds_an_undecodable_byte(

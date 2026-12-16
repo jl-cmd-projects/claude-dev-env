@@ -62,7 +62,8 @@ from hooks_constants.stop_judge_constants import (
     PROMPT_CHARACTER_LIMIT,
     REPLY_CHARACTER_LIMIT,
     RULES_FILE_NAME,
-    SENTENCE_END_PATTERN,
+    NUDGE_SENTENCE_END_PATTERN,
+    NUDGE_WORD_LIMIT,
     SESSION_ATTENDED_VARIABLE,
     SPEAKS_TO_USER_PATTERN,
     TASK_LIST_KIND,
@@ -173,7 +174,11 @@ def nudge_in(answer_text: str, all_possible_kinds: frozenset[str]) -> str | None
     if kind not in ALL_TROUBLE_KINDS or not isinstance(nudge, str) or not nudge.strip():
         log_no_verdict(VERDICT_SHAPE_REASON)
         return None
-    return SENTENCE_END_PATTERN.split(nudge.strip(), maxsplit=1)[0]
+    first_sentence = NUDGE_SENTENCE_END_PATTERN.split(" ".join(nudge.split()), maxsplit=1)[0]
+    if len(first_sentence.split()) > NUDGE_WORD_LIMIT:
+        log_no_verdict(VERDICT_SHAPE_REASON)
+        return None
+    return first_sentence
 
 
 def stop_nudge(
