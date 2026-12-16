@@ -228,19 +228,22 @@ MORE_PIECES_TEMPLATE = "and {count} more"
 PROOF_PAIRS_PIECE_TEMPLATE = "{count} without/with proof pairs under Proof in practice"
 QUOTED_PIECE_TEMPLATE = '"{piece}"'
 
+PIECE_COMMANDS_TEMPLATE = (
+    "From the repository root, for each piece, run `git switch -c <piece-branch> origin/main`, "
+    "`git diff --binary --output=<patch-file> {piece_range} -- <paths of that piece>`, and "
+    "`git apply --index --3way <patch-file>`, then commit it."
+)
 COMMIT_NEXT_COMMAND = (
-    "The commit that is running holds every piece. To split it, run `git reset --soft HEAD~1`, "
-    "then `git add <paths of the first piece>` and commit, then put the next piece on its own "
-    "level with `gt create` (or `git switch -c <next-branch>` without Graphite)."
+    "The commit that is running holds every piece. To split it, let it finish and note its SHA. "
+    + PIECE_COMMANDS_TEMPLATE.format(piece_range="<mixed-commit>^ <mixed-commit>")
 )
 PULL_REQUEST_NEXT_COMMAND = (
-    "Next command: `gt create` (or `git switch -c <next-branch>` from the previous level) for "
-    "each further piece, then open one pull request per level with `gh pr create --base "
-    "<previous-branch>`."
+    PIECE_COMMANDS_TEMPLATE.format(piece_range="origin/main...<mixed-branch>")
+    + " Then open its pull request with `gh pr create --base main`."
 )
 NOTE_TEMPLATE = (
     "Your own words name several pieces in this {kind}: {pieces}. Each piece gets its own "
-    "commit and its own stack level, committed as its verifier passes, so a reviewer reads "
+    "commit and its own pull request based on `main`, opened as its verifier passes, so a reviewer reads "
     "one purpose at a time. {next_command} This note is context only, and the {kind} runs."
 )
 ALL_NEXT_COMMAND_BY_KIND = {

@@ -49,6 +49,12 @@ ALL_CLEARED_VARIABLES = (
 )
 METER_FILE_NAME = "standin-meter.json"
 READ_LOG_FILE_NAME = "standin-reads.log"
+REFUSED_SIGN_IN_MESSAGE = (
+    "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage"
+    " failed: 401 Unauthorized; content-type=text/plain; body={"
+    '"error": {"message": "Could not parse your authentication token.'
+    ' Please try signing in again.", "code": "unauthorized_unknown"}, "status": 401}'
+)
 JSON_ENCODING = "utf-8-sig"
 PROCESS_TIMEOUT_SECONDS = 240
 SIMULTANEOUS_JOB_COUNT = 20
@@ -138,6 +144,11 @@ class PoolWorld:
     def break_meter(self, folder_name: str) -> None:
         (self.home_of(folder_name) / METER_FILE_NAME).write_text(
             json.dumps({"error": "stand-in usage endpoint timed out"}), encoding="utf-8"
+        )
+
+    def refuse_sign_in(self, folder_name: str) -> None:
+        (self.home_of(folder_name) / METER_FILE_NAME).write_text(
+            json.dumps({"error": REFUSED_SIGN_IN_MESSAGE}), encoding="utf-8"
         )
 
     def read_count(self, folder_name: str) -> int:
@@ -625,6 +636,25 @@ def test_should_keep_auth_throttle_and_capability_outcomes_apart_from_quota(
     }
     assert all_entries["team-mel"]["signed_out"] is True
     assert all_entries["team-jon"]["retry_at"] == retry_at
+
+
+def test_should_report_and_skip_an_account_whose_sign_in_the_usage_endpoint_refuses(
+    world: PoolWorld,
+) -> None:
+    world.status()
+    world.refuse_sign_in("team-mel")
+    world.age_cached_meters(2 * HOUR_SECONDS)
+
+    status = world.status()
+    exit_code, payload = world.select("review-pr-16")
+
+    all_entries = {
+        each_entry["canonical_account"]: each_entry for each_entry in status["accounts"]
+    }
+    assert all_entries["team-mel"]["signed_out"] is True
+    assert all_entries["team-mel"]["meters"] is None
+    assert all_entries["team-jon"]["signed_out"] is False
+    assert exit_code == 0 and _decision(payload)["canonical_account"] == "team-jon"
 
 
 def test_should_report_no_usable_account_when_every_eligible_account_lacks_the_tool(

@@ -9,6 +9,8 @@ only an exact tie.
 
 from __future__ import annotations
 
+import re
+
 from dev_env_scripts_constants.claude_account_constants import LauncherProgram
 
 ALL_CODEX_ACCOUNT_NAMES: tuple[str, ...] = ("codex-1", "codex-2", "codex-3", "codex-4")
@@ -237,6 +239,9 @@ METHOD_INITIALIZED: str = "initialized"
 """JSON-RPC notification that confirms the session opened."""
 
 METHOD_RATE_LIMITS_READ: str = "account/rateLimits/read"
+ERROR_MESSAGE_KEY: str = "message"
+USAGE_READ_STATUS_PATTERN = re.compile(r"/wham/usage failed: (?P<status>[1-5]\d{2})\b")
+"""The usage endpoint's HTTP status in a failed ``account/rateLimits/read`` error message, as codex-cli 0.177 words it."""
 """JSON-RPC method that returns the account's rate-limit windows."""
 
 CLIENT_NAME: str = "codex-account-choice"

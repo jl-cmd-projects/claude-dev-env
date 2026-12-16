@@ -267,6 +267,33 @@ class TestReadCodexMeters:
             )
         ]
 
+    @pytest.mark.parametrize(
+        ("error", "http_status"),
+        [
+            (
+                {
+                    "code": -32603,
+                    "message": "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; body={}",
+                },
+                401,
+            ),
+            ({"code": -32603, "message": "failed to fetch codex rate limits: timed out"}, None),
+            ({"code": -32600, "message": "codex account authentication required to read rate limits"}, None),
+            ({"code": 1}, None),
+        ],
+    )
+    def should_carry_the_usage_endpoint_status_of_a_failed_read(
+        self, error: dict[str, object], http_status: int | None
+    ) -> None:
+        with pytest.raises(CodexMeterUnreadError) as raised:
+            read_rate_limit_records(
+                Path("codex"),
+                Path("/h"),
+                lambda *_: [json.dumps({"id": 2, "error": error})],
+            )
+
+        assert raised.value.http_status == http_status
+
     def should_raise_unread_when_the_server_never_answers(self) -> None:
         with pytest.raises(CodexMeterUnreadError):
             read_codex_meters(

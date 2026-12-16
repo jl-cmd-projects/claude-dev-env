@@ -37,6 +37,7 @@ def _commit_files(repository: Path, text_by_path: dict[str, str]) -> None:
 
 def test_variant_files_keeps_unscoped_rules_and_all_guides(monkeypatch: pytest.MonkeyPatch) -> None:
     sources = {
+        "HEAD:packages/claude-dev-env/AGENTS.md": "Shared.\n",
         "HEAD:packages/claude-dev-env/rules": "index.md\0scoped.md\0",
         "HEAD:packages/claude-dev-env/docs/rule-guides": "guide.md\0",
         "HEAD:packages/claude-dev-env/rules/index.md": "Always loaded.\n",
@@ -46,6 +47,7 @@ def test_variant_files_keeps_unscoped_rules_and_all_guides(monkeypatch: pytest.M
     monkeypatch.setattr(install, "_read_git", lambda *args: sources[args[-1]])
 
     assert install.variant_files("HEAD") == {
+        "CLAUDE.md": "Shared.\n",
         ".claude/rules/index.md": "Always loaded.\n",
         ".claude/docs/rule-guides/guide.md": "Guide.\n",
     }
@@ -55,6 +57,7 @@ def test_variant_files_includes_rules_in_subfolders_and_with_spaces(monkeypatch:
     _commit_files(
         tmp_path,
         {
+            "packages/claude-dev-env/AGENTS.md": "Shared.\n",
             "packages/claude-dev-env/rules/index.md": "Index.\n",
             "packages/claude-dev-env/rules/team/nested.md": "Nested.\n",
             "packages/claude-dev-env/rules/my rule.md": "Spaced.\n",
@@ -64,6 +67,7 @@ def test_variant_files_includes_rules_in_subfolders_and_with_spaces(monkeypatch:
     monkeypatch.setattr(install, "REPOSITORY_ROOT", tmp_path)
 
     assert install.variant_files("HEAD") == {
+        "CLAUDE.md": "Shared.\n",
         ".claude/rules/index.md": "Index.\n",
         ".claude/rules/team/nested.md": "Nested.\n",
         ".claude/rules/my rule.md": "Spaced.\n",
