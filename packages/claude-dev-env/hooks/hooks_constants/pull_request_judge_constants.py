@@ -26,9 +26,11 @@ DATA_PLACEHOLDER = "$DATA"
 ALL_MODEL_WORDS = ("--model", "sonnet", "--effort", "high")
 JUDGE_TIMEOUT_SECONDS = 60
 DIFF_CHARACTER_LIMIT = 120_000
-UNREAD_BODY_TEXT = (
-    "(The hook could not read a body file. The command that opens the pull request follows."
-    " When it holds the body, judge that. When it does not, do not raise fault 3.)\n"
+COMMAND_NOTE = (
+    "\n\n(The text above is the body as the hook read it, and it can be empty or old."
+    " The command that opens the pull request follows, with each text file it names."
+    " When the command writes or prints the body, judge that text."
+    " When no text here is the body, do not raise fault 3.)\n"
 )
 EXCEPTION_PATTERN = re.compile(r"\bpull request points exception\b[\s:*_`(\[]*\w", re.IGNORECASE)
 DENY_REASON_TEMPLATE = (

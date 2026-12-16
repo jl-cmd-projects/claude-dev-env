@@ -83,7 +83,9 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
     for each_opening in all_openings(all_payload_fields):
         if judge.EXCEPTION_PATTERN.search(f"{each_opening.body}\n{each_opening.text}"):
             continue
-        body = each_opening.body or judge.UNREAD_BODY_TEXT + each_opening.text
+        body = each_opening.body
+        if each_opening.text:
+            body += judge.COMMAND_NOTE + each_opening.text
         diff = diff_against_base(each_opening, judge.ALL_DIFF_WORDS)[: judge.DIFF_CHARACTER_LIMIT]
         fault = judged_fault(each_opening.title, body, diff) if diff else None
         if fault is not None:

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 DISPATCHER_PATH = Path(__file__).resolve().parent / "bash_pre_tool_use_dispatcher.py"
 SYSTEM_PATH = os.environ["PATH"]
 CREATE = "gh pr create --base main --title t --body-file ../body.md"
-CAT_CREATE = 'gh pr create --title t --body "$(cat ../body.md)"'
+CAT_CREATE = 'gh pr create --title t --body "Closes #5. $(cat ../body.md)"'
 HEREDOC_CREATE = "gh pr create -t t -b \"$(cat <<'E'\nOld output. New output.\nE\n)\""
 FAULT = '{"ok": false, "reason": "It adds a filter and a download command."}'
 
@@ -35,6 +35,7 @@ def _git(checkout: Path, *all_words: str) -> None:
         (CREATE, "Old output. New output.", '```json\n{"ok": true, "reason": ""}\n```', "", 1),
         (CREATE, "Old output. New output.", "I cannot tell.", "", 1),
         (CREATE, "Pull request points exception: `a.py` needs both.", FAULT, "", 0),
+        (CAT_CREATE, "Old output. New output.", FAULT, "adds a filter and a download", 1),
         (CAT_CREATE, "Pull request points exception: `a.py` needs both.", FAULT, "", 0),
         ("git log -1", "", FAULT, "", 0),
     ],

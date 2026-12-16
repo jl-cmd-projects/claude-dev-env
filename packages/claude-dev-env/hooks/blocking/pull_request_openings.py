@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
@@ -61,7 +62,7 @@ def with_named_files(command: str, folder: str | None) -> str:
     """Return the command followed by the text of each ``.md`` or ``.txt`` file it names."""
     all_texts = [command]
     for each_name in openings.BODY_FILE_PATTERN.findall(command):
-        body_file = Path(folder or "", Path(each_name).expanduser())
+        body_file = Path(folder or "", os.path.expanduser(each_name))
         if body_file.is_file():
             all_texts.append(body_file.read_text(encoding="utf-8", errors="replace"))
     return openings.FILE_SEPARATOR.join(all_texts)
@@ -81,7 +82,7 @@ def workflow_opening(command: str) -> dict[str, str] | None:
 def _opening(all_fields: Mapping[str, object], folder: str | None, command: str) -> Opening:
     all_repository_names = (all_fields.get("owner"), all_fields.get("repo"))
     base, head, title, body = (
-        "" if openings.EXPANSION_PATTERN.match(each_text) else each_text
+        "" if command and openings.EXPANSION_PATTERN.match(each_text) else each_text
         for each_text in (str(all_fields.get(each) or "") for each in openings.ALL_FIELD_NAMES)
     )
     return Opening(
@@ -95,34 +96,23 @@ def _opening(all_fields: Mapping[str, object], folder: str | None, command: str)
     )
 
 
-def opening_from_words(
-    all_words: list[str], folder: str | None, command: str = "", switched_branch: str = ""
-) -> Opening:
+def opening_from_words(all_words: list[str], folder: str | None, command: str = "") -> Opening:
     """Return the pull request the options of one create name."""
     all_fields = {
         "repo": dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS),
         "base": next(iter(all_option_values(all_words, "--base", "B")), ""),
-        "head": next(iter(all_option_values(all_words, "--head", "H")), switched_branch),
+        "head": next(iter(all_option_values(all_words, "--head", "H")), ""),
         "title": dedupe.title_from_arguments(all_words),
         "body": dedupe.body_from_arguments(all_words, folder or ""),
     }
     return _opening(all_fields, folder, command)
 
 
-def _switched_branch_by_create(command: str, folder: str | None) -> dict[tuple[str, ...], str]:
-    branch = ""
-    branch_by_create: dict[tuple[str, ...], str] = {}
-    for each_segment in dedupe.all_command_segments(command):
-        segment_text = openings.WORD_SEPARATOR.join(
-            unquoted_token(each) for each in each_segment if each not in "()"
-        )
-        switch = openings.SWITCH_PATTERN.fullmatch(segment_text)
-        if switch and (switch[1] or read((*openings.ALL_SHOW_REF_WORDS, switch[2]), folder)):
-            branch = switch[1] or switch[2]
-        all_words = dedupe.create_arguments(each_segment)
-        if all_words is not None:
-            branch_by_create.setdefault(tuple(map(unquoted_token, all_words)), branch)
-    return branch_by_create
+def _switches_branch(command: str) -> bool:
+    return any(
+        openings.GIT_PROGRAM in all_words and not openings.ALL_SWITCH_WORDS.isdisjoint(all_words)
+        for all_words in map(set, dedupe.all_command_segments(command))
+    )
 
 
 def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
@@ -131,7 +121,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     ::
 
         gh pr create, gh pr new, pull_request.py create  -> one for each, in its own folder
-        git switch fix && gh pr create                   -> head "fix"
+        git switch fix && gh pr create                   -> nothing, the branch is not known yet
         gh workflow run <file> -f head=h -f title=t      -> one, from the inputs
         a create_pull_request tool                       -> one, from its fields
         gh pr create --help, or any other command        -> nothing
@@ -151,11 +141,10 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         if each_create.is_folder_followed
         and openings.ALL_HELP_OPTIONS.isdisjoint(each_create.all_arguments)
     ]
-    branch_by_create = _switched_branch_by_create(command, folder) if all_creates else {}
     for each_create in all_creates:
-        all_words = list(each_create.all_arguments)
-        switched_branch = branch_by_create.get(tuple(map(unquoted_token, all_words)), "")
-        yield opening_from_words(all_words, each_create.folder, command, switched_branch)
+        opening = opening_from_words(list(each_create.all_arguments), each_create.folder, command)
+        if opening.head or each_create.is_head_settled or not _switches_branch(command):
+            yield opening
 
 
 def _base_remote(opening: Opening) -> str:
