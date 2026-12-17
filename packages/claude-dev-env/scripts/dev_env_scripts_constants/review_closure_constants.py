@@ -176,14 +176,31 @@ ALL_NOTICE_COMMENT_MARKERS: tuple[str, ...] = (
     "<h3>Qodo is busy working</h3>",
     "<h3>Great, no issues found!</h3>",
     "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->",
-    "<!-- restack-after-merge:",
 )
 """Text a bot notice carries: a Qodo skip note, a Qodo pointer to its updated
 summary, a Graphite verdict mirror whose findings arrive as review threads, a
 Qodo description of the change, a Qodo placeholder posted while it reviews, a
-Qodo review that found nothing, a CodeRabbit skip note for a bot-authored
-pull request, and the restack note a merged base posts on a stacked pull
-request, whose restack the merge check holds while the head trails its base."""
+Qodo review that found nothing, and a CodeRabbit skip note for a bot-authored
+pull request."""
+
+RESTACK_NOTICE_MARKER: str = "<!-- restack-after-merge:"
+"""Text the note carries that the restack workflow posts on a stacked pull
+request when the automatic restack after its base merged fails. The note is a
+notice once the pull request targets the repository's default branch, which
+shows the restack was repaired. While the base is another branch, the note
+waits on the driver like any other comment."""
+
+BASE_KEY: str = "base"
+"""Field carrying a pull request's base."""
+
+REF_KEY: str = "ref"
+"""Field on a pull request base naming its branch."""
+
+REPO_KEY: str = "repo"
+"""Field on a pull request base carrying its repository."""
+
+DEFAULT_BRANCH_KEY: str = "default_branch"
+"""Field on a repository naming its default branch."""
 
 CODEX_REVIEW_BOT_LOGIN = "chatgpt-codex-connector[bot]"
 ALL_REVIEW_REQUEST_COMMANDS = ("@codex review", "@codex security review")
