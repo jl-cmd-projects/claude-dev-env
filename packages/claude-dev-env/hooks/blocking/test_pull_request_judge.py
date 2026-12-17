@@ -349,17 +349,18 @@ def test_a_dispatch_body_from_its_request_file_reaches_the_judge_as_written(
     assert "Costs $5." in all_calls[0]["stdin"]
 
 
-def test_a_workflow_run_judges_the_last_body_file_field(
-    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    "all_body_fields",
+    [" -F body=@first.md -F body=@last.md", " -F body=@last.md -f body=@first.md"],
+)
+def test_a_workflow_run_judges_the_body_field_gh_sends(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, all_body_fields: str
 ) -> None:
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
     (checkout / "first.md").write_text("PRIVATE NOTE TEXT\n", encoding="utf-8")
     (checkout / "last.md").write_text("Old output. New output.\n", encoding="utf-8")
-    command = (
-        "gh workflow run open.yml -f head=feature -f base=main -f title=t"
-        " -F body=@first.md -F body=@last.md"
-    )
+    command = "gh workflow run open.yml -f head=feature -f base=main -f title=t" + all_body_fields
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
     all_calls = judge_stub.calls()
     assert "Split them into one pull request each" in judge_hook.stdout

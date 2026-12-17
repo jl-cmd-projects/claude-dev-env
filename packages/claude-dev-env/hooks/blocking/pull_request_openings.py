@@ -299,17 +299,49 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     return text_by_input if text_by_input.keys() >= openings.ALL_OPENING_INPUT_NAMES else None
 
 
-def workflow_body_word(command: str) -> BodyWord | None:
-    """Return the word of the first workflow run that sets its body input, or None when none does."""
+@dataclass(frozen=True)
+class _BodyField:
+    """One body field of a workflow run: whether gh reads it as a typed field, its text, and its word's place."""
+
+    is_typed: bool
+    value: str
+    index: int
+
+
+def _run_words(command: str) -> tuple[str, ...]:
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
-    all_words = (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *next(all_runs, []))
-    all_body_indexes = [
-        each_index
-        for each_index, each_word in enumerate(all_words)
-        if openings.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)[0]
-        == openings.BODY_INPUT_NAME
+    return (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *next(all_runs, []))
+
+
+def _effective_body_field(command: str) -> _BodyField | None:
+    """Return the body field gh sends: the last typed one, else the last raw one.
+
+    ::
+
+        -F body=@a.md -F body=@b.md   -> the field with @b.md
+        -F body=@notes.md -f body=x   -> the field with @notes.md, as gh reads raw fields first
+        -f body=x                     -> the field with x
+    """
+    all_words = [unquoted_token(each_word) for each_word in _run_words(command)]
+    all_body_fields = [
+        _BodyField(each_is_typed, each_value, each_index)
+        for each_is_typed, each_value, each_index in _all_field_values(all_words)
+        if each_value.split("=", 1)[0] == openings.BODY_INPUT_NAME
     ]
-    return BodyWord(all_words, all_body_indexes[-1]) if all_body_indexes else None
+    all_typed_fields = [each_field for each_field in all_body_fields if each_field.is_typed]
+    return next(reversed(all_typed_fields or all_body_fields), None)
+
+
+def workflow_body_text(command: str) -> str | None:
+    """Return the body text the workflow run's effective body field gives, or None when it sets none."""
+    body_field = _effective_body_field(command)
+    return body_field.value.split("=", 1)[1] if body_field else None
+
+
+def workflow_body_word(command: str) -> BodyWord | None:
+    """Return the word of the workflow run's effective body field, or None when none sets the body."""
+    body_field = _effective_body_field(command)
+    return BodyWord(_run_words(command), body_field.index) if body_field else None
 
 
 def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:
@@ -323,44 +355,40 @@ def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -
     return None
 
 
-def _all_field_values(all_words: list[str]) -> Iterator[tuple[bool, str]]:
+def _all_field_values(all_words: list[str]) -> Iterator[tuple[bool, str, int]]:
     for each_index, each_word in enumerate(all_words):
         for each_spelling, each_is_typed in openings.ALL_FIELD_SPELLING_TYPES.items():
             if each_word == each_spelling and each_index + 1 < len(all_words):
-                yield each_is_typed, all_words[each_index + 1]
+                yield each_is_typed, all_words[each_index + 1], each_index + 1
             elif each_word.startswith(each_spelling + "=") and each_spelling.startswith(
                 openings.LONG_OPTION_PREFIX
             ):
-                yield each_is_typed, each_word.removeprefix(each_spelling + "=")
+                yield each_is_typed, each_word.removeprefix(each_spelling + "="), each_index
             elif (
                 each_word != each_spelling
                 and each_word.startswith(each_spelling)
                 and len(each_spelling) == openings.SHORT_OPTION_WIDTH
             ):
-                yield each_is_typed, each_word.removeprefix(each_spelling) or ""
+                yield each_is_typed, each_word.removeprefix(each_spelling), each_index
 
 
 def workflow_body_file(command: str) -> str | None:
-    """Return the file a workflow run's last body field reads, or None when that field reads none.
+    """Return the file a workflow run's effective body field reads, or None when it reads none.
 
     ::
 
         gh workflow run <file> -F body=@notes.md                  -> "notes.md"
         gh workflow run <file> -f body=@notes.md                  -> None, gh sends "@notes.md"
         gh workflow run <file> -F body=@a.md -F body=@b.md        -> "b.md", the field gh keeps
+        gh workflow run <file> -F body=@notes.md -f body=x        -> "notes.md", typed fields win
     """
-    all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
-    all_words = [unquoted_token(each_word) for each_word in next(all_runs, [])]
-    all_body_fields = [
-        (each_is_typed, each_value)
-        for each_is_typed, each_value in _all_field_values(all_words)
-        if each_value.split("=", 1)[0] == openings.BODY_INPUT_NAME
-    ]
-    if not all_body_fields:
-        return None
-    is_typed, value = all_body_fields[-1]
-    if is_typed and value.startswith(openings.BODY_FILE_INPUT_PREFIX):
-        return value.removeprefix(openings.BODY_FILE_INPUT_PREFIX)
+    body_field = _effective_body_field(command)
+    if (
+        body_field
+        and body_field.is_typed
+        and body_field.value.startswith(openings.BODY_FILE_INPUT_PREFIX)
+    ):
+        return body_field.value.removeprefix(openings.BODY_FILE_INPUT_PREFIX)
     return None
 
 
@@ -478,6 +506,9 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         body_file = workflow_body_file(command) if is_run else None
         body_word = workflow_body_word(command) if is_run else None
         shell_command = command if is_run else ""
+        body_text = workflow_body_text(command) if is_run else None
+        if body_text is not None:
+            all_fields = {**all_fields, openings.BODY_INPUT_NAME: body_text}
         yield replace(
             _opening(all_fields, folder, shell_command, body_file, body_word), is_pushed=True
         )
