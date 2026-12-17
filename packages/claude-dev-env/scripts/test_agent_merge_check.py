@@ -888,7 +888,8 @@ def test_a_head_ejected_from_the_merge_queue_for_failed_checks_holds(
     assert exit_code == 1
     assert line.startswith(HOLD_VERDICT_LABEL)
     assert "merge queue" in line
-    assert "failed checks" in line
+    assert "removed this head" in line
+    assert "confirm its cause" in line
     assert "merge_group" in line
     assert "gh-readonly-queue/main/pr-1442-<sha>" in line
     assert "before you enqueue it again" in line

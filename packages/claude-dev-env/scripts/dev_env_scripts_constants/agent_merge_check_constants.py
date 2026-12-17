@@ -137,14 +137,14 @@ UNRESOLVED_THREADS_HOLD_TEMPLATE = (
     "{count} review thread(s) are open. Answer each one and resolve it."
 )
 MERGE_QUEUE_EJECTION_HOLD_TEMPLATE = (
-    "The merge queue ejected this head for failed checks, and no commit has "
-    "landed since. Read the merge_group run for the "
+    "The merge queue removed this head, and no commit has landed since. "
+    "Read the merge_group run for the "
     "gh-readonly-queue/{base}/pr-{number}-<sha> branch and name its failing "
     "test. When the base branch fails it too, fix it in its own pull request "
     "on the base branch and merge the base branch in; otherwise fix it here "
-    "and push before you enqueue it again. When that run passed, the queue "
-    "removed the head for another reason, such as a conflict or a timeout: "
-    "merge the base branch in and push."
+    "and push before you enqueue it again. When that run passed, read the "
+    "removal on the pull request timeline to confirm its cause, such as a "
+    "conflict or a timeout, then merge the base branch in and push."
 )
 FAILED_CHECKS_REMOVAL_REASON = "failed_checks"
 MANUAL_REMOVAL_REASON = "manual"
