@@ -24,6 +24,7 @@ BWS_ASSIGNMENT_PREFIX = re.compile(
     rf"{POWERSHELL_ASSIGNABLE}(?:\s*,\s*{POWERSHELL_ASSIGNABLE})*"
     r"""\s*(?:[+*/%\-]|\?\?)?=\s*(?=[^\s;|&"']*\bbws\b)"""
 )
+QUOTED_LINE_BREAK_MARKER = "\x1f"
 POWERSHELL_CONTINUATION = re.compile(r"\x60\r?\n")
 ALL_BWS_WRITE_OPERATIONS = (["secret", "create"], ["secret", "edit"])
 ALL_BWS_HELP_OPTIONS = ("--help", "-h")
