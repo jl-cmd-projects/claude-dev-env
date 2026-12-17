@@ -400,8 +400,8 @@ def _opening(
     all_fields: Mapping[str, object],
     folder: str | None,
     command: str,
-    body_file: str | None = None,
-    body_word: BodyWord | None = None,
+    body_file: str | None,
+    body_word: BodyWord | None,
 ) -> Opening:
     all_repository_names = (all_fields.get("owner"), all_fields.get("repo"))
     base, head, title = (
