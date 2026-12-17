@@ -14,6 +14,7 @@ from hooks_constants.piped_pytest_blocker_constants import WINDOWS_EXECUTABLE_SU
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.shell_command_pipeline import pipeline_segments_for_command
 from hooks_constants.shell_command_wrappers import (
+    all_wrapped_command_segments,
     all_wrapped_command_texts,
     quoted_line_breaks_joined,
     segment_program_and_arguments,
@@ -36,13 +37,14 @@ def _is_bws_write(all_arguments: list[str]) -> bool:
 
 
 def _executed_segments(command: str) -> list[list[str]]:
-    """Return each segment the shell runs, with a quoted line break kept as data.
+    """Return each segment the shell may run, read both with and without quoted line breaks.
 
-    A line inside a quoted argument stays part of that argument, and the
-    command string a wrapper runs gets its line breaks back before it is
-    parsed in turn.
+    The raw parse splits at every line break. The second walk keeps a quoted
+    line break inside its argument, and the command string a wrapper runs gets
+    its line breaks back before it is parsed in turn. The gate checks both, so
+    a quote the line tracker misreads never hides a write.
     """
-    all_segments: list[list[str]] = []
+    all_segments: list[list[str]] = all_wrapped_command_segments(command)
     all_seen_texts: set[str] = set()
     all_pending_texts = [command]
     while all_pending_texts:
