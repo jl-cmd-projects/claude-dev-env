@@ -863,7 +863,7 @@ def test_check_that_raises_should_deny_with_a_reason_that_names_the_error(
 def test_fault_before_the_call_is_known_governed_should_not_become_a_deny(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def matcher_that_raises(command: str) -> bool:
+    def matcher_that_raises(command: str, folder: str | None) -> bool:
         raise RuntimeError("matcher fault")
 
     monkeypatch.setattr(gate, "_matches_shell_command", matcher_that_raises)

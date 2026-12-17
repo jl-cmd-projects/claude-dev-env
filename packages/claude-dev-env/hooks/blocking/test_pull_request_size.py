@@ -33,8 +33,14 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _git(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
     _branch(folder, "fits", {"a.py": 300, "test_a.py": 100, "uv.lock": 900, "b.gen": 900})
     _branch(folder, "release-please--branches--main", {"CHANGELOG.md": 900})
+    _branch(folder, "stacked", {"c.py": 10})
+    _git(folder, "config", "branch.stacked.gh-merge-base", "large")
+    _git(folder, "config", "remote.Upstream.url", "https://github.com/Owner/Name.git")
+    _git(folder, "update-ref", "refs/remotes/Upstream/main", "origin/main")
     _branch(folder, "large", {"a.py": 300, "test_a.py": 101})
     (folder / "reason.md").write_text("Over 400 lines because it is one.", encoding="utf-8")
+    request = {"ref": "main", "inputs": {"head": "large", "base": "main", "title": "t", "body": "b"}}
+    (folder / "request.json").write_text(json.dumps(request), encoding="utf-8")
     return folder
 
 
@@ -53,6 +59,18 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ("gh pr create --base large --head fits --title t --body b", "targets large"),
         ("gh pr create -B large -H fits -t t -b 'Base is not main because it is a backport.'", ""),
         ("gh workflow run open.yml -f head=large -f base=main -f title=t", "changes 401 lines"),
+        (
+            "gh api -X POST repos/owner/name/actions/workflows/open-pr-as-app.yml/dispatches"
+            " --input request.json",
+            "changes 401 lines",
+        ),
+        ("gh pr create --title 'Over 400 lines because it is one' --body b", "changes 401 lines"),
+        ("cat reason.md; gh pr create --title t --body b", "changes 401 lines"),
+        ("gh pr create --head stacked --title t --body b", "targets large"),
+        ("gh pr create --repo owner/name --title t --body b", "changes 401 lines"),
+        ("git merge fits --no-edit && gh pr create --title t --body b", "in a call of its own"),
+        ("git reset --hard fits && gh pr create --title t --body b", "in a call of its own"),
+        ("git merge-base HEAD main && gh pr create --title t --body b", "changes 401 lines"),
     ],
 )
 def test_gate_refuses_until_the_body_states_a_reason(

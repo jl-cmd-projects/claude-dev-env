@@ -313,8 +313,8 @@ def _wrapped_word_lists(all_command_words: list[str]) -> list[list[str]]:
     ]
 
 
-def _matches_shell_command(command: str) -> bool:
-    if next(all_create_argument_lists(command), None) is not None or workflow_opening(command) is not None:
+def _matches_shell_command(command: str, folder: str | None) -> bool:
+    if next(all_create_argument_lists(command), None) is not None or workflow_opening(command, folder) is not None:
         return True
     for each_command_words in executable_word_lists(command):
         executable = file_name(each_command_words[0])
@@ -338,7 +338,9 @@ def _is_governed_action(all_payload_fields: dict[str, object]) -> bool:
     if tool_name not in SHELL_TOOL_NAMES:
         return False
     tool_input = all_payload_fields.get("tool_input")
-    return isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and _matches_shell_command(tool_input["command"])
+    working_directory = all_payload_fields.get("cwd")
+    folder = working_directory if isinstance(working_directory, str) else None
+    return isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and _matches_shell_command(tool_input["command"], folder)
 
 
 def _scanned_transcript(path: str, scan: Callable[[Iterable[str]], bool], read_slice: ReadSlice) -> bool | None:

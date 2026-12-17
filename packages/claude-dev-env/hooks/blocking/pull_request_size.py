@@ -24,7 +24,6 @@ from blocking.pull_request_openings import (
     normalized_command,
     opening_from_words,
     read,
-    with_named_files,
 )
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
@@ -79,17 +78,16 @@ def refusal_reason(
     """
     if not opening.is_readable:
         return OWN_CALL_REASON
-    stated_text = f"{opening.body}{size.FIELD_END}{opening.text}"
     head = opening.head or read(size.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or ""
     if head.rpartition(size.HEAD_OWNER_SEPARATOR)[2].startswith(size.RELEASE_BRANCH_PREFIX):
         return None
     if (
         opening.base not in size.ALL_TRUNK_NAMES
-        and not size.BASE_REASON_PATTERN.search(stated_text)
+        and not size.BASE_REASON_PATTERN.search(opening.body)
         and not _is_default_branch(opening)
     ):
         return size.OTHER_BASE_REASON_TEMPLATE.format(base=opening.base)
-    if size.SIZE_REASON_PATTERN.search(stated_text):
+    if size.SIZE_REASON_PATTERN.search(opening.body):
         return None
     line_count_by_path = all_viewed_line_counts or _git_line_count_by_path(opening)
     all_generated_paths = _generated_paths(line_count_by_path, opening.folder)
@@ -120,11 +118,10 @@ def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]
         all_view_words = (*size.ALL_VIEW_WORDS, *selector, *size.ALL_VIEW_JSON_WORDS)
         view = read(all_view_words, state.folder, None)
         if view is not None and view.startswith(size.JSON_OBJECT_START):
-            text = with_named_files(command, state.folder)
-            yield _viewed_reason(json.loads(view), state.folder, text)
+            yield _viewed_reason(json.loads(view), state.folder)
 
 
-def _viewed_reason(all_fields: dict[str, Any], folder: str | None, text: str) -> str | None:
+def _viewed_reason(all_fields: dict[str, Any], folder: str | None) -> str | None:
     line_count_by_path = {
         each_file["path"]: each_file["additions"] + each_file["deletions"]
         for each_file in all_fields["files"]
@@ -133,7 +130,7 @@ def _viewed_reason(all_fields: dict[str, Any], folder: str | None, text: str) ->
     base, head, body = (all_fields[each_key] for each_key in size.ALL_VIEWED_KEYS)
     all_line_count = all_fields["additions"] + all_fields["deletions"]
     line_count_by_path[size.UNLISTED_NAME] = all_line_count - sum(line_count_by_path.values())
-    opening = Opening(repository, base, head, "", body, text, folder)
+    opening = Opening(repository, base, head, "", body, folder)
     return refusal_reason(opening, line_count_by_path)
 
 
