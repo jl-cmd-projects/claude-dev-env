@@ -23,7 +23,7 @@ from blocking.merge_review_gate_parts.open_request import (
     base_tip,
     open_request_for,
 )
-from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
+from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_BODY_FILE_OPTIONS,
@@ -32,9 +32,11 @@ from hooks_constants.followup_pr_dedupe_constants import (
     STANDARD_INPUT_PATH,
 )
 from hooks_constants.merge_review_gate_constants import (
+    ALL_EXPANSION_MARKS,
     ALL_MERGE_BASE_READ_ARGUMENTS,
     MERGE_BASE_SETTING_TEMPLATE,
 )
+from hooks_constants.piped_pytest_blocker_constants import ALL_OPERATOR_TOKENS_LONGEST_FIRST
 from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_pipeline import (
     operator_aware_tokens,
@@ -69,6 +71,19 @@ class Opening:
     is_readable: bool = True
     is_pushed: bool = False
     is_body_read: bool = True
+
+
+@dataclass(frozen=True)
+class BodyWord:
+    """The word that holds a body value, at its place in the simple command that passes it.
+
+    Attributes:
+        all_command_words: The words of that simple command, its program first.
+        index: The place of the word that holds the body value.
+    """
+
+    all_command_words: tuple[str, ...]
+    index: int
 
 
 @dataclass(frozen=True)
@@ -128,49 +143,117 @@ def _here_document_text(tag: str, command: str) -> str | None:
     return all_texts[0] if len(all_openers) == 1 and len(all_texts) == 1 else None
 
 
-def resolved_body(submitted: str, folder: str | None, command: str) -> str | None:
+def _read_parts(
+    submitted: str, folder: str | None, command: str
+) -> list[tuple[int, int, str | None]]:
+    all_here_parts = [
+        (each.start(), each.end(), _here_document_text(each.group("tag"), command))
+        for each in openings.HERE_DOCUMENT_READ_PATTERN.finditer(submitted)
+    ]
+    all_file_parts = [
+        (
+            each.start(),
+            each.end(),
+            _file_text(each.group("name") or each.group("quoted"), folder, command),
+        )
+        for each in openings.FILE_READ_PATTERN.finditer(submitted)
+        if not any(
+            each_start < each.end() and each.start() < each_end
+            for each_start, each_end, _ in all_here_parts
+        )
+    ]
+    return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
+
+
+def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
+    for each_line in quote_aware_lines(command) or []:
+        all_words = operator_aware_tokens(each_line, True) or []
+        all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
+        if len(all_words) == len(all_marked_words):
+            yield all_words, all_marked_words
+
+
+def _all_marked_words(body_word: BodyWord, command: str) -> list[str]:
+    all_command_words = list(body_word.all_command_words)
+    width = len(all_command_words)
+    return [
+        all_marked_words[each_start + body_word.index]
+        for all_words, all_marked_words in _marked_lines(command)
+        for each_start in range(len(all_words) - width + 1)
+        if all_words[each_start : each_start + width] == all_command_words
+        and (each_start == 0 or all_words[each_start - 1] in ALL_OPERATOR_TOKENS_LONGEST_FIRST)
+    ]
+
+
+def _live_indexes(value: str, command: str, body_word: BodyWord | None) -> set[int] | None:
+    """Return each place in the body value bash may expand, or None when the command shows no such word.
+
+    The marks come from the body's own word, at its place in a simple command that
+    starts a segment of the command, so another word with the same text never lends its quoting::
+
+        gh pr create --body "a $X"            -> {2}
+        gh pr create --body 'a $X'            -> set()
+        echo 'a $X'; eval 'gh pr create --body "a $X"'  -> None
+    """
+    if body_word is None:
+        return None
+    word = body_word.all_command_words[body_word.index]
+    all_marked_words = _all_marked_words(body_word, command)
+    if not word.endswith(value) or not all_marked_words:
+        return None
+    offset = len(word) - len(value)
+    return {
+        each_index - offset
+        for each_marked_word in all_marked_words
+        for each_index, each_character in enumerate(each_marked_word)
+        if each_character in ALL_EXPANSION_MARKS and each_index >= offset
+    }
+
+
+def resolved_body(
+    submitted: str, folder: str | None, command: str, body_word: BodyWord | None = None
+) -> str | None:
     """Return the text a create's own body value sends, or None when the hook cannot read it.
 
     ::
 
         "Summary. $(cat ../body.md)"   -> "Summary. " and the text of ../body.md
         "$(cat <<'E'" + newline + ")"  -> the text of the one here-document E in the command
-        "@body.md"                     -> the text of body.md
+        "@body.md"                     -> "@body.md", as gh sends a --body value
+        'Costs $5.' in single quotes   -> "Costs $5."
         a here-document tag the command opens twice -> None
         a file the command names again, as when it writes the file -> None
-        "$BODY", or a file that is missing -> None
+        "$BODY", "Summary: $BODY", "${X}", "`date`", or a file that is missing -> None
 
     Args:
         submitted: The ``--body`` value or the body input, as the command passes it.
         folder: The folder the create runs in.
         command: The whole shell command, where a here-document's text sits.
+        body_word: The word that holds the value in the command, or None when the hook cannot
+            place it, so any expansion in the value leaves the body unread.
     """
-    file_match = openings.AT_FILE_PATTERN.fullmatch(submitted)
-    if file_match:
-        return _file_text(file_match.group(1), folder, command)
-    all_unread_parts: list[str] = []
-
-    def read_part(part_text: str | None, source: str) -> str:
-        if part_text is None:
-            all_unread_parts.append(source)
-        return part_text or ""
-
-    body = openings.HERE_DOCUMENT_READ_PATTERN.sub(
-        lambda each_match: read_part(
-            _here_document_text(each_match.group("tag"), command), each_match.group(0)
-        ),
-        submitted,
-    )
-    body = openings.FILE_READ_PATTERN.sub(
-        lambda each_match: read_part(
-            _file_text(each_match.group("name") or each_match.group("quoted"), folder, command),
-            each_match.group(0),
-        ),
-        body,
-    )
-    if all_unread_parts or openings.EXPANSION_PATTERN.match(body):
+    all_parts = _read_parts(submitted, folder, command)
+    if any(each_text is None for _, _, each_text in all_parts):
         return None
-    return body
+    all_read_indexes = {
+        each_index
+        for each_start, each_end, _ in all_parts
+        for each_index in range(each_start, each_end)
+    }
+    all_open_indexes = {
+        each_match.start()
+        for each_match in openings.UNRESOLVED_EXPANSION_PATTERN.finditer(submitted)
+    } - all_read_indexes
+    if all_open_indexes:
+        all_live_indexes = _live_indexes(submitted, command, body_word)
+        if all_live_indexes is None or all_open_indexes & all_live_indexes:
+            return None
+    body_pieces = []
+    end_of_last_part = 0
+    for each_start, each_end, each_text in all_parts:
+        body_pieces += [submitted[end_of_last_part:each_start], each_text or ""]
+        end_of_last_part = each_end
+    return "".join([*body_pieces, submitted[end_of_last_part:]])
 
 
 def _dispatch_inputs(all_arguments: list[str], folder: str | None) -> dict[str, str]:
@@ -216,8 +299,109 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     return text_by_input if text_by_input.keys() >= openings.ALL_OPENING_INPUT_NAMES else None
 
 
+@dataclass(frozen=True)
+class _BodyField:
+    """One body field of a workflow run: whether gh reads it as a typed field, its text, and its word's place."""
+
+    is_typed: bool
+    value: str
+    index: int
+
+
+def _run_words(command: str) -> tuple[str, ...]:
+    all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
+    return (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *next(all_runs, []))
+
+
+def _effective_body_field(command: str) -> _BodyField | None:
+    """Return the body field gh sends: the last typed one, else the last raw one.
+
+    ::
+
+        -F body=@a.md -F body=@b.md   -> the field with @b.md
+        -F body=@notes.md -f body=x   -> the field with @notes.md, as gh reads raw fields first
+        -f body=x                     -> the field with x
+    """
+    all_words = [unquoted_token(each_word) for each_word in _run_words(command)]
+    all_body_fields = [
+        _BodyField(each_is_typed, each_value, each_index)
+        for each_is_typed, each_value, each_index in _all_field_values(all_words)
+        if each_value.split("=", 1)[0] == openings.BODY_INPUT_NAME
+    ]
+    all_typed_fields = [each_field for each_field in all_body_fields if each_field.is_typed]
+    return next(reversed(all_typed_fields or all_body_fields), None)
+
+
+def workflow_body_text(command: str) -> str | None:
+    """Return the body text the workflow run's effective body field gives, or None when it sets none."""
+    body_field = _effective_body_field(command)
+    return body_field.value.split("=", 1)[1] if body_field else None
+
+
+def workflow_body_word(command: str) -> BodyWord | None:
+    """Return the word of the workflow run's effective body field, or None when none sets the body."""
+    body_field = _effective_body_field(command)
+    return BodyWord(_run_words(command), body_field.index) if body_field else None
+
+
+def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:
+    for each_index, each_word in enumerate(all_words):
+        option_name, separator, _ = each_word.partition("=")
+        if option_name not in all_option_names:
+            continue
+        if separator:
+            return each_index
+        return each_index + 1 if each_index + 1 < len(all_words) else None
+    return None
+
+
+def _all_field_values(all_words: list[str]) -> Iterator[tuple[bool, str, int]]:
+    for each_index, each_word in enumerate(all_words):
+        for each_spelling, each_is_typed in openings.ALL_FIELD_SPELLING_TYPES.items():
+            if each_word == each_spelling and each_index + 1 < len(all_words):
+                yield each_is_typed, all_words[each_index + 1], each_index + 1
+            elif each_word.startswith(each_spelling + "=") and each_spelling.startswith(
+                openings.LONG_OPTION_PREFIX
+            ):
+                yield each_is_typed, each_word.removeprefix(each_spelling + "="), each_index
+            elif (
+                each_word != each_spelling
+                and each_word.startswith(each_spelling)
+                and len(each_spelling) == openings.SHORT_OPTION_WIDTH
+            ):
+                yield (
+                    each_is_typed,
+                    each_word.removeprefix(each_spelling).removeprefix("="),
+                    each_index,
+                )
+
+
+def workflow_body_file(command: str) -> str | None:
+    """Return the file a workflow run's effective body field reads, or None when it reads none.
+
+    ::
+
+        gh workflow run <file> -F body=@notes.md                  -> "notes.md"
+        gh workflow run <file> -f body=@notes.md                  -> None, gh sends "@notes.md"
+        gh workflow run <file> -F body=@a.md -F body=@b.md        -> "b.md", the field gh keeps
+        gh workflow run <file> -F body=@notes.md -f body=x        -> "notes.md", typed fields win
+    """
+    body_field = _effective_body_field(command)
+    if (
+        body_field
+        and body_field.is_typed
+        and body_field.value.startswith(openings.BODY_FILE_INPUT_PREFIX)
+    ):
+        return body_field.value.removeprefix(openings.BODY_FILE_INPUT_PREFIX)
+    return None
+
+
 def _opening(
-    all_fields: Mapping[str, object], folder: str | None, command: str, body_file: str | None = None
+    all_fields: Mapping[str, object],
+    folder: str | None,
+    command: str,
+    body_file: str | None,
+    body_word: BodyWord | None,
 ) -> Opening:
     all_repository_names = (all_fields.get("owner"), all_fields.get("repo"))
     base, head, title = (
@@ -228,7 +412,7 @@ def _opening(
     if body_file is not None:
         body = _file_text(body_file, folder, command)
     elif command and body:
-        body = resolved_body(body, folder, command)
+        body = resolved_body(body, folder, command, body_word)
     return Opening(
         repository=openings.NAME_SEPARATOR.join(str(each) for each in all_repository_names if each),
         base=base,
@@ -249,7 +433,12 @@ def _merge_base_setting(head: str, folder: str | None) -> str:
     return (read(("git", *ALL_MERGE_BASE_READ_ARGUMENTS, setting), folder, None) or "").strip()
 
 
-def opening_from_words(all_words: list[str], folder: str | None, command: str) -> Opening:
+def opening_from_words(
+    all_words: list[str],
+    folder: str | None,
+    command: str,
+    all_command_words: tuple[str, ...] = (),
+) -> Opening:
     """Return the pull request the options of one create name.
 
     With no ``--base``, the base is the head branch's ``gh-merge-base`` setting, as gh reads it.
@@ -265,7 +454,18 @@ def opening_from_words(all_words: list[str], folder: str | None, command: str) -
         "body": dedupe.option_value(all_words, ALL_BODY_OPTIONS),
     }
     body_file = dedupe.option_value(all_words, ALL_BODY_FILE_OPTIONS)
-    return _opening(all_fields, folder, command, body_file)
+    body_index = _option_word_index(all_words, ALL_BODY_OPTIONS)
+    body_word = None
+    if body_index is not None:
+        leading_words = tuple(all_words[: body_index + 1])
+        all_starts = [
+            each_start
+            for each_start in range(len(all_command_words) - len(leading_words) + 1)
+            if all_command_words[each_start : each_start + len(leading_words)] == leading_words
+        ]
+        if all_starts:
+            body_word = BodyWord(all_command_words, all_starts[-1] + body_index)
+    return _opening(all_fields, folder, command, body_file, body_word)
 
 
 def moves_branch(command: str) -> bool:
@@ -300,9 +500,22 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
     command = normalized_command(all_payload_fields)
-    all_fields = dedupe.create_tool_fields(all_payload_fields) or workflow_opening(command, folder)
+    tool_fields = dedupe.create_tool_fields(all_payload_fields)
+    all_fields = tool_fields or workflow_opening(command, folder)
     if all_fields:
-        yield replace(_opening(all_fields, folder, command), is_pushed=True)
+        all_runs = dedupe.all_pull_request_argument_lists(
+            command, openings.ALL_WORKFLOW_RUN_WORDS, ""
+        )
+        is_run = not tool_fields and next(all_runs, None) is not None
+        body_file = workflow_body_file(command) if is_run else None
+        body_word = workflow_body_word(command) if is_run else None
+        shell_command = command if is_run else ""
+        body_text = workflow_body_text(command) if is_run else None
+        if body_text is not None:
+            all_fields = {**all_fields, openings.BODY_INPUT_NAME: body_text}
+        yield replace(
+            _opening(all_fields, folder, shell_command, body_file, body_word), is_pushed=True
+        )
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)
@@ -310,7 +523,12 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         and openings.ALL_HELP_OPTIONS.isdisjoint(each_create.all_arguments)
     ]
     for each_create in all_creates:
-        opening = opening_from_words(list(each_create.all_arguments), each_create.folder, command)
+        opening = opening_from_words(
+            list(each_create.all_arguments),
+            each_create.folder,
+            command,
+            each_create.all_command_words,
+        )
         is_readable = each_create.is_head_settled or not moves_branch(command)
         yield replace(opening, is_readable=is_readable)
 
@@ -381,7 +599,11 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
 
 
 def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | None:
-    """Return what a ``git diff`` prints for the pull request, or None when git can read no range.
+    """Return the change git prints against the base, or None when git can read no range.
+
+    Each head is diffed against the GitHub base tip first, and the first diff that is not
+    empty is the change. When git read a tip range and every one was empty, the change is "".
+    Only when git reads no tip range do the local fallback bases count, by the same rule.
 
     ::
 
@@ -397,7 +619,8 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
     remote = _base_remote(opening)
     request = _open_request(opening, remote, branch)
     all_names = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
-    all_bases = [base_tip(request), *(f"{remote}/{each}" for each in all_names)]
+    tip = base_tip(request)
+    all_fallback_bases = [f"{remote}/{each}" for each in all_names]
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
     if opening.is_pushed:
         tool_call = ToolOpenCall(
@@ -408,10 +631,22 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
         )
         pushed_head = open_request_for(tool_call).head if opening.head else None
         all_heads = [pushed_head] if pushed_head else []
-    all_ranges = (f"{base}...{head}" for base, head in product(filter(None, all_bases), all_heads))
+    all_tip_ranges = [f"{tip}...{each_head}" for each_head in all_heads] if tip else []
+    tip_change = _first_change(all_tip_ranges, all_diff_words, opening.folder)
+    if tip_change is not None:
+        return tip_change
+    all_fallback_ranges = (
+        f"{base}...{head}" for base, head in product(all_fallback_bases, all_heads)
+    )
+    return _first_change(all_fallback_ranges, all_diff_words, opening.folder)
+
+
+def _first_change(
+    all_ranges: Iterable[str], all_diff_words: Iterable[str], folder: str | None
+) -> str | None:
     is_read = False
     for each_range in all_ranges:
-        diff = read((*all_diff_words, each_range, "--"), opening.folder, None)
+        diff = read((*all_diff_words, each_range, "--"), folder, None)
         if diff:
             return diff
         is_read = is_read or diff is not None
