@@ -251,7 +251,8 @@ def test_session_read_of_the_whole_skill_file_should_satisfy_the_gate(tmp_path: 
             "\n".join(_skill_file_read_lines(POSIX_SKILL_FILE_PATH, {"offset": 1}, {"content": SKILL_FILE_TEXT}))
             + "\n"
         )
-    assert gate.decision_for(_payload("gh pr create", session_path)) is None
+    payload = _payload("gh pr create", session_path) | {"cwd": _checkout_without_visible_changes(tmp_path)}
+    assert gate.decision_for(payload) is None
 
 
 @pytest.mark.parametrize(
@@ -520,7 +521,7 @@ def test_hook_has_its_own_pre_tool_use_registration() -> None:
     ]
 
 
-def _checkout_without_visible_changes(tmp_path: Path) -> str:
+def _checkout_without_visible_changes(tmp_path: Path, repository: str = "o/r") -> str:
     checkout_path = tmp_path / "checkout"
     subprocess.run(["git", "init", "-q", "-b", "main", str(checkout_path)], check=True)
     (checkout_path / "tool.py").write_text("x = 1\n", encoding="utf-8")
@@ -529,15 +530,18 @@ def _checkout_without_visible_changes(tmp_path: Path) -> str:
         ["git", "-C", str(checkout_path), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base"],
         check=True,
     )
+    remote_url = f"https://github.com/{repository}.git"
+    subprocess.run(["git", "-C", str(checkout_path), "remote", "add", "origin", remote_url], check=True)
+    subprocess.run(["git", "-C", str(checkout_path), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
     return str(checkout_path)
 
 
 def test_loaded_skill_still_denies_a_second_followup_for_one_parent(tmp_path: Path) -> None:
     payload = {
         "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "body": PROVEN_FOLLOWUP_BODY},
+        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "head": "main", "body": PROVEN_FOLLOWUP_BODY},
         "transcript_path": str(_transcript(tmp_path, "pr-lifecycle")),
-        "cwd": _checkout_without_visible_changes(tmp_path),
+        "cwd": _checkout_without_visible_changes(tmp_path, "jl-cmd/claude-dev-env"),
     }
     open_followup = {"number": 1769, "html_url": "https://github.com/jl-cmd/claude-dev-env/pull/1769", "body": "Follow-up to #1731"}
     with patch.object(gate_dedupe, "read_open_pull_requests", return_value=[open_followup]):
@@ -550,9 +554,9 @@ def test_loaded_skill_still_denies_a_second_followup_for_one_parent(tmp_path: Pa
 def test_loaded_skill_allows_a_followup_when_the_read_fails(tmp_path: Path) -> None:
     payload = {
         "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "body": PROVEN_FOLLOWUP_BODY},
+        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "head": "main", "body": PROVEN_FOLLOWUP_BODY},
         "transcript_path": str(_transcript(tmp_path, "pr-lifecycle")),
-        "cwd": _checkout_without_visible_changes(tmp_path),
+        "cwd": _checkout_without_visible_changes(tmp_path, "jl-cmd/claude-dev-env"),
     }
     with patch.object(gate_dedupe, "read_open_pull_requests", side_effect=OSError("offline")):
         assert gate.decision_for(payload) is None
@@ -561,9 +565,9 @@ def test_loaded_skill_allows_a_followup_when_the_read_fails(tmp_path: Path) -> N
 def test_loaded_skill_denies_a_followup_when_the_read_gives_no_answer(tmp_path: Path) -> None:
     payload = {
         "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "body": PROVEN_FOLLOWUP_BODY},
+        "tool_input": {"owner": "jl-cmd", "repo": "claude-dev-env", "head": "main", "body": PROVEN_FOLLOWUP_BODY},
         "transcript_path": str(_transcript(tmp_path, "pr-lifecycle")),
-        "cwd": _checkout_without_visible_changes(tmp_path),
+        "cwd": _checkout_without_visible_changes(tmp_path, "jl-cmd/claude-dev-env"),
     }
     with patch.object(gate_dedupe, "read_open_pull_requests", side_effect=TimeoutError("no answer")):
         decision = gate.decision_for(payload)
@@ -617,7 +621,7 @@ def test_gate_should_not_read_the_origin_when_no_body_names_a_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     all_asked_commands = _unstarted_children(monkeypatch)
-    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard.")
+    body = PROVEN_FOLLOWUP_BODY.replace("Follow-up to #1731", "Adds a guard. Over 400 lines because it is one guard.")
     payload = _quoted_shell_create_without_repository(tmp_path, body)
     assert gate.decision_for(payload) is None
     assert _origin_reads(all_asked_commands) == 0
@@ -640,7 +644,7 @@ def _transcript_with_lines(tmp_path: Path, file_name: str, all_lines: list[str])
 def _create_payload(tmp_path: Path, title: str, transcript_path: Path) -> dict[str, object]:
     return {
         "tool_name": "mcp__github__create_pull_request",
-        "tool_input": {"owner": "o", "repo": "r", "title": title, "body": EVALUATED_BODY},
+        "tool_input": {"owner": "o", "repo": "r", "head": "main", "title": title, "body": EVALUATED_BODY},
         "transcript_path": str(transcript_path),
         "cwd": _checkout_without_visible_changes(tmp_path),
     }
@@ -667,7 +671,6 @@ def test_non_feature_pull_request_should_pass(tmp_path: Path) -> None:
 
 def _dispatch_payload(tmp_path: Path, all_inputs: dict[str, object], transcript_path: Path) -> dict[str, object]:
     checkout_path = _checkout_without_visible_changes(tmp_path)
-    subprocess.run(["git", "-C", checkout_path, "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
     return {
         "tool_name": "mcp__github__actions_run_trigger",
         "tool_input": {
@@ -862,7 +865,7 @@ def test_check_that_raises_should_deny_with_a_reason_that_names_the_error(
 def test_fault_before_the_call_is_known_governed_should_not_become_a_deny(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def matcher_that_raises(command: str) -> bool:
+    def matcher_that_raises(command: str, folder: str | None) -> bool:
         raise RuntimeError("matcher fault")
 
     monkeypatch.setattr(gate, "_matches_shell_command", matcher_that_raises)
