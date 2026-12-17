@@ -15,7 +15,7 @@ FILE_READ_PATTERN = re.compile(
 )
 NAME_SEPARATOR = "/"
 EXPANSION_PATTERN = re.compile(r"\s*(?:\$[\w({]|@\S+$)")
-UNRESOLVED_EXPANSION_PATTERN = re.compile(r"(?<!\\)(?:\$[\w({@*#?$!-]|`)")
+UNRESOLVED_EXPANSION_PATTERN = re.compile(r"(?:\$[\w({@*#?$!-]|`)")
 GH_PROGRAM = "gh"
 BODY_INPUT_NAME = "body"
 BODY_FILE_INPUT_PREFIX = "body=@"

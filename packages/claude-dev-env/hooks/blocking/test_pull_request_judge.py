@@ -36,6 +36,7 @@ DOUBLE_QUOTED_TWIN_CREATE = (
     'echo "$BODY. Old output. New output."; '
     "gh pr create --base main --title t -b '$BODY. Old output. New output.'"
 )
+ESCAPED_NESTED_CREATE = 'bash -c "gh pr create --base main --title t --body \\"Summary: \\$BODY\\""'
 UNREAD_BODY = "cannot read the body"
 
 
@@ -134,6 +135,7 @@ def _dispatched_create(
         (PREFIXED_VARIABLE_CREATE.replace("$BODY", "`date`"), "", FAULT, UNREAD_BODY, 0),
         (SINGLE_QUOTED_DOLLAR_CREATE, "", FAULT, "Split them into one pull request each", 1),
         (QUOTED_TWIN_CREATE, "", FAULT, UNREAD_BODY, 0),
+        (ESCAPED_NESTED_CREATE, "", FAULT, UNREAD_BODY, 0),
         (DOUBLE_QUOTED_TWIN_CREATE, "", FAULT, "Split them into one pull request each", 1),
     ],
 )
