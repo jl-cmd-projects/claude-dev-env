@@ -751,7 +751,7 @@ def test_should_carry_every_finding_in_one_reason(tmp_path: Path) -> None:
         "transcript_path": str(transcript_path),
     }
     replay = replayed_transcript(str(transcript_path))
-    assert len(open_tasks_stop_gate.tracker_reasons(all_hook_input_fields, replay)) == 2
+    assert len(open_tasks_stop_gate.tracker_reasons(all_hook_input_fields, replay, False)) == 2
     assert len(open_tasks_stop_gate.user_step_reasons(all_hook_input_fields, replay)) == 3
     block_reason = open_tasks_stop_gate.turn_block_reason(all_hook_input_fields, replay) or ""
     assert block_reason.index("left the task list unchanged") < block_reason.index("1 of 2 items are completed")
