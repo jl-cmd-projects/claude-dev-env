@@ -157,10 +157,10 @@ def should_pass_each_notice_marker_to_the_top_level_comment_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_reads(monkeypatch, (answered_thread(),))
-    all_received_markers: list[list[str]] = []
+    all_received_markers: list[tuple[str, ...]] = []
 
     def read_comments(
-        slug: str, number: int, token: str, all_extra_notice_markers: list[str]
+        slug: str, number: int, token: str, all_extra_notice_markers: tuple[str, ...]
     ) -> tuple[model.TopLevelComment, ...]:
         all_received_markers.append(all_extra_notice_markers)
         return ()
@@ -172,4 +172,4 @@ def should_pass_each_notice_marker_to_the_top_level_comment_read(
     )
 
     assert status == 0
-    assert all_received_markers == [["<!-- a -->", "<!-- b -->"]]
+    assert all_received_markers == [("<!-- a -->", "<!-- b -->")]

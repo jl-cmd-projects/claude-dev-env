@@ -44,6 +44,7 @@ from review_closure_model import (
     all_open_findings,
     driver_logins,
     head_sha,
+    notice_markers,
     verdict_line,
 )
 
@@ -108,7 +109,12 @@ def closure_report(
     all_pull_request_fields = read_pull_request(slug, number, token)
     all_findings = all_open_findings(
         read_review_threads(slug, number, token),
-        read_top_level_comments(slug, number, token, all_extra_notice_markers),
+        read_top_level_comments(
+            slug,
+            number,
+            token,
+            notice_markers(all_pull_request_fields, all_extra_notice_markers),
+        ),
         driver_logins(all_pull_request_fields, all_extra_logins),
         read_approvals_conclusion(slug, head_sha(all_pull_request_fields), token),
     )
