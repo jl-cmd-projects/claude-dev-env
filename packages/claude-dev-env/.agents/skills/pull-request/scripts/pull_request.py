@@ -21,6 +21,7 @@ from github_pr_command_constants.config.constants import (
     ACTION_TEMPLATE,
     ALL_BODY_TEMPLATE_HEADINGS,
     ALL_DURABLE_POST_LINTER_RELATIVE_PATH_PARTS,
+    ALL_SIZE_CHECK_RELATIVE_PATH_PARTS,
     BODY_TEMPLATE_BLOCK_SEPARATOR,
     BODY_TEMPLATE_ENCODING,
     BODY_TEMPLATE_HEADING_FORMAT,
@@ -305,6 +306,12 @@ def main(
     )
     if completed_lint.returncode != 0:
         return completed_lint.returncode
+    if arguments.action == ACTION_CREATE:
+        managed_root = _linter_path(all_environment).parents[1]
+        size_check = managed_root.joinpath(*ALL_SIZE_CHECK_RELATIVE_PATH_PARTS)
+        all_size_words = [sys.executable, str(size_check), *_create_arguments(arguments)]
+        if size_check.is_file() and command_runner(all_size_words, check=False, shell=False).returncode:
+            return 1
     return _run_action(arguments, all_environment, command_runner)
 
 
