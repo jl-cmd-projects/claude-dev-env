@@ -323,23 +323,45 @@ def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -
     return None
 
 
+def _all_field_values(all_words: list[str]) -> Iterator[tuple[bool, str]]:
+    for each_index, each_word in enumerate(all_words):
+        for each_spelling, each_is_typed in openings.ALL_FIELD_SPELLING_TYPES.items():
+            if each_word == each_spelling and each_index + 1 < len(all_words):
+                yield each_is_typed, all_words[each_index + 1]
+            elif each_word.startswith(each_spelling + "=") and each_spelling.startswith(
+                openings.LONG_OPTION_PREFIX
+            ):
+                yield each_is_typed, each_word.removeprefix(each_spelling + "=")
+            elif (
+                each_word != each_spelling
+                and each_word.startswith(each_spelling)
+                and len(each_spelling) == openings.SHORT_OPTION_WIDTH
+            ):
+                yield each_is_typed, each_word.removeprefix(each_spelling) or ""
+
+
 def workflow_body_file(command: str) -> str | None:
-    """Return the file a workflow run's ``-F body=@<file>`` input reads, or None when it names none.
+    """Return the file a workflow run's last body field reads, or None when that field reads none.
 
     ::
 
-        gh workflow run <file> -F body=@notes.md  -> "notes.md"
-        gh workflow run <file> -f body=@notes.md  -> None, gh sends "@notes.md"
+        gh workflow run <file> -F body=@notes.md                  -> "notes.md"
+        gh workflow run <file> -f body=@notes.md                  -> None, gh sends "@notes.md"
+        gh workflow run <file> -F body=@a.md -F body=@b.md        -> "b.md", the field gh keeps
     """
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
     all_words = [unquoted_token(each_word) for each_word in next(all_runs, [])]
-    all_values = all_option_values(all_words, openings.FIELD_OPTION, openings.FIELD_OPTION_LETTER)
-    all_files = (
-        each_value.removeprefix(openings.BODY_FILE_INPUT_PREFIX)
-        for each_value in all_values
-        if each_value.startswith(openings.BODY_FILE_INPUT_PREFIX)
-    )
-    return next(all_files, None)
+    all_body_fields = [
+        (each_is_typed, each_value)
+        for each_is_typed, each_value in _all_field_values(all_words)
+        if each_value.split("=", 1)[0] == openings.BODY_INPUT_NAME
+    ]
+    if not all_body_fields:
+        return None
+    is_typed, value = all_body_fields[-1]
+    if is_typed and value.startswith(openings.BODY_FILE_INPUT_PREFIX):
+        return value.removeprefix(openings.BODY_FILE_INPUT_PREFIX)
+    return None
 
 
 def _opening(
@@ -449,9 +471,16 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     tool_fields = dedupe.create_tool_fields(all_payload_fields)
     all_fields = tool_fields or workflow_opening(command, folder)
     if all_fields:
-        body_file = None if tool_fields else workflow_body_file(command)
-        body_word = None if tool_fields else workflow_body_word(command)
-        yield replace(_opening(all_fields, folder, command, body_file, body_word), is_pushed=True)
+        all_runs = dedupe.all_pull_request_argument_lists(
+            command, openings.ALL_WORKFLOW_RUN_WORDS, ""
+        )
+        is_run = not tool_fields and next(all_runs, None) is not None
+        body_file = workflow_body_file(command) if is_run else None
+        body_word = workflow_body_word(command) if is_run else None
+        shell_command = command if is_run else ""
+        yield replace(
+            _opening(all_fields, folder, shell_command, body_file, body_word), is_pushed=True
+        )
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)

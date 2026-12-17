@@ -327,3 +327,42 @@ def test_a_github_tool_create_judges_only_its_body_field(
     assert len(all_calls) == 1
     assert "New output." in all_calls[0]["stdin"]
     assert "PRIVATE NOTE" not in all_calls[0]["stdin"]
+
+
+def _bash_payload(checkout: Path, command: str) -> dict[str, object]:
+    return {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
+
+
+def test_a_dispatch_body_from_its_request_file_reaches_the_judge_as_written(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    all_inputs = {"head": "feature", "base": "main", "title": "t"}
+    request = {"ref": "main", "inputs": {**all_inputs, "body": "Costs $5. Old output. New output."}}
+    (checkout / "request.json").write_text(json.dumps(request), encoding="utf-8")
+    command = "gh api -X POST repos/o/r/actions/workflows/open.yml/dispatches --input request.json"
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in judge_hook.stdout
+    assert len(all_calls) == 1
+    assert "Costs $5." in all_calls[0]["stdin"]
+
+
+def test_a_workflow_run_judges_the_last_body_file_field(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout / "first.md").write_text("PRIVATE NOTE TEXT\n", encoding="utf-8")
+    (checkout / "last.md").write_text("Old output. New output.\n", encoding="utf-8")
+    command = (
+        "gh workflow run open.yml -f head=feature -f base=main -f title=t"
+        " -F body=@first.md -F body=@last.md"
+    )
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in judge_hook.stdout
+    assert len(all_calls) == 1
+    assert "New output." in all_calls[0]["stdin"]
+    assert "PRIVATE NOTE" not in all_calls[0]["stdin"]

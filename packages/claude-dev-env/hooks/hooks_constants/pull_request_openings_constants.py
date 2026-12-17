@@ -19,8 +19,9 @@ UNRESOLVED_EXPANSION_PATTERN = re.compile(r"(?:\$[\w({@*#?$!-]|`)")
 GH_PROGRAM = "gh"
 BODY_INPUT_NAME = "body"
 BODY_FILE_INPUT_PREFIX = "body=@"
-FIELD_OPTION = "--field"
-FIELD_OPTION_LETTER = "F"
+LONG_OPTION_PREFIX = "--"
+SHORT_OPTION_WIDTH = 2
+ALL_FIELD_SPELLING_TYPES = {"--field": True, "-F": True, "--raw-field": False, "-f": False}
 BRANCH_MOVE_PATTERN = re.compile(
     r"git (?:commit|switch|checkout|merge|cherry-pick|reset|rebase|pull|am|revert)(?![\w-])"
     r"|gh pr checkout\b"
