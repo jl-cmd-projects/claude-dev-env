@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 import tempfile
@@ -16,9 +17,20 @@ from blocking import followup_pr_dedupe as dedupe
 from blocking.gate_run_reads import ReadSlice, child_stdout
 from blocking.merge_review_gate_parts.create_folders import all_placed_creates
 from blocking.merge_review_gate_parts.create_options import all_option_values
+from blocking.merge_review_gate_parts.open_request import (
+    OpenRequest,
+    ToolOpenCall,
+    base_tip,
+    open_request_for,
+)
 from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
 from hooks_constants import pull_request_openings_constants as openings
-from hooks_constants.followup_pr_dedupe_constants import ALL_REPOSITORY_OPTIONS
+from hooks_constants.followup_pr_dedupe_constants import (
+    ALL_BODY_FILE_OPTIONS,
+    ALL_BODY_OPTIONS,
+    ALL_REPOSITORY_OPTIONS,
+    STANDARD_INPUT_PATH,
+)
 from hooks_constants.merge_review_gate_constants import (
     ALL_MERGE_BASE_READ_ARGUMENTS,
     MERGE_BASE_SETTING_TEMPLATE,
@@ -41,11 +53,11 @@ class Opening:
         base: The target branch, or empty for the default branch or a shell variable.
         head: The source branch, or empty for the one checked out.
         title: The title, or empty.
-        body: The body, or empty when the hook cannot read it.
+        body: The body the create's own body value sends, or empty when the hook cannot read it.
         folder: The checkout the call runs in, or None for the process folder.
-        text: The shell command and each ``.md`` or ``.txt`` file it names.
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
+        is_body_read: False when the call sends a body the hook cannot read.
     """
 
     repository: str
@@ -54,9 +66,9 @@ class Opening:
     title: str
     body: str
     folder: str | None
-    text: str
     is_readable: bool = True
     is_pushed: bool = False
+    is_body_read: bool = True
 
 
 @dataclass(frozen=True)
@@ -88,23 +100,83 @@ def normalized_command(all_payload_fields: Mapping[str, object]) -> str:
     return command
 
 
-def named_file_text(expression: str, folder: str | None) -> str:
-    """Return the text of each ``.md`` or ``.txt`` file a body expression such as ``$(cat a.md)`` names."""
-    all_texts = []
-    for each_name in openings.BODY_FILE_PATTERN.findall(expression):
-        body_file = Path(folder or "", os.path.expanduser(each_name))
-        if body_file.is_file():
-            all_texts.append(body_file.read_text(encoding="utf-8", errors="replace"))
-    return openings.FILE_SEPARATOR.join(all_texts)
+def _is_named_again(file_name: str, command: str) -> bool:
+    name_pattern = openings.NAME_MENTION_TEMPLATE.format(name=re.escape(Path(file_name).name))
+    return len(re.findall(name_pattern, command)) > 1
 
 
-def with_named_files(command: str, folder: str | None) -> str:
-    """Return the command followed by the text of each ``.md`` or ``.txt`` file it names."""
-    return openings.FILE_SEPARATOR.join(filter(None, (command, named_file_text(command, folder))))
+def _file_text(name: str, folder: str | None, command: str) -> str | None:
+    file_name = unquoted_token(name)
+    if file_name == STANDARD_INPUT_PATH or _is_named_again(file_name, command):
+        return None
+    body_file = Path(folder or "", os.path.expanduser(file_name))
+    try:
+        return (
+            body_file.read_text(encoding="utf-8", errors="replace") if body_file.is_file() else None
+        )
+    except OSError:
+        return None
+
+
+def _here_document_text(tag: str, command: str) -> str | None:
+    escaped_tag = re.escape(tag)
+    all_openers = re.findall(
+        openings.HERE_DOCUMENT_OPENER_TEMPLATE.format(tag=escaped_tag), command
+    )
+    here_document_pattern = openings.HERE_DOCUMENT_TEMPLATE.format(tag=escaped_tag)
+    all_texts = re.findall(here_document_pattern, command, re.DOTALL)
+    return all_texts[0] if len(all_openers) == 1 and len(all_texts) == 1 else None
+
+
+def resolved_body(submitted: str, folder: str | None, command: str) -> str | None:
+    """Return the text a create's own body value sends, or None when the hook cannot read it.
+
+    ::
+
+        "Summary. $(cat ../body.md)"   -> "Summary. " and the text of ../body.md
+        "$(cat <<'E'" + newline + ")"  -> the text of the one here-document E in the command
+        "@body.md"                     -> the text of body.md
+        a here-document tag the command opens twice -> None
+        a file the command names again, as when it writes the file -> None
+        "$BODY", or a file that is missing -> None
+
+    Args:
+        submitted: The ``--body`` value or the body input, as the command passes it.
+        folder: The folder the create runs in.
+        command: The whole shell command, where a here-document's text sits.
+    """
+    file_match = openings.AT_FILE_PATTERN.fullmatch(submitted)
+    if file_match:
+        return _file_text(file_match.group(1), folder, command)
+    all_unread_parts: list[str] = []
+
+    def read_part(part_text: str | None, source: str) -> str:
+        if part_text is None:
+            all_unread_parts.append(source)
+        return part_text or ""
+
+    body = openings.HERE_DOCUMENT_READ_PATTERN.sub(
+        lambda each_match: read_part(
+            _here_document_text(each_match.group("tag"), command), each_match.group(0)
+        ),
+        submitted,
+    )
+    body = openings.FILE_READ_PATTERN.sub(
+        lambda each_match: read_part(
+            _file_text(each_match.group("name") or each_match.group("quoted"), folder, command),
+            each_match.group(0),
+        ),
+        body,
+    )
+    if all_unread_parts or openings.EXPANSION_PATTERN.match(body):
+        return None
+    return body
 
 
 def _dispatch_inputs(all_arguments: list[str], folder: str | None) -> dict[str, str]:
-    all_paths = (openings.DISPATCH_PATH_PATTERN.search(unquoted_token(each)) for each in all_arguments)
+    all_paths = (
+        openings.DISPATCH_PATH_PATTERN.search(unquoted_token(each)) for each in all_arguments
+    )
     dispatch_path = next(filter(None, all_paths), None)
     input_name = dedupe.option_value(all_arguments, openings.ALL_INPUT_OPTIONS)
     if dispatch_path is None or not input_name or input_name == openings.STANDARD_INPUT_NAME:
@@ -144,23 +216,27 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     return text_by_input if text_by_input.keys() >= openings.ALL_OPENING_INPUT_NAMES else None
 
 
-def _opening(all_fields: Mapping[str, object], folder: str | None, command: str) -> Opening:
+def _opening(
+    all_fields: Mapping[str, object], folder: str | None, command: str, body_file: str | None = None
+) -> Opening:
     all_repository_names = (all_fields.get("owner"), all_fields.get("repo"))
-    base, head, title, body = (
+    base, head, title = (
         "" if command and openings.EXPANSION_PATTERN.match(each_text) else each_text
         for each_text in (str(all_fields.get(each) or "") for each in openings.ALL_FIELD_NAMES)
     )
-    submitted_body = str(all_fields.get("body") or "")
-    if command and openings.EXPANSION_PATTERN.match(submitted_body):
-        body = named_file_text(submitted_body, folder)
+    body: str | None = str(all_fields.get("body") or "")
+    if body_file is not None:
+        body = _file_text(body_file, folder, command)
+    elif command and body:
+        body = resolved_body(body, folder, command)
     return Opening(
         repository=openings.NAME_SEPARATOR.join(str(each) for each in all_repository_names if each),
         base=base,
         head=head,
         title=title,
-        body=body,
+        body=body or "",
         folder=folder,
-        text=with_named_files(command, folder),
+        is_body_read=body is not None,
     )
 
 
@@ -177,6 +253,7 @@ def opening_from_words(all_words: list[str], folder: str | None, command: str) -
     """Return the pull request the options of one create name.
 
     With no ``--base``, the base is the head branch's ``gh-merge-base`` setting, as gh reads it.
+    A ``--body-file`` is read here alone, so a tool or workflow field never names a local file.
     """
     head = next(iter(all_option_values(all_words, "--head", "H")), "")
     base = next(iter(all_option_values(all_words, "--base", "B")), "")
@@ -185,9 +262,10 @@ def opening_from_words(all_words: list[str], folder: str | None, command: str) -
         "base": base or _merge_base_setting(head, folder),
         "head": head,
         "title": dedupe.title_from_arguments(all_words),
-        "body": dedupe.body_from_arguments(all_words, folder or ""),
+        "body": dedupe.option_value(all_words, ALL_BODY_OPTIONS),
     }
-    return _opening(all_fields, folder, command)
+    body_file = dedupe.option_value(all_words, ALL_BODY_FILE_OPTIONS)
+    return _opening(all_fields, folder, command, body_file)
 
 
 def moves_branch(command: str) -> bool:
@@ -247,6 +325,27 @@ def _base_remote(opening: Opening) -> str:
     return next(all_matches, "" if opening.repository else openings.ORIGIN_REMOTE)
 
 
+def _open_request(opening: Opening, remote: str, branch: str) -> OpenRequest:
+    remote_url = (
+        read((*openings.ALL_REMOTE_URL_WORDS, remote), opening.folder, None) or ""
+    ).strip()
+    repository = opening.repository or openings.URL_END_PATTERN.sub("", remote_url)
+    owner, repo = dedupe.named_repository(repository) or ("", "")
+    setting_branch = None
+    if not opening.base and not opening.is_pushed:
+        setting_branch = (
+            branch or (read(openings.ALL_CURRENT_BRANCH_WORDS, opening.folder, None) or "").strip()
+        )
+    return OpenRequest(
+        owner=owner,
+        repo=repo,
+        head=None,
+        folder=opening.folder,
+        base=opening.base or None,
+        base_setting_branch=setting_branch or None,
+    )
+
+
 def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Comparison | None:
     """Return the first nonempty ``git diff`` of the pull request, or None when git can read none.
 
@@ -281,14 +380,39 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
     return empty_comparison
 
 
-def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str:
-    """Return what a ``git diff`` prints for the pull request, or empty text when git cannot say.
+def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | None:
+    """Return what a ``git diff`` prints for the pull request, or None when git can read no range.
 
-    The local branch is read first, whatever opens the pull request.
+    ::
+
+        a base named, or the head branch's gh-merge-base, or the default -> its tip on GitHub
+        a workflow or GitHub tool opening -> the head tip GitHub holds, in the fork a user:branch names
+        a shell create                    -> the local head branch, then origin/<branch>
 
     Args:
         opening: The pull request.
         all_diff_words: The diff command without its range.
     """
-    comparison = comparison_against_base(replace(opening, is_pushed=False), all_diff_words)
-    return comparison.diff if comparison else ""
+    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
+    remote = _base_remote(opening)
+    request = _open_request(opening, remote, branch)
+    all_names = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
+    all_bases = [base_tip(request), *(f"{remote}/{each}" for each in all_names)]
+    all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
+    if opening.is_pushed:
+        tool_call = ToolOpenCall(
+            owner=request.owner,
+            repo=request.repo,
+            branch=opening.head or None,
+            folder=opening.folder,
+        )
+        pushed_head = open_request_for(tool_call).head if opening.head else None
+        all_heads = [pushed_head] if pushed_head else []
+    all_ranges = (f"{base}...{head}" for base, head in product(filter(None, all_bases), all_heads))
+    is_read = False
+    for each_range in all_ranges:
+        diff = read((*all_diff_words, each_range, "--"), opening.folder, None)
+        if diff:
+            return diff
+        is_read = is_read or diff is not None
+    return "" if is_read else None

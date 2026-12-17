@@ -150,7 +150,7 @@ def _viewed_reason(all_fields: dict[str, Any], folder: str | None) -> str | None
     base, head, body = (all_fields[each_key] for each_key in size.ALL_VIEWED_KEYS)
     all_line_count = all_fields["additions"] + all_fields["deletions"]
     line_count_by_path[size.UNLISTED_NAME] = all_line_count - sum(line_count_by_path.values())
-    opening = Opening(repository, base, head, "", body, folder, "")
+    opening = Opening(repository, base, head, "", body, folder)
     return refusal_reason(opening, line_count_by_path)
 
 
