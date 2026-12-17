@@ -759,21 +759,105 @@ def test_a_base_without_a_merge_queue_may_merge_when_graphql_is_refused(
     assert capsys.readouterr().out.startswith(MERGE_VERDICT_LABEL)
 
 
-def test_a_merge_queue_base_names_the_refused_graphql_read(
+QUEUED_HEAD_COMMIT = {"commit": {"committer": {"date": "2026-09-26T16:00:00Z"}}}
+
+
+def _timeline_removal(created_at: str, actor_login: str) -> dict[str, object]:
+    return {
+        "event": "removed_from_merge_queue",
+        "created_at": created_at,
+        "actor": {"login": actor_login},
+    }
+
+
+def _rest_timeline_answers(all_timeline_events: list[dict[str, object]]) -> object:
+    routed_answer = _refuse_graphql(_merge_queue_answers([]))
+
+    def _answer(url: str, token: str, all_payload_fields: object) -> object:
+        if "/issues/1442/timeline?" in url:
+            return [{"event": "labeled"}, *all_timeline_events]
+        if url.endswith("/commits/ab845eb6945650055ebe852312a9057b9f067d6a"):
+            return QUEUED_HEAD_COMMIT
+        return routed_answer(url, token, all_payload_fields)
+
+    return _answer
+
+
+def _run_main_over_rest_timeline(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    all_timeline_events: list[dict[str, object]],
+) -> tuple[int, str]:
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setattr(
+        agent_merge_check, "_request_json", _rest_timeline_answers(all_timeline_events)
+    )
+    exit_code = agent_merge_check.main(["jl-cmd/claude-dev-env", "1442"])
+    return exit_code, capsys.readouterr().out
+
+
+def test_a_refused_graphql_read_holds_on_a_queue_removal_newer_than_the_head(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("GH_TOKEN", "token")
-    monkeypatch.setattr(
-        agent_merge_check, "_request_json", _refuse_graphql(_merge_queue_answers([]))
+    exit_code, line = _run_main_over_rest_timeline(
+        monkeypatch,
+        capsys,
+        [_timeline_removal("2026-09-26T17:11:35Z", "github-merge-queue[bot]")],
     )
+    assert exit_code == 1
+    assert line.startswith(HOLD_VERDICT_LABEL)
+    assert "merge queue" in line
+
+
+def test_a_refused_graphql_read_merges_past_a_queue_removal_older_than_the_head(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code, line = _run_main_over_rest_timeline(
+        monkeypatch,
+        capsys,
+        [_timeline_removal("2026-09-26T15:09:20Z", "github-merge-queue[bot]")],
+    )
+    assert exit_code == 0
+    assert line.startswith(MERGE_VERDICT_LABEL)
+
+
+def test_a_refused_graphql_read_merges_past_a_manual_queue_removal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code, line = _run_main_over_rest_timeline(
+        monkeypatch,
+        capsys,
+        [_timeline_removal("2026-09-26T17:58:17Z", "octocat")],
+    )
+    assert exit_code == 0
+    assert line.startswith(MERGE_VERDICT_LABEL)
+
+
+def test_a_merge_queue_base_names_both_refused_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    routed_answer = _refuse_graphql(_merge_queue_answers([]))
+
+    def _answer(url: str, token: str, all_payload_fields: object) -> object:
+        if "/timeline?" in url:
+            raise agent_merge_check.MergeCheckError("HTTP Error 502: Bad Gateway")
+        return routed_answer(url, token, all_payload_fields)
+
+    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.setattr(agent_merge_check, "_request_json", _answer)
     exit_code = agent_merge_check.main(["jl-cmd/claude-dev-env", "1442"])
     captured = capsys.readouterr()
     assert exit_code == 2
     assert captured.out == ""
     assert "merge queue" in captured.err
     assert "GraphQL" in captured.err
+    assert "REST read of the timeline" in captured.err
     assert "HTTP Error 403: Forbidden" in captured.err
+    assert "HTTP Error 502: Bad Gateway" in captured.err
 
 
 def _run_queued_main(

@@ -88,6 +88,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/resolve_thread_reply_gate.py',
     'blocking/reviewer_spawn_gate.py',
     'blocking/route_review_spawn_permit.py',
+    'blocking/secret_input_gate.py',
     'blocking/send_user_file_open_locally_blocker.py',
     'blocking/send_user_file_worktree_root_gate.py',
     'blocking/sent_file_question_gate.py',

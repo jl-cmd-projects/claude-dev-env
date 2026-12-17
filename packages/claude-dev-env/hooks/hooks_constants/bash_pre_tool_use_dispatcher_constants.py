@@ -62,6 +62,10 @@ class BashHostedHookEntry:
 
 ALL_BASH_HOSTED_HOOK_ENTRIES: tuple[BashHostedHookEntry, ...] = (
     BashHostedHookEntry(
+        script_relative_path="blocking/secret_input_gate.py",
+        applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES | frozenset({"exec_command", "shell_command"}),
+    ),
+    BashHostedHookEntry(
         script_relative_path="blocking/msys_rev_path_rewriter.py",
         applicable_tool_names=ALL_BASH_ONLY_TOOL_NAMES,
     ),
