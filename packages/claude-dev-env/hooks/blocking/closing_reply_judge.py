@@ -44,6 +44,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -225,19 +226,36 @@ def _answer_result(stdout_text: str) -> str | None:
     return answer[ANSWER_RESULT_KEY]
 
 
-def _claude_result(claude_path: str, prompt: str, timeout_seconds: float) -> str | None:
+def model_answer(
+    all_command_words: list[str],
+    prompt: str,
+    timeout_seconds: float,
+    all_folder_files: Mapping[str, str] | None = None,
+    all_extra_settings: Mapping[str, str] | None = None,
+) -> str | None:
+    """Run one ``claude -p`` command in a new folder and return its result text, or None after logging why there is none.
+
+    Args:
+        all_command_words: The command and its flags.
+        prompt: The text the child reads on stdin.
+        timeout_seconds: How long the child may run.
+        all_folder_files: The text of each file the child's folder holds, by file name.
+        all_extra_settings: Environment variables the child gets on top of ``child_environment``.
+    """
     try:
-        with tempfile.TemporaryDirectory() as empty_folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as child_folder:
+            for each_name, each_text in (all_folder_files or {}).items():
+                (Path(child_folder) / each_name).write_text(each_text, encoding=CHILD_TEXT_ENCODING)
             completed_process = subprocess.run(
-                judge_command(claude_path),
+                all_command_words,
                 check=False,
                 capture_output=True,
                 text=True,
                 encoding=CHILD_TEXT_ENCODING,
                 errors=CHILD_DECODE_ERRORS,
                 timeout=timeout_seconds,
-                cwd=empty_folder,
-                env=child_environment(),
+                cwd=child_folder,
+                env={**child_environment(), **(all_extra_settings or {})},
                 creationflags=hidden_window_creation_flags(),
                 input=prompt,
             )
@@ -381,8 +399,8 @@ def judged_verdict(
     if claude_path is None:
         log_no_verdict(START_FAILURE_REASON)
         return None
-    result_text = _claude_result(
-        claude_path,
+    result_text = model_answer(
+        judge_command(claude_path),
         judge_prompt(prompt_text, reply_text, has_question_tool_call),
         JUDGE_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds,
     )

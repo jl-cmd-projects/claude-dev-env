@@ -20,10 +20,11 @@ def run_gate(
     capsys: pytest.CaptureFixture[str],
     reply_text: str,
     transcript_path: Path | None = None,
+    is_stop_hook_active: bool = False,
 ) -> tuple[int, str]:
     hook_input: dict[str, object] = {
         "hook_event_name": "Stop",
-        "stop_hook_active": False,
+        "stop_hook_active": is_stop_hook_active,
         "last_assistant_message": reply_text,
     }
     if transcript_path is not None:
@@ -39,6 +40,7 @@ def run_gate(
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "0")
 
 
 @pytest.mark.parametrize("reply_text", [GUESSED_REPLY, UNCONFIRMED_REPLY, MEASURED_REPLY])
@@ -359,6 +361,36 @@ def test_should_put_the_given_text_in_place_of_each_code_span() -> None:
         "Not\ufffce",
         "The flag is \ufffc.",
     ]
+
+
+@pytest.mark.parametrize("is_stop_hook_active", [False, True])
+def test_should_leave_a_closing_question_to_the_stop_judge_when_it_reads_the_stop(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    judge_stub: object,
+    is_stop_hook_active: bool,
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
+    keyed_prompt = {**prompt_record("what now"), "uuid": "prompt-1"}
+    transcript_path = write_records(tmp_path / "s.jsonl", [keyed_prompt, assistant_text_record(BARE_QUESTION_REPLY)])
+    assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path, is_stop_hook_active) == (0, "")
+
+
+def test_should_block_a_closing_question_on_an_unattended_adapter_stop_the_judge_skips(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    judge_stub: object,
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
+    monkeypatch.setattr("stop_judge_readiness.is_unattended_adapter_session", lambda: True)
+    transcript_path = write_records(
+        tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
+    )
+    exit_code, stdout_text = run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path)
+    assert exit_code == 2
+    assert "AskUserQuestion" in json.loads(stdout_text)["reason"]
 
 
 def test_should_block_a_closing_question_when_the_transcript_holds_an_undecodable_byte(
