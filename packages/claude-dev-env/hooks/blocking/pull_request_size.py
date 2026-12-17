@@ -19,7 +19,7 @@ from blocking.merge_review_gate_parts.folder_state import FolderState, state_aft
 from blocking.pull_request_openings import (
     Opening,
     all_openings,
-    diff_against_base,
+    comparison_against_base,
     moves_branch,
     normalized_command,
     opening_from_words,
@@ -63,7 +63,7 @@ def _counted_line_count_by_path(
     opening: Opening, all_viewed_line_counts: Mapping[str, int] | None
 ) -> dict[str, int] | None:
     if all_viewed_line_counts is None:
-        comparison = diff_against_base(opening, size.ALL_NUMSTAT_WORDS)
+        comparison = comparison_against_base(opening, size.ALL_NUMSTAT_WORDS)
         if comparison is None:
             return None
         line_count_by_path = _git_line_count_by_path(comparison.diff)
@@ -150,7 +150,7 @@ def _viewed_reason(all_fields: dict[str, Any], folder: str | None) -> str | None
     base, head, body = (all_fields[each_key] for each_key in size.ALL_VIEWED_KEYS)
     all_line_count = all_fields["additions"] + all_fields["deletions"]
     line_count_by_path[size.UNLISTED_NAME] = all_line_count - sum(line_count_by_path.values())
-    opening = Opening(repository, base, head, "", body, folder)
+    opening = Opening(repository, base, head, "", body, folder, "")
     return refusal_reason(opening, line_count_by_path)
 
 

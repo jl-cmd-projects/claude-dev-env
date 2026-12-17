@@ -33,8 +33,6 @@ def _is_bws_write(all_arguments: list[str]) -> bool:
 def _requires_safe_write(command: str, shell_name: str) -> bool:
     if shell_name not in patterns.ALL_POSIX_SHELLS:
         command = patterns.POWERSHELL_CONTINUATION.sub("", command)
-    if "bws" not in command.lower():
-        return False
     writer = patterns.WRITERS.get(shell_name)
     if writer and writer.fullmatch(command.strip()):
         return False

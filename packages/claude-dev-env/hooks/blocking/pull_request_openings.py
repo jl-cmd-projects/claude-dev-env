@@ -43,6 +43,7 @@ class Opening:
         title: The title, or empty.
         body: The body, or empty when the hook cannot read it.
         folder: The checkout the call runs in, or None for the process folder.
+        text: The shell command and each ``.md`` or ``.txt`` file it names.
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
     """
@@ -53,6 +54,7 @@ class Opening:
     title: str
     body: str
     folder: str | None
+    text: str
     is_readable: bool = True
     is_pushed: bool = False
 
@@ -94,6 +96,11 @@ def named_file_text(expression: str, folder: str | None) -> str:
         if body_file.is_file():
             all_texts.append(body_file.read_text(encoding="utf-8", errors="replace"))
     return openings.FILE_SEPARATOR.join(all_texts)
+
+
+def with_named_files(command: str, folder: str | None) -> str:
+    """Return the command followed by the text of each ``.md`` or ``.txt`` file it names."""
+    return openings.FILE_SEPARATOR.join(filter(None, (command, named_file_text(command, folder))))
 
 
 def _dispatch_inputs(all_arguments: list[str], folder: str | None) -> dict[str, str]:
@@ -153,6 +160,7 @@ def _opening(all_fields: Mapping[str, object], folder: str | None, command: str)
         title=title,
         body=body,
         folder=folder,
+        text=with_named_files(command, folder),
     )
 
 
@@ -239,7 +247,7 @@ def _base_remote(opening: Opening) -> str:
     return next(all_matches, "" if opening.repository else openings.ORIGIN_REMOTE)
 
 
-def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Comparison | None:
+def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Comparison | None:
     """Return the first nonempty ``git diff`` of the pull request, or None when git can read none.
 
     ::
@@ -271,3 +279,16 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Compar
         if diff is not None and empty_comparison is None:
             empty_comparison = Comparison(diff, each_head)
     return empty_comparison
+
+
+def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str:
+    """Return what a ``git diff`` prints for the pull request, or empty text when git cannot say.
+
+    The local branch is read first, whatever opens the pull request.
+
+    Args:
+        opening: The pull request.
+        all_diff_words: The diff command without its range.
+    """
+    comparison = comparison_against_base(replace(opening, is_pushed=False), all_diff_words)
+    return comparison.diff if comparison else ""
