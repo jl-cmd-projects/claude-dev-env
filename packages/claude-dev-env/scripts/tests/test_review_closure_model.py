@@ -567,6 +567,16 @@ def should_read_a_bot_comment_carrying_a_repository_marker_as_a_notice() -> None
     ).is_notice
 
 
+def should_keep_a_restack_note_open_while_the_base_is_a_stacked_branch() -> None:
+    stacked = {"base": {"ref": "feature/parent", "repo": {"default_branch": "main"}}}
+    note = model.parse_top_level_comment(
+        notice_record("<!-- restack-after-merge:7 -->\nRestack it by hand.", "Bot"),
+        model.notice_markers(stacked, ()),
+    )
+
+    assert len(model.top_level_findings((note,), DRIVING_AGENT)) == 1
+
+
 def should_read_a_person_carrying_a_repository_marker_as_a_comment() -> None:
     comment = model.parse_top_level_comment(
         notice_record("<!-- vendor:trial-expiring -->", "User"),

@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.167.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.0...claude-dev-env-v8.167.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **hooks:** send the pull request judge only the open's own body ([#2874](https://github.com/jl-cmd-projects/claude-dev-env/issues/2874)) ([a4a7595](https://github.com/jl-cmd-projects/claude-dev-env/commit/a4a7595468e111096426aa9cfe42148d9e33df02))
+
 ## [8.167.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.166.3...claude-dev-env-v8.167.0) (2026-12-17)
 
 

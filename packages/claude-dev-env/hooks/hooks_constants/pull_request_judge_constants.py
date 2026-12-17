@@ -29,11 +29,13 @@ ALL_MODEL_WORDS = ("--model", "sonnet", "--effort", "high")
 JUDGE_TIMEOUT_SECONDS = 60
 DIFF_CHARACTER_LIMIT = 120_000
 BODY_CHARACTER_LIMIT = 40_000
-COMMAND_NOTE = (
-    "\n\n(The text above is the body as the hook read it, and it can be empty or old."
-    " The command that opens the pull request follows, with each text file it names."
-    " When the command writes or prints the body, judge that text."
-    " When no text here is the body, do not raise fault 3.)\n"
+UNREAD_BODY_REASON = (
+    "The pull request judge cannot read the body this call sends. Pass the body as literal --body text,"
+    " one here-document, or a --body-file this command does not also name or write, then run the call again."
+)
+UNREAD_CHANGE_REASON = (
+    "The pull request judge cannot read the change this call opens: git here holds no copy of the head"
+    " branch GitHub has. Push the head branch and fetch it into this checkout, then run the call again."
 )
 EXCEPTION_PATTERN = re.compile(
     r"(?:^|\0)[\s>*_`-]*pull request points exception[*_`]*\s*:\s*\S", re.IGNORECASE | re.MULTILINE
