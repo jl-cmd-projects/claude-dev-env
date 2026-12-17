@@ -15,6 +15,7 @@ import closing_reply_judge
 import open_tasks_stop_gate
 from hooks_constants.closing_question_round_gate_constants import CLOSING_ROUND_REASON_LEAD
 from hooks_constants.stop_judge_constants import NUDGE_BY_KIND
+from hooks_constants.final_reply_gate_constants import UNBRIEFED_QUESTION_MESSAGE
 from open_tasks_transcript import TaskItem, replayed_transcript
 
 if TYPE_CHECKING:
@@ -1100,7 +1101,7 @@ def test_stop_judge_ends_the_turn_in_silence_without_a_usable_no(
         (WAKE_TURN, "Nine of the 20 exports are done.", False, False),
         (WAKE_TURN, UNNEEDED_ASK, False, True),
         (QUESTION_TURN, "The disk was full.", False, False),
-        (QUESTION_TURN, "The disk was full. Should I clear it?", False, True),
+        (QUESTION_TURN, "The disk was full. Please clear it.", False, True),
     ],
 )
 def test_stop_judge_free_check_calls_the_model_only_when_a_nudge_is_possible(
@@ -1143,6 +1144,38 @@ def test_stop_judge_sends_only_its_fixed_sentence_whatever_text_the_model_adds(
     assert json.loads(captured.out)["reason"] == NUDGE_BY_KIND[kind]
     assert captured.err == NUDGE_BY_KIND[kind]
     assert "push" not in captured.out + captured.err
+
+
+CLOSING_QUESTION = "The disk was full. Should I clear it?"
+QUESTION_CARD_CALL = tool_call_record("AskUserQuestion", {"questions": []})
+
+
+def test_stop_judge_sends_the_question_message_once_when_no_card_carried_the_closing_question(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
+) -> None:
+    judge_stub.answer(verdict={"kind": "fine"})
+    assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, CLOSING_QUESTION) == UNBRIEFED_QUESTION_MESSAGE
+    assert judged_stop(monkeypatch, capsys, tmp_path, WORK_TURN, CLOSING_QUESTION) is None
+    assert judge_stub.calls() == []
+
+
+def test_stop_judge_leaves_a_closing_question_a_card_carried_to_the_model(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
+) -> None:
+    judge_stub.answer(verdict={"kind": "fine"})
+    assert judged_stop(monkeypatch, capsys, tmp_path, [*WORK_TURN, QUESTION_CARD_CALL], CLOSING_QUESTION) is None
+    assert len(judge_stub.calls()) == 1
+
+
+def test_stop_judge_skips_a_turn_an_sdk_prompt_started(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
+) -> None:
+    judge_stub.answer(verdict={"kind": "unneeded_ask"})
+    sdk_turn = [{**WORK_TURN[0], "turnOrigin": "sdk"}, *WORK_TURN[1:]]
+    assert judged_stop(monkeypatch, capsys, tmp_path, sdk_turn, UNNEEDED_ASK) is None
+    assert judge_stub.calls() == []
+    human_turn = [{**WORK_TURN[0], "turnOrigin": "human"}, *WORK_TURN[1:]]
+    assert judged_stop(monkeypatch, capsys, tmp_path, human_turn, UNNEEDED_ASK) == NUDGE_BY_KIND["unneeded_ask"]
 
 
 def test_stop_judge_passes_a_stop_inside_a_review_child(

@@ -682,6 +682,7 @@ def _own_block_reason(
 
 def _stop_block_reason(
     all_hook_input_fields: dict[str, object],
+    replay: TranscriptReplay,
     start_closing_round: Callable[[], Callable[[], str | None]] = lambda: _no_closing_round,
 ) -> StopReasons:
     """Return the reasons for the stop: the closing round reason and this gate's own findings.
@@ -699,7 +700,6 @@ def _stop_block_reason(
     is_claude_held_stop = all_hook_input_fields.get(STOP_HOOK_ACTIVE_KEY) is True
     if is_held_stop(all_hook_input_fields) and not is_claude_held_stop:
         return StopReasons(None, None)
-    replay = replayed_transcript(all_hook_input_fields.get(TRANSCRIPT_PATH_KEY))
     if replay.is_codex_turn and user_requested_stop(replay.turn_prompt_text):
         return StopReasons(None, None)
     closing_round = _no_closing_round if replay.is_codex_turn else start_closing_round()
@@ -710,7 +710,7 @@ def _stop_block_reason(
 def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     replay = replayed_transcript(all_hook_input_fields.get(TRANSCRIPT_PATH_KEY))
     if replay.is_codex_turn or not is_claude_code_stop(all_hook_input_fields):
-        return _stop_block_reason(all_hook_input_fields).own_reason
+        return _stop_block_reason(all_hook_input_fields, replay).own_reason
     is_shared_list = bool(os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE))
     all_items = [] if is_shared_list else shown_task_items(all_hook_input_fields.get(SESSION_ID_KEY), replay)
     return stop_nudge(all_hook_input_fields, replay, all_items)

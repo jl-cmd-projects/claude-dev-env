@@ -8,7 +8,10 @@ The open tasks Stop gate hands every Claude Code stop to ``stop_nudge``::
     a timeout, an error, or another answer    -> None, and one line in the judge log
 
 The check skips a stop that a Stop hook already held, a turn that was already
-nudged, and a headless session. It skips a background event's turn and a turn
+nudged, a headless session, and a turn whose prompt record carries a
+``turnOrigin`` other than ``human``. A reply that ends on a question while the
+turn sent no question card gets the final reply gate's question message, with
+no model call. It skips a background event's turn and a turn
 with no work in it, unless the reply speaks to the user or a task is in
 progress with no background work. The check never holds a stop.
 
@@ -38,12 +41,14 @@ if hooks_root_directory not in sys.path:
 
 from closing_question_round_transcript import is_wake_prompt
 from closing_reply_judge import log_no_verdict, model_answer
+from final_reply_gate import ends_on_question
+from hooks_constants.closing_question_round_gate_constants import HUMAN_TURN_ORIGIN
 from hooks_constants.closing_reply_judge_constants import (
     ANSWER_FENCE_PATTERN,
     CLAUDE_EXECUTABLE_NAME,
     VERDICT_SHAPE_REASON,
 )
-from hooks_constants.final_reply_gate_constants import LAST_ASSISTANT_MESSAGE_KEY
+from hooks_constants.final_reply_gate_constants import LAST_ASSISTANT_MESSAGE_KEY, UNBRIEFED_QUESTION_MESSAGE
 from hooks_constants.open_tasks_stop_gate_constants import (
     COMPLETED_STATUS,
     IN_PROGRESS_STATUS,
@@ -85,6 +90,8 @@ from open_tasks_transcript import TaskItem, TranscriptReplay
 
 def _is_never_judged(all_hook_input_fields: dict[str, object], replay: TranscriptReplay, reply_text: str) -> bool:
     if all_hook_input_fields.get(STOP_HOOK_ACTIVE_KEY) is True or replay.turn_key is None or not reply_text.strip():
+        return True
+    if replay.turn_origin not in (None, HUMAN_TURN_ORIGIN):
         return True
     return os.environ.get(SESSION_ATTENDED_VARIABLE) == UNATTENDED_TEXT
 
@@ -196,6 +203,9 @@ def stop_nudge(
     reply_text = payload_reply if isinstance(payload_reply, str) else ""
     if _is_never_judged(all_hook_input_fields, replay, reply_text) or replay.turn_key is None:
         return None
+    if ends_on_question(reply_text) and not replay.has_turn_question_tool:
+        is_first_nudge = claim_turn_showing(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is True
+        return UNBRIEFED_QUESTION_MESSAGE if is_first_nudge else None
     if not may_need_nudge(all_hook_input_fields, replay, all_items, reply_text):
         return None
     claude_path = shutil.which(CLAUDE_EXECUTABLE_NAME)
