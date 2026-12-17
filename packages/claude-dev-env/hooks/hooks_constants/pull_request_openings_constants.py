@@ -6,8 +6,14 @@ READ_SECONDS = 15
 WINDOWS_PLATFORM = "win32"
 GIT_BASH_DRIVE_PATTERN = re.compile(r"(?<![\w./:~-])/([a-zA-Z])/")
 GIT_BASH_TEMPORARY_PATTERN = re.compile(r"(?<![\w./:~-])/tmp(?=/)")
-BODY_FILE_PATTERN = re.compile(r"[^\s'\"=@()]+\.(?:md|txt)\b")
-FILE_SEPARATOR = "\0"
+AT_FILE_PATTERN = re.compile(r"@(\S+)")
+HERE_DOCUMENT_READ_PATTERN = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"]?)(?P<tag>\w+)\1\s*\)")
+HERE_DOCUMENT_TEMPLATE = r"<<-?\s*['\"]?{tag}['\"]?[^\n]*\n(.*?)\n[ \t]*{tag}[ \t]*(?:\n|$)"
+HERE_DOCUMENT_OPENER_TEMPLATE = r"<<-?\s*['\"]?{tag}['\"]?(?!\w)"
+NAME_MENTION_TEMPLATE = r"(?<![\w.-]){name}(?![\w.-])"
+FILE_READ_PATTERN = re.compile(
+    r"\$\(\s*(?:cat\s+|<\s*)(?P<name>[^\s()]+)\s*\)|`\s*cat\s+(?P<quoted>[^\s`]+)\s*`"
+)
 NAME_SEPARATOR = "/"
 EXPANSION_PATTERN = re.compile(r"\s*(?:\$[\w({]|@\S+$)")
 BRANCH_MOVE_PATTERN = re.compile(
@@ -19,7 +25,7 @@ OWN_CALL_REASON = (
     " Run those steps first, then open the pull request or mark it ready in a call of its own."
 )
 ALL_HELP_OPTIONS = frozenset({"--help", "-h"})
-ALL_FIELD_NAMES = ("base", "head", "title", "body")
+ALL_FIELD_NAMES = ("base", "head", "title")
 ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
 ALL_API_WORDS = ["api"]
 DISPATCH_PATH_PATTERN = re.compile(r"repos/([^/]+/[^/]+)/actions/workflows/[^/]+/dispatches/?$")
@@ -33,4 +39,5 @@ GH_DEFAULT_REMOTE_END = ".gh-resolved base"
 ORIGIN_REMOTE = "origin"
 ALL_DEFAULT_BASES = ("HEAD", "main")
 HEAD_OWNER_SEPARATOR = ":"
+ALL_REMOTE_URL_WORDS = ("git", "remote", "get-url")
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
