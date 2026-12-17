@@ -683,7 +683,7 @@ def test_shell_dispatcher_timeout_should_outlast_both_read_gates_and_the_rate_li
         RATE_LIMIT_QUERY_TIMEOUT_SECONDS
         + one_gate_run_seconds * GATES_WITH_READ_DEADLINES_IN_SHELL_DISPATCHER
     )
-    assert len(all_dispatcher_timeouts) == 2
+    assert len(all_dispatcher_timeouts) == 3
     assert min(all_dispatcher_timeouts) >= longest_roster_run_seconds
 
 

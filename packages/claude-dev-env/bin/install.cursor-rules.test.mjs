@@ -163,8 +163,9 @@ test('seeds one editable policy and one native Codex routing hook', () => {
         assert.match(firstRoutingGroups[0].hooks[2].command, /spawn_oversight_hook\.py/);
         assert.deepEqual(
             firstCodexHooks.hooks.PreToolUse.map(group => group.matcher),
-            ['multi_agent_v1__spawn_agent'],
+            ['multi_agent_v1__spawn_agent', 'Bash|PowerShell|exec_command|shell_command'],
         );
+        assert.match(firstCodexHooks.hooks.PreToolUse[1].hooks[0].command, /secret_input_gate\.py/);
         assert.deepEqual(Object.keys(firstCodexHooks.hooks), ['PreToolUse', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'SubagentStop', 'SessionStart']);
         const allCodexPostToolUseCommands = firstCodexHooks.hooks.PostToolUse.flatMap(
             group => group.hooks.map(hook => hook.command),
@@ -391,7 +392,11 @@ test('Codex reinstall removes omitted package hooks and preserves user configura
                 .some(eachHook => String(eachHook.command).includes('skill_loaded_reminder.py')),
             false,
         );
-        migratedHooks.hooks.PreToolUse = migratedHooks.hooks.PreToolUse.filter(eachGroup => !allSpawnGroups.includes(eachGroup));
+        const allSecretWriteGroups = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
+            eachGroup.hooks.some(eachHook => eachHook.command.includes('secret_input_gate.py')));
+        assert.equal(allSecretWriteGroups.length, 1);
+        migratedHooks.hooks.PreToolUse = migratedHooks.hooks.PreToolUse.filter(eachGroup =>
+            !allSpawnGroups.includes(eachGroup) && !allSecretWriteGroups.includes(eachGroup));
         const allPackagePromptCommands = (migratedHooks.hooks.UserPromptSubmit ?? [])
             .flatMap(eachGroup => eachGroup.hooks)
             .map(eachHook => eachHook.command);
