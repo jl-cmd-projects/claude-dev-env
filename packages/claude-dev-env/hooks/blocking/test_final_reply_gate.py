@@ -372,9 +372,8 @@ def test_should_leave_a_closing_question_to_the_stop_judge_when_it_reads_the_sto
     is_stop_hook_active: bool,
 ) -> None:
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
-    transcript_path = write_records(
-        tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
-    )
+    keyed_prompt = {**prompt_record("what now"), "uuid": "prompt-1"}
+    transcript_path = write_records(tmp_path / "s.jsonl", [keyed_prompt, assistant_text_record(BARE_QUESTION_REPLY)])
     assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path, is_stop_hook_active) == (0, "")
 
 

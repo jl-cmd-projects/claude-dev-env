@@ -84,6 +84,7 @@ from hooks_constants.stop_judge_constants import (
     YES_TEXT,
 )
 from once_per_session import claim_turn_showing, is_turn_claimed
+from stop_judge_readiness import judge_owns_closing_question
 from open_task_asks import prompt_without_reminders
 from open_tasks_transcript import TaskItem, TranscriptReplay
 
@@ -203,7 +204,8 @@ def stop_nudge(
     reply_text = payload_reply if isinstance(payload_reply, str) else ""
     if _is_never_judged(all_hook_input_fields, replay, reply_text) or replay.turn_key is None:
         return None
-    if ends_on_question(reply_text) and not replay.has_turn_question_tool:
+    is_carded = replay.has_turn_question_tool
+    if not is_carded and ends_on_question(reply_text) and judge_owns_closing_question(all_hook_input_fields, replay):
         is_first_nudge = claim_turn_showing(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is True
         return UNBRIEFED_QUESTION_MESSAGE if is_first_nudge else None
     if not may_need_nudge(all_hook_input_fields, replay, all_items, reply_text):

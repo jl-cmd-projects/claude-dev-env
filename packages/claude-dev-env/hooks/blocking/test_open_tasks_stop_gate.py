@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import closing_reply_judge
+import final_reply_gate
 import open_tasks_stop_gate
 from hooks_constants.closing_question_round_gate_constants import CLOSING_ROUND_REASON_LEAD
 from hooks_constants.stop_judge_constants import NUDGE_BY_KIND
@@ -1176,6 +1177,55 @@ def test_stop_judge_skips_a_turn_an_sdk_prompt_started(
     assert judge_stub.calls() == []
     human_turn = [{**WORK_TURN[0], "turnOrigin": "human"}, *WORK_TURN[1:]]
     assert judged_stop(monkeypatch, capsys, tmp_path, human_turn, UNNEEDED_ASK) == NUDGE_BY_KIND["unneeded_ask"]
+
+
+def both_stop_hook_holds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], transcript_path: Path, reply_text: str
+) -> list[str]:
+    hook_input = {
+        "hook_event_name": "Stop",
+        "session_id": SESSION_ID,
+        "stop_hook_active": False,
+        "last_assistant_message": reply_text,
+        "transcript_path": str(transcript_path),
+    }
+    all_holding_hooks = []
+    for each_name, each_main in [("judge", open_tasks_stop_gate.main), ("gate", final_reply_gate.main)]:
+        monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8"))))
+        if each_main() == 2:
+            all_holding_hooks.append(each_name)
+        capsys.readouterr()
+    return all_holding_hooks
+
+
+@pytest.mark.parametrize(
+    ("turn_origin", "has_claude", "holding_hook"),
+    [
+        ("human", True, "judge"),
+        (None, True, "judge"),
+        ("human", False, "gate"),
+        ("sdk", True, "gate"),
+    ],
+)
+def test_one_stop_hook_holds_a_closing_question_no_card_carried(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    judge_stub: JudgeStub,
+    turn_origin: str | None,
+    has_claude: bool,
+    holding_hook: str,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "1")
+    if not has_claude:
+        empty_folder = tmp_path / "empty"
+        empty_folder.mkdir()
+        monkeypatch.setenv("PATH", str(empty_folder))
+    origin_field = {} if turn_origin is None else {"turnOrigin": turn_origin}
+    keyed_prompt = {**WORK_TURN[0], "uuid": "prompt-1", **origin_field}
+    transcript_path = write_records(tmp_path / "s.jsonl", [keyed_prompt, *WORK_TURN[1:]])
+    assert both_stop_hook_holds(monkeypatch, capsys, transcript_path, CLOSING_QUESTION) == [holding_hook]
+    assert judge_stub.calls() == []
 
 
 def test_stop_judge_passes_a_stop_inside_a_review_child(

@@ -34,7 +34,7 @@ if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
 from open_tasks_transcript import replayed_transcript
-from stop_judge_readiness import is_judge_ready
+from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
@@ -279,7 +279,7 @@ def main() -> int:
     violation = final_reply_violation(reply_text, transcript_path)
     if violation is not None:
         block_reason = violation + REWRITE_INSTRUCTION
-    elif is_judge_ready(hook_input):
+    elif judge_owns_closing_question(hook_input, replayed_transcript(transcript_path)):
         block_reason = None
     else:
         block_reason = unbriefed_question_violation(reply_text, transcript_path)
