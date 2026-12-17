@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.166.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.166.2...claude-dev-env-v8.166.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **hooks:** check quoted bws spellings in the secret input gate ([#2867](https://github.com/jl-cmd-projects/claude-dev-env/issues/2867)) ([3631740](https://github.com/jl-cmd-projects/claude-dev-env/commit/36317405a7a133cde181af48532670fd1ac8b47e))
+
+## [8.166.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.166.1...claude-dev-env-v8.166.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **scripts:** open the queue hold with the removal, not a cause ([#2866](https://github.com/jl-cmd-projects/claude-dev-env/issues/2866)) ([f255b3e](https://github.com/jl-cmd-projects/claude-dev-env/commit/f255b3e8cad42811b61c2bff83f1332218e2c24b))
+
+## [8.166.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.166.0...claude-dev-env-v8.166.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **scripts:** name every merge queue removal cause in the hold ([#2864](https://github.com/jl-cmd-projects/claude-dev-env/issues/2864)) ([96d8585](https://github.com/jl-cmd-projects/claude-dev-env/commit/96d8585a3165982f098784b93c7ce0752cff3d2e))
+
+## [8.166.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.165.0...claude-dev-env-v8.166.0) (2026-12-16)
+
+
+### Features
+
+* **security:** check Bitwarden saves before they run ([#2850](https://github.com/jl-cmd-projects/claude-dev-env/issues/2850)) ([f799796](https://github.com/jl-cmd-projects/claude-dev-env/commit/f7997966159e12f58794fa9ec3118bd9efb40332))
+
 ## [8.165.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.2...claude-dev-env-v8.165.0) (2026-12-16)
 
 

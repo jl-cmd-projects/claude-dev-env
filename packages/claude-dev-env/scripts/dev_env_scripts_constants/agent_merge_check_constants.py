@@ -137,14 +137,27 @@ UNRESOLVED_THREADS_HOLD_TEMPLATE = (
     "{count} review thread(s) are open. Answer each one and resolve it."
 )
 MERGE_QUEUE_EJECTION_HOLD_TEMPLATE = (
-    "The merge queue ejected this head for failed checks, and no commit has "
-    "landed since. Read the merge_group run for the "
+    "The merge queue removed this head, and no commit has landed since. "
+    "Read the merge_group run for the "
     "gh-readonly-queue/{base}/pr-{number}-<sha> branch and name its failing "
     "test. When the base branch fails it too, fix it in its own pull request "
     "on the base branch and merge the base branch in; otherwise fix it here "
-    "and push before you enqueue it again."
+    "and push before you enqueue it again. When that run passed, read the "
+    "removal on the pull request timeline to confirm its cause, such as a "
+    "conflict or a timeout, then merge the base branch in and push."
 )
 FAILED_CHECKS_REMOVAL_REASON = "failed_checks"
+MANUAL_REMOVAL_REASON = "manual"
+TIMELINE_ENDPOINT_TEMPLATE = "{api_root}/repos/{slug}/issues/{number}/timeline?{query}"
+COMMIT_ENDPOINT_TEMPLATE = "{api_root}/repos/{slug}/commits/{sha}"
+TIMELINE_EVENT_KEY = "event"
+TIMELINE_CREATED_AT_KEY = "created_at"
+TIMELINE_ACTOR_KEY = "actor"
+TIMELINE_ACTOR_LOGIN_KEY = "login"
+MERGE_QUEUE_REMOVAL_EVENT = "removed_from_merge_queue"
+MERGE_QUEUE_BOT_LOGIN = "github-merge-queue[bot]"
+COMMITTER_KEY = "committer"
+COMMIT_DATE_KEY = "date"
 
 MERGE_VERDICT_LABEL = "MERGE"
 HOLD_VERDICT_LABEL = "HOLD"
@@ -157,9 +170,11 @@ HOLD_EXIT_CODE = 1
 ERROR_EXIT_CODE = 2
 
 NO_SIGN_IN_MESSAGE = "No GitHub token in the environment. Set GH_TOKEN or GITHUB_TOKEN."
-MERGE_QUEUE_GRAPHQL_FAILURE_TEMPLATE = (
-    "The {base} branch merges through a merge queue, and only the GitHub GraphQL"
-    " API reports a merge queue ejection. That GraphQL read failed: {failure}"
+MERGE_QUEUE_READ_FAILURE_TEMPLATE = (
+    "The {base} branch merges through a merge queue, and neither route that"
+    " reports a merge queue ejection answered. The GraphQL read failed:"
+    " {graphql_failure}. The REST read of the timeline, pull request, and"
+    " head commit failed: {rest_failure}"
 )
 SLUG_SEPARATOR = "/"
 SLUG_ARGUMENT_HELP = "Repository as owner/name, such as jl-cmd/claude-dev-env."

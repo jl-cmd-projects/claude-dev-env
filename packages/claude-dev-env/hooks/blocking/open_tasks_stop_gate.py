@@ -584,14 +584,13 @@ def _own_block_reason(all_hook_input_fields: dict[str, object], replay: Transcri
     return block_reason
 
 
-def _stop_block_reason(all_hook_input_fields: dict[str, object]) -> str | None:
+def _stop_block_reason(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> str | None:
     """Return this gate's own findings for a Cursor or Codex stop, or None when the stop may end."""
     if os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
         return None
     is_claude_held_stop = all_hook_input_fields.get(STOP_HOOK_ACTIVE_KEY) is True
     if is_held_stop(all_hook_input_fields) and not is_claude_held_stop:
         return None
-    replay = replayed_transcript(all_hook_input_fields.get(TRANSCRIPT_PATH_KEY))
     if replay.is_codex_turn and user_requested_stop(replay.turn_prompt_text):
         return None
     return _own_block_reason(all_hook_input_fields, replay)
@@ -600,7 +599,7 @@ def _stop_block_reason(all_hook_input_fields: dict[str, object]) -> str | None:
 def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     replay = replayed_transcript(all_hook_input_fields.get(TRANSCRIPT_PATH_KEY))
     if replay.is_codex_turn or not is_claude_code_stop(all_hook_input_fields):
-        return _stop_block_reason(all_hook_input_fields)
+        return _stop_block_reason(all_hook_input_fields, replay)
     is_shared_list = bool(os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE))
     all_items = [] if is_shared_list else shown_task_items(all_hook_input_fields.get(SESSION_ID_KEY), replay)
     return stop_nudge(all_hook_input_fields, replay, all_items)

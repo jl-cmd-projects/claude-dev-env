@@ -43,6 +43,8 @@ The replay also notes what the current turn did::
     turn_key                 the ``uuid`` of the Claude Code prompt record that
                              started the turn, or None for a Codex turn or a
                              record with no ``uuid``
+    turn_origin              the ``turnOrigin`` of that prompt record, such as
+                             ``human`` or ``sdk``, or None when it has none
     turn_stop_feedback_texts the text of each ``Stop hook feedback`` record
                              the turn holds
     is_codex_turn            a Codex ``response_item`` user message started the turn
@@ -130,6 +132,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     WORD_SEPARATOR,
 )
 from closing_question_round_transcript import is_wake_prompt
+from hooks_constants.closing_question_round_gate_constants import TURN_ORIGIN_KEY
 from open_tasks_transcript_records import (
     normalized_text,
     parsed_object,
@@ -287,6 +290,7 @@ class TranscriptReplay:
         self.has_turn_read_tool = False
         self.turn_sent_file_paths: list[str] = []
         self.turn_key: str | None = None
+        self.turn_origin: str | None = None
         self.turn_stop_feedback_texts: list[str] = []
         self.is_codex_turn = False
         self.all_tool_listing_types: set[str] = set()
@@ -314,6 +318,7 @@ class TranscriptReplay:
         self.has_turn_read_tool = False
         self.turn_sent_file_paths = []
         self.turn_key = None
+        self.turn_origin = None
         self.turn_stop_feedback_texts = []
         self.is_codex_turn = False
 
@@ -326,11 +331,15 @@ class TranscriptReplay:
         prompt_text = claude_prompt_text(all_record_fields)
         if prompt_text is not None:
             typed_turn_key = self.turn_key
+            typed_turn_origin = self.turn_origin
             self.start_turn(prompt_text)
             prompt_uuid = all_record_fields.get(RECORD_UUID_KEY)
+            prompt_origin = all_record_fields.get(TURN_ORIGIN_KEY)
             self.turn_key = prompt_uuid if isinstance(prompt_uuid, str) and prompt_uuid else None
+            self.turn_origin = prompt_origin if isinstance(prompt_origin, str) else None
             if typed_turn_key is not None and is_wake_prompt(prompt_text):
                 self.turn_key = typed_turn_key
+                self.turn_origin = typed_turn_origin
             return
         feedback_text = stop_feedback_text(all_record_fields)
         if feedback_text is not None:

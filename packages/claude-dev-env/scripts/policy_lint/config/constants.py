@@ -65,6 +65,7 @@ ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/bash_pre_tool_use_dispatcher.py",
     "blocking/pr_lifecycle_skill_gate.py",
     "blocking/merge_review_gate.py",
+    "blocking/pull_request_judge.py",
     "blocking/step_note_gate.py",
     "blocking/edit_marker_gate.py",
     "blocking/issue_close_handoff_gate.py",
