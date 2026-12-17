@@ -91,6 +91,7 @@ def _decision(tool: str, fields: dict, directory: Path) -> str:
     ("Bash", {"command": "b'ws' secret create key synthetic-value project"}),
     ("Bash", {"command": 'b\\ws secret edit id --value=-synthetic'}),
     ("Bash", {"command": "bash -c 'echo ready\nb\"w\"s secret edit id --value=-synthetic'"}),
+    ("Bash", {"command": "echo \x1f\ue000; bash -c 'echo ready\nb\"w\"s secret edit id --value=-synthetic'"}),
     ("Bash", {"command": "echo \\'\nb\"w\"s secret edit id --value=-synthetic"}),
     ("Bash", {"command": "# it's a note\nb\"w\"s secret edit id --value=-synthetic"}),
 ])

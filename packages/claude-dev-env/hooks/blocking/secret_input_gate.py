@@ -2,6 +2,7 @@
 
 import json
 import sys
+import uuid
 from pathlib import Path
 
 hooks_directory = str(Path(__file__).resolve().parent.parent)
@@ -36,29 +37,43 @@ def _is_bws_write(all_arguments: list[str]) -> bool:
     return all_positionals[:command_word_count] in patterns.ALL_BWS_WRITE_OPERATIONS
 
 
+def _unused_marker(text: str) -> str:
+    """Return the first private-use character the text does not hold, else a fresh token."""
+    return next(
+        (
+            each_character
+            for each_character in map(chr, patterns.ALL_MARKER_CODE_POINTS)
+            if each_character not in text
+        ),
+        uuid.uuid4().hex,
+    )
+
+
 def _executed_segments(command: str) -> list[list[str]]:
     """Return each segment the shell may run, read both with and without quoted line breaks.
 
     The raw parse splits at every line break. The second walk keeps a quoted
     line break inside its argument, and the command string a wrapper runs gets
     its line breaks back before it is parsed in turn. The gate checks both, so
-    a quote the line tracker misreads never hides a write. A command that
-    already holds the marker character gets the raw parse alone.
+    a quote the line tracker misreads never hides a write. Each text gets a
+    marker character it does not hold, so no input can turn a marker into a
+    line break.
     """
     all_segments: list[list[str]] = all_wrapped_command_segments(command)
     all_seen_texts: set[str] = set()
-    all_pending_texts = [] if patterns.QUOTED_LINE_BREAK_MARKER in command else [command]
+    all_pending_texts = [command]
     while all_pending_texts:
         each_text = all_pending_texts.pop()
         if each_text in all_seen_texts:
             continue
         all_seen_texts.add(each_text)
-        marked_text = quoted_line_breaks_joined(each_text, patterns.QUOTED_LINE_BREAK_MARKER)
+        marker = _unused_marker(each_text)
+        marked_text = quoted_line_breaks_joined(each_text, marker)
         all_segments.extend(
             each_segment for each_segment, _following_operator in pipeline_segments_for_command(marked_text)
         )
         all_pending_texts.extend(
-            each_inner_text.replace(patterns.QUOTED_LINE_BREAK_MARKER, "\n")
+            each_inner_text.replace(marker, "\n")
             for each_inner_text in all_wrapped_command_texts(marked_text)[1:]
         )
     return all_segments
