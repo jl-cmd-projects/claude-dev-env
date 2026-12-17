@@ -353,7 +353,7 @@ def is_quiet_wake_turn(all_hook_input_fields: dict[str, object], replay: Transcr
 
 
 def tracker_reasons(
-    all_hook_input_fields: dict[str, object], replay: TranscriptReplay, is_quiet_wake: bool = False
+    all_hook_input_fields: dict[str, object], replay: TranscriptReplay, is_quiet_wake: bool
 ) -> list[str]:
     """Return a reason for untracked work, and one for completed items beside open ones on the session's own list.
 
