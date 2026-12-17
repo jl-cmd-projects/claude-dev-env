@@ -186,7 +186,9 @@ def test_a_create_with_no_base_diffs_against_the_stack_base_gh_reads(
     judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     judge_stub.answer(result=FAULT)
-    checkout = _checkout(monkeypatch, tmp_path, "Old output. New output.")
+    checkout = _checkout(
+        monkeypatch, tmp_path, "Old output. New output.\nBase is not main because it stacks."
+    )
     _git(checkout, "switch", "-c", "stack", "origin/main")
     _commit_file(checkout, "s.py", "stacked = 1\n")
     _git(checkout, "switch", "-c", "feature")
@@ -235,7 +237,7 @@ def test_a_github_tool_create_whose_head_git_cannot_read_is_refused(
     assert judge_stub.calls() == []
 
 
-def _tool_payload(checkout: Path, head: str) -> dict[str, object]:
+def _tool_payload(checkout: Path, head: str, **all_extra_fields: str) -> dict[str, object]:
     tool_input = {
         "owner": "o",
         "repo": "r",
@@ -243,6 +245,7 @@ def _tool_payload(checkout: Path, head: str) -> dict[str, object]:
         "base": "main",
         "title": "t",
         "body": "Old output. New output.",
+        **all_extra_fields,
     }
     return {
         "tool_name": "mcp__github__create_pull_request",
@@ -267,3 +270,18 @@ def _published_checkout(
     _git(checkout, "reflog", "expire", "--expire=now", "--all")
     _git(checkout, "gc", "-q", "--prune=now")
     return checkout
+
+
+def test_a_github_tool_create_judges_only_its_body_field(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    notes = "Pull request points exception: private notes.\nPRIVATE NOTE TEXT\n"
+    (tmp_path / "notes.md").write_text(notes, encoding="utf-8")
+    judge_hook = _hook(JUDGE_PATH, _tool_payload(checkout, "feature", body_file="../notes.md"))
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in judge_hook.stdout
+    assert len(all_calls) == 1
+    assert "New output." in all_calls[0]["stdin"]
+    assert "PRIVATE NOTE" not in all_calls[0]["stdin"]

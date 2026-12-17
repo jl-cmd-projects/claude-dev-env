@@ -16,7 +16,10 @@ FILE_READ_PATTERN = re.compile(
 )
 NAME_SEPARATOR = "/"
 EXPANSION_PATTERN = re.compile(r"\s*(?:\$[\w({]|@\S+$)")
-BRANCH_MOVE_PATTERN = re.compile(r"git (?:commit|switch|checkout)\b|gh pr checkout\b")
+BRANCH_MOVE_PATTERN = re.compile(
+    r"git (?:commit|switch|checkout|merge|cherry-pick|reset|rebase|pull|am|revert)(?![\w-])"
+    r"|gh pr checkout\b"
+)
 OWN_CALL_REASON = (
     "This command also commits or changes the branch, so the check cannot read the pull request yet."
     " Run those steps first, then open the pull request or mark it ready in a call of its own."
@@ -24,6 +27,10 @@ OWN_CALL_REASON = (
 ALL_HELP_OPTIONS = frozenset({"--help", "-h"})
 ALL_FIELD_NAMES = ("base", "head", "title")
 ALL_WORKFLOW_RUN_WORDS = ["workflow", "run"]
+ALL_API_WORDS = ["api"]
+DISPATCH_PATH_PATTERN = re.compile(r"repos/([^/]+/[^/]+)/actions/workflows/[^/]+/dispatches/?$")
+ALL_INPUT_OPTIONS = frozenset({"--input"})
+STANDARD_INPUT_NAME = "-"
 ALL_OPENING_INPUT_NAMES = frozenset({"head", "title"})
 FIELD_OPTION_PATTERN = re.compile(r"^--(?:raw-)?field=")
 ALL_REMOTE_WORDS = ("git", "config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$")

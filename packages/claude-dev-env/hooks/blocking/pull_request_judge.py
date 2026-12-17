@@ -104,7 +104,7 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
     for each_opening in all_openings(all_payload_fields):
         if not each_opening.is_readable:
             return deny_decision(OWN_CALL_REASON)
-        if each_opening.body is None:
+        if not each_opening.is_body_read:
             return deny_decision(judge.UNREAD_BODY_REASON)
         if judge.EXCEPTION_PATTERN.search(each_opening.body):
             continue

@@ -17,6 +17,6 @@ Build work as slices, each its own pull request:
 
 Write these five points into every worker brief. Each slice merges before the next slice starts from the updated `main`. A shared helper lands first as its own slice. Later slices import it and never copy it, and no slice removes it. A slice that nothing calls yet is allowed when the next slice calls it, and it still shows that code working. Stack pull requests only when every direct-to-main path is proven unworkable, and name each path tried and why it failed in that pull request.
 
-**Enforcement:** none.
+**Enforcement:** `blocking/pull_request_size.py` refuses a pull request over 400 lines, or off `main`, whose body lacks `Over 400 lines because <reason>` or `Base is not main because <reason>`.
 
 **Full text:** [guide](../docs/rule-guides/direct-to-main.md). Read it before you stack a pull request.
