@@ -87,6 +87,9 @@ def _decision(tool: str, fields: dict, directory: Path) -> str:
     ("exec_command", {"cmd": 'bws secret \x60\nedit id --value=-synthetic', "shell": "pwsh"}),
     ("PowerShell", {"command": 'b\x60\nws secret edit id --value=-synthetic'}),
     ("Bash", {"command": 'bws secret --output none edit id --value=-synthetic'}),
+    ("Bash", {"command": 'b"w"s secret edit id --value=-synthetic'}),
+    ("Bash", {"command": "b'ws' secret create key synthetic-value project"}),
+    ("Bash", {"command": 'b\\ws secret edit id --value=-synthetic'}),
 ])
 def test_should_deny_writes_without_copying_input(tool: str, fields: dict, tmp_path: Path) -> None:
     assert _decision(tool, fields, tmp_path) == "deny"
