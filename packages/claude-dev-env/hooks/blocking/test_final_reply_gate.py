@@ -378,6 +378,22 @@ def test_should_leave_a_closing_question_to_the_stop_judge_when_it_reads_the_sto
     assert run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path, is_stop_hook_active) == (0, "")
 
 
+def test_should_block_a_closing_question_on_an_unattended_adapter_stop_the_judge_skips(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    judge_stub: object,
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED")
+    monkeypatch.setattr("stop_judge_readiness.is_unattended_adapter_session", lambda: True)
+    transcript_path = write_records(
+        tmp_path / "s.jsonl", [prompt_record("what now"), assistant_text_record(BARE_QUESTION_REPLY)]
+    )
+    exit_code, stdout_text = run_gate(monkeypatch, capsys, BARE_QUESTION_REPLY, transcript_path)
+    assert exit_code == 2
+    assert "AskUserQuestion" in json.loads(stdout_text)["reason"]
+
+
 def test_should_block_a_closing_question_when_the_transcript_holds_an_undecodable_byte(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
