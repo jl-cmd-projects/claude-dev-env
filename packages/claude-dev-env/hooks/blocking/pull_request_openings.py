@@ -369,7 +369,11 @@ def _all_field_values(all_words: list[str]) -> Iterator[tuple[bool, str, int]]:
                 and each_word.startswith(each_spelling)
                 and len(each_spelling) == openings.SHORT_OPTION_WIDTH
             ):
-                yield each_is_typed, each_word.removeprefix(each_spelling), each_index
+                yield (
+                    each_is_typed,
+                    each_word.removeprefix(each_spelling).removeprefix("="),
+                    each_index,
+                )
 
 
 def workflow_body_file(command: str) -> str | None:
@@ -595,7 +599,10 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
 
 
 def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | None:
-    """Return what the first range git reads prints, even empty, or None when git can read no range.
+    """Return the change git prints against the base, or None when git can read no range.
+
+    The range from the GitHub base tip counts as soon as git reads it, even when empty.
+    A local fallback base counts only when its diff is not empty, else "" when git read one.
 
     ::
 
@@ -611,7 +618,8 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
     remote = _base_remote(opening)
     request = _open_request(opening, remote, branch)
     all_names = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
-    all_bases = [base_tip(request), *(f"{remote}/{each}" for each in all_names)]
+    tip = base_tip(request)
+    all_fallback_bases = [f"{remote}/{each}" for each in all_names]
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
     if opening.is_pushed:
         tool_call = ToolOpenCall(
@@ -622,6 +630,17 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
         )
         pushed_head = open_request_for(tool_call).head if opening.head else None
         all_heads = [pushed_head] if pushed_head else []
-    all_ranges = (f"{base}...{head}" for base, head in product(filter(None, all_bases), all_heads))
-    all_diffs = (read((*all_diff_words, each, "--"), opening.folder, None) for each in all_ranges)
-    return next((each_diff for each_diff in all_diffs if each_diff is not None), None)
+    all_tip_diffs = (
+        read((*all_diff_words, f"{tip}...{each_head}", "--"), opening.folder, None)
+        for each_head in all_heads
+        if tip
+    )
+    tip_diff = next((each_diff for each_diff in all_tip_diffs if each_diff is not None), None)
+    if tip_diff is not None:
+        return tip_diff
+    all_fallback_diffs = [
+        read((*all_diff_words, f"{base}...{head}", "--"), opening.folder, None)
+        for base, head in product(all_fallback_bases, all_heads)
+    ]
+    all_read_diffs = [each_diff for each_diff in all_fallback_diffs if each_diff is not None]
+    return next(filter(None, all_read_diffs), "" if all_read_diffs else None)

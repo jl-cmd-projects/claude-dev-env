@@ -224,6 +224,20 @@ def test_an_empty_diff_against_the_github_base_tip_is_the_change(
     assert judge_stub.calls() == []
 
 
+def test_an_empty_diff_against_a_local_fallback_base_does_not_hide_the_change(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    judge_stub.answer(result=FAULT)
+    checkout = _checkout(monkeypatch, tmp_path, "Old output. New output.")
+    _git(checkout, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+    command = "gh pr create --title t --body-file ../body.md"
+    dispatcher = _hook(DISPATCHER_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in dispatcher.stdout
+    assert len(all_calls) == 1
+    assert "+added = 1" in all_calls[0]["stdin"]
+
+
 def test_a_create_with_no_base_diffs_against_the_stack_base_gh_reads(
     judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -351,7 +365,11 @@ def test_a_dispatch_body_from_its_request_file_reaches_the_judge_as_written(
 
 @pytest.mark.parametrize(
     "all_body_fields",
-    [" -F body=@first.md -F body=@last.md", " -F body=@last.md -f body=@first.md"],
+    [
+        " -F body=@first.md -F body=@last.md",
+        " -F body=@last.md -f body=@first.md",
+        " -F body=@first.md -F=body=@last.md",
+    ],
 )
 def test_a_workflow_run_judges_the_body_field_gh_sends(
     judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, all_body_fields: str
