@@ -38,7 +38,9 @@ has arrives as a review thread or a new comment, so its edit alone reopens
 nothing. A bot notice carries a skip note, a pointer to an updated summary, a
 verdict mirror, a description of the change, a placeholder posted while the bot
 reviews, or a review that found nothing, and never a finding, so it waits on
-nobody.
+nobody. A restack note, posted when the automatic restack after a base merge
+failed, is a notice once the pull request targets the default branch. While
+the base is another branch, it waits on the driver.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     APPROVALS_CHECK_NAME,
     APPROVALS_OPEN_REASON,
     AUTHOR_LOGIN_KEY,
+    BASE_KEY,
     BOT_LOGIN_SUFFIX,
     BOT_USER_TYPE,
     CHECK_RUN_CONCLUSION_KEY,
@@ -77,6 +80,7 @@ from dev_env_scripts_constants.review_closure_constants import (
     COMMENT_IDS_KEY,
     COMMENT_NODES_KEY,
     CREATED_AT_KEY,
+    DEFAULT_BRANCH_KEY,
     FIXED_OUTCOME_PATTERN,
     HEAD_KEY,
     HTML_URL_KEY,
@@ -88,6 +92,9 @@ from dev_env_scripts_constants.review_closure_constants import (
     ORIGINAL_COMMIT_KEY,
     RED_CIRCLE_MARKER,
     RED_CIRCLE_OPEN_REASON,
+    REF_KEY,
+    REPO_KEY,
+    RESTACK_NOTICE_MARKER,
     SECURITY_CATEGORY_MARKER,
     SHA_KEY,
     SHORT_SHA_LENGTH,
@@ -561,6 +568,36 @@ def head_sha(all_pull_request_fields: Mapping[str, object]) -> str:
     if isinstance(all_head_fields, Mapping):
         return str(all_head_fields.get(SHA_KEY) or "")
     return ""
+
+
+def notice_markers(
+    all_pull_request_fields: Mapping[str, object],
+    all_extra_markers: Sequence[str],
+) -> tuple[str, ...]:
+    """Collect the repository markers with the restack note marker when it applies.
+
+    A restack note is a notice only while the pull request targets the
+    repository's default branch. On a stacked level it waits on the driver.
+
+    Args:
+        all_pull_request_fields: The pull request as GitHub reports it.
+        all_extra_markers: Markers the calling repository adds to the built-in
+            ones.
+
+    Returns:
+        The extra markers, with the restack note marker when the base branch
+        is the default branch.
+    """
+    all_base_fields = all_pull_request_fields.get(BASE_KEY)
+    if not isinstance(all_base_fields, Mapping):
+        return tuple(all_extra_markers)
+    all_repository_fields = all_base_fields.get(REPO_KEY)
+    if not isinstance(all_repository_fields, Mapping):
+        return tuple(all_extra_markers)
+    base_branch = all_base_fields.get(REF_KEY)
+    if base_branch and base_branch == all_repository_fields.get(DEFAULT_BRANCH_KEY):
+        return (*all_extra_markers, RESTACK_NOTICE_MARKER)
+    return tuple(all_extra_markers)
 
 
 def verdict_line(
