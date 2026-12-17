@@ -5,8 +5,10 @@ The hook runs ``git diff`` itself and hands the title, body and diff to one
 the working folder, so it refused a good pull request whose body file sat in a
 temporary folder, and it let a pull request open when it ran out of time.
 
-A judge that times out, cannot start, or answers in another shape lets the
-call through and leaves one line in ``~/.claude/logs/closing-reply-judge.log``.
+The judge answers only fault codes, and each code maps to one fixed sentence,
+so no text the model writes reaches the agent. A judge that times out, cannot
+start, or answers in another shape or with an unknown code lets the call
+through and leaves one fixed line in ``~/.claude/logs/closing-reply-judge.log``.
 """
 
 from __future__ import annotations
@@ -36,8 +38,32 @@ from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
 
 
+def _sentences_for(answer: str | None) -> str | None:
+    try:
+        verdict_text = json.loads(answer or "")["result"]
+        fence_match = ANSWER_FENCE_PATTERN.match(verdict_text)
+        verdict = json.loads(fence_match.group(1) if fence_match else verdict_text)
+        all_faults = verdict[judge.FAULTS_KEY]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        all_faults = None
+    if not isinstance(all_faults, list) or not all(
+        isinstance(each_fault, str) and each_fault in judge.SENTENCE_BY_FAULT
+        for each_fault in all_faults
+    ):
+        log_no_verdict(judge.NO_VERDICT_LOG_LINE)
+        return None
+    all_sentences = [
+        each_sentence
+        for each_fault, each_sentence in judge.SENTENCE_BY_FAULT.items()
+        if each_fault in all_faults
+    ]
+    return judge.SENTENCE_SEPARATOR.join(all_sentences) or None
+
+
 def judged_fault(title: str, body: str, diff: str) -> str | None:
-    """Return the judge's reason to refuse a pull request, or None when it passes or gets no verdict.
+    """Return fixed sentences for the faults the judge names, or None when it passes or gets no verdict.
+
+    The judge answers only codes from ``SENTENCE_BY_FAULT``, and no text it writes reaches the agent.
 
     Args:
         title: The pull request title.
@@ -57,19 +83,7 @@ def judged_fault(title: str, body: str, diff: str) -> str | None:
             child_environment(),
             prompt,
         )
-    try:
-        verdict_text = json.loads(answer or "")["result"]
-        fence_match = ANSWER_FENCE_PATTERN.match(verdict_text)
-        verdict = json.loads(fence_match.group(1) if fence_match else verdict_text)
-        if verdict["ok"] is True:
-            return None
-        reason = verdict["reason"]
-        if verdict["ok"] is not False or not isinstance(reason, str) or not reason.strip():
-            raise TypeError(judge.UNUSABLE_VERDICT_TEXT)
-        return reason
-    except (ValueError, KeyError, TypeError) as error:
-        log_no_verdict(judge.NO_ANSWER_LOG_TEMPLATE.format(answer=answer, error=repr(error)))
-        return None
+    return _sentences_for(answer)
 
 
 def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | None:
@@ -95,7 +109,11 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         if each_opening.text:
             body += judge.COMMAND_NOTE + each_opening.text
         diff = diff_against_base(each_opening, judge.ALL_DIFF_WORDS)[: judge.DIFF_CHARACTER_LIMIT]
-        fault = judged_fault(each_opening.title, body[: judge.BODY_CHARACTER_LIMIT], diff) if diff else None
+        fault = (
+            judged_fault(each_opening.title, body[: judge.BODY_CHARACTER_LIMIT], diff)
+            if diff
+            else None
+        )
         if fault is not None:
             return deny_decision(judge.DENY_REASON_TEMPLATE.format(reason=fault))
     return None

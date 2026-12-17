@@ -15,9 +15,11 @@ Fault 3, no end-to-end proof. The change has this fault when it changes behavior
 Raise a fault only when the data shows it plainly. When you are unsure, do not raise it.
 
 Answer with one JSON object and nothing else, in this shape:
-{"ok": true, "reason": ""}
-or
-{"ok": false, "reason": "<each fault in one sentence that names the files or behaviors, then one sentence that says how to fix it>"}
+{"faults": []}
+when the pull request has none of the three faults, or
+{"faults": ["two_items", "test_bloat", "no_proof"]}
+with only the codes of the faults it has: "two_items" for fault 1, "test_bloat" for fault 2, "no_proof" for fault 3.
+Put no other key and no other text in the object.
 
 Data:
 $DATA
@@ -36,6 +38,25 @@ COMMAND_NOTE = (
 EXCEPTION_PATTERN = re.compile(
     r"(?:^|\0)[\s>*_`-]*pull request points exception[*_`]*\s*:\s*\S", re.IGNORECASE | re.MULTILINE
 )
+FAULTS_KEY = "faults"
+TWO_ITEMS_FAULT = "two_items"
+TEST_BLOAT_FAULT = "test_bloat"
+NO_PROOF_FAULT = "no_proof"
+SENTENCE_BY_FAULT = {
+    TWO_ITEMS_FAULT: (
+        "The change holds more than one functional item: two behaviors that each make sense without the other."
+        " Split them into one pull request each."
+    ),
+    TEST_BLOAT_FAULT: (
+        "The change adds two or more isolated unit tests of outcomes that an end-to-end test or run in this change"
+        " already shows. Take out the unit tests the end-to-end proof covers."
+    ),
+    NO_PROOF_FAULT: (
+        "The body shows no result from the entry point a user or caller uses, before and after the change."
+        " Add the old and the new output of that entry point to the body."
+    ),
+}
+SENTENCE_SEPARATOR = " "
 DENY_REASON_TEMPLATE = (
     "The pull request judge refused this. {reason}"
     " Fix it and run the same call again. ~/.claude/docs/rule-guides/direct-to-main.md describes the points."
@@ -45,5 +66,4 @@ DENY_REASON_TEMPLATE = (
 SWITCH_ENVIRONMENT_VARIABLE = "CLAUDE_PULL_REQUEST_JUDGE"
 SWITCH_OFF = "off"
 ALL_DIFF_WORDS = ("git", "diff", "--no-ext-diff", "--no-color", "-M", "--stat", "--patch")
-UNUSABLE_VERDICT_TEXT = "a verdict needs ok true, or ok false with a reason"
-NO_ANSWER_LOG_TEMPLATE = "the pull request judge answered {answer!r}: {error}"
+NO_VERDICT_LOG_LINE = "the pull request judge answered with no list of known fault codes"
