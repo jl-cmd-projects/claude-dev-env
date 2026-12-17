@@ -44,6 +44,7 @@ class Opening:
         body: The body, or empty when the hook cannot read it.
         folder: The checkout the call runs in, or None for the process folder.
         is_readable: False when the same command commits or checks out a branch as well.
+        is_pushed: True when a workflow opens it from the branch already on GitHub.
     """
 
     repository: str
@@ -53,6 +54,20 @@ class Opening:
     body: str
     folder: str | None
     is_readable: bool = True
+    is_pushed: bool = False
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """What ``git diff`` printed for a pull request, and the head it compared.
+
+    Attributes:
+        diff: The printed text, empty when the head changes nothing.
+        head: The ref git read the head from.
+    """
+
+    diff: str
+    head: str
 
 
 def read(all_words: Iterable[str], folder: str | None, text: str | None) -> str | None:
@@ -199,9 +214,12 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
     command = normalized_command(all_payload_fields)
-    all_fields = dedupe.create_tool_fields(all_payload_fields) or workflow_opening(command, folder)
-    if all_fields:
-        yield _opening(all_fields, folder, command)
+    all_tool_fields = dedupe.create_tool_fields(all_payload_fields)
+    all_workflow_inputs = None if all_tool_fields else workflow_opening(command, folder)
+    if all_tool_fields:
+        yield _opening(all_tool_fields, folder, command)
+    if all_workflow_inputs:
+        yield replace(_opening(all_workflow_inputs, folder, command), is_pushed=True)
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)
@@ -224,17 +242,34 @@ def _base_remote(opening: Opening) -> str:
     return next(all_matches, "" if opening.repository else openings.ORIGIN_REMOTE)
 
 
-def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str:
-    """Return what a ``git diff`` prints for the pull request, or empty text when git cannot say.
+def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Comparison | None:
+    """Return the first nonempty ``git diff`` of the pull request, or None when git can read none.
+
+    ::
+
+        a range git reads, with changes        -> that diff
+        every readable range prints nothing    -> an empty diff
+        no remote for the target, no range     -> None
+
+    A pull request a workflow opens compares the pushed ``<remote>/<branch>`` alone.
 
     Args:
         opening: The pull request.
         all_diff_words: The diff command without its range.
     """
-    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
     remote = _base_remote(opening)
+    if not remote:
+        return None
+    branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)[2]
     all_bases = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
-    all_ranges = (f"{remote}/{base}...{head}" for base, head in product(all_bases, all_heads))
-    all_answers = (read((*all_diff_words, each, "--"), opening.folder, None) for each in all_ranges)
-    return next(filter(None, all_answers), "")
+    if opening.is_pushed:
+        all_heads = [f"{remote}/{branch}"]
+    empty_comparison = None
+    for base, head in product(all_bases, all_heads):
+        diff = read((*all_diff_words, f"{remote}/{base}...{head}", "--"), opening.folder, None)
+        if diff:
+            return Comparison(diff, head)
+        if diff is not None and empty_comparison is None:
+            empty_comparison = Comparison(diff, head)
+    return empty_comparison

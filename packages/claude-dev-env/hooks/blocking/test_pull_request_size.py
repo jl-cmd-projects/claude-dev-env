@@ -1,6 +1,7 @@
 """End-to-end test of the pull request size and base check over a scratch repository."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -37,7 +38,16 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _git(folder, "config", "branch.stacked.gh-merge-base", "large")
     _git(folder, "config", "remote.Upstream.url", "https://github.com/Owner/Name.git")
     _git(folder, "update-ref", "refs/remotes/Upstream/main", "origin/main")
+    _branch(folder, "ungenerated", {".gitattributes": 0, "c.gen": 500})
+    _branch(folder, "behind", {"d.py": 500})
+    _git(folder, "update-ref", "refs/remotes/origin/behind", "HEAD")
+    _git(folder, "reset", "-q", "--hard", "HEAD~1")
+    (folder / "d.py").write_text("line\n" * 100, encoding="utf-8")
+    _git(folder, "add", ".")
+    _git(folder, "commit", "-m", "behind")
     _branch(folder, "large", {"a.py": 300, "test_a.py": 101})
+    _git(folder, "update-ref", "refs/remotes/origin/large", "HEAD")
+    _git(folder, "update-ref", "refs/remotes/Upstream/large", "HEAD")
     (folder / "reason.md").write_text("Over 400 lines because it is one.", encoding="utf-8")
     request = {"ref": "main", "inputs": {"head": "large", "base": "main", "title": "t", "body": "b"}}
     (folder / "request.json").write_text(json.dumps(request), encoding="utf-8")
@@ -71,14 +81,50 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ("git merge fits --no-edit && gh pr create --title t --body b", "in a call of its own"),
         ("git reset --hard fits && gh pr create --title t --body b", "in a call of its own"),
         ("git merge-base HEAD main && gh pr create --title t --body b", "changes 401 lines"),
+        ("gh pr create --repo other/fork --title t --body b", "could not measure"),
+        ("gh pr create -R other/fork -t t -b 'Over 400 lines because it is one.'", ""),
+        ("gh workflow run open.yml -f head=behind -f base=main -f title=t", "changes 500 lines"),
+        ("gh workflow run open.yml -f head=fits -f base=main -f title=t", "could not measure"),
+        ("gh pr create --head ungenerated --title t --body b", "changes 501 lines"),
     ],
 )
 def test_gate_refuses_until_the_body_states_a_reason(
     checkout: Path, command: str, expected_text: str
 ) -> None:
+    gate_stdout = _gate_stdout(checkout, command, None)
+    assert expected_text in gate_stdout
+    assert bool(gate_stdout.strip()) == bool(expected_text), gate_stdout
+
+
+def _gate_stdout(checkout: Path, command: str, environment: dict[str, str] | None) -> str:
     payload = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
     gate = subprocess.run(
-        [sys.executable, str(GATE_PATH)], input=json.dumps(payload), capture_output=True, text=True
+        [sys.executable, str(GATE_PATH)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=environment,
     )
-    assert expected_text in gate.stdout
-    assert bool(gate.stdout.strip()) == bool(expected_text), gate.stdout + gate.stderr
+    return gate.stdout
+
+
+def test_ready_reads_the_same_selector_again_in_another_checkout(
+    checkout: Path, tmp_path: Path
+) -> None:
+    (checkout / "other").mkdir(exist_ok=True)
+    fake_view = tmp_path / "fake_gh.py"
+    fake_view.write_text(
+        "import json, os\n"
+        "count = 500 if os.path.basename(os.getcwd()) == 'other' else 10\n"
+        "print(json.dumps({'url': 'https://github.com/owner/name/pull/7', 'baseRefName': 'main',"
+        " 'headRefName': 'h', 'body': 'b', 'files': [{'path': 'e.py', 'additions': count,"
+        " 'deletions': 0}], 'additions': count, 'deletions': 0}))\n",
+        encoding="utf-8",
+    )
+    fake_gh = tmp_path / "bin" / "gh"
+    fake_gh.parent.mkdir()
+    fake_gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake_view}" "$@"\n', encoding="utf-8")
+    fake_gh.chmod(0o755)
+    environment = {**os.environ, "PATH": f"{fake_gh.parent}{os.pathsep}{os.environ['PATH']}"}
+    command = "gh pr ready 7 && cd other && gh pr ready 7"
+    assert "changes 500 lines" in _gate_stdout(checkout, command, environment)

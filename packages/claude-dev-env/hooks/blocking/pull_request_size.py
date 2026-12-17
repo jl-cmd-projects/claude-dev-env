@@ -36,8 +36,7 @@ def _is_default_branch(opening: Opening) -> bool:
     return size.DEFAULT_BRANCH_TEXT_TEMPLATE.format(base=opening.base) in viewed
 
 
-def _git_line_count_by_path(opening: Opening) -> dict[str, int]:
-    numstat = diff_against_base(opening, size.ALL_NUMSTAT_WORDS)
+def _git_line_count_by_path(numstat: str) -> dict[str, int]:
     line_count_by_path: dict[str, int] = {}
     all_fields = iter(numstat.split(size.FIELD_END)[:-1])
     for each_record in all_fields:
@@ -49,10 +48,12 @@ def _git_line_count_by_path(opening: Opening) -> dict[str, int]:
     return line_count_by_path
 
 
-def _generated_paths(all_paths: Iterable[str], folder: str | None) -> set[str]:
+def _generated_paths(all_paths: Iterable[str], folder: str | None, tree: str | None) -> set[str]:
     top_folder = (read(size.ALL_TOP_FOLDER_WORDS, folder, None) or "").strip() or folder
     all_path_text = size.FIELD_END.join(all_paths)
-    printed_records = read(size.ALL_GENERATED_CHECK_WORDS, top_folder, all_path_text) or ""
+    all_source_words = [size.SOURCE_OPTION_TEMPLATE.format(tree=tree)] if tree else []
+    all_check_words = (*size.ALL_ATTRIBUTE_CHECK_WORDS, *all_source_words, size.GENERATED_ATTRIBUTE)
+    printed_records = read(all_check_words, top_folder, all_path_text) or ""
     all_fields = iter(printed_records.split(size.FIELD_END)[:-1])
     all_records = zip(all_fields, all_fields, all_fields, strict=True)
     return {path for path, _, value in all_records if value in size.ALL_GENERATED_VALUES}
@@ -68,9 +69,10 @@ def refusal_reason(
         base main, 401 lines, no reason in the body       -> OVERSIZE_REASON_TEMPLATE
         the same, body says "Over 400 lines because ..."  -> None
         base feature-a, no reason in the body             -> OTHER_BASE_REASON_TEMPLATE
+        git cannot compare the head with the base         -> UNMEASURED_REASON
 
     Lock files and files marked ``linguist-generated`` do not count, and a
-    renamed file counts its edited lines.
+    renamed file counts its edited lines. Attributes come from the head git compared.
 
     Args:
         opening: The pull request the call opens or marks ready.
@@ -89,8 +91,16 @@ def refusal_reason(
         return size.OTHER_BASE_REASON_TEMPLATE.format(base=opening.base)
     if size.SIZE_REASON_PATTERN.search(opening.body):
         return None
-    line_count_by_path = all_viewed_line_counts or _git_line_count_by_path(opening)
-    all_generated_paths = _generated_paths(line_count_by_path, opening.folder)
+    if all_viewed_line_counts is None:
+        comparison = diff_against_base(opening, size.ALL_NUMSTAT_WORDS)
+        if comparison is None:
+            return size.UNMEASURED_REASON
+        line_count_by_path = _git_line_count_by_path(comparison.diff)
+        attribute_tree = comparison.head
+    else:
+        line_count_by_path = dict(all_viewed_line_counts)
+        attribute_tree = None
+    all_generated_paths = _generated_paths(line_count_by_path, opening.folder, attribute_tree)
     line_count = sum(
         each_count
         for each_path, each_count in line_count_by_path.items()
@@ -103,15 +113,16 @@ def refusal_reason(
 
 def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]:
     state = FolderState(folder, True)
-    all_seen: list[list[str]] = []
+    all_seen: list[tuple[str | None, list[str]]] = []
     for each_segment in dedupe.all_command_segments(size.REDIRECT_PATTERN.sub("", command)):
         state = state_after_folder_change(each_segment, state)
         ready_text = shlex.join(unquoted_token(each) for each in each_segment if each != ")")
         all_selectors = dedupe.all_pull_request_argument_lists(ready_text, size.ALL_READY_WORDS, "")
         selector = next(all_selectors, [size.UNDO_OPTION])
-        if selector in all_seen or size.UNDO_OPTION in selector or not state.is_followed:
+        folder_selector = (state.folder, selector)
+        if folder_selector in all_seen or size.UNDO_OPTION in selector or not state.is_followed:
             continue
-        all_seen.append(selector)
+        all_seen.append(folder_selector)
         if moves_branch(command):
             yield OWN_CALL_REASON
             return

@@ -22,11 +22,22 @@ OTHER_BASE_REASON_TEMPLATE = (
     " When that cannot work, add one line to the body, `Base is not main because <reason>`."
     " Write a body file in an earlier call and pass its literal path."
 )
+UNMEASURED_REASON = (
+    "The check could not measure the size of this pull request, because git cannot compare its head"
+    " with the target branch in this checkout."
+    " Add and fetch a remote for the target repository, for example"
+    " `git remote add upstream https://github.com/<owner>/<name>.git && git fetch upstream`,"
+    " push the head branch, then try again."
+    " When the pull request is over 400 lines on purpose, add one line to the body,"
+    " `Over 400 lines because <reason>`. Write a body file in an earlier call and pass its literal path."
+)
 HEAD_OWNER_SEPARATOR = ":"
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
 ALL_TOP_FOLDER_WORDS = ("git", "rev-parse", "--show-toplevel")
 ALL_NUMSTAT_WORDS = ("git", "diff", "--numstat", "-z", "-M")
-ALL_GENERATED_CHECK_WORDS = ("git", "check-attr", "-z", "--stdin", "linguist-generated")
+ALL_ATTRIBUTE_CHECK_WORDS = ("git", "check-attr", "-z", "--stdin")
+SOURCE_OPTION_TEMPLATE = "--source={tree}"
+GENERATED_ATTRIBUTE = "linguist-generated"
 ALL_GENERATED_VALUES = frozenset({"set", "true"})
 FIELD_END = "\0"
 COLUMN_SEPARATOR = "\t"
