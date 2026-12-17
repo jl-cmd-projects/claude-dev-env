@@ -96,10 +96,10 @@ def resolved_body(submitted: str, folder: str | None, command: str) -> str:
 
     ::
 
-        "Closes #5. $(cat ../body.md)" -> "Closes #5. " and the text of ../body.md
+        "Summary. $(cat ../body.md)"   -> "Summary. " and the text of ../body.md
         "$(cat <<'E'" + newline + ")"  -> the text of the here-document E in the command
-        "@body.md"                      -> the text of body.md
-        "$BODY"                         -> ""
+        "@body.md"                     -> the text of body.md
+        "$BODY"                        -> ""
 
     Args:
         submitted: The ``--body`` value or the body input, as the command passes it.
