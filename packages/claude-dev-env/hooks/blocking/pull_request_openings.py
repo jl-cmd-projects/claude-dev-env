@@ -99,7 +99,7 @@ def _dispatch_inputs(all_arguments: list[str], folder: str | None) -> dict[str, 
     return {**text_by_input, "repo": dispatch_path.group(1)}
 
 
-def workflow_opening(command: str, folder: str | None = None) -> dict[str, str] | None:
+def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     """Return the inputs of the first workflow run when they name a head and a title.
 
     ::
