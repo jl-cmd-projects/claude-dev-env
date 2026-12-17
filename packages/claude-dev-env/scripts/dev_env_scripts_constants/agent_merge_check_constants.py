@@ -142,7 +142,9 @@ MERGE_QUEUE_EJECTION_HOLD_TEMPLATE = (
     "gh-readonly-queue/{base}/pr-{number}-<sha> branch and name its failing "
     "test. When the base branch fails it too, fix it in its own pull request "
     "on the base branch and merge the base branch in; otherwise fix it here "
-    "and push before you enqueue it again."
+    "and push before you enqueue it again. When that run passed, the queue "
+    "removed the head for another reason, such as a conflict or a timeout: "
+    "merge the base branch in and push."
 )
 FAILED_CHECKS_REMOVAL_REASON = "failed_checks"
 MANUAL_REMOVAL_REASON = "manual"
@@ -171,7 +173,8 @@ NO_SIGN_IN_MESSAGE = "No GitHub token in the environment. Set GH_TOKEN or GITHUB
 MERGE_QUEUE_READ_FAILURE_TEMPLATE = (
     "The {base} branch merges through a merge queue, and neither route that"
     " reports a merge queue ejection answered. The GraphQL read failed:"
-    " {graphql_failure}. The REST timeline read failed: {rest_failure}"
+    " {graphql_failure}. The REST read of the timeline, pull request, and"
+    " head commit failed: {rest_failure}"
 )
 SLUG_SEPARATOR = "/"
 SLUG_ARGUMENT_HELP = "Repository as owner/name, such as jl-cmd/claude-dev-env."

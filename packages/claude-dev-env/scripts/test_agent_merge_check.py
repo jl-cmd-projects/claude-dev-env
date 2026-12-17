@@ -855,7 +855,7 @@ def test_a_merge_queue_base_names_both_refused_reads(
     assert captured.out == ""
     assert "merge queue" in captured.err
     assert "GraphQL" in captured.err
-    assert "REST timeline" in captured.err
+    assert "REST read of the timeline" in captured.err
     assert "HTTP Error 403: Forbidden" in captured.err
     assert "HTTP Error 502: Bad Gateway" in captured.err
 
