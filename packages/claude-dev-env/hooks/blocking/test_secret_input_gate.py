@@ -90,6 +90,10 @@ def _decision(tool: str, fields: dict, directory: Path) -> str:
     ("Bash", {"command": 'b"w"s secret edit id --value=-synthetic'}),
     ("Bash", {"command": "b'ws' secret create key synthetic-value project"}),
     ("Bash", {"command": 'b\\ws secret edit id --value=-synthetic'}),
+    ("Bash", {"command": "bash -c 'echo ready\nb\"w\"s secret edit id --value=-synthetic'"}),
+    ("Bash", {"command": "echo \x1f\ue000; bash -c 'echo ready\nb\"w\"s secret edit id --value=-synthetic'"}),
+    ("Bash", {"command": "echo \\'\nb\"w\"s secret edit id --value=-synthetic"}),
+    ("Bash", {"command": "# it's a note\nb\"w\"s secret edit id --value=-synthetic"}),
 ])
 def test_should_deny_writes_without_copying_input(tool: str, fields: dict, tmp_path: Path) -> None:
     assert _decision(tool, fields, tmp_path) == "deny"
@@ -110,6 +114,7 @@ def test_should_deny_writes_without_copying_input(tool: str, fields: dict, tmp_p
       for operation in ("create", "edit") for help_flag in ("--help", "-h")),
     ("Bash", {"command": "bws secret get create"}),
     ("Bash", {"command": "echo 'bws secret edit'"}),
+    ("Bash", {"command": "bash -c 'echo ready\x1fbws secret edit id --value=-synthetic'"}),
     ("PowerShell", {"command": "$state.Items[0] = bws secret get id"}),
     ("PowerShell", {"command": "$state['last] = bws secret edit']"}),
     ("PowerShell", {"command": r'''Write-Output '; $state.Last = bws secret edit' '''}),

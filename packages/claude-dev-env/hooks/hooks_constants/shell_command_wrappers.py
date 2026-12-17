@@ -294,12 +294,12 @@ def evaluated_inner_command(all_segment_tokens: list[str]) -> str | None:
     return None
 
 
-def quoted_line_breaks_joined(command: str) -> str:
-    """Return a copy of the command that holds a space at each quoted line break.
+def quoted_line_breaks_joined(command: str, replacement: str = QUOTED_LINE_BREAK_REPLACEMENT) -> str:
+    """Return a copy of the command that holds ``replacement`` at each quoted line break.
 
     The pipeline parser splits a command at every line break, so a quoted
     value that spans lines, such as an encoded PowerShell command, reads whole
-    only in this copy.
+    only in this copy. The replacement is a space unless the caller names one.
     """
     all_characters: list[str] = []
     is_in_single_quotes = False
@@ -308,7 +308,7 @@ def quoted_line_breaks_joined(command: str) -> str:
         is_quoted = is_in_single_quotes or is_in_double_quotes
         is_quoted_line_break = is_quoted and each_character in ALL_LINE_BREAK_CHARACTERS
         all_characters.append(
-            QUOTED_LINE_BREAK_REPLACEMENT if is_quoted_line_break else each_character
+            replacement if is_quoted_line_break else each_character
         )
         is_in_single_quotes, is_in_double_quotes = _quote_state_after(
             each_character, is_in_single_quotes, is_in_double_quotes
