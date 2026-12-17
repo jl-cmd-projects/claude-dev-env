@@ -6,7 +6,6 @@ READ_SECONDS = 15
 WINDOWS_PLATFORM = "win32"
 GIT_BASH_DRIVE_PATTERN = re.compile(r"(?<![\w./:~-])/([a-zA-Z])/")
 GIT_BASH_TEMPORARY_PATTERN = re.compile(r"(?<![\w./:~-])/tmp(?=/)")
-AT_FILE_PATTERN = re.compile(r"@(\S+)")
 HERE_DOCUMENT_READ_PATTERN = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"]?)(?P<tag>\w+)\1\s*\)")
 HERE_DOCUMENT_TEMPLATE = r"<<-?\s*['\"]?{tag}['\"]?[^\n]*\n(.*?)\n[ \t]*{tag}[ \t]*(?:\n|$)"
 HERE_DOCUMENT_OPENER_TEMPLATE = r"<<-?\s*['\"]?{tag}['\"]?(?!\w)"
@@ -16,6 +15,11 @@ FILE_READ_PATTERN = re.compile(
 )
 NAME_SEPARATOR = "/"
 EXPANSION_PATTERN = re.compile(r"\s*(?:\$[\w({]|@\S+$)")
+UNRESOLVED_EXPANSION_PATTERN = re.compile(r"(?<!\\)(?:\$[\w({@*#?$!-]|`)")
+OPTION_VALUE_SEPARATOR = "="
+BODY_FILE_INPUT_PREFIX = "body=@"
+FIELD_OPTION = "--field"
+FIELD_OPTION_LETTER = "F"
 BRANCH_MOVE_PATTERN = re.compile(
     r"git (?:commit|switch|checkout|merge|cherry-pick|reset|rebase|pull|am|revert)(?![\w-])"
     r"|gh pr checkout\b"

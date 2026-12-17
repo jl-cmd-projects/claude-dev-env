@@ -23,7 +23,7 @@ from blocking.merge_review_gate_parts.open_request import (
     base_tip,
     open_request_for,
 )
-from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
+from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_BODY_FILE_OPTIONS,
@@ -32,6 +32,7 @@ from hooks_constants.followup_pr_dedupe_constants import (
     STANDARD_INPUT_PATH,
 )
 from hooks_constants.merge_review_gate_constants import (
+    ALL_EXPANSION_MARKS,
     ALL_MERGE_BASE_READ_ARGUMENTS,
     MERGE_BASE_SETTING_TEMPLATE,
 )
@@ -128,6 +129,60 @@ def _here_document_text(tag: str, command: str) -> str | None:
     return all_texts[0] if len(all_openers) == 1 and len(all_texts) == 1 else None
 
 
+def _read_parts(
+    submitted: str, folder: str | None, command: str
+) -> list[tuple[int, int, str | None]]:
+    all_here_parts = [
+        (each.start(), each.end(), _here_document_text(each.group("tag"), command))
+        for each in openings.HERE_DOCUMENT_READ_PATTERN.finditer(submitted)
+    ]
+    all_file_parts = [
+        (
+            each.start(),
+            each.end(),
+            _file_text(each.group("name") or each.group("quoted"), folder, command),
+        )
+        for each in openings.FILE_READ_PATTERN.finditer(submitted)
+        if not any(
+            each_start < each.end() and each.start() < each_end
+            for each_start, each_end, _ in all_here_parts
+        )
+    ]
+    return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
+
+
+def _marked_word_pairs(command: str) -> Iterator[tuple[str, str]]:
+    for each_line in quote_aware_lines(command) or []:
+        all_words = operator_aware_tokens(each_line, True) or []
+        all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
+        if len(all_words) == len(all_marked_words):
+            yield from zip(all_words, all_marked_words, strict=True)
+
+
+def _live_indexes(value: str, command: str) -> set[int] | None:
+    """Return each place in a word's value that bash may expand, or None when no command word shows it.
+
+    ::
+
+        --body "a $X"  -> {2}
+        --body 'a $X'  -> set()
+        -f body=a\\$X  -> set()
+    """
+    all_marked_values = [
+        each_marked_word[len(each_word) - len(value) :]
+        for each_word, each_marked_word in _marked_word_pairs(command)
+        if each_word == value or each_word.endswith(openings.OPTION_VALUE_SEPARATOR + value)
+    ]
+    if not all_marked_values:
+        return None
+    return {
+        each_index
+        for each_marked_value in all_marked_values
+        for each_index, each_character in enumerate(each_marked_value)
+        if each_character in ALL_EXPANSION_MARKS
+    }
+
+
 def resolved_body(submitted: str, folder: str | None, command: str) -> str | None:
     """Return the text a create's own body value sends, or None when the hook cannot read it.
 
@@ -135,42 +190,38 @@ def resolved_body(submitted: str, folder: str | None, command: str) -> str | Non
 
         "Summary. $(cat ../body.md)"   -> "Summary. " and the text of ../body.md
         "$(cat <<'E'" + newline + ")"  -> the text of the one here-document E in the command
-        "@body.md"                     -> the text of body.md
+        "@body.md"                     -> "@body.md", as gh sends a --body value
+        'Costs $5.' in single quotes   -> "Costs $5."
         a here-document tag the command opens twice -> None
         a file the command names again, as when it writes the file -> None
-        "$BODY", or a file that is missing -> None
+        "$BODY", "Summary: $BODY", "${X}", "`date`", or a file that is missing -> None
 
     Args:
         submitted: The ``--body`` value or the body input, as the command passes it.
         folder: The folder the create runs in.
         command: The whole shell command, where a here-document's text sits.
     """
-    file_match = openings.AT_FILE_PATTERN.fullmatch(submitted)
-    if file_match:
-        return _file_text(file_match.group(1), folder, command)
-    all_unread_parts: list[str] = []
-
-    def read_part(part_text: str | None, source: str) -> str:
-        if part_text is None:
-            all_unread_parts.append(source)
-        return part_text or ""
-
-    body = openings.HERE_DOCUMENT_READ_PATTERN.sub(
-        lambda each_match: read_part(
-            _here_document_text(each_match.group("tag"), command), each_match.group(0)
-        ),
-        submitted,
-    )
-    body = openings.FILE_READ_PATTERN.sub(
-        lambda each_match: read_part(
-            _file_text(each_match.group("name") or each_match.group("quoted"), folder, command),
-            each_match.group(0),
-        ),
-        body,
-    )
-    if all_unread_parts or openings.EXPANSION_PATTERN.match(body):
+    all_parts = _read_parts(submitted, folder, command)
+    if any(each_text is None for _, _, each_text in all_parts):
         return None
-    return body
+    all_read_indexes = {
+        each_index
+        for each_start, each_end, _ in all_parts
+        for each_index in range(each_start, each_end)
+    }
+    all_live_indexes = _live_indexes(submitted, command)
+    for each_match in openings.UNRESOLVED_EXPANSION_PATTERN.finditer(submitted):
+        index = each_match.start()
+        if index not in all_read_indexes and (
+            all_live_indexes is None or index in all_live_indexes
+        ):
+            return None
+    body_pieces = []
+    end_of_last_part = 0
+    for each_start, each_end, each_text in all_parts:
+        body_pieces += [submitted[end_of_last_part:each_start], each_text or ""]
+        end_of_last_part = each_end
+    return "".join([*body_pieces, submitted[end_of_last_part:]])
 
 
 def _dispatch_inputs(all_arguments: list[str], folder: str | None) -> dict[str, str]:
@@ -214,6 +265,25 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
         all_dispatches = (_dispatch_inputs(each, folder) for each in all_calls)
         text_by_input = next(filter(None, all_dispatches), {})
     return text_by_input if text_by_input.keys() >= openings.ALL_OPENING_INPUT_NAMES else None
+
+
+def workflow_body_file(command: str) -> str | None:
+    """Return the file a workflow run's ``-F body=@<file>`` input reads, or None when it names none.
+
+    ::
+
+        gh workflow run <file> -F body=@notes.md  -> "notes.md"
+        gh workflow run <file> -f body=@notes.md  -> None, gh sends "@notes.md"
+    """
+    all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
+    all_words = [unquoted_token(each_word) for each_word in next(all_runs, [])]
+    all_values = all_option_values(all_words, openings.FIELD_OPTION, openings.FIELD_OPTION_LETTER)
+    all_files = (
+        each_value.removeprefix(openings.BODY_FILE_INPUT_PREFIX)
+        for each_value in all_values
+        if each_value.startswith(openings.BODY_FILE_INPUT_PREFIX)
+    )
+    return next(all_files, None)
 
 
 def _opening(
@@ -300,9 +370,11 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
     command = normalized_command(all_payload_fields)
-    all_fields = dedupe.create_tool_fields(all_payload_fields) or workflow_opening(command, folder)
+    tool_fields = dedupe.create_tool_fields(all_payload_fields)
+    all_fields = tool_fields or workflow_opening(command, folder)
     if all_fields:
-        yield replace(_opening(all_fields, folder, command), is_pushed=True)
+        body_file = None if tool_fields else workflow_body_file(command)
+        yield replace(_opening(all_fields, folder, command, body_file), is_pushed=True)
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)
@@ -381,7 +453,7 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
 
 
 def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | None:
-    """Return what a ``git diff`` prints for the pull request, or None when git can read no range.
+    """Return what the first range git reads prints, even empty, or None when git can read no range.
 
     ::
 
@@ -409,10 +481,5 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
         pushed_head = open_request_for(tool_call).head if opening.head else None
         all_heads = [pushed_head] if pushed_head else []
     all_ranges = (f"{base}...{head}" for base, head in product(filter(None, all_bases), all_heads))
-    is_read = False
-    for each_range in all_ranges:
-        diff = read((*all_diff_words, each_range, "--"), opening.folder, None)
-        if diff:
-            return diff
-        is_read = is_read or diff is not None
-    return "" if is_read else None
+    all_diffs = (read((*all_diff_words, each, "--"), opening.folder, None) for each in all_ranges)
+    return next((each_diff for each_diff in all_diffs if each_diff is not None), None)
