@@ -44,7 +44,7 @@ class Opening:
         body: The body, or empty when the hook cannot read it.
         folder: The checkout the call runs in, or None for the process folder.
         is_readable: False when the same command commits or checks out a branch as well.
-        is_pushed: True when a workflow opens it from the branch already on GitHub.
+        is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
     """
 
     repository: str
@@ -203,9 +203,9 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
 
         gh pr create, gh pr new, pull_request.py create  -> one for each, in its own folder
         git commit -m x && gh pr create                  -> one, with is_readable False
-        gh workflow run <file> -f head=h -f title=t      -> one, from the inputs
-        gh api .../workflows/<file>/dispatches --input f -> one, from the inputs in f
-        a create_pull_request tool                       -> one, from its fields
+        gh workflow run <file> -f head=h -f title=t      -> one, from the inputs, is_pushed True
+        gh api .../workflows/<file>/dispatches --input f -> one, from the inputs in f, is_pushed True
+        a create_pull_request tool                       -> one, from its fields, is_pushed True
         gh pr create --help, or any other command        -> nothing
 
     Args:
@@ -214,12 +214,9 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
     command = normalized_command(all_payload_fields)
-    all_tool_fields = dedupe.create_tool_fields(all_payload_fields)
-    all_workflow_inputs = None if all_tool_fields else workflow_opening(command, folder)
-    if all_tool_fields:
-        yield _opening(all_tool_fields, folder, command)
-    if all_workflow_inputs:
-        yield replace(_opening(all_workflow_inputs, folder, command), is_pushed=True)
+    all_fields = dedupe.create_tool_fields(all_payload_fields) or workflow_opening(command, folder)
+    if all_fields:
+        yield replace(_opening(all_fields, folder, command), is_pushed=True)
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)
@@ -251,7 +248,7 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Compar
         every readable range prints nothing    -> an empty diff
         no remote for the target, no range     -> None
 
-    A pull request a workflow opens compares the pushed ``<remote>/<branch>`` alone.
+    A pull request GitHub opens compares the pushed ``<remote>/<branch>`` alone.
 
     Args:
         opening: The pull request.
@@ -264,7 +261,7 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Compar
     all_bases = [opening.base] if opening.base else openings.ALL_DEFAULT_BASES
     all_heads = [branch, f"{openings.ORIGIN_REMOTE}/{branch}"] if branch else ["HEAD"]
     if opening.is_pushed:
-        all_heads = [f"{remote}/{branch}"]
+        all_heads = [f"{remote}/{branch}"] if branch else []
     empty_comparison = None
     for base, head in product(all_bases, all_heads):
         diff = read((*all_diff_words, f"{remote}/{base}...{head}", "--"), opening.folder, None)
