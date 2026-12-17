@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.167.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.2...claude-dev-env-v8.167.3) (2026-12-17)
+
+
+### Refactoring
+
+* **hooks:** drop the closing round chain from the stop gate ([#2861](https://github.com/jl-cmd-projects/claude-dev-env/issues/2861)) ([526e05b](https://github.com/jl-cmd-projects/claude-dev-env/commit/526e05b3d519afc006606fb15d094973158e291d))
+
 ## [8.167.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.1...claude-dev-env-v8.167.2) (2026-12-17)
 
 
