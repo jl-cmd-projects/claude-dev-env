@@ -24,7 +24,12 @@ from blocking.merge_review_gate_parts.open_request import (
 )
 from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
 from hooks_constants import pull_request_openings_constants as openings
-from hooks_constants.followup_pr_dedupe_constants import ALL_REPOSITORY_OPTIONS
+from hooks_constants.followup_pr_dedupe_constants import (
+    ALL_BODY_FILE_OPTIONS,
+    ALL_BODY_OPTIONS,
+    ALL_REPOSITORY_OPTIONS,
+    STANDARD_INPUT_PATH,
+)
 from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_pipeline import (
     operator_aware_tokens,
@@ -43,7 +48,7 @@ class Opening:
         base: The target branch, or empty for the default branch or a shell variable.
         head: The source branch, or empty for the one checked out.
         title: The title, or empty.
-        body: The body the create's own body value sends, or empty when the hook cannot read it.
+        body: The body the create's own body value sends, or None when the hook cannot read it.
         folder: The checkout the call runs in, or None for the process folder.
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
@@ -53,7 +58,7 @@ class Opening:
     base: str
     head: str
     title: str
-    body: str
+    body: str | None
     folder: str | None
     is_readable: bool = True
     is_pushed: bool = False
@@ -75,31 +80,45 @@ def normalized_command(all_payload_fields: Mapping[str, object]) -> str:
     return command
 
 
-def _file_text(name: str, folder: str | None) -> str:
-    body_file = Path(folder or "", os.path.expanduser(unquoted_token(name)))
+def _is_named_again(file_name: str, command: str) -> bool:
+    name_pattern = openings.NAME_MENTION_TEMPLATE.format(name=re.escape(Path(file_name).name))
+    return len(re.findall(name_pattern, command)) > 1
+
+
+def _file_text(name: str, folder: str | None, command: str) -> str | None:
+    file_name = unquoted_token(name)
+    if file_name == STANDARD_INPUT_PATH or _is_named_again(file_name, command):
+        return None
+    body_file = Path(folder or "", os.path.expanduser(file_name))
     try:
         return (
-            body_file.read_text(encoding="utf-8", errors="replace") if body_file.is_file() else ""
+            body_file.read_text(encoding="utf-8", errors="replace") if body_file.is_file() else None
         )
     except OSError:
-        return ""
+        return None
 
 
-def _here_document_text(tag: str, command: str) -> str:
-    here_document_pattern = openings.HERE_DOCUMENT_TEMPLATE.format(tag=tag)
+def _here_document_text(tag: str, command: str) -> str | None:
+    escaped_tag = re.escape(tag)
+    all_openers = re.findall(
+        openings.HERE_DOCUMENT_OPENER_TEMPLATE.format(tag=escaped_tag), command
+    )
+    here_document_pattern = openings.HERE_DOCUMENT_TEMPLATE.format(tag=escaped_tag)
     all_texts = re.findall(here_document_pattern, command, re.DOTALL)
-    return all_texts[-1] if all_texts else ""
+    return all_texts[0] if len(all_openers) == 1 and len(all_texts) == 1 else None
 
 
-def resolved_body(submitted: str, folder: str | None, command: str) -> str:
-    """Return the text a create's own body value sends, with each file or here-document it reads.
+def resolved_body(submitted: str, folder: str | None, command: str) -> str | None:
+    """Return the text a create's own body value sends, or None when the hook cannot read it.
 
     ::
 
         "Summary. $(cat ../body.md)"   -> "Summary. " and the text of ../body.md
-        "$(cat <<'E'" + newline + ")"  -> the text of the here-document E in the command
+        "$(cat <<'E'" + newline + ")"  -> the text of the one here-document E in the command
         "@body.md"                     -> the text of body.md
-        "$BODY"                        -> ""
+        a here-document tag the command opens twice -> None
+        a file the command names again, as when it writes the file -> None
+        "$BODY", or a file that is missing -> None
 
     Args:
         submitted: The ``--body`` value or the body input, as the command passes it.
@@ -108,17 +127,30 @@ def resolved_body(submitted: str, folder: str | None, command: str) -> str:
     """
     file_match = openings.AT_FILE_PATTERN.fullmatch(submitted)
     if file_match:
-        return _file_text(file_match.group(1), folder)
+        return _file_text(file_match.group(1), folder, command)
+    all_unread_parts: list[str] = []
+
+    def read_part(part_text: str | None, source: str) -> str:
+        if part_text is None:
+            all_unread_parts.append(source)
+        return part_text or ""
+
     body = openings.HERE_DOCUMENT_READ_PATTERN.sub(
-        lambda each_match: _here_document_text(each_match.group("tag"), command), submitted
+        lambda each_match: read_part(
+            _here_document_text(each_match.group("tag"), command), each_match.group(0)
+        ),
+        submitted,
     )
     body = openings.FILE_READ_PATTERN.sub(
-        lambda each_match: _file_text(
-            each_match.group("name") or each_match.group("quoted"), folder
+        lambda each_match: read_part(
+            _file_text(each_match.group("name") or each_match.group("quoted"), folder, command),
+            each_match.group(0),
         ),
         body,
     )
-    return "" if openings.EXPANSION_PATTERN.match(body) else body
+    if all_unread_parts or openings.EXPANSION_PATTERN.match(body):
+        return None
+    return body
 
 
 def workflow_opening(command: str) -> dict[str, str] | None:
@@ -138,8 +170,11 @@ def _opening(all_fields: Mapping[str, object], folder: str | None, command: str)
         "" if command and openings.EXPANSION_PATTERN.match(each_text) else each_text
         for each_text in (str(all_fields.get(each) or "") for each in openings.ALL_FIELD_NAMES)
     )
-    body = str(all_fields.get("body") or "")
-    if command:
+    body_file = all_fields.get("body_file")
+    body: str | None = str(all_fields.get("body") or "")
+    if isinstance(body_file, str):
+        body = _file_text(body_file, folder, command)
+    elif command and body:
         body = resolved_body(body, folder, command)
     return Opening(
         repository=openings.NAME_SEPARATOR.join(str(each) for each in all_repository_names if each),
@@ -158,7 +193,8 @@ def opening_from_words(all_words: list[str], folder: str | None, command: str) -
         "base": next(iter(all_option_values(all_words, "--base", "B")), ""),
         "head": next(iter(all_option_values(all_words, "--head", "H")), ""),
         "title": dedupe.title_from_arguments(all_words),
-        "body": dedupe.body_from_arguments(all_words, folder or ""),
+        "body": dedupe.option_value(all_words, ALL_BODY_OPTIONS),
+        "body_file": dedupe.option_value(all_words, ALL_BODY_FILE_OPTIONS),
     }
     return _opening(all_fields, folder, command)
 
@@ -238,8 +274,8 @@ def _open_request(opening: Opening, remote: str, branch: str) -> OpenRequest:
     )
 
 
-def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str:
-    """Return what a ``git diff`` prints for the pull request, or empty text when git cannot say.
+def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | None:
+    """Return what a ``git diff`` prints for the pull request, or None when git can read no range.
 
     ::
 
@@ -267,5 +303,10 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str:
         pushed_head = open_request_for(tool_call).head if opening.head else None
         all_heads = [pushed_head] if pushed_head else []
     all_ranges = (f"{base}...{head}" for base, head in product(filter(None, all_bases), all_heads))
-    all_answers = (read((*all_diff_words, each, "--"), opening.folder) for each in all_ranges)
-    return next(filter(None, all_answers), "")
+    is_read = False
+    for each_range in all_ranges:
+        diff = read((*all_diff_words, each_range, "--"), opening.folder)
+        if diff:
+            return diff
+        is_read = is_read or diff is not None
+    return "" if is_read else None

@@ -9,6 +9,8 @@ GIT_BASH_TEMPORARY_PATTERN = re.compile(r"(?<![\w./:~-])/tmp(?=/)")
 AT_FILE_PATTERN = re.compile(r"@(\S+)")
 HERE_DOCUMENT_READ_PATTERN = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"]?)(?P<tag>\w+)\1\s*\)")
 HERE_DOCUMENT_TEMPLATE = r"<<-?\s*['\"]?{tag}['\"]?[^\n]*\n(.*?)\n[ \t]*{tag}[ \t]*(?:\n|$)"
+HERE_DOCUMENT_OPENER_TEMPLATE = r"<<-?\s*['\"]?{tag}['\"]?(?!\w)"
+NAME_MENTION_TEMPLATE = r"(?<![\w.-]){name}(?![\w.-])"
 FILE_READ_PATTERN = re.compile(
     r"\$\(\s*(?:cat\s+|<\s*)(?P<name>[^\s()]+)\s*\)|`\s*cat\s+(?P<quoted>[^\s`]+)\s*`"
 )

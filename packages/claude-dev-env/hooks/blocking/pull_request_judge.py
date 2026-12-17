@@ -94,6 +94,7 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         a list filter and a download command in one diff             -> deny, "... Split them ..."
         the same, body holds "Pull request points exception: <why>"  -> None, with no model call
         CLAUDE_PULL_REQUEST_JUDGE=off, or no pull request opened     -> None, with no model call
+        a body the hook cannot read, or a tool head it cannot diff   -> deny, with no model call
 
     Args:
         all_payload_fields: The parsed PreToolUse input.
@@ -103,12 +104,16 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
     for each_opening in all_openings(all_payload_fields):
         if not each_opening.is_readable:
             return deny_decision(OWN_CALL_REASON)
+        if each_opening.body is None:
+            return deny_decision(judge.UNREAD_BODY_REASON)
         if judge.EXCEPTION_PATTERN.search(each_opening.body):
             continue
-        body = each_opening.body or judge.UNREAD_BODY_NOTE
-        diff = diff_against_base(each_opening, judge.ALL_DIFF_WORDS)[: judge.DIFF_CHARACTER_LIMIT]
+        full_diff = diff_against_base(each_opening, judge.ALL_DIFF_WORDS)
+        if full_diff is None and each_opening.is_pushed:
+            return deny_decision(judge.UNREAD_CHANGE_REASON)
+        diff = (full_diff or "")[: judge.DIFF_CHARACTER_LIMIT]
         fault = (
-            judged_fault(each_opening.title, body[: judge.BODY_CHARACTER_LIMIT], diff)
+            judged_fault(each_opening.title, each_opening.body[: judge.BODY_CHARACTER_LIMIT], diff)
             if diff
             else None
         )
