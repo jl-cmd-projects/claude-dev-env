@@ -224,6 +224,28 @@ def test_an_empty_diff_against_the_github_base_tip_is_the_change(
     assert judge_stub.calls() == []
 
 
+def test_an_empty_local_head_does_not_hide_the_published_head_change(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    judge_stub.answer(result=FAULT)
+    checkout = _checkout(monkeypatch, tmp_path, "Old output. New output.")
+    _git(
+        checkout,
+        "push",
+        "-q",
+        "https://github.com/o/r.git",
+        "refs/remotes/origin/main:refs/heads/main",
+    )
+    _git(checkout, "update-ref", "refs/remotes/origin/feature", "HEAD")
+    _git(checkout, "branch", "feature", "origin/main")
+    command = "gh pr create --base main --head feature --title t --body-file ../body.md"
+    dispatcher = _hook(DISPATCHER_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in dispatcher.stdout
+    assert len(all_calls) == 1
+    assert "+added = 1" in all_calls[0]["stdin"]
+
+
 def test_an_empty_diff_against_a_local_fallback_base_does_not_hide_the_change(
     judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -601,8 +601,9 @@ def comparison_against_base(opening: Opening, all_diff_words: Iterable[str]) -> 
 def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | None:
     """Return the change git prints against the base, or None when git can read no range.
 
-    The range from the GitHub base tip counts as soon as git reads it, even when empty.
-    A local fallback base counts only when its diff is not empty, else "" when git read one.
+    Each head is diffed against the GitHub base tip first, and the first diff that is not
+    empty is the change. When git read a tip range and every one was empty, the change is "".
+    Only when git reads no tip range do the local fallback bases count, by the same rule.
 
     ::
 
@@ -630,17 +631,23 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> str | 
         )
         pushed_head = open_request_for(tool_call).head if opening.head else None
         all_heads = [pushed_head] if pushed_head else []
-    all_tip_diffs = (
-        read((*all_diff_words, f"{tip}...{each_head}", "--"), opening.folder, None)
-        for each_head in all_heads
-        if tip
+    all_tip_ranges = [f"{tip}...{each_head}" for each_head in all_heads] if tip else []
+    tip_change = _first_change(all_tip_ranges, all_diff_words, opening.folder)
+    if tip_change is not None:
+        return tip_change
+    all_fallback_ranges = (
+        f"{base}...{head}" for base, head in product(all_fallback_bases, all_heads)
     )
-    tip_diff = next((each_diff for each_diff in all_tip_diffs if each_diff is not None), None)
-    if tip_diff is not None:
-        return tip_diff
-    all_fallback_diffs = [
-        read((*all_diff_words, f"{base}...{head}", "--"), opening.folder, None)
-        for base, head in product(all_fallback_bases, all_heads)
-    ]
-    all_read_diffs = [each_diff for each_diff in all_fallback_diffs if each_diff is not None]
-    return next(filter(None, all_read_diffs), "" if all_read_diffs else None)
+    return _first_change(all_fallback_ranges, all_diff_words, opening.folder)
+
+
+def _first_change(
+    all_ranges: Iterable[str], all_diff_words: Iterable[str], folder: str | None
+) -> str | None:
+    is_read = False
+    for each_range in all_ranges:
+        diff = read((*all_diff_words, each_range, "--"), folder, None)
+        if diff:
+            return diff
+        is_read = is_read or diff is not None
+    return "" if is_read else None
