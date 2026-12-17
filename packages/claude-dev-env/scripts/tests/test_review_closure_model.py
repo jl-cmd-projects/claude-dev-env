@@ -473,6 +473,8 @@ def should_close_a_bot_notice_posted_after_the_driver_time() -> None:
         "<!-- coderabbit-ai-generated:v1 -->\n\n"
         "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n"
         "> [!IMPORTANT]\n> ## Review skipped\n>\n> Bot user detected.",
+        "<!-- restack-after-merge:2860 -->\nMerging #2860 left this pull request "
+        "stacked on commits that are not on its new base any more.",
     ],
 )
 def should_read_a_bot_notice_as_a_notice(body: str) -> None:
