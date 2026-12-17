@@ -263,10 +263,11 @@ def diff_against_base(opening: Opening, all_diff_words: Iterable[str]) -> Compar
     if opening.is_pushed:
         all_heads = [f"{remote}/{branch}"] if branch else []
     empty_comparison = None
-    for base, head in product(all_bases, all_heads):
-        diff = read((*all_diff_words, f"{remote}/{base}...{head}", "--"), opening.folder, None)
+    for each_base, each_head in product(all_bases, all_heads):
+        commit_range = f"{remote}/{each_base}...{each_head}"
+        diff = read((*all_diff_words, commit_range, "--"), opening.folder, None)
         if diff:
-            return Comparison(diff, head)
+            return Comparison(diff, each_head)
         if diff is not None and empty_comparison is None:
-            empty_comparison = Comparison(diff, head)
+            empty_comparison = Comparison(diff, each_head)
     return empty_comparison

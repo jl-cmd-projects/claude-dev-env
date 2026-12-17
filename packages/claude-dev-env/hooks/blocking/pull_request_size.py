@@ -59,6 +59,26 @@ def _generated_paths(all_paths: Iterable[str], folder: str | None, tree: str | N
     return {path for path, _, value in all_records if value in size.ALL_GENERATED_VALUES}
 
 
+def _counted_line_count_by_path(
+    opening: Opening, all_viewed_line_counts: Mapping[str, int] | None
+) -> dict[str, int] | None:
+    if all_viewed_line_counts is None:
+        comparison = diff_against_base(opening, size.ALL_NUMSTAT_WORDS)
+        if comparison is None:
+            return None
+        line_count_by_path = _git_line_count_by_path(comparison.diff)
+        attribute_tree = comparison.head
+    else:
+        line_count_by_path = dict(all_viewed_line_counts)
+        attribute_tree = None
+    all_generated_paths = _generated_paths(line_count_by_path, opening.folder, attribute_tree)
+    return {
+        each_path: each_count
+        for each_path, each_count in line_count_by_path.items()
+        if each_path not in all_generated_paths and not size.LOCK_FILE_PATTERN.search(each_path)
+    }
+
+
 def refusal_reason(
     opening: Opening, all_viewed_line_counts: Mapping[str, int] | None
 ) -> str | None:
@@ -91,21 +111,10 @@ def refusal_reason(
         return size.OTHER_BASE_REASON_TEMPLATE.format(base=opening.base)
     if size.SIZE_REASON_PATTERN.search(opening.body):
         return None
-    if all_viewed_line_counts is None:
-        comparison = diff_against_base(opening, size.ALL_NUMSTAT_WORDS)
-        if comparison is None:
-            return size.UNMEASURED_REASON
-        line_count_by_path = _git_line_count_by_path(comparison.diff)
-        attribute_tree = comparison.head
-    else:
-        line_count_by_path = dict(all_viewed_line_counts)
-        attribute_tree = None
-    all_generated_paths = _generated_paths(line_count_by_path, opening.folder, attribute_tree)
-    line_count = sum(
-        each_count
-        for each_path, each_count in line_count_by_path.items()
-        if each_path not in all_generated_paths and not size.LOCK_FILE_PATTERN.search(each_path)
-    )
+    counted_line_count_by_path = _counted_line_count_by_path(opening, all_viewed_line_counts)
+    if counted_line_count_by_path is None:
+        return size.UNMEASURED_REASON
+    line_count = sum(counted_line_count_by_path.values())
     if line_count <= size.TARGET_LINE_COUNT:
         return None
     return size.OVERSIZE_REASON_TEMPLATE.format(line_count=line_count)
