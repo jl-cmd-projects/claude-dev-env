@@ -42,11 +42,12 @@ def _executed_segments(command: str) -> list[list[str]]:
     The raw parse splits at every line break. The second walk keeps a quoted
     line break inside its argument, and the command string a wrapper runs gets
     its line breaks back before it is parsed in turn. The gate checks both, so
-    a quote the line tracker misreads never hides a write.
+    a quote the line tracker misreads never hides a write. A command that
+    already holds the marker character gets the raw parse alone.
     """
     all_segments: list[list[str]] = all_wrapped_command_segments(command)
     all_seen_texts: set[str] = set()
-    all_pending_texts = [command]
+    all_pending_texts = [] if patterns.QUOTED_LINE_BREAK_MARKER in command else [command]
     while all_pending_texts:
         each_text = all_pending_texts.pop()
         if each_text in all_seen_texts:
