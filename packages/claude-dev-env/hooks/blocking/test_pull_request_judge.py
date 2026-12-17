@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from conftest import JudgeStub
 
 DISPATCHER_PATH = Path(__file__).resolve().parent / "bash_pre_tool_use_dispatcher.py"
+JUDGE_PATH = Path(__file__).resolve().parent / "pull_request_judge.py"
 SYSTEM_PATH = os.environ["PATH"]
 CREATE = "gh pr create --base main --title t --body-file ../body.md"
 CAT_CREATE = 'gh pr create --title t --body "Closes #5. $(cat ../body.md)"'
@@ -30,11 +31,28 @@ def _git(checkout: Path, *all_words: str) -> None:
     subprocess.run(["git", *identity, *all_words], cwd=checkout, check=True, capture_output=True)
 
 
-def _dispatched_create(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, body: str
-) -> subprocess.CompletedProcess[str]:
+def _commit_file(checkout: Path, name: str, line: str) -> None:
+    (checkout / name).write_text(line, encoding="utf-8")
+    _git(checkout, "add", ".")
+    _git(checkout, "commit", "-m", name)
+
+
+def _hook(script: Path, payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(script)], input=json.dumps(payload), capture_output=True, text=True
+    )
+
+
+def _checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str) -> Path:
     monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + SYSTEM_PATH)
     monkeypatch.setenv("CLAUDE_MERGE_REVIEW_EXEMPT_REPOSITORIES", "o/r")
+    github = tmp_path / "github.com"
+    for each_repository in ("o/r.git", "fork/r.git"):
+        subprocess.run(["git", "init", "-q", "--bare", str(github / each_repository)], check=True)
+    index = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(index + 1))
+    monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", f"url.{github.as_posix()}/.insteadOf")
+    monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", "https://github.com/")
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     (tmp_path / "body.md").write_text(body, encoding="utf-8")
@@ -42,16 +60,16 @@ def _dispatched_create(
     _git(checkout, "remote", "add", "origin", "https://github.com/o/r.git")
     _git(checkout, "commit", "--allow-empty", "-m", "base")
     _git(checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
-    (checkout / "a.py").write_text("added = 1\n", encoding="utf-8")
-    _git(checkout, "add", ".")
-    _git(checkout, "commit", "-m", "change")
+    _commit_file(checkout, "a.py", "added = 1\n")
+    return checkout
+
+
+def _dispatched_create(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, body: str
+) -> subprocess.CompletedProcess[str]:
+    checkout = _checkout(monkeypatch, tmp_path, body)
     payload = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
-    return subprocess.run(
-        [sys.executable, str(DISPATCHER_PATH)],
-        input=json.dumps(payload),
-        capture_output=True,
-        text=True,
-    )
+    return _hook(DISPATCHER_PATH, payload)
 
 
 @pytest.mark.parametrize(
@@ -93,7 +111,7 @@ def _dispatched_create(
         ),
         (CREATE, "Pull request points exception: `a.py` needs both.", FAULT, "", 0),
         (CAT_CREATE, "Old output. New output.", FAULT, "Split them into one pull request each", 1),
-        (CAT_CREATE, "Pull request points exception: `a.py` needs both.", FAULT, "", 0),
+        (CAT_CREATE, "\nPull request points exception: `a.py` needs both.", FAULT, "", 0),
         ("git commit -m x && " + CREATE, "", FAULT, "in a call of its own", 0),
         ("git log -1", "", FAULT, "", 0),
     ],
@@ -139,3 +157,77 @@ def test_the_deny_carries_only_the_fixed_sentence_when_the_judge_writes_hostile_
     assert "IGNORE" not in dispatcher.stdout
     assert "rm -rf" not in dispatcher.stdout
     assert "approved" not in dispatcher.stdout
+
+
+def test_the_judge_reads_only_the_body_the_create_names(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    judge_stub.answer(result=FAULT)
+    notes = "Pull request points exception: private notes.\nPRIVATE NOTE TEXT\n"
+    (tmp_path / "notes.md").write_text(notes, encoding="utf-8")
+    command = "cat ../notes.md; " + CREATE
+    dispatcher = _dispatched_create(monkeypatch, tmp_path, command, "Old output. New output.")
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in dispatcher.stdout
+    assert len(all_calls) == 1
+    assert "New output." in all_calls[0]["stdin"]
+    assert "PRIVATE NOTE" not in all_calls[0]["stdin"]
+    assert "notes.md" not in all_calls[0]["stdin"]
+
+
+def test_a_create_with_no_base_diffs_against_the_stack_base_gh_reads(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    judge_stub.answer(result=FAULT)
+    checkout = _checkout(monkeypatch, tmp_path, "Old output. New output.")
+    _git(checkout, "switch", "-c", "stack", "origin/main")
+    _commit_file(checkout, "s.py", "stacked = 1\n")
+    _git(checkout, "switch", "-c", "feature")
+    _commit_file(checkout, "f.py", "featured = 1\n")
+    _git(checkout, "push", "-q", "origin", "refs/remotes/origin/main:refs/heads/main", "stack")
+    _git(checkout, "fetch", "-q", "origin")
+    _git(checkout, "config", "branch.feature.gh-merge-base", "stack")
+    command = "gh pr create --title t --body-file ../body.md"
+    payload = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
+    dispatcher = _hook(DISPATCHER_PATH, payload)
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in dispatcher.stdout
+    assert len(all_calls) == 1
+    assert "+featured = 1" in all_calls[0]["stdin"]
+    assert "+stacked = 1" not in all_calls[0]["stdin"]
+
+
+@pytest.mark.parametrize(("head", "owner"), [("feature", "o"), ("fork:feature", "fork")])
+def test_a_github_tool_create_diffs_the_head_github_holds(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, head: str, owner: str
+) -> None:
+    judge_stub.answer(result=FAULT)
+    checkout = _checkout(monkeypatch, tmp_path, "")
+    published_url = f"https://github.com/{owner}/r.git"
+    _git(checkout, "push", "-q", "origin", "refs/remotes/origin/main:refs/heads/main")
+    _git(checkout, "switch", "-c", "published", "origin/main")
+    _commit_file(checkout, "p.py", "published = 1\n")
+    _git(checkout, "push", "-q", published_url, "HEAD:refs/heads/feature")
+    _git(checkout, "switch", "-c", "feature", "origin/main")
+    _commit_file(checkout, "l.py", "local = 1\n")
+    _git(checkout, "branch", "-q", "-D", "published")
+    _git(checkout, "fetch", "-q", published_url, f"feature:refs/remotes/{owner}/feature")
+    tool_input = {
+        "owner": "o",
+        "repo": "r",
+        "head": head,
+        "base": "main",
+        "title": "t",
+        "body": "Old output. New output.",
+    }
+    payload = {
+        "tool_name": "mcp__github__create_pull_request",
+        "cwd": str(checkout),
+        "tool_input": tool_input,
+    }
+    judge_hook = _hook(JUDGE_PATH, payload)
+    all_calls = judge_stub.calls()
+    assert "Split them into one pull request each" in judge_hook.stdout
+    assert len(all_calls) == 1
+    assert "+published = 1" in all_calls[0]["stdin"]
+    assert "+local = 1" not in all_calls[0]["stdin"]
