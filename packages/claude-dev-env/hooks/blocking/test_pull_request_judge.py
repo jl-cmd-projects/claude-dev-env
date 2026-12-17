@@ -31,6 +31,11 @@ PREFIXED_VARIABLE_CREATE = 'gh pr create --base main --title t --body "Summary: 
 SINGLE_QUOTED_DOLLAR_CREATE = (
     "gh pr create --base main --title t -b 'Costs $5. Old output. New output.'"
 )
+QUOTED_TWIN_CREATE = "echo 'Summary: $BODY'; eval '" + PREFIXED_VARIABLE_CREATE + "'"
+DOUBLE_QUOTED_TWIN_CREATE = (
+    'echo "$BODY. Old output. New output."; '
+    "gh pr create --base main --title t -b '$BODY. Old output. New output.'"
+)
 UNREAD_BODY = "cannot read the body"
 
 
@@ -128,6 +133,8 @@ def _dispatched_create(
         (PREFIXED_VARIABLE_CREATE, "", FAULT, UNREAD_BODY, 0),
         (PREFIXED_VARIABLE_CREATE.replace("$BODY", "`date`"), "", FAULT, UNREAD_BODY, 0),
         (SINGLE_QUOTED_DOLLAR_CREATE, "", FAULT, "Split them into one pull request each", 1),
+        (QUOTED_TWIN_CREATE, "", FAULT, UNREAD_BODY, 0),
+        (DOUBLE_QUOTED_TWIN_CREATE, "", FAULT, "Split them into one pull request each", 1),
     ],
 )
 def test_a_create_waits_for_the_judge(

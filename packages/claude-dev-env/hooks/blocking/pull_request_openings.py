@@ -36,6 +36,7 @@ from hooks_constants.merge_review_gate_constants import (
     ALL_MERGE_BASE_READ_ARGUMENTS,
     MERGE_BASE_SETTING_TEMPLATE,
 )
+from hooks_constants.piped_pytest_blocker_constants import ALL_OPERATOR_TOKENS_LONGEST_FIRST
 from hooks_constants.pytest_invocation import unquoted_token
 from hooks_constants.shell_command_pipeline import (
     operator_aware_tokens,
@@ -70,6 +71,19 @@ class Opening:
     is_readable: bool = True
     is_pushed: bool = False
     is_body_read: bool = True
+
+
+@dataclass(frozen=True)
+class BodyWord:
+    """The word that holds a body value, at its place in the simple command that passes it.
+
+    Attributes:
+        all_command_words: The words of that simple command, its program first.
+        index: The place of the word that holds the body value.
+    """
+
+    all_command_words: tuple[str, ...]
+    index: int
 
 
 @dataclass(frozen=True)
@@ -151,39 +165,54 @@ def _read_parts(
     return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
 
 
-def _marked_word_pairs(command: str) -> Iterator[tuple[str, str]]:
+def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
     for each_line in quote_aware_lines(command) or []:
         all_words = operator_aware_tokens(each_line, True) or []
         all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
         if len(all_words) == len(all_marked_words):
-            yield from zip(all_words, all_marked_words, strict=True)
+            yield all_words, all_marked_words
 
 
-def _live_indexes(value: str, command: str) -> set[int] | None:
-    """Return each place in a word's value that bash may expand, or None when no command word shows it.
-
-    ::
-
-        --body "a $X"  -> {2}
-        --body 'a $X'  -> set()
-        -f body=a\\$X  -> set()
-    """
-    all_marked_values = [
-        each_marked_word[len(each_word) - len(value) :]
-        for each_word, each_marked_word in _marked_word_pairs(command)
-        if each_word == value or each_word.endswith(openings.OPTION_VALUE_SEPARATOR + value)
+def _all_marked_words(body_word: BodyWord, command: str) -> list[str]:
+    all_command_words = list(body_word.all_command_words)
+    width = len(all_command_words)
+    return [
+        all_marked_words[each_start + body_word.index]
+        for all_words, all_marked_words in _marked_lines(command)
+        for each_start in range(len(all_words) - width + 1)
+        if all_words[each_start : each_start + width] == all_command_words
+        and (each_start == 0 or all_words[each_start - 1] in ALL_OPERATOR_TOKENS_LONGEST_FIRST)
     ]
-    if not all_marked_values:
+
+
+def _live_indexes(value: str, command: str, body_word: BodyWord | None) -> set[int] | None:
+    """Return each place in the body value bash may expand, or None when the command shows no such word.
+
+    The marks come from the body's own word, at its place in a simple command that
+    starts a segment of the command, so another word with the same text never lends its quoting::
+
+        gh pr create --body "a $X"            -> {2}
+        gh pr create --body 'a $X'            -> set()
+        echo 'a $X'; eval 'gh pr create --body "a $X"'  -> None
+    """
+    if body_word is None:
         return None
+    word = body_word.all_command_words[body_word.index]
+    all_marked_words = _all_marked_words(body_word, command)
+    if not word.endswith(value) or not all_marked_words:
+        return None
+    offset = len(word) - len(value)
     return {
-        each_index
-        for each_marked_value in all_marked_values
-        for each_index, each_character in enumerate(each_marked_value)
-        if each_character in ALL_EXPANSION_MARKS
+        each_index - offset
+        for each_marked_word in all_marked_words
+        for each_index, each_character in enumerate(each_marked_word)
+        if each_character in ALL_EXPANSION_MARKS and each_index >= offset
     }
 
 
-def resolved_body(submitted: str, folder: str | None, command: str) -> str | None:
+def resolved_body(
+    submitted: str, folder: str | None, command: str, body_word: BodyWord | None = None
+) -> str | None:
     """Return the text a create's own body value sends, or None when the hook cannot read it.
 
     ::
@@ -200,6 +229,8 @@ def resolved_body(submitted: str, folder: str | None, command: str) -> str | Non
         submitted: The ``--body`` value or the body input, as the command passes it.
         folder: The folder the create runs in.
         command: The whole shell command, where a here-document's text sits.
+        body_word: The word that holds the value in the command, or None when the hook cannot
+            place it, so any expansion in the value leaves the body unread.
     """
     all_parts = _read_parts(submitted, folder, command)
     if any(each_text is None for _, _, each_text in all_parts):
@@ -209,12 +240,13 @@ def resolved_body(submitted: str, folder: str | None, command: str) -> str | Non
         for each_start, each_end, _ in all_parts
         for each_index in range(each_start, each_end)
     }
-    all_live_indexes = _live_indexes(submitted, command)
-    for each_match in openings.UNRESOLVED_EXPANSION_PATTERN.finditer(submitted):
-        index = each_match.start()
-        if index not in all_read_indexes and (
-            all_live_indexes is None or index in all_live_indexes
-        ):
+    all_open_indexes = {
+        each_match.start()
+        for each_match in openings.UNRESOLVED_EXPANSION_PATTERN.finditer(submitted)
+    } - all_read_indexes
+    if all_open_indexes:
+        all_live_indexes = _live_indexes(submitted, command, body_word)
+        if all_live_indexes is None or all_open_indexes & all_live_indexes:
             return None
     body_pieces = []
     end_of_last_part = 0
@@ -267,6 +299,30 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     return text_by_input if text_by_input.keys() >= openings.ALL_OPENING_INPUT_NAMES else None
 
 
+def workflow_body_word(command: str) -> BodyWord | None:
+    """Return the word of the first workflow run that sets its body input, or None when none does."""
+    all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
+    all_words = (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *next(all_runs, []))
+    all_body_indexes = [
+        each_index
+        for each_index, each_word in enumerate(all_words)
+        if openings.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)[0]
+        == openings.BODY_INPUT_NAME
+    ]
+    return BodyWord(all_words, all_body_indexes[-1]) if all_body_indexes else None
+
+
+def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:
+    for each_index, each_word in enumerate(all_words):
+        option_name, separator, _ = each_word.partition("=")
+        if option_name not in all_option_names:
+            continue
+        if separator:
+            return each_index
+        return each_index + 1 if each_index + 1 < len(all_words) else None
+    return None
+
+
 def workflow_body_file(command: str) -> str | None:
     """Return the file a workflow run's ``-F body=@<file>`` input reads, or None when it names none.
 
@@ -287,7 +343,11 @@ def workflow_body_file(command: str) -> str | None:
 
 
 def _opening(
-    all_fields: Mapping[str, object], folder: str | None, command: str, body_file: str | None = None
+    all_fields: Mapping[str, object],
+    folder: str | None,
+    command: str,
+    body_file: str | None = None,
+    body_word: BodyWord | None = None,
 ) -> Opening:
     all_repository_names = (all_fields.get("owner"), all_fields.get("repo"))
     base, head, title = (
@@ -298,7 +358,7 @@ def _opening(
     if body_file is not None:
         body = _file_text(body_file, folder, command)
     elif command and body:
-        body = resolved_body(body, folder, command)
+        body = resolved_body(body, folder, command, body_word)
     return Opening(
         repository=openings.NAME_SEPARATOR.join(str(each) for each in all_repository_names if each),
         base=base,
@@ -319,7 +379,12 @@ def _merge_base_setting(head: str, folder: str | None) -> str:
     return (read(("git", *ALL_MERGE_BASE_READ_ARGUMENTS, setting), folder, None) or "").strip()
 
 
-def opening_from_words(all_words: list[str], folder: str | None, command: str) -> Opening:
+def opening_from_words(
+    all_words: list[str],
+    folder: str | None,
+    command: str,
+    all_command_words: tuple[str, ...] = (),
+) -> Opening:
     """Return the pull request the options of one create name.
 
     With no ``--base``, the base is the head branch's ``gh-merge-base`` setting, as gh reads it.
@@ -335,7 +400,18 @@ def opening_from_words(all_words: list[str], folder: str | None, command: str) -
         "body": dedupe.option_value(all_words, ALL_BODY_OPTIONS),
     }
     body_file = dedupe.option_value(all_words, ALL_BODY_FILE_OPTIONS)
-    return _opening(all_fields, folder, command, body_file)
+    body_index = _option_word_index(all_words, ALL_BODY_OPTIONS)
+    body_word = None
+    if body_index is not None:
+        leading_words = tuple(all_words[: body_index + 1])
+        all_starts = [
+            each_start
+            for each_start in range(len(all_command_words) - len(leading_words) + 1)
+            if all_command_words[each_start : each_start + len(leading_words)] == leading_words
+        ]
+        if all_starts:
+            body_word = BodyWord(all_command_words, all_starts[-1] + body_index)
+    return _opening(all_fields, folder, command, body_file, body_word)
 
 
 def moves_branch(command: str) -> bool:
@@ -374,7 +450,8 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     all_fields = tool_fields or workflow_opening(command, folder)
     if all_fields:
         body_file = None if tool_fields else workflow_body_file(command)
-        yield replace(_opening(all_fields, folder, command, body_file), is_pushed=True)
+        body_word = None if tool_fields else workflow_body_word(command)
+        yield replace(_opening(all_fields, folder, command, body_file, body_word), is_pushed=True)
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)
@@ -382,7 +459,12 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         and openings.ALL_HELP_OPTIONS.isdisjoint(each_create.all_arguments)
     ]
     for each_create in all_creates:
-        opening = opening_from_words(list(each_create.all_arguments), each_create.folder, command)
+        opening = opening_from_words(
+            list(each_create.all_arguments),
+            each_create.folder,
+            command,
+            each_create.all_command_words,
+        )
         is_readable = each_create.is_head_settled or not moves_branch(command)
         yield replace(opening, is_readable=is_readable)
 
