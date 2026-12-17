@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.166.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.165.0...claude-dev-env-v8.166.0) (2026-12-16)
+
+
+### Features
+
+* **security:** check Bitwarden saves before they run ([#2850](https://github.com/jl-cmd-projects/claude-dev-env/issues/2850)) ([f799796](https://github.com/jl-cmd-projects/claude-dev-env/commit/f7997966159e12f58794fa9ec3118bd9efb40332))
+
 ## [8.165.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.164.2...claude-dev-env-v8.165.0) (2026-12-16)
 
 
