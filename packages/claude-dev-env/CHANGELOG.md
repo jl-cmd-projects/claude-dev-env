@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.166.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.166.1...claude-dev-env-v8.166.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **scripts:** open the queue hold with the removal, not a cause ([#2866](https://github.com/jl-cmd-projects/claude-dev-env/issues/2866)) ([f255b3e](https://github.com/jl-cmd-projects/claude-dev-env/commit/f255b3e8cad42811b61c2bff83f1332218e2c24b))
+
 ## [8.166.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.166.0...claude-dev-env-v8.166.1) (2026-12-17)
 
 
