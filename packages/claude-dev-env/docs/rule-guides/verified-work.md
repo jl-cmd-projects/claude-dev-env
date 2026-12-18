@@ -21,7 +21,7 @@ Every piece of work runs in six steps: research, verify the research, plan, veri
 
 ## Delivery
 
-When a piece's verifier passes, commit that piece alone and open it as its own pull request based on `main`. The subject names that one behaviour. Start the next piece from the updated `main` after that pull request merges. A shared helper lands first as its own piece. Later pieces import it and never copy it.
+When a piece's verifier passes, commit that piece alone and open it as its own pull request based on `main`. The subject names that one behaviour. Open each verified piece as soon as it passes; do not hold it until another piece's pull request merges. Each piece branches from `main` and works there alone. A piece that calls code only another open pull request adds is the one that waits, and the plan names that code. A shared helper lands first as its own piece. Later pieces import it and never copy it.
 
 The pieces in the plan set the pull requests, so a reviewer reads one purpose at a time. Stack pull requests only as the last resort that [`direct-to-main.md`](direct-to-main.md) names.
 
