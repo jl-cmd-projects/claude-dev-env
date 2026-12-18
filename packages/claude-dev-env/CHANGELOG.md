@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.172.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.171.0...claude-dev-env-v8.172.0) (2026-12-18)
+
+
+### Features
+
+* **skills:** show the watchdog's nudges and flags on the status page ([#2916](https://github.com/jl-cmd-projects/claude-dev-env/issues/2916)) ([c6bf65b](https://github.com/jl-cmd-projects/claude-dev-env/commit/c6bf65bd0183c888fd28da96050e0d53269ac608))
+
+
+### Tests
+
+* **skills:** check the status page's layout in a browser at desktop and phone sizes ([#2915](https://github.com/jl-cmd-projects/claude-dev-env/issues/2915)) ([e97498d](https://github.com/jl-cmd-projects/claude-dev-env/commit/e97498d46f6634bcc8c3760ab7f33874f6641293))
+
 ## [8.171.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.170.0...claude-dev-env-v8.171.0) (2026-12-18)
 
 
