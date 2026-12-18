@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent-status/1",
+  "title": "Agent status",
+  "type": "object",
+  "required": ["schema", "title", "goal", "activity", "updater", "updated_at", "heartbeat_seconds", "tasks"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "agent-status/1"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 120, "description": "Name of the run, shown as the page heading."},
+    "goal": {"type": "string", "minLength": 1, "maxLength": 400, "description": "What the whole run is for, in one or two plain sentences."},
+    "activity": {"type": "string", "minLength": 1, "maxLength": 300, "description": "What the agent is doing this minute, in plain words."},
+    "updater": {"type": "string", "minLength": 1, "maxLength": 80, "description": "Who wrote this update, such as the session or routine name."},
+    "updated_at": {"type": "string", "format": "date-time", "description": "When this object was written, ISO 8601 with a zone. More than 300 seconds ahead of the viewer's clock is rejected."},
+    "heartbeat_seconds": {"type": "integer", "minimum": 30, "maximum": 86400, "description": "Longest gap between writes. Past it, the page shows the data as stale."},
+    "current_task_id": {"type": "string", "description": "Optional id of the active task to feature. Must name a task whose state is active."},
+    "links": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["label", "url"], "additionalProperties": false, "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 60}, "url": {"type": "string", "pattern": "^https://"}}}},
+    "tasks": {
+      "type": "array", "minItems": 1, "maxItems": 500,
+      "description": "Every task of the run, in the order they are planned. Keep finished tasks in the list.",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Stable id, unique in the list."},
+          "title": {"type": "string", "minLength": 1, "maxLength": 200},
+          "state": {"enum": ["todo", "active", "done", "blocked", "skipped"]},
+          "started_at": {"type": "string", "format": "date-time", "description": "Required when active."},
+          "finished_at": {"type": "string", "format": "date-time", "description": "Required when done; not allowed when todo, active or blocked; not before started_at."},
+          "estimate_seconds": {"type": "number", "minimum": 1, "maximum": 2592000, "description": "Expected length of the task. Sets its share of overall progress and its time left."},
+          "note": {"type": "string", "maxLength": 300, "description": "One short line shown under the task, such as a result or what it waits on."}
+        }
+      }
+    }
+  }
+}
