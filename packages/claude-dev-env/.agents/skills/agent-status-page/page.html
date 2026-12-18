@@ -72,7 +72,7 @@ li.active{background:linear-gradient(90deg,color-mix(in srgb,var(--live) 14%,tra
 li .over{color:var(--warn)}
 li .mini{grid-column:2/-1;height:4px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
 li .mini b{display:block;height:100%;background:var(--live)}
-@media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start}}
+@media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start;white-space:normal}}
 .src{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;justify-content:space-between;margin-top:6px;color:var(--mut);font-size:13px}
 .src span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
 .src a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
@@ -148,6 +148,8 @@ body[data-status=idle] .lamp i{background:var(--warn)}
 {
 const $ = id => document.getElementById(id);
 const put = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
+const last_markup = new Map();
+const putMarkup = (id, markup) => { if (last_markup.get(id) !== markup) { $(id).innerHTML = markup; last_markup.set(id, markup); } };
 const escapeHtml = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 const count = (number, unit) => `${number} ${unit}${number === 1 ? "" : "s"}`;
 const duration = (seconds, has_seconds) => {
@@ -160,13 +162,12 @@ const duration = (seconds, has_seconds) => {
 const clock = ms => {
   const moment = new Date(ms), today = new Date();
   const is_today = moment.toDateString() === today.toDateString();
-  return moment.toLocaleString([], is_today ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return moment.toLocaleString([], is_today ? { hour: "numeric", minute: "2-digit" } : { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
 let embedded_state = null;
 try { embedded_state = JSON.parse($("agent-status-state").textContent); } catch { embedded_state = "unreadable"; }
 let live_state = null;
 let source = "embedded";
-let last_list_html = "";
 try { $("schema-view").textContent = JSON.stringify(JSON.parse($("agent-status-schema").textContent), null, 2); } catch { $("schema-view").textContent = $("agent-status-schema").textContent; }
 
 const lampFor = (status_view) => {
@@ -179,7 +180,7 @@ const lampFor = (status_view) => {
       return ["Blocked", blocked.note || blocked.title];
     }
     case "stale": return ["No recent update", `Last heard ${age} ago. Updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
-    case "finished": return ["Finished", `All ${status_view.counts.total} tasks are done`];
+    case "finished": return ["Finished", status_view.counts.total === 1 ? "The one task is done" : `All ${count(status_view.counts.total, "task")} are done`];
     case "invalid": return ["Cannot trust this data", "The latest status failed its checks, so nothing below is shown as current"];
     default: return ["Waiting for the first update", "Nothing has been written to this page yet."];
   }
@@ -201,7 +202,7 @@ const etaFor = (status_view) => {
   return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}.${basis}`];
 };
 
-const rowFor = task => {
+const rowFor = (task, is_stale) => {
   let right = "";
   if (task.state === "done") right = task.duration_seconds !== null ? `took <b>${duration(task.duration_seconds, false)}</b>` : "done";
   else if (task.state === "skipped") right = "skipped";
@@ -209,7 +210,7 @@ const rowFor = task => {
   else if (task.state === "active") {
     const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
     right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
-  } else right = task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
+  } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
   const mini = total > 0 ? `<div class="mini"><b style="width:${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%"></b></div>` : "";
   return `<li class="${task.state}"><span class="glyph" aria-label="${task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
@@ -254,19 +255,19 @@ const paint = () => {
     put("alerttext", "The page will not show progress or time left from data it cannot trust. The agent that writes it needs to fix:");
     const all_shown = status_view.problems.slice(0, 4);
     const hidden_count = status_view.problems.length - all_shown.length;
-    $("alertlist").innerHTML = all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("") + (hidden_count ? `<li>${hidden_count} more ${hidden_count > 1 ? "problems are" : "problem is"} listed in the details below</li>` : "");
-    $("alertdetail").innerHTML = status_view.problems.slice(0, 40).map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join("");
+    putMarkup("alertlist", all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("") + (hidden_count ? `<li>${hidden_count} more ${hidden_count > 1 ? "problems are" : "problem is"} listed in the details below</li>` : ""));
+    putMarkup("alertdetail", status_view.problems.slice(0, 40).map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join(""));
     $("alertwhy").hidden = false;
   } else if (status_view.status === "stale") {
     put("alerttitle", `No update for ${duration(status_view.age_seconds, false)}`);
     put("alerttext", `The agent promised an update at least every ${duration(status_view.heartbeat_seconds, false)}. What you see below is the last thing it reported, at ${clock(status_view.updated_ms)}; it may have stopped or stalled.`);
-    $("alertlist").innerHTML = "";
+    putMarkup("alertlist", "");
     $("alertwhy").hidden = true;
   }
-  const list_html = status_view.tasks.map(rowFor).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
-  if (list_html !== last_list_html) { $("list").innerHTML = list_html; last_list_html = list_html; }
+  const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale")).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
+  putMarkup("list", list_html);
   put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, so this shows the last data received" }[source]);
-  $("links").innerHTML = status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join("");
+  putMarkup("links", status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(""));
 };
 
 addEventListener("claude:export", event => {
@@ -278,12 +279,13 @@ paint();
 setInterval(paint, 1000);
 if (window.claude && typeof window.claude.use === "function") {
   source = "connecting";
+  setTimeout(() => { if (source === "connecting") { source = "embedded"; paint(); } }, 10000);
   paint();
   window.claude.use("db").then(database => {
     if (!database) { source = "embedded"; paint(); return; }
     database.doc("status/current").onSnapshot(snapshot => {
       if (snapshot.exists) { live_state = snapshot.data(); source = "live"; }
-      else if (!snapshot.metadata?.fromCache) source = "embedded";
+      else if (!snapshot.metadata?.fromCache) { live_state = null; source = "embedded"; }
       paint();
     }, () => { source = live_state ? "lost" : "embedded"; paint(); });
   }).catch(() => { source = "embedded"; paint(); });
