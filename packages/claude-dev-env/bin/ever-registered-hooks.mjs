@@ -63,6 +63,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/nas_ssh_binary_enforcer.py',
     'blocking/open_questions_in_plans_blocker.py',
     'blocking/open_tasks_stop_gate.py',
+    'blocking/operator_route_message_gate.py',
     'blocking/orchestrator_refresh_reschedule_gate.py',
     'blocking/owned_pr_merge_stop_gate.py',
     'blocking/package_inventory_stale_blocker.py',

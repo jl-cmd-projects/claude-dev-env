@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hooks_constants.tool_names import ALL_DECISION_CARD_TOOL_NAMES
+
 __all__ = [
     "STOP_EVENT_NAME",
     "ALLOW_EXIT_CODE",
@@ -32,9 +34,7 @@ MAXIMUM_HOLDS_PER_KIND = 2
 MAXIMUM_QUESTION_HOLDS = 1
 MAXIMUM_QUESTIONS_PER_HOLD = 4
 
-ALL_CARD_TOOL_NAMES = frozenset(
-    {"mcp__hearthbot__ask_decision", "mcp__hearthbot__request_decision"}
-)
+ALL_CARD_TOOL_NAMES = ALL_DECISION_CARD_TOOL_NAMES
 CARD_QUESTION_TEMPLATE = "Should auto mode have refused this {tool_name} step?"
 
 BASH_TOOL_NAME = "Bash"
