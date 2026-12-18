@@ -60,12 +60,20 @@ const AgentStatusWatchdog = (() => {
     return Math.max(red_at_ms, memory.last_alert_ms + config.alert_repeat_seconds * 1000);
   }
 
+  function checkResult(fields) {
+    const { level, action, memory, next_check_ms } = fields;
+    const age_seconds = fields.age_seconds ?? null;
+    const nudge_at_ms = fields.nudge_at_ms ?? null;
+    const red_at_ms = fields.red_at_ms ?? null;
+    const problems = fields.problems ?? [];
+    return { level, action, age_seconds, nudge_at_ms, red_at_ms, problems, memory, next_check_ms };
+  }
+
   function decide(state, memory, now_ms, overrides) {
     const config = settings(overrides);
     const poll_ms = now_ms + config.poll_seconds * 1000;
-    const base = { action: "none", age_seconds: null, nudge_at_ms: null, red_at_ms: null, problems: [] };
     if (state === null || state === undefined) {
-      return { ...base, level: "empty", memory: freshMemory(memory, null), next_check_ms: poll_ms };
+      return checkResult({ level: "empty", action: "none", memory: freshMemory(memory, null), next_check_ms: poll_ms });
     }
     const all_problems = readProblems(state, now_ms);
     if (all_problems.length) {
@@ -74,33 +82,33 @@ const AgentStatusWatchdog = (() => {
       const is_due = now_ms >= due_ms;
       const next_memory = is_due ? { ...remembered, nudges: remembered.nudges + 1, last_nudge_ms: now_ms } : remembered;
       const next_due_ms = is_due ? now_ms + nudgeGapMs(next_memory.nudges, config) : due_ms;
-      return { ...base, level: "invalid", problems: all_problems, action: is_due ? "nudge" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) };
+      return checkResult({ level: "invalid", problems: all_problems, action: is_due ? "nudge" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) });
     }
     const updated_ms = parseTime(state.updated_at);
     const age_seconds = Math.max(0, (now_ms - updated_ms) / 1000);
     const remembered = freshMemory(memory, state.updated_at);
     if (state.tasks.every(task => FINISHED_STATES.includes(task.state))) {
-      return { ...base, level: "finished", age_seconds, memory: remembered, next_check_ms: null };
+      return checkResult({ level: "finished", action: "none", age_seconds, memory: remembered, next_check_ms: null });
     }
     const heartbeat_ms = state.heartbeat_seconds * 1000;
     const nudge_at_ms = updated_ms + Math.floor(heartbeat_ms * config.nudge_ratio) + 1;
     const red_at_ms = updated_ms + heartbeat_ms + 1;
-    const located = { ...base, age_seconds, nudge_at_ms, red_at_ms };
+    const located = { age_seconds, nudge_at_ms, red_at_ms };
     if (now_ms >= red_at_ms) {
       const due_ms = nextAlertMs(remembered, red_at_ms, config);
       const is_due = now_ms >= due_ms;
       const next_memory = is_due ? { ...remembered, alerts: remembered.alerts + 1, last_alert_ms: now_ms } : remembered;
       const next_due_ms = nextAlertMs(next_memory, red_at_ms, config);
-      return { ...located, level: "red", action: is_due ? "alert" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) };
+      return checkResult({ ...located, level: "red", action: is_due ? "alert" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) });
     }
     if (now_ms < nudge_at_ms) {
-      return { ...located, level: "fresh", memory: remembered, next_check_ms: Math.min(poll_ms, nudge_at_ms) };
+      return checkResult({ ...located, level: "fresh", action: "none", memory: remembered, next_check_ms: Math.min(poll_ms, nudge_at_ms) });
     }
     const due_ms = nextNudgeMs(remembered, nudge_at_ms, config);
     const is_due = now_ms >= due_ms;
     const next_memory = is_due ? { ...remembered, nudges: remembered.nudges + 1, last_nudge_ms: now_ms } : remembered;
     const next_due_ms = Math.min(nextNudgeMs(next_memory, nudge_at_ms, config), red_at_ms);
-    return { ...located, level: next_memory.nudges > 0 ? "nudged" : "aging", action: is_due ? "nudge" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) };
+    return checkResult({ ...located, level: next_memory.nudges > 0 ? "nudged" : "aging", action: is_due ? "nudge" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) });
   }
 
   function sleepSeconds(decision, now_ms, overrides) {
