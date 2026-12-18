@@ -130,4 +130,5 @@ export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'verified-build',
     'webgl-presents',
     'windows-scheduled-task',
+    'work-board',
 ]);
