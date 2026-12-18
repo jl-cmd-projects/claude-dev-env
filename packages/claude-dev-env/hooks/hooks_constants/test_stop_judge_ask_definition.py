@@ -3,12 +3,12 @@
 import json
 from pathlib import Path
 
-from hooks_constants.needless_ask_constants import (
+from hooks_constants.stop_judge_constants import (
     ASK_JUDGE_STATUS_MESSAGE,
+    JUDGE_RULES,
     NEEDED_ASK_CRITERIA,
     NEEDLESS_ASK_EXAMPLES,
 )
-from hooks_constants.stop_judge_constants import JUDGE_RULES
 
 HOOKS_CONFIG_PATH = Path(__file__).resolve().parent.parent / "hooks.json"
 ALL_ASK_TOOL_NAMES = (

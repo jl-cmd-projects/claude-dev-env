@@ -22,4 +22,4 @@ Swapping in actual, actually, genuine, or true is the same move, and each is ban
 | Rule | Enforced by |
 | --- | --- |
 | Find the route inside the session's own access before sending work to the operator's PC, a pasted secret, or a new service. | `open_tasks_stop_gate.py` operator-route hold ([#2882](https://github.com/jl-cmd-projects/claude-dev-env/pull/2882)) |
-| Ask the operator only for what a needed ask allows; do every reversible step yourself. | The ask judge `prompt` hook on every ask tool, and the stop judge, both reading `hooks/hooks_constants/needless_ask_constants.py` |
+| Ask the operator only for what a needed ask allows; do every reversible step yourself. | The ask judge `prompt` hook on every ask tool, and the stop judge, both reading `hooks/hooks_constants/stop_judge_constants.py` |
