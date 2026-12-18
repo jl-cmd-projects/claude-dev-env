@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -64,6 +64,15 @@ test('the command line prints the new state and exits 1 with the problems on a b
     const refused = spawnSync(process.execPath, [script_path, '--state', state_path, 'launch', 'a'], { encoding: 'utf8' });
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /unknown command "launch"/);
+}));
+
+test('the command line also runs when started through a linked folder', () => withFolder(folder => {
+    const linked = join(folder, 'linked');
+    symlinkSync(dirname(script_path), linked, process.platform === 'win32' ? 'junction' : 'dir');
+    const state_path = join(folder, 'state.json');
+    const created = spawnSync(process.execPath, [join(linked, 'status_update.mjs'), '--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Goal', 'init', 'a|A'], { encoding: 'utf8' });
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(JSON.parse(created.stdout).tasks[0].id, 'a');
 }));
 
 test('the shipped template starts empty, so a fresh copy never shows invented progress', () => {

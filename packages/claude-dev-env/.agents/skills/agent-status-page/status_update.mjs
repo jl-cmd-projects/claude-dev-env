@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), 'template.html');
 const CORE_PATTERN = /<script id="agent-status-core">([\s\S]*?)<\/script>/;
@@ -108,7 +108,7 @@ export function runCli(all_raw, now_ms = Date.now()) {
     return next_state;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
     try {
         process.stdout.write(`${JSON.stringify(runCli(process.argv.slice(2)), null, 2)}\n`);
     } catch (error) {
