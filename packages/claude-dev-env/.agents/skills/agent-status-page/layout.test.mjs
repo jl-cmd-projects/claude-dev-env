@@ -24,7 +24,7 @@ const sample_run = {
         { id: 'measure', title: 'Measure every suite and find the slow lanes', state: 'done', started_at: minutes_ago(180), finished_at: minutes_ago(150) },
         { id: 'timings', title: 'Rebalance the biggest suite with fresh timings for its slowest files', state: 'done', started_at: minutes_ago(150), finished_at: minutes_ago(110), note: 'Slowest part went from 492s to 279s' },
         { id: 'split', title: 'Split an oversized test file across parts', state: 'done', started_at: minutes_ago(110), finished_at: minutes_ago(70) },
-        { id: 'shards', title: 'Time every test shard once, then the eight new parts', state: 'active', started_at: minutes_ago(40), estimate_seconds: 3600, note: 'About an hour by the helper\'s own estimate' },
+        { id: 'shards', title: 'Time every test shard once, then the eight new parts', state: 'active', started_at: minutes_ago(40), checked_at: minutes_ago(1), estimate_seconds: 3600, note: 'About an hour by the helper\'s own estimate' },
         { id: 'decide', title: 'Decide the next change from the lane totals and open it', state: 'todo' },
         { id: 'watch', title: 'Watch the open changes\' checks and reviews', state: 'todo', estimate_seconds: 1800 },
         { id: 'cache', title: 'Cache proof', state: 'skipped', note: 'No change adds a cache' },
@@ -35,12 +35,22 @@ const longest_run = {
     ...sample_run, heartbeat_seconds: 86_399, updated_at: minutes_ago(1),
     tasks: [
         { id: 'long-done', title: 'A finished task that took most of a day', state: 'done', started_at: minutes_ago(2 * 1440), finished_at: minutes_ago(1441) },
-        { id: 'long-active', title: 'A running task well past its estimate', state: 'active', started_at: new Date(now_ms - 86_399_000 + 60_000).toISOString(), estimate_seconds: 37_799 },
+        { id: 'long-active', title: 'A running task well past its estimate', state: 'active', checked_at: minutes_ago(1), started_at: new Date(now_ms - 86_399_000 + 60_000).toISOString(), estimate_seconds: 37_799 },
         { id: 'long-todo', title: 'A task with a long estimate', state: 'todo', estimate_seconds: 86_399 },
         { id: 'long-open', title: 'A task with no estimate', state: 'todo' },
     ],
 };
+const withTasks = (run, all_changes) => ({ ...run, tasks: run.tasks.map(task => (all_changes[task.id] ? { ...task, ...all_changes[task.id] } : task)) });
+const long_titles = {
+    decide: { state: 'active', started_at: minutes_ago(5), checked_at: undefined, title: 'Selection rule: stop picking the slow tests for any shared change and keep the home-match scores the same' },
+    shards: { checked_at: undefined, title: 'Time every test shard once, then the eight new parts, then compare the lane totals with the last run' },
+};
 const all_cases = [
+    ['unchecked-one', withTasks(sample_run, { shards: { checked_at: undefined } }), 'unchecked'],
+    ['unchecked-old', withTasks(sample_run, { shards: { checked_at: minutes_ago(9) } }), 'unchecked'],
+    ['unchecked-two-long', withTasks(sample_run, long_titles), 'unchecked'],
+    ['unchecked-many', withTasks(sample_run, { decide: { state: 'active', started_at: minutes_ago(5) }, watch: { state: 'active', started_at: minutes_ago(3) }, report: { state: 'active', started_at: minutes_ago(3) }, shards: { checked_at: undefined } }), 'unchecked'],
+    ['checked-two', withTasks(sample_run, { decide: { state: 'active', started_at: minutes_ago(5), checked_at: minutes_ago(2) } }), 'working'],
     ['working', sample_run, 'working'],
     ['stale', { ...sample_run, updated_at: minutes_ago(12) }, 'stale'],
     ['invalid', { ...sample_run, updated_at: '2026-12-19T09:00:00Z' }, 'invalid'],
@@ -88,18 +98,21 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
         for (const viewport of all_viewports) {
             for (const [case_name, state, expected_status] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
+                const all_page_errors = [];
+                page.on('pageerror', error => all_page_errors.push(error.message));
                 await page.clock.setFixedTime(new Date(now_ms));
                 await page.setContent(buildPage({ title: 'Nightly build speed-up', state }), { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}`;
+                assert.deepEqual(all_page_errors, [], `${where}: the page threw`);
                 assert.equal(layout.status, expected_status, where);
                 assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
                 assert.deepEqual(layout.all_offenders, [], `${where}: text overflows or leaves the screen`);
-                if (expected_status === 'working') {
+                if (expected_status === 'working' || expected_status === 'unchecked') {
                     for (const key of ['percent_bottom', 'bar_bottom', 'now_bottom']) assert.ok(layout[key] <= layout.viewport_height, `${where}: ${key} is below the fold`);
                 }
-                if (expected_status === 'stale' || expected_status === 'invalid') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);
+                if (expected_status === 'stale' || expected_status === 'invalid' || expected_status === 'unchecked') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);
                 if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44px`);
                 if (screens_directory) {
                     await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}.png`) });
