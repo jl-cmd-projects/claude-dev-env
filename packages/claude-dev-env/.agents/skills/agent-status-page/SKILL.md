@@ -52,9 +52,10 @@ cd packages/claude-dev-env && node --test .agents/skills/agent-status-page/*.tes
 ```bash
 node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
 node status_update.mjs --state run.json start plan --activity "Reading the logs"
+node status_update.mjs --state run.json check plan --note "Two commits, tests green"
 node status_update.mjs --state run.json finish plan --note "Plan agreed"
 node status_update.mjs --state run.json heartbeat
 node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page.
+Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.

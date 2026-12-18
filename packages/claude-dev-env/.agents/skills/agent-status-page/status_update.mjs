@@ -46,7 +46,10 @@ export function applyStep(previous_state, step, now_iso) {
         const is_reopened = ['done', 'skipped'].includes(task.state);
         Object.assign(task, { state: 'active', started_at: is_reopened ? now_iso : task.started_at ?? now_iso });
         delete task.finished_at;
+        task.checked_at = now_iso;
         state.current_task_id = task.id;
+    } else if (command === 'check') {
+        findTask(state, all_arguments[0]).checked_at = now_iso;
     } else if (command === 'finish' || command === 'skip') {
         const task = findTask(state, all_arguments[0]);
         Object.assign(task, { state: command === 'finish' ? 'done' : 'skipped', finished_at: now_iso });
