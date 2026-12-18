@@ -7,7 +7,6 @@ import re
 __all__ = [
     "ALL_CHAT_DETAIL_MARKERS",
     "ALL_LINE_ENDING_REPLACEMENTS",
-    "ASK_USER_QUESTION_TOOL_NAME",
     "COUNTABLE_WORD_PATTERN",
     "INLINE_CODE_PLACEHOLDER",
     "INLINE_CODE_SPAN_PATTERN",
@@ -23,8 +22,6 @@ __all__ = [
     "SENTENCE_BOUNDARY_PATTERN",
     "USER_FACING_LEAN_QUESTION_NOTICE",
 ]
-
-ASK_USER_QUESTION_TOOL_NAME: str = "AskUserQuestion"
 
 ALL_CHAT_DETAIL_MARKERS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^[ \t]*```", re.MULTILINE), "a fenced code block"),

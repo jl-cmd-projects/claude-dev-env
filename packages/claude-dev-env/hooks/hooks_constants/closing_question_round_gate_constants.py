@@ -14,8 +14,8 @@ from __future__ import annotations
 import os
 import re
 
+from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES
 from hooks_constants.open_tasks_stop_gate_constants import (
-    ALL_QUESTION_TOOL_NAMES,
     COMPLETED_STATUS,
     TOOL_RESULT_BLOCK_TYPE,
 )

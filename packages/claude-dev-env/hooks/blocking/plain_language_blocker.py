@@ -15,9 +15,7 @@ if _hooks_dir not in sys.path:
 from blocking.config.prose_style_enforcement_constants import (  # noqa: E402
     prose_style_enforcement_enabled_in_environment,
 )
-from hooks_constants.ask_user_question_shape_constants import (  # noqa: E402
-    ASK_USER_QUESTION_TOOL_NAME,
-)
+from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME  # noqa: E402
 from hooks_constants.hook_block_logger import log_hook_block  # noqa: E402
 from hooks_constants.plain_language_blocker_constants import (  # noqa: E402
     ALL_PLAIN_LANGUAGE_TERM_PATTERNS,
