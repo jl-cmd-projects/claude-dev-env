@@ -147,6 +147,15 @@ UNASKED_STEP_REASON = (
     " question. Keep long guides out of it. Where the host has no question tool, give each step its"
     " own short paragraph with its block or link."
 )
+OPERATOR_ROUTE_REASON_TEMPLATE = (
+    'The closing reply sends work outside your environment ("{phrase}"): to the user\'s own computer, to a'
+    " secret the user hands over, or to a service the user runs. Before that step reaches the user, check each"
+    " route inside your environment: the connectors and their share, export, and download tools; the network"
+    " allow-list, where one setting from the user opens a host; the skills and scripts already installed; and"
+    " the browser. When a route works, take it, and ask the user only for the one setting or yes it needs."
+    " When no route works, send one short reply that names each route you checked and what it returned. When"
+    " the reply sends no work to the user, end the turn and leave the reply as it stands."
+)
 NO_STEP_INSTRUCTION = "When the wording hands the user no step, end the turn and leave the reply as it stands."
 WORKING_DIRECTORY_KEY = "cwd"
 SENT_FILES_KEY = "files"
@@ -278,4 +287,5 @@ ALL_OWN_REASON_OPENINGS = (
     "This turn tells the user that something waits on them",
     "The closing reply promises the user a later report",
     "The closing reply lists",
+    "The closing reply sends work outside your environment",
 )

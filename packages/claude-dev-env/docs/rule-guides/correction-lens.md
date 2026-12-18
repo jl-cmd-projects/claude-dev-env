@@ -81,6 +81,31 @@ Memory holds the decision. The control holds the behavior. A correction that
 produced a memory file and nothing else has been recorded and never encoded, so
 the rule still binds. Open the control.
 
+## Rule table
+
+Each rule in [`rules/index.md`](../../rules/index.md) pairs with what enforces it. A correction on a rule whose row reads "none" or "review" is a repeat the first time it comes back: fix it one layer up and change the row in the same pull request. The rule's own guide holds the full Enforcement line. The always-loaded files stay inside the byte budget that `scripts/tests/test_rule_index_shape.py` sets, so the table lives here, in the guide every correction reads.
+
+| Rule | Enforced by |
+|---|---|
+| Plain language | None |
+| No contrast framing | Staged policy lint and `scripts/durable_post_lint.py` on authored text |
+| Research mode | None |
+| Verify before asking | None |
+| Verified work | `hooks/routing/spawn_oversight_hook.py` denies a brief with no `Outcome:` or `On a blocker:` line |
+| Verify runtime state | None |
+| Explore thoroughly | The pull request gate denies a body with no "Existing work" section |
+| Features start with an eval | None |
+| Request scope | None |
+| Fix the root problem | `hooks/blocking/open_tasks_stop_gate.py` holds a reply that sends work to the user's computer, a secret, or a new service; review holds the workaround test |
+| No outs | None |
+| Shell invocation | None |
+| Destructive commands | None |
+| Filesystem search | `hooks/blocking/transcript_root_search_gate.py`, for transcript roots only |
+| Clean up temporary files | None |
+| Pull request lifecycle | A hook denies a commit, push, or PR action until the `pr-lifecycle` skill loads |
+| Session title | `hooks/blocking/session_title_format_gate.py` denies a malformed title |
+| Durable facts only | None |
+
 ## Trust grows as the controls catch the common mistakes
 
 Add agents after the controls catch what agents get wrong, and start from a

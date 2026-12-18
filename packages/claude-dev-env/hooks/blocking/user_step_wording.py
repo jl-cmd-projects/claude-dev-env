@@ -16,6 +16,17 @@ sent through this module::
     ok:   The label reads `needs you`.                 (a code span)
     ok:   > What needs you?                            (a quote)
 
+``operator_route_phrase`` reads a second set of phrases with the same clause
+rules: a reply that sends work to the user's own computer, to a secret the user
+hands over, or to a service the user runs::
+
+    flag: The fix needs one step on your PC.             -> "your PC"
+    flag: Local worker: it uploads the 10 files.         -> "Local worker"
+    flag: It calls a small service you run.              -> "service you run"
+    flag: You give this environment the access token.    -> "give this environment the access token"
+    ok:   Cloud only, nothing on your PC.
+    ok:   Don't paste the token in this chat.
+
 The rule behind every shape below: a wrong hold costs the agent one step, and
 a wrong skip hides a step from the user. So an unclear line is held, and a
 match is skipped only in the shapes this text names. The open tasks gate does
@@ -191,6 +202,7 @@ from hooks_constants.user_step_wording_constants import (
     OPENER_MARKER_CHARACTERS,
     NEGATED_TAIL_PATTERN,
     ODD_LINE_END_PATTERN,
+    OPERATOR_ROUTE_PATTERN,
     PHRASE_GROUP,
     ALL_NO_LONGER_WORDS,
     THERE_WORD,
@@ -212,10 +224,23 @@ def waiting_phrase_in_prose(prose_text: str) -> str | None:
     Each match looks back over a fixed window for its clause, so a long text
     reads in time that grows with its length.
     """
+    return step_phrase_in_prose(prose_text, USER_STEP_PATTERN)
+
+
+def step_phrase_in_prose(prose_text: str, step_pattern: re.Pattern[str]) -> str | None:
+    """Return the first phrase the pattern finds in the prose whose clause does not negate it, or None.
+
+    ::
+
+        >>> step_phrase_in_prose("Run the worker on your PC.", OPERATOR_ROUTE_PATTERN)
+        'your PC'
+        >>> step_phrase_in_prose("Nothing runs on your PC.", OPERATOR_ROUTE_PATTERN) is None
+        True
+    """
     clause_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, prose_text)
     phrase_text = clause_text.replace(CODE_SPAN_STAND_IN, CODE_SPAN_SPACE)
     has_odd_line_end = ODD_LINE_END_PATTERN.search(clause_text) is not None
-    for each_match in USER_STEP_PATTERN.finditer(phrase_text):
+    for each_match in step_pattern.finditer(phrase_text):
         if has_odd_line_end or _hands_over_a_step(clause_text, each_match):
             return each_match.group(PHRASE_GROUP)
     return None
@@ -297,6 +322,24 @@ def waiting_phrase(shown_text: str) -> str | None:
     """Return the first phrase in Markdown or plain text that says something waits on the user, or None."""
     line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
     return _first_waiting_phrase(prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN))
+
+
+def operator_route_phrase(shown_text: str) -> str | None:
+    """Return the first phrase in Markdown or plain text that sends work to the user's computer, a secret, or a new service, or None.
+
+    ::
+
+        >>> operator_route_phrase("Local worker: it uploads the files.")
+        'Local worker'
+        >>> operator_route_phrase("Cloud only, nothing on your PC.") is None
+        True
+    """
+    line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
+    all_phrases = (
+        step_phrase_in_prose(each_block, OPERATOR_ROUTE_PATTERN)
+        for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN)
+    )
+    return next((each_phrase for each_phrase in all_phrases if each_phrase is not None), None)
 
 
 def _first_waiting_phrase(all_blocks: Iterable[str]) -> str | None:

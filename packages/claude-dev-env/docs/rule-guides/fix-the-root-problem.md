@@ -38,6 +38,8 @@ Some systems need a person by design. A password belongs to a person. A session 
 
 Ask one question: can an agent supply this input with the access it holds, or with access it can get through a normal request? When the answer is no, the step belongs to a person.
 
+Answer that question by checking, before the reply that hands the step over. Check each route inside your environment: the connectors and their share, export, and download tools; the network allow-list, where one setting from the person opens a host; the skills and scripts already installed; and the browser. A route that needs one setting or one yes from the person is a route: take it, and ask for that setting or yes alone. Send work to the person's own computer, ask the person for a secret, or ask the person to run a new service only when every route failed, and name each route you checked and what it returned.
+
 Make that step one easy action:
 
 - Prepare everything around the step, so the person only supplies the input. Give one command, one link, or one shortcut.
@@ -60,4 +62,4 @@ A granted workaround names the root problem it leaves open and who owns that pro
 - pstack `principle-never-block-on-the-human` keeps the rest of the work moving while a person-only step waits.
 - The alwaysfix skill holds the same line for a long-running automation: the operator is never the fallback, and no step of a run needs a person.
 
-**Enforcement:** review. [`CODE_RULES.md`](../CODE_RULES.md) §9.9 asks the reviewer to compare each change with the request. No hook can hold this rule: a program cannot tell a repair from a workaround without the user's goal. The cases whose `group` is `root-problem` in `.claude/hillclimb/rules-index/cases.json` measure the rule. Run them with `python3 .claude/hillclimb/rules-index/run.py --variant index --label root-problem --cases <ids> --reps 2`, passing the IDs of those cases, and compare with the `pre-root-problem` variant, the commit before this rule.
+**Enforcement:** the open tasks Stop gate, `hooks/blocking/open_tasks_stop_gate.py`, holds a closing reply once per turn when it sends work to the user's computer, to a secret the user hands over, or to a service the user runs, and names the routes to check first. `hooks/blocking/test_open_tasks_stop_gate_operator_route_e2e.py` runs it on six such replies from a past session and on the two replies that found the route. Review holds the workaround test: [`CODE_RULES.md`](../CODE_RULES.md) §9.9 asks the reviewer to compare each change with the request, because a program cannot tell a repair from a workaround without the user's goal. The cases whose `group` is `root-problem` in `.claude/hillclimb/rules-index/cases.json` measure the rule. Run them with `python3 .claude/hillclimb/rules-index/run.py --variant index --label root-problem --cases <ids> --reps 2`, passing the IDs of those cases, and compare with the `pre-root-problem` variant, the commit before this rule.

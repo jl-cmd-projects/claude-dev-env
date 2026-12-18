@@ -72,6 +72,19 @@ gate checks that a read ran, and leaves which item it read to the agent. Each
 such hold tells the agent to read the live state of every item it shows as
 open, and to end the turn when the wording hands the user no step.
 
+On every host, the gate also holds a closing reply once per turn when it
+sends work outside the agent's environment: to the user's own computer, to a
+secret the user hands over, or to a service the user runs. The phrases and
+their negations are the ones ``user_step_wording.operator_route_phrase``
+reads. The reason lists the routes inside the environment to check first, and
+joins any other reason this gate finds on the same stop::
+
+    block: "Local worker: it uploads the 10 files."
+    block: "The safe options are a token in a separate environment or the local worker."
+    block: "It calls a small service you run that keeps the token."
+    allow: "Cloud only, nothing on your PC. You allow two hosts in Network access."
+    allow: the same worker reply on a stop already held
+
 The closing reply also gets two checks of its own: a promised later report,
 and open items sent as a list. On a Claude Code stop with ``claude`` on PATH,
 one model call in ``closing_reply_judge.py`` reads the reply; Codex and Cursor
@@ -135,7 +148,7 @@ from hooks_constants.unattended_session import is_unattended_adapter_session
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask
 from open_tasks_transcript import TaskItem, TranscriptReplay, normalized_text, parsed_object, replayed_transcript
-from user_step_wording import file_waiting_phrase, waiting_phrase
+from user_step_wording import file_waiting_phrase, operator_route_phrase, waiting_phrase
 from codex_continuation_review import continuation_review, user_requested_stop
 from hooks_constants.codex_continuation_constants import AGENT_TRANSCRIPT_KEY, CHILD_FLAG, CHILD_STOP_EVENT
 from closing_question_round_footer import list_check_text
@@ -167,6 +180,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     INCOMPLETE_STATUSES,
     KEEP_REPLY_INSTRUCTION,
     NO_STEP_INSTRUCTION,
+    OPERATOR_ROUTE_REASON_TEMPLATE,
     OPEN_ITEM_LIST_KEEP_CONDITION,
     OPEN_ITEM_LIST_REASON_TEMPLATE,
     PROMISED_REPORT_KEEP_CONDITION,
@@ -605,6 +619,25 @@ def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     return stop_nudge(all_hook_input_fields, replay, all_items)
 
 
+def operator_route_reason(all_hook_input_fields: dict[str, object]) -> str | None:
+    """Return the reason for a closing reply that sends work to the user's computer, a secret, or a new service, or None.
+
+    ::
+
+        "Local worker: it uploads the 10 files."         -> the reason naming "Local worker"
+        "You allow two hosts in Network access."        -> None
+        the same worker reply on a stop already held    -> None, so the hold comes once per turn
+        a stop inside a review child                    -> None
+    """
+    if is_held_stop(all_hook_input_fields):
+        return None
+    if os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
+        return None
+    reply_text = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
+    phrase = operator_route_phrase(reply_text) if isinstance(reply_text, str) else None
+    return None if phrase is None else OPERATOR_ROUTE_REASON_TEMPLATE.format(phrase=phrase)
+
+
 def main() -> int:
     hook_input = read_hook_input_dictionary_from_stdin()
     if hook_input is None:
@@ -618,7 +651,8 @@ def main() -> int:
     else:
         if is_unattended_adapter_session():
             return ALLOW_EXIT_CODE
-        block_reason = _host_stop_reason(hook_input)
+        all_reasons = [operator_route_reason(hook_input), _host_stop_reason(hook_input)]
+        block_reason = WORD_SEPARATOR.join(each_reason for each_reason in all_reasons if each_reason) or None
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, block_reason)
