@@ -17,6 +17,9 @@ for each_import_root in (flow_directory, hooks_directory, hooks_directory / "blo
 
 STUB_TEMPLATE = """#!{python}
 import json, os, sys
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps({{"loggedIn": True}}))
+    sys.exit(0)
 sys.stdin.read()
 state = os.environ["RUN_STUB_STATE"]
 with open(state + ".calls", "a") as calls_file:
