@@ -27,7 +27,11 @@ export function parseStatusText(text) {
 
 export function readStatusFile(status_path) {
     if (!status_path || !existsSync(status_path)) return null;
-    return parseStatusText(readFileSync(status_path, 'utf8'));
+    try {
+        return parseStatusText(readFileSync(status_path, 'utf8'));
+    } catch (error) {
+        return { [READ_FAILED]: `status file could not be read (${error.code ?? error.message})` };
+    }
 }
 
 function readJson(path, fallback) {
