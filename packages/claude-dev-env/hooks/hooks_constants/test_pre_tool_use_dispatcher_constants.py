@@ -22,12 +22,14 @@ from hooks_constants.pre_tool_use_dispatcher_constants import (
 from pre_tool_use_dispatcher import HostedHookResult, aggregate_hosted_hook_results
 
 
-def test_roster_hosts_the_context_budget_gate() -> None:
-    assert len(ALL_HOSTED_HOOK_ENTRIES) == 1
-    (context_budget_entry,) = ALL_HOSTED_HOOK_ENTRIES
+def test_roster_hosts_the_context_budget_and_handoff_packet_gates() -> None:
+    context_budget_entry, handoff_packet_entry = ALL_HOSTED_HOOK_ENTRIES
     assert context_budget_entry.script_relative_path == "blocking/context_budget_blocker.py"
     assert context_budget_entry.is_blocking
     assert context_budget_entry.applicable_tool_names == ALL_WRITE_EDIT_MULTI_EDIT_APPLY_PATCH_TOOL_NAMES
+    assert handoff_packet_entry.script_relative_path == "blocking/handoff_packet_gate.py"
+    assert handoff_packet_entry.is_blocking
+    assert handoff_packet_entry.applicable_tool_names == ALL_WRITE_EDIT_MULTI_EDIT_TOOL_NAMES
 
 
 def test_every_hosted_script_path_exists_under_the_hooks_root() -> None:
