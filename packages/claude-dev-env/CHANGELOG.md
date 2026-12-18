@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.167.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.4...claude-dev-env-v8.167.5) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** hold a closing reply that sends work outside the environment ([#2882](https://github.com/jl-cmd-projects/claude-dev-env/issues/2882)) ([a4aa128](https://github.com/jl-cmd-projects/claude-dev-env/commit/a4aa1285115e0bd22e7496f02c439518c8821b54))
+
 ## [8.167.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.3...claude-dev-env-v8.167.4) (2026-12-17)
 
 
