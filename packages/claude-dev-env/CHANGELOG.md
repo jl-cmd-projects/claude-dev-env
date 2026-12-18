@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.170.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.169.0...claude-dev-env-v8.170.0) (2026-12-18)
+
+
+### Features
+
+* **hooks:** refuse a handoff that names local files without their contents ([#2906](https://github.com/jl-cmd-projects/claude-dev-env/issues/2906)) ([6bdc195](https://github.com/jl-cmd-projects/claude-dev-env/commit/6bdc195c2687b00ec9f2c83dee893c001aefbd2a))
+
 ## [8.169.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.4...claude-dev-env-v8.169.0) (2026-12-18)
 
 
