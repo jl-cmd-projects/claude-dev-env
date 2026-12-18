@@ -198,7 +198,7 @@ def test_should_skip_installed_tools_under_home(project_files: Path, tmp_path: P
 
 
 def test_should_refuse_a_file_inside_a_git_checkout(project_files: Path, tmp_path: Path) -> None:
-    checkout = tmp_path / "python-automation"
+    checkout = tmp_path / "app-checkout"
     (checkout / ".git").mkdir(parents=True)
     source = write(checkout / "ci/plan.py", "x = 1\n")
     text = handoff(f"Edit {source.as_posix()}.")
