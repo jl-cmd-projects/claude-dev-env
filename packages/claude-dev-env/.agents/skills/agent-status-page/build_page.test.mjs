@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildPage, PAGE_SOURCE_PATH } from './build_page.mjs';
 import { loadStatusCore, STATUS_CORE_PATH } from './status_core.mjs';
+import { loadWatchdogOverlay, WATCHDOG_OVERLAY_PATH } from './watchdog_overlay.mjs';
 
 const script_path = fileURLToPath(new URL('./build_page.mjs', import.meta.url));
 const slot = (page_html, id) => new RegExp(`<script[^>]*id="${id}">\\n?([\\s\\S]*?)\\n?</script>`).exec(page_html)[1];
@@ -22,6 +23,12 @@ test('the built page carries the status core byte for byte, so the tested rules 
     const page_html = buildPage();
     assert.equal(slot(page_html, 'agent-status-core'), readFileSync(STATUS_CORE_PATH, 'utf8').trimEnd());
     assert.equal(loadStatusCore(slot(page_html, 'agent-status-core')).view(sample_state, start_ms).status, 'working');
+});
+
+test('the built page carries the watchdog overlay byte for byte', () => {
+    const page_html = buildPage();
+    assert.equal(slot(page_html, 'agent-status-watchdog-overlay'), readFileSync(WATCHDOG_OVERLAY_PATH, 'utf8').trimEnd());
+    assert.equal(typeof loadWatchdogOverlay(slot(page_html, 'agent-status-watchdog-overlay')).overlay, 'function');
 });
 
 test('a built page with no state shows the empty state, never invented progress', () => {

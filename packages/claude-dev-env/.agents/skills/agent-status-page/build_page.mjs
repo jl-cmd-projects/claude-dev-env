@@ -3,9 +3,11 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { STATUS_CORE_PATH, STATUS_SCHEMA_PATH } from './status_core.mjs';
+import { WATCHDOG_OVERLAY_PATH } from './watchdog_overlay.mjs';
 
 export const PAGE_SOURCE_PATH = fileURLToPath(new URL('./page.html', import.meta.url));
 const CORE_SLOT = '<script id="agent-status-core"></script>';
+const OVERLAY_SLOT = '<script id="agent-status-watchdog-overlay"></script>';
 const SCHEMA_SLOT = '<script type="application/json" id="agent-status-schema"></script>';
 const STATE_SLOT = /<script type="application\/json" id="agent-status-state">[\s\S]*?<\/script>/;
 const TITLE_SLOT = /<title>[\s\S]*?<\/title>/;
@@ -16,14 +18,17 @@ const scriptSafeJson = state => JSON.stringify(state, null, 2).replace(/</g, '\\
 export function buildPage({ title = 'Agent status', state = null } = {}) {
     const page_source = readFileSync(PAGE_SOURCE_PATH, 'utf8');
     const core_source = readFileSync(STATUS_CORE_PATH, 'utf8').trimEnd();
+    const overlay_source = readFileSync(WATCHDOG_OVERLAY_PATH, 'utf8').trimEnd();
     if (/<\/script/i.test(core_source)) throw new Error('status_core.js must not contain a closing script tag');
-    for (const slot of [CORE_SLOT, SCHEMA_SLOT]) {
+    if (/<\/script/i.test(overlay_source)) throw new Error('watchdog_overlay.js must not contain a closing script tag');
+    for (const slot of [CORE_SLOT, OVERLAY_SLOT, SCHEMA_SLOT]) {
         if (page_source.split(slot).length !== 2) throw new Error(`page.html must hold exactly one ${slot}`);
     }
     const schema_text = JSON.stringify(JSON.parse(readFileSync(STATUS_SCHEMA_PATH, 'utf8')), null, 2);
     return page_source
         .replace(TITLE_SLOT, () => `<title>${escapeHtml(title)}</title>`)
         .replace(CORE_SLOT, () => `<script id="agent-status-core">\n${core_source}\n</script>`)
+        .replace(OVERLAY_SLOT, () => `<script id="agent-status-watchdog-overlay">\n${overlay_source}\n</script>`)
         .replace(SCHEMA_SLOT, () => `<script type="application/json" id="agent-status-schema">\n${schema_text}\n</script>`)
         .replace(STATE_SLOT, () => `<script type="application/json" id="agent-status-state">\n${scriptSafeJson(state)}\n</script>`);
 }
