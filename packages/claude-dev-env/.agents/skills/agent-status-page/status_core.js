@@ -10,7 +10,7 @@ const AgentStatusCore = (() => {
   const ACTIVE_CREDIT_CAP = 0.95;
   const TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
   const STATE_KEYS = ["schema", "title", "goal", "activity", "updater", "updated_at", "heartbeat_seconds", "current_task_id", "links", "tasks"];
-  const TASK_KEYS = ["id", "title", "state", "started_at", "finished_at", "estimate_seconds", "note"];
+  const TASK_KEYS = ["id", "title", "state", "started_at", "finished_at", "checked_at", "estimate_seconds", "note"];
   const LINK_KEYS = ["label", "url"];
   const LINK_URL_PATTERN = /^https:\/\/[^\s"'<>]+$/;
   const TASK_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -52,7 +52,8 @@ const AgentStatusCore = (() => {
     }
     const started_ms = parseTime(task.started_at);
     const finished_ms = parseTime(task.finished_at);
-    for (const [field, parsed_ms, label] of [["started_at", started_ms, "start"], ["finished_at", finished_ms, "finish"]]) {
+    const checked_ms = parseTime(task.checked_at);
+    for (const [field, parsed_ms, label] of [["started_at", started_ms, "start"], ["finished_at", finished_ms, "finish"], ["checked_at", checked_ms, "check"]]) {
       if (task[field] === undefined) continue;
       if (Number.isNaN(parsed_ms)) add(`has a ${label} time the page cannot read`, `.${field} must be an ISO 8601 time with a zone`);
       else if (parsed_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) add(`has a ${label} time in the future`, `.${field} is in the future`);
@@ -132,13 +133,16 @@ const AgentStatusCore = (() => {
     return Math.min(1, Math.max(0, earned_weight / total_weight));
   }
 
-  function taskView(task, now_ms, measured_seconds) {
+  function taskView(task, now_ms, measured_seconds, heartbeat_seconds) {
     const basis_seconds = task.estimate_seconds ?? measured_seconds;
     const eta_basis = task.estimate_seconds !== undefined ? "estimate" : measured_seconds !== null ? "measured" : "none";
     const started_ms = parseTime(task.started_at);
     const finished_ms = parseTime(task.finished_at);
     const elapsed_seconds = task.state === "active" ? Math.max(0, (now_ms - started_ms) / 1000) : null;
     const duration_seconds = !Number.isNaN(started_ms) && !Number.isNaN(finished_ms) ? (finished_ms - started_ms) / 1000 : null;
+    const checked_ms = parseTime(task.checked_at);
+    const check_age_seconds = Number.isNaN(checked_ms) ? null : Math.max(0, (now_ms - checked_ms) / 1000);
+    const is_unchecked = task.state === "active" && (check_age_seconds === null || check_age_seconds > heartbeat_seconds);
     let remaining_seconds = null;
     let overrun_seconds = 0;
     if (isFinished(task)) remaining_seconds = 0;
@@ -151,6 +155,7 @@ const AgentStatusCore = (() => {
     return {
       id: task.id, title: task.title, state: task.state, note: task.note ?? "",
       remaining_seconds, eta_basis, overrun_seconds, elapsed_seconds, duration_seconds,
+      checked_ms: Number.isNaN(checked_ms) ? null : checked_ms, check_age_seconds, is_unchecked,
     };
   }
 
@@ -174,14 +179,15 @@ const AgentStatusCore = (() => {
     const known_until_ms = Math.min(now_ms, updated_ms + state.heartbeat_seconds * 1000);
     const is_lapsed = !state.tasks.every(isFinished) && age_seconds > state.heartbeat_seconds;
     const all_task_views = state.tasks.map(task => {
-      const task_view = taskView(task, known_until_ms, measured_seconds);
+      const task_view = taskView(task, known_until_ms, measured_seconds, state.heartbeat_seconds);
       return is_lapsed && !isFinished(task) ? { ...task_view, remaining_seconds: null, overrun_seconds: 0 } : task_view;
     });
     const counts = Object.fromEntries(ALL_STATES.map(name => [name, state.tasks.filter(task => task.state === name).length]));
     counts.total = state.tasks.length;
+    counts.unchecked = all_task_views.filter(task => task.is_unchecked).length;
     const is_finished = state.tasks.every(isFinished);
     const is_stale = is_lapsed;
-    const status = is_finished ? "finished" : is_stale ? "stale" : counts.active ? "working" : counts.blocked ? "blocked" : "idle";
+    const status = is_finished ? "finished" : is_stale ? "stale" : counts.unchecked ? "unchecked" : counts.active ? "working" : counts.blocked ? "blocked" : "idle";
     const current = all_task_views.find(task => task.id === state.current_task_id) ?? all_task_views.find(task => task.state === "active") ?? null;
     const all_open = all_task_views.filter(task => !FINISHED_STATES.includes(task.state));
     const all_known = all_open.filter(task => task.remaining_seconds !== null);

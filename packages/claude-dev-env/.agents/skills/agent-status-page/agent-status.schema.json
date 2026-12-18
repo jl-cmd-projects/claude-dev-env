@@ -28,6 +28,7 @@
           "state": {"enum": ["todo", "active", "done", "blocked", "skipped"]},
           "started_at": {"type": "string", "format": "date-time", "description": "Required when active."},
           "finished_at": {"type": "string", "format": "date-time", "description": "Required when done; not allowed when todo, active or blocked; not before started_at."},
+          "checked_at": {"type": "string", "format": "date-time", "description": "When the writer last checked this task against its worker's evidence, such as commits, diff or progress note. An active task with no checked_at, or one older than heartbeat_seconds, is shown as unchecked."},
           "estimate_seconds": {"type": "number", "minimum": 1, "maximum": 2592000, "description": "Expected length of the task. Sets its share of overall progress and its time left."},
           "note": {"type": "string", "maxLength": 300, "description": "One short line shown under the task, such as a result or what it waits on."}
         }

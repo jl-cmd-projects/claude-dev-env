@@ -17,9 +17,11 @@ const taskArbitrary = index => fc.record({
     started_ago: fc.integer({ min: 0, max: 50_000 }),
     length: fc.integer({ min: 0, max: 20_000 }),
     has_start: fc.boolean(),
-}).map(({ state, estimate, started_ago, length, has_start }) => {
+    checked_ago: fc.option(fc.integer({ min: 0, max: 20_000 }), { nil: undefined }),
+}).map(({ state, estimate, started_ago, length, has_start, checked_ago }) => {
     const task = { id: `t${index}`, title: `Task ${index}`, state };
     if (estimate !== undefined) task.estimate_seconds = estimate;
+    if (checked_ago !== undefined) task.checked_at = iso(base_ms - checked_ago * 1000);
     if (state === 'active' || ((state === 'blocked' || state === 'done') && has_start)) task.started_at = iso(base_ms - started_ago * 1000);
     if (state === 'done' || (state === 'skipped' && has_start)) task.finished_at = iso(base_ms - Math.max(0, started_ago - length) * 1000);
     return task;
@@ -139,6 +141,7 @@ test('progress never decreases as time passes, and holds still once the heartbea
 
 test('the boundary is exact: fresh at the heartbeat, stale one millisecond after', () => {
     const state = { schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600, tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms) }] };
+    state.tasks[0].checked_at = iso(base_ms);
     assert.equal(core.view(state, base_ms + 600_000).status, 'working');
     assert.equal(core.view(state, base_ms + 600_001).status, 'stale');
 });
@@ -165,6 +168,8 @@ const CORRUPTIONS = [
     state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, estimate: 600 })) }),
     state => ({ ...state, updated_at: '2026-12-18T12:00Z' }),
     state => ({ ...state, updated_at: '2026-02-30T12:00:00Z' }),
+    state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, checked_at: 'yesterday' })) }),
+    state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, checked_at: iso(base_ms + 301_000) })) }),
     () => 'not an object',
     () => [],
 ];
@@ -244,7 +249,7 @@ test('a run with an active task shows its time left, the measured median for une
         schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Timing parts', updater: 'helper', updated_at: iso(base_ms), heartbeat_seconds: 3600,
         tasks: [
             { id: 'a', title: 'A', state: 'done', started_at: iso(base_ms - 3_600_000), finished_at: iso(base_ms - 3_000_000) },
-            { id: 'b', title: 'B', state: 'active', started_at: iso(base_ms - 600_000), estimate_seconds: 1800 },
+            { id: 'b', title: 'B', state: 'active', started_at: iso(base_ms - 600_000), estimate_seconds: 1800, checked_at: iso(base_ms) },
             { id: 'c', title: 'C', state: 'todo' },
         ],
     };
@@ -257,4 +262,60 @@ test('a run with an active task shows its time left, the measured median for une
     const overdue = core.view(state, base_ms + 1_500_000);
     assert.equal(overdue.tasks[1].overrun_seconds, 300);
     assert.equal(overdue.eta.is_lower_bound, true);
+});
+
+const isUncheckedAt = (task, now_ms, heartbeat) => task.state === 'active' && (task.checked_at === undefined || now_ms - Date.parse(task.checked_at) > heartbeat * 1000);
+
+test('a fresh status with an active task the coordinator has not checked is never plain healthy', () => {
+    fc.assert(fc.property(stateArbitrary, fc.integer({ min: 0, max: 100 }), (state, percent) => {
+        const now_ms = base_ms + Math.floor(percent * state.heartbeat_seconds / 100) * 1000;
+        const status_view = core.view(state, now_ms);
+        const all_unchecked = state.tasks.filter(task => isUncheckedAt(task, now_ms, state.heartbeat_seconds));
+        assert.equal(status_view.counts.unchecked, all_unchecked.length);
+        assert.deepEqual(status_view.tasks.filter(task => task.is_unchecked).map(task => task.id), all_unchecked.map(task => task.id));
+        if (isFinished(state)) return assert.equal(status_view.status, 'finished');
+        if (all_unchecked.length) {
+            assert.equal(status_view.status, 'unchecked');
+            assert.equal(status_view.animate, false);
+        } else assert.notEqual(status_view.status, 'unchecked');
+    }), runs);
+});
+
+test('checking every active task clears the unchecked state', () => {
+    fc.assert(fc.property(stateArbitrary, fc.integer({ min: 0, max: 7200 }), (state, offset) => {
+        const now_ms = base_ms + offset * 1000;
+        const checked = { ...state, updated_at: iso(now_ms), tasks: state.tasks.map(task => (task.state === 'active' ? { ...task, checked_at: iso(now_ms) } : task)) };
+        const status_view = core.view(checked, now_ms);
+        assert.equal(status_view.counts.unchecked, 0);
+        assert.ok(status_view.tasks.every(task => !task.is_unchecked));
+        assert.equal(status_view.status, isFinished(checked) ? 'finished' : checked.tasks.some(task => task.state === 'active') ? 'working' : status_view.status);
+        assert.equal(status_view.animate, status_view.status === 'working');
+    }), runs);
+});
+
+test('the check stamp never changes progress, time left or the task times', () => {
+    fc.assert(fc.property(stateArbitrary, fc.integer({ min: 0, max: 7200 }), (state, offset) => {
+        const now_ms = base_ms + offset * 1000;
+        const stripped = { ...state, tasks: state.tasks.map(({ checked_at, ...task }) => task) };
+        const stamped = { ...state, tasks: state.tasks.map(task => ({ ...task, checked_at: iso(now_ms) })) };
+        const dropCheck = ({ checked_ms, check_age_seconds, is_unchecked, ...rest }) => rest;
+        const strip = status_view => ({ ...status_view, status: null, animate: null, counts: null, current: status_view.current && dropCheck(status_view.current), tasks: status_view.tasks.map(dropCheck) });
+        assert.deepEqual(strip(core.view(stripped, now_ms)), strip(core.view(stamped, now_ms)));
+    }), runs);
+});
+
+test('the check boundary is exact: checked at the heartbeat age, unchecked one millisecond older', () => {
+    const state = { schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600,
+        tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - 1_000_000), checked_at: iso(base_ms - 600_000) }] };
+    assert.equal(core.view(state, base_ms).status, 'working');
+    state.tasks[0].checked_at = iso(base_ms - 600_001);
+    const status_view = core.view(state, base_ms);
+    assert.equal(status_view.status, 'unchecked');
+    assert.ok(status_view.tasks[0].is_unchecked);
+});
+
+test('a stale run reports stale before unchecked', () => {
+    const state = { schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600,
+        tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - 1000) }] };
+    assert.equal(core.view(state, base_ms + 600_001).status, 'stale');
 });
