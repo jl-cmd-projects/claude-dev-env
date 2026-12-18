@@ -226,12 +226,15 @@ def _link_target_is_present(link_path: Path) -> bool:
     return True
 
 
-def _unlink_orphaned_links(main_home: Path, profile_home: Path) -> tuple[str, ...]:
+def _unlink_orphaned_links(
+    all_main_homes: tuple[Path, ...], profile_home: Path
+) -> tuple[str, ...]:
     all_unlinked: list[str] = []
     for each_entry in sorted(profile_home.iterdir()):
         if not _is_link(each_entry) or _link_target_is_present(each_entry):
             continue
-        if not _is_inside(_link_target_text(each_entry), main_home):
+        target_text = _link_target_text(each_entry)
+        if not any(_is_inside(target_text, each_home) for each_home in all_main_homes):
             continue
         _remove_link(each_entry)
         all_unlinked.append(each_entry.name)
@@ -239,13 +242,18 @@ def _unlink_orphaned_links(main_home: Path, profile_home: Path) -> tuple[str, ..
 
 
 def _unlink_local_names_linked_to_main(
-    main_home: Path, profile_home: Path, is_local: Callable[[str], bool]
+    all_main_homes: tuple[Path, ...],
+    profile_home: Path,
+    is_local: Callable[[str], bool],
 ) -> tuple[str, ...]:
     all_unlinked: list[str] = []
     for each_entry in sorted(profile_home.iterdir()):
         if not is_local(each_entry.name):
             continue
-        if not links_to(each_entry, main_home / each_entry.name):
+        if not any(
+            links_to(each_entry, each_home / each_entry.name)
+            for each_home in all_main_homes
+        ):
             continue
         _remove_link(each_entry)
         all_unlinked.append(each_entry.name)
@@ -291,8 +299,18 @@ def sync_profile(
 ) -> ProfileSyncReport:
     """Link every shared main-home entry into the profile home.
 
+    Each link names the main home's real folder. A runner account whose own
+    ``.claude`` is a junction to the main home still writes links that every
+    account can follow::
+
+        main_home <runner home>/.claude -> <main home>
+        profile/rules -> <main home>/rules
+
+    A dangling link or an account-local name linked through either spelling
+    of the main home is removed.
+
     Args:
-        main_home: The main account's home.
+        main_home: The main account's home, or a link to it.
         profile_home: The profile account's home.
         now: The run time that names the folder stale entries move into.
         is_local: Tells whether a top-level entry belongs to one account only.
@@ -300,15 +318,19 @@ def sync_profile(
     Returns:
         The entries the run linked, moved aside, and unlinked.
     """
+    real_main_home = main_home.resolve()
+    all_main_homes = (real_main_home, main_home)
     profile_home.mkdir(parents=True, exist_ok=True)
     all_unlinked = tuple(
         sorted(
-            _unlink_orphaned_links(main_home, profile_home)
-            + _unlink_local_names_linked_to_main(main_home, profile_home, is_local)
+            _unlink_orphaned_links(all_main_homes, profile_home)
+            + _unlink_local_names_linked_to_main(
+                all_main_homes, profile_home, is_local
+            )
         )
     )
     all_linked, all_moved_aside = _link_shared_entries(
-        main_home,
+        real_main_home,
         profile_home,
         profile_home / REPLACED_DIRECTORY_NAME / _stamp(now),
         is_local,

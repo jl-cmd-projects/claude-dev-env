@@ -164,6 +164,34 @@ class TestSyncProfile:
         assert profile.links_to(profile_home / "rules", main_home / "rules")
         assert report.all_moved_aside == ("rules",)
 
+    def test_should_link_to_the_real_main_home_when_named_through_an_alias(
+        self, tmp_path: Path
+    ) -> None:
+        main_home = build_main_home(tmp_path)
+        alias_home = tmp_path / "runner-account" / ".claude"
+        alias_home.parent.mkdir()
+        alias_home.symlink_to(main_home, target_is_directory=True)
+        profile_home = tmp_path / "ev"
+        sync(alias_home, profile_home)
+        assert profile.links_to(profile_home / "rules", main_home / "rules")
+        assert profile.links_to(profile_home / "CLAUDE.md", main_home / "CLAUDE.md")
+
+    def test_should_remove_a_local_name_linked_through_the_alias_it_was_given(
+        self, tmp_path: Path
+    ) -> None:
+        main_home = build_main_home(tmp_path)
+        alias_home = tmp_path / "runner-account" / ".claude"
+        alias_home.parent.mkdir()
+        alias_home.symlink_to(main_home, target_is_directory=True)
+        profile_home = tmp_path / "ev"
+        profile_home.mkdir()
+        (profile_home / "projects").symlink_to(
+            alias_home / "projects", target_is_directory=True
+        )
+        report = sync(alias_home, profile_home)
+        assert report.all_unlinked == ("projects",)
+        assert not os.path.lexists(profile_home / "projects")
+
     def test_should_change_nothing_on_a_second_run(self, tmp_path: Path) -> None:
         main_home = build_main_home(tmp_path)
         profile_home = tmp_path / "ev"
