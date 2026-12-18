@@ -6,6 +6,7 @@ description: >-
   wrapper and with/without-plugin comparisons for discovery and contribution.
   Use when the user asks to eval or test a skill, asks whether a context file is
   thin enough, or asks to check the context budget.
+disable-model-invocation: true
 ---
 
 # Build eval

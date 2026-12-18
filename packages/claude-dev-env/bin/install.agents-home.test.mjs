@@ -14,12 +14,14 @@ import {
     readFileSync,
     readdirSync,
     realpathSync,
+    renameSync,
     rmSync,
     symlinkSync,
+    unlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONTENT_DIRECTORIES } from './install.mjs';
 import {
@@ -32,7 +34,7 @@ import { resolvePackageManagedDirectory } from './resolve-package-managed-direct
 const THIS_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(THIS_DIRECTORY, 'install.mjs');
 const PACKAGE_DIRECTORY = dirname(THIS_DIRECTORY);
-const SHIPPED_SKILL_NAME = 'privacy-hygiene';
+const SHIPPED_SKILL_NAME = 'fresh-branch';
 const ELI5_SKILL_NAME = 'eli5';
 const E_CODE_REVIEW_SKILL_NAME = 'e-code-review';
 const TEAM_ADVISOR_SKILL_NAME = 'team-advisor';
@@ -162,9 +164,6 @@ test('a full install writes skills and agents under .agents and points .claude a
         const canonicalSkillFile = join(
             skillsInstallDirectory, SHIPPED_SKILL_NAME, 'SKILL.md',
         );
-        const canonicalEli5SkillFile = join(
-            skillsInstallDirectory, ELI5_SKILL_NAME, 'SKILL.md',
-        );
         const lookupSkillFile = join(
             skillsLookupDirectory, SHIPPED_SKILL_NAME, 'SKILL.md',
         );
@@ -181,7 +180,13 @@ test('a full install writes skills and agents under .agents and points .claude a
         assert.ok(existsSync(join(webglSkillDirectory, 'scripts', 'config', 'webgl_bundle.py')));
 
         assert.equal(existsSync(canonicalSkillFile), true, 'skill file lives under .agents/skills');
-        assert.equal(existsSync(canonicalEli5SkillFile), true, 'ELI5 skill file lives under .agents/skills');
+        assert.equal(
+            entryExistsWithoutFollowing(join(skillsInstallDirectory, ELI5_SKILL_NAME)),
+            false,
+            'a skill whose SKILL.md turns model invocation off stays out of .agents/skills',
+        );
+        assert.equal(lstatSync(join(skillsLookupDirectory, ELI5_SKILL_NAME)).isDirectory(), true);
+        assert.match(readFileSync(lookupEli5SkillFile, 'utf8'), /^disable-model-invocation: true$/m);
         assert.equal(existsSync(canonicalAgentFile), true, 'agent file lives under .agents/agents');
         assert.equal(lstatSync(skillsLookupDirectory).isDirectory(), true);
         assert.equal(lstatSync(skillsLookupDirectory).isSymbolicLink(), false);
@@ -204,11 +209,10 @@ test('a full install writes skills and agents under .agents and points .claude a
         );
         assert.equal(
             readFileSync(lookupEli5SkillFile, 'utf8'),
-            readFileSync(canonicalEli5SkillFile, 'utf8'),
+            readFileSync(join(PACKAGE_DIRECTORY, '.agents', MANAGED_SKILLS_DIRECTORY_NAME, ELI5_SKILL_NAME, 'SKILL.md'), 'utf8'),
         );
         assert.equal(realpathSync(lookupSkillFile), realpathSync(canonicalSkillFile));
-        assert.equal(realpathSync(lookupEli5SkillFile), realpathSync(canonicalEli5SkillFile));
-        assertReviewProcedureInstallation({ skillsInstallDirectory });
+        assertReviewProcedureInstallation({ skillsInstallDirectory: skillsLookupDirectory });
         const projectedAdvisorPaths = [
             join(skillsInstallDirectory, TEAM_ADVISOR_SKILL_NAME, 'SKILL.md'),
             join(claudeHome, 'docs', 'references', 'advisor-tool.md'),
@@ -686,6 +690,70 @@ test('a link left behind by a retired skill is removed on the next install', () 
                 join(agentsSkillsDirectory, SHIPPED_SKILL_NAME),
             ),
             true,
+        );
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
+test('an install moves an earlier agents-home copy of a model-invocation-off skill into the run backup', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-claude-only-'));
+    const claudeHome = join(homeDirectory, '.claude');
+    const agentsSkillsDirectory = join(homeDirectory, '.agents', MANAGED_SKILLS_DIRECTORY_NAME);
+    const skillsLookupDirectory = join(claudeHome, MANAGED_SKILLS_DIRECTORY_NAME);
+    const plantedSkillDirectory = join(agentsSkillsDirectory, ELI5_SKILL_NAME);
+    const lookupSkillDirectory = join(skillsLookupDirectory, ELI5_SKILL_NAME);
+    try {
+        runInstaller(homeDirectory, []);
+        rmSync(lookupSkillDirectory, { recursive: true, force: true });
+        mkdirSync(plantedSkillDirectory, { recursive: true });
+        writeFileSync(join(plantedSkillDirectory, 'SKILL.md'), 'an earlier agents-home copy\n');
+        symlinkSync(plantedSkillDirectory, lookupSkillDirectory, 'dir');
+
+        runInstaller(homeDirectory, []);
+
+        assert.equal(entryExistsWithoutFollowing(plantedSkillDirectory), false);
+        assert.equal(lstatSync(lookupSkillDirectory).isDirectory(), true);
+        assert.match(readFileSync(join(lookupSkillDirectory, 'SKILL.md'), 'utf8'), /^disable-model-invocation: true$/m);
+        const backupRoot = join(claudeHome, '.claude-dev-env-pruned');
+        const backupEntries = readdirSync(backupRoot, { recursive: true }).map(String);
+        const movedCopy = backupEntries.find(
+            eachEntry => eachEntry.endsWith(join('agents-home', MANAGED_SKILLS_DIRECTORY_NAME, ELI5_SKILL_NAME, 'SKILL.md')),
+        );
+        assert.ok(movedCopy, 'the earlier agents-home copy is recoverable from the run backup');
+        assert.equal(readFileSync(join(backupRoot, movedCopy), 'utf8'), 'an earlier agents-home copy\n');
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
+test('an install returns a skill to the agents home once its SKILL.md stops turning model invocation off', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-agents-flag-removed-'));
+    const claudeHome = join(homeDirectory, '.claude');
+    const agentsSkillsDirectory = join(homeDirectory, '.agents', MANAGED_SKILLS_DIRECTORY_NAME);
+    const skillsLookupDirectory = join(claudeHome, MANAGED_SKILLS_DIRECTORY_NAME);
+    const agentsSkillDirectory = join(agentsSkillsDirectory, SHIPPED_SKILL_NAME);
+    const lookupSkillDirectory = join(skillsLookupDirectory, SHIPPED_SKILL_NAME);
+    try {
+        runInstaller(homeDirectory, []);
+        unlinkSync(lookupSkillDirectory);
+        renameSync(agentsSkillDirectory, lookupSkillDirectory);
+        const manifestPath = join(claudeHome, '.claude-dev-env-manifest.json');
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        manifest.files = manifest.files
+            .filter(eachPath => resolve(eachPath) !== resolve(lookupSkillDirectory))
+            .map(eachPath => eachPath.startsWith(`${agentsSkillDirectory}${sep}`)
+                ? join(lookupSkillDirectory, eachPath.slice(agentsSkillDirectory.length + 1))
+                : eachPath);
+        writeFileSync(manifestPath, JSON.stringify(manifest));
+
+        runInstaller(homeDirectory, []);
+
+        assert.equal(lstatSync(agentsSkillDirectory).isDirectory(), true);
+        assert.equal(isDirectoryPointerTo(lookupSkillDirectory, agentsSkillDirectory), true);
+        assert.equal(
+            readFileSync(join(agentsSkillDirectory, 'SKILL.md'), 'utf8'),
+            readFileSync(join(PACKAGE_DIRECTORY, '.agents', MANAGED_SKILLS_DIRECTORY_NAME, SHIPPED_SKILL_NAME, 'SKILL.md'), 'utf8'),
         );
     } finally {
         rmSync(homeDirectory, { recursive: true, force: true });

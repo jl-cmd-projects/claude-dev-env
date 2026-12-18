@@ -456,7 +456,7 @@ def test_should_pass_a_read_only_command_untouched(
         ("Bash", "sudo rm notes.txt"),
         ("Bash", "find . -name '*.tmp' | xargs rm"),
         ("Bash", "/bin/rm notes.txt"),
-        ("Bash", "python ~/.agents/skills/pull-request/scripts/pull_request.py create --repo o/r"),
+        ("Bash", "python ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --repo o/r"),
         ("Bash", "python pull_request.py edit --repo o/r --number 12 --body-file body.md"),
         ("Bash", "python pull_request.py comment --repo o/r --number 12 --body-file body.md"),
         ("Bash", "python pull_request.py review --repo o/r --number 12 --event approve"),
