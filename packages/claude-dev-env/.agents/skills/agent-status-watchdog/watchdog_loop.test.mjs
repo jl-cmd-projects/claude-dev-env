@@ -148,6 +148,14 @@ test('a failed owner flag is sent again at the next check of the same quiet spel
     assert.equal(world.all_sent.filter(sent => sent.command === 'nudge').length, 1);
 });
 
+test('a status file that cannot be read skips the check and the loop keeps watching', async () => {
+    const folder = scratchFolder();
+    const world = fakeWorld(base_ms);
+    const outcome = await runLoop({ status: folder, memory: join(folder, 'memory.json'), nudge_command: 'nudge', max_checks: '3' }, world);
+    assert.deepEqual(outcome, { ended_by: 'max_checks', checks: 3 });
+    assert.deepEqual(world.all_sent, []);
+});
+
 test('a status written over several lines reads the same as one line', () => {
     const folder = scratchFolder();
     writeFileSync(join(folder, 'one.json'), JSON.stringify(openState(300)));
