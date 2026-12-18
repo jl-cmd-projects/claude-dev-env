@@ -72,7 +72,8 @@ HOLD_BEHIND_PATTERN = re.compile(
 STILL_TO_COME_PATTERN = re.compile(r"\b(?:still|yet) to (?:come|open|go up)\b", re.IGNORECASE)
 OPEN_LATER_PATTERN = re.compile(
     r"\b(?:open|opens|opening|raise|raises|put up|puts up|file|files|create|creates|ship|ships"
-    r"|push|pushes|start|starts|build|builds|cut|cuts|holds? off on|holding off on"
+    r"|push|pushes|start|starts|build|builds|cut|cuts"
+    r"|(?:holds?|holding) off on(?!\s+(?:merging|rebasing|approving|reviewing|landing|closing)\b)"
     r"|hold|holds|holding|park|parks|parking|queue|queues)"
     r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|of|at)\b)[\w'-]+){0,3}?\s+"
     r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")",
@@ -87,8 +88,10 @@ HELD_SUBJECT_PATTERN = re.compile(
     + r"(?:(?:\s+(?:will|would|can|then|still|also|only|be|get|gets|both|all)){0,3}\s+"
     r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes|go"
     r"|waits|wait|waiting|held|parked|queued|blocked)"
+    r"|\s+(?:is|are)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+(?:opened|raised|created|filed|to come)"
     r"|\s+(?:is|are|was|were)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+"
-    r"(?:waiting|next|held|parked|queued|blocked|on hold))\b",
+    r"(?:waiting|next|held|parked|queued|blocked|on hold)"
+    r"(?!\s+(?:for review|for merge|for merging|in the merge queue|in the queue)\b))\b",
     re.IGNORECASE,
 )
 PULL_REQUEST_MENTION_PATTERN = re.compile(_PULL_REQUEST_REFERENCE, re.IGNORECASE)
