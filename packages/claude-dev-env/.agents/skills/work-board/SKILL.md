@@ -22,6 +22,14 @@ A board is one `work-board/1` JSON (JavaScript Object Notation) record. [`board_
 
 Every channel and every item carries its own `url`: a secure web address, or an app link such as `aibo://task/<task id>`. A thread needs `last_activity_at`. An item whose `state` is `waiting`, `review` or `failed` needs the person, and also needs `needs`, one line on what it needs.
 
+## Keep it current
+
+One collector writes the board. [`COLLECTOR.md`](COLLECTOR.md) is its full procedure: what to read each round, how to map thread states, which link each channel, thread and task gets, the words to use, and how a routine keeps it running. Before each write it runs [`check_board.mjs`](check_board.mjs), which loads the same core:
+
+```bash
+node check_board.mjs board.json
+```
+
 ## What the core promises
 
 | Promise | How it holds |
@@ -38,4 +46,5 @@ Every channel and every item carries its own `url`: a secure web address, or an 
 cd packages/claude-dev-env && node --test .agents/skills/work-board/*.test.mjs
 ```
 
-[`board_core.test.mjs`](board_core.test.mjs) holds property tests with fast-check and a worked example.
+- [`board_core.test.mjs`](board_core.test.mjs): property tests with fast-check and a worked example.
+- [`check_board.test.mjs`](check_board.test.mjs): the command the collector runs before each write.
