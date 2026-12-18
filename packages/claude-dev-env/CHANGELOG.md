@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.168.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.3...claude-dev-env-v8.168.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** name each user-facing tool once and check Duet messages for operator routes ([#2898](https://github.com/jl-cmd-projects/claude-dev-env/issues/2898)) ([85e7676](https://github.com/jl-cmd-projects/claude-dev-env/commit/85e76765db04cd657e8a53618cf2e268f902ebfe))
+
 ## [8.168.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.2...claude-dev-env-v8.168.3) (2026-12-18)
 
 
