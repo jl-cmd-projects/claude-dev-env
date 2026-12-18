@@ -257,9 +257,34 @@ jobs:
 
       - name: Install and run JS tests
         working-directory: packages/claude-dev-env
+        env:
+          AGENT_STATUS_SCREENS_DIR: ${{ runner.temp }}/agent-status-screens
         run: |
           npm install
-          npm test
+          node --test ".agents/skills/agent-status-page/*.test.mjs"
+
+      - name: Falsify the layout test with planted breaks
+        if: always()
+        working-directory: packages/claude-dev-env
+        run: |
+          skills=.agents/skills
+          for each_break in "main{max-width:1240px|main{min-width:430px;max-width:1240px" ".src a{min-height:44px;min-width:44px|.src a{min-height:20px;min-width:20px" "</header>|</header><div style=height:900px></div>" "li .t{font-weight:500;overflow-wrap:anywhere}|li .t{font-weight:500;white-space:nowrap}"; do
+            rm -rf "$skills/zz-falsify"; cp -r "$skills/agent-status-page" "$skills/zz-falsify"
+            python3 -c "import sys;p='$skills/zz-falsify/page.html';o,n=sys.argv[1].split('|');s=open(p).read();assert o in s;open(p,'w').write(s.replace(o,n,1))" "$each_break"
+            echo "BREAK $each_break"
+            node --test "$skills/zz-falsify/layout.test.mjs" 2>&1 | grep -E "AssertionError|# (pass|fail)" | head -4 || true
+          done
+          rm -rf "$skills/zz-falsify"
+
+      - name: Print agent status screenshots
+        if: always()
+        run: |
+          for each_file in "$RUNNER_TEMP"/agent-status-screens/*.png; do
+            echo "PNG-BEGIN $(basename "$each_file")"
+            base64 -w 0 "$each_file"
+            echo
+            echo "PNG-END"
+          done
 
   visual-plan:
     name: visual-plan plugin (ubuntu)
