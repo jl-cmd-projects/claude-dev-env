@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "work-board/1",
+  "title": "Work board",
+  "description": "One snapshot of every channel and the threads and tasks in it, written by one collector.",
+  "type": "object",
+  "required": [
+    "schema",
+    "title",
+    "updater",
+    "updated_at",
+    "heartbeat_seconds",
+    "quiet_seconds",
+    "channels"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "work-board/1"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Page heading."
+    },
+    "updater": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Who wrote this snapshot."
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the collector finished reading every channel. More than 300 seconds ahead of the viewer's clock is rejected."
+    },
+    "heartbeat_seconds": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 3600,
+      "description": "Longest gap between snapshots. Past it, the whole page turns red."
+    },
+    "quiet_seconds": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 86400,
+      "description": "A working thread with no activity for longer than this, measured at updated_at, is shown red."
+    },
+    "channels": {
+      "type": "object",
+      "maxProperties": 50,
+      "description": "Each channel under its own id.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_.-]{1,80}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "position",
+          "name",
+          "url",
+          "items"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Place in the page's order, lowest first. The main channel is 0."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "focus": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "What the channel is for, in plain words."
+          },
+          "items": {
+            "type": "object",
+            "maxProperties": 200,
+            "description": "Each thread or task under its own id, so a round can merge just what changed.",
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9_.-]{1,80}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "kind",
+                "title",
+                "state"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "thread",
+                    "task"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "state": {
+                  "enum": [
+                    "working",
+                    "waiting",
+                    "review",
+                    "failed",
+                    "done"
+                  ],
+                  "description": "waiting: it needs an answer or a step from the person. review: it is ready for the person to look at. failed: it stopped and will not go on alone."
+                },
+                "last_activity_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Required for a thread. Not after updated_at."
+                },
+                "stands": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Where it stands, in one plain sentence."
+                },
+                "needs": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "What it needs from the person. Required for waiting, review and failed."
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "^https://",
+                  "description": "Where to open it. Required for waiting, review and failed."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
