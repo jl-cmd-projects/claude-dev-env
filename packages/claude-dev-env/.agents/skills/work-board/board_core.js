@@ -32,29 +32,29 @@ const WorkBoardCore = (() => {
   const isText = (candidate, limit, is_required) =>
     candidate === undefined ? !is_required : typeof candidate === "string" && [...candidate].length <= limit && (!is_required || candidate.trim().length > 0);
   const isLink = candidate => typeof candidate === "string" && LINK_PATTERN.test(candidate);
-  const needsYou = item => NEEDS_YOU_STATES.includes(item.state);
+  const needsYou = board_item => NEEDS_YOU_STATES.includes(board_item.state);
 
-  function checkItem(item_id, item, channel_number, item_number, context, all_problems) {
+  function checkItem(item_id, board_item, channel_number, item_number, context, all_problems) {
     const where = `channels.${context.channel_id}.items.${item_id}`;
     const who = `Item ${item_number} in channel ${channel_number}`;
     const report = (message, field) => all_problems.push({ message: `${who} ${message}.`, where: field ? `${where}.${field}` : where });
     if (!ID_PATTERN.test(item_id)) report("has a badly formed id");
-    if (!isPlainObject(item)) return void report("is not a record");
-    if (!ALL_KINDS.includes(item.kind)) report("is neither a thread nor a task", "kind");
-    if (!isText(item.title, TEXT_LIMITS.item_title, true)) report(`needs a title of up to ${TEXT_LIMITS.item_title} characters`, "title");
-    if (!ALL_STATES.includes(item.state)) report("has a state the page does not know", "state");
-    if (!isText(item.stands, TEXT_LIMITS.stands, false)) report(`has a progress line that is not text of up to ${TEXT_LIMITS.stands} characters`, "stands");
-    if (!isText(item.needs, TEXT_LIMITS.needs, false)) report(`has a request line that is not text of up to ${TEXT_LIMITS.needs} characters`, "needs");
-    if (item.url === undefined) report("has no link to open it", "url");
-    else if (!isLink(item.url)) report("has a link that is neither a secure web address nor an app link", "url");
-    if (needsYou(item) && (item.needs === undefined || (isText(item.needs, TEXT_LIMITS.needs, false) && !item.needs.trim()))) report("needs you but does not say what it needs", "needs");
-    const activity_ms = parseTime(item.last_activity_at);
-    if (item.last_activity_at !== undefined && Number.isNaN(activity_ms)) report("has a last activity time that is not a full time with a zone", "last_activity_at");
+    if (!isPlainObject(board_item)) return void report("is not a record");
+    if (!ALL_KINDS.includes(board_item.kind)) report("is neither a thread nor a task", "kind");
+    if (!isText(board_item.title, TEXT_LIMITS.item_title, true)) report(`needs a title of up to ${TEXT_LIMITS.item_title} characters`, "title");
+    if (!ALL_STATES.includes(board_item.state)) report("has a state the page does not know", "state");
+    if (!isText(board_item.stands, TEXT_LIMITS.stands, false)) report(`has a progress line that is not text of up to ${TEXT_LIMITS.stands} characters`, "stands");
+    if (!isText(board_item.needs, TEXT_LIMITS.needs, false)) report(`has a request line that is not text of up to ${TEXT_LIMITS.needs} characters`, "needs");
+    if (board_item.url === undefined) report("has no link to open it", "url");
+    else if (!isLink(board_item.url)) report("has a link that is neither a secure web address nor an app link", "url");
+    if (needsYou(board_item) && (board_item.needs === undefined || (isText(board_item.needs, TEXT_LIMITS.needs, false) && !board_item.needs.trim()))) report("needs you but does not say what it needs", "needs");
+    const activity_ms = parseTime(board_item.last_activity_at);
+    if (board_item.last_activity_at !== undefined && Number.isNaN(activity_ms)) report("has a last activity time that is not a full time with a zone", "last_activity_at");
     else if (!Number.isNaN(activity_ms) && !Number.isNaN(context.updated_ms) && activity_ms > context.updated_ms + CLOCK_SKEW_SECONDS * 1000) {
       report("claims activity after the snapshot was taken", "last_activity_at");
     }
-    if (item.kind === "thread" && item.last_activity_at === undefined) report("is a thread with no last activity time", "last_activity_at");
-    for (const key of Object.keys(item)) if (!ITEM_KEYS.includes(key)) report("has a field the page does not know", key);
+    if (board_item.kind === "thread" && board_item.last_activity_at === undefined) report("is a thread with no last activity time", "last_activity_at");
+    for (const key of Object.keys(board_item)) if (!ITEM_KEYS.includes(key)) report("has a field the page does not know", key);
   }
 
   const byPosition = ([left_id, left], [right_id, right]) =>
@@ -103,14 +103,14 @@ const WorkBoardCore = (() => {
     return all_problems;
   }
 
-  function itemView(id, item, updated_ms, quiet_seconds) {
-    const activity_ms = parseTime(item.last_activity_at);
+  function itemView(id, board_item, updated_ms, quiet_seconds) {
+    const activity_ms = parseTime(board_item.last_activity_at);
     const silent_seconds = Number.isNaN(activity_ms) ? null : Math.max(0, (updated_ms - activity_ms) / 1000);
-    const is_silent = item.state === "working" && item.kind === "thread" && silent_seconds !== null && silent_seconds > quiet_seconds;
-    const flag = is_silent ? "silent" : item.state;
+    const is_silent = board_item.state === "working" && board_item.kind === "thread" && silent_seconds !== null && silent_seconds > quiet_seconds;
+    const flag = is_silent ? "silent" : board_item.state;
     return {
-      id, kind: item.kind, title: item.title, state: item.state, flag,
-      needs_you: needsYou(item), stands: item.stands ?? "", needs: item.needs ?? "", url: item.url,
+      id, kind: board_item.kind, title: board_item.title, state: board_item.state, flag,
+      needs_you: needsYou(board_item), stands: board_item.stands ?? "", needs: board_item.needs ?? "", url: board_item.url,
       last_activity_ms: Number.isNaN(activity_ms) ? null : activity_ms, silent_seconds,
     };
   }
@@ -138,14 +138,14 @@ const WorkBoardCore = (() => {
     const counts = { channels: all_channels.length, items: 0, needs_you: 0, silent: 0, working: 0, done: 0 };
     const all_needs_you = [];
     const all_channel_views = all_channels.map(([channel_id, channel]) => {
-      const all_items = Object.entries(channel.items).map(([item_id, item]) => itemView(item_id, item, updated_ms, board.quiet_seconds)).sort(byFlag);
+      const all_items = Object.entries(channel.items).map(([item_id, board_item]) => itemView(item_id, board_item, updated_ms, board.quiet_seconds)).sort(byFlag);
       const channel_counts = { items: all_items.length, needs_you: 0, silent: 0, working: 0, done: 0 };
-      for (const item of all_items) {
-        if (item.needs_you) channel_counts.needs_you += 1;
-        else if (item.flag === "silent") channel_counts.silent += 1;
-        else if (item.flag === "working") channel_counts.working += 1;
+      for (const item_view of all_items) {
+        if (item_view.needs_you) channel_counts.needs_you += 1;
+        else if (item_view.flag === "silent") channel_counts.silent += 1;
+        else if (item_view.flag === "working") channel_counts.working += 1;
         else channel_counts.done += 1;
-        if (item.needs_you) all_needs_you.push({ ...item, channel_id, channel_name: channel.name });
+        if (item_view.needs_you) all_needs_you.push({ ...item_view, channel_id, channel_name: channel.name });
       }
       for (const key of Object.keys(channel_counts)) counts[key] += channel_counts[key];
       return { id: channel_id, name: channel.name, url: channel.url, focus: channel.focus ?? "", counts: channel_counts, items: all_items };

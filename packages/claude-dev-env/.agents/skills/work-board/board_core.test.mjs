@@ -86,6 +86,11 @@ test('every channel and every item on the board carries its own link, and a reco
             delete broken.channels[channel_id].items[id].url;
             assert.ok(core.validate(broken, base_ms).some(problem => problem.where === `channels.${channel_id}.items.${id}.url`));
         }
+        for (const channel_id of Object.keys(board.channels)) {
+            const broken = structuredClone(board);
+            delete broken.channels[channel_id].url;
+            assert.ok(core.validate(broken, base_ms).some(problem => problem.where === `channels.${channel_id}.url`));
+        }
     }), runs);
 });
 
@@ -144,6 +149,7 @@ test('broken data is never shown: an invalid board has no rows, counts or needs-
         board => { board.channels.y = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'done' } } }; },
         board => { board.channels.s = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'done', url: 'javascript://x' } } }; },
         board => { board.channels.r = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'waiting', url: 'aibo://task/a' } } }; },
+        board => { board.channels.q = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'review', url: 'aibo://task/a', needs: '   ' } } }; },
         board => { board.channels.z = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'thread', title: 'Run', url: 'aibo://task/a', state: 'working' } } }; },
         board => { board.channels.w = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'thread', title: 'Run', url: 'aibo://task/a', state: 'working', last_activity_at: iso(base_ms + 3_600_000) } } }; },
         board => { board.channels.v = { position: 1, name: 'Extra', url: 'https://a.example', items: { 'bad id!': { kind: 'task', title: 'Run', url: 'aibo://task/a', state: 'done' } } }; },
