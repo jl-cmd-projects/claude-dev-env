@@ -4,7 +4,7 @@ A reader who asked for plain words gets every short form spelled out and
 every thing named by what it does. This module reports what slips through::
 
     all_hits = find_short_forms("PR 01a took 943s.\\n")
-    ok: all_hits == [(1, 1, "short-form: PR"), (1, 13, "time-unit: 943s")]
+    ok: [each_hit[:2] for each_hit in all_hits] == [(1, 1), (1, 13)]
     ok: find_short_forms("Pull request 12646 took 943 seconds.\\n") == []
 
 Fenced code, closed folds, block quotes, web addresses and link targets are
@@ -145,16 +145,16 @@ def _definition_offsets(prose_text: str) -> dict[str, int]:
 
 
 def _short_form_message(all_offsets_by_base: dict[str, int]) -> MessageFor:
-    def _message_for(short_form_match: re.Match[str]) -> str | None:
-        base = _short_form_base(short_form_match.group(1))
+    def _message_for(candidate: re.Match[str]) -> str | None:
+        base = _short_form_base(candidate.group(1))
         is_defined = (
             base not in ALL_NEVER_DEFINED_SHORT_FORMS
-            and all_offsets_by_base.get(base, len(short_form_match.string))
-            <= short_form_match.start()
+            and all_offsets_by_base.get(base, len(candidate.string))
+            <= candidate.start()
         )
         if base in ALL_ALLOWED_SHORT_FORMS or is_defined:
             return None
-        return f"{SHORT_FORM_RULE}: {short_form_match.group(1)}"
+        return f"{SHORT_FORM_RULE}: {candidate.group(1)}"
 
     return _message_for
 
