@@ -60,7 +60,7 @@ _LABELED_REFERENCE = (
 )
 _QUEUE_OR_REVIEW_AHEAD = r"(?!(?:\s+#?\w+)?\s+(?:into|in the merge queue|for merge|for review|reviews?|description|checks?|preview)\b)"
 _FOLLOW_UP_REFERENCE = (
-    r"(?<![\w-])follow-?ups?\b(?!\s+(?:commits?|comments?|messages?|notes?|questions?|checks?|fix(?:es)?)\b)"
+    r"(?<![\w-])follow-?ups?\b(?!\s+(?:commits?|comments?|messages?|notes?|questions?|checks?|fix(?:es)?|issues?|tickets?|tasks?|todos?)\b)"
 )
 _LEADING_WORDS = r"(?:[\w'-]+\s+){0,4}?"
 
@@ -81,7 +81,8 @@ OPEN_LATER_PATTERN = re.compile(
     r"|(?:holds?|holding) off on(?!\s+(?:merging|rebasing|approving|reviewing|landing|closing)\b)"
     r"|hold|holds|holding|park|parks|parking)"
     r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|at)\b)[\w'-]+){0,4}?\s+"
-    r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")" + _QUEUE_OR_REVIEW_AHEAD,
+    r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")"
+    + r"(?!(?:\s+#?\w+)?\s+(?:right\s+)?now\b)" + _QUEUE_OR_REVIEW_AHEAD,
     re.IGNORECASE,
 )
 NEXT_UP_PATTERN = re.compile(
@@ -94,12 +95,12 @@ HELD_SUBJECT_PATTERN = re.compile(
     + r"(?:(?:\s+(?:will|would|can|then|still|also|only|be|get|gets|both|all)){0,3}\s+"
     r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes next"
     r"|(?:waits|wait|waiting|queued)(?!\s+(?:in|for review|for merge|for merging)\b)|held|parked"
-    r"|blocked(?!\s+from merging\b))"
+    r"|blocked(?!\s+(?:from merging|by)\b))"
     r"|\s+(?:is|are)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+(?:opened|raised|created|filed|to come)"
     r"(?=,?(?:\s+(?:only|right|just|later|then|again)){0,2},?\s+(?:once|after|when|until|till|as soon as)\b)"
     r"|\s+(?:is|are|was|were)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+"
     r"(?:(?:waiting|queued)(?!\s+(?:for review|for merge|for merging|in the merge queue|in the queue)\b)"
-    r"|next(?!\s+in the merge queue\b)|held|parked|blocked(?!\s+from merging\b)|on hold))\b",
+    r"|next(?!\s+in the merge queue\b)|held|parked|blocked(?!\s+(?:from merging|by)\b)|on hold))\b",
     re.IGNORECASE,
 )
 PULL_REQUEST_MENTION_PATTERN = re.compile(_PULL_REQUEST_REFERENCE, re.IGNORECASE)

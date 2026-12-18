@@ -81,6 +81,9 @@ ALL_PASSING_MESSAGES = [
     "Once #12 merges, I'll push PR #13 into the merge queue.",
     "Once #12 merges, I'll start reviewing PR #13.",
     "The next PR review starts once #12 merges.",
+    "Once #12 merges, I'll open a follow-up issue for the fourth review.",
+    "PR #13 is blocked by a flaky check that clears once #12 merges.",
+    "I'm opening PR #13 now, and it will go green once #12 lands.",
 ]
 
 
