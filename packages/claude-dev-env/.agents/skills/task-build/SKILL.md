@@ -2,6 +2,7 @@
 name: task-build
 description: "Gather open session tasks and register them with the best available task or plan tool. Use when the user asks to capture, track, or list the session's open tasks."
 argument-hint: "[optional: a list of tasks to capture, or omit to scan the session]"
+disable-model-invocation: true
 ---
 
 # Task Build

@@ -1,6 +1,7 @@
 ---
 name: webgl-presents
 description: Build self-contained, single-file HTML data presentations and interactive visual decks powered by WebGL2, Three.js, custom GLSL3 shaders, instanced GPU typography, and beat-driven scene choreography. Use when the user asks to present data in an engaging or cinematic HTML page, build a shader-backed or 3D data story, create a non-standard interactive slide deck, or package a zero-dependency visual presentation with rich transitions and deterministic frame testing.
+disable-model-invocation: true
 ---
 
 # WebGL Presents

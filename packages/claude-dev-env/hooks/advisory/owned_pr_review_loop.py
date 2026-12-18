@@ -184,7 +184,7 @@ def command_creates_pull_request(command: str) -> bool:
         gh pr create --fill
         gh pr new --fill
         gh api repos/acme/widgets/pulls --input pr.json
-        python ~/.agents/skills/pull-request/scripts/pull_request.py create --repo acme/widgets
+        python ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --repo acme/widgets
 
     The publisher counts when ``python``, ``python3``, or ``py`` runs a
     script named ``pull_request.py`` with ``create``, or the script runs

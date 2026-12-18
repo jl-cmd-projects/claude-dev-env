@@ -5,7 +5,8 @@ description: >-
   Triggers: /orchestrator, orchestrate, operate like a coordinator,
   track my goals, coordinate workers, retain goals across compaction,
   before spawning a subagent, thread, or session, or starting work that
-  spans several turns.
+  spans several turns, /orchestrator-refresh, refresh the orchestrator,
+  recover goals and next actions.
 ---
 
 # Orchestrator
@@ -48,6 +49,8 @@ Create durable run state when work spans turns, has several goals, delegates, or
 An explicit advisor-only request can restrict execution to workers for that run.
 For Claude Projects facts or reported coordinator mechanisms, read [platform evidence](reference/platform-evidence.md).
 Before spawning a subagent, thread, or session, read [oversee delegated work](reference/oversee-delegated-work.md).
+For `/orchestrator-refresh`, a request to refresh the orchestrator, or a need to recover an existing run's goals and next actions, follow [refresh](reference/refresh.md).
+When the repository root holds `.claude/orchestrator-standards/standards.md`, read it before substantive work.
 
 ## Process
 
@@ -133,7 +136,6 @@ Report the result, evidence, and any remaining limit.
 
 | Skill | When | Produces | If unavailable |
 |---|---|---|---|
-| `orchestrator-refresh` | Resume or reconcile an existing run | Recovered goals, owners, and next actions | Follow the linked recovery reference. |
 | `pstack:poteto-mode` | Required by current standing instructions | Runtime-specific working discipline | Report the gap and follow available instructions. |
 | `e-code-review` | Code review is required | Evidence-backed review | Use the repository's named review procedure. |
 
@@ -147,6 +149,7 @@ Report the result, evidence, and any remaining limit.
 | `reference/run-state.md` | Goal records, task authority, follow list, and active-root registry. |
 | `reference/completion-reporting.md` | Verified goal status and unfinished administrative work. |
 | `reference/recovery.md` | Cold-start and compaction recovery. |
+| `reference/refresh.md` | Refresh an existing run's goals, owners, and next actions. |
 | `reference/oversee-delegated-work.md` | Spawner review of delegated work before it reaches the user. |
 | `reference/platform-evidence.md` | Official Projects sources and coordinator report boundaries. |
 | `reference/scheduling.md` | Optional existing gate commands and owned wake lifecycle. |
