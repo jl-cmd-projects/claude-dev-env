@@ -173,6 +173,21 @@ test('bad data is nudged to be fixed with backoff, never shown as fresh or flagg
     }), runs);
 });
 
+test('a bad or empty read in the middle of a quiet spell keeps its nudges and alerts', () => {
+    const interruptionArbitrary = fc.constantFrom(null, 'not an object', { updated_at: 'yesterday' });
+    fc.assert(fc.property(openStateArbitrary, configArbitrary, offsetsArbitrary, interruptionArbitrary, fc.integer({ min: 1, max: 600_000 }), (state, config, all_offsets, interruption, pause_ms) => {
+        const last_good_ms = base_ms + all_offsets.at(-1);
+        const before = pollAll(state, config, all_offsets).at(-1).decision.memory;
+        const interrupted = core.decide(interruption, before, last_good_ms + pause_ms, config).memory;
+        for (const field of ['seen_updated_at', 'nudges', 'last_nudge_ms', 'alerts', 'last_alert_ms']) assert.equal(interrupted[field], before[field], field);
+        const after = core.decide(state, interrupted, last_good_ms + pause_ms + 1, config);
+        if (after.action === 'alert' && before.last_alert_ms !== null) {
+            assert.ok(last_good_ms + pause_ms + 1 - before.last_alert_ms >= config.alert_repeat_seconds * 1000);
+        }
+        assert.ok(after.memory.alerts >= before.alerts);
+    }), runs);
+});
+
 test('an empty status asks for nothing', () => {
     const decision = core.decide(null, core.EMPTY_MEMORY, base_ms, {});
     assert.equal(decision.level, 'empty');

@@ -21,7 +21,7 @@ An agent status page turns red when the watched agent writes no update for longe
 | invalid | The page cannot read the status. | It asks the agent to fix the status, with the same waits as nudges. It never reports red for bad data. |
 | empty | No status exists yet. | Nothing. It checks again later. |
 
-A new update clears every nudge and alert in the memory.
+A new update clears every nudge and alert in the memory. A bad or empty read keeps them, so a short read failure never restarts the alerts.
 
 ## What the core promises
 

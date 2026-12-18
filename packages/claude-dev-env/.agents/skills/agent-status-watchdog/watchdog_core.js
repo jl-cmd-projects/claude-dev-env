@@ -10,7 +10,8 @@ const AgentStatusWatchdog = (() => {
     alert_repeat_seconds: 1800,
     poll_seconds: 60,
   });
-  const EMPTY_MEMORY = Object.freeze({ seen_updated_at: null, nudges: 0, last_nudge_ms: null, alerts: 0, last_alert_ms: null });
+  const CLEAR_INVALID = Object.freeze({ invalid_key: null, invalid_nudges: 0, invalid_last_nudge_ms: null });
+  const EMPTY_MEMORY = Object.freeze({ seen_updated_at: null, nudges: 0, last_nudge_ms: null, alerts: 0, last_alert_ms: null, ...CLEAR_INVALID });
 
   const parseTime = text => (typeof text === "string" && TIME_PATTERN.test(text) ? Date.parse(text) : NaN);
   const isPlainObject = candidate => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
@@ -45,9 +46,18 @@ const AgentStatusWatchdog = (() => {
     return Math.min(config.max_nudge_gap_seconds, doubled_seconds) * 1000;
   }
 
+  function loadMemory(memory) {
+    return isPlainObject(memory) ? { ...EMPTY_MEMORY, ...memory } : { ...EMPTY_MEMORY };
+  }
+
   function freshMemory(memory, updated_at) {
-    const known = isPlainObject(memory) ? { ...EMPTY_MEMORY, ...memory } : { ...EMPTY_MEMORY };
+    const known = { ...loadMemory(memory), ...CLEAR_INVALID };
     return known.seen_updated_at === updated_at ? known : { ...EMPTY_MEMORY, seen_updated_at: updated_at };
+  }
+
+  function invalidMemory(memory, invalid_key) {
+    const known = loadMemory(memory);
+    return known.invalid_key === invalid_key ? known : { ...known, ...CLEAR_INVALID, invalid_key };
   }
 
   function nextNudgeMs(memory, nudge_at_ms, config) {
@@ -73,15 +83,15 @@ const AgentStatusWatchdog = (() => {
     const config = settings(overrides);
     const poll_ms = now_ms + config.poll_seconds * 1000;
     if (state === null || state === undefined) {
-      return checkResult({ level: "empty", action: "none", memory: freshMemory(memory, null), next_check_ms: poll_ms });
+      return checkResult({ level: "empty", action: "none", memory: loadMemory(memory), next_check_ms: poll_ms });
     }
     const all_problems = readProblems(state, now_ms);
     if (all_problems.length) {
-      const remembered = freshMemory(memory, `invalid:${typeof state?.updated_at === "string" ? state.updated_at : ""}`);
-      const due_ms = remembered.last_nudge_ms === null ? now_ms : remembered.last_nudge_ms + nudgeGapMs(remembered.nudges, config);
+      const remembered = invalidMemory(memory, `invalid:${typeof state?.updated_at === "string" ? state.updated_at : ""}`);
+      const due_ms = remembered.invalid_last_nudge_ms === null ? now_ms : remembered.invalid_last_nudge_ms + nudgeGapMs(remembered.invalid_nudges, config);
       const is_due = now_ms >= due_ms;
-      const next_memory = is_due ? { ...remembered, nudges: remembered.nudges + 1, last_nudge_ms: now_ms } : remembered;
-      const next_due_ms = is_due ? now_ms + nudgeGapMs(next_memory.nudges, config) : due_ms;
+      const next_memory = is_due ? { ...remembered, invalid_nudges: remembered.invalid_nudges + 1, invalid_last_nudge_ms: now_ms } : remembered;
+      const next_due_ms = is_due ? now_ms + nudgeGapMs(next_memory.invalid_nudges, config) : due_ms;
       return checkResult({ level: "invalid", problems: all_problems, action: is_due ? "nudge" : "none", memory: next_memory, next_check_ms: Math.min(poll_ms, next_due_ms) });
     }
     const updated_ms = parseTime(state.updated_at);
