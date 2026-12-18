@@ -78,7 +78,7 @@ def test_the_retro_split_keeps_the_tree_and_names_the_approvals_each_slice_needs
     None
 ):
     reference_text = SLICE_REFERENCE_PATH.read_text(encoding="utf-8")
-    assert "`git diff $(git merge-tree --write-tree -X theirs origin/main <pinned-sha>) <last-slice> --stat` prints nothing" in reference_text
+    assert "merge every slice branch onto `origin/main` in a scratch worktree, then `git diff HEAD <pinned-sha> --stat` there prints nothing" in reference_text
     assert "Approvals do not carry over" in reference_text
     assert "links the original pull request" in reference_text
 

@@ -11,9 +11,7 @@ User-level rule: applies to **every** git repo that uses GitHub with `gh`. Small
 
 ### Workflow decision tree
 
-**When features are independent:** Branch each from `main` and open every pull request as soon as it is ready, together. Never hold a ready pull request until another one merges.
-
-**When Feature B calls code only Feature A adds:** Cut again so B stands alone on `main` where you can. Otherwise land Feature A on `main` first, then branch Feature B from the updated `main`, and name the function or file B needs whenever you say B waits. Read `~/.claude/rules/direct-to-main.md`. Stack PRs only as the last resort that `~/.claude/docs/rule-guides/direct-to-main.md` names. See the Delivery section of `~/.claude/docs/rule-guides/verified-work.md`. To decide where to cut, or to split an open PR, read [the slice test](reference/split-a-pull-request.md). Every PR, stacked or not, checks [the size bar](reference/split-a-pull-request.md#size-bar).
+**When features are independent:** Branch each from `main` and open every pull request as soon as it is ready, together. Never hold a ready pull request until another one merges. **When Feature B calls code only Feature A adds:** Cut again so B stands alone on `main` where you can. Otherwise land Feature A on `main` first, then branch Feature B from the updated `main`, and name the function or file B needs whenever you say B waits. Read `~/.claude/rules/direct-to-main.md`. Stack PRs only as the last resort that `~/.claude/docs/rule-guides/direct-to-main.md` names. See the Delivery section of `~/.claude/docs/rule-guides/verified-work.md`. To decide where to cut, or to split an open PR, read [the slice test](reference/split-a-pull-request.md). Every PR, stacked or not, checks [the size bar](reference/split-a-pull-request.md#size-bar).
 
 **When to extract shared infrastructure first:** Multiple features need same utilities/helpers
 

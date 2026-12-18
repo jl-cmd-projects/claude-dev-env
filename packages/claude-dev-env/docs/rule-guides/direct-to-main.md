@@ -18,8 +18,8 @@ A plan names all five for each slice. A worker brief states all five, because a 
 
 Cut the work into slices that each pass [the slice test](../../.agents/skills/pr-lifecycle/reference/split-a-pull-request.md). Each slice works on `main` alone, so the slices go up together:
 
-1. Branch every slice from `main`: run `git fetch origin main`, then `git switch -c <slice-branch> origin/main` for each one.
-2. Open each slice as a pull request based on `main` as soon as it is ready. Do not hold a ready slice until another pull request merges, and do not promise it for later.
+1. Branch every slice that stands alone from `main`: run `git fetch origin main`, then `git switch -c <slice-branch> origin/main` for each one.
+2. Open each slice as a pull request based on `main` as soon as it is ready. Do not hold a ready slice until another pull request merges, and do not tell the user it will open later.
 3. Drive every open slice through its checks and review at the same time.
 
 A slice waits only when it calls code that another open pull request adds. Cut again first: put that code in the slice itself, or fold the two slices into one when the result stays near the size bar. When the wait stays, the plan and any message about it name the function or file the slice needs, and the slice opens the moment that pull request merges, in the same session.
@@ -48,7 +48,6 @@ Stack a pull request on the branch of another open pull request only when every 
 
 - Cut both slices from `main` so neither needs the other, and open them together.
 - Merge the lower slice first, then start the next slice from `main`, when the next slice calls code only the lower slice adds.
-- Put an independent slice first, so it does not wait on the other slice.
 - Move the shared part into its own slice and merge it first.
 
 The stacked pull request body names each path tried and why it failed. The stack tools, such as `.github/workflows/restack-after-merge.yml`, stay in the repository for this case.

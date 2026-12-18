@@ -31,9 +31,9 @@ Sources: [Google small CLs](https://google.github.io/eng-practices/review/develo
 
 1. Pin the head SHA, and stop if it moves. Take the content of the new branches from it. Never rewrite or push to a branch another session or person owns. The owner closes the original.
 2. Read the body, the open review threads, and the latest review findings, and map each open finding to the slice it lands in.
-3. Sort hunks by purpose. One file can hold hunks for two slices. Check imports across each seam before you fix the order, and let foundational work merge first.
-4. Post the plan as a comment on the original pull request: the slices in order, the purpose sentence and proof command for each, and the cuts that failed the tests. Then build without waiting for a reply. The split only adds new branches, so the owner can redirect it after.
-5. Change no code during the split. Cut each slice from the updated `main`. For the last one, `git diff $(git merge-tree --write-tree -X theirs origin/main <pinned-sha>) <last-slice> --stat` prints nothing.
+3. Sort hunks by purpose. One file can hold hunks for two slices. Check imports across each seam. A slice that calls code another slice adds waits for that merge, and every other slice opens now.
+4. Post the plan as a comment on the original pull request: the slices, which ones open now and which wait on which code, the purpose sentence and proof command for each, and the cuts that failed the tests. Then build without waiting for a reply. The split only adds new branches, so the owner can redirect it after.
+5. Change no code during the split. Cut each slice from `origin/main`. To prove the slices together hold the whole change, merge every slice branch onto `origin/main` in a scratch worktree, then `git diff HEAD <pinned-sha> --stat` there prints nothing.
 6. Prove each slice alone, as [each stack level stands on its own](../SKILL.md#each-stack-level-stands-on-its-own) describes. Where CI runs only on the stack tip, a lower level has no verdict until you run its checks.
 7. Each new pull request links the original pull request and carries its own proof. Approvals do not carry over, so name the approvals each one still needs.
 
