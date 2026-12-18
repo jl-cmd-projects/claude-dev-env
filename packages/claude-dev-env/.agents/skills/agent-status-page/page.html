@@ -72,7 +72,7 @@ li.active{background:linear-gradient(90deg,color-mix(in srgb,var(--live) 14%,tra
 li .over{color:var(--warn)}
 li .mini{grid-column:2/-1;height:4px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
 li .mini b{display:block;height:100%;background:var(--live)}
-@media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start}}
+@media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start;white-space:normal}}
 .src{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;justify-content:space-between;margin-top:6px;color:var(--mut);font-size:13px}
 .src span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
 .src a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
@@ -180,7 +180,7 @@ const lampFor = (status_view) => {
       return ["Blocked", blocked.note || blocked.title];
     }
     case "stale": return ["No recent update", `Last heard ${age} ago. Updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
-    case "finished": return ["Finished", `All ${status_view.counts.total} tasks are done`];
+    case "finished": return ["Finished", status_view.counts.total === 1 ? "The one task is done" : `All ${count(status_view.counts.total, "task")} are done`];
     case "invalid": return ["Cannot trust this data", "The latest status failed its checks, so nothing below is shown as current"];
     default: return ["Waiting for the first update", "Nothing has been written to this page yet."];
   }
@@ -202,7 +202,7 @@ const etaFor = (status_view) => {
   return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}.${basis}`];
 };
 
-const rowFor = task => {
+const rowFor = (task, is_stale) => {
   let right = "";
   if (task.state === "done") right = task.duration_seconds !== null ? `took <b>${duration(task.duration_seconds, false)}</b>` : "done";
   else if (task.state === "skipped") right = "skipped";
@@ -210,7 +210,7 @@ const rowFor = task => {
   else if (task.state === "active") {
     const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
     right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
-  } else right = task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
+  } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
   const mini = total > 0 ? `<div class="mini"><b style="width:${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%"></b></div>` : "";
   return `<li class="${task.state}"><span class="glyph" aria-label="${task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
@@ -264,7 +264,7 @@ const paint = () => {
     putMarkup("alertlist", "");
     $("alertwhy").hidden = true;
   }
-  const list_html = status_view.tasks.map(rowFor).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
+  const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale")).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
   putMarkup("list", list_html);
   put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, so this shows the last data received" }[source]);
   putMarkup("links", status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(""));
@@ -279,6 +279,7 @@ paint();
 setInterval(paint, 1000);
 if (window.claude && typeof window.claude.use === "function") {
   source = "connecting";
+  setTimeout(() => { if (source === "connecting") { source = "embedded"; paint(); } }, 10000);
   paint();
   window.claude.use("db").then(database => {
     if (!database) { source = "embedded"; paint(); return; }
