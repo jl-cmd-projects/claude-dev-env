@@ -251,9 +251,10 @@ const paint = () => {
   if (status_view.status === "invalid") {
     put("alerttitle", "This status failed its checks");
     put("alerttext", "The page will not show progress or time left from data it cannot trust. The agent that writes it needs to fix:");
-    const all_shown = status_view.problems.slice(0, 12);
-    $("alertlist").innerHTML = all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("");
-    $("alertdetail").innerHTML = all_shown.map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join("");
+    const all_shown = status_view.problems.slice(0, 4);
+    const hidden_count = status_view.problems.length - all_shown.length;
+    $("alertlist").innerHTML = all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("") + (hidden_count ? `<li>${hidden_count} more ${hidden_count > 1 ? "problems are" : "problem is"} listed in the details below</li>` : "");
+    $("alertdetail").innerHTML = status_view.problems.slice(0, 40).map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join("");
     $("alertwhy").hidden = false;
   } else if (status_view.status === "stale") {
     put("alerttitle", `No update for ${duration(status_view.age_seconds, false)}`);
