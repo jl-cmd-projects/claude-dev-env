@@ -21,7 +21,7 @@ A run's status is one `agent-status/1` JSON (JavaScript Object Notation) object,
 
 ## Writing a status
 
-Set a task's `checked_at` only after you read its worker's evidence: commits, diff and progress note. Write the task's `note` from that evidence, not from the worker's last message.
+Set a task's `checked_at` only after you read its worker's evidence: commits, diff and progress note. Write the task's `note` from that evidence.
 
 ## Proof
 
