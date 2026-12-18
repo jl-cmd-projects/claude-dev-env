@@ -22,17 +22,17 @@ export function statusReader(options, run_command) {
     return () => readStatusFile(options.status);
 }
 
-export function deliver(result, options, run_command) {
+export function deliver(check_outcome, options, run_command) {
     const all_failures = [];
     const all_routes = [['agent', options.nudge_command], ['person', options.flag_command]];
     for (const [recipient, command] of all_routes) {
-        const text = result.messages?.[recipient];
+        const text = check_outcome.messages?.[recipient];
         if (!text || !command) continue;
         const completed = run_command(command, `${text}\n`);
         if (completed.status !== 0) all_failures.push(`${recipient} message command exited with ${completed.status}`);
     }
-    if (result.report && options.report_command) {
-        const completed = run_command(options.report_command, `${JSON.stringify(result.report)}\n`);
+    if (check_outcome.report && options.report_command) {
+        const completed = run_command(options.report_command, `${JSON.stringify(check_outcome.report)}\n`);
         if (completed.status !== 0) all_failures.push(`report command exited with ${completed.status}`);
     }
     return all_failures;
@@ -43,12 +43,12 @@ export async function runLoop(options, { clock = () => Date.now(), sleep = sleep
     const max_checks = options.max_checks === undefined ? Infinity : Number(options.max_checks);
     for (let check = 0; check < max_checks; check += 1) {
         if (options.stop_file && existsSync(options.stop_file)) return { ended_by: 'stop_file', checks: check };
-        const result = tick(options, clock(), readState);
-        const all_failures = deliver(result, options, run_command);
-        log({ action: result.action, level: result.level, sleep_seconds: result.sleep_seconds, failures: all_failures });
-        if (ALL_ENDING_ACTIONS.includes(result.action)) return { ended_by: result.action, checks: check + 1 };
+        const check_outcome = tick(options, clock(), readState);
+        const all_failures = deliver(check_outcome, options, run_command);
+        log({ action: check_outcome.action, level: check_outcome.level, sleep_seconds: check_outcome.sleep_seconds, failures: all_failures });
+        if (ALL_ENDING_ACTIONS.includes(check_outcome.action)) return { ended_by: check_outcome.action, checks: check + 1 };
         if (check + 1 >= max_checks) break;
-        await sleep(Math.max(1, result.sleep_seconds) * 1000);
+        await sleep(Math.max(1, check_outcome.sleep_seconds) * 1000);
     }
     return { ended_by: 'max_checks', checks: max_checks };
 }
