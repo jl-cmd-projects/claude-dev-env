@@ -31,12 +31,24 @@ const sample_run = {
         { id: 'report', title: 'Evidence report and final report', state: 'todo' },
     ],
 };
+const longest_run = {
+    ...sample_run, heartbeat_seconds: 86_399, updated_at: minutes_ago(1),
+    tasks: [
+        { id: 'long-done', title: 'A finished task that took most of a day', state: 'done', started_at: minutes_ago(2 * 1440), finished_at: minutes_ago(1441) },
+        { id: 'long-active', title: 'A running task well past its estimate', state: 'active', started_at: new Date(now_ms - 86_399_000 + 60_000).toISOString(), estimate_seconds: 37_799 },
+        { id: 'long-todo', title: 'A task with a long estimate', state: 'todo', estimate_seconds: 86_399 },
+        { id: 'long-open', title: 'A task with no estimate', state: 'todo' },
+    ],
+};
 const all_cases = [
-    ['working', sample_run],
-    ['stale', { ...sample_run, updated_at: minutes_ago(12) }],
-    ['invalid', { ...sample_run, updated_at: '2026-12-19T09:00:00Z' }],
-    ['finished', { ...sample_run, tasks: sample_run.tasks.map(task => (task.state === 'done' || task.state === 'skipped' ? task : { ...task, state: 'done', started_at: task.started_at ?? minutes_ago(30), finished_at: minutes_ago(2) })) }],
-    ['empty', null],
+    ['working', sample_run, 'working'],
+    ['stale', { ...sample_run, updated_at: minutes_ago(12) }, 'stale'],
+    ['invalid', { ...sample_run, updated_at: '2026-12-19T09:00:00Z' }, 'invalid'],
+    ['invalid-many', { ...sample_run, extra_field: 1, title: ' ', tasks: sample_run.tasks.map(task => ({ ...task, estimate_seconds: 0, mood: 'x' })) }, 'invalid'],
+    ['finished', { ...sample_run, tasks: sample_run.tasks.map(task => (task.state === 'done' || task.state === 'skipped' ? task : { ...task, state: 'done', started_at: task.started_at ?? minutes_ago(30), finished_at: minutes_ago(2) })) }, 'finished'],
+    ['longest-working', longest_run, 'working'],
+    ['longest-stale', { ...longest_run, heartbeat_seconds: 86_340, updated_at: new Date(now_ms - 86_399_000).toISOString() }, 'stale'],
+    ['empty', null, 'empty'],
 ];
 
 async function launchBrowser() {
@@ -74,20 +86,20 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
     if (screens_directory) mkdirSync(screens_directory, { recursive: true });
     try {
         for (const viewport of all_viewports) {
-            for (const [case_name, state] of all_cases) {
+            for (const [case_name, state, expected_status] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
                 await page.clock.setFixedTime(new Date(now_ms));
                 await page.setContent(buildPage({ title: 'Nightly build speed-up', state }), { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}`;
-                assert.equal(layout.status, case_name, where);
+                assert.equal(layout.status, expected_status, where);
                 assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
                 assert.deepEqual(layout.all_offenders, [], `${where}: text overflows or leaves the screen`);
-                if (case_name === 'working') {
+                if (expected_status === 'working') {
                     for (const key of ['percent_bottom', 'bar_bottom', 'now_bottom']) assert.ok(layout[key] <= layout.viewport_height, `${where}: ${key} is below the fold`);
                 }
-                if (case_name === 'stale' || case_name === 'invalid') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);
+                if (expected_status === 'stale' || expected_status === 'invalid') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);
                 if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44px`);
                 if (screens_directory) {
                     await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}.png`) });
