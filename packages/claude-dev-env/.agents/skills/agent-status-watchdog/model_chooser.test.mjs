@@ -141,6 +141,15 @@ test('on Windows a command is found by its extension, and Python by either name'
     assert.equal(facts.python_command, 'python');
 });
 
+test('Python comes from the earliest folder on the path, whichever name it has', () => {
+    const first_folder = mkdtempSync(join(tmpdir(), 'chooser-first-'));
+    const later_folder = mkdtempSync(join(tmpdir(), 'chooser-later-'));
+    writeFileSync(join(first_folder, 'python.exe'), '');
+    writeFileSync(join(later_folder, 'python3.exe'), '');
+    const facts = gatherFacts({ Path: `${first_folder};${later_folder}` }, null, '.', 'win32');
+    assert.equal(facts.python_command, 'python');
+});
+
 test('the brokered attempt starts the Python that was found', () => {
     const plan = planAttempts({
         host: 'claude-code-local', commands: { claude: true, codex: false, python: true }, python_command: 'python',

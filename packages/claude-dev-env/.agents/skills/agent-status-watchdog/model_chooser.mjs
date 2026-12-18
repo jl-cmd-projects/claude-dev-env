@@ -70,7 +70,7 @@ export function nextAttempt(plan, all_results) {
     return plan.attempts.find(attempt => !all_tried.has(attempt.step_id)) ?? null;
 }
 
-export function isOnPath(command, environment, platform = process.platform) {
+export function findOnPath(all_names, environment, platform = process.platform) {
     const is_windows = platform === 'win32';
     const path_text = environment.PATH ?? environment.Path ?? '';
     const all_extensions = (environment.PATHEXT ?? WINDOWS_PATH_EXTENSIONS).split(';').filter(Boolean);
@@ -78,16 +78,22 @@ export function isOnPath(command, environment, platform = process.platform) {
     const separator = is_windows ? ';' : delimiter;
     for (const directory of path_text.split(separator)) {
         if (!directory) continue;
-        for (const suffix of all_suffixes) {
-            try {
-                accessSync(join(directory, `${command}${suffix}`), is_windows ? constants.F_OK : constants.X_OK);
-                return true;
-            } catch {
-                continue;
+        for (const name of all_names) {
+            for (const suffix of all_suffixes) {
+                try {
+                    accessSync(join(directory, `${name}${suffix}`), is_windows ? constants.F_OK : constants.X_OK);
+                    return name;
+                } catch {
+                    continue;
+                }
             }
         }
     }
-    return false;
+    return null;
+}
+
+export function isOnPath(command, environment, platform = process.platform) {
+    return findOnPath([command], environment, platform) !== null;
 }
 
 function countAccounts(python_command, broker_path, product) {
@@ -102,7 +108,7 @@ function countAccounts(python_command, broker_path, product) {
 }
 
 export function gatherFacts(environment, broker_path, report_directory, platform = process.platform) {
-    const python_command = ALL_PYTHON_COMMANDS.find(command => isOnPath(command, environment, platform)) ?? null;
+    const python_command = findOnPath(ALL_PYTHON_COMMANDS, environment, platform);
     const commands = { claude: isOnPath('claude', environment, platform), codex: isOnPath('codex', environment, platform), python: python_command !== null };
     const has_broker = Boolean(broker_path) && commands.python;
     const accounts = Object.fromEntries(ALL_PRODUCTS.map(product => [product, has_broker && commands[product] ? countAccounts(python_command, broker_path, product) : 0]));
