@@ -188,12 +188,12 @@ const etaFor = (status_view) => {
   if (eta.seconds === null) return ["Time left: not enough data yet", "No open task has an estimate or a measured time"];
   const unknown = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
   const over = status_view.tasks.filter(task => task.overrun_seconds > 0).length;
-  const basis = eta.measured_count ? ` · tasks with no estimate use the median time of ${eta.measured_count} finished task${eta.measured_count > 1 ? "s" : ""}` : "";
+  const basis = eta.measured_count ? ` · unestimated tasks use the median of ${eta.measured_count} finished` : "";
   if (eta.is_lower_bound) {
     const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : ""].filter(Boolean).join(" and ");
     return [`At least ${duration(eta.seconds, false)} left`, `Not before ${clock(eta.finish_ms)} · ${reasons}${basis}`];
   }
-  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}, if the estimates hold${basis}`];
+  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}${basis}`];
 };
 
 const rowFor = task => {
