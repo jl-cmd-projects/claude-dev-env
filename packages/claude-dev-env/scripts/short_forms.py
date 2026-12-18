@@ -32,6 +32,7 @@ from dev_env_scripts_constants.short_form_constants import (
     DECADE_LEAD_PATTERN,
     DECADE_LEAD_WINDOW,
     DECADE_PATTERN,
+    DURATION_NOUN_AFTER_PATTERN,
     FENCE_PATTERN,
     FILE_NAME_KIND,
     FILE_NAME_PATTERN,
@@ -62,7 +63,7 @@ from dev_env_scripts_constants.short_form_constants import (
     TIME_UNIT_PATTERN,
     TIME_UNIT_RULE,
     URL_PATTERN,
-    WORD_INITIALS_PATTERN,
+    WORD_PART_SEPARATOR_PATTERN,
 )
 
 MessageFor = Callable[[re.Match[str]], "str | None"]
@@ -170,10 +171,30 @@ def _is_path(candidate: str) -> bool:
     return bool(PATH_EXTENSION_PATTERN.search(candidate))
 
 
-def _initials(all_words: list[str]) -> str:
-    return "".join(
-        "".join(WORD_INITIALS_PATTERN.findall(each_word)) for each_word in all_words
-    ).upper()
+def _letter_counts_for_word(word: str, letters: str, start: int) -> list[int]:
+    lowered_word = word.lower()
+    lowered_letters = letters.lower()
+    if start >= len(letters) or lowered_word[:1] != lowered_letters[start]:
+        return []
+    all_counts = [1]
+    position = 1
+    for each_letter_index in range(start + 1, len(letters)):
+        position = lowered_word.find(lowered_letters[each_letter_index], position) + 1
+        if not position:
+            break
+        all_counts.append(each_letter_index - start + 1)
+    return all_counts
+
+
+def _words_spell(all_words: list[str], letters: str) -> bool:
+    all_reachable_starts = {0}
+    for each_word in all_words:
+        all_reachable_starts = {
+            each_start + each_count
+            for each_start in all_reachable_starts
+            for each_count in _letter_counts_for_word(each_word, letters, each_start)
+        }
+    return len(letters) in all_reachable_starts
 
 
 def _expansion_letters(short_form: str) -> str:
@@ -186,7 +207,11 @@ def _expansion_letters(short_form: str) -> str:
 
 def _spells_out(words_text: str, short_form: str, is_words_first: bool) -> bool:
     letters = _expansion_letters(short_form)
-    all_words = words_text.split()
+    all_words = [
+        each_part
+        for each_part in WORD_PART_SEPARATOR_PATTERN.split(words_text)
+        if each_part
+    ]
     all_candidates = [
         all_words[-each_count:] if is_words_first else all_words[:each_count]
         for each_count in range(MINIMUM_EXPANSION_WORD_COUNT, len(all_words) + 1)
@@ -199,7 +224,9 @@ def _spells_out(words_text: str, short_form: str, is_words_first: bool) -> bool:
         ]
         if len(all_content_words) < MINIMUM_EXPANSION_WORD_COUNT:
             continue
-        if letters in (_initials(each_candidate), _initials(all_content_words)):
+        if _words_spell(each_candidate, letters) or _words_spell(
+            all_content_words, letters
+        ):
             return True
     return False
 
@@ -266,8 +293,13 @@ def _time_unit_message(candidate: re.Match[str]) -> str | None:
     lead_text = candidate.string[
         max(0, candidate.start() - DECADE_LEAD_WINDOW) : candidate.start()
     ]
-    is_decade = bool(DECADE_PATTERN.fullmatch(candidate.group(0))) and bool(
-        DECADE_LEAD_PATTERN.search(lead_text)
+    follow_text = candidate.string[
+        candidate.end() : candidate.end() + DECADE_LEAD_WINDOW
+    ]
+    is_decade = (
+        bool(DECADE_PATTERN.fullmatch(candidate.group(0)))
+        and bool(DECADE_LEAD_PATTERN.search(lead_text))
+        and not DURATION_NOUN_AFTER_PATTERN.match(follow_text)
     )
     if is_decade:
         return None
@@ -302,10 +334,13 @@ def _all_rules(prose_text: str) -> list[tuple[re.Pattern[str], MessageFor]]:
     ]
 
 
-def _line_and_column(document_text: str, offset: int) -> tuple[int, int]:
-    all_line_starts = [0] + [
+def _line_starts(document_text: str) -> list[int]:
+    return [0] + [
         each_match.end() for each_match in re.finditer(LINE_SEPARATOR, document_text)
     ]
+
+
+def _line_and_column(all_line_starts: list[int], offset: int) -> tuple[int, int]:
     line_index = bisect.bisect_right(all_line_starts, offset) - 1
     return line_index + 1, offset - all_line_starts[line_index] + 1
 
@@ -330,7 +365,8 @@ def find_short_forms(document_text: str) -> list[tuple[int, int, str]]:
     for each_pattern, each_message_for in _all_rules(prose_text):
         prose_text, all_rule_hits = _scan(prose_text, each_pattern, each_message_for)
         all_offset_hits.extend(all_rule_hits)
+    all_line_starts = _line_starts(document_text)
     return sorted(
-        (*_line_and_column(document_text, each_offset), each_message)
+        (*_line_and_column(all_line_starts, each_offset), each_message)
         for each_offset, each_message in all_offset_hits
     )

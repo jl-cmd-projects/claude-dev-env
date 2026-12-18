@@ -279,6 +279,22 @@ def test_code_blocks_closed_folds_and_quotes_stay_exempt() -> None:
             ["short-form: S3", "short-form: S3"],
             id="one-word-does-not-spell-it-out",
         ),
+        pytest.param(
+            "Command-line interface (CLI) runs. The CLI works.",
+            [],
+            id="hyphenated-expansion",
+        ),
+        pytest.param(
+            "Hypertext Markup Language (HTML) loads. HTML again.",
+            [],
+            id="letter-from-inside-a-word",
+        ),
+        pytest.param(
+            "The suite dropped from the 1800s baseline to 900s.",
+            ["time-unit: 1800s", "time-unit: 900s"],
+            id="decade-shape-before-a-duration-noun",
+        ),
+        pytest.param("Closes #123.", [], id="closing-keyword-with-a-full-stop"),
     ),
 )
 def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
@@ -290,6 +306,9 @@ def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
     (
         pytest.param("<details>x</details>\n" * 9523, id="many-folds"),
         pytest.param("word " * 40000, id="long-run-of-words"),
+        pytest.param("a" * 200000, id="one-long-word"),
+        pytest.param("a." * 100000, id="dotted-run"),
+        pytest.param("PR\n" * 66000, id="many-lines-with-hits"),
     ),
 )
 def test_long_input_stays_fast(draft: str) -> None:

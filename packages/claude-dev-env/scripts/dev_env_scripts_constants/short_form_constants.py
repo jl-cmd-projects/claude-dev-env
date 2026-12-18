@@ -33,7 +33,7 @@ SPELLED_AFTER_PATTERN: re.Pattern[str] = re.compile(
 )
 
 SPELLED_BEFORE_PATTERN: re.Pattern[str] = re.compile(
-    r"(?P<words>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){1,9})\s*\(\s*"
+    r"(?<![\w-])(?P<words>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){1,9})\s*\(\s*"
     r"(?P<short>[A-Z][A-Z0-9]+s?)\s*\)"
 )
 
@@ -41,7 +41,7 @@ ALL_SKIPPABLE_EXPANSION_WORDS: frozenset[str] = frozenset(
     {"a", "an", "and", "by", "for", "in", "of", "on", "the", "to", "with"}
 )
 
-WORD_INITIALS_PATTERN: re.Pattern[str] = re.compile(r"^[A-Za-z]|(?<=[a-z])[A-Z]")
+WORD_PART_SEPARATOR_PATTERN: re.Pattern[str] = re.compile(r"[\s-]+")
 
 REPEATED_LETTER_PATTERN: re.Pattern[str] = re.compile(r"(?P<letter>[A-Z])(?P<count>[2-9])")
 
@@ -49,7 +49,12 @@ NON_LETTER_PATTERN: re.Pattern[str] = re.compile(r"[^A-Z]")
 
 MINIMUM_EXPANSION_WORD_COUNT: int = 2
 
-DECADE_PATTERN: re.Pattern[str] = re.compile(r"(?:1\d|20)\d0s")
+DECADE_PATTERN: re.Pattern[str] = re.compile(r"(?:1[5-9]|20)\d0s")
+
+DURATION_NOUN_AFTER_PATTERN: re.Pattern[str] = re.compile(
+    r"^[\s-]+(?:baseline|budget|cap|deadline|delay|limit|mark|run|timeout|wait|window)s?\b",
+    re.IGNORECASE,
+)
 
 DECADE_LEAD_PATTERN: re.Pattern[str] = re.compile(
     r"\b(?:the|early|mid|late)[\s-]+$", re.IGNORECASE
@@ -65,7 +70,7 @@ TIME_UNIT_PATTERN: re.Pattern[str] = re.compile(
 CODE_SPAN_PATTERN: re.Pattern[str] = re.compile(r"`[^`\n]+`|<code>.*?</code>")
 
 PATH_CANDIDATE_PATTERN: re.Pattern[str] = re.compile(
-    r"(?<![\w/])(?:(?:~|\.{1,2})?/[\w.@-]+(?:/[\w.@-]+)*|[\w.@-]+(?:/[\w.@-]+)+)/?"
+    r"(?<![\w/.@-])(?:(?:~|\.{1,2})?/[\w.@-]+(?:/[\w.@-]+)*|[\w.@-]+(?:/[\w.@-]+)+)/?"
 )
 
 PATH_EXTENSION_PATTERN: re.Pattern[str] = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,4}/?$")
@@ -87,7 +92,7 @@ NUMBER_SIGN_PATTERN: re.Pattern[str] = re.compile(r"(?<![\w&])#\d{2,}(?![\w])")
 
 CLOSING_KEYWORD_PATTERN: re.Pattern[str] = re.compile(
     r"^[ \t]*(?:[-*+][ \t]+)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]+#\d+"
-    r"(?:[ \t]*,[ \t]*#\d+)*[ \t]*$",
+    r"(?:[ \t]*,[ \t]*#\d+)*[ \t]*\.?[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
 )
 
