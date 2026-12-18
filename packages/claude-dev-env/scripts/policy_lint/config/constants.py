@@ -88,6 +88,7 @@ ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/wakeup_cap_gate.py",
     "blocking/transcript_root_search_gate.py",
     "blocking/task_subject_length_gate.py",
+    "blocking/handoff_packet_gate.py",
 )
 ALL_TEST_DIRECTORY_NAMES = frozenset({"tests"})
 ALL_END_TO_END_TEST_MARKERS = ("e2e", "end_to_end")
