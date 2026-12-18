@@ -42,6 +42,10 @@ const boardArbitrary = fc.integer({ min: 0, max: 6 }).chain(count =>
     heartbeat_seconds: heartbeat, quiet_seconds: quiet, channels: Object.fromEntries(all_channels),
 }));
 
+const boardOf = state => ({
+    schema: 'work-board/1', title: 'Every channel', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 300, quiet_seconds: 300,
+    channels: { c: { position: 0, name: 'C', url: 'https://claude.ai/messages/c', items: { t: { kind: 'task', title: 'T', state, url: 'aibo://task/t', needs: 'An answer.' } } } },
+});
 const allItems = board => Object.entries(board.channels).flatMap(([channel_id, channel]) => Object.entries(channel.items).map(([id, item]) => ({ channel_id, channel, id, item })));
 const orderOf = board => Object.entries(board.channels).sort(([left_id, left], [right_id, right]) => left.position - right.position || (left_id < right_id ? -1 : 1)).map(([id]) => id);
 const isSilent = (board, item) => item.kind === 'thread' && item.state === 'working' && (base_ms - Date.parse(item.last_activity_at)) / 1000 > board.quiet_seconds;
@@ -123,6 +127,7 @@ test('counts add up, every item is shown once, and needs-you items come first in
 
 test('the overall status puts staleness first, then anything that needs the person or went silent', () => {
     fc.assert(fc.property(boardArbitrary, board => {
+        assert.equal(core.view(board, base_ms + (board.heartbeat_seconds + 1) * 1000).status, 'stale');
         const board_view = core.view(board, base_ms);
         const has_attention = allItems(board).some(({ item }) => NEEDS_YOU.has(item.state) || isSilent(board, item));
         const has_working = allItems(board).some(({ item }) => item.state === 'working');
@@ -183,6 +188,13 @@ test('problem messages stay plain when any field of any item or channel is broke
             }
         }
     }), { numRuns: 60 });
+});
+
+test('a time that names no real day or hour is refused, and a missing clock never shows a board as current', () => {
+    for (const bad_time of ['2026-02-30T10:00Z', '2026-12-18T24:00Z', '2026-13-01T00:00Z']) {
+        assert.ok(core.validate({ ...boardOf('done'), updated_at: bad_time }, base_ms).some(problem => problem.where === 'updated_at'), bad_time);
+    }
+    for (const no_clock of [undefined, NaN, Infinity]) assert.equal(core.view(boardOf('working'), no_clock).status, 'invalid');
 });
 
 test('an empty record shows the waiting state', () => {

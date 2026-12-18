@@ -254,7 +254,7 @@ that carry them.
 | `test-runner` | Run pytest or Playwright through the repository's test command |
 | `usage-pause` | Pause until the usage window resets |
 | `windows-scheduled-task` | Register a repeating headless Windows task with a documented teardown |
-| `work-board` | Keep one live board of every channel and the threads and tasks in it, each with its own link, that lists what needs you first and turns red when updates stop |
+| `work-board` | Check a board record of every channel and its threads and tasks: what needs you first, which threads went quiet, and a link on every row |
 
 ### Hooks
 

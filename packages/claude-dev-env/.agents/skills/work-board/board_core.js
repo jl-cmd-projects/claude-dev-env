@@ -20,7 +20,11 @@ const WorkBoardCore = (() => {
   const ITEM_KEYS = ["kind", "title", "state", "last_activity_at", "stands", "needs", "url"];
 
   const isPlainObject = candidate => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
-  const parseTime = text => (typeof text === "string" && TIME_PATTERN.test(text) ? Date.parse(text) : NaN);
+  const isRealDate = text => {
+    const [year, month, day, hour] = text.split(/[-T:]/).map(Number);
+    return hour < 24 && new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day;
+  };
+  const parseTime = text => (typeof text === "string" && TIME_PATTERN.test(text) && isRealDate(text) ? Date.parse(text) : NaN);
   const isText = (candidate, limit, is_required) =>
     candidate === undefined ? !is_required : typeof candidate === "string" && candidate.length <= limit && (!is_required || candidate.trim().length > 0);
   const isLink = candidate => typeof candidate === "string" && LINK_PATTERN.test(candidate);
@@ -35,11 +39,11 @@ const WorkBoardCore = (() => {
     if (!ALL_KINDS.includes(item.kind)) report("is neither a thread nor a task", "kind");
     if (!isText(item.title, TEXT_LIMITS.item_title, true)) report(`needs a title of up to ${TEXT_LIMITS.item_title} characters`, "title");
     if (!ALL_STATES.includes(item.state)) report("has a state the page does not know", "state");
-    if (!isText(item.stands, TEXT_LIMITS.stands, false)) report(`has a progress line longer than ${TEXT_LIMITS.stands} characters`, "stands");
-    if (!isText(item.needs, TEXT_LIMITS.needs, false)) report(`has a request line longer than ${TEXT_LIMITS.needs} characters`, "needs");
+    if (!isText(item.stands, TEXT_LIMITS.stands, false)) report(`has a progress line that is not text of up to ${TEXT_LIMITS.stands} characters`, "stands");
+    if (!isText(item.needs, TEXT_LIMITS.needs, false)) report(`has a request line that is not text of up to ${TEXT_LIMITS.needs} characters`, "needs");
     if (item.url === undefined) report("has no link to open it", "url");
     else if (!isLink(item.url)) report("has a link that is neither a secure web address nor an app link", "url");
-    if (needsYou(item) && (item.needs === undefined || !isText(item.needs, TEXT_LIMITS.needs, true))) report("needs you but does not say what it needs", "needs");
+    if (needsYou(item) && (item.needs === undefined || (isText(item.needs, TEXT_LIMITS.needs, false) && !item.needs.trim()))) report("needs you but does not say what it needs", "needs");
     const activity_ms = parseTime(item.last_activity_at);
     if (item.last_activity_at !== undefined && Number.isNaN(activity_ms)) report("has a last activity time that is not a full time with a zone", "last_activity_at");
     else if (!Number.isNaN(activity_ms) && !Number.isNaN(context.updated_ms) && activity_ms > context.updated_ms + CLOCK_SKEW_SECONDS * 1000) {
@@ -85,7 +89,7 @@ const WorkBoardCore = (() => {
       if (!Number.isInteger(channel.position) || channel.position < 0 || channel.position > 1000) say("needs a place in the order from 0 to 1000", "position");
       if (!isText(channel.name, TEXT_LIMITS.name, true)) say(`needs a name of up to ${TEXT_LIMITS.name} characters`, "name");
       if (!isLink(channel.url)) say("needs a link that is a secure web address or an app link", "url");
-      if (!isText(channel.focus, TEXT_LIMITS.focus, false)) say(`has a purpose line longer than ${TEXT_LIMITS.focus} characters`, "focus");
+      if (!isText(channel.focus, TEXT_LIMITS.focus, false)) say(`has a purpose line that is not text of up to ${TEXT_LIMITS.focus} characters`, "focus");
       for (const key of Object.keys(channel)) if (!CHANNEL_KEYS.includes(key)) say("has a field the page does not know", key);
       if (!isPlainObject(channel.items) || Object.keys(channel.items).length > MAX_ITEMS) return void say(`must hold up to ${MAX_ITEMS} items, each under its own id`, "items");
       Object.keys(channel.items).sort().forEach((item_id, item_index) =>
@@ -117,6 +121,7 @@ const WorkBoardCore = (() => {
   }
 
   function view(board, now_ms) {
+    if (!Number.isFinite(now_ms)) return emptyView("invalid", [{ message: "There is no clock to judge freshness by.", where: "(clock)" }]);
     if (board === null || board === undefined) return emptyView("empty", []);
     const all_problems = validate(board, now_ms);
     if (all_problems.length) return emptyView("invalid", all_problems);

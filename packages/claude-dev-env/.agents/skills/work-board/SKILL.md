@@ -1,7 +1,7 @@
 ---
 name: work-board
 description: >-
-  A live board of every channel and the threads and tasks in it: what needs the person first, then what each channel is doing and where each thread stands, each with its own link. It turns red when the board stops updating, and marks a working thread red when it goes quiet. Use when asked for one page that keeps someone up to date on all their channels and agent threads, or when writing or keeping such a board current.
+  The core of a live board of every channel and the threads and tasks in it. It checks a work-board record, decides whether it is fresh, lists what needs the person first, flags a working thread that went quiet, and refuses any channel or item without its own link. Use when writing, checking or showing a work-board record.
 ---
 
 # Work board
