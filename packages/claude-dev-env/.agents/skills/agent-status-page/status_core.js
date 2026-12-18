@@ -18,63 +18,69 @@ const AgentStatusCore = (() => {
     candidate === undefined ? !is_required : typeof candidate === "string" && candidate.length <= limit && (!is_required || candidate.trim().length > 0);
   const isFinished = task => FINISHED_STATES.includes(task.state);
 
+  const problem = (text, detail) => ({ text, detail });
+
   function checkTask(task, index, now_ms, all_seen_ids, all_problems) {
     const where = `tasks[${index}]`;
-    if (!isPlainObject(task)) return void all_problems.push(`${where} is not an object`);
-    if (typeof task.id !== "string" || !TASK_ID_PATTERN.test(task.id)) all_problems.push(`${where}.id must be 1-64 letters, digits, _ . or -`);
-    else if (all_seen_ids.has(task.id)) all_problems.push(`${where}.id "${task.id}" is used twice`);
+    const name = `Task ${index + 1}`;
+    const add = (text, detail) => all_problems.push(problem(`${name} ${text}`, `${where}${detail}`));
+    if (!isPlainObject(task)) return void add("is not written as a task", " is not an object");
+    if (typeof task.id !== "string" || !TASK_ID_PATTERN.test(task.id)) add("has no usable label", ".id must be 1-64 letters, digits, _ . or -");
+    else if (all_seen_ids.has(task.id)) add("has the same label as an earlier task", `.id "${task.id}" is used twice`);
     else all_seen_ids.add(task.id);
-    if (!isText(task.title, TEXT_LIMITS.task_title, true)) all_problems.push(`${where}.title must be text up to ${TEXT_LIMITS.task_title} characters`);
-    if (!ALL_STATES.includes(task.state)) all_problems.push(`${where}.state must be one of ${ALL_STATES.join(", ")}`);
-    if (!isText(task.note, TEXT_LIMITS.note, false)) all_problems.push(`${where}.note must be text up to ${TEXT_LIMITS.note} characters`);
+    if (!isText(task.title, TEXT_LIMITS.task_title, true)) add(`needs a name of up to ${TEXT_LIMITS.task_title} characters`, `.title must be text up to ${TEXT_LIMITS.task_title} characters`);
+    if (!ALL_STATES.includes(task.state)) add("has a state the page does not know", `.state must be one of ${ALL_STATES.join(", ")}`);
+    if (!isText(task.note, TEXT_LIMITS.note, false)) add(`has a note longer than ${TEXT_LIMITS.note} characters`, `.note must be text up to ${TEXT_LIMITS.note} characters`);
     const has_estimate = task.estimate_seconds !== undefined;
     if (has_estimate && !(Number.isFinite(task.estimate_seconds) && task.estimate_seconds >= 1 && task.estimate_seconds <= MAX_ESTIMATE_SECONDS)) {
-      all_problems.push(`${where}.estimate_seconds must be a number from 1 to ${MAX_ESTIMATE_SECONDS}`);
+      const text = typeof task.estimate_seconds === "number" && task.estimate_seconds <= 0 ? "has an estimate of zero or less" : "has an estimate outside 1 second to 30 days";
+      add(text, `.estimate_seconds must be a number from 1 to ${MAX_ESTIMATE_SECONDS}`);
     }
     const started_ms = parseTime(task.started_at);
     const finished_ms = parseTime(task.finished_at);
-    for (const [field, parsed_ms] of [["started_at", started_ms], ["finished_at", finished_ms]]) {
+    for (const [field, parsed_ms, label] of [["started_at", started_ms, "start"], ["finished_at", finished_ms, "finish"]]) {
       if (task[field] === undefined) continue;
-      if (Number.isNaN(parsed_ms)) all_problems.push(`${where}.${field} must be an ISO 8601 time with a zone`);
-      else if (parsed_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) all_problems.push(`${where}.${field} is in the future`);
+      if (Number.isNaN(parsed_ms)) add(`has a ${label} time the page cannot read`, `.${field} must be an ISO 8601 time with a zone`);
+      else if (parsed_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) add(`has a ${label} time in the future`, `.${field} is in the future`);
     }
-    if (task.state === "done" && task.finished_at === undefined) all_problems.push(`${where} is done but has no finished_at`);
-    if (task.state === "active" && task.started_at === undefined) all_problems.push(`${where} is active but has no started_at`);
+    if (task.state === "done" && task.finished_at === undefined) add("is done but has no finish time", " is done but has no finished_at");
+    if (task.state === "active" && task.started_at === undefined) add("is running but has no start time", " is active but has no started_at");
     if ((task.state === "active" || task.state === "todo" || task.state === "blocked") && task.finished_at !== undefined) {
-      all_problems.push(`${where} is ${task.state} but has a finished_at`);
+      add("is still open but has a finish time", ` is ${task.state} but has a finished_at`);
     }
-    if (!Number.isNaN(started_ms) && !Number.isNaN(finished_ms) && finished_ms < started_ms) all_problems.push(`${where} finished before it started`);
+    if (!Number.isNaN(started_ms) && !Number.isNaN(finished_ms) && finished_ms < started_ms) add("finishes before it starts", " finished before it started");
   }
 
   function validate(state, now_ms) {
     const all_problems = [];
-    if (!isPlainObject(state)) return ["the state is not a JSON object"];
-    if (state.schema !== SCHEMA) all_problems.push(`schema must be "${SCHEMA}"`);
-    if (!isText(state.title, TEXT_LIMITS.title, true)) all_problems.push(`title must be text up to ${TEXT_LIMITS.title} characters`);
-    if (!isText(state.goal, TEXT_LIMITS.goal, true)) all_problems.push(`goal must be text up to ${TEXT_LIMITS.goal} characters`);
-    if (!isText(state.activity, TEXT_LIMITS.activity, true)) all_problems.push(`activity must be text up to ${TEXT_LIMITS.activity} characters`);
-    if (!isText(state.updater, TEXT_LIMITS.updater, true)) all_problems.push(`updater must be text up to ${TEXT_LIMITS.updater} characters`);
+    const add = (text, detail) => all_problems.push(problem(text, detail));
+    if (!isPlainObject(state)) return [problem("The status is not readable data", "the state is not a JSON object")];
+    if (state.schema !== SCHEMA) add("The status uses a format version this page does not know", `schema must be "${SCHEMA}"`);
+    if (!isText(state.title, TEXT_LIMITS.title, true)) add(`The run needs a name of up to ${TEXT_LIMITS.title} characters`, `title must be text up to ${TEXT_LIMITS.title} characters`);
+    if (!isText(state.goal, TEXT_LIMITS.goal, true)) add(`The run needs a goal of up to ${TEXT_LIMITS.goal} characters`, `goal must be text up to ${TEXT_LIMITS.goal} characters`);
+    if (!isText(state.activity, TEXT_LIMITS.activity, true)) add(`The run needs a line on what it is doing now, up to ${TEXT_LIMITS.activity} characters`, `activity must be text up to ${TEXT_LIMITS.activity} characters`);
+    if (!isText(state.updater, TEXT_LIMITS.updater, true)) add(`The status needs the name of who wrote it, up to ${TEXT_LIMITS.updater} characters`, `updater must be text up to ${TEXT_LIMITS.updater} characters`);
     const updated_ms = parseTime(state.updated_at);
-    if (Number.isNaN(updated_ms)) all_problems.push("updated_at must be an ISO 8601 time with a zone");
-    else if (updated_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) all_problems.push("updated_at is in the future, so freshness cannot be trusted");
+    if (Number.isNaN(updated_ms)) add("The update time cannot be read", "updated_at must be an ISO 8601 time with a zone");
+    else if (updated_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) add("The update time is in the future, so the page cannot judge freshness", "updated_at is in the future, so freshness cannot be trusted");
     const heartbeat = state.heartbeat_seconds;
     if (!(Number.isInteger(heartbeat) && heartbeat >= MIN_HEARTBEAT_SECONDS && heartbeat <= MAX_HEARTBEAT_SECONDS)) {
-      all_problems.push(`heartbeat_seconds must be a whole number from ${MIN_HEARTBEAT_SECONDS} to ${MAX_HEARTBEAT_SECONDS}`);
+      add("The longest gap between updates must be a whole number of seconds from 30 seconds to 1 day", `heartbeat_seconds must be a whole number from ${MIN_HEARTBEAT_SECONDS} to ${MAX_HEARTBEAT_SECONDS}`);
     }
     if (!Array.isArray(state.tasks) || state.tasks.length === 0 || state.tasks.length > MAX_TASKS) {
-      all_problems.push(`tasks must be a list of 1 to ${MAX_TASKS} tasks`);
+      add(`The run needs a list of 1 to ${MAX_TASKS} tasks`, `tasks must be a list of 1 to ${MAX_TASKS} tasks`);
     } else {
       const all_seen_ids = new Set();
       state.tasks.forEach((task, index) => checkTask(task, index, now_ms, all_seen_ids, all_problems));
       if (state.current_task_id !== undefined) {
         const current = state.tasks.find(task => isPlainObject(task) && task.id === state.current_task_id);
-        if (!current || current.state !== "active") all_problems.push("current_task_id must name an active task");
+        if (!current || current.state !== "active") add("The featured task is not a running task", "current_task_id must name an active task");
       }
     }
     if (state.links !== undefined) {
       const is_valid_links = Array.isArray(state.links) && state.links.length <= 10 && state.links.every(link =>
         isPlainObject(link) && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && /^https:\/\/[^\s"'<>]+$/.test(link.url));
-      if (!is_valid_links) all_problems.push("links must be up to 10 {label, url} pairs with https urls");
+      if (!is_valid_links) add("The links must be up to 10, each with a label and a secure web address", "links must be up to 10 {label, url} pairs with https urls");
     }
     return all_problems;
   }

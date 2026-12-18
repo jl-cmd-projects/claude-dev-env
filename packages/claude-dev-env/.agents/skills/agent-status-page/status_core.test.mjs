@@ -73,7 +73,7 @@ test('progress never decreases as tasks advance toward done and time passes, for
             now_ms += step.wait * 1000;
             current_state = advance(current_state, step.task % current_state.tasks.length, step.pick, now_ms);
             const next = core.view(current_state, now_ms);
-            assert.notEqual(next.status, 'invalid', next.problems.join('; '));
+            assert.notEqual(next.status, 'invalid', next.problems.map(problem => problem.detail).join('; '));
             assert.ok(next.progress_fraction >= previous.progress_fraction - 1e-12, `${previous.progress_fraction} -> ${next.progress_fraction}`);
             assert.ok(next.progress_percent >= previous.progress_percent);
             previous = next;
@@ -170,6 +170,25 @@ test('invalid data is rejected and never shown as healthy', () => {
         assert.equal(status_view.eta.seconds, null);
         assert.deepEqual(status_view.tasks, []);
     }), runs);
+});
+
+const PATH_OR_CODE = /[[\]{}_"`]|\b[a-z]+\.[a-z]+\b|\d{5,}/;
+
+test('every problem reads as a plain sentence, and keeps the field path apart for agents', () => {
+    fc.assert(fc.property(stateArbitrary, fc.integer({ min: 0, max: CORRUPTIONS.length - 1 }), (state, which) => {
+        for (const problem of core.view(CORRUPTIONS[which](state), base_ms).problems) {
+            assert.match(problem.text, /^[A-Z]/, problem.text);
+            assert.doesNotMatch(problem.text, PATH_OR_CODE, problem.text);
+            assert.ok(problem.text.split(/\s+/).length <= 25, problem.text);
+            assert.ok(problem.detail.length > 0);
+        }
+    }), runs);
+});
+
+test('a problem with one task names it by its place in the list, counting from one', () => {
+    const state = { schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600,
+        tasks: [{ id: 'a', title: 'A', state: 'todo' }, { id: 'b', title: 'B', state: 'todo' }, { id: 'c', title: 'C', state: 'todo' }, { id: 'd', title: 'D', state: 'todo', estimate_seconds: 0 }] };
+    assert.deepEqual(core.validate(state, base_ms), [{ text: 'Task 4 has an estimate of zero or less', detail: 'tasks[3].estimate_seconds must be a number from 1 to 2592000' }]);
 });
 
 test('any JSON value is either shown as empty or invalid, and never throws', () => {
