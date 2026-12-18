@@ -79,19 +79,24 @@ def _readable_lines(message_text: str) -> str:
     return "\n".join(all_kept_lines)
 
 
-def _is_held_pull_request(rest_of_sentence: str, is_hold_behind: bool) -> bool:
-    if is_hold_behind and PULL_REQUEST_MENTION_PATTERN.search(rest_of_sentence):
-        return True
-    return any(
-        each_pattern.search(rest_of_sentence)
-        for each_pattern in (STILL_TO_COME_PATTERN, OPEN_LATER_PATTERN, NEXT_UP_PATTERN, HELD_SUBJECT_PATTERN)
-    )
+def _is_outside(inner_match: re.Match[str], condition: re.Match[str]) -> bool:
+    return inner_match.end() <= condition.start() or inner_match.start() >= condition.end()
 
 
-def _holding_conditions(joined_sentence: str) -> list[tuple[re.Match[str], bool]]:
-    all_merge_conditions = [(each_match, False) for each_match in MERGE_CONDITION_PATTERN.finditer(joined_sentence)]
-    all_hold_conditions = [(each_match, True) for each_match in HOLD_BEHIND_PATTERN.finditer(joined_sentence)]
-    return all_merge_conditions + all_hold_conditions
+def _holds_a_pull_request(joined_sentence: str) -> bool:
+    all_merge_conditions = list(MERGE_CONDITION_PATTERN.finditer(joined_sentence))
+    all_hold_conditions = list(HOLD_BEHIND_PATTERN.finditer(joined_sentence))
+    if not all_merge_conditions and not all_hold_conditions:
+        return False
+    all_conditions = all_merge_conditions + all_hold_conditions
+    for each_pattern in (STILL_TO_COME_PATTERN, OPEN_LATER_PATTERN, NEXT_UP_PATTERN, HELD_SUBJECT_PATTERN):
+        for each_match in each_pattern.finditer(joined_sentence):
+            if any(_is_outside(each_match, each_condition) for each_condition in all_conditions):
+                return True
+    for each_mention in PULL_REQUEST_MENTION_PATTERN.finditer(joined_sentence):
+        if any(_is_outside(each_mention, each_condition) for each_condition in all_hold_conditions):
+            return True
+    return False
 
 
 def deferring_sentence(message_text: str) -> str | None:
@@ -117,12 +122,8 @@ def deferring_sentence(message_text: str) -> str | None:
         joined_sentence = " ".join(each_sentence.split())
         if not joined_sentence or CODE_SPAN_PATTERN.search(joined_sentence):
             continue
-        for each_condition, is_hold_behind in _holding_conditions(joined_sentence):
-            rest_of_sentence = (
-                joined_sentence[: each_condition.start()] + " , " + joined_sentence[each_condition.end() :]
-            )
-            if _is_held_pull_request(rest_of_sentence, is_hold_behind):
-                return joined_sentence
+        if _holds_a_pull_request(joined_sentence):
+            return joined_sentence
     return None
 
 

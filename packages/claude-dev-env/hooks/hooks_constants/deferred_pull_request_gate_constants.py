@@ -47,19 +47,19 @@ DENY_DECISION = "deny"
 
 FENCE_LINE_PATTERN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 QUOTED_LINE_PATTERN = re.compile(r"^ {0,3}>")
-MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\[\]\n]*)\]\([^)\n]*\)")
+MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\[\]\n]*)\]\([^()\n]*\)")
 SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n[ \t]*\n|\n(?=[ \t]*(?:[-*+]|\d+[.)])[ \t])")
 CODE_SPAN_PATTERN = re.compile(r"`[^`\n]+`")
 
 _PULL_REQUEST_REFERENCE = r"(?<![\w-])(?<!release )(?:#\d+|PRs?\b|pull requests?\b|slices?\b)"
-_REFERENCE_LABEL = r"(?:\s+#?\w{1,6}\b)?"
+_REFERENCE_LABEL = r"(?:\s+(?!(?:is|are|was|were|be|will|would|can|and)\b)#?\w{1,6}\b)?"
 _FOLLOW_UP_REFERENCE = (
     r"(?<![\w-])follow-?ups?\b(?!\s+(?:commits?|comments?|messages?|notes?|questions?|checks?|fix(?:es)?)\b)"
 )
 _LEADING_WORDS = r"(?:[\w'-]+\s+){0,3}?"
 
 MERGE_CONDITION_PATTERN = re.compile(
-    r"\b(?:after|once|when|until|till)\s+" + _LEADING_WORDS + _PULL_REQUEST_REFERENCE + _REFERENCE_LABEL
+    r"\b(?:after|once|when|until|till|as soon as)\s+" + _LEADING_WORDS + _PULL_REQUEST_REFERENCE + _REFERENCE_LABEL
     + r"\s+(?:(?:is|has|gets|has been)\s+(?:merged|landed)|merges|merge|lands|land|goes in|is in)\b",
     re.IGNORECASE,
 )
@@ -72,7 +72,8 @@ HOLD_BEHIND_PATTERN = re.compile(
 STILL_TO_COME_PATTERN = re.compile(r"\b(?:still|yet) to (?:come|open|go up)\b", re.IGNORECASE)
 OPEN_LATER_PATTERN = re.compile(
     r"\b(?:open|opens|opening|raise|raises|put up|puts up|file|files|create|creates|ship|ships"
-    r"|push|pushes|start|starts|build|builds|cut|cuts|hold|holds|holding|park|parks|parking|queue|queues)"
+    r"|push|pushes|start|starts|build|builds|cut|cuts|holds? off on|holding off on"
+    r"|hold|holds|holding|park|parks|parking|queue|queues)"
     r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|of|at)\b)[\w'-]+){0,3}?\s+"
     r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")",
     re.IGNORECASE,
@@ -83,9 +84,11 @@ NEXT_UP_PATTERN = re.compile(
 )
 HELD_SUBJECT_PATTERN = re.compile(
     _PULL_REQUEST_REFERENCE + _REFERENCE_LABEL
-    + r"(?:\s+(?:will|would|can|then|still|also|only|is|are|be|get|gets|both|all)){0,3}\s+"
+    + r"(?:(?:\s+(?:will|would|can|then|still|also|only|be|get|gets|both|all)){0,3}\s+"
     r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes|go"
-    r"|waits|wait|waiting|is next|are next|held|parked|queued)\b",
+    r"|waits|wait|waiting|held|parked|queued|blocked)"
+    r"|\s+(?:is|are|was|were)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+"
+    r"(?:waiting|next|held|parked|queued|blocked|on hold))\b",
     re.IGNORECASE,
 )
 PULL_REQUEST_MENTION_PATTERN = re.compile(_PULL_REQUEST_REFERENCE, re.IGNORECASE)
