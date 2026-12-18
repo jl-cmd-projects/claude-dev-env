@@ -35,6 +35,7 @@ export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'eli5',
     'emergencies',
     'everything-search',
+    'fetch-large-file',
     'findbugs',
     'fixbugs',
     'fresh-branch',
