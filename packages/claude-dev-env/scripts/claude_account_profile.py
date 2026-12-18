@@ -270,18 +270,24 @@ def _clear_entry(entry_path: Path, source_path: Path, replaced_directory: Path) 
 
 
 def _link_shared_entries(
-    main_home: Path,
+    all_main_homes: tuple[Path, ...],
     profile_home: Path,
     replaced_directory: Path,
     is_local: Callable[[str], bool],
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    real_main_home, *all_other_spellings = all_main_homes
     all_linked: list[str] = []
     all_moved_aside: list[str] = []
-    for each_source in sorted(main_home.iterdir()):
+    for each_source in sorted(real_main_home.iterdir()):
         entry_path = profile_home / each_source.name
         if is_local(each_source.name) or links_to(entry_path, each_source):
             continue
-        if os.path.lexists(entry_path) and _clear_entry(
+        if any(
+            links_to(entry_path, each_home / each_source.name)
+            for each_home in all_other_spellings
+        ):
+            _remove_link(entry_path)
+        elif os.path.lexists(entry_path) and _clear_entry(
             entry_path, each_source, replaced_directory
         ):
             all_moved_aside.append(each_source.name)
@@ -307,7 +313,8 @@ def sync_profile(
         profile/rules -> <main home>/rules
 
     A dangling link or an account-local name linked through either spelling
-    of the main home is removed.
+    of the main home is removed. A shared entry linked through the other
+    spelling is relinked in place and never moved aside.
 
     Args:
         main_home: The main account's home, or a link to it.
@@ -330,7 +337,7 @@ def sync_profile(
         )
     )
     all_linked, all_moved_aside = _link_shared_entries(
-        real_main_home,
+        all_main_homes,
         profile_home,
         profile_home / REPLACED_DIRECTORY_NAME / _stamp(now),
         is_local,

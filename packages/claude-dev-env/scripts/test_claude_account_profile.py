@@ -192,6 +192,23 @@ class TestSyncProfile:
         assert report.all_unlinked == ("projects",)
         assert not os.path.lexists(profile_home / "projects")
 
+    def test_should_relink_an_alias_link_in_place_without_moving_it_aside(
+        self, tmp_path: Path
+    ) -> None:
+        main_home = build_main_home(tmp_path)
+        alias_home = tmp_path / "runner-account" / ".claude"
+        alias_home.parent.mkdir()
+        alias_home.symlink_to(main_home, target_is_directory=True)
+        profile_home = tmp_path / "ev"
+        profile_home.mkdir()
+        (profile_home / "rules").symlink_to(
+            alias_home / "rules", target_is_directory=True
+        )
+        report = sync(alias_home, profile_home)
+        assert profile.links_to(profile_home / "rules", main_home / "rules")
+        assert "rules" not in report.all_moved_aside
+        assert not (profile_home / profile.REPLACED_DIRECTORY_NAME).exists()
+
     def test_should_change_nothing_on_a_second_run(self, tmp_path: Path) -> None:
         main_home = build_main_home(tmp_path)
         profile_home = tmp_path / "ev"
