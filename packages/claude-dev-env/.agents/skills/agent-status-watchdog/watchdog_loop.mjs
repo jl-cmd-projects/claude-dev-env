@@ -47,6 +47,7 @@ export async function runLoop(options, { clock = () => Date.now(), sleep = sleep
         const all_failures = deliver(result, options, run_command);
         log({ action: result.action, level: result.level, sleep_seconds: result.sleep_seconds, failures: all_failures });
         if (ALL_ENDING_ACTIONS.includes(result.action)) return { ended_by: result.action, checks: check + 1 };
+        if (check + 1 >= max_checks) break;
         await sleep(Math.max(1, result.sleep_seconds) * 1000);
     }
     return { ended_by: 'max_checks', checks: max_checks };
