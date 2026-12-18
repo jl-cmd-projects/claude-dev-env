@@ -83,7 +83,7 @@ def _heal_broken_plugin_skill_links(claude_home: Path) -> None:
     if agents_home is None:
         return
     skills_directory = agents_home / SKILLS_DIRECTORY_NAME
-    linker_script = _linker_script_path(skills_directory)
+    linker_script = _linker_script_path(absolute_claude_home / SKILLS_DIRECTORY_NAME)
     if not linker_script.is_file() or not _has_broken_skill_symlink(skills_directory):
         return
     command = [

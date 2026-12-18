@@ -1,6 +1,7 @@
 ---
 name: everything-search
 description: Fast file search on Windows using Everything (voidtools) es.exe command-line tool. Use when searching for files by extension, name, date modified, size, or path, or when the user asks to use Everything.
+disable-model-invocation: true
 ---
 
 # Everything Search

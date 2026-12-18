@@ -2,9 +2,8 @@
 
 from pathlib import Path
 
-
 _SKILL_DIR = Path(__file__).resolve().parent
-_REFRESH_PATH = _SKILL_DIR.parent / "orchestrator-refresh" / "SKILL.md"
+_REFRESH_PATH = _SKILL_DIR / "reference" / "refresh.md"
 _ORCHESTRATOR_PATHS = (
     _SKILL_DIR / "SKILL.md",
     _SKILL_DIR / "reference" / "consult-the-orchestrator.md",
@@ -91,3 +90,15 @@ def test_a_piece_that_changes_no_behaviour_passes_without_a_reproduction() -> No
     for each_path in (_SKILL_DIR / "SKILL.md", _OVERSEE_PATH, _COMPLETION_PATH):
         text = each_path.read_text(encoding="utf-8")
         assert "a piece that changes no behaviour passes as step 6 of" in text.lower(), each_path.name
+
+
+def test_orchestrator_routes_refresh_to_its_reference() -> None:
+    text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert "/orchestrator-refresh" in text
+    assert "(reference/refresh.md)" in text
+    assert not (_SKILL_DIR.parent / "orchestrator-refresh").exists()
+
+
+def test_orchestrator_names_the_repository_orchestrator_standards() -> None:
+    text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert ".claude/orchestrator-standards/standards.md" in text

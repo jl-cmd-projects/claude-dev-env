@@ -372,7 +372,7 @@ def test_should_name_why_the_base_of_a_shell_create_is_unknown(
     assert {each_request.unknown_base_cause for each_request in all_requests} == {cause}
 
 
-MANAGED_LAUNCHER_TAIL = ".agents/skills/pull-request/scripts/pull_request.py"
+MANAGED_LAUNCHER_TAIL = ".agents/skills/pr-lifecycle/scripts/pull_request.py"
 LAUNCHER_CREATE_LEAD = f"python3 ~/{MANAGED_LAUNCHER_TAIL} create"
 LAUNCHER_CREATE_TAIL = "--title t --body-file b.md"
 
@@ -414,14 +414,14 @@ def test_should_count_a_launcher_create_lone_only_when_it_names_repo_base_and_he
         ("python3 ", "~/" + MANAGED_LAUNCHER_TAIL, None),
         ("", "~/" + MANAGED_LAUNCHER_TAIL, None),
         ("python3 ", "$HOME/" + MANAGED_LAUNCHER_TAIL, None),
-        ("python ", "{home}/.agents/skills/pull-request/scripts/../scripts/pull_request.py", None),
+        ("python ", "{home}/.agents/skills/pr-lifecycle/scripts/../scripts/pull_request.py", None),
         ("python3 ", "pull_request.py", WithheldCredit.NOT_LONE),
         ("", "./pull_request.py", WithheldCredit.NOT_LONE),
         ("python3 ", "./pull_request.py", WithheldCredit.NOT_LONE),
         ("python3 ", "/tmp/x/pull_request.py", WithheldCredit.NOT_LONE),
         ("python3 ", "{checkout}/scripts/pull_request.py", WithheldCredit.NOT_LONE),
         ("python3 ", "{checkout}/" + MANAGED_LAUNCHER_TAIL, WithheldCredit.NOT_LONE),
-        ("python3 ", "{home}/.agents/skills/pull-request-copy/scripts/pull_request.py", WithheldCredit.NOT_LONE),
+        ("python3 ", "{home}/.agents/skills/pr-lifecycle-copy/scripts/pull_request.py", WithheldCredit.NOT_LONE),
         ("python3 ", "'~'/" + MANAGED_LAUNCHER_TAIL, WithheldCredit.NOT_LONE),
         ("python3 ", "~other/" + MANAGED_LAUNCHER_TAIL, WithheldCredit.NOT_LONE),
         ("python3 ", "$HOMEX/" + MANAGED_LAUNCHER_TAIL, WithheldCredit.NOT_LONE),

@@ -17,6 +17,7 @@ from hooks_constants.send_user_file_worktree_root_gate_constants import SEND_USE
 from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY
 from hooks_constants.compaction_user_messages_constants import CODEX_EVENT_ENTRY_TYPE, CODEX_USER_MESSAGE_TYPE
 from hooks_constants.codex_continuation_constants import COMPLETED_ITEM_TYPE, ITEM_KEY, USER_ITEM_TYPE
+from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALL_DEFERRED_TOOLS_DELTA_NAME_KEYS,
     ALL_REQUEST_MIRROR_RECORD_TYPES,
@@ -29,7 +30,6 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     PROMPT_SNAPSHOT_ATTACHMENT_TYPE,
     PROMPT_SNAPSHOT_TOOLS_KEY,
     ALL_NON_WORK_TOOL_NAMES,
-    ALL_QUESTION_TOOL_NAMES,
     ALL_READ_TOOL_NAMES,
     ALL_READ_WORDS,
     ALL_WRITE_WORDS,
