@@ -16,3 +16,10 @@ Every sentence carrying real says the same thing without it. `One real failure` 
 Delete the word, then read the sentence. When it still says what you meant, you are done. When something is missing, the missing part is evidence, so name the evidence. The failing check. The log line. The measured number. The file and the line.
 
 Swapping in actual, actually, genuine, or true is the same move, and each is banned with it. So is the invented contrast that invites the word back, such as "not a hypothetical problem but a problem".
+
+# Operator rules and what enforces them
+
+| Rule | Enforced by |
+| --- | --- |
+| Find the route inside the session's own access before sending work to the operator's PC, a pasted secret, or a new service. | `open_tasks_stop_gate.py` operator-route hold ([#2882](https://github.com/jl-cmd-projects/claude-dev-env/pull/2882)) |
+| Ask the operator only for what a needed ask allows; do every reversible step yourself. | The ask judge `prompt` hook on every ask tool, and the stop judge, both reading `hooks/hooks_constants/needless_ask_constants.py` |
