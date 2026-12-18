@@ -36,10 +36,10 @@ __all__ = [
     "REVIEW_PROMPT_TEMPLATE",
     "ALL_REVIEW_ALLOWED_TOOLS",
     "ALL_REVIEW_DISALLOWED_TOOLS",
-    "REVIEW_EXECUTABLE_NAME",
     "REVIEW_SETTING_SOURCES_TEXT",
     "REVIEW_TOOLS_TEXT",
     "REVIEW_SETTINGS_TEXT",
+    "REVIEW_ERROR_KEY",
     "REVIEW_RESULT_KEY",
     "FINDING_LINE_PATTERN_TEMPLATE",
     "JSON_FINDING_FILE_KEY",
@@ -150,6 +150,7 @@ __all__ = [
     "JUDGE_FAILURE_DIAGNOSTIC_TEMPLATE",
     "DISMISS_IGNORED_DIAGNOSTIC_TEMPLATE",
     "DISMISS_AT_CAP_DIAGNOSTIC_TEMPLATE",
+    "NO_JUDGE_DIAGNOSTIC_TEMPLATE",
     "NO_VERDICT_DIAGNOSTIC_TEMPLATE",
     "FINDING_DISMISSED_DIAGNOSTIC_TEMPLATE",
     "FINDING_UPHELD_DIAGNOSTIC_TEMPLATE",
@@ -221,11 +222,11 @@ ALL_REVIEW_DISALLOWED_TOOLS = (
     "Bash(git *--work-tree*)",
     "Bash(git *--exec-path*)",
 )
-REVIEW_EXECUTABLE_NAME = "claude"
 REVIEW_SETTING_SOURCES_TEXT = ""
 REVIEW_TOOLS_TEXT = "Read,Grep,Glob,Bash"
 REVIEW_SETTINGS_TEXT = '{"disableAllHooks": true}'
 REVIEW_RESULT_KEY = "result"
+REVIEW_ERROR_KEY = "is_error"
 FINDING_LINE_PATTERN_TEMPLATE = r"^\s*(?:[-*+]|\d+[.)])?\s*[`*_]*{path}:\d+"
 JSON_FINDING_FILE_KEY = "file"
 JSON_FINDING_LINE_KEY = "line"
@@ -278,6 +279,7 @@ STATE_LOCK_BUSY_DIAGNOSTIC_TEMPLATE = (
     "[turn_review_gate] {event} left the review state alone: another run held its lock\n"
 )
 STOP_HOOK_ACTIVE_KEY = "stop_hook_active"
+NO_JUDGE_DIAGNOSTIC_TEMPLATE = "[turn_review_gate] {event}: no signed-in claude judge, so no review runs\n"
 RUN_DIAGNOSTIC_TEMPLATE = "[turn_review_gate] {event} stop_hook_active={stop_hook_active}\n"
 ALL_LOG_PATH_PARTS = (".claude", "logs", "turn-review.log")
 LOG_LINE_TEMPLATE = "{timestamp} {text}"

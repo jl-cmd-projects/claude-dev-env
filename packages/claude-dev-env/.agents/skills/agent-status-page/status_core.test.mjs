@@ -73,7 +73,7 @@ test('progress never decreases as tasks advance toward done and time passes, for
             now_ms += step.wait * 1000;
             current_state = advance(current_state, step.task % current_state.tasks.length, step.pick, now_ms);
             const next = core.view(current_state, now_ms);
-            assert.notEqual(next.status, 'invalid', next.problems.join('; '));
+            assert.notEqual(next.status, 'invalid', next.problems.map(problem => problem.detail).join('; '));
             assert.ok(next.progress_fraction >= previous.progress_fraction - 1e-12, `${previous.progress_fraction} -> ${next.progress_fraction}`);
             assert.ok(next.progress_percent >= previous.progress_percent);
             previous = next;
@@ -117,7 +117,11 @@ test('the stale state appears exactly when the heartbeat lapses on an unfinished
         const is_lapsed = offset > state.heartbeat_seconds;
         assert.equal(status_view.status === 'stale', is_lapsed && !isFinished(state));
         assert.equal(status_view.animate, status_view.status === 'working');
-        if (status_view.status === 'stale') { assert.equal(status_view.animate, false); assert.equal(status_view.eta.seconds, null); }
+        if (status_view.status === 'stale') {
+            assert.equal(status_view.animate, false);
+            assert.equal(status_view.eta.seconds, null);
+            for (const task of status_view.tasks.filter(each => each.state !== 'done' && each.state !== 'skipped')) assert.equal(task.remaining_seconds, null);
+        }
     }), runs);
 });
 
@@ -156,6 +160,11 @@ const CORRUPTIONS = [
     state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, state: 'done', started_at: iso(base_ms), finished_at: iso(base_ms - 1000) })) }),
     state => ({ ...state, current_task_id: 'missing' }),
     state => ({ ...state, links: [{ label: 'x', url: 'javascript:alert(1)' }] }),
+    state => ({ ...state, extra_field: 1 }),
+    state => ({ ...state, activity: '   ' }),
+    state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, estimate: 600 })) }),
+    state => ({ ...state, updated_at: '2026-12-18T12:00Z' }),
+    state => ({ ...state, updated_at: '2026-02-30T12:00:00Z' }),
     () => 'not an object',
     () => [],
 ];
@@ -170,6 +179,31 @@ test('invalid data is rejected and never shown as healthy', () => {
         assert.equal(status_view.eta.seconds, null);
         assert.deepEqual(status_view.tasks, []);
     }), runs);
+});
+
+const PATH_OR_CODE = /[[\]{}_"`]|\b[a-z]+\.[a-z]+\b|\d{5,}/;
+
+test('every problem reads as a plain sentence, and keeps the field path apart for agents', () => {
+    fc.assert(fc.property(stateArbitrary, fc.integer({ min: 0, max: CORRUPTIONS.length - 1 }), (state, which) => {
+        for (const problem of core.view(CORRUPTIONS[which](state), base_ms).problems) {
+            assert.match(problem.text, /^[A-Z]/, problem.text);
+            assert.doesNotMatch(problem.text, PATH_OR_CODE, problem.text);
+            assert.ok(problem.text.split(/\s+/).length <= 25, problem.text);
+            assert.ok(problem.detail.length > 0);
+        }
+    }), runs);
+});
+
+test('text limits count characters, so a title of emoji at the limit is accepted', () => {
+    const state = { schema: 'agent-status/1', title: '\u{1F680}'.repeat(120), goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600, tasks: [{ id: 'a', title: 'A', state: 'todo' }] };
+    assert.deepEqual(core.validate(state, base_ms), []);
+    assert.notDeepEqual(core.validate({ ...state, title: '\u{1F680}'.repeat(121) }, base_ms), []);
+});
+
+test('a problem with one task names it by its place in the list, counting from one', () => {
+    const state = { schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600,
+        tasks: [{ id: 'a', title: 'A', state: 'todo' }, { id: 'b', title: 'B', state: 'todo' }, { id: 'c', title: 'C', state: 'todo' }, { id: 'd', title: 'D', state: 'todo', estimate_seconds: 0 }] };
+    assert.deepEqual(core.validate(state, base_ms), [{ text: 'Task 4 has an estimate of zero or less', detail: 'tasks[3].estimate_seconds must be a number from 1 to 2592000' }]);
 });
 
 test('any JSON value is either shown as empty or invalid, and never throws', () => {
@@ -192,6 +226,10 @@ test('the published schema matches the rules the core enforces', () => {
     assert.deepEqual(schema.properties.tasks.items.properties.state.enum, core.ALL_STATES);
     assert.equal(schema.properties.heartbeat_seconds.minimum, core.MIN_HEARTBEAT_SECONDS);
     assert.equal(schema.properties.heartbeat_seconds.maximum, core.MAX_HEARTBEAT_SECONDS);
+    assert.deepEqual(Object.keys(schema.properties).sort(), [...core.STATE_KEYS].sort());
+    assert.deepEqual(Object.keys(schema.properties.tasks.items.properties).sort(), [...core.TASK_KEYS].sort());
+    assert.deepEqual(Object.keys(schema.properties.links.items.properties).sort(), [...core.LINK_KEYS].sort());
+    assert.equal(schema.properties.links.items.properties.url.pattern, core.LINK_URL_PATTERN.source.replaceAll('\\/', '/'));
     const minimal = { schema: core.SCHEMA, tasks: [{ id: 'a', title: 'A', state: 'todo' }], updated_at: iso(base_ms), heartbeat_seconds: 60, title: 'T', goal: 'G', activity: 'A', updater: 'U' };
     assert.deepEqual(core.validate(minimal, base_ms), []);
     for (const field of schema.required) {

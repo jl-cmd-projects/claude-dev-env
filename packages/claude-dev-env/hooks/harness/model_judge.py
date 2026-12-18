@@ -1,0 +1,89 @@
+"""Find the model judge that every gate calls, and report it only when it can answer.
+
+A gate's judge is the ``claude`` command, started with ``-p``. It can answer
+only when it is installed and signed in, so ``judge_executable`` checks both::
+
+    claude on PATH, ``claude auth status`` prints loggedIn true      -> its path
+    claude on PATH, loggedIn false (a Claude Duet cloud container)   -> None
+    claude on PATH, a status that is not JSON (an older claude)      -> its path
+    no claude on PATH                                                -> None
+
+The status runs once per hook process for each path, in the environment the
+judge child gets, so the answer matches what the judge itself would see.
+``judge_child_environment`` builds that environment: this process's variables
+without the parent session's id, messaging and ingress variables, marked as a
+review child so no hook runs inside it.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import os
+import shutil
+import subprocess
+from collections.abc import Mapping
+
+from hooks_constants.model_judge_constants import (
+    ALL_SIGN_IN_STATUS_WORDS,
+    JUDGE_EXECUTABLE_NAME,
+    SIGN_IN_STATUS_TIMEOUT_SECONDS,
+    SIGN_IN_TEXT_ENCODING,
+    SIGNED_IN_KEY,
+)
+from hooks_constants.subprocess_window import hidden_window_creation_flags
+from hooks_constants.turn_review_gate_constants import (
+    ALL_PARENT_SESSION_VARIABLES,
+    REVIEW_CHILD_ENVIRONMENT_VARIABLE,
+    REVIEW_CHILD_MARKER,
+)
+
+
+def judge_child_environment(all_extra_settings: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return this process's environment without the parent session's variables, marked as a review child.
+
+    Args:
+        all_extra_settings: Variables the child gets on top, such as settings that turn off CLAUDE.md files.
+    """
+    all_child_variables = {
+        each_name: each_value
+        for each_name, each_value in os.environ.items()
+        if each_name not in ALL_PARENT_SESSION_VARIABLES
+    }
+    all_child_variables[REVIEW_CHILD_ENVIRONMENT_VARIABLE] = REVIEW_CHILD_MARKER
+    all_child_variables.update(all_extra_settings or {})
+    return all_child_variables
+
+
+@functools.cache
+def _is_signed_in(executable_path: str) -> bool:
+    try:
+        completed_process = subprocess.run(
+            [executable_path, *ALL_SIGN_IN_STATUS_WORDS],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding=SIGN_IN_TEXT_ENCODING,
+            errors="replace",
+            timeout=SIGN_IN_STATUS_TIMEOUT_SECONDS,
+            env=judge_child_environment(),
+            creationflags=hidden_window_creation_flags(),
+            stdin=subprocess.DEVNULL,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    try:
+        sign_in_status = json.loads(completed_process.stdout)
+    except (ValueError, RecursionError):
+        return True
+    if not isinstance(sign_in_status, dict) or SIGNED_IN_KEY not in sign_in_status:
+        return True
+    return sign_in_status[SIGNED_IN_KEY] is True
+
+
+def judge_executable() -> str | None:
+    """Return the path of the ``claude`` judge when it is installed and signed in, else None."""
+    executable_path = shutil.which(JUDGE_EXECUTABLE_NAME)
+    if executable_path is None:
+        return None
+    return executable_path if _is_signed_in(executable_path) else None
