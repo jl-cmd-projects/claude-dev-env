@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.168.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.5...claude-dev-env-v8.168.0) (2026-12-18)
+
+
+### Features
+
+* **skills:** add fetch-large-file for files over a connector's download limit ([#2883](https://github.com/jl-cmd-projects/claude-dev-env/issues/2883)) ([9f9d4d9](https://github.com/jl-cmd-projects/claude-dev-env/commit/9f9d4d9f5616d8c7b949d623d8023bd88fd25a8a))
+
 ## [8.167.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.4...claude-dev-env-v8.167.5) (2026-12-18)
 
 
