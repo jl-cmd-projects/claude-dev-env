@@ -55,7 +55,7 @@ MAIN_STOP_BARS = "main"
 ALL_BAR_CHOICES = (EVAL_BARS, MAIN_STOP_BARS)
 PASSED_PREFIX = "PASS "
 MISSED_PREFIX = "MISS "
-NO_CLAUDE_MESSAGE = "no claude on PATH"
+NO_CLAUDE_MESSAGE = "no signed-in claude on PATH"
 ALL_DIGEST_SOURCES = (
     BLOCKING_DIRECTORY / "closing_reply_judge.py",
     BLOCKING_DIRECTORY / "closing_reply_shapes.py",

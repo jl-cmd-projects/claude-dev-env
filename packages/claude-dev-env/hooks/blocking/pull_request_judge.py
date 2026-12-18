@@ -6,8 +6,8 @@ the working folder, so it refused a good pull request whose body file sat in a
 temporary folder, and it let a pull request open when it ran out of time.
 
 The judge answers only fault codes, and each code maps to one fixed sentence,
-so no text the model writes reaches the agent. A judge that times out, cannot
-start, or answers in another shape or with an unknown code lets the call
+so no text the model writes reaches the agent. A judge that is not signed in,
+times out, cannot start, or answers in another shape or with an unknown code lets the call
 through and leaves one fixed line in ``~/.claude/logs/closing-reply-judge.log``.
 """
 
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -30,10 +29,8 @@ from blocking.gate_run_reads import ReadSlice, child_stdout
 from blocking.pr_lifecycle_skill_gate import deny_decision
 from blocking.pull_request_openings import all_openings, diff_against_base
 from hooks_constants import pull_request_judge_constants as judge
-from hooks_constants.closing_reply_judge_constants import (
-    ANSWER_FENCE_PATTERN,
-    CLAUDE_EXECUTABLE_NAME,
-)
+from harness.model_judge import judge_executable
+from hooks_constants.closing_reply_judge_constants import ANSWER_FENCE_PATTERN, NOT_SIGNED_IN_REASON
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 from hooks_constants.pull_request_openings_constants import OWN_CALL_REASON
 
@@ -72,7 +69,10 @@ def judged_fault(title: str, body: str, diff: str) -> str | None:
     """
     data = json.dumps({"title": title, "body": body, "diff": diff}, ensure_ascii=False)
     prompt = judge.JUDGE_PROMPT_TEMPLATE.replace(judge.DATA_PLACEHOLDER, data)
-    claude_path = shutil.which(CLAUDE_EXECUTABLE_NAME) or CLAUDE_EXECUTABLE_NAME
+    claude_path = judge_executable()
+    if claude_path is None:
+        log_no_verdict(NOT_SIGNED_IN_REASON)
+        return None
     all_words = [*judge_command(claude_path), *judge.ALL_MODEL_WORDS]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty_folder:
         answer = child_stdout(

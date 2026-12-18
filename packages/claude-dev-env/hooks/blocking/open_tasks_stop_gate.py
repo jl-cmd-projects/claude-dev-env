@@ -551,7 +551,7 @@ def _has_turn_hold_from_this_gate(replay: TranscriptReplay) -> bool:
 
 
 def continued_stop_reason(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> str | None:
-    """Return the closing-reply reason for a Claude Code stop that a Stop hook already held, at most once per turn.
+    """Return the closing-reply reason for a Claude Code stop that a Stop hook already held or no judge can read, at most once per turn.
 
     ::
 
@@ -614,6 +614,8 @@ def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     replay = replayed_transcript(all_hook_input_fields.get(TRANSCRIPT_PATH_KEY))
     if replay.is_codex_turn or not is_claude_code_stop(all_hook_input_fields):
         return _stop_block_reason(all_hook_input_fields, replay)
+    if not is_judge_available():
+        return continued_stop_reason(all_hook_input_fields, replay)
     is_shared_list = bool(os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE))
     all_items = [] if is_shared_list else shown_task_items(all_hook_input_fields.get(SESSION_ID_KEY), replay)
     return stop_nudge(all_hook_input_fields, replay, all_items)
