@@ -5,7 +5,7 @@ import test from 'node:test';
 import fc from 'fast-check';
 
 import {
-    ALL_HOSTS, ANTIGRAVITY_UNKNOWN, HELIUM_UNKNOWN, LADDER, detectHost, directArguments, nextAttempt, planAttempts,
+    ALL_HOSTS, ANTIGRAVITY_NOTE, DUET_NOTE, HELIUM_IN_APP, LADDER, detectHost, directArguments, nextAttempt, planAttempts,
 } from './model_chooser.mjs';
 
 const runs = { numRuns: Number(process.env.WATCHDOG_PROPERTY_RUNS ?? 400) };
@@ -18,7 +18,8 @@ const factsArbitrary = fc.record({
     broker_path: fc.option(fc.constant('/tools/account_broker.py'), { nil: null }),
     report_directory: fc.constant('/tmp/watchdog-reports'),
 });
-const nonDuetFactsArbitrary = factsArbitrary.filter(facts => facts.host !== 'duet');
+const HOST_MODEL_HOSTS = ['duet', 'antigravity'];
+const nonDuetFactsArbitrary = factsArbitrary.filter(facts => !HOST_MODEL_HOSTS.includes(facts.host));
 
 test('attempts keep the ladder order: Haiku, then Luna, then Helium', () => {
     fc.assert(fc.property(factsArbitrary, facts => {
@@ -59,19 +60,21 @@ test('the account broker wraps a step exactly when there is a broker, Python and
     }), runs);
 });
 
-test('Claude Duet plans no command and uses its own model', () => {
-    fc.assert(fc.property(factsArbitrary.map(facts => ({ ...facts, host: 'duet' })), facts => {
-        const plan = planAttempts(facts);
+test('Claude Duet and Antigravity desktop plan no command and use the model picked in the app', () => {
+    const hostArbitrary = fc.constantFrom(...HOST_MODEL_HOSTS);
+    fc.assert(fc.property(factsArbitrary, hostArbitrary, (facts, host) => {
+        const plan = planAttempts({ ...facts, host });
         assert.equal(plan.uses_host_model, true);
         assert.deepEqual(plan.attempts, []);
+        assert.deepEqual(plan.notes, [host === 'duet' ? DUET_NOTE : ANTIGRAVITY_NOTE]);
     }), runs);
 });
 
-test('Helium and the Antigravity command line stay marked as unknown', () => {
+test('outside Antigravity desktop, Helium is skipped because no command starts it', () => {
     fc.assert(fc.property(nonDuetFactsArbitrary, facts => {
         const plan = planAttempts(facts);
-        assert.ok(plan.skipped.some(skip => skip.step_id === 'helium-low' && skip.reason === HELIUM_UNKNOWN));
-        assert.equal(plan.notes.includes(ANTIGRAVITY_UNKNOWN), facts.host === 'antigravity');
+        assert.ok(plan.skipped.some(skip => skip.step_id === 'helium-low' && skip.reason === HELIUM_IN_APP));
+        assert.deepEqual(plan.notes, []);
     }), runs);
 });
 

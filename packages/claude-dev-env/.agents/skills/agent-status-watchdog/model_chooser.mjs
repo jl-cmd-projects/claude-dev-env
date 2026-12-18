@@ -6,14 +6,15 @@ import { fileURLToPath } from 'node:url';
 
 export const ALL_HOSTS = ['claude-code-cloud', 'claude-code-local', 'codex', 'antigravity', 'duet', 'shell'];
 export const ALL_PRODUCTS = ['claude', 'codex'];
-export const HELIUM_UNKNOWN = 'Which model and command line Helium maps to is not known yet.';
-export const ANTIGRAVITY_UNKNOWN = 'The Antigravity command line is not known yet, so the watchdog cannot start a model through it.';
+export const HELIUM_IN_APP = 'Helium is a Gemini model that is picked in the Antigravity desktop app, so no command starts it here.';
+export const ANTIGRAVITY_NOTE = 'Antigravity desktop picks its model in the app window. Pick Helium at low effort there, or let the Antigravity agent pick it.';
 export const DUET_NOTE = 'Claude Duet runs a routine on its default model, so the watchdog uses that model and no ladder step applies.';
+const ALL_HOST_MODEL_NOTES = { duet: DUET_NOTE, antigravity: ANTIGRAVITY_NOTE };
 
 export const LADDER = Object.freeze([
     Object.freeze({ id: 'haiku-high', label: 'Haiku at high effort', product: 'claude', model: 'haiku', effort: 'high', unknown: null }),
     Object.freeze({ id: 'luna-high', label: 'Luna at high effort', product: 'codex', model: 'gpt-6-luna', effort: 'high', unknown: null }),
-    Object.freeze({ id: 'helium-low', label: 'Helium at low effort', product: null, model: null, effort: 'low', unknown: HELIUM_UNKNOWN }),
+    Object.freeze({ id: 'helium-low', label: 'Helium at low effort', product: null, model: null, effort: 'low', unknown: HELIUM_IN_APP }),
 ]);
 
 const PYTHON_COMMAND = 'python3';
@@ -39,9 +40,10 @@ function skipReason(step, facts) {
 
 export function planAttempts(facts) {
     if (!ALL_HOSTS.includes(facts.host)) throw new TypeError(`host must be one of ${ALL_HOSTS.join(', ')}`);
-    const all_notes = [];
-    if (facts.host === 'antigravity') all_notes.push(ANTIGRAVITY_UNKNOWN);
-    if (facts.host === 'duet') return { host: facts.host, uses_host_model: true, attempts: [], skipped: LADDER.map(step => ({ step_id: step.id, reason: DUET_NOTE })), notes: [DUET_NOTE] };
+    const host_model_note = ALL_HOST_MODEL_NOTES[facts.host];
+    if (host_model_note) {
+        return { host: facts.host, uses_host_model: true, attempts: [], skipped: LADDER.map(step => ({ step_id: step.id, reason: host_model_note })), notes: [host_model_note] };
+    }
     const all_attempts = [];
     const all_skipped = [];
     for (const step of LADDER) {
@@ -58,7 +60,7 @@ export function planAttempts(facts) {
             : direct;
         all_attempts.push({ step_id: step.id, label: step.label, product: step.product, is_brokered, argv });
     }
-    return { host: facts.host, uses_host_model: false, attempts: all_attempts, skipped: all_skipped, notes: all_notes };
+    return { host: facts.host, uses_host_model: false, attempts: all_attempts, skipped: all_skipped, notes: [] };
 }
 
 export function nextAttempt(plan, all_results) {
