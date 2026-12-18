@@ -47,6 +47,31 @@ Pass any of these to `decide` to change a default. Values that would break a pro
 | `alert_repeat_seconds` | 1800 | Smallest wait between two alerts. |
 | `poll_seconds` | 60 | Longest sleep between checks. |
 
+## Run the watchdog
+
+[`watchdog_tick.mjs`](watchdog_tick.mjs) runs one check. It reads the saved status, updates the memory file and the lease file, and prints one line of JSON (JavaScript Object Notation). The line holds the action, the seconds to sleep, the messages to send and the report to write.
+
+[`watchdog_loop.mjs`](watchdog_loop.mjs) repeats the check with no model at all, on any machine with Node. It is the cheapest watchdog.
+
+```bash
+node .agents/skills/agent-status-watchdog/watchdog_loop.mjs \
+  --status-command "<command that prints the status>" \
+  --nudge-command "<command that sends standard input to the agent>" \
+  --flag-command "<command that sends standard input to the owner>" \
+  --report-command "<command that writes standard input to status/watchdog>" \
+  --memory watchdog-memory.json --lease watchdog-lease.json --holder <name> \
+  --until <end time> --stop-file STOP
+```
+
+| Rule | Why |
+| --- | --- |
+| The watchdog writes only its own record, status/watchdog. | The page heartbeat comes only from the watched agent. |
+| One watchdog holds the lease at a time. The holder hands over at its end time, and a second watchdog waits. | Two watchdogs would send every nudge twice. |
+| The loop stops at once while the stop file exists. | The owner can stop every watchdog with one file. |
+| The loop ends when the run is finished. | A finished run needs no watching. |
+
+When a model has to do the watching, start it with [`watchdog-agent-prompt.md`](watchdog-agent-prompt.md).
+
 ## Proof
 
 [`watchdog_core.test.mjs`](watchdog_core.test.mjs) runs the core through fast-check property tests and worked examples. Set `WATCHDOG_PROPERTY_RUNS` for more cases per property.
