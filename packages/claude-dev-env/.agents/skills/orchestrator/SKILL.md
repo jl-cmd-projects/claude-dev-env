@@ -5,8 +5,8 @@ description: >-
   Triggers: /orchestrator, orchestrate, operate like a coordinator,
   track my goals, coordinate workers, retain goals across compaction,
   before spawning a subagent, thread, or session, or starting work that
-  spans several turns, /orchestrator-refresh, refresh the orchestrator,
-  recover goals and next actions.
+  spans several turns, refresh the orchestrator, recover goals and next
+  actions.
 ---
 
 # Orchestrator
