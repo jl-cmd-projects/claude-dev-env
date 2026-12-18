@@ -37,7 +37,8 @@ test('a run started, worked and finished through the updater stays valid and rea
 
 test('a step that would leave the state invalid is refused and the file is left as it was', () => withFolder(folder => {
     const state_path = join(folder, 'state.json');
-    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'only|Only task'], start_ms);
+    const created = runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'only|Only task'], start_ms);
+    assert.equal(created.heartbeat_seconds, 300);
     const before = readFileSync(state_path, 'utf8');
     assert.throws(() => runCli(['--state', state_path, 'finish', 'missing'], start_ms + minute), /no task with id "missing"/);
     assert.throws(() => runCli(['--state', state_path, 'estimate', 'only', '0'], start_ms + minute), /fails its checks/);

@@ -37,7 +37,7 @@ export function applyStep(previous_state, step, now_iso) {
     if (command === 'init') {
         Object.assign(state, {
             schema: 'agent-status/1', title: options.title, goal: options.goal,
-            activity: options.activity ?? 'Starting', heartbeat_seconds: Number(options.heartbeat ?? 900),
+            activity: options.activity ?? 'Starting', heartbeat_seconds: Number(options.heartbeat ?? 300),
             tasks: all_arguments.map(parseTaskSpec),
         });
     } else if (command === 'start') {

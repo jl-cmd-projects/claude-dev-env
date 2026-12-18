@@ -31,7 +31,7 @@ node --test .agents/skills/agent-status-page/*.test.mjs
 [`status_update.mjs`](status_update.mjs) applies one step, stamps `updated_at`, and refuses to write a status that fails the core's checks:
 
 ```bash
-node status_update.mjs --state run.json --updater "CI helper" --title "CI run" --goal "Cut CI time" --heartbeat 1200 init "plan|Plan the work|600" "build|Build it"
+node status_update.mjs --state run.json --updater "CI helper" --title "CI run" --goal "Cut CI time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
 node status_update.mjs --state run.json start plan --activity "Reading the logs"
 node status_update.mjs --state run.json finish plan --note "Plan agreed"
 node status_update.mjs --state run.json heartbeat
