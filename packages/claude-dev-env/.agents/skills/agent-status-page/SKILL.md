@@ -6,7 +6,7 @@ description: >-
 
 # Agent status page
 
-A run's status is one `agent-status/1` JSON (JavaScript Object Notation) object, described in [`agent-status.schema.json`](agent-status.schema.json). [`status_core.js`](status_core.js) is the one place that decides what a status means: whether it is valid, fresh or stale, how far along it is, and how much time is left. Every tool that shows a status loads that same file, so what the tests prove is what people see.
+A run's status is one `agent-status/1` JSON (JavaScript Object Notation) object, described in [`agent-status.schema.json`](agent-status.schema.json). [`status_core.js`](status_core.js) is the one place that decides what a status means: whether it is valid, fresh or stale, how far along it is, and how much time is left. Every tool that shows a status loads that same file, so what the tests prove is what people see. A page loads `status_core.js` with a script tag. A Node tool loads it with `loadStatusCore()` from [`status_core.mjs`](status_core.mjs).
 
 ## What the core promises
 

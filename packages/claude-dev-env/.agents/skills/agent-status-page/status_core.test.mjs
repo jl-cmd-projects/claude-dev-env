@@ -229,6 +229,7 @@ test('the published schema matches the rules the core enforces', () => {
     assert.deepEqual(Object.keys(schema.properties).sort(), [...core.STATE_KEYS].sort());
     assert.deepEqual(Object.keys(schema.properties.tasks.items.properties).sort(), [...core.TASK_KEYS].sort());
     assert.deepEqual(Object.keys(schema.properties.links.items.properties).sort(), [...core.LINK_KEYS].sort());
+    assert.equal(schema.properties.links.items.properties.url.pattern, core.LINK_URL_PATTERN.source.replaceAll('\\/', '/'));
     const minimal = { schema: core.SCHEMA, tasks: [{ id: 'a', title: 'A', state: 'todo' }], updated_at: iso(base_ms), heartbeat_seconds: 60, title: 'T', goal: 'G', activity: 'A', updater: 'U' };
     assert.deepEqual(core.validate(minimal, base_ms), []);
     for (const field of schema.required) {

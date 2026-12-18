@@ -12,6 +12,7 @@ const AgentStatusCore = (() => {
   const STATE_KEYS = ["schema", "title", "goal", "activity", "updater", "updated_at", "heartbeat_seconds", "current_task_id", "links", "tasks"];
   const TASK_KEYS = ["id", "title", "state", "started_at", "finished_at", "estimate_seconds", "note"];
   const LINK_KEYS = ["label", "url"];
+  const LINK_URL_PATTERN = /^https:\/\/[^\s"'<>]+$/;
   const TASK_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
   const TEXT_LIMITS = { title: 120, goal: 400, activity: 300, updater: 80, task_title: 200, note: 300, label: 60 };
 
@@ -93,7 +94,7 @@ const AgentStatusCore = (() => {
     }
     if (state.links !== undefined) {
       const is_valid_links = Array.isArray(state.links) && state.links.length <= 10 && state.links.every(link =>
-        isPlainObject(link) && unknownKeys(link, LINK_KEYS).length === 0 && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && /^https:\/\/[^\s"'<>]+$/.test(link.url));
+        isPlainObject(link) && unknownKeys(link, LINK_KEYS).length === 0 && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && LINK_URL_PATTERN.test(link.url));
       if (!is_valid_links) add("The links must be up to 10, each with only a label that is not blank and a secure web address", "links must be up to 10 {label, url} pairs with https urls");
     }
     return all_problems;
@@ -201,5 +202,5 @@ const AgentStatusCore = (() => {
     };
   }
 
-  return { SCHEMA, STATE_KEYS, TASK_KEYS, LINK_KEYS, ALL_STATES, FINISHED_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, ACTIVE_CREDIT_CAP, parseTime, validate, view };
+  return { SCHEMA, STATE_KEYS, TASK_KEYS, LINK_KEYS, LINK_URL_PATTERN, ALL_STATES, FINISHED_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, ACTIVE_CREDIT_CAP, parseTime, validate, view };
 })();

@@ -14,7 +14,7 @@
     "updated_at": {"type": "string", "format": "date-time", "description": "When this object was written, ISO 8601 with a zone. More than 300 seconds ahead of the viewer's clock is rejected."},
     "heartbeat_seconds": {"type": "integer", "minimum": 30, "maximum": 86400, "description": "Longest gap between writes. Past it, the page shows the data as stale."},
     "current_task_id": {"type": "string", "description": "Optional id of the active task to feature. Must name a task whose state is active."},
-    "links": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["label", "url"], "additionalProperties": false, "properties": {"label": {"type": "string", "minLength": 1, "pattern": "\\S", "maxLength": 60}, "url": {"type": "string", "pattern": "^https://"}}}},
+    "links": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["label", "url"], "additionalProperties": false, "properties": {"label": {"type": "string", "minLength": 1, "pattern": "\\S", "maxLength": 60}, "url": {"type": "string", "pattern": "^https://[^\\s\"'<>]+$", "description": "A secure web address with no spaces, quotes or angle brackets."}}}},
     "tasks": {
       "type": "array", "minItems": 1, "maxItems": 500,
       "description": "Every task of the run, in the order they are planned. Keep finished tasks in the list.",
