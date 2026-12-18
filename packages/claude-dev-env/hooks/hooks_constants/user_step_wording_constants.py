@@ -29,6 +29,21 @@ USER_STEP_PATTERN = re.compile(
     + "))",
     re.IGNORECASE,
 )
+OPERATOR_ROUTE_PATTERN = re.compile(
+    WORD_START
+    + "(?=(?P<" + PHRASE_GROUP + ">"
+    + (
+        r"(?:your\s+(?:own\s+)?(?:local\s+)?(?:pc|computer|machine|laptop|workstation|mac)"
+        r"|local\s+(?:worker|machine|computer)"
+        r"|(?:run|do)\s+(?:it|this|that|them)\s+locally"
+        r"|(?:service|server|worker|proxy|relay)\s+(?:that\s+)?you\s+(?:run|host|deploy|build)"
+        r"|you\s+(?:run|host|deploy|build)\s+(?:a|an|your\s+own)\s+(?:\w+\s+){0,2}(?:service|server|worker|proxy|relay)"
+        r"|(?:paste|give|send|provide)\b[^.!?\n]{0,60}?(?<![^\W_])(?:tokens?|secrets?|api\s+keys?|credentials?))"
+    ).replace(r"\s+", PHRASE_GAP)
+    + WORD_END
+    + "))",
+    re.IGNORECASE,
+)
 CLAUSE_WORD_PATTERN = re.compile(r"(?<!\S)\S+")
 WORD_RUN_PATTERN = re.compile(r"\S+")
 EMPHASIS_MARKS = "*_"

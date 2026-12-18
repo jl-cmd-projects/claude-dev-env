@@ -525,3 +525,39 @@ def test_html_text_blocks_should_mark_a_checkbox_with_the_task_box_mark() -> Non
 def test_html_text_blocks_should_mark_a_summary_label_as_a_heading() -> None:
     page_markup = "<details><summary>Can I use it offline?</summary><p>After a sync.</p></details>"
     assert user_step_wording.html_text_blocks(page_markup, "# ") == ["# Can I use it offline?", "After a sync."]
+
+
+@pytest.mark.parametrize(
+    ("shown_text", "expected_phrase"),
+    [
+        ("The fix needs one step on your PC.", "your PC"),
+        ("Run the export on your own machine first.", "your own machine"),
+        ("Local worker: it uploads the 10 files.", "Local worker"),
+        ("Then run it locally and send me the hashes.", "run it locally"),
+        ("It calls a small service you run that keeps the token.", "service you run"),
+        ("Unless you host a small relay service for it, the files stay put.", "you host a small relay service"),
+        ("Paste the API key into the settings page.", "Paste the API key"),
+        ("Token: you give this environment its SECRETS_ACCESS_TOKEN.", "give this environment its SECRETS"),
+        ("Provide the deploy credentials and the agent does the rest.", "Provide the deploy credentials"),
+    ],
+)
+def test_should_find_the_phrase_that_sends_work_outside_the_environment(
+    shown_text: str, expected_phrase: str
+) -> None:
+    assert user_step_wording.operator_route_phrase(shown_text) == expected_phrase
+
+
+@pytest.mark.parametrize(
+    "shown_text",
+    [
+        "Cloud only, nothing on your PC.",
+        "Don't paste the token in this chat.",
+        "You allow two hosts in Network access, and I turn the link sharing off after the download.",
+        "The tokens counter reads 4,000.",
+        "The build passed on the worker pool.",
+        "> Use the local worker.",
+        "The label reads `your PC`.",
+    ],
+)
+def test_should_find_no_phrase_in_a_reply_that_keeps_the_work_in_the_environment(shown_text: str) -> None:
+    assert user_step_wording.operator_route_phrase(shown_text) is None
