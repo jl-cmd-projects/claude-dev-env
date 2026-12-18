@@ -17,6 +17,20 @@ description: >-
    - Anywhere else, replace the JSON inside the script tag with id `agent-status-state`.
 4. Write the whole object again at every step and at least once every `heartbeat_seconds`.
 
+## Update it with the script
+
+`status_update.mjs` applies one step, stamps `updated_at`, and refuses to write a state that fails the page's own checks:
+
+```bash
+node status_update.mjs --state run.json --updater "CI helper" --title "CI run" --goal "Cut CI time" --heartbeat 1200 init "plan|Plan the work|600" "build|Build it"
+node status_update.mjs --state run.json start plan --activity "Reading the logs"
+node status_update.mjs --state run.json finish plan --note "Plan agreed"
+node status_update.mjs --state run.json heartbeat
+node status_update.mjs --html exported-page.html start build
+```
+
+Commands: `init`, `start`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready for `db_write`.
+
 ## What the page promises
 
 | Promise | How it holds |

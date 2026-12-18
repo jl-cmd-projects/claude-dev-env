@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { loadCore, readEmbeddedState, runCli, TEMPLATE_PATH, writeEmbeddedState } from './status_update.mjs';
+
+const script_path = join(dirname(fileURLToPath(import.meta.url)), 'status_update.mjs');
+const start_ms = Date.parse('2026-12-18T12:00:00.000Z');
+const minute = 60_000;
+
+function withFolder(body) {
+    const folder = mkdtempSync(join(tmpdir(), 'agent-status-'));
+    try { return body(folder); } finally { rmSync(folder, { recursive: true, force: true }); }
+}
+
+test('a run started, worked and finished through the updater stays valid and reads as finished', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'plan|Plan|300', 'build|Build'], start_ms);
+    runCli(['--state', state_path, 'start', 'plan', '--activity', 'Planning'], start_ms + minute);
+    const midway = runCli(['--state', state_path, 'finish', 'plan', '--note', 'Plan agreed'], start_ms + 5 * minute);
+    assert.equal(midway.tasks[0].note, 'Plan agreed');
+    assert.equal(midway.current_task_id, undefined);
+    runCli(['--state', state_path, 'start', 'build'], start_ms + 6 * minute);
+    const finished = runCli(['--state', state_path, 'finish', 'build'], start_ms + 20 * minute);
+    const status_view = loadCore().view(JSON.parse(readFileSync(state_path, 'utf8')), start_ms + 20 * minute);
+    assert.equal(status_view.status, 'finished');
+    assert.equal(status_view.progress_percent, 100);
+    assert.equal(finished.updated_at, new Date(start_ms + 20 * minute).toISOString());
+    assert.equal(finished.updater, 'helper');
+}));
+
+test('a step that would leave the state invalid is refused and the file is left as it was', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'only|Only task'], start_ms);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'finish', 'missing'], start_ms + minute), /no task with id "missing"/);
+    assert.throws(() => runCli(['--state', state_path, 'estimate', 'only', '0'], start_ms + minute), /fails its checks/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
+
+test('the updater rewrites the state embedded in an exported page and the page reads it back', () => withFolder(folder => {
+    const page_path = join(folder, 'page.html');
+    writeFileSync(page_path, writeEmbeddedState(readFileSync(TEMPLATE_PATH, 'utf8'), {
+        schema: 'agent-status/1', title: 'Run </script> test', goal: 'Goal', activity: 'Idle', updater: 'helper',
+        updated_at: new Date(start_ms).toISOString(), heartbeat_seconds: 600, tasks: [{ id: 'a', title: 'A', state: 'todo' }],
+    }));
+    runCli(['--html', page_path, 'start', 'a', '--activity', 'Doing A'], start_ms + minute);
+    const page_html = readFileSync(page_path, 'utf8');
+    assert.ok(!page_html.includes('Run </script> test'));
+    const state = readEmbeddedState(page_html);
+    assert.equal(state.title, 'Run </script> test');
+    assert.equal(loadCore(page_html).view(state, start_ms + minute).status, 'working');
+}));
+
+test('the command line prints the new state and exits 1 with the problems on a bad step', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const created = spawnSync(process.execPath, [script_path, '--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Goal', 'init', 'a|A|60'], { encoding: 'utf8' });
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(JSON.parse(created.stdout).tasks[0].estimate_seconds, 60);
+    const refused = spawnSync(process.execPath, [script_path, '--state', state_path, 'launch', 'a'], { encoding: 'utf8' });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /unknown command "launch"/);
+}));
+
+test('the shipped template starts empty, so a fresh copy never shows invented progress', () => {
+    const page_html = readFileSync(TEMPLATE_PATH, 'utf8');
+    assert.equal(readEmbeddedState(page_html), null);
+    assert.equal(loadCore(page_html).view(null, start_ms).status, 'empty');
+});
