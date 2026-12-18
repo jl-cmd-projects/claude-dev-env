@@ -8,11 +8,13 @@ sentences and check each promise across many of them.
 from __future__ import annotations
 
 import random
+import time
 
 import pytest
 from short_forms import find_short_forms
 
 PROPERTY_CASE_COUNT = 400
+LONG_INPUT_SECONDS_LIMIT = 5
 
 ALL_CLEAN_WORDS = (
     "the",
@@ -257,10 +259,43 @@ def test_code_blocks_closed_folds_and_quotes_stay_exempt() -> None:
             [],
             id="initials-match",
         ),
+        pytest.param(
+            "<details>\n<details>\nA\n</details>\nThe PR took 943s.",
+            ["short-form: PR", "time-unit: 943s"],
+            id="nested-fold-that-never-closes",
+        ),
+        pytest.param("The run took 1200s.", ["time-unit: 1200s"], id="round-duration"),
+        pytest.param("In the late 1980s it was slow.", [], id="decade-after-late"),
+        pytest.param(
+            "- Run this:\n\n    ```bash\n    git push PR\n    ```\n\nDone.",
+            [],
+            id="fence-indented-in-a-list",
+        ),
+        pytest.param(
+            "Elastic Compute Cloud (EC2) runs. EC2 again.", [], id="digit-repeats-a-letter"
+        ),
+        pytest.param(
+            "Simple stuff (S3) here. S3 again.",
+            ["short-form: S3", "short-form: S3"],
+            id="one-word-does-not-spell-it-out",
+        ),
     ),
 )
 def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
     assert _messages(draft) == expected
+
+
+@pytest.mark.parametrize(
+    "draft",
+    (
+        pytest.param("<details>x</details>\n" * 9523, id="many-folds"),
+        pytest.param("word " * 40000, id="long-run-of-words"),
+    ),
+)
+def test_long_input_stays_fast(draft: str) -> None:
+    started = time.monotonic()
+    find_short_forms(draft)
+    assert time.monotonic() - started < LONG_INPUT_SECONDS_LIMIT
 
 
 def test_same_text_gets_the_same_answer_twice() -> None:

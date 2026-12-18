@@ -29,6 +29,9 @@ from dev_env_scripts_constants.short_form_constants import (
     CLOSING_KEYWORD_PATTERN,
     CODE_SPAN_KIND,
     CODE_SPAN_PATTERN,
+    DECADE_LEAD_PATTERN,
+    DECADE_LEAD_WINDOW,
+    DECADE_PATTERN,
     FENCE_PATTERN,
     FILE_NAME_KIND,
     FILE_NAME_PATTERN,
@@ -39,13 +42,16 @@ from dev_env_scripts_constants.short_form_constants import (
     IDENTIFIER_RULE,
     LINE_SEPARATOR,
     LINK_TARGET_PATTERN,
+    MINIMUM_EXPANSION_WORD_COUNT,
     MINIMUM_PLURAL_SHORT_FORM_LENGTH,
+    NON_LETTER_PATTERN,
     NUMBER_SIGN_KIND,
     NUMBER_SIGN_PATTERN,
     OPEN_FOLD_ATTRIBUTE_PATTERN,
     PATH_CANDIDATE_PATTERN,
     PATH_EXTENSION_PATTERN,
     PATH_KIND,
+    REPEATED_LETTER_PATTERN,
     SHORT_FORM_PATTERN,
     SHORT_FORM_RULE,
     SNAKE_CASE_KIND,
@@ -113,25 +119,28 @@ def _fold_state_after(
     return is_inside_summary
 
 
+def _unpaired_open_indexes(all_tags: list[re.Match[str]]) -> set[int]:
+    all_open_indexes: list[int] = []
+    for each_index, each_tag in enumerate(all_tags):
+        is_details = each_tag.group("name").lower() != SUMMARY_TAG_NAME
+        is_closing = bool(each_tag.group("closing"))
+        if is_details and not is_closing:
+            all_open_indexes.append(each_index)
+        if is_details and is_closing and all_open_indexes:
+            all_open_indexes.pop()
+    return set(all_open_indexes)
+
+
 def _matched_fold_tags(document_text: str) -> list[re.Match[str]]:
     all_tags = list(
         FOLD_TAG_PATTERN.finditer(_blank_matches(CODE_SPAN_PATTERN, document_text))
     )
-    all_kept_tags: list[re.Match[str]] = []
-    for each_index, each_tag in enumerate(all_tags):
-        is_details_open = each_tag.group("name").lower() != SUMMARY_TAG_NAME and not (
-            each_tag.group("closing")
-        )
-        all_later_closes = [
-            each_later
-            for each_later in all_tags[each_index + 1 :]
-            if each_later.group("closing")
-            and each_later.group("name").lower() != SUMMARY_TAG_NAME
-        ]
-        if is_details_open and not all_later_closes:
-            continue
-        all_kept_tags.append(each_tag)
-    return all_kept_tags
+    all_dropped_indexes = _unpaired_open_indexes(all_tags)
+    return [
+        each_tag
+        for each_index, each_tag in enumerate(all_tags)
+        if each_index not in all_dropped_indexes
+    ]
 
 
 def _without_closed_folds(document_text: str) -> str:
@@ -167,12 +176,20 @@ def _initials(all_words: list[str]) -> str:
     ).upper()
 
 
+def _expansion_letters(short_form: str) -> str:
+    with_repeats = REPEATED_LETTER_PATTERN.sub(
+        lambda each_match: each_match.group("letter") * int(each_match.group("count")),
+        _short_form_base(short_form),
+    )
+    return NON_LETTER_PATTERN.sub("", with_repeats)
+
+
 def _spells_out(words_text: str, short_form: str, is_words_first: bool) -> bool:
-    letters = re.sub(r"[^A-Z]", "", _short_form_base(short_form))
+    letters = _expansion_letters(short_form)
     all_words = words_text.split()
     all_candidates = [
         all_words[-each_count:] if is_words_first else all_words[:each_count]
-        for each_count in range(1, len(all_words) + 1)
+        for each_count in range(MINIMUM_EXPANSION_WORD_COUNT, len(all_words) + 1)
     ]
     for each_candidate in all_candidates:
         all_content_words = [
@@ -180,6 +197,8 @@ def _spells_out(words_text: str, short_form: str, is_words_first: bool) -> bool:
             for each_word in each_candidate
             if each_word.lower() not in ALL_SKIPPABLE_EXPANSION_WORDS
         ]
+        if len(all_content_words) < MINIMUM_EXPANSION_WORD_COUNT:
+            continue
         if letters in (_initials(each_candidate), _initials(all_content_words)):
             return True
     return False
@@ -243,6 +262,18 @@ def _scan(
     return "".join(characters), all_hits
 
 
+def _time_unit_message(candidate: re.Match[str]) -> str | None:
+    lead_text = candidate.string[
+        max(0, candidate.start() - DECADE_LEAD_WINDOW) : candidate.start()
+    ]
+    is_decade = bool(DECADE_PATTERN.fullmatch(candidate.group(0))) and bool(
+        DECADE_LEAD_PATTERN.search(lead_text)
+    )
+    if is_decade:
+        return None
+    return f"{TIME_UNIT_RULE}: {candidate.group(0)}"
+
+
 def _identifier(kind: str) -> MessageFor:
     return lambda _: f"{IDENTIFIER_RULE}: {kind}"
 
@@ -266,7 +297,7 @@ def _all_rules(prose_text: str) -> list[tuple[re.Pattern[str], MessageFor]]:
         (SNAKE_CASE_PATTERN, _identifier(SNAKE_CASE_KIND)),
         (HASH_PATTERN, _identifier(HASH_KIND)),
         (NUMBER_SIGN_PATTERN, _identifier(NUMBER_SIGN_KIND)),
-        (TIME_UNIT_PATTERN, lambda each: f"{TIME_UNIT_RULE}: {each.group(0)}"),
+        (TIME_UNIT_PATTERN, _time_unit_message),
         (SHORT_FORM_PATTERN, _short_form_message(_definition_offsets(prose_text))),
     ]
 

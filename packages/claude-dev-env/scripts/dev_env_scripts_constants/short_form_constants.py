@@ -29,11 +29,11 @@ SHORT_FORM_PATTERN: re.Pattern[str] = re.compile(
 
 SPELLED_AFTER_PATTERN: re.Pattern[str] = re.compile(
     r"(?<![\w-])(?P<short>[A-Z][A-Z0-9]+s?)\s*\(\s*"
-    r"(?P<words>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)+)\s*\)"
+    r"(?P<words>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){1,9})\s*\)"
 )
 
 SPELLED_BEFORE_PATTERN: re.Pattern[str] = re.compile(
-    r"(?P<words>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)+)\s*\(\s*"
+    r"(?P<words>[A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*){1,9})\s*\(\s*"
     r"(?P<short>[A-Z][A-Z0-9]+s?)\s*\)"
 )
 
@@ -43,8 +43,22 @@ ALL_SKIPPABLE_EXPANSION_WORDS: frozenset[str] = frozenset(
 
 WORD_INITIALS_PATTERN: re.Pattern[str] = re.compile(r"^[A-Za-z]|(?<=[a-z])[A-Z]")
 
+REPEATED_LETTER_PATTERN: re.Pattern[str] = re.compile(r"(?P<letter>[A-Z])(?P<count>[2-9])")
+
+NON_LETTER_PATTERN: re.Pattern[str] = re.compile(r"[^A-Z]")
+
+MINIMUM_EXPANSION_WORD_COUNT: int = 2
+
+DECADE_PATTERN: re.Pattern[str] = re.compile(r"(?:1\d|20)\d0s")
+
+DECADE_LEAD_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(?:the|early|mid|late)[\s-]+$", re.IGNORECASE
+)
+
+DECADE_LEAD_WINDOW: int = 12
+
 TIME_UNIT_PATTERN: re.Pattern[str] = re.compile(
-    r"(?<![\w.$\u20ac\u00a3])(?!\d{3}0s(?![\w]))\d+(?:\.\d+)?"
+    r"(?<![\w.$\u20ac\u00a3])\d+(?:\.\d+)?"
     r"(?:ms|[smh]|\s[smh](?![\w'])|\s?(?:secs?|mins?|hrs?))(?![\w])"
 )
 
@@ -78,7 +92,7 @@ CLOSING_KEYWORD_PATTERN: re.Pattern[str] = re.compile(
 )
 
 FENCE_PATTERN: re.Pattern[str] = re.compile(
-    r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$"
+    r"^[ \t]*(?P<marker>`{3,}|~{3,})(?P<info>.*)$"
 )
 
 FOLD_TAG_PATTERN: re.Pattern[str] = re.compile(
