@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.168.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.1...claude-dev-env-v8.168.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** deny chat asks the user does not need to answer ([#2889](https://github.com/jl-cmd-projects/claude-dev-env/issues/2889)) ([d422325](https://github.com/jl-cmd-projects/claude-dev-env/commit/d422325c515e3eff8ae575f0b8c62d1e3567db8b))
+
 ## [8.168.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.0...claude-dev-env-v8.168.1) (2026-12-18)
 
 
