@@ -77,3 +77,30 @@ test('the command line also runs when started through a linked folder', () => wi
     assert.equal(created.status, 0, created.stderr);
     assert.equal(JSON.parse(created.stdout).tasks[0].id, 'a');
 }));
+
+test('the updater reopens, places and notes tasks as each command says, and names a missing status file', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'finish', 'a'], start_ms + 2 * minute);
+    const blocked = runCli(['--state', state_path, 'block', 'a', '--note', 'Broke again'], start_ms + 3 * minute);
+    assert.deepEqual([blocked.tasks[0].state, blocked.tasks[0].finished_at, blocked.tasks[0].note], ['blocked', undefined, 'Broke again']);
+    const added = runCli(['--state', state_path, 'add', 'c|C', '--after', 'a', '--note', 'Found late'], start_ms + 4 * minute);
+    assert.deepEqual(added.tasks.map(task => task.id), ['a', 'c', 'b']);
+    assert.equal(added.tasks[1].note, 'Found late');
+    assert.throws(() => runCli(['--state', state_path, 'add', 'd|D', '--after', 'zzz'], start_ms + 5 * minute), /no task with id "zzz"/);
+    const busy = runCli(['--state', state_path, 'activity', 'Reading', 'logs', '--note', 'ignored'], start_ms + 6 * minute);
+    assert.equal(busy.activity, 'Reading logs');
+    assert.throws(() => runCli(['add', 'x|X'], start_ms), /no status to update/);
+}));
+
+test('starting a new run inside a page keeps only the updater from the old run', () => withFolder(folder => {
+    const page_path = join(folder, 'page.html');
+    writeFileSync(page_path, page_fixture);
+    runCli(['--html', page_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A'], start_ms);
+    runCli(['--html', page_path, 'start', 'a'], start_ms + minute);
+    const restarted = runCli(['--html', page_path, '--title', 'Run two', '--goal', 'Ship again', 'init', 'x|X'], start_ms + 2 * minute);
+    assert.equal(restarted.current_task_id, undefined);
+    assert.equal(restarted.updater, 'helper');
+    assert.deepEqual(readEmbeddedState(readFileSync(page_path, 'utf8')).tasks.map(task => task.id), ['x']);
+}));

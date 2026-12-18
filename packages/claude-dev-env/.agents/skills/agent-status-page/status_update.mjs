@@ -33,7 +33,8 @@ function parseTaskSpec(spec) {
 
 export function applyStep(previous_state, step, now_iso) {
     const { command, all_arguments, options } = step;
-    const state = structuredClone(previous_state ?? {});
+    if (command !== 'init' && !Array.isArray(previous_state?.tasks)) throw new Error('no status to update: pass --state with a status file or --html with a page');
+    const state = command === 'init' ? (previous_state?.updater ? { updater: previous_state.updater } : {}) : structuredClone(previous_state);
     if (command === 'init') {
         Object.assign(state, {
             schema: 'agent-status/1', title: options.title, goal: options.goal,
@@ -53,17 +54,19 @@ export function applyStep(previous_state, step, now_iso) {
     } else if (command === 'block') {
         const task = findTask(state, all_arguments[0]);
         task.state = 'blocked';
+        delete task.finished_at;
         if (state.current_task_id === task.id) delete state.current_task_id;
     } else if (command === 'add') {
         const task = parseTaskSpec(all_arguments[0]);
-        const after_index = options.after ? state.tasks.findIndex(each_task => each_task.id === options.after) : -1;
-        state.tasks.splice(after_index === -1 ? state.tasks.length : after_index + 1, 0, task);
+        if (options.note !== undefined) task.note = options.note;
+        const after_index = options.after ? state.tasks.indexOf(findTask(state, options.after)) : state.tasks.length - 1;
+        state.tasks.splice(after_index + 1, 0, task);
     } else if (command === 'estimate') {
         findTask(state, all_arguments[0]).estimate_seconds = Number(all_arguments[1]);
     } else if (command !== 'activity' && command !== 'heartbeat') {
         throw new Error(`unknown command "${command}"`);
     }
-    if (options.note !== undefined && all_arguments[0] && command !== 'init' && command !== 'add') findTask(state, all_arguments[0]).note = options.note;
+    if (options.note !== undefined && all_arguments[0] && !['init', 'add', 'activity', 'heartbeat'].includes(command)) findTask(state, all_arguments[0]).note = options.note;
     if (command === 'activity') state.activity = all_arguments.join(' ');
     if (options.activity !== undefined && command !== 'init') state.activity = options.activity;
     if (options.updater !== undefined) state.updater = options.updater;
