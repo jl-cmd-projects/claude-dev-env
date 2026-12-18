@@ -31,16 +31,19 @@ from hooks_constants.deferred_pull_request_gate_constants import (
     CODE_SPAN_PATTERN,
     DEFERRED_PULL_REQUEST_REASON_TEMPLATE,
     DENY_DECISION,
-    FENCED_BLOCK_PATTERN,
+    FENCE_LINE_PATTERN,
+    FIRST_PERSON_PATTERN,
     HOOK_EVENT_NAME_KEY_IN_PAYLOAD,
     LAST_ASSISTANT_MESSAGE_KEY,
     LATER_ACTION_PATTERN,
+    MARKDOWN_LINK_PATTERN,
     MERGE_CONDITION_PATTERN,
     MESSAGE_TEXT_KEY,
     PRE_TOOL_USE_EVENT_NAME,
     PULL_REQUEST_MENTION_PATTERN,
     QUOTED_LINE_PATTERN,
     SENTENCE_BREAK_PATTERN,
+    STILL_TO_COME_PATTERN,
     STOP_EVENT_NAME,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
@@ -55,29 +58,64 @@ from hooks_constants.hook_specific_output_keys import (
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
 
-HOOK_NAME = Path(__file__).stem
+def _readable_lines(message_text: str) -> str:
+    all_kept_lines: list[str] = []
+    open_fence = ""
+    for each_line in message_text.splitlines():
+        fence_match = FENCE_LINE_PATTERN.match(each_line)
+        if open_fence:
+            if fence_match and fence_match.group(1).startswith(open_fence):
+                open_fence = ""
+            all_kept_lines.append("")
+            continue
+        if fence_match:
+            open_fence = fence_match.group(1)
+            all_kept_lines.append("")
+            continue
+        all_kept_lines.append("" if QUOTED_LINE_PATTERN.match(each_line) else each_line)
+    return "\n".join(all_kept_lines)
+
+
+def _is_held_pull_request(rest_of_sentence: str) -> bool:
+    if STILL_TO_COME_PATTERN.search(rest_of_sentence):
+        return True
+    pull_request_mention = PULL_REQUEST_MENTION_PATTERN.search(rest_of_sentence)
+    later_action = LATER_ACTION_PATTERN.search(rest_of_sentence)
+    if pull_request_mention is None or later_action is None:
+        return False
+    is_first_person = FIRST_PERSON_PATTERN.search(rest_of_sentence) is not None
+    return is_first_person or pull_request_mention.start() < later_action.start()
 
 
 def deferring_sentence(message_text: str) -> str | None:
-    """Return the first sentence that holds a pull request until another merges, else None.
+    """Return the first sentence that holds a pull request until another merges.
 
-    A sentence holds one when it names a pull request, a slice or a ``#N``
-    number, puts an action on it such as open, come or wait, and ties that to
-    a merge with after, once, when or until. A sentence with a code span names
-    the code the held slice needs, so it passes.
+    ::
+
+        "I'll open PR C once #12 merges."                   -> that sentence
+        "PR C waits until #12 merges."                      -> that sentence
+        "Release Please opens a release PR when #12 merges." -> None, no one holds it
+        "PR C waits until #12 merges; it calls `run`."      -> None, the code is named
+
+    Links read as their text, and a wrapped line reads as one sentence.
 
     Args:
         message_text: The message the agent is about to post or end its turn with.
+
+    Returns:
+        The sentence that holds a pull request back, or None when none does.
     """
-    readable_text = QUOTED_LINE_PATTERN.sub("", FENCED_BLOCK_PATTERN.sub("", message_text))
+    readable_text = MARKDOWN_LINK_PATTERN.sub(r"\1", _readable_lines(message_text))
     for each_sentence in SENTENCE_BREAK_PATTERN.split(readable_text):
-        if CODE_SPAN_PATTERN.search(each_sentence):
+        joined_sentence = " ".join(each_sentence.split())
+        if not joined_sentence or CODE_SPAN_PATTERN.search(joined_sentence):
             continue
-        is_merge_condition = MERGE_CONDITION_PATTERN.search(each_sentence) is not None
-        is_pull_request_named = PULL_REQUEST_MENTION_PATTERN.search(each_sentence) is not None
-        is_later_action = LATER_ACTION_PATTERN.search(each_sentence) is not None
-        if is_merge_condition and is_pull_request_named and is_later_action:
-            return each_sentence.strip()
+        merge_condition = MERGE_CONDITION_PATTERN.search(joined_sentence)
+        if merge_condition is None:
+            continue
+        rest_of_sentence = joined_sentence[: merge_condition.start()] + " " + joined_sentence[merge_condition.end() :]
+        if _is_held_pull_request(rest_of_sentence):
+            return joined_sentence
     return None
 
 
@@ -99,6 +137,9 @@ def deferral_reason(all_hook_payload: dict[str, object]) -> str | None:
 
     Args:
         all_hook_payload: The PreToolUse or Stop payload the hook read from stdin.
+
+    Returns:
+        The refusal reason, or None when the message holds nothing back.
     """
     message_text = _message_text(all_hook_payload)
     if message_text is None:
@@ -123,10 +164,10 @@ def main() -> int:
         return 0
     hook_event = str(all_hook_payload.get(HOOK_EVENT_NAME_KEY_IN_PAYLOAD, PRE_TOOL_USE_EVENT_NAME))
     tool_name = all_hook_payload.get(TOOL_NAME_KEY)
-    log_hook_block(HOOK_NAME, hook_event, refusal_reason, tool_name if isinstance(tool_name, str) else None)
+    log_hook_block(Path(__file__).name, hook_event, refusal_reason, tool_name if isinstance(tool_name, str) else None)
     if hook_event == STOP_EVENT_NAME:
         return hold_stop(all_hook_payload, refusal_reason)
-    print(
+    sys.stdout.write(
         json.dumps(
             {
                 HOOK_SPECIFIC_OUTPUT_KEY: {
@@ -136,6 +177,7 @@ def main() -> int:
                 }
             }
         )
+        + "\n"
     )
     return 0
 

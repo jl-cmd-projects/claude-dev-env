@@ -20,6 +20,9 @@ ALL_DEFERRING_MESSAGES = [
     "The two still to come, after #12639 merges, are sending a test run to Jon's PC and making the proof record.",
     "Both are up.\n\n- PR C waits until #12639 merges.",
     "I'm holding the docs slice until the first pull request lands.",
+    "Once [#12639](https://github.com/o/r/pull/12639) merges, I'll open two more small PRs.",
+    "Both slices are ready.\nI'll open the proof record PR\nafter #12639 merges.",
+    "We'll file the fallback PR once #12639 merges.",
 ]
 ALL_PASSING_MESSAGES = [
     "Both PRs are open: [#12639](https://github.com/o/r/pull/12639) and [#12641](https://github.com/o/r/pull/12641).",
@@ -29,6 +32,14 @@ ALL_PASSING_MESSAGES = [
     "Auto-merge is on, so it merges once its checks pass.",
     "> Once #12639 merges, I'll open two more PRs.\n\nThat plan was wrong, so all four are open now.",
     "```\nOnce #12639 merges, open PR C.\n```\nAll slices are open.",
+    "When #12 merges, the deploy starts.",
+    "Once #12 merges, the job starts on your PC.",
+    "CI will start once the PR merges.",
+    "Release Please opens a release PR when #12 merges.",
+    "Nothing waits on #12 when it merges.",
+    "After #12 merged, I opened #13.",
+    "I opened #13 after #12 merged.",
+    "~~~\nI'll open PR C once #12 merges.\n~~~\nAll slices are open.",
 ]
 
 
