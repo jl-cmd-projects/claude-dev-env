@@ -8,12 +8,24 @@ const AgentStatusCore = (() => {
   const MAX_ESTIMATE_SECONDS = 2592000;
   const CLOCK_SKEW_SECONDS = 300;
   const ACTIVE_CREDIT_CAP = 0.95;
-  const TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+  const TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+  const STATE_KEYS = ["schema", "title", "goal", "activity", "updater", "updated_at", "heartbeat_seconds", "current_task_id", "links", "tasks"];
+  const TASK_KEYS = ["id", "title", "state", "started_at", "finished_at", "estimate_seconds", "note"];
+  const LINK_KEYS = ["label", "url"];
   const TASK_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
   const TEXT_LIMITS = { title: 120, goal: 400, activity: 300, updater: 80, task_title: 200, note: 300, label: 60 };
 
   const isPlainObject = candidate => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
-  const parseTime = text => (typeof text === "string" && TIME_PATTERN.test(text) ? Date.parse(text) : NaN);
+  const isCalendarDate = (year, month, day, hour, minute, second) => {
+    const moment = new Date(Date.UTC(year, month - 1, day));
+    return moment.getUTCMonth() === month - 1 && moment.getUTCDate() === day && hour < 24 && minute < 60 && second < 60;
+  };
+  const parseTime = text => {
+    const match = typeof text === "string" ? TIME_PATTERN.exec(text) : null;
+    if (!match || !isCalendarDate(...match.slice(1, 7).map(Number))) return NaN;
+    return Date.parse(text);
+  };
+  const unknownKeys = (candidate, all_allowed) => Object.keys(candidate).filter(key => !all_allowed.includes(key));
   const isText = (candidate, limit, is_required) =>
     candidate === undefined ? !is_required : typeof candidate === "string" && candidate.length <= limit && (!is_required || candidate.trim().length > 0);
   const isFinished = task => FINISHED_STATES.includes(task.state);
@@ -25,12 +37,13 @@ const AgentStatusCore = (() => {
     const name = `Task ${index + 1}`;
     const add = (text, detail) => all_problems.push(problem(`${name} ${text}`, `${where}${detail}`));
     if (!isPlainObject(task)) return void add("is not written as a task", " is not an object");
+    for (const key of unknownKeys(task, TASK_KEYS)) add("has a field the page does not know", `.${key} is not part of the format`);
     if (typeof task.id !== "string" || !TASK_ID_PATTERN.test(task.id)) add("has no usable label", ".id must be 1-64 letters, digits, _ . or -");
     else if (all_seen_ids.has(task.id)) add("has the same label as an earlier task", `.id "${task.id}" is used twice`);
     else all_seen_ids.add(task.id);
     if (!isText(task.title, TEXT_LIMITS.task_title, true)) add(`needs a name of up to ${TEXT_LIMITS.task_title} characters`, `.title must be text up to ${TEXT_LIMITS.task_title} characters`);
     if (!ALL_STATES.includes(task.state)) add("has a state the page does not know", `.state must be one of ${ALL_STATES.join(", ")}`);
-    if (!isText(task.note, TEXT_LIMITS.note, false)) add(`has a note longer than ${TEXT_LIMITS.note} characters`, `.note must be text up to ${TEXT_LIMITS.note} characters`);
+    if (!isText(task.note, TEXT_LIMITS.note, false)) add(`has a note that is not text of up to ${TEXT_LIMITS.note} characters`, `.note must be text up to ${TEXT_LIMITS.note} characters`);
     const has_estimate = task.estimate_seconds !== undefined;
     if (has_estimate && !(Number.isFinite(task.estimate_seconds) && task.estimate_seconds >= 1 && task.estimate_seconds <= MAX_ESTIMATE_SECONDS)) {
       const text = typeof task.estimate_seconds === "number" && task.estimate_seconds <= 0 ? "has an estimate of zero or less" : "has an estimate outside 1 second to 30 days";
@@ -55,6 +68,7 @@ const AgentStatusCore = (() => {
     const all_problems = [];
     const add = (text, detail) => all_problems.push(problem(text, detail));
     if (!isPlainObject(state)) return [problem("The status is not readable data", "the state is not a JSON object")];
+    for (const key of unknownKeys(state, STATE_KEYS)) add("The status has a field the page does not know", `${key} is not part of the format`);
     if (state.schema !== SCHEMA) add("The status uses a format version this page does not know", `schema must be "${SCHEMA}"`);
     if (!isText(state.title, TEXT_LIMITS.title, true)) add(`The run needs a name of up to ${TEXT_LIMITS.title} characters`, `title must be text up to ${TEXT_LIMITS.title} characters`);
     if (!isText(state.goal, TEXT_LIMITS.goal, true)) add(`The run needs a goal of up to ${TEXT_LIMITS.goal} characters`, `goal must be text up to ${TEXT_LIMITS.goal} characters`);
@@ -79,8 +93,8 @@ const AgentStatusCore = (() => {
     }
     if (state.links !== undefined) {
       const is_valid_links = Array.isArray(state.links) && state.links.length <= 10 && state.links.every(link =>
-        isPlainObject(link) && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && /^https:\/\/[^\s"'<>]+$/.test(link.url));
-      if (!is_valid_links) add("The links must be up to 10, each with a label and a secure web address", "links must be up to 10 {label, url} pairs with https urls");
+        isPlainObject(link) && unknownKeys(link, LINK_KEYS).length === 0 && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && /^https:\/\/[^\s"'<>]+$/.test(link.url));
+      if (!is_valid_links) add("The links must be up to 10, each with only a label and a secure web address", "links must be up to 10 {label, url} pairs with https urls");
     }
     return all_problems;
   }
@@ -183,5 +197,5 @@ const AgentStatusCore = (() => {
     };
   }
 
-  return { SCHEMA, ALL_STATES, FINISHED_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, ACTIVE_CREDIT_CAP, parseTime, validate, view };
+  return { SCHEMA, STATE_KEYS, TASK_KEYS, LINK_KEYS, ALL_STATES, FINISHED_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, ACTIVE_CREDIT_CAP, parseTime, validate, view };
 })();

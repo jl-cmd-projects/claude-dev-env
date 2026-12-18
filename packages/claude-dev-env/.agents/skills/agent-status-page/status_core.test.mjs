@@ -156,6 +156,10 @@ const CORRUPTIONS = [
     state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, state: 'done', started_at: iso(base_ms), finished_at: iso(base_ms - 1000) })) }),
     state => ({ ...state, current_task_id: 'missing' }),
     state => ({ ...state, links: [{ label: 'x', url: 'javascript:alert(1)' }] }),
+    state => ({ ...state, extra_field: 1 }),
+    state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, estimate: 600 })) }),
+    state => ({ ...state, updated_at: '2026-12-18T12:00Z' }),
+    state => ({ ...state, updated_at: '2026-02-30T12:00:00Z' }),
     () => 'not an object',
     () => [],
 ];
@@ -211,6 +215,9 @@ test('the published schema matches the rules the core enforces', () => {
     assert.deepEqual(schema.properties.tasks.items.properties.state.enum, core.ALL_STATES);
     assert.equal(schema.properties.heartbeat_seconds.minimum, core.MIN_HEARTBEAT_SECONDS);
     assert.equal(schema.properties.heartbeat_seconds.maximum, core.MAX_HEARTBEAT_SECONDS);
+    assert.deepEqual(Object.keys(schema.properties).sort(), [...core.STATE_KEYS].sort());
+    assert.deepEqual(Object.keys(schema.properties.tasks.items.properties).sort(), [...core.TASK_KEYS].sort());
+    assert.deepEqual(Object.keys(schema.properties.links.items.properties).sort(), [...core.LINK_KEYS].sort());
     const minimal = { schema: core.SCHEMA, tasks: [{ id: 'a', title: 'A', state: 'todo' }], updated_at: iso(base_ms), heartbeat_seconds: 60, title: 'T', goal: 'G', activity: 'A', updater: 'U' };
     assert.deepEqual(core.validate(minimal, base_ms), []);
     for (const field of schema.required) {

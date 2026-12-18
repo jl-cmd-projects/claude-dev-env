@@ -216,7 +216,7 @@ that carry them.
 
 | Skill | Purpose |
 |-------|---------|
-| `agent-status-page` | Show what an agent is doing, its progress, the time left and whether its updates are still arriving, on one page that turns red when updates stop |
+| `agent-status-page` | Check an agent's run status and work out whether it is fresh or stale, how far along the run is, and how much time is left |
 | `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `build-eval` | Evaluate skills with a direct Codex review suite or `claude plugin eval` |
 | `codex-cleanse` | [Preview or archive local Codex sessions on demand after seven days without activity](packages/claude-dev-env/.agents/skills/codex-cleanse/SKILL.md) |
