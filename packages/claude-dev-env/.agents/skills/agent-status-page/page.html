@@ -47,6 +47,9 @@ header p{color:var(--mut);margin:4px 0 0;max-width:72ch;font-size:15px}
 .alert h2{margin:0 0 2px;font-size:19px}
 .alert p{margin:0;font-size:15px}
 .alert ul{margin:6px 0 0;padding-left:20px;font-size:14px}
+.alert details.why{background:transparent;margin:2px 0 0;padding:0;border-radius:0}
+.alert details.why summary{font-size:14px}
+.alert details.why li{display:list-item;font-size:13px;overflow-wrap:anywhere}
 .tasks{margin-top:var(--gap);padding-block:calc(var(--pad) - 4px)}
 .tasks h2{font-size:18px;margin:0 0 2px}
 ol{list-style:none;margin:0;padding:0}
@@ -99,7 +102,7 @@ body[data-status=idle] .lamp i{background:var(--warn)}
 <body data-status="empty">
 <main>
 <header><h1 id="title">Agent status</h1><p id="goal">Waiting for the agent's first update.</p></header>
-<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul></div>
+<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul><details class="why" id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
 <section class="deck">
 <div class="panel">
 <div class="lamp"><i></i><div><div class="lampword" id="lampword">Waiting for the first update</div><div class="lampsub" id="lampsub">Nothing has been written to this page yet.</div></div></div>
@@ -145,12 +148,13 @@ body[data-status=idle] .lamp i{background:var(--warn)}
 const $ = id => document.getElementById(id);
 const put = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
 const escapeHtml = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const count = (number, unit) => `${number} ${unit}${number === 1 ? "" : "s"}`;
 const duration = (seconds, has_seconds) => {
   const whole = Math.max(0, Math.round(seconds));
   const hours = Math.floor(whole / 3600), minutes = Math.floor((whole % 3600) / 60), rest = whole % 60;
-  if (hours) return has_seconds ? `${hours}h ${String(minutes).padStart(2, "0")}m ${String(rest).padStart(2, "0")}s` : `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  if (minutes) return has_seconds ? `${minutes}m ${String(rest).padStart(2, "0")}s` : `${minutes}m`;
-  return has_seconds || whole === 0 ? `${rest}s` : "under 1m";
+  if (!has_seconds && !hours && !minutes) return whole === 0 ? "0 seconds" : "under 1 minute";
+  const all_parts = [hours ? count(hours, "hour") : "", minutes ? count(minutes, "minute") : "", has_seconds && (rest || whole === 0) ? count(rest, "second") : ""];
+  return all_parts.filter(Boolean).join(" ");
 };
 const clock = ms => {
   const moment = new Date(ms), today = new Date();
@@ -167,15 +171,15 @@ try { $("schema-view").textContent = JSON.stringify(JSON.parse($("agent-status-s
 const lampFor = (status_view) => {
   const age = status_view.age_seconds === null ? "" : duration(status_view.age_seconds, false);
   switch (status_view.status) {
-    case "working": return ["Working", `Live · updated ${status_view.age_seconds < 60 ? "just now" : age + " ago"}`];
+    case "working": return ["Working", `Live, updated ${status_view.age_seconds < 60 ? "just now" : age + " ago"}`];
     case "idle": return ["Between tasks", "No task is running right now"];
     case "blocked": {
       const blocked = status_view.tasks.find(task => task.state === "blocked");
       return ["Blocked", blocked.note || blocked.title];
     }
-    case "stale": return ["No recent update", `Last heard ${age} ago; updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
+    case "stale": return ["No recent update", `Last heard ${age} ago. Updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
     case "finished": return ["Finished", `All ${status_view.counts.total} tasks are done`];
-    case "invalid": return ["Can't trust this data", "The latest status failed its checks, so nothing below is shown as current"];
+    case "invalid": return ["Cannot trust this data", "The latest status failed its checks, so nothing below is shown as current"];
     default: return ["Waiting for the first update", "Nothing has been written to this page yet."];
   }
 };
@@ -188,12 +192,12 @@ const etaFor = (status_view) => {
   if (eta.seconds === null) return ["Time left: not enough data yet", "No open task has an estimate or a measured time"];
   const unknown = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
   const over = status_view.tasks.filter(task => task.overrun_seconds > 0).length;
-  const basis = eta.measured_count ? ` · unestimated tasks use the median of ${eta.measured_count} finished` : "";
+  const basis = eta.measured_count ? ` Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "";
   if (eta.is_lower_bound) {
     const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : ""].filter(Boolean).join(" and ");
-    return [`At least ${duration(eta.seconds, false)} left`, `Not before ${clock(eta.finish_ms)} · ${reasons}${basis}`];
+    return [`At least ${duration(eta.seconds, false)} left`, `Not before ${clock(eta.finish_ms)}, because ${reasons}.${basis}`];
   }
-  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}${basis}`];
+  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}.${basis}`];
 };
 
 const rowFor = task => {
@@ -202,9 +206,9 @@ const rowFor = task => {
   else if (task.state === "skipped") right = "skipped";
   else if (task.state === "blocked") right = "blocked";
   else if (task.state === "active") {
-    const basis = task.remaining_seconds === null ? "" : ` of ~${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
+    const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
     right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
-  } else right = task.remaining_seconds === null ? "no estimate" : `~${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (median)" : ""}`;
+  } else right = task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
   const mini = total > 0 ? `<div class="mini"><b style="width:${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%"></b></div>` : "";
   return `<li class="${task.state}"><span class="glyph" aria-label="${task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
@@ -247,21 +251,25 @@ const paint = () => {
   if (status_view.status === "invalid") {
     put("alerttitle", "This status failed its checks");
     put("alerttext", "The page will not show progress or time left from data it cannot trust. The agent that writes it needs to fix:");
-    $("alertlist").innerHTML = status_view.problems.slice(0, 12).map(problem => `<li>${escapeHtml(problem)}</li>`).join("");
+    const all_shown = status_view.problems.slice(0, 12);
+    $("alertlist").innerHTML = all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("");
+    $("alertdetail").innerHTML = all_shown.map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join("");
+    $("alertwhy").hidden = false;
   } else if (status_view.status === "stale") {
     put("alerttitle", `No update for ${duration(status_view.age_seconds, false)}`);
     put("alerttext", `The agent promised an update at least every ${duration(status_view.heartbeat_seconds, false)}. What you see below is the last thing it reported, at ${clock(status_view.updated_ms)}; it may have stopped or stalled.`);
     $("alertlist").innerHTML = "";
+    $("alertwhy").hidden = true;
   }
   const list_html = status_view.tasks.map(rowFor).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
   if (list_html !== last_list_html) { $("list").innerHTML = list_html; last_list_html = list_html; }
-  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost · showing the last data received" }[source]);
-  $("links").innerHTML = status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(" · ");
+  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, so this shows the last data received" }[source]);
+  $("links").innerHTML = status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join("");
 };
 
 addEventListener("claude:export", event => {
   const status_view = AgentStatusCore.view(live_state ?? embedded_state, Date.now());
-  event.detail.setRows("#list", status_view.tasks.map(task => ({ Task: task.title, State: task.state, Note: task.note, "Time left (s)": task.remaining_seconds === null ? "" : String(Math.round(task.remaining_seconds)) })));
+  event.detail.setRows("#list", status_view.tasks.map(task => ({ Task: task.title, State: task.state, Note: task.note, "Time left in seconds": task.remaining_seconds === null ? "" : String(Math.round(task.remaining_seconds)) })));
 });
 
 paint();

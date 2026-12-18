@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -43,11 +42,8 @@ from closing_question_round_transcript import is_wake_prompt
 from closing_reply_judge import log_no_verdict, model_answer
 from final_reply_gate import ends_on_question
 from hooks_constants.closing_question_round_gate_constants import HUMAN_TURN_ORIGIN
-from hooks_constants.closing_reply_judge_constants import (
-    ANSWER_FENCE_PATTERN,
-    CLAUDE_EXECUTABLE_NAME,
-    VERDICT_SHAPE_REASON,
-)
+from harness.model_judge import judge_executable
+from hooks_constants.closing_reply_judge_constants import ANSWER_FENCE_PATTERN, VERDICT_SHAPE_REASON
 from hooks_constants.final_reply_gate_constants import LAST_ASSISTANT_MESSAGE_KEY, UNBRIEFED_QUESTION_MESSAGE
 from hooks_constants.open_tasks_stop_gate_constants import (
     COMPLETED_STATUS,
@@ -210,7 +206,7 @@ def stop_nudge(
         return UNBRIEFED_QUESTION_MESSAGE if is_first_nudge else None
     if not may_need_nudge(all_hook_input_fields, replay, all_items, reply_text):
         return None
-    claude_path = shutil.which(CLAUDE_EXECUTABLE_NAME)
+    claude_path = judge_executable()
     if claude_path is None or is_turn_claimed(NUDGE_MARKER_NAME, all_hook_input_fields, replay.turn_key) is not False:
         return None
     answer_text = model_answer(

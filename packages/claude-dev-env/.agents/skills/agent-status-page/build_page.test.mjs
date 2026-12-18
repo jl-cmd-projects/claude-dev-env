@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildPage } from './build_page.mjs';
+import { buildPage, PAGE_SOURCE_PATH } from './build_page.mjs';
 import { loadStatusCore, STATUS_CORE_PATH } from './status_core.mjs';
 
 const script_path = fileURLToPath(new URL('./build_page.mjs', import.meta.url));
@@ -55,5 +55,16 @@ test('the command line writes a page with the given title and state, and refuses
         assert.match(refused.stderr, /expected --name value/);
     } finally {
         rmSync(folder, { recursive: true, force: true });
+    }
+});
+
+test('the page writes every time unit in full and uses no shorthand marks', () => {
+    const page_source = readFileSync(PAGE_SOURCE_PATH, 'utf8');
+    const script_text = page_source.slice(page_source.lastIndexOf('<script>'));
+    const visible_text = page_source.slice(page_source.indexOf('<body'), page_source.indexOf('<details id="agent-status-instructions"'));
+    for (const text of [script_text, visible_text]) {
+        assert.doesNotMatch(text, /\}[hms]\b|\d[hms]\b|`[hms] /, 'a short time unit such as 5m or 943s');
+        assert.doesNotMatch(text, /~|·/, 'a tilde or a middle dot in place of words');
+        assert.doesNotMatch(text, /\(median\)|Can't/, 'shorthand or a contraction');
     }
 });
