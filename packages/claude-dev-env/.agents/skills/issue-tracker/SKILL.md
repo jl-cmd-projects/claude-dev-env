@@ -40,6 +40,20 @@ One **epic** issue owns a work-stream. Each unit of work is a native GitHub **su
 
 Follow [reference/body-sections.md](reference/body-sections.md) for the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule for risky new features (ship behind a kill-switch flag that starts on at merge and turns off right away if anything breaks). Agents have creative freedom above the floor and never ship sparser issues below it. Keep paths, code names, flags, hashes, and raw logs inside a closed `Machine details` fold, and preserve full GitHub pull request URLs in the body.
 
+## A repository that ships its own issue rules
+
+When the target repository's checkout has both `docs/references/issue-body.md` and `.claude/hooks/request_section_gate_body.py`, that repository owns the issue rules:
+
+- Follow its `docs/references/issue-body.md` instead of `reference/body-sections.md`.
+- Before an issue create or a full body edit, write the title and body to UTF-8 files and run its gate from the checkout root:
+
+```bash
+python -c "import sys; sys.path.insert(0, '.claude/hooks'); import request_section_gate_body as g; body = open(sys.argv[1], encoding='utf-8').read(); title = open(sys.argv[2], encoding='utf-8').read().strip(); reason = g.reason_for_issue_body(body) or g.reason_for_title(title, is_issue=True); print(reason or 'pass'); sys.exit(1 if reason else 0)" body.md title.txt
+```
+
+- Send the write only after it prints `pass`. Fix what it names, then run it again.
+- Run `durable_post_lint.py` as well. The repository's gate decides the layout; the lint still checks the post itself.
+
 ## Labels
 
 - Parent: `epic`.
@@ -98,7 +112,7 @@ Reply with every affected issue number and URL - no narration after that payload
 | File | Purpose |
 |------|---------|
 | `SKILL.md` | Hub: how issue actions work, gotchas, model, markers, dedup, PR auto-close, return shape |
-| `reference/body-sections.md` | 390px dark-mode issue layout, 5-point quality floor, kill-switch rule, blueprints, self-check |
+| `reference/body-sections.md` | 390px dark-mode issue layout, 5-point quality floor, kill-switch rule, blueprints, self-check, for a repository with no issue rules of its own |
 | `reference/operation-matrix.md` | MCP + `gh` per action; sub-issue `.id` rule |
 | `reference/epic-and-sub-issue-model.md` | Epic model, markers, body skeleton, checklist refresh |
 | `reference/handoff-schema.md` | Issue-candidate JSON and consume flow |
