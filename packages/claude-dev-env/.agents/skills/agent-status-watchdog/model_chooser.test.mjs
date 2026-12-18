@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import fc from 'fast-check';
 
 import {
-    ALL_HOSTS, ANTIGRAVITY_NOTE, DUET_NOTE, HELIUM_IN_APP, LADDER, detectHost, directArguments, nextAttempt, planAttempts,
+    ALL_HOSTS, ANTIGRAVITY_NOTE, DUET_NOTE, HELIUM_IN_APP, LADDER, detectHost, directArguments, gatherFacts, isOnPath, nextAttempt, planAttempts,
 } from './model_chooser.mjs';
 
 const runs = { numRuns: Number(process.env.WATCHDOG_PROPERTY_RUNS ?? 400) };
@@ -125,6 +127,26 @@ test('worked example: Codex with one account runs Luna at high effort directly',
     assert.deepEqual(plan.attempts.map(attempt => attempt.argv), [[
         'codex', 'exec', '--skip-git-repo-check', '-m', 'gpt-6-luna', '-c', 'model_reasoning_effort="high"', '-',
     ]]);
+});
+
+test('on Windows a command is found by its extension, and Python by either name', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'chooser-path-'));
+    writeFileSync(join(folder, 'claude.cmd'), '');
+    writeFileSync(join(folder, 'python.exe'), '');
+    const environment = { Path: folder, PATHEXT: '.EXE;.CMD' };
+    assert.equal(isOnPath('claude', environment, 'win32'), true);
+    assert.equal(isOnPath('codex', environment, 'win32'), false);
+    const facts = gatherFacts(environment, null, '.', 'win32');
+    assert.deepEqual(facts.commands, { claude: true, codex: false, python: true });
+    assert.equal(facts.python_command, 'python');
+});
+
+test('the brokered attempt starts the Python that was found', () => {
+    const plan = planAttempts({
+        host: 'claude-code-local', commands: { claude: true, codex: false, python: true }, python_command: 'python',
+        accounts: { claude: 3, codex: 0 }, broker_path: 'account_broker.py', report_directory: 'reports',
+    });
+    assert.equal(plan.attempts[0].argv[0], 'python');
 });
 
 test('an unknown host is refused', () => {

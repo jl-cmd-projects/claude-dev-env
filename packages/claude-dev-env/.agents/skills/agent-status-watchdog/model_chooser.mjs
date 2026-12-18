@@ -17,8 +17,9 @@ export const LADDER = Object.freeze([
     Object.freeze({ id: 'helium-low', label: 'Helium at low effort', product: null, model: null, effort: 'low', unknown: HELIUM_IN_APP }),
 ]);
 
-const PYTHON_COMMAND = 'python3';
-const ALL_CANDIDATE_COMMANDS = ['claude', 'codex', PYTHON_COMMAND];
+const DEFAULT_PYTHON_COMMAND = 'python3';
+const ALL_PYTHON_COMMANDS = ['python3', 'python'];
+const WINDOWS_PATH_EXTENSIONS = '.COM;.EXE;.BAT;.CMD';
 
 export function detectHost(environment) {
     if (ALL_HOSTS.includes(environment.WATCHDOG_HOST)) return environment.WATCHDOG_HOST;
@@ -56,7 +57,7 @@ export function planAttempts(facts) {
         const account_count = facts.accounts?.[step.product] ?? 0;
         const is_brokered = Boolean(facts.broker_path) && Boolean(facts.commands.python) && account_count > 1;
         const argv = is_brokered
-            ? [PYTHON_COMMAND, facts.broker_path, 'run', '--product', step.product, '--report', join(facts.report_directory, `${step.id}.json`), ...direct]
+            ? [facts.python_command ?? DEFAULT_PYTHON_COMMAND, facts.broker_path, 'run', '--product', step.product, '--report', join(facts.report_directory, `${step.id}.json`), ...direct]
             : direct;
         all_attempts.push({ step_id: step.id, label: step.label, product: step.product, is_brokered, argv });
     }
@@ -69,21 +70,28 @@ export function nextAttempt(plan, all_results) {
     return plan.attempts.find(attempt => !all_tried.has(attempt.step_id)) ?? null;
 }
 
-function isOnPath(command, path_text) {
-    for (const directory of (path_text ?? '').split(delimiter)) {
+export function isOnPath(command, environment, platform = process.platform) {
+    const is_windows = platform === 'win32';
+    const path_text = environment.PATH ?? environment.Path ?? '';
+    const all_extensions = (environment.PATHEXT ?? WINDOWS_PATH_EXTENSIONS).split(';').filter(Boolean);
+    const all_suffixes = is_windows ? ['', ...all_extensions, ...all_extensions.map(extension => extension.toLowerCase())] : [''];
+    const separator = is_windows ? ';' : delimiter;
+    for (const directory of path_text.split(separator)) {
         if (!directory) continue;
-        try {
-            accessSync(join(directory, command), constants.X_OK);
-            return true;
-        } catch {
-            continue;
+        for (const suffix of all_suffixes) {
+            try {
+                accessSync(join(directory, `${command}${suffix}`), is_windows ? constants.F_OK : constants.X_OK);
+                return true;
+            } catch {
+                continue;
+            }
         }
     }
     return false;
 }
 
-function countAccounts(broker_path, product) {
-    const completed = spawnSync(PYTHON_COMMAND, [broker_path, 'accounts', '--product', product], { encoding: 'utf8', timeout: 30_000 });
+function countAccounts(python_command, broker_path, product) {
+    const completed = spawnSync(python_command, [broker_path, 'accounts', '--product', product], { encoding: 'utf8', timeout: 30_000 });
     if (completed.status !== 0) return 0;
     try {
         const parsed = JSON.parse(completed.stdout);
@@ -93,11 +101,12 @@ function countAccounts(broker_path, product) {
     }
 }
 
-export function gatherFacts(environment, broker_path, report_directory) {
-    const commands = Object.fromEntries(ALL_CANDIDATE_COMMANDS.map(command => [command === PYTHON_COMMAND ? 'python' : command, isOnPath(command, environment.PATH)]));
+export function gatherFacts(environment, broker_path, report_directory, platform = process.platform) {
+    const python_command = ALL_PYTHON_COMMANDS.find(command => isOnPath(command, environment, platform)) ?? null;
+    const commands = { claude: isOnPath('claude', environment, platform), codex: isOnPath('codex', environment, platform), python: python_command !== null };
     const has_broker = Boolean(broker_path) && commands.python;
-    const accounts = Object.fromEntries(ALL_PRODUCTS.map(product => [product, has_broker && commands[product] ? countAccounts(broker_path, product) : 0]));
-    return { host: detectHost(environment), commands, accounts, broker_path: has_broker ? broker_path : null, report_directory };
+    const accounts = Object.fromEntries(ALL_PRODUCTS.map(product => [product, has_broker && commands[product] ? countAccounts(python_command, broker_path, product) : 0]));
+    return { host: detectHost(environment), commands, python_command, accounts, broker_path: has_broker ? broker_path : null, report_directory };
 }
 
 function readOption(all_arguments, name) {
