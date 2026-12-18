@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.168.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.0...claude-dev-env-v8.168.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **profiles:** link profile entries to the real main home ([#2886](https://github.com/jl-cmd-projects/claude-dev-env/issues/2886)) ([7feb228](https://github.com/jl-cmd-projects/claude-dev-env/commit/7feb22873df3c54fe868567412d3b6decfbde3ec))
+
 ## [8.168.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.167.5...claude-dev-env-v8.168.0) (2026-12-18)
 
 
