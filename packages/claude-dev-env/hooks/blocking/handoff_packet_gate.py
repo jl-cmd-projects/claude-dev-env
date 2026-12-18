@@ -31,7 +31,7 @@ blocking_directory = str(Path(__file__).resolve().parent)
 if blocking_directory not in sys.path:
     sys.path.insert(0, blocking_directory)
 
-from handoff_packet import findings, format_findings
+from handoff_packet import findings_on_this_machine, format_findings
 from handoff_packet_appendix import is_handoff_file_name, is_handoff_text
 from hooks_constants.handoff_packet_constants import (
     ALL_SENT_FILE_SUFFIXES,
@@ -177,7 +177,7 @@ def deny_reason(tool_name: str, all_tool_input: dict[str, object]) -> str | None
     all_findings = [
         each_finding
         for each_text in handoff_texts(tool_name, all_tool_input)
-        for each_finding in findings(each_text)
+        for each_finding in findings_on_this_machine(each_text)
     ]
     if not all_findings:
         return None

@@ -241,8 +241,8 @@ def _file_finding(local_file: LocalFile, carried_text: str | None) -> Finding | 
 
 def findings(
     handoff_text: str,
-    all_local_roots: Sequence[Path] | None = None,
-    home: Path | None = None,
+    all_local_roots: Sequence[Path],
+    home: Path,
 ) -> list[Finding]:
     """List each local file the handoff names and does not carry whole.
 
@@ -264,10 +264,8 @@ def findings(
     Returns:
         One finding per file, in the order the handoff names them.
     """
-    resolved_roots = default_local_roots() if all_local_roots is None else all_local_roots
-    resolved_home = Path.home() if home is None else home
     body_text, body_by_reference = split_appendix(handoff_text)
-    all_local_files, all_findings = _local_files(body_text, resolved_roots, resolved_home)
+    all_local_files, all_findings = _local_files(body_text, all_local_roots, home)
     all_file_findings = (
         _file_finding(each_file, body_by_reference.get(each_file.reference))
         for each_file in all_local_files
@@ -277,8 +275,8 @@ def findings(
 
 def build_packet(
     handoff_text: str,
-    all_local_roots: Sequence[Path] | None = None,
-    home: Path | None = None,
+    all_local_roots: Sequence[Path],
+    home: Path,
 ) -> str:
     """Return the handoff with every local file it names carried in full.
 
@@ -299,10 +297,8 @@ def build_packet(
             too large, or sits in a folder with too many files, or the files
             together pass the packet limit.
     """
-    resolved_roots = default_local_roots() if all_local_roots is None else all_local_roots
-    resolved_home = Path.home() if home is None else home
     body_text, _ = split_appendix(handoff_text)
-    all_local_files, all_refusals = _local_files(body_text, resolved_roots, resolved_home)
+    all_local_files, all_refusals = _local_files(body_text, all_local_roots, home)
     all_entries = _entries(all_local_files, all_refusals)
     if all_refusals:
         raise PacketRefusal(all_refusals)
@@ -339,6 +335,16 @@ def _require_packet_size(appendix_text: str) -> None:
         )
 
 
+def findings_on_this_machine(handoff_text: str) -> list[Finding]:
+    """Run ``findings`` with this machine's local folders and home folder."""
+    return findings(handoff_text, default_local_roots(), Path.home())
+
+
+def packet_on_this_machine(handoff_text: str) -> str:
+    """Run ``build_packet`` with this machine's local folders and home folder."""
+    return build_packet(handoff_text, default_local_roots(), Path.home())
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     all_actions = parser.add_subparsers(dest="action", required=True)
@@ -356,13 +362,13 @@ def main(all_arguments: Sequence[str] | None = None) -> int:
     """Run ``build`` or ``check`` and return the exit code."""
     arguments = _parser().parse_args(all_arguments)
     if arguments.action == CHECK_ACTION:
-        all_findings = findings(arguments.handoff.read_text(encoding=UTF8_ENCODING))
+        all_findings = findings_on_this_machine(arguments.handoff.read_text(encoding=UTF8_ENCODING))
         if all_findings:
             sys.stderr.write(CHECK_FAILURE_TEMPLATE.format(findings=format_findings(all_findings)))
             return FAILURE_EXIT_CODE
         return SUCCESS_EXIT_CODE
     try:
-        packet_text = build_packet(arguments.draft.read_text(encoding=UTF8_ENCODING))
+        packet_text = packet_on_this_machine(arguments.draft.read_text(encoding=UTF8_ENCODING))
     except PacketRefusal as refusal:
         sys.stderr.write(
             BUILD_REFUSAL_TEMPLATE.format(findings=format_findings(refusal.all_findings))

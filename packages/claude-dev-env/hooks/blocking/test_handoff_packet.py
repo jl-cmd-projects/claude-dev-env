@@ -123,19 +123,20 @@ def temp_file_handoff(tmp_path: Path) -> str:
     ids=["ci-optimization-dec-18", "category-fixes-nov-26"],
 )
 def test_should_flag_each_past_project_files_handoff(project_files: Path, past_handoff) -> None:
-    all_findings = handoff_packet.findings(past_handoff(project_files))
+    all_findings = handoff_packet.findings_on_this_machine(past_handoff(project_files))
     assert all_findings
     assert {each.kind for each in all_findings} == {NOT_INLINED_KIND}
 
 
 def test_should_flag_the_past_temporary_file_handoff(project_files: Path, tmp_path: Path) -> None:
-    all_findings = handoff_packet.findings(temp_file_handoff(tmp_path))
+    all_findings = handoff_packet.findings_on_this_machine(temp_file_handoff(tmp_path))
     assert [each.kind for each in all_findings] == [NOT_INLINED_KIND]
 
 
 def test_should_name_every_file_of_a_named_folder(project_files: Path) -> None:
     all_references = [
-        each.reference for each in handoff_packet.findings(category_fixes_handoff(project_files))
+        each.reference
+        for each in handoff_packet.findings_on_this_machine(category_fixes_handoff(project_files))
     ]
     assert len(all_references) == 3
     assert all(each.endswith(".patch") for each in all_references)
@@ -147,23 +148,23 @@ def test_should_name_every_file_of_a_named_folder(project_files: Path) -> None:
     ids=["ci-optimization-dec-18", "category-fixes-nov-26"],
 )
 def test_should_pass_a_past_handoff_once_built(project_files: Path, past_handoff) -> None:
-    packet = handoff_packet.build_packet(past_handoff(project_files))
-    assert handoff_packet.findings(packet) == []
+    packet = handoff_packet.packet_on_this_machine(past_handoff(project_files))
+    assert handoff_packet.findings_on_this_machine(packet) == []
     assert APPENDIX_HEADING in packet
 
 
 def test_should_put_the_contents_inside_the_fold(project_files: Path) -> None:
-    packet = handoff_packet.build_packet(ci_optimization_handoff(project_files))
+    packet = handoff_packet.packet_on_this_machine(ci_optimization_handoff(project_files))
     assert packet.index(FOLD_OPEN) < packet.index(APPENDIX_HEADING) < packet.rindex(FOLD_CLOSE)
     assert "Suite weights first." in packet
 
 
 def test_should_flag_a_copy_that_no_longer_matches_the_file(project_files: Path) -> None:
-    packet = handoff_packet.build_packet(ci_optimization_handoff(project_files))
+    packet = handoff_packet.packet_on_this_machine(ci_optimization_handoff(project_files))
     write(project_files / "ci-10x/plan.md", "# Changed plan\n")
-    assert [each.kind for each in handoff_packet.findings(packet)] == [STALE_KIND]
-    rebuilt = handoff_packet.build_packet(packet)
-    assert handoff_packet.findings(rebuilt) == []
+    assert [each.kind for each in handoff_packet.findings_on_this_machine(packet)] == [STALE_KIND]
+    rebuilt = handoff_packet.packet_on_this_machine(packet)
+    assert handoff_packet.findings_on_this_machine(rebuilt) == []
     assert rebuilt.count(APPENDIX_HEADING) == 1
 
 
@@ -175,25 +176,25 @@ def test_should_flag_a_heading_whose_fence_holds_a_pointer_instead_of_the_file(
         "See `ci-10x/plan.md`.\n\n"
         f"{APPENDIX_HEADING}\n\n### `ci-10x/plan.md`\n\n```text\n(see the file)\n```"
     )
-    assert [each.kind for each in handoff_packet.findings(text)] == [STALE_KIND]
+    assert [each.kind for each in handoff_packet.findings_on_this_machine(text)] == [STALE_KIND]
 
 
 def test_should_carry_a_file_that_holds_code_fences(project_files: Path) -> None:
     write(project_files / "notes.md", "Run:\n\n```sh\nmake\n```\n\n## Later heading\n")
-    packet = handoff_packet.build_packet(handoff("Read `./notes.md` and `notes/`."))
-    assert handoff_packet.findings(packet) == []
+    packet = handoff_packet.packet_on_this_machine(handoff("Read `./notes.md` and `notes/`."))
+    assert handoff_packet.findings_on_this_machine(packet) == []
 
 
 def test_should_skip_paths_that_do_not_exist_here(project_files: Path) -> None:
     text = handoff("Use /tmp/scratch-that-is-not-here/x.md and `fix/export-pagination`.")
-    assert handoff_packet.findings(text) == []
+    assert handoff_packet.findings_on_this_machine(text) == []
 
 
 def test_should_skip_installed_tools_under_home(project_files: Path, tmp_path: Path) -> None:
     home = tmp_path / "home"
     write(home / ".claude/hooks/blocking/handoff_packet.py", "print()\n")
     text = handoff("Run ~/.claude/hooks/blocking/handoff_packet.py build draft.md.")
-    assert handoff_packet.findings(text, home=home) == []
+    assert handoff_packet.findings(text, (project_files,), home) == []
 
 
 def test_should_refuse_a_file_inside_a_git_checkout(project_files: Path, tmp_path: Path) -> None:
@@ -201,9 +202,11 @@ def test_should_refuse_a_file_inside_a_git_checkout(project_files: Path, tmp_pat
     (checkout / ".git").mkdir(parents=True)
     source = write(checkout / "ci/plan.py", "x = 1\n")
     text = handoff(f"Edit {source.as_posix()}.")
-    assert [each.kind for each in handoff_packet.findings(text)] == [IN_CHECKOUT_KIND]
+    assert [each.kind for each in handoff_packet.findings_on_this_machine(text)] == [
+        IN_CHECKOUT_KIND
+    ]
     with pytest.raises(handoff_packet.PacketRefusal):
-        handoff_packet.build_packet(text)
+        handoff_packet.packet_on_this_machine(text)
 
 
 def test_should_refuse_binary_large_and_crowded_files(project_files: Path) -> None:
@@ -213,7 +216,7 @@ def test_should_refuse_binary_large_and_crowded_files(project_files: Path) -> No
         write(project_files / f"many/{each_index}.txt", "x")
     text = handoff("See `./shot.png`, `./big.log` and `./many/`.")
     with pytest.raises(handoff_packet.PacketRefusal) as refusal:
-        handoff_packet.build_packet(text)
+        handoff_packet.packet_on_this_machine(text)
     assert {each.kind for each in refusal.value.all_findings} == {
         BINARY_KIND,
         TOO_LARGE_KIND,
@@ -223,7 +226,7 @@ def test_should_refuse_binary_large_and_crowded_files(project_files: Path) -> No
 
 def test_should_leave_a_handoff_with_no_local_files_unchanged(project_files: Path) -> None:
     text = handoff("Branch `fix/export-pagination` at `abc1234` on GitHub.")
-    assert handoff_packet.build_packet(text) == text
+    assert handoff_packet.packet_on_this_machine(text) == text
 
 
 def run_gate(
@@ -277,7 +280,7 @@ def test_gate_should_deny_the_ci_optimization_handoff_on_each_message_tool(
 def test_gate_should_allow_the_built_handoff(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], project_files: Path
 ) -> None:
-    packet = handoff_packet.build_packet(ci_optimization_handoff(project_files))
+    packet = handoff_packet.packet_on_this_machine(ci_optimization_handoff(project_files))
     assert (
         denied_reason(run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": packet}))
         is None
@@ -308,7 +311,7 @@ def test_gate_should_deny_writing_a_handoff_file_without_a_fold(
 def test_gate_should_deny_an_edit_that_drops_the_contents(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], project_files: Path
 ) -> None:
-    packet = handoff_packet.build_packet(ci_optimization_handoff(project_files))
+    packet = handoff_packet.packet_on_this_machine(ci_optimization_handoff(project_files))
     handoff_file = write(project_files / "handoffs/ci-10x.md", packet)
     tool_input = {
         "file_path": str(handoff_file),
