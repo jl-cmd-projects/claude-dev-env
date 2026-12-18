@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.170.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.169.0...claude-dev-env-v8.170.0) (2026-12-18)
+
+
+### Features
+
+* **hooks:** refuse a handoff that names local files without their contents ([#2906](https://github.com/jl-cmd-projects/claude-dev-env/issues/2906)) ([6bdc195](https://github.com/jl-cmd-projects/claude-dev-env/commit/6bdc195c2687b00ec9f2c83dee893c001aefbd2a))
+
+## [8.169.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.4...claude-dev-env-v8.169.0) (2026-12-18)
+
+
+### Features
+
+* **scripts:** check replies for short forms and identifiers ([#2903](https://github.com/jl-cmd-projects/claude-dev-env/issues/2903)) ([12054aa](https://github.com/jl-cmd-projects/claude-dev-env/commit/12054aa86d3412cac71adad0d7ef66ef27332ed0))
+* **skills:** keep named-only skills out of auto-load in every harness ([#2888](https://github.com/jl-cmd-projects/claude-dev-env/issues/2888)) ([db4e881](https://github.com/jl-cmd-projects/claude-dev-env/commit/db4e881a03bebf55333755e661fb6d3f2eef3b29))
+
+## [8.168.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.3...claude-dev-env-v8.168.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** name each user-facing tool once and check Duet messages for operator routes ([#2898](https://github.com/jl-cmd-projects/claude-dev-env/issues/2898)) ([85e7676](https://github.com/jl-cmd-projects/claude-dev-env/commit/85e76765db04cd657e8a53618cf2e268f902ebfe))
+
 ## [8.168.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.2...claude-dev-env-v8.168.3) (2026-12-18)
 
 

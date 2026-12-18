@@ -211,11 +211,13 @@ Slash commands for common workflows.
 ### Skills
 
 Each skill lands under the agents home, and `~/.claude/skills` holds one link to each skill directory there. Plugin links in the agents home get no entry.
+A skill whose `SKILL.md` frontmatter sets `disable-model-invocation: true` lands in `~/.claude/skills` alone, as its own copy, and stays out of `~/.agents/skills`. Claude Code, Cursor, and Grok then load it only when you name it, such as `/eli5`. Codex and Antigravity scan `~/.agents/skills`, so they never load it on their own; the skill's `agents/openai.yaml` sets `allow_implicit_invocation: false` for a Codex session inside this repository. A later install moves an earlier `~/.agents/skills` copy into the prune backup, and returns the skill there once the flag is removed.
 A declared dependency package can add more; `node bin/install.mjs --help` names the groups
 that carry them.
 
 | Skill | Purpose |
 |-------|---------|
+| `agent-status-page` | Check an agent's run status and work out whether it is fresh or stale, how far along the run is, and how much time is left |
 | `agent-status-watchdog` | Nudge a working agent before its status page turns red, and flag the owner when the page turns red |
 | `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `build-eval` | Evaluate skills with a direct Codex review suite or `claude plugin eval` |
@@ -235,13 +237,11 @@ that carry them.
 | `handoff` | Pause work and write a first-person handoff for a new session in a different environment |
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |
 | `mod-playbooks` | Drive a mod, open its menus and panes, and capture each screen |
-| `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents |
-| `orchestrator-refresh` | Re-assert orchestrator discipline on a delayed wake |
+| `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents. `/orchestrator-refresh` routes to its refresh reference |
 | `pr-lifecycle` | Rules for commits, pushes, pull requests, review threads, and merges |
 | `pr-visual` | Review a PR's summary and code, then display an interactive diagram or data chart with visual drilldowns. Ships with full and core installs |
 | `webgl-presents` | Build animated WebGL presentations as single HTML files that open offline. Ships with full and core installs |
 | `privacy-hygiene` | Full-repo sweep for personal data and secrets before a commit or post |
-| `pull-request` | Validate and publish GitHub pull request actions |
 | `recovering-codex-startup` | Diagnose Windows Codex startup with fresh read-only process evidence |
 | `repairing-hook-boundaries` | Repair Claude and Codex hook failures at the first failing boundary |
 | `search-before-acting` | Search for what already does an ask and report it in four points before acting |

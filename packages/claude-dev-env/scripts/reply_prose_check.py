@@ -7,6 +7,7 @@ import sys
 
 from banned_prose_words import find_banned_prose_words
 from contrast_framing import find_contrast_framing
+from short_forms import find_short_forms
 
 
 def main() -> int:
@@ -32,6 +33,7 @@ def main() -> int:
         (line, column, f"banned-word: {word}")
         for line, column, word in find_banned_prose_words(draft)
     )
+    findings.extend(find_short_forms(draft))
     for each_line, each_column, each_message in sorted(findings):
         print(f"{each_line}:{each_column}: {each_message}")
     return int(bool(findings))

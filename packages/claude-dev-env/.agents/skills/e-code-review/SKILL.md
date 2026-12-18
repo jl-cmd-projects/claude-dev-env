@@ -4,6 +4,7 @@ description: >-
   Code review at one of five effort levels that match the built-in
   /code-review recipes step for step: low, medium, high, xhigh, max.
   Triggers: /e-code-review with an optional level and an optional --fix.
+disable-model-invocation: true
 ---
 
 # e-code-review

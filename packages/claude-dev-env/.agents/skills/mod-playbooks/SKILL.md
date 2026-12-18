@@ -6,6 +6,7 @@ description: >-
   a field, fire a toast or a question card, and capture each screen as text and PNG. Use
   when an agent must test a mod, check a fix by looking at it, or show a mod to the
   operator on their own desktop.
+disable-model-invocation: true
 ---
 
 # Mod playbooks

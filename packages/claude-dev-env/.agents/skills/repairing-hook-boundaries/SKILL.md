@@ -2,6 +2,7 @@
 name: repairing-hook-boundaries
 description: >-
   Repair Claude and Codex hook failures at their first failing boundary. Use when a hook fails, blocks, times out, or emits invalid output, including a registration, launcher, import path, payload, or exit status fault.
+disable-model-invocation: true
 ---
 
 # Repairing hook boundaries

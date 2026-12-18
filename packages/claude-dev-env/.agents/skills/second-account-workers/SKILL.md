@@ -5,6 +5,7 @@ description: >-
   Triggers: spawn a worker on the second account or another extra account, offload a worker,
   use a named Claude profile, save main account usage, run a local orchestrator that spawns
   and watches Claude workers.
+disable-model-invocation: true
 ---
 
 # Extra account workers

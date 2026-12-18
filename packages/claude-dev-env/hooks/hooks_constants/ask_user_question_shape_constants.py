@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
+
 __all__ = [
     "ALL_CHAT_DETAIL_MARKERS",
     "ALL_LINE_ENDING_REPLACEMENTS",
@@ -23,8 +25,6 @@ __all__ = [
     "SENTENCE_BOUNDARY_PATTERN",
     "USER_FACING_LEAN_QUESTION_NOTICE",
 ]
-
-ASK_USER_QUESTION_TOOL_NAME: str = "AskUserQuestion"
 
 ALL_CHAT_DETAIL_MARKERS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^[ \t]*```", re.MULTILINE), "a fenced code block"),

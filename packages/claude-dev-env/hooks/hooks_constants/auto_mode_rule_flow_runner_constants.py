@@ -7,6 +7,8 @@ field against the case file beside it.
 
 from __future__ import annotations
 
+from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
+
 __all__ = [
     "CASE_FILE_NAME",
     "DEFAULT_REFUSAL_HOOK_RELATIVE_PATH",
@@ -185,7 +187,7 @@ ALL_STOP_EXIT_CODES = (0, HOLD_EXIT_CODE)
 BLOCK_DECISION = "block"
 ALL_BASE_ENVIRONMENT_VARIABLE_NAMES = ("PATH", "LANG", "SYSTEMROOT", "TEMP", "TMP")
 
-ASK_TOOL_NAME = "AskUserQuestion"
+ASK_TOOL_NAME = ASK_USER_QUESTION_TOOL_NAME
 BASH_TOOL_NAME = "Bash"
 DEFAULT_QUESTION_HEADER = "Auto mode"
 ALL_QUESTION_OPTIONS = (

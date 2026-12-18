@@ -9,6 +9,8 @@ I'm moving this work to a new session in a totally different environment. First 
 
 Then write one handoff, in the first person, as if I wrote it. It must be complete on its own: everything the next session needs is either in the handoff or in a pushed branch, with no local files, scratch paths or session-only state.
 
+Write the handoff to a draft file, then build the packet with `python3 ~/.claude/hooks/blocking/handoff_packet.py build <draft> -o <handoff>`. It copies the full contents of every file the handoff names on this machine, such as a notes file under `/mnt/project-files` or `/tmp`, into a `Full contents of files referred to` section inside the fold. Send the built file's text whole, by any route. A hook refuses a handoff that names such a file without its current contents. When the builder refuses a file because it sits in a git checkout, is not text or is too large, push it to a branch and name the branch and repository path instead.
+
 ## Structure
 
 Read [the handoff structure](reference/structure.md), [the execution plan](reference/execution.md) and [the sample](reference/sample.md) before you write. Keep the short top for me. Put the plan for the next session inside the single `Full detail` fold. The plan overrides the trigger "State only work that was done": the progress you report stays limited to verified work, and the Open route describes the work still to come. It also overrides the how-to-work advice part of the trigger "Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment" for the plan's assignments. Blockers specific to the departing environment stay out.
