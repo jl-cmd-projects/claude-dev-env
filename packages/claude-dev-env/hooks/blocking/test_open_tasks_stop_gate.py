@@ -1290,3 +1290,20 @@ def test_should_block_an_untracked_work_turn_in_an_attended_session_with_the_opt
     monkeypatch.delenv("CLAUDE_PID", raising=False)
 
     assert run_gate(monkeypatch, capsys, _untracked_work_transcript(tmp_path))["decision"] == "block"
+
+
+def test_should_hold_a_promised_report_when_the_claude_on_path_is_signed_out(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, judge_stub: JudgeStub
+) -> None:
+    judge_stub.sign_out()
+    prompt_record = {**user_prompt_record(WORK_PROMPT), "uuid": "prompt-1"}
+    transcript_path = write_records(tmp_path / "s.jsonl", [prompt_record, TRACKER_CALL, READ_CALL])
+    block_output = run_gate(
+        monkeypatch,
+        capsys,
+        transcript_path,
+        reply_text="I'll report back once CI ends.",
+        all_extra_fields={"turn_id": None},
+    )
+    assert block_output["reason"].startswith(PROMISE_REASON_START)
+    assert judge_stub.calls() == []

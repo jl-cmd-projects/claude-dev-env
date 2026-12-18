@@ -412,13 +412,14 @@ def test_should_give_no_verdict_and_log_when_the_child_answer_is_unusable(
     assert logged_reason in _log_text(tmp_path)
 
 
-def test_should_give_no_verdict_when_claude_is_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_should_give_no_verdict_and_start_no_child_when_claude_is_signed_out(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path / "absent"))
+    judge_stub.sign_out()
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     assert judged_verdict("Fix the build", PROMISE_REPLY, False) is None
-    assert "the child could not start" in _log_text(tmp_path)
+    assert "no signed-in claude judge" in _log_text(tmp_path)
+    assert judge_stub.calls() == []
 
 
 def test_should_write_one_log_line_per_missing_verdict(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

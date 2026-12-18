@@ -40,8 +40,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Mapping
@@ -63,7 +61,6 @@ from hooks_constants.closing_reply_judge_constants import (
     ANSWER_RESULT_KEY,
     CHILD_DECODE_ERRORS,
     CHILD_TEXT_ENCODING,
-    CLAUDE_EXECUTABLE_NAME,
     COMMAND_ARGS_PATTERN,
     COMMAND_NAME_PATTERN,
     COMMAND_PART_SEPARATOR,
@@ -80,6 +77,7 @@ from hooks_constants.closing_reply_judge_constants import (
     LOG_LINE_TEMPLATE,
     NO_VERDICT_LOG_TEMPLATE,
     NOT_JSON_REASON,
+    NOT_SIGNED_IN_REASON,
     NOTIFICATION_SUMMARY_PATTERN,
     PROMISE_SPAN_KEY,
     PROMISED_REPORT_KEY,
@@ -97,11 +95,7 @@ from hooks_constants.closing_reply_judge_constants import (
     VERDICT_SHAPE_REASON,
 )
 from hooks_constants.subprocess_window import hidden_window_creation_flags
-from hooks_constants.turn_review_gate_constants import (
-    ALL_PARENT_SESSION_VARIABLES,
-    REVIEW_CHILD_ENVIRONMENT_VARIABLE,
-    REVIEW_CHILD_MARKER,
-)
+from harness.model_judge import judge_child_environment, judge_executable
 
 
 class JudgeVerdict(NamedTuple):
@@ -195,20 +189,13 @@ def judge_command(claude_path: str) -> list[str]:
 
 
 def child_environment() -> dict[str, str]:
-    """Return this process's environment without the parent session's variables, marked as a review child."""
-    all_child_variables = {
-        each_name: each_value
-        for each_name, each_value in os.environ.items()
-        if each_name not in ALL_PARENT_SESSION_VARIABLES
-    }
-    all_child_variables[REVIEW_CHILD_ENVIRONMENT_VARIABLE] = REVIEW_CHILD_MARKER
-    all_child_variables.update(ALL_JUDGE_ENVIRONMENT_SETTINGS)
-    return all_child_variables
+    """Return the judge child's environment: ``judge_child_environment`` with CLAUDE.md files and auto memory off."""
+    return judge_child_environment(ALL_JUDGE_ENVIRONMENT_SETTINGS)
 
 
 def is_judge_available() -> bool:
-    """Return True when a ``claude`` executable is on PATH."""
-    return shutil.which(CLAUDE_EXECUTABLE_NAME) is not None
+    """Return True when a signed-in ``claude`` judge can answer, per ``harness.model_judge``."""
+    return judge_executable() is not None
 
 
 def _answer_result(stdout_text: str) -> str | None:
@@ -387,7 +374,7 @@ def judged_verdict(
 
         a reply that promises a report later   -> JudgeVerdict("<the promise>", "")
         a reply with no fault                  -> JudgeVerdict("", "")
-        no claude on PATH, a timeout, a bad answer, or a span not in the reply -> None
+        no signed-in claude, a timeout, a bad answer, or a span not in the reply -> None
 
     Args:
         prompt_text: The prompt that started the turn.
@@ -395,9 +382,9 @@ def judged_verdict(
         has_question_tool_call: Whether the turn called the question tool.
         timeout_seconds: How long the child may run; ``JUDGE_TIMEOUT_SECONDS`` when None.
     """
-    claude_path = shutil.which(CLAUDE_EXECUTABLE_NAME)
+    claude_path = judge_executable()
     if claude_path is None:
-        log_no_verdict(START_FAILURE_REASON)
+        log_no_verdict(NOT_SIGNED_IN_REASON)
         return None
     result_text = model_answer(
         judge_command(claude_path),
