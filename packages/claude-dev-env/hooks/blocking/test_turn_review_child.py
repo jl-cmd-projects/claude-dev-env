@@ -11,18 +11,8 @@ from turn_review_child import (
     _ChildRun,
     _judge_command,
     _review_command,
-    _review_environment,
 )
 
-PARENT_SESSION_VARIABLES = (
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_CODE_REMOTE_SESSION_ID",
-    "CLAUDE_CODE_MESSAGING_SOCKET",
-    "CLAUDE_CODE_MESSAGING_TOKEN",
-    "CLAUDE_SESSION_INGRESS_TOKEN_FILE",
-    "CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2",
-    "CLAUDE_CODE_TEE_SDK_STDOUT",
-)
 CHILD_REPORT_SOURCE = """import json
 import os
 import sys
@@ -83,18 +73,10 @@ def log_lines(home_directory: Path) -> list[str]:
     return log_path.read_text().splitlines() if log_path.exists() else []
 
 
-def test_should_build_the_review_command_for_the_range_with_read_only_options(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_directory = tmp_path / "bin"
-    stub_directory.mkdir()
-    stub_claude = stub_directory / "claude"
-    stub_claude.write_text("")
-    stub_claude.chmod(0o755)
-    monkeypatch.setenv("PATH", str(stub_directory))
-    review_command = _review_command("aaa111", "bbb222")
+def test_should_build_the_review_command_for_the_range_with_read_only_options() -> None:
+    review_command = _review_command("/opt/bin/claude", "aaa111", "bbb222")
     assert review_command[:7] == [
-        str(stub_claude),
+        "/opt/bin/claude",
         "-p",
         "/code-review low aaa111..bbb222",
         "--model",
@@ -109,27 +91,10 @@ def test_should_build_the_review_command_for_the_range_with_read_only_options(
     }
 
 
-def test_should_build_the_judge_command_with_no_prompt_argument(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path))
-    judge_command = _judge_command()
+def test_should_build_the_judge_command_with_no_prompt_argument() -> None:
+    judge_command = _judge_command("claude")
     assert judge_command[:6] == ["claude", "-p", "--model", "sonnet", "--effort", "high"]
     assert "--no-session-persistence" in judge_command
-
-
-def test_should_drop_every_parent_session_variable_from_the_child_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for each_name in PARENT_SESSION_VARIABLES:
-        monkeypatch.setenv(each_name, "parent-value")
-    monkeypatch.setenv("TURN_REVIEW_KEPT_VARIABLE", "kept")
-    child_environment = _review_environment()
-    assert [
-        each_name for each_name in PARENT_SESSION_VARIABLES if each_name in child_environment
-    ] == []
-    assert child_environment["CLAUDE_TURN_REVIEW_CHILD"] == "1"
-    assert child_environment["TURN_REVIEW_KEPT_VARIABLE"] == "kept"
 
 
 def test_should_run_the_child_in_the_checkout_with_the_prompt_on_stdin(

@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import shutil
 import sys
 from pathlib import Path
 
@@ -50,10 +49,8 @@ from judge_eval_support.config.constants import (
     NO_CLAUDE_MESSAGE,
     PASSED_PREFIX,
 )
-from hooks_constants.closing_reply_judge_constants import (
-    CLAUDE_EXECUTABLE_NAME,
-    JUDGE_TIMEOUT_SECONDS,
-)
+from harness.model_judge import judge_executable
+from hooks_constants.closing_reply_judge_constants import JUDGE_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +81,7 @@ def make_pending_calls(arguments: argparse.Namespace) -> None:
     Args:
         arguments: The command-line options.
     """
-    claude_path = shutil.which(CLAUDE_EXECUTABLE_NAME)
+    claude_path = judge_executable()
     if claude_path is None:
         sys.exit(NO_CLAUDE_MESSAGE)
     digest = calls.run_digest(arguments.cases, arguments.model, arguments.effort)
