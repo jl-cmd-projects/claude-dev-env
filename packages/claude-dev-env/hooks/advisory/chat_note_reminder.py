@@ -83,7 +83,7 @@ from hooks_constants.chat_note_reminder_constants import (
     TRIM_MARKER,
     WORD_SEPARATOR,
 )
-from hooks_constants.open_tasks_stop_gate_constants import ALL_QUESTION_TOOL_NAMES
+from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES
 from hooks_constants.post_tool_use_context import write_post_tool_use_context_to_stdout
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.step_note_gate_constants import STEP_NOTES_ON_FLAG_PATH
