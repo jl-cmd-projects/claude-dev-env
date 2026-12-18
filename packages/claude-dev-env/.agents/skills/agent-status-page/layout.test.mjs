@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { chromium } from 'playwright';
+
+import { buildPage } from './build_page.mjs';
+
+const now_ms = Date.parse('2026-12-18T21:50:00.000Z');
+const minutes_ago = count => new Date(now_ms - count * 60_000).toISOString();
+const screens_directory = process.env.AGENT_STATUS_SCREENS_DIR;
+const all_viewports = [
+    { name: 'desktop', width: 1280, height: 800, is_phone: false },
+    { name: 'phone-390', width: 390, height: 844, is_phone: true },
+    { name: 'phone-360', width: 360, height: 740, is_phone: true },
+];
+
+const sample_run = {
+    schema: 'agent-status/1', title: 'Nightly build speed-up', goal: 'Cut the nightly build from forty minutes to under ten, with the same test results and artifacts.',
+    activity: 'Timing every test shard once (72 of 100 done) to get per-lane totals', updater: 'Build helper', updated_at: minutes_ago(1), heartbeat_seconds: 300,
+    links: [{ label: 'Plan', url: 'https://example.com/plan' }, { label: 'Results', url: 'https://example.com/results' }],
+    tasks: [
+        { id: 'measure', title: 'Measure every suite and find the slow lanes', state: 'done', started_at: minutes_ago(180), finished_at: minutes_ago(150) },
+        { id: 'timings', title: 'Rebalance the biggest suite with fresh timings for its slowest files', state: 'done', started_at: minutes_ago(150), finished_at: minutes_ago(110), note: 'Slowest part went from 492s to 279s' },
+        { id: 'split', title: 'Split an oversized test file across parts', state: 'done', started_at: minutes_ago(110), finished_at: minutes_ago(70) },
+        { id: 'shards', title: 'Time every test shard once, then the eight new parts', state: 'active', started_at: minutes_ago(40), estimate_seconds: 3600, note: 'About an hour by the helper\'s own estimate' },
+        { id: 'decide', title: 'Decide the next change from the lane totals and open it', state: 'todo' },
+        { id: 'watch', title: 'Watch the open changes\' checks and reviews', state: 'todo', estimate_seconds: 1800 },
+        { id: 'cache', title: 'Cache proof', state: 'skipped', note: 'No change adds a cache' },
+        { id: 'report', title: 'Evidence report and final report', state: 'todo' },
+    ],
+};
+const longest_run = {
+    ...sample_run, heartbeat_seconds: 86_399, updated_at: minutes_ago(1),
+    tasks: [
+        { id: 'long-done', title: 'A finished task that took most of a day', state: 'done', started_at: minutes_ago(2 * 1440), finished_at: minutes_ago(1441) },
+        { id: 'long-active', title: 'A running task well past its estimate', state: 'active', started_at: new Date(now_ms - 86_399_000 + 60_000).toISOString(), estimate_seconds: 37_799 },
+        { id: 'long-todo', title: 'A task with a long estimate', state: 'todo', estimate_seconds: 86_399 },
+        { id: 'long-open', title: 'A task with no estimate', state: 'todo' },
+    ],
+};
+const all_cases = [
+    ['working', sample_run, 'working'],
+    ['stale', { ...sample_run, updated_at: minutes_ago(12) }, 'stale'],
+    ['invalid', { ...sample_run, updated_at: '2026-12-19T09:00:00Z' }, 'invalid'],
+    ['invalid-many', { ...sample_run, extra_field: 1, title: ' ', tasks: sample_run.tasks.map(task => ({ ...task, estimate_seconds: 0, mood: 'x' })) }, 'invalid'],
+    ['finished', { ...sample_run, tasks: sample_run.tasks.map(task => (task.state === 'done' || task.state === 'skipped' ? task : { ...task, state: 'done', started_at: task.started_at ?? minutes_ago(30), finished_at: minutes_ago(2) })) }, 'finished'],
+    ['longest-working', longest_run, 'working'],
+    ['longest-stale', { ...longest_run, heartbeat_seconds: 86_340, updated_at: new Date(now_ms - 86_399_000).toISOString() }, 'stale'],
+    ['empty', null, 'empty'],
+];
+
+async function launchBrowser() {
+    try {
+        return await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' });
+    } catch (error) {
+        if (process.env.CI) throw error;
+        return null;
+    }
+}
+
+function measureLayout() {
+    const viewport_width = document.documentElement.clientWidth;
+    const all_offenders = [...document.querySelectorAll('main *')].filter(element => {
+        const box = element.getBoundingClientRect();
+        if (!box.width || !box.height || element.closest('details:not([open])') && element.tagName !== 'SUMMARY') return false;
+        const is_clipped = getComputedStyle(element).display !== 'inline' && element.scrollWidth > Math.ceil(box.width) + 1 && getComputedStyle(element).overflowX === 'visible';
+        return box.left < -0.5 || box.right > viewport_width + 0.5 || is_clipped;
+    }).map(element => `${element.tagName.toLowerCase()}#${element.id || ''}.${element.className || ''}`);
+    const bottomOf = id => { const node = document.getElementById(id); return node && !node.hidden ? node.getBoundingClientRect().bottom : null; };
+    const all_small_targets = [...document.querySelectorAll('main a, main summary, main button')].filter(element => {
+        const box = element.getBoundingClientRect();
+        return box.width && (box.height < 44 || box.width < 44);
+    }).map(element => element.textContent.trim());
+    return {
+        status: document.body.dataset.status, scroll_width: document.documentElement.scrollWidth, viewport_width, viewport_height: innerHeight,
+        all_offenders, all_small_targets, percent_bottom: bottomOf('pct'), bar_bottom: bottomOf('bar'), now_bottom: bottomOf('nowtitle'),
+        alert_bottom: bottomOf('alert'), lamp_text: document.getElementById('lampword').textContent,
+    };
+}
+
+test('the page lays out cleanly at desktop and phone sizes in every state', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    if (screens_directory) mkdirSync(screens_directory, { recursive: true });
+    try {
+        for (const viewport of all_viewports) {
+            for (const [case_name, state, expected_status] of all_cases) {
+                const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
+                await page.clock.setFixedTime(new Date(now_ms));
+                await page.setContent(buildPage({ title: 'Nightly build speed-up', state }), { waitUntil: 'load' });
+                await page.evaluate(() => document.fonts.ready);
+                const layout = await page.evaluate(measureLayout);
+                const where = `${viewport.name} ${case_name}`;
+                assert.equal(layout.status, expected_status, where);
+                assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
+                assert.deepEqual(layout.all_offenders, [], `${where}: text overflows or leaves the screen`);
+                if (expected_status === 'working') {
+                    for (const key of ['percent_bottom', 'bar_bottom', 'now_bottom']) assert.ok(layout[key] <= layout.viewport_height, `${where}: ${key} is below the fold`);
+                }
+                if (expected_status === 'stale' || expected_status === 'invalid') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);
+                if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44px`);
+                if (screens_directory) {
+                    await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}.png`) });
+                    if (case_name === 'working') await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}-full.png`), fullPage: true });
+                }
+                await page.close();
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});
