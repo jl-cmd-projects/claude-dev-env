@@ -27,7 +27,7 @@ const AgentStatusCore = (() => {
   };
   const unknownKeys = (candidate, all_allowed) => Object.keys(candidate).filter(key => !all_allowed.includes(key));
   const isText = (candidate, limit, is_required) =>
-    candidate === undefined ? !is_required : typeof candidate === "string" && candidate.length <= limit && (!is_required || candidate.trim().length > 0);
+    candidate === undefined ? !is_required : typeof candidate === "string" && [...candidate].length <= limit && (!is_required || candidate.trim().length > 0);
   const isFinished = task => FINISHED_STATES.includes(task.state);
 
   const problem = (text, detail) => ({ text, detail });
@@ -41,7 +41,7 @@ const AgentStatusCore = (() => {
     if (typeof task.id !== "string" || !TASK_ID_PATTERN.test(task.id)) add("has no usable label", ".id must be 1-64 letters, digits, _ . or -");
     else if (all_seen_ids.has(task.id)) add("has the same label as an earlier task", `.id "${task.id}" is used twice`);
     else all_seen_ids.add(task.id);
-    if (!isText(task.title, TEXT_LIMITS.task_title, true)) add(`needs a name of up to ${TEXT_LIMITS.task_title} characters`, `.title must be text up to ${TEXT_LIMITS.task_title} characters`);
+    if (!isText(task.title, TEXT_LIMITS.task_title, true)) add(`needs a name that is not blank, up to ${TEXT_LIMITS.task_title} characters`, `.title must be text up to ${TEXT_LIMITS.task_title} characters`);
     if (!ALL_STATES.includes(task.state)) add("has a state the page does not know", `.state must be one of ${ALL_STATES.join(", ")}`);
     if (!isText(task.note, TEXT_LIMITS.note, false)) add(`has a note that is not text of up to ${TEXT_LIMITS.note} characters`, `.note must be text up to ${TEXT_LIMITS.note} characters`);
     const has_estimate = task.estimate_seconds !== undefined;
@@ -70,10 +70,10 @@ const AgentStatusCore = (() => {
     if (!isPlainObject(state)) return [problem("The status is not readable data", "the state is not a JSON object")];
     for (const key of unknownKeys(state, STATE_KEYS)) add("The status has a field the page does not know", `${key} is not part of the format`);
     if (state.schema !== SCHEMA) add("The status uses a format version this page does not know", `schema must be "${SCHEMA}"`);
-    if (!isText(state.title, TEXT_LIMITS.title, true)) add(`The run needs a name of up to ${TEXT_LIMITS.title} characters`, `title must be text up to ${TEXT_LIMITS.title} characters`);
-    if (!isText(state.goal, TEXT_LIMITS.goal, true)) add(`The run needs a goal of up to ${TEXT_LIMITS.goal} characters`, `goal must be text up to ${TEXT_LIMITS.goal} characters`);
-    if (!isText(state.activity, TEXT_LIMITS.activity, true)) add(`The run needs a line on what it is doing now, up to ${TEXT_LIMITS.activity} characters`, `activity must be text up to ${TEXT_LIMITS.activity} characters`);
-    if (!isText(state.updater, TEXT_LIMITS.updater, true)) add(`The status needs the name of who wrote it, up to ${TEXT_LIMITS.updater} characters`, `updater must be text up to ${TEXT_LIMITS.updater} characters`);
+    if (!isText(state.title, TEXT_LIMITS.title, true)) add(`The run needs a name that is not blank, up to ${TEXT_LIMITS.title} characters`, `title must be text that is not blank, up to ${TEXT_LIMITS.title} characters`);
+    if (!isText(state.goal, TEXT_LIMITS.goal, true)) add(`The run needs a goal that is not blank, up to ${TEXT_LIMITS.goal} characters`, `goal must be text up to ${TEXT_LIMITS.goal} characters`);
+    if (!isText(state.activity, TEXT_LIMITS.activity, true)) add(`The run needs a line on what it is doing now that is not blank, up to ${TEXT_LIMITS.activity} characters`, `activity must be text up to ${TEXT_LIMITS.activity} characters`);
+    if (!isText(state.updater, TEXT_LIMITS.updater, true)) add(`The status needs the name of who wrote it that is not blank, up to ${TEXT_LIMITS.updater} characters`, `updater must be text up to ${TEXT_LIMITS.updater} characters`);
     const updated_ms = parseTime(state.updated_at);
     if (Number.isNaN(updated_ms)) add("The update time cannot be read", "updated_at must be an ISO 8601 time with a zone");
     else if (updated_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) add("The update time is in the future, so the page cannot judge freshness", "updated_at is in the future, so freshness cannot be trusted");
@@ -94,7 +94,7 @@ const AgentStatusCore = (() => {
     if (state.links !== undefined) {
       const is_valid_links = Array.isArray(state.links) && state.links.length <= 10 && state.links.every(link =>
         isPlainObject(link) && unknownKeys(link, LINK_KEYS).length === 0 && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && /^https:\/\/[^\s"'<>]+$/.test(link.url));
-      if (!is_valid_links) add("The links must be up to 10, each with only a label and a secure web address", "links must be up to 10 {label, url} pairs with https urls");
+      if (!is_valid_links) add("The links must be up to 10, each with only a label that is not blank and a secure web address", "links must be up to 10 {label, url} pairs with https urls");
     }
     return all_problems;
   }
@@ -171,11 +171,15 @@ const AgentStatusCore = (() => {
     const all_durations = measuredDurations(state.tasks);
     const measured_seconds = median(all_durations);
     const known_until_ms = Math.min(now_ms, updated_ms + state.heartbeat_seconds * 1000);
-    const all_task_views = state.tasks.map(task => taskView(task, known_until_ms, measured_seconds));
+    const is_lapsed = !state.tasks.every(isFinished) && age_seconds > state.heartbeat_seconds;
+    const all_task_views = state.tasks.map(task => {
+      const task_view = taskView(task, known_until_ms, measured_seconds);
+      return is_lapsed && !isFinished(task) ? { ...task_view, remaining_seconds: null, overrun_seconds: 0 } : task_view;
+    });
     const counts = Object.fromEntries(ALL_STATES.map(name => [name, state.tasks.filter(task => task.state === name).length]));
     counts.total = state.tasks.length;
     const is_finished = state.tasks.every(isFinished);
-    const is_stale = !is_finished && age_seconds > state.heartbeat_seconds;
+    const is_stale = is_lapsed;
     const status = is_finished ? "finished" : is_stale ? "stale" : counts.active ? "working" : counts.blocked ? "blocked" : "idle";
     const current = all_task_views.find(task => task.id === state.current_task_id) ?? all_task_views.find(task => task.state === "active") ?? null;
     const all_open = all_task_views.filter(task => !FINISHED_STATES.includes(task.state));

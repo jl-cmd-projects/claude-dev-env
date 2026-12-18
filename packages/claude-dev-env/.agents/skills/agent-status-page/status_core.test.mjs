@@ -117,7 +117,11 @@ test('the stale state appears exactly when the heartbeat lapses on an unfinished
         const is_lapsed = offset > state.heartbeat_seconds;
         assert.equal(status_view.status === 'stale', is_lapsed && !isFinished(state));
         assert.equal(status_view.animate, status_view.status === 'working');
-        if (status_view.status === 'stale') { assert.equal(status_view.animate, false); assert.equal(status_view.eta.seconds, null); }
+        if (status_view.status === 'stale') {
+            assert.equal(status_view.animate, false);
+            assert.equal(status_view.eta.seconds, null);
+            for (const task of status_view.tasks.filter(each => each.state !== 'done' && each.state !== 'skipped')) assert.equal(task.remaining_seconds, null);
+        }
     }), runs);
 });
 
@@ -157,6 +161,7 @@ const CORRUPTIONS = [
     state => ({ ...state, current_task_id: 'missing' }),
     state => ({ ...state, links: [{ label: 'x', url: 'javascript:alert(1)' }] }),
     state => ({ ...state, extra_field: 1 }),
+    state => ({ ...state, activity: '   ' }),
     state => ({ ...state, tasks: state.tasks.map((task, index) => (index ? task : { ...task, estimate: 600 })) }),
     state => ({ ...state, updated_at: '2026-12-18T12:00Z' }),
     state => ({ ...state, updated_at: '2026-02-30T12:00:00Z' }),
@@ -187,6 +192,12 @@ test('every problem reads as a plain sentence, and keeps the field path apart fo
             assert.ok(problem.detail.length > 0);
         }
     }), runs);
+});
+
+test('text limits count characters, so a title of emoji at the limit is accepted', () => {
+    const state = { schema: 'agent-status/1', title: '\u{1F680}'.repeat(120), goal: 'Goal', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 600, tasks: [{ id: 'a', title: 'A', state: 'todo' }] };
+    assert.deepEqual(core.validate(state, base_ms), []);
+    assert.notDeepEqual(core.validate({ ...state, title: '\u{1F680}'.repeat(121) }, base_ms), []);
 });
 
 test('a problem with one task names it by its place in the list, counting from one', () => {
