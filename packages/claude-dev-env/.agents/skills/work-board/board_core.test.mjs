@@ -197,7 +197,7 @@ test('problem messages stay plain when any field of any item or channel is broke
 });
 
 test('a time that names no calendar day or hour is refused, and a missing clock never shows a board as current', () => {
-    for (const bad_time of ['2026-02-30T10:00Z', '2026-12-18T24:00Z', '2026-13-01T00:00Z', '2026-12-18T10:60Z', '2026-12-18T10:00:60Z']) {
+    for (const bad_time of ['2026-02-30T10:00Z', '2026-12-18T24:00Z', '2026-13-01T00:00Z', '2026-12-18T10:60Z', '2026-12-18T10:00:60Z', '2026-12-18T10:00:00.123456Z', '0099-01-01T00:00Z']) {
         assert.ok(core.validate({ ...boardOf('done'), updated_at: bad_time }, base_ms).some(problem => problem.where === 'updated_at'), bad_time);
     }
     for (const no_clock of [undefined, NaN, Infinity]) {
@@ -205,6 +205,15 @@ test('a time that names no calendar day or hour is refused, and a missing clock 
         assert.equal(core.validate(boardOf('working'), no_clock).length, 1);
     }
     assert.deepEqual(core.validate({ ...boardOf('done'), title: '\u{1F525}'.repeat(80) }, base_ms), []);
+});
+
+test('the needs-you list puts stopped work first, then questions, then reviews, across channels', () => {
+    const board = boardOf('review');
+    board.channels.d = { position: 1, name: 'D', url: 'https://claude.ai/messages/d', items: {
+        w: { kind: 'task', title: 'W', state: 'waiting', url: 'aibo://task/w', needs: 'An answer.' },
+        f: { kind: 'task', title: 'F', state: 'failed', url: 'aibo://task/f', needs: 'A restart.' },
+    } };
+    assert.deepEqual(core.view(board, base_ms).needs_you.map(entry => entry.flag), ['failed', 'waiting', 'review']);
 });
 
 test('an empty record shows the waiting state', () => {

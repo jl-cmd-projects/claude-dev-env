@@ -10,7 +10,7 @@ const WorkBoardCore = (() => {
   const MIN_QUIET_SECONDS = 60;
   const MAX_QUIET_SECONDS = 86400;
   const CLOCK_SKEW_SECONDS = 300;
-  const TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+  const TIME_PATTERN = /^([1-9]\d{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})$/;
   const ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
   const LINK_PATTERN = /^(https|aibo):\/\/[^\s"'<>]+$/;
   const TEXT_LIMITS = { title: 80, updater: 80, name: 80, focus: 200, item_title: 200, stands: 200, needs: 200 };
