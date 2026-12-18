@@ -104,3 +104,12 @@ test('starting a new run inside a page keeps only the updater from the old run',
     assert.equal(restarted.updater, 'helper');
     assert.deepEqual(readEmbeddedState(readFileSync(page_path, 'utf8')).tasks.map(task => task.id), ['x']);
 }));
+
+test('a task started again after it finished counts its time from the new start', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'plan|Plan|300'], start_ms);
+    runCli(['--state', state_path, 'start', 'plan'], start_ms + minute);
+    runCli(['--state', state_path, 'finish', 'plan'], start_ms + 5 * minute);
+    const reopened = runCli(['--state', state_path, 'start', 'plan'], start_ms + 120 * minute);
+    assert.equal(reopened.tasks[0].started_at, new Date(start_ms + 120 * minute).toISOString());
+}));
