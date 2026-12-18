@@ -113,3 +113,12 @@ test('a task started again after it finished counts its time from the new start'
     const reopened = runCli(['--state', state_path, 'start', 'plan'], start_ms + 120 * minute);
     assert.equal(reopened.tasks[0].started_at, new Date(start_ms + 120 * minute).toISOString());
 }));
+
+test('a blocked task started again keeps the work it did before the block', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A|3600'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    runCli(['--state', state_path, 'block', 'a'], start_ms + 50 * minute);
+    const resumed = runCli(['--state', state_path, 'start', 'a'], start_ms + 51 * minute);
+    assert.equal(resumed.tasks[0].started_at, new Date(start_ms).toISOString());
+}));

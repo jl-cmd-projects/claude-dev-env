@@ -43,7 +43,7 @@ export function applyStep(previous_state, step, now_iso) {
         });
     } else if (command === 'start') {
         const task = findTask(state, all_arguments[0]);
-        const is_reopened = ['done', 'skipped', 'blocked'].includes(task.state);
+        const is_reopened = ['done', 'skipped'].includes(task.state);
         Object.assign(task, { state: 'active', started_at: is_reopened ? now_iso : task.started_at ?? now_iso });
         delete task.finished_at;
         state.current_task_id = task.id;
