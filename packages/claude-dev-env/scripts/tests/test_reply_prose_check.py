@@ -20,19 +20,22 @@ CHECKER = Path(__file__).resolve().parents[1] / "reply_prose_check.py"
             id="recorded-policy-clarification",
         ),
         pytest.param(
-            "The CPU really was busy.", "banned-word: really", id="banned-word"
+            "The processor really was busy.", "banned-word: really", id="banned-word"
         ),
         pytest.param(
-            "CPU use ranged from 66% to 90%.\n"
-            "Three busy Python processes ran `pre_review_gate.py` and `mypy_changed.py`.\n"
-            "The counters leave 17 percentage points of CPU use unattributed.",
+            "Processor use ranged from 66% to 90%.\n"
+            "Three busy Python processes ran the review gate and the type check.\n"
+            "The counters leave 17 percentage points of processor use unattributed.",
             "",
-            id="measured-range-and-diagnostic-detail",
+            id="measured-range-and-plain-detail",
         ),
         pytest.param(
-            "The identifier is `really`.\n> A diff regression, not shared code.",
+            "The identifier is below.\n```text\nreally\n```\n> A diff regression, not shared code.",
             "",
             id="code-and-attributed-quote",
+        ),
+        pytest.param(
+            "PR 01a is open.", "short-form: PR", id="recorded-status-task-title"
         ),
     ),
 )

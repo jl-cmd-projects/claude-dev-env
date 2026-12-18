@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": "packages/claude-dev-env/hooks/blocking/closing_question_round_quiet_wake.py",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "5f22bc7046c40469b6cefdedbc83406933297918"
+}

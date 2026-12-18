@@ -719,3 +719,46 @@ def test_should_prefer_enabled_marketplace_cache_over_volatile_synced_copy(
     assert poteto_link.is_symlink()
     assert (poteto_link / "SKILL.md").is_file()
     assert poteto_link.resolve() == (cache_install / "skills" / "poteto-mode").resolve()
+
+
+def turn_model_invocation_off(install_path: Path, skill_name: str) -> None:
+    (install_path / "skills" / skill_name / "SKILL.md").write_text(
+        "---\nname: x\ndisable-model-invocation: true\n---\n"
+    )
+
+
+def test_should_not_link_a_plugin_skill_that_turns_model_invocation_off(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd", "visual-plan"))
+    turn_model_invocation_off(install_path, "visual-plan")
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert sorted(each.name for each in (agents_home / "skills").iterdir()) == ["tdd"]
+
+
+def test_should_remove_an_earlier_link_once_the_plugin_skill_turns_model_invocation_off(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("visual-plan",))
+    run_sync(claude_home, agents_home, monkeypatch)
+    assert (agents_home / "skills" / "visual-plan").is_symlink()
+    turn_model_invocation_off(install_path, "visual-plan")
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert list((agents_home / "skills").iterdir()) == []
+
+
+def test_should_link_a_plugin_skill_that_names_the_flag_only_in_its_body(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("how",))
+    (install_path / "skills" / "how" / "SKILL.md").write_text(
+        "---\nname: x\n---\ndisable-model-invocation: true\n"
+    )
+
+    run_sync(claude_home, agents_home, monkeypatch)
+
+    assert (agents_home / "skills" / "how").is_symlink()

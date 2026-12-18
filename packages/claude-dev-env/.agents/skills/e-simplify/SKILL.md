@@ -4,6 +4,7 @@ description: >-
   Cleanup-only pass on the current diff — reuse, simplification, efficiency,
   altitude — that fixes what it finds directly; no correctness-bug hunting.
   Triggers: /e-simplify.
+disable-model-invocation: true
 ---
 
 # e-simplify

@@ -406,7 +406,7 @@ def _script_create(command: str, tmp_path: Path, body: str) -> dict[str, object]
 
 def test_script_create_whose_body_file_names_an_open_parent_should_be_denied(tmp_path: Path) -> None:
     payload = _script_create(
-        "python3 .agents/skills/pull-request/scripts/pull_request.py create --repo jl-cmd/claude-dev-env"
+        "python3 .agents/skills/pr-lifecycle/scripts/pull_request.py create --repo jl-cmd/claude-dev-env"
         ' --base main --head fix-b --title "fix: b" --body-file body.md',
         tmp_path,
         "Follow-up to #1731\n",
@@ -457,7 +457,7 @@ def test_all_create_argument_lists_should_list_gh_and_script_creates_once_each()
         ("py -3 pull_request.py create", []),
         ("uv run python pull_request.py create", []),
         ("uv run pull_request.py create", []),
-        ("python3 ~/.agents/skills/pull-request/scripts/pull_request.py create", []),
+        ("python3 ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create", []),
     ],
 )
 def test_all_create_argument_lists_should_read_every_create_spelling(

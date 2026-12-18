@@ -207,7 +207,7 @@ def test_should_settle_a_create_segment_only_with_plain_prefixes_and_kept_output
     assert is_settled_create_segment(all_tokens, False) is is_settled
 
 
-MANAGED_LAUNCHER_TAIL = ".agents/skills/pull-request/scripts/pull_request.py"
+MANAGED_LAUNCHER_TAIL = ".agents/skills/pr-lifecycle/scripts/pull_request.py"
 
 
 @pytest.fixture

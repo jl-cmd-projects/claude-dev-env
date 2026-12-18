@@ -447,7 +447,7 @@ def test_wrapped_and_scripted_action_shapes_are_denied(tmp_path: Path) -> None:
         "sh -lc 'gh pr create'",
         'pwsh -NoProfile -Command "git commit -F message.txt"',
         "echo `git push`",
-        "python ~/.agents/skills/pull-request/scripts/pull_request.py create --title-file t.txt",
+        "python ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --title-file t.txt",
         "python3 -X utf8 'C:\\repo\\scripts\\pull_request.py' edit",
     )
     for command in commands:

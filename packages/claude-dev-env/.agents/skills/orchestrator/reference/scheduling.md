@@ -61,6 +61,7 @@ Use `release-rearm` only after checking whether the recorded wake still exists.
 Keep the existing latch while an owned wake remains pending or its state is unknown.
 Cancel a schedule only by its recorded ID or an exact run-specific locator match.
 Never cancel every prompt containing `/orchestrator-refresh`; other roots may own those prompts.
+A wake prompt names `/orchestrator-refresh` and the run locator. That name routes to [refresh](refresh.md) through the orchestrator skill.
 
 When all run completion predicates hold, set this gate to done and retire only this run's owned wake.
 An unavailable cancellation tool leaves a recorded unresolved wake for follow-up.
