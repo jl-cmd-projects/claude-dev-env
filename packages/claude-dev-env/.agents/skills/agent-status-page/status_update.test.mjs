@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { loadStatusCore } from './status_core.mjs';
+import { readEmbeddedState, runCli, writeEmbeddedState } from './status_update.mjs';
+
+const script_path = join(dirname(fileURLToPath(import.meta.url)), 'status_update.mjs');
+const start_ms = Date.parse('2026-12-18T12:00:00.000Z');
+const minute = 60_000;
+const page_fixture = '<!DOCTYPE html><title>Run</title><script type="application/json" id="agent-status-state">null</script>';
+
+function withFolder(body) {
+    const folder = mkdtempSync(join(tmpdir(), 'agent-status-'));
+    try { return body(folder); } finally { rmSync(folder, { recursive: true, force: true }); }
+}
+
+test('a run started, worked and finished through the updater stays valid and reads as finished', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'plan|Plan|300', 'build|Build'], start_ms);
+    runCli(['--state', state_path, 'start', 'plan', '--activity', 'Planning'], start_ms + minute);
+    const midway = runCli(['--state', state_path, 'finish', 'plan', '--note', 'Plan agreed'], start_ms + 5 * minute);
+    assert.equal(midway.tasks[0].note, 'Plan agreed');
+    assert.equal(midway.current_task_id, undefined);
+    runCli(['--state', state_path, 'start', 'build'], start_ms + 6 * minute);
+    const finished = runCli(['--state', state_path, 'finish', 'build'], start_ms + 20 * minute);
+    const status_view = loadStatusCore().view(JSON.parse(readFileSync(state_path, 'utf8')), start_ms + 20 * minute);
+    assert.equal(status_view.status, 'finished');
+    assert.equal(status_view.progress_percent, 100);
+    assert.equal(finished.updated_at, new Date(start_ms + 20 * minute).toISOString());
+    assert.equal(finished.updater, 'helper');
+}));
+
+test('a step that would leave the state invalid is refused and the file is left as it was', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const created = runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'only|Only task'], start_ms);
+    assert.equal(created.heartbeat_seconds, 300);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'finish', 'missing'], start_ms + minute), /no task with id "missing"/);
+    assert.throws(() => runCli(['--state', state_path, 'estimate', 'only', '0'], start_ms + minute), /fails its checks:\n- Task 1 has an estimate of zero or less \(tasks\[0\]\.estimate_seconds must be a number from 1 to 2592000\)/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
+
+test('the updater rewrites the state embedded in an exported page and the page reads it back', () => withFolder(folder => {
+    const page_path = join(folder, 'page.html');
+    writeFileSync(page_path, writeEmbeddedState(page_fixture, {
+        schema: 'agent-status/1', title: 'Run </script> test', goal: 'Goal', activity: 'Idle', updater: 'helper',
+        updated_at: new Date(start_ms).toISOString(), heartbeat_seconds: 600, tasks: [{ id: 'a', title: 'A', state: 'todo' }],
+    }));
+    runCli(['--html', page_path, 'start', 'a', '--activity', 'Doing A'], start_ms + minute);
+    const page_html = readFileSync(page_path, 'utf8');
+    assert.ok(!page_html.includes('Run </script> test'));
+    const state = readEmbeddedState(page_html);
+    assert.equal(state.title, 'Run </script> test');
+    assert.equal(loadStatusCore().view(state, start_ms + minute).status, 'working');
+}));
+
+test('the command line prints the new state and exits 1 with the problems on a bad step', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const created = spawnSync(process.execPath, [script_path, '--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Goal', 'init', 'a|A|60'], { encoding: 'utf8' });
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(JSON.parse(created.stdout).tasks[0].estimate_seconds, 60);
+    const refused = spawnSync(process.execPath, [script_path, '--state', state_path, 'launch', 'a'], { encoding: 'utf8' });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /unknown command "launch"/);
+}));
+
+test('the command line also runs when started through a linked folder', () => withFolder(folder => {
+    const linked = join(folder, 'linked');
+    symlinkSync(dirname(script_path), linked, process.platform === 'win32' ? 'junction' : 'dir');
+    const state_path = join(folder, 'state.json');
+    const created = spawnSync(process.execPath, [join(linked, 'status_update.mjs'), '--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Goal', 'init', 'a|A'], { encoding: 'utf8' });
+    assert.equal(created.status, 0, created.stderr);
+    assert.equal(JSON.parse(created.stdout).tasks[0].id, 'a');
+}));
+
+test('the updater reopens, places and notes tasks as each command says, and names a missing status file', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'finish', 'a'], start_ms + 2 * minute);
+    const blocked = runCli(['--state', state_path, 'block', 'a', '--note', 'Broke again'], start_ms + 3 * minute);
+    assert.deepEqual([blocked.tasks[0].state, blocked.tasks[0].finished_at, blocked.tasks[0].note], ['blocked', undefined, 'Broke again']);
+    const added = runCli(['--state', state_path, 'add', 'c|C', '--after', 'a', '--note', 'Found late'], start_ms + 4 * minute);
+    assert.deepEqual(added.tasks.map(task => task.id), ['a', 'c', 'b']);
+    assert.equal(added.tasks[1].note, 'Found late');
+    assert.throws(() => runCli(['--state', state_path, 'add', 'd|D', '--after', 'zzz'], start_ms + 5 * minute), /no task with id "zzz"/);
+    const busy = runCli(['--state', state_path, 'activity', 'Reading', 'logs', '--note', 'ignored'], start_ms + 6 * minute);
+    assert.equal(busy.activity, 'Reading logs');
+    assert.throws(() => runCli(['add', 'x|X'], start_ms), /no status to update/);
+}));
+
+test('starting a new run inside a page keeps only the updater from the old run', () => withFolder(folder => {
+    const page_path = join(folder, 'page.html');
+    writeFileSync(page_path, page_fixture);
+    runCli(['--html', page_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A'], start_ms);
+    runCli(['--html', page_path, 'start', 'a'], start_ms + minute);
+    const restarted = runCli(['--html', page_path, '--title', 'Run two', '--goal', 'Ship again', 'init', 'x|X'], start_ms + 2 * minute);
+    assert.equal(restarted.current_task_id, undefined);
+    assert.equal(restarted.updater, 'helper');
+    assert.deepEqual(readEmbeddedState(readFileSync(page_path, 'utf8')).tasks.map(task => task.id), ['x']);
+}));
+
+test('a task started again after it finished counts its time from the new start', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'plan|Plan|300'], start_ms);
+    runCli(['--state', state_path, 'start', 'plan'], start_ms + minute);
+    runCli(['--state', state_path, 'finish', 'plan'], start_ms + 5 * minute);
+    const reopened = runCli(['--state', state_path, 'start', 'plan'], start_ms + 120 * minute);
+    assert.equal(reopened.tasks[0].started_at, new Date(start_ms + 120 * minute).toISOString());
+}));
+
+test('a blocked task started again keeps the work it did before the block', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A|3600'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    runCli(['--state', state_path, 'block', 'a'], start_ms + 50 * minute);
+    const resumed = runCli(['--state', state_path, 'start', 'a'], start_ms + 51 * minute);
+    assert.equal(resumed.tasks[0].started_at, new Date(start_ms).toISOString());
+}));
