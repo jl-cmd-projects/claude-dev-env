@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.168.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.2...claude-dev-env-v8.168.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** count a signed-out claude judge as unavailable ([#2894](https://github.com/jl-cmd-projects/claude-dev-env/issues/2894)) ([17d63a2](https://github.com/jl-cmd-projects/claude-dev-env/commit/17d63a2ef1b205746b89522d7f54224a44c6e1b4))
+
 ## [8.168.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.1...claude-dev-env-v8.168.2) (2026-12-18)
 
 
