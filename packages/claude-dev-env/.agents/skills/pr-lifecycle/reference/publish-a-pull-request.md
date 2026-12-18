@@ -1,12 +1,7 @@
----
-name: pull-request
-description: >-
-  Validate and publish GitHub pull request actions. Use when the user asks to
-  create, edit, comment on, or review a pull request, including under a
-  selected GitHub author.
----
 
-# Pull request
+# Publish a pull request action
+
+Read this before you create, edit, comment on, or review a pull request, or publish one under a selected GitHub author. `pr-lifecycle` holds the rules every step here obeys.
 
 ## Principle
 
@@ -59,7 +54,7 @@ current process environment.
 
 | Skill | When | Produces | If missing |
 |---|---|---|---|
-| `pstack:poteto-agent` with `pull-request` instructions | Create or a full body rewrite, when you want the body drafted for you | A reviewed title and body file | Write the title and body yourself |
+| `pstack:poteto-agent` with PR-writing instructions | Create or a full body rewrite, when you want the body drafted for you | A reviewed title and body file | Write the title and body yourself |
 | `privacy-hygiene` | Before any durable GitHub post | A clean body and repository privacy sweep | Stop before publication and report the missing gate |
 | `issue-tracker` | Issue create, edit, or comment requests | Issue state and issue URLs | Route the request there. |
 | `e-code-review` | Review or review/fix loop requests | Structured findings or a clean review result | Route the request there. |
@@ -67,7 +62,7 @@ current process environment.
 ## Task seeding
 
 When the session exposes a task tool, register the items in
-`reference/publication-tasks.md` as session tasks. Otherwise work through the
+[publication tasks](publication-tasks.md) as session tasks. Otherwise work through the
 Process steps in order.
 
 ## Process
@@ -90,9 +85,9 @@ Check each behavior claim against the final diff and verification evidence.
 Preserve whether a rule is added, removed, or narrowed, and distinguish tests
 added from tests run. Refresh these claims after a rebase or correction.
 
-Write the body in the section order `reference/body-sections.md` gives: What this does, What changed, Risk, How to revert, with Before and after when the change is visible. Keep every existing heading as it is and include only claims supported by the final diff.
+Write the body in the section order [body sections](body-sections.md) gives: What this does, What changed, Risk, How to revert, with Before and after when the change is visible. Keep every existing heading as it is and include only claims supported by the final diff.
 
-Follow `reference/body-sections.md` for the Big picture drawing, which shows the stage line of the repository the pull request targets and never another repository's line, the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule (ship risky new features behind a kill-switch flag that starts on at merge and turns off right away as Step 1 of `## How to revert`). Agents have creative freedom above the quality floor and never ship sparser descriptions below it. Keep paths, code names, flags, hashes, and raw logs in a closed Machine details fold.
+Follow [body sections](body-sections.md) for the Big picture drawing, which shows the stage line of the repository the pull request targets and never another repository's line, the 390px dark-mode layout, 5-point quality floor, pre-publish self-check, and default-on kill-switch rule (ship risky new features behind a kill-switch flag that starts on at merge and turns off right away as Step 1 of `## How to revert`). Agents have creative freedom above the quality floor and never ship sparser descriptions below it. Keep paths, code names, flags, hashes, and raw logs in a closed Machine details fold.
 
 Load a repository's PR-description skill and run the checker command it supplies.
 Apply these steps to automated publishers too. A green code check proves no
@@ -113,12 +108,12 @@ network call while validation fails.
 ### 4. Run privacy and artifact checks
 
 Invoke `privacy-hygiene` before the GitHub post. Upload binary evidence with
-`scripts/gh_artifact_upload.py` and replace local artifact references with
+`~/.claude/scripts/gh_artifact_upload.py` and replace local artifact references with
 permanent URLs. Rerun the linter after changing the body.
 
 ### 5. Resolve the process-local author
 
-Run `~/.agents/skills/pull-request/scripts/pull_request.py` (under the agents
+Run `~/.agents/skills/pr-lifecycle/scripts/pull_request.py` (under the agents
 home; a worktree holds no `.agents/` copy) with one
 structured action and the selected author. The command runs the linter again, resolves
 the author value, and passes it only to the child `gh` process. It never
@@ -129,7 +124,7 @@ failure. Never print the value.
 
 ### 6. Recover a selected legacy record
 
-Follow `reference/legacy-author-recovery.md` only when the user selects one
+Follow [legacy author recovery](legacy-author-recovery.md) only when the user selects one
 legacy state file. Mark this step `N/A` otherwise.
 
 ### 7. Run the action
@@ -159,7 +154,7 @@ only after remote readback proves the requested state.
 
 ## Examples
 
-Read `reference/examples.md` for a create, a rejected comment, and a recovery.
+Read [examples](examples.md) for a create, a rejected comment, and a recovery.
 
 ## Gotchas
 
@@ -172,22 +167,3 @@ Read `reference/examples.md` for a create, a rejected comment, and a recovery.
   one command: `GH_TOKEN=$(gh auth token -u <account>) gh <command>`.
 - GitHub CLI output can contain account data. The command captures account
   lookup and recovery output and prints only generic errors.
-
-## File index
-
-| Path | Purpose |
-|---|---|
-| `SKILL.md` | Hub for pull request publication, validation, author selection, recovery, and readback |
-| `reference/publication-tasks.md` | Ordered tasks for every publication gate |
-| `reference/legacy-author-recovery.md` | Recovery of one selected legacy author record |
-| `reference/examples.md` | Worked create, rejected comment, and recovery examples |
-| `reference/body-sections.md` | Pull request body sections, their order, and what each holds |
-| `scripts/pull_request.py` | Command for author selection and create, edit, comment, and review actions |
-| `scripts/github_pr_command_constants/` | Constants for pull request actions, recovery, exit codes, and generic messages |
-| `scripts/test_pull_request.py` | Tests for `pull_request.py` |
-| `scripts/recover_legacy_author.py` | Command for one selected legacy author record |
-| `scripts/test_github_pr_command_constants.py` | Tests for the command and recovery constants |
-| `scripts/test_recover_legacy_author.py` | Tests for `recover_legacy_author.py` |
-| `<managed-root>/scripts/durable_post_lint.py` | Shared action-aware title, body, and path validator |
-| `scripts/gh_artifact_upload.py` | Helper for permanent GitHub binary evidence URLs |
-| `scripts/tests/test_gh_artifact_upload.py` | Tests for binary evidence upload |

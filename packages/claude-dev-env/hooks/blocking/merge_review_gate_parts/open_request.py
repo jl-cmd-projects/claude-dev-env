@@ -1032,7 +1032,7 @@ def _is_lone_create(command: str) -> bool:
         gh -R acme/tools pr create --fill                    -> True
         gh pr create --title "Fix edge cases (Windows)"      -> True, the parentheses are quoted
         gh pr create --title '[WIP] {x}?'                    -> True, quoted
-        python3 ~/.agents/skills/pull-request/scripts/pull_request.py create --repo o/r --base main --head f -> True
+        python3 ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --repo o/r --base main --head f -> True
         python3 /x/pull_request.py create --repo o/r --base main --head f -> False, not the managed launcher
         git config "branch.x.gh-merge""-base" y && gh pr create -> False
         LANG=C gh pr create --fill                           -> False
@@ -1052,7 +1052,7 @@ def _is_lone_create(command: str) -> bool:
     which makes the command not lone. A word made only of those characters
     inside quotes, such as ``"()"``, makes it not lone too. A split that fails also makes it not lone.
     One root ``-R``/``--repo`` value may come between ``gh`` and ``pr``. The
-    launcher is the managed script at ``~/.agents/skills/pull-request/scripts/pull_request.py``,
+    launcher is the managed script at ``~/.agents/skills/pr-lifecycle/scripts/pull_request.py``,
     whose leading ``~`` or ``$HOME`` reads as the home folder before the split.
     It runs as its own program or after ``python`` or ``python3``, and
     names each of ``--repo``, ``--base`` and ``--head`` once, each with a
@@ -1123,7 +1123,7 @@ def _is_lone_launcher_create(program: str | None, all_words: list[str]) -> bool:
 
     ::
 
-        <home>/.agents/skills/pull-request/scripts/pull_request.py create --repo o/r --base main --head f -> True
+        <home>/.agents/skills/pr-lifecycle/scripts/pull_request.py create --repo o/r --base main --head f -> True
         python3 <home>/.agents/.../pull_request.py create --repo=o/r --base main --head f            -> True
         python3 /x/pull_request.py create ..., ./pull_request.py create ...                           -> False
         ./python3 <home>/.agents/.../pull_request.py create ...                                      -> False

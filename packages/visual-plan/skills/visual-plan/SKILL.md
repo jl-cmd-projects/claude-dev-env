@@ -1,6 +1,7 @@
 ---
 name: visual-plan
 description: Write a plan as one interactive HTML page that a reader skims in seconds. A grid of problems and fixes, the decisions to answer, and the path to approval, where every box opens a card of pictures (flows, before and after, numbers, checks, records) and every item at every depth takes a note. Use when the user types /visual-plan, or asks for a visual plan, a plan map, or a plan page with as many pictures and as little text as possible.
+disable-model-invocation: true
 ---
 
 # visual-plan

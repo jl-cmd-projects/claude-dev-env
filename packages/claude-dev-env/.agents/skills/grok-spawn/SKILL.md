@@ -3,6 +3,7 @@ name: grok-spawn
 description: >-
   Spawn headless grok worker fleets via preflight and spawn_grok_batch. Use
   when the user asks to run work on a fleet or batch of headless grok workers.
+disable-model-invocation: true
 ---
 
 # Grok Spawn

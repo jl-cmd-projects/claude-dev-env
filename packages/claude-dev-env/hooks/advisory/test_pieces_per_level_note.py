@@ -205,7 +205,7 @@ def test_the_mixed_pull_request_title_gets_a_note_from_gh(tmp_path: Path) -> Non
 def test_the_pull_request_script_create_call_gets_a_note(tmp_path: Path) -> None:
     (tmp_path / "body.md").write_text("## What this does\nOne.\n", encoding="utf-8")
     command = (
-        f"python ~/.agents/skills/pull-request/scripts/pull_request.py create --repo a/b "
+        f"python ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --repo a/b "
         f'--base main --head h --title "{MIXED_TITLE}" --body-file body.md'
     )
     assert '"put Tips on the tray"' in _context(_run(_shell_payload(command, str(tmp_path))))

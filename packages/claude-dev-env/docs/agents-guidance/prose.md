@@ -21,6 +21,9 @@ Before delivery, check the final reply and any report it presents.
 2. Pass the draft reply as UTF-8 on standard input to `python ~/.claude/scripts/reply_prose_check.py`.
    Use the active managed root when it differs from `~/.claude`.
    Fix each reported location and check the revised draft.
+   The check reports contrast framing, banned words, short forms such as "PR" or "CI", short time units such as "943s", and identifiers such as paths, file names, hashes and backticked names.
+   Spell out a short form in parentheses on first use, as in "JSON (JavaScript Object Notation)". "PR", "CI" and "ETA" stay spelled out every time.
+   Fenced code, closed folds and block quotes are exempt.
 3. For an HTML report, open it in a browser and inspect the rendered page before sending its link.
    Check the visible prose with the same command. Preserve code and quoted excerpts as Markdown code and block quotes in the checker input.
    When the page fails to render or the checker cannot run, report the exact blocker.

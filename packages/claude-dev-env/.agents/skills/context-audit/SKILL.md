@@ -1,6 +1,7 @@
 ---
 name: context-audit
 description: Inventory every file an agent loads from a repository checkout, with size, trigger, and depth mode, then list what to clean up. Use when the user asks to audit the context in a repository, measure instruction or skill load, or find bloated CLAUDE.md, AGENTS.md, rules, or skills.
+disable-model-invocation: true
 ---
 
 # Context audit

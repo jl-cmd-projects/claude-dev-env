@@ -778,7 +778,7 @@ def _launcher_create(script_path: str) -> str:
     )
 
 
-MANAGED_LAUNCHER_TAIL = ".agents/skills/pull-request/scripts/pull_request.py"
+MANAGED_LAUNCHER_TAIL = ".agents/skills/pr-lifecycle/scripts/pull_request.py"
 
 
 def _managed_launcher_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
@@ -2167,7 +2167,7 @@ def test_should_leave_a_call_that_opens_and_merges_nothing_to_run(
         "gh --repo=acme/tools pr create --head second",
         "GH_REPO=acme/tools gh pr create --head second",
         'bash -c "gh pr create --head second"',
-        "python3 ~/.agents/skills/pull-request/scripts/pull_request.py create --head second",
+        "python3 ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --head second",
     ],
 )
 def test_should_deny_every_create_spelling_whose_head_has_no_review(
