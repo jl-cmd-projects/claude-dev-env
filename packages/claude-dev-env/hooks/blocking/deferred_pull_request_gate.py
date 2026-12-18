@@ -19,6 +19,7 @@ a payload with no message text all pass, so the hook never fails closed.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,13 +33,15 @@ from hooks_constants.deferred_pull_request_gate_constants import (
     DEFERRED_PULL_REQUEST_REASON_TEMPLATE,
     DENY_DECISION,
     FENCE_LINE_PATTERN,
-    FIRST_PERSON_PATTERN,
+    HELD_SUBJECT_PATTERN,
+    HOLD_BEHIND_PATTERN,
     HOOK_EVENT_NAME_KEY_IN_PAYLOAD,
     LAST_ASSISTANT_MESSAGE_KEY,
-    LATER_ACTION_PATTERN,
     MARKDOWN_LINK_PATTERN,
     MERGE_CONDITION_PATTERN,
     MESSAGE_TEXT_KEY,
+    NEXT_UP_PATTERN,
+    OPEN_LATER_PATTERN,
     PRE_TOOL_USE_EVENT_NAME,
     PULL_REQUEST_MENTION_PATTERN,
     QUOTED_LINE_PATTERN,
@@ -76,15 +79,19 @@ def _readable_lines(message_text: str) -> str:
     return "\n".join(all_kept_lines)
 
 
-def _is_held_pull_request(rest_of_sentence: str) -> bool:
-    if STILL_TO_COME_PATTERN.search(rest_of_sentence):
+def _is_held_pull_request(rest_of_sentence: str, is_hold_behind: bool) -> bool:
+    if is_hold_behind and PULL_REQUEST_MENTION_PATTERN.search(rest_of_sentence):
         return True
-    pull_request_mention = PULL_REQUEST_MENTION_PATTERN.search(rest_of_sentence)
-    later_action = LATER_ACTION_PATTERN.search(rest_of_sentence)
-    if pull_request_mention is None or later_action is None:
-        return False
-    is_first_person = FIRST_PERSON_PATTERN.search(rest_of_sentence) is not None
-    return is_first_person or pull_request_mention.start() < later_action.start()
+    return any(
+        each_pattern.search(rest_of_sentence)
+        for each_pattern in (STILL_TO_COME_PATTERN, OPEN_LATER_PATTERN, NEXT_UP_PATTERN, HELD_SUBJECT_PATTERN)
+    )
+
+
+def _holding_conditions(joined_sentence: str) -> list[tuple[re.Match[str], bool]]:
+    all_merge_conditions = [(each_match, False) for each_match in MERGE_CONDITION_PATTERN.finditer(joined_sentence)]
+    all_hold_conditions = [(each_match, True) for each_match in HOLD_BEHIND_PATTERN.finditer(joined_sentence)]
+    return all_merge_conditions + all_hold_conditions
 
 
 def deferring_sentence(message_text: str) -> str | None:
@@ -110,12 +117,12 @@ def deferring_sentence(message_text: str) -> str | None:
         joined_sentence = " ".join(each_sentence.split())
         if not joined_sentence or CODE_SPAN_PATTERN.search(joined_sentence):
             continue
-        merge_condition = MERGE_CONDITION_PATTERN.search(joined_sentence)
-        if merge_condition is None:
-            continue
-        rest_of_sentence = joined_sentence[: merge_condition.start()] + " " + joined_sentence[merge_condition.end() :]
-        if _is_held_pull_request(rest_of_sentence):
-            return joined_sentence
+        for each_condition, is_hold_behind in _holding_conditions(joined_sentence):
+            rest_of_sentence = (
+                joined_sentence[: each_condition.start()] + " , " + joined_sentence[each_condition.end() :]
+            )
+            if _is_held_pull_request(rest_of_sentence, is_hold_behind):
+                return joined_sentence
     return None
 
 

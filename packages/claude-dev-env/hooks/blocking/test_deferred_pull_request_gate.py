@@ -23,6 +23,12 @@ ALL_DEFERRING_MESSAGES = [
     "Once [#12639](https://github.com/o/r/pull/12639) merges, I'll open two more small PRs.",
     "Both slices are ready.\nI'll open the proof record PR\nafter #12639 merges.",
     "We'll file the fallback PR once #12639 merges.",
+    "The next slice goes up once #12 lands.",
+    "Next up: PR C, after #12 merges.",
+    "The follow-up PR will be opened after #12 merges.",
+    "PR B is waiting on #12 to merge.",
+    "After #12 is merged I will open the follow-up.",
+    "I'll push the follow-up once #12 is merged.",
 ]
 ALL_PASSING_MESSAGES = [
     "Both PRs are open: [#12639](https://github.com/o/r/pull/12639) and [#12641](https://github.com/o/r/pull/12641).",
@@ -40,6 +46,15 @@ ALL_PASSING_MESSAGES = [
     "After #12 merged, I opened #13.",
     "I opened #13 after #12 merged.",
     "~~~\nI'll open PR C once #12 merges.\n~~~\nAll slices are open.",
+    "I'll post a comment on the PR once #12 merges.",
+    "When #12 merges, I'll post the result in this thread with the PR link.",
+    "I'll send you the PR link when it merges.",
+    "I'll push a follow-up commit to the PR once the review lands.",
+    "We'll know the PR works once it merges and the deploy goes green.",
+    "I'm waiting for both PRs until they merge, then I'll close this out.",
+    "The release PR opens automatically when #12 merges.",
+    "I'll open the PR when my last commit lands.",
+    "Merge #12 after review, and I'll open the PR when it merges.",
 ]
 
 
