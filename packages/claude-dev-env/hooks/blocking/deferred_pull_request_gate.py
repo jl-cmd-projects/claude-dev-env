@@ -38,6 +38,7 @@ from hooks_constants.deferred_pull_request_gate_constants import (
     HOLD_BEHIND_PATTERN,
     HOOK_EVENT_NAME_KEY_IN_PAYLOAD,
     LAST_ASSISTANT_MESSAGE_KEY,
+    LINE_SEPARATOR,
     MARKDOWN_LINK_PATTERN,
     MERGE_CONDITION_PATTERN,
     MESSAGE_TEXT_KEY,
@@ -52,6 +53,7 @@ from hooks_constants.deferred_pull_request_gate_constants import (
     STOP_HOOK_ACTIVE_KEY,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
+    WORD_SEPARATOR,
 )
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_specific_output_keys import (
@@ -78,7 +80,7 @@ def _readable_lines(message_text: str) -> str:
             all_kept_lines.append("")
             continue
         all_kept_lines.append("" if QUOTED_LINE_PATTERN.match(each_line) else each_line)
-    return "\n".join(all_kept_lines)
+    return LINE_SEPARATOR.join(all_kept_lines)
 
 
 def _is_outside(inner_match: re.Match[str], condition: re.Match[str]) -> bool:
@@ -123,7 +125,7 @@ def deferring_sentence(message_text: str) -> str | None:
     """
     readable_text = MARKDOWN_LINK_PATTERN.sub(r"\1", _readable_lines(message_text))
     for each_sentence in SENTENCE_BREAK_PATTERN.split(readable_text):
-        joined_sentence = " ".join(each_sentence.split())
+        joined_sentence = WORD_SEPARATOR.join(each_sentence.split())
         if not joined_sentence or CODE_SPAN_PATTERN.search(joined_sentence):
             continue
         if _holds_a_pull_request(joined_sentence):

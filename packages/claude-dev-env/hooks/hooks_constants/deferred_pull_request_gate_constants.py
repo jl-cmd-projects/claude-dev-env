@@ -14,6 +14,8 @@ __all__ = [
     "PRE_TOOL_USE_EVENT_NAME",
     "STOP_EVENT_NAME",
     "DENY_DECISION",
+    "LINE_SEPARATOR",
+    "WORD_SEPARATOR",
     "FENCE_LINE_PATTERN",
     "QUOTED_LINE_PATTERN",
     "MARKDOWN_LINK_PATTERN",
@@ -46,6 +48,8 @@ ALL_MESSAGE_TOOL_NAMES = frozenset(
 PRE_TOOL_USE_EVENT_NAME = "PreToolUse"
 STOP_EVENT_NAME = "Stop"
 DENY_DECISION = "deny"
+LINE_SEPARATOR = "\n"
+WORD_SEPARATOR = " "
 STOP_HOOK_ACTIVE_KEY = "stop_hook_active"
 
 FENCE_LINE_PATTERN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
