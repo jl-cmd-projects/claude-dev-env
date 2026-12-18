@@ -89,6 +89,14 @@ test('the owner is flagged at most once in one quiet spell, however long it last
     }), { numRuns: 60 });
 });
 
+test('the loop does not sleep after its last check', async () => {
+    const world = fakeWorld(base_ms);
+    let sleeps = 0;
+    const outcome = await runLoop({ status: '/nonexistent/status.json', max_checks: '2' }, { ...world, sleep: async () => { sleeps += 1; } });
+    assert.deepEqual(outcome, { ended_by: 'max_checks', checks: 2 });
+    assert.equal(sleeps, 1);
+});
+
 test('the loop stops at once while the stop file exists', async () => {
     const folder = scratchFolder();
     writeFileSync(join(folder, 'STOP'), '');
