@@ -1,4 +1,4 @@
-"""The marker name and deny reason for the operator route check on messages to the user."""
+"""The marker name and deny reason for the operator route message gate."""
 
 from __future__ import annotations
 

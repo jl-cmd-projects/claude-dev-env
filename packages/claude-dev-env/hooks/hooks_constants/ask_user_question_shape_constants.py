@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 
+from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
+
 __all__ = [
     "ALL_CHAT_DETAIL_MARKERS",
     "ALL_LINE_ENDING_REPLACEMENTS",
+    "ASK_USER_QUESTION_TOOL_NAME",
     "COUNTABLE_WORD_PATTERN",
     "INLINE_CODE_PLACEHOLDER",
     "INLINE_CODE_SPAN_PATTERN",
