@@ -309,6 +309,10 @@ def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
         pytest.param("a" * 200000, id="one-long-word"),
         pytest.param("a." * 100000, id="dotted-run"),
         pytest.param("PR\n" * 66000, id="many-lines-with-hits"),
+        pytest.param(
+            "A9" * 2000 + " (" + " ".join(["b" * 2000] * 10) + ")",
+            id="long-short-form-before-long-words",
+        ),
     ),
 )
 def test_long_input_stays_fast(draft: str) -> None:

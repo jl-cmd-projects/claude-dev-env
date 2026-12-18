@@ -43,6 +43,7 @@ from dev_env_scripts_constants.short_form_constants import (
     IDENTIFIER_RULE,
     LINE_SEPARATOR,
     LINK_TARGET_PATTERN,
+    MAXIMUM_EXPANSION_LETTER_COUNT,
     MINIMUM_EXPANSION_WORD_COUNT,
     MINIMUM_PLURAL_SHORT_FORM_LENGTH,
     NON_LETTER_PATTERN,
@@ -207,6 +208,8 @@ def _expansion_letters(short_form: str) -> str:
 
 def _spells_out(words_text: str, short_form: str, is_words_first: bool) -> bool:
     letters = _expansion_letters(short_form)
+    if len(letters) > MAXIMUM_EXPANSION_LETTER_COUNT:
+        return False
     all_words = [
         each_part
         for each_part in WORD_PART_SEPARATOR_PATTERN.split(words_text)

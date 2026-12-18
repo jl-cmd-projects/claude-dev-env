@@ -49,6 +49,8 @@ NON_LETTER_PATTERN: re.Pattern[str] = re.compile(r"[^A-Z]")
 
 MINIMUM_EXPANSION_WORD_COUNT: int = 2
 
+MAXIMUM_EXPANSION_LETTER_COUNT: int = 12
+
 DECADE_PATTERN: re.Pattern[str] = re.compile(r"(?:1[5-9]|20)\d0s")
 
 DURATION_NOUN_AFTER_PATTERN: re.Pattern[str] = re.compile(
