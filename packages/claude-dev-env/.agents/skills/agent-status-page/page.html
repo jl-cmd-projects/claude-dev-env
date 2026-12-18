@@ -202,6 +202,11 @@ const etaFor = (status_view) => {
   return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}.${basis}`];
 };
 
+const miniWidth = task => {
+  const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
+  return total > 0 ? `${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%` : null;
+};
+
 const rowFor = (task, is_stale) => {
   let right = "";
   if (task.state === "done") right = task.duration_seconds !== null ? `took <b>${duration(task.duration_seconds, false)}</b>` : "done";
@@ -211,8 +216,7 @@ const rowFor = (task, is_stale) => {
     const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
     right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
   } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
-  const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
-  const mini = total > 0 ? `<div class="mini"><b style="width:${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%"></b></div>` : "";
+  const mini = miniWidth(task) === null ? "" : `<div class="mini"><b></b></div>`;
   return `<li class="${task.state}"><span class="glyph" aria-label="${task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
 };
 
@@ -266,6 +270,8 @@ const paint = () => {
   }
   const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale")).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
   putMarkup("list", list_html);
+  const all_widths = status_view.tasks.map(miniWidth).filter(width => width !== null);
+  $("list").querySelectorAll(".mini b").forEach((bar, index) => { bar.style.width = all_widths[index]; });
   put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, so this shows the last data received" }[source]);
   putMarkup("links", status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(""));
 };
