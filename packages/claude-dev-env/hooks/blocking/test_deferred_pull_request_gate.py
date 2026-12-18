@@ -1,0 +1,117 @@
+"""Behavior tests for the deferred pull request gate, run through the hook script."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_BLOCKING_DIR = Path(__file__).resolve().parent
+_HOOKS_ROOT = _BLOCKING_DIR.parent
+HOOK_SCRIPT = _BLOCKING_DIR / "deferred_pull_request_gate.py"
+HOOKS_CONFIG = _HOOKS_ROOT / "hooks.json"
+SCRIPT_COMMAND = "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/deferred_pull_request_gate.py"
+HOLD_EXIT_CODE = 2
+
+ALL_DEFERRING_MESSAGES = [
+    "Once #12639 merges, I'll open two more small PRs. The first sends a test run to your PC.",
+    "Two more small PRs come after #12639 merges: one for the PC fallback and one for the proof record.",
+    "The two still to come, after #12639 merges, are sending a test run to Jon's PC and making the proof record.",
+    "Both are up.\n\n- PR C waits until #12639 merges.",
+    "I'm holding the docs slice until the first pull request lands.",
+]
+ALL_PASSING_MESSAGES = [
+    "Both PRs are open: [#12639](https://github.com/o/r/pull/12639) and [#12641](https://github.com/o/r/pull/12641).",
+    "PR C waits until #12639 merges, since it calls `run_proof`, which only #12639 adds.",
+    "Your listener picks this up within 15 minutes, once #12616 merges.",
+    "The fix is merged into main as #12616. You don't need to do anything.",
+    "Auto-merge is on, so it merges once its checks pass.",
+    "> Once #12639 merges, I'll open two more PRs.\n\nThat plan was wrong, so all four are open now.",
+    "```\nOnce #12639 merges, open PR C.\n```\nAll slices are open.",
+]
+
+
+def _run_hook(payload: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _reply_payload(message_text: str, tool_name: str = "mcp__hearthbot__reply") -> dict[str, object]:
+    return {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": {"text": message_text}}
+
+
+def _stop_payload(message_text: str) -> dict[str, object]:
+    return {"hook_event_name": "Stop", "last_assistant_message": message_text}
+
+
+def _deny_reason(completed: subprocess.CompletedProcess[str]) -> str:
+    assert completed.returncode == 0
+    specific_output = json.loads(completed.stdout)["hookSpecificOutput"]
+    assert specific_output["hookEventName"] == "PreToolUse"
+    assert specific_output["permissionDecision"] == "deny"
+    return specific_output["permissionDecisionReason"]
+
+
+def _assert_silent_pass(completed: subprocess.CompletedProcess[str]) -> None:
+    assert completed.returncode == 0
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+
+
+@pytest.mark.parametrize("message_text", ALL_DEFERRING_MESSAGES)
+def test_should_deny_a_reply_that_holds_a_pull_request_until_another_merges(message_text: str) -> None:
+    reason = _deny_reason(_run_hook(_reply_payload(message_text)))
+
+    assert "open every ready slice now" in reason
+    assert "in backticks" in reason
+    assert "direct-to-main.md" in reason
+
+
+@pytest.mark.parametrize("message_text", ALL_PASSING_MESSAGES)
+def test_should_pass_a_reply_that_holds_nothing_back(message_text: str) -> None:
+    _assert_silent_pass(_run_hook(_reply_payload(message_text)))
+
+
+@pytest.mark.parametrize("tool_name", ["mcp__hearthbot__post_message", "mcp__hearthbot__update_message"])
+def test_should_deny_the_same_promise_on_every_message_tool(tool_name: str) -> None:
+    reason = _deny_reason(_run_hook(_reply_payload(ALL_DEFERRING_MESSAGES[0], tool_name)))
+
+    assert "Once #12639 merges, I'll open two more small PRs." in reason
+
+
+def test_should_hold_a_turn_that_ends_on_the_promise() -> None:
+    completed = _run_hook(_stop_payload(ALL_DEFERRING_MESSAGES[1]))
+
+    assert completed.returncode == HOLD_EXIT_CODE
+    hold_output = json.loads(completed.stdout)
+    assert hold_output["decision"] == "block"
+    assert "come after #12639 merges" in hold_output["reason"]
+
+
+def test_should_let_a_turn_end_when_every_slice_is_open() -> None:
+    _assert_silent_pass(_run_hook(_stop_payload(ALL_PASSING_MESSAGES[0])))
+
+
+def test_should_pass_another_tool_and_unreadable_input() -> None:
+    _assert_silent_pass(_run_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"text": ALL_DEFERRING_MESSAGES[0]}}))
+    _assert_silent_pass(_run_hook({"hook_event_name": "PreToolUse", "tool_name": "mcp__hearthbot__reply", "tool_input": "x"}))
+    completed = subprocess.run([sys.executable, str(HOOK_SCRIPT)], input="not json", capture_output=True, text=True, check=False)
+    _assert_silent_pass(completed)
+
+
+def test_should_register_on_the_message_tools_and_on_stop() -> None:
+    registrations = json.loads(HOOKS_CONFIG.read_text(encoding="utf-8"))["hooks"]
+    all_matchers = [
+        each_group.get("matcher", "")
+        for each_group in registrations["PreToolUse"]
+        if any(each_hook.get("command") == SCRIPT_COMMAND for each_hook in each_group["hooks"])
+    ]
+    assert all_matchers == ["mcp__hearthbot__reply|mcp__hearthbot__post_message|mcp__hearthbot__update_message"]
+    all_stop_commands = [each_hook.get("command") for each_group in registrations["Stop"] for each_hook in each_group["hooks"]]
+    assert SCRIPT_COMMAND in all_stop_commands
