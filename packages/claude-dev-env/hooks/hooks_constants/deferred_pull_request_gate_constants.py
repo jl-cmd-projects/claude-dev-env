@@ -89,9 +89,10 @@ HELD_SUBJECT_PATTERN = re.compile(
     r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes|go"
     r"|waits|wait|waiting|held|parked|queued|blocked)"
     r"|\s+(?:is|are)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+(?:opened|raised|created|filed|to come)"
+    r"(?=\s+(?:once|after|when|until|till|as soon as)\b)"
     r"|\s+(?:is|are|was|were)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+"
-    r"(?:waiting|next|held|parked|queued|blocked|on hold)"
-    r"(?!\s+(?:for review|for merge|for merging|in the merge queue|in the queue)\b))\b",
+    r"(?:(?:waiting|queued)(?!\s+(?:for review|for merge|for merging|in the merge queue|in the queue)\b)"
+    r"|next|held|parked|blocked|on hold))\b",
     re.IGNORECASE,
 )
 PULL_REQUEST_MENTION_PATTERN = re.compile(_PULL_REQUEST_REFERENCE, re.IGNORECASE)
