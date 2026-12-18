@@ -35,6 +35,8 @@ ALL_DEFERRING_MESSAGES = [
     "PR D is opened once #12 merges.",
     "The follow-up PR is filed after #12 merges.",
     "PR D is parked in the queue until #12 merges.",
+    "PR E is to come, once #12 merges.",
+    "PR E is created only after #12 lands.",
 ]
 ALL_PASSING_MESSAGES = [
     "Both PRs are open: [#12639](https://github.com/o/r/pull/12639) and [#12641](https://github.com/o/r/pull/12641).",
@@ -69,6 +71,7 @@ ALL_PASSING_MESSAGES = [
     "PR #13 was opened and will rebase once #12 merges.",
     "PR #13 is opened and ready for review; I'll rebase it once #12 lands.",
     "PR #13 is created, CI runs once #12 merges.",
+    "PR #13 is opened, and I'll rebase it after #12 lands.",
 ]
 
 
