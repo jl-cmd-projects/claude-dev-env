@@ -190,11 +190,15 @@ test('problem messages stay plain when any field of any item or channel is broke
     }), { numRuns: 60 });
 });
 
-test('a time that names no real day or hour is refused, and a missing clock never shows a board as current', () => {
-    for (const bad_time of ['2026-02-30T10:00Z', '2026-12-18T24:00Z', '2026-13-01T00:00Z']) {
+test('a time that names no calendar day or hour is refused, and a missing clock never shows a board as current', () => {
+    for (const bad_time of ['2026-02-30T10:00Z', '2026-12-18T24:00Z', '2026-13-01T00:00Z', '2026-12-18T10:60Z', '2026-12-18T10:00:60Z']) {
         assert.ok(core.validate({ ...boardOf('done'), updated_at: bad_time }, base_ms).some(problem => problem.where === 'updated_at'), bad_time);
     }
-    for (const no_clock of [undefined, NaN, Infinity]) assert.equal(core.view(boardOf('working'), no_clock).status, 'invalid');
+    for (const no_clock of [undefined, NaN, Infinity]) {
+        assert.equal(core.view(boardOf('working'), no_clock).status, 'invalid');
+        assert.equal(core.validate(boardOf('working'), no_clock).length, 1);
+    }
+    assert.deepEqual(core.validate({ ...boardOf('done'), title: '\u{1F525}'.repeat(80) }, base_ms), []);
 });
 
 test('an empty record shows the waiting state', () => {
@@ -218,8 +222,8 @@ test('a worked example: one channel with a thread waiting, one gone silent, one 
     };
     const board_view = core.view(board, base_ms + 120_000);
     assert.equal(board_view.status, 'attention');
-    assert.deepEqual(board_view.channels[0].items.map(item => `${item.id}:${item.flag}`), ['ask:waiting', 'edge:silent', 'hush:silent', 'run:working', 'done:done']);
-    assert.equal(board_view.channels[0].items[2].silent_seconds, 420);
+    assert.deepEqual(board_view.channels[0].items.map(item => `${item.id}:${item.flag}`), ['ask:waiting', 'hush:silent', 'edge:silent', 'run:working', 'done:done']);
+    assert.equal(board_view.channels[0].items[1].silent_seconds, 420);
     assert.deepEqual(board_view.counts, { channels: 1, items: 5, needs_you: 1, silent: 2, working: 1, done: 1 });
     assert.equal(core.view(board, base_ms + 301_000).status, 'stale');
 });

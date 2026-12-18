@@ -10,8 +10,8 @@ const WorkBoardCore = (() => {
   const MIN_QUIET_SECONDS = 60;
   const MAX_QUIET_SECONDS = 86400;
   const CLOCK_SKEW_SECONDS = 300;
-  const TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
-  const ID_PATTERN = /^[A-Za-z0-9_.-]{1,80}$/;
+  const TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+  const ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
   const LINK_PATTERN = /^(https|aibo):\/\/[^\s"'<>]+$/;
   const TEXT_LIMITS = { title: 80, updater: 80, name: 80, focus: 200, item_title: 200, stands: 200, needs: 200 };
   const FLAG_ORDER = { failed: 0, waiting: 1, review: 2, silent: 3, working: 4, done: 5 };
@@ -20,13 +20,17 @@ const WorkBoardCore = (() => {
   const ITEM_KEYS = ["kind", "title", "state", "last_activity_at", "stands", "needs", "url"];
 
   const isPlainObject = candidate => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
-  const isRealDate = text => {
-    const [year, month, day, hour] = text.split(/[-T:]/).map(Number);
-    return hour < 24 && new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day;
+  const isCalendarDate = (year, month, day, hour, minute, second) => {
+    const moment = new Date(Date.UTC(year, month - 1, day));
+    return moment.getUTCMonth() === month - 1 && moment.getUTCDate() === day && hour < 24 && minute < 60 && second < 60;
   };
-  const parseTime = text => (typeof text === "string" && TIME_PATTERN.test(text) && isRealDate(text) ? Date.parse(text) : NaN);
+  const parseTime = text => {
+    const match = typeof text === "string" ? TIME_PATTERN.exec(text) : null;
+    if (!match || !isCalendarDate(...match.slice(1, 6).map(Number), Number(match[6] ?? 0))) return NaN;
+    return Date.parse(text);
+  };
   const isText = (candidate, limit, is_required) =>
-    candidate === undefined ? !is_required : typeof candidate === "string" && candidate.length <= limit && (!is_required || candidate.trim().length > 0);
+    candidate === undefined ? !is_required : typeof candidate === "string" && [...candidate].length <= limit && (!is_required || candidate.trim().length > 0);
   const isLink = candidate => typeof candidate === "string" && LINK_PATTERN.test(candidate);
   const needsYou = item => NEEDS_YOU_STATES.includes(item.state);
 
@@ -60,6 +64,7 @@ const WorkBoardCore = (() => {
   function validate(board, now_ms) {
     const all_problems = [];
     const report = (message, where) => all_problems.push({ message, where });
+    if (!Number.isFinite(now_ms)) return [{ message: "There is no clock to judge freshness by.", where: "(clock)" }];
     if (!isPlainObject(board)) return [{ message: "The board is not a record.", where: "(root)" }];
     if (board.schema !== SCHEMA) report(`The board does not say it follows ${SCHEMA}.`, "schema");
     if (!isText(board.title, TEXT_LIMITS.title, true)) report(`The board needs a title of up to ${TEXT_LIMITS.title} characters.`, "title");
@@ -111,7 +116,8 @@ const WorkBoardCore = (() => {
   }
 
   const byFlag = (left, right) =>
-    FLAG_ORDER[left.flag] - FLAG_ORDER[right.flag] || (right.last_activity_ms ?? -Infinity) - (left.last_activity_ms ?? -Infinity) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+    FLAG_ORDER[left.flag] - FLAG_ORDER[right.flag] ||
+    (left.flag === "silent" ? left.last_activity_ms - right.last_activity_ms : (right.last_activity_ms ?? -Infinity) - (left.last_activity_ms ?? -Infinity)) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
   function emptyView(status, all_problems) {
     return {
