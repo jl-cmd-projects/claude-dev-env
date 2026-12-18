@@ -1,6 +1,6 @@
 ---
 name: pr-lifecycle
-description: Use for commits, pushes, pull requests, review threads, and merges.
+description: Use for commits, pushes, pull requests (create, edit, comment, review, or publish under a selected GitHub author), review threads, and merges.
 ---
 
 # Pull request lifecycle
@@ -39,8 +39,8 @@ failure signature in the release job log reads
 
 `pstack:poteto-agent` writes a title and body from the diff when you want one.
 Publish the title and body file through
-`~/.agents/skills/pull-request/scripts/pull_request.py`. That path is under the
-agents home. A worktree holds no `.agents/` copy.
+`~/.agents/skills/pr-lifecycle/scripts/pull_request.py` under the agents home (a
+worktree holds no `.agents/` copy), as [publish a pull request](reference/publish-a-pull-request.md) says.
 
 Resolve the active managed root (`CLAUDE_CONFIG_DIR` when set, `~/.claude`
 otherwise), then run `<managed-root>/scripts/durable_post_lint.py` before any
@@ -48,10 +48,10 @@ pull request, issue, or GitHub MCP post. The linter checks the action-specific
 title, body, and volatile-path rules before credential lookup or network
 access.
 
-Use `.agents/skills/pull-request/scripts/recover_legacy_author.py
+Use `~/.agents/skills/pr-lifecycle/scripts/recover_legacy_author.py
 <exact-state-file> --confirm-inactive` only for one explicitly selected legacy
-author record. Do not infer a record from age alone. Keep every other record
-untouched.
+author record, as [legacy author recovery](reference/legacy-author-recovery.md)
+says. Do not infer a record from age alone. Keep every other record untouched.
 
 ### Confirm the required checks fired, and let CI run them
 
@@ -437,7 +437,7 @@ MCP GitHub tools take `body` as a structured parameter. Write the same body to
 a UTF-8 file and run the shared linter before sending that parameter.
 
 For pull requests, use
-`.agents/skills/pull-request/scripts/pull_request.py`. It passes
+`~/.agents/skills/pr-lifecycle/scripts/pull_request.py`. It passes
 `--body-file` to `gh` after the action-aware linter succeeds. For issues and
 GitHub MCP posts, run the linter directly with `issue-create`, `issue-edit`,
 `issue-comment`, `github-mcp-post`, or `github-mcp-comment` as the action.

@@ -64,7 +64,10 @@ export const SUBAGENT_MODEL_POLICY_FILE_NAME = 'subagent-model-policy.json';
  * The copy loop reads `<package-root>/.agents/skills` (or `<package-root>/skills`
  * when a dependency still ships that layout) and writes `~/.agents/skills`.
  * Claude Code still looks up skills at `~/.claude/skills`, which the installer
- * fills with one directory link per skill in that agents-home folder. The
+ * fills with one directory link per skill in that agents-home folder. A skill
+ * whose SKILL.md sets `disable-model-invocation: true` is copied to
+ * `~/.claude/skills` alone and kept out of the agents home, so harnesses that
+ * scan the agents home never load it on their own. The
  * dependency walk reads the resolved skills source, the retired-skill prune
  * reads the installed skill directories, and the per-root stale-file prune
  * names the agents-home folder as one of its roots. One spelling serves every
