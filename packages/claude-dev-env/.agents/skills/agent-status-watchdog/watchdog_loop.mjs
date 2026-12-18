@@ -4,7 +4,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { parseOptions, parseStatusText, readStatusFile, tick } from './watchdog_tick.mjs';
+import { READ_FAILED, markFlagRetry, parseOptions, parseStatusText, readStatusFile, tick } from './watchdog_tick.mjs';
 
 const COMMAND_TIMEOUT_MS = 60_000;
 const ALL_ENDING_ACTIONS = ['finished', 'handoff'];
@@ -17,7 +17,7 @@ export function runShell(command, input_text) {
 export function statusReader(options, run_command) {
     if (options.status_command) return () => {
         const completed = run_command(options.status_command, '');
-        return completed.status === 0 ? parseStatusText(completed.stdout) : { unreadable: `status command exited with ${completed.status}` };
+        return completed.status === 0 ? parseStatusText(completed.stdout) : { [READ_FAILED]: `status command exited with ${completed.status}` };
     };
     return () => readStatusFile(options.status);
 }
@@ -29,7 +29,9 @@ export function deliver(check_outcome, options, run_command) {
         const text = check_outcome.messages?.[recipient];
         if (!text || !command) continue;
         const completed = run_command(command, `${text}\n`);
-        if (completed.status !== 0) all_failures.push(`${recipient} message command exited with ${completed.status}`);
+        if (completed.status === 0) continue;
+        all_failures.push(`${recipient} message command exited with ${completed.status}`);
+        if (recipient === 'person') markFlagRetry(options.memory, check_outcome.watched_updated_at);
     }
     if (check_outcome.report && options.report_command) {
         const completed = run_command(options.report_command, `${JSON.stringify(check_outcome.report)}\n`);

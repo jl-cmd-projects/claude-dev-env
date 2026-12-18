@@ -116,12 +116,46 @@ test('the loop ends when the run is finished and sends nothing', async () => {
     assert.deepEqual(world.all_sent, []);
 });
 
-test('a failing status command asks the agent to fix its status and never flags the owner', async () => {
-    const world = fakeWorld(base_ms);
-    const run_command = (command, input_text) => (command === 'read-status' ? { status: 2, stdout: '', stderr: 'no access' } : world.run_command(command, input_text));
-    await runLoop({ status_command: 'read-status', nudge_command: 'nudge', flag_command: 'flag', max_checks: '10' }, { ...world, run_command });
-    assert.ok(world.all_sent.some(sent => sent.command === 'nudge' && sent.text.includes('cannot read')));
-    assert.ok(!world.all_sent.some(sent => sent.command === 'flag'));
+test('a failing status command sends nothing and keeps the alerts of the quiet spell', async () => {
+    const folder = scratchFolder();
+    const status_text = JSON.stringify(openState(300));
+    const world = fakeWorld(base_ms + 400_000);
+    let reads = 0;
+    const run_command = (command, input_text) => {
+        if (command !== 'read-status') return world.run_command(command, input_text);
+        reads += 1;
+        return reads % 2 === 0 ? { status: 2, stdout: '', stderr: 'no access' } : { status: 0, stdout: status_text, stderr: '' };
+    };
+    await runLoop({ status_command: 'read-status', memory: join(folder, 'memory.json'), nudge_command: 'nudge', flag_command: 'flag', max_checks: '12' }, { ...world, run_command });
+    assert.equal(world.all_sent.filter(sent => sent.command === 'flag').length, 1);
+    assert.equal(world.all_sent.filter(sent => sent.command === 'nudge').length, 1);
+    assert.ok(!world.all_sent.some(sent => sent.text.includes('cannot read')));
+});
+
+test('a failed owner flag is sent again at the next check of the same quiet spell', async () => {
+    const folder = scratchFolder();
+    writeFileSync(join(folder, 'status.json'), JSON.stringify(openState(300)));
+    const world = fakeWorld(base_ms + 400_000);
+    let flag_attempts = 0;
+    const run_command = (command, input_text) => {
+        if (command !== 'flag') return world.run_command(command, input_text);
+        flag_attempts += 1;
+        world.all_sent.push({ command, text: input_text.trim() });
+        return { status: flag_attempts === 1 ? 1 : 0, stdout: '', stderr: '' };
+    };
+    await runLoop({ status: join(folder, 'status.json'), memory: join(folder, 'memory.json'), nudge_command: 'nudge', flag_command: 'flag', max_checks: '20' }, { ...world, run_command });
+    assert.equal(flag_attempts, 2);
+    assert.equal(world.all_sent.filter(sent => sent.command === 'nudge').length, 1);
+});
+
+test('a status written over several lines reads the same as one line', () => {
+    const folder = scratchFolder();
+    writeFileSync(join(folder, 'one.json'), JSON.stringify(openState(300)));
+    writeFileSync(join(folder, 'many.json'), JSON.stringify(openState(300), null, 2));
+    const one = tick({ status: join(folder, 'one.json') }, base_ms + 400_000);
+    const many = tick({ status: join(folder, 'many.json') }, base_ms + 400_000);
+    assert.equal(many.level, 'red');
+    assert.deepEqual(many.messages, one.messages);
 });
 
 test('a second watchdog yields while the first holds the lease, and the holder hands over at its end time', () => {

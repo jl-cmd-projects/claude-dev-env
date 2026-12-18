@@ -67,7 +67,7 @@ node .agents/skills/agent-status-watchdog/watchdog_loop.mjs \
 | --- | --- |
 | The watchdog writes only its own record, status/watchdog. | The page heartbeat comes only from the watched agent. |
 | One watchdog holds the lease at a time. The holder hands over at its end time, and a second watchdog waits. | Two watchdogs would send every nudge twice. |
-| The loop stops at once while the stop file exists. | The owner can stop every watchdog with one file. |
+| The loop checks for the stop file before each check, and stops while it exists. | The owner can stop every watchdog with one file. |
 | The loop ends when the run is finished. | A finished run needs no watching. |
 
 When a model has to do the watching, start it with [`watchdog-agent-prompt.md`](watchdog-agent-prompt.md).
