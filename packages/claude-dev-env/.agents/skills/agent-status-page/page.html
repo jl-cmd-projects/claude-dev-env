@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2428);--ink:light-dark(#0b0d0f,#f2f4f6);--mut:light-dark(#4d5761,#9aa5af);--line:light-dark(#c9d1d8,#2e353b);--track:light-dark(#e6eaee,#2a3035);--live:#14b86a;--alarm:#e8251a;--done:light-dark(#0b0d0f,#f2f4f6);--warn:#d97a00;--gap:clamp(10px,1.4vw,14px);--pad:clamp(14px,1.8vw,22px)}
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2428);--ink:light-dark(#0b0d0f,#f2f4f6);--mut:light-dark(#4d5761,#9aa5af);--line:light-dark(#c9d1d8,#2e353b);--track:light-dark(#e6eaee,#2a3035);--live:#14b86a;--alarm:#e8251a;--done:light-dark(#0b0d0f,#f2f4f6);--warn:#d97a00;--warn-ink:light-dark(#8a4b00,#f0a030);--gap:clamp(10px,1.4vw,14px);--pad:clamp(14px,1.8vw,22px)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -44,6 +44,7 @@ header p{color:var(--mut);margin:4px 0 0;max-width:72ch;font-size:15px}
 .facts{display:flex;flex-wrap:wrap;gap:2px 18px;margin-top:8px;font-size:13px;color:var(--mut)}
 .facts b{color:var(--ink);font-weight:600}
 .alert{margin-top:var(--gap);background:var(--alarm);color:#fff;border-radius:12px;padding:12px var(--pad)}
+.alert.caution{background:var(--warn);color:#0b0d0f}
 .alert h2{margin:0 0 2px;font-size:19px}
 .alert p{margin:0;font-size:15px}
 .alert ul{margin:6px 0 0;padding-left:20px;font-size:14px}
@@ -70,6 +71,10 @@ li .r{text-align:end;font-size:13px;color:var(--mut);white-space:nowrap;font-var
 li .r b{color:var(--ink);font-weight:600}
 li.active{background:linear-gradient(90deg,color-mix(in srgb,var(--live) 14%,transparent),transparent 70%);border-radius:8px}
 li .over{color:var(--warn)}
+li.unchecked{background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 18%,transparent),transparent 70%);border-radius:8px}
+li.unchecked .glyph{border-color:var(--warn);background:var(--warn)}
+li.unchecked .mini b{background:var(--warn)}
+li .chk{color:var(--warn-ink);font-weight:600}
 li .mini{grid-column:2/-1;height:4px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
 li .mini b{display:block;height:100%;background:var(--live)}
 @media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start;white-space:normal}}
@@ -93,7 +98,8 @@ body[data-status=stale] .lamp i,body[data-status=invalid] .lamp i,body[data-stat
 body[data-status=stale] .lampword,body[data-status=invalid] .lampword{color:var(--alarm)}
 body[data-status=stale] .fresh .bar b{background:var(--alarm)}
 body[data-status=stale] .deck,body[data-status=stale] .tasks{opacity:.72}
-body[data-status=idle] .lamp i{background:var(--warn)}
+body[data-status=idle] .lamp i,body[data-status=unchecked] .lamp i{background:var(--warn)}
+body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.45}}
 @keyframes sheen{from{background-position:120% 0}to{background-position:-120% 0}}
 @keyframes scan{from{background-position:-40% 0}to{background-position:140% 0}}
@@ -136,6 +142,7 @@ body[data-status=idle] .lamp i{background:var(--warn)}
 <li>On claude.ai, write the object to this artifact's page database at document <code>status/current</code>: read it with db_get for its version, then db_write with op set, that path, the object and ifVersion. The page shows each write within seconds, with no republish.</li>
 <li>In a copy of this file anywhere else, replace the JSON inside the script tag with id <code>agent-status-state</code>. The page then reads it on load.</li>
 <li>Build each write from the last one: change only what moved, keep finished tasks in the list, and keep task ids stable.</li>
+<li>Set <code>checked_at</code> on a running task only after you read its worker's commits, diff and progress note, and write its <code>note</code> from that evidence. A running task with no <code>checked_at</code>, or one older than <code>heartbeat_seconds</code>, turns the page amber and stops its live motion.</li>
 <li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
 </ol>
 <pre id="schema-view"></pre>
@@ -179,6 +186,7 @@ const lampFor = (status_view) => {
       const blocked = status_view.tasks.find(task => task.state === "blocked");
       return ["Blocked", blocked.note || blocked.title];
     }
+    case "unchecked": return ["Not checked", `${count(status_view.counts.unchecked, "running task")} not checked against the worker's own work in the last ${duration(status_view.heartbeat_seconds, false)}`];
     case "stale": return ["No recent update", `Last heard ${age} ago. Updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
     case "finished": return ["Finished", status_view.counts.total === 1 ? "The one task is done" : `All ${count(status_view.counts.total, "task")} are done`];
     case "invalid": return ["Cannot trust this data", "The latest status failed its checks, so nothing below is shown as current"];
@@ -217,7 +225,9 @@ const rowFor = (task, is_stale) => {
     right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
   } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const mini = miniWidth(task) === null ? "" : `<div class="mini"><b></b></div>`;
-  return `<li class="${task.state}"><span class="glyph" aria-label="${task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
+  const check = task.state !== "active" ? "" : task.check_age_seconds === null ? "Not checked: nobody has read the worker's work for this task" : task.is_unchecked ? `Not checked for ${duration(task.check_age_seconds, false)}` : `Checked ${task.check_age_seconds < 60 ? "just now" : duration(task.check_age_seconds, false) + " ago"}`;
+  const check_markup = check ? `<span class="n${task.is_unchecked ? " chk" : ""}">${escapeHtml(check)}</span>` : "";
+  return `<li class="${task.state}${task.is_unchecked ? " unchecked" : ""}"><span class="glyph" aria-label="${task.is_unchecked ? "active, not checked" : task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${check_markup}${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
 };
 
 const paint = () => {
@@ -235,7 +245,7 @@ const paint = () => {
   const [eta_line, eta_sub] = etaFor(status_view);
   $("eta").innerHTML = eta_line ? `${escapeHtml(eta_line)}<span>${escapeHtml(eta_sub)}</span>` : "";
   const counts = status_view.counts;
-  $("counts").innerHTML = counts ? [["done", counts.done], ["running", counts.active], ["to do", counts.todo], ["blocked", counts.blocked], ["skipped", counts.skipped]].filter(([, count]) => count).map(([label, count]) => `<span><b>${count}</b> ${label}</span>`).join("") : "";
+  $("counts").innerHTML = counts ? [["done", counts.done], ["running", counts.active], ["not checked", counts.unchecked], ["to do", counts.todo], ["blocked", counts.blocked], ["skipped", counts.skipped]].filter(([, count]) => count).map(([label, count]) => `<span><b>${count}</b> ${label}</span>`).join("") : "";
   const current = status_view.current;
   put("nowtitle", current ? current.title : status_view.status === "finished" ? "All done" : status_view.status === "invalid" ? "Unknown" : "No task running");
   put("activity", status_view.activity);
@@ -252,8 +262,9 @@ const paint = () => {
     $("freshfill").style.width = status_view.stale_at_ms === null ? "100%" : `${Math.max(0, Math.min(100, 100 - (100 * age) / status_view.heartbeat_seconds))}%`;
     $("facts").innerHTML = [["Last update", clock(status_view.updated_ms)], ["Due every", duration(status_view.heartbeat_seconds, false)]].map(([label, text]) => `<span>${label} <b>${escapeHtml(text)}</b></span>`).join("");
   } else { put("freshword", status_view.status === "invalid" ? "Freshness unknown" : "No updates yet"); put("freshdue", ""); $("freshfill").style.width = "0"; $("facts").innerHTML = ""; }
-  const is_alert = status_view.status === "invalid" || status_view.status === "stale";
+  const is_alert = status_view.status === "invalid" || status_view.status === "stale" || status_view.status === "unchecked";
   $("alert").hidden = !is_alert;
+  $("alert").classList.toggle("caution", status_view.status === "unchecked");
   if (status_view.status === "invalid") {
     put("alerttitle", "This status failed its checks");
     put("alerttext", "The page will not show progress or time left from data it cannot trust. The agent that writes it needs to fix:");
@@ -262,6 +273,13 @@ const paint = () => {
     putMarkup("alertlist", all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("") + (hidden_count ? `<li>${hidden_count} more ${hidden_count > 1 ? "problems are" : "problem is"} listed in the details below</li>` : ""));
     putMarkup("alertdetail", status_view.problems.slice(0, 40).map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join(""));
     $("alertwhy").hidden = false;
+  } else if (status_view.status === "unchecked") {
+    const all_unchecked = status_view.tasks.filter(task => task.is_unchecked);
+    const all_named = all_unchecked.length > 2 ? [] : all_unchecked;
+    put("alerttitle", `${count(all_unchecked.length, "running task")} not checked`);
+    put("alerttext", `Nobody has read the worker's commits, diff or progress note for ${all_unchecked.length > 1 ? "these tasks" : "this task"} in the last ${duration(status_view.heartbeat_seconds, false)}, so the green marks prove nothing yet.`);
+    putMarkup("alertlist", all_named.map(task => `<li>${escapeHtml(task.title)}</li>`).join(""));
+    $("alertwhy").hidden = true;
   } else if (status_view.status === "stale") {
     put("alerttitle", `No update for ${duration(status_view.age_seconds, false)}`);
     put("alerttext", `The agent promised an update at least every ${duration(status_view.heartbeat_seconds, false)}. What you see below is the last thing it reported, at ${clock(status_view.updated_ms)}; it may have stopped or stalled.`);
@@ -278,7 +296,7 @@ const paint = () => {
 
 addEventListener("claude:export", event => {
   const status_view = AgentStatusCore.view(live_state ?? embedded_state, Date.now());
-  event.detail.setRows("#list", status_view.tasks.map(task => ({ Task: task.title, State: task.state, Note: task.note, "Time left in seconds": task.remaining_seconds === null ? "" : String(Math.round(task.remaining_seconds)) })));
+  event.detail.setRows("#list", status_view.tasks.map(task => ({ Task: task.title, State: task.state, "Not checked": task.is_unchecked ? "yes" : "", Note: task.note, "Time left in seconds": task.remaining_seconds === null ? "" : String(Math.round(task.remaining_seconds)) })));
 });
 
 paint();

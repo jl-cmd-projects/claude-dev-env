@@ -56,7 +56,7 @@ test('the updater rewrites the state embedded in an exported page and the page r
     assert.ok(!page_html.includes('Run </script> test'));
     const state = readEmbeddedState(page_html);
     assert.equal(state.title, 'Run </script> test');
-    assert.equal(loadStatusCore().view(state, start_ms + minute).status, 'working');
+    assert.equal(loadStatusCore().view(state, start_ms + minute).status, 'unchecked');
 }));
 
 test('the command line prints the new state and exits 1 with the problems on a bad step', () => withFolder(folder => {
