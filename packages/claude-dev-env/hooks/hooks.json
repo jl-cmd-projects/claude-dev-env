@@ -232,6 +232,16 @@
         ]
       },
       {
+        "matcher": "mcp__hearthbot__(reply|post_message|update_message|start_thread_session|message_thread)|mcp__.*__send_message|SendUserFile",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/handoff_packet_gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "mcp__.*__set_session_title",
         "hooks": [
           {

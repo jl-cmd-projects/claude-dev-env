@@ -49,6 +49,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/gh_pr_author_enforcer.py',
     'blocking/gh_pr_author_restore.py',
     'blocking/haiku_spawn_slim_gate.py',
+    'blocking/handoff_packet_gate.py',
     'blocking/hedging-language-blocker.py',
     'blocking/hedging_language_blocker.py',
     'blocking/hook_prose_detector_consistency.py',

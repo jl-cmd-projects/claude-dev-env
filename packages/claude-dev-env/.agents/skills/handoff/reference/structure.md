@@ -18,3 +18,4 @@ Every other section goes inside `<details><summary>Full detail</summary>`, in th
 3. **Where it stands.** Current measured results, with links to the runs.
 4. **What I built and tried.** Every pull request and branch, with links, bases, heads and status, and the specific steps tried and what each measured. Name each thing that broke by its failure mode.
 5. **Done when.** Concrete, checkable finish lines.
+6. **Full contents of files referred to.** Written by `handoff_packet.py build`, one `### ` entry per local file with its full contents in a fence. Leave it out when the handoff names no file on this machine.
