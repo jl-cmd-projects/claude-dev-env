@@ -51,6 +51,7 @@ header p{color:var(--mut);margin:4px 0 0;max-width:72ch;font-size:15px}
 .alert details.why{background:transparent;margin:2px 0 0;padding:0;border-radius:0}
 .alert details.why summary{font-size:14px}
 .alert li{display:list-item;border:0;padding:1px 0;overflow-wrap:anywhere}
+.alert.caution li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .alert details.why li{font-size:13px}
 .tasks{margin-top:var(--gap);padding-block:calc(var(--pad) - 4px)}
 .tasks h2{font-size:18px;margin:0 0 2px}
@@ -275,9 +276,9 @@ const paint = () => {
     $("alertwhy").hidden = false;
   } else if (status_view.status === "unchecked") {
     const all_unchecked = status_view.tasks.filter(task => task.is_unchecked);
-    const all_named = all_unchecked.length > 2 ? [] : all_unchecked;
+    const all_named = all_unchecked.length === 1 ? all_unchecked : [];
     put("alerttitle", `${count(all_unchecked.length, "running task")} not checked`);
-    put("alerttext", `Nobody has read the worker's commits, diff or progress note for ${all_unchecked.length > 1 ? "these tasks" : "this task"} in the last ${duration(status_view.heartbeat_seconds, false)}, so the green marks prove nothing yet.`);
+    put("alerttext", `Nobody has read the worker's commits, diff or progress note for ${all_unchecked.length > 1 ? "these tasks" : "this task"} in the last ${duration(status_view.heartbeat_seconds, false)}.`);
     putMarkup("alertlist", all_named.map(task => `<li>${escapeHtml(task.title)}</li>`).join(""));
     $("alertwhy").hidden = true;
   } else if (status_view.status === "stale") {
