@@ -228,6 +228,7 @@ that carry them.
 | `efficient-review` | Review a branch from the installed skill. On Claude the plan selects opus at high effort and the full profile |
 | `eli5` | Beginner-friendly presentation with large visuals and minimal text |
 | `everything-search` | Fast Windows file search through the Everything es.exe tool |
+| `fetch-large-file` | Fetch a file too large for a connector's download tool over HTTPS, check its size and md5, and revoke the link |
 | `fresh-branch` | Fresh branch from origin/main in an isolated worktree |
 | `grok-spawn` | Spawn headless grok worker fleets through preflight and batch spawn |
 | `handoff` | Pause work and write a first-person handoff for a new session in a different environment |
