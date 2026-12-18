@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent status</title>
+<meta name="claude:search" content="A live status board for one AI agent's run. It shows what the agent is doing now, overall progress, the remaining tasks with time left for each, and the expected finish, and it turns red when updates stop arriving. Like a mission control readout or a build monitor.">
+<meta name="agent-status:schema" content="agent-status/1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2428);--ink:light-dark(#0b0d0f,#f2f4f6);--mut:light-dark(#4d5761,#9aa5af);--line:light-dark(#b9c2ca,#2e353b);--track:light-dark(#e6eaee,#2a3035);--live:#14b86a;--alarm:#e8251a;--done:light-dark(#0b0d0f,#f2f4f6);--warn:#d97a00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big,.lampword{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700}
+main{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,40px) max(16px,4vw) 48px}
+header h1{font-size:clamp(30px,5vw,48px);line-height:1.05;margin:0}
+header p{color:var(--mut);margin:8px 0 0;max-width:70ch}
+.deck{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:16px;margin-top:24px}
+@media(max-width:820px){.deck{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border-radius:14px;padding:clamp(18px,2.4vw,28px);position:relative;overflow:hidden}
+.lamp{display:flex;align-items:center;gap:12px}
+.lamp i{width:16px;height:16px;border-radius:50%;background:var(--mut);flex:none}
+.lampword{font-size:22px}
+.lampsub{color:var(--mut);font-size:15px}
+.big{font-size:clamp(72px,11vw,128px);line-height:.95;margin:18px 0 6px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.big small{font-size:.38em;color:var(--mut);margin-left:4px}
+.bar{height:14px;background:var(--track);border-radius:8px;overflow:hidden;position:relative}
+.bar b{display:block;height:100%;width:0;background:var(--done);border-radius:8px;transition:width .9s cubic-bezier(.2,.7,.2,1)}
+.eta{margin-top:16px;font-size:18px;font-weight:600}
+.eta span{display:block;color:var(--mut);font-size:14px;font-weight:400}
+.counts{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;color:var(--mut);font-size:14px}
+.counts b{color:var(--ink);font-variant-numeric:tabular-nums}
+.now h2{font-size:clamp(22px,3vw,32px);line-height:1.15;margin:6px 0 10px}
+.label{color:var(--mut);font-size:14px;font-weight:600}
+.activity{font-size:17px;margin:0 0 16px}
+.timer{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--mut);margin-bottom:8px;font-variant-numeric:tabular-nums}
+.timer b{color:var(--ink)}
+.fresh{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.fresh .bar{height:6px}
+.fresh .bar b{background:var(--live);transition:width 1s linear}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px;margin-top:12px;font-size:14px}
+.facts div span{display:block;color:var(--mut)}
+.facts div b{font-weight:600;overflow-wrap:anywhere}
+.alert{margin-top:16px;background:var(--alarm);color:#fff;border-radius:14px;padding:18px 22px}
+.alert h2{margin:0 0 6px;font-size:22px}
+.alert ul{margin:8px 0 0;padding-left:20px}
+.tasks{margin-top:16px}
+.tasks h2{font-size:22px;margin:0 0 6px}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:14px 4px;border-top:1px solid var(--line);position:relative}
+li:first-child{border-top:0}
+li .glyph{width:18px;height:18px;margin-top:3px;border-radius:50%;border:2px solid var(--mut)}
+li.done .glyph{background:var(--done);border-color:var(--done);position:relative}
+li.done .glyph::after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid var(--panel);border-width:0 2px 2px 0;transform:rotate(45deg)}
+li.skipped .glyph{background:transparent;border-style:dashed}
+li.active .glyph{border-color:var(--live);background:var(--live)}
+li.blocked .glyph{border-color:var(--alarm);background:var(--alarm);border-radius:3px}
+li .t{font-weight:500}
+li.done .t,li.skipped .t{color:var(--mut)}
+li.skipped .t{text-decoration:line-through}
+li .n{grid-column:2;color:var(--mut);font-size:14px}
+li .r{text-align:end;font-size:14px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+li .r b{color:var(--ink);font-weight:600}
+li.active{background:linear-gradient(90deg,color-mix(in srgb,var(--live) 14%,transparent),transparent 70%);border-radius:10px}
+li .over{color:var(--warn)}
+li .mini{grid-column:2/4;height:4px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:6px}
+li .mini b{display:block;height:100%;background:var(--live)}
+.src{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;margin-top:20px;color:var(--mut);font-size:14px}
+details{margin-top:12px;background:var(--panel);border-radius:14px;padding:14px 20px}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+details pre{overflow-x:auto;font-size:13px;background:var(--track);padding:12px;border-radius:8px}
+details li{display:list-item;border:0;padding:2px 0}
+details ol{list-style:decimal;padding-left:22px}
+a{color:inherit}
+body[data-status=working] .lamp i{background:var(--live);animation:pulse 1.4s ease-in-out infinite}
+body[data-status=working] .bar b{background-image:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--panel) 45%,transparent) 50%,transparent 70%);background-size:220% 100%;animation:sheen 2.4s linear infinite}
+body[data-status=working] li.active::after{content:"";position:absolute;inset:0;border-radius:10px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--live) 22%,transparent),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:scan 2.8s ease-in-out infinite;pointer-events:none}
+body[data-status=working] li.active .glyph{animation:pulse 1.4s ease-in-out infinite}
+body[data-status=finished] .lamp i{background:var(--done)}
+body[data-status=stale] .lamp i,body[data-status=invalid] .lamp i,body[data-status=blocked] .lamp i{background:var(--alarm)}
+body[data-status=stale] .lampword,body[data-status=invalid] .lampword{color:var(--alarm)}
+body[data-status=stale] .fresh .bar b{background:var(--alarm)}
+body[data-status=stale] .deck,body[data-status=stale] .tasks{opacity:.72}
+body[data-status=idle] .lamp i{background:var(--warn)}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.45}}
+@keyframes sheen{from{background-position:120% 0}to{background-position:-120% 0}}
+@keyframes scan{from{background-position:-40% 0}to{background-position:140% 0}}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-status="empty">
+<main>
+<header><h1 id="title">Agent status</h1><p id="goal">Waiting for the agent's first update.</p></header>
+<section class="deck">
+<div class="panel">
+<div class="lamp"><i></i><div><div class="lampword" id="lampword">Waiting for the first update</div><div class="lampsub" id="lampsub">Nothing has been written to this page yet.</div></div></div>
+<div class="big" id="pct">–</div>
+<div class="bar" id="bar" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100"><b id="barfill"></b></div>
+<div class="eta" id="eta"></div>
+<div class="counts" id="counts"></div>
+</div>
+<div class="panel now">
+<div class="label">Doing now</div>
+<h2 id="nowtitle">Nothing yet</h2>
+<p class="activity" id="activity"></p>
+<div class="timer" id="timer"></div>
+<div class="bar" id="taskbar" hidden><b id="taskfill"></b></div>
+<div class="fresh">
+<div class="timer"><span id="freshword">No updates yet</span><span id="freshdue"></span></div>
+<div class="bar" aria-label="Time until the next update is due"><b id="freshfill"></b></div>
+<div class="facts" id="facts"></div>
+</div>
+</div>
+</section>
+<div class="alert" id="alert" hidden><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul></div>
+<section class="panel tasks"><h2>Tasks</h2><ol id="list"></ol></section>
+<div class="src"><span id="source">Snapshot inside this file</span><span id="links"></span></div>
+<details id="agent-status-instructions">
+<summary>For agents: how to keep this page current</summary>
+<ol>
+<li>This page shows one JSON object that follows the schema <code>agent-status/1</code>, printed in full below. Every field is described there.</li>
+<li>Write the whole object at every step: when you start a task, finish one, skip one, get blocked, or change what you are doing. Set <code>updated_at</code> to the current time on each write.</li>
+<li>Write at least once every <code>heartbeat_seconds</code>, even when nothing changed. If no write arrives in that time, the page turns red, stops its live motion and hides time left, because it can no longer vouch for the data.</li>
+<li>On claude.ai, write the object to this artifact's page database at document <code>status/current</code>: read it with db_get for its version, then db_write with op set, that path, the object and ifVersion. The page shows each write within seconds, with no republish.</li>
+<li>In a copy of this file anywhere else, replace the JSON inside the script tag with id <code>agent-status-state</code>. The page then reads it on load.</li>
+<li>The updater script <code>status_update.mjs</code>, kept beside this template, applies one step and checks the result with the same rules the page uses, for example <code>node status_update.mjs --state s.json --updater "CI helper" start measure --activity "Timing every suite"</code>.</li>
+<li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
+</ol>
+<pre id="schema-view"></pre>
+</details>
+</main>
+<script type="application/json" id="agent-status-schema">
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent-status/1",
+  "title": "Agent status",
+  "type": "object",
+  "required": ["schema", "title", "goal", "activity", "updater", "updated_at", "heartbeat_seconds", "tasks"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "agent-status/1"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 120, "description": "Name of the run, shown as the page heading."},
+    "goal": {"type": "string", "minLength": 1, "maxLength": 400, "description": "What the whole run is for, in one or two plain sentences."},
+    "activity": {"type": "string", "minLength": 1, "maxLength": 300, "description": "What the agent is doing this minute, in plain words."},
+    "updater": {"type": "string", "minLength": 1, "maxLength": 80, "description": "Who wrote this update, such as the session or routine name."},
+    "updated_at": {"type": "string", "format": "date-time", "description": "When this object was written, ISO 8601 with a zone. More than 300 seconds ahead of the viewer's clock is rejected."},
+    "heartbeat_seconds": {"type": "integer", "minimum": 30, "maximum": 86400, "description": "Longest gap between writes. Past it, the page shows the data as stale."},
+    "current_task_id": {"type": "string", "description": "Optional id of the active task to feature. Must name a task whose state is active."},
+    "links": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["label", "url"], "additionalProperties": false, "properties": {"label": {"type": "string", "minLength": 1, "maxLength": 60}, "url": {"type": "string", "pattern": "^https://"}}}},
+    "tasks": {
+      "type": "array", "minItems": 1, "maxItems": 500,
+      "description": "Every task of the run, in the order they are planned. Keep finished tasks in the list.",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Stable id, unique in the list."},
+          "title": {"type": "string", "minLength": 1, "maxLength": 200},
+          "state": {"enum": ["todo", "active", "done", "blocked", "skipped"]},
+          "started_at": {"type": "string", "format": "date-time", "description": "Required when active."},
+          "finished_at": {"type": "string", "format": "date-time", "description": "Required when done; not allowed when todo, active or blocked; not before started_at."},
+          "estimate_seconds": {"type": "number", "minimum": 1, "maximum": 2592000, "description": "Expected length of the task. Sets its share of overall progress and its time left."},
+          "note": {"type": "string", "maxLength": 300, "description": "One short line shown under the task, such as a result or what it waits on."}
+        }
+      }
+    }
+  }
+}
+</script>
+<script type="application/json" id="agent-status-state">null</script>
+<script id="agent-status-core">
+const AgentStatusCore = (() => {
+  const SCHEMA = "agent-status/1";
+  const ALL_STATES = ["todo", "active", "done", "blocked", "skipped"];
+  const FINISHED_STATES = ["done", "skipped"];
+  const MAX_TASKS = 500;
+  const MIN_HEARTBEAT_SECONDS = 30;
+  const MAX_HEARTBEAT_SECONDS = 86400;
+  const MAX_ESTIMATE_SECONDS = 2592000;
+  const CLOCK_SKEW_SECONDS = 300;
+  const ACTIVE_CREDIT_CAP = 0.95;
+  const TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+  const TASK_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
+  const TEXT_LIMITS = { title: 120, goal: 400, activity: 300, updater: 80, task_title: 200, note: 300, label: 60 };
+
+  const isPlainObject = candidate => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
+  const parseTime = text => (typeof text === "string" && TIME_PATTERN.test(text) ? Date.parse(text) : NaN);
+  const isText = (candidate, limit, is_required) =>
+    candidate === undefined ? !is_required : typeof candidate === "string" && candidate.length <= limit && (!is_required || candidate.trim().length > 0);
+  const isFinished = task => FINISHED_STATES.includes(task.state);
+
+  function checkTask(task, index, now_ms, all_seen_ids, all_problems) {
+    const where = `tasks[${index}]`;
+    if (!isPlainObject(task)) return void all_problems.push(`${where} is not an object`);
+    if (typeof task.id !== "string" || !TASK_ID_PATTERN.test(task.id)) all_problems.push(`${where}.id must be 1-64 letters, digits, _ . or -`);
+    else if (all_seen_ids.has(task.id)) all_problems.push(`${where}.id "${task.id}" is used twice`);
+    else all_seen_ids.add(task.id);
+    if (!isText(task.title, TEXT_LIMITS.task_title, true)) all_problems.push(`${where}.title must be text up to ${TEXT_LIMITS.task_title} characters`);
+    if (!ALL_STATES.includes(task.state)) all_problems.push(`${where}.state must be one of ${ALL_STATES.join(", ")}`);
+    if (!isText(task.note, TEXT_LIMITS.note, false)) all_problems.push(`${where}.note must be text up to ${TEXT_LIMITS.note} characters`);
+    const has_estimate = task.estimate_seconds !== undefined;
+    if (has_estimate && !(Number.isFinite(task.estimate_seconds) && task.estimate_seconds >= 1 && task.estimate_seconds <= MAX_ESTIMATE_SECONDS)) {
+      all_problems.push(`${where}.estimate_seconds must be a number from 1 to ${MAX_ESTIMATE_SECONDS}`);
+    }
+    const started_ms = parseTime(task.started_at);
+    const finished_ms = parseTime(task.finished_at);
+    for (const [field, parsed_ms] of [["started_at", started_ms], ["finished_at", finished_ms]]) {
+      if (task[field] === undefined) continue;
+      if (Number.isNaN(parsed_ms)) all_problems.push(`${where}.${field} must be an ISO 8601 time with a zone`);
+      else if (parsed_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) all_problems.push(`${where}.${field} is in the future`);
+    }
+    if (task.state === "done" && task.finished_at === undefined) all_problems.push(`${where} is done but has no finished_at`);
+    if (task.state === "active" && task.started_at === undefined) all_problems.push(`${where} is active but has no started_at`);
+    if ((task.state === "active" || task.state === "todo" || task.state === "blocked") && task.finished_at !== undefined) {
+      all_problems.push(`${where} is ${task.state} but has a finished_at`);
+    }
+    if (!Number.isNaN(started_ms) && !Number.isNaN(finished_ms) && finished_ms < started_ms) all_problems.push(`${where} finished before it started`);
+  }
+
+  function validate(state, now_ms) {
+    const all_problems = [];
+    if (!isPlainObject(state)) return ["the state is not a JSON object"];
+    if (state.schema !== SCHEMA) all_problems.push(`schema must be "${SCHEMA}"`);
+    if (!isText(state.title, TEXT_LIMITS.title, true)) all_problems.push(`title must be text up to ${TEXT_LIMITS.title} characters`);
+    if (!isText(state.goal, TEXT_LIMITS.goal, true)) all_problems.push(`goal must be text up to ${TEXT_LIMITS.goal} characters`);
+    if (!isText(state.activity, TEXT_LIMITS.activity, true)) all_problems.push(`activity must be text up to ${TEXT_LIMITS.activity} characters`);
+    if (!isText(state.updater, TEXT_LIMITS.updater, true)) all_problems.push(`updater must be text up to ${TEXT_LIMITS.updater} characters`);
+    const updated_ms = parseTime(state.updated_at);
+    if (Number.isNaN(updated_ms)) all_problems.push("updated_at must be an ISO 8601 time with a zone");
+    else if (updated_ms > now_ms + CLOCK_SKEW_SECONDS * 1000) all_problems.push("updated_at is in the future, so freshness cannot be trusted");
+    const heartbeat = state.heartbeat_seconds;
+    if (!(Number.isInteger(heartbeat) && heartbeat >= MIN_HEARTBEAT_SECONDS && heartbeat <= MAX_HEARTBEAT_SECONDS)) {
+      all_problems.push(`heartbeat_seconds must be a whole number from ${MIN_HEARTBEAT_SECONDS} to ${MAX_HEARTBEAT_SECONDS}`);
+    }
+    if (!Array.isArray(state.tasks) || state.tasks.length === 0 || state.tasks.length > MAX_TASKS) {
+      all_problems.push(`tasks must be a list of 1 to ${MAX_TASKS} tasks`);
+    } else {
+      const all_seen_ids = new Set();
+      state.tasks.forEach((task, index) => checkTask(task, index, now_ms, all_seen_ids, all_problems));
+      if (state.current_task_id !== undefined) {
+        const current = state.tasks.find(task => isPlainObject(task) && task.id === state.current_task_id);
+        if (!current || current.state !== "active") all_problems.push("current_task_id must name an active task");
+      }
+    }
+    if (state.links !== undefined) {
+      const is_valid_links = Array.isArray(state.links) && state.links.length <= 10 && state.links.every(link =>
+        isPlainObject(link) && isText(link.label, TEXT_LIMITS.label, true) && typeof link.url === "string" && /^https:\/\/[^\s"'<>]+$/.test(link.url));
+      if (!is_valid_links) all_problems.push("links must be up to 10 {label, url} pairs with https urls");
+    }
+    return all_problems;
+  }
+
+  function median(all_numbers) {
+    if (all_numbers.length === 0) return null;
+    const all_sorted = [...all_numbers].sort((left, right) => left - right);
+    const middle = Math.floor(all_sorted.length / 2);
+    return all_sorted.length % 2 ? all_sorted[middle] : (all_sorted[middle - 1] + all_sorted[middle]) / 2;
+  }
+
+  function measuredDurations(all_tasks) {
+    return all_tasks
+      .filter(task => task.state === "done" && task.started_at !== undefined)
+      .map(task => (parseTime(task.finished_at) - parseTime(task.started_at)) / 1000)
+      .filter(seconds => seconds > 0);
+  }
+
+  function progressFraction(all_tasks, now_ms) {
+    const all_estimates = all_tasks.map(task => task.estimate_seconds).filter(seconds => seconds !== undefined);
+    const default_weight = all_estimates.length ? all_estimates.reduce((sum, seconds) => sum + seconds, 0) / all_estimates.length : 1;
+    let total_weight = 0;
+    let earned_weight = 0;
+    for (const task of all_tasks) {
+      const weight = task.estimate_seconds ?? default_weight;
+      total_weight += weight;
+      if (isFinished(task)) earned_weight += weight;
+      else if (task.state === "active" && task.estimate_seconds !== undefined) {
+        const elapsed_seconds = Math.max(0, (now_ms - parseTime(task.started_at)) / 1000);
+        earned_weight += weight * Math.min(ACTIVE_CREDIT_CAP, elapsed_seconds / task.estimate_seconds);
+      }
+    }
+    if (all_tasks.every(isFinished)) return 1;
+    return Math.min(1, Math.max(0, earned_weight / total_weight));
+  }
+
+  function taskView(task, now_ms, measured_seconds) {
+    const basis_seconds = task.estimate_seconds ?? measured_seconds;
+    const eta_basis = task.estimate_seconds !== undefined ? "estimate" : measured_seconds !== null ? "measured" : "none";
+    const started_ms = parseTime(task.started_at);
+    const finished_ms = parseTime(task.finished_at);
+    const elapsed_seconds = task.state === "active" ? Math.max(0, (now_ms - started_ms) / 1000) : null;
+    const duration_seconds = !Number.isNaN(started_ms) && !Number.isNaN(finished_ms) ? (finished_ms - started_ms) / 1000 : null;
+    let remaining_seconds = null;
+    let overrun_seconds = 0;
+    if (isFinished(task)) remaining_seconds = 0;
+    else if (basis_seconds !== null) {
+      if (task.state === "active") {
+        remaining_seconds = Math.max(0, basis_seconds - elapsed_seconds);
+        overrun_seconds = Math.max(0, elapsed_seconds - basis_seconds);
+      } else remaining_seconds = basis_seconds;
+    }
+    return {
+      id: task.id, title: task.title, state: task.state, note: task.note ?? "",
+      remaining_seconds, eta_basis, overrun_seconds, elapsed_seconds, duration_seconds,
+    };
+  }
+
+  function emptyView(status, all_problems) {
+    return {
+      status, animate: false, problems: all_problems, title: "", goal: "", activity: "", updater: "", links: [],
+      updated_ms: null, age_seconds: null, heartbeat_seconds: null, stale_at_ms: null,
+      progress_fraction: null, progress_percent: null, counts: null, tasks: [], current: null,
+      eta: { seconds: null, is_lower_bound: false, finish_ms: null, measured_count: 0 },
+    };
+  }
+
+  function view(state, now_ms) {
+    if (state === null || state === undefined) return emptyView("empty", []);
+    const all_problems = validate(state, now_ms);
+    if (all_problems.length) return emptyView("invalid", all_problems);
+    const updated_ms = parseTime(state.updated_at);
+    const age_seconds = Math.max(0, (now_ms - updated_ms) / 1000);
+    const all_durations = measuredDurations(state.tasks);
+    const measured_seconds = median(all_durations);
+    const known_until_ms = Math.min(now_ms, updated_ms + state.heartbeat_seconds * 1000);
+    const all_task_views = state.tasks.map(task => taskView(task, known_until_ms, measured_seconds));
+    const counts = Object.fromEntries(ALL_STATES.map(name => [name, state.tasks.filter(task => task.state === name).length]));
+    counts.total = state.tasks.length;
+    const is_finished = state.tasks.every(isFinished);
+    const is_stale = !is_finished && age_seconds > state.heartbeat_seconds;
+    const status = is_finished ? "finished" : is_stale ? "stale" : counts.active ? "working" : counts.blocked ? "blocked" : "idle";
+    const current = all_task_views.find(task => task.id === state.current_task_id) ?? all_task_views.find(task => task.state === "active") ?? null;
+    const all_open = all_task_views.filter(task => !FINISHED_STATES.includes(task.state));
+    const all_known = all_open.filter(task => task.remaining_seconds !== null);
+    let eta = { seconds: null, is_lower_bound: false, finish_ms: null, measured_count: all_durations.length };
+    if (is_finished) eta = { ...eta, seconds: 0, finish_ms: Math.max(...state.tasks.map(task => parseTime(task.finished_at)).filter(Number.isFinite), -Infinity) };
+    if (is_finished && !Number.isFinite(eta.finish_ms)) eta.finish_ms = updated_ms;
+    else if (!is_stale && all_known.length) {
+      const seconds = all_known.reduce((sum, task) => sum + task.remaining_seconds, 0);
+      const is_lower_bound = all_known.length < all_open.length || all_open.some(task => task.overrun_seconds > 0) || counts.active === 0;
+      eta = { ...eta, seconds, is_lower_bound, finish_ms: now_ms + seconds * 1000 };
+    }
+    const progress_fraction = progressFraction(state.tasks, known_until_ms);
+    return {
+      status, animate: status === "working", problems: [], title: state.title, goal: state.goal, activity: state.activity,
+      updater: state.updater, links: state.links ?? [], updated_ms, age_seconds, heartbeat_seconds: state.heartbeat_seconds,
+      stale_at_ms: is_finished ? null : updated_ms + state.heartbeat_seconds * 1000,
+      progress_fraction, progress_percent: is_finished ? 100 : Math.min(99, Math.floor(progress_fraction * 100)), counts, tasks: all_task_views, current, eta,
+    };
+  }
+
+  return { SCHEMA, ALL_STATES, FINISHED_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, ACTIVE_CREDIT_CAP, parseTime, validate, view };
+})();
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const put = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
+const escapeHtml = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const duration = (seconds, has_seconds) => {
+  const whole = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(whole / 3600), minutes = Math.floor((whole % 3600) / 60), rest = whole % 60;
+  if (hours) return has_seconds ? `${hours}h ${String(minutes).padStart(2, "0")}m ${String(rest).padStart(2, "0")}s` : `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  if (minutes) return has_seconds ? `${minutes}m ${String(rest).padStart(2, "0")}s` : `${minutes}m`;
+  return has_seconds || whole === 0 ? `${rest}s` : "under 1m";
+};
+const clock = ms => {
+  const moment = new Date(ms), today = new Date();
+  const is_today = moment.toDateString() === today.toDateString();
+  return moment.toLocaleString([], is_today ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+};
+let embedded_state = null;
+try { embedded_state = JSON.parse($("agent-status-state").textContent); } catch { embedded_state = "unreadable"; }
+let live_state = null;
+let source = "embedded";
+let last_list_html = "";
+try { $("schema-view").textContent = JSON.stringify(JSON.parse($("agent-status-schema").textContent), null, 2); } catch { $("schema-view").textContent = $("agent-status-schema").textContent; }
+
+const lampFor = (status_view) => {
+  const age = status_view.age_seconds === null ? "" : duration(status_view.age_seconds, false);
+  switch (status_view.status) {
+    case "working": return ["Working", `Live · updated ${status_view.age_seconds < 60 ? "just now" : age + " ago"}`];
+    case "idle": return ["Between tasks", "No task is running right now"];
+    case "blocked": {
+      const blocked = status_view.tasks.find(task => task.state === "blocked");
+      return ["Blocked", blocked.note || blocked.title];
+    }
+    case "stale": return ["No recent update", `Last heard ${age} ago; updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
+    case "finished": return ["Finished", `All ${status_view.counts.total} tasks are done`];
+    case "invalid": return ["Can't trust this data", "The latest status failed its checks, so nothing below is shown as current"];
+    default: return ["Waiting for the first update", "Nothing has been written to this page yet."];
+  }
+};
+
+const etaFor = (status_view) => {
+  const eta = status_view.eta;
+  if (status_view.status === "finished") return ["Finished", `Last task finished ${clock(eta.finish_ms)}`];
+  if (status_view.status === "stale") return ["Time left: paused", "It returns when the agent checks in again"];
+  if (status_view.status === "invalid" || status_view.status === "empty") return ["", ""];
+  if (eta.seconds === null) return ["Time left: not enough data yet", "No open task has an estimate or a measured time"];
+  const unknown = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
+  const over = status_view.tasks.filter(task => task.overrun_seconds > 0).length;
+  const basis = eta.measured_count ? ` · tasks with no estimate use the median time of ${eta.measured_count} finished task${eta.measured_count > 1 ? "s" : ""}` : "";
+  if (eta.is_lower_bound) {
+    const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : ""].filter(Boolean).join(" and ");
+    return [`At least ${duration(eta.seconds, false)} left`, `Not before ${clock(eta.finish_ms)} · ${reasons}${basis}`];
+  }
+  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}, if the estimates hold${basis}`];
+};
+
+const rowFor = task => {
+  let right = "";
+  if (task.state === "done") right = task.duration_seconds !== null ? `took <b>${duration(task.duration_seconds, false)}</b>` : "done";
+  else if (task.state === "skipped") right = "skipped";
+  else if (task.state === "blocked") right = "blocked";
+  else if (task.state === "active") {
+    const basis = task.remaining_seconds === null ? "" : ` of ~${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
+    right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
+  } else right = task.remaining_seconds === null ? "no estimate" : `~${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (median)" : ""}`;
+  const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
+  const mini = total > 0 ? `<div class="mini"><b style="width:${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%"></b></div>` : "";
+  return `<li class="${task.state}"><span class="glyph" aria-label="${task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
+};
+
+const paint = () => {
+  const now_ms = Date.now();
+  const status_view = AgentStatusCore.view(live_state ?? embedded_state, now_ms);
+  document.body.dataset.status = status_view.status;
+  const [lamp_word, lamp_sub] = lampFor(status_view);
+  put("lampword", lamp_word); put("lampsub", lamp_sub);
+  put("title", status_view.title || "Agent status");
+  put("goal", status_view.goal || (status_view.status === "invalid" ? "The status data could not be read safely." : "Waiting for the agent's first update."));
+  const has_progress = status_view.progress_percent !== null;
+  $("pct").innerHTML = has_progress ? `${status_view.progress_percent}<small>%</small>` : "–";
+  $("barfill").style.width = has_progress ? `${status_view.progress_fraction * 100}%` : "0";
+  $("bar").setAttribute("aria-valuenow", has_progress ? String(status_view.progress_percent) : "0");
+  const [eta_line, eta_sub] = etaFor(status_view);
+  $("eta").innerHTML = eta_line ? `${escapeHtml(eta_line)}<span>${escapeHtml(eta_sub)}</span>` : "";
+  const counts = status_view.counts;
+  $("counts").innerHTML = counts ? [["done", counts.done], ["running", counts.active], ["to do", counts.todo], ["blocked", counts.blocked], ["skipped", counts.skipped]].filter(([, count]) => count).map(([label, count]) => `<span><b>${count}</b> ${label}</span>`).join("") : "";
+  const current = status_view.current;
+  put("nowtitle", current ? current.title : status_view.status === "finished" ? "All done" : status_view.status === "invalid" ? "Unknown" : "No task running");
+  put("activity", status_view.activity);
+  if (current && status_view.status !== "stale") {
+    const total = current.remaining_seconds === null ? null : current.elapsed_seconds + current.remaining_seconds - current.overrun_seconds;
+    $("timer").innerHTML = `<span>Running <b>${duration(current.elapsed_seconds, true)}</b></span><span>${total === null ? "no estimate" : current.overrun_seconds > 0 ? `${duration(current.overrun_seconds, false)} past its ${duration(total, false)} estimate` : `about ${duration(current.remaining_seconds, false)} left`}</span>`;
+    $("taskbar").hidden = total === null;
+    if (total) $("taskfill").style.width = `${Math.min(100, (100 * current.elapsed_seconds) / total)}%`;
+  } else { $("timer").innerHTML = ""; $("taskbar").hidden = true; }
+  if (status_view.updated_ms !== null) {
+    const age = status_view.age_seconds;
+    put("freshword", `Updated ${age < 60 ? "just now" : duration(age, false) + " ago"} by ${status_view.updater}`);
+    put("freshdue", status_view.stale_at_ms === null ? "Run complete" : now_ms > status_view.stale_at_ms ? `Overdue by ${duration((now_ms - status_view.stale_at_ms) / 1000, false)}` : `Next update due by ${clock(status_view.stale_at_ms)}`);
+    $("freshfill").style.width = status_view.stale_at_ms === null ? "100%" : `${Math.max(0, Math.min(100, 100 - (100 * age) / status_view.heartbeat_seconds))}%`;
+    $("facts").innerHTML = [["Last update", clock(status_view.updated_ms)], ["Updates due every", duration(status_view.heartbeat_seconds, false)], ["Written by", status_view.updater]].map(([label, text]) => `<div><span>${label}</span><b>${escapeHtml(text)}</b></div>`).join("");
+  } else { put("freshword", status_view.status === "invalid" ? "Freshness unknown" : "No updates yet"); put("freshdue", ""); $("freshfill").style.width = "0"; $("facts").innerHTML = ""; }
+  const is_alert = status_view.status === "invalid" || status_view.status === "stale";
+  $("alert").hidden = !is_alert;
+  if (status_view.status === "invalid") {
+    put("alerttitle", "This status failed its checks");
+    put("alerttext", "The page will not show progress or time left from data it cannot trust. The agent that writes it needs to fix:");
+    $("alertlist").innerHTML = status_view.problems.slice(0, 12).map(problem => `<li>${escapeHtml(problem)}</li>`).join("");
+  } else if (status_view.status === "stale") {
+    put("alerttitle", `No update for ${duration(status_view.age_seconds, false)}`);
+    put("alerttext", `The agent promised an update at least every ${duration(status_view.heartbeat_seconds, false)}. What you see below is the last thing it reported, at ${clock(status_view.updated_ms)}; it may have stopped or stalled.`);
+    $("alertlist").innerHTML = "";
+  }
+  const list_html = status_view.tasks.map(rowFor).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
+  if (list_html !== last_list_html) { $("list").innerHTML = list_html; last_list_html = list_html; }
+  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost · showing the last data received" }[source]);
+  $("links").innerHTML = status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(" · ");
+};
+
+addEventListener("claude:export", event => {
+  const status_view = AgentStatusCore.view(live_state ?? embedded_state, Date.now());
+  event.detail.setRows("#list", status_view.tasks.map(task => ({ Task: task.title, State: task.state, Note: task.note, "Time left (s)": task.remaining_seconds === null ? "" : String(Math.round(task.remaining_seconds)) })));
+});
+
+paint();
+setInterval(paint, 1000);
+if (window.claude && typeof window.claude.use === "function") {
+  source = "connecting";
+  paint();
+  window.claude.use("db").then(database => {
+    if (!database) { source = "embedded"; paint(); return; }
+    database.doc("status/current").onSnapshot(snapshot => {
+      if (snapshot.exists) { live_state = snapshot.data(); source = "live"; }
+      else if (!snapshot.metadata?.fromCache) source = "embedded";
+      paint();
+    }, () => { source = live_state ? "lost" : "embedded"; paint(); });
+  }).catch(() => { source = "embedded"; paint(); });
+}
+}
+</script>
+</body>
+</html>
