@@ -1,7 +1,7 @@
 ---
 name: agent-status-page
 description: >-
-  The shared format for an agent's run status, and the core that decides whether a status is valid, fresh or stale, how far along the run is, and how much time is left. Use when building or checking a tool that shows an agent's progress, or when writing a status in this format.
+  A portable status page an agent keeps current, showing what it is doing now, its remaining tasks, overall progress, time left per task and to the finish, and how fresh the data is. Built on a shared status format and the core that decides those numbers. Use when a run needs a page a person can trust at a glance, when asked for a progress bar, status board or "what is my agent doing" page, or when keeping such a page current.
 ---
 
 # Agent status page
@@ -13,13 +13,14 @@ A run's status is one `agent-status/1` JSON (JavaScript Object Notation) object,
 [`page.html`](page.html) is the page, with empty slots. [`build_page.mjs`](build_page.mjs) fills them with the core, the schema and a status, giving one HTML file that works anywhere:
 
 ```bash
-node build_page.mjs --out ci-status.html --title "CI run" --state run.json
+node build_page.mjs --out build-status.html --title "Nightly build" --state run.json
 ```
 
-- On claude.ai, publish that file, declare the `db` capability with `{"rules":[{"path":"status","read":"view","write":"admin"}]}`, then write each status to document `status/current` with `db_write` (op `set`, `ifVersion` from the latest `db_get`). The open page shows each write within seconds, with no republish.
+- On claude.ai, publish that file and give it a page database: declare the `db` capability with `{"rules":[{"path":"status","read":"view","write":"admin"}]}`, then write each status to document `status/current` with `db_write` (op `set`, `ifVersion` from the latest `db_get`). The open page shows each write within seconds, with no republish.
 - Anywhere else, the page reads the JSON in its script tag with id `agent-status-state`. Replace that JSON to update it.
 - Write the whole object at every step, and at least once every `heartbeat_seconds`.
 - The page has light and dark themes and a phone layout. It moves only while a task runs on fresh data, and not at all under reduced motion. Its "For agents" section tells any agent that opens the file how to keep it current.
+- Every time on the page is written out in full words, such as "2 hours 10 minutes left". When a status fails its checks, the page lists each problem as a plain sentence and keeps the field each one names in a closed "Details for agents" fold.
 
 ## What the core promises
 
