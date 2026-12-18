@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.169.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.4...claude-dev-env-v8.169.0) (2026-12-18)
+
+
+### Features
+
+* **scripts:** check replies for short forms and identifiers ([#2903](https://github.com/jl-cmd-projects/claude-dev-env/issues/2903)) ([12054aa](https://github.com/jl-cmd-projects/claude-dev-env/commit/12054aa86d3412cac71adad0d7ef66ef27332ed0))
+* **skills:** keep named-only skills out of auto-load in every harness ([#2888](https://github.com/jl-cmd-projects/claude-dev-env/issues/2888)) ([db4e881](https://github.com/jl-cmd-projects/claude-dev-env/commit/db4e881a03bebf55333755e661fb6d3f2eef3b29))
+
 ## [8.168.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.3...claude-dev-env-v8.168.4) (2026-12-18)
 
 
