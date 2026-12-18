@@ -24,6 +24,8 @@ const EXCLUDED_PACKAGE_COPY_DIRECTORY = 'node_modules';
 
 const RETIRED_SKILL_DIRECTORIES = [
     'findbugs',
+    'orchestrator-refresh',
+    'pull-request',
     'fixbugs',
     'pr-scope-resolve',
     'post-audit-findings',
@@ -50,7 +52,7 @@ const RETIRED_SKILL_DIRECTORIES = [
     'update',
 ];
 const PERSONAL_SKILL_DIRECTORIES = ['credit-card-picker', 'midjourney-sref'];
-const SHIPPED_SKILL_DIRECTORY = 'e-code-review';
+const SHIPPED_SKILL_DIRECTORY = 'fresh-branch';
 const PRUNED_BACKUP_DIRECTORY_NAME = '.claude-dev-env-pruned';
 const SKIP_PRUNE_NOTICE_MARKER = 'Skipping retired-skill and stale-file prune';
 const STALE_SKILL_FILE_RELATIVE_SEGMENTS = ['scripts', 'retired_module.py'];
@@ -58,7 +60,6 @@ const RUNTIME_ARTIFACT_RELATIVE_SEGMENTS = ['scripts', '__pycache__', 'helper.cp
 const SCOPED_GROUP_SKILL_DIRECTORY = 'orchestrator';
 const CORE_SKILL_DIRECTORIES = [
     'orchestrator',
-    'orchestrator-refresh',
     'team-advisor',
     'grok-spawn',
     'everything-search',

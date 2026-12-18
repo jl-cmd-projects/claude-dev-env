@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from collections import Counter
 from collections.abc import Container
@@ -34,11 +35,13 @@ from sync_dev_env_constants.config.constants import (
     CREATED_REPORT,
     DEFAULT_CLAUDE_HOME,
     ENABLED_PLUGINS_KEY,
+    FRONTMATTER_FENCE,
     INSTALL_PATH_KEY,
     INSTALLED_PLUGINS_RELATIVE_PATH,
     KEPT_OUTCOME,
     LAST_UPDATED_KEY,
     LINKED_OUTCOME,
+    MODEL_INVOCATION_OFF_PATTERN,
     PLUGIN_CACHE_RELATIVE_PATH,
     PLUGIN_SKILL_SUBPATH_COMPONENTS,
     PLUGINS_KEY,
@@ -325,14 +328,45 @@ def _enabled_install_paths(
     return all_install_paths
 
 
+def _is_model_invocation_disabled(skill_directory: Path) -> bool:
+    """Tell whether a skill's SKILL.md frontmatter turns model invocation off.
+
+    Claude Code loads such a skill from its plugin and honors the flag there.
+    Codex and Antigravity have no such flag, so the skill stays out of the
+    agents skills folder they scan.
+
+    Args:
+        skill_directory: The skill directory that holds SKILL.md.
+
+    Returns:
+        True when the frontmatter sets disable-model-invocation to true.
+    """
+    try:
+        manifest_text = (skill_directory / SKILL_MANIFEST_FILE_NAME).read_text(
+            encoding="utf-8"
+        )
+    except (OSError, UnicodeDecodeError):
+        return False
+    all_lines = manifest_text.splitlines()
+    if not all_lines or all_lines[0].strip() != FRONTMATTER_FENCE:
+        return False
+    for each_line in all_lines[1:]:
+        if each_line.strip() == FRONTMATTER_FENCE:
+            return False
+        if re.match(MODEL_INVOCATION_OFF_PATTERN, each_line):
+            return True
+    return False
+
+
 def skill_directories_of(install_path: Path) -> list[Path]:
-    """List the skill directories one plugin install ships.
+    """List the skill directories one plugin install ships for the agents folder.
 
     Args:
         install_path: The plugin install directory.
 
     Returns:
-        Each subdirectory of the install's skills directory that holds a SKILL.md.
+        Each subdirectory of the install's skills directory that holds a SKILL.md
+        and leaves model invocation on.
     """
     skills_root = install_path / SKILLS_DIRECTORY_NAME
     if not skills_root.is_dir():
@@ -341,6 +375,7 @@ def skill_directories_of(install_path: Path) -> list[Path]:
         each_directory
         for each_directory in sorted(skills_root.iterdir())
         if (each_directory / SKILL_MANIFEST_FILE_NAME).is_file()
+        and not _is_model_invocation_disabled(each_directory)
     ]
 
 

@@ -60,8 +60,8 @@ from hooks_constants.closing_question_round_gate_constants import (
     TURN_ORIGIN_SCAN_TEXT,
     USER_ROLE_SCAN_TEXT,
 )
+from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES
 from hooks_constants.open_tasks_stop_gate_constants import (
-    ALL_QUESTION_TOOL_NAMES,
     MESSAGE_KEY,
     RECORD_TYPE_KEY,
     STOP_HOOK_FEEDBACK_PREFIX,

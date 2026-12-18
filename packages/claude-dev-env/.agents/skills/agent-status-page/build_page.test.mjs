@@ -73,5 +73,6 @@ test('the page writes every time unit in full and uses no shorthand marks', () =
         assert.doesNotMatch(text, /\}[hms]\b|\d[hms]\b|`[hms] /, 'a short time unit such as 5m or 943s');
         assert.doesNotMatch(text, /~|·/, 'a tilde or a middle dot in place of words');
         assert.doesNotMatch(text, /\(median\)|Can't/, 'shorthand or a contraction');
+        assert.doesNotMatch(text, /: "(short|narrow)"/, 'a shortened day or month name');
     }
 });
