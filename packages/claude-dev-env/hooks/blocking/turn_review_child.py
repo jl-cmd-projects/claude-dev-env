@@ -16,23 +16,18 @@ denied. A run that times out, cannot start or ends with another exit code than
 
 from __future__ import annotations
 
-import os
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from hooks_constants.subprocess_window import hidden_window_creation_flags
+from harness.model_judge import judge_child_environment
 from hooks_constants.turn_review_gate_constants import (
-    ALL_PARENT_SESSION_VARIABLES,
     ALL_REVIEW_ALLOWED_TOOLS,
     ALL_REVIEW_DISALLOWED_TOOLS,
     JUDGE_EFFORT,
     JUDGE_MODEL_ALIAS,
-    REVIEW_CHILD_ENVIRONMENT_VARIABLE,
-    REVIEW_CHILD_MARKER,
     REVIEW_EFFORT,
-    REVIEW_EXECUTABLE_NAME,
     REVIEW_MODEL_ALIAS,
     REVIEW_MODEL_EFFORT,
     REVIEW_PROMPT_TEMPLATE,
@@ -43,12 +38,12 @@ from hooks_constants.turn_review_gate_constants import (
 from turn_review_state import _log
 
 
-def _review_command(base_commit: str, turn_commit: str) -> list[str]:
+def _review_command(judge_path: str, base_commit: str, turn_commit: str) -> list[str]:
     review_prompt = REVIEW_PROMPT_TEMPLATE.format(
         effort=REVIEW_EFFORT, base_commit=base_commit, turn_commit=turn_commit
     )
     return [
-        shutil.which(REVIEW_EXECUTABLE_NAME) or REVIEW_EXECUTABLE_NAME,
+        judge_path,
         "-p",
         review_prompt,
         "--model",
@@ -59,9 +54,9 @@ def _review_command(base_commit: str, turn_commit: str) -> list[str]:
     ]
 
 
-def _judge_command() -> list[str]:
+def _judge_command(judge_path: str) -> list[str]:
     return [
-        shutil.which(REVIEW_EXECUTABLE_NAME) or REVIEW_EXECUTABLE_NAME,
+        judge_path,
         "-p",
         "--model",
         JUDGE_MODEL_ALIAS,
@@ -91,16 +86,6 @@ def _read_only_child_options() -> list[str]:
     ]
 
 
-def _review_environment() -> dict[str, str]:
-    all_child_environment_variables = {
-        each_name: each_value
-        for each_name, each_value in os.environ.items()
-        if each_name not in ALL_PARENT_SESSION_VARIABLES
-    }
-    all_child_environment_variables[REVIEW_CHILD_ENVIRONMENT_VARIABLE] = REVIEW_CHILD_MARKER
-    return all_child_environment_variables
-
-
 @dataclass(frozen=True)
 class _ChildRun:
     repository_root: Path
@@ -128,7 +113,7 @@ def _child_stdout(child_run: _ChildRun, remaining_seconds: float) -> str | None:
             errors="replace",
             timeout=remaining_seconds,
             cwd=str(child_run.repository_root),
-            env=_review_environment(),
+            env=judge_child_environment(),
             creationflags=hidden_window_creation_flags(),
             stdin=closed_stdin,
             input=child_run.prompt_text,
