@@ -95,7 +95,7 @@ export function runCli(all_raw, now_ms = Date.now()) {
         : state_path && step.command !== 'init' ? JSON.parse(readFileSync(state_path, 'utf8')) : null;
     const next_state = applyStep(previous_state, step, new Date(now_ms).toISOString());
     const all_problems = loadStatusCore().validate(next_state, now_ms);
-    if (all_problems.length) throw new Error(`the new state fails its checks:\n- ${all_problems.join('\n- ')}`);
+    if (all_problems.length) throw new Error(`the new state fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
     if (page_html !== null) writeFileSync(page_path, writeEmbeddedState(page_html, next_state));
     else if (state_path) writeFileSync(state_path, `${JSON.stringify(next_state, null, 2)}\n`);
     return next_state;

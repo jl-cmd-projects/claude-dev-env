@@ -41,7 +41,7 @@ test('a step that would leave the state invalid is refused and the file is left 
     assert.equal(created.heartbeat_seconds, 300);
     const before = readFileSync(state_path, 'utf8');
     assert.throws(() => runCli(['--state', state_path, 'finish', 'missing'], start_ms + minute), /no task with id "missing"/);
-    assert.throws(() => runCli(['--state', state_path, 'estimate', 'only', '0'], start_ms + minute), /fails its checks/);
+    assert.throws(() => runCli(['--state', state_path, 'estimate', 'only', '0'], start_ms + minute), /fails its checks:\n- Task 1 has an estimate of zero or less \(tasks\[0\]\.estimate_seconds must be a number from 1 to 2592000\)/);
     assert.equal(readFileSync(state_path, 'utf8'), before);
 }));
 

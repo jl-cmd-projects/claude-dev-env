@@ -28,14 +28,14 @@ cd packages/claude-dev-env && node --test .agents/skills/agent-status-page/*.tes
 
 ## Update a status
 
-[`status_update.mjs`](status_update.mjs) applies one step, stamps `updated_at`, and refuses to write a status that fails the core's checks:
+[`status_update.mjs`](status_update.mjs) applies one step, stamps `updated_at`, and refuses to write a status that fails the core's checks. It then lists each problem as a plain sentence, with the field it names in brackets for agents:
 
 ```bash
-node status_update.mjs --state run.json --updater "CI helper" --title "CI run" --goal "Cut CI time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
+node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
 node status_update.mjs --state run.json start plan --activity "Reading the logs"
 node status_update.mjs --state run.json finish plan --note "Plan agreed"
 node status_update.mjs --state run.json heartbeat
-node status_update.mjs --html ci-status.html start build
+node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write with `db_write`. `--html` updates the status inside an exported page.
+Commands: `init`, `start`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page.
