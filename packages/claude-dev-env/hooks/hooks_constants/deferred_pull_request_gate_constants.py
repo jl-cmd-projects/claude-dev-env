@@ -76,13 +76,14 @@ HOLD_BEHIND_PATTERN = re.compile(
     re.IGNORECASE,
 )
 STILL_TO_COME_PATTERN = re.compile(r"\b(?:still|yet) to (?:come|open|go up)\b", re.IGNORECASE)
+_OBJECT_WORDS = r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|at)\b)[\w'-]+){0,4}?\s+"
+_HELD_OBJECT = r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")"
 OPEN_LATER_PATTERN = re.compile(
-    r"\b(?:open|opens|opening|raise|raises|put up|puts up|file|files|create|creates|push|pushes"
-    r"|(?:holds?|holding) off on(?!\s+(?:merging|rebasing|approving|reviewing|landing|closing)\b)"
+    r"\b(?:open|opens|opening|raise|raises|put up|puts up|file|files|create|creates|push|pushes)"
+    + _OBJECT_WORDS + _HELD_OBJECT + r"(?!(?:\s+#?\w+)?\s+(?:right\s+)?(?<!for )now\b)" + _QUEUE_OR_REVIEW_AHEAD
+    + r"|\b(?:(?:holds?|holding) off on(?!\s+(?:merging|rebasing|approving|reviewing|landing|closing)\b)"
     r"|hold|holds|holding|park|parks|parking)"
-    r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|at)\b)[\w'-]+){0,4}?\s+"
-    r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")"
-    + r"(?!(?:\s+#?\w+)?\s+(?:right\s+)?now\b)" + _QUEUE_OR_REVIEW_AHEAD,
+    + _OBJECT_WORDS + _HELD_OBJECT + _QUEUE_OR_REVIEW_AHEAD,
     re.IGNORECASE,
 )
 NEXT_UP_PATTERN = re.compile(
@@ -95,12 +96,12 @@ HELD_SUBJECT_PATTERN = re.compile(
     + r"(?:(?:\s+(?:will|would|can|then|still|also|only|be|get|gets|both|all)){0,3}\s+"
     r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes next"
     r"|(?:waits|wait|waiting|queued)(?!\s+(?:in|for review|for merge|for merging)\b)|held|parked"
-    r"|blocked(?!\s+(?:from merging|by)\b))"
+    r"|blocked(?!\s+(?:from merging|by\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,2}(?:checks?|tests?|CI|builds?|jobs?|runs?))\b))"
     r"|\s+(?:is|are)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+(?:opened|raised|created|filed|to come)"
     r"(?=,?(?:\s+(?:only|right|just|later|then|again)){0,2},?\s+(?:once|after|when|until|till|as soon as)\b)"
     r"|\s+(?:is|are|was|were)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+"
     r"(?:(?:waiting|queued)(?!\s+(?:for review|for merge|for merging|in the merge queue|in the queue)\b)"
-    r"|next(?!\s+in the merge queue\b)|held|parked|blocked(?!\s+(?:from merging|by)\b)|on hold))\b",
+    r"|next(?!\s+in the merge queue\b)|held|parked|blocked(?!\s+(?:from merging|by\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,2}(?:checks?|tests?|CI|builds?|jobs?|runs?))\b)|on hold))\b",
     re.IGNORECASE,
 )
 PULL_REQUEST_MENTION_PATTERN = re.compile(_PULL_REQUEST_REFERENCE, re.IGNORECASE)

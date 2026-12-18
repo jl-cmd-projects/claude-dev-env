@@ -38,6 +38,9 @@ ALL_DEFERRING_MESSAGES = [
     "PR E is to come, once #12 merges.",
     "PR E is created only after #12 lands.",
     "I'll open the rest of the PRs after #12 lands.",
+    "I'm holding PR #13 now until #12 merges.",
+    "Parking #13 for now until #12 merges.",
+    "Slice B is blocked by slice A until #12 lands.",
 ]
 ALL_PASSING_MESSAGES = [
     "Both PRs are open: [#12639](https://github.com/o/r/pull/12639) and [#12641](https://github.com/o/r/pull/12641).",
