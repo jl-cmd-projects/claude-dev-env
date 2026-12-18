@@ -205,6 +205,64 @@ def test_code_blocks_closed_folds_and_quotes_stay_exempt() -> None:
             assert find_short_forms(each_wrapped) == [], each_wrapped
 
 
+@pytest.mark.parametrize(
+    ("draft", "expected"),
+    (
+        pytest.param(
+            "Wrap it in `<details>` to fold it.\n\nThe PR took 943s.",
+            ["identifier: code-span", "short-form: PR", "time-unit: 943s"],
+            id="fold-tag-inside-code-span",
+        ),
+        pytest.param(
+            "<details>\nThe PR took 943s.",
+            ["short-form: PR", "time-unit: 943s"],
+            id="fold-that-never-closes",
+        ),
+        pytest.param(
+            "Latency stayed < 5 minutes and peaked > 9s, PR fine.",
+            ["time-unit: 9s", "short-form: PR"],
+            id="comparison-signs",
+        ),
+        pytest.param(
+            "~~~\nPR\n```\nPR still fenced\n~~~\nPR out",
+            ["short-form: PR"],
+            id="fence-closes-on-its-own-marker",
+        ),
+        pytest.param(
+            "The SLA (we discussed this already) holds. SLA again.",
+            ["short-form: SLA", "short-form: SLA"],
+            id="parentheses-that-do-not-spell-it-out",
+        ),
+        pytest.param(
+            '<details class="openness">\nPR\n</details>', [], id="open-inside-a-value"
+        ),
+        pytest.param("took 943 s", ["time-unit: 943 s"], id="spaced-unit"),
+        pytest.param(
+            "Run on EC2 and S3.",
+            ["short-form: EC2", "short-form: S3"],
+            id="short-form-ending-in-a-digit",
+        ),
+        pytest.param(
+            "I fixed #12 earlier.", ["identifier: number-sign"], id="past-tense-fix"
+        ),
+        pytest.param(
+            "In the 1990s it cost $5m for the 3d model.", [], id="decade-money-3d"
+        ),
+        pytest.param(
+            "Use read/write/execute for the #1 cause.", [], id="word-list-and-rank"
+        ),
+        pytest.param("- Fixes #12, #13", [], id="closing-keyword-line"),
+        pytest.param(
+            "Service level agreement (SLA) first. The SLA holds.",
+            [],
+            id="initials-match",
+        ),
+    ),
+)
+def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
+    assert _messages(draft) == expected
+
+
 def test_same_text_gets_the_same_answer_twice() -> None:
     generator = random.Random(20261221)
     for _ in range(PROPERTY_CASE_COUNT):
