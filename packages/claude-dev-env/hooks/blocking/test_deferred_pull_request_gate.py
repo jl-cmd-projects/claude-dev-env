@@ -37,6 +37,7 @@ ALL_DEFERRING_MESSAGES = [
     "PR D is parked in the queue until #12 merges.",
     "PR E is to come, once #12 merges.",
     "PR E is created only after #12 lands.",
+    "I'll open the rest of the PRs after #12 lands.",
 ]
 ALL_PASSING_MESSAGES = [
     "Both PRs are open: [#12639](https://github.com/o/r/pull/12639) and [#12641](https://github.com/o/r/pull/12641).",
@@ -72,6 +73,14 @@ ALL_PASSING_MESSAGES = [
     "PR #13 is opened and ready for review; I'll rebase it once #12 lands.",
     "PR #13 is created, CI runs once #12 merges.",
     "PR #13 is opened, and I'll rebase it after #12 lands.",
+    "PR #13 stays open until #12 merges.",
+    "PR #13 is open, waiting on #12 to merge before it can rebase.",
+    "PR #13 goes into the merge queue after #12 merges.",
+    "PR #13 will wait in the merge queue until #12 merges.",
+    "PR #13 is blocked from merging until #12 lands.",
+    "Once #12 merges, I'll push PR #13 into the merge queue.",
+    "Once #12 merges, I'll start reviewing PR #13.",
+    "The next PR review starts once #12 merges.",
 ]
 
 
@@ -139,6 +148,12 @@ def test_should_hold_a_turn_that_ends_on_the_promise() -> None:
 
 def test_should_let_a_turn_end_when_every_slice_is_open() -> None:
     _assert_silent_pass(_run_hook(_stop_payload(ALL_PASSING_MESSAGES[0])))
+
+
+def test_should_let_a_turn_end_once_a_stop_hook_already_held_it() -> None:
+    held_again_payload = {**_stop_payload(ALL_DEFERRING_MESSAGES[1]), "stop_hook_active": True}
+
+    _assert_silent_pass(_run_hook(held_again_payload))
 
 
 def test_should_pass_another_tool_and_unreadable_input() -> None:

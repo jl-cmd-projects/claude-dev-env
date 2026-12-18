@@ -29,6 +29,7 @@ if hooks_root_directory not in sys.path:
 
 from hooks_constants.deferred_pull_request_gate_constants import (
     ALL_MESSAGE_TOOL_NAMES,
+    ALREADY_OPEN_PATTERN,
     CODE_SPAN_PATTERN,
     DEFERRED_PULL_REQUEST_REASON_TEMPLATE,
     DENY_DECISION,
@@ -48,6 +49,7 @@ from hooks_constants.deferred_pull_request_gate_constants import (
     SENTENCE_BREAK_PATTERN,
     STILL_TO_COME_PATTERN,
     STOP_EVENT_NAME,
+    STOP_HOOK_ACTIVE_KEY,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
 )
@@ -93,6 +95,8 @@ def _holds_a_pull_request(joined_sentence: str) -> bool:
         for each_match in each_pattern.finditer(joined_sentence):
             if any(_is_outside(each_match, each_condition) for each_condition in all_conditions):
                 return True
+    if ALREADY_OPEN_PATTERN.search(joined_sentence):
+        return False
     for each_mention in PULL_REQUEST_MENTION_PATTERN.finditer(joined_sentence):
         if any(_is_outside(each_mention, each_condition) for each_condition in all_hold_conditions):
             return True
@@ -129,6 +133,8 @@ def deferring_sentence(message_text: str) -> str | None:
 
 def _message_text(all_hook_payload: dict[str, object]) -> str | None:
     if all_hook_payload.get(HOOK_EVENT_NAME_KEY_IN_PAYLOAD) == STOP_EVENT_NAME:
+        if all_hook_payload.get(STOP_HOOK_ACTIVE_KEY) is True:
+            return None
         last_message = all_hook_payload.get(LAST_ASSISTANT_MESSAGE_KEY)
         return last_message if isinstance(last_message, str) else None
     if all_hook_payload.get(TOOL_NAME_KEY) not in ALL_MESSAGE_TOOL_NAMES:

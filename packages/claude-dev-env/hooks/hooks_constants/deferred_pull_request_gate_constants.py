@@ -26,6 +26,8 @@ __all__ = [
     "NEXT_UP_PATTERN",
     "HELD_SUBJECT_PATTERN",
     "PULL_REQUEST_MENTION_PATTERN",
+    "STOP_HOOK_ACTIVE_KEY",
+    "ALREADY_OPEN_PATTERN",
     "DEFERRED_PULL_REQUEST_REASON_TEMPLATE",
 ]
 
@@ -44,6 +46,7 @@ ALL_MESSAGE_TOOL_NAMES = frozenset(
 PRE_TOOL_USE_EVENT_NAME = "PreToolUse"
 STOP_EVENT_NAME = "Stop"
 DENY_DECISION = "deny"
+STOP_HOOK_ACTIVE_KEY = "stop_hook_active"
 
 FENCE_LINE_PATTERN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 QUOTED_LINE_PATTERN = re.compile(r"^ {0,3}>")
@@ -51,51 +54,56 @@ MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\[\]\n]*)\]\([^()\n]*\)")
 SENTENCE_BREAK_PATTERN = re.compile(r"(?<=[.!?])\s+|\n[ \t]*\n|\n(?=[ \t]*(?:[-*+]|\d+[.)])[ \t])")
 CODE_SPAN_PATTERN = re.compile(r"`[^`\n]+`")
 
-_PULL_REQUEST_REFERENCE = r"(?<![\w-])(?<!release )(?:#\d+|PRs?\b|pull requests?\b|slices?\b)"
-_REFERENCE_LABEL = r"(?:\s+(?!(?:is|are|was|were|be|will|would|can|and)\b)#?\w{1,6}\b)?"
+_PULL_REQUEST_REFERENCE = r"(?<![\w-])(?<!release )(?:#\d+\b|PRs?\b|pull requests?\b|slices?\b)"
+_LABELED_REFERENCE = (
+    r"(?<![\w-])(?<!release )(?:#\d+\b|(?:PRs?|pull requests?|slices?)\b(?-i:\s+(?:#?\d+[a-z]?|[A-Z])\b)?)"
+)
+_QUEUE_OR_REVIEW_AHEAD = r"(?!(?:\s+#?\w+)?\s+(?:into|in the merge queue|for merge|for review|reviews?|description|checks?|preview)\b)"
 _FOLLOW_UP_REFERENCE = (
     r"(?<![\w-])follow-?ups?\b(?!\s+(?:commits?|comments?|messages?|notes?|questions?|checks?|fix(?:es)?)\b)"
 )
-_LEADING_WORDS = r"(?:[\w'-]+\s+){0,3}?"
+_LEADING_WORDS = r"(?:[\w'-]+\s+){0,4}?"
 
 MERGE_CONDITION_PATTERN = re.compile(
-    r"\b(?:after|once|when|until|till|as soon as)\s+" + _LEADING_WORDS + _PULL_REQUEST_REFERENCE + _REFERENCE_LABEL
+    r"\b(?:after|once|when|until|till|as soon as)\s+" + _LEADING_WORDS + _LABELED_REFERENCE
     + r"\s+(?:(?:is|has|gets|has been)\s+(?:merged|landed)|merges|merge|lands|land|goes in|is in)\b",
     re.IGNORECASE,
 )
 HOLD_BEHIND_PATTERN = re.compile(
     r"\b(?:waiting|waits|wait|blocked|held|parked|queued)\s+(?:on|for)\s+" + _LEADING_WORDS
-    + _PULL_REQUEST_REFERENCE + _REFERENCE_LABEL + r"\s+to\s+(?:merge|land)\b"
+    + _LABELED_REFERENCE + r"\s+to\s+(?:merge|land)\b"
     r"|\b(?:waiting|waits|blocked|held|parked|queued)\s+behind\s+" + _LEADING_WORDS + _PULL_REQUEST_REFERENCE,
     re.IGNORECASE,
 )
 STILL_TO_COME_PATTERN = re.compile(r"\b(?:still|yet) to (?:come|open|go up)\b", re.IGNORECASE)
 OPEN_LATER_PATTERN = re.compile(
-    r"\b(?:open|opens|opening|raise|raises|put up|puts up|file|files|create|creates|ship|ships"
-    r"|push|pushes|start|starts|build|builds|cut|cuts"
+    r"\b(?:open|opens|opening|raise|raises|put up|puts up|file|files|create|creates|push|pushes"
     r"|(?:holds?|holding) off on(?!\s+(?:merging|rebasing|approving|reviewing|landing|closing)\b)"
-    r"|hold|holds|holding|park|parks|parking|queue|queues)"
-    r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|of|at)\b)[\w'-]+){0,3}?\s+"
-    r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")",
+    r"|hold|holds|holding|park|parks|parking)"
+    r"(?:\s+(?!(?:to|on|in|for|into|with|from|about|at)\b)[\w'-]+){0,4}?\s+"
+    r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")" + _QUEUE_OR_REVIEW_AHEAD,
     re.IGNORECASE,
 )
 NEXT_UP_PATTERN = re.compile(
-    r"\bnext(?:\s+up)?\b[:,]?\s+" + _LEADING_WORDS + r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")",
+    r"\bnext(?:\s+up)?\b[:,]?\s+" + _LEADING_WORDS
+    + r"(?:" + _PULL_REQUEST_REFERENCE + r"|" + _FOLLOW_UP_REFERENCE + r")" + _QUEUE_OR_REVIEW_AHEAD,
     re.IGNORECASE,
 )
 HELD_SUBJECT_PATTERN = re.compile(
-    _PULL_REQUEST_REFERENCE + _REFERENCE_LABEL
+    _LABELED_REFERENCE
     + r"(?:(?:\s+(?:will|would|can|then|still|also|only|be|get|gets|both|all)){0,3}\s+"
-    r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes|go"
-    r"|waits|wait|waiting|held|parked|queued|blocked)"
+    r"(?:opens|open|opened|raised|created|filed|comes|come|to come|follows|follow|goes up|go up|goes next"
+    r"|(?:waits|wait|waiting|queued)(?!\s+(?:in|for review|for merge|for merging)\b)|held|parked"
+    r"|blocked(?!\s+from merging\b))"
     r"|\s+(?:is|are)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+(?:opened|raised|created|filed|to come)"
     r"(?=,?(?:\s+(?:only|right|just|later|then|again)){0,2},?\s+(?:once|after|when|until|till|as soon as)\b)"
     r"|\s+(?:is|are|was|were)(?:\s+(?:still|also|only|now|both|all)){0,2}\s+"
     r"(?:(?:waiting|queued)(?!\s+(?:for review|for merge|for merging|in the merge queue|in the queue)\b)"
-    r"|next|held|parked|blocked|on hold))\b",
+    r"|next(?!\s+in the merge queue\b)|held|parked|blocked(?!\s+from merging\b)|on hold))\b",
     re.IGNORECASE,
 )
 PULL_REQUEST_MENTION_PATTERN = re.compile(_PULL_REQUEST_REFERENCE, re.IGNORECASE)
+ALREADY_OPEN_PATTERN = re.compile(r"\b(?:is|are)\s+(?:already\s+|now\s+)?(?:open|up)\b", re.IGNORECASE)
 
 DEFERRED_PULL_REQUEST_REASON_TEMPLATE = (
     'This message holds a pull request until another one merges: "{sentence}".'
