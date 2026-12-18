@@ -25,6 +25,8 @@ header p{color:var(--mut);margin:4px 0 0;max-width:72ch;font-size:15px}
 .lamp i{width:14px;height:14px;border-radius:50%;background:var(--mut);flex:none}
 .lampword{font-size:19px;line-height:1.2}
 .lampsub{color:var(--mut);font-size:14px;line-height:1.35}
+.nudge{margin-top:8px;color:var(--warn);font-size:14px;font-weight:600;line-height:1.35}
+.alert p.flag{margin-top:4px;font-weight:600}
 .big{font-size:clamp(56px,8vw,100px);line-height:.95;margin:10px 0 8px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .big small{font-size:.38em;color:var(--mut);margin-left:3px}
 .bar{height:12px;background:var(--track);border-radius:7px;overflow:hidden;position:relative}
@@ -110,10 +112,11 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 <body data-status="empty">
 <main>
 <header><h1 id="title">Agent status</h1><p id="goal">Waiting for the agent's first update.</p></header>
-<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul><details class="why" id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
+<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><p class="flag" id="alertflag" hidden></p><ul id="alertlist"></ul><details class="why" id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
 <section class="deck">
 <div class="panel">
 <div class="lamp"><i></i><div><div class="lampword" id="lampword">Waiting for the first update</div><div class="lampsub" id="lampsub">Nothing has been written to this page yet.</div></div></div>
+<div class="nudge" id="nudge" hidden></div>
 <div class="big" id="pct">–</div>
 <div class="bar" id="bar" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100"><b id="barfill"></b></div>
 <div class="eta" id="eta"></div>
@@ -142,6 +145,7 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 <li>Write at least once every <code>heartbeat_seconds</code>, even when nothing changed. If no write arrives in that time, the page turns red, stops its live motion and hides time left, because it can no longer vouch for the data.</li>
 <li>On claude.ai, write the object to this artifact's page database at document <code>status/current</code>: read it with db_get for its version, then db_write with op set, that path, the object and ifVersion. The page shows each write within seconds, with no republish.</li>
 <li>In a copy of this file anywhere else, replace the JSON inside the script tag with id <code>agent-status-state</code>. The page then reads it on load.</li>
+<li>A watchdog may write its own record at <code>status/watchdog</code>. The page uses it only to add an amber "nudged" note or a "you were flagged" line. It never makes the page look healthier. The agent that does the work never writes that record.</li>
 <li>Build each write from the last one: change only what moved, keep finished tasks in the list, and keep task ids stable.</li>
 <li>Set <code>checked_at</code> on a running task only after you read its worker's commits, diff and progress note, and write its <code>note</code> from that evidence. A running task with no <code>checked_at</code>, or one older than <code>heartbeat_seconds</code>, turns the page amber and stops its live motion.</li>
 <li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
@@ -152,6 +156,7 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 <script type="application/json" id="agent-status-schema"></script>
 <script type="application/json" id="agent-status-state">null</script>
 <script id="agent-status-core"></script>
+<script id="agent-status-watchdog-overlay"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -175,6 +180,7 @@ const clock = ms => {
 let embedded_state = null;
 try { embedded_state = JSON.parse($("agent-status-state").textContent); } catch { embedded_state = "unreadable"; }
 let live_state = null;
+let watchdog_report = null;
 let source = "embedded";
 try { $("schema-view").textContent = JSON.stringify(JSON.parse($("agent-status-schema").textContent), null, 2); } catch { $("schema-view").textContent = $("agent-status-schema").textContent; }
 
@@ -263,6 +269,12 @@ const paint = () => {
     $("freshfill").style.width = status_view.stale_at_ms === null ? "100%" : `${Math.max(0, Math.min(100, 100 - (100 * age) / status_view.heartbeat_seconds))}%`;
     $("facts").innerHTML = [["Last update", clock(status_view.updated_ms)], ["Due every", duration(status_view.heartbeat_seconds, false)]].map(([label, text]) => `<span>${label} <b>${escapeHtml(text)}</b></span>`).join("");
   } else { put("freshword", status_view.status === "invalid" ? "Freshness unknown" : "No updates yet"); put("freshdue", ""); $("freshfill").style.width = "0"; $("facts").innerHTML = ""; }
+  const watch = AgentStatusWatchdogOverlay.overlay(status_view, live_state ?? embedded_state, watchdog_report, now_ms);
+  $("nudge").hidden = watch.nudged_at_ms === null;
+  if (watch.nudged_at_ms !== null) put("nudge", `Nudged at ${clock(watch.nudged_at_ms)} to send a fresh update`);
+  $("alertflag").hidden = watch.flagged_at_ms === null;
+  if (watch.flagged_at_ms !== null) put("alertflag", `You were flagged at ${clock(watch.flagged_at_ms)}`);
+  if (watch.is_watchdog_quiet) $("facts").insertAdjacentHTML("beforeend", "<span>Watchdog <b>not checking</b></span>");
   const is_alert = status_view.status === "invalid" || status_view.status === "stale" || status_view.status === "unchecked";
   $("alert").hidden = !is_alert;
   $("alert").classList.toggle("caution", status_view.status === "unchecked");
@@ -313,6 +325,10 @@ if (window.claude && typeof window.claude.use === "function") {
       else if (!snapshot.metadata?.fromCache) { live_state = null; source = "embedded"; }
       paint();
     }, () => { source = live_state ? "lost" : "embedded"; paint(); });
+    database.doc("status/watchdog").onSnapshot(snapshot => {
+      watchdog_report = snapshot.exists ? snapshot.data() : null;
+      paint();
+    }, () => { watchdog_report = null; paint(); });
   }).catch(() => { source = "embedded"; paint(); });
 }
 }
