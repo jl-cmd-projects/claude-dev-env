@@ -27,6 +27,9 @@ import sys
 import time
 from pathlib import Path
 
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": not os.environ.get("STUB_SIGNED_OUT")}))
+    sys.exit(0)
 if not sys.argv[2].startswith("/code-review "):
     judge_log_path = Path(os.environ["STUB_JUDGE_LOG"])
     judge_calls = json.loads(judge_log_path.read_text()) if judge_log_path.exists() else []
@@ -537,7 +540,7 @@ def test_should_share_one_review_time_budget_across_the_checkouts(
     turn_review_gate._record_prompt_baselines(SESSION_ID, all_roots, "next task")
     drop_retry(project)
     (second_repository / "notes.txt").write_text("new\n")
-    turn_review_gate._turn_block_reason(SESSION_ID, all_roots)
+    turn_review_gate._turn_block_reason(str(turn_review_gate.judge_executable()), SESSION_ID, all_roots)
     assert [each_call["cwd"] for each_call in review_calls(gate_environment)] == [
         str(project / "app")
     ]
@@ -1799,3 +1802,15 @@ def test_should_log_a_judge_reason_that_holds_a_lone_surrogate(
     assert f"TR-1 {outcome_word}: The caller retries \\ud800 here." in turn_review_log(
         isolated_home
     )
+
+
+def test_should_run_no_review_and_log_why_when_claude_is_signed_out(
+    project: Path, gate_environment: dict[str, str], isolated_home: Path
+) -> None:
+    signed_out_environment = {**gate_environment, "STUB_SIGNED_OUT": "1"}
+    run_hook(signed_out_environment, "UserPromptSubmit")
+    drop_retry(project)
+    assert run_hook(signed_out_environment, "Stop") == {}
+    assert review_calls(signed_out_environment) == []
+    review_log = (isolated_home / ".claude" / "logs" / "turn-review.log").read_text()
+    assert "Stop: no signed-in claude judge, so no review runs" in review_log

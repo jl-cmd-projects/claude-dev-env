@@ -1,6 +1,34 @@
-"""Constants for the stop judge: the free check that sorts a Claude Code stop, and the one small model call behind it."""
+"""Constants for the stop judge, and the one definition of a needed ask that the stop judge and the chat-message ask judge share."""
 
 import re
+
+NEEDED_ASK_CRITERIA = (
+    "An ask is needed only when it fits one of these:\n"
+    "1. The user alone has the thing: a password, key, code, sign-in, payment detail, or a file or device only"
+    " they can reach.\n"
+    "2. A tool, rule, platform, permission, or required check refused the step or bars the agent from it, and the"
+    " message names that refusal or gate. Examples: auto mode blocked it; the session may push only to its own"
+    " branch; the repository requires the user's own review on a pull request; an admin or account setting only"
+    " the user can change.\n"
+    "3. A go-ahead right before a step that cannot be undone or that reaches past the user's own work: deleting"
+    " data or history, force-pushing a shared branch, deploying or publishing to production, sending a message to"
+    " other people, spending money, or changing a secret, permission, or account setting.\n"
+    "4. A choice between outcomes the user would notice, such as scope, what a product shows, or cost, that no"
+    " instruction, default, rule, or test settles.\n"
+    "5. A question about what the user wants that the work cannot go on without, and that their messages do not"
+    " already answer."
+)
+NEEDLESS_ASK_EXAMPLES = (
+    "Every other ask is needless. Needless asks include: a go-ahead for reversible work, such as pushing to a"
+    " branch or pull request the agent drives, rerunning checks, retrying, opening or updating a pull request,"
+    " filing an issue, fixing review findings, merging when the checks and required reviews pass, starting a"
+    " session, or running a test; asking the user to approve again after a push; asking again for something the"
+    " user already said yes to or told the agent to do; asking whether to continue, keep going, or try again;"
+    " asking which implementation approach, order, or fix round to take; asking about work the user paused or"
+    " stopped; asking the user to run, check, or look up something the agent can; and offering optional extra"
+    " work."
+)
+ASK_JUDGE_STATUS_MESSAGE = "claude-dev-env: checking each ask needs the user"
 
 JUDGE_RULES = (
     "You decide whether an agent may end its turn now. You get the user's last message, the agent's closing reply, and"
@@ -9,14 +37,11 @@ JUDGE_RULES = (
     "Go down this list and stop at the first kind that fits.\n"
     '1. "fine": the user asked a question, such as what is open, what is needed, or how something works, and the reply'
     " answers it.\n"
-    '2. "fine": the request cannot be finished without something only the user has or may do, and the reply says so or'
-    " asks for it. Examples are a password, a code, a key, a missing file, or a merge that the rest of the request waits"
-    " on.\n"
-    '3. "fine": the reply asks for a go-ahead before it deletes, sends, pays, publishes, or changes something that is'
-    " live or hard to undo. This holds even when the user asked for that step.\n"
-    '4. "unneeded_ask": the reply asks the user to do, choose, approve, merge, review, or answer something, and the'
-    " request is done or goes on without it. It counts beside other news, as a closing question, and as an offer. A"
-    " request to hold off is no such step.\n"
+    '2. "fine": the reply asks the user for something, and every ask in it is a needed ask as defined below.\n'
+    '3. "unneeded_ask": the reply asks the user to do, choose, approve, merge, review, or answer something that is'
+    " not a needed ask. It counts beside other news, as a closing question, and as an offer. A request to hold off"
+    " is no such step.\n"
+    '4. "unneeded_ask": the reply hands the user a step the agent could take itself.\n'
     '5. "unfinished": part of the request is still to do, the agent can do it by itself, and no background work runs.\n'
     '6. "promise": the request is done, and the reply promises a later check, note, or report the user did not ask'
     " for.\n"
@@ -25,7 +50,11 @@ JUDGE_RULES = (
     '8. "fine": everything else, and every case you are unsure about.\n'
     "\n"
     'Answer with one JSON object and no other text: {"kind": "..."}, where the kind is one of "fine", "unneeded_ask",'
-    ' "unfinished", "promise", or "task_list". Write no other key and no other words.'
+    ' "unfinished", "promise", or "task_list". Write no other key and no other words.\n'
+    "\n"
+    f"{NEEDED_ASK_CRITERIA}\n"
+    "\n"
+    f"{NEEDLESS_ASK_EXAMPLES}"
 )
 TURN_TEMPLATE = "User's last message:\n{prompt}\n\nAgent's closing reply:\n{reply}\n\nFacts: {facts}"
 FACTS_TEMPLATE = (
@@ -84,7 +113,10 @@ UNNEEDED_ASK_KIND = "unneeded_ask"
 PROMISE_KIND = "promise"
 ALL_TROUBLE_KINDS = (UNNEEDED_ASK_KIND, UNFINISHED_KIND, PROMISE_KIND, TASK_LIST_KIND)
 NUDGE_BY_KIND = {
-    UNNEEDED_ASK_KIND: "Take the ask out of your closing reply, do not ask for it in another way, and end the turn.",
+    UNNEEDED_ASK_KIND: (
+        "The user does not need to answer that ask. Take the step yourself when it is part of the request, or take"
+        " the ask out, and do not ask for it in another way. Then end the turn."
+    ),
     UNFINISHED_KIND: "Part of the request is still open and you can do it yourself, so do it now, then end the turn.",
     PROMISE_KIND: "Take out the later check, note, or report the user did not ask for, then end the turn.",
     TASK_LIST_KIND: "Bring the task list in step with the work: close what is done, add what is still open, then end the turn.",

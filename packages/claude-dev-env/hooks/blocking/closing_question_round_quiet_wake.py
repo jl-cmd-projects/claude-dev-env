@@ -84,8 +84,8 @@ from hooks_constants.closing_question_round_gate_constants import (
     REASON_PART_SEPARATOR,
     TOOL_USE_BLOCK_ID_KEY,
 )
+from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES
 from hooks_constants.open_tasks_stop_gate_constants import (
-    ALL_QUESTION_TOOL_NAMES,
     CCD_PLAN_TOOL_NAME,
     RECORD_TYPE_KEY,
     TASK_CREATE_TOOL_NAME,

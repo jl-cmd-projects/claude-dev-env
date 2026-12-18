@@ -77,6 +77,7 @@ blocking_directory = str(Path(__file__).resolve().parent)
 if blocking_directory not in sys.path:
     sys.path.insert(0, blocking_directory)
 
+from harness.model_judge import judge_executable
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_time_budget import call_timeout, remaining_seconds, time_budget
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
@@ -87,12 +88,14 @@ from hooks_constants.turn_review_gate_constants import (
     JUDGE_FAILURE_DIAGNOSTIC_TEMPLATE,
     MAXIMUM_TURN_FILES,
     MINIMUM_REVIEW_SECONDS,
+    NO_JUDGE_DIAGNOSTIC_TEMPLATE,
     NO_VERDICT_DIAGNOSTIC_TEMPLATE,
     PROMPT_EVENT_NAME,
     PROMPT_KEY,
     PROMPT_RUN_BUDGET_SECONDS,
     REVIEW_CHILD_ENVIRONMENT_VARIABLE,
     REVIEW_CHILD_MARKER,
+    REVIEW_ERROR_KEY,
     REVIEW_FAILURE_DIAGNOSTIC_TEMPLATE,
     REVIEW_RESULT_KEY,
     REVIEW_TIMEOUT_SECONDS,
@@ -165,6 +168,9 @@ def _child_result_text(child_run: _ChildRun, deadline: float) -> str | None:
     except (ValueError, RecursionError):
         child_run.write_failure("output was not JSON")
         return None
+    if isinstance(child_result, dict) and child_result.get(REVIEW_ERROR_KEY) is True:
+        child_run.write_failure("the model answered with an error")
+        return None
     result_text = child_result.get(REVIEW_RESULT_KEY) if isinstance(child_result, dict) else None
     if not isinstance(result_text, str):
         child_run.write_failure("output had no result text")
@@ -173,11 +179,11 @@ def _child_result_text(child_run: _ChildRun, deadline: float) -> str | None:
 
 
 def _review_text(
-    repository_root: Path, base_commit: str, turn_commit: str, review_deadline: float
+    judge_path: str, repository_root: Path, base_commit: str, turn_commit: str, review_deadline: float
 ) -> str | None:
     review_run = _ChildRun(
         repository_root,
-        _review_command(base_commit, turn_commit),
+        _review_command(judge_path, base_commit, turn_commit),
         None,
         REVIEW_FAILURE_DIAGNOSTIC_TEMPLATE,
     )
@@ -202,7 +208,7 @@ def _record_prompt_baselines(
 
 
 def _repository_findings(
-    repository_root: Path, base_commit: str, turn_commit: str, review_deadline: float
+    judge_path: str, repository_root: Path, base_commit: str, turn_commit: str, review_deadline: float
 ) -> list[str] | None:
     all_changed_paths = turn_changed_paths(repository_root, base_commit, turn_commit)
     if len(all_changed_paths) > MAXIMUM_TURN_FILES:
@@ -216,7 +222,7 @@ def _repository_findings(
         return None
     if not all_changed_paths:
         return None
-    review_text = _review_text(repository_root, base_commit, turn_commit, review_deadline)
+    review_text = _review_text(judge_path, repository_root, base_commit, turn_commit, review_deadline)
     return finding_lines(review_text or "", all_changed_paths) or None
 
 
@@ -231,6 +237,7 @@ def _claim_stop(
 
 
 def _repository_verdicts(
+    judge_path: str,
     repository_root: Path,
     all_requests: list[_JudgeRequest],
     all_user_messages: list[str],
@@ -238,7 +245,7 @@ def _repository_verdicts(
 ) -> dict[str, JudgeVerdict]:
     judge_run = _ChildRun(
         repository_root,
-        _judge_command(),
+        _judge_command(judge_path),
         _judge_prompt(repository_root, all_requests, all_user_messages),
         JUDGE_FAILURE_DIAGNOSTIC_TEMPLATE,
     )
@@ -257,6 +264,7 @@ def _repository_verdicts(
 
 
 def _all_judge_verdicts(
+    judge_path: str,
     all_requests: list[_JudgeRequest],
     all_roots: list[Path],
     all_user_messages: list[str],
@@ -271,7 +279,7 @@ def _all_judge_verdicts(
         ]
         if all_root_requests:
             all_verdicts.update(
-                _repository_verdicts(each_root, all_root_requests, all_user_messages, deadline)
+                _repository_verdicts(judge_path, each_root, all_root_requests, all_user_messages, deadline)
             )
     return all_verdicts
 
@@ -289,7 +297,7 @@ def _saved_stop_wake(
 
 
 def _turn_block_reason(
-    session_id: object, all_roots: list[Path], hook_input: dict | None = None
+    judge_path: str, session_id: object, all_roots: list[Path], hook_input: dict | None = None
 ) -> str | None:
     stop_input = hook_input or {}
     transcript = _ReversedTranscript(stop_input)
@@ -301,7 +309,7 @@ def _turn_block_reason(
     all_repository_findings: list[tuple[Path, str, str, list[str]]] = []
     deadline = time.monotonic() + min(REVIEW_TIMEOUT_SECONDS, remaining_seconds())
     for each_root, each_base_commit, each_turn_commit in stop_claim.all_turn_ranges:
-        all_lines = _repository_findings(each_root, each_base_commit, each_turn_commit, deadline)
+        all_lines = _repository_findings(judge_path, each_root, each_base_commit, each_turn_commit, deadline)
         if all_lines:
             all_repository_findings.append(
                 (each_root, each_base_commit, each_turn_commit, all_lines)
@@ -310,6 +318,7 @@ def _turn_block_reason(
         _typed_user_messages(transcript) if stop_claim.all_judge_requests else []
     )
     all_verdicts = _all_judge_verdicts(
+        judge_path,
         stop_claim.all_judge_requests, all_roots, all_user_messages, deadline
     )
     return _saved_stop_wake(session_id, all_repository_findings, all_verdicts)
@@ -322,6 +331,10 @@ def _handle_event(hook_input: dict, hook_event_name: object) -> int:
     all_roots = _opted_in_repository_roots(all_slugs)
     if not all_roots:
         return 0
+    judge_path = judge_executable()
+    if judge_path is None:
+        _log(NO_JUDGE_DIAGNOSTIC_TEMPLATE.format(event=hook_event_name))
+        return 0
     session_id = hook_input.get(SESSION_ID_KEY)
     _log(
         RUN_DIAGNOSTIC_TEMPLATE.format(
@@ -331,7 +344,7 @@ def _handle_event(hook_input: dict, hook_event_name: object) -> int:
     if hook_event_name == PROMPT_EVENT_NAME:
         _record_prompt_baselines(session_id, all_roots, hook_input.get(PROMPT_KEY))
         return 0
-    block_reason = _turn_block_reason(session_id, all_roots, hook_input)
+    block_reason = _turn_block_reason(judge_path, session_id, all_roots, hook_input)
     if block_reason is None:
         return 0
     log_hook_block(Path(__file__).name, STOP_EVENT_NAME, block_reason)
