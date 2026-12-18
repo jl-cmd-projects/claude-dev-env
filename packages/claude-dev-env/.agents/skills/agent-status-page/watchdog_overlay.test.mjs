@@ -91,13 +91,13 @@ test('the report can only add a warning: amber never shows on a red, finished, i
     }), runs);
 });
 
-test('the quiet note shows exactly when an unfinished run has a report older than three minutes', () => {
+test('the quiet note shows exactly when an unfinished run has a report older than six minutes, one missed check past the five-minute write', () => {
     fc.assert(fc.property(stateArbitrary, reportArbitrary, offsetArbitrary, (state, fields, offset) => {
         const now_ms = base_ms + offset * 1000;
         const status_view = viewAt(state, offset);
         const result = watchdog.overlay(status_view, state, reportFor(state, fields, now_ms), now_ms);
         const is_unfinished = ['working', 'idle', 'blocked', 'stale'].includes(status_view.status);
-        assert.equal(result.is_watchdog_quiet, is_unfinished && fields.checked_ago > 180);
+        assert.equal(result.is_watchdog_quiet, is_unfinished && fields.checked_ago > 360);
     }), runs);
 });
 
