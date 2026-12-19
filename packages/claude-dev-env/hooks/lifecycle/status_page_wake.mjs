@@ -13,7 +13,7 @@
  * status_update.mjs records each session's run under OPEN_RUNS_DIRECTORY.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -75,6 +75,7 @@ export async function runHook(input_text, longest_sleep_seconds = LONGEST_SLEEP_
     await new Promise(resolve => setTimeout(resolve, sleepMilliseconds(open_run.state, Date.now(), longest_sleep_seconds)));
     try {
         if (readFileSync(armed_path, 'utf8') !== armed_token) return null;
+        rmSync(armed_path, { force: true });
     } catch {
         return null;
     }

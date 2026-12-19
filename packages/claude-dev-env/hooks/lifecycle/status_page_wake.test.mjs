@@ -27,7 +27,7 @@ function startIncidentRun(home, runs_directory, written_ms) {
 }
 
 function stopHook(home, stop_session_id = session_id) {
-    return spawnSync(process.execPath, [hook_path], { input: JSON.stringify({ session_id: stop_session_id }), env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    return spawnSync(process.execPath, [hook_path], { input: JSON.stringify({ session_id: stop_session_id }), env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' });
 }
 
 test('should register the wake on Stop with asyncRewake so an ended turn is woken', () => {
