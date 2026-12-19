@@ -11,13 +11,15 @@ was::
 Chaining each snapshot onto the last one makes ``A..B`` a single commit that
 holds only the edits made between the two calls.
 
-A turn that moves HEAD to another branch needs a new base, since snapshot A
-holds the old branch's files::
+A turn that moves HEAD to another line of history needs a new base, since
+snapshot A holds the old line's files::
 
-    checkout_head(root)         ->  "refs/heads/feature", or a commit when detached
-    default_branch_base(root)   ->  merge-base(HEAD, origin/HEAD), the first of
-                                    origin/HEAD, origin/main, origin/master, main,
-                                    master that exists, or HEAD when none exists
+    head_commit(root)                ->  the commit HEAD names
+    default_branch_tip(root)         ->  the commit of the first of origin/HEAD,
+                                         origin/main, origin/master, main, master
+                                         that exists, or None
+    merge_base(root, "HEAD", tip)    ->  the newest commit HEAD and tip share
+    is_ancestor(root, old, "HEAD")   ->  True when old is in HEAD's history
 """
 
 from __future__ import annotations
@@ -33,7 +35,6 @@ from hooks_constants.subprocess_window import hidden_window_creation_flags
 from hooks_constants.turn_review_gate_constants import (
     ALL_CHANGED_PATH_ARGUMENTS,
     ALL_DEFAULT_BRANCH_REFERENCES,
-    ALL_HEAD_BRANCH_ARGUMENTS,
     ALL_INDEX_PATH_ARGUMENTS,
     ALL_SNAPSHOT_IDENTITY_VARIABLES,
     CHANGED_PATH_SEPARATOR,
@@ -121,28 +122,38 @@ def working_tree_snapshot(repository_root: Path, base_commit: str | None) -> str
     )
 
 
-def checkout_head(repository_root: Path) -> str | None:
-    """Return the branch HEAD is on, or the commit HEAD names when it is detached."""
-    return _git_output(repository_root, list(ALL_HEAD_BRANCH_ARGUMENTS), None) or _git_output(
-        repository_root, ["rev-parse", HEAD_REVISION], None
-    )
+def head_commit(repository_root: Path) -> str | None:
+    """Return the commit HEAD names, or None when HEAD names no commit yet."""
+    return _git_output(repository_root, ["rev-parse", "--verify", "-q", HEAD_REVISION], None)
 
 
-def default_branch_base(repository_root: Path) -> str | None:
-    """Return the commit where HEAD leaves the default branch.
-
-    Every line from that commit is already on the default branch, so a diff
-    from it holds only the work HEAD and the working tree add.
+def default_branch_tip(repository_root: Path) -> str | None:
+    """Return the commit the default branch names now.
 
     Returns:
-        The merge base of HEAD and the first default branch reference that
-        exists, HEAD itself when none exists, or None when git cannot tell.
+        The commit of the first of origin/HEAD, origin/main, origin/master,
+        main and master that exists, or None when none exists.
     """
     for each_reference in ALL_DEFAULT_BRANCH_REFERENCES:
-        merge_base = _git_output(repository_root, ["merge-base", HEAD_REVISION, each_reference], None)
-        if merge_base:
-            return merge_base
-    return _git_output(repository_root, ["rev-parse", HEAD_REVISION], None)
+        tip = _git_output(
+            repository_root, ["rev-parse", "--verify", "-q", f"{each_reference}^{{commit}}"], None
+        )
+        if tip:
+            return tip
+    return None
+
+
+def merge_base(repository_root: Path, first_revision: str, second_revision: str) -> str | None:
+    """Return the newest commit both revisions share, or None when they share none."""
+    return _git_output(repository_root, ["merge-base", first_revision, second_revision], None)
+
+
+def is_ancestor(repository_root: Path, ancestor: str, descendant: str) -> bool:
+    """Return True when ``ancestor`` is ``descendant`` or in its history."""
+    return (
+        _git_output(repository_root, ["merge-base", "--is-ancestor", ancestor, descendant], None)
+        is not None
+    )
 
 
 def turn_changed_paths(repository_root: Path, base_commit: str, turn_commit: str) -> list[str]:

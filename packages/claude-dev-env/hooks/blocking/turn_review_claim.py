@@ -13,19 +13,28 @@ claimed it yet: its stop is racing this prompt, or the user interrupted it::
     prompt 2  ->  turn still open, so A stays the baseline
     stop 1    ->  claims A..B and reviews turn 1's edits
 
-A prompt saves the branch HEAD is on beside each new baseline. A stop that
-finds HEAD on another branch, or on another commit while detached, moves the
-base to where HEAD leaves the default branch, so lines the default branch
-already holds are not reviewed as the turn's work::
-
-    prompt    ->  baseline A on branch feature, which lacks main's newest lines
-    agent     ->  switches to branch fix, made from main, and adds one line
-    stop      ->  base M = merge-base(HEAD, main); reviews M..B, the one line
-
 Edits the user made between those two turns are then reviewed too. When a
 prompt found the turn open less than 10 seconds before the claim, that prompt
 began the next turn, so the stop leaves it open. A later claim closes it,
 which ends the open turn an interrupt left behind.
+
+Each baseline carries the HEAD commit H and the default branch commit T
+from when it was taken. At the stop, M is merge-base(HEAD, T). Snapshot A
+stays the base while H is in HEAD's history and M is in H's history: then
+no commit after H brings in lines of T. Otherwise HEAD left H's line of
+history, through a branch switch, a reset or a merge of main, and M
+becomes the base, so lines the default branch held before the turn are not
+reviewed as its work::
+
+    prompt    ->  baseline A on branch feature, which lacks main's newest lines;
+                  main is at T
+    agent     ->  switches to branch fix, made from main, and adds one line
+    stop      ->  M = merge-base(HEAD, T) = T, not in feature's history;
+                  reviews T..B, the one line
+
+T comes from before the turn, so a turn that lands its own commits on the
+default branch still has them reviewed. Without a saved H or T, or when
+HEAD and T share no history, the stop keeps snapshot A as the base.
 
 The claim also lists the findings the reply contests. The judge gets the
 checkout path and one JSON object of data::
@@ -65,6 +74,7 @@ from hooks_constants.turn_review_gate_constants import (
     FINDING_STATUS_OPEN,
     FINDING_STATUS_UPHELD,
     FINDING_UPHELD_DIAGNOSTIC_TEMPLATE,
+    HEAD_REVISION,
     JUDGE_COMMIT_RANGE_TEMPLATE,
     JUDGE_DATA_INDENT,
     JUDGE_DATA_REQUESTS_KEY,
@@ -90,7 +100,13 @@ from hooks_constants.turn_review_gate_constants import (
     WORD_SEPARATOR,
 )
 from turn_review_findings import JudgeVerdict
-from turn_review_snapshot import checkout_head, default_branch_base, working_tree_snapshot
+from turn_review_snapshot import (
+    default_branch_tip,
+    head_commit,
+    is_ancestor,
+    merge_base,
+    working_tree_snapshot,
+)
 from turn_review_state import (
     _Finding,
     _ReviewState,
@@ -110,32 +126,50 @@ def _is_wake_prompt(review_state: _ReviewState, prompt_text: object, now: float)
     return now - review_state.last_wake_at < WAKE_PROMPT_WINDOW_SECONDS
 
 
+def _record_baseline_place(review_state: _ReviewState, repository_root: Path) -> None:
+    review_state.all_baseline_heads.pop(str(repository_root), None)
+    review_state.all_default_tips.pop(str(repository_root), None)
+    head = head_commit(repository_root)
+    if head is not None:
+        review_state.all_baseline_heads[str(repository_root)] = head
+    default_tip = default_branch_tip(repository_root)
+    if default_tip is not None:
+        review_state.all_default_tips[str(repository_root)] = default_tip
+
+
+def _places_of(all_places: dict[str, str], all_baselines: dict[str, str]) -> dict[str, str]:
+    return {each_root: each_place for each_root, each_place in all_places.items() if each_root in all_baselines}
+
+
 def _take_prompt_baselines(review_state: _ReviewState, all_roots: list[Path]) -> None:
-    is_turn_open = review_state.is_turn_open
-    all_baselines = dict(review_state.all_baselines) if is_turn_open else {}
-    all_heads = dict(review_state.all_baseline_heads) if is_turn_open else {}
+    if not review_state.is_turn_open:
+        review_state.all_baselines = {}
+        review_state.all_baseline_heads = {}
+        review_state.all_default_tips = {}
     for each_root in all_roots:
-        if str(each_root) in all_baselines:
+        if str(each_root) in review_state.all_baselines:
             continue
         snapshot_commit = working_tree_snapshot(each_root, None)
         if snapshot_commit is None:
             continue
-        all_baselines[str(each_root)] = snapshot_commit
-        head = checkout_head(each_root)
-        if head is not None:
-            all_heads[str(each_root)] = head
-    review_state.all_baselines = all_baselines
-    review_state.all_baseline_heads = {
-        each_root: each_head for each_root, each_head in all_heads.items() if each_root in all_baselines
-    }
+        review_state.all_baselines[str(each_root)] = snapshot_commit
+        _record_baseline_place(review_state, each_root)
 
 
-def _turn_base(
-    repository_root: Path, base_commit: str | None, baseline_head: str | None, head: str | None
-) -> str | None:
-    if base_commit is None or baseline_head is None or baseline_head == head:
+def _turn_base(review_state: _ReviewState, repository_root: Path) -> str | None:
+    base_commit = review_state.all_baselines.get(str(repository_root))
+    baseline_head = review_state.all_baseline_heads.get(str(repository_root))
+    default_tip = review_state.all_default_tips.get(str(repository_root))
+    if base_commit is None or baseline_head is None or default_tip is None:
         return base_commit
-    return default_branch_base(repository_root) or base_commit
+    branch_base = merge_base(repository_root, HEAD_REVISION, default_tip)
+    if branch_base is None:
+        return base_commit
+    if is_ancestor(repository_root, baseline_head, HEAD_REVISION) and is_ancestor(
+        repository_root, branch_base, baseline_head
+    ):
+        return base_commit
+    return branch_base
 
 
 @dataclass(frozen=True)
@@ -197,28 +231,21 @@ def _claim_locked_stop(
     is_capped = review_state.blocks_in_a_row >= MAXIMUM_BLOCKS_IN_A_ROW
     all_judge_requests = _judge_requests(review_state, all_dismiss_reasons, all_roots, is_capped)
     all_next_baselines: dict[str, str] = {}
-    all_next_heads: dict[str, str] = {}
     all_turn_ranges: list[tuple[Path, str, str]] = []
     for each_root in all_roots:
-        head = checkout_head(each_root)
-        base_commit = _turn_base(
-            each_root,
-            review_state.all_baselines.get(str(each_root)),
-            review_state.all_baseline_heads.get(str(each_root)),
-            head,
-        )
+        base_commit = _turn_base(review_state, each_root)
         turn_commit = working_tree_snapshot(each_root, base_commit)
         if turn_commit is None:
             continue
         all_next_baselines[str(each_root)] = turn_commit
-        if head is not None:
-            all_next_heads[str(each_root)] = head
+        _record_baseline_place(review_state, each_root)
         if base_commit is not None and base_commit != turn_commit and not is_capped:
             all_turn_ranges.append((each_root, base_commit, turn_commit))
     if not all_turn_ranges and not all_judge_requests and not is_capped:
         review_state.blocks_in_a_row = 0
     review_state.all_baselines = all_next_baselines
-    review_state.all_baseline_heads = all_next_heads
+    review_state.all_baseline_heads = _places_of(review_state.all_baseline_heads, all_next_baselines)
+    review_state.all_default_tips = _places_of(review_state.all_default_tips, all_next_baselines)
     review_state.is_turn_open = (
         review_state.open_turn_prompt_at is not None
         and time.time() - review_state.open_turn_prompt_at < RACING_STOP_WINDOW_SECONDS

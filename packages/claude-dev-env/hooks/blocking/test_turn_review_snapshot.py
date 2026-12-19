@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from hooks_constants.hook_time_budget import time_budget
-from turn_review_snapshot import default_branch_base, turn_changed_paths, working_tree_snapshot
+from turn_review_snapshot import default_branch_tip, turn_changed_paths, working_tree_snapshot
 
 
 def git(repository: Path, *all_arguments: str) -> str:
@@ -52,13 +52,14 @@ def test_should_return_the_base_when_nothing_changed(repository: Path) -> None:
     assert turn_changed_paths(repository, base_commit, base_commit) == []
 
 
-def test_should_take_head_as_the_branch_base_when_no_default_branch_exists(
-    repository: Path,
-) -> None:
+def test_should_name_the_origin_default_branch_before_the_local_one(repository: Path) -> None:
     git(repository, "branch", "-m", "trunk")
+    assert default_branch_tip(repository) is None
+    git(repository, "branch", "main")
     (repository / "service.py").write_text("call(1)\n")
     git(repository, "commit", "-q", "-am", "trunk work")
-    assert default_branch_base(repository) == git(repository, "rev-parse", "HEAD")
+    git(repository, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert default_branch_tip(repository) == git(repository, "rev-parse", "HEAD")
 
 
 def test_should_return_none_outside_a_repository(tmp_path: Path) -> None:

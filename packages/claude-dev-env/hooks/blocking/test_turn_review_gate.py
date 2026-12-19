@@ -678,15 +678,22 @@ def reviewed_added_lines(repository: Path, environment: dict[str, str]) -> list[
 
 
 @pytest.mark.parametrize(
-    "all_switch_arguments", [("main",), ("-c", "fresh", "main"), ("--detach", "main")]
+    "all_git_arguments",
+    [
+        ("switch", "main"),
+        ("switch", "-c", "fresh", "main"),
+        ("switch", "--detach", "main"),
+        ("reset", "--hard", "main"),
+        ("merge", "--ff-only", "main"),
+    ],
 )
-def test_should_review_nothing_when_the_turn_only_switches_to_a_branch_that_matches_main(
-    project: Path, gate_environment: dict[str, str], all_switch_arguments: tuple[str, ...]
+def test_should_review_nothing_when_the_turn_only_moves_head_onto_main(
+    project: Path, gate_environment: dict[str, str], all_git_arguments: tuple[str, ...]
 ) -> None:
     repository = project / "app"
     start_on_a_branch_behind_main(repository)
     run_hook(gate_environment, "UserPromptSubmit")
-    git(repository, "switch", "-q", *all_switch_arguments)
+    git(repository, *all_git_arguments)
     assert run_hook(gate_environment, "Stop") == {}
     assert review_calls(gate_environment) == []
 
@@ -705,7 +712,7 @@ def test_should_review_only_the_lines_the_turn_adds_after_it_switches_branches(
     assert reviewed_added_lines(repository, gate_environment) == ["+timeout = 5", "+    log()"]
 
 
-def test_should_review_a_commit_on_main_after_the_switch_when_origin_tracks_main(
+def test_should_review_a_commit_the_turn_pushes_to_main_after_the_switch(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     repository = project / "app"
@@ -715,6 +722,36 @@ def test_should_review_a_commit_on_main_after_the_switch_when_origin_tracks_main
     git(repository, "switch", "-q", "main")
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
+    git(repository, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
+def test_should_leave_out_the_earlier_commits_of_the_branch_the_turn_branches_from(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    git(repository, "switch", "-q", "-c", "feature")
+    (repository / "src" / "config.py").write_text("retries = 3\n")
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "-m", "earlier feature work")
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, "switch", "-q", "-c", "fix")
+    add_log_line(repository)
+    git(repository, "commit", "-q", "-am", "log each update")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
+def test_should_keep_the_prompt_snapshot_as_the_base_in_a_checkout_with_no_default_branch(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    git(repository, "branch", "-m", "trunk")
+    run_hook(gate_environment, "UserPromptSubmit")
+    add_log_line(repository)
+    git(repository, "commit", "-q", "-am", "log each update")
+    git(repository, "switch", "-q", "-c", "other")
     assert run_hook(gate_environment, "Stop")["decision"] == "block"
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 

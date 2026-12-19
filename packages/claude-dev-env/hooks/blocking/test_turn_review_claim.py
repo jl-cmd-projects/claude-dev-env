@@ -72,7 +72,7 @@ def test_should_count_a_prompt_inside_the_wake_window_or_a_task_notification_as_
 
 def test_should_keep_the_saved_baseline_only_while_the_turn_is_open(repository: Path) -> None:
     saved_baselines = {str(repository): BASE_COMMIT}
-    saved_heads = {str(repository): "refs/heads/earlier"}
+    saved_heads = {str(repository): TURN_COMMIT}
     open_state = _ReviewState(
         all_baselines=saved_baselines, is_turn_open=True, all_baseline_heads=saved_heads
     )
@@ -86,7 +86,8 @@ def test_should_keep_the_saved_baseline_only_while_the_turn_is_open(repository: 
     fresh_commit = closed_state.all_baselines[str(repository)]
     assert fresh_commit != BASE_COMMIT
     assert git(repository, "rev-parse", f"{fresh_commit}^") == git(repository, "rev-parse", "HEAD")
-    assert closed_state.all_baseline_heads == {str(repository): "refs/heads/main"}
+    assert closed_state.all_baseline_heads == {str(repository): git(repository, "rev-parse", "HEAD")}
+    assert closed_state.all_default_tips == {str(repository): git(repository, "rev-parse", "main")}
 
 
 def test_should_judge_only_an_open_finding_in_a_reviewed_checkout(

@@ -24,7 +24,6 @@ __all__ = [
     "GIT_OUTPUT_ERROR_HANDLING",
     "SNAPSHOT_COMMIT_MESSAGE",
     "HEAD_REVISION",
-    "ALL_HEAD_BRANCH_ARGUMENTS",
     "ALL_DEFAULT_BRANCH_REFERENCES",
     "ALL_SNAPSHOT_IDENTITY_VARIABLES",
     "MAXIMUM_TURN_FILES",
@@ -54,6 +53,7 @@ __all__ = [
     "STATE_FILE_TEMPLATE",
     "STATE_BASELINES_KEY",
     "STATE_BASELINE_HEADS_KEY",
+    "STATE_DEFAULT_TIPS_KEY",
     "BASELINE_COMMIT_PATTERN",
     "STATE_BLOCKS_KEY",
     "STATE_TEMPORARY_PREFIX",
@@ -193,7 +193,6 @@ GIT_OUTPUT_ENCODING = "utf-8"
 GIT_OUTPUT_ERROR_HANDLING = "surrogateescape"
 SNAPSHOT_COMMIT_MESSAGE = "turn review snapshot"
 HEAD_REVISION = "HEAD"
-ALL_HEAD_BRANCH_ARGUMENTS = ("symbolic-ref", "-q", HEAD_REVISION)
 ALL_DEFAULT_BRANCH_REFERENCES = (
     "refs/remotes/origin/HEAD",
     "refs/remotes/origin/main",
@@ -250,6 +249,7 @@ NO_FINDINGS_MARKER = "(none)"
 STATE_FILE_TEMPLATE = "turn-review-{session_id}.json"
 STATE_BASELINES_KEY = "baselines"
 STATE_BASELINE_HEADS_KEY = "baseline_heads"
+STATE_DEFAULT_TIPS_KEY = "default_tips"
 BASELINE_COMMIT_PATTERN = r"[0-9a-f]{40}|[0-9a-f]{64}"
 STATE_BLOCKS_KEY = "blocks_in_a_row"
 STATE_TEMPORARY_PREFIX = ".turn-review-"
