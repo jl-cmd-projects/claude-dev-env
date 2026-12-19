@@ -8,10 +8,12 @@
  *     status written 21:52, heartbeat 1200 s  ->  sleep until 22:01 (cap 540 s)
  *     no newer write by then                  ->  exit 2 wakes the agent to write
  *     newer write, finished run, or no run    ->  exit 0, no wake
+ *     a later stop armed its own sleeper      ->  exit 0, no wake
  *
  * status_update.mjs records each session's run under OPEN_RUNS_DIRECTORY.
  */
-import { readFileSync, realpathSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -67,7 +69,15 @@ export async function runHook(input_text, longest_sleep_seconds = LONGEST_SLEEP_
     }
     const open_run = readOpenRun(session_id, runs_directory);
     if (!open_run) return null;
+    const armed_path = join(runs_directory, `${session_id}.armed`);
+    const armed_token = randomUUID();
+    writeFileSync(armed_path, armed_token);
     await new Promise(resolve => setTimeout(resolve, sleepMilliseconds(open_run.state, Date.now(), longest_sleep_seconds)));
+    try {
+        if (readFileSync(armed_path, 'utf8') !== armed_token) return null;
+    } catch {
+        return null;
+    }
     return wakeMessage(open_run, Date.now());
 }
 

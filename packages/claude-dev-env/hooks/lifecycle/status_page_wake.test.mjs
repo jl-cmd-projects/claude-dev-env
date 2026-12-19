@@ -53,6 +53,12 @@ test('should stay quiet when a newer write lands while it sleeps', () => withHom
     assert.match(await runHook(JSON.stringify({ session_id }), 0.2, runs_directory), /The status page "Perf run"/);
 }));
 
+test('should wake once when two stops sleep on the same run', () => withHome(async (home, runs_directory) => {
+    startIncidentRun(home, runs_directory, Date.now() - minute);
+    const all_wakes = await Promise.all([0.3, 0.2].map(seconds => runHook(JSON.stringify({ session_id }), seconds, runs_directory)));
+    assert.deepEqual(all_wakes.map(wake => wake !== null), [false, true]);
+}));
+
 test('should stay quiet for a finished run, another session, or with no recorded run', () => withHome((home, runs_directory) => {
     assert.equal(stopHook(home).status, 0);
     const state_path = startIncidentRun(home, runs_directory, Date.now() - 16 * minute);
