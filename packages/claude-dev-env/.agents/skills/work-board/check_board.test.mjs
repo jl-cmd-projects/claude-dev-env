@@ -39,3 +39,19 @@ test('the check refuses a record the page would refuse, and names each problem',
     assert.match(check_run.stderr, /has no link to open it\. \(channels\.c\.items\.t\.url\)/);
     assert.match(check_run.stderr, /needs you but does not say what it needs/);
 });
+
+test('the check refuses a missing file name and a file that is not JSON, with a reason', () => {
+    const no_file = spawnSync(process.execPath, [script_path], { encoding: 'utf8' });
+    assert.equal(no_file.status, 1);
+    assert.match(no_file.stderr, /usage: check_board\.mjs board\.json/);
+    const folder = mkdtempSync(join(tmpdir(), 'work-board-check-'));
+    try {
+        const board_path = join(folder, 'board.json');
+        writeFileSync(board_path, '{ not json');
+        const bad_json = spawnSync(process.execPath, [script_path, board_path], { encoding: 'utf8' });
+        assert.equal(bad_json.status, 1);
+        assert.ok(bad_json.stderr.trim().length > 0);
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
