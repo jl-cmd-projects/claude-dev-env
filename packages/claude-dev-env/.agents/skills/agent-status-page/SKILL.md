@@ -31,7 +31,12 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 | Progress only moves forward while tasks move toward done and the task list stays the same | A task's share is its `estimate_seconds`, fixed for the run. A running task earns at most 95% of its share until it is done. |
 | Time left is honest | It is the sum of each open task's time left, never below zero. It is marked "at least" when a task has no time, a task runs past its estimate, or nothing is running. |
 | Bad data is never shown as healthy | A status that fails the schema is invalid: no progress, no tasks, no time left, and each problem listed as a plain sentence, with the field it names kept apart for agents. |
-| Motion means work | Only a fresh status with an active task animates. |
+| A task is never healthy on hearsay | A fresh status with an active task that has no `checked_at`, or one older than `heartbeat_seconds`, is `unchecked`: no motion, and each such task is flagged `is_unchecked`. `counts.unchecked` says how many. Progress and time left do not change. |
+| Motion means work | Only a fresh status with an active task and no unchecked task animates. |
+
+## Writing a status
+
+Set a task's `checked_at` only after you read its worker's evidence: commits, diff and progress note. Write the task's `note` from that evidence.
 
 ## Proof
 
@@ -48,9 +53,10 @@ cd packages/claude-dev-env && node --test .agents/skills/agent-status-page/*.tes
 ```bash
 node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
 node status_update.mjs --state run.json start plan --activity "Reading the logs"
+node status_update.mjs --state run.json check plan --note "Two commits, tests green"
 node status_update.mjs --state run.json finish plan --note "Plan agreed"
 node status_update.mjs --state run.json heartbeat
 node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page.
+Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.

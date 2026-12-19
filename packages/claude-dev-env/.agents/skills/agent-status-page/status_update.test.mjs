@@ -122,3 +122,38 @@ test('a blocked task started again keeps the work it did before the block', () =
     const resumed = runCli(['--state', state_path, 'start', 'a'], start_ms + 51 * minute);
     assert.equal(resumed.tasks[0].started_at, new Date(start_ms).toISOString());
 }));
+
+test('starting a task stamps its check, and the stamp lapses after one heartbeat until a check step renews it', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const core = loadStatusCore();
+    const statusAt = ms => core.view(JSON.parse(readFileSync(state_path, 'utf8')), ms).status;
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A'], start_ms);
+    const started = runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    assert.equal(started.tasks[0].checked_at, new Date(start_ms + minute).toISOString());
+    assert.equal(statusAt(start_ms + minute), 'working');
+    runCli(['--state', state_path, 'heartbeat'], start_ms + 10 * minute);
+    assert.equal(statusAt(start_ms + 10 * minute), 'working');
+    runCli(['--state', state_path, 'heartbeat'], start_ms + 12 * minute);
+    assert.equal(statusAt(start_ms + 12 * minute), 'unchecked');
+    const checked = runCli(['--state', state_path, 'check', 'a', '--note', 'Two commits, tests green'], start_ms + 13 * minute);
+    assert.equal(checked.tasks[0].checked_at, new Date(start_ms + 13 * minute).toISOString());
+    assert.equal(checked.tasks[0].note, 'Two commits, tests green');
+    assert.equal(statusAt(start_ms + 13 * minute), 'working');
+}));
+
+test('the check step refuses a task that is not in the list and leaves the file as it was', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A'], start_ms);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'check', 'missing'], start_ms + minute), /no task with id "missing"/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
+
+test('the check step stamps only the task it names', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
+    const checked = runCli(['--state', state_path, 'check', 'b'], start_ms + 5 * minute);
+    assert.deepEqual(checked.tasks.map(task => task.checked_at), [new Date(start_ms + minute).toISOString(), new Date(start_ms + 5 * minute).toISOString()]);
+}));

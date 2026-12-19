@@ -16,7 +16,7 @@ const start_ms = Date.parse('2026-12-18T12:00:00.000Z');
 const sample_state = {
     schema: 'agent-status/1', title: 'Run </script><b>', goal: 'Goal', activity: 'Busy', updater: 'helper',
     updated_at: new Date(start_ms).toISOString(), heartbeat_seconds: 600,
-    tasks: [{ id: 'a', title: 'A', state: 'active', started_at: new Date(start_ms).toISOString(), estimate_seconds: 600 }],
+    tasks: [{ id: 'a', title: 'A', state: 'active', started_at: new Date(start_ms).toISOString(), checked_at: new Date(start_ms).toISOString(), estimate_seconds: 600 }],
 };
 
 test('the built page carries the status core byte for byte, so the tested rules are the rules it runs', () => {
