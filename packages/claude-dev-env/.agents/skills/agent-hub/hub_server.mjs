@@ -100,11 +100,22 @@ function scanTranscripts() {
   return is_changed;
 }
 
+function waitingPrompts() {
+  const waiting_dir = join(options.dir, 'waiting');
+  const by_id = new Map();
+  let all_names = [];
+  try { all_names = readdirSync(waiting_dir); } catch { return by_id; }
+  for (const name of all_names) if (name.endsWith('.json')) by_id.set(name.slice(0, -5), readJson(join(waiting_dir, name)));
+  return by_id;
+}
+
 function localSessions() {
   const now_ms = Date.now();
   const by_id = new Map();
+  const waiting = waitingPrompts();
   for (const { mtime_ms, records } of transcript_cache.values()) {
-    const session = local_sessions.fromTranscript(records, mtime_ms, now_ms, hostname());
+    const id = [...records].reverse().find(record => typeof record?.sessionId === 'string')?.sessionId;
+    const session = local_sessions.fromTranscript(records, mtime_ms, now_ms, hostname(), waiting.get(id) ?? null);
     if (session && (!by_id.has(session.id) || by_id.get(session.id).updated_at < session.updated_at)) by_id.set(session.id, session);
   }
   return [...by_id.values()];

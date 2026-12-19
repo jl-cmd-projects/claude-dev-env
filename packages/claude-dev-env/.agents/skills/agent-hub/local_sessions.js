@@ -37,7 +37,7 @@ const AgentHubLocalSessions = (() => {
     return clip(question) || (ask.name === "ExitPlanMode" ? "A plan waits for your approval." : "A question waits for you.");
   }
 
-  function fromTranscript(all_records, modified_ms, now_ms, machine = "") {
+  function fromTranscript(all_records, modified_ms, now_ms, machine = "", waiting = null) {
     const records = (Array.isArray(all_records) ? all_records : []).filter(isObject);
     const id = [...records].reverse().find(record => typeof record.sessionId === "string")?.sessionId;
     if (!id || !Number.isFinite(modified_ms)) return null;
@@ -45,8 +45,9 @@ const AgentHubLocalSessions = (() => {
     if (!all_turns.length) return null;
     const last = all_turns[all_turns.length - 1];
     const silent_seconds = (now_ms - modified_ms) / 1000;
-    const question = pendingAsk(all_turns);
     const is_mid_turn = last.type === "user" || blocksOf(last.message).some(block => block.type === "tool_use");
+    const is_prompt_open = is_mid_turn && isObject(waiting) && Number.isFinite(waiting.at_ms) && waiting.at_ms >= modified_ms && silent_seconds < ARCHIVE_SECONDS;
+    const question = pendingAsk(all_turns) ?? (is_prompt_open ? clip(waiting.message) || "A permission prompt waits for you." : null);
     const is_working = !question && is_mid_turn && silent_seconds < SILENT_SECONDS;
     const last_reply = [...all_turns].reverse().find(record => record.type === "assistant" && textOf(record.message));
     const where = [...records].reverse().find(record => typeof record.cwd === "string");

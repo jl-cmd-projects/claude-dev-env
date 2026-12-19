@@ -67,3 +67,16 @@ test('should read the states a person sees from short transcripts', () => {
   assert.equal(titled.title, 'Export fix');
   assert.equal(local.parseLines('{"a":1}\nnot json\n\n{"b":2}').length, 2);
 });
+
+test('should show a permission prompt as needing you only while the turn waits and nothing was written after it', () => {
+  fc.assert(fc.property(transcript_arbitrary, fc.integer({ min: -600, max: 600 }), (records, offset_seconds) => {
+    const modified_ms = NOW - 5000;
+    const waiting = { message: 'Claude needs your permission', at_ms: modified_ms + offset_seconds * 1000 };
+    const plain = local.fromTranscript(records, modified_ms, NOW);
+    const marked = local.fromTranscript(records, modified_ms, NOW, '', waiting);
+    if (!plain) return;
+    const is_mid_turn = hub.sessionBucket(plain) === 'working';
+    if (offset_seconds < 0 || !is_mid_turn) assert.equal(hub.sessionBucket(marked), hub.sessionBucket(plain));
+    else assert.equal(hub.sessionBucket(marked), 'needs_you');
+  }), runs);
+});

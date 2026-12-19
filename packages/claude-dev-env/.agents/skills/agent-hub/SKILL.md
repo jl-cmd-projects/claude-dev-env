@@ -27,6 +27,8 @@ The hub reads every Claude Code session on this machine from its transcript in `
 | [`hub_core.js`](hub_core.js) | Turns sessions and status views into rows, buckets, sorts, filters and counts |
 | [`local_sessions.js`](local_sessions.js) | Reads one session transcript into a session: title, working, stopped, or waiting on a question |
 | [`local_sessions.test.mjs`](local_sessions.test.mjs) | Property tests (fast-check) for the transcript reader |
+| [`waiting_hook.mjs`](waiting_hook.mjs) | Claude Code `Notification` hook: records a permission prompt so the hub lists that session under needs you |
+| [`waiting_hook.test.mjs`](waiting_hook.test.mjs) | Tests that the hook writes only permission prompts, only inside its folder, and always exits 0 |
 | [`hub_server.mjs`](hub_server.mjs) | Zero-dependency Node server: serves the page, stores records, pushes changes |
 | [`hub.html`](hub.html) | The page. The server fills it with the agent status page's own stylesheet, so both pages share one look |
 | [`hub_core.test.mjs`](hub_core.test.mjs) | Property tests (fast-check) and examples for the row, link and sort rules |
