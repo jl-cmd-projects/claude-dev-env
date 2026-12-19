@@ -1,5 +1,11 @@
 # Feed the hub
 
+## Sessions on this machine
+
+The hub reads the start and end of each transcript changed in the last 3 days, at most 256 KB from each. A session is working while its last turn is mid-tool and the file changed in the last 10 minutes. It needs you while its last turn holds an unanswered `AskUserQuestion` or `ExitPlanMode`. Otherwise it is stopped, and after 12 hours quiet it moves to Archived. The title is the session's own title, else its first prompt.
+
+## Status pushes
+
 Agents feed the hub themselves. Each `status_update.mjs` step can also post the new status to the hub, so the page changes the moment an agent writes, with no collector and no polling:
 
 ```bash

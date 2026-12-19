@@ -18,13 +18,15 @@ It listens on every interface, so the printed addresses work from a phone on the
 
 ## Feed it
 
-Agents push their own status through `status_update.mjs --hub`, and the page redraws on each change. Routes, the push command, links and bucket rules are in [reference/feed-it.md](reference/feed-it.md).
+The hub reads every Claude Code session on this machine from its transcript in `~/.claude/projects`, and in `$CLAUDE_CONFIG_DIR/projects` when that is set, so it works with any account. `--claude-dir` names other config folders and can repeat. It rescans every 3 seconds. Agents can also push their own status through `status_update.mjs --hub` for progress and time left. Routes, the push command, links and bucket rules are in [reference/feed-it.md](reference/feed-it.md).
 
 ## Layout
 
 | File | What it does |
 | --- | --- |
 | [`hub_core.js`](hub_core.js) | Turns sessions and status views into rows, buckets, sorts, filters and counts |
+| [`local_sessions.js`](local_sessions.js) | Reads one session transcript into a session: title, working, stopped, or waiting on a question |
+| [`local_sessions.test.mjs`](local_sessions.test.mjs) | Property tests (fast-check) for the transcript reader |
 | [`hub_server.mjs`](hub_server.mjs) | Zero-dependency Node server: serves the page, stores records, pushes changes |
 | [`hub.html`](hub.html) | The page. The server fills it with the agent status page's own stylesheet, so both pages share one look |
 | [`hub_core.test.mjs`](hub_core.test.mjs) | Property tests (fast-check) and examples for the row, link and sort rules |

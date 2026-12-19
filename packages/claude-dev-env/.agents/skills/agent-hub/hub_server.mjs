@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, existsSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, renameSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir, networkInterfaces, hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUB_CORE_PATH = join(HERE, 'hub_core.js');
+const LOCAL_SESSIONS_PATH = join(HERE, 'local_sessions.js');
+const TRANSCRIPT_TAIL_BYTES = 262_144;
+const TRANSCRIPT_MAX_AGE_MS = 3 * 86_400_000;
+const TRANSCRIPT_SCAN_MS = 3000;
 const PAGE_PATH = join(HERE, 'hub.html');
 const STATUS_PAGE_PATH = join(HERE, '..', 'agent-status-page', 'page.html');
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
@@ -17,22 +21,24 @@ const MAX_BODY_BYTES = 2_000_000;
 const STATUS_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function parseArgs(all_args) {
-  const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? null };
+  const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? null, claude_dirs: [] };
   for (let index = 0; index < all_args.length; index += 2) {
     const [flag, value] = [all_args[index], all_args[index + 1]];
     if (flag === '--port') options.port = Number(value);
     else if (flag === '--host') options.host = value;
     else if (flag === '--dir') options.dir = value;
+    else if (flag === '--claude-dir') options.claude_dirs.push(value);
     else if (flag === '--token') {
       if (!value) throw new Error('--token needs a value that is not empty.');
       options.token = value;
     }
-    else throw new Error(`Unknown option ${flag}. Options: --port, --host, --dir, --token.`);
+    else throw new Error(`Unknown option ${flag}. Options: --port, --host, --dir, --token, --claude-dir.`);
   }
   return options;
 }
 
 const options = parseArgs(process.argv.slice(2));
+if (!options.claude_dirs.length) options.claude_dirs = [...new Set([join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR].filter(Boolean))];
 if (options.token === '') throw new Error('AGENT_HUB_TOKEN is set but empty.');
 if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) options.token = randomBytes(12).toString('hex');
 const status_dir = join(options.dir, 'status');
@@ -43,16 +49,80 @@ const status_core = loadStatusCore();
 const readJson = path => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 const writeAtomic = (path, value) => { writeFileSync(`${path}.tmp`, JSON.stringify(value, null, 2)); renameSync(`${path}.tmp`, path); };
 
+const local_sessions = new Function(`${readFileSync(LOCAL_SESSIONS_PATH, 'utf8')}\nreturn AgentHubLocalSessions;`)();
+const transcript_cache = new Map();
+let last_scan_iso = null;
+
+function readEnds(path, size) {
+  const handle = openSync(path, 'r');
+  const readAt = (position, length) => { const buffer = Buffer.alloc(length); readSync(handle, buffer, 0, length, position); return buffer.toString('utf8'); };
+  try {
+    if (size <= TRANSCRIPT_TAIL_BYTES * 2) return readAt(0, size);
+    const head = readAt(0, TRANSCRIPT_TAIL_BYTES);
+    const tail = readAt(size - TRANSCRIPT_TAIL_BYTES, TRANSCRIPT_TAIL_BYTES);
+    return `${head.slice(0, head.lastIndexOf('\n'))}\n${tail.slice(tail.indexOf('\n') + 1)}`;
+  } finally { closeSync(handle); }
+}
+
+function transcriptFiles() {
+  const all_files = [];
+  for (const claude_dir of options.claude_dirs) {
+    const projects_dir = join(claude_dir, 'projects');
+    let all_projects = [];
+    try { all_projects = readdirSync(projects_dir, { withFileTypes: true }).filter(each => each.isDirectory()); } catch { continue; }
+    for (const project of all_projects) {
+      let all_names = [];
+      try { all_names = readdirSync(join(projects_dir, project.name)); } catch { continue; }
+      for (const name of all_names) if (name.endsWith('.jsonl')) all_files.push(join(projects_dir, project.name, name));
+    }
+  }
+  return all_files;
+}
+
+function scanTranscripts() {
+  const now_ms = Date.now();
+  const all_seen = new Set();
+  let is_changed = false;
+  for (const path of transcriptFiles()) {
+    let info;
+    try { info = statSync(path); } catch { continue; }
+    if (now_ms - info.mtimeMs > TRANSCRIPT_MAX_AGE_MS) continue;
+    all_seen.add(path);
+    const cached = transcript_cache.get(path);
+    if (cached && cached.mtime_ms === info.mtimeMs && cached.size === info.size) continue;
+    let records = [];
+    try { records = local_sessions.parseLines(readEnds(path, info.size)); } catch { continue; }
+    transcript_cache.set(path, { mtime_ms: info.mtimeMs, size: info.size, records });
+    is_changed = true;
+  }
+  for (const path of transcript_cache.keys()) if (!all_seen.has(path)) { transcript_cache.delete(path); is_changed = true; }
+  last_scan_iso = new Date(now_ms).toISOString();
+  return is_changed;
+}
+
+function localSessions() {
+  const now_ms = Date.now();
+  const by_id = new Map();
+  for (const { mtime_ms, records } of transcript_cache.values()) {
+    const session = local_sessions.fromTranscript(records, mtime_ms, now_ms, hostname());
+    if (session && (!by_id.has(session.id) || by_id.get(session.id).updated_at < session.updated_at)) by_id.set(session.id, session);
+  }
+  return [...by_id.values()];
+}
+
 function snapshot() {
   const sessions_record = readJson(sessions_path);
-  const all_sessions = Array.isArray(sessions_record?.sessions) ? sessions_record.sessions : [];
+  const all_posted = Array.isArray(sessions_record?.sessions) ? sessions_record.sessions : [];
+  const all_local = localSessions();
+  const local_ids = new Set(all_local.map(each => each.id));
+  const all_sessions = [...all_local, ...all_posted.filter(each => !local_ids.has(each?.id))];
   const statuses = {};
   for (const name of readdirSync(status_dir)) {
     if (!name.endsWith('.json')) continue;
     const state = readJson(join(status_dir, name));
     statuses[name.slice(0, -5)] = state ?? 'unreadable';
   }
-  return { sessions: all_sessions, sessions_fetched_at: sessions_record?.fetched_at ?? null, statuses, server_now: new Date().toISOString() };
+  return { sessions: all_sessions, sessions_fetched_at: last_scan_iso ?? sessions_record?.fetched_at ?? null, statuses, server_now: new Date().toISOString() };
 }
 
 function page() {
@@ -109,6 +179,12 @@ try {
 } catch {
   setInterval(broadcast, 2000);
 }
+scanTranscripts();
+let scans_since_broadcast = 0;
+setInterval(() => {
+  scans_since_broadcast += 1;
+  if (scanTranscripts() || scans_since_broadcast >= 20) { scans_since_broadcast = 0; broadcast(); }
+}, TRANSCRIPT_SCAN_MS).unref();
 
 const send = (response, code, body, type = 'application/json') => {
   response.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
@@ -165,5 +241,5 @@ server.listen(options.port, options.host, () => {
   const suffix = options.token ? `/?token=${options.token}` : '/';
   console.log(`Agent hub reads ${options.dir}`);
   for (const address of all_addresses) console.log(`  http://${address}:${server.address().port}${suffix}`);
-  console.log(existsSync(sessions_path) ? "Session list loaded." : "No session list: rows come from the status records agents push.");
+  console.log(`Reading Claude sessions from ${options.claude_dirs.map(each => join(each, 'projects')).join(', ')}`);
 });

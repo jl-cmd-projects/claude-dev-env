@@ -30,7 +30,7 @@ li.group+li{border-top:0}
 </head>
 <body data-status="empty">
 <main>
-<header><h1>Agent hub</h1><p id="goal">Waiting for the first sessions list.</p></header>
+<header><h1>Agent hub</h1><p id="goal">Reading sessions.</p></header>
 <div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul></div>
 <section class="deck">
 <div class="panel">
@@ -164,7 +164,7 @@ const paint = () => {
   $("nextbar").hidden = !next;
   if (next) $("nextfill").style.width = `${next.progress_percent}%`;
   const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
-  put("freshword", fetched ? `Sessions list from ${ago(fetched)}` : "No sessions list yet");
+  put("freshword", fetched ? `Sessions read ${ago(fetched)}` : "No sessions list yet");
   put("freshdue", count(Object.keys(board.statuses).length, "status page"));
   putMarkup("facts", `<span>Link <b>${link === "live" ? "live" : "down"}</b></span><span>Sorted by <b>${SORT_LABELS[ui.sort].toLowerCase()}</b></span>${ui.buckets ? `<span>Showing <b>${AgentHubCore.BUCKET_LABELS[ui.buckets[0]].toLowerCase()}</b> only</span>` : ""}`);
 

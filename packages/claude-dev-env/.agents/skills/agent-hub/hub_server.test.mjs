@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,8 @@ const UPDATE_PATH = fileURLToPath(new URL('../agent-status-page/status_update.mj
 
 async function startHub(all_args) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-hub-'));
-  const child = spawn(process.execPath, [SERVER_PATH, '--dir', dir, '--port', '0', ...all_args]);
+  mkdirSync(join(dir, 'claude', 'projects', 'demo'), { recursive: true });
+  const child = spawn(process.execPath, [SERVER_PATH, '--dir', dir, '--claude-dir', join(dir, 'claude'), '--port', '0', ...all_args]);
   const address = await new Promise((resolve, reject) => {
     let text = '';
     child.stdout.on('data', chunk => { text += chunk; const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/(\?token=([0-9a-f]+))?/); if (match) resolve({ base: `http://127.0.0.1:${match[1]}`, token: match[3] ?? null }); });
@@ -81,5 +82,26 @@ test('should refuse any status id that could leave the status folder and any bod
     assert.equal((await post(`${hub.base}/api/status/ok`, '{', {})).status, 400);
     const rebound_status = await new Promise((resolve, reject) => request(`${hub.base}/api/board`, { headers: { host: 'evil.example' } }, response => { response.resume(); resolve(response.statusCode); }).on('error', reject).end());
     assert.equal(rebound_status, 401);
+  } finally { hub.stop(); }
+});
+
+test('should list a desktop session from its transcript and show a waiting question within one scan', async () => {
+  const hub = await startHub(['--host', '127.0.0.1']);
+  try {
+    const transcript = join(hub.dir, 'claude', 'projects', 'demo', 'local-1.jsonl');
+    const base = { sessionId: 'local-1', cwd: '/work/app', isSidechain: false };
+    const lines = [
+      { ...base, type: 'user', message: { role: 'user', content: 'Ship the export fix' } },
+      { ...base, type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'ask1', name: 'AskUserQuestion', input: { questions: [{ question: 'Merge the fix now?' }] } }] } },
+    ];
+    writeFileSync(transcript, lines.map(each => JSON.stringify(each)).join('\n'));
+    let session = null;
+    for (let attempt = 0; attempt < 30 && !session; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      session = (await (await fetch(`${hub.base}/api/board`)).json()).sessions.find(each => each.id === 'local-1');
+    }
+    assert.equal(session.title, 'Ship the export fix');
+    assert.equal(session.status_bucket, 'SESSION_STATUS_BUCKET_BLOCKED');
+    assert.equal(session.post_turn_summary.needs_action, 'Merge the fix now?');
   } finally { hub.stop(); }
 });
