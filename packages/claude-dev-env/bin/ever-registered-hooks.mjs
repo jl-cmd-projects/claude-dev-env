@@ -72,6 +72,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/pii_prevention_blocker.py',
     'blocking/piped_pytest_blocker.py',
     'blocking/plain_language_blocker.py',
+    'blocking/plain_language_post_gate.py',
     'blocking/pr-description-enforcer.py',
     'blocking/pr_converge_bugteam_enforcer.py',
     'blocking/pr_description_enforcer.py',

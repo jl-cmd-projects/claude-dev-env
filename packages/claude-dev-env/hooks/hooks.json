@@ -242,6 +242,16 @@
         ]
       },
       {
+        "matcher": "mcp__hearthbot__(post_message|reply|update_message|update_status)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/plain_language_post_gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "mcp__.*__set_session_title",
         "hooks": [
           {
