@@ -53,7 +53,8 @@ Auditor before it reports. The team does all of the execution.
 ## Phase 2: autonomous execution
 
 1. **Seats:** On a host with a session-start tool, the Project Orchestrator and
-   each Worker run as visible sessions the user can open and message. On Claude
+   each Worker run as visible sessions the user can open and message, in
+   [the session spawn format](reference/session-spawn-format.md). On Claude
    desktop the tool is `mcp__ccd_session__start_session`; load it with
    ToolSearch query `select:mcp__ccd_session__start_session`. Explorers and the
    Critic, Challenger, Auditor, and Verifier-Challenger gates run as background
@@ -81,11 +82,13 @@ Success Auditor passes.
 - [Scoping interview](reference/scoping-interview.md)
 - [Team workflow](reference/team-workflow.md)
 - [Sentinel duties](reference/sentinel-duties.md)
+- [Session spawn format](reference/session-spawn-format.md)
 
 ## Layout
 
 | File | What it holds |
 |---|---|
+| `reference/session-spawn-format.md` | Which seat is a session, the call's fields, the brief's nine parts, and the fallback |
 | `scripts/session_spawn.py` | `build` prints one seat's session-start JSON; `check` lists each defect in one |
 | `scripts/session_spawn_constants/config/constants.py` | Field values, brief headings, limits, and defect lines |
 | `scripts/test_session_spawn.py` | Runs `check` against one defect at a time in a built call |

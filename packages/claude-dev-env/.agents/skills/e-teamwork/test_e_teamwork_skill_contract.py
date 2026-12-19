@@ -279,6 +279,7 @@ def test_session_spawn_script_exists() -> None:
     "phrase",
     [
         "ToolSearch query `select:mcp__ccd_session__start_session`",
+        "session-spawn-format.md",
         "session_spawn.py",
         "build --role",
         "printed JSON to the session-start tool unchanged",

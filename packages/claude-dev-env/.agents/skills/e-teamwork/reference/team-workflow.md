@@ -36,6 +36,9 @@ and leave the author's conclusion out of every gate brief.
 
 ## Starting seats
 
+[The session spawn format](session-spawn-format.md) shows the call and the
+brief's nine parts.
+
 - **Session or subagent:** On a host with a session-start tool, the
   Orchestrator and each Worker are sessions. On Claude desktop the tool is
   `mcp__ccd_session__start_session`; load it with ToolSearch query
