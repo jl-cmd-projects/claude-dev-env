@@ -18,18 +18,17 @@ const itemArbitrary = index => fc.record({
     quiet_for: fc.integer({ min: 0, max: 20_000 }),
     has_activity: fc.boolean(),
     has_stands: fc.boolean(),
-    url: fc.constantFrom(`https://claude.ai/messages/chan_x?thread=cmsg_${index}`, `aibo://task/u${index}`),
-}).map(({ kind, state, quiet_for, has_activity, has_stands, url }) => {
-    const item = { kind, title: `Item ${index}`, state, url };
+}).map(({ kind, state, quiet_for, has_activity, has_stands }) => {
+    const item = { kind, title: `Item ${index}`, state };
     if (kind === 'thread' || has_activity) item.last_activity_at = iso(base_ms - quiet_for * 1000);
     if (has_stands) item.stands = 'Halfway through the checks.';
     if (NEEDS_YOU.has(state)) item.needs = 'Your answer on the plan.';
-    return [`i${index}`, item];
+    return [kind === 'thread' ? `cmsg_i${index}` : `u${index.toString(16).padStart(8, '0')}`, item];
 });
 
 const channelArbitrary = index => fc.integer({ min: 0, max: 8 })
     .chain(count => fc.tuple(...Array.from({ length: count }, (_, item_index) => itemArbitrary(item_index))))
-    .chain(all_items => fc.integer({ min: 0, max: 1000 }).map(position => [`chan_${index}`, { position, name: `Channel ${index}`, url: `https://claude.ai/messages/chan_${index}`, items: Object.fromEntries(all_items) }]));
+    .chain(all_items => fc.integer({ min: 0, max: 1000 }).map(position => [`chan_${index}`, { position, name: `Channel ${index}`, items: Object.fromEntries(all_items) }]));
 
 const boardArbitrary = fc.integer({ min: 0, max: 6 }).chain(count =>
     fc.tuple(
@@ -44,7 +43,7 @@ const boardArbitrary = fc.integer({ min: 0, max: 6 }).chain(count =>
 
 const boardOf = state => ({
     schema: 'work-board/1', title: 'Every channel', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 300, quiet_seconds: 300,
-    channels: { c: { position: 0, name: 'C', url: 'https://claude.ai/messages/c', items: { t: { kind: 'task', title: 'T', state, url: 'aibo://task/t', needs: 'An answer.' } } } },
+    channels: { chan_c: { position: 0, name: 'C', items: { u0000000a: { kind: 'task', title: 'T', state, needs: 'An answer.' } } } },
 });
 const allItems = board => Object.entries(board.channels).flatMap(([channel_id, channel]) => Object.entries(channel.items).map(([id, item]) => ({ channel_id, channel, id, item })));
 const orderOf = board => Object.entries(board.channels).sort(([left_id, left], [right_id, right]) => left.position - right.position || (left_id < right_id ? -1 : 1)).map(([id]) => id);
@@ -74,21 +73,25 @@ test('every item that needs the person is in the needs-you list with its link, a
     }), runs);
 });
 
-test('every channel and every item on the board carries its own link, and a record missing one is refused', () => {
+test('the core builds every channel and item link from its ids, and a record that carries a link is refused', () => {
     fc.assert(fc.property(boardArbitrary, board => {
         const board_view = core.view(board, base_ms);
         for (const channel_view of board_view.channels) {
-            assert.match(channel_view.url, LINK);
-            for (const item_view of channel_view.items) assert.equal(item_view.url, board.channels[channel_view.id].items[item_view.id].url);
+            assert.equal(channel_view.url, `https://claude.ai/messages/${channel_view.id}`);
+            for (const item_view of channel_view.items) {
+                assert.match(item_view.url, LINK);
+                assert.ok(item_view.url.endsWith(item_view.id), item_view.url);
+                assert.equal(item_view.url, core.itemLink(channel_view.id, item_view.id, board.channels[channel_view.id].items[item_view.id]));
+            }
         }
-        for (const { channel_id, id } of allItems(board)) {
+        for (const { channel_id, id, channel } of allItems(board)) {
             const broken = structuredClone(board);
-            delete broken.channels[channel_id].items[id].url;
+            broken.channels[channel_id].items[id].url = core.channelLink(channel_id, channel);
             assert.ok(core.validate(broken, base_ms).some(problem => problem.where === `channels.${channel_id}.items.${id}.url`));
         }
         for (const channel_id of Object.keys(board.channels)) {
             const broken = structuredClone(board);
-            delete broken.channels[channel_id].url;
+            broken.channels[channel_id].url = `https://claude.ai/messages/${channel_id}`;
             assert.ok(core.validate(broken, base_ms).some(problem => problem.where === `channels.${channel_id}.url`));
         }
     }), runs);
@@ -145,16 +148,18 @@ test('broken data is never shown: an invalid board has no rows, counts or needs-
         board => { board.updated_at = iso(base_ms + 3_600_000); },
         board => { board.heartbeat_seconds = 5; },
         board => { board.schema = 'agent-status/1'; },
-        board => { board.channels.x = { position: 1, name: 'Extra', url: 'http://plain.example', items: {} }; },
-        board => { board.channels.y = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'done' } } }; },
-        board => { board.channels.s = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'done', url: 'javascript://x' } } }; },
-        board => { board.channels.r = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'waiting', url: 'aibo://task/a' } } }; },
-        board => { board.channels.q = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Answer', state: 'review', url: 'aibo://task/a', needs: '   ' } } }; },
-        board => { board.channels.z = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'thread', title: 'Run', url: 'aibo://task/a', state: 'working' } } }; },
-        board => { board.channels.w = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'thread', title: 'Run', url: 'aibo://task/a', state: 'working', last_activity_at: iso(base_ms + 3_600_000) } } }; },
-        board => { board.channels.v = { position: 1, name: 'Extra', url: 'https://a.example', items: { 'bad id!': { kind: 'task', title: 'Run', url: 'aibo://task/a', state: 'done' } } }; },
-        board => { board.channels.u = { position: 1, name: 'Extra', url: 'https://a.example', items: {}, colour: 'red' }; },
-        board => { board.channels.t = { position: 1, name: 'Extra', url: 'https://a.example', items: { a: { kind: 'task', title: 'Run', url: 'aibo://task/a', state: 'done', colour: 'red' } } }; },
+        board => { board.channels.chan_x = { position: 1, name: 'Extra', url: 'https://claude.ai/messages/chan_x', items: {} }; },
+        board => { board.channels.chan_y = { position: 1, name: 'Extra', items: { a: { kind: 'task', title: 'Answer', state: 'done' } } }; },
+        board => { board.channels.chan_s = { position: 1, name: 'Extra', items: { u0000000a: { kind: 'task', title: 'Answer', state: 'done', url: 'javascript://x' } } }; },
+        board => { board.channels.chan_r = { position: 1, name: 'Extra', items: { u0000000a: { kind: 'task', title: 'Answer', state: 'waiting' } } }; },
+        board => { board.channels.chan_q = { position: 1, name: 'Extra', items: { u0000000a: { kind: 'task', title: 'Answer', state: 'review', needs: '   ' } } }; },
+        board => { board.channels.chan_z = { position: 1, name: 'Extra', items: { cmsg_a: { kind: 'thread', title: 'Run', state: 'working' } } }; },
+        board => { board.channels.chan_w = { position: 1, name: 'Extra', items: { cmsg_a: { kind: 'thread', title: 'Run', state: 'working', last_activity_at: iso(base_ms + 3_600_000) } } }; },
+        board => { board.channels.chan_v = { position: 1, name: 'Extra', items: { 'bad id!': { kind: 'task', title: 'Run', state: 'done' } } }; },
+        board => { board.channels.chan_u = { position: 1, name: 'Extra', items: {}, colour: 'red' }; },
+        board => { board.channels.chan_t = { position: 1, name: 'Extra', items: { u0000000a: { kind: 'task', title: 'Run', state: 'done', colour: 'red' } } }; },
+        board => { board.channels.extra = { position: 1, name: 'Extra', items: {} }; },
+        board => { board.channels.chan_m = { position: 1, name: 'Extra', main: true, items: {} }; board.channels.chan_n = { position: 2, name: 'Other', main: true, items: {} }; },
     ];
     fc.assert(fc.property(boardArbitrary, fc.constantFrom(...breakers.keys()), (board, breaker_index) => {
         const broken = structuredClone(board);
@@ -172,7 +177,7 @@ test('broken data is never shown: an invalid board has no rows, counts or needs-
 test('problem messages stay plain when any field of any item or channel is broken or missing', () => {
     const all_junk = [undefined, null, 7, '', 'x'.repeat(300), '2099-01-01T00:00:00Z', 'http://plain.example', ['list'], { nested: true }];
     const all_item_keys = ['kind', 'title', 'state', 'last_activity_at', 'stands', 'needs', 'url', 'extra_field'];
-    const all_channel_keys = ['position', 'name', 'url', 'focus', 'items', 'extra_field'];
+    const all_channel_keys = ['position', 'name', 'main', 'url', 'focus', 'items', 'extra_field'];
     const checkPlain = broken => {
         for (const problem of core.validate(broken, base_ms)) {
             assert.ok(!/[_[\]]/.test(problem.message), problem.message);
@@ -209,9 +214,9 @@ test('a time that names no calendar day or hour is refused, and a missing clock 
 
 test('the needs-you list puts stopped work first, then questions, then reviews, across channels', () => {
     const board = boardOf('review');
-    board.channels.d = { position: 1, name: 'D', url: 'https://claude.ai/messages/d', items: {
-        w: { kind: 'task', title: 'W', state: 'waiting', url: 'aibo://task/w', needs: 'An answer.' },
-        f: { kind: 'task', title: 'F', state: 'failed', url: 'aibo://task/f', needs: 'A restart.' },
+    board.channels.chan_d = { position: 1, name: 'D', items: {
+        u0000000b: { kind: 'task', title: 'W', state: 'waiting', needs: 'An answer.' },
+        u0000000c: { kind: 'task', title: 'F', state: 'failed', needs: 'A restart.' },
     } };
     assert.deepEqual(core.view(board, base_ms).needs_you.map(entry => entry.flag), ['failed', 'waiting', 'review']);
 });
@@ -226,18 +231,18 @@ test('a worked example: one channel with a thread waiting, one gone silent, one 
         schema: 'work-board/1', title: 'Every channel', updater: 'Board collector', updated_at: iso(base_ms),
         heartbeat_seconds: 300, quiet_seconds: 300,
         channels: {
-            chan_ci: { position: 0, name: 'Build speed', url: 'https://claude.ai/messages/chan_ci', items: {
-                done: { kind: 'thread', title: 'Old fix', state: 'done', url: 'https://claude.ai/messages/chan_ci?thread=x', last_activity_at: iso(base_ms - 86_400_000) },
-                run: { kind: 'thread', title: 'Timing run', state: 'working', url: 'https://claude.ai/messages/chan_ci?thread=x', last_activity_at: iso(base_ms - 60_000) },
-                hush: { kind: 'thread', title: 'Watchdog', state: 'working', url: 'https://claude.ai/messages/chan_ci?thread=x', last_activity_at: iso(base_ms - 420_000) },
-                edge: { kind: 'thread', title: 'Edge', state: 'working', url: 'https://claude.ai/messages/chan_ci?thread=e', last_activity_at: iso(base_ms - 301_000) },
-                ask: { kind: 'thread', title: 'Plan', state: 'waiting', last_activity_at: iso(base_ms - 30_000), needs: 'Pick a plan.', url: 'https://claude.ai/messages/chan_ci?thread=ask' },
+            chan_ci: { position: 0, name: 'Build speed', items: {
+                cmsg_done: { kind: 'thread', title: 'Old fix', state: 'done', last_activity_at: iso(base_ms - 86_400_000) },
+                cmsg_run: { kind: 'thread', title: 'Timing run', state: 'working', last_activity_at: iso(base_ms - 60_000) },
+                cmsg_hush: { kind: 'thread', title: 'Watchdog', state: 'working', last_activity_at: iso(base_ms - 420_000) },
+                cmsg_edge: { kind: 'thread', title: 'Edge', state: 'working', last_activity_at: iso(base_ms - 301_000) },
+                cmsg_ask: { kind: 'thread', title: 'Plan', state: 'waiting', last_activity_at: iso(base_ms - 30_000), needs: 'Pick a plan.' },
             } },
         },
     };
     const board_view = core.view(board, base_ms + 120_000);
     assert.equal(board_view.status, 'attention');
-    assert.deepEqual(board_view.channels[0].items.map(item => `${item.id}:${item.flag}`), ['ask:waiting', 'hush:silent', 'edge:silent', 'run:working', 'done:done']);
+    assert.deepEqual(board_view.channels[0].items.map(item => `${item.id}:${item.flag}`), ['cmsg_ask:waiting', 'cmsg_hush:silent', 'cmsg_edge:silent', 'cmsg_run:working', 'cmsg_done:done']);
     assert.equal(board_view.channels[0].items[1].silent_seconds, 420);
     assert.deepEqual(board_view.counts, { channels: 1, items: 5, needs_you: 1, silent: 2, working: 1, done: 1 });
     assert.equal(core.view(board, base_ms + 301_000).status, 'stale');

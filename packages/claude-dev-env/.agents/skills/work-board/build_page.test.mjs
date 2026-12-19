@@ -15,7 +15,7 @@ const start_ms = Date.parse('2026-12-18T22:00:00.000Z');
 const sample_board = {
     schema: 'work-board/1', title: 'Every channel </script><b>', updater: 'collector', updated_at: new Date(start_ms).toISOString(),
     heartbeat_seconds: 300, quiet_seconds: 300,
-    channels: { c: { position: 0, name: 'Build speed', url: 'https://claude.ai/messages/c', items: { t: { kind: 'thread', title: 'Run', state: 'working', url: 'https://claude.ai/messages/c?thread=t', last_activity_at: new Date(start_ms).toISOString() } } } },
+    channels: { chan_c: { position: 0, name: 'Build speed', items: { cmsg_t: { kind: 'thread', title: 'Run', state: 'working', last_activity_at: new Date(start_ms).toISOString() } } } },
 };
 
 test('the built page carries the board core byte for byte, so the tested rules are the rules it runs', () => {
@@ -48,7 +48,7 @@ test('the command line writes a page with the given title and record, and refuse
         assert.equal(built.status, 0, built.stderr);
         const page_html = readFileSync(out_path, 'utf8');
         assert.match(page_html, /<title>Every channel<\/title>/);
-        assert.deepEqual(Object.keys(JSON.parse(slot(page_html, 'work-board-state')).channels), ['c']);
+        assert.deepEqual(Object.keys(JSON.parse(slot(page_html, 'work-board-state')).channels), ['chan_c']);
         const refused = spawnSync(process.execPath, [script_path, '--title'], { encoding: 'utf8' });
         assert.equal(refused.status, 1);
         assert.match(refused.stderr, /expected --name value/);
@@ -82,13 +82,13 @@ function renderPage(board, page_window = {}, title = 'Every channel') {
 
 test('the page links every channel name and item title, and shows record text as text', () => {
     const board = structuredClone(sample_board);
-    board.channels.c.name = 'Build <b>speed</b>';
-    board.channels.c.items.k = { kind: 'task', title: 'Pick \u0000 a <i>plan</i>', state: 'waiting', url: 'aibo://task/u1', needs: 'Your "pick".' };
-    board.channels.d = { position: 1, name: 'Docs', url: 'https://claude.ai/messages/d', items: { z: { kind: 'task', title: 'Old', state: 'done', url: 'aibo://task/z' } } };
+    board.channels.chan_c.name = 'Build <b>speed</b>';
+    board.channels.chan_c.items.u0000000a = { kind: 'task', title: 'Pick \u0000 a <i>plan</i>', state: 'waiting', needs: 'Your "pick".' };
+    board.channels.chan_d = { position: 1, name: 'Docs', items: { u0000000b: { kind: 'task', title: 'Old', state: 'done' } } };
     const all_nodes = renderPage(board);
     const shown_html = all_nodes.needlist.innerHTML + all_nodes.channels.innerHTML;
     const all_links = [...shown_html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map(([, href, text]) => `${text} ${href}`);
-    for (const expected of ['Build &lt;b&gt;speed&lt;/b&gt; https://claude.ai/messages/c', 'Run https://claude.ai/messages/c?thread=t', 'Pick \u0000 a &lt;i&gt;plan&lt;/i&gt; aibo://task/u1', 'Docs https://claude.ai/messages/d', 'Old aibo://task/z']) {
+    for (const expected of ['Build &lt;b&gt;speed&lt;/b&gt; https://claude.ai/messages/chan_c', 'Run https://claude.ai/code/project/chan_c?thread=cmsg_t', 'Pick \u0000 a &lt;i&gt;plan&lt;/i&gt; aibo://task/u0000000a', 'Docs https://claude.ai/messages/chan_d', 'Old aibo://task/u0000000b']) {
         assert.ok(all_links.includes(expected), expected);
     }
     assert.ok(!/<b>|<i>/.test(shown_html));
@@ -101,7 +101,7 @@ test('the open page follows each live write, and falls back to its own snapshot 
     const all_nodes = renderPage(sample_board, { claude: { use: async () => database } });
     await new Promise(resolve => setImmediate(resolve));
     const live_board = structuredClone(sample_board);
-    live_board.channels.c.items.t.title = 'Live run';
+    live_board.channels.chan_c.items.cmsg_t.title = 'Live run';
     live_board.title = 'Ops';
     all_listeners['board/current']({ exists: true, data: () => live_board, metadata: { fromCache: false } });
     assert.match(all_nodes.channels.innerHTML, /Live run/);
