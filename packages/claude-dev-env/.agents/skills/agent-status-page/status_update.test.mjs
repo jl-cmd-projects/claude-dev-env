@@ -192,3 +192,49 @@ test('due reads its margin from --within and treats a finished run as never due'
     runCli(['--state', state_path, 'finish', 'a'], start_ms + 3 * minute);
     assert.deepEqual(runDue(['--state', state_path, 'due', '--within', '99999'], start_ms + 4 * minute), []);
 }));
+
+test('due pins its default margin at half a heartbeat: a task just under half is not listed and one just over is', () => withFolder(folder => {
+    const state_path = startRun(folder, ['a|A'], ['a']);
+    const checked_ms = start_ms + minute;
+    assert.deepEqual(runDue(['--state', state_path, 'due'], checked_ms + 299_000), []);
+    assert.ok(runDue(['--state', state_path, 'due'], checked_ms + 301_000).some(each_line => each_line.startsWith('a: ')));
+}));
+
+test('the due command exits 0 when nothing is due, 1 when a task is due and 2 on any error', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const now_ms = Date.now();
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A'], now_ms);
+    runCli(['--state', state_path, 'start', 'a'], now_ms);
+    const bad_path = join(folder, 'bad.json');
+    writeFileSync(bad_path, '{"schema":"agent-status/1"}');
+    const exitCodeOf = all_arguments => spawnSync(process.execPath, [script_path, ...all_arguments], { encoding: 'utf8' }).status;
+    assert.equal(exitCodeOf(['--state', state_path, 'due']), 0);
+    assert.equal(exitCodeOf(['--state', state_path, 'due', '--within', '1200']), 1);
+    assert.equal(exitCodeOf(['--state', join(folder, 'missing.json'), 'due']), 2);
+    assert.equal(exitCodeOf(['--state', bad_path, 'due']), 2);
+    assert.equal(exitCodeOf(['--state', state_path, 'due', '--within', '-5']), 2);
+    assert.equal(exitCodeOf(['--state', state_path, 'due', '--within', '']), 2);
+    assert.equal(exitCodeOf(['--state', state_path, 'due', '--within']), 2);
+    assert.equal(exitCodeOf(['--state', state_path, 'launch', 'a']), 1);
+}));
+
+test('a tick every third of the heartbeat keeps the page working one second before each write, even with two slow ticks', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const core = loadStatusCore();
+    const statusAt = ms => core.view(JSON.parse(readFileSync(state_path, 'utf8')), ms).status;
+    const tick_ms = 200_000;
+    const all_slow_ticks = [4, 8];
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A|99999'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    let write_count = 0;
+    for (let tick = 1; tick <= 12; tick += 1) {
+        const tick_at = start_ms + tick * tick_ms;
+        assert.equal(statusAt(tick_at - 1000), 'working');
+        if (!runDue(['--state', state_path, 'due'], tick_at).length) continue;
+        const write_at = tick_at + (all_slow_ticks.includes(tick) ? 45_000 : 20_000);
+        assert.equal(statusAt(write_at - 1000), 'working');
+        runCli(['--state', state_path, 'check', 'a'], write_at);
+        write_count += 1;
+    }
+    assert.ok(write_count >= 3);
+}));

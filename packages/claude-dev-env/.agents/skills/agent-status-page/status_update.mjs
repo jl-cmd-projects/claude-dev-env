@@ -128,21 +128,23 @@ export function runDue(all_raw, now_ms = Date.now()) {
     const { options } = parseArguments(all_raw);
     if (!options.html && !options.state) throw new Error('usage: status_update.mjs [--state file.json | --html page.html] due [--within seconds]');
     const state = options.html ? readEmbeddedState(readFileSync(options.html, 'utf8')) : JSON.parse(readFileSync(options.state, 'utf8'));
-    const within_seconds = options.within === undefined ? undefined : Number(options.within);
-    if (within_seconds !== undefined && !(Number.isFinite(within_seconds) && within_seconds >= 0)) throw new Error('--within must be a number of seconds, 0 or more');
+    const has_within = 'within' in options;
+    const within_seconds = has_within ? Number(options.within) : undefined;
+    if (has_within && !(options.within?.trim() && Number.isFinite(within_seconds) && within_seconds >= 0)) throw new Error('--within must be a number of seconds, 0 or more');
     return dueLines(state, now_ms, within_seconds);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+    const all_raw = process.argv.slice(2);
+    const is_due = parseArguments(all_raw).command === 'due';
     try {
-        const all_raw = process.argv.slice(2);
-        if (parseArguments(all_raw).command === 'due') {
+        if (is_due) {
             const all_lines = runDue(all_raw);
             process.stdout.write(all_lines.map(each_line => `${each_line}\n`).join(''));
             process.exitCode = all_lines.length ? 1 : 0;
         } else process.stdout.write(`${JSON.stringify(runCli(all_raw), null, 2)}\n`);
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
-        process.exitCode = 1;
+        process.exitCode = is_due ? 2 : 1;
     }
 }
