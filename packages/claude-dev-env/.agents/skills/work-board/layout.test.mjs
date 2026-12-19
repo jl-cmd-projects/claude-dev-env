@@ -46,7 +46,7 @@ const attention_board = {
 const all_cases = [
     ['working', working_board],
     ['attention', attention_board],
-    ['stale', { ...attention_board, updated_at: minutes_ago(12) }],
+    ['stale', attention_board, 12],
     ['invalid', { ...working_board, updated_at: '2026-12-19T09:00:00Z' }],
     ['quiet', { ...working_board, channels: { chan_ci: { ...working_board.channels.chan_ci, items: { old: thread('Labeler split', 'done', 900) } } } }],
     ['empty', null],
@@ -88,9 +88,9 @@ test('the board lays out cleanly at desktop and phone sizes in every state', asy
     if (screens_directory) mkdirSync(screens_directory, { recursive: true });
     try {
         for (const viewport of all_viewports) {
-            for (const [case_name, board] of all_cases) {
+            for (const [case_name, board, minutes_later = 0] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
-                await page.clock.setFixedTime(new Date(now_ms));
+                await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
                 await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 const layout = await page.evaluate(measureLayout);
