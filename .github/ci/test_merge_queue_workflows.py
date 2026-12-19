@@ -168,6 +168,20 @@ def test_path_filter_step_compares_a_merge_group_against_its_base() -> None:
         ('{"statuses": [{"context": "Merge review", "state": "success"}]}', "success"),
         ('{"statuses": [{"context": "Merge review", "state": "failure"}]}', "failure"),
         ('{"statuses": []}', "failure"),
+        (
+            '{"statuses": [{"context": "Merge review", "state": "success",'
+            ' "updated_at": "2026-12-01T10:00:00Z"}, {"context": "Merge review",'
+            ' "state": "failure", "updated_at": "2026-12-01T11:00:00Z"}]}',
+            "failure",
+        ),
+        (
+            '{"statuses": [{"context": "Merge review", "state": "failure",'
+            ' "updated_at": "2026-12-01T10:00:00Z"}, {"context": "Merge review",'
+            ' "state": "success", "updated_at": "2026-12-01T11:00:00Z"},'
+            ' {"context": "Other", "state": "failure",'
+            ' "updated_at": "2026-12-01T12:00:00Z"}]}',
+            "success",
+        ),
     ],
 )
 def test_merge_review_status_carries_the_head_verdict_to_the_queue_commit(
