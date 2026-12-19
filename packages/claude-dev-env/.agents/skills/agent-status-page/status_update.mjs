@@ -108,11 +108,31 @@ export function runCli(all_raw, now_ms = Date.now()) {
     return next_state;
 }
 
+export function hubTarget(options, environment) {
+    const url = options.hub ?? environment.AGENT_HUB_URL;
+    if (!url) return null;
+    const id = options['hub-id'] ?? environment.AGENT_HUB_ID;
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id ?? '')) throw new Error('--hub needs --hub-id (or AGENT_HUB_ID): 1 to 128 letters, digits, dots, dashes or underscores, such as the session id');
+    return { endpoint: new URL(`/api/status/${id}`, url).href, token: environment.AGENT_HUB_TOKEN ?? null };
+}
+
+export async function pushToHub(state, target, fetcher = fetch) {
+    const headers = { 'content-type': 'application/json' };
+    if (target.token) headers.authorization = `Bearer ${target.token}`;
+    const response = await fetcher(target.endpoint, { method: 'POST', headers, body: JSON.stringify(state) });
+    if (!response.ok) throw new Error(`the hub refused the status (${response.status}): ${await response.text()}`);
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+    let state = null;
     try {
-        process.stdout.write(`${JSON.stringify(runCli(process.argv.slice(2)), null, 2)}\n`);
+        const all_raw = process.argv.slice(2);
+        const target = hubTarget(parseArguments(all_raw).options, process.env);
+        state = runCli(all_raw);
+        process.stdout.write(`${JSON.stringify(state, null, 2)}\n`);
+        if (target) await pushToHub(state, target);
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
-        process.exitCode = 1;
+        process.exitCode = state ? 3 : 1;
     }
 }

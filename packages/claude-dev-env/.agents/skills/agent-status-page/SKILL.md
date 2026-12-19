@@ -60,3 +60,5 @@ node status_update.mjs --html build-status.html start build
 ```
 
 Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
+
+`--hub URL` with `--hub-id ID` (or `AGENT_HUB_URL`, `AGENT_HUB_ID`, `AGENT_HUB_TOKEN`) also posts each new status to an [agent hub](../agent-hub/SKILL.md). The local write happens first. When the hub refuses the post, the command prints why and exits 3.

@@ -124,8 +124,10 @@ const rowFor = item => {
   const meta = [item.machine, `updated ${ago(item.updated_ms)}`, item.counts ? `${item.counts.done} of ${item.counts.total} tasks done` : "", item.parent_id ? "worker" : ""].filter(Boolean).join(" · ");
   const activity = [item.current_task, item.activity].filter(Boolean).join(" · ");
   const warn = item.needs_action || (item.problems.length ? `Status failed its checks: ${item.problems[0].text}` : item.bucket === "stale" ? `No update for ${duration((Date.now() - item.updated_ms) / 1000)}` : "");
+  const all_links = [item.url ? { label: "Open session", url: item.url } : null, ...item.links].filter(Boolean);
+  const links = all_links.length ? `<span class="n">${all_links.map(each => `<a href="${escapeHtml(each.url)}" target="_blank" rel="noopener">${escapeHtml(each.label)}</a>`).join(" · ")}</span>` : "";
   const mini = item.progress_percent === null || item.bucket === "done" ? "" : `<div class="mini"><b style="width:${item.progress_percent}%"></b></div>`;
-  return `<li class="${ROW_CLASS[item.bucket]}"><span class="glyph" aria-label="${AgentHubCore.BUCKET_LABELS[item.bucket]}"></span><span class="t">${title}${item.is_unread ? `<span class="unread" title="Unread"></span>` : ""}</span><span class="r">${rightFor(item)}</span>${warn ? `<span class="n chk">${escapeHtml(warn)}</span>` : ""}${activity ? `<span class="n">${escapeHtml(activity)}</span>` : ""}<span class="n">${escapeHtml(meta)}</span>${mini}</li>`;
+  return `<li class="${ROW_CLASS[item.bucket]}"><span class="glyph" aria-label="${AgentHubCore.BUCKET_LABELS[item.bucket]}"></span><span class="t">${title}${item.is_unread ? `<span class="unread" title="Unread"></span>` : ""}</span><span class="r">${rightFor(item)}</span>${warn ? `<span class="n chk">${escapeHtml(warn)}</span>` : ""}${activity ? `<span class="n">${escapeHtml(activity)}</span>` : ""}<span class="n">${escapeHtml(meta)}</span>${links}${mini}</li>`;
 };
 
 const paint = () => {

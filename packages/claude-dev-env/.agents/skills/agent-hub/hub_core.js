@@ -17,6 +17,8 @@ const AgentHubCore = (() => {
     working: "working", idle: "idle", finished: "done", empty: "idle",
   };
   const SESSION_URL = "https://claude.ai/code/";
+  const SESSION_ID_PATTERN = /^session_[A-Za-z0-9]{8,64}$/;
+  const FINISHED_ARCHIVE_SECONDS = 86400;
 
   const parseTime = text => {
     const ms = Date.parse(text ?? "");
@@ -40,7 +42,7 @@ const AgentHubCore = (() => {
     return SESSION_BUCKETS[session.status_bucket] ?? (session.session_status === "SESSION_STATUS_IDLE" ? "idle" : "working");
   }
 
-  function row(id, session, status_view) {
+  function row(id, session, status_view, now_ms) {
     const has_status = status_view !== null && status_view.status !== "empty";
     const session_bucket = session ? sessionBucket(session) : null;
     const status_bucket = has_status ? STATUS_BUCKETS[status_view.status] : null;
@@ -67,9 +69,10 @@ const AgentHubCore = (() => {
       created_ms: parseTime(session?.created_at),
       machine: session ? machineOf(session) : "Status file",
       is_unread: Boolean(session?.unread),
-      is_archived: session?.session_status === "SESSION_STATUS_ARCHIVED",
+      is_archived: session ? session.session_status === "SESSION_STATUS_ARCHIVED" : bucket === "done" && now_ms - (updated_ms ?? now_ms) > FINISHED_ARCHIVE_SECONDS * 1000,
       parent_id: session?.parent_session_id ?? null,
-      url: session ? SESSION_URL + session.id : (has_status ? status_view.links[0]?.url ?? null : null),
+      url: SESSION_ID_PATTERN.test(id) ? SESSION_URL + id : null,
+      links: has_status ? status_view.links : [],
       has_status,
     };
   }
@@ -79,7 +82,7 @@ const AgentHubCore = (() => {
     const sessions_by_id = new Map(all_sessions.map(session => [session.id, session]));
     return [...all_ids].map(id => {
       const state = statuses_by_id[id];
-      return row(id, sessions_by_id.get(id) ?? null, state === undefined ? null : core.view(state, now_ms));
+      return row(id, sessions_by_id.get(id) ?? null, state === undefined ? null : core.view(state, now_ms), now_ms);
     });
   }
 
@@ -106,5 +109,5 @@ const AgentHubCore = (() => {
     return Object.fromEntries(ALL_BUCKETS.map(bucket => [bucket, all_shown.filter(item => item.bucket === bucket).length]));
   }
 
-  return { ALL_BUCKETS, BUCKET_LABELS, ALL_SORTS, sessionBucket, row, rows, arrange, tally };
+  return { SESSION_ID_PATTERN, ALL_BUCKETS, BUCKET_LABELS, ALL_SORTS, sessionBucket, row, rows, arrange, tally };
 })();

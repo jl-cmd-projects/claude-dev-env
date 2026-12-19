@@ -18,14 +18,7 @@ It listens on every interface, so the printed addresses work from a phone on the
 
 ## Feed it
 
-| Route | Body | Effect |
-| --- | --- | --- |
-| `POST /api/sessions` | The `list_sessions` result, or `{ "sessions": [...] }` | Replaces the session list |
-| `POST /api/status/<session id>` | One `agent-status/1` object | Saves it after the status core's checks; a failing status gets `422` with each problem |
-| `GET /api/board` | | The raw sessions and statuses |
-| `GET /api/events` | | Server-sent events: one snapshot on connect and one after each change |
-
-A session's bucket comes from `status_bucket`. A session that is not running and carries `post_turn_summary.needs_action` goes to "needs you"; a running session's question is from an earlier turn, so it is ignored. A status record's bucket comes from the status core's verdict. When both exist, the status record decides, because the agent writes it from its own task list. The session still decides when it waits on the person, failed, or is archived.
+Agents push their own status through `status_update.mjs --hub`, and the page redraws on each change. Routes, the push command, links and bucket rules are in [reference/feed-it.md](reference/feed-it.md).
 
 ## Layout
 
@@ -34,7 +27,8 @@ A session's bucket comes from `status_bucket`. A session that is not running and
 | [`hub_core.js`](hub_core.js) | Turns sessions and status views into rows, buckets, sorts, filters and counts |
 | [`hub_server.mjs`](hub_server.mjs) | Zero-dependency Node server: serves the page, stores records, pushes changes |
 | [`hub.html`](hub.html) | The page. The server fills it with the agent status page's own stylesheet, so both pages share one look |
-| [`hub_core.test.mjs`](hub_core.test.mjs) | Behavior tests for the row and sort rules |
+| [`hub_core.test.mjs`](hub_core.test.mjs) | Property tests (fast-check) and examples for the row, link and sort rules |
+| [`hub_server.test.mjs`](hub_server.test.mjs) | End-to-end tests: `status_update.mjs` pushes to a live hub, the event stream carries it, and the token, Origin, Host and id guards refuse bad requests |
 
 ## Proof
 

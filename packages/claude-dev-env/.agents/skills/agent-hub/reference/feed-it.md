@@ -1,0 +1,21 @@
+# Feed the hub
+
+Agents feed the hub themselves. Each `status_update.mjs` step can also post the new status to the hub, so the page changes the moment an agent writes, with no collector and no polling:
+
+```bash
+export AGENT_HUB_URL=http://my-pc:7878 AGENT_HUB_ID=$SESSION_ID AGENT_HUB_TOKEN=<token>
+node ../agent-status-page/status_update.mjs --state run.json start build
+```
+
+The page listens on `/api/events` and redraws on every change. Each row whose id is a session id links to `https://claude.ai/code/<id>`, beside any `links` the status carries. The session list is optional: post it to add sessions that keep no status.
+
+
+| Route | Body | Effect |
+| --- | --- | --- |
+| `POST /api/sessions` | The `list_sessions` result, or `{ "sessions": [...] }` | Replaces the session list |
+| `POST /api/status/<session id>` | One `agent-status/1` object | Saves it after the status core's checks; a failing status gets `422` with each problem |
+| `GET /api/board` | | The raw sessions and statuses |
+| `GET /api/events` | | Server-sent events: one snapshot on connect and one after each change |
+
+A session's bucket comes from `status_bucket`. A session that is not running and carries `post_turn_summary.needs_action` goes to "needs you"; a running session's question is from an earlier turn, so it is ignored. A status record's bucket comes from the status core's verdict. When both exist, the status record decides, because the agent writes it from its own task list. The session still decides when it waits on the person, failed, or is archived.
+

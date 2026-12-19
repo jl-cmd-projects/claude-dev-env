@@ -164,6 +164,6 @@ server.listen(options.port, options.host, () => {
   const all_addresses = LOOPBACK_HOSTS.includes(options.host) ? [options.host] : Object.values(networkInterfaces()).flat().filter(each => each && each.family === 'IPv4').map(each => each.address);
   const suffix = options.token ? `/?token=${options.token}` : '/';
   console.log(`Agent hub reads ${options.dir}`);
-  for (const address of all_addresses) console.log(`  http://${address}:${options.port}${suffix}`);
-  if (!existsSync(sessions_path)) console.log(`No sessions yet. POST a list_sessions result to /api/sessions.`);
+  for (const address of all_addresses) console.log(`  http://${address}:${server.address().port}${suffix}`);
+  console.log(existsSync(sessions_path) ? "Session list loaded." : "No session list: rows come from the status records agents push.");
 });
