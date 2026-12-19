@@ -211,12 +211,14 @@ def ask_tracking_context(
 
 def main() -> int:
     hook_input = read_hook_input_dictionary_from_stdin()
-    prompt_value = hook_input.get(PROMPT_KEY) if hook_input is not None else None
-    if hook_input is None or not isinstance(prompt_value, str):
+    if hook_input is None:
         return ALLOW_EXIT_CODE
     all_reply_notes = take_reply_notes(hook_input.get(SESSION_ID_KEY))
-    tracking_text = ask_tracking_context(
-        prompt_value, read_transcript_entries(hook_input.get(TRANSCRIPT_PATH_KEY)), hook_input
+    prompt_value = hook_input.get(PROMPT_KEY)
+    tracking_text = (
+        ask_tracking_context(prompt_value, read_transcript_entries(hook_input.get(TRANSCRIPT_PATH_KEY)), hook_input)
+        if isinstance(prompt_value, str)
+        else None
     )
     all_notes = [REPLY_NOTES_LEAD, *all_reply_notes] if all_reply_notes else []
     context_text = WORD_SEPARATOR.join([*all_notes, *([tracking_text] if tracking_text else [])])

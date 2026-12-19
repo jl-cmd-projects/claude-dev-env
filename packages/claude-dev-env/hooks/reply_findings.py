@@ -12,7 +12,8 @@ next reply and adds them as context::
 
 Each line holds the rule, the phrase, the reply id, and the note. The reply id
 is a hash of the reply text, so a stop that runs twice on one reply gives one
-note. A payload with no session id records nothing.
+note. A payload with no session id records nothing. The file is created for
+the owner only, and a symbolic link at its path is neither written nor read.
 """
 
 from __future__ import annotations
@@ -25,7 +26,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from hooks_constants.reply_findings_constants import (
+    APPEND_FLAGS,
     APPEND_MODE,
+    NO_FOLLOW_FLAG,
+    OWNER_ONLY_MODE,
     CLAIMED_FILE_SUFFIX,
     FINDINGS_FILE_TEMPLATE,
     NOTE_KEY,
@@ -81,7 +85,8 @@ def record_reply_findings(
         for each in all_findings
     )
     try:
-        with _findings_path(session_id).open(APPEND_MODE, encoding=UTF8_ENCODING) as findings_file:
+        file_descriptor = os.open(_findings_path(session_id), APPEND_FLAGS | NO_FOLLOW_FLAG, OWNER_ONLY_MODE)
+        with os.fdopen(file_descriptor, APPEND_MODE, encoding=UTF8_ENCODING) as findings_file:
             findings_file.write(all_lines)
     except OSError:
         return
@@ -97,7 +102,9 @@ def _claimed_text(session_id: str) -> str:
     except OSError:
         return ""
     try:
-        return claimed_path.read_text(encoding=UTF8_ENCODING, errors=REPLACE_ERRORS_POLICY)
+        file_descriptor = os.open(claimed_path, os.O_RDONLY | NO_FOLLOW_FLAG)
+        with os.fdopen(file_descriptor, encoding=UTF8_ENCODING, errors=REPLACE_ERRORS_POLICY) as claimed_file:
+            return claimed_file.read()
     except OSError:
         return ""
     finally:

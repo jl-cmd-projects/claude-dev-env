@@ -242,3 +242,13 @@ def test_should_record_no_note_inside_a_review_child(
 ) -> None:
     monkeypatch.setenv("CLAUDE_TURN_REVIEW_CHILD", "1")
     assert _stop_then_next_prompt(monkeypatch, capsys, tmp_path, NO_ACCOUNT_INPUT, {}) == (0, {}, "")
+
+
+def test_should_write_no_note_through_a_symbolic_link_at_the_findings_path(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    linked_file = tmp_path / "linked.txt"
+    linked_file.write_text("kept\n", encoding="utf-8")
+    (tmp_path / "markers" / f"claude-reply-findings-{SESSION_ID}.jsonl").symlink_to(linked_file)
+    assert _stop_then_next_prompt(monkeypatch, capsys, tmp_path, NO_ACCOUNT_INPUT, {}) == (0, {}, "")
+    assert linked_file.read_text(encoding="utf-8") == "kept\n"

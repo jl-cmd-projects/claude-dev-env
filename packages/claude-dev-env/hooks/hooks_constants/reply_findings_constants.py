@@ -6,6 +6,11 @@ the next prompt shows.
 
 from __future__ import annotations
 
+import os
+
+APPEND_FLAGS = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
+OWNER_ONLY_MODE = 0o600
 FINDINGS_FILE_TEMPLATE = "claude-reply-findings-{session}.jsonl"
 CLAIMED_FILE_SUFFIX = ".claimed-{process_id}"
 APPEND_MODE = "a"

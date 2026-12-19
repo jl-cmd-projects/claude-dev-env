@@ -1,4 +1,4 @@
-"""No Stop hook holds a turn on the closing reply's text alone.
+"""No Stop hook holds a turn on the closing reply's text alone, beyond the holds the pending list names.
 
 The user reads the closing reply before any Stop hook runs. A hold makes the
 agent send a second reply, so the user reads two. A wording fault goes to the
