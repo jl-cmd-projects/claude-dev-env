@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -27,6 +28,15 @@ from durable_post_lint_config.config.constants import (
     ALL_BARE_VOLATILE_PATH_MARKERS,
     ALL_BODY_REQUIRED_ACTIONS,
     ALL_DRAWING_CHECK_ACTIONS,
+    ALL_FINDINGS_CHECKER_PARTS,
+    ALL_FINDINGS_CODE,
+    ALL_FINDINGS_FLAG,
+    ALL_FINDINGS_MODULE,
+    ALL_FINDINGS_STANDARD_INPUT,
+    ALL_FINDINGS_TIMEOUT_SECONDS,
+    ALL_FINDINGS_UNAVAILABLE_CODE,
+    ALL_FINDINGS_UNAVAILABLE_MESSAGE_TEMPLATE,
+    ALL_FINDINGS_VENV_PYTHON_PARTS,
     ALL_PATH_ANCHORED_VOLATILE_PATH_MARKERS,
     ALL_POST_ACTIONS,
     ALL_RELEASE_BODY_MARKERS,
@@ -40,8 +50,8 @@ from durable_post_lint_config.config.constants import (
     CLEAN_EXIT_CODE,
     CONTENT_FINDING_EXIT_CODE,
     CONVENTIONAL_TITLE_PATTERN,
-    EDIT_INPUT_REQUIRED_MESSAGE,
     DRAWING_TEXT_SEPARATOR,
+    EDIT_INPUT_REQUIRED_MESSAGE,
     EMPTY_BODY_CODE,
     FOREIGN_PRODUCTION_LINE_CODE,
     FOREIGN_PRODUCTION_LINE_MESSAGE,
@@ -275,10 +285,99 @@ def _foreign_production_line_findings(
     ]
 
 
-def _title_findings(title: str | None) -> list[DurablePostFinding]:
+def _find_all_findings_root(start: Path) -> Path | None:
+    """Return the nearest folder at or above start that holds the PR-open checker.
+
+    Args:
+        start: The folder the search begins in.
+
+    Returns:
+        The checkout root whose ``tools/pr_body_preview/all_findings.py``
+        exists, or None when no folder at or above start holds it.
+    """
+    for each_folder in (start, *start.parents):
+        if each_folder.joinpath(*ALL_FINDINGS_CHECKER_PARTS).is_file():
+            return each_folder
+    return None
+
+
+def _checker_python(root: Path) -> str:
+    venv_python = root.joinpath(*ALL_FINDINGS_VENV_PYTHON_PARTS)
+    return str(venv_python) if venv_python.is_file() else sys.executable
+
+
+def _checker_command(root: Path, title: str | None) -> list[str]:
+    all_command = [
+        _checker_python(root),
+        "-m",
+        ALL_FINDINGS_MODULE,
+        ALL_FINDINGS_FLAG,
+        "--body-file",
+        ALL_FINDINGS_STANDARD_INPUT,
+    ]
+    if title is not None:
+        all_command.extend(["--title", title])
+    return all_command
+
+
+def _unavailable_finding(root: Path, detail: str) -> list[DurablePostFinding]:
+    return [
+        DurablePostFinding(
+            code=ALL_FINDINGS_UNAVAILABLE_CODE,
+            message=ALL_FINDINGS_UNAVAILABLE_MESSAGE_TEMPLATE.format(
+                root=root, detail=detail
+            ),
+        )
+    ]
+
+
+def _delegated_text_findings(
+    root: Path, title: str | None, body_text: str
+) -> list[DurablePostFinding]:
+    """Grade the title and body with the PR-open hook's own collect-all checker.
+
+    Args:
+        root: The checkout that holds the checker.
+        title: The pull request title, when the action carries one.
+        body_text: The pull request body.
+
+    Returns:
+        No findings when the checker passes the text, one finding that holds
+        every hook finding when it refuses, or one finding naming why the
+        checker could not run.
+    """
+    try:
+        completed = subprocess.run(
+            _checker_command(root, title),
+            cwd=root,
+            input=body_text,
+            capture_output=True,
+            encoding=BODY_FILE_ENCODING,
+            errors="replace",
+            timeout=ALL_FINDINGS_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return _unavailable_finding(root, str(error))
+    if completed.returncode == CLEAN_EXIT_CODE:
+        return []
+    if completed.returncode == CONTENT_FINDING_EXIT_CODE:
+        return [
+            DurablePostFinding(code=ALL_FINDINGS_CODE, message=completed.stdout.strip())
+        ]
+    return _unavailable_finding(
+        root, completed.stderr.strip() or f"exit {completed.returncode}"
+    )
+
+
+def _title_findings(
+    title: str | None, *, is_delegated: bool = False
+) -> list[DurablePostFinding]:
     if title is None:
         return []
     all_findings = _contrast_framing_findings(title)
+    if is_delegated:
+        return all_findings
     if CONVENTIONAL_TITLE_PATTERN.fullmatch(title) is None:
         all_findings.append(
             DurablePostFinding(code=INVALID_TITLE_CODE, message=INVALID_TITLE_MESSAGE)
@@ -305,6 +404,8 @@ def _body_findings(
     action: str,
     body_text: str | None,
     head_branch: str | None = None,
+    *,
+    is_delegated: bool = False,
 ) -> list[DurablePostFinding]:
     if body_text is None:
         return []
@@ -319,7 +420,7 @@ def _body_findings(
     if _is_release_automation_branch(head_branch):
         all_findings.extend(_release_body_findings(body_text))
     else:
-        if action == ACTION_PR_CREATE:
+        if action == ACTION_PR_CREATE and not is_delegated:
             all_findings.extend(_description_heading_findings(body_text))
         all_findings.extend(_contrast_framing_findings(body_text))
     if find_volatile_path_marker(body_text) is not None:
@@ -353,14 +454,32 @@ def lint_durable_post(
         head_branch: The pull request head branch, when known.
         repository: The ``owner/name`` the post targets, when known.
 
+    A pull request title and body checked from inside a checkout that holds
+    the PR-open hook's collect-all checker are graded by that checker in place
+    of the local title and heading rules, so both name the same findings.
+
     Returns:
         Every finding, title findings first.
     """
     _validate_request_shape(action, title, body_text)
+    checker_root = (
+        _find_all_findings_root(Path.cwd())
+        if action in ALL_TITLE_ACTIONS
+        and body_text is not None
+        and not _is_release_automation_branch(head_branch)
+        else None
+    )
+    all_delegated_findings = (
+        _delegated_text_findings(checker_root, title, body_text)
+        if checker_root is not None and body_text is not None
+        else []
+    )
+    is_delegated = checker_root is not None
     return (
-        *_title_findings(title),
+        *_title_findings(title, is_delegated=is_delegated),
         *_private_term_findings(title, repository),
-        *_body_findings(action, body_text, head_branch),
+        *all_delegated_findings,
+        *_body_findings(action, body_text, head_branch, is_delegated=is_delegated),
         *_foreign_production_line_findings(action, body_text, repository),
         *_private_term_findings(body_text, repository),
     )

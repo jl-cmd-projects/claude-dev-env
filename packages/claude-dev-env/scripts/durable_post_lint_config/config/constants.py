@@ -89,6 +89,21 @@ INVALID_TITLE_MESSAGE = (
 MISSING_HEADING_CODE = "missing-pr-description-heading"
 MISSING_HEADING_MESSAGE_TEMPLATE = "body is missing required heading: {heading}"
 TITLE_NOT_ALLOWED_MESSAGE = "this action does not accept a title"
+ALL_FINDINGS_CHECKER_PARTS: tuple[str, ...] = (
+    "tools",
+    "pr_body_preview",
+    "all_findings.py",
+)
+ALL_FINDINGS_MODULE = "tools.pr_body_preview"
+ALL_FINDINGS_FLAG = "--all-findings"
+ALL_FINDINGS_STANDARD_INPUT = "-"
+ALL_FINDINGS_VENV_PYTHON_PARTS: tuple[str, ...] = (".venv", "bin", "python")
+ALL_FINDINGS_TIMEOUT_SECONDS = 120
+ALL_FINDINGS_CODE = "pr-open-hook-finding"
+ALL_FINDINGS_UNAVAILABLE_CODE = "pr-open-hook-checker-failed"
+ALL_FINDINGS_UNAVAILABLE_MESSAGE_TEMPLATE = (
+    "the PR-open hook checker at {root} could not grade this title and body: {detail}"
+)
 TITLE_REQUIRED_MESSAGE = "pr-create requires a title"
 VOLATILE_PATH_CODE = "volatile-local-path"
 VOLATILE_PATH_MESSAGE = "body contains a volatile local artifact path"

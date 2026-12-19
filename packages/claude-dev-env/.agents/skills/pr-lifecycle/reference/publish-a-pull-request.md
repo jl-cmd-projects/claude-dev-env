@@ -99,7 +99,9 @@ Resolve the active managed root (`CLAUDE_CONFIG_DIR` when set, `~/.claude`
 otherwise), then run `<managed-root>/scripts/durable_post_lint.py` with the
 matching action and title or body file. Use `pr-create`, `pr-edit`, `pr-comment`,
 or `pr-review`. The linter owns the action-specific body, title, and
-volatile-path rules.
+volatile-path rules. For `pr-create` and `pr-edit` run from a checkout that holds
+`tools/pr_body_preview/all_findings.py`, the linter hands the title and body to that
+`--all-findings` check and prints its findings beside its own, in one pass.
 
 Exit code `0` continues to the next gate. Any non-zero exit stops the action. Fix
 the named local input and rerun the linter. Do not look up the author or make a

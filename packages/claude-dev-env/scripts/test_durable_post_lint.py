@@ -935,3 +935,89 @@ def test_the_theme_repository_may_draw_its_own_line_from_a_pull_request_url(
     )
 
     assert all_findings == ()
+
+
+FAKE_CHECKER_MAIN = """import sys
+
+body = sys.stdin.read()
+title = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else ""
+if "CRASH" in body:
+    sys.stderr.write("checker broke\\n")
+    raise SystemExit(3)
+if "BAD" in body or "snake_case" in title:
+    sys.stdout.write("This text needs 2 fixes.\\n\\n1. Add a Request section.\\n\\n2. Rename the title.\\n")
+    raise SystemExit(1)
+sys.stdout.write("No findings.\\n")
+"""
+
+
+def _write_fake_checker(root: Path) -> None:
+    package = root / "tools" / "pr_body_preview"
+    package.mkdir(parents=True)
+    (root / "tools" / "__init__.py").write_text("", encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "all_findings.py").write_text("", encoding="utf-8")
+    (package / "__main__.py").write_text(FAKE_CHECKER_MAIN, encoding="utf-8")
+
+
+def test_should_add_every_hook_finding_beside_the_volatile_path_finding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_fake_checker(tmp_path)
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    monkeypatch.chdir(nested)
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-create",
+        title="feat: add snake_case name",
+        body_text="BAD body that cites /tmp/scratch/out.txt",
+    )
+    all_codes = [each_finding.code for each_finding in all_findings]
+    assert all_codes == ["pr-open-hook-finding", "volatile-local-path"]
+    assert "1. Add a Request section." in all_findings[0].message
+    assert "2. Rename the title." in all_findings[0].message
+
+
+def test_should_drop_the_local_heading_and_title_rules_when_the_checker_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_fake_checker(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-create",
+        title="Add a thing",
+        body_text=MINIMAL_PR_BODY,
+    )
+    assert all_findings == ()
+
+
+def test_should_keep_the_local_rules_with_no_checker_in_reach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    all_codes = [
+        each_finding.code
+        for each_finding in durable_post_lint.lint_durable_post(
+            action="pr-create",
+            title="Add a thing",
+            body_text=MINIMAL_PR_BODY,
+        )
+    ]
+    assert "invalid-pr-title" in all_codes
+    assert "missing-pr-description-heading" in all_codes
+
+
+def test_should_refuse_when_the_checker_cannot_grade_the_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_fake_checker(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-create",
+        title="feat: add a thing",
+        body_text="CRASH",
+    )
+    assert [each_finding.code for each_finding in all_findings] == [
+        "pr-open-hook-checker-failed"
+    ]
+    assert "checker broke" in all_findings[0].message
