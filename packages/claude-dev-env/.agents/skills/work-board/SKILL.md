@@ -20,7 +20,7 @@ A board is one `work-board/1` JSON (JavaScript Object Notation) record. [`board_
 | `channels` | Each channel under its id: `position`, `name`, `url`, optional `focus`, and `items` |
 | `channels.<id>.items` | Each thread or task under its id: `kind`, `title`, `state`, `url`, and optional `last_activity_at`, `stands` and `needs` |
 
-Every channel and every item carries its own `url`: a secure web address, or an app link such as `aibo://task/<task id>`. A thread needs `last_activity_at`. An item whose `state` is `waiting`, `review` or `failed` needs the person, and also needs `needs`, one line on what it needs.
+Every channel and every item carries its own `url`: a secure web address such as `https://claude.ai/code/project/<channel id>?thread=<thread id>`, or an app link. A thread needs `last_activity_at`. An item whose `state` is `waiting`, `review` or `failed` needs the person, and also needs `needs`, one line on what it needs.
 
 ## Keep it current
 
