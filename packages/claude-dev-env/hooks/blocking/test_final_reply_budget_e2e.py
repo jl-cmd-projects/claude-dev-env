@@ -9,9 +9,9 @@ import pytest
 GATE_SCRIPT = Path(__file__).resolve().parent / "final_reply_gate.py"
 REPORT_PROMPT = "open the PR for the sign-in handover fix"
 REPORT_RECAP = "PR 12774 is open, the body copy is deleted, checks are not watched"
-PULL_REQUEST_LINK = "https://github.com/Echo-Visuals-Inc/python-automation/pull/12774"
+PULL_REQUEST_LINK = "https://github.com/o/r/pull/12774"
 PAST_REPORT = (
-    "PR 12774 is open on python-automation. It runs the NAS Codex sign-in handover with the"
+    "PR 12774 is open on the theme repository. It runs the NAS Codex sign-in handover with the"
     " theme pipeline Python, so the handover no longer fails on a missing module when the"
     " session starts. I deleted the body copy that repeated the change summary, because the"
     " PR template already holds that text and the reviewer would read it twice. The diff is"
@@ -77,7 +77,7 @@ def test_should_refuse_the_past_report_for_repeating_the_recap(tmp_path: Path) -
     )
     reason = json.loads(gate_run.stdout)["reason"]
     assert gate_run.returncode == 2
-    assert reason.startswith('The closing reply repeats "PR 12774 is open on python-automation"')
+    assert reason.startswith('The closing reply repeats "PR 12774 is open on the theme repository"')
     assert "words outside code" not in reason
 
 
@@ -85,7 +85,7 @@ def test_should_refuse_the_past_report_for_length_when_no_recap_was_sent(tmp_pat
     gate_run = run_gate_script(tmp_path, PAST_REPORT, [prompt_record(REPORT_PROMPT)])
     reason = json.loads(gate_run.stdout)["reason"]
     assert gate_run.returncode == 2
-    assert reason.startswith("The closing reply has 145 words outside code, and the cap is 80.")
+    assert reason.startswith("The closing reply has 147 words outside code, and the cap is 80.")
     assert "repeats" not in reason
 
 
