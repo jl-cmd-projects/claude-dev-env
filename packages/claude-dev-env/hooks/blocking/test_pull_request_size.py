@@ -16,8 +16,10 @@ def _git(checkout: Path, *all_words: str) -> None:
     subprocess.run(["git", *identity, *all_words], cwd=checkout, check=True, capture_output=True)
 
 
-def _branch(checkout: Path, name: str, line_count_by_path: dict[str, int]) -> None:
-    _git(checkout, "switch", "-c", name, "origin/main")
+def _branch(
+    checkout: Path, name: str, line_count_by_path: dict[str, int], start: str = "origin/main"
+) -> None:
+    _git(checkout, "switch", "-c", name, start)
     for each_path, each_line_count in line_count_by_path.items():
         (checkout / each_path).write_text("line\n" * each_line_count, encoding="utf-8")
     _git(checkout, "add", ".")
@@ -92,6 +94,62 @@ def test_gate_refuses_until_the_body_states_a_reason(
     checkout: Path, command: str, expected_text: str
 ) -> None:
     gate_stdout = _gate_stdout(checkout, command, None)
+    assert expected_text in gate_stdout
+    assert bool(gate_stdout.strip()) == bool(expected_text), gate_stdout
+
+
+@pytest.fixture(scope="module")
+def outside_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("home")
+    linked_folder = tmp_path_factory.mktemp("linked")
+    clone = folder / "app"
+    clone.mkdir()
+    _git(clone, "init", "-b", "main")
+    _git(clone, "remote", "add", "origin", "git@github.com:Team/app.git")
+    (clone / "a.py").write_text("line\n", encoding="utf-8")
+    _git(clone, "add", ".")
+    _git(clone, "commit", "-m", "base")
+    _git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+    for each_branch, each_line_count in (("fits-x", 30), ("large-x", 450)):
+        worktree = linked_folder / each_branch
+        _git(clone, "worktree", "add", "-b", each_branch, str(worktree), "origin/main")
+        (worktree / "b.py").write_text("line\n" * each_line_count, encoding="utf-8")
+        _git(worktree, "add", ".")
+        _git(worktree, "commit", "-m", each_branch)
+        _git(worktree, "update-ref", f"refs/remotes/origin/{each_branch}", "HEAD")
+    fork = folder / "fork"
+    fork.mkdir()
+    _git(fork, "init", "-b", "main")
+    _git(fork, "remote", "add", "origin", "https://github.com/someone/app.git")
+    upstream_url = "https://github.com/Team/app.git"
+    _git(fork, "remote", "add", "upstream", upstream_url)
+    (fork / "a.py").write_text("line\n", encoding="utf-8")
+    _git(fork, "add", ".")
+    _git(fork, "commit", "-m", "base")
+    _git(fork, "update-ref", "refs/remotes/upstream/main", "HEAD")
+    _branch(fork, "fork-only", {"b.py": 30}, "upstream/main")
+    _git(fork, "update-ref", "refs/remotes/upstream/fork-only", "HEAD")
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("head", "expected_text"),
+    [
+        ("fits-x", ""),
+        ("large-x", "changes 450 lines"),
+        ("unknown-x", "could not measure"),
+        ("fork-only", "could not measure"),
+        ("someone:fits-x", "could not measure"),
+    ],
+)
+def test_dispatch_outside_a_checkout_measures_the_worktree_of_the_named_repository(
+    outside_folder: Path, head: str, expected_text: str
+) -> None:
+    command = (
+        "gh workflow run open-pr-as-app.yml --repo Team/app --ref main"
+        f" -f head={head} -f base=main -f title=t -f execution_route=hosted"
+    )
+    gate_stdout = _gate_stdout(outside_folder, command, None)
     assert expected_text in gate_stdout
     assert bool(gate_stdout.strip()) == bool(expected_text), gate_stdout
 
