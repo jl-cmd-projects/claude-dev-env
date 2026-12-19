@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -57,6 +57,7 @@ test('should wake once when two stops sleep on the same run', () => withHome(asy
     startIncidentRun(home, runs_directory, Date.now() - minute);
     const all_wakes = await Promise.all([0.3, 0.2].map(seconds => runHook(JSON.stringify({ session_id }), seconds, runs_directory)));
     assert.deepEqual(all_wakes.map(wake => wake !== null), [false, true]);
+    assert.equal(existsSync(join(runs_directory, `${session_id}.armed`)), false);
 }));
 
 test('should stay quiet for a finished run, another session, or with no recorded run', () => withHome((home, runs_directory) => {
