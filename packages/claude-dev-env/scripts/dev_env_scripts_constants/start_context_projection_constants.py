@@ -27,6 +27,9 @@ INSTRUCTION_FILES_BLOCK = "always-loaded instruction files"
 SKILL_LISTING_BLOCK = "skill listing lines"
 AGENT_LISTING_BLOCK = "agent listing lines"
 TOTAL_LINE_TEMPLATE = "start context projection {total} characters; ceiling {ceiling}"
+MISSING_SESSION_AGENT_TEMPLATE = (
+    "the session agent file {path} is missing, so the system prompt block cannot be measured"
+)
 BLOCK_LINE_TEMPLATE = "{block}\t{characters}"
 OVER_CEILING_TEMPLATE = (
     "the projection is {excess} characters over the ceiling. Move the new text behind a"

@@ -44,6 +44,7 @@ from dev_env_scripts_constants.start_context_projection_constants import (
     INSTRUCTION_FILES_BLOCK,
     LINE_SEPARATOR,
     LISTING_LINE_TEMPLATE,
+    MISSING_SESSION_AGENT_TEMPLATE,
     MARKDOWN_GLOB,
     MODEL_INVOCATION_OFF_KEY,
     NAME_KEY,
@@ -106,14 +107,12 @@ def _listing_line(all_frontmatter_fields: dict[str, str]) -> str:
 
 def _system_prompt_characters(package_root: Path) -> int:
     agent_path = package_root.joinpath(*ALL_AGENTS_DIRECTORY_PARTS, SESSION_AGENT_FILE_NAME)
-    if not agent_path.is_file():
-        return 0
     return len(_split_frontmatter(agent_path.read_text(encoding=UTF8_ENCODING))[1])
 
 
 def _instruction_file_characters(package_root: Path) -> int:
     all_paths = [package_root / AGENT_INSTRUCTIONS_FILE_NAME]
-    all_paths.extend(sorted((package_root / RULES_DIRECTORY_NAME).glob(MARKDOWN_GLOB)))
+    all_paths.extend(sorted((package_root / RULES_DIRECTORY_NAME).rglob(MARKDOWN_GLOB)))
     total_characters = 0
     for each_path in all_paths:
         if not each_path.is_file():
@@ -186,6 +185,12 @@ def main(all_arguments: Sequence[str]) -> int:
         help=PACKAGE_ROOT_HELP,
     )
     parsed = parser.parse_args(all_arguments)
+    session_agent_path = parsed.package_root.joinpath(
+        *ALL_AGENTS_DIRECTORY_PARTS, SESSION_AGENT_FILE_NAME
+    )
+    if not session_agent_path.is_file():
+        print(MISSING_SESSION_AGENT_TEMPLATE.format(path=session_agent_path))
+        return FAILURE_EXIT_CODE
     all_blocks = projection_by_block(parsed.package_root)
     total_characters = sum(all_blocks.values())
     print(TOTAL_LINE_TEMPLATE.format(total=total_characters, ceiling=START_CONTEXT_CHARACTER_CEILING))

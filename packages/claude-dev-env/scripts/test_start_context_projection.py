@@ -100,3 +100,25 @@ def test_a_spaced_closing_fence_and_a_byte_order_mark_still_read_as_frontmatter(
     assert all_blocks["always-loaded instruction files"] == len("Every rule is always on.\n") + len(
         "# Always\nRead this.\n"
     )
+
+
+def test_a_rule_in_a_subfolder_should_count_toward_the_check(tmp_path: Path) -> None:
+    _small_package(tmp_path)
+    _write(
+        tmp_path / "rules" / "nested" / "oversized.md",
+        "z" * (START_CONTEXT_CHARACTER_CEILING + 1),
+    )
+    assert (
+        start_context_projection.main(["--check", "--package-root", str(tmp_path)]) == 1
+    )
+
+
+def test_a_missing_session_agent_should_fail_the_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _small_package(tmp_path)
+    (tmp_path / ".agents" / "agents" / "dev-env-session.md").unlink()
+    assert (
+        start_context_projection.main(["--check", "--package-root", str(tmp_path)]) == 1
+    )
+    assert "is missing" in capsys.readouterr().out
