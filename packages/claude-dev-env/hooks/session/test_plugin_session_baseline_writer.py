@@ -136,7 +136,7 @@ def test_a_missing_installed_plugins_file_should_record_an_empty_baseline(
     }
 
 
-def _copy_sync_dev_env_linker(agents_home: Path) -> Path:
+def _copy_sync_dev_env_linker(claude_home: Path) -> Path:
     repo_scripts = (
         Path(__file__).resolve().parents[2]
         / ".agents"
@@ -144,7 +144,7 @@ def _copy_sync_dev_env_linker(agents_home: Path) -> Path:
         / "sync-dev-env"
         / "scripts"
     )
-    target_scripts = agents_home / "skills" / "sync-dev-env" / "scripts"
+    target_scripts = claude_home / "skills" / "sync-dev-env" / "scripts"
     target_scripts.mkdir(parents=True, exist_ok=True)
     for each_relative in (
         Path("link_plugin_skills.py"),
@@ -194,7 +194,8 @@ def test_session_start_should_heal_dangling_synced_plugin_skill_links(
         encoding="utf-8",
     )
 
-    _copy_sync_dev_env_linker(agents_home)
+    _copy_sync_dev_env_linker(claude_home)
+    (agents_home / "skills").mkdir(parents=True, exist_ok=True)
     poteto_link = agents_home / "skills" / "poteto-mode"
     poteto_link.symlink_to(gen1_skill, target_is_directory=True)
     assert (poteto_link / "SKILL.md").is_file()
@@ -235,7 +236,8 @@ def test_session_start_should_skip_relink_when_no_skill_links_are_broken(
     monkeypatch.setattr(
         plugin_session_baseline.tempfile, "gettempdir", lambda: str(state_directory)
     )
-    _copy_sync_dev_env_linker(agents_home)
+    _copy_sync_dev_env_linker(claude_home)
+    (agents_home / "skills").mkdir(parents=True, exist_ok=True)
     healthy_target = tmp_path / "healthy-skill"
     healthy_target.mkdir()
     (agents_home / "skills" / "poteto-mode").symlink_to(

@@ -70,9 +70,9 @@ test('every pointer into the retired store is removed along with the store', t =
 
 test('a skill that is not a pointer into the store stays in place', t => {
     const fixture = retiredInstallationFixture(t);
-    const ownSkillDirectory = join(fixture.agentsSkillsRoot, 'pull-request');
+    const ownSkillDirectory = join(fixture.agentsSkillsRoot, 'pr-lifecycle');
     mkdirSync(ownSkillDirectory, { recursive: true });
-    writeFileSync(join(ownSkillDirectory, 'SKILL.md'), '---\nname: pull-request\n---\n');
+    writeFileSync(join(ownSkillDirectory, 'SKILL.md'), '---\nname: pr-lifecycle\n---\n');
     const unrelatedTarget = join(fixture.roots.managedRoot, 'elsewhere', 'pstack');
     mkdirSync(unrelatedTarget, { recursive: true });
     const unrelatedPointer = join(fixture.agentsSkillsRoot, 'pstack-of-my-own');

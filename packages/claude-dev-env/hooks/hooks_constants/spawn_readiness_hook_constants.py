@@ -7,6 +7,8 @@ scope-settled line, and the reminder messages and log fields.
 
 from __future__ import annotations
 
+from hooks_constants.tool_names import ALL_NATIVE_QUESTION_TOOL_NAMES
+
 TOOL_NAME_KEY = "tool_name"
 TOOL_INPUT_KEY = "tool_input"
 TOOL_USE_ID_KEY = "tool_use_id"
@@ -83,9 +85,7 @@ ALL_READ_TOOL_NAMES = frozenset(
 MCP_TOOL_NAME_PREFIX = "mcp__"
 MCP_TOOL_NAME_SEPARATOR = "__"
 ALL_MCP_READ_VERB_PREFIXES = ("fetch", "read", "get", "list", "search", "query")
-ALL_INTERACTIVE_QUESTION_TOOL_NAMES = frozenset(
-    {"AskUserQuestion", "request_user_input", "request_user_input_async"}
-)
+ALL_INTERACTIVE_QUESTION_TOOL_NAMES = ALL_NATIVE_QUESTION_TOOL_NAMES
 ALL_INTERACTIVE_MCP_ACTIONS = frozenset({"ask_decision", "post_widget"})
 
 SCOPE_SETTLED_PREFIX = "Scope settled:"

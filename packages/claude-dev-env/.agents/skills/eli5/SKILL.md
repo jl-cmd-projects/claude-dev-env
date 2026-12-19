@@ -2,6 +2,7 @@
 name: eli5
 description: >-
   Creates concise beginner-friendly HTML explanations with large visuals and minimal text. Triggers: ELI5, explain like I am 5, explain this simply, beginner explanation, every user-facing response.
+disable-model-invocation: true
 ---
 
 # ELI5

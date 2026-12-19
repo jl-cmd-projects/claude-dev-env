@@ -5,6 +5,7 @@ description: >-
   commit inside a submodule when the parent repository or superproject should
   record the new pointer. Does not handle clone, checkout, update main,
   or ordinary commits.
+disable-model-invocation: true
 ---
 
 # Syncing submodules

@@ -1,6 +1,7 @@
 ---
 name: privacy-hygiene
 description: Full-repo sweep for personal data and secrets before commit or durable GitHub post. Use when preparing a PR, cleaning a leak, or when the user asks for a privacy or secret sweep of a repository.
+disable-model-invocation: true
 ---
 
 # privacy-hygiene

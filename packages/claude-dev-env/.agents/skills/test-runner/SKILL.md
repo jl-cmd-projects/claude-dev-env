@@ -5,6 +5,7 @@ description: >-
   Checks Django and Playwright readiness before launching the
   selected child process. Use when running tests in a repository with local
   Django or frontend services.
+disable-model-invocation: true
 ---
 
 # test-runner

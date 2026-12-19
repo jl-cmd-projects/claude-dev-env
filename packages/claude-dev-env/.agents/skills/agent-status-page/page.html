@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent status</title>
+<meta name="claude:search" content="A live status board for one AI agent's run. It shows what the agent is doing now, overall progress, the remaining tasks with time left for each, and the expected finish, and it turns red when updates stop arriving. Like a mission control readout or a build monitor.">
+<meta name="agent-status:schema" content="agent-status/1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2428);--ink:light-dark(#0b0d0f,#f2f4f6);--mut:light-dark(#4d5761,#9aa5af);--line:light-dark(#c9d1d8,#2e353b);--track:light-dark(#e6eaee,#2a3035);--live:#14b86a;--alarm:#e8251a;--done:light-dark(#0b0d0f,#f2f4f6);--warn:#d97a00;--warn-ink:light-dark(#8a4b00,#f0a030);--gap:clamp(10px,1.4vw,14px);--pad:clamp(14px,1.8vw,22px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big,.lampword{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700}
+main{max-width:1240px;margin:0 auto;padding:clamp(14px,2.2vw,28px) max(14px,3vw) 32px}
+header h1{font-size:clamp(26px,3.6vw,40px);line-height:1.05;margin:0}
+header p{color:var(--mut);margin:4px 0 0;max-width:72ch;font-size:15px}
+.deck{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:var(--gap);margin-top:var(--gap)}
+@media(max-width:760px){.deck{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border-radius:12px;padding:var(--pad);position:relative;overflow:hidden}
+.lamp{display:flex;align-items:center;gap:10px}
+.lamp i{width:14px;height:14px;border-radius:50%;background:var(--mut);flex:none}
+.lampword{font-size:19px;line-height:1.2}
+.lampsub{color:var(--mut);font-size:14px;line-height:1.35}
+.nudge{margin-top:8px;color:var(--warn);font-size:14px;font-weight:600;line-height:1.35}
+.alert p.flag{margin-top:4px;font-weight:600}
+.big{font-size:clamp(56px,8vw,100px);line-height:.95;margin:10px 0 8px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.big small{font-size:.38em;color:var(--mut);margin-left:3px}
+.bar{height:12px;background:var(--track);border-radius:7px;overflow:hidden;position:relative}
+.bar b{display:block;height:100%;width:0;background:var(--done);border-radius:7px;transition:width .9s cubic-bezier(.2,.7,.2,1)}
+.eta{margin-top:10px;font-size:17px;font-weight:600;line-height:1.3}
+.eta span{display:block;color:var(--mut);font-size:13px;font-weight:400;margin-top:2px}
+.counts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:8px;color:var(--mut);font-size:14px}
+.counts b{color:var(--ink);font-variant-numeric:tabular-nums}
+.now h2{font-size:clamp(20px,2.3vw,27px);line-height:1.15;margin:2px 0 6px}
+.label{color:var(--mut);font-size:13px;font-weight:600}
+.activity{font-size:16px;margin:0 0 10px}
+.timer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font-size:14px;color:var(--mut);margin-bottom:6px;font-variant-numeric:tabular-nums}
+.timer b{color:var(--ink)}
+.fresh{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.fresh .bar{height:5px}
+.fresh .bar b{background:var(--live);transition:width 1s linear}
+.facts{display:flex;flex-wrap:wrap;gap:2px 18px;margin-top:8px;font-size:13px;color:var(--mut)}
+.facts b{color:var(--ink);font-weight:600}
+.alert{margin-top:var(--gap);background:var(--alarm);color:#fff;border-radius:12px;padding:12px var(--pad)}
+.alert.caution{background:var(--warn);color:#0b0d0f}
+.alert h2{margin:0 0 2px;font-size:19px}
+.alert p{margin:0;font-size:15px}
+.alert ul{margin:6px 0 0;padding-left:20px;font-size:14px}
+.alert details.why{background:transparent;margin:2px 0 0;padding:0;border-radius:0}
+.alert details.why summary{font-size:14px}
+.alert li{display:list-item;border:0;padding:1px 0;overflow-wrap:anywhere}
+.alert.caution li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alert details.why li{font-size:13px}
+.tasks{margin-top:var(--gap);padding-block:calc(var(--pad) - 4px)}
+.tasks h2{font-size:18px;margin:0 0 2px}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:1px 10px;align-items:start;padding:8px 6px;border-top:1px solid var(--line);position:relative;font-size:15px;line-height:1.35}
+li:first-child{border-top:0}
+li .glyph{width:16px;height:16px;margin-top:1px;border-radius:50%;border:2px solid var(--mut)}
+li.done .glyph{background:var(--done);border-color:var(--done);position:relative}
+li.done .glyph::after{content:"";position:absolute;left:3.5px;top:.5px;width:4px;height:8px;border:solid var(--panel);border-width:0 2px 2px 0;transform:rotate(45deg)}
+li.skipped .glyph{background:transparent;border-style:dashed}
+li.active .glyph{border-color:var(--live);background:var(--live)}
+li.blocked .glyph{border-color:var(--alarm);background:var(--alarm);border-radius:3px}
+li .t{font-weight:500;overflow-wrap:anywhere}
+li.done .t,li.skipped .t{color:var(--mut)}
+li.skipped .t{text-decoration:line-through}
+li .n{grid-column:2/-1;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+li .r{text-align:end;font-size:13px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+li .r b{color:var(--ink);font-weight:600}
+li.active{background:linear-gradient(90deg,color-mix(in srgb,var(--live) 14%,transparent),transparent 70%);border-radius:8px}
+li .over{color:var(--warn)}
+li.unchecked{background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 18%,transparent),transparent 70%);border-radius:8px}
+li.unchecked .glyph{border-color:var(--warn);background:var(--warn)}
+li.unchecked .mini b{background:var(--warn)}
+li .chk{color:var(--warn-ink);font-weight:600}
+li .mini{grid-column:2/-1;height:4px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
+li .mini b{display:block;height:100%;background:var(--live)}
+@media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start;white-space:normal}}
+.src{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;justify-content:space-between;margin-top:6px;color:var(--mut);font-size:13px}
+.src span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
+.src a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+details{margin-top:4px;background:var(--panel);border-radius:12px;padding:0 var(--pad)}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+details[open]{padding-bottom:12px}
+details pre{overflow-x:auto;font-size:13px;background:var(--track);padding:12px;border-radius:8px}
+details li{display:list-item;border:0;padding:2px 0;font-size:15px}
+details ol{list-style:decimal;padding-left:22px}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--live);outline-offset:2px}
+body[data-status=working] .lamp i{background:var(--live);animation:pulse 1.4s ease-in-out infinite}
+body[data-status=working] .bar b{background-image:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--panel) 45%,transparent) 50%,transparent 70%);background-size:220% 100%;animation:sheen 2.4s linear infinite}
+body[data-status=working] li.active::after{content:"";position:absolute;inset:0;border-radius:8px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--live) 22%,transparent),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:scan 2.8s ease-in-out infinite;pointer-events:none}
+body[data-status=working] li.active .glyph{animation:pulse 1.4s ease-in-out infinite}
+body[data-status=finished] .lamp i{background:var(--done)}
+body[data-status=stale] .lamp i,body[data-status=invalid] .lamp i,body[data-status=blocked] .lamp i{background:var(--alarm)}
+body[data-status=stale] .lampword,body[data-status=invalid] .lampword{color:var(--alarm)}
+body[data-status=stale] .fresh .bar b{background:var(--alarm)}
+body[data-status=stale] .deck,body[data-status=stale] .tasks{opacity:.72}
+body[data-status=idle] .lamp i,body[data-status=unchecked] .lamp i{background:var(--warn)}
+body[data-status=unchecked] .lampword{color:var(--warn-ink)}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.45}}
+@keyframes sheen{from{background-position:120% 0}to{background-position:-120% 0}}
+@keyframes scan{from{background-position:-40% 0}to{background-position:140% 0}}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-status="empty">
+<main>
+<header><h1 id="title">Agent status</h1><p id="goal">Waiting for the agent's first update.</p></header>
+<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><p class="flag" id="alertflag" hidden></p><ul id="alertlist"></ul><details class="why" id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
+<section class="deck">
+<div class="panel">
+<div class="lamp"><i></i><div><div class="lampword" id="lampword">Waiting for the first update</div><div class="lampsub" id="lampsub">Nothing has been written to this page yet.</div></div></div>
+<div class="nudge" id="nudge" hidden></div>
+<div class="big" id="pct">–</div>
+<div class="bar" id="bar" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100"><b id="barfill"></b></div>
+<div class="eta" id="eta"></div>
+<div class="counts" id="counts"></div>
+</div>
+<div class="panel now">
+<div class="label">Doing now</div>
+<h2 id="nowtitle">Nothing yet</h2>
+<p class="activity" id="activity"></p>
+<div class="timer" id="timer"></div>
+<div class="bar" id="taskbar" hidden><b id="taskfill"></b></div>
+<div class="fresh">
+<div class="timer"><span id="freshword">No updates yet</span><span id="freshdue"></span></div>
+<div class="bar" aria-label="Time until the next update is due"><b id="freshfill"></b></div>
+<div class="facts" id="facts"></div>
+</div>
+</div>
+</section>
+<section class="panel tasks"><h2>Tasks</h2><ol id="list"></ol></section>
+<div class="src"><span id="source">Snapshot inside this file</span><span id="links"></span></div>
+<details id="agent-status-instructions">
+<summary>For agents: how to keep this page current</summary>
+<ol>
+<li>This page shows one JSON object that follows the schema <code>agent-status/1</code>, printed in full below. Every field is described there.</li>
+<li>Write the whole object at every step: when you start a task, finish one, skip one, get blocked, or change what you are doing. Set <code>updated_at</code> to the current time on each write.</li>
+<li>Write at least once every <code>heartbeat_seconds</code>, even when nothing changed. If no write arrives in that time, the page turns red, stops its live motion and hides time left, because it can no longer vouch for the data.</li>
+<li>On claude.ai, write the object to this artifact's page database at document <code>status/current</code>: read it with db_get for its version, then db_write with op set, that path, the object and ifVersion. The page shows each write within seconds, with no republish.</li>
+<li>In a copy of this file anywhere else, replace the JSON inside the script tag with id <code>agent-status-state</code>. The page then reads it on load.</li>
+<li>A watchdog may write its own record at <code>status/watchdog</code>. The page uses it only to add an amber "nudged" note or a "you were flagged" line. It never makes the page look healthier. The agent that does the work never writes that record.</li>
+<li>Build each write from the last one: change only what moved, keep finished tasks in the list, and keep task ids stable.</li>
+<li>Set <code>checked_at</code> on a running task only after you read its worker's commits, diff and progress note, and write its <code>note</code> from that evidence. A running task with no <code>checked_at</code>, or one older than <code>heartbeat_seconds</code>, turns the page amber and stops its live motion.</li>
+<li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
+</ol>
+<pre id="schema-view"></pre>
+</details>
+</main>
+<script type="application/json" id="agent-status-schema"></script>
+<script type="application/json" id="agent-status-state">null</script>
+<script id="agent-status-core"></script>
+<script id="agent-status-watchdog-overlay"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const put = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
+const last_markup = new Map();
+const putMarkup = (id, markup) => { if (last_markup.get(id) !== markup) { $(id).innerHTML = markup; last_markup.set(id, markup); } };
+const escapeHtml = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const count = (number, unit) => `${number} ${unit}${number === 1 ? "" : "s"}`;
+const duration = (seconds, has_seconds) => {
+  const whole = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(whole / 3600), minutes = Math.floor((whole % 3600) / 60), rest = whole % 60;
+  if (!has_seconds && !hours && !minutes) return whole === 0 ? "0 seconds" : "under 1 minute";
+  const all_parts = [hours ? count(hours, "hour") : "", minutes ? count(minutes, "minute") : "", has_seconds && (rest || whole === 0) ? count(rest, "second") : ""];
+  return all_parts.filter(Boolean).join(" ");
+};
+const clock = ms => {
+  const moment = new Date(ms), today = new Date();
+  const is_today = moment.toDateString() === today.toDateString();
+  return moment.toLocaleString([], is_today ? { hour: "numeric", minute: "2-digit" } : { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
+let embedded_state = null;
+try { embedded_state = JSON.parse($("agent-status-state").textContent); } catch { embedded_state = "unreadable"; }
+let live_state = null;
+let watchdog_report = null;
+let source = "embedded";
+try { $("schema-view").textContent = JSON.stringify(JSON.parse($("agent-status-schema").textContent), null, 2); } catch { $("schema-view").textContent = $("agent-status-schema").textContent; }
+
+const lampFor = (status_view) => {
+  const age = status_view.age_seconds === null ? "" : duration(status_view.age_seconds, false);
+  switch (status_view.status) {
+    case "working": return ["Working", `Live, updated ${status_view.age_seconds < 60 ? "just now" : age + " ago"}`];
+    case "idle": return ["Between tasks", "No task is running right now"];
+    case "blocked": {
+      const blocked = status_view.tasks.find(task => task.state === "blocked");
+      return ["Blocked", blocked.note || blocked.title];
+    }
+    case "unchecked": return ["Not checked", `${count(status_view.counts.unchecked, "running task")} not checked against the worker's own work in the last ${duration(status_view.heartbeat_seconds, false)}`];
+    case "stale": return ["No recent update", `Last heard ${age} ago. Updates are due every ${duration(status_view.heartbeat_seconds, false)}. Motion and time left are paused.`];
+    case "finished": return ["Finished", status_view.counts.total === 1 ? "The one task is done" : `All ${count(status_view.counts.total, "task")} are done`];
+    case "invalid": return ["Cannot trust this data", "The latest status failed its checks, so nothing below is shown as current"];
+    default: return ["Waiting for the first update", "Nothing has been written to this page yet."];
+  }
+};
+
+const etaFor = (status_view) => {
+  const eta = status_view.eta;
+  if (status_view.status === "finished") return ["Finished", `Last task finished ${clock(eta.finish_ms)}`];
+  if (status_view.status === "stale") return ["Time left: paused", "It returns when the agent checks in again"];
+  if (status_view.status === "invalid" || status_view.status === "empty") return ["", ""];
+  if (eta.seconds === null) return ["Time left: not enough data yet", "No open task has an estimate or a measured time"];
+  const unknown = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
+  const over = status_view.tasks.filter(task => task.overrun_seconds > 0).length;
+  const basis = eta.measured_count ? ` Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "";
+  if (eta.is_lower_bound) {
+    const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : ""].filter(Boolean).join(" and ");
+    return [`At least ${duration(eta.seconds, false)} left`, `Not before ${clock(eta.finish_ms)}, because ${reasons}.${basis}`];
+  }
+  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}.${basis}`];
+};
+
+const miniWidth = task => {
+  const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
+  return total > 0 ? `${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%` : null;
+};
+
+const rowFor = (task, is_stale) => {
+  let right = "";
+  if (task.state === "done") right = task.duration_seconds !== null ? `took <b>${duration(task.duration_seconds, false)}</b>` : "done";
+  else if (task.state === "skipped") right = "skipped";
+  else if (task.state === "blocked") right = "blocked";
+  else if (task.state === "active") {
+    const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
+    right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
+  } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
+  const mini = miniWidth(task) === null ? "" : `<div class="mini"><b></b></div>`;
+  const check = task.state !== "active" ? "" : task.check_age_seconds === null ? "Not checked: nobody has read the worker's work for this task" : task.is_unchecked ? `Not checked for ${duration(task.check_age_seconds, false)}` : `Checked ${task.check_age_seconds < 60 ? "just now" : duration(task.check_age_seconds, false) + " ago"}`;
+  const check_markup = check ? `<span class="n${task.is_unchecked ? " chk" : ""}">${escapeHtml(check)}</span>` : "";
+  return `<li class="${task.state}${task.is_unchecked ? " unchecked" : ""}"><span class="glyph" aria-label="${task.is_unchecked ? "active, not checked" : task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${check_markup}${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
+};
+
+const paint = () => {
+  const now_ms = Date.now();
+  const status_view = AgentStatusCore.view(live_state ?? embedded_state, now_ms);
+  document.body.dataset.status = status_view.status;
+  const [lamp_word, lamp_sub] = lampFor(status_view);
+  put("lampword", lamp_word); put("lampsub", lamp_sub);
+  put("title", status_view.title || "Agent status");
+  put("goal", status_view.goal || (status_view.status === "invalid" ? "The status data could not be read safely." : "Waiting for the agent's first update."));
+  const has_progress = status_view.progress_percent !== null;
+  $("pct").innerHTML = has_progress ? `${status_view.progress_percent}<small>%</small>` : "–";
+  $("barfill").style.width = has_progress ? `${status_view.progress_fraction * 100}%` : "0";
+  $("bar").setAttribute("aria-valuenow", has_progress ? String(status_view.progress_percent) : "0");
+  const [eta_line, eta_sub] = etaFor(status_view);
+  $("eta").innerHTML = eta_line ? `${escapeHtml(eta_line)}<span>${escapeHtml(eta_sub)}</span>` : "";
+  const counts = status_view.counts;
+  $("counts").innerHTML = counts ? [["done", counts.done], ["running", counts.active], ["not checked", counts.unchecked], ["to do", counts.todo], ["blocked", counts.blocked], ["skipped", counts.skipped]].filter(([, count]) => count).map(([label, count]) => `<span><b>${count}</b> ${label}</span>`).join("") : "";
+  const current = status_view.current;
+  put("nowtitle", current ? current.title : status_view.status === "finished" ? "All done" : status_view.status === "invalid" ? "Unknown" : "No task running");
+  put("activity", status_view.activity);
+  if (current && status_view.status !== "stale") {
+    const total = current.remaining_seconds === null ? null : current.elapsed_seconds + current.remaining_seconds - current.overrun_seconds;
+    $("timer").innerHTML = `<span>Running <b>${duration(current.elapsed_seconds, true)}</b></span><span>${total === null ? "no estimate" : current.overrun_seconds > 0 ? `${duration(current.overrun_seconds, false)} past its ${duration(total, false)} estimate` : `about ${duration(current.remaining_seconds, false)} left`}</span>`;
+    $("taskbar").hidden = total === null;
+    if (total) $("taskfill").style.width = `${Math.min(100, (100 * current.elapsed_seconds) / total)}%`;
+  } else { $("timer").innerHTML = ""; $("taskbar").hidden = true; }
+  if (status_view.updated_ms !== null) {
+    const age = status_view.age_seconds;
+    put("freshword", `Updated ${age < 60 ? "just now" : duration(age, false) + " ago"} by ${status_view.updater}`);
+    put("freshdue", status_view.stale_at_ms === null ? "Run complete" : now_ms > status_view.stale_at_ms ? `Overdue by ${duration((now_ms - status_view.stale_at_ms) / 1000, false)}` : `Next update due by ${clock(status_view.stale_at_ms)}`);
+    $("freshfill").style.width = status_view.stale_at_ms === null ? "100%" : `${Math.max(0, Math.min(100, 100 - (100 * age) / status_view.heartbeat_seconds))}%`;
+    $("facts").innerHTML = [["Last update", clock(status_view.updated_ms)], ["Due every", duration(status_view.heartbeat_seconds, false)]].map(([label, text]) => `<span>${label} <b>${escapeHtml(text)}</b></span>`).join("");
+  } else { put("freshword", status_view.status === "invalid" ? "Freshness unknown" : "No updates yet"); put("freshdue", ""); $("freshfill").style.width = "0"; $("facts").innerHTML = ""; }
+  const watch = AgentStatusWatchdogOverlay.overlay(status_view, live_state ?? embedded_state, watchdog_report, now_ms);
+  $("nudge").hidden = watch.nudged_at_ms === null;
+  if (watch.nudged_at_ms !== null) put("nudge", `Nudged at ${clock(watch.nudged_at_ms)} to send a fresh update`);
+  $("alertflag").hidden = watch.flagged_at_ms === null;
+  if (watch.flagged_at_ms !== null) put("alertflag", `You were flagged at ${clock(watch.flagged_at_ms)}`);
+  if (watch.is_watchdog_quiet) $("facts").insertAdjacentHTML("beforeend", "<span>Watchdog <b>not checking</b></span>");
+  const is_alert = status_view.status === "invalid" || status_view.status === "stale" || status_view.status === "unchecked";
+  $("alert").hidden = !is_alert;
+  $("alert").classList.toggle("caution", status_view.status === "unchecked");
+  if (status_view.status === "invalid") {
+    put("alerttitle", "This status failed its checks");
+    put("alerttext", "The page will not show progress or time left from data it cannot trust. The agent that writes it needs to fix:");
+    const all_shown = status_view.problems.slice(0, 4);
+    const hidden_count = status_view.problems.length - all_shown.length;
+    putMarkup("alertlist", all_shown.map(problem => `<li>${escapeHtml(problem.text)}</li>`).join("") + (hidden_count ? `<li>${hidden_count} more ${hidden_count > 1 ? "problems are" : "problem is"} listed in the details below</li>` : ""));
+    putMarkup("alertdetail", status_view.problems.slice(0, 40).map(problem => `<li>${escapeHtml(problem.detail)}</li>`).join(""));
+    $("alertwhy").hidden = false;
+  } else if (status_view.status === "unchecked") {
+    const all_unchecked = status_view.tasks.filter(task => task.is_unchecked);
+    const all_named = all_unchecked.length === 1 ? all_unchecked : [];
+    put("alerttitle", `${count(all_unchecked.length, "running task")} not checked`);
+    put("alerttext", `Nobody has read the worker's commits, diff or progress note for ${all_unchecked.length > 1 ? "these tasks" : "this task"} in the last ${duration(status_view.heartbeat_seconds, false)}.`);
+    putMarkup("alertlist", all_named.map(task => `<li>${escapeHtml(task.title)}</li>`).join(""));
+    $("alertwhy").hidden = true;
+  } else if (status_view.status === "stale") {
+    put("alerttitle", `No update for ${duration(status_view.age_seconds, false)}`);
+    put("alerttext", `The agent promised an update at least every ${duration(status_view.heartbeat_seconds, false)}. What you see below is the last thing it reported, at ${clock(status_view.updated_ms)}; it may have stopped or stalled.`);
+    putMarkup("alertlist", "");
+    $("alertwhy").hidden = true;
+  }
+  const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale")).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
+  putMarkup("list", list_html);
+  const all_widths = status_view.tasks.map(miniWidth).filter(width => width !== null);
+  $("list").querySelectorAll(".mini b").forEach((bar, index) => { bar.style.width = all_widths[index]; });
+  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, so this shows the last data received" }[source]);
+  putMarkup("links", status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(""));
+};
+
+addEventListener("claude:export", event => {
+  const status_view = AgentStatusCore.view(live_state ?? embedded_state, Date.now());
+  event.detail.setRows("#list", status_view.tasks.map(task => ({ Task: task.title, State: task.state, "Not checked": task.is_unchecked ? "yes" : "", Note: task.note, "Time left in seconds": task.remaining_seconds === null ? "" : String(Math.round(task.remaining_seconds)) })));
+});
+
+paint();
+setInterval(paint, 1000);
+if (window.claude && typeof window.claude.use === "function") {
+  source = "connecting";
+  setTimeout(() => { if (source === "connecting") { source = "embedded"; paint(); } }, 10000);
+  paint();
+  window.claude.use("db").then(database => {
+    if (!database) { source = "embedded"; paint(); return; }
+    database.doc("status/current").onSnapshot(snapshot => {
+      if (snapshot.exists) { live_state = snapshot.data(); source = "live"; }
+      else if (!snapshot.metadata?.fromCache) { live_state = null; source = "embedded"; }
+      paint();
+    }, () => { source = live_state ? "lost" : "embedded"; paint(); });
+    database.doc("status/watchdog").onSnapshot(snapshot => {
+      watchdog_report = snapshot.exists ? snapshot.data() : null;
+      paint();
+    }, () => { watchdog_report = null; paint(); });
+  }).catch(() => { source = "embedded"; paint(); });
+}
+}
+</script>
+</body>
+</html>

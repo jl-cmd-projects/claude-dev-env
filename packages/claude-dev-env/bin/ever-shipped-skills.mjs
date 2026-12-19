@@ -1,5 +1,6 @@
 export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'agent-prompt',
+    'agent-status-page',
     'alwaysfix',
     'anthropic-plan',
     'auditing-claude-config',
@@ -129,4 +130,5 @@ export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'verified-build',
     'webgl-presents',
     'windows-scheduled-task',
+    'work-board',
 ]);

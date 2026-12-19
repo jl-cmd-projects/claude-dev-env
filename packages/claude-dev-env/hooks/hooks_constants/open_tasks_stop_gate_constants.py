@@ -2,6 +2,8 @@
 
 import re
 
+from hooks_constants.tool_names import ALL_USER_FACING_TOOL_NAMES
+
 HOOK_EVENT_NAME = "Stop"
 TRANSCRIPT_PATH_KEY = "transcript_path"
 ALLOW_EXIT_CODE = 0
@@ -90,27 +92,7 @@ ACKNOWLEDGEMENT_PATTERN = (
 )
 POLITE_REQUEST_START_PATTERN = r"^\s*(?:please\b|(?:can|could|would|will)\s+you\b)"
 ALL_TRACKER_TOOL_NAMES = frozenset({TODO_WRITE_TOOL_NAME, TASK_CREATE_TOOL_NAME, TASK_UPDATE_TOOL_NAME})
-ALL_NON_WORK_TOOL_NAMES = frozenset(
-    {
-        "AskUserQuestion",
-        "mcp__hearthbot__ask_decision",
-        "mcp__hearthbot__request_decision",
-        "ToolSearch",
-        "TaskList",
-        "TaskGet",
-        "request_user_input",
-        "request_user_input_async",
-    }
-)
-ALL_QUESTION_TOOL_NAMES = frozenset(
-    {
-        "AskUserQuestion",
-        "mcp__hearthbot__ask_decision",
-        "mcp__hearthbot__request_decision",
-        "request_user_input",
-        "request_user_input_async",
-    }
-)
+ALL_NON_WORK_TOOL_NAMES = ALL_USER_FACING_TOOL_NAMES | {"ToolSearch", "TaskList", "TaskGet"}
 ALL_TRACKER_TOOL_LISTING_NAMES = frozenset({*ALL_TRACKER_TOOL_NAMES, CCD_PLAN_TOOL_NAME, CODEX_PLAN_TOOL_NAME})
 ATTACHMENT_KEY = "attachment"
 PROMPT_SNAPSHOT_ATTACHMENT_TYPE = "prompt_snapshot"

@@ -5,7 +5,7 @@ Every GitHub post passes a local linter before it leaves the machine. CI scans e
 ## Sub-features
 
 - `packages/claude-dev-env/scripts/durable_post_lint.py` checks one post before publication. It checks the Conventional Commit title, the `## What this does`, `## Risk` and `## How to revert` headings on a new pull request description, contrast framing, volatile local paths, private organization names, a rewritten release body, and a pull request or issue body that draws the theme production line for a known repository other than the theme repository. The theme repository is held as a digest, like the private names.
-- `packages/claude-dev-env/.agents/skills/pull-request/scripts/pull_request.py` runs that linter first and calls `gh` only on a clean result. It opens each pull request ready for review, or as a draft with `--draft`.
+- `packages/claude-dev-env/.agents/skills/pr-lifecycle/scripts/pull_request.py` runs that linter first and calls `gh` only on a clean result. It opens each pull request ready for review, or as a draft with `--draft`.
 - `packages/claude-dev-env/scripts/private_term_scan.py` runs in `.github/workflows/private-terms.yml`. It scans the event text and, on a pull request, every commit message and author identity in `base..head`. The scan leaves an accepted ASCII address out of the identity text and scans the rest, so the author name, the committer, and any other address still fail when they name the organization. The shared agent account address is the one accepted address, and the owner handle passes in an identity. A commit message that names either still fails. In a pull request body, the scan skips the first non-blank line when that whole line is the platform attribution marker `<!-- claude-projects-attribution: {"github_login":"<login>"} -->` and its login matches the event's `pull_request.user.login`, ignoring case, since that login is public as the pull request author. A comment event on a pull request carries that body as `issue.body`, with a `pull_request` key on the issue, and the same skip applies there with `issue.user.login` as the author. A marker whose login is not the author, the same login on any other line, in a plain issue body or a comment body, or beside other text on the marker line still fails.
 - `packages/claude-dev-env/scripts/private_terms.py` holds the matcher. It compares SHA-256 digests of normalized text windows, so no file stores the names.
 - `packages/claude-dev-env/scripts/repository_policy.py` runs the `tracked-private-terms` and `tracked-secrets` checks. Both are breaking. A repository whose github.com origin owner is itself a private organization passes `tracked-private-terms`, because that organization may name itself.
@@ -16,7 +16,7 @@ Every GitHub post passes a local linter before it leaves the machine. CI scans e
 
 ## How to get to it (user POV)
 
-An agent opens a pull request through the `pull-request` skill, posts a comment through a GitHub MCP tool, or attaches a screenshot. The linter reports the first bad line before the post reaches GitHub. When a post bypasses the linter, the `Private terms` check reports the line number of the private name and never prints the name.
+An agent opens a pull request through the `pr-lifecycle` skill's `pull_request.py`, posts a comment through a GitHub MCP tool, or attaches a screenshot. The linter reports the first bad line before the post reaches GitHub. When a post bypasses the linter, the `Private terms` check reports the line number of the private name and never prints the name.
 
 ## Driving it with the package
 
@@ -26,7 +26,7 @@ Run each command from the repository root. Write each body file under the scratc
 python packages/claude-dev-env/scripts/durable_post_lint.py --action pr-create --title "docs(skills): add a map" --body-file <body>
 python packages/claude-dev-env/scripts/durable_post_lint.py --action issue-comment --body-file <body> --repository <owner>/<name>
 python packages/claude-dev-env/scripts/private_term_scan.py --event-path <event.json> --commit-range origin/main~5..origin/main
-python packages/claude-dev-env/.agents/skills/pull-request/scripts/pull_request.py create --repo <owner>/<name> --base main --head <branch> --title "<title>" --body-file <body>
+python packages/claude-dev-env/.agents/skills/pr-lifecycle/scripts/pull_request.py create --repo <owner>/<name> --base main --head <branch> --title "<title>" --body-file <body>
 python packages/claude-dev-env/scripts/repository_policy.py
 ```
 
@@ -34,7 +34,7 @@ Expected results:
 
 | Input | Output | Exit |
 |---|---|---|
-| Conventional title, `pr-create` body with every section in the pull-request skill's `reference/body-sections.md` | nothing | 0 |
+| Conventional title, `pr-create` body with every section in the pr-lifecycle skill's `reference/body-sections.md` | nothing | 0 |
 | Title `Add a map` | `pull request title does not use the repository Conventional Commit form` | 1 |
 | `pr-create` body with none of those sections | `body is missing required heading: What this does`, then `Risk`, then `How to revert` | 1 |
 | Body naming `/tmp/run/log.txt` | `body contains a volatile local artifact path` | 1 |
@@ -50,7 +50,7 @@ Expected results:
 The test suites cover the private-name, private-address, and oxipng paths with their own fixtures:
 
 ```
-python -m pytest packages/claude-dev-env/scripts/test_durable_post_lint.py packages/claude-dev-env/scripts/tests/test_private_term_scan.py packages/claude-dev-env/scripts/tests/test_private_terms.py packages/claude-dev-env/scripts/tests/test_tracked_private_terms.py packages/claude-dev-env/scripts/tests/test_match_exemptions.py packages/claude-dev-env/scripts/tests/test_tracked_secrets.py packages/claude-dev-env/scripts/tests/test_gh_artifact_upload.py packages/claude-dev-env/.agents/skills/pull-request/scripts/test_pull_request.py -q
+python -m pytest packages/claude-dev-env/scripts/test_durable_post_lint.py packages/claude-dev-env/scripts/tests/test_private_term_scan.py packages/claude-dev-env/scripts/tests/test_private_terms.py packages/claude-dev-env/scripts/tests/test_tracked_private_terms.py packages/claude-dev-env/scripts/tests/test_match_exemptions.py packages/claude-dev-env/scripts/tests/test_tracked_secrets.py packages/claude-dev-env/scripts/tests/test_gh_artifact_upload.py packages/claude-dev-env/.agents/skills/pr-lifecycle/scripts/test_pull_request.py -q
 ```
 
 ## Gotchas

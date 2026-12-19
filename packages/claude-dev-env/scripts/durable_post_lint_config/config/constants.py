@@ -147,5 +147,5 @@ FOREIGN_PRODUCTION_LINE_CODE = "foreign-production-line"
 FOREIGN_PRODUCTION_LINE_MESSAGE = (
     "the drawing shows the theme production line, which belongs to another "
     "system; draw the flow of the system that holds this pull request, as the "
-    "Big picture part of the pull-request skill's body-sections guide says"
+    "Big picture part of the pr-lifecycle skill's body-sections guide says"
 )

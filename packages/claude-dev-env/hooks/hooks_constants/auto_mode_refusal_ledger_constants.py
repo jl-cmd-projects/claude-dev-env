@@ -7,6 +7,8 @@ The refusal hook and the Stop gate both read and write it.
 
 from __future__ import annotations
 
+from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
+
 __all__ = [
     "LEDGER_LOCK_FILE_NAME",
     "LEDGER_LOCK_WAIT_SECONDS",
@@ -60,7 +62,7 @@ ANSWER_BY_OPTION_LABEL = {
     "Keep refusing": KEPT_ANSWER,
     "Keep refusing (Recommended)": KEPT_ANSWER,
 }
-ASK_TOOL_NAME = "AskUserQuestion"
+ASK_TOOL_NAME = ASK_USER_QUESTION_TOOL_NAME
 
 MAXIMUM_STEPS_PER_QUESTION = 5
 SINGLE_STEP_QUESTION_TEMPLATE = (

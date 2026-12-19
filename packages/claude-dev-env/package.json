@@ -1,6 +1,6 @@
 {
     "name": "claude-dev-env",
-    "version": "8.168.3",
+    "version": "8.175.0",
     "description": "Claude Code development standards — rules, hooks, agents, commands, and skills",
     "type": "module",
     "bin": {
@@ -40,7 +40,8 @@
         "!**/*.egg-info/**"
     ],
     "devDependencies": {
-        "fast-check": "4.11.0"
+        "fast-check": "4.11.0",
+        "playwright": "1.65.2"
     },
     "keywords": [
         "claude-code",

@@ -19,6 +19,7 @@ import {
 } from './expand_home_directory_tokens.mjs';
 import { EVER_REGISTERED_HOOK_RELATIVE_PATHS } from './ever-registered-hooks.mjs';
 import { EVER_SHIPPED_SKILL_NAMES } from './ever-shipped-skills.mjs';
+import { isModelInvocationDisabled } from './skill-invocation-policy.mjs';
 import {
     installNativeHookBinary, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
 } from './managed-native-hooks.mjs';
@@ -235,6 +236,7 @@ const SKILL_MANIFEST_FILENAME = 'SKILL.md';
 const NEVER_PRUNED_SKILL_DIRECTORIES = new Set(['_shared']);
 const PRUNED_SKILLS_BACKUP_DIRECTORY_NAME = '.claude-dev-env-pruned';
 const RETIRED_SKILL_REASON_LABEL = 'retired';
+const CLAUDE_ONLY_SKILL_REASON_LABEL = 'model invocation off';
 const STALE_FILE_REASON_LABEL = 'stale';
 const MANIFEST_MANAGED_PERMISSIONS_KEY = 'managedPermissions';
 
@@ -272,7 +274,7 @@ export const CORE_INCLUDE_DIRECTORIES = [
 ];
 
 export const CORE_SKILLS = [
-    'orchestrator', 'orchestrator-refresh', 'team-advisor',
+    'orchestrator', 'team-advisor',
     'grok-spawn',
     'codex-cleanse',
     'everything-search',
@@ -496,17 +498,17 @@ export function installPstackPluginForHosts() {
  * @param {string} options.pythonCommand The detected Python interpreter command.
  * @param {string} options.claudeHome The managed Claude root.
  * @param {string} options.agentsHome The paired agents home.
- * @param {string} options.skillsInstallDirectory The installed skills directory.
+ * @param {string} options.skillsLookupDirectory The Claude skills lookup folder, which holds sync-dev-env as a link into the agents home or, while its SKILL.md turns model invocation off, as a copy of its own.
  * @returns {{status: string, summaryLine: string|null, skippedLines: string[], warning: string|null}} The link outcome.
  */
 export function linkEnabledPluginSkills({
     pythonCommand,
     claudeHome,
     agentsHome,
-    skillsInstallDirectory,
+    skillsLookupDirectory,
 }) {
     const linkerScriptPath = join(
-        skillsInstallDirectory,
+        skillsLookupDirectory,
         'sync-dev-env',
         'scripts',
         'link_plugin_skills.py',
@@ -2805,6 +2807,37 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
     return movedDirectoryCount;
 }
 
+/**
+ * Take a skill whose SKILL.md turns model invocation off out of the agents home,
+ * so the copy loop can write it to the Claude skills lookup folder alone.
+ *
+ * Codex and Antigravity scan the agents skills folder, and Antigravity has no
+ * switch that keeps a skill there from loading on its own, so the skill must not
+ * sit there. The lookup entry a prior install published as a link into the
+ * agents home is unlinked first, so the copy that follows writes a folder of its
+ * own and never writes through the link. The agents-home folder, whether a prior
+ * install wrote it or someone put it there, moves into this run's backup rather
+ * than being deleted.
+ *
+ * @param {string} skillLookupPath The skill's path under the Claude skills lookup folder.
+ * @param {string} skillAgentsHomePath The skill's path under the agents skills folder.
+ * @returns {number} 1 when the agents-home folder reached the run backup, else 0.
+ */
+function withdrawSkillFromAgentsHome(skillLookupPath, skillAgentsHomePath) {
+    if (readPathKind(skillLookupPath) === 'symlink') {
+        unlinkSync(skillLookupPath);
+    }
+    if (readPathKind(skillAgentsHomePath) !== 'directory') return 0;
+    const didMove = moveIntoRunBackup(
+        skillAgentsHomePath,
+        currentRunBackupRoot(),
+        join('agents-home', MANAGED_SKILLS_DIRECTORY_NAME, basename(skillAgentsHomePath)),
+        CLAUDE_ONLY_SKILL_REASON_LABEL,
+        AGENTS_HOME,
+    );
+    return didMove ? 1 : 0;
+}
+
 function isRecordThroughLink(filePath, lookupRoot) {
     const firstSegment = relative(lookupRoot, resolve(filePath)).split(sep)[0];
     if (firstSegment === '' || firstSegment === '..') return false;
@@ -2832,7 +2865,8 @@ function pruneStaleFilesAcrossManagedRoots(priorInstalledFiles, currentInstalled
     const skillsCanonicalRoot = join(AGENTS_HOME, MANAGED_SKILLS_DIRECTORY_NAME);
     if (lstatSync(skillsLookupRoot, { throwIfNoEntry: false })?.isDirectory() === true) {
         const skillsLookupOutcome = pruneStaleInstalledFiles(
-            priorInstalledFiles?.filter(filePath => !isRecordThroughLink(filePath, skillsLookupRoot)) ?? null,
+            priorInstalledFiles?.filter(filePath => !isRecordThroughLink(filePath, skillsLookupRoot)
+                && dirname(resolve(filePath)) !== resolve(skillsLookupRoot)) ?? null,
             currentInstalledFiles.map(filePath => isInsideDirectory(filePath, skillsCanonicalRoot)
                 ? join(skillsLookupRoot, relative(skillsCanonicalRoot, filePath))
                 : filePath),
@@ -2940,6 +2974,7 @@ function pruneRetiredHookRegistrations(settingsPath, retiredHookPaths) {
  * @param {string[]|null} priorManifestFiles The prior manifest's file list, or null.
  * @param {string[]} installedFiles Every file this run copied.
  * @param {unknown[]} priorSettingsHookCommands Hook commands read before this run mutated settings.
+ * @param {number} claudeOnlyWithdrawnCount Agents-home skill folders the copy loop already moved into this run's backup.
  * @returns {{prunedCount: number, skillsPrunedCount: number, failedPaths: string[],
  *   standInPaths: string[]}} The stale files moved across all roots, the skills
  *   root's share, every path whose move failed, and every stand-in written.
@@ -2950,6 +2985,7 @@ function runFullInstallPrunes(
     priorManifestFiles,
     installedFiles,
     priorSettingsHookCommands,
+    claudeOnlyWithdrawnCount,
 ) {
     const hooksRoot = join(CLAUDE_HOME, MANAGED_HOOKS_DIRECTORY_NAME);
     const settingsPath = join(CLAUDE_HOME, SETTINGS_FILE_NAME);
@@ -2973,7 +3009,7 @@ function runFullInstallPrunes(
         MANAGED_HOOK_ROOT_PATHS, registeredRetiredPaths,
     );
     reportRetiredHookStandIns(MANAGED_HOOK_ROOT_PATHS, standInPaths);
-    const didRunMoveContent = retiredSkillMovedCount + staleOutcome.prunedCount > 0;
+    const didRunMoveContent = retiredSkillMovedCount + staleOutcome.prunedCount + claudeOnlyWithdrawnCount > 0;
     retainNewestRunBackupOnly(currentRunBackupRoot(), didRunMoveContent);
     return { ...staleOutcome, standInPaths };
 }
@@ -3306,6 +3342,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     const skillPaths = [];
     const installedSkillNames = new Set();
     const copiedSkillNames = new Set();
+    let claudeOnlyWithdrawnCount = 0;
     for (const sourceRoot of allSourceRoots) {
         const skillsSource = resolvePackageManagedDirectory(
             sourceRoot,
@@ -3325,7 +3362,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 if (!destinationIsLink) allInstalledFiles.push(...collectFiles(skillDestinationDirectory));
                 continue;
             }
-            const stats = copyTree(skillSourceDirectory, skillDestinationDirectory);
+            let skillCopyDestination = skillDestinationDirectory;
+            if (isModelInvocationDisabled(skillSourceDirectory)) {
+                claudeOnlyWithdrawnCount += withdrawSkillFromAgentsHome(skillLookupPath, skillDestinationDirectory);
+                skillCopyDestination = skillLookupPath;
+            }
+            const stats = copyTree(skillSourceDirectory, skillCopyDestination);
             skillsCreated += stats.created;
             skillsUpdated += stats.updated;
             skillPaths.push(...stats.paths);
@@ -3704,6 +3746,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 priorManifestFiles,
                 allInstalledFiles,
                 priorSettingsHookCommands,
+                claudeOnlyWithdrawnCount,
             );
             summary.skills.pruned = prunes.skillsPrunedCount;
             stalePrunedTotal = prunes.prunedCount;
@@ -3727,7 +3770,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             pythonCommand,
             claudeHome: CLAUDE_HOME,
             agentsHome: AGENTS_HOME,
-            skillsInstallDirectory: INSTALL_ROOT_RESOLUTION.skillsInstallDirectory,
+            skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
         });
         summary.linkedPluginSkills = linkedPluginSkills;
         if (linkedPluginSkills.status === 'failed') {
@@ -4150,7 +4193,7 @@ Examples:
   npx ${PACKAGE_NAME} --profiles editor,mel --only core
 
 Install location: ~/.claude/ by default; CLAUDE_CONFIG_DIR or --target selects another managed root.
-Skills and agents live under ~/.agents (sibling of ~/.claude). ~/.claude/agents is a directory pointer to that home, and ~/.claude/skills is a folder of links to the skills there.
+Skills and agents live under ~/.agents (sibling of ~/.claude). ~/.claude/agents is a directory pointer to that home, and ~/.claude/skills is a folder of links to the skills there, plus its own copy of each skill whose SKILL.md sets disable-model-invocation: true, which stays out of ~/.agents/skills so Codex and Antigravity never load it on their own.
 Named profiles resolve under LLM_SETTINGS_PROFILES_ROOT or ~/.claude-profiles/<directoryName>.
 Codex exec-policy files copy into ~/.codex/rules, or CODEX_HOME/rules when CODEX_HOME is set.
 A reinstall moves the Cursor rule files older installs generated under ~/.cursor/rules into the run backup.
