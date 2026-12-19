@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadStatusCore } from './status_core.mjs';
 import { readEmbeddedState, runCli, writeEmbeddedState } from './status_update.mjs';
 
+process.env.CLAUDE_CODE_SESSION_ID = '';
 const script_path = join(dirname(fileURLToPath(import.meta.url)), 'status_update.mjs');
 const start_ms = Date.parse('2026-12-18T12:00:00.000Z');
 const minute = 60_000;
