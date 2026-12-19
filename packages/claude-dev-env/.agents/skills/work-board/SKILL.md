@@ -17,7 +17,7 @@ A board is one `work-board/1` JSON (JavaScript Object Notation) record. [`board_
 | `updated_at` | When the writer took this snapshot, a full time with a zone |
 | `heartbeat_seconds` | Past this with no new snapshot, the whole board is stale (60 to 3600) |
 | `quiet_seconds` | A working thread silent longer than this before the snapshot has gone quiet (60 to 86400) |
-| `channels` | Each channel under its `chan_` id: `position`, `name`, optional `main` (true for the main channel only), optional `focus`, and `items` |
+| `channels` | Each channel under its `chan_` id: `position`, `name`, optional `main`, set only on the main channel, optional `focus`, and `items` |
 | `channels.<id>.items` | Each thread under its `cmsg_` thread id, or each task under its task id: `kind`, `title`, `state`, and optional `last_activity_at`, `stands` and `needs` |
 
 A record holds no links. The core builds each one from ids, so a channel page can never stand in for a thread:
