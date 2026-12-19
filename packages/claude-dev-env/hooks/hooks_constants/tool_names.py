@@ -38,6 +38,7 @@ ALL_CHAT_MESSAGE_TOOL_NAMES: frozenset[str] = frozenset(
     }
 )
 ALL_USER_FACING_TOOL_NAMES: frozenset[str] = ALL_QUESTION_TOOL_NAMES | ALL_CHAT_MESSAGE_TOOL_NAMES
+STATUS_CHECKLIST_TOOL_NAME: str = "mcp__hearthbot__update_status"
 HOOK_MATCHER_SEPARATOR: str = "|"
 
 
