@@ -207,11 +207,11 @@ function classifyPath(absolutePath, io) {
 export function capturePriorInstallSnapshot(input) {
     const io = input.io || {};
     const exists = io.existsSync || existsSync;
+    const lstat = io.lstatSync || lstatSync;
     const mkdir = io.mkdirSync || mkdirSync;
     const mkdtemp = io.mkdtempSync || mkdtempSync;
     const copyFile = io.copyFileSync || copyFileSync;
     const writeFile = io.writeFileSync || writeFileSync;
-
     const journalParent = input.journalParentDirectory
         || join(input.managedRoot, TRANSACTION_JOURNAL_DIRECTORY_NAME);
     mkdir(journalParent, { recursive: true });
@@ -229,19 +229,20 @@ export function capturePriorInstallSnapshot(input) {
     ));
     const settingsSnapshots = allSettingsPaths.map((settingsPath, index) => {
         const settingsExisted = exists(settingsPath);
+        const hasPriorLink = lstatOrNull(settingsPath, lstat)?.isSymbolicLink() === true;
         const blobName = index === 0
             ? SETTINGS_BLOB_NAME
             : `${ADDITIONAL_SETTINGS_BLOB_PREFIX}${index}.json`;
         if (settingsExisted) copyFile(settingsPath, join(journalRoot, blobName));
-        return { path: settingsPath, existed: settingsExisted, blobName };
+        return { path: settingsPath, existed: settingsExisted, hasPriorLink, blobName };
     });
     const primarySettingsSnapshot = settingsSnapshots[0];
 
     const manifestExisted = exists(input.manifestFilePath);
+    const hasPriorManifestLink = lstatOrNull(input.manifestFilePath, lstat)?.isSymbolicLink() === true;
     if (manifestExisted) {
         copyFile(input.manifestFilePath, join(journalRoot, MANIFEST_BLOB_NAME));
     }
-
     const priorHooksPath = readGlobalCoreHooksPath(io);
     /** @type {Array<{ absolutePath: string, kind: string, blobName?: string, linkTarget?: string, isDirectoryLink?: boolean }>} */
     const allFileEntries = [];
@@ -283,6 +284,7 @@ export function capturePriorInstallSnapshot(input) {
         settingsSnapshots,
         settingsExisted: primarySettingsSnapshot?.existed ?? false,
         manifestExisted,
+        hasPriorManifestLink,
         priorHooksPath,
         allFileEntries,
     };
@@ -296,6 +298,7 @@ export function capturePriorInstallSnapshot(input) {
         settingsSnapshots: Object.freeze(settingsSnapshots.map(eachSnapshot => Object.freeze(eachSnapshot))),
         settingsExisted: primarySettingsSnapshot?.existed ?? false,
         manifestExisted,
+        hasPriorManifestLink,
         priorHooksPath,
         allFileEntries: Object.freeze(allFileEntries.map((eachEntry) => Object.freeze({ ...eachEntry }))),
     });
@@ -309,9 +312,18 @@ export function capturePriorInstallSnapshot(input) {
  * @returns {{ trimmedPath: string, parentDirectory: string, leafName: string }}
  */
 function splitParentAndLeaf(rawPath) {
-    const candidate = isAbsolute(rawPath) ? rawPath : `${process.cwd()}${sep}${rawPath}`;
-    const rootLength = parse(candidate).root.length;
     const isWindows = process.platform === 'win32';
+    let candidate;
+    if (isAbsolute(rawPath)) {
+        candidate = rawPath;
+    } else if (isWindows && /^[A-Za-z]:/.test(rawPath)) {
+        const driveWorkingDirectory = resolve(rawPath.slice(0, 2));
+        const relativeSuffix = rawPath.slice(2);
+        candidate = relativeSuffix ? `${driveWorkingDirectory}${sep}${relativeSuffix}` : driveWorkingDirectory;
+    } else {
+        candidate = `${process.cwd()}${sep}${rawPath}`;
+    }
+    const rootLength = parse(candidate).root.length;
     let end = candidate.length;
     while (end > rootLength && (candidate[end - 1] === '/' || (isWindows && candidate[end - 1] === '\\'))) {
         end -= 1;
@@ -486,7 +498,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         if (eachSnapshot.existed) {
             mkdir(dirname(eachSnapshot.path), { recursive: true });
             writeFileAtomically(eachSnapshot.path, readFileSync(join(snapshot.journalRoot, eachSnapshot.blobName)));
-        } else {
+        } else if (!eachSnapshot.hasPriorLink) {
             const stats = lstatOrNull(eachSnapshot.path, lstat);
             if (stats && (stats.isFile() || stats.isSymbolicLink())) {
                 try {
@@ -510,7 +522,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
             mkdir(dirname(snapshot.manifestFilePath), { recursive: true });
             copyFile(join(snapshot.journalRoot, MANIFEST_BLOB_NAME), snapshot.manifestFilePath);
         }
-    } else {
+    } else if (!snapshot.hasPriorManifestLink) {
         const manifestStats = lstatOrNull(snapshot.manifestFilePath, lstat);
         if (manifestStats && (manifestStats.isFile() || manifestStats.isSymbolicLink())) {
             try {
