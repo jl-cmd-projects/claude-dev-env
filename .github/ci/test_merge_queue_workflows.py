@@ -82,25 +82,106 @@ def test_fix_title_selects_the_proof_job(title: str, expects_proof: bool) -> Non
     )
 
 
-@pytest.mark.parametrize(
-    ("workflow_name", "concurrency_group"),
-    (
-        (
-            "private-terms.yml",
-            load_workflow("private-terms.yml")["concurrency"]["group"],
-        ),
-        (
-            "review-closure.yml",
-            load_workflow("review-closure.yml")["jobs"]["review-closure"][
-                "concurrency"
-            ]["group"],
-        ),
-    ),
-)
-def test_concurrency_group_keys_each_merge_group_apart(
-    workflow_name: str, concurrency_group: str
-) -> None:
+@pytest.mark.parametrize("workflow_name", ("private-terms.yml", "review-closure.yml"))
+def test_concurrency_group_keys_each_merge_group_apart(workflow_name: str) -> None:
+    concurrency_group = load_workflow(workflow_name)["concurrency"]["group"]
+
     assert "github.event.merge_group.head_sha" in concurrency_group, workflow_name
+
+
+def test_review_closure_should_run_every_event_for_one_pull_request_in_one_group() -> (
+    None
+):
+    workflow = load_workflow("review-closure.yml")
+
+    assert all(
+        "concurrency" not in each_job for each_job in workflow["jobs"].values()
+    )
+    assert workflow["concurrency"] == {
+        "group": "review-closure-${{ github.event.pull_request.number"
+        " || github.event.issue.number || github.event.merge_group.head_sha }}",
+        "cancel-in-progress": False,
+    }
+
+
+def _run_comment_closure(
+    tmp_path: Path, closure_exit_code: int, shell_flags: tuple[str, ...]
+) -> tuple[subprocess.CompletedProcess, Path]:
+    workflow = load_workflow("review-closure.yml")
+    closure_script = workflow["jobs"]["review-closure-comment"]["steps"][-1]["run"]
+    posted_path = tmp_path / "posted"
+    stub_python = tmp_path / "python"
+    stub_python.write_text(
+        f"#!/bin/sh\necho verdict\nexit {closure_exit_code}\n", encoding="utf-8"
+    )
+    stub_python.chmod(0o755)
+    stub_gh = tmp_path / "gh"
+    stub_gh.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        "  *check-runs*) printf '%s\\n' \"$@\" > " + f'"{posted_path}" ;;\n'
+        "  *) echo 0123456789abcdef ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    stub_gh.chmod(0o755)
+    step_environment = {
+        **workflow["env"],
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "REPOSITORY": "owner/name",
+        "PULL_REQUEST_NUMBER": "7",
+        "DRIVER_LOGIN": "",
+    }
+    completed_closure = subprocess.run(
+        ["bash", *shell_flags, "-c", closure_script],
+        env=step_environment,
+        capture_output=True,
+        text=True,
+    )
+    return completed_closure, posted_path
+
+
+@pytest.mark.parametrize(
+    ("closure_exit_code", "expected_conclusion"), ((0, "success"), (1, "failure"))
+)
+def test_review_closure_comment_should_post_the_verdict_under_the_default_shell(
+    tmp_path: Path, closure_exit_code: int, expected_conclusion: str
+) -> None:
+    completed_closure, posted_path = _run_comment_closure(
+        tmp_path, closure_exit_code, ("-e",)
+    )
+
+    assert completed_closure.returncode == 0, completed_closure.stderr
+    assert f"conclusion={expected_conclusion}" in posted_path.read_text(
+        encoding="utf-8"
+    ).splitlines()
+
+
+def test_review_closure_comment_should_stop_without_a_verdict_on_an_unread_state(
+    tmp_path: Path,
+) -> None:
+    completed_closure, posted_path = _run_comment_closure(tmp_path, 2, ())
+
+    assert completed_closure.returncode == 2
+    assert not posted_path.exists()
+
+
+@pytest.mark.parametrize("job_key", ("review-closure", "review-closure-comment"))
+def test_review_closure_should_stop_at_the_first_failing_command(
+    job_key: str,
+) -> None:
+    closure_script = load_workflow("review-closure.yml")["jobs"][job_key]["steps"][
+        -1
+    ]["run"]
+    first_line, remaining_lines = closure_script.split("\n", 1)
+    planted_script = f"{first_line}\nfalse\necho reached-after-failure\n{remaining_lines}"
+
+    completed_closure = subprocess.run(
+        ["bash", "-c", planted_script], capture_output=True, text=True
+    )
+
+    assert completed_closure.returncode != 0
+    assert "reached-after-failure" not in completed_closure.stdout
 
 
 def test_review_closure_reads_the_pull_request_number_from_the_queue_branch(
