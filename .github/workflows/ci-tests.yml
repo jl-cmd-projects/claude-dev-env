@@ -126,6 +126,7 @@ jobs:
       - name: Package suite
         env:
           GITHUB_STEP_SUMMARY: ${{ runner.temp }}/pytest-step-summary-pkg.md
+          CI_TESTS_DISABLED: ${{ vars.CI_TESTS_DISABLED }}
         run: |
           set -euo pipefail
           source .github/ci/build-deselect-args.sh

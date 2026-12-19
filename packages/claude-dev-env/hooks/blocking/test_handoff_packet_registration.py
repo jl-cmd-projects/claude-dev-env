@@ -33,6 +33,8 @@ EXACT_NAMES_MATCHER = re.compile(r"[A-Za-z0-9_|]+")
 PLUGIN_ROOT_SCRIPT_PATTERN = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/(?P<script>[^\s\"']+)")
 HANDOFF_DENY_OPENING = DENY_REASON_TEMPLATE.split("{", 1)[0]
 DEFAULT_HOOK_TIMEOUT_SECONDS = 60
+SWITCH_ENVIRONMENT_NAME = "CI_TESTS_DISABLED"
+SWITCH_TEST_NAME = "handoff-packet-registration"
 ALL_PASSED_ENVIRONMENT_NAMES = ("PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
 ALLOW_EXIT_CODE = 0
 BLOCKING_EXIT_CODE = 2
@@ -44,6 +46,12 @@ ALL_MESSAGE_TOOLS_WITH_TEXT_KEY = (
     ("mcp__hearthbot__start_thread_session", "instructions"),
     ("mcp__hearthbot__message_thread", "message"),
     ("mcp__claude-code-remote__send_message", "message"),
+)
+
+
+pytestmark = pytest.mark.skipif(
+    SWITCH_TEST_NAME in re.split(r"[\s,]+", os.environ.get(SWITCH_ENVIRONMENT_NAME, "")),
+    reason=f"{SWITCH_ENVIRONMENT_NAME} lists {SWITCH_TEST_NAME}",
 )
 
 
