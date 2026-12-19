@@ -44,6 +44,28 @@ OPERATOR_ROUTE_PATTERN = re.compile(
     + "))",
     re.IGNORECASE,
 )
+INABILITY_FINDING_VERBS = r"(?!\s+(?:reproduce|find|tell|see|rule|say|confirm|recall|think|imagine|explain|spot)\b)"
+INABILITY_CLAIM_PATTERN = re.compile(
+    WORD_START
+    + "(?P<" + PHRASE_GROUP + ">"
+    + (
+        r"(?:(?:i|we)\s+(?:can['’]?t|cannot|can\s+not|could(?:n['’]t|\s+not))"
+        r"|^(?:can['’]t|cannot|couldn['’]t))" + INABILITY_FINDING_VERBS
+        + r"|(?:i|we)\s+(?:(?:am|are|was|were)\s+(?:unable|not\s+able|not\s+allowed)\s+to"
+        r"|(?:was|were)n['’]t\s+able\s+to|won['’]t\s+be\s+able\s+to"
+        r"|(?:have|had)\s+no\s+(?:way|route|access)\s+to"
+        r"|(?:don['’]t|do\s+not)\s+have\s+(?:write\s+|read\s+)?(?:access|permission)\s+to)"
+        r"|(?:i['’]m|we['’]re)\s+(?:unable|not\s+able|not\s+allowed)\s+to"
+        r"|(?:i['’]ve|we['’]ve)\s+no\s+(?:way|route|access)\s+to"
+        r"|no\s+way\s+for\s+(?:me|us)\s+to"
+        r"|not\s+something\s+(?:i|we)\s+can\s+do"
+        r"|(?:is|are|(?:it|that|this|which)['’]s)\s+read[-\s]only\s+for\s+(?:me|us)"
+    ).replace(r"\s+", PHRASE_GAP)
+    + ")"
+    + WORD_END,
+    re.IGNORECASE | re.MULTILINE,
+)
+INABILITY_DOUBLE_NEGATIVE_WORDS = frozenset({"nothing", "nobody", "if"})
 CLAUSE_WORD_PATTERN = re.compile(r"(?<!\S)\S+")
 WORD_RUN_PATTERN = re.compile(r"\S+")
 EMPHASIS_MARKS = "*_"

@@ -14,6 +14,7 @@ import pytest
 import closing_reply_judge
 import final_reply_gate
 import open_tasks_stop_gate
+import reply_findings
 from hooks_constants.closing_question_round_gate_constants import CLOSING_ROUND_REASON_LEAD
 from hooks_constants.stop_judge_constants import NUDGE_BY_KIND
 from hooks_constants.final_reply_gate_constants import UNBRIEFED_QUESTION_MESSAGE
@@ -549,7 +550,6 @@ def test_should_allow_a_short_reply_in_a_wake_turn_beside_completed_items_with_n
     [
         (MONITOR_NOTICE, LONG_WAKE_REPLY, "1 of 2 items are completed"),
         ("did the export fail?", "No new runs yet.", "1 of 2 items are completed"),
-        ("did the export fail?", STEP_REPLY, "something waits on them"),
     ],
 )
 def test_should_still_hold_a_long_wake_reply_or_a_typed_turn_beside_completed_items(
@@ -642,7 +642,7 @@ def test_should_hold_a_task_create_list_with_completed_beside_open(
         ([TRACKER_CALL, QUESTION_CALL], "ran no read call", "sent no question"),
     ],
 )
-def test_should_block_a_reply_that_hands_the_user_a_step_without_a_read_or_a_question_call(
+def test_should_allow_a_step_reply_and_note_a_missing_read_or_question_call_for_the_next_prompt(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -651,13 +651,12 @@ def test_should_block_a_reply_that_hands_the_user_a_step_without_a_read_or_a_que
     absent_text: str,
 ) -> None:
     transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record("what needs me?"), *all_turn_calls])
-    block_output = run_gate(monkeypatch, capsys, transcript_path, reply_text=STEP_REPLY)
-    assert block_output["decision"] == "block"
-    assert '"need you"' in block_output["reason"]
-    assert expected_text in block_output["reason"]
-    assert absent_text not in block_output["reason"]
-    assert "read the live state of each item you show as open" in block_output["reason"]
-    assert block_output["reason"].endswith("end the turn and leave the reply as it stands.")
+    assert run_gate(monkeypatch, capsys, transcript_path, reply_text=STEP_REPLY) == {}
+    [step_note] = reply_findings.take_reply_notes(SESSION_ID)
+    assert '"need you"' in step_note
+    assert expected_text in step_note
+    assert absent_text not in step_note
+    assert "read its live state" in step_note
 
 
 def test_should_allow_a_step_reply_after_a_read_call_and_a_question_call(
@@ -667,6 +666,7 @@ def test_should_allow_a_step_reply_after_a_read_call_and_a_question_call(
         tmp_path / "s.jsonl", [user_prompt_record("what needs me?"), TRACKER_CALL, READ_CALL, QUESTION_CALL]
     )
     assert run_gate(monkeypatch, capsys, transcript_path, reply_text=STEP_REPLY) == {}
+    assert reply_findings.take_reply_notes(SESSION_ID) == []
 
 
 def test_should_not_count_a_read_or_a_question_call_from_an_earlier_turn(
@@ -675,20 +675,21 @@ def test_should_not_count_a_read_or_a_question_call_from_an_earlier_turn(
     transcript_path = write_records(
         tmp_path / "s.jsonl", [user_prompt_record("status?"), READ_CALL, QUESTION_CALL, user_prompt_record("what needs me?")]
     )
-    block_reason = run_gate(monkeypatch, capsys, transcript_path, reply_text=STEP_REPLY)["reason"]
-    assert "ran no read call" in block_reason
-    assert "sent no question" in block_reason
+    assert run_gate(monkeypatch, capsys, transcript_path, reply_text=STEP_REPLY) == {}
+    [step_note] = reply_findings.take_reply_notes(SESSION_ID)
+    assert "ran no read call" in step_note
+    assert "sent no question" in step_note
 
 
-def test_should_block_a_sent_status_file_that_says_something_waits_on_the_user(
+def test_should_note_a_sent_status_file_that_says_something_waits_on_the_user(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     status_path = tmp_path / "status.md"
     status_path.write_text("## What needs you\n\nSay when the demo sessions may be archived.", encoding="utf-8")
     send_call = tool_call_record("SendUserFile", {"files": [str(status_path)]})
     transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record("what needs me?"), TRACKER_CALL, send_call])
-    block_reason = run_gate(monkeypatch, capsys, transcript_path, reply_text="The status list is attached.")["reason"]
-    assert '"needs you"' in block_reason
+    assert run_gate(monkeypatch, capsys, transcript_path, reply_text="The status list is attached.") == {}
+    assert '"needs you"' in reply_findings.take_reply_notes(SESSION_ID)[0]
     assert open_tasks_stop_gate.turn_waiting_phrase(
         {"last_assistant_message": "The status list is attached."}, replayed_transcript(str(transcript_path))
     ) == "needs you"
@@ -702,11 +703,10 @@ def test_should_read_a_relative_sent_path_from_the_working_directory_of_the_stop
     (sent_directory / "status.md").write_text("Two items need you.", encoding="utf-8")
     send_call = tool_call_record("SendUserFile", {"files": ["status.md"]})
     transcript_path = write_records(tmp_path / "s.jsonl", [user_prompt_record("what needs me?"), TRACKER_CALL, send_call])
-    block_output = run_gate(
-        monkeypatch, capsys, transcript_path, reply_text="The status list is attached.", working_directory=sent_directory
-    )
-    assert '"need you"' in block_output["reason"]
+    run_gate(monkeypatch, capsys, transcript_path, reply_text="The status list is attached.", working_directory=sent_directory)
+    assert '"need you"' in reply_findings.take_reply_notes(SESSION_ID)[0]
     assert run_gate(monkeypatch, capsys, transcript_path, reply_text="The status list is attached.") == {}
+    assert reply_findings.take_reply_notes(SESSION_ID) == []
 
 
 def test_should_read_a_path_the_turn_sent_twice_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -736,9 +736,9 @@ def test_should_read_a_task_file_that_holds_a_byte_outside_utf8(
     assert "1 of 2 items are completed" in run_gate(monkeypatch, capsys, transcript_path)["reason"]
 
 
-def test_should_give_no_step_reason_when_the_transcript_cannot_be_read(tmp_path: Path) -> None:
+def test_should_give_no_step_finding_when_the_transcript_cannot_be_read(tmp_path: Path) -> None:
     all_hook_input_fields = {"last_assistant_message": STEP_REPLY, "transcript_path": str(tmp_path / "missing.jsonl")}
-    assert open_tasks_stop_gate.user_step_reasons(all_hook_input_fields, replayed_transcript(None)) == []
+    assert open_tasks_stop_gate.user_step_finding(all_hook_input_fields, replayed_transcript(None)) is None
     assert open_tasks_stop_gate.turn_block_reason(all_hook_input_fields, replayed_transcript(None)) is None
 
 
@@ -752,11 +752,11 @@ def test_should_carry_every_finding_in_one_reason(tmp_path: Path) -> None:
     }
     replay = replayed_transcript(str(transcript_path))
     assert len(open_tasks_stop_gate.tracker_reasons(all_hook_input_fields, replay, False)) == 2
-    assert len(open_tasks_stop_gate.user_step_reasons(all_hook_input_fields, replay)) == 3
     block_reason = open_tasks_stop_gate.turn_block_reason(all_hook_input_fields, replay) or ""
     assert block_reason.index("left the task list unchanged") < block_reason.index("1 of 2 items are completed")
-    assert block_reason.index("1 of 2 items are completed") < block_reason.index("ran no read call")
-    assert block_reason.index("ran no read call") < block_reason.index("sent no question")
+    assert "ran no read call" not in block_reason
+    [step_note] = reply_findings.take_reply_notes(SESSION_ID)
+    assert step_note.index("ran no read call") < step_note.index("sent no question")
 
 
 def test_should_block_a_work_turn_whose_transcript_holds_an_undecodable_byte(
@@ -995,7 +995,7 @@ def test_should_keep_question_cards_for_a_list_sent_in_answer_to_what_was_deferr
         (
             closing_turn(WORK_PROMPT, tool_call_record("Edit")),
             f"Three items need you.\n\n{PROMISE_REPLY}",
-            ("waits on them", "The turn ran no read call.", PROMISE_REASON_START, REWORKED_REPLY_INSTRUCTION, PROMISE_KEEP_CONDITION),
+            (PROMISE_REASON_START, REWORKED_REPLY_INSTRUCTION, PROMISE_KEEP_CONDITION),
         ),
     ],
 )
