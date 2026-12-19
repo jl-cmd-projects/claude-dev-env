@@ -8,11 +8,20 @@ sentences and check each promise across many of them.
 from __future__ import annotations
 
 import random
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from short_forms import find_short_forms
 
 PROPERTY_CASE_COUNT = 400
+LONG_INPUT_SECONDS_LIMIT = 5
+SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1]
+LONG_INPUT_RUNNER = (
+    "import sys; from short_forms import find_short_forms; "
+    "find_short_forms(sys.stdin.read())"
+)
 
 ALL_CLEAN_WORDS = (
     "the",
@@ -203,6 +212,127 @@ def test_code_blocks_closed_folds_and_quotes_stay_exempt() -> None:
             f"> {sentence}\n",
         ):
             assert find_short_forms(each_wrapped) == [], each_wrapped
+
+
+@pytest.mark.parametrize(
+    ("draft", "expected"),
+    (
+        pytest.param(
+            "Wrap it in `<details>` to fold it.\n\nThe PR took 943s.",
+            ["identifier: code-span", "short-form: PR", "time-unit: 943s"],
+            id="fold-tag-inside-code-span",
+        ),
+        pytest.param(
+            "<details>\nThe PR took 943s.",
+            ["short-form: PR", "time-unit: 943s"],
+            id="fold-that-never-closes",
+        ),
+        pytest.param(
+            "Latency stayed < 5 minutes and peaked > 9s, PR fine.",
+            ["time-unit: 9s", "short-form: PR"],
+            id="comparison-signs",
+        ),
+        pytest.param(
+            "~~~\nPR\n```\nPR still fenced\n~~~\nPR out",
+            ["short-form: PR"],
+            id="fence-closes-on-its-own-marker",
+        ),
+        pytest.param(
+            "The SLA (we discussed this already) holds. SLA again.",
+            ["short-form: SLA", "short-form: SLA"],
+            id="parentheses-that-do-not-spell-it-out",
+        ),
+        pytest.param(
+            '<details class="openness">\nPR\n</details>', [], id="open-inside-a-value"
+        ),
+        pytest.param("took 943 s", ["time-unit: 943 s"], id="spaced-unit"),
+        pytest.param(
+            "Run on EC2 and S3.",
+            ["short-form: EC2", "short-form: S3"],
+            id="short-form-ending-in-a-digit",
+        ),
+        pytest.param(
+            "I fixed #12 earlier.", ["identifier: number-sign"], id="past-tense-fix"
+        ),
+        pytest.param(
+            "In the 1990s it cost $5m for the 3d model.", [], id="decade-money-3d"
+        ),
+        pytest.param(
+            "Use read/write/execute for the #1 cause.", [], id="word-list-and-rank"
+        ),
+        pytest.param("- Fixes #12, #13", [], id="closing-keyword-line"),
+        pytest.param(
+            "Service level agreement (SLA) first. The SLA holds.",
+            [],
+            id="initials-match",
+        ),
+        pytest.param(
+            "<details>\n<details>\nA\n</details>\nThe PR took 943s.",
+            ["short-form: PR", "time-unit: 943s"],
+            id="nested-fold-that-never-closes",
+        ),
+        pytest.param("The run took 1200s.", ["time-unit: 1200s"], id="round-duration"),
+        pytest.param("In the late 1980s it was slow.", [], id="decade-after-late"),
+        pytest.param(
+            "- Run this:\n\n    ```bash\n    git push PR\n    ```\n\nDone.",
+            [],
+            id="fence-indented-in-a-list",
+        ),
+        pytest.param(
+            "Elastic Compute Cloud (EC2) runs. EC2 again.", [], id="digit-repeats-a-letter"
+        ),
+        pytest.param(
+            "Simple stuff (S3) here. S3 again.",
+            ["short-form: S3", "short-form: S3"],
+            id="one-word-does-not-spell-it-out",
+        ),
+        pytest.param(
+            "Command-line interface (CLI) runs. The CLI works.",
+            [],
+            id="hyphenated-expansion",
+        ),
+        pytest.param(
+            "Hypertext Markup Language (HTML) loads. HTML again.",
+            [],
+            id="letter-from-inside-a-word",
+        ),
+        pytest.param(
+            "The suite dropped from the 1800s baseline to 900s.",
+            ["time-unit: 1800s", "time-unit: 900s"],
+            id="decade-shape-before-a-duration-noun",
+        ),
+        pytest.param("Closes #123.", [], id="closing-keyword-with-a-full-stop"),
+    ),
+)
+def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
+    assert _messages(draft) == expected
+
+
+@pytest.mark.parametrize(
+    "draft",
+    (
+        pytest.param("<details>x</details>\n" * 9523, id="many-folds"),
+        pytest.param("word " * 40000, id="long-run-of-words"),
+        pytest.param("a" * 200000, id="one-long-word"),
+        pytest.param("a." * 100000, id="dotted-run"),
+        pytest.param("PR\n" * 66000, id="many-lines-with-hits"),
+        pytest.param(
+            "A9" * 2000 + " (" + " ".join(["b" * 2000] * 10) + ")",
+            id="long-short-form-before-long-words",
+        ),
+    ),
+)
+def test_long_input_stays_fast(draft: str) -> None:
+    try:
+        subprocess.run(
+            [sys.executable, "-c", LONG_INPUT_RUNNER],
+            input=draft.encode(),
+            cwd=SCRIPTS_DIRECTORY,
+            check=True,
+            timeout=LONG_INPUT_SECONDS_LIMIT,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"took over {LONG_INPUT_SECONDS_LIMIT} seconds")
 
 
 def test_same_text_gets_the_same_answer_twice() -> None:
