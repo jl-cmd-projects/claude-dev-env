@@ -6,6 +6,7 @@ PLAIN_LANGUAGE_ENFORCE repository variable to false turns findings back into
 warnings. A checker that stops without printing findings fails the step.
 """
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -14,6 +15,28 @@ from pathlib import Path
 import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+BANNED_WORDS_PATH = (
+    REPOSITORY_ROOT
+    / "packages"
+    / "claude-dev-env"
+    / "scripts"
+    / "dev_env_scripts_constants"
+    / "banned_prose_word_constants.py"
+)
+
+
+def load_banned_prose_words() -> tuple[str, ...]:
+    module_spec = importlib.util.spec_from_file_location(
+        "banned_prose_word_constants", BANNED_WORDS_PATH
+    )
+    banned_words_module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(banned_words_module)
+    return tuple(banned_words_module.ALL_BANNED_PROSE_WORDS)
+
+
+ALL_BANNED_PROSE_WORDS = load_banned_prose_words()
+BODY_BANNED_WORD = ALL_BANNED_PROSE_WORDS[0]
+TITLE_BANNED_WORD = ALL_BANNED_PROSE_WORDS[4]
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "pr-check.yml"
 CHECKER_RELATIVE_PATH = Path("packages/claude-dev-env/scripts/reply_prose_check.py")
 
@@ -62,19 +85,21 @@ def test_should_pass_a_clean_title_and_body(tmp_path: Path) -> None:
 
 def test_should_fail_on_a_banned_word_in_the_body(tmp_path: Path) -> None:
     completed_step = run_plain_language_step(
-        tmp_path, "ci: check the body", "This is the real cause."
+        tmp_path, "ci: check the body", f"This is the {BODY_BANNED_WORD} cause."
     )
 
     assert completed_step.returncode == 1
     assert (
-        "::error title=Plain language::Body line 1:13: banned-word: real"
+        f"::error title=Plain language::Body line 1:13: banned-word: {BODY_BANNED_WORD}"
         in completed_step.stdout
     )
 
 
 def test_should_fail_on_a_banned_word_in_the_title(tmp_path: Path) -> None:
     completed_step = run_plain_language_step(
-        tmp_path, "ci: actually check the body", "This change checks the body."
+        tmp_path,
+        f"ci: {TITLE_BANNED_WORD} check the body",
+        "This change checks the body.",
     )
 
     assert completed_step.returncode == 1
@@ -94,7 +119,7 @@ def test_should_only_warn_when_the_setting_is_false(tmp_path: Path) -> None:
     completed_step = run_plain_language_step(
         tmp_path,
         "ci: check the body",
-        "This is the real cause.",
+        f"This is the {BODY_BANNED_WORD} cause.",
         enforce_setting="False ",
     )
 
