@@ -59,6 +59,7 @@ from hooks_constants.final_reply_gate_constants import (
     ALLOW_EXIT_CODE,
     CLAUSE_BOUNDARY_PATTERN,
     CLAUSE_WORD_PATTERN,
+    FINAL_SILENT_LETTER,
     CLOSING_REPLY_WORD_CAP,
     DETAIL_REQUEST_PATTERN,
     LINK_TARGET_PATTERN,
@@ -308,7 +309,7 @@ def _prose_word_count(reply_text: str) -> int:
     return sum(1 for each_token in prose_text.lower().split() if CLAUSE_WORD_PATTERN.search(each_token))
 
 
-def _word_stem(word_text: str) -> str:
+def _suffix_stripped(word_text: str) -> str:
     for each_suffix in ALL_WORD_SUFFIXES:
         stem_text = word_text[: -len(each_suffix)]
         if not word_text.endswith(each_suffix) or len(stem_text) < MINIMUM_STEM_LENGTH:
@@ -319,6 +320,13 @@ def _word_stem(word_text: str) -> str:
             continue
         return stem_text
     return word_text
+
+
+def _word_stem(word_text: str) -> str:
+    stem_text = _suffix_stripped(word_text)
+    if stem_text.endswith(FINAL_SILENT_LETTER) and len(stem_text) > MINIMUM_STEM_LENGTH:
+        return stem_text[:-1]
+    return stem_text
 
 
 def _clause_word_sets(text: str) -> list[tuple[str, frozenset[str]]]:

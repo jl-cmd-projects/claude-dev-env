@@ -90,7 +90,8 @@ DETAIL_REQUEST_PATTERN = re.compile(
 LINK_TARGET_PATTERN = re.compile(r"\]\([^)\s]*\)|<?https?://\S+")
 CLAUSE_BOUNDARY_PATTERN = re.compile(r"[.!?;:,\n]+(?:\s|$)|\s+[-\u2013]\s+|^\s*[-*+]\s+|^\s*\d+[.)]\s+", re.MULTILINE)
 CLAUSE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
-ALL_WORD_SUFFIXES = ("ing", "ed", "es", "s", "e")
+ALL_WORD_SUFFIXES = ("ing", "ed", "es", "s")
+FINAL_SILENT_LETTER = "e"
 MINIMUM_STEM_LENGTH = 3
 ALL_CLAUSE_STOP_WORDS = frozenset(
     {

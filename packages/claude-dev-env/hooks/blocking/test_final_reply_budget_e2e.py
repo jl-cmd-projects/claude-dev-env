@@ -91,6 +91,11 @@ def stop_then_next_prompt(
             [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)],
             'Your last closing reply repeated "PR 12774 is open on the theme repository"',
         ),
+        (
+            "Jon makes backups.",
+            [prompt_record(REPORT_PROMPT), wrap_up_record("Jon will make backups")],
+            'Your last closing reply repeated "Jon makes backups"',
+        ),
         (PAST_REPORT, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 147 words outside code, and the cap is 80."),
         (QUOTED_REPORT, [prompt_record("how did the builds go?")], "Your last closing reply had 147 words outside code"),
         (CODE_SPAN_WORDS, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 100 words outside code"),
