@@ -3,8 +3,9 @@
 Each case picks the hooks.json entries whose matcher takes the tool name, using
 Claude Code's matcher rules, runs each picked command hook with the plugin root
 and project folder set and the tool call as JSON on standard input, and reads
-the deny decisions they print. A command hook that crashes, exits with an
-unexpected code or runs past its timeout fails the case. A handoff that names
+the deny decisions they print. A picked command hook whose script is not
+there, or that crashes, exits with an unexpected code or runs past its
+timeout, fails the case. A handoff that names
 a local file without its contents must come back denied by the handoff gate.
 The same handoff built with ``handoff_packet.py build``, and a reply that only
 mentions a file, must come back with no deny or block from any picked hook.
