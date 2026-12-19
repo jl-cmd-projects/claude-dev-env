@@ -140,7 +140,12 @@ def test_should_arm_a_pull_request_over_the_cap_that_states_its_reason(
 
 @pytest.mark.parametrize(
     "reason_line",
-    ("Over 400 lines because\r\n", "Over 400 lines because: \n", "Over 400 lines because"),
+    (
+        "Over 400 lines because\r\n",
+        "Over 400 lines because: \n",
+        "Over 400 lines because",
+        "Over 400 lines becauseX",
+    ),
 )
 def test_should_hold_when_the_reason_line_names_no_reason(
     tmp_path: Path, reason_line: str
