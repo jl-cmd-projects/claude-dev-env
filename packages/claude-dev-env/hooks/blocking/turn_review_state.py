@@ -1,14 +1,17 @@
 """Keep the session's review state, its file lock and the log for the turn review gate.
 
 Each session has one state file in the temp folder. It holds the snapshot each
-checkout was last reviewed up to, the hold count, and every finding by its id::
+checkout was last reviewed up to, the branch HEAD was on at that snapshot, the
+hold count, and every finding by its id::
 
     turn-review-<session>.json
-        {"baselines": {"/work/app": "<snapshot B>"}, "blocks_in_a_row": 1,
+        {"baselines": {"/work/app": "<snapshot B>"},
+         "baseline_heads": {"/work/app": "refs/heads/feature"}, "blocks_in_a_row": 1,
          "findings": {"TR-1": {"text": "src/service.py:3 - ...", "status": "open"}}}
 
 A saved entry in another form is left out on load, such as a baseline that is
-not a commit name or a finding with an unknown status. A state file that
+not a commit name, a baseline head that is not text, or a finding with an
+unknown status. A state file that
 cannot be read gives an empty state. A save that fails writes one log line.
 
 The lock functions take and release a lock on an open file, with ``msvcrt`` on
@@ -51,6 +54,7 @@ from hooks_constants.turn_review_gate_constants import (
     LOG_LINE_TEMPLATE,
     LOG_TEXT_ENCODING,
     LOG_UNENCODABLE_HANDLER,
+    STATE_BASELINE_HEADS_KEY,
     STATE_BASELINES_KEY,
     STATE_BLOCKS_KEY,
     STATE_FILE_TEMPLATE,
@@ -137,6 +141,7 @@ class _ReviewState:
     last_wake_at: float | None = None
     open_turn_prompt_at: float | None = None
     all_findings: dict[str, _Finding] = field(default_factory=dict)
+    all_baseline_heads: dict[str, str] = field(default_factory=dict)
 
 
 def _saved_time(raw_value: object) -> float | None:
@@ -223,6 +228,12 @@ def _load_state(session_id: object) -> _ReviewState:
         )
         if isinstance(each_root, str) and _is_commit_name(each_commit)
     }
+    raw_heads = saved_state.get(STATE_BASELINE_HEADS_KEY)
+    all_baseline_heads = {
+        each_root: each_head
+        for each_root, each_head in (raw_heads.items() if isinstance(raw_heads, dict) else [])
+        if isinstance(each_root, str) and isinstance(each_head, str)
+    }
     raw_blocks = saved_state.get(STATE_BLOCKS_KEY)
     return _ReviewState(
         all_baselines,
@@ -231,6 +242,7 @@ def _load_state(session_id: object) -> _ReviewState:
         _saved_time(saved_state.get(STATE_LAST_WAKE_KEY)),
         _saved_time(saved_state.get(STATE_OPEN_TURN_PROMPT_KEY)),
         _saved_findings(saved_state.get(STATE_FINDINGS_KEY)),
+        all_baseline_heads,
     )
 
 
@@ -241,6 +253,7 @@ def _save_state(session_id: object, review_state: _ReviewState) -> None:
             json.dumps(
                 {
                     STATE_BASELINES_KEY: review_state.all_baselines,
+                    STATE_BASELINE_HEADS_KEY: review_state.all_baseline_heads,
                     STATE_BLOCKS_KEY: review_state.blocks_in_a_row,
                     STATE_TURN_OPEN_KEY: review_state.is_turn_open,
                     STATE_LAST_WAKE_KEY: review_state.last_wake_at,

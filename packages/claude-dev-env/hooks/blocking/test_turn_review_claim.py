@@ -11,7 +11,7 @@ from turn_review_claim import (
     _JudgeRequest,
     _judge_requests,
     _locked_stop_wake,
-    _prompt_baselines,
+    _take_prompt_baselines,
 )
 from turn_review_findings import JudgeVerdict
 from turn_review_snapshot import working_tree_snapshot
@@ -72,12 +72,21 @@ def test_should_count_a_prompt_inside_the_wake_window_or_a_task_notification_as_
 
 def test_should_keep_the_saved_baseline_only_while_the_turn_is_open(repository: Path) -> None:
     saved_baselines = {str(repository): BASE_COMMIT}
-    open_state = _ReviewState(all_baselines=saved_baselines, is_turn_open=True)
-    assert _prompt_baselines(open_state, [repository]) == saved_baselines
-    closed_state = _ReviewState(all_baselines=saved_baselines, is_turn_open=False)
-    fresh_commit = _prompt_baselines(closed_state, [repository])[str(repository)]
+    saved_heads = {str(repository): "refs/heads/earlier"}
+    open_state = _ReviewState(
+        all_baselines=saved_baselines, is_turn_open=True, all_baseline_heads=saved_heads
+    )
+    _take_prompt_baselines(open_state, [repository])
+    assert open_state.all_baselines == saved_baselines
+    assert open_state.all_baseline_heads == saved_heads
+    closed_state = _ReviewState(
+        all_baselines=saved_baselines, is_turn_open=False, all_baseline_heads=saved_heads
+    )
+    _take_prompt_baselines(closed_state, [repository])
+    fresh_commit = closed_state.all_baselines[str(repository)]
     assert fresh_commit != BASE_COMMIT
     assert git(repository, "rev-parse", f"{fresh_commit}^") == git(repository, "rev-parse", "HEAD")
+    assert closed_state.all_baseline_heads == {str(repository): "refs/heads/main"}
 
 
 def test_should_judge_only_an_open_finding_in_a_reviewed_checkout(

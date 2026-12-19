@@ -42,6 +42,7 @@ def log_lines(home_directory: Path) -> list[str]:
 def test_should_load_every_field_a_save_wrote() -> None:
     saved_state = _ReviewState(
         all_baselines={"/work/app": BASE_COMMIT},
+        all_baseline_heads={"/work/app": "refs/heads/feature"},
         blocks_in_a_row=2,
         is_turn_open=True,
         last_wake_at=100.5,
@@ -75,6 +76,7 @@ def test_should_leave_out_saved_entries_in_another_form() -> None:
         json.dumps(
             {
                 "baselines": {"/work/app": BASE_COMMIT, "/work/lib": "HEAD~1"},
+                "baseline_heads": {"/work/app": "refs/heads/main", "/work/lib": 7},
                 "blocks_in_a_row": 1,
                 "turn_open": 1,
                 "last_wake_at": True,
@@ -89,6 +91,7 @@ def test_should_leave_out_saved_entries_in_another_form() -> None:
     )
     loaded_state = _load_state(SESSION_ID)
     assert loaded_state.all_baselines == {"/work/app": BASE_COMMIT}
+    assert loaded_state.all_baseline_heads == {"/work/app": "refs/heads/main"}
     assert loaded_state.blocks_in_a_row == 1
     assert loaded_state.is_turn_open is False
     assert loaded_state.last_wake_at is None

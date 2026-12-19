@@ -654,6 +654,82 @@ def test_should_take_a_new_baseline_on_the_prompt_after_a_stop_claimed_the_turn(
     assert len(review_calls(gate_environment)) == 1
 
 
+def start_on_a_branch_behind_main(repository: Path) -> None:
+    git(repository, "branch", "behind")
+    (repository / "src" / "config.py").write_text("retries = 3\n")
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "-m", "main moves on")
+    git(repository, "switch", "-q", "behind")
+
+
+def add_log_line(repository: Path) -> None:
+    (repository / "src" / "service.py").write_text("@with_retry\ndef update():\n    call()\n    log()\n")
+
+
+def reviewed_added_lines(repository: Path, environment: dict[str, str]) -> list[str]:
+    [review_call] = review_calls(environment)
+    prompt_text = review_call["argv"][review_call["argv"].index("-p") + 1]
+    diff_text = git(repository, "diff", "-U0", prompt_text.split()[-1])
+    return [
+        each_line
+        for each_line in diff_text.splitlines()
+        if each_line.startswith("+") and not each_line.startswith("+++")
+    ]
+
+
+@pytest.mark.parametrize(
+    "all_switch_arguments", [("main",), ("-c", "fresh", "main"), ("--detach", "main")]
+)
+def test_should_review_nothing_when_the_turn_only_switches_to_a_branch_that_matches_main(
+    project: Path, gate_environment: dict[str, str], all_switch_arguments: tuple[str, ...]
+) -> None:
+    repository = project / "app"
+    start_on_a_branch_behind_main(repository)
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, "switch", "-q", *all_switch_arguments)
+    assert run_hook(gate_environment, "Stop") == {}
+    assert review_calls(gate_environment) == []
+
+
+def test_should_review_only_the_lines_the_turn_adds_after_it_switches_branches(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    start_on_a_branch_behind_main(repository)
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, "switch", "-q", "-c", "fix", "main")
+    (repository / "src" / "config.py").write_text("retries = 3\ntimeout = 5\n")
+    git(repository, "commit", "-q", "-am", "add a timeout")
+    add_log_line(repository)
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+timeout = 5", "+    log()"]
+
+
+def test_should_review_a_commit_on_main_after_the_switch_when_origin_tracks_main(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    start_on_a_branch_behind_main(repository)
+    git(repository, "update-ref", "refs/remotes/origin/main", "main")
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, "switch", "-q", "main")
+    add_log_line(repository)
+    git(repository, "commit", "-q", "-am", "log each update")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
+def test_should_review_a_commit_the_turn_makes_on_the_branch_it_started_on(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    run_hook(gate_environment, "UserPromptSubmit")
+    add_log_line(repository)
+    git(repository, "commit", "-q", "-am", "log each update")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
 def test_should_skip_a_turn_that_changed_more_than_thirty_files(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
