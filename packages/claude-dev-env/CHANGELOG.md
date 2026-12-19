@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.176.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.5...claude-dev-env-v8.176.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the watchdog model chooser with property tests ([#2901](https://github.com/jl-cmd-projects/claude-dev-env/issues/2901)) ([e0c6bb6](https://github.com/jl-cmd-projects/claude-dev-env/commit/e0c6bb6e9f9fa8f68c2ddaa184cda8a045a4ac31))
+
 ## [8.175.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.4...claude-dev-env-v8.175.5) (2026-12-19)
 
 
