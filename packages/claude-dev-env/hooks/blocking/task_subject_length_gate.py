@@ -17,8 +17,9 @@ how to shorten it::
 
 The open list for a TaskCreate is the list the user sees, read from the task
 store or the transcript. A list that ``CLAUDE_CODE_TASK_LIST_ID`` shares with
-other sessions is not measured, because its items belong to those sessions too. A TodoWrite with ``merge`` set is not measured, because
-its items change an earlier list in place.
+other sessions is not measured, because its items belong to those sessions too.
+A TodoWrite with ``merge`` set is not measured, because its items change an
+earlier list in place.
 
 Another tool, unreadable stdin, a tool_input that is not an object, and a
 subject or item that is not a string all pass, so the hook never fails closed.
@@ -34,7 +35,15 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
-from hooks_constants.open_tasks_stop_gate_constants import TASK_LIST_ID_ENVIRONMENT_VARIABLE
+from hooks_constants.once_per_session_constants import SESSION_ID_KEY
+from hooks_constants.open_tasks_stop_gate_constants import (
+    INCOMPLETE_STATUSES,
+    TASK_CREATE_TOOL_NAME,
+    TASK_LIST_ID_ENVIRONMENT_VARIABLE,
+    TASK_STATUS_KEY,
+    TODO_MERGE_KEY,
+    TRANSCRIPT_PATH_KEY,
+)
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
     HOOK_SPECIFIC_OUTPUT_KEY,
@@ -43,7 +52,6 @@ from hooks_constants.hook_specific_output_keys import (
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 from hooks_constants.task_subject_length_gate_constants import (
-    ALL_OPEN_STATUSES,
     ALL_SUBJECT_TOOL_NAMES,
     DENY_DECISION,
     LONG_OPEN_LIST_REASON_TEMPLATE,
@@ -52,17 +60,12 @@ from hooks_constants.task_subject_length_gate_constants import (
     MAXIMUM_OPEN_LIST_CHARACTERS,
     MAXIMUM_SUBJECT_CHARACTERS,
     PRE_TOOL_USE_EVENT_NAME,
-    SESSION_ID_KEY,
     SUBJECT_INPUT_KEY,
-    TASK_CREATE_TOOL_NAME,
     TODO_CONTENT_KEY,
-    TODO_MERGE_KEY,
-    TODO_STATUS_KEY,
     TODO_WRITE_TOOL_NAME,
     TODOS_INPUT_KEY,
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
-    TRANSCRIPT_PATH_KEY,
 )
 from open_tasks_stop_gate import shown_task_items
 from open_tasks_transcript import replayed_transcript
@@ -111,7 +114,7 @@ def _created_open_list_reason(
     replay = replayed_transcript(all_hook_payload.get(TRANSCRIPT_PATH_KEY))
     all_shown_items = shown_task_items(all_hook_payload.get(SESSION_ID_KEY), replay)
     all_open_subjects = [
-        each_item.subject for each_item in all_shown_items if each_item.status in ALL_OPEN_STATUSES
+        each_item.subject for each_item in all_shown_items if each_item.status in INCOMPLETE_STATUSES
     ]
     return _long_open_list_reason([*all_open_subjects, subject])
 
@@ -125,7 +128,7 @@ def _written_open_list_reason(all_tool_input: dict[object, object]) -> str | Non
         for each_todo in all_todos
         if isinstance(each_todo, dict)
         and isinstance(each_todo.get(TODO_CONTENT_KEY), str)
-        and each_todo.get(TODO_STATUS_KEY) in ALL_OPEN_STATUSES
+        and each_todo.get(TASK_STATUS_KEY) in INCOMPLETE_STATUSES
     ]
     return _long_open_list_reason(all_open_subjects)
 

@@ -14,12 +14,6 @@ __all__ = [
     "DENY_DECISION",
     "MAXIMUM_SUBJECT_CHARACTERS",
     "MAXIMUM_OPEN_LIST_CHARACTERS",
-    "TASK_CREATE_TOOL_NAME",
-    "TRANSCRIPT_PATH_KEY",
-    "SESSION_ID_KEY",
-    "TODO_STATUS_KEY",
-    "TODO_MERGE_KEY",
-    "ALL_OPEN_STATUSES",
     "LONG_SUBJECT_REASON_TEMPLATE",
     "LONG_TODO_ITEM_REASON_TEMPLATE",
     "LONG_OPEN_LIST_REASON_TEMPLATE",
@@ -36,12 +30,6 @@ PRE_TOOL_USE_EVENT_NAME = "PreToolUse"
 DENY_DECISION = "deny"
 MAXIMUM_SUBJECT_CHARACTERS = 80
 MAXIMUM_OPEN_LIST_CHARACTERS = 400
-TASK_CREATE_TOOL_NAME = "TaskCreate"
-TRANSCRIPT_PATH_KEY = "transcript_path"
-SESSION_ID_KEY = "session_id"
-TODO_STATUS_KEY = "status"
-TODO_MERGE_KEY = "merge"
-ALL_OPEN_STATUSES = frozenset({"pending", "in_progress"})
 
 _SHORTEN_INSTRUCTION = (
     " The user reads the task list to see where things stand and what is left."
@@ -61,6 +49,8 @@ LONG_OPEN_LIST_REASON_TEMPLATE = (
     " and the limit is {maximum}."
     " The user reads the whole open list at a glance, so a list with one item per worker, pull request"
     " or step reads as a wall of words."
-    " Merge the open items into one item per outcome the user waits on, about 50 characters each,"
-    " and move the per-worker and per-pull-request detail into each item's description."
+    " Merge the open items into one item per outcome the user waits on, about 50 characters each:"
+    " rename one item per outcome with TaskUpdate, move the per-worker and per-pull-request detail"
+    " into its description, and mark the items it replaces completed or deleted."
+    " Create a new item only once the open list is under the limit."
 )
