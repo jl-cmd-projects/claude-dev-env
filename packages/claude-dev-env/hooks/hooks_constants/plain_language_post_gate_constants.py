@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hooks_constants.tool_names import ALL_CHAT_MESSAGE_TOOL_NAMES, STATUS_CHECKLIST_TOOL_NAME
+
 GATE_SCRIPT_RELATIVE_PATH = "blocking/plain_language_post_gate.py"
 HOOK_EVENT_NAME = "PreToolUse"
 DENY_DECISION = "deny"
@@ -9,14 +11,7 @@ TOOL_NAME_KEY = "tool_name"
 TOOL_INPUT_KEY = "tool_input"
 POSTED_TEXT_KEY = "text"
 
-ALL_CHAT_POST_TOOL_NAMES: frozenset[str] = frozenset(
-    {
-        "mcp__hearthbot__reply",
-        "mcp__hearthbot__post_message",
-        "mcp__hearthbot__update_message",
-        "mcp__hearthbot__update_status",
-    }
-)
+ALL_CHAT_POST_TOOL_NAMES: frozenset[str] = ALL_CHAT_MESSAGE_TOOL_NAMES | {STATUS_CHECKLIST_TOOL_NAME}
 
 SCRIPTS_DIRECTORY_NAME = "scripts"
 INSTALL_ROOT_PARENT_DEPTH = 2

@@ -242,7 +242,7 @@
         ]
       },
       {
-        "matcher": "mcp__hearthbot__(post_message|reply|update_message|update_status)",
+        "matcher": "mcp__hearthbot__(post_message|reply|this_task|update_message|update_status)",
         "hooks": [
           {
             "type": "command",
