@@ -38,6 +38,8 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 
 Set a task's `checked_at` only after you read its worker's evidence: commits, diff and progress note. Write the task's `note` from that evidence.
 
+Before you hand over the page link, set a repeating check in the session that owns the page, at half of `heartbeat_seconds`, using the host's timer tool, such as a recurring scheduled prompt. Each tick runs `status_update.mjs due`, reads the evidence for each task it lists, runs `check` for it, and writes the page. A worker's report is never the only trigger for a write. `due` writes nothing and exits 1 when a task or the status will go stale within the margin, and 0 when nothing is due.
+
 ## Proof
 
 [`status_core.test.mjs`](status_core.test.mjs) runs `status_core.js` through property tests, written with the fast-check library, and worked examples:
@@ -59,4 +61,4 @@ node status_update.mjs --state run.json heartbeat
 node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
+Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`, and `due [--within seconds]`, which writes nothing and names each running task and the status that will pass `heartbeat_seconds` within the margin (default half of it). Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.

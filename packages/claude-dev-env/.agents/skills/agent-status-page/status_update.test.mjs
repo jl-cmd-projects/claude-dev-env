@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { loadStatusCore } from './status_core.mjs';
-import { readEmbeddedState, runCli, writeEmbeddedState } from './status_update.mjs';
+import { readEmbeddedState, runCli, runDue, writeEmbeddedState } from './status_update.mjs';
 
 const script_path = join(dirname(fileURLToPath(import.meta.url)), 'status_update.mjs');
 const start_ms = Date.parse('2026-12-18T12:00:00.000Z');
@@ -156,4 +156,39 @@ test('the check step stamps only the task it names', () => withFolder(folder => 
     runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
     const checked = runCli(['--state', state_path, 'check', 'b'], start_ms + 5 * minute);
     assert.deepEqual(checked.tasks.map(task => task.checked_at), [new Date(start_ms + minute).toISOString(), new Date(start_ms + 5 * minute).toISOString()]);
+}));
+
+function startRun(folder, all_specs, all_starts) {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', ...all_specs], start_ms);
+    for (const each_id of all_starts) runCli(['--state', state_path, 'start', each_id], start_ms + minute);
+    return state_path;
+}
+
+test('due lists nothing while every running task and the status stay fresh past the default margin', () => withFolder(folder => {
+    const state_path = startRun(folder, ['a|A'], ['a']);
+    const before = readFileSync(state_path, 'utf8');
+    assert.deepEqual(runDue(['--state', state_path, 'due'], start_ms + 2 * minute), []);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
+
+test('due names a running task whose check will lapse inside the default margin of half a heartbeat, and no other', () => withFolder(folder => {
+    const state_path = startRun(folder, ['a|Alpha', 'b|Beta'], ['a', 'b']);
+    runCli(['--state', state_path, 'check', 'b'], start_ms + 8 * minute);
+    assert.deepEqual(runDue(['--state', state_path, 'due'], start_ms + 9 * minute), ['a: Alpha, last checked 8 min ago']);
+}));
+
+test('due says the status is due for a write when the write will pass its heartbeat inside the margin', () => withFolder(folder => {
+    const state_path = startRun(folder, ['a|A'], []);
+    assert.deepEqual(runDue(['--state', state_path, 'due'], start_ms + 4 * minute), []);
+    assert.deepEqual(runDue(['--state', state_path, 'due'], start_ms + 8 * minute), ['status: last written 8 min ago, due for a write']);
+}));
+
+test('due reads its margin from --within and treats a finished run as never due', () => withFolder(folder => {
+    const state_path = startRun(folder, ['a|A'], ['a']);
+    assert.deepEqual(runDue(['--state', state_path, 'due', '--within', '0'], start_ms + 2 * minute), []);
+    assert.equal(runDue(['--state', state_path, 'due', '--within', '1200'], start_ms + 2 * minute).length, 2);
+    assert.throws(() => runDue(['--state', state_path, 'due', '--within', '-5'], start_ms), /--within must be/);
+    runCli(['--state', state_path, 'finish', 'a'], start_ms + 3 * minute);
+    assert.deepEqual(runDue(['--state', state_path, 'due', '--within', '99999'], start_ms + 4 * minute), []);
 }));

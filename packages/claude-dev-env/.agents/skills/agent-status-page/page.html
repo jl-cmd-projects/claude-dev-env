@@ -148,6 +148,7 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 <li>A watchdog may write its own record at <code>status/watchdog</code>. The page uses it only to add an amber "nudged" note or a "you were flagged" line. It never makes the page look healthier. The agent that does the work never writes that record.</li>
 <li>Build each write from the last one: change only what moved, keep finished tasks in the list, and keep task ids stable.</li>
 <li>Set <code>checked_at</code> on a running task only after you read its worker's commits, diff and progress note, and write its <code>note</code> from that evidence. A running task with no <code>checked_at</code>, or one older than <code>heartbeat_seconds</code>, turns the page amber and stops its live motion.</li>
+<li>Set a repeating check in the session that owns this page, at half of <code>heartbeat_seconds</code>, and on each tick read the evidence for every running task, set its <code>checked_at</code> and write the page. A worker's report is never the only trigger for a write.</li>
 <li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
 </ol>
 <pre id="schema-view"></pre>
