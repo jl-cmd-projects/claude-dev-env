@@ -54,7 +54,8 @@ def test_the_guide_delivers_each_passed_piece_as_its_own_pull_request_onto_main(
         in delivery_text
     )
     assert "The subject names that one behaviour." in delivery_text
-    assert "Start the next piece from the updated `main` after that pull request merges." in delivery_text
+    assert "Open each verified piece as soon as it passes; do not hold it until another piece's pull request merges." in delivery_text
+    assert "after that pull request merges" not in delivery_text
     assert "A shared helper lands first as its own piece. Later pieces import it and never copy it." in delivery_text
 
 
@@ -119,7 +120,9 @@ def test_the_guide_limits_delivery_commits_to_where_the_brief_and_user_allow_the
 def test_the_pull_request_skill_points_its_decision_tree_at_the_delivery_section() -> None:
     skill_text = PR_LIFECYCLE_PATH.read_text(encoding="utf-8")
     decision_tree = skill_text.split("### Workflow decision tree", 1)[1].split("\n### ", 1)[0]
-    assert "Land Feature A on `main` first, then branch Feature B from the updated `main`." in decision_tree
+    assert "Never hold a ready pull request until another one merges." in decision_tree
+    assert "**When Feature B calls code only Feature A adds:**" in decision_tree
+    assert "**When Feature B depends on Feature A:**" not in decision_tree
     assert "`~/.claude/docs/rule-guides/direct-to-main.md`" in decision_tree
     assert "Delivery section of `~/.claude/docs/rule-guides/verified-work.md`" in decision_tree
     assert "When to use stacked PRs" not in decision_tree
@@ -150,3 +153,14 @@ def test_the_fix_check_passes_a_preparatory_piece_on_green_existing_checks() -> 
         "A refactor, scaffolding, types, harness, vendored library, data, docs, or rename piece changes no behaviour, so it has no issue to reproduce: it passes when the verifier confirms from the diff that no behaviour changed and every existing check stays green."
         in fix_step
     )
+
+
+def test_the_direct_to_main_rule_and_guide_open_ready_slices_together() -> None:
+    rule_text = DIRECT_TO_MAIN_RULE_PATH.read_text(encoding="utf-8")
+    assert "never hold a ready slice until another pull request merges" in rule_text
+    assert "Each slice merges before the next slice starts" not in rule_text
+    guide_text = DIRECT_TO_MAIN_GUIDE_PATH.read_text(encoding="utf-8")
+    slices_section = guide_text.split("## Slices", 1)[1].split("\n## ", 1)[0]
+    assert "Do not hold a ready slice until another pull request merges" in slices_section
+    assert "the slice opens the moment that pull request merges, in the same session" in slices_section
+    assert "deliver them one at a time" not in slices_section

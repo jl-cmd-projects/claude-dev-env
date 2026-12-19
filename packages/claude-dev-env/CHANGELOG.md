@@ -1,5 +1,55 @@
 # Changelog
 
+## [8.177.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.176.0...claude-dev-env-v8.177.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** refuse a message that holds a pull request until another merges ([#2895](https://github.com/jl-cmd-projects/claude-dev-env/issues/2895)) ([00b6291](https://github.com/jl-cmd-projects/claude-dev-env/commit/00b629155416b8bc298f552af42d50fe55cad967))
+* **skills:** add the watchdog check command, the loop with no model and the agent prompt ([#2904](https://github.com/jl-cmd-projects/claude-dev-env/issues/2904)) ([3d87b89](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d87b895bd9e7ac7e2b1c92b1885c413dbb73fbd))
+
+## [8.176.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.5...claude-dev-env-v8.176.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the watchdog model chooser with property tests ([#2901](https://github.com/jl-cmd-projects/claude-dev-env/issues/2901)) ([e0c6bb6](https://github.com/jl-cmd-projects/claude-dev-env/commit/e0c6bb6e9f9fa8f68c2ddaa184cda8a045a4ac31))
+
+## [8.175.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.4...claude-dev-env-v8.175.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **installer:** keep prior files when rolling back through linked folders ([#2936](https://github.com/jl-cmd-projects/claude-dev-env/issues/2936)) ([9f775f8](https://github.com/jl-cmd-projects/claude-dev-env/commit/9f775f8009ce4eeebde4443ed042e39517c19269))
+
+## [8.175.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.3...claude-dev-env-v8.175.4) (2026-12-19)
+
+
+### Documentation
+
+* **skills:** have the work board collector write ids and rebuild the page ([#2934](https://github.com/jl-cmd-projects/claude-dev-env/issues/2934)) ([2e242dc](https://github.com/jl-cmd-projects/claude-dev-env/commit/2e242dc42a01a9df21c4585a3b369d0f17d4607e))
+
+## [8.175.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.2...claude-dev-env-v8.175.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **skills:** build each work board link from its item's own ids ([#2928](https://github.com/jl-cmd-projects/claude-dev-env/issues/2928)) ([7f2d1e9](https://github.com/jl-cmd-projects/claude-dev-env/commit/7f2d1e9bab71ee6f7a7d09eb1514754e39cc43ff))
+
+## [8.175.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.1...claude-dev-env-v8.175.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **scripts:** load installed packages when the fix test proof runs Node tests ([#2929](https://github.com/jl-cmd-projects/claude-dev-env/issues/2929)) ([7d288c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/7d288c31cf95a6501636785423c0bab26bac2b3f))
+
+## [8.175.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.0...claude-dev-env-v8.175.1) (2026-12-19)
+
+
+### CI
+
+* **policy-lint:** exempt the plain language post gate from the hook configuration lint ([#2927](https://github.com/jl-cmd-projects/claude-dev-env/issues/2927)) ([1776ecc](https://github.com/jl-cmd-projects/claude-dev-env/commit/1776ecc25379b71d9b100543033404189472c0dd))
+
 ## [8.175.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.174.0...claude-dev-env-v8.175.0) (2026-12-19)
 
 

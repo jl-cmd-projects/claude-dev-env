@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from dev_env_scripts_constants.banned_prose_word_constants import ALL_BANNED_PROSE_WORDS
+from reply_prose_check import find_reply_prose_findings
 
 CHECKER = Path(__file__).resolve().parents[1] / "reply_prose_check.py"
 EMPHASIS_WORD = ALL_BANNED_PROSE_WORDS[1]
@@ -63,3 +64,20 @@ def test_reply_preflight_rejects_missing_report_text() -> None:
     )
     assert checker_run.returncode == 2
     assert b"expected nonempty prose" in checker_run.stderr
+
+
+def test_findings_finder_matches_the_command_line_report() -> None:
+    draft = f"The run took 943s.\nThe processor {EMPHASIS_WORD} was busy.\n"
+    completed = subprocess.run(
+        [sys.executable, str(CHECKER)], input=draft, capture_output=True, text=True, check=False
+    )
+    reported_lines = [
+        f"{each_line}:{each_column}: {each_rule}"
+        for each_line, each_column, each_rule in find_reply_prose_findings(draft)
+    ]
+    assert reported_lines
+    assert completed.stdout.splitlines() == reported_lines
+
+
+def test_findings_finder_passes_plain_prose() -> None:
+    assert find_reply_prose_findings("The run took fifteen minutes.\n") == []

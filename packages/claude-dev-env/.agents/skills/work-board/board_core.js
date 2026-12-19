@@ -11,13 +11,15 @@ const WorkBoardCore = (() => {
   const MAX_QUIET_SECONDS = 86400;
   const CLOCK_SKEW_SECONDS = 300;
   const TIME_PATTERN = /^([1-9]\d{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})$/;
-  const ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
-  const LINK_PATTERN = /^(https|aibo):\/\/[^\s"'<>]+$/;
+  const CHANNEL_ID_PATTERN = /^chan_[A-Za-z0-9]{1,80}$/;
+  const ITEM_ID_PATTERNS = { thread: /^cmsg_[A-Za-z0-9]{1,120}$/, task: /^u[0-9a-f]{8,64}$/ };
+  const MAIN_CHANNEL_LINK = "https://claude.ai/messages";
   const TEXT_LIMITS = { title: 80, updater: 80, name: 80, focus: 200, item_title: 200, stands: 200, needs: 200 };
   const FLAG_ORDER = { failed: 0, waiting: 1, review: 2, silent: 3, working: 4, done: 5 };
   const BOARD_KEYS = ["schema", "title", "updater", "updated_at", "heartbeat_seconds", "quiet_seconds", "channels"];
-  const CHANNEL_KEYS = ["position", "name", "url", "focus", "items"];
-  const ITEM_KEYS = ["kind", "title", "state", "last_activity_at", "stands", "needs", "url"];
+  const CHANNEL_KEYS = ["position", "name", "main", "focus", "items"];
+  const ITEM_KEYS = ["kind", "title", "state", "last_activity_at", "stands", "needs"];
+  const LINK_KEY = "url";
 
   const isPlainObject = candidate => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
   const isCalendarDate = (year, month, day, hour, minute, second) => {
@@ -31,22 +33,28 @@ const WorkBoardCore = (() => {
   };
   const isText = (candidate, limit, is_required) =>
     candidate === undefined ? !is_required : typeof candidate === "string" && [...candidate].length <= limit && (!is_required || candidate.trim().length > 0);
-  const isLink = candidate => typeof candidate === "string" && LINK_PATTERN.test(candidate);
+  const channelLink = (channel_id, channel) => (channel.main === true ? MAIN_CHANNEL_LINK : `${MAIN_CHANNEL_LINK}/${channel_id}`);
+  const itemLink = (channel_id, item_id, board_item) =>
+    board_item.kind === "thread" ? `https://claude.ai/code/project/${channel_id}?thread=${item_id}` : `aibo://task/${item_id}`;
+  const reportUnknownKeys = (record, allowed_keys, say) => {
+    for (const key of Object.keys(record)) {
+      if (key === LINK_KEY) say("carries a link of its own, but the board builds every link from ids", key);
+      else if (!allowed_keys.includes(key)) say("has a field the page does not know", key);
+    }
+  };
   const needsYou = board_item => NEEDS_YOU_STATES.includes(board_item.state);
 
   function checkItem(item_id, board_item, channel_number, item_number, context, all_problems) {
     const where = `channels.${context.channel_id}.items.${item_id}`;
     const who = `Item ${item_number} in channel ${channel_number}`;
     const report = (message, field) => all_problems.push({ message: `${who} ${message}.`, where: field ? `${where}.${field}` : where });
-    if (!ID_PATTERN.test(item_id)) report("has a badly formed id");
     if (!isPlainObject(board_item)) return void report("is not a record");
     if (!ALL_KINDS.includes(board_item.kind)) report("is neither a thread nor a task", "kind");
+    else if (!ITEM_ID_PATTERNS[board_item.kind].test(item_id)) report(`has an id that is not a ${board_item.kind} id, so no link can open it`);
     if (!isText(board_item.title, TEXT_LIMITS.item_title, true)) report(`needs a title of up to ${TEXT_LIMITS.item_title} characters`, "title");
     if (!ALL_STATES.includes(board_item.state)) report("has a state the page does not know", "state");
     if (!isText(board_item.stands, TEXT_LIMITS.stands, false)) report(`has a progress line that is not text of up to ${TEXT_LIMITS.stands} characters`, "stands");
     if (!isText(board_item.needs, TEXT_LIMITS.needs, false)) report(`has a request line that is not text of up to ${TEXT_LIMITS.needs} characters`, "needs");
-    if (board_item.url === undefined) report("has no link to open it", "url");
-    else if (!isLink(board_item.url)) report("has a link that is neither a secure web address nor an app link", "url");
     if (needsYou(board_item) && (board_item.needs === undefined || (isText(board_item.needs, TEXT_LIMITS.needs, false) && !board_item.needs.trim()))) report("needs you but does not say what it needs", "needs");
     const activity_ms = parseTime(board_item.last_activity_at);
     if (board_item.last_activity_at !== undefined && Number.isNaN(activity_ms)) report("has a last activity time that is not a full time with a zone", "last_activity_at");
@@ -54,7 +62,7 @@ const WorkBoardCore = (() => {
       report("claims activity after the snapshot was taken", "last_activity_at");
     }
     if (board_item.kind === "thread" && board_item.last_activity_at === undefined) report("is a thread with no last activity time", "last_activity_at");
-    for (const key of Object.keys(board_item)) if (!ITEM_KEYS.includes(key)) report("has a field the page does not know", key);
+    reportUnknownKeys(board_item, ITEM_KEYS, (message, field) => report(message, field));
   }
 
   const byPosition = ([left_id, left], [right_id, right]) =>
@@ -85,17 +93,19 @@ const WorkBoardCore = (() => {
       report(`The board must hold up to ${MAX_CHANNELS} channels, each under its own id.`, "channels");
       return all_problems;
     }
+    const main_count = Object.values(board.channels).filter(channel => isPlainObject(channel) && channel.main === true).length;
+    if (main_count > 1) report("Only one channel can be the main channel.", "channels");
     sortedEntries(board.channels).forEach(([channel_id, channel], index) => {
       const channel_number = index + 1;
       const where = `channels.${channel_id}`;
       const say = (message, field) => report(`Channel ${channel_number} ${message}.`, field ? `${where}.${field}` : where);
-      if (!ID_PATTERN.test(channel_id)) say("has a badly formed id");
+      if (!CHANNEL_ID_PATTERN.test(channel_id)) say("has an id that is not a channel id, so no link can open it");
       if (!isPlainObject(channel)) return void say("is not a record");
       if (!Number.isInteger(channel.position) || channel.position < 0 || channel.position > 1000) say("needs a place in the order from 0 to 1000", "position");
       if (!isText(channel.name, TEXT_LIMITS.name, true)) say(`needs a name of up to ${TEXT_LIMITS.name} characters`, "name");
-      if (!isLink(channel.url)) say("needs a link that is a secure web address or an app link", "url");
+      if (channel.main !== undefined && channel.main !== true) say("can only be marked as the main channel with true", "main");
       if (!isText(channel.focus, TEXT_LIMITS.focus, false)) say(`has a purpose line that is not text of up to ${TEXT_LIMITS.focus} characters`, "focus");
-      for (const key of Object.keys(channel)) if (!CHANNEL_KEYS.includes(key)) say("has a field the page does not know", key);
+      reportUnknownKeys(channel, CHANNEL_KEYS, say);
       if (!isPlainObject(channel.items) || Object.keys(channel.items).length > MAX_ITEMS) return void say(`must hold up to ${MAX_ITEMS} items, each under its own id`, "items");
       Object.keys(channel.items).sort().forEach((item_id, item_index) =>
         checkItem(item_id, channel.items[item_id], channel_number, item_index + 1, { updated_ms, channel_id }, all_problems));
@@ -103,14 +113,14 @@ const WorkBoardCore = (() => {
     return all_problems;
   }
 
-  function itemView(id, board_item, updated_ms, quiet_seconds) {
+  function itemView(channel_id, id, board_item, updated_ms, quiet_seconds) {
     const activity_ms = parseTime(board_item.last_activity_at);
     const silent_seconds = Number.isNaN(activity_ms) ? null : Math.max(0, (updated_ms - activity_ms) / 1000);
     const is_silent = board_item.state === "working" && board_item.kind === "thread" && silent_seconds !== null && silent_seconds > quiet_seconds;
     const flag = is_silent ? "silent" : board_item.state;
     return {
       id, kind: board_item.kind, title: board_item.title, state: board_item.state, flag,
-      needs_you: needsYou(board_item), stands: board_item.stands ?? "", needs: board_item.needs ?? "", url: board_item.url,
+      needs_you: needsYou(board_item), stands: board_item.stands ?? "", needs: board_item.needs ?? "", url: itemLink(channel_id, id, board_item),
       last_activity_ms: Number.isNaN(activity_ms) ? null : activity_ms, silent_seconds,
     };
   }
@@ -138,7 +148,7 @@ const WorkBoardCore = (() => {
     const counts = { channels: all_channels.length, items: 0, needs_you: 0, silent: 0, working: 0, done: 0 };
     const all_needs_you = [];
     const all_channel_views = all_channels.map(([channel_id, channel]) => {
-      const all_items = Object.entries(channel.items).map(([item_id, board_item]) => itemView(item_id, board_item, updated_ms, board.quiet_seconds)).sort(byFlag);
+      const all_items = Object.entries(channel.items).map(([item_id, board_item]) => itemView(channel_id, item_id, board_item, updated_ms, board.quiet_seconds)).sort(byFlag);
       const channel_counts = { items: all_items.length, needs_you: 0, silent: 0, working: 0, done: 0 };
       for (const item_view of all_items) {
         if (item_view.needs_you) channel_counts.needs_you += 1;
@@ -148,7 +158,7 @@ const WorkBoardCore = (() => {
         if (item_view.needs_you) all_needs_you.push({ ...item_view, channel_id, channel_name: channel.name });
       }
       for (const key of Object.keys(channel_counts)) counts[key] += channel_counts[key];
-      return { id: channel_id, name: channel.name, url: channel.url, focus: channel.focus ?? "", counts: channel_counts, items: all_items };
+      return { id: channel_id, name: channel.name, url: channelLink(channel_id, channel), focus: channel.focus ?? "", counts: channel_counts, items: all_items };
     });
     all_needs_you.sort((left, right) => FLAG_ORDER[left.flag] - FLAG_ORDER[right.flag]);
     const status = is_stale ? "stale" : counts.needs_you || counts.silent ? "attention" : counts.working ? "working" : "quiet";
@@ -159,5 +169,5 @@ const WorkBoardCore = (() => {
     };
   }
 
-  return { SCHEMA, ALL_STATES, NEEDS_YOU_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, parseTime, validate, view };
+  return { SCHEMA, ALL_STATES, NEEDS_YOU_STATES, CLOCK_SKEW_SECONDS, MIN_HEARTBEAT_SECONDS, MAX_HEARTBEAT_SECONDS, parseTime, channelLink, itemLink, validate, view };
 })();
