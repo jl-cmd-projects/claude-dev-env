@@ -14,7 +14,8 @@ Python tests reuse the regression gate's detached worktree: the changed test
 files are copied onto the base checkout, which runs them with import isolation.
 Node tests (``*.test.mjs``, ``*.test.js``, ``*.test.cjs``) run through
 ``node --test`` on the head, then on a detached base checkout that holds a copy
-of the changed test files. Plugin tests (``*.test.ts``, ``*.test.tsx`` under a
+of the changed test files and links to the head's installed ``node_modules``
+folders, so a base run fails on behavior and never on a missing package. Plugin tests (``*.test.ts``, ``*.test.tsx`` under a
 directory that holds ``.claude-plugin/``) run through ``claude plugin test`` in
 each plugin root on the head, then on the same kind of detached base checkout.
 The fix is proven when at least one language's changed tests fail on the base.
@@ -48,6 +49,7 @@ from pr_loop_shared_constants.fix_pr_test_proof_constants import (
     NO_PRODUCTION_CHANGE_MESSAGE,
     NODE_BASE_WORKTREE_DIRECTORY_NAME,
     NODE_BASE_WORKTREE_TEMP_DIRECTORY_PREFIX,
+    NODE_PACKAGES_DIRECTORY_NAME,
     NOT_A_FIX_MESSAGE,
     PASSED_EXIT_CODE,
     PLUGIN_MANIFEST_DIRECTORY_NAME,
@@ -190,6 +192,22 @@ def _copy_tests_onto(
         shutil.copy2(repository_root / each_relative_test, base_test_path)
 
 
+def _link_installed_packages_onto(
+    base_worktree: Path, repository_root: Path, all_relative_tests: list[Path]
+) -> None:
+    all_relative_directories = {
+        each_ancestor
+        for each_relative_test in all_relative_tests
+        for each_ancestor in each_relative_test.parents
+    }
+    for each_relative_directory in sorted(all_relative_directories):
+        head_packages = repository_root / each_relative_directory / NODE_PACKAGES_DIRECTORY_NAME
+        base_packages = base_worktree / each_relative_directory / NODE_PACKAGES_DIRECTORY_NAME
+        if head_packages.is_dir() and not base_packages.exists():
+            base_packages.parent.mkdir(parents=True, exist_ok=True)
+            base_packages.symlink_to(head_packages, target_is_directory=True)
+
+
 def _head_and_base_proof_verdict(
     all_changed_tests: list[Path],
     repository_root: Path,
@@ -211,6 +229,7 @@ def _head_and_base_proof_verdict(
             return ProofVerdict.BASE_UNAVAILABLE
         try:
             _copy_tests_onto(base_worktree, repository_root, all_relative_tests)
+            _link_installed_packages_onto(base_worktree, repository_root, all_relative_tests)
             passes_on_base = tests_pass(base_worktree)
         finally:
             staged_test_regression._remove_baseline_worktree(repository_root, base_worktree)

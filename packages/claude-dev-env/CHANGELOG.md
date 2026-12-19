@@ -1,5 +1,116 @@
 # Changelog
 
+## [8.175.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.3...claude-dev-env-v8.175.4) (2026-12-19)
+
+
+### Documentation
+
+* **skills:** have the work board collector write ids and rebuild the page ([#2934](https://github.com/jl-cmd-projects/claude-dev-env/issues/2934)) ([2e242dc](https://github.com/jl-cmd-projects/claude-dev-env/commit/2e242dc42a01a9df21c4585a3b369d0f17d4607e))
+
+## [8.175.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.2...claude-dev-env-v8.175.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **skills:** build each work board link from its item's own ids ([#2928](https://github.com/jl-cmd-projects/claude-dev-env/issues/2928)) ([7f2d1e9](https://github.com/jl-cmd-projects/claude-dev-env/commit/7f2d1e9bab71ee6f7a7d09eb1514754e39cc43ff))
+
+## [8.175.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.1...claude-dev-env-v8.175.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **scripts:** load installed packages when the fix test proof runs Node tests ([#2929](https://github.com/jl-cmd-projects/claude-dev-env/issues/2929)) ([7d288c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/7d288c31cf95a6501636785423c0bab26bac2b3f))
+
+## [8.175.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.0...claude-dev-env-v8.175.1) (2026-12-19)
+
+
+### CI
+
+* **policy-lint:** exempt the plain language post gate from the hook configuration lint ([#2927](https://github.com/jl-cmd-projects/claude-dev-env/issues/2927)) ([1776ecc](https://github.com/jl-cmd-projects/claude-dev-env/commit/1776ecc25379b71d9b100543033404189472c0dd))
+
+## [8.175.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.174.0...claude-dev-env-v8.175.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the work board page with a link on every channel and item ([#2921](https://github.com/jl-cmd-projects/claude-dev-env/issues/2921)) ([ca3044c](https://github.com/jl-cmd-projects/claude-dev-env/commit/ca3044ccfc190a828265f9e1c333d7695f812150))
+
+
+### Bug Fixes
+
+* **scripts:** close the short form check gaps from three review rounds ([#2919](https://github.com/jl-cmd-projects/claude-dev-env/issues/2919)) ([908b339](https://github.com/jl-cmd-projects/claude-dev-env/commit/908b339e676c66d83eacd496ff2b8bf7ee78dd55))
+* **skills:** link each board channel and thread to its own web address ([#2924](https://github.com/jl-cmd-projects/claude-dev-env/issues/2924)) ([0024f6c](https://github.com/jl-cmd-projects/claude-dev-env/commit/0024f6cad64adb463f1685c101fa6163cb1c9c21))
+
+## [8.174.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.173.0...claude-dev-env-v8.174.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the work board check command and the collector steps ([#2920](https://github.com/jl-cmd-projects/claude-dev-env/issues/2920)) ([fef67a9](https://github.com/jl-cmd-projects/claude-dev-env/commit/fef67a98bfb1719cb3b24f94693b9fef9e25c53d))
+
+## [8.173.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.172.0...claude-dev-env-v8.173.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the work board core that checks a board of every channel ([#2917](https://github.com/jl-cmd-projects/claude-dev-env/issues/2917)) ([9dc8d94](https://github.com/jl-cmd-projects/claude-dev-env/commit/9dc8d948c78a590d4e12194dc2333fc2983e084a))
+
+## [8.172.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.171.0...claude-dev-env-v8.172.0) (2026-12-18)
+
+
+### Features
+
+* **skills:** show the watchdog's nudges and flags on the status page ([#2916](https://github.com/jl-cmd-projects/claude-dev-env/issues/2916)) ([c6bf65b](https://github.com/jl-cmd-projects/claude-dev-env/commit/c6bf65bd0183c888fd28da96050e0d53269ac608))
+
+
+### Tests
+
+* **skills:** check the status page's layout in a browser at desktop and phone sizes ([#2915](https://github.com/jl-cmd-projects/claude-dev-env/issues/2915)) ([e97498d](https://github.com/jl-cmd-projects/claude-dev-env/commit/e97498d46f6634bcc8c3760ab7f33874f6641293))
+
+## [8.171.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.170.0...claude-dev-env-v8.171.0) (2026-12-18)
+
+
+### Features
+
+* **skills:** add the agent status page and its builder ([#2910](https://github.com/jl-cmd-projects/claude-dev-env/issues/2910)) ([0632b6c](https://github.com/jl-cmd-projects/claude-dev-env/commit/0632b6c41b0a1d3077c000349ab5e1ea5061d272))
+* **skills:** add the status updater that applies each step of a run ([#2911](https://github.com/jl-cmd-projects/claude-dev-env/issues/2911)) ([c51eccf](https://github.com/jl-cmd-projects/claude-dev-env/commit/c51eccf2c567c8e4b3d7cfe9d2aff0349a06671c))
+
+## [8.170.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.169.0...claude-dev-env-v8.170.0) (2026-12-18)
+
+
+### Features
+
+* **hooks:** refuse a handoff that names local files without their contents ([#2906](https://github.com/jl-cmd-projects/claude-dev-env/issues/2906)) ([6bdc195](https://github.com/jl-cmd-projects/claude-dev-env/commit/6bdc195c2687b00ec9f2c83dee893c001aefbd2a))
+
+## [8.169.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.4...claude-dev-env-v8.169.0) (2026-12-18)
+
+
+### Features
+
+* **scripts:** check replies for short forms and identifiers ([#2903](https://github.com/jl-cmd-projects/claude-dev-env/issues/2903)) ([12054aa](https://github.com/jl-cmd-projects/claude-dev-env/commit/12054aa86d3412cac71adad0d7ef66ef27332ed0))
+* **skills:** keep named-only skills out of auto-load in every harness ([#2888](https://github.com/jl-cmd-projects/claude-dev-env/issues/2888)) ([db4e881](https://github.com/jl-cmd-projects/claude-dev-env/commit/db4e881a03bebf55333755e661fb6d3f2eef3b29))
+
+## [8.168.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.3...claude-dev-env-v8.168.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** name each user-facing tool once and check Duet messages for operator routes ([#2898](https://github.com/jl-cmd-projects/claude-dev-env/issues/2898)) ([85e7676](https://github.com/jl-cmd-projects/claude-dev-env/commit/85e76765db04cd657e8a53618cf2e268f902ebfe))
+
+## [8.168.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.2...claude-dev-env-v8.168.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** count a signed-out claude judge as unavailable ([#2894](https://github.com/jl-cmd-projects/claude-dev-env/issues/2894)) ([17d63a2](https://github.com/jl-cmd-projects/claude-dev-env/commit/17d63a2ef1b205746b89522d7f54224a44c6e1b4))
+
+## [8.168.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.1...claude-dev-env-v8.168.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **hooks:** deny chat asks the user does not need to answer ([#2889](https://github.com/jl-cmd-projects/claude-dev-env/issues/2889)) ([d422325](https://github.com/jl-cmd-projects/claude-dev-env/commit/d422325c515e3eff8ae575f0b8c62d1e3567db8b))
+
 ## [8.168.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.168.0...claude-dev-env-v8.168.1) (2026-12-18)
 
 

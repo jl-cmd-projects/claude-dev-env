@@ -1,0 +1,8 @@
+{
+  "rule_id": "test-pairing",
+  "file_path": "packages/claude-dev-env/hooks/hooks_constants/haiku_spawn_slim_gate_constants.py",
+  "message": "Changed production file has no changed matching test; a changed end-to-end test whose package holds this file also pairs it",
+  "check_id": "test-pairing",
+  "severity": "smell",
+  "origin_commit": "75c821e51525a026664c9c60395bc947d5159ee6"
+}

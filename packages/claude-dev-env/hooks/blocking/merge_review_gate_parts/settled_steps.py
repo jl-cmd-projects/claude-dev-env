@@ -296,7 +296,7 @@ def is_settled_create_segment(all_tokens: list[str], has_expanding_heredoc: bool
         env gh pr create, command gh pr create, then gh ...     -> False
         gh pr create --fill > .git/HEAD                         -> False
         ./gh pr create, /tmp/x/python3 pull_request.py create   -> False
-        python3 <home>/.agents/skills/pull-request/scripts/pull_request.py create -> True
+        python3 <home>/.agents/skills/pr-lifecycle/scripts/pull_request.py create -> True
         uv run <home>/.agents/.../pull_request.py create                    -> False
         uv run ./pull_request.py create, python3 /x/pull_request.py create -> False
         X=1 python3 <home>/.agents/.../pull_request.py create              -> False
@@ -358,9 +358,9 @@ def with_managed_launcher_home(command: str) -> str:
     Bash turns a leading ``~`` or ``$HOME`` into the home folder, and the
     gate runs with the same home::
 
-        python3 ~/.agents/skills/pull-request/scripts/pull_request.py create ...
-            -> python3 <home>/.agents/skills/pull-request/scripts/pull_request.py create ...
-        $HOME/.agents/skills/pull-request/scripts/pull_request.py create ... -> <home>/.agents/...
+        python3 ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create ...
+            -> python3 <home>/.agents/skills/pr-lifecycle/scripts/pull_request.py create ...
+        $HOME/.agents/skills/pr-lifecycle/scripts/pull_request.py create ... -> <home>/.agents/...
         python3 ~/x/pull_request.py create ..., ~other/.agents/..., '~'/.agents/... -> unchanged
 
     Only the script word of the launcher changes, so any other ``~`` or
@@ -379,14 +379,14 @@ def with_managed_launcher_home(command: str) -> str:
 
 
 def is_managed_launcher(script_word: str) -> bool:
-    """Return whether a script word names the launcher at ``~/.agents/skills/pull-request/scripts/pull_request.py``.
+    """Return whether a script word names the launcher at ``~/.agents/skills/pr-lifecycle/scripts/pull_request.py``.
 
     ::
 
-        <home>/.agents/skills/pull-request/scripts/pull_request.py           -> True
-        <home>/.agents/skills/pull-request/scripts/../scripts/pull_request.py -> True
+        <home>/.agents/skills/pr-lifecycle/scripts/pull_request.py           -> True
+        <home>/.agents/skills/pr-lifecycle/scripts/../scripts/pull_request.py -> True
         pull_request.py, ./pull_request.py, scripts/pull_request.py            -> False
-        /tmp/x/pull_request.py, /repo/.agents/skills/pull-request/...          -> False
+        /tmp/x/pull_request.py, /repo/.agents/skills/pr-lifecycle/...          -> False
 
     A relative word is never the launcher, since the gate cannot tell which
     folder bash runs it from. Both paths resolve links and letter case

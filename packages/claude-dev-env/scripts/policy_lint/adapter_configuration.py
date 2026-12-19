@@ -147,6 +147,8 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
         hooks/blocking/turn_review_gate.py               -> exempt
         hooks/blocking/wakeup_cap_gate.py                -> exempt
         hooks/blocking/task_subject_length_gate.py       -> exempt
+        hooks/blocking/handoff_packet_gate.py            -> exempt
+        hooks/blocking/plain_language_post_gate.py       -> exempt
         hooks/blocking/some_new_blocker.py               -> flagged
 
     The Bash PreToolUse dispatcher sits under ``blocking/`` for layout reasons
@@ -174,6 +176,15 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
 
     The session title format gate denies a malformed title. It decides the
     shape of a title and no code or safety policy.
+
+    The handoff packet gate denies a handoff that names a file only this
+    machine holds without carrying its contents. It decides what a handoff
+    must carry for its reader and no code or safety policy.
+
+    The plain language post gate denies a chat reply, post, message edit or
+    status checklist whose text holds a short form or another wording the
+    shared reply check reports. It decides the wording the user reads and no
+    code or safety policy.
 
     The task subject gate denies a task list subject that starts with a
     procedure step label or holds a code-formatted name. It decides the

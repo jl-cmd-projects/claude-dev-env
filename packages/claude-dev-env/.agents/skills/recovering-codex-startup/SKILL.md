@@ -2,6 +2,7 @@
 name: recovering-codex-startup
 description: >-
   Diagnose Windows Codex desktop/CLI startup with fresh read-only process evidence. Use when Codex will not start on Windows, or a Codex process looks stuck, stale, or suspended.
+disable-model-invocation: true
 ---
 
 # Recovering Codex startup

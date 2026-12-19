@@ -2,6 +2,7 @@
 name: step-notes
 description: Turns the status-line gate for step notes on or off. While on, a hook asks for a short status line naming each tool action, like a progress caption, so the user can follow the session. Use when the user types /step-notes or asks to turn step notes on or off.
 argument-hint: "[on | off | status]"
+disable-model-invocation: true
 ---
 
 # /step-notes

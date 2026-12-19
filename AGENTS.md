@@ -23,3 +23,5 @@ Swapping in actual, actually, genuine, or true is the same move, and each is ban
 | --- | --- |
 | Find the route inside the session's own access before sending work to the operator's PC, a pasted secret, or a new service. | `open_tasks_stop_gate.py` operator-route hold ([#2882](https://github.com/jl-cmd-projects/claude-dev-env/pull/2882)) |
 | Ask the operator only for what a needed ask allows; do every reversible step yourself. | The ask judge `prompt` hook on every ask tool, and the stop judge, both reading `hooks/hooks_constants/stop_judge_constants.py` |
+| A handoff carries the full contents of every file it names that only this machine holds. | `hooks/blocking/handoff_packet_gate.py` denies the handoff; `hooks/blocking/handoff_packet.py build` writes the contents in |
+| Every Open button on the work board opens its item's own thread or task, never a channel page. | `packages/claude-dev-env/.agents/skills/work-board/board_core.js` builds every link from the item's ids and refuses a record that carries a link; `board_links.test.mjs` fails a core that sends items to their channel page |

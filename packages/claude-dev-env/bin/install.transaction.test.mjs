@@ -16,7 +16,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -720,5 +720,119 @@ test('installer fault keeps the lookup pointers a prior install published', () =
         }
     } finally {
         rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
+
+test('installer fault from a linked home profile preserves restored prior files and removes new ones', () => {
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'cdev-txn-e2e-linked-home-'));
+    try {
+        const primaryHome = join(workspaceRoot, 'primary');
+        const linkedHome = join(workspaceRoot, 'linked');
+        mkdirSync(primaryHome, { recursive: true });
+        mkdirSync(linkedHome, { recursive: true });
+        writeFileSync(join(primaryHome, '.gitconfig'), '');
+        writeFileSync(join(linkedHome, '.gitconfig'), '');
+        const homeOnlyEnvironment = { CLAUDE_CONFIG_DIR: '' };
+
+        const primaryInstall = runInstaller(primaryHome, ['--only', 'core'], {
+            environment: homeOnlyEnvironment,
+        });
+        assert.equal(primaryInstall.status, 0, primaryInstall.stdout + primaryInstall.stderr);
+
+        const manifestPath = join(primaryHome, '.claude', '.claude-dev-env-manifest.json');
+        const parsedManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        const removedPriorRule = parsedManifest.files.find(
+            (eachPath) => eachPath.replaceAll('\\', '/').endsWith('/rules/bdd.md'),
+        );
+        assert.ok(removedPriorRule, 'core install should ship rules/bdd.md');
+        rmSync(removedPriorRule);
+        parsedManifest.files = parsedManifest.files.filter((eachPath) => eachPath !== removedPriorRule);
+        const priorManifestText = `${JSON.stringify(parsedManifest, null, 2)}\n`;
+        writeFileSync(manifestPath, priorManifestText);
+        const priorSettingsText = readFileSync(join(primaryHome, '.claude', 'settings.json'), 'utf8');
+
+        const pointerType = process.platform === 'win32' ? 'junction' : 'dir';
+        symlinkSync(join(primaryHome, '.claude'), join(linkedHome, '.claude'), pointerType);
+        symlinkSync(join(primaryHome, '.agents'), join(linkedHome, '.agents'), pointerType);
+
+        const failedLinkedRun = runInstaller(linkedHome, ['--only', 'core'], {
+            faultPhase: FAULT_PHASES.AFTER_SETTINGS_WRITE,
+            environment: homeOnlyEnvironment,
+        });
+        assert.notEqual(failedLinkedRun.status, 0, failedLinkedRun.stdout + failedLinkedRun.stderr);
+        assert.match(`${failedLinkedRun.stdout}${failedLinkedRun.stderr}`, /prior installation restored/);
+
+        const missingPriorFiles = parsedManifest.files.filter((eachPath) => !existsSync(eachPath));
+        assert.deepEqual(missingPriorFiles, [], 'every prior manifest file must survive linked-home rollback');
+        assert.equal(
+            existsSync(removedPriorRule),
+            false,
+            'a file added through the linked home during the failed run must be removed on rollback',
+        );
+        assert.equal(
+            existsSync(join(linkedHome, '.codex', 'hooks.json')),
+            false,
+            'a newly created Codex hooks file under the linked home must be removed on rollback',
+        );
+        assert.equal(readFileSync(join(primaryHome, '.claude', 'settings.json'), 'utf8'), priorSettingsText);
+        assert.equal(readFileSync(manifestPath, 'utf8'), priorManifestText);
+    } finally {
+        rmSync(workspaceRoot, { recursive: true, force: true });
+    }
+});
+
+test('restore preserves prior files reached via parent-traversing directory links and recreates removed directory links', () => {
+    const box = sandbox();
+    const gitConfigPath = join(box.root, '.gitconfig');
+    writeFileSync(gitConfigPath, '');
+    const io = {
+        env: { ...process.env, HOME: box.root, USERPROFILE: box.root, GIT_CONFIG_GLOBAL: gitConfigPath },
+        execFileSync,
+    };
+    const pointerType = process.platform === 'win32' ? 'junction' : 'dir';
+    const targetRoot = join(box.managedRoot, 'target-root');
+    const nestedDir = join(targetRoot, 'nested');
+    const protectedFile = join(targetRoot, 'keep.md');
+    const skillTarget = join(box.managedRoot, 'skills-store', 'alpha');
+    const skillLink = join(box.managedRoot, 'skills', 'alpha');
+    const linkedSub = join(box.root, 'alias', 'sub');
+    const danglingLinkTarget = join(box.root, 'ephemeral-target');
+    const danglingLink = join(box.managedRoot, 'skills', 'dangling');
+
+    writeFileWithParents(protectedFile, 'keep me\n');
+    mkdirSync(nestedDir, { recursive: true });
+    mkdirSync(skillTarget, { recursive: true });
+    mkdirSync(join(box.managedRoot, 'skills'), { recursive: true });
+    mkdirSync(join(box.root, 'alias'), { recursive: true });
+    symlinkSync(skillTarget, skillLink, pointerType);
+    symlinkSync(nestedDir, linkedSub, pointerType);
+
+    try {
+        const snapshot = capturePriorInstallSnapshot({
+            managedRoot: box.managedRoot,
+            manifestFilePath: box.manifestFilePath,
+            settingsPath: box.settingsPath,
+            priorManifestFiles: [protectedFile, skillLink],
+            journalParentDirectory: box.journalParent,
+            io,
+        });
+
+        rmSync(skillLink, { force: true });
+        mkdirSync(danglingLinkTarget, { recursive: true });
+        symlinkSync(danglingLinkTarget, danglingLink, pointerType);
+        rmSync(danglingLinkTarget, { recursive: true, force: true });
+
+        const writtenThroughDotDot = `${linkedSub}${sep}..${sep}keep.md`;
+        restorePriorInstallSnapshot(snapshot, {
+            allWrittenPaths: [writtenThroughDotDot, danglingLink, '', null],
+            io,
+        });
+
+        assert.equal(readFileSync(protectedFile, 'utf8'), 'keep me\n');
+        assert.equal(lstatSync(skillLink).isSymbolicLink(), true, 'removed directory link must be recreated');
+        assert.equal(lstatSync(danglingLink, { throwIfNoEntry: false }), undefined, 'dangling written link must be removed');
+        discardInstallTransactionJournal(snapshot);
+    } finally {
+        rmSync(box.root, { recursive: true, force: true });
     }
 });

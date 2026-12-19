@@ -85,13 +85,13 @@ def _context_of(stdout: str) -> str:
         "gh api --method=POST repos/acme/widgets/pulls",
         "gh api -XPOST repos/acme/widgets/pulls",
         "gh api repos/acme/widgets/pulls -Ftitle=t -fhead=x",
-        'python "C:/Users/me/.agents/skills/pull-request/scripts/pull_request.py" create --repo acme/widgets',
-        "python3 ~/.agents/skills/pull-request/scripts/pull_request.py create --title t",
+        'python "C:/Users/me/.agents/skills/pr-lifecycle/scripts/pull_request.py" create --repo acme/widgets',
+        "python3 ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --title t",
         "py pull_request.py create --fill",
         "git push && python pull_request.py create --repo acme/widgets 2>&1 | tail -5",
-        "python -X utf8 ~/.agents/skills/pull-request/scripts/pull_request.py create --fill",
+        "python -X utf8 ~/.agents/skills/pr-lifecycle/scripts/pull_request.py create --fill",
         "python -I -W ignore pull_request.py create",
-        "python C:\\Users\\me\\.agents\\skills\\pull-request\\scripts\\pull_request.py create",
+        "python C:\\Users\\me\\.agents\\skills\\pr-lifecycle\\scripts\\pull_request.py create",
     ],
 )
 def test_should_detect_gh_pr_create(command: str) -> None:
@@ -342,7 +342,7 @@ def test_main_should_emit_the_loop_after_a_gh_api_pulls_post() -> None:
 
 def test_main_should_emit_the_loop_after_the_pull_request_publisher_creates() -> None:
     publisher_command = (
-        'python "C:/Users/me/.agents/skills/pull-request/scripts/pull_request.py" create'
+        'python "C:/Users/me/.agents/skills/pr-lifecycle/scripts/pull_request.py" create'
         " --repo jl-cmd-projects/claude-dev-env --base main --head fix/x --title t"
         " --body-file body.md 2>&1 | tail -5"
     )

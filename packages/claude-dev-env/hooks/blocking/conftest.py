@@ -96,6 +96,9 @@ UNPINNED_WHICH = shutil.which
 STUB_SCRIPT_TEMPLATE = """#!{python}
 import json, os, pathlib, sys, time
 state = pathlib.Path(os.environ["JUDGE_STUB_STATE"])
+if sys.argv[1:] == ["auth", "status"]:
+    sys.stdout.write(json.dumps({{"loggedIn": not (state / "signed_out.txt").exists()}}))
+    sys.exit(0)
 record = {{
     "argv": sys.argv[1:],
     "stdin": sys.stdin.read(),
@@ -149,6 +152,9 @@ class JudgeStub:
 
     def sleep(self, seconds: float) -> None:
         (self.state_folder / "sleep.txt").write_text(str(seconds))
+
+    def sign_out(self) -> None:
+        (self.state_folder / "signed_out.txt").write_text("")
 
     def exit_code(self, code: int) -> None:
         (self.state_folder / "exit.txt").write_text(str(code))

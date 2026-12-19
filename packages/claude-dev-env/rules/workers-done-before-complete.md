@@ -1,7 +1,6 @@
 ---
 paths:
   - "**/skills/orchestrator/**"
-  - "**/skills/orchestrator-refresh/**"
 ---
 
 # Workers done before complete

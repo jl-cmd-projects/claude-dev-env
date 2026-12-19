@@ -1,6 +1,7 @@
 ---
 name: codex-cleanse
 description: Preview or archive local Codex sessions after seven days without activity. Use for an on-demand session cleanup or a local scheduled archive run across a selected Codex home.
+disable-model-invocation: true
 ---
 
 # Codex cleanse

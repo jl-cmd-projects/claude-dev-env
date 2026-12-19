@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Every channel</title>
+<meta name="claude:search" content="A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it turns red when the board or a thread stops updating. Like a mission control wall or an operations status board.">
+<meta name="work-board:schema" content="work-board/1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#221f1c);--ink:light-dark(#111111,#f3f1ee);--mut:light-dark(#555049,#a8a199);--line:light-dark(#d8d3cc,#36312c);--track:light-dark(#ece8e2,#2d2925);--live:#16a565;--alarm:#c8371e;--ask:#d98200;--gap:clamp(10px,1.4vw,14px);--pad:clamp(14px,1.8vw,22px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:clamp(14px,2.2vw,28px) max(14px,3vw) 32px}
+h1,h2,h3{margin:0;font-weight:700}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:6px 20px;border-top:5px solid var(--ink);padding-top:10px}
+header h1{font-size:clamp(30px,4vw,46px);line-height:1.05}
+.lamp{display:flex;align-items:center;gap:10px;font-size:15px}
+.lamp i{width:14px;height:14px;border-radius:50%;background:var(--mut);flex:none}
+.lamp b{font-weight:700}
+.lamp span{color:var(--mut)}
+.alert{margin-top:var(--gap);background:var(--alarm);color:#fff;border-radius:12px;padding:12px var(--pad)}
+.alert h2{font-size:20px}
+.alert p{margin:2px 0 0;font-size:15px}
+.alert ul{margin:6px 0 0;padding-left:20px;font-size:14px}
+.tally{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);margin-top:var(--gap)}
+@media(max-width:620px){.tally{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tally div{background:var(--panel);border-radius:12px;padding:10px var(--pad) 12px}
+.tally b{display:block;font-size:clamp(38px,5vw,56px);line-height:1;font-variant-numeric:tabular-nums}
+.tally span{color:var(--mut);font-size:14px}
+.tally .ask b{color:var(--ask)}.tally .quiet b{color:var(--alarm)}.tally .run b{color:var(--live)}
+.fresh{margin-top:var(--gap);display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;color:var(--mut);font-size:14px}
+.meter{height:5px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
+.meter b{display:block;height:100%;width:0;background:var(--live);transition:width 1s linear}
+section{margin-top:var(--gap)}
+.panel{background:var(--panel);border-radius:12px;padding:calc(var(--pad) - 4px) var(--pad)}
+.panel h2{font-size:20px;line-height:1.2}
+.sub{color:var(--mut);font-size:14px;margin:2px 0 4px}
+ul.rows{list-style:none;margin:0;padding:0}
+.rows li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}
+.rows li:first-child{border-top:0}
+.rows i{width:12px;height:12px;border-radius:50%;margin-top:4px;background:var(--mut)}
+.rows .t{font-weight:600;overflow-wrap:anywhere}
+.rows .c{color:var(--mut);font-weight:400;font-size:13px;display:block}
+.rows .n{grid-column:2/-1;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+.rows .need{grid-column:2/-1;font-size:14px;overflow-wrap:anywhere}
+.rows .r{font-size:13px;color:var(--mut);text-align:end;font-variant-numeric:tabular-nums}
+.rows a.go{grid-column:3;grid-row:1/3;align-self:center;min-height:44px;min-width:64px;display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:8px;font-weight:600;text-decoration:none;padding:0 12px}
+li.waiting i,li.review i{background:var(--ask)}li.failed i,li.silent i{background:var(--alarm);border-radius:3px}li.working i{background:var(--live)}
+li.silent .r,li.failed .r{color:var(--alarm);font-weight:600}
+#needs{border-left:6px solid var(--ask)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:var(--gap)}
+.card h2 a{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+.card h2 a:hover{text-decoration:underline}
+details{margin-top:2px}
+summary{cursor:pointer;color:var(--mut);font-size:14px;font-weight:600;min-height:44px;display:flex;align-items:center}
+details.agents{background:var(--panel);border-radius:12px;padding:0 var(--pad);margin-top:var(--gap)}
+details.agents[open]{padding-bottom:12px}
+details.agents li{font-size:15px;margin:3px 0}
+pre{overflow-x:auto;font-size:13px;background:var(--track);padding:12px;border-radius:8px}
+.src{color:var(--mut);font-size:13px;margin-top:8px;min-height:44px;display:flex;align-items:center}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--live);outline-offset:2px}
+body[data-status=working] .lamp i{background:var(--live);animation:pulse 1.4s ease-in-out infinite}
+body[data-status=attention] .lamp i{background:var(--ask)}
+body[data-status=quiet] .lamp i{background:var(--mut)}
+body[data-status=stale] .lamp i,body[data-status=invalid] .lamp i{background:var(--alarm)}
+body[data-status=stale] .lamp b,body[data-status=invalid] .lamp b{color:var(--alarm)}
+body[data-status=stale] .meter b{background:var(--alarm)}
+body[data-status=stale] #board{opacity:.7}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.72);opacity:.45}}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-status="empty">
+<main>
+<header><h1 id="title">Every channel</h1><div class="lamp"><i></i><div><b id="lampword">Waiting for the first update</b> <span id="lampsub"></span></div></div></header>
+<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul></div>
+<div id="board">
+<div class="tally" id="tally">
+<div class="ask"><b id="n-needs">–</b><span>need you</span></div>
+<div class="quiet"><b id="n-silent">–</b><span>gone quiet</span></div>
+<div class="run"><b id="n-working">–</b><span>working</span></div>
+<div><b id="n-channels">–</b><span>channels</span></div>
+</div>
+<div class="fresh"><span id="freshword">No updates yet</span><span id="freshdue"></span></div>
+<div class="meter" aria-label="Time until the next update is due"><b id="freshfill"></b></div>
+<section class="panel" id="needs" hidden><h2>Waiting on you</h2><ul class="rows" id="needlist"></ul></section>
+<section class="grid" id="channels"></section>
+</div>
+<div class="src" id="source">Snapshot inside this file</div>
+<details class="agents" id="work-board-instructions">
+<summary>For agents: how to keep this page current</summary>
+<ol>
+<li>This page shows one JSON (JavaScript Object Notation) record that follows <code>work-board/1</code>: <code>schema</code>, <code>title</code>, <code>updater</code>, <code>updated_at</code>, <code>heartbeat_seconds</code>, <code>quiet_seconds</code> and <code>channels</code>. Each channel sits under its id with <code>position</code>, <code>name</code>, an optional <code>main</code>, an optional <code>focus</code> and <code>items</code>. Each item sits under its thread or task id with <code>kind</code> (thread or task), <code>title</code>, <code>state</code> and optional <code>last_activity_at</code>, <code>stands</code> and <code>needs</code>. The page builds every link from those ids.</li>
+<li>One collector writes it. Each round, read every channel and its threads, then write the record with a new <code>updated_at</code>.</li>
+<li>Write at least once every <code>heartbeat_seconds</code>. Past that, the whole page turns red, because it can no longer vouch for the data.</li>
+<li>A thread marked working with no activity for longer than <code>quiet_seconds</code> before <code>updated_at</code> shows red as gone quiet.</li>
+<li>Every channel and every item carries its own link, a secure web address or an app link. Every item that is waiting, ready for review or failed must also say what it needs. The page refuses a record without them.</li>
+<li>On claude.ai, write the record to this page's database at <code>board/current</code> with the latest version: op set with the whole record the first time, then op merge with only the fields that changed. To remove a channel or item, merge <code>{"__delete__": true}</code> in its place, since a field left out of a merge stays. Anywhere else, replace the JSON in the script tag with id <code>work-board-state</code>.</li>
+</ol>
+</details>
+</main>
+<script type="application/json" id="work-board-state">null</script>
+<script id="work-board-core"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const put = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
+const esc = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const unit = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const span = seconds => {
+  const whole = Math.max(0, Math.round(seconds));
+  const days = Math.floor(whole / 86400), hours = Math.floor((whole % 86400) / 3600), minutes = Math.floor((whole % 3600) / 60);
+  if (days) return hours ? `${unit(days, "day")} ${unit(hours, "hour")}` : unit(days, "day");
+  if (hours) return minutes ? `${unit(hours, "hour")} ${unit(minutes, "minute")}` : unit(hours, "hour");
+  if (minutes) return unit(minutes, "minute");
+  return "under a minute";
+};
+const ago = seconds => (seconds < 60 ? "just now" : `${span(seconds)} ago`);
+const clock = ms => {
+  const moment = new Date(ms), today = new Date();
+  return moment.toLocaleString([], moment.toDateString() === today.toDateString() ? { hour: "numeric", minute: "2-digit" } : { weekday: "long", hour: "numeric", minute: "2-digit" });
+};
+const link = (url, text, css) => (/^(https|aibo):\/\//.test(url) ? `<a class="${css}" href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : `<span class="${css}">${esc(text)}</span>`);
+const page_title = document.title;
+let embedded_state = null;
+try { embedded_state = JSON.parse($("work-board-state").textContent); } catch { embedded_state = "unreadable"; }
+let live_state = null;
+let source = "embedded";
+let last_need_html = "";
+let last_channel_html = "";
+
+const right = (item, now_ms) => {
+  if (item.flag === "silent") return `quiet for ${span(item.silent_seconds)}`;
+  if (item.last_activity_ms === null) return item.kind === "task" ? "task" : "";
+  return `active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
+};
+const STATE_WORDS = { failed: "Stopped", waiting: "Needs your answer", review: "Ready for you to look at", silent: "Gone quiet", working: "Working", done: "Done" };
+const needRow = (item, now_ms) => `<li class="${item.flag}"><i aria-label="${STATE_WORDS[item.flag]}"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
+const itemRow = (item, now_ms) => `<li class="${item.flag}"><i aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
+const cardFor = (channel, now_ms) => {
+  const all_open = channel.items.filter(item => item.flag !== "done");
+  const all_done = channel.items.filter(item => item.flag === "done");
+  const tally = [[channel.counts.needs_you, "need you"], [channel.counts.silent, "gone quiet"], [channel.counts.working, "working"], [channel.counts.done, "done"]].filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(" · ") || "Nothing open";
+  return `<article class="panel card"><h2>${link(channel.url, channel.name, "")}</h2>${channel.focus ? `<p class="sub">${esc(channel.focus)}</p>` : ""}<p class="sub">${esc(tally)}</p>${all_open.length ? `<ul class="rows">${all_open.map(item => itemRow(item, now_ms)).join("")}</ul>` : ""}${all_done.length ? `<details><summary>Finished (${all_done.length})</summary><ul class="rows">${all_done.map(item => itemRow(item, now_ms)).join("")}</ul></details>` : ""}</article>`;
+};
+
+const lampFor = board_view => {
+  const counts = board_view.counts;
+  switch (board_view.status) {
+    case "attention": return ["Needs you", [counts.needs_you ? `${counts.needs_you} waiting on you` : "", counts.silent ? `${counts.silent} gone quiet` : ""].filter(Boolean).join(" and ")];
+    case "working": return ["All moving", `${unit(counts.working, "thread")} working`];
+    case "quiet": return ["Nothing running", "No thread is working right now"];
+    case "stale": return ["Not updating", `Last heard ${ago(board_view.age_seconds)}`];
+    case "invalid": return ["Can't trust this data", "The latest record failed its checks"];
+    default: return ["Waiting for the first update", ""];
+  }
+};
+
+const paint = () => {
+  const now_ms = Date.now();
+  const board_view = WorkBoardCore.view(live_state ?? embedded_state, now_ms);
+  document.body.dataset.status = board_view.status;
+  const [word, sub] = lampFor(board_view);
+  put("lampword", word); put("lampsub", sub);
+  put("title", board_view.title || page_title);
+  if (document.title !== (board_view.title || page_title)) document.title = board_view.title || page_title;
+  const counts = board_view.counts;
+  put("n-needs", counts ? String(counts.needs_you) : "–"); put("n-silent", counts ? String(counts.silent) : "–");
+  put("n-working", counts ? String(counts.working) : "–"); put("n-channels", counts ? String(counts.channels) : "–");
+  if (board_view.updated_ms !== null) {
+    put("freshword", `Updated ${ago(board_view.age_seconds)} by ${board_view.updater}`);
+    put("freshdue", now_ms > board_view.stale_at_ms ? `Overdue by ${span((now_ms - board_view.stale_at_ms) / 1000)}` : `Next update due by ${clock(board_view.stale_at_ms)}`);
+    $("freshfill").style.width = `${Math.max(0, Math.min(100, 100 - (100 * board_view.age_seconds) / board_view.heartbeat_seconds))}%`;
+  } else { put("freshword", board_view.status === "invalid" ? "Freshness unknown" : "No updates yet"); put("freshdue", ""); $("freshfill").style.width = "0"; }
+  $("alert").hidden = !(board_view.status === "stale" || board_view.status === "invalid");
+  if (board_view.status === "invalid") {
+    put("alerttitle", "This record failed its checks");
+    put("alerttext", "The page shows nothing it cannot trust. The collector needs to fix:");
+    $("alertlist").innerHTML = board_view.problems.slice(0, 12).map(problem => `<li>${esc(problem.message)}</li>`).join("");
+  } else if (board_view.status === "stale") {
+    put("alerttitle", `No update for ${span(board_view.age_seconds)}`);
+    put("alerttext", `The board should update at least every ${span(board_view.heartbeat_seconds)}. Below is what it last saw, at ${clock(board_view.updated_ms)}. The collector may have stopped.`);
+    $("alertlist").innerHTML = "";
+  }
+  $("needs").hidden = board_view.needs_you.length === 0;
+  const need_html = board_view.needs_you.map(item => needRow(item, now_ms)).join("");
+  const channel_html = board_view.channels.map(channel => cardFor(channel, now_ms)).join("");
+  if (need_html !== last_need_html) { $("needlist").innerHTML = need_html; last_need_html = need_html; }
+  if (channel_html !== last_channel_html) { $("channels").innerHTML = channel_html; last_channel_html = channel_html; }
+  put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, showing the last data received" }[source]);
+};
+
+addEventListener("claude:export", event => {
+  const board_view = WorkBoardCore.view(live_state ?? embedded_state, Date.now());
+  event.detail.setRows("#channels", board_view.channels.flatMap(channel => channel.items.map(item => ({ Channel: channel.name, Item: item.title, State: STATE_WORDS[item.flag], "Where it stands": item.stands, "Needs from you": item.needs, Link: item.url }))));
+});
+
+paint();
+setInterval(paint, 15000);
+if (window.claude && typeof window.claude.use === "function") {
+  source = "connecting";
+  paint();
+  window.claude.use("db").then(database => {
+    if (!database) { source = "embedded"; paint(); return; }
+    database.doc("board/current").onSnapshot(snapshot => {
+      if (snapshot.exists) { live_state = snapshot.data(); source = "live"; }
+      else if (!snapshot.metadata?.fromCache) { live_state = null; source = "embedded"; }
+      paint();
+    }, () => { source = live_state ? "lost" : "embedded"; paint(); });
+  }).catch(() => { source = "embedded"; paint(); });
+}
+}
+</script>
+</body>
+</html>
