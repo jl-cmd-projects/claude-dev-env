@@ -353,7 +353,11 @@ def _scanned_transcript(path: str, scan: Callable[[Iterable[str]], bool], read_s
 
 def _shows_skill_load(all_lines_newest_first: Iterable[str]) -> bool:
     return is_skill_loaded_after_last_compaction_newest_first(
-        all_lines_newest_first, (SKILL_NAME,), ALL_SLASH_COMMAND_MARKERS, ALL_SKILL_FILE_SUFFIXES
+        all_lines_newest_first,
+        (SKILL_NAME,),
+        ALL_SLASH_COMMAND_MARKERS,
+        ALL_SKILL_FILE_SUFFIXES,
+        stops_at_compaction=False,
     )
 
 

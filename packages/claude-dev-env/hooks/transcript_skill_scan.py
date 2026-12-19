@@ -293,6 +293,7 @@ def is_skill_loaded_after_last_compaction_newest_first(
     skill_names: Collection[str],
     slash_command_markers: Collection[str],
     all_skill_file_suffixes: Collection[str] = (),
+    stops_at_compaction: bool = True,
 ) -> bool:
     """Return whether a matching invocation follows the last compact boundary, reading the newest line first.
 
@@ -303,6 +304,7 @@ def is_skill_loaded_after_last_compaction_newest_first(
         no load and no compact boundary             -> False
         newest first: result, Read of .../pr-lifecycle/SKILL.md   -> True, with "/pr-lifecycle/SKILL.md" a suffix
         the same Read with a limit, an offset past 1, an error result, or no result -> False
+        newest first: compact boundary, ..., load, with stops_at_compaction False  -> True
 
     The first load or compact boundary met decides. With no skill file
     suffixes, the answer equals ``is_skill_loaded_after_last_compaction`` on
@@ -324,6 +326,8 @@ def is_skill_loaded_after_last_compaction_newest_first(
         all_skill_file_suffixes: Path endings of the skill's own file that a
             whole-file ``Read`` of counts as a load, such as
             ``/pr-lifecycle/SKILL.md``. Empty counts no ``Read``.
+        stops_at_compaction: When False, compact boundaries and Antigravity
+            checkpoints are passed over, so a load anywhere in the session counts.
     """
     all_folded_suffixes = tuple(_normalized_path(each_suffix) for each_suffix in all_skill_file_suffixes)
     all_succeeded_ids: set[object] = set()
@@ -337,7 +341,9 @@ def is_skill_loaded_after_last_compaction_newest_first(
         if all_entry_fields is None:
             continue
         if _is_compaction_boundary(all_entry_fields):
-            return False
+            if stops_at_compaction:
+                return False
+            continue
         if _invokes_skill(all_entry_fields, skill_names, slash_command_markers):
             return True
         if not all_folded_suffixes:

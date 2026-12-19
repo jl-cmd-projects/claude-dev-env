@@ -139,8 +139,12 @@ def test_user_slash_command_loads_skill(tmp_path: Path) -> None:
     assert _run_main(_payload("git commit", path)) == (0, "")
 
 
-def test_compaction_requires_another_invocation(tmp_path: Path) -> None:
-    _assert_denied(_payload("git push", _transcript(tmp_path, "pr-lifecycle", compact=True)))
+def test_load_before_compaction_still_allows_action(tmp_path: Path) -> None:
+    assert _run_main(_payload("git commit -m fix", _transcript(tmp_path, "pr-lifecycle", compact=True))) == (0, "")
+
+
+def test_compaction_with_no_load_in_the_session_stays_denied(tmp_path: Path) -> None:
+    _assert_denied(_payload("git commit -m fix", _transcript(tmp_path, compact=True)))
 
 
 def test_agent_transcript_can_supply_invocation(tmp_path: Path) -> None:
@@ -276,12 +280,12 @@ def test_subagent_read_that_failed_was_partial_or_named_another_file_should_stay
     _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
 
 
-def test_subagent_read_of_the_skill_file_before_a_compaction_should_stay_denied(tmp_path: Path) -> None:
+def test_subagent_read_of_the_skill_file_before_a_compaction_should_allow(tmp_path: Path) -> None:
     all_lines = [
         *_skill_file_read_lines(WINDOWS_SKILL_FILE_PATH, None, {"content": SKILL_FILE_TEXT}),
         json.dumps({"subtype": "compact_boundary"}),
     ]
-    _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
+    assert gate.decision_for(_subagent_payload_after_lines(tmp_path, all_lines)) is None
 
 
 def _antigravity_read_lines(
@@ -364,14 +368,14 @@ def test_antigravity_read_that_failed_was_partial_or_named_another_file_should_s
     _assert_denied(_payload("git commit -m test", session_path))
 
 
-def test_antigravity_read_before_a_checkpoint_should_stay_denied(tmp_path: Path) -> None:
+def test_antigravity_read_before_a_checkpoint_should_allow(tmp_path: Path) -> None:
     session_path = tmp_path / "antigravity-transcript.jsonl"
     all_lines = [
         *_antigravity_read_lines("read_file", "Path", WINDOWS_SKILL_FILE_PATH),
         json.dumps({"step_index": 12, "source": "SYSTEM", "type": "CHECKPOINT", "status": "DONE"}),
     ]
     session_path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
-    _assert_denied(_payload("git commit -m test", session_path))
+    assert gate.decision_for(_payload("git commit -m test", session_path)) is None
 
 
 def test_deny_reason_should_name_the_read_route_for_a_subagent_with_no_skill_tool() -> None:
