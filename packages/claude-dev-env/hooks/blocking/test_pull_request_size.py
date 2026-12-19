@@ -155,6 +155,13 @@ def test_dispatch_outside_a_checkout_measures_the_worktree_of_the_named_reposito
     assert bool(gate_stdout.strip()) == bool(expected_text), gate_stdout
 
 
+def test_create_outside_a_checkout_measures_the_worktree_of_the_named_repository(
+    outside_folder: Path,
+) -> None:
+    command = "gh pr create -R Team/app --head large-x --base main --title t --body b"
+    assert "changes 450 lines" in _gate_stdout(outside_folder, command, None)
+
+
 def _gate_stdout(checkout: Path, command: str, environment: dict[str, str] | None) -> str:
     payload = {"tool_name": "Bash", "cwd": str(checkout), "tool_input": {"command": command}}
     gate = subprocess.run(

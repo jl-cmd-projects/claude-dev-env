@@ -221,8 +221,9 @@ def _head_worktree(repository: str, branch: str, folder: str | None) -> str | No
 def _opening_in_head_worktree(opening: Opening) -> Opening:
     """Return the opening with its folder set to the worktree on its head, when its folder is no checkout.
 
-    A dispatch run from a folder outside any checkout names ``--repo`` and a head branch.
-    The worktree of that repository on that branch is the one to measure::
+    Any opening run from a folder outside any checkout, a workflow dispatch or a create,
+    can name a repository and a head branch. The worktree of that repository on that
+    branch is the one to measure::
 
         cwd a plain folder, --repo o/r, head h
             -> the worktree on h of the checkout whose origin is o/r
