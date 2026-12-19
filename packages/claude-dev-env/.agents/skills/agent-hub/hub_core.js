@@ -1,14 +1,14 @@
 const AgentHubCore = (() => {
-  const ALL_BUCKETS = ["needs_you", "failed", "stale", "unchecked", "review", "working", "idle", "done"];
+  const ALL_BUCKETS = ["needs_you", "failed", "stale", "unchecked", "working", "idle", "done"];
   const BUCKET_LABELS = {
     needs_you: "Needs you", failed: "Failed", stale: "No recent update", unchecked: "Not checked",
-    review: "Ready for review", working: "Working", idle: "Idle", done: "Done",
+    working: "Working", idle: "Stopped", done: "Done",
   };
   const ALL_SORTS = ["attention", "time_left", "recent", "title"];
   const SESSION_BUCKETS = {
     SESSION_STATUS_BUCKET_BLOCKED: "needs_you",
     SESSION_STATUS_BUCKET_FAILED: "failed",
-    SESSION_STATUS_BUCKET_REVIEW_READY: "review",
+    SESSION_STATUS_BUCKET_REVIEW_READY: "idle",
     SESSION_STATUS_BUCKET_WORKING: "working",
     SESSION_STATUS_BUCKET_COMPLETED: "done",
   };
@@ -44,8 +44,8 @@ const AgentHubCore = (() => {
     const has_status = status_view !== null && status_view.status !== "empty";
     const session_bucket = session ? sessionBucket(session) : null;
     const status_bucket = has_status ? STATUS_BUCKETS[status_view.status] : null;
-    const is_run_finished = status_bucket === "done" && ["working", "idle"].includes(session_bucket);
-    const bucket = is_run_finished ? "done" : [session_bucket, status_bucket].filter(Boolean).sort((a, b) => ALL_BUCKETS.indexOf(a) - ALL_BUCKETS.indexOf(b))[0] ?? "idle";
+    const is_session_decisive = !status_bucket || ["needs_you", "failed"].includes(session_bucket) || session?.session_status === "SESSION_STATUS_ARCHIVED";
+    const bucket = (is_session_decisive ? session_bucket : status_bucket) ?? status_bucket ?? "idle";
     const needs_action = (session_bucket === "needs_you" ? session.post_turn_summary?.needs_action : null) ?? (status_view?.status === "blocked" ? blockedNote(status_view) : "");
     const session_updated_ms = parseTime(session?.updated_at);
     const updated_ms = Math.max(session_updated_ms ?? -Infinity, has_status ? status_view.updated_ms ?? -Infinity : -Infinity);

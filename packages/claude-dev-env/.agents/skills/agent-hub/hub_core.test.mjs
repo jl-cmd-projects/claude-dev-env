@@ -55,3 +55,9 @@ test('should list a session as done once its status page finishes every task', (
   assert.equal(item.bucket, 'done');
   assert.equal(item.eta_seconds, null);
 });
+
+test('should trust a working status page over a session marked ready for review', () => {
+  const [item] = hub.rows([session('busy', { session_status: 'SESSION_STATUS_IDLE', status_bucket: 'SESSION_STATUS_BUCKET_REVIEW_READY' })], { busy: status([running(3600)]) }, NOW, status_core);
+  assert.equal(item.bucket, 'working');
+  assert.ok(item.eta_seconds > 0);
+});

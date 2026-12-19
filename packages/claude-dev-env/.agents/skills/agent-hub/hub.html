@@ -19,7 +19,6 @@
 .counts button[aria-pressed=true]{background:var(--track);color:var(--ink)}
 .src button{color:var(--mut);font-size:13px;min-height:44px}
 .chkbox{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
-li.review .glyph{border-color:#3b7be8}
 li.idle .glyph{border-style:dotted}
 li .t a{text-decoration:none}
 li .t a:hover{text-decoration:underline}
@@ -86,7 +85,7 @@ const clock = ms => {
 };
 const ago = ms => ms === null ? "never" : Date.now() - ms < 60000 ? "just now" : `${duration((Date.now() - ms) / 1000)} ago`;
 const SORT_LABELS = { attention: "Attention", time_left: "Time left", recent: "Recent", title: "Name" };
-const ROW_CLASS = { needs_you: "blocked", failed: "blocked", stale: "active unchecked", unchecked: "active unchecked", review: "review", working: "active", idle: "idle", done: "done" };
+const ROW_CLASS = { needs_you: "blocked", failed: "blocked", stale: "active unchecked", unchecked: "active unchecked", working: "active", idle: "idle", done: "done" };
 const saved = JSON.parse(localStorage.getItem("agent-hub") ?? "{}");
 const ui = { sort: saved.sort ?? "attention", buckets: saved.buckets ?? null, query: "", show_archived: saved.show_archived ?? false, theme: saved.theme ?? null };
 const save = () => localStorage.setItem("agent-hub", JSON.stringify({ sort: ui.sort, buckets: ui.buckets, show_archived: ui.show_archived, theme: ui.theme }));
@@ -117,7 +116,7 @@ const rightFor = item => {
   if (item.bucket === "failed") return "<b>failed</b>";
   if (item.eta_seconds === 0 && item.eta_is_lower_bound) return "<b>past estimate</b>";
   if (item.eta_seconds !== null) return `<b>${item.eta_is_lower_bound ? "at least " : "about "}${duration(item.eta_seconds)}</b> left`;
-  return item.bucket === "review" ? "ready for review" : item.bucket === "idle" ? "idle" : "no estimate";
+  return item.bucket === "idle" ? "stopped" : "no estimate";
 };
 
 const rowFor = item => {
