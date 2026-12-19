@@ -2,8 +2,10 @@ package dispatch
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +78,60 @@ func TestClaudeFastPathAllowZeroSpawns(t *testing.T) {
 	res := runner.Dispatch("PreToolUse", []byte(`{"tool_name":"Bash","tool_input":{"command":"echo hello"}}`))
 	if res.ExitCode != 0 || res.Stdout != "" || res.Stderr != "" {
 		t.Fatalf("expected clean fast-path allow, got %+v", res)
+	}
+}
+
+func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	hooksDir, err := filepath.Abs(filepath.Join("..", "..", "..", "hooks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	questionInput := map[string]any{"questions": []any{map[string]any{
+		"question": "Which layout should the parser use?",
+		"header":   "Layout",
+		"options": []any{
+			map[string]any{"label": "One module", "description": "The parser and writer share one file."},
+			map[string]any{"label": "Two modules", "description": "The parser and writer stay apart."},
+		},
+	}}}
+	longBrief := strings.Repeat("The release plan moves the parser and the writer into one module. ", 60)
+	transcriptLines := []any{
+		map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": "Plan the parser layout."}},
+		map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []any{
+			map[string]any{"type": "text", "text": longBrief},
+			map[string]any{"type": "tool_use", "id": "toolu_long_brief_question", "name": "AskUserQuestion", "input": questionInput},
+		}}},
+	}
+	var transcript strings.Builder
+	for _, eachLine := range transcriptLines {
+		encoded, encodeErr := json.Marshal(eachLine)
+		if encodeErr != nil {
+			t.Fatal(encodeErr)
+		}
+		transcript.Write(encoded)
+		transcript.WriteString("\n")
+	}
+	transcriptPath := filepath.Join(homeDir, "session.jsonl")
+	if writeErr := os.WriteFile(transcriptPath, []byte(transcript.String()), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "AskUserQuestion",
+		"tool_use_id":     "toolu_long_brief_question",
+		"tool_input":      questionInput,
+		"transcript_path": transcriptPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: "python3"}
+	res := runner.Dispatch("PreToolUse", payload)
+	if res.ExitCode != 0 || strings.Contains(res.Stdout, "deny") {
+		t.Fatalf("expected the question to pass, got %+v", res)
 	}
 }
