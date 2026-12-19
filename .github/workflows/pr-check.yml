@@ -52,15 +52,10 @@ jobs:
           persist-credentials: false
 
       - name: Check the pull request title and body for plain language
-        env:
-          PLAIN_LANGUAGE_ENFORCE: ${{ vars.PLAIN_LANGUAGE_ENFORCE }}
+        if: ${{ !(startsWith(github.event.pull_request.head.ref, 'release-please--') && github.event.pull_request.user.login == 'github-actions[bot]') }}
         run: |
           set -euo pipefail
           checker=packages/claude-dev-env/scripts/reply_prose_check.py
-          level=warning
-          if [ "${PLAIN_LANGUAGE_ENFORCE:-}" = true ]; then
-            level=error
-          fi
           finding_count=0
           for part in title body; do
             text=$(jq -r --arg part "$part" '.pull_request[$part] // ""' "$GITHUB_EVENT_PATH")
@@ -74,14 +69,14 @@ jobs:
             fi
             while IFS= read -r finding; do
               if [ -n "$finding" ]; then
-                echo "::${level} title=Plain language::${part^} line ${finding}"
+                echo "::error title=Plain language::${part^} line ${finding}"
                 finding_count=$((finding_count + 1))
               fi
             done <<< "$findings"
           done
           if [ "$finding_count" -eq 0 ]; then
             echo "The pull request title and body pass the plain language check."
-          elif [ "$level" = error ]; then
+          else
             exit 1
           fi
 
