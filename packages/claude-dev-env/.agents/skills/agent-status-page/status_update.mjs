@@ -112,14 +112,16 @@ export function hubTarget(options, environment) {
     const url = options.hub ?? environment.AGENT_HUB_URL;
     if (!url) return null;
     const id = options['hub-id'] ?? environment.AGENT_HUB_ID;
-    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id ?? '')) throw new Error('--hub needs --hub-id (or AGENT_HUB_ID): 1 to 128 letters, digits, dots, dashes or underscores, such as the session id');
-    return { endpoint: new URL(`/api/status/${id}`, url).href, token: environment.AGENT_HUB_TOKEN ?? null };
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id ?? '') || /^\.+$/.test(id)) throw new Error('--hub needs --hub-id (or AGENT_HUB_ID): 1 to 128 letters, digits, dots, dashes or underscores, such as the session id');
+    const endpoint = new URL(url);
+    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/api/status/${id}`;
+    return { endpoint: endpoint.href, token: environment.AGENT_HUB_TOKEN ?? null };
 }
 
 export async function pushToHub(state, target, fetcher = fetch) {
     const headers = { 'content-type': 'application/json' };
     if (target.token) headers.authorization = `Bearer ${target.token}`;
-    const response = await fetcher(target.endpoint, { method: 'POST', headers, body: JSON.stringify(state) });
+    const response = await fetcher(target.endpoint, { method: 'POST', headers, body: JSON.stringify(state), signal: AbortSignal.timeout(10_000) });
     if (!response.ok) throw new Error(`the hub refused the status (${response.status}): ${await response.text()}`);
 }
 

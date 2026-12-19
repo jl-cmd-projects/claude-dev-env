@@ -24,12 +24,16 @@ function parseArgs(all_args) {
   const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? null, claude_dirs: [] };
   for (let index = 0; index < all_args.length; index += 2) {
     const [flag, value] = [all_args[index], all_args[index + 1]];
-    if (flag === '--port') options.port = Number(value);
+    if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value.`);
+    if (flag === '--port') {
+      options.port = Number(value);
+      if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) throw new Error('--port needs a whole number from 0 to 65535.');
+    }
     else if (flag === '--host') options.host = value;
     else if (flag === '--dir') options.dir = value;
     else if (flag === '--claude-dir') options.claude_dirs.push(value);
     else if (flag === '--token') {
-      if (!value) throw new Error('--token needs a value that is not empty.');
+      if (!/^[A-Za-z0-9._~-]+$/.test(value)) throw new Error('--token needs letters, digits, dots, dashes, underscores or tildes.');
       options.token = value;
     }
     else throw new Error(`Unknown option ${flag}. Options: --port, --host, --dir, --token, --claude-dir.`);
@@ -181,8 +185,12 @@ let pending_broadcast = null;
 function broadcast() {
   clearTimeout(pending_broadcast);
   pending_broadcast = setTimeout(() => {
-    const message = `data: ${JSON.stringify(snapshot())}\n\n`;
-    for (const response of all_listeners) response.write(message);
+    try {
+      const message = `data: ${JSON.stringify(snapshot())}\n\n`;
+      for (const response of all_listeners) response.write(message);
+    } catch (error) {
+      console.error(`Agent hub could not send an update: ${error.message}`);
+    }
   }, 150);
 }
 try {

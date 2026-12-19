@@ -39,7 +39,11 @@ test('should carry each status_update write to the hub and stream it to open pag
     assert.equal(board.statuses.session_abcdefgh1.tasks[0].state, 'active');
     const decoder = new TextDecoder();
     let streamed = '';
-    while (!streamed.includes('"active"')) streamed += decoder.decode((await reader.read()).value);
+    for (let chunk = 0; chunk < 20 && !streamed.includes('"active"'); chunk += 1) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      streamed += decoder.decode(value);
+    }
     assert.match(streamed, /session_abcdefgh1/);
     await reader.cancel();
     rmSync(state_dir, { recursive: true, force: true });
