@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.177.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.176.0...claude-dev-env-v8.177.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** refuse a message that holds a pull request until another merges ([#2895](https://github.com/jl-cmd-projects/claude-dev-env/issues/2895)) ([00b6291](https://github.com/jl-cmd-projects/claude-dev-env/commit/00b629155416b8bc298f552af42d50fe55cad967))
+* **skills:** add the watchdog check command, the loop with no model and the agent prompt ([#2904](https://github.com/jl-cmd-projects/claude-dev-env/issues/2904)) ([3d87b89](https://github.com/jl-cmd-projects/claude-dev-env/commit/3d87b895bd9e7ac7e2b1c92b1885c413dbb73fbd))
+
 ## [8.176.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.5...claude-dev-env-v8.176.0) (2026-12-19)
 
 
