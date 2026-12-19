@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.175.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.2...claude-dev-env-v8.175.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **skills:** build each work board link from its item's own ids ([#2928](https://github.com/jl-cmd-projects/claude-dev-env/issues/2928)) ([7f2d1e9](https://github.com/jl-cmd-projects/claude-dev-env/commit/7f2d1e9bab71ee6f7a7d09eb1514754e39cc43ff))
+
 ## [8.175.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.1...claude-dev-env-v8.175.2) (2026-12-19)
 
 
