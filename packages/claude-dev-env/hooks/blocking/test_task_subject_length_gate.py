@@ -1,6 +1,7 @@
 """Behavior tests for the task subject length gate."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -264,11 +265,23 @@ def _created_task_records(all_subjects: list[str], status: str) -> list[dict[str
     return all_records
 
 
-def _run_create_after(tmp_path: Path, all_records: list[dict[str, object]], subject: str) -> subprocess.CompletedProcess[str]:
+def _run_create_after(
+    tmp_path: Path,
+    all_records: list[dict[str, object]],
+    subject: str,
+    all_extra_environment: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     transcript_path = tmp_path / "session.jsonl"
     transcript_path.write_text("\n".join(json.dumps(each_record) for each_record in all_records), encoding="utf-8")
-    return _run_hook_text(
-        json.dumps(
+    hook_environment = {
+        each_name: each_value
+        for each_name, each_value in os.environ.items()
+        if each_name != "CLAUDE_CODE_TASK_LIST_ID"
+    }
+    hook_environment.update(all_extra_environment or {})
+    return subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(
             {
                 "hook_event_name": "PreToolUse",
                 "session_id": "length-gate-test-session",
@@ -276,7 +289,11 @@ def _run_create_after(tmp_path: Path, all_records: list[dict[str, object]], subj
                 "tool_name": "TaskCreate",
                 "tool_input": {"subject": subject, "description": "Detail."},
             }
-        )
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+        env=hook_environment,
     )
 
 
@@ -300,6 +317,24 @@ def test_should_leave_completed_items_out_of_the_open_list(tmp_path: Path) -> No
     all_earlier_records = _created_task_records(ALL_PER_WORKER_SUBJECTS[:-1], "completed")
 
     _assert_silent_pass(_run_create_after(tmp_path, all_earlier_records, ALL_PER_WORKER_SUBJECTS[-1]))
+
+
+def test_should_leave_a_shared_task_list_unmeasured(tmp_path: Path) -> None:
+    config_directory = tmp_path / "config"
+    shared_list_directory = config_directory / "tasks" / "team-list"
+    shared_list_directory.mkdir(parents=True)
+    for each_number, each_subject in enumerate(ALL_PER_WORKER_SUBJECTS[:-1], start=1):
+        task_fields = {"id": str(each_number), "subject": each_subject, "status": "pending"}
+        (shared_list_directory / f"{each_number}.json").write_text(json.dumps(task_fields), encoding="utf-8")
+
+    _assert_silent_pass(
+        _run_create_after(
+            tmp_path,
+            [],
+            "Me: my own first item",
+            {"CLAUDE_CODE_TASK_LIST_ID": "team-list", "CLAUDE_CONFIG_DIR": str(config_directory)},
+        )
+    )
 
 
 def test_should_deny_a_todo_write_of_twelve_per_worker_items() -> None:

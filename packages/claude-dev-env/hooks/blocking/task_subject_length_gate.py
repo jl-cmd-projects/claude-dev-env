@@ -16,7 +16,8 @@ how to shorten it::
                                                   -> refused, says to merge by outcome
 
 The open list for a TaskCreate is the list the user sees, read from the task
-store or the transcript. A TodoWrite with ``merge`` set is not measured, because
+store or the transcript. A list that ``CLAUDE_CODE_TASK_LIST_ID`` shares with
+other sessions is not measured, because its items belong to those sessions too. A TodoWrite with ``merge`` set is not measured, because
 its items change an earlier list in place.
 
 Another tool, unreadable stdin, a tool_input that is not an object, and a
@@ -25,6 +26,7 @@ subject or item that is not a string all pass, so the hook never fails closed.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -32,6 +34,7 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
+from hooks_constants.open_tasks_stop_gate_constants import TASK_LIST_ID_ENVIRONMENT_VARIABLE
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
     HOOK_SPECIFIC_OUTPUT_KEY,
@@ -103,7 +106,7 @@ def _created_open_list_reason(
     all_hook_payload: dict[str, object], all_tool_input: dict[object, object]
 ) -> str | None:
     subject = all_tool_input.get(SUBJECT_INPUT_KEY)
-    if not isinstance(subject, str):
+    if not isinstance(subject, str) or os.environ.get(TASK_LIST_ID_ENVIRONMENT_VARIABLE):
         return None
     replay = replayed_transcript(all_hook_payload.get(TRANSCRIPT_PATH_KEY))
     all_shown_items = shown_task_items(all_hook_payload.get(SESSION_ID_KEY), replay)

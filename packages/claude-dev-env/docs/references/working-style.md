@@ -8,7 +8,7 @@ The SessionStart hook `hooks/session/working_style_prompt.py` points every sessi
 - Keep a running scratch text ledger as you work.
 - Remove completed items from the task list before the turn ends, so the list shows only open work.
 - Read an open item's live state before you show it to the user as open.
-- Keep one task list item per outcome the user waits on, not one per worker, pull request, or step. Start each subject with who acts (Me, You, or Worker for a subagent or another session), say what is left in about 50 characters, and put detail in the description. A subject over 80 characters, or open subjects over 400 characters in all, is refused.
+- Keep one task list item per outcome the user waits on. Start each subject with who acts (Me, You, or Worker for a subagent or another session), say what is left in about 50 characters, and put detail in the description. A subject over 80 characters, or open subjects over 400 characters in all, is refused.
 
 ## Presentation
 
