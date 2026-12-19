@@ -10,6 +10,7 @@ import { buildPage } from './build_page.mjs';
 const now_ms = Date.parse('2026-12-18T22:50:00.000Z');
 const minutes_ago = count => new Date(now_ms - count * 60_000).toISOString();
 const screens_directory = process.env.WORK_BOARD_SCREENS_DIR;
+const is_switched_off = (process.env.CI_TESTS_DISABLED ?? '').split(/[\s,]+/).includes('work-board-layout');
 const all_viewports = [
     { name: 'desktop', width: 1280, height: 800, is_phone: false },
     { name: 'phone-390', width: 390, height: 844, is_phone: true },
@@ -74,7 +75,7 @@ function measureLayout() {
     };
 }
 
-test('the board lays out cleanly at desktop and phone sizes in every state', async () => {
+test('the board lays out cleanly at desktop and phone sizes in every state', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async () => {
     const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     if (screens_directory) mkdirSync(screens_directory, { recursive: true });
     try {
