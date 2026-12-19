@@ -43,9 +43,10 @@ The merge of A and T covers a turn that rebases its branch onto main or
 merges main into it. A turn whose HEAD still holds H keeps only A and that
 merge, so a revert the turn commits on its branch is still reviewed. So
 does a turn that leaves no branch holding H, so a reset that drops commits
-from the branch is reviewed as the removal it is. When HEAD left H, an edit that puts back a line another candidate already
-holds at that spot is not reviewed, and an edit left before the prompt
-that HEAD lacks is. Without a saved H, the stop keeps snapshot A as the base.
+from the branch is reviewed as the removal it is. When HEAD left H, an edit
+that puts back a line another candidate already holds at that spot is not
+reviewed, and an edit left before the prompt that HEAD lacks is. Without a
+saved H, the stop keeps snapshot A as the base.
 
 The claim also lists the findings the reply contests. The judge gets the
 checkout path and one JSON object of data::
