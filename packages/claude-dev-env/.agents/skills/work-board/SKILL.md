@@ -30,6 +30,14 @@ One collector writes the board. [`COLLECTOR.md`](COLLECTOR.md) is its full proce
 node check_board.mjs board.json
 ```
 
+## Make the page
+
+```bash
+node build_page.mjs --out index.html --title "Every channel"
+```
+
+Publish `index.html`, declare the `db` capability with `{"rules":[{"path":"board","read":"view","write":"admin"}]}`, then write each record to page database document `board/current`. The open page shows each write within seconds, with no republish. Each channel name and each item title on the page is its link.
+
 ## What the core promises
 
 | Promise | How it holds |
@@ -48,3 +56,4 @@ cd packages/claude-dev-env && node --test .agents/skills/work-board/*.test.mjs
 
 - [`board_core.test.mjs`](board_core.test.mjs): property tests with fast-check and a worked example.
 - [`check_board.test.mjs`](check_board.test.mjs): the command the collector runs before each write.
+- [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use no short forms.
