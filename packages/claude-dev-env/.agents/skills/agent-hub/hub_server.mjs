@@ -70,8 +70,10 @@ const matchesToken = text => {
 };
 const cookieToken = request => (request.headers.cookie ?? '').split(/;\s*/).find(each => each.startsWith(`${TOKEN_COOKIE}=`))?.slice(TOKEN_COOKIE.length + 1);
 
+const hostName = request => (request.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+
 function isAllowed(request) {
-  if (!options.token) return true;
+  if (!options.token) return LOOPBACK_HOSTS.includes(hostName(request));
   return matchesToken(cookieToken(request)) || matchesToken((request.headers.authorization ?? '').replace(/^Bearer /, ''));
 }
 
