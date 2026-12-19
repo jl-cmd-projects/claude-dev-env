@@ -96,6 +96,7 @@ def run_command_hook(
         capture_output=True,
         text=True,
         env=environment,
+        cwd=home_directory,
         check=False,
         timeout=60,
     )
@@ -114,7 +115,8 @@ def assert_no_hook_refuses(brief_text: str, tmp_path: Path) -> None:
     for each_command in command_lines:
         completed = run_command_hook(each_command, transcript_path, tmp_path)
         assert completed.returncode == 0, (each_command, completed.stderr)
-        assert '"deny"' not in completed.stdout, (each_command, completed.stdout)
+        for each_refusal_token in ('"deny"', '"block"'):
+            assert each_refusal_token not in completed.stdout, (each_command, completed.stdout)
 
 
 def test_question_after_a_720_word_brief_reaches_the_user(tmp_path: Path) -> None:

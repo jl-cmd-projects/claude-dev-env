@@ -149,7 +149,7 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 	}
 	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: pythonWrapperPath}
 	res := runner.Dispatch("PreToolUse", payload)
-	if res.ExitCode != 0 || strings.Contains(res.Stdout, `"deny"`) {
+	if res.ExitCode != 0 || strings.Contains(res.Stdout, `"deny"`) || strings.Contains(res.Stdout, `"block"`) {
 		t.Fatalf("expected the question to pass, got %+v", res)
 	}
 	callLog, err := os.ReadFile(callLogPath)
