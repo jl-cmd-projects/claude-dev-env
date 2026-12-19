@@ -31,6 +31,7 @@ def run_arm_step(
     deletions: int = 5,
     body: str = "",
     armed_by: str = "",
+    merge_exit_status: int = 0,
 ) -> tuple[list[str], str]:
     pull_request_view = {
         "state": "OPEN",
@@ -50,6 +51,7 @@ def run_arm_step(
         f'  cat "{view_path}"\n'
         'elif [ "$1 $2" = "pr merge" ]; then\n'
         f'  echo "$*" >> "{merge_log_path}"\n'
+        f"  exit {merge_exit_status}\n"
         "fi\n",
         encoding="utf-8",
     )
@@ -67,7 +69,7 @@ def run_arm_step(
         env=step_environment,
         capture_output=True,
         text=True,
-        check=True,
+        check=merge_exit_status == 0,
     )
     merge_calls = (
         merge_log_path.read_text(encoding="utf-8").splitlines()
@@ -102,6 +104,15 @@ def test_should_disarm_any_arming_once_the_hold_label_lands(
     merge_calls, _ = run_arm_step(tmp_path, label_names=("hold",), armed_by=armed_by)
 
     assert merge_calls == ["pr merge 7 --disable-auto"]
+
+
+def test_should_say_why_it_holds_before_a_failed_disarm(tmp_path: Path) -> None:
+    merge_calls, step_output = run_arm_step(
+        tmp_path, label_names=("hold",), armed_by="a-person", merge_exit_status=1
+    )
+
+    assert merge_calls == ["pr merge 7 --disable-auto"]
+    assert "is not armed because it carries the hold label" in step_output
 
 
 def test_should_disarm_any_arming_once_the_line_cap_is_passed(tmp_path: Path) -> None:
@@ -156,6 +167,22 @@ def test_should_hold_when_the_reason_line_names_no_reason(
 
     assert merge_calls == []
     assert "it changes 900 lines" in step_output
+
+
+@pytest.mark.parametrize(
+    "reason_line",
+    (
+        "- Over 400 lines because the fixture is one file.",
+        "**Over 400 lines because** the fixture is one file.",
+        "over 400 lines because the fixture is one file.",
+    ),
+)
+def test_should_arm_when_the_reason_line_carries_list_or_bold_marks(
+    tmp_path: Path, reason_line: str
+) -> None:
+    merge_calls, _ = run_arm_step(tmp_path, additions=900, body=reason_line)
+
+    assert merge_calls == ["pr merge 7 --auto"]
 
 
 def test_should_hold_when_the_reason_phrase_only_sits_inside_a_sentence(
