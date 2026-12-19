@@ -287,7 +287,7 @@ def test_session_spawn_script_exists() -> None:
         "Send follow-ups by session id",
         "end-of-turn note",
         "replaces polling",
-        "brief <call.json>` prints: the `background` text, then the `prompt`",
+        "brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one",
     ],
 )
 def test_each_spawn_document_states_the_session_contract(

@@ -73,8 +73,7 @@ Auditor before it reports. The team does all of the execution.
    session's end-of-turn note, which replaces polling.
 4. **Fallback:** On any other host, or when the tool refuses, start the
    Orchestrator as a background subagent with the brief that
-   `session_spawn.py brief <call.json>` prints: the `background` text, then the
-   `prompt`.
+   `session_spawn.py brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one, then the `background` text, then the rest of the `prompt`.
    When the host has no subagent tool either, tell the user that a team needs
    session or subagent support, and stop.
 

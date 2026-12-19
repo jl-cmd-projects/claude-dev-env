@@ -31,8 +31,7 @@ brief's nine parts.
   polling.
 - **Fallback:** On any other host, or when the tool refuses, start the seat as
   a background subagent with the brief that
-  `session_spawn.py brief <call.json>` prints: the `background` text, then the
-  `prompt`.
+  `session_spawn.py brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one, then the `background` text, then the rest of the `prompt`.
 
 When a message tool is missing, `progress.md` is the channel: the Sentinel
 reads it each time the Orchestrator's task reports back. On that channel an

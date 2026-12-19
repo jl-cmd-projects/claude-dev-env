@@ -83,8 +83,7 @@ brief's nine parts.
   note, which replaces polling.
 - **Fallback:** On any other host, or when the tool refuses, start the same
   seat as a background subagent with the brief that
-  `python "<script>" brief <call.json>` prints: the `background` text, then the
-  `prompt`.
+  `python "<script>" brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one, then the `background` text, then the rest of the `prompt`.
 
 ## Files
 
