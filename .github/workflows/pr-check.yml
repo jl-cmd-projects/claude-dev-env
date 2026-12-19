@@ -54,6 +54,8 @@ jobs:
       - name: Check the pull request title and body for plain language
         env:
           PLAIN_LANGUAGE_ENFORCE: ${{ vars.PLAIN_LANGUAGE_ENFORCE }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          RELEASE_BRANCH_PREFIX: release-please--branches--
         run: |
           set -euo pipefail
           checker=packages/claude-dev-env/scripts/reply_prose_check.py
@@ -61,7 +63,12 @@ jobs:
           if [ "${PLAIN_LANGUAGE_ENFORCE:-}" = true ]; then
             level=error
           fi
+          banned_word_level=error
+          case "$HEAD_REF" in
+            "$RELEASE_BRANCH_PREFIX"*) banned_word_level=$level ;;
+          esac
           finding_count=0
+          error_count=0
           for part in title body; do
             text=$(jq -r --arg part "$part" '.pull_request[$part] // ""' "$GITHUB_EVENT_PATH")
             if [ -z "${text//[[:space:]]/}" ]; then
@@ -74,14 +81,21 @@ jobs:
             fi
             while IFS= read -r finding; do
               if [ -n "$finding" ]; then
-                echo "::${level} title=Plain language::${part^} line ${finding}"
+                finding_level=$level
+                case "$finding" in
+                  *": banned-word: "*) finding_level=$banned_word_level ;;
+                esac
+                echo "::${finding_level} title=Plain language::${part^} line ${finding}"
                 finding_count=$((finding_count + 1))
+                if [ "$finding_level" = error ]; then
+                  error_count=$((error_count + 1))
+                fi
               fi
             done <<< "$findings"
           done
           if [ "$finding_count" -eq 0 ]; then
             echo "The pull request title and body pass the plain language check."
-          elif [ "$level" = error ]; then
+          elif [ "$error_count" -gt 0 ]; then
             exit 1
           fi
 
