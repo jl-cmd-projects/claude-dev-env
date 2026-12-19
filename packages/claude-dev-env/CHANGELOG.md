@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.175.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.174.0...claude-dev-env-v8.175.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the work board page with a link on every channel and item ([#2921](https://github.com/jl-cmd-projects/claude-dev-env/issues/2921)) ([ca3044c](https://github.com/jl-cmd-projects/claude-dev-env/commit/ca3044ccfc190a828265f9e1c333d7695f812150))
+
+
+### Bug Fixes
+
+* **scripts:** close the short form check gaps from three review rounds ([#2919](https://github.com/jl-cmd-projects/claude-dev-env/issues/2919)) ([908b339](https://github.com/jl-cmd-projects/claude-dev-env/commit/908b339e676c66d83eacd496ff2b8bf7ee78dd55))
+* **skills:** link each board channel and thread to its own web address ([#2924](https://github.com/jl-cmd-projects/claude-dev-env/issues/2924)) ([0024f6c](https://github.com/jl-cmd-projects/claude-dev-env/commit/0024f6cad64adb463f1685c101fa6163cb1c9c21))
+
 ## [8.174.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.173.0...claude-dev-env-v8.174.0) (2026-12-19)
 
 
