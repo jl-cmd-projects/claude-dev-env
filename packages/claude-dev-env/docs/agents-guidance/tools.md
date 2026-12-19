@@ -21,7 +21,7 @@ These rules apply to every worker and every kickoff that starts one. They cut ti
 - **Batch calls.** Put independent reads, greps, and status checks in one response.
 - **Folder tests.** Before you start a verifier, run every test command that covers each folder you touched. Include `.claude/hooks/tests` where a repository has it, and the `test_*.py` files beside each changed hook.
 - **Small output.** Cap each tool output near 4,000 characters with `grep -n`, `sed -n`, `head`, or `tail`. Do not Read a file again when a hook already put its text in context.
-- **No idle waits.** Start `python -m tools.pre_pr_passes` as a background task while the last verifier round runs. Do not use `sleep 150` or other fixed waits.
+- **No idle waits.** Where a pull request gate asks for the pre-PR passes, start them as a background task while the last verifier round runs. In python-automation the command is `python -m tools.pre_pr_passes`. Do not use `sleep 150` or other fixed waits.
 - **Images.** Shrink an image with [`agent_image_copy.py`](../../scripts/agent_image_copy.py) before you Read it.
 - **Briefs.** Put `Outcome:` and `On a blocker:` lines in every brief, as the [orchestrator skill](../../.agents/skills/orchestrator/SKILL.md) shows.
 - **Titles.** Keep a session title to 25 characters or fewer, in sentence case.
