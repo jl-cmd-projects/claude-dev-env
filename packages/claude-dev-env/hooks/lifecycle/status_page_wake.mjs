@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Wakes the agent before its open status page goes stale.
+ * Wakes the agent before its open status run goes stale.
  *
  * Claude Code runs this on Stop with asyncRewake. The turn ends at once and this
  * hook sleeps in the background until the page's next write is due::
