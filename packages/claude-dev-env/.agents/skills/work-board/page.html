@@ -50,6 +50,7 @@ ul.rows{list-style:none;margin:0;padding:0}
 button.close{display:none;min-height:44px;min-width:64px;padding:0 12px;border:2px solid var(--line);border-radius:8px;background:none;color:var(--mut);font:inherit;font-size:14px;font-weight:600;cursor:pointer;flex:none;align-self:center}
 body.can-close button.close{display:inline-flex;align-items:center;justify-content:center}
 body.can-close .rows li:has(button.close){grid-template-columns:14px minmax(0,1fr) auto auto}
+@media(max-width:480px){body.can-close .rows li:has(button.close){grid-template-columns:14px minmax(0,1fr) auto}.rows button.close{grid-column:2/-1;justify-self:start}}
 #closenote{font-size:14px;margin:4px 0 0}
 .rows .c{color:var(--mut);font-weight:400;font-size:13px;display:block}
 .rows .n{grid-column:2/-1;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
