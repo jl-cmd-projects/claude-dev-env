@@ -108,9 +108,12 @@ def _deny_reasons(command: str, completed: subprocess.CompletedProcess[str]) -> 
     all_reasons = []
     for each_line in completed.stdout.splitlines():
         try:
-            decision = json.loads(each_line).get("hookSpecificOutput", {})
+            hook_output = json.loads(each_line)
+            decision = hook_output.get("hookSpecificOutput", {})
         except (json.JSONDecodeError, AttributeError):
             continue
+        if hook_output.get("decision") == "block":
+            all_reasons.append(hook_output.get("reason", ""))
         if decision.get("permissionDecision") == "deny":
             all_reasons.append(decision.get("permissionDecisionReason", ""))
     return all_reasons
