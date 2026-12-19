@@ -66,7 +66,8 @@ Auditor before it reports. The team does all of the execution.
    Pass `--worker-md` with the absolute path of the pstack plugin's
    `skills/poteto-mode/worker.md` when that plugin is installed, and leave it
    out otherwise. It prints the session-start JSON, or one line per defect and
-   exit 1. Write a bold title line and one sentence on what the session will
+   exit 1. To save the call, add `--out <path>` rather than shell redirection.
+   Write a bold title line and one sentence on what the session will
    do, then pass the printed JSON to the session-start tool unchanged.
 3. **Link and follow:** Link the returned session as `[title](#local_...)` in
    chat. Send follow-ups by session id. `wake_when_done` continues you at each
@@ -92,7 +93,7 @@ Success Auditor passes.
 | File | What it holds |
 |---|---|
 | `reference/session-spawn-format.md` | Which seat is a session, the call's fields, the brief's nine parts, and the fallback |
-| `scripts/session_spawn.py` | `build` prints one seat's session-start JSON; `check` lists each defect in one; `brief` prints the fallback subagent brief |
+| `scripts/session_spawn.py` | `build` prints one seat's session-start JSON, or writes it to `--out`; `check` lists each defect in one; `brief` prints the fallback subagent brief |
 | `scripts/session_spawn_constants/config/constants.py` | Field values, brief headings, limits, and defect lines |
 | `scripts/test_session_spawn.py` | Runs `check` against one defect at a time in a built call |
 | `test_e_teamwork_skill_contract.py` | Checks the skill text names every role, path, mode, and spawn rule |

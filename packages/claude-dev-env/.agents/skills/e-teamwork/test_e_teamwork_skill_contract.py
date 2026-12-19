@@ -176,10 +176,11 @@ def test_every_brief_carries_the_integrity_mode() -> None:
     assert "the integrity mode and what that mode rejects" in _loaded_text()
 
 
-def test_sentinel_learns_each_successor_orchestrator() -> None:
-    loaded_text = _loaded_text()
-    assert "Send the Sentinel the successor's session link and id" in loaded_text
-    assert "ask the Sentinel to start the successor" in loaded_text
+def test_sentinel_starts_each_successor_orchestrator() -> None:
+    loaded_text = " ".join(_loaded_text().split())
+    assert "Never start it yourself" in loaded_text
+    assert "the Sentinel starts the successor with `build --role orchestrator`" in loaded_text
+    assert "start it with `build --role orchestrator` and the same inputs, so you stay its parent" in loaded_text
 
 
 def test_large_team_rounds_are_defined() -> None:

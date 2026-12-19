@@ -81,6 +81,6 @@ seat as a background subagent with the brief that
 `session_spawn.py brief <call.json>` prints: the `worker.md` line first when
 the `prompt` starts with one, then the `background` text, then the rest of the
 `prompt`. When an
-Orchestrator can start neither, it saves each seat's `build` output to
-`.teamwork/scratch/<agent>/call.json`, lists the paths in `progress.md` and in
+Orchestrator can start neither, it runs each seat's `build` with
+`--out .teamwork/scratch/<agent>/call.json`, lists the paths in `progress.md` and in
 its end-of-turn message, and ends its turn; the Sentinel starts them.

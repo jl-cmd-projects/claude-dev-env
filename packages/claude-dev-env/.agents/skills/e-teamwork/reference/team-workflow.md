@@ -56,7 +56,8 @@ brief's nine parts.
   user's hard limits, word for word. `build` adds a line telling the session
   never to call a question tool or a title rename tool, and to make any choice
   it can undo and report it. `done`: what exists when the first turn ends.
-  Optional `reads`: extra files to read, one per line.
+  Optional `reads`: extra files to read, one per line; a relative line
+  resolves under `--cwd`.
 - **Build:** Run this, with `--role orchestrator` or `--role worker`.
   `<script>` is the `session_spawn.py` path your brief names, or
   `${CLAUDE_SKILL_DIR}/scripts/session_spawn.py`:
@@ -67,16 +68,17 @@ brief's nine parts.
     --goal "<one sentence>" --model <model id> --effort <low|medium|high|xhigh|max> \
     [--worker-md <absolute path of poteto-mode worker.md>] --cwd <absolute working directory> \
     --background-file <f> --deepstack-file <f> --state-file <f> --team-file <f> \
-    --limits-file <f> --done-file <f> [--reads-file <f>]
+    --limits-file <f> --done-file <f> [--reads-file <f>] [--out <path>]
   ```
 
   Pass `--worker-md` with the absolute path of the pstack plugin's
   `skills/poteto-mode/worker.md` when that plugin is installed, and leave it
   out otherwise; the brief then starts with the `Goal:` line.
-  It prints the JSON, or one line per defect and exit 1. Write a bold title
-  line and one sentence on what the session will do, then pass the printed
-  JSON to the session-start tool unchanged. `check --role <role> <call.json>`
-  checks a saved call.
+  It prints the JSON, or one line per defect and exit 1. To save a call, pass
+  `--out <path>`: it writes the file as UTF-8 whatever the locale, so use it
+  in place of shell redirection. Write a bold title line and one sentence on
+  what the session will do, then pass the printed JSON to the session-start
+  tool unchanged. `check --role <role> <call.json>` checks a saved call.
 - **Link and follow:** Link each session in chat and in reports as
   `[title](#local_...)`, with its handle and branch. Send follow-ups by session
   id. `wake_when_done` continues the parent at each session's end-of-turn
@@ -141,12 +143,13 @@ for helper scripts, notes, and logs. Nothing of that goes in the project root.
    on its final state. On a failure, send the finding to the owning Worker,
    then run the failed gate again with a fresh agent.
 4. Record the result in `progress.md`.
-5. Hand off to a fresh successor Orchestrator before the next milestone: start
-   it with `build --role orchestrator`, with the three files in its reads.
-   Send the Sentinel the successor's session link and id, then end your turn.
-   When you cannot start it, ask the Sentinel to start the successor. The
-   successor reads the files and goes on. This keeps each Orchestrator's
-   context small.
+5. Hand off to a fresh successor Orchestrator before the next milestone:
+   write the handoff to `progress.md`, tell the Sentinel in your end-of-turn
+   note that a fresh Orchestrator is due, then end your turn. Never start it
+   yourself: a started session's end-of-turn notes go to the session that
+   started it, so the Sentinel starts the successor with
+   `build --role orchestrator` and stays its parent. The successor reads the
+   files and goes on. This keeps each Orchestrator's context small.
 
 For the Document Review path, Explorers read the document from different
 angles, Workers write the critique and the synthesis, and the Critic checks
@@ -181,8 +184,8 @@ same line to `progress.md` either way. The Sentinel's side is in
   subagents on Claude Code lack the `Agent` tool), never shell out to nested
   `claude -p` or CLI agent subprocesses in Bash. Shelling out triggers
   permission refusals, hangs finished processes, loses stdout logs, and forces
-  polling loops. Instead, save each seat's `build` output to
-  `.teamwork/scratch/<agent>/call.json` and write each gate brief to
+  polling loops. Instead, run each seat's `build` with
+  `--out .teamwork/scratch/<agent>/call.json` and write each gate brief to
   `.teamwork/scratch/<agent>/brief.md` (with `.teamwork/ENV_QUIRKS.md`
   attached), list the parallel batch of paths in
   `progress.md` and in your end-of-turn message, end your turn cleanly, and

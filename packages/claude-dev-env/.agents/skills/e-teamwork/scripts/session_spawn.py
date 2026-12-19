@@ -19,10 +19,12 @@ unchanged::
 line. ``build`` runs ``check`` on its own output and prints nothing but the
 defects when one is found. ``check`` prints one line per defect and exits 1,
 or prints ``ok: <source>`` and exits 0. Defects and the ok line go to stderr,
-so stdout holds only the JSON and can be saved as ``call.json``. On the
-fallback path, ``brief`` prints the brief for a background subagent: the
-``worker.md`` line when the ``prompt`` starts with one, the ``background``
-text, then the rest of the ``prompt``, each followed by a blank line.
+so stdout holds only the JSON. ``build --out call.json`` writes the JSON to that
+path as UTF-8 whatever the locale, and ``build`` and ``brief`` write UTF-8 bytes
+to stdout. On the fallback path, ``brief`` prints the brief for a background
+subagent: the ``worker.md`` line when the ``prompt`` starts with one, the
+``background`` text, then the rest of the ``prompt``, each followed by a blank
+line.
 """
 
 from __future__ import annotations
@@ -81,6 +83,7 @@ from session_spawn_constants.config.constants import (
     TEAM_HEADING_BY_ROLE,
     TEAM_WORKFLOW_RELATIVE_PATH,
     TEAMWORK_FOLDER,
+    TEXT_ENCODING,
     USE_WORKTREE_BY_ROLE,
     WORKER_RULES_LINE_PATTERN,
     WORKER_RULES_LINE_TEMPLATE,
@@ -88,11 +91,27 @@ from session_spawn_constants.config.constants import (
 
 
 def _read_part(path: str) -> str:
-    return Path(path).read_text(encoding="utf-8").strip()
+    return Path(path).read_text(encoding=TEXT_ENCODING).strip()
 
 
 def _is_absolute(path: str) -> bool:
     return PureWindowsPath(path).is_absolute() or PurePosixPath(path).is_absolute()
+
+
+def _absolute_read(read_path: str, working_directory: str) -> str:
+    if _is_absolute(read_path):
+        return read_path
+    return str(Path(working_directory) / read_path)
+
+
+def _write_text(text: str, out_path: str | None) -> None:
+    payload = (text + "\n").encode(TEXT_ENCODING)
+    if out_path:
+        Path(out_path).write_bytes(payload)
+        return
+    sys.stdout.flush()
+    sys.stdout.buffer.write(payload)
+    sys.stdout.buffer.flush()
 
 
 def _assemble_brief(arguments: argparse.Namespace) -> str:
@@ -107,7 +126,7 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
     )
     if arguments.reads_file:
         all_reads.extend(
-            each_line.strip()
+            _absolute_read(each_line.strip(), arguments.cwd)
             for each_line in _read_part(arguments.reads_file).splitlines()
             if each_line.strip()
         )
@@ -277,15 +296,17 @@ def _run_build(arguments: argparse.Namespace) -> int:
     exit_code = _report(check_call(call, arguments.role), "built call")
     if exit_code != PASS_EXIT_CODE:
         return exit_code
-    print(json.dumps(call, indent=JSON_INDENT, ensure_ascii=False))
+    _write_text(
+        json.dumps(call, indent=JSON_INDENT, ensure_ascii=False), arguments.out
+    )
     return PASS_EXIT_CODE
 
 
 def _load_call(call_json: str) -> dict[str, object]:
     if call_json == STDIN_MARKER:
-        raw_text = sys.stdin.read()
+        raw_text = sys.stdin.buffer.read().decode(TEXT_ENCODING)
     else:
-        raw_text = Path(call_json).read_text(encoding="utf-8")
+        raw_text = Path(call_json).read_text(encoding=TEXT_ENCODING)
     loaded_call: dict[str, object] = json.loads(raw_text)
     return loaded_call
 
@@ -305,7 +326,7 @@ def _run_brief(arguments: argparse.Namespace) -> int:
         all_brief_parts = [background, str(call["prompt"])]
     else:
         all_brief_parts = [first_part, background, *all_later_parts]
-    print(BRIEF_SEPARATOR.join(all_brief_parts))
+    _write_text(BRIEF_SEPARATOR.join(all_brief_parts), None)
     return PASS_EXIT_CODE
 
 
@@ -331,7 +352,11 @@ def _parse_arguments(all_argv: list[str]) -> argparse.Namespace:
     for each_part in ("background", "deepstack", "state", "team", "limits", "done"):
         build_parser.add_argument(f"--{each_part}-file", required=True)
     build_parser.add_argument(
-        "--reads-file", help="Extra files to read, one per line, after the fixed list."
+        "--reads-file",
+        help="Extra files to read, one per line, after the fixed list; a relative line resolves under --cwd.",
+    )
+    build_parser.add_argument(
+        "--out", help="Write the JSON to this path as UTF-8 instead of printing it."
     )
     check_parser = all_subparsers.add_parser(
         "check", help="List each defect in a session-start JSON."

@@ -25,7 +25,8 @@ brief's nine parts.
   `python "${CLAUDE_SKILL_DIR}/scripts/session_spawn.py" build --role orchestrator ...`
   with the part files from
   [Starting seats](team-workflow.md#starting-seats). Pass the printed JSON to
-  the session-start tool unchanged.
+  the session-start tool unchanged. To save the call, add `--out <path>`
+  rather than shell redirection.
 - **Link and follow:** Link each session as `[title](#local_...)` in chat.
   Send follow-ups by session id. Each session's end-of-turn note replaces
   polling.
@@ -53,13 +54,13 @@ the Sentinel resumes it, or spawns its successor, with the answer.
   truth.
 - **Questions:** Pass an Orchestrator question to the user only when the answer
   changes scope. Pass the answer back to the active Orchestrator.
-- **Active Orchestrator:** Each Orchestrator sends you its successor's session
-  link and id before it stops. Talk to the newest one. When an Orchestrator
-  cannot start its successor, it asks you, and you start it with the same
-  inputs.
+- **Active Orchestrator:** When an Orchestrator's end-of-turn note says a
+  fresh Orchestrator is due, start it with `build --role orchestrator` and the
+  same inputs, so you stay its parent and its notes reach you, then talk to
+  the newest one.
 - **Starting for the team:** When an Orchestrator can start neither a session
-  nor a subagent, it saves each seat's call under
-  `.teamwork/scratch/<agent>/call.json` and each gate brief under
+  nor a subagent, it builds each seat's call with
+  `--out .teamwork/scratch/<agent>/call.json` and saves each gate brief under
   `.teamwork/scratch/<agent>/brief.md`, lists the parallel batch of paths in
   `progress.md` and its end-of-turn message, and ends its turn. Pass each
   `call.json` to the session-start tool unchanged, or on the fallback path

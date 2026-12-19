@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -270,3 +271,74 @@ def test_build_numbers_extra_reads_without_gaps_for_blank_lines(
     all_lines = str(call["prompt"]).splitlines()
     assert "5. `C:/a.md`" in all_lines
     assert "6. `C:/b.md`" in all_lines
+
+
+def _build_arguments(tmp_path: Path, all_extra_parts: dict[str, str]) -> list[str]:
+    all_part_arguments: list[str] = []
+    for each_name, each_text in {**_PARTS, **all_extra_parts}.items():
+        part_path = tmp_path / f"{each_name}.txt"
+        part_path.write_text(each_text, encoding="utf-8")
+        all_part_arguments += [f"--{each_name}-file", str(part_path)]
+    return [
+        "build",
+        "--role",
+        "orchestrator",
+        "--title",
+        "CI 10x: warm pool proof",
+        "--handle",
+        "warm-pool",
+        "--goal",
+        "Prove a warm pool halves CI time.",
+        "--model",
+        "claude-opus-5-5",
+        "--effort",
+        "high",
+        "--cwd",
+        str(tmp_path),
+        *all_part_arguments,
+    ]
+
+
+def _run_in_locale_code_page(
+    all_arguments: list[str],
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [sys.executable, str(_SCRIPT_PATH), *all_arguments],
+        capture_output=True,
+        check=False,
+        env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"},
+    )
+
+
+def test_a_call_with_an_em_dash_round_trips_through_build_out_check_and_brief(
+    tmp_path: Path,
+) -> None:
+    limits_text = '"Do not touch the deploy workflow \u2014 ever."'
+    call_path = tmp_path / "call.json"
+    built = _run_in_locale_code_page(
+        [*_build_arguments(tmp_path, {"limits": limits_text}), "--out", str(call_path)]
+    )
+    assert built.returncode == 0
+    assert "\u2014".encode("utf-8") in call_path.read_bytes()
+    checked = _run_in_locale_code_page(
+        ["check", "--role", "orchestrator", str(call_path)]
+    )
+    assert checked.returncode == 0
+    briefed = _run_in_locale_code_page(["brief", str(call_path)])
+    assert briefed.returncode == 0
+    assert limits_text in briefed.stdout.decode("utf-8")
+
+
+def test_a_relative_reads_line_resolves_under_cwd(tmp_path: Path) -> None:
+    built = subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPT_PATH),
+            *_build_arguments(tmp_path, {"reads": ".teamwork/notes.md"}),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert built.returncode == 0
+    assert f"`{tmp_path / '.teamwork' / 'notes.md'}`" in json.loads(built.stdout)["prompt"]

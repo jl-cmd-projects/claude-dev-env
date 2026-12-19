@@ -101,6 +101,7 @@ DEFECT_KEYS = "keys: missing {missing}, unexpected {unexpected}"
 BRIEF_SEPARATOR = "\n\n"
 JSON_INDENT = 2
 STDIN_MARKER = "-"
+TEXT_ENCODING = "utf-8"
 PASS_LINE_TEMPLATE = "ok: {source}"
 DEFECT_EXIT_CODE = 1
 PASS_EXIT_CODE = 0
