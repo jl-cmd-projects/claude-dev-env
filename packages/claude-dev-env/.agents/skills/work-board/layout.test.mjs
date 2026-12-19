@@ -51,14 +51,6 @@ const all_cases = [
     ['empty', null],
 ];
 
-async function launchBrowser() {
-    try {
-        return await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
-    } catch (error) {
-        if (process.env.CI || !/not found|doesn't exist|not installed/i.test(error.message)) throw error;
-        return null;
-    }
-}
 const LAMP_WORDS = { working: 'All moving', attention: 'Needs you', stale: 'Not updating', invalid: "Can't trust this data", quiet: 'Nothing running', empty: 'Waiting for the first update' };
 
 function measureLayout() {
@@ -82,9 +74,8 @@ function measureLayout() {
     };
 }
 
-test('the board lays out cleanly at desktop and phone sizes in every state', async context => {
-    const browser = await launchBrowser();
-    if (!browser) return context.skip('no Chrome on this machine; GitHub runs this test with Chrome');
+test('the board lays out cleanly at desktop and phone sizes in every state', async () => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     if (screens_directory) mkdirSync(screens_directory, { recursive: true });
     try {
         for (const viewport of all_viewports) {
