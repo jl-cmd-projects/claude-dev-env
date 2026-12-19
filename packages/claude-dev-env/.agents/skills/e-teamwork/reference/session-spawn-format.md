@@ -78,7 +78,8 @@ with its handle and owned branch, for example
 
 On a host with no session-start tool, or when the tool refuses, start the same
 seat as a background subagent with the brief that
-`session_spawn.py brief <call.json>` prints: the `background` text, then the
+`session_spawn.py brief <call.json>` prints: the `worker.md` line first when
+the `prompt` starts with one, then the `background` text, then the rest of the
 `prompt`. When an
 Orchestrator can start neither, it saves each seat's `build` output to
 `.teamwork/scratch/<agent>/call.json`, lists the paths in `progress.md` and in

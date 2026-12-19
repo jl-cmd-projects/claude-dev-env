@@ -242,8 +242,22 @@ def test_build_without_worker_md_starts_the_brief_at_the_goal(tmp_path: Path) ->
     assert completed.returncode == 0
 
 
-def test_brief_prints_the_background_then_the_prompt(tmp_path: Path) -> None:
+def test_brief_prints_the_worker_line_first_when_the_prompt_starts_with_it(
+    tmp_path: Path,
+) -> None:
     call = _built_call(tmp_path, "worker")
+    worker_line, rest_of_prompt = str(call["prompt"]).split("\n\n", 1)
+    completed = _run_script(tmp_path, "brief", call)
+    assert completed.returncode == 0
+    assert completed.stdout == (
+        f"{worker_line}\n\n{_PARTS['background']}\n\n{rest_of_prompt}\n"
+    )
+
+
+def test_brief_prints_the_background_first_when_the_prompt_has_no_worker_line(
+    tmp_path: Path,
+) -> None:
+    call = _built_call(tmp_path, "worker", is_worker_md_passed=False)
     completed = _run_script(tmp_path, "brief", call)
     assert completed.returncode == 0
     assert completed.stdout == f"{_PARTS['background']}\n\n{call['prompt']}\n"

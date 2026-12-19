@@ -21,7 +21,8 @@ defects when one is found. ``check`` prints one line per defect and exits 1,
 or prints ``ok: <source>`` and exits 0. Defects and the ok line go to stderr,
 so stdout holds only the JSON and can be saved as ``call.json``. On the
 fallback path, ``brief`` prints the brief for a background subagent: the
-``background`` text, a blank line, then the ``prompt``.
+``worker.md`` line when the ``prompt`` starts with one, the ``background``
+text, then the rest of the ``prompt``, each followed by a blank line.
 """
 
 from __future__ import annotations
@@ -298,7 +299,13 @@ def _run_check(arguments: argparse.Namespace) -> int:
 
 def _run_brief(arguments: argparse.Namespace) -> int:
     call = _load_call(arguments.call_json)
-    print(BRIEF_SEPARATOR.join([str(call["background"]), str(call["prompt"])]))
+    background = str(call["background"])
+    first_part, *all_later_parts = str(call["prompt"]).split(BRIEF_SEPARATOR, 1)
+    if re.fullmatch(WORKER_RULES_LINE_PATTERN, first_part) is None:
+        all_brief_parts = [background, str(call["prompt"])]
+    else:
+        all_brief_parts = [first_part, background, *all_later_parts]
+    print(BRIEF_SEPARATOR.join(all_brief_parts))
     return PASS_EXIT_CODE
 
 
@@ -332,7 +339,8 @@ def _parse_arguments(all_argv: list[str]) -> argparse.Namespace:
     check_parser.add_argument("--role", choices=ALL_ROLES, required=True)
     check_parser.add_argument("call_json", help="Path to the JSON, or - for stdin.")
     brief_parser = all_subparsers.add_parser(
-        "brief", help="Print a background subagent's brief: the background, then the prompt."
+        "brief",
+        help="Print a background subagent's brief: worker.md line, background, prompt.",
     )
     brief_parser.add_argument("call_json", help="Path to the JSON, or - for stdin.")
     return parser.parse_args(all_argv)
