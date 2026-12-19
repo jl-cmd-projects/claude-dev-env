@@ -87,6 +87,7 @@ test('the board lays out cleanly at desktop and phone sizes in every state', asy
                 await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
                 await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
+                await page.evaluate(() => document.querySelectorAll('main .card details').forEach(details => { details.open = true; }));
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}`;
                 assert.deepEqual(all_page_errors, [], `${where}: the page threw while drawing`);
