@@ -10,7 +10,7 @@ const script_path = fileURLToPath(new URL('./check_board.mjs', import.meta.url))
 const now_iso = new Date().toISOString();
 const good_board = {
     schema: 'work-board/1', title: 'Every channel', updater: 'collector', updated_at: now_iso, heartbeat_seconds: 300, quiet_seconds: 300,
-    channels: { c: { position: 0, name: 'Build speed', url: 'https://claude.ai/messages/c', items: { t: { kind: 'thread', title: 'Run', state: 'working', url: 'https://claude.ai/messages/c?thread=t', last_activity_at: now_iso } } } },
+    channels: { chan_c: { position: 0, name: 'Build speed', items: { cmsg_t: { kind: 'thread', title: 'Run', state: 'working', last_activity_at: now_iso } } } },
 };
 
 function runCheck(board) {
@@ -32,11 +32,11 @@ test('the check passes a good record and prints what the page will show', () => 
 
 test('the check refuses a record the page would refuse, and names each problem', () => {
     const bad_board = structuredClone(good_board);
-    bad_board.channels.c.items.t.state = 'waiting';
-    delete bad_board.channels.c.items.t.url;
+    bad_board.channels.chan_c.items.cmsg_t.state = 'waiting';
+    bad_board.channels.chan_c.items.cmsg_t.url = 'https://claude.ai/messages/chan_c';
     const check_run = runCheck(bad_board);
     assert.equal(check_run.status, 1);
-    assert.match(check_run.stderr, /has no link to open it\. \(channels\.c\.items\.t\.url\)/);
+    assert.match(check_run.stderr, /carries a link of its own, but the board builds every link from ids\. \(channels\.chan_c\.items\.cmsg_t\.url\)/);
     assert.match(check_run.stderr, /needs you but does not say what it needs/);
 });
 
