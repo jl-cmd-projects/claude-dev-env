@@ -140,6 +140,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'lifecycle/pr_converge_bugteam_skill_tracker.py',
     'lifecycle/session-end-cleanup.py',
     'lifecycle/session_end_cleanup.py',
+    'lifecycle/status_page_wake.mjs',
     'notification/attention-needed-notify.py',
     'notification/attention_needed_notify.py',
     'notification/claude-notification-handler.py',
