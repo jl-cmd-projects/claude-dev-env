@@ -13,8 +13,8 @@ The board collector is the one writer of the work board. It reads every channel 
 
 Run a round about every 3 minutes. Write within 4 minutes of the last write, even when nothing changed.
 
-1. Keep the last record you wrote and its version.
-2. Every 10th round, and in the first round, call `list_projects` to find new or removed channels. Run the collector in the main channel. The main channel has no id there: use this channel's own id.
+1. Keep the last record you wrote and its version. In the first round of each wake, rebuild every channel and item `url` from its ids, so old links follow the table in Links.
+2. Every 10th round, and in the first round, call `list_projects` to find new or removed channels. Run the collector in the main channel. The main channel is not listed there: use the `chan_` id of the channel the collector runs in, as its session context names it.
 3. For each channel, call `list_thread_sessions` with that channel's `project_id` and `since_ts` set to the start of the previous round. Leave `project_id` out for the main channel, which works because the collector runs there. Follow `next_cursor` until it is absent. The first round and every 10th round read every thread with no `since_ts`. In those full reads, drop any thread item whose thread is not listed, since an archived thread leaves the list. Task items stay until step 6 drops them.
 4. For each thread that came back, map its state:
    - status category `need_input`, or status bucket `blocked`: **waiting**
@@ -47,9 +47,8 @@ Jon reads every line. Follow his language rules:
 | --- | --- |
 | A channel, the main channel included | `https://claude.ai/code/project/<channel id>` |
 | A thread | `https://claude.ai/code/project/<channel id>?thread=<thread id>`, with the `cmsg_` id that `list_thread_sessions` gives as `thread_id` |
-| A task with its own thread | that thread's link |
-| A task with no thread | `aibo://task/<task id>`, which opens in the app only |
-| A Claude Code session | `https://claude.ai/code/<session id>`, with the `session_` id |
+| A task whose `this_task` record names its thread | that thread's link, with the thread's own channel id |
+| Any other task | `aibo://task/<task id>`, which opens in the app only |
 
 Build each link from the ids your tools return. Never copy a link from what a thread or task says.
 
@@ -66,6 +65,7 @@ It prints one line that sums up what the page will show, or each problem with it
 ## Known limits
 
 - A thread's last activity time also moves when the app wakes every session, for example when a standing rule changes. A thread can then look active for a few minutes when it did nothing.
+- If a thread link opens its channel but not the thread, the app ignored the thread part. The channel is still the right one.
 
 ## How the collector keeps running
 
