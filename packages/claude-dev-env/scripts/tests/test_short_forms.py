@@ -8,13 +8,20 @@ sentences and check each promise across many of them.
 from __future__ import annotations
 
 import random
-import time
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from short_forms import find_short_forms
 
 PROPERTY_CASE_COUNT = 400
 LONG_INPUT_SECONDS_LIMIT = 5
+SCRIPTS_DIRECTORY = Path(__file__).resolve().parents[1]
+LONG_INPUT_RUNNER = (
+    "import sys; from short_forms import find_short_forms; "
+    "find_short_forms(sys.stdin.read())"
+)
 
 ALL_CLEAN_WORDS = (
     "the",
@@ -316,9 +323,16 @@ def test_review_round_one_cases(draft: str, expected: list[str]) -> None:
     ),
 )
 def test_long_input_stays_fast(draft: str) -> None:
-    started = time.monotonic()
-    find_short_forms(draft)
-    assert time.monotonic() - started < LONG_INPUT_SECONDS_LIMIT
+    try:
+        subprocess.run(
+            [sys.executable, "-c", LONG_INPUT_RUNNER],
+            input=draft.encode(),
+            cwd=SCRIPTS_DIRECTORY,
+            check=True,
+            timeout=LONG_INPUT_SECONDS_LIMIT,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"took over {LONG_INPUT_SECONDS_LIMIT} seconds")
 
 
 def test_same_text_gets_the_same_answer_twice() -> None:
