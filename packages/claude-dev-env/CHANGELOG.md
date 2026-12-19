@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.175.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.1...claude-dev-env-v8.175.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **scripts:** load installed packages when the fix test proof runs Node tests ([#2929](https://github.com/jl-cmd-projects/claude-dev-env/issues/2929)) ([7d288c3](https://github.com/jl-cmd-projects/claude-dev-env/commit/7d288c31cf95a6501636785423c0bab26bac2b3f))
+
 ## [8.175.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.0...claude-dev-env-v8.175.1) (2026-12-19)
 
 
