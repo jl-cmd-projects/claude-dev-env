@@ -65,13 +65,24 @@ jobs:
           finding_count=0
           for part in title body; do
             text=$(jq -r --arg part "$part" '.pull_request[$part] // ""' "$GITHUB_EVENT_PATH")
-            if ! printf '%s' "$text" | python3 -c 'import sys; sys.exit(0 if sys.stdin.buffer.read().decode("utf-8-sig").strip() else 1)'; then
+            blank_status=0
+            printf '%s' "$text" | python3 -c 'import sys; sys.exit(0 if sys.stdin.buffer.read().decode("utf-8-sig").strip() else 3)' || blank_status=$?
+            if [ "$blank_status" -eq 3 ]; then
               continue
+            elif [ "$blank_status" -ne 0 ]; then
+              exit "$blank_status"
             fi
             checker_status=0
             findings=$(printf '%s' "$text" | python3 "$checker") || checker_status=$?
-            if [ "$checker_status" -gt 1 ] || { [ "$level" = error ] && [ "$checker_status" -eq 1 ] && [ -z "$findings" ]; }; then
+            if [ "$checker_status" -gt 1 ]; then
               exit "$checker_status"
+            elif [ "$checker_status" -eq 1 ] && [ -z "$findings" ]; then
+              echo "::${level} title=Plain language::The checker stopped on the ${part} with no findings"
+              if [ "$level" = error ]; then
+                exit 1
+              fi
+              finding_count=$((finding_count + 1))
+              continue
             fi
             while IFS= read -r finding; do
               if [ -n "$finding" ]; then
