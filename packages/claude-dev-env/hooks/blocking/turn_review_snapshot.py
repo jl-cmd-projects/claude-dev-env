@@ -20,7 +20,7 @@ snapshot A holds the old line's files::
                                          that exists, or None
     merge_base(root, "HEAD", tip)    ->  the newest commit HEAD and tip share
     is_ancestor(root, base, old)     ->  True when base is in old's history
-    is_on_a_branch(root, old)        ->  True when a local branch still holds old
+    is_on_a_branch(root, old)        ->  whether a local branch still holds old
     merged_snapshot(root, A, tip)    ->  a commit holding the clean merge of A
                                          and tip, or None on a conflict
     changed_line_counts(root, X, B)  ->  (lines added, lines deleted) from X to B
@@ -174,7 +174,7 @@ def is_ancestor(repository_root: Path, ancestor: str, descendant: str) -> bool:
 
 
 def is_on_a_branch(repository_root: Path, commit: str) -> bool:
-    """Return True when some local branch is ``commit`` or has it in its history."""
+    """Return whether some local branch is ``commit`` or has it in its history."""
     return bool(
         _git_output(
             repository_root,
