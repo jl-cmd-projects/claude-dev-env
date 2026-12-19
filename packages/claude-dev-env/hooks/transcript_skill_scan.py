@@ -295,7 +295,7 @@ def is_skill_loaded_after_last_compaction_newest_first(
     all_skill_file_suffixes: Collection[str] = (),
     stops_at_compaction: bool = True,
 ) -> bool:
-    """Return whether a matching invocation follows the last compact boundary, reading the newest line first.
+    """Return whether a matching invocation follows the last compact boundary, or any load when ``stops_at_compaction`` is False, reading the newest line first.
 
     ::
 
@@ -306,9 +306,10 @@ def is_skill_loaded_after_last_compaction_newest_first(
         the same Read with a limit, an offset past 1, an error result, or no result -> False
         newest first: compact boundary, ..., load, with stops_at_compaction False  -> True
 
-    The first load or compact boundary met decides. With no skill file
-    suffixes, the answer equals ``is_skill_loaded_after_last_compaction`` on
-    the same lines in file order. A ``Read`` call counts as a load when its
+    By default the first load or compact boundary met decides, and with no
+    skill file suffixes the answer equals ``is_skill_loaded_after_last_compaction``
+    on the same lines in file order. With ``stops_at_compaction`` False, any
+    load in the lines decides. A ``Read`` call counts as a load when its
     ``file_path``, with backslashes read as slashes, ends with one of
     ``all_skill_file_suffixes``, it sets no ``limit`` and no ``offset`` past
     line 1, and a newer tool result carries its id with no ``is_error``. An
