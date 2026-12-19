@@ -1,5 +1,51 @@
 # Changelog
 
+## [8.180.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.179.0...claude-dev-env-v8.180.0) (2026-12-19)
+
+
+### Features
+
+* **agent-status-page:** one-write updates, 900-second heartbeat, standard phases ([#2964](https://github.com/jl-cmd-projects/claude-dev-env/issues/2964)) ([d5d2bea](https://github.com/jl-cmd-projects/claude-dev-env/commit/d5d2bea5a21780df65a99d7efc0a703b705dc30d))
+
+## [8.179.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.3...claude-dev-env-v8.179.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** refuse a task list over 400 open characters ([#2962](https://github.com/jl-cmd-projects/claude-dev-env/issues/2962)) ([e2fa3bb](https://github.com/jl-cmd-projects/claude-dev-env/commit/e2fa3bbc01f201f12f9d878e05c81288432369ec))
+
+
+### Maintenance
+
+* **hooks:** retire the question length cap gate ([#2959](https://github.com/jl-cmd-projects/claude-dev-env/issues/2959)) ([7fe2cb7](https://github.com/jl-cmd-projects/claude-dev-env/commit/7fe2cb7ab26c25c1edab04a946528ec68661d6d2))
+
+## [8.178.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.2...claude-dev-env-v8.178.3) (2026-12-19)
+
+
+### Documentation
+
+* **rules:** drop the pre-question word cap from the question rule ([#2956](https://github.com/jl-cmd-projects/claude-dev-env/issues/2956)) ([4cb36f7](https://github.com/jl-cmd-projects/claude-dev-env/commit/4cb36f721274278c727da23b4c21dc61bf03158f))
+
+## [8.178.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.1...claude-dev-env-v8.178.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **hooks:** cap cloud sessions at 4 agents when usage cannot be read ([#2950](https://github.com/jl-cmd-projects/claude-dev-env/issues/2950)) ([2118ba8](https://github.com/jl-cmd-projects/claude-dev-env/commit/2118ba83c9b5a75db4bd0c6c9b3cc562e1e91a5b))
+
+
+### Refactoring
+
+* **hooks:** move the reply list helpers out of the question length gate ([#2951](https://github.com/jl-cmd-projects/claude-dev-env/issues/2951)) ([2878cbd](https://github.com/jl-cmd-projects/claude-dev-env/commit/2878cbd146d9a235c5b22e7c2ec24b89f7215e18))
+
+## [8.178.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.0...claude-dev-env-v8.178.1) (2026-12-19)
+
+
+### Tests
+
+* **hooks:** run the plugin hook list end to end for the handoff gate ([#2946](https://github.com/jl-cmd-projects/claude-dev-env/issues/2946)) ([5e67d2b](https://github.com/jl-cmd-projects/claude-dev-env/commit/5e67d2b5713c6c0e29374b8dc5e38abc784bddfd))
+* **skills:** check the work board layout in Chrome at desktop and phone sizes ([#2948](https://github.com/jl-cmd-projects/claude-dev-env/issues/2948)) ([5b0ce62](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b0ce624be1f863ce5fcfe334080f328e24f6d2b))
+
 ## [8.178.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.177.1...claude-dev-env-v8.178.0) (2026-12-19)
 
 

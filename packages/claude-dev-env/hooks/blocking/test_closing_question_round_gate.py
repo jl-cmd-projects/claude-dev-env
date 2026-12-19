@@ -779,8 +779,6 @@ def test_closing_round_reason_leads_with_the_fixed_sentence_and_ends_with_the_in
     assert "lines left out here" not in reason
     assert "at most four questions in one call" in all_reason_lines[-1]
     assert "Needs you:" in all_reason_lines[-1]
-    assert "refuses a question past 450 words or 15 items" in all_reason_lines[-1]
-    assert "a refused question starts a new count" in all_reason_lines[-1]
     assert "write a link in a card as a bare URL" in all_reason_lines[-1]
     assert "end the reply with the In progress footer" in all_reason_lines[-1]
     assert "Open items: none." not in all_reason_lines[-1]

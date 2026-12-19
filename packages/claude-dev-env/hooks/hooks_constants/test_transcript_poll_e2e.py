@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from advisory import chat_note_reminder
-from blocking import question_brief_gate, step_note_gate, verify_before_acting
+from blocking import step_note_gate, verify_before_acting
 
 
 def supply_call(
@@ -33,7 +33,6 @@ def supply_call(
         (verify_before_acting, "PostToolUse", "Write", 2),
         (chat_note_reminder, "PostToolUse", "Edit", 2),
         (step_note_gate, "PreToolUse", "Bash", 2),
-        (question_brief_gate, "PreToolUse", "AskUserQuestion", 3),
     ],
 )
 def test_transcript_poll_reads_an_unchanged_file_only_at_start_and_deadline(

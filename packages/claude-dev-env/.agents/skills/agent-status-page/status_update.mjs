@@ -7,6 +7,17 @@ import { fileURLToPath } from 'node:url';
 import { loadStatusCore } from './status_core.mjs';
 
 export const OPEN_RUNS_DIRECTORY = join(homedir(), '.claude', 'state', 'agent-status-runs');
+export const DEFAULT_HEARTBEAT_SECONDS = 900;
+
+export const STANDARD_PHASE_TASKS = [
+    'plan|Plan the change',
+    'build|Build the change',
+    'verify|Prove it end to end',
+    'push|Push the branch',
+    'passes|Pre-PR passes',
+    'pr|Open the PR and clear its gate',
+];
+
 const STATE_PATTERN = /(<script type="application\/json" id="agent-status-state">)([\s\S]*?)(<\/script>)/;
 
 export function readEmbeddedState(page_html) {
@@ -41,8 +52,8 @@ export function applyStep(previous_state, step, now_iso) {
     if (command === 'init') {
         Object.assign(state, {
             schema: 'agent-status/1', title: options.title, goal: options.goal,
-            activity: options.activity ?? 'Starting', heartbeat_seconds: Number(options.heartbeat ?? 300),
-            tasks: all_arguments.map(parseTaskSpec),
+            activity: options.activity ?? 'Starting', heartbeat_seconds: Number(options.heartbeat ?? DEFAULT_HEARTBEAT_SECONDS),
+            tasks: (all_arguments.length ? all_arguments : STANDARD_PHASE_TASKS).map(parseTaskSpec),
         });
     } else if (command === 'start') {
         const task = findTask(state, all_arguments[0]);
