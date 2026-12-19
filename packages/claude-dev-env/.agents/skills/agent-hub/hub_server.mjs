@@ -43,7 +43,7 @@ function parseArgs(all_args) {
 
 const options = parseArgs(process.argv.slice(2));
 if (!options.claude_dirs.length) options.claude_dirs = [...new Set([join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR].filter(Boolean))];
-if (options.token === '') throw new Error('AGENT_HUB_TOKEN is set but empty.');
+if (options.token !== null && !/^[A-Za-z0-9._~-]+$/.test(options.token)) throw new Error('The hub token needs letters, digits, dots, dashes, underscores or tildes.');
 if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) options.token = randomBytes(12).toString('hex');
 const status_dir = join(options.dir, 'status');
 const sessions_path = join(options.dir, 'sessions.json');
