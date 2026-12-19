@@ -110,7 +110,7 @@ def assert_no_hook_refuses(brief_text: str, tmp_path: Path) -> None:
         assert '"deny"' not in completed.stdout, (each_command, completed.stdout)
 
 
-def test_question_after_a_600_word_brief_reaches_the_user(tmp_path: Path) -> None:
+def test_question_after_a_720_word_brief_reaches_the_user(tmp_path: Path) -> None:
     assert_no_hook_refuses(LONG_BRIEF, tmp_path)
 
 
