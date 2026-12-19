@@ -26,6 +26,8 @@ NOTE_KEY = "note"
 OPERATOR_ROUTE_RULE = "operator-route"
 USER_STEP_RULE = "user-step"
 INABILITY_CLAIM_RULE = "inability-claim"
+CLOSING_REPLY_LENGTH_RULE = "closing-reply-length"
+RECAP_REPEAT_RULE = "recap-repeat"
 
 REPLY_NOTES_LEAD = (
     "Notes on your last reply. The user already read it, so do not send it again or apologize for it."

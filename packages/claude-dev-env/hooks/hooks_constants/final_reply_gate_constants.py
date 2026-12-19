@@ -77,3 +77,41 @@ UNBRIEFED_QUESTION_MESSAGE = (
     " each option's effect in its description. A repeated open question goes"
     " through the tool again with its brief. Then end the reply without the question."
 )
+WRAP_UP_TOOL_NAME = "mcp__ccd_turn__wrap_up"
+ALL_WRAP_UP_TEXT_KEYS = ("recap", "ask")
+CLOSING_REPLY_WORD_CAP = 80
+MASKED_CODE_WORD = " code "
+DETAIL_REQUEST_PATTERN = re.compile(
+    r"\b(?:explain\w*|why|how\s+does|walk\s+me\s+through|in\s+detail|detailed|elaborate"
+    r"|describe|tell\s+me\s+more"
+    r"|deep\s+dive|break\s+(?:it\s+|this\s+)?down|full\s+(?:report|write-?up))\b",
+    re.IGNORECASE,
+)
+LINK_TARGET_PATTERN = re.compile(r"\]\([^)\s]*\)|<?https?://\S+")
+CLAUSE_BOUNDARY_PATTERN = re.compile(r"[.!?;:,\n]+(?:\s|$)|\s+[-\u2013]\s+|^\s*[-*+]\s+|^\s*\d+[.)]\s+", re.MULTILINE)
+CLAUSE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
+ALL_WORD_SUFFIXES = ("ing", "ed", "es", "s")
+FINAL_SILENT_LETTER = "e"
+MINIMUM_STEM_LENGTH = 3
+ALL_CLAUSE_STOP_WORDS = frozenset(
+    {
+        "a", "an", "the", "is", "are", "was", "were", "be", "been", "being", "am", "i",
+        "we", "you", "it", "its", "this", "that", "these", "those", "to", "of", "in",
+        "on", "for", "and", "or", "with", "now", "has", "have", "had", "so", "as", "at",
+        "by", "from", "my", "our", "your", "me", "us", "there", "here", "then", "also",
+        "just", "still", "will", "can", "do", "does", "did",
+    }
+)
+MINIMUM_SHARED_CLAUSE_WORDS = 3
+REPEATED_CLAUSE_COVERAGE = 0.75
+ALL_STEM_ES_ENDINGS = ("s", "x", "z", "ch", "sh")
+LONG_CLOSING_REPLY_NOTE = (
+    "Your last closing reply had {word_count} words outside code, and the cap is {word_cap}."
+    " From now on, end a turn with the outcome and its proof in {word_cap} words or fewer,"
+    " unless the user asks for detail or an explanation."
+)
+REPEATED_RECAP_NOTE = (
+    'Your last closing reply repeated "{clause}" from that turn\'s wrap_up recap or ask.'
+    " From now on, when a turn sends a recap, the closing reply holds only facts the recap"
+    " and ask do not hold, or no text."
+)
