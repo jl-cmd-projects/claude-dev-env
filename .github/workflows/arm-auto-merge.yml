@@ -7,6 +7,9 @@ on:
       - reopened
       - ready_for_review
       - synchronize
+      - edited
+      - labeled
+      - unlabeled
 
 concurrency:
   group: arm-auto-merge-${{ github.event.pull_request.number }}
@@ -38,13 +41,37 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
           ACTIONS_BOT_LOGIN: app/github-actions
+          HOLD_LABEL: hold
+          MAXIMUM_CHANGED_LINES: "400"
+          SIZE_REASON_MARKER: Over 400 lines because
         run: |
-          pull_request_state=$(gh pr view "$PULL_REQUEST_NUMBER" --json autoMergeRequest,state --jq '[.state, (.autoMergeRequest.enabledBy.login // "")] | @tsv')
+          set -euo pipefail
+          pull_request_state=$(gh pr view "$PULL_REQUEST_NUMBER" --json autoMergeRequest,state,labels,additions,deletions,body --jq '[.state, (.autoMergeRequest.enabledBy.login // ""), ([.labels[].name] | join(",")), (.additions + .deletions), ((.body // "") | gsub("[\\t\\r\\n]"; " "))] | @tsv')
           state=$(printf '%s' "$pull_request_state" | cut -f1)
           armed_by=$(printf '%s' "$pull_request_state" | cut -f2)
-          echo "Pull request $PULL_REQUEST_NUMBER state: $state, armed by: ${armed_by:-nobody}"
+          label_names=$(printf '%s' "$pull_request_state" | cut -f3)
+          changed_lines=$(printf '%s' "$pull_request_state" | cut -f4)
+          body_text=$(printf '%s' "$pull_request_state" | cut -f5-)
+          echo "Pull request $PULL_REQUEST_NUMBER state: $state, armed by: ${armed_by:-nobody}, changed lines: $changed_lines"
           if [ "$state" != "OPEN" ]; then
             echo "Pull request $PULL_REQUEST_NUMBER is closed."
+            exit 0
+          fi
+          hold_reason=""
+          case ",$label_names," in
+            *",$HOLD_LABEL,"*) hold_reason="it carries the $HOLD_LABEL label" ;;
+          esac
+          if [ -z "$hold_reason" ] && [ "$changed_lines" -gt "$MAXIMUM_CHANGED_LINES" ]; then
+            case "$body_text" in
+              *"$SIZE_REASON_MARKER"*) ;;
+              *) hold_reason="it changes $changed_lines lines, over the $MAXIMUM_CHANGED_LINES line cap, with no '$SIZE_REASON_MARKER' line in its body" ;;
+            esac
+          fi
+          if [ -n "$hold_reason" ]; then
+            if [ -n "$armed_by" ]; then
+              gh pr merge "$PULL_REQUEST_NUMBER" --disable-auto
+            fi
+            echo "Pull request $PULL_REQUEST_NUMBER is not armed because $hold_reason."
             exit 0
           fi
           if [ -n "$armed_by" ] && [ "$armed_by" != "$ACTIONS_BOT_LOGIN" ]; then

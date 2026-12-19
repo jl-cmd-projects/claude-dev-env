@@ -1,0 +1,141 @@
+"""Specifications for the guards the Arm auto-merge workflow applies before it arms.
+
+The workflow arms auto-merge on an open pull request so it joins the merge
+queue once its checks pass. It leaves a pull request unarmed while that pull
+request carries the hold label, or while it changes more than 400 lines with
+no stated reason in its body.
+"""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+WORKFLOW_PATH = Path(__file__).resolve().parents[1] / "workflows" / "arm-auto-merge.yml"
+ACTIONS_BOT_LOGIN = "app/github-actions"
+
+
+def load_arm_step() -> dict:
+    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    return workflow["jobs"]["arm"]["steps"][-1]
+
+
+def run_arm_step(
+    tmp_path: Path,
+    *,
+    label_names: tuple[str, ...] = (),
+    additions: int = 10,
+    deletions: int = 5,
+    body: str = "",
+    armed_by: str = "",
+) -> tuple[list[str], str]:
+    pull_request_view = {
+        "state": "OPEN",
+        "autoMergeRequest": {"enabledBy": {"login": armed_by}} if armed_by else None,
+        "labels": [{"name": each_name} for each_name in label_names],
+        "additions": additions,
+        "deletions": deletions,
+        "body": body,
+    }
+    view_path = tmp_path / "view.json"
+    view_path.write_text(json.dumps(pull_request_view), encoding="utf-8")
+    merge_log_path = tmp_path / "merge-calls"
+    fake_gh = tmp_path / "gh"
+    fake_gh.write_text(
+        "#!/bin/bash\n"
+        'if [ "$1 $2" = "pr view" ]; then\n'
+        '  while [ "$1" != "--jq" ]; do shift; done\n'
+        f'  jq -r "$2" "{view_path}"\n'
+        'elif [ "$1 $2" = "pr merge" ]; then\n'
+        f'  echo "$*" >> "{merge_log_path}"\n'
+        "fi\n",
+        encoding="utf-8",
+    )
+    fake_gh.chmod(0o755)
+    arm_step = load_arm_step()
+    step_environment = {
+        **arm_step["env"],
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GH_TOKEN": "unused",
+        "GH_REPO": "owner/name",
+        "PULL_REQUEST_NUMBER": "7",
+    }
+    completed_step = subprocess.run(
+        ["bash", "-e", "-c", arm_step["run"]],
+        env=step_environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    merge_calls = (
+        merge_log_path.read_text(encoding="utf-8").splitlines()
+        if merge_log_path.exists()
+        else []
+    )
+    return merge_calls, completed_step.stdout
+
+
+def test_should_arm_an_eligible_pull_request_under_the_line_cap(tmp_path: Path) -> None:
+    merge_calls, _ = run_arm_step(tmp_path, additions=300, deletions=100)
+
+    assert merge_calls == ["pr merge 7 --auto"]
+
+
+def test_should_leave_a_pull_request_with_the_hold_label_unarmed(
+    tmp_path: Path,
+) -> None:
+    merge_calls, step_output = run_arm_step(tmp_path, label_names=("ci", "hold"))
+
+    assert merge_calls == []
+    assert "it carries the hold label" in step_output
+
+
+@pytest.mark.parametrize("armed_by", (ACTIONS_BOT_LOGIN, "app/merge-app", "a-person"))
+def test_should_disarm_any_arming_once_the_hold_label_lands(
+    tmp_path: Path, armed_by: str
+) -> None:
+    merge_calls, _ = run_arm_step(tmp_path, label_names=("hold",), armed_by=armed_by)
+
+    assert merge_calls == ["pr merge 7 --disable-auto"]
+
+
+def test_should_disarm_any_arming_once_the_line_cap_is_passed(tmp_path: Path) -> None:
+    merge_calls, _ = run_arm_step(tmp_path, additions=500, armed_by="a-person")
+
+    assert merge_calls == ["pr merge 7 --disable-auto"]
+
+
+def test_should_match_the_hold_label_by_its_whole_name(tmp_path: Path) -> None:
+    merge_calls, _ = run_arm_step(tmp_path, label_names=("on-hold-later",))
+
+    assert merge_calls == ["pr merge 7 --auto"]
+
+
+def test_should_leave_a_pull_request_over_the_line_cap_unarmed(tmp_path: Path) -> None:
+    merge_calls, step_output = run_arm_step(tmp_path, additions=300, deletions=101)
+
+    assert merge_calls == []
+    assert "it changes 401 lines" in step_output
+
+
+def test_should_arm_a_pull_request_over_the_cap_that_states_its_reason(
+    tmp_path: Path,
+) -> None:
+    merge_calls, _ = run_arm_step(
+        tmp_path,
+        additions=900,
+        body="## What this does\r\n\tOver 400 lines because the fixture is one file.\n",
+    )
+
+    assert merge_calls == ["pr merge 7 --auto"]
+
+
+@pytest.mark.parametrize("event_type", ("labeled", "unlabeled", "edited"))
+def test_should_run_again_when_a_label_or_the_body_changes(event_type: str) -> None:
+    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    triggers = workflow.get("on", workflow.get(True))
+
+    assert event_type in triggers["pull_request"]["types"]
