@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from hooks_constants.tool_names import ALL_USER_FACING_TOOL_NAMES
+
 __all__ = [
     "TOOL_NAME_KEY",
     "TOOL_INPUT_KEY",
@@ -38,13 +40,7 @@ TOOL_INPUT_KEY = "tool_input"
 HOOK_EVENT_NAME_KEY_IN_PAYLOAD = "hook_event_name"
 LAST_ASSISTANT_MESSAGE_KEY = "last_assistant_message"
 MESSAGE_TEXT_KEY = "text"
-ALL_MESSAGE_TOOL_NAMES = frozenset(
-    {
-        "mcp__hearthbot__reply",
-        "mcp__hearthbot__post_message",
-        "mcp__hearthbot__update_message",
-    }
-)
+ALL_MESSAGE_TOOL_NAMES = ALL_USER_FACING_TOOL_NAMES
 PRE_TOOL_USE_EVENT_NAME = "PreToolUse"
 STOP_EVENT_NAME = "Stop"
 DENY_DECISION = "deny"

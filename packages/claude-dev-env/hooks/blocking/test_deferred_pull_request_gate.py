@@ -176,6 +176,8 @@ def test_should_register_on_the_message_tools_and_on_stop() -> None:
         for each_group in registrations["PreToolUse"]
         if any(each_hook.get("command") == SCRIPT_COMMAND for each_hook in each_group["hooks"])
     ]
-    assert all_matchers == ["mcp__hearthbot__reply|mcp__hearthbot__post_message|mcp__hearthbot__update_message"]
+    assert all_matchers == [
+        "AskUserQuestion|mcp__hearthbot__ask_decision|mcp__hearthbot__post_message|mcp__hearthbot__reply|mcp__hearthbot__request_decision|mcp__hearthbot__this_task|mcp__hearthbot__update_message|request_user_input|request_user_input_async"
+    ]
     all_stop_commands = [each_hook.get("command") for each_group in registrations["Stop"] for each_hook in each_group["hooks"]]
     assert SCRIPT_COMMAND in all_stop_commands

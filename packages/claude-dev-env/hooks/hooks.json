@@ -208,12 +208,7 @@
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/operator_route_message_gate.py",
             "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__hearthbot__reply|mcp__hearthbot__post_message|mcp__hearthbot__update_message",
-        "hooks": [
+          },
           {
             "type": "command",
             "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/deferred_pull_request_gate.py",
