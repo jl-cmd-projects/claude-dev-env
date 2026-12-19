@@ -771,6 +771,78 @@ def test_should_review_a_commit_the_turn_makes_on_the_branch_it_started_on(
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
+def start_on_a_feature_commit(repository: Path) -> None:
+    git(repository, "switch", "-q", "-c", "feature")
+    (repository / "src" / "service.py").write_text("@with_retry\ndef update():\n    call(timeout=5)\n")
+    git(repository, "commit", "-q", "-am", "earlier feature work")
+
+
+@pytest.mark.parametrize(
+    ("default_branch", "all_git_arguments"),
+    [
+        ("main", ("switch", "-q", "main")),
+        ("main", ("switch", "-q", "--detach", "HEAD~1")),
+        ("trunk", ("switch", "-q", "--detach", "HEAD~1")),
+    ],
+)
+def test_should_review_nothing_when_the_turn_moves_head_back_to_a_commit_it_found(
+    project: Path,
+    gate_environment: dict[str, str],
+    default_branch: str,
+    all_git_arguments: tuple[str, ...],
+) -> None:
+    repository = project / "app"
+    git(repository, "branch", "-m", "main", default_branch)
+    start_on_a_feature_commit(repository)
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, *all_git_arguments)
+    assert run_hook(gate_environment, "Stop") == {}
+    assert review_calls(gate_environment) == []
+
+
+def test_should_review_only_the_commit_the_turn_makes_after_it_leaves_its_branch(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    start_on_a_feature_commit(repository)
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, "switch", "-q", "-c", "fix", "main")
+    add_log_line(repository)
+    git(repository, "commit", "-q", "-am", "log each update")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
+def test_should_review_a_revert_the_turn_commits_on_its_branch(
+    project: Path, gate_environment: dict[str, str]
+) -> None:
+    repository = project / "app"
+    start_on_a_feature_commit(repository)
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, "revert", "--no-edit", "HEAD")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    call()"]
+
+
+@pytest.mark.parametrize(
+    "all_git_arguments",
+    [("rebase", "-q", "main"), ("merge", "-q", "--no-edit", "main")],
+)
+def test_should_leave_out_the_earlier_commits_of_a_branch_the_turn_brings_up_to_main(
+    project: Path, gate_environment: dict[str, str], all_git_arguments: tuple[str, ...]
+) -> None:
+    repository = project / "app"
+    start_on_a_branch_behind_main(repository)
+    (repository / "src" / "feature.py").write_text("enabled = True\n")
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "-m", "earlier feature work")
+    run_hook(gate_environment, "UserPromptSubmit")
+    git(repository, *all_git_arguments)
+    add_log_line(repository)
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
+
+
 def test_should_skip_a_turn_that_changed_more_than_thirty_files(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
