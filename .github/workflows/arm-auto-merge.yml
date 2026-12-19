@@ -49,7 +49,7 @@ jobs:
           pull_request_json=$(gh pr view "$PULL_REQUEST_NUMBER" --json autoMergeRequest,state,labels,additions,deletions,body)
           state=$(jq -r '.state' <<< "$pull_request_json")
           armed_by=$(jq -r '.autoMergeRequest.enabledBy.login // ""' <<< "$pull_request_json")
-          has_hold_label=$(jq --arg label "$HOLD_LABEL" 'any(.labels[]; .name == $label)' <<< "$pull_request_json")
+          has_hold_label=$(jq --arg label "$HOLD_LABEL" 'any(.labels[]; (.name | ascii_downcase) == ($label | ascii_downcase))' <<< "$pull_request_json")
           changed_lines=$(jq '.additions + .deletions' <<< "$pull_request_json")
           has_size_reason=$(jq --arg marker "$size_reason_marker" '(.body // "") | split("\n") | any(.[]; sub("^\\s+"; "") | startswith($marker))' <<< "$pull_request_json")
           echo "Pull request $PULL_REQUEST_NUMBER state: $state, armed by: ${armed_by:-nobody}, changed lines: $changed_lines"

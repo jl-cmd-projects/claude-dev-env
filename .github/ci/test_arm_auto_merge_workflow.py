@@ -83,10 +83,13 @@ def test_should_arm_an_eligible_pull_request_under_the_line_cap(tmp_path: Path) 
     assert merge_calls == ["pr merge 7 --auto"]
 
 
+@pytest.mark.parametrize("hold_label_name", ("hold", "Hold", "HOLD"))
 def test_should_leave_a_pull_request_with_the_hold_label_unarmed(
-    tmp_path: Path,
+    tmp_path: Path, hold_label_name: str
 ) -> None:
-    merge_calls, step_output = run_arm_step(tmp_path, label_names=("ci", "hold"))
+    merge_calls, step_output = run_arm_step(
+        tmp_path, label_names=("ci", hold_label_name)
+    )
 
     assert merge_calls == []
     assert "it carries the hold label" in step_output
