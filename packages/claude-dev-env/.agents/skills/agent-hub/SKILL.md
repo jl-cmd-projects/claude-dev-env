@@ -11,10 +11,10 @@ One page for many agents. Each row is one session, one `agent-status/1` record, 
 ## Run it
 
 ```bash
-node hub_server.mjs --port 7878 --token "$(openssl rand -hex 12)"
+node hub_server.mjs --port 7878
 ```
 
-It listens on every interface, so the printed addresses work from a phone on the same Wi-Fi and over Tailscale (`http://<tailscale name>:7878/?token=...`). Without `--token`, anyone on the network can read and write the hub. `--host 127.0.0.1` keeps it on this machine. Data lives in `~/.agent-hub`, or the folder `--dir` names.
+It listens on every interface, so the printed addresses work from a phone on the same Wi-Fi and over Tailscale. When the hub listens beyond this machine and no `--token` or `AGENT_HUB_TOKEN` is set, it makes up a token and prints the address with it. Open that address once: the hub stores the token in a cookie and drops it from the address bar. Scripts send `Authorization: Bearer <token>`. An empty token stops the server. `--host 127.0.0.1` keeps the hub on this machine with no token. Posts need `Content-Type: application/json` and are refused from pages on other sites. Data lives in `~/.agent-hub`, or the folder `--dir` names.
 
 ## Feed it
 
@@ -25,7 +25,7 @@ It listens on every interface, so the printed addresses work from a phone on the
 | `GET /api/board` | | The raw sessions and statuses |
 | `GET /api/events` | | Server-sent events: one snapshot on connect and one after each change |
 
-A session's bucket comes from `status_bucket`, with `post_turn_summary.needs_action` raising it to "needs you". A status record's bucket comes from the status core's verdict. When both exist, the more urgent bucket wins.
+A session's bucket comes from `status_bucket`. A session that is not running and carries `post_turn_summary.needs_action` goes to "needs you"; a running session's question is from an earlier turn, so it is ignored. A status record's bucket comes from the status core's verdict. When both exist, the more urgent bucket wins, except that a finished status page moves a working or idle session to done.
 
 ## Layout
 
@@ -33,7 +33,7 @@ A session's bucket comes from `status_bucket`, with `post_turn_summary.needs_act
 | --- | --- |
 | [`hub_core.js`](hub_core.js) | Turns sessions and status views into rows, buckets, sorts, filters and counts |
 | [`hub_server.mjs`](hub_server.mjs) | Zero-dependency Node server: serves the page, stores records, pushes changes |
-| [`hub.html`](hub.html) | The page, in the agent status page's visual style, with light and dark themes and a phone layout |
+| [`hub.html`](hub.html) | The page. The server fills it with the agent status page's own stylesheet, so both pages share one look |
 | [`hub_core.test.mjs`](hub_core.test.mjs) | Behavior tests for the row and sort rules |
 
 ## Proof

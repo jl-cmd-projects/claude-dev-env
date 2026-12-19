@@ -4,29 +4,37 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, existsSync,
 import { join, dirname } from 'node:path';
 import { homedir, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUB_CORE_PATH = join(HERE, 'hub_core.js');
 const PAGE_PATH = join(HERE, 'hub.html');
+const STATUS_PAGE_PATH = join(HERE, '..', 'agent-status-page', 'page.html');
+const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
+const TOKEN_COOKIE = 'agent_hub_token';
 const MAX_BODY_BYTES = 2_000_000;
 const STATUS_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function parseArgs(all_args) {
-  const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? '' };
+  const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? null };
   for (let index = 0; index < all_args.length; index += 2) {
     const [flag, value] = [all_args[index], all_args[index + 1]];
     if (flag === '--port') options.port = Number(value);
     else if (flag === '--host') options.host = value;
     else if (flag === '--dir') options.dir = value;
-    else if (flag === '--token') options.token = value;
+    else if (flag === '--token') {
+      if (!value) throw new Error('--token needs a value that is not empty.');
+      options.token = value;
+    }
     else throw new Error(`Unknown option ${flag}. Options: --port, --host, --dir, --token.`);
   }
   return options;
 }
 
 const options = parseArgs(process.argv.slice(2));
+if (options.token === '') throw new Error('AGENT_HUB_TOKEN is set but empty.');
+if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) options.token = randomBytes(12).toString('hex');
 const status_dir = join(options.dir, 'status');
 const sessions_path = join(options.dir, 'sessions.json');
 mkdirSync(status_dir, { recursive: true });
@@ -48,16 +56,28 @@ function snapshot() {
 }
 
 function page() {
+  const status_style = readFileSync(STATUS_PAGE_PATH, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1];
   return readFileSync(PAGE_PATH, 'utf8')
+    .replace('<style id="agent-status-style"></style>', () => `<style id="agent-status-style">${status_style}</style>`)
     .replace('<script id="agent-status-core"></script>', () => `<script id="agent-status-core">${readFileSync(STATUS_CORE_PATH, 'utf8')}</script>`)
     .replace('<script id="agent-hub-core"></script>', () => `<script id="agent-hub-core">${readFileSync(HUB_CORE_PATH, 'utf8')}</script>`);
 }
 
-function isAllowed(request, url) {
-  if (!options.token) return true;
-  const offered = Buffer.from(url.searchParams.get('token') ?? (request.headers.authorization ?? '').replace(/^Bearer /, ''));
+const matchesToken = text => {
+  const offered = Buffer.from(text ?? '');
   const expected = Buffer.from(options.token);
   return offered.length === expected.length && timingSafeEqual(offered, expected);
+};
+const cookieToken = request => (request.headers.cookie ?? '').split(/;\s*/).find(each => each.startsWith(`${TOKEN_COOKIE}=`))?.slice(TOKEN_COOKIE.length + 1);
+
+function isAllowed(request) {
+  if (!options.token) return true;
+  return matchesToken(cookieToken(request)) || matchesToken((request.headers.authorization ?? '').replace(/^Bearer /, ''));
+}
+
+function isSameOrigin(request) {
+  const origin = request.headers.origin;
+  return !origin || origin === `http://${request.headers.host}`;
 }
 
 function readBody(request) {
@@ -82,7 +102,11 @@ function broadcast() {
     for (const response of all_listeners) response.write(message);
   }, 150);
 }
-watch(options.dir, { recursive: true }, broadcast);
+try {
+  watch(options.dir, { recursive: true }, broadcast);
+} catch {
+  setInterval(broadcast, 2000);
+}
 
 const send = (response, code, body, type = 'application/json') => {
   response.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
@@ -91,7 +115,15 @@ const send = (response, code, body, type = 'application/json') => {
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://hub');
-  if (!isAllowed(request, url)) return send(response, 401, { error: 'Add ?token= or an Authorization: Bearer header.' });
+  if (options.token && request.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
+    if (!matchesToken(url.searchParams.get('token'))) return send(response, 401, { error: 'That token is wrong.' });
+    response.writeHead(303, { location: '/', 'set-cookie': `${TOKEN_COOKIE}=${options.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+    return response.end();
+  }
+  if (!isAllowed(request)) return send(response, 401, { error: 'Open the address with ?token= once, or send an Authorization: Bearer header.' });
+  if (request.method === 'POST' && (!isSameOrigin(request) || !(request.headers['content-type'] ?? '').startsWith('application/json'))) {
+    return send(response, 403, { error: 'Posts need Content-Type: application/json and no Origin from another site.' });
+  }
   try {
     if (request.method === 'GET' && url.pathname === '/') return send(response, 200, page(), 'text/html; charset=utf-8');
     if (request.method === 'GET' && url.pathname === '/api/board') return send(response, 200, snapshot());
@@ -127,10 +159,9 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(options.port, options.host, () => {
-  const all_addresses = Object.values(networkInterfaces()).flat().filter(each => each && each.family === 'IPv4').map(each => each.address);
+  const all_addresses = LOOPBACK_HOSTS.includes(options.host) ? [options.host] : Object.values(networkInterfaces()).flat().filter(each => each && each.family === 'IPv4').map(each => each.address);
   const suffix = options.token ? `/?token=${options.token}` : '/';
   console.log(`Agent hub reads ${options.dir}`);
   for (const address of all_addresses) console.log(`  http://${address}:${options.port}${suffix}`);
-  if (!options.token && options.host !== '127.0.0.1') console.log('No --token set: anyone on this network can read and write the hub.');
   if (!existsSync(sessions_path)) console.log(`No sessions yet. POST a list_sessions result to /api/sessions.`);
 });

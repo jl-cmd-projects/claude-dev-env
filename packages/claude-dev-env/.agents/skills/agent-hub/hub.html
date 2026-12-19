@@ -6,88 +6,65 @@
 <title>Agent hub</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style id="agent-status-style"></style>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2428);--ink:light-dark(#0b0d0f,#f2f4f6);--mut:light-dark(#3f4851,#a9b3bc);--line:light-dark(#c9d1d8,#2e353b);--track:light-dark(#e6eaee,#2a3035);--live:#14b86a;--alarm:#e8251a;--alarm-ink:light-dark(#b3170e,#ff7a70);--done:light-dark(#0b0d0f,#f2f4f6);--warn:#d97a00;--review:#3b7be8;--gap:clamp(10px,1.4vw,14px);--pad:clamp(14px,1.8vw,22px)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,.big{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700}
-main{max-width:1240px;margin:0 auto;padding:clamp(14px,2.2vw,28px) max(14px,3vw) 32px}
-header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 16px}
-header h1{font-size:clamp(26px,3.6vw,40px);line-height:1.05;margin:0}
-header p{color:var(--mut);margin:4px 0 0;font-size:16px}
-.live{display:inline-flex;align-items:center;gap:7px}
-.live i{width:10px;height:10px;border-radius:50%;background:var(--mut)}
-body[data-link=live] .live i{background:var(--live)}
-body[data-link=down] .live i{background:var(--alarm)}
-button,input{font:inherit;color:inherit}
-.ghost{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--gap);margin-top:var(--gap)}
-.tile{background:var(--panel);border:2px solid transparent;border-radius:12px;padding:12px 14px 12px 18px;text-align:start;cursor:pointer;position:relative;overflow:hidden}
-.tile .big{font-size:clamp(34px,4.4vw,52px);line-height:1;font-variant-numeric:tabular-nums;display:block}
-.tile span{color:var(--mut);font-weight:600}
-.tile::before{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:var(--c,var(--mut))}
-.tile[aria-pressed=true]{border-color:var(--c,var(--ink))}
-.tile.zero .big{color:var(--mut)}
-.tile.hot .big{color:var(--c-ink,var(--c))}
-.bar-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:var(--gap);background:var(--panel);border-radius:12px;padding:10px var(--pad)}
-.seg{display:inline-flex;flex-wrap:wrap;background:var(--track);border-radius:9px;padding:3px}
-.seg button{border:0;background:transparent;padding:5px 12px;border-radius:7px;cursor:pointer;font-weight:500;color:var(--mut)}
-.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px #0003}
-.search{flex:1 1 200px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
-label.chk{display:inline-flex;gap:6px;align-items:center;color:var(--mut)}
-.group h2{font-size:16px;margin:18px 2px 8px;color:var(--mut);display:flex;gap:8px;align-items:center;text-transform:uppercase;letter-spacing:.04em}
-.group h2 i{width:10px;height:10px;border-radius:50%;background:var(--c)}
-.cards{display:grid;gap:8px}
-.flat{margin-top:var(--gap)}
-.card{background:var(--panel);border-radius:12px;padding:12px var(--pad) 12px calc(var(--pad) + 4px);display:grid;grid-template-columns:14px minmax(0,1fr) minmax(170px,auto);gap:2px 14px;align-items:start;position:relative;overflow:hidden}
-.card::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
-.card .dot{width:12px;height:12px;border-radius:50%;background:var(--c);margin-top:6px}
-.card[data-bucket=working] .dot{animation:pulse 1.8s ease-in-out infinite}
-@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--live) 25%,transparent)}}
-@media(prefers-reduced-motion:reduce){.card .dot{animation:none!important}.mini b{transition:none!important}}
-.card .t{font-weight:600;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
-.card .t a{color:inherit;text-decoration:none}
-.card .t a:hover{text-decoration:underline}
-.card .unread{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--review);margin-left:7px;vertical-align:middle}
-.card .meta{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--mut);margin-top:1px}
-.card .chip{border:1px solid var(--line);border-radius:6px;padding:0 6px}
-.card .act{color:var(--mut);margin-top:4px;overflow-wrap:anywhere}
-.card .need{margin-top:6px;font-weight:600;color:var(--alarm-ink);background:color-mix(in srgb,var(--alarm) 10%,transparent);border-radius:7px;padding:5px 9px}
-.card .right{text-align:end;color:var(--mut);font-variant-numeric:tabular-nums}
-.card .right span{display:block}
-.card .right b{display:block;color:var(--ink);font-size:18px;font-weight:600;line-height:1.25}
-.mini{height:6px;background:var(--track);border-radius:4px;overflow:hidden;margin-top:8px}
-.mini b{display:block;height:100%;background:var(--done);border-radius:4px;transition:width .9s cubic-bezier(.2,.7,.2,1)}
-.card[data-bucket=stale] .mini b{background:var(--mut)}
-@media(max-width:640px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.tile{padding:8px 6px 8px 11px}.tile .big{font-size:26px}.tile span{font-size:13px;line-height:1.2;display:block}.card .right span{display:inline}.card{grid-template-columns:14px minmax(0,1fr)}.card .right{grid-column:2;text-align:start;display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline;margin-top:4px}.card .right b{display:inline;font-size:16px}}
-.empty{background:var(--panel);border-radius:12px;padding:var(--pad);color:var(--mut);margin-top:var(--gap)}
-details.agents{margin-top:24px;background:var(--panel);border-radius:12px;padding:10px var(--pad)}
-details.agents summary{cursor:pointer;font-weight:600}
-code,pre{font-family:ui-monospace,Menlo,monospace;font-size:15px}
-pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:8px}
-[data-c=needs_you],[data-c=failed]{--c:var(--alarm);--c-ink:var(--alarm-ink)}[data-c=stale],[data-c=unchecked]{--c:var(--warn)}[data-c=review]{--c:var(--review)}[data-c=working]{--c:var(--live)}[data-c=idle]{--c:var(--mut)}[data-c=done]{--c:var(--done)}
+.tasks .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-bottom:6px}
+.tools{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.seg{display:inline-flex;background:var(--track);border-radius:8px;padding:2px}
+.seg button,.counts button,.src button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer}
+.seg button{padding:4px 10px;border-radius:6px;font-size:13px;color:var(--mut);min-height:32px}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600}
+.search{font:inherit;font-size:14px;color:inherit;background:var(--track);border:0;border-radius:8px;padding:6px 10px;min-height:32px;width:min(220px,100%)}
+.counts button{padding:2px 6px;margin:0 -6px;border-radius:6px;color:var(--mut);font-size:14px}
+.counts button[aria-pressed=true]{background:var(--track);color:var(--ink)}
+.src button{color:var(--mut);font-size:13px;min-height:44px}
+.chkbox{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}
+li.review .glyph{border-color:#3b7be8}
+li.idle .glyph{border-style:dotted}
+li .t a{text-decoration:none}
+li .t a:hover{text-decoration:underline}
+li .unread{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--live);margin-left:6px;vertical-align:middle}
+li.group{display:block;padding:14px 6px 4px;color:var(--mut);font-size:13px;font-weight:600}
+li.group:first-child{padding-top:2px}
+li.group+li{border-top:0}
 </style>
 </head>
-<body data-link="connecting">
+<body data-status="empty">
 <main>
-<header>
-  <div><h1>Agent hub</h1><p><span class="live"><i></i><span id="linkword">Connecting</span></span> · <span id="summary"></span></p></div>
-  <button class="ghost" id="theme" type="button">Theme</button>
-</header>
-<div class="tiles" id="tiles"></div>
-<div class="bar-tools">
-  <div class="seg" id="sorts" role="group" aria-label="Sort"></div>
-  <input class="search" id="search" type="search" placeholder="Filter by title, activity or machine">
-  <label class="chk"><input type="checkbox" id="archived"> Show archived</label>
+<header><h1>Agent hub</h1><p id="goal">Waiting for the first sessions list.</p></header>
+<div class="alert" id="alert" hidden role="alert"><h2 id="alerttitle"></h2><p id="alerttext"></p><ul id="alertlist"></ul></div>
+<section class="deck">
+<div class="panel">
+<div class="lamp"><i></i><div><div class="lampword" id="lampword">Connecting</div><div class="lampsub" id="lampsub"></div></div></div>
+<div class="big" id="open">–</div>
+<div class="bar" role="progressbar" aria-label="Share of agents done" aria-valuemin="0" aria-valuemax="100"><b id="donefill"></b></div>
+<div class="eta" id="eta"></div>
+<div class="counts" id="counts"></div>
 </div>
-<div id="list"></div>
-<details class="agents">
+<div class="panel now">
+<div class="label">Next to finish</div>
+<h2 id="nexttitle">No time estimates yet</h2>
+<p class="activity" id="nextactivity"></p>
+<div class="timer" id="nexttimer"></div>
+<div class="bar" id="nextbar" hidden><b id="nextfill"></b></div>
+<div class="fresh">
+<div class="timer"><span id="freshword">No sessions list yet</span><span id="freshdue"></span></div>
+<div class="facts" id="facts"></div>
+</div>
+</div>
+</section>
+<section class="panel tasks">
+<div class="head"><h2>Agents</h2><div class="tools"><div class="seg" id="sorts" role="group" aria-label="Sort"></div><input class="search" id="search" type="search" placeholder="Filter" aria-label="Filter agents"><label class="chkbox"><input type="checkbox" id="archived"> Archived</label></div></div>
+<ol id="list"></ol>
+</section>
+<div class="src"><span id="source">Live from this hub</span><button id="theme" type="button">Theme: system</button></div>
+<details>
 <summary>For agents: how to show up here</summary>
-<p>Post your <code>agent-status/1</code> object, the same one the agent status page uses, with your session id as the id. The hub joins it to your session row and shows your progress and time left.</p>
-<pre>curl -X POST http://HUB:7878/api/status/$SESSION_ID -H 'content-type: application/json' --data @run.json</pre>
-<p>A collector posts the <code>list_sessions</code> result to <code>/api/sessions</code> each round. The hub refuses a status that fails the core's checks and lists each problem.</p>
+<ol>
+<li>Post your <code>agent-status/1</code> object, the same one the agent status page uses, to <code>/api/status/&lt;your session id&gt;</code> with <code>Authorization: Bearer &lt;token&gt;</code>. The hub joins it to your session row and shows your progress and time left.</li>
+<li>A collector posts the <code>list_sessions</code> result to <code>/api/sessions</code> each round.</li>
+<li>The hub refuses a status that fails the core's checks and lists each problem.</li>
+</ol>
 </details>
 </main>
 <script id="agent-status-core"></script>
@@ -108,86 +85,111 @@ const clock = ms => {
   return moment.toLocaleString([], moment.toDateString() === new Date().toDateString() ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
 const ago = ms => ms === null ? "never" : Date.now() - ms < 60000 ? "just now" : `${duration((Date.now() - ms) / 1000)} ago`;
-const SORT_LABELS = { attention: "Needs attention", time_left: "Time left", recent: "Recent", title: "Name" };
-const TILE_BUCKETS = ["needs_you", "failed", "stale", "review", "working", "idle", "done"];
-const HOT_BUCKETS = ["needs_you", "failed", "stale"];
+const SORT_LABELS = { attention: "Attention", time_left: "Time left", recent: "Recent", title: "Name" };
+const ROW_CLASS = { needs_you: "blocked", failed: "blocked", stale: "active unchecked", unchecked: "active unchecked", review: "review", working: "active", idle: "idle", done: "done" };
 const saved = JSON.parse(localStorage.getItem("agent-hub") ?? "{}");
 const ui = { sort: saved.sort ?? "attention", buckets: saved.buckets ?? null, query: "", show_archived: saved.show_archived ?? false, theme: saved.theme ?? null };
 const save = () => localStorage.setItem("agent-hub", JSON.stringify({ sort: ui.sort, buckets: ui.buckets, show_archived: ui.show_archived, theme: ui.theme }));
-let board = { sessions: [], statuses: {}, sessions_fetched_at: null };
-let last_list = "";
+let board = null;
+let link = "connecting";
+const last_markup = new Map();
+const putMarkup = (id, markup) => { if (last_markup.get(id) !== markup) { $(id).innerHTML = markup; last_markup.set(id, markup); } };
+const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
-const applyTheme = () => { if (ui.theme) document.documentElement.dataset.theme = ui.theme; else delete document.documentElement.dataset.theme; $("theme").textContent = ui.theme ? `Theme: ${ui.theme}` : "Theme: system"; };
+const applyTheme = () => { if (ui.theme) document.documentElement.dataset.theme = ui.theme; else delete document.documentElement.dataset.theme; $("theme").textContent = `Theme: ${ui.theme ?? "system"}`; };
 $("theme").onclick = () => { ui.theme = ui.theme === "dark" ? "light" : ui.theme === "light" ? null : "dark"; applyTheme(); save(); };
 $("search").oninput = event => { ui.query = event.target.value; paint(); };
 $("archived").checked = ui.show_archived;
 $("archived").onchange = event => { ui.show_archived = event.target.checked; save(); paint(); };
 $("sorts").innerHTML = AgentHubCore.ALL_SORTS.map(sort => `<button type="button" data-sort="${sort}">${SORT_LABELS[sort]}</button>`).join("");
 $("sorts").onclick = event => { const sort = event.target.dataset.sort; if (sort) { ui.sort = sort; save(); paint(); } };
-$("tiles").onclick = event => {
+$("counts").onclick = event => {
   const bucket = event.target.closest("[data-bucket]")?.dataset.bucket;
   if (!bucket) return;
-  const chosen = new Set(ui.buckets ?? []);
-  const all_members = bucket === "stale" ? ["stale", "unchecked"] : [bucket];
-  all_members.forEach(member => chosen.has(member) ? chosen.delete(member) : chosen.add(member));
-  ui.buckets = chosen.size ? [...chosen] : null;
+  ui.buckets = ui.buckets?.length === 1 && ui.buckets[0] === bucket ? null : [bucket];
   save(); paint();
 };
 
 const rightFor = item => {
-  const percent = item.progress_percent === null ? "" : `<span>${item.progress_percent}% done</span>`;
-  if (item.bucket === "done") return `<b>Done</b><span>${item.updated_ms ? clock(item.updated_ms) : ""}</span>`;
-  if (item.bucket === "stale") return `<b>Paused</b><span>no update ${ago(item.updated_ms)}</span>${percent}`;
-  if (item.eta_seconds === 0 && item.eta_is_lower_bound) return `<b>Past its estimate</b><span>no finish time yet</span>${percent}`;
-  if (item.eta_seconds !== null) return `<b>${item.eta_is_lower_bound ? "At least " : ""}${duration(item.eta_seconds)} left</b><span>done around ${clock(item.finish_ms)}</span> ${percent}`;
-  return `<b>${AgentHubCore.BUCKET_LABELS[item.bucket]}</b><span>${item.has_status ? "no estimate" : "no time estimate"}</span>${percent}`;
+  if (item.bucket === "done") return item.updated_ms ? `finished ${clock(item.updated_ms)}` : "done";
+  if (item.bucket === "stale") return "paused";
+  if (item.bucket === "needs_you") return "<b>needs you</b>";
+  if (item.bucket === "failed") return "<b>failed</b>";
+  if (item.eta_seconds === 0 && item.eta_is_lower_bound) return "<b>past estimate</b>";
+  if (item.eta_seconds !== null) return `<b>${item.eta_is_lower_bound ? "at least " : "about "}${duration(item.eta_seconds)}</b> left`;
+  return item.bucket === "review" ? "ready for review" : item.bucket === "idle" ? "idle" : "no estimate";
 };
 
-const cardFor = item => {
-  const progress = item.progress_percent === null ? "" : `<div class="mini"><b style="width:${item.progress_percent}%"></b></div>`;
-  const counts = item.counts ? `${item.counts.done} of ${item.counts.total} tasks done` : "";
+const rowFor = item => {
   const title = item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>` : escapeHtml(item.title);
+  const meta = [item.machine, `updated ${ago(item.updated_ms)}`, item.counts ? `${item.counts.done} of ${item.counts.total} tasks done` : "", item.parent_id ? "worker" : ""].filter(Boolean).join(" · ");
   const activity = [item.current_task, item.activity].filter(Boolean).join(" · ");
-  const problems = item.problems.length ? `<div class="need">The status failed its checks: ${escapeHtml(item.problems[0].text)}</div>` : "";
-  return `<article class="card" data-bucket="${item.bucket}" data-c="${item.bucket}">
-    <span class="dot" role="img" aria-label="${AgentHubCore.BUCKET_LABELS[item.bucket]}"></span>
-    <div><div class="t">${title}${item.is_unread ? `<span class="unread" title="Unread"></span>` : ""}</div>
-      <div class="meta"><span class="chip">${escapeHtml(item.machine)}</span><span>updated ${ago(item.updated_ms)}</span>${counts ? `<span>${counts}</span>` : ""}${item.parent_id ? "<span>worker session</span>" : ""}</div>
-      ${activity ? `<div class="act">${escapeHtml(activity)}</div>` : ""}
-      ${item.needs_action ? `<div class="need">${escapeHtml(item.needs_action)}</div>` : ""}${problems}${progress}</div>
-    <div class="right">${rightFor(item)}</div>
-  </article>`;
+  const warn = item.needs_action || (item.problems.length ? `Status failed its checks: ${item.problems[0].text}` : item.bucket === "stale" ? `No update for ${duration((Date.now() - item.updated_ms) / 1000)}` : "");
+  const mini = item.progress_percent === null || item.bucket === "done" ? "" : `<div class="mini"><b style="width:${item.progress_percent}%"></b></div>`;
+  return `<li class="${ROW_CLASS[item.bucket]}"><span class="glyph" aria-label="${AgentHubCore.BUCKET_LABELS[item.bucket]}"></span><span class="t">${title}${item.is_unread ? `<span class="unread" title="Unread"></span>` : ""}</span><span class="r">${rightFor(item)}</span>${warn ? `<span class="n chk">${escapeHtml(warn)}</span>` : ""}${activity ? `<span class="n">${escapeHtml(activity)}</span>` : ""}<span class="n">${escapeHtml(meta)}</span>${mini}</li>`;
 };
 
 const paint = () => {
+  if (!board) return;
   const all_rows = AgentHubCore.rows(board.sessions, board.statuses, Date.now(), AgentStatusCore);
   const tally = AgentHubCore.tally(all_rows, ui);
   const shown = AgentHubCore.arrange(all_rows, ui);
-  const open = all_rows.filter(item => !item.is_archived && item.bucket !== "done").length;
-  $("summary").textContent = `${count(open, "open agent")}, ${tally.needs_you} waiting on you`;
-  document.title = tally.needs_you ? `(${tally.needs_you}) Agent hub` : "Agent hub";
-  $("tiles").innerHTML = TILE_BUCKETS.map(bucket => {
-    const number = tally[bucket] + (bucket === "stale" ? tally.unchecked : 0);
-    return `<button type="button" class="tile${number ? "" : " zero"}${number && HOT_BUCKETS.includes(bucket) ? " hot" : ""}" data-bucket="${bucket}" data-c="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><span class="big">${number}</span><span>${AgentHubCore.BUCKET_LABELS[bucket]}</span></button>`;
-  }).join("");
+  const visible = all_rows.filter(item => ui.show_archived || !item.is_archived);
+  const open = visible.filter(item => item.bucket !== "done").length;
+  const waiting = tally.needs_you + tally.failed;
+  const quiet = tally.stale + tally.unchecked;
+  const machines = new Set(visible.map(item => item.machine)).size;
+  document.body.dataset.status = link !== "live" ? "stale" : waiting ? "blocked" : quiet ? "unchecked" : tally.working ? "working" : open ? "idle" : "finished";
+  document.title = waiting ? `(${waiting}) Agent hub` : "Agent hub";
+  put("goal", `${count(open, "open agent")} on ${count(machines, "machine")}. Updates arrive as they happen.`);
+
+  const lamp = link !== "live" ? ["Hub not reachable", "Reconnecting. What you see is the last list it sent."]
+    : waiting ? [`${waiting} waiting on you`, "Answer them first. They are listed in red."]
+    : quiet ? [`${quiet} not checked in`, "Their status pages stopped updating."]
+    : tally.working ? ["All running", `${count(tally.working, "agent")} working, none waiting on you`]
+    : ["Nothing running", "Every agent is idle or done"];
+  put("lampword", lamp[0]); put("lampsub", lamp[1]);
+  $("open").innerHTML = `${open}<small>open</small>`;
+  $("donefill").style.width = visible.length ? `${(100 * tally.done) / visible.length}%` : "0";
+  const timed = all_rows.filter(item => item.eta_seconds !== null && item.bucket !== "done" && !item.is_archived);
+  const last = timed.reduce((latest, item) => Math.max(latest, item.finish_ms ?? 0), 0);
+  putMarkup("eta", timed.length ? `Timed agents done around ${escapeHtml(clock(last))}<span>${count(timed.length, "agent")} post a status page with estimates. The rest show no time.</span>` : `No agent has a time estimate yet<span>Agents that post a status page show time left here.</span>`);
+  putMarkup("counts", AgentHubCore.ALL_BUCKETS.filter(bucket => tally[bucket]).map(bucket => `<button type="button" data-bucket="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><b>${tally[bucket]}</b> ${AgentHubCore.BUCKET_LABELS[bucket].toLowerCase()}</button>`).join(""));
+
+  const next = timed.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds)[0];
+  put("nexttitle", next ? next.title : "No time estimates yet");
+  put("nextactivity", next ? [next.current_task, next.activity].filter(Boolean).join(" · ") : "Agents that post an agent-status record get a time here.");
+  putMarkup("nexttimer", next ? `<span>${next.progress_percent}% done</span><span><b>${next.eta_is_lower_bound ? "at least " : "about "}${escapeHtml(duration(next.eta_seconds))}</b> left</span>` : "");
+  $("nextbar").hidden = !next;
+  if (next) $("nextfill").style.width = `${next.progress_percent}%`;
+  const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
+  put("freshword", fetched ? `Sessions list from ${ago(fetched)}` : "No sessions list yet");
+  put("freshdue", count(Object.keys(board.statuses).length, "status page"));
+  putMarkup("facts", `<span>Link <b>${link === "live" ? "live" : "down"}</b></span><span>Sorted by <b>${SORT_LABELS[ui.sort].toLowerCase()}</b></span>${ui.buckets ? `<span>Showing <b>${AgentHubCore.BUCKET_LABELS[ui.buckets[0]].toLowerCase()}</b> only</span>` : ""}`);
+
+  const asks = all_rows.filter(item => !item.is_archived && (item.bucket === "needs_you" || item.bucket === "failed"));
+  $("alert").hidden = !asks.length;
+  if (asks.length) {
+    put("alerttitle", asks.length === 1 ? "1 agent is waiting on you" : `${asks.length} agents are waiting on you`);
+    put("alerttext", "Open each one and answer it.");
+    putMarkup("alertlist", asks.map(item => `<li><b>${escapeHtml(item.title)}</b>: ${escapeHtml(item.needs_action || item.problems[0]?.text || "failed")}</li>`).join(""));
+  }
+
   for (const button of $("sorts").children) button.setAttribute("aria-pressed", String(button.dataset.sort === ui.sort));
   let markup;
-  if (!shown.length) markup = `<div class="empty">${all_rows.length ? "Nothing matches these filters." : "No agents yet. Post a sessions list or a status to the hub."}</div>`;
+  if (!shown.length) markup = `<li class="idle"><span class="glyph"></span><span class="t">${all_rows.length ? "Nothing matches these filters" : "No agents yet"}</span><span class="r"></span></li>`;
   else if (ui.sort === "attention") markup = AgentHubCore.ALL_BUCKETS.map(bucket => {
     const group = shown.filter(item => item.bucket === bucket);
-    return group.length ? `<section class="group" data-c="${bucket}"><h2><i></i>${AgentHubCore.BUCKET_LABELS[bucket]} · ${group.length}</h2><div class="cards">${group.map(cardFor).join("")}</div></section>` : "";
+    return group.length ? `<li class="group">${AgentHubCore.BUCKET_LABELS[bucket]} · ${group.length}</li>${group.map(rowFor).join("")}` : "";
   }).join("");
-  else markup = `<div class="cards flat">${shown.map(cardFor).join("")}</div>`;
-  if (markup !== last_list) { $("list").innerHTML = markup; last_list = markup; }
+  else markup = shown.map(rowFor).join("");
+  putMarkup("list", markup);
 };
 
-const token = new URLSearchParams(location.search).get("token");
-const setLink = (state, word) => { document.body.dataset.link = state; $("linkword").textContent = word; };
-const events = new EventSource(token ? `/api/events?token=${encodeURIComponent(token)}` : "/api/events");
-events.onmessage = event => { setLink("live", "Live"); board = JSON.parse(event.data); paint(); };
-events.onerror = () => setLink("down", "Reconnecting");
+const events = new EventSource("/api/events");
+events.onmessage = event => { link = "live"; board = JSON.parse(event.data); paint(); };
+events.onerror = () => { link = "down"; paint(); };
 applyTheme();
-paint();
 setInterval(paint, 15000);
 }
 </script>

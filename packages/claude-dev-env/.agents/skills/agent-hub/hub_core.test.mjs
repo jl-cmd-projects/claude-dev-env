@@ -12,7 +12,7 @@ const status = (tasks, updated_seconds = -30) => ({ schema: 'agent-status/1', ti
 const running = estimate => ({ id: 'a', title: 'A', state: 'active', started_at: iso(-60), checked_at: iso(-30), estimate_seconds: estimate });
 
 test('should put a session that asks a question at the top of the attention sort', () => {
-  const all_rows = hub.rows([session('quiet'), session('asks', { post_turn_summary: { needs_action: 'Merge now?' } })], {}, NOW, status_core);
+  const all_rows = hub.rows([session('quiet'), session('asks', { session_status: 'SESSION_STATUS_IDLE', post_turn_summary: { needs_action: 'Merge now?' } })], {}, NOW, status_core);
   const arranged = hub.arrange(all_rows);
   assert.equal(arranged[0].id, 'asks');
   assert.equal(arranged[0].needs_action, 'Merge now?');
@@ -41,4 +41,17 @@ test('should hide archived sessions unless asked and count buckets', () => {
   assert.deepEqual(hub.arrange(all_rows).map(item => item.id), ['live']);
   assert.equal(hub.arrange(all_rows, { show_archived: true }).length, 2);
   assert.equal(hub.tally(all_rows).working, 1);
+});
+
+test('should treat a question left from an earlier turn as stale once the session runs again', () => {
+  const [item] = hub.rows([session('resumed', { post_turn_summary: { needs_action: 'Resume the fix now?' } })], {}, NOW, status_core);
+  assert.equal(item.bucket, 'working');
+  assert.equal(item.needs_action, '');
+});
+
+test('should list a session as done once its status page finishes every task', () => {
+  const finished = { id: 'a', title: 'A', state: 'done', started_at: iso(-120), finished_at: iso(-60) };
+  const [item] = hub.rows([session('wrapping')], { wrapping: status([finished]) }, NOW, status_core);
+  assert.equal(item.bucket, 'done');
+  assert.equal(item.eta_seconds, null);
 });

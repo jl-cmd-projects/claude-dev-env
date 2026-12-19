@@ -36,7 +36,7 @@ const AgentHubCore = (() => {
 
   function sessionBucket(session) {
     if (session.session_status === "SESSION_STATUS_ARCHIVED") return "done";
-    if (session.post_turn_summary?.needs_action) return "needs_you";
+    if (session.session_status !== "SESSION_STATUS_RUNNING" && session.post_turn_summary?.needs_action) return "needs_you";
     return SESSION_BUCKETS[session.status_bucket] ?? (session.session_status === "SESSION_STATUS_IDLE" ? "idle" : "working");
   }
 
@@ -44,8 +44,9 @@ const AgentHubCore = (() => {
     const has_status = status_view !== null && status_view.status !== "empty";
     const session_bucket = session ? sessionBucket(session) : null;
     const status_bucket = has_status ? STATUS_BUCKETS[status_view.status] : null;
-    const bucket = [session_bucket, status_bucket].filter(Boolean).sort((a, b) => ALL_BUCKETS.indexOf(a) - ALL_BUCKETS.indexOf(b))[0] ?? "idle";
-    const needs_action = session?.post_turn_summary?.needs_action ?? (status_view?.status === "blocked" ? blockedNote(status_view) : "");
+    const is_run_finished = status_bucket === "done" && ["working", "idle"].includes(session_bucket);
+    const bucket = is_run_finished ? "done" : [session_bucket, status_bucket].filter(Boolean).sort((a, b) => ALL_BUCKETS.indexOf(a) - ALL_BUCKETS.indexOf(b))[0] ?? "idle";
+    const needs_action = (session_bucket === "needs_you" ? session.post_turn_summary?.needs_action : null) ?? (status_view?.status === "blocked" ? blockedNote(status_view) : "");
     const session_updated_ms = parseTime(session?.updated_at);
     const updated_ms = Math.max(session_updated_ms ?? -Infinity, has_status ? status_view.updated_ms ?? -Infinity : -Infinity);
     const eta = has_status ? status_view.eta : null;
