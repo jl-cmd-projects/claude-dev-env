@@ -16,7 +16,6 @@ NOW_AT_20_PERCENT_ELAPSED = "2026-12-10T01:00:00+00:00"
 NOW_AT_5_PERCENT_ELAPSED = "2026-12-10T00:15:00+00:00"
 THREE_LIVE = [("launch", "a1"), ("launch", "a2"), ("launch", "a3")]
 FOUR_LIVE = [*THREE_LIVE, ("launch", "a4")]
-TWO_LIVE = [("launch", "a1"), ("launch", "a2")]
 ALL_SCRUBBED_ENV_NAMES = frozenset(
     {"ANTIGRAVITY_HOOK_BRIDGE", "CLAUDE_CODE_REMOTE", "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED"}
 )
@@ -224,9 +223,23 @@ ALL_CLOUD_SCENARIOS = [
     pytest.param(
         None,
         {**CLOUD_SESSION_ENV, "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED": "0"},
-        TWO_LIVE,
+        THREE_LIVE[:2],
         ["usage reading failed", "cap is 2", "2 live background agents"],
         id="switch off restores the cap of 2 in a cloud session",
+    ),
+    pytest.param(
+        None,
+        {**CLOUD_SESSION_ENV, "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED": " OFF "},
+        THREE_LIVE[:2],
+        ["usage reading failed", "cap is 2"],
+        id="a padded upper-case off value also restores the cap of 2",
+    ),
+    pytest.param(
+        None,
+        {**CLOUD_SESSION_ENV, "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED": "enabled"},
+        THREE_LIVE,
+        None,
+        id="a value outside the off list keeps the cloud cap of 4",
     ),
     pytest.param(
         _usage_payload(45.0),
@@ -239,7 +252,7 @@ ALL_CLOUD_SCENARIOS = [
 
 
 @pytest.mark.parametrize(("usage_payload", "extra_env", "all_events", "expected_fragments"), ALL_CLOUD_SCENARIOS)
-def test_should_cap_a_cloud_session_with_unreadable_usage_at_the_top_tier(
+def test_should_pick_the_cloud_session_cap_from_usage_and_the_switch(
     tmp_path: Path,
     usage_payload: object,
     extra_env: dict[str, str],
