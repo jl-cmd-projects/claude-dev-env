@@ -95,7 +95,9 @@ test('the board lays out cleanly at desktop and phone sizes in every state', asy
                 await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
                 if (can_close) await page.addInitScript(() => { window.claude = { use: async name => (name === 'comments' ? { canSendToClaude: async () => 'available' } : null) }; });
                 await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
-                await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
+                const page_html = buildPage({ title: 'Every channel', state: board });
+                await page.route('https://board.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
+                await page.goto('https://board.test/', { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 if (can_close) await page.waitForSelector('body.can-close button.close');
                 const layout = await page.evaluate(measureLayout);
