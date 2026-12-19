@@ -2,10 +2,57 @@ package dispatch
 
 import (
 	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+const pythonCallLogVariable = "CDE_TEST_PYTHON_CALL_LOG"
+
+func TestMain(m *testing.M) {
+	if callLogPath := os.Getenv(pythonCallLogVariable); callLogPath != "" {
+		os.Exit(runLoggedPython(callLogPath, os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func runLoggedPython(callLogPath string, pythonArguments []string) int {
+	exitCode := runPython(pythonArguments)
+	callLog, err := os.OpenFile(callLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 1
+	}
+	_, _ = fmt.Fprintf(callLog, "%s exit=%d\n", strings.Join(pythonArguments, " "), exitCode)
+	_ = callLog.Close()
+	return exitCode
+}
+
+func runPython(pythonArguments []string) int {
+	pythonPath, err := exec.LookPath("python3")
+	if err != nil {
+		pythonPath, err = exec.LookPath("python")
+		if err != nil {
+			return 1
+		}
+	}
+	command := exec.Command(pythonPath, pythonArguments...)
+	command.Env = os.Environ()
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	var exitError *exec.ExitError
+	if err := command.Run(); errors.As(err, &exitError) {
+		return exitError.ExitCode()
+	} else if err != nil {
+		return 1
+	}
+	return 0
+}
 
 func writeTinyPNG(t *testing.T, path string, w uint32, h uint32) {
 	t.Helper()
@@ -76,5 +123,93 @@ func TestClaudeFastPathAllowZeroSpawns(t *testing.T) {
 	res := runner.Dispatch("PreToolUse", []byte(`{"tool_name":"Bash","tool_input":{"command":"echo hello"}}`))
 	if res.ExitCode != 0 || res.Stdout != "" || res.Stderr != "" {
 		t.Fatalf("expected clean fast-path allow, got %+v", res)
+	}
+}
+
+func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	projectDir := filepath.Join(homeDir, "project")
+	if err := os.Mkdir(projectDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", projectDir)
+	stepNotesDir := filepath.Join(homeDir, ".claude")
+	if err := os.Mkdir(stepNotesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stepNotesDir, ".step-notes-on"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	callLogPath := filepath.Join(homeDir, "python-calls.log")
+	t.Setenv(pythonCallLogVariable, callLogPath)
+	testBinaryPath, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooksDir, err := filepath.Abs(filepath.Join("..", "..", "..", "hooks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	questionInput := map[string]any{"questions": []any{map[string]any{
+		"question":    "Which layout should the parser use?",
+		"header":      "Layout",
+		"multiSelect": false,
+		"options": []any{
+			map[string]any{"label": "One module", "description": "The parser and writer share one file."},
+			map[string]any{"label": "Two modules", "description": "The parser and writer stay apart."},
+		},
+	}}}
+	longBrief := strings.Repeat("The release plan moves the parser and the writer into one module. ", 60)
+	transcriptLines := []any{
+		map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": "Plan the parser layout."}},
+		map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []any{
+			map[string]any{"type": "text", "text": longBrief},
+			map[string]any{"type": "tool_use", "id": "toolu_long_brief_question", "name": "AskUserQuestion", "input": questionInput},
+		}}},
+	}
+	var transcript strings.Builder
+	for _, eachLine := range transcriptLines {
+		encoded, encodeErr := json.Marshal(eachLine)
+		if encodeErr != nil {
+			t.Fatal(encodeErr)
+		}
+		transcript.Write(encoded)
+		transcript.WriteString("\n")
+	}
+	transcriptPath := filepath.Join(homeDir, "session.jsonl")
+	if writeErr := os.WriteFile(transcriptPath, []byte(transcript.String()), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "AskUserQuestion",
+		"tool_use_id":     "toolu_long_brief_question",
+		"tool_input":      questionInput,
+		"transcript_path": transcriptPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: testBinaryPath}
+	res := runner.Dispatch("PreToolUse", payload)
+	if res.ExitCode != 0 || strings.Contains(res.Stdout, `"deny"`) || strings.Contains(res.Stdout, `"block"`) {
+		t.Fatalf("expected the question to pass, got %+v", res)
+	}
+	callLog, err := os.ReadFile(callLogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, eachScript := range []string{"nested_project_hooks.py", "step_note_gate.py"} {
+		ranCleanly := false
+		for _, eachCall := range strings.Split(string(callLog), "\n") {
+			if strings.Contains(eachCall, eachScript) && strings.HasSuffix(eachCall, " exit=0") {
+				ranCleanly = true
+			}
+		}
+		if !ranCleanly {
+			t.Fatalf("expected the dispatcher to run %s with exit 0, ran:\n%s", eachScript, callLog)
+		}
 	}
 }
