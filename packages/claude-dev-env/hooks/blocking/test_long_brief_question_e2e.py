@@ -35,7 +35,8 @@ def question_command_hooks() -> list[str]:
     command_lines = []
     for each_group in hook_settings["hooks"]["PreToolUse"]:
         matcher_text = each_group.get("matcher", "")
-        if QUESTION_TOOL_NAME not in matcher_text.split("|"):
+        matches_every_tool = matcher_text in ("", "*")
+        if not matches_every_tool and QUESTION_TOOL_NAME not in matcher_text.split("|"):
             continue
         for each_hook in each_group["hooks"]:
             if each_hook["type"] == "command":
@@ -87,7 +88,7 @@ def run_command_hook(
         "HOME": str(home_directory),
         "USERPROFILE": str(home_directory),
         "TMPDIR": str(home_directory),
-        "CLAUDE_PROJECT_DIR": "",
+        "CLAUDE_PROJECT_DIR": str(home_directory / "project"),
     }
     return subprocess.run(
         [sys.executable, script_path],
@@ -103,8 +104,13 @@ def run_command_hook(
 def assert_no_hook_refuses(brief_text: str, tmp_path: Path) -> None:
     transcript_path = tmp_path / "session.jsonl"
     write_transcript(transcript_path, brief_text)
+    (tmp_path / "project").mkdir()
+    step_notes_flag = tmp_path / ".claude" / ".step-notes-on"
+    step_notes_flag.parent.mkdir()
+    step_notes_flag.touch()
     command_lines = question_command_hooks()
-    assert command_lines
+    for each_wildcard_script in ("nested_project_hooks.py", "step_note_gate.py"):
+        assert any(each_wildcard_script in each_command for each_command in command_lines)
     for each_command in command_lines:
         completed = run_command_hook(each_command, transcript_path, tmp_path)
         assert completed.returncode == 0, (each_command, completed.stderr)

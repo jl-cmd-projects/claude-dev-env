@@ -82,10 +82,27 @@ func TestClaudeFastPathAllowZeroSpawns(t *testing.T) {
 }
 
 func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
 	t.Setenv("USERPROFILE", homeDir)
+	projectDir := filepath.Join(homeDir, "project")
+	if err := os.Mkdir(projectDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", projectDir)
+	stepNotesDir := filepath.Join(homeDir, ".claude")
+	if err := os.Mkdir(stepNotesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stepNotesDir, ".step-notes-on"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	callLogPath := filepath.Join(homeDir, "python-calls.log")
+	pythonWrapperPath := filepath.Join(homeDir, "python-wrapper.sh")
+	pythonWrapper := "#!/bin/sh\necho \"$1\" >> '" + callLogPath + "'\nexec python3 \"$@\"\n"
+	if err := os.WriteFile(pythonWrapperPath, []byte(pythonWrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	hooksDir, err := filepath.Abs(filepath.Join("..", "..", "..", "hooks"))
 	if err != nil {
 		t.Fatal(err)
@@ -130,9 +147,18 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: "python3"}
+	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: pythonWrapperPath}
 	res := runner.Dispatch("PreToolUse", payload)
 	if res.ExitCode != 0 || strings.Contains(res.Stdout, `"deny"`) {
 		t.Fatalf("expected the question to pass, got %+v", res)
+	}
+	callLog, err := os.ReadFile(callLogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, eachScript := range []string{"nested_project_hooks.py", "step_note_gate.py"} {
+		if !strings.Contains(string(callLog), eachScript) {
+			t.Fatalf("expected the dispatcher to run %s, ran:\n%s", eachScript, callLog)
+		}
 	}
 }
