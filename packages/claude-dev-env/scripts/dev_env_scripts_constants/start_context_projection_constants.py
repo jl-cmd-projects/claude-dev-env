@@ -29,7 +29,7 @@ TOTAL_LINE_TEMPLATE = "start context projection {total} characters; ceiling {cei
 BLOCK_LINE_TEMPLATE = "{block}\t{characters}"
 OVER_CEILING_TEMPLATE = (
     "the projection is {excess} characters over the ceiling. Move the new text behind a"
-    " `paths:` rule, `disable-model-invocation: true`, or a reference file the skill reads"
+    " `paths:` rule, the `disable-model-invocation` key, or a reference file the skill reads"
     " on demand, or raise START_CONTEXT_CHARACTER_CEILING in"
     " dev_env_scripts_constants/start_context_projection_constants.py with the reason in"
     " the pull request."
