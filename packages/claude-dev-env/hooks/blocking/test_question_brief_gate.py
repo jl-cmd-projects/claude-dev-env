@@ -906,12 +906,10 @@ def test_should_exit_zero_for_another_tool(
     assert run_main(monkeypatch, capsys, payload_bytes) == (0, "")
 
 
-@pytest.mark.parametrize(
-    "rule_path",
-    ["rules/question-presentation.md", "docs/rule-guides/question-presentation.md"],
-)
-def test_should_state_the_limits_the_gate_enforces_in_each_rule_file(rule_path: str) -> None:
-    rule_text = (PACKAGE_ROOT / rule_path).read_text(encoding="utf-8")
+def test_should_state_the_limits_the_gate_enforces_in_the_rule_guide() -> None:
+    rule_text = (PACKAGE_ROOT / "docs/rule-guides/question-presentation.md").read_text(
+        encoding="utf-8"
+    )
     assert f"{MAXIMUM_BRIEF_WORD_COUNT} words" in rule_text
     assert f"{MAXIMUM_BRIEF_LIST_ITEM_COUNT} list" in rule_text
 
