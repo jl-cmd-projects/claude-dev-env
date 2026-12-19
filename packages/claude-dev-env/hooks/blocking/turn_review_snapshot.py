@@ -20,6 +20,7 @@ snapshot A holds the old line's files::
                                          that exists, or None
     merge_base(root, "HEAD", tip)    ->  the newest commit HEAD and tip share
     is_ancestor(root, base, old)     ->  True when base is in old's history
+    is_on_a_branch(root, old)        ->  True when a local branch still holds old
     merged_snapshot(root, A, tip)    ->  a commit holding the clean merge of A
                                          and tip, or None on a conflict
     changed_line_counts(root, X, B)  ->  (lines added, lines deleted) from X to B
@@ -37,6 +38,7 @@ from pathlib import Path
 from hooks_constants.hook_time_budget import call_timeout
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 from hooks_constants.turn_review_gate_constants import (
+    ALL_BRANCH_CONTAINING_ARGUMENTS,
     ALL_CHANGED_PATH_ARGUMENTS,
     ALL_DEFAULT_BRANCH_REFERENCES,
     ALL_INDEX_PATH_ARGUMENTS,
@@ -51,6 +53,7 @@ from hooks_constants.turn_review_gate_constants import (
     GIT_INDEX_FILE_ENVIRONMENT_VARIABLE,
     HEAD_REVISION,
     LINE_COUNT_COLUMN_SEPARATOR,
+    LOCAL_BRANCH_NAMESPACE,
     SNAPSHOT_COMMIT_MESSAGE,
     TEMPORARY_INDEX_FILE_NAME,
 )
@@ -167,6 +170,17 @@ def is_ancestor(repository_root: Path, ancestor: str, descendant: str) -> bool:
     return (
         _git_output(repository_root, ["merge-base", "--is-ancestor", ancestor, descendant], None)
         is not None
+    )
+
+
+def is_on_a_branch(repository_root: Path, commit: str) -> bool:
+    """Return True when some local branch is ``commit`` or has it in its history."""
+    return bool(
+        _git_output(
+            repository_root,
+            [*ALL_BRANCH_CONTAINING_ARGUMENTS, commit, LOCAL_BRANCH_NAMESPACE],
+            None,
+        )
     )
 
 

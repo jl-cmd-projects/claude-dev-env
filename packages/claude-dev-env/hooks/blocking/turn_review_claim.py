@@ -24,10 +24,10 @@ base is the candidate that leaves the fewest added lines in the diff to B,
 then the fewest deleted lines, with snapshot A first on a tie::
 
     A                          always
-    the clean merge of A, T    when the gate found T
-    HEAD                       when H is not in HEAD's history and HEAD is
-                               in the history of H or of T
-    merge-base(HEAD, T)        when H is not in HEAD's history
+    the clean merge of A, T    when the gate found T and T is not in H's history
+    HEAD                       when H left HEAD's history but a branch still
+                               holds H, and HEAD is in the history of H or of T
+    merge-base(HEAD, T)        when H left HEAD's history but a branch still holds H
 
 Each candidate holds only files from before the turn, so a line the turn
 wrote shows as added from every one of them. A line from before the turn
@@ -41,10 +41,11 @@ candidate leaves it out::
 
 The merge of A and T covers a turn that rebases its branch onto main or
 merges main into it. A turn whose HEAD still holds H keeps only A and that
-merge, so a revert the turn commits on its branch is still reviewed. When
-HEAD left H, an edit that puts back a line another candidate already
-holds at that spot is not reviewed. Without a saved H, the stop
-keeps snapshot A as the base.
+merge, so a revert the turn commits on its branch is still reviewed. So
+does a turn that leaves no branch holding H, so a reset that drops commits
+from the branch is reviewed as the removal it is. When HEAD left H, an edit that puts back a line another candidate already
+holds at that spot is not reviewed, and an edit left before the prompt
+that HEAD lacks is. Without a saved H, the stop keeps snapshot A as the base.
 
 The claim also lists the findings the reply contests. The judge gets the
 checkout path and one JSON object of data::
@@ -115,6 +116,7 @@ from turn_review_snapshot import (
     default_branch_tip,
     head_commit,
     is_ancestor,
+    is_on_a_branch,
     merge_base,
     merged_snapshot,
     snapshot_onto,
@@ -177,9 +179,11 @@ def _candidate_bases(
     if baseline_head is None:
         return [base_commit]
     all_candidates = [base_commit]
-    if default_tip is not None:
+    if default_tip is not None and not is_ancestor(repository_root, default_tip, baseline_head):
         all_candidates.append(merged_snapshot(repository_root, base_commit, default_tip))
-    if is_ancestor(repository_root, baseline_head, HEAD_REVISION):
+    if is_ancestor(repository_root, baseline_head, HEAD_REVISION) or not is_on_a_branch(
+        repository_root, baseline_head
+    ):
         return [each for each in all_candidates if each is not None]
     head = head_commit(repository_root)
     all_known_tips = [each for each in (baseline_head, default_tip) if each is not None]
