@@ -55,35 +55,30 @@ item that a later list carried does not count::
 A list that ``CLAUDE_CODE_TASK_LIST_ID`` shares with other sessions is left
 alone.
 
-A turn that tells the user something waits on them reads the live state first
-and hands over each step through the question tool. The gate reads the closing
-reply and each Markdown, text, or HTML file the turn sent with SendUserFile, as
-``user_step_wording.py`` describes, and holds the turn once::
+The user has already read the closing reply when a Stop hook runs, so a hold
+on its wording makes the user read a second reply. Three wording checks
+record a finding with ``reply_findings.record_reply_findings`` and let the
+stop go ahead; ``session/tracking_nudge.py`` adds each note to the next
+prompt::
 
-    block: "Three items need you."  no read call this turn
-    block: "Three items need you."  no question tool call this turn
-    allow: the same reply after a read call and an AskUserQuestion call
-    allow: "Both builds passed."
-    allow: any reply when the transcript cannot be read
+    operator route: the reply sends work to the user's own computer, a secret the
+        user hands over, or a service the user runs, with the phrases
+        ``user_step_wording.operator_route_phrase`` reads. Every host.
+    inability claim: the reply says the agent cannot do a step, with the phrases
+        ``user_step_wording.inability_claim_phrase`` reads. Every host.
+    user step: the reply, or a Markdown, text, or HTML file the turn sent with
+        SendUserFile, says something waits on the user (``user_step_wording.py``)
+        and the turn ran no read call or no question tool call. Codex and
+        Cursor stops.
+
+    allow + note: "Local worker: it uploads the 10 files."
+    allow + note: "I couldn't fire the routine on that account."
+    allow + note: "Three items need you."  no read call this turn
+    allow:        "Cloud only, nothing on your PC. You allow two hosts in Network access."
+    allow:        any reply inside a review child
 
 A read call is a shell, a file or web read, a subagent, or a tool whose name
-carries a read word, as ``open_tasks_transcript.is_read_tool_name`` lists. The
-gate checks that a read ran, and leaves which item it read to the agent. Each
-such hold tells the agent to read the live state of every item it shows as
-open, and to end the turn when the wording hands the user no step.
-
-On every host, the gate also holds a closing reply once per turn when it
-sends work outside the agent's environment: to the user's own computer, to a
-secret the user hands over, or to a service the user runs. The phrases and
-their negations are the ones ``user_step_wording.operator_route_phrase``
-reads. The reason lists the routes inside the environment to check first, and
-joins any other reason this gate finds on the same stop::
-
-    block: "Local worker: it uploads the 10 files."
-    block: "The safe options are a token in a separate environment or the local worker."
-    block: "It calls a small service you run that keeps the token."
-    allow: "Cloud only, nothing on your PC. You allow two hosts in Network access."
-    allow: the same worker reply on a stop already held
+carries a read word, as ``open_tasks_transcript.is_read_tool_name`` lists.
 
 The closing reply also gets two checks of its own: a promised later report,
 and open items sent as a list. On a Claude Code stop with ``claude`` on PATH,
@@ -148,7 +143,8 @@ from hooks_constants.unattended_session import is_unattended_adapter_session
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask
 from open_tasks_transcript import TaskItem, TranscriptReplay, normalized_text, parsed_object, replayed_transcript
-from user_step_wording import file_waiting_phrase, operator_route_phrase, waiting_phrase
+from user_step_wording import file_waiting_phrase, inability_claim_phrase, operator_route_phrase, waiting_phrase
+from reply_findings import ReplyFinding, record_reply_findings
 from codex_continuation_review import continuation_review, user_requested_stop
 from hooks_constants.codex_continuation_constants import AGENT_TRANSCRIPT_KEY, CHILD_FLAG, CHILD_STOP_EVENT
 from closing_question_round_footer import list_check_text
@@ -166,6 +162,7 @@ from hooks_constants.closing_reply_judge_constants import (
 )
 from hooks_constants.spawn_readiness_hook_constants import CODEX_TURN_ID_KEY
 from hooks_constants.turn_review_gate_constants import REVIEW_CHILD_ENVIRONMENT_VARIABLE, REVIEW_CHILD_MARKER
+from hooks_constants.reply_findings_constants import INABILITY_CLAIM_RULE, OPERATOR_ROUTE_RULE, USER_STEP_RULE
 from hooks_constants.open_tasks_stop_gate_constants import (
     ALL_OWN_REASON_OPENINGS,
     ALLOW_EXIT_CODE,
@@ -177,10 +174,10 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     CURSOR_LOOP_COUNT_KEY,
     CURSOR_STATUS_KEY,
     HOOK_EVENT_NAME,
+    INABILITY_CLAIM_NOTE_TEMPLATE,
     INCOMPLETE_STATUSES,
     KEEP_REPLY_INSTRUCTION,
-    NO_STEP_INSTRUCTION,
-    OPERATOR_ROUTE_REASON_TEMPLATE,
+    OPERATOR_ROUTE_NOTE_TEMPLATE,
     OPEN_ITEM_LIST_KEEP_CONDITION,
     OPEN_ITEM_LIST_REASON_TEMPLATE,
     PROMISED_REPORT_KEEP_CONDITION,
@@ -197,10 +194,10 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     TASK_SUBJECT_KEY,
     TASKS_DIRECTORY_NAME,
     TRANSCRIPT_PATH_KEY,
-    UNASKED_STEP_REASON,
-    UNREAD_STEP_REASON,
+    UNASKED_STEP_NOTE,
+    UNREAD_STEP_NOTE,
     UNTRACKED_WORK_REASON,
-    USER_STEP_LEAD_TEMPLATE,
+    USER_STEP_NOTE_TEMPLATE,
     UTF8_ENCODING,
     WORD_SEPARATOR,
     WORKING_DIRECTORY_KEY,
@@ -311,32 +308,43 @@ def _has_readable_transcript(all_hook_input_fields: dict[str, object]) -> bool:
     return isinstance(transcript_path, str) and Path(transcript_path).is_file()
 
 
-def user_step_reasons(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> list[str]:
-    """Return a reason for each thing a turn skipped before it told the user something waits on them.
+def user_step_finding(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> ReplyFinding | None:
+    """Return the finding for a turn that told the user something waits on them and skipped a read or a question call.
 
     ::
 
-        "Three items need you.", no read call          -> the live read reason
-        "Three items need you.", no question tool call -> the question tool reason
-        the same reply after both calls                -> []
-        "Both builds passed."                          -> []
+        "Three items need you.", no read call          -> a note naming the missing read call
+        "Three items need you.", no question tool call -> a note naming the missing question call
+        the same reply after both calls                -> None
+        "Both builds passed."                          -> None
 
-    A session whose transcript cannot be read gives no reason.
+    A session whose transcript cannot be read gives no finding.
     """
     if not _has_readable_transcript(all_hook_input_fields):
-        return []
-    all_reasons = [
-        each_reason
-        for each_reason, has_turn_call in (
-            (UNREAD_STEP_REASON, replay.has_turn_read_tool),
-            (UNASKED_STEP_REASON, replay.has_turn_question_tool),
+        return None
+    all_notes = [
+        each_note
+        for each_note, has_turn_call in (
+            (UNREAD_STEP_NOTE, replay.has_turn_read_tool),
+            (UNASKED_STEP_NOTE, replay.has_turn_question_tool),
         )
         if not has_turn_call
     ]
-    if not all_reasons:
-        return []
+    if not all_notes:
+        return None
     phrase = turn_waiting_phrase(all_hook_input_fields, replay)
-    return [] if phrase is None else [USER_STEP_LEAD_TEMPLATE.format(phrase=phrase), *all_reasons]
+    if phrase is None:
+        return None
+    return ReplyFinding(
+        USER_STEP_RULE, phrase, WORD_SEPARATOR.join([USER_STEP_NOTE_TEMPLATE.format(phrase=phrase), *all_notes])
+    )
+
+
+def _record_findings(all_hook_input_fields: dict[str, object], all_findings: list[ReplyFinding]) -> None:
+    reply_text = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
+    record_reply_findings(
+        all_hook_input_fields.get(SESSION_ID_KEY), reply_text if isinstance(reply_text, str) else "", all_findings
+    )
 
 
 def is_quiet_wake_turn(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> bool:
@@ -497,13 +505,13 @@ def closing_reply_findings(
     return all_findings
 
 
-def _closing_lines(has_step_reason: bool, all_reply_findings: list[ClosingReplyFinding]) -> list[str]:
+def _closing_lines(all_reply_findings: list[ClosingReplyFinding]) -> list[str]:
     if all_reply_findings:
         return [
             all_reply_findings[-1].closing_instruction,
             *(each_finding.keep_condition for each_finding in all_reply_findings),
         ]
-    return [NO_STEP_INSTRUCTION if has_step_reason else KEEP_REPLY_INSTRUCTION]
+    return [KEEP_REPLY_INSTRUCTION]
 
 
 def turn_block_reason(all_hook_input_fields: dict[str, object], replay: TranscriptReplay) -> str | None:
@@ -515,30 +523,28 @@ def turn_block_reason(all_hook_input_fields: dict[str, object], replay: Transcri
         promise and list findings      -> both findings, the list's closing line, then both keep conditions
 
     A Codex continuation asks for the next authorized step when the closing text still describes unfinished work.
-    A quiet wake turn, as ``is_quiet_wake_turn`` reads it, gets no user step
-    reasons and no completed items reason.
+    A quiet wake turn, as ``is_quiet_wake_turn`` reads it, gets no completed
+    items reason. A user step finding, as ``user_step_finding`` reads it, goes
+    to the next prompt and adds no reason; a quiet wake turn gets none.
     """
     is_quiet_wake = is_quiet_wake_turn(all_hook_input_fields, replay)
     all_tracker_reasons = tracker_reasons(all_hook_input_fields, replay, is_quiet_wake)
-    all_step_reasons = [] if is_quiet_wake else user_step_reasons(all_hook_input_fields, replay)
+    step_finding = None if is_quiet_wake else user_step_finding(all_hook_input_fields, replay)
+    _record_findings(all_hook_input_fields, [] if step_finding is None else [step_finding])
     all_reply_findings = closing_reply_findings(all_hook_input_fields, replay)
-    all_reasons = [
-        *all_tracker_reasons,
-        *all_step_reasons,
-        *(each_finding.reason for each_finding in all_reply_findings),
-    ]
+    all_reasons = [*all_tracker_reasons, *(each_finding.reason for each_finding in all_reply_findings)]
     if (all_hook_input_fields.get(CODEX_TURN_ID_KEY) or replay.is_codex_turn) and not all_hook_input_fields.get(CURSOR_CONVERSATION_ID_KEY):
         review = continuation_review(all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY), replay.turn_prompt_text, replay.has_turn_question_tool)
         if review:
             return WORD_SEPARATOR.join([*all_reasons, review])
     if not all_reasons:
         return None
-    return WORD_SEPARATOR.join([*all_reasons, *_closing_lines(bool(all_step_reasons), all_reply_findings)])
+    return WORD_SEPARATOR.join([*all_reasons, *_closing_lines(all_reply_findings)])
 
 
 def _closing_reply_reason(all_reply_findings: list[ClosingReplyFinding]) -> str:
     return WORD_SEPARATOR.join(
-        [*(each_finding.reason for each_finding in all_reply_findings), *_closing_lines(False, all_reply_findings)]
+        [*(each_finding.reason for each_finding in all_reply_findings), *_closing_lines(all_reply_findings)]
     )
 
 
@@ -621,23 +627,31 @@ def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     return stop_nudge(all_hook_input_fields, replay, all_items)
 
 
-def operator_route_reason(all_hook_input_fields: dict[str, object]) -> str | None:
-    """Return the reason for a closing reply that sends work to the user's computer, a secret, or a new service, or None.
+def reply_wording_findings(all_hook_input_fields: dict[str, object]) -> list[ReplyFinding]:
+    """Return a finding for a closing reply that routes work to the user, and one for a claim that a step cannot be done.
 
     ::
 
-        "Local worker: it uploads the 10 files."         -> the reason naming "Local worker"
-        "You allow two hosts in Network access."        -> None
-        the same worker reply on a stop already held    -> None, so the hold comes once per turn
-        a stop inside a review child                    -> None
+        "Local worker: it uploads the 10 files."          -> the operator route finding naming "Local worker"
+        "I couldn't fire the routine on that account."    -> the inability claim finding naming "I couldn't"
+        "You allow two hosts in Network access."         -> []
+        a stop inside a review child                     -> []
     """
-    if is_held_stop(all_hook_input_fields):
-        return None
-    if os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
-        return None
     reply_text = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
-    phrase = operator_route_phrase(reply_text) if isinstance(reply_text, str) else None
-    return None if phrase is None else OPERATOR_ROUTE_REASON_TEMPLATE.format(phrase=phrase)
+    if not isinstance(reply_text, str) or os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
+        return []
+    all_findings: list[ReplyFinding] = []
+    route_phrase = operator_route_phrase(reply_text)
+    if route_phrase is not None:
+        all_findings.append(
+            ReplyFinding(OPERATOR_ROUTE_RULE, route_phrase, OPERATOR_ROUTE_NOTE_TEMPLATE.format(phrase=route_phrase))
+        )
+    claim_phrase = inability_claim_phrase(reply_text)
+    if claim_phrase is not None:
+        all_findings.append(
+            ReplyFinding(INABILITY_CLAIM_RULE, claim_phrase, INABILITY_CLAIM_NOTE_TEMPLATE.format(phrase=claim_phrase))
+        )
+    return all_findings
 
 
 def main() -> int:
@@ -653,8 +667,8 @@ def main() -> int:
     else:
         if is_unattended_adapter_session():
             return ALLOW_EXIT_CODE
-        all_reasons = [operator_route_reason(hook_input), _host_stop_reason(hook_input)]
-        block_reason = WORD_SEPARATOR.join(each_reason for each_reason in all_reasons if each_reason) or None
+        _record_findings(hook_input, reply_wording_findings(hook_input))
+        block_reason = _host_stop_reason(hook_input)
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, block_reason)

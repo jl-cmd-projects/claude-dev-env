@@ -27,6 +27,20 @@ hands over, or to a service the user runs::
     ok:   Cloud only, nothing on your PC.
     ok:   Don't paste the token in this chat.
 
+``inability_claim_phrase`` reads a third set: a reply where the agent, as "I"
+or "we" or a bare "Can't" opening a line, says it cannot do something. The
+claim is already a negative, so the clause negations above do not apply; a
+claim right after "nothing", "nobody" or "if" passes, and so does a finding
+such as "I couldn't reproduce" or "I can't tell"::
+
+    flag: I couldn't fire the routine on that account.  -> "I couldn't"
+    flag: I'm unable to reach the host.                 -> "I'm unable to"
+    flag: The browser is read-only for me.              -> "is read-only for me"
+    ok:   Users can't see the draft.
+    ok:   There is no way to know which run cached it.
+    ok:   Nothing I can't redo.
+    ok:   I couldn't reproduce the failure on main.
+
 The rule behind every shape below: a wrong hold costs the agent one step, and
 a wrong skip hides a step from the user. So an unclear line is held, and a
 match is skipped only in the shapes this text names. The open tasks gate does
@@ -202,6 +216,8 @@ from hooks_constants.user_step_wording_constants import (
     OPENER_MARKER_CHARACTERS,
     NEGATED_TAIL_PATTERN,
     ODD_LINE_END_PATTERN,
+    INABILITY_CLAIM_PATTERN,
+    INABILITY_DOUBLE_NEGATIVE_WORDS,
     OPERATOR_ROUTE_PATTERN,
     PHRASE_GROUP,
     ALL_NO_LONGER_WORDS,
@@ -340,6 +356,35 @@ def operator_route_phrase(shown_text: str) -> str | None:
         for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN)
     )
     return next((each_phrase for each_phrase in all_phrases if each_phrase is not None), None)
+
+
+def inability_claim_phrase(shown_text: str) -> str | None:
+    """Return the first phrase in Markdown or plain text where the agent says it cannot do something, or None.
+
+    ::
+
+        >>> inability_claim_phrase("I couldn't fire the routine on that account.")
+        "I couldn't"
+        >>> inability_claim_phrase("The browser is read-only for me.")
+        'is read-only for me'
+        >>> inability_claim_phrase("A test that can't fail proves nothing.") is None
+        True
+        >>> inability_claim_phrase("There is no way to know which run cached it.") is None
+        True
+        >>> inability_claim_phrase("Without network access I can't fetch it.")
+        "I can't"
+        >>> inability_claim_phrase("I couldn't reproduce the failure on main.") is None
+        True
+    """
+    line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
+    for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN):
+        phrase_text = each_block.replace(CODE_SPAN_STAND_IN, CODE_SPAN_SPACE)
+        for each_match in INABILITY_CLAIM_PATTERN.finditer(phrase_text):
+            all_words_before = phrase_text[: each_match.start()].split()
+            word_before = all_words_before[-1].strip(EMPHASIS_MARKS).lower() if all_words_before else ""
+            if word_before not in INABILITY_DOUBLE_NEGATIVE_WORDS:
+                return each_match.group(PHRASE_GROUP)
+    return None
 
 
 def _first_waiting_phrase(all_blocks: Iterable[str]) -> str | None:

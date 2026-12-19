@@ -27,6 +27,15 @@ the title shows the red flag, the wake note asks the agent to set the status
 that fits now if the event cleared what the user had to do. It shows on each
 such prompt. Any other prompt gets no wake note.
 
+Before any of those notes, the hook adds the notes a Stop hook recorded on the
+previous closing reply through ``reply_findings.py``, and removes them, so a
+wording fault reaches the agent on the next prompt and the user reads one
+reply::
+
+    Stop on "Local worker: it uploads the 10 files." -> allow, finding recorded
+    next prompt, any text                            -> the operator route note
+    the prompt after that                            -> no reply note
+
 The note never blocks. The Stop gate ``open_tasks_stop_gate.py`` holds the turn
 once only when the agent skipped the task list. No hook holds a turn for the
 title. All three title notes need the title tool in the transcript, and the no title
@@ -69,7 +78,10 @@ from hooks_constants.session_title_constants import (
     WAKE_FLAG_NUDGE_TEMPLATE,
     WAKE_SENDER_GROUP_NAME,
 )
+from hooks_constants.once_per_session_constants import SESSION_ID_KEY
+from hooks_constants.reply_findings_constants import REPLY_NOTES_LEAD
 from once_per_session import claim_first_showing, claim_only_showing
+from reply_findings import take_reply_notes
 from open_task_asks import is_ask, prompt_without_reminders
 from session_title_transcript import (
     available_title_tools,
@@ -202,9 +214,12 @@ def main() -> int:
     prompt_value = hook_input.get(PROMPT_KEY) if hook_input is not None else None
     if hook_input is None or not isinstance(prompt_value, str):
         return ALLOW_EXIT_CODE
-    context_text = ask_tracking_context(
+    all_reply_notes = take_reply_notes(hook_input.get(SESSION_ID_KEY))
+    tracking_text = ask_tracking_context(
         prompt_value, read_transcript_entries(hook_input.get(TRANSCRIPT_PATH_KEY)), hook_input
     )
+    all_notes = [REPLY_NOTES_LEAD, *all_reply_notes] if all_reply_notes else []
+    context_text = WORD_SEPARATOR.join([*all_notes, *([tracking_text] if tracking_text else [])])
     if context_text:
         hook_output = {
             "hookSpecificOutput": {
