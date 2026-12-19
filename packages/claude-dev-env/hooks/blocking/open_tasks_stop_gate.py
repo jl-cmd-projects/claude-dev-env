@@ -85,6 +85,15 @@ joins any other reason this gate finds on the same stop::
     allow: "Cloud only, nothing on your PC. You allow two hosts in Network access."
     allow: the same worker reply on a stop already held
 
+The gate holds a closing reply the same way, once per turn, when the agent says
+it cannot do a step, with the phrases ``user_step_wording.inability_claim_phrase``
+reads. The reason names the routes to try first and keeps a step that needs the
+user's own password, approval, or consent::
+
+    block: "I couldn't fire the routine on that account."
+    allow: "The fire on that account returned 200."
+    allow: the same claim on a stop already held
+
 The closing reply also gets two checks of its own: a promised later report,
 and open items sent as a list. On a Claude Code stop with ``claude`` on PATH,
 one model call in ``closing_reply_judge.py`` reads the reply; Codex and Cursor

@@ -27,6 +27,16 @@ hands over, or to a service the user runs::
     ok:   Cloud only, nothing on your PC.
     ok:   Don't paste the token in this chat.
 
+``inability_claim_phrase`` reads a third set with the same clause rules: a
+reply where the agent, as "I" or "we", says it cannot do something::
+
+    flag: I couldn't fire the routine on that account.  -> "I couldn't"
+    flag: I'm unable to reach the host.                 -> "I'm unable to"
+    flag: The browser is read-only for me.              -> "is read-only for me"
+    ok:   Users can't see the draft.
+    ok:   There is no way to know which run cached it.
+    ok:   Nothing I can't redo.
+
 The rule behind every shape below: a wrong hold costs the agent one step, and
 a wrong skip hides a step from the user. So an unclear line is held, and a
 match is skipped only in the shapes this text names. The open tasks gate does
@@ -354,13 +364,15 @@ def inability_claim_phrase(shown_text: str) -> str | None:
         'is read-only for me'
         >>> inability_claim_phrase("A test that can't fail proves nothing.") is None
         True
+        >>> inability_claim_phrase("There is no way to know which run cached it.") is None
+        True
     """
     line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
-    all_claims = (
-        INABILITY_CLAIM_PATTERN.search(each_block)
+    all_phrases = (
+        step_phrase_in_prose(each_block, INABILITY_CLAIM_PATTERN)
         for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN)
     )
-    return next((each_claim.group(PHRASE_GROUP) for each_claim in all_claims if each_claim is not None), None)
+    return next((each_phrase for each_phrase in all_phrases if each_phrase is not None), None)
 
 
 def _first_waiting_phrase(all_blocks: Iterable[str]) -> str | None:

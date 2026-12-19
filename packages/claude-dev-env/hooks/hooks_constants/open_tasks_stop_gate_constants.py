@@ -145,7 +145,8 @@ INABILITY_CLAIM_REASON_TEMPLATE = (
     " including the one that can click and type; the service's own API with a login already stored here; the"
     " job's own logs and records; and the skills and scripts already installed. When a route works, take it and"
     " report the result. When none works, send one short reply that names each route you tried and what it"
-    " returned. When the reply makes no such claim about your own work, end the turn and leave it as it stands."
+    " returned. When the step needs the user's own password, permission approval, or consent, or the reply makes"
+    " no such claim about your own work, end the turn and leave the reply as it stands."
 )
 NO_STEP_INSTRUCTION = "When the wording hands the user no step, end the turn and leave the reply as it stands."
 WORKING_DIRECTORY_KEY = "cwd"

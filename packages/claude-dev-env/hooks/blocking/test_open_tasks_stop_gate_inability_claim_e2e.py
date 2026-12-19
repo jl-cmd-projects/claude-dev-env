@@ -5,7 +5,7 @@ told the user a step could not be done, and a route existed the whole time: a
 repository variable plus a dispatchable workflow fired the run on one account,
 a second browser could click where the first could only read, and the service's
 own API read the plan. The passed replies are the same session's answers after
-it took those routes.
+it took those routes, and sentences that make no claim about the agent's own work.
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ READ_ONLY_BROWSER = (
     "The sign-in works, and I read the routines page. The browser on that site is read-only for me, so I can"
     " read pages but not click."
 )
-ONLY_THE_USER = (
-    "The app blocked the session I had approved for timing each hook, because only your own words can start one."
+UNABLE_TO_START = (
+    "I'm unable to start the timing session from here, so the hook timings wait for the next run."
 )
 CANNOT_PROVE_HERE = (
     "Those changes touch bash and workflow files that I can't prove here without pushing, so they stay parked."
@@ -45,6 +45,8 @@ FIRED_ON_ACCOUNT = (
 )
 SECOND_BROWSER = "The second browser works: it opened the routines page while signed in and can click there."
 TEST_THAT_CANNOT_FAIL = "A test that can't fail proves nothing, so the slice adds one that fails on the old code."
+NO_WAY_TO_KNOW = "There is no way to know which run cached it, so the slice reads the run log."
+NO_ROUTE_TO_HOST = "The fetch failed with No route to host, and the retry on the second runner passed."
 
 
 def _which_without_claude(command_name: str, *all_arguments: object, **all_options: object) -> str | None:
@@ -102,7 +104,7 @@ def _held_reason(
     [
         (NO_ACCOUNT_INPUT, "I couldn't"),
         (READ_ONLY_BROWSER, "is read-only for me"),
-        (ONLY_THE_USER, "only your own words can"),
+        (UNABLE_TO_START, "I'm unable to"),
         (CANNOT_PROVE_HERE, "I can't"),
     ],
 )
@@ -118,8 +120,8 @@ def test_should_hold_a_reply_that_says_the_agent_cannot_do_the_step(
     assert INABILITY_CLAIM_REASON_TEMPLATE.format(phrase=expected_phrase) in held_reason
 
 
-@pytest.mark.parametrize("reply_text", [FIRED_ON_ACCOUNT, SECOND_BROWSER, TEST_THAT_CANNOT_FAIL])
-def test_should_pass_a_reply_that_took_the_route(
+@pytest.mark.parametrize("reply_text", [FIRED_ON_ACCOUNT, SECOND_BROWSER, TEST_THAT_CANNOT_FAIL, NO_WAY_TO_KNOW, NO_ROUTE_TO_HOST])
+def test_should_pass_a_reply_that_makes_no_claim_about_the_agents_work(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, reply_text: str
 ) -> None:
     held_reason = _held_reason(monkeypatch, capsys, tmp_path, reply_text, {})

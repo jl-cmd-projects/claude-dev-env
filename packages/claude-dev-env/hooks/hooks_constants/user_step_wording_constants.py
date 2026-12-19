@@ -48,12 +48,11 @@ INABILITY_CLAIM_PATTERN = re.compile(
     WORD_START
     + "(?P<" + PHRASE_GROUP + ">"
     + (
-        r"(?:i|we)\s+(?:can['’]?t|cannot|can\s+not|could(?:n['’]t|\s+not)|(?:am|was|were)\s+unable\s+to"
-        r"|(?:have|had)\s+no\s+(?:way|route)\s+to)"
-        r"|(?:is|are)\s+read-only\s+for\s+(?:me|us)"
-        r"|only\s+(?:you|your\s+own\s+words|the\s+user)\s+can"
-        r"|has\s+no\s+(?:input|option|way|route)\s+to"
-        r"|no\s+(?:way|route)\s+(?:for\s+(?:me|us)\s+)?to"
+        r"(?:i|we)\s+(?:can['’]?t|cannot|can\s+not|could(?:n['’]t|\s+not)"
+        r"|(?:am|are|was|were)\s+(?:unable|not\s+able)\s+to|(?:was|were)n['’]t\s+able\s+to"
+        r"|(?:have|had)\s+no\s+(?:way|route|access)\s+to|(?:don['’]t|do\s+not)\s+have\s+access\s+to)"
+        r"|(?:i['’]m|we['’]re)\s+(?:unable|not\s+able)\s+to"
+        r"|(?:is|are)\s+read[-\s]only\s+for\s+(?:me|us)"
     ).replace(r"\s+", PHRASE_GAP)
     + ")"
     + WORD_END,
