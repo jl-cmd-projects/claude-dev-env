@@ -26,13 +26,15 @@ import {
     realpathSync,
     rmdirSync,
     rmSync,
+    statSync,
     symlinkSync,
     unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ADDITIONAL_SETTINGS_BLOB_PREFIX } from './install-constants.mjs';
+import { directoryPointerTypeForPlatform } from './publish-directory-pointer.mjs';
 import { normalizePathForComparison } from './resolve-install-root.mjs';
 import { writeFileAtomically } from './write-file-atomically.mjs';
 
@@ -164,20 +166,37 @@ export function writeGlobalCoreHooksPath(hooksPath, io = {}) {
 }
 
 /**
+ * @param {string} targetPath
+ * @param {typeof lstatSync} lstat
+ * @returns {import('node:fs').Stats | null}
+ */
+function lstatOrNull(targetPath, lstat) {
+    try {
+        return lstat(targetPath);
+    } catch {
+        return null;
+    }
+}
+
+/**
  * @param {string} absolutePath
- * @param {{ existsSync?: typeof existsSync, lstatSync?: typeof lstatSync, readlinkSync?: typeof readlinkSync }} io
- * @returns {{ kind: string, linkTarget?: string }}
+ * @param {{ lstatSync?: typeof lstatSync, readlinkSync?: typeof readlinkSync, statSync?: typeof statSync }} io
+ * @returns {{ kind: string, linkTarget?: string, isDirectoryLink?: boolean }}
  */
 function classifyPath(absolutePath, io) {
-    const exists = io.existsSync || existsSync;
     const lstat = io.lstatSync || lstatSync;
     const readlink = io.readlinkSync || readlinkSync;
-    if (!exists(absolutePath)) {
+    const stat = io.statSync || statSync;
+    const stats = lstatOrNull(absolutePath, lstat);
+    if (!stats) {
         return { kind: ENTRY_KIND_MISSING };
     }
-    const stats = lstat(absolutePath);
     if (stats.isSymbolicLink()) {
-        return { kind: ENTRY_KIND_SYMLINK, linkTarget: readlink(absolutePath) };
+        let isDirectoryLink = false;
+        try {
+            isDirectoryLink = stat(absolutePath).isDirectory();
+        } catch {}
+        return { kind: ENTRY_KIND_SYMLINK, linkTarget: readlink(absolutePath), isDirectoryLink };
     }
     if (stats.isFile()) {
         return { kind: ENTRY_KIND_FILE };
@@ -224,7 +243,7 @@ export function capturePriorInstallSnapshot(input) {
     }
 
     const priorHooksPath = readGlobalCoreHooksPath(io);
-    /** @type {Array<{ absolutePath: string, kind: string, blobName?: string, linkTarget?: string }>} */
+    /** @type {Array<{ absolutePath: string, kind: string, blobName?: string, linkTarget?: string, isDirectoryLink?: boolean }>} */
     const allFileEntries = [];
     const priorFiles = Array.isArray(input.priorManifestFiles) ? input.priorManifestFiles : [];
     let entryIndex = 0;
@@ -247,6 +266,7 @@ export function capturePriorInstallSnapshot(input) {
                 absolutePath: eachPath,
                 kind: ENTRY_KIND_SYMLINK,
                 linkTarget: classification.linkTarget,
+                isDirectoryLink: classification.isDirectoryLink,
             });
         } else {
             allFileEntries.push({
@@ -282,6 +302,63 @@ export function capturePriorInstallSnapshot(input) {
 }
 
 /**
+ * Split a path into parent directory and leaf name without lexically collapsing
+ * `..` segments, so the OS resolves symlinks before `..`.
+ *
+ * @param {string} rawPath
+ * @returns {{ trimmedPath: string, parentDirectory: string, leafName: string }}
+ */
+function splitParentAndLeaf(rawPath) {
+    const candidate = isAbsolute(rawPath) ? rawPath : `${process.cwd()}${sep}${rawPath}`;
+    const rootLength = parse(candidate).root.length;
+    const isWindows = process.platform === 'win32';
+    let end = candidate.length;
+    while (end > rootLength && (candidate[end - 1] === '/' || (isWindows && candidate[end - 1] === '\\'))) {
+        end -= 1;
+    }
+    const trimmedPath = candidate.slice(0, end);
+    if (trimmedPath.length <= rootLength) {
+        return { trimmedPath, parentDirectory: trimmedPath, leafName: '' };
+    }
+    const lastSlash = trimmedPath.lastIndexOf('/');
+    const lastBackslash = isWindows ? trimmedPath.lastIndexOf('\\') : -1;
+    const separatorIndex = Math.max(lastSlash, lastBackslash);
+    if (separatorIndex < rootLength) {
+        return {
+            trimmedPath,
+            parentDirectory: trimmedPath.slice(0, rootLength),
+            leafName: trimmedPath.slice(rootLength),
+        };
+    }
+    return {
+        trimmedPath,
+        parentDirectory: trimmedPath.slice(0, separatorIndex),
+        leafName: trimmedPath.slice(separatorIndex + 1),
+    };
+}
+
+/**
+ * Resolve a directory path to its physical location with a per-restore cache.
+ *
+ * @param {string} directoryPath
+ * @param {(path: string) => string} resolvePhysicalPath
+ * @param {Map<string, string>} physicalParentByPath
+ * @returns {string}
+ */
+function resolvePhysicalDirectory(directoryPath, resolvePhysicalPath, physicalParentByPath) {
+    let physicalDirectory = physicalParentByPath.get(directoryPath);
+    if (physicalDirectory === undefined) {
+        try {
+            physicalDirectory = resolvePhysicalPath(directoryPath);
+        } catch {
+            physicalDirectory = resolve(directoryPath);
+        }
+        physicalParentByPath.set(directoryPath, physicalDirectory);
+    }
+    return physicalDirectory;
+}
+
+/**
  * Map a filesystem path to a canonical key for its directory entry slot.
  *
  * Resolves symlinks and junctions on the parent directory while keeping the
@@ -294,28 +371,29 @@ export function capturePriorInstallSnapshot(input) {
  * @returns {string}
  */
 function canonicalEntrySlotKey(absolutePath, resolvePhysicalPath, physicalParentByPath) {
-    const resolvedPath = resolve(absolutePath);
-    const parentDirectory = dirname(resolvedPath);
-    let physicalParent = physicalParentByPath.get(parentDirectory);
-    if (physicalParent === undefined) {
-        try {
-            physicalParent = resolvePhysicalPath(parentDirectory);
-        } catch {
-            physicalParent = parentDirectory;
-        }
-        physicalParentByPath.set(parentDirectory, physicalParent);
+    const { trimmedPath, parentDirectory, leafName } = splitParentAndLeaf(absolutePath);
+    if (leafName === '' || leafName === '.' || leafName === '..') {
+        return normalizePathForComparison(
+            resolvePhysicalDirectory(trimmedPath, resolvePhysicalPath, physicalParentByPath),
+        );
     }
-    return normalizePathForComparison(join(physicalParent, basename(resolvedPath)));
+    const physicalParent = resolvePhysicalDirectory(
+        parentDirectory,
+        resolvePhysicalPath,
+        physicalParentByPath,
+    );
+    return normalizePathForComparison(join(physicalParent, leafName));
 }
 
 export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const io = options.io || {};
-    const exists = io.existsSync || existsSync;
     const copyFile = io.copyFileSync || copyFileSync;
     const mkdir = io.mkdirSync || mkdirSync;
     const unlink = io.unlinkSync || unlinkSync;
+    const readlink = io.readlinkSync || readlinkSync;
     const symlink = io.symlinkSync || symlinkSync;
     const lstat = io.lstatSync || lstatSync;
+    const stat = io.statSync || statSync;
     const resolvePhysicalPath = io.realpathSync || realpathSync.native;
 
     const filesDirectory = join(snapshot.journalRoot, FILES_DIRECTORY_NAME);
@@ -327,24 +405,47 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
             blobName: SETTINGS_BLOB_NAME,
         }];
     for (const eachEntry of snapshot.allFileEntries) {
-        try {
-            if (exists(eachEntry.absolutePath)) {
-                const stats = lstat(eachEntry.absolutePath);
-                if (stats.isFile() || stats.isSymbolicLink()) {
-                    unlink(eachEntry.absolutePath);
+        if (eachEntry.kind === ENTRY_KIND_SYMLINK && eachEntry.linkTarget) {
+            let hasMatchingLink = false;
+            try {
+                if (lstat(eachEntry.absolutePath).isSymbolicLink()) {
+                    hasMatchingLink = readlink(eachEntry.absolutePath) === eachEntry.linkTarget;
                 }
+            } catch {}
+            if (hasMatchingLink) {
+                continue;
             }
-        } catch {}
+        }
+        const existingStats = lstatOrNull(eachEntry.absolutePath, lstat);
+        let isBlockedBySymlink = false;
+        if (existingStats && (existingStats.isFile() || existingStats.isSymbolicLink())) {
+            try {
+                unlink(eachEntry.absolutePath);
+            } catch {
+                isBlockedBySymlink = existingStats.isSymbolicLink();
+            }
+        }
         if (eachEntry.kind === ENTRY_KIND_FILE && eachEntry.blobName) {
-            mkdir(dirname(eachEntry.absolutePath), { recursive: true });
-            copyFile(join(filesDirectory, eachEntry.blobName), eachEntry.absolutePath);
+            if (!isBlockedBySymlink) {
+                mkdir(dirname(eachEntry.absolutePath), { recursive: true });
+                copyFile(join(filesDirectory, eachEntry.blobName), eachEntry.absolutePath);
+            }
         } else if (eachEntry.kind === ENTRY_KIND_SYMLINK && eachEntry.linkTarget) {
             mkdir(dirname(eachEntry.absolutePath), { recursive: true });
-            try {
-                symlink(eachEntry.linkTarget, eachEntry.absolutePath);
-            } catch {
-                // platform may reject the link shape; leave missing
+            let isDirectoryTarget = eachEntry.isDirectoryLink === true;
+            if (!isDirectoryTarget) {
+                try {
+                    const resolvedTarget = resolve(dirname(eachEntry.absolutePath), eachEntry.linkTarget);
+                    isDirectoryTarget = stat(resolvedTarget).isDirectory();
+                } catch {}
             }
+            try {
+                if (isDirectoryTarget) {
+                    symlink(eachEntry.linkTarget, eachEntry.absolutePath, directoryPointerTypeForPlatform());
+                } else {
+                    symlink(eachEntry.linkTarget, eachEntry.absolutePath);
+                }
+            } catch {}
         }
     }
 
@@ -355,7 +456,9 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         physicalParentByPath,
     );
     const protectedSlotKeys = new Set([
-        ...snapshot.allFileEntries.map((eachEntry) => entrySlotKey(eachEntry.absolutePath)),
+        ...snapshot.allFileEntries
+            .filter((eachEntry) => typeof eachEntry.absolutePath === 'string' && eachEntry.absolutePath !== '')
+            .map((eachEntry) => entrySlotKey(eachEntry.absolutePath)),
         ...settingsSnapshots
             .filter((eachSnapshot) => typeof eachSnapshot.path === 'string' && eachSnapshot.path !== '')
             .map((eachSnapshot) => entrySlotKey(eachSnapshot.path)),
@@ -365,18 +468,17 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
     ]);
     const allWrittenPaths = Array.isArray(options.allWrittenPaths) ? options.allWrittenPaths : [];
     for (const eachWrittenPath of allWrittenPaths) {
+        if (typeof eachWrittenPath !== 'string' || eachWrittenPath === '') {
+            continue;
+        }
         if (protectedSlotKeys.has(entrySlotKey(eachWrittenPath))) {
             continue;
         }
-        try {
-            if (exists(eachWrittenPath)) {
-                const stats = lstat(eachWrittenPath);
-                if (stats.isFile() || stats.isSymbolicLink()) {
-                    unlink(eachWrittenPath);
-                }
-            }
-        } catch {
-            // keep restoring remaining entries
+        const stats = lstatOrNull(eachWrittenPath, lstat);
+        if (stats && (stats.isFile() || stats.isSymbolicLink())) {
+            try {
+                unlink(eachWrittenPath);
+            } catch {}
         }
     }
 
@@ -384,20 +486,37 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         if (eachSnapshot.existed) {
             mkdir(dirname(eachSnapshot.path), { recursive: true });
             writeFileAtomically(eachSnapshot.path, readFileSync(join(snapshot.journalRoot, eachSnapshot.blobName)));
-        } else if (exists(eachSnapshot.path)) {
-            try {
-                unlink(eachSnapshot.path);
-            } catch {}
+        } else {
+            const stats = lstatOrNull(eachSnapshot.path, lstat);
+            if (stats && (stats.isFile() || stats.isSymbolicLink())) {
+                try {
+                    unlink(eachSnapshot.path);
+                } catch {}
+            }
         }
     }
 
     if (snapshot.manifestExisted) {
-        mkdir(dirname(snapshot.manifestFilePath), { recursive: true });
-        copyFile(join(snapshot.journalRoot, MANIFEST_BLOB_NAME), snapshot.manifestFilePath);
-    } else if (exists(snapshot.manifestFilePath)) {
-        try {
-            unlink(snapshot.manifestFilePath);
-        } catch {}
+        const manifestStats = lstatOrNull(snapshot.manifestFilePath, lstat);
+        let isManifestBlockedBySymlink = false;
+        if (manifestStats && manifestStats.isSymbolicLink()) {
+            try {
+                unlink(snapshot.manifestFilePath);
+            } catch {
+                isManifestBlockedBySymlink = true;
+            }
+        }
+        if (!isManifestBlockedBySymlink) {
+            mkdir(dirname(snapshot.manifestFilePath), { recursive: true });
+            copyFile(join(snapshot.journalRoot, MANIFEST_BLOB_NAME), snapshot.manifestFilePath);
+        }
+    } else {
+        const manifestStats = lstatOrNull(snapshot.manifestFilePath, lstat);
+        if (manifestStats && (manifestStats.isFile() || manifestStats.isSymbolicLink())) {
+            try {
+                unlink(snapshot.manifestFilePath);
+            } catch {}
+        }
     }
 
     writeGlobalCoreHooksPath(options.isHooksPathReleased ? null : snapshot.priorHooksPath, io);

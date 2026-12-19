@@ -16,7 +16,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -778,5 +778,61 @@ test('installer fault from a linked home profile preserves restored prior files 
         assert.equal(readFileSync(manifestPath, 'utf8'), priorManifestText);
     } finally {
         rmSync(workspaceRoot, { recursive: true, force: true });
+    }
+});
+
+test('restore preserves prior files reached via parent-traversing directory links and recreates removed directory links', () => {
+    const box = sandbox();
+    const gitConfigPath = join(box.root, '.gitconfig');
+    writeFileSync(gitConfigPath, '');
+    const io = {
+        env: { ...process.env, HOME: box.root, USERPROFILE: box.root, GIT_CONFIG_GLOBAL: gitConfigPath },
+        execFileSync,
+    };
+    const pointerType = process.platform === 'win32' ? 'junction' : 'dir';
+    const targetRoot = join(box.managedRoot, 'target-root');
+    const nestedDir = join(targetRoot, 'nested');
+    const protectedFile = join(targetRoot, 'keep.md');
+    const skillTarget = join(box.managedRoot, 'skills-store', 'alpha');
+    const skillLink = join(box.managedRoot, 'skills', 'alpha');
+    const linkedSub = join(box.root, 'alias', 'sub');
+    const danglingLinkTarget = join(box.root, 'ephemeral-target');
+    const danglingLink = join(box.managedRoot, 'skills', 'dangling');
+
+    writeFileWithParents(protectedFile, 'keep me\n');
+    mkdirSync(nestedDir, { recursive: true });
+    mkdirSync(skillTarget, { recursive: true });
+    mkdirSync(join(box.managedRoot, 'skills'), { recursive: true });
+    mkdirSync(join(box.root, 'alias'), { recursive: true });
+    symlinkSync(skillTarget, skillLink, pointerType);
+    symlinkSync(nestedDir, linkedSub, pointerType);
+
+    try {
+        const snapshot = capturePriorInstallSnapshot({
+            managedRoot: box.managedRoot,
+            manifestFilePath: box.manifestFilePath,
+            settingsPath: box.settingsPath,
+            priorManifestFiles: [protectedFile, skillLink],
+            journalParentDirectory: box.journalParent,
+            io,
+        });
+
+        rmSync(skillLink, { force: true });
+        mkdirSync(danglingLinkTarget, { recursive: true });
+        symlinkSync(danglingLinkTarget, danglingLink, pointerType);
+        rmSync(danglingLinkTarget, { recursive: true, force: true });
+
+        const writtenThroughDotDot = `${linkedSub}${sep}..${sep}keep.md`;
+        restorePriorInstallSnapshot(snapshot, {
+            allWrittenPaths: [writtenThroughDotDot, danglingLink, '', null],
+            io,
+        });
+
+        assert.equal(readFileSync(protectedFile, 'utf8'), 'keep me\n');
+        assert.equal(lstatSync(skillLink).isSymbolicLink(), true, 'removed directory link must be recreated');
+        assert.equal(lstatSync(danglingLink, { throwIfNoEntry: false }), undefined, 'dangling written link must be removed');
+        discardInstallTransactionJournal(snapshot);
+    } finally {
+        rmSync(box.root, { recursive: true, force: true });
     }
 });
