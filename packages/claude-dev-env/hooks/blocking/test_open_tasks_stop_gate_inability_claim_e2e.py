@@ -1,11 +1,11 @@
-"""The open tasks Stop gate holds a closing reply that says the agent cannot do something.
+"""The open tasks Stop gate holds a closing reply that says the agent cannot do a step.
 
 The held replies are a past session's answers, reworded with no names. Each one
-told the user a step could not be done, and a route existed the whole time: a
-repository variable plus a dispatchable workflow fired the run on one account,
-a second browser could click where the first could only read, and the service's
-own API read the plan. The passed replies are the same session's answers after
-it took those routes, and sentences that make no claim about the agent's own work.
+told the user a step could not be done while a route existed: a repository
+variable plus a dispatchable workflow fired the run on one account, and a second
+browser could click where the first could only read. The passed replies are the
+same session's answers after it took those routes, sentences that make no claim
+about the agent's own work, and a failure the agent could not reproduce.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ SECOND_BROWSER = "The second browser works: it opened the routines page while si
 TEST_THAT_CANNOT_FAIL = "A test that can't fail proves nothing, so the slice adds one that fails on the old code."
 NO_WAY_TO_KNOW = "There is no way to know which run cached it, so the slice reads the run log."
 NO_ROUTE_TO_HOST = "The fetch failed with No route to host, and the retry on the second runner passed."
+COULD_NOT_REPRODUCE = "I couldn't reproduce the failure on main, so the flake is new in this branch."
 
 
 def _which_without_claude(command_name: str, *all_arguments: object, **all_options: object) -> str | None:
@@ -120,7 +121,7 @@ def test_should_hold_a_reply_that_says_the_agent_cannot_do_the_step(
     assert INABILITY_CLAIM_REASON_TEMPLATE.format(phrase=expected_phrase) in held_reason
 
 
-@pytest.mark.parametrize("reply_text", [FIRED_ON_ACCOUNT, SECOND_BROWSER, TEST_THAT_CANNOT_FAIL, NO_WAY_TO_KNOW, NO_ROUTE_TO_HOST])
+@pytest.mark.parametrize("reply_text", [FIRED_ON_ACCOUNT, SECOND_BROWSER, TEST_THAT_CANNOT_FAIL, NO_WAY_TO_KNOW, NO_ROUTE_TO_HOST, COULD_NOT_REPRODUCE])
 def test_should_pass_a_reply_that_makes_no_claim_about_the_agents_work(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, reply_text: str
 ) -> None:
@@ -133,4 +134,12 @@ def test_should_hold_the_claim_once_per_turn(
 ) -> None:
     held_stop = {"stop_hook_active": True}
     held_reason = _held_reason(monkeypatch, capsys, tmp_path, NO_ACCOUNT_INPUT, held_stop)
+    assert held_reason is None or REASON_OPENING not in held_reason
+
+
+def test_should_pass_the_claim_inside_a_review_child(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("CLAUDE_TURN_REVIEW_CHILD", "1")
+    held_reason = _held_reason(monkeypatch, capsys, tmp_path, NO_ACCOUNT_INPUT, {})
     assert held_reason is None or REASON_OPENING not in held_reason
