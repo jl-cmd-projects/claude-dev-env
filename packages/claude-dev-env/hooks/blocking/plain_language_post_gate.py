@@ -28,6 +28,7 @@ from hooks_constants.plain_language_post_gate_constants import (
     CHECKER_MODULE_NAME,
     DENY_DECISION,
     DENY_REASON_HEADER,
+    DENY_REASON_LINE_SEPARATOR,
     FINDING_LINE_TEMPLATE,
     HOOK_EVENT_NAME,
     INSTALL_ROOT_PARENT_DEPTH,
@@ -42,11 +43,11 @@ from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_s
 FindingsFinder = Callable[[str], list[tuple[int, int, str]]]
 
 
-def posted_text(tool_name: str, tool_input: dict[str, object]) -> str:
+def posted_text(tool_name: str, all_tool_input_fields: dict[str, object]) -> str:
     """Return the prose a chat posting route sends a person, or an empty string."""
     if tool_name not in ALL_CHAT_POST_TOOL_NAMES:
         return ""
-    text = tool_input.get(POSTED_TEXT_KEY)
+    text = all_tool_input_fields.get(POSTED_TEXT_KEY)
     return text if isinstance(text, str) else ""
 
 
@@ -76,7 +77,7 @@ def deny_reason(text: str, find_findings: FindingsFinder) -> str | None:
     ]
     if not all_finding_lines:
         return None
-    return "\n".join([DENY_REASON_HEADER, *all_finding_lines])
+    return DENY_REASON_LINE_SEPARATOR.join([DENY_REASON_HEADER, *all_finding_lines])
 
 
 def main() -> int:

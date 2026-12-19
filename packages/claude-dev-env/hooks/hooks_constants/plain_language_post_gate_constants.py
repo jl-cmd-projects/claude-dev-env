@@ -29,4 +29,5 @@ DENY_REASON_HEADER = (
     " below and send it again. Spell out every short form and unit, drop the banned"
     " words, and say the point with no contrast against something it is not."
 )
+DENY_REASON_LINE_SEPARATOR = "\n"
 FINDING_LINE_TEMPLATE = '- Line {line}, column {column}: {rule}, in "{quoted_line}"'
