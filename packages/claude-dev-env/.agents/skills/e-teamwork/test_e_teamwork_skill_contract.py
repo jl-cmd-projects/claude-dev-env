@@ -127,7 +127,7 @@ def test_messages_to_the_sentinel_name_their_channel() -> None:
 
 
 def test_sentinel_spawns_briefs_when_the_orchestrator_cannot() -> None:
-    assert "When an Orchestrator cannot spawn subagents at\n  all" in _loaded_text()
+    assert "When an Orchestrator can start neither a session\n  nor a subagent" in _loaded_text()
 
 
 def test_worktree_exists_before_the_brief_is_written() -> None:
@@ -178,8 +178,8 @@ def test_every_brief_carries_the_integrity_mode() -> None:
 
 def test_sentinel_learns_each_successor_orchestrator() -> None:
     loaded_text = _loaded_text()
-    assert "Send the Sentinel the successor's name" in loaded_text
-    assert "ask the Sentinel to spawn the successor" in loaded_text
+    assert "Send the Sentinel the successor's session link and id" in loaded_text
+    assert "ask the Sentinel to start the successor" in loaded_text
 
 
 def test_large_team_rounds_are_defined() -> None:
@@ -255,15 +255,54 @@ def test_approval_displays_full_request_inline() -> None:
 
 def test_orchestrator_forbids_nested_claude_cli_shellout_and_uses_sentinel_proxy() -> None:
     loaded_text = _loaded_text()
-    assert "never shell out to nested `claude -p`" in loaded_text
+    assert "never shell out to nested\n  `claude -p`" in loaded_text
     assert ".teamwork/scratch/<agent>/brief.md" in loaded_text
-    assert "Spawn every listed brief in parallel with your\n  native subagent tool" in loaded_text
+    assert ".teamwork/scratch/<agent>/call.json" in loaded_text
+    assert "Spawn every listed brief in\n  parallel with your native subagent tool" in loaded_text
 
 
 def test_sentinel_completion_report_keeps_four_sections_and_no_trailing_block() -> None:
     loaded_text = _loaded_text()
     assert "final completion report at 40 lines" in loaded_text
     assert "do not\n  append a blocking question card" in loaded_text
+
+
+def test_session_spawn_script_exists() -> None:
+    assert (_SKILL_DIR / "scripts" / "session_spawn.py").is_file()
+
+
+@pytest.mark.parametrize(
+    "document_name",
+    ["SKILL.md", "reference/team-workflow.md", "reference/sentinel-duties.md"],
+)
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "ToolSearch query `select:mcp__ccd_session__start_session`",
+        "session_spawn.py",
+        "build --role",
+        "printed JSON to the session-start tool unchanged",
+        "`[title](#local_...)`",
+        "Send follow-ups by session id",
+        "end-of-turn note",
+        "replaces polling",
+        "background subagent with the JSON's `prompt` as its brief",
+    ],
+)
+def test_each_spawn_document_states_the_session_contract(
+    document_name: str, phrase: str
+) -> None:
+    document_text = (_SKILL_DIR / document_name).read_text(encoding="utf-8")
+    assert phrase in " ".join(document_text.split())
+
+
+def test_gates_and_success_auditor_stay_subagents() -> None:
+    flat_text = " ".join(_loaded_text().split())
+    assert (
+        "Critic, Challenger, Auditor, and Verifier-Challenger gates run as background"
+        " subagents inside the Orchestrator session"
+    ) in flat_text
+    assert "Success Auditor stays a background subagent of the Sentinel" in flat_text
 
 
 def test_env_quirks_initialized_even_without_repo_quirks_doc() -> None:

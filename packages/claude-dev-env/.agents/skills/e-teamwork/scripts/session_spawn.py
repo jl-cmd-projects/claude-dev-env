@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Build and check the session-start call for an e-teamwork Orchestrator or Worker.
+
+The Sentinel builds the Orchestrator's call, and the Orchestrator builds each
+Worker's call, then passes the printed JSON to the host's session-start tool
+unchanged::
+
+    python session_spawn.py build --role worker --title "CI 10x: warm pool proof" \\
+        --handle warm-pool --goal "Prove a warm session pool halves CI time." \\
+        --model claude-opus-5-5 --effort high --worker-md C:/.../poteto-mode/worker.md \\
+        --cwd C:/dev/repo --background-file bg.txt --deepstack-file ds.txt \\
+        --state-file state.txt --team-file track.txt --limits-file limits.txt \\
+        --done-file done.txt
+
+    python session_spawn.py check --role worker call.json
+
+``build`` runs ``check`` on its own output and prints nothing but the defects
+when one is found. ``check`` prints one line per defect and exits 1, or prints
+``ok: <source>`` and exits 0. Defects and the ok line go to stderr, so stdout
+holds only the JSON and can be saved as ``call.json`` for the fallback path.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from session_spawn_constants.config.constants import (
+    ALL_CALL_KEYS,
+    ALL_DEEPSTACK_LABELS,
+    ALL_DONE_TAIL_LINES,
+    ALL_EFFORTS,
+    ALL_FIXED_FIELDS,
+    ALL_ROLES,
+    ALL_TEAMWORK_READS,
+    BRIEF_SEPARATOR,
+    CARRY_HEADING,
+    CARRY_LINES_BY_ROLE,
+    DEFECT_BACKGROUND,
+    DEFECT_DEEPSTACK,
+    DEFECT_DONE,
+    DEFECT_EXIT_CODE,
+    DEFECT_FIXED_FIELD,
+    DEFECT_GOAL,
+    DEFECT_HANDLE,
+    DEFECT_KEYS,
+    DEFECT_LIMITS,
+    DEFECT_TITLE,
+    DEFECT_WORKER_LINE,
+    DEFECT_WORKTREE,
+    DONE_HEADING,
+    GOAL_LABEL,
+    HANDLE_PATTERN,
+    JSON_INDENT,
+    LIMITS_HEADING,
+    MAXIMUM_TITLE_CHARACTERS,
+    MINIMUM_BACKGROUND_CHARACTERS,
+    PASS_EXIT_CODE,
+    PASS_LINE_TEMPLATE,
+    PROGRESS_FILENAME,
+    READS_HEADING,
+    STATE_HEADING,
+    STDIN_MARKER,
+    TEAM_HEADING_BY_ROLE,
+    TEAM_WORKFLOW_RELATIVE_PATH,
+    TEAMWORK_FOLDER,
+    USE_WORKTREE_BY_ROLE,
+    WORKER_RULES_LINE_PATTERN,
+    WORKER_RULES_LINE_TEMPLATE,
+)
+
+
+def _read_part(path: str) -> str:
+    return Path(path).read_text(encoding="utf-8").strip()
+
+
+def _is_absolute(path: str) -> bool:
+    return PureWindowsPath(path).is_absolute() or PurePosixPath(path).is_absolute()
+
+
+def _assemble_brief(arguments: argparse.Namespace) -> str:
+    teamwork_folder = Path(arguments.cwd) / TEAMWORK_FOLDER
+    progress_path = teamwork_folder / PROGRESS_FILENAME
+    team_workflow_path = (
+        Path(__file__).resolve().parent.parent.joinpath(*TEAM_WORKFLOW_RELATIVE_PATH)
+    )
+    all_reads = [str(team_workflow_path)]
+    all_reads.extend(
+        str(teamwork_folder / each_name) for each_name in ALL_TEAMWORK_READS
+    )
+    if arguments.reads_file:
+        all_reads.extend(_read_part(arguments.reads_file).splitlines())
+    numbered_reads = "\n".join(
+        f"{each_index}. `{each_read.strip()}`"
+        for each_index, each_read in enumerate(all_reads, start=1)
+        if each_read.strip()
+    )
+    carry_lines = "\n".join(
+        each_line.format(script=Path(__file__).resolve(), progress=progress_path)
+        for each_line in CARRY_LINES_BY_ROLE[arguments.role]
+    )
+    done_lines = "\n".join([_read_part(arguments.done_file), *ALL_DONE_TAIL_LINES])
+    all_parts = [
+        WORKER_RULES_LINE_TEMPLATE.format(path=arguments.worker_md),
+        GOAL_LABEL + arguments.goal.strip(),
+        _read_part(arguments.deepstack_file),
+        f"{READS_HEADING}\n{numbered_reads}",
+        f"{STATE_HEADING}\n{_read_part(arguments.state_file)}",
+        f"{TEAM_HEADING_BY_ROLE[arguments.role]}\n{_read_part(arguments.team_file)}",
+        f"{CARRY_HEADING}\n{carry_lines}",
+        f"{LIMITS_HEADING}\n{_read_part(arguments.limits_file)}",
+        f"{DONE_HEADING}\n{done_lines}",
+    ]
+    return BRIEF_SEPARATOR.join(all_parts)
+
+
+def build_call(arguments: argparse.Namespace) -> dict[str, object]:
+    """Return the session-start arguments for one seat, in the tool's field order."""
+    return {
+        "initiation": "user_asked",
+        "title": arguments.title,
+        "name": arguments.handle,
+        "context": "fresh",
+        "model": arguments.model,
+        "effort": arguments.effort,
+        "use_worktree": USE_WORKTREE_BY_ROLE[arguments.role],
+        "wake_when_done": True,
+        "background": _read_part(arguments.background_file),
+        "prompt": _assemble_brief(arguments),
+    }
+
+
+def _prompt_defects(prompt: str) -> list[str]:
+    all_lines = prompt.splitlines()
+    all_defects: list[str] = []
+    first_line_match = re.fullmatch(
+        WORKER_RULES_LINE_PATTERN, all_lines[0] if all_lines else ""
+    )
+    if first_line_match is None or not _is_absolute(first_line_match.group("path")):
+        all_defects.append(DEFECT_WORKER_LINE)
+    if not any(
+        each_line.startswith(GOAL_LABEL) and each_line[len(GOAL_LABEL) :].strip()
+        for each_line in all_lines
+    ):
+        all_defects.append(DEFECT_GOAL)
+    for each_label in ALL_DEEPSTACK_LABELS:
+        if not any(each_line.startswith(each_label) for each_line in all_lines):
+            all_defects.append(DEFECT_DEEPSTACK.format(label=each_label))
+    if LIMITS_HEADING not in all_lines:
+        all_defects.append(DEFECT_LIMITS)
+    if DONE_HEADING not in all_lines:
+        all_defects.append(DEFECT_DONE)
+    return all_defects
+
+
+def check_call(call: dict[str, object], role: str) -> list[str]:
+    """Return one line per defect in a session-start call for the given role."""
+    missing_keys = sorted(set(ALL_CALL_KEYS) - set(call))
+    unexpected_keys = sorted(set(call) - set(ALL_CALL_KEYS))
+    if missing_keys or unexpected_keys:
+        return [DEFECT_KEYS.format(missing=missing_keys, unexpected=unexpected_keys)]
+    all_defects: list[str] = []
+    for each_key, each_expected in ALL_FIXED_FIELDS:
+        if call[each_key] != each_expected:
+            all_defects.append(
+                DEFECT_FIXED_FIELD.format(key=each_key, expected=each_expected)
+            )
+    handle = str(call["name"])
+    if re.fullmatch(HANDLE_PATTERN, handle) is None:
+        all_defects.append(DEFECT_HANDLE.format(value=handle))
+    title_length = len(str(call["title"]))
+    if title_length > MAXIMUM_TITLE_CHARACTERS:
+        all_defects.append(DEFECT_TITLE.format(length=title_length))
+    background_length = len(str(call["background"]).strip())
+    if background_length < MINIMUM_BACKGROUND_CHARACTERS:
+        all_defects.append(DEFECT_BACKGROUND.format(length=background_length))
+    expected_worktree = USE_WORKTREE_BY_ROLE[role]
+    if call["use_worktree"] is not expected_worktree:
+        all_defects.append(
+            DEFECT_WORKTREE.format(expected=str(expected_worktree).lower(), role=role)
+        )
+    all_defects.extend(_prompt_defects(str(call["prompt"])))
+    return all_defects
+
+
+def _report(all_defects: list[str], source: str) -> int:
+    if all_defects:
+        for each_defect in all_defects:
+            print(each_defect, file=sys.stderr)
+        return DEFECT_EXIT_CODE
+    print(PASS_LINE_TEMPLATE.format(source=source), file=sys.stderr)
+    return PASS_EXIT_CODE
+
+
+def _run_build(arguments: argparse.Namespace) -> int:
+    call = build_call(arguments)
+    exit_code = _report(check_call(call, arguments.role), "built call")
+    if exit_code != PASS_EXIT_CODE:
+        return exit_code
+    print(json.dumps(call, indent=JSON_INDENT, ensure_ascii=False))
+    return PASS_EXIT_CODE
+
+
+def _run_check(arguments: argparse.Namespace) -> int:
+    if arguments.call_json == STDIN_MARKER:
+        raw_text = sys.stdin.read()
+    else:
+        raw_text = Path(arguments.call_json).read_text(encoding="utf-8")
+    return _report(
+        check_call(json.loads(raw_text), arguments.role), arguments.call_json
+    )
+
+
+def _parse_arguments(all_argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    all_subparsers = parser.add_subparsers(dest="command", required=True)
+    build_parser = all_subparsers.add_parser(
+        "build", help="Print the session-start JSON for one seat."
+    )
+    build_parser.add_argument("--role", choices=ALL_ROLES, required=True)
+    build_parser.add_argument("--title", required=True)
+    build_parser.add_argument("--handle", required=True)
+    build_parser.add_argument("--goal", required=True)
+    build_parser.add_argument("--model", required=True)
+    build_parser.add_argument("--effort", choices=ALL_EFFORTS, required=True)
+    build_parser.add_argument(
+        "--worker-md", required=True, help="Absolute path of poteto-mode worker.md."
+    )
+    build_parser.add_argument(
+        "--cwd", required=True, help="Absolute working directory that holds .teamwork/."
+    )
+    for each_part in ("background", "deepstack", "state", "team", "limits", "done"):
+        build_parser.add_argument(f"--{each_part}-file", required=True)
+    build_parser.add_argument(
+        "--reads-file", help="Extra files to read, one per line, after the fixed list."
+    )
+    check_parser = all_subparsers.add_parser(
+        "check", help="List each defect in a session-start JSON."
+    )
+    check_parser.add_argument("--role", choices=ALL_ROLES, required=True)
+    check_parser.add_argument("call_json", help="Path to the JSON, or - for stdin.")
+    return parser.parse_args(all_argv)
+
+
+def main(all_argv: list[str] | None = None) -> int:
+    """Run the build or check command and return its exit code."""
+    arguments = _parse_arguments(sys.argv[1:] if all_argv is None else all_argv)
+    if arguments.command == "build":
+        return _run_build(arguments)
+    return _run_check(arguments)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
