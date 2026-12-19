@@ -97,7 +97,7 @@ from blocking.pull_request_size import oversize_or_base_reason
 from hooks_constants.gate_fault import gate_fault_reason
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
 from transcript_skill_scan import (
-    is_skill_loaded_after_last_compaction_newest_first,
+    is_skill_loaded_newest_first,
 )
 
 
@@ -352,7 +352,7 @@ def _scanned_transcript(path: str, scan: Callable[[Iterable[str]], bool], read_s
 
 
 def _shows_skill_load(all_lines_newest_first: Iterable[str]) -> bool:
-    return is_skill_loaded_after_last_compaction_newest_first(
+    return is_skill_loaded_newest_first(
         all_lines_newest_first,
         (SKILL_NAME,),
         ALL_SLASH_COMMAND_MARKERS,

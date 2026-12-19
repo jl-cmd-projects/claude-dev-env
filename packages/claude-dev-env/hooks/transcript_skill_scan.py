@@ -288,7 +288,7 @@ def _reads_whole_skill_file(
     return False
 
 
-def is_skill_loaded_after_last_compaction_newest_first(
+def is_skill_loaded_newest_first(
     all_lines_newest_first: Iterable[str],
     skill_names: Collection[str],
     slash_command_markers: Collection[str],
