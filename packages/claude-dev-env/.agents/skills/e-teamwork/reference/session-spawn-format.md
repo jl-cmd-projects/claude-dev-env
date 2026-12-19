@@ -62,7 +62,9 @@ will do, then pass the `build` output unchanged:
    track (branch, owned files, first proof, finish line).
 7. How to start Workers with the same script, and where each seat logs
    progress, by absolute path.
-8. The user's hard limits, quoted word for word.
+8. The user's hard limits, quoted word for word. `build` adds a line telling
+   the session never to call a question tool or a title rename tool, and to
+   make any choice it can undo and report it.
 9. Done for the first turn, then the 40-line report (`Verdict`,
    `Changed files`, `Commands run / Receipt SHA`, `Open risks`), and to act on
    each completion note without polling.

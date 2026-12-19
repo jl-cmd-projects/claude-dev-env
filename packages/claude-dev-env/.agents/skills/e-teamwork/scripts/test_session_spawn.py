@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -22,12 +23,17 @@ _PARTS = {
 _Mutation = Callable[[dict[str, object]], None]
 
 
-def _built_call(tmp_path: Path, role: str) -> dict[str, object]:
+def _built_call(
+    tmp_path: Path, role: str, all_extra_parts: dict[str, str] | None = None
+) -> dict[str, object]:
     all_part_arguments: list[str] = []
-    for each_name, each_text in _PARTS.items():
+    for each_name, each_text in {**_PARTS, **(all_extra_parts or {})}.items():
         part_path = tmp_path / f"{each_name}.txt"
         part_path.write_text(each_text, encoding="utf-8")
         all_part_arguments += [f"--{each_name}-file", str(part_path)]
+    worker_md_path = tmp_path / "poteto-mode" / "worker.md"
+    worker_md_path.parent.mkdir(exist_ok=True)
+    worker_md_path.write_text("rules", encoding="utf-8")
     completed = subprocess.run(
         [
             sys.executable,
@@ -46,7 +52,7 @@ def _built_call(tmp_path: Path, role: str) -> dict[str, object]:
             "--effort",
             "high",
             "--worker-md",
-            str(tmp_path / "poteto-mode" / "worker.md"),
+            str(worker_md_path),
             "--cwd",
             str(tmp_path),
             *all_part_arguments,
@@ -71,6 +77,15 @@ def _edit_prompt(edit: Callable[[list[str]], list[str]]) -> _Mutation:
 def _drop_lines_starting(prefix: str) -> _Mutation:
     return _edit_prompt(
         lambda all_lines: [each for each in all_lines if not each.startswith(prefix)]
+    )
+
+
+def _relative_teamwork_reads() -> _Mutation:
+    return _edit_prompt(
+        lambda all_lines: [
+            re.sub(r"^(\d+\. `).*[\\/](\.teamwork)[\\/](.+`)$", r"\1\2/\3", each)
+            for each in all_lines
+        ]
     )
 
 
@@ -144,6 +159,42 @@ def _drop_lines_starting(prefix: str) -> _Mutation:
             _set("use_worktree", True),
             "use_worktree: must be false for the orchestrator role",
         ),
+        (
+            "worker",
+            _relative_teamwork_reads(),
+            (
+                "prompt: read paths must be absolute (pass an absolute --cwd):"
+                " ['.teamwork/request.md', '.teamwork/ENV_QUIRKS.md', '.teamwork/progress.md']"
+            ),
+        ),
+        (
+            "worker",
+            _edit_prompt(
+                lambda all_lines: [
+                    "Read C:/nowhere/poteto-mode/worker.md before anything else.",
+                    *all_lines[1:],
+                ]
+            ),
+            "prompt: worker.md 'C:/nowhere/poteto-mode/worker.md' is not an existing file",
+        ),
+        (
+            "worker",
+            _set("effort", "extreme"),
+            "effort: 'extreme' must be one of low, medium, high, xhigh, max",
+        ),
+        ("worker", _set("wake_when_done", 1), "wake_when_done: must be bool, got int"),
+        ("worker", _set("title", ""), "title: must not be empty"),
+        ("worker", _set("model", 123), "model: must be str, got int"),
+        (
+            "worker",
+            _drop_lines_starting("Never call a question tool"),
+            (
+                "prompt: no no-question line in the hard-limits part (`Never call a question"
+                " tool such as `AskUserQuestion`, and never call a title rename tool such as"
+                " `mcp__ccd_session_mgmt__set_session_title`; make any choice you can undo,"
+                " then report what you chose.`)"
+            ),
+        ),
         ("orchestrator", _set("context", "fork"), "context: must be 'fresh'"),
         (
             "orchestrator",
@@ -167,3 +218,12 @@ def test_check_names_each_defect(
     )
     assert completed.returncode == 1
     assert completed.stderr.splitlines() == [expected_line]
+
+
+def test_build_numbers_extra_reads_without_gaps_for_blank_lines(
+    tmp_path: Path,
+) -> None:
+    call = _built_call(tmp_path, "worker", {"reads": "C:/a.md\n\nC:/b.md\n"})
+    all_lines = str(call["prompt"]).splitlines()
+    assert "5. `C:/a.md`" in all_lines
+    assert "6. `C:/b.md`" in all_lines

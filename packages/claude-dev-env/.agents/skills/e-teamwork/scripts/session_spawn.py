@@ -42,25 +42,34 @@ from session_spawn_constants.config.constants import (
     DEFECT_BACKGROUND,
     DEFECT_DEEPSTACK,
     DEFECT_DONE,
+    DEFECT_EFFORT,
+    DEFECT_EMPTY,
     DEFECT_EXIT_CODE,
     DEFECT_FIXED_FIELD,
     DEFECT_GOAL,
     DEFECT_HANDLE,
     DEFECT_KEYS,
     DEFECT_LIMITS,
+    DEFECT_NO_QUESTION,
+    DEFECT_RELATIVE_READS,
     DEFECT_TITLE,
+    DEFECT_TYPE,
     DEFECT_WORKER_LINE,
+    DEFECT_WORKER_MISSING,
     DEFECT_WORKTREE,
     DONE_HEADING,
+    FIELD_TYPE_BY_KEY,
     GOAL_LABEL,
     HANDLE_PATTERN,
     JSON_INDENT,
     LIMITS_HEADING,
     MAXIMUM_TITLE_CHARACTERS,
     MINIMUM_BACKGROUND_CHARACTERS,
+    NO_QUESTION_LINE,
     PASS_EXIT_CODE,
     PASS_LINE_TEMPLATE,
     PROGRESS_FILENAME,
+    READ_LINE_PATTERN,
     READS_HEADING,
     STATE_HEADING,
     STDIN_MARKER,
@@ -92,14 +101,19 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
         str(teamwork_folder / each_name) for each_name in ALL_TEAMWORK_READS
     )
     if arguments.reads_file:
-        all_reads.extend(_read_part(arguments.reads_file).splitlines())
+        all_reads.extend(
+            each_line.strip()
+            for each_line in _read_part(arguments.reads_file).splitlines()
+            if each_line.strip()
+        )
     numbered_reads = "\n".join(
-        f"{each_index}. `{each_read.strip()}`"
+        f"{each_index}. `{each_read}`"
         for each_index, each_read in enumerate(all_reads, start=1)
-        if each_read.strip()
     )
     carry_lines = "\n".join(
-        each_line.format(script=Path(__file__).resolve(), progress=progress_path)
+        each_line.format(
+            script=Path(__file__).resolve().as_posix(), progress=progress_path
+        )
         for each_line in CARRY_LINES_BY_ROLE[arguments.role]
     )
     done_lines = "\n".join([_read_part(arguments.done_file), *ALL_DONE_TAIL_LINES])
@@ -111,7 +125,7 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
         f"{STATE_HEADING}\n{_read_part(arguments.state_file)}",
         f"{TEAM_HEADING_BY_ROLE[arguments.role]}\n{_read_part(arguments.team_file)}",
         f"{CARRY_HEADING}\n{carry_lines}",
-        f"{LIMITS_HEADING}\n{_read_part(arguments.limits_file)}",
+        f"{LIMITS_HEADING}\n{NO_QUESTION_LINE}\n{_read_part(arguments.limits_file)}",
         f"{DONE_HEADING}\n{done_lines}",
     ]
     return BRIEF_SEPARATOR.join(all_parts)
@@ -133,6 +147,19 @@ def build_call(arguments: argparse.Namespace) -> dict[str, object]:
     }
 
 
+def _relative_reads(all_lines: list[str]) -> list[str]:
+    if READS_HEADING not in all_lines:
+        return []
+    all_relative_paths: list[str] = []
+    for each_line in all_lines[all_lines.index(READS_HEADING) + 1 :]:
+        read_match = re.fullmatch(READ_LINE_PATTERN, each_line)
+        if read_match is None:
+            break
+        if not _is_absolute(read_match.group("path")):
+            all_relative_paths.append(read_match.group("path"))
+    return all_relative_paths
+
+
 def _prompt_defects(prompt: str) -> list[str]:
     all_lines = prompt.splitlines()
     all_defects: list[str] = []
@@ -141,6 +168,13 @@ def _prompt_defects(prompt: str) -> list[str]:
     )
     if first_line_match is None or not _is_absolute(first_line_match.group("path")):
         all_defects.append(DEFECT_WORKER_LINE)
+    elif not Path(first_line_match.group("path")).is_file():
+        all_defects.append(
+            DEFECT_WORKER_MISSING.format(path=first_line_match.group("path"))
+        )
+    all_relative_reads = _relative_reads(all_lines)
+    if all_relative_reads:
+        all_defects.append(DEFECT_RELATIVE_READS.format(paths=all_relative_reads))
     if not any(
         each_line.startswith(GOAL_LABEL) and each_line[len(GOAL_LABEL) :].strip()
         for each_line in all_lines
@@ -151,8 +185,27 @@ def _prompt_defects(prompt: str) -> list[str]:
             all_defects.append(DEFECT_DEEPSTACK.format(label=each_label))
     if LIMITS_HEADING not in all_lines:
         all_defects.append(DEFECT_LIMITS)
+    if NO_QUESTION_LINE not in all_lines:
+        all_defects.append(DEFECT_NO_QUESTION)
     if DONE_HEADING not in all_lines:
         all_defects.append(DEFECT_DONE)
+    return all_defects
+
+
+def _shape_defects(call: dict[str, object]) -> list[str]:
+    all_defects: list[str] = []
+    for each_key, each_type in FIELD_TYPE_BY_KEY.items():
+        each_value = call[each_key]
+        if type(each_value) is not each_type:
+            all_defects.append(
+                DEFECT_TYPE.format(
+                    key=each_key,
+                    expected=each_type.__name__,
+                    actual=type(each_value).__name__,
+                )
+            )
+        elif isinstance(each_value, str) and not each_value.strip():
+            all_defects.append(DEFECT_EMPTY.format(key=each_key))
     return all_defects
 
 
@@ -162,12 +215,17 @@ def check_call(call: dict[str, object], role: str) -> list[str]:
     unexpected_keys = sorted(set(call) - set(ALL_CALL_KEYS))
     if missing_keys or unexpected_keys:
         return [DEFECT_KEYS.format(missing=missing_keys, unexpected=unexpected_keys)]
+    all_shape_defects = _shape_defects(call)
+    if all_shape_defects:
+        return all_shape_defects
     all_defects: list[str] = []
     for each_key, each_expected in ALL_FIXED_FIELDS:
         if call[each_key] != each_expected:
             all_defects.append(
                 DEFECT_FIXED_FIELD.format(key=each_key, expected=each_expected)
             )
+    if call["effort"] not in ALL_EFFORTS:
+        all_defects.append(DEFECT_EFFORT.format(value=call["effort"]))
     handle = str(call["name"])
     if re.fullmatch(HANDLE_PATTERN, handle) is None:
         all_defects.append(DEFECT_HANDLE.format(value=handle))

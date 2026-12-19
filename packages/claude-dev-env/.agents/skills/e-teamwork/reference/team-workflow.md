@@ -53,8 +53,10 @@ brief's nine parts.
   the parent verified, with SHAs. `team`: for the Orchestrator, the Worker cap
   and which Workers start now with their first proof and finish line; for a
   Worker, its branch, owned files, first proof, and finish line. `limits`: the
-  user's hard limits, word for word. `done`: what exists when the first turn
-  ends. Optional `reads`: extra files to read, one per line.
+  user's hard limits, word for word. `build` adds a line telling the session
+  never to call a question tool or a title rename tool, and to make any choice
+  it can undo and report it. `done`: what exists when the first turn ends.
+  Optional `reads`: extra files to read, one per line.
 - **Build:** Run this, with `--role orchestrator` or `--role worker`.
   `<script>` is the `session_spawn.py` path your brief names, or
   `${CLAUDE_SKILL_DIR}/scripts/session_spawn.py`:
