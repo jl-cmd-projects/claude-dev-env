@@ -219,3 +219,104 @@ def test_should_be_registered_before_each_task_list_tool() -> None:
             all_gated_tool_names.update(each_group["matcher"].split("|"))
 
     assert {"TaskCreate", "TaskUpdate", "TodoWrite"} <= all_gated_tool_names
+
+
+ALL_PER_WORKER_SUBJECTS = [
+    f"Worker: Jon's card session reverts {each_number} after its verifier; I check main after."
+    for each_number in range(12774, 12786)
+]
+ALL_PER_OUTCOME_SUBJECTS = [
+    "Me: revert 12774 lands on main, then I recheck it",
+    "Worker: card fixes merge once their verifiers pass",
+    "You: approve the release notes for the next build",
+    "Me: two pull requests still wait on a review round",
+    "Worker: runner logs reread after the restart ends",
+    "Me: close the epic once all of the slices merged",
+]
+
+
+def _created_task_records(all_subjects: list[str], status: str) -> list[dict[str, object]]:
+    all_records: list[dict[str, object]] = []
+    for each_number, each_subject in enumerate(all_subjects, start=1):
+        create_block = {
+            "type": "tool_use",
+            "id": f"c{each_number}",
+            "name": "TaskCreate",
+            "input": {"subject": each_subject, "description": "Detail."},
+        }
+        result_block = {
+            "type": "tool_result",
+            "tool_use_id": f"c{each_number}",
+            "content": f"Task #{each_number} created successfully",
+        }
+        all_records.append({"type": "assistant", "message": {"role": "assistant", "content": [create_block]}})
+        all_records.append({"type": "user", "message": {"role": "user", "content": [result_block]}})
+        if status != "pending":
+            update_block = {
+                "type": "tool_use",
+                "id": f"u{each_number}",
+                "name": "TaskUpdate",
+                "input": {"taskId": str(each_number), "status": status},
+            }
+            update_result = {"type": "tool_result", "tool_use_id": f"u{each_number}", "content": "Updated"}
+            all_records.append({"type": "assistant", "message": {"role": "assistant", "content": [update_block]}})
+            all_records.append({"type": "user", "message": {"role": "user", "content": [update_result]}})
+    return all_records
+
+
+def _run_create_after(tmp_path: Path, all_records: list[dict[str, object]], subject: str) -> subprocess.CompletedProcess[str]:
+    transcript_path = tmp_path / "session.jsonl"
+    transcript_path.write_text("\n".join(json.dumps(each_record) for each_record in all_records), encoding="utf-8")
+    return _run_hook_text(
+        json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "length-gate-test-session",
+                "transcript_path": str(transcript_path),
+                "tool_name": "TaskCreate",
+                "tool_input": {"subject": subject, "description": "Detail."},
+            }
+        )
+    )
+
+
+def test_should_deny_the_twelfth_per_worker_item_and_say_to_merge_by_outcome(tmp_path: Path) -> None:
+    all_earlier_records = _created_task_records(ALL_PER_WORKER_SUBJECTS[:-1], "pending")
+
+    reason = _deny_reason(_run_create_after(tmp_path, all_earlier_records, ALL_PER_WORKER_SUBJECTS[-1]))
+
+    assert "12 items" in reason
+    assert "400" in reason
+    assert "one item per outcome" in reason
+
+
+def test_should_pass_the_sixth_per_outcome_item(tmp_path: Path) -> None:
+    all_earlier_records = _created_task_records(ALL_PER_OUTCOME_SUBJECTS[:-1], "pending")
+
+    _assert_silent_pass(_run_create_after(tmp_path, all_earlier_records, ALL_PER_OUTCOME_SUBJECTS[-1]))
+
+
+def test_should_leave_completed_items_out_of_the_open_list(tmp_path: Path) -> None:
+    all_earlier_records = _created_task_records(ALL_PER_WORKER_SUBJECTS[:-1], "completed")
+
+    _assert_silent_pass(_run_create_after(tmp_path, all_earlier_records, ALL_PER_WORKER_SUBJECTS[-1]))
+
+
+def test_should_deny_a_todo_write_of_twelve_per_worker_items() -> None:
+    all_todos = [{"content": each_subject, "status": "pending"} for each_subject in ALL_PER_WORKER_SUBJECTS]
+
+    reason = _deny_reason(_run_hook("TodoWrite", {"todos": all_todos}))
+
+    assert "12 items" in reason
+
+
+def test_should_pass_a_todo_write_of_six_per_outcome_items() -> None:
+    all_todos = [{"content": each_subject, "status": "pending"} for each_subject in ALL_PER_OUTCOME_SUBJECTS]
+
+    _assert_silent_pass(_run_hook("TodoWrite", {"todos": all_todos}))
+
+
+def test_should_not_measure_a_merging_todo_write() -> None:
+    all_todos = [{"content": each_subject, "status": "pending"} for each_subject in ALL_PER_WORKER_SUBJECTS]
+
+    _assert_silent_pass(_run_hook("TodoWrite", {"todos": all_todos, "merge": True}))
