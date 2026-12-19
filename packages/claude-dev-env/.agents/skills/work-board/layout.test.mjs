@@ -90,12 +90,15 @@ test('the board lays out cleanly at desktop and phone sizes in every state', asy
         for (const viewport of all_viewports) {
             for (const [case_name, board, minutes_later = 0] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
+                const all_page_errors = [];
+                page.on('pageerror', error => all_page_errors.push(error.message));
                 await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
                 await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
                 await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}`;
+                assert.deepEqual(all_page_errors, [], `${where}: the page threw while drawing`);
                 assert.equal(layout.status, case_name, where);
                 assert.equal(layout.lamp_text, LAMP_WORDS[case_name], where);
                 assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
