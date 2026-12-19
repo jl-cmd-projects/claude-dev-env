@@ -397,6 +397,41 @@ function canonicalEntrySlotKey(absolutePath, resolvePhysicalPath, physicalParent
     return normalizePathForComparison(join(physicalParent, leafName));
 }
 
+/**
+ * Clean up a path that did not exist before the install.
+ *
+ * Keeps a pre-existing dangling symlink intact while removing any regular
+ * target file created through it during the failed install.
+ *
+ * @param {string} entryPath
+ * @param {boolean} hasPriorLink
+ * @param {typeof lstatSync} lstat
+ * @param {(path: string) => string} resolvePhysicalPath
+ * @param {typeof unlinkSync} unlink
+ * @returns {void}
+ */
+function cleanupAbsentPriorEntry(entryPath, hasPriorLink, lstat, resolvePhysicalPath, unlink) {
+    const stats = lstatOrNull(entryPath, lstat);
+    if (!stats) {
+        return;
+    }
+    if (hasPriorLink && stats.isSymbolicLink()) {
+        try {
+            const targetPath = resolvePhysicalPath(entryPath);
+            const targetStats = lstatOrNull(targetPath, lstat);
+            if (targetStats && targetStats.isFile()) {
+                unlink(targetPath);
+            }
+        } catch {}
+        return;
+    }
+    if (stats.isFile() || stats.isSymbolicLink()) {
+        try {
+            unlink(entryPath);
+        } catch {}
+    }
+}
+
 export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const io = options.io || {};
     const copyFile = io.copyFileSync || copyFileSync;
@@ -498,39 +533,45 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         if (eachSnapshot.existed) {
             mkdir(dirname(eachSnapshot.path), { recursive: true });
             writeFileAtomically(eachSnapshot.path, readFileSync(join(snapshot.journalRoot, eachSnapshot.blobName)));
-        } else if (!eachSnapshot.hasPriorLink) {
-            const stats = lstatOrNull(eachSnapshot.path, lstat);
-            if (stats && (stats.isFile() || stats.isSymbolicLink())) {
-                try {
-                    unlink(eachSnapshot.path);
-                } catch {}
-            }
+        } else {
+            cleanupAbsentPriorEntry(
+                eachSnapshot.path,
+                eachSnapshot.hasPriorLink === true,
+                lstat,
+                resolvePhysicalPath,
+                unlink,
+            );
         }
     }
 
     if (snapshot.manifestExisted) {
         const manifestStats = lstatOrNull(snapshot.manifestFilePath, lstat);
-        let isManifestBlockedBySymlink = false;
-        if (manifestStats && manifestStats.isSymbolicLink()) {
-            try {
-                unlink(snapshot.manifestFilePath);
-            } catch {
-                isManifestBlockedBySymlink = true;
+        if (snapshot.hasPriorManifestLink === true && manifestStats && manifestStats.isSymbolicLink()) {
+            mkdir(dirname(snapshot.manifestFilePath), { recursive: true });
+            writeFileAtomically(snapshot.manifestFilePath, readFileSync(join(snapshot.journalRoot, MANIFEST_BLOB_NAME)));
+        } else {
+            let isManifestBlockedBySymlink = false;
+            if (manifestStats && manifestStats.isSymbolicLink()) {
+                try {
+                    unlink(snapshot.manifestFilePath);
+                } catch {
+                    isManifestBlockedBySymlink = true;
+                }
+            }
+            if (!isManifestBlockedBySymlink) {
+                mkdir(dirname(snapshot.manifestFilePath), { recursive: true });
+                copyFile(join(snapshot.journalRoot, MANIFEST_BLOB_NAME), snapshot.manifestFilePath);
             }
         }
-        if (!isManifestBlockedBySymlink) {
-            mkdir(dirname(snapshot.manifestFilePath), { recursive: true });
-            copyFile(join(snapshot.journalRoot, MANIFEST_BLOB_NAME), snapshot.manifestFilePath);
-        }
-    } else if (!snapshot.hasPriorManifestLink) {
-        const manifestStats = lstatOrNull(snapshot.manifestFilePath, lstat);
-        if (manifestStats && (manifestStats.isFile() || manifestStats.isSymbolicLink())) {
-            try {
-                unlink(snapshot.manifestFilePath);
-            } catch {}
-        }
+    } else {
+        cleanupAbsentPriorEntry(
+            snapshot.manifestFilePath,
+            snapshot.hasPriorManifestLink === true,
+            lstat,
+            resolvePhysicalPath,
+            unlink,
+        );
     }
-
     writeGlobalCoreHooksPath(options.isHooksPathReleased ? null : snapshot.priorHooksPath, io);
 }
 
