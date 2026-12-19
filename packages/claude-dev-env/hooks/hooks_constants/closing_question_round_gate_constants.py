@@ -296,12 +296,7 @@ READ_ITEMS_INSTRUCTION = (
 )
 CARD_INSTRUCTION = (
     "Write one short chat brief that covers every item that still stands, with each link in it."
-    " question_brief_gate.py counts every chat word and every list or table item this turn wrote"
-    " since the last typed prompt or question result, the reply above included, and refuses a"
-    " question past 450 words or 15 items. Keep the brief short enough that the total stays"
-    " inside that limit. When the reply above is already over it, write a one-line brief and send"
-    " the cards: that first call is refused, and a refused question starts a new count, so send"
-    " the same cards again at once with no new text. Send each item as its own AskUserQuestion"
+    " Send each item as its own AskUserQuestion"
     " question. Put at most four questions in one call, so a longer round takes more calls. Give"
     " each question a header of 12 characters or fewer and two or three options, your"
     " recommendation first. Give each option a one-sentence description. A card shows plain"
