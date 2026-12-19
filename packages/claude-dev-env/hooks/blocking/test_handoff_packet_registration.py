@@ -1,9 +1,11 @@
 """End to end: the plugin's PreToolUse registrations send each handoff to the gate.
 
-Each case picks the hooks.json entries whose matcher takes the tool name, as
-Claude Code picks them, runs their commands with the plugin root filled in and
-the tool call as JSON on standard input, and reads the deny decisions they
-print. A handoff that names a local file without its contents must come back
+Each case picks the hooks.json entries whose matcher takes the tool name, using
+Claude Code's matcher rules, runs each picked command hook with the plugin root
+and project folder set and the tool call as JSON on standard input, and reads
+the deny decisions they print. A command hook that crashes, exits with an
+unexpected code or runs past its timeout fails the case instead of counting as
+a pass. A handoff that names a local file without its contents must come back
 denied by the handoff gate. The same handoff built with ``handoff_packet.py
 build``, and a reply that only mentions a file, must come back with no deny
 from it.
@@ -15,19 +17,49 @@ import json
 import os
 import re
 import subprocess
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from hooks_constants.handoff_packet_constants import DENY_REASON_TEMPLATE
+from hooks_constants.handoff_packet_constants import DENY_REASON_TEMPLATE, GIT_DIRECTORY_NAME
 
 HOOKS_DIRECTORY = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = HOOKS_DIRECTORY.parent
 BUILD_SCRIPT = HOOKS_DIRECTORY / "blocking" / "handoff_packet.py"
 ALL_MATCH_EVERY_TOOL = ("", "*")
+EXACT_NAMES_MATCHER = re.compile(r"[A-Za-z0-9_|]+")
 HANDOFF_DENY_OPENING = DENY_REASON_TEMPLATE.split("{", 1)[0]
 DEFAULT_HOOK_TIMEOUT_SECONDS = 60
+ALLOW_EXIT_CODE = 0
 BLOCKING_EXIT_CODE = 2
+TRACEBACK_MARKER = "Traceback (most recent call last)"
+ALL_MESSAGE_TOOLS_WITH_TEXT_KEY = (
+    ("mcp__hearthbot__reply", "text"),
+    ("mcp__hearthbot__post_message", "text"),
+    ("mcp__hearthbot__start_thread_session", "instructions"),
+    ("mcp__hearthbot__message_thread", "message"),
+    ("mcp__claude-code-remote__send_message", "message"),
+)
+
+
+def matcher_takes(matcher: str, tool_name: str) -> bool:
+    """Return whether Claude Code runs a PreToolUse group with this matcher for the tool.
+
+    An empty matcher or ``*`` takes every tool. A matcher of only letters,
+    digits, underscores and bars names tools exactly. Any other matcher is a
+    pattern searched anywhere in the tool name, and an invalid pattern takes
+    no tool.
+    """
+    if matcher in ALL_MATCH_EVERY_TOOL:
+        return True
+    if EXACT_NAMES_MATCHER.fullmatch(matcher):
+        return tool_name in matcher.split("|")
+    try:
+        return re.search(matcher, tool_name) is not None
+    except re.error:
+        return False
 
 
 def _registered_commands(tool_name: str) -> list[tuple[str, int]]:
@@ -35,8 +67,7 @@ def _registered_commands(tool_name: str) -> list[tuple[str, int]]:
     all_groups = [
         each_group
         for each_group in registrations["hooks"]["PreToolUse"]
-        if each_group.get("matcher", "") in ALL_MATCH_EVERY_TOOL
-        or re.fullmatch(each_group["matcher"], tool_name)
+        if matcher_takes(each_group.get("matcher", ""), tool_name)
     ]
     return [
         (each_hook["command"], each_hook.get("timeout", DEFAULT_HOOK_TIMEOUT_SECONDS))
@@ -46,7 +77,11 @@ def _registered_commands(tool_name: str) -> list[tuple[str, int]]:
     ]
 
 
-def _deny_reasons(completed: subprocess.CompletedProcess[str]) -> list[str]:
+def _deny_reasons(command: str, completed: subprocess.CompletedProcess[str]) -> list[str]:
+    assert completed.returncode in (ALLOW_EXIT_CODE, BLOCKING_EXIT_CODE), (
+        f"{command} exited {completed.returncode}: {completed.stderr}"
+    )
+    assert TRACEBACK_MARKER not in completed.stderr, f"{command} crashed: {completed.stderr}"
     if completed.returncode == BLOCKING_EXIT_CODE:
         return [completed.stderr]
     all_reasons = []
@@ -63,7 +98,7 @@ def _deny_reasons(completed: subprocess.CompletedProcess[str]) -> list[str]:
 def handoff_denials(
     tool_name: str, tool_input: dict[str, object], working_directory: Path
 ) -> list[str]:
-    """Run every registered PreToolUse hook for the call and return the handoff gate's denials."""
+    """Run each registered PreToolUse command hook for the call and return the handoff gate's denials."""
     payload = json.dumps(
         {
             "hook_event_name": "PreToolUse",
@@ -76,6 +111,7 @@ def handoff_denials(
     hook_environment = {
         **os.environ,
         "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
+        "CLAUDE_PROJECT_DIR": str(working_directory),
         "HOME": str(working_directory / "home"),
     }
     all_reasons = []
@@ -90,14 +126,24 @@ def handoff_denials(
             timeout=each_timeout,
             check=False,
         )
-        all_reasons.extend(_deny_reasons(completed))
+        all_reasons.extend(_deny_reasons(each_command, completed))
     return [each_reason for each_reason in all_reasons if HANDOFF_DENY_OPENING in each_reason]
 
 
 @pytest.fixture
-def local_notes(tmp_path: Path) -> Path:
-    (tmp_path / "home").mkdir()
-    notes = tmp_path / "work" / "notes.md"
+def work_folder() -> Iterator[Path]:
+    with tempfile.TemporaryDirectory() as folder_text:
+        folder = Path(folder_text).resolve()
+        assert not any(
+            (each_directory / GIT_DIRECTORY_NAME).exists() for each_directory in folder.parents
+        ), f"{folder} sits inside a git checkout, where the gate treats files differently"
+        (folder / "home").mkdir()
+        yield folder
+
+
+@pytest.fixture
+def local_notes(work_folder: Path) -> Path:
+    notes = work_folder / "work" / "notes.md"
     notes.parent.mkdir()
     notes.write_text("Run session setup first.\nPull request 12644 next.\n", encoding="utf-8")
     return notes
@@ -133,47 +179,60 @@ def built_handoff(draft_text: str, folder: Path) -> str:
     return built.read_text(encoding="utf-8")
 
 
-def test_should_deny_a_reply_carrying_a_handoff_that_names_a_local_file(
-    tmp_path: Path, local_notes: Path
+@pytest.mark.parametrize(("tool_name", "text_key"), ALL_MESSAGE_TOOLS_WITH_TEXT_KEY)
+def test_should_deny_a_message_carrying_a_handoff_that_names_a_local_file(
+    work_folder: Path, local_notes: Path, tool_name: str, text_key: str
 ) -> None:
-    reasons = handoff_denials(
-        "mcp__hearthbot__reply", {"text": folded_handoff(local_notes)}, tmp_path
-    )
+    reasons = handoff_denials(tool_name, {text_key: folded_handoff(local_notes)}, work_folder)
     assert reasons
     assert local_notes.as_posix() in reasons[0]
 
 
 def test_should_deny_writing_a_handoff_file_that_names_a_local_file(
-    tmp_path: Path, local_notes: Path
+    work_folder: Path, local_notes: Path
 ) -> None:
     tool_input = {
-        "file_path": str(tmp_path / "out" / "handoff.md"),
+        "file_path": str(work_folder / "out" / "handoff.md"),
         "content": f"# Handoff\n\nRead {local_notes.as_posix()} first.\n",
     }
-    assert handoff_denials("Write", tool_input, tmp_path)
+    assert handoff_denials("Write", tool_input, work_folder)
+
+
+def test_should_deny_an_edit_that_names_a_local_file_in_a_handoff_file(
+    work_folder: Path, local_notes: Path
+) -> None:
+    handoff_file = work_folder / "out" / "handoff.md"
+    handoff_file.parent.mkdir()
+    handoff_file.write_text("# Handoff\n\nStart from main.\n", encoding="utf-8")
+    tool_input = {
+        "file_path": str(handoff_file),
+        "old_string": "Start from main.",
+        "new_string": f"Start from main and read {local_notes.as_posix()}.",
+    }
+    assert handoff_denials("Edit", tool_input, work_folder)
 
 
 def test_should_deny_sending_a_handoff_file_that_names_a_local_file(
-    tmp_path: Path, local_notes: Path
+    work_folder: Path, local_notes: Path
 ) -> None:
-    sent = tmp_path / "out" / "handoff.md"
+    sent = work_folder / "out" / "handoff.md"
     sent.parent.mkdir()
     sent.write_text(folded_handoff(local_notes), encoding="utf-8")
-    assert handoff_denials("SendUserFile", {"files": [{"file_path": str(sent)}]}, tmp_path)
+    assert handoff_denials("SendUserFile", {"files": [{"file_path": str(sent)}]}, work_folder)
 
 
 def test_should_allow_the_built_handoff_as_a_reply_and_as_a_file(
-    tmp_path: Path, local_notes: Path
+    work_folder: Path, local_notes: Path
 ) -> None:
-    packet = built_handoff(folded_handoff(local_notes), tmp_path)
+    packet = built_handoff(folded_handoff(local_notes), work_folder)
     assert local_notes.read_text(encoding="utf-8").strip() in packet
-    assert handoff_denials("mcp__hearthbot__reply", {"text": packet}, tmp_path) == []
-    write_input = {"file_path": str(tmp_path / "out" / "handoff.md"), "content": packet}
-    assert handoff_denials("Write", write_input, tmp_path) == []
+    assert handoff_denials("mcp__hearthbot__reply", {"text": packet}, work_folder) == []
+    write_input = {"file_path": str(work_folder / "out" / "handoff.md"), "content": packet}
+    assert handoff_denials("Write", write_input, work_folder) == []
 
 
 def test_should_allow_a_reply_that_only_mentions_a_local_file(
-    tmp_path: Path, local_notes: Path
+    work_folder: Path, local_notes: Path
 ) -> None:
     reply = {"text": f"I updated {local_notes.as_posix()}."}
-    assert handoff_denials("mcp__hearthbot__reply", reply, tmp_path) == []
+    assert handoff_denials("mcp__hearthbot__reply", reply, work_folder) == []
