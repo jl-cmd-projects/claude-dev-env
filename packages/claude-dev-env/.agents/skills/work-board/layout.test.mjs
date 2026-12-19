@@ -27,7 +27,7 @@ const working_board = {
             page: thread('Status page wording', 'working', 1, { stands: 'Rewriting the time units in full words.' }),
             old: thread('Labeler split', 'done', 900),
         } },
-        chan_mods: { position: 1, name: 'Mod maker', url: 'https://claude.ai/messages/chan_mods', items: { theme: thread('Dark theme mod', 'working', 3) } },
+        chan_mods: { position: 1, name: 'CI', url: 'https://claude.ai/messages/chan_mods', items: { theme: thread('Fix', 'working', 3) } },
         chan_empty: { position: 2, name: 'Amazon sync', url: 'https://claude.ai/messages/chan_empty', items: {} },
     },
 };
@@ -56,10 +56,11 @@ async function launchBrowser() {
     try {
         return await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     } catch (error) {
-        if (process.env.CI) throw error;
+        if (process.env.CI || !/not found|doesn't exist|not installed/i.test(error.message)) throw error;
         return null;
     }
 }
+const LAMP_WORDS = { working: 'All moving', attention: 'Needs you', stale: 'Not updating', invalid: "Can't trust this data", quiet: 'Nothing running', empty: 'Waiting for the first update' };
 
 function measureLayout() {
     const viewport_width = document.documentElement.clientWidth;
@@ -91,11 +92,13 @@ test('the board lays out cleanly at desktop and phone sizes in every state', asy
             for (const [case_name, board, minutes_later = 0] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
                 await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
+                await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
                 await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}`;
                 assert.equal(layout.status, case_name, where);
+                assert.equal(layout.lamp_text, LAMP_WORDS[case_name], where);
                 assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
                 assert.deepEqual(layout.all_offenders, [], `${where}: text overflows or leaves the screen`);
                 assert.deepEqual(layout.all_unlinked_rows, [], `${where}: a row has no link`);
