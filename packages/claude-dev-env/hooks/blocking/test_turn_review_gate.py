@@ -727,8 +727,12 @@ def test_should_review_a_commit_the_turn_pushes_to_main_after_the_switch(
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
-def test_should_leave_out_the_earlier_commits_of_the_branch_the_turn_branches_from(
-    project: Path, gate_environment: dict[str, str]
+@pytest.mark.parametrize(
+    "all_commit_arguments",
+    [("switch", "-q", "-c", "fix"), ("reset", "-q", "--soft", "HEAD~1")],
+)
+def test_should_leave_out_the_earlier_commits_of_the_branch_the_turn_rewrites_or_branches(
+    project: Path, gate_environment: dict[str, str], all_commit_arguments: tuple[str, ...]
 ) -> None:
     repository = project / "app"
     git(repository, "switch", "-q", "-c", "feature")
@@ -736,7 +740,7 @@ def test_should_leave_out_the_earlier_commits_of_the_branch_the_turn_branches_fr
     git(repository, "add", "-A")
     git(repository, "commit", "-q", "-m", "earlier feature work")
     run_hook(gate_environment, "UserPromptSubmit")
-    git(repository, "switch", "-q", "-c", "fix")
+    git(repository, *all_commit_arguments)
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
     assert run_hook(gate_environment, "Stop")["decision"] == "block"

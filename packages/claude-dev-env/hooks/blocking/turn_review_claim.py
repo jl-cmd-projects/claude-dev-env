@@ -20,11 +20,12 @@ which ends the open turn an interrupt left behind.
 
 Each baseline carries the HEAD commit H and the default branch commit T
 from when it was taken. At the stop, M is merge-base(HEAD, T). Snapshot A
-stays the base while H is in HEAD's history and M is in H's history: then
-no commit after H brings in lines of T. Otherwise HEAD left H's line of
-history, through a branch switch, a reset or a merge of main, and M
-becomes the base, so lines the default branch held before the turn are not
-reviewed as its work::
+stays the base while M is in H's history: then HEAD holds no commit of T
+that H lacked, as after a commit, an amend or a reset on the same branch.
+Otherwise HEAD took in newer lines of T, through a switch onto main or a
+branch cut from it, a reset onto main, or a merge or rebase onto main, and
+M becomes the base, so lines the default branch held before the turn are
+not reviewed as its work::
 
     prompt    ->  baseline A on branch feature, which lacks main's newest lines;
                   main is at T
@@ -165,9 +166,7 @@ def _turn_base(review_state: _ReviewState, repository_root: Path) -> str | None:
     branch_base = merge_base(repository_root, HEAD_REVISION, default_tip)
     if branch_base is None:
         return base_commit
-    if is_ancestor(repository_root, baseline_head, HEAD_REVISION) and is_ancestor(
-        repository_root, branch_base, baseline_head
-    ):
+    if is_ancestor(repository_root, branch_base, baseline_head):
         return base_commit
     return branch_base
 

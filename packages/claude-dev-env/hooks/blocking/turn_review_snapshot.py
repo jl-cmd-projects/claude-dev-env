@@ -19,7 +19,7 @@ snapshot A holds the old line's files::
                                          origin/main, origin/master, main, master
                                          that exists, or None
     merge_base(root, "HEAD", tip)    ->  the newest commit HEAD and tip share
-    is_ancestor(root, old, "HEAD")   ->  True when old is in HEAD's history
+    is_ancestor(root, base, old)     ->  True when base is in old's history
 """
 
 from __future__ import annotations
