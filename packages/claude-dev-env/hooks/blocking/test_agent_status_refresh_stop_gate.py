@@ -1,0 +1,225 @@
+"""End-to-end tests for the agent status refresh Stop gate, run through the hook script."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_BLOCKING_DIRECTORY = Path(__file__).resolve().parent
+HOOK_SCRIPT = _BLOCKING_DIRECTORY / "agent_status_refresh_stop_gate.py"
+HOOKS_CONFIGURATION = _BLOCKING_DIRECTORY.parent / "hooks.json"
+SCRIPT_COMMAND = "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/agent_status_refresh_stop_gate.py"
+HOLD_EXIT_CODE = 2
+PAGE_URL = "https://claude.ai/artifact/exampleStatusPage"
+HEARTBEAT_SECONDS = 3600
+INIT_COMMAND = (
+    'node "$HOME/.claude/skills/agent-status-page/status_update.mjs" --state run.json '
+    '--title "Tree size cut" --heartbeat 3600 init "plan|Plan the work|600" "build|Build it"'
+)
+
+
+def _tool_call(call_id: str, tool_name: str, tool_input: dict[str, object]) -> list[dict[str, object]]:
+    return [
+        {
+            "type": "assistant",
+            "message": {
+                "content": [{"type": "tool_use", "id": call_id, "name": tool_name, "input": tool_input}]
+            },
+        },
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": call_id, "content": "ok"}]},
+        },
+    ]
+
+
+def _failed(all_records: list[dict[str, object]]) -> list[dict[str, object]]:
+    all_records[1]["message"]["content"][0]["is_error"] = True
+    return all_records
+
+
+def _init_call(call_id: str = "toolu_init") -> list[dict[str, object]]:
+    return _tool_call(call_id, "Bash", {"command": INIT_COMMAND})
+
+
+def _write_call(state_path: Path, call_id: str = "toolu_write") -> list[dict[str, object]]:
+    return _tool_call(
+        call_id,
+        "ArtifactData",
+        {
+            "action": "set",
+            "url": PAGE_URL,
+            "collection": "status",
+            "doc_id": "current",
+            "file_path": str(state_path),
+        },
+    )
+
+
+def _schedule_call(
+    call_id: str = "toolu_cron", tool_name: str = "CronCreate"
+) -> list[dict[str, object]]:
+    return _tool_call(call_id, tool_name, {"cron": "4,34 * * * *", "prompt": "Refresh the status page"})
+
+
+def _state_file(tmp_path: Path, all_task_states: list[str]) -> Path:
+    state_path = tmp_path / "run.json"
+    status = {
+        "schema": "agent-status/1",
+        "title": "Tree size cut",
+        "heartbeat_seconds": HEARTBEAT_SECONDS,
+        "tasks": [
+            {"id": f"task{each_index}", "title": f"Task {each_index}", "state": each_state}
+            for each_index, each_state in enumerate(all_task_states)
+        ],
+    }
+    state_path.write_text(json.dumps(status), encoding="utf-8")
+    return state_path
+
+
+def _run_gate(
+    tmp_path: Path,
+    all_records: list[dict[str, object]],
+    stop_hook_active: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    transcript_path = tmp_path / "transcript.jsonl"
+    transcript_path.write_text(
+        "".join(json.dumps(each_record) + "\n" for each_record in all_records), encoding="utf-8"
+    )
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": "status-session",
+        "transcript_path": str(transcript_path),
+        "stop_hook_active": stop_hook_active,
+    }
+    return subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _assert_held(completed: subprocess.CompletedProcess[str]) -> dict[str, str]:
+    assert completed.returncode == HOLD_EXIT_CODE
+    hold_output = json.loads(completed.stdout)
+    assert hold_output["decision"] == "block"
+    return hold_output
+
+
+def _assert_quiet(completed: subprocess.CompletedProcess[str]) -> None:
+    assert completed.returncode == 0
+    assert completed.stdout == ""
+
+
+def test_should_hold_a_session_that_started_a_status_page_and_scheduled_no_refresh(
+    tmp_path: Path,
+) -> None:
+    state_path = _state_file(tmp_path, ["done", "active", "todo"])
+
+    completed = _run_gate(tmp_path, _init_call() + _write_call(state_path))
+
+    hold_output = _assert_held(completed)
+    assert "no timed refresh" in hold_output["reason"]
+    assert "every 30 minutes" in hold_output["reason"]
+    assert "half of heartbeat_seconds" in hold_output["reason"]
+    assert "finish the run" in hold_output["reason"]
+
+
+def test_should_stay_quiet_once_a_scheduling_call_follows_the_status_start(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["done", "active", "todo"])
+
+    _assert_quiet(_run_gate(tmp_path, _init_call() + _write_call(state_path) + _schedule_call()))
+
+
+@pytest.mark.parametrize("tool_name", ["ScheduleWakeup", "mcp__scheduled-tasks__create_scheduled_task"])
+def test_should_count_each_scheduling_tool(tmp_path: Path, tool_name: str) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    _assert_quiet(
+        _run_gate(tmp_path, _init_call() + _write_call(state_path) + _schedule_call(tool_name=tool_name))
+    )
+
+
+def test_should_hold_when_the_scheduling_call_failed(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    completed = _run_gate(
+        tmp_path, _init_call() + _write_call(state_path) + _failed(_schedule_call())
+    )
+
+    _assert_held(completed)
+
+
+def test_should_hold_when_the_scheduling_call_came_before_the_last_status_start(
+    tmp_path: Path,
+) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    completed = _run_gate(
+        tmp_path, _schedule_call() + _init_call() + _write_call(state_path)
+    )
+
+    _assert_held(completed)
+
+
+def test_should_hold_a_session_that_only_writes_to_an_existing_status_page(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    completed = _run_gate(tmp_path, _write_call(state_path))
+
+    _assert_held(completed)
+
+
+def test_should_stay_quiet_when_every_task_is_done_or_skipped(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["done", "skipped", "done"])
+
+    _assert_quiet(_run_gate(tmp_path, _init_call() + _write_call(state_path)))
+
+
+def test_should_stay_quiet_in_a_session_that_never_touched_a_status_page(tmp_path: Path) -> None:
+    all_records = _tool_call("toolu_list", "Bash", {"command": "ls -la"})
+
+    _assert_quiet(_run_gate(tmp_path, all_records))
+
+
+def test_should_stay_quiet_once_a_stop_hook_already_held_the_turn(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    _assert_quiet(
+        _run_gate(tmp_path, _init_call() + _write_call(state_path), stop_hook_active=True)
+    )
+
+
+def test_should_stay_quiet_when_the_transcript_cannot_be_read(tmp_path: Path) -> None:
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": "status-session",
+        "transcript_path": str(tmp_path / "missing.jsonl"),
+    }
+
+    completed = subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    _assert_quiet(completed)
+
+
+def test_should_register_on_stop() -> None:
+    registrations = json.loads(HOOKS_CONFIGURATION.read_text(encoding="utf-8-sig"))["hooks"]
+    all_stop_commands = [
+        each_hook["command"]
+        for each_group in registrations["Stop"]
+        for each_hook in each_group["hooks"]
+    ]
+
+    assert SCRIPT_COMMAND in all_stop_commands

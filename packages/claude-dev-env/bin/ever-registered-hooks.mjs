@@ -10,6 +10,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'advisory/refactor-guard.py',
     'advisory/refactor_guard.py',
     'blocking/agent-execution-intent-gate.py',
+    'blocking/agent_status_refresh_stop_gate.py',
     'blocking/artifact_current_page_gate.py',
     'blocking/artifact_dark_mode_gate.py',
     'blocking/auto_mode_refusal_stop_gate.py',
