@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.173.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.172.0...claude-dev-env-v8.173.0) (2026-12-19)
+
+
+### Features
+
+* **skills:** add the work board core that checks a board of every channel ([#2917](https://github.com/jl-cmd-projects/claude-dev-env/issues/2917)) ([9dc8d94](https://github.com/jl-cmd-projects/claude-dev-env/commit/9dc8d948c78a590d4e12194dc2333fc2983e084a))
+
 ## [8.172.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.171.0...claude-dev-env-v8.172.0) (2026-12-18)
 
 
