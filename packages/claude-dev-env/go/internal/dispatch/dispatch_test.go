@@ -3,11 +3,50 @@ package dispatch
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+const pythonCallLogVariable = "CDE_TEST_PYTHON_CALL_LOG"
+
+func TestMain(m *testing.M) {
+	if callLogPath := os.Getenv(pythonCallLogVariable); callLogPath != "" {
+		os.Exit(runLoggedPython(callLogPath, os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func runLoggedPython(callLogPath string, pythonArguments []string) int {
+	callLog, err := os.OpenFile(callLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 1
+	}
+	_, _ = callLog.WriteString(strings.Join(pythonArguments, " ") + "\n")
+	_ = callLog.Close()
+	pythonPath, err := exec.LookPath("python3")
+	if err != nil {
+		pythonPath, err = exec.LookPath("python")
+		if err != nil {
+			return 1
+		}
+	}
+	command := exec.Command(pythonPath, pythonArguments...)
+	command.Env = os.Environ()
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	var exitError *exec.ExitError
+	if err := command.Run(); errors.As(err, &exitError) {
+		return exitError.ExitCode()
+	} else if err != nil {
+		return 1
+	}
+	return 0
+}
 
 func writeTinyPNG(t *testing.T, path string, w uint32, h uint32) {
 	t.Helper()
@@ -98,9 +137,9 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	callLogPath := filepath.Join(homeDir, "python-calls.log")
-	pythonWrapperPath := filepath.Join(homeDir, "python-wrapper.sh")
-	pythonWrapper := "#!/bin/sh\necho \"$1\" >> '" + callLogPath + "'\nexec python3 \"$@\"\n"
-	if err := os.WriteFile(pythonWrapperPath, []byte(pythonWrapper), 0o700); err != nil {
+	t.Setenv(pythonCallLogVariable, callLogPath)
+	testBinaryPath, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
 	hooksDir, err := filepath.Abs(filepath.Join("..", "..", "..", "hooks"))
@@ -147,7 +186,7 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: pythonWrapperPath}
+	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: testBinaryPath}
 	res := runner.Dispatch("PreToolUse", payload)
 	if res.ExitCode != 0 || strings.Contains(res.Stdout, `"deny"`) || strings.Contains(res.Stdout, `"block"`) {
 		t.Fatalf("expected the question to pass, got %+v", res)
