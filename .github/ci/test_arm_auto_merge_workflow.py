@@ -138,6 +138,21 @@ def test_should_arm_a_pull_request_over_the_cap_that_states_its_reason(
     assert merge_calls == ["pr merge 7 --auto"]
 
 
+@pytest.mark.parametrize(
+    "reason_line",
+    ("Over 400 lines because\r\n", "Over 400 lines because: \n", "Over 400 lines because"),
+)
+def test_should_hold_when_the_reason_line_names_no_reason(
+    tmp_path: Path, reason_line: str
+) -> None:
+    merge_calls, step_output = run_arm_step(
+        tmp_path, additions=900, deletions=0, body=reason_line
+    )
+
+    assert merge_calls == []
+    assert "it changes 900 lines" in step_output
+
+
 def test_should_hold_when_the_reason_phrase_only_sits_inside_a_sentence(
     tmp_path: Path,
 ) -> None:
