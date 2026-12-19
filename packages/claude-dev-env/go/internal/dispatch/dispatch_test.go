@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,12 +22,17 @@ func TestMain(m *testing.M) {
 }
 
 func runLoggedPython(callLogPath string, pythonArguments []string) int {
+	exitCode := runPython(pythonArguments)
 	callLog, err := os.OpenFile(callLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 1
 	}
-	_, _ = callLog.WriteString(strings.Join(pythonArguments, " ") + "\n")
+	_, _ = fmt.Fprintf(callLog, "%s exit=%d\n", strings.Join(pythonArguments, " "), exitCode)
 	_ = callLog.Close()
+	return exitCode
+}
+
+func runPython(pythonArguments []string) int {
 	pythonPath, err := exec.LookPath("python3")
 	if err != nil {
 		pythonPath, err = exec.LookPath("python")
@@ -196,8 +202,14 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, eachScript := range []string{"nested_project_hooks.py", "step_note_gate.py"} {
-		if !strings.Contains(string(callLog), eachScript) {
-			t.Fatalf("expected the dispatcher to run %s, ran:\n%s", eachScript, callLog)
+		ranCleanly := false
+		for _, eachCall := range strings.Split(string(callLog), "\n") {
+			if strings.Contains(eachCall, eachScript) && strings.HasSuffix(eachCall, " exit=0") {
+				ranCleanly = true
+			}
+		}
+		if !ranCleanly {
+			t.Fatalf("expected the dispatcher to run %s with exit 0, ran:\n%s", eachScript, callLog)
 		}
 	}
 }
