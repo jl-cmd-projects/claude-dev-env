@@ -57,3 +57,4 @@ cd packages/claude-dev-env && node --test .agents/skills/work-board/*.test.mjs
 - [`board_core.test.mjs`](board_core.test.mjs): property tests with fast-check and a worked example.
 - [`check_board.test.mjs`](check_board.test.mjs): the command the collector runs before each write.
 - [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use no short forms.
+- [`layout.test.mjs`](layout.test.mjs): Chrome at 1280 by 800, 390 by 844 and 360 by 740 pixels in six states, with a link on every row. It skips when no Chrome is present, and runs on GitHub.

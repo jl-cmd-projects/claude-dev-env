@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { chromium } from 'playwright';
+
+import { buildPage } from './build_page.mjs';
+
+const now_ms = Date.parse('2026-12-18T22:50:00.000Z');
+const minutes_ago = count => new Date(now_ms - count * 60_000).toISOString();
+const screens_directory = process.env.WORK_BOARD_SCREENS_DIR;
+const all_viewports = [
+    { name: 'desktop', width: 1280, height: 800, is_phone: false },
+    { name: 'phone-390', width: 390, height: 844, is_phone: true },
+    { name: 'phone-360', width: 360, height: 740, is_phone: true },
+];
+const longest = 'A thread title that runs to the longest length a collector is likely to write, naming the pull request and what it changes in plain words for the reader';
+
+const thread = (title, state, minutes, extra = {}) => ({ kind: 'thread', title, state, url: `https://claude.ai/messages/chan_ci?thread=${minutes}`, last_activity_at: minutes_ago(minutes), ...extra });
+const ask = (url, needs) => ({ url, needs });
+const working_board = {
+    schema: 'work-board/1', title: 'Every channel', updater: 'Board collector', updated_at: minutes_ago(1), heartbeat_seconds: 300, quiet_seconds: 300,
+    channels: {
+        chan_ci: { position: 0, name: 'Build speed', url: 'https://claude.ai/messages/chan_ci', focus: 'Make the nightly build ten times faster.', items: {
+            run: thread('Timing run for every test shard', 'working', 2, { stands: 'Timed 72 of 100 shards so far.' }),
+            page: thread('Status page wording', 'working', 1, { stands: 'Rewriting the time units in full words.' }),
+            old: thread('Labeler split', 'done', 900),
+        } },
+        chan_mods: { position: 1, name: 'Mod maker', url: 'https://claude.ai/messages/chan_mods', items: { theme: thread('Dark theme mod', 'working', 3) } },
+        chan_empty: { position: 2, name: 'Amazon sync', url: 'https://claude.ai/messages/chan_empty', items: {} },
+    },
+};
+const attention_board = {
+    ...working_board,
+    channels: {
+        ...working_board.channels,
+        chan_ask: { position: 3, name: 'Correction queue with a long channel name for wrapping', url: 'https://claude.ai/messages/chan_ask', items: {
+            waiting: thread(longest, 'waiting', 4, ask('https://claude.ai/messages/chan_ask', 'Pick which of the two plans to run first, the smaller one or the one that also renames the suite.')),
+            review: thread('Order history tests', 'review', 600, ask('https://claude.ai/messages/chan_ask', 'Look over the finished tests.')),
+            hush: thread('Watchdog rebuild', 'working', 14),
+            task: { kind: 'task', title: 'Sum up the export round', state: 'failed', ...ask('aibo://task/u1', 'It stopped and needs a restart.') },
+        } },
+    },
+};
+const all_cases = [
+    ['working', working_board],
+    ['attention', attention_board],
+    ['stale', { ...attention_board, updated_at: minutes_ago(12) }],
+    ['invalid', { ...working_board, updated_at: '2026-12-19T09:00:00Z' }],
+    ['quiet', { ...working_board, channels: { chan_ci: { ...working_board.channels.chan_ci, items: { old: thread('Labeler split', 'done', 900) } } } }],
+    ['empty', null],
+];
+
+async function launchBrowser() {
+    try {
+        return await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    } catch (error) {
+        if (process.env.CI) throw error;
+        return null;
+    }
+}
+
+function measureLayout() {
+    const viewport_width = document.documentElement.clientWidth;
+    const all_offenders = [...document.querySelectorAll('main *')].filter(element => {
+        const box = element.getBoundingClientRect();
+        if (!box.width || !box.height || element.closest('details:not([open])') && element.tagName !== 'SUMMARY') return false;
+        const is_clipped = getComputedStyle(element).display !== 'inline' && element.scrollWidth > Math.ceil(box.width) + 1 && getComputedStyle(element).overflowX === 'visible';
+        return box.left < -0.5 || box.right > viewport_width + 0.5 || is_clipped;
+    }).map(element => `${element.tagName.toLowerCase()}#${element.id || ''}.${element.className || ''}`);
+    const topOf = id => { const node = document.getElementById(id); return node && !node.hidden ? node.getBoundingClientRect().top : null; };
+    const all_small_targets = [...document.querySelectorAll('main a, main summary, main button')].filter(element => {
+        const box = element.getBoundingClientRect();
+        return box.width && (box.height < 44 || box.width < 44);
+    }).map(element => element.textContent.trim());
+    const all_unlinked_rows = [...document.querySelectorAll('main .rows li')].filter(row => !row.querySelector('a[href]')).map(row => row.textContent.trim());
+    return {
+        all_unlinked_rows, status: document.body.dataset.status, scroll_width: document.documentElement.scrollWidth, viewport_width, viewport_height: innerHeight,
+        all_offenders, all_small_targets, needs_top: topOf('needs'), alert_top: topOf('alert'), tally_bottom: document.getElementById('tally').getBoundingClientRect().bottom,
+        lamp_text: document.getElementById('lampword').textContent,
+    };
+}
+
+test('the board lays out cleanly at desktop and phone sizes in every state', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; GitHub runs this test with Chrome');
+    if (screens_directory) mkdirSync(screens_directory, { recursive: true });
+    try {
+        for (const viewport of all_viewports) {
+            for (const [case_name, board] of all_cases) {
+                const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
+                await page.clock.setFixedTime(new Date(now_ms));
+                await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
+                await page.evaluate(() => document.fonts.ready);
+                const layout = await page.evaluate(measureLayout);
+                const where = `${viewport.name} ${case_name}`;
+                assert.equal(layout.status, case_name, where);
+                assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
+                assert.deepEqual(layout.all_offenders, [], `${where}: text overflows or leaves the screen`);
+                assert.deepEqual(layout.all_unlinked_rows, [], `${where}: a row has no link`);
+                assert.ok(layout.tally_bottom <= layout.viewport_height, `${where}: the counts are below the first screen`);
+                if (case_name === 'attention') assert.ok(layout.needs_top !== null && layout.needs_top < layout.viewport_height - 60, `${where}: the waiting-on-you list does not start on the first screen`);
+                if (case_name === 'stale' || case_name === 'invalid') assert.ok(layout.alert_top !== null && layout.alert_top < layout.viewport_height / 2, `${where}: the alert is not near the top`);
+                if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44 pixels`);
+                if (screens_directory) await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}.png`), fullPage: true });
+                await page.close();
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});
