@@ -282,16 +282,21 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     ::
 
         gh workflow run <file> -f head=h -f title=t                    -> those inputs
+        gh workflow run <file> -R o/r -f head=h -f title=t             -> those inputs, repo o/r
         gh api -X POST repos/o/r/actions/workflows/<file>/dispatches
             --input request.json                                       -> its inputs, repo o/r
         either one whose inputs name no head or no title               -> None
     """
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
+    all_run_words = next(all_runs, [])
     all_inputs = [
         openings.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)
-        for each_word in next(all_runs, [])
+        for each_word in all_run_words
     ]
     text_by_input = {each_input[0]: each_input[-1] for each_input in all_inputs}
+    run_repository = dedupe.option_value(all_run_words, ALL_REPOSITORY_OPTIONS)
+    if text_by_input and run_repository:
+        text_by_input = {"repo": run_repository, **text_by_input}
     if not text_by_input:
         all_calls = dedupe.all_pull_request_argument_lists(command, openings.ALL_API_WORDS, "")
         all_dispatches = (_dispatch_inputs(each, folder) for each in all_calls)
