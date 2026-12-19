@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.179.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.3...claude-dev-env-v8.179.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** refuse a task list over 400 open characters ([#2962](https://github.com/jl-cmd-projects/claude-dev-env/issues/2962)) ([e2fa3bb](https://github.com/jl-cmd-projects/claude-dev-env/commit/e2fa3bbc01f201f12f9d878e05c81288432369ec))
+
+
+### Maintenance
+
+* **hooks:** retire the question length cap gate ([#2959](https://github.com/jl-cmd-projects/claude-dev-env/issues/2959)) ([7fe2cb7](https://github.com/jl-cmd-projects/claude-dev-env/commit/7fe2cb7ab26c25c1edab04a946528ec68661d6d2))
+
 ## [8.178.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.2...claude-dev-env-v8.178.3) (2026-12-19)
 
 
