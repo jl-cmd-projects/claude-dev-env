@@ -41,6 +41,7 @@ ALL_HELD_REPLIES = {
     "closing question": "Both branches are rebuilt. Keep it merged, or revert it?",
     "garbled path": "The report is in D:\\Reports\\.claude now.",
     "deferred pull request": "Once #12639 merges, I'll open two more small PRs.",
+    "long closing reply": " ".join(["Both builds passed on the second runner after the cache reset."] * 10),
 }
 ALL_HOSTS = {"claude": {}, "codex": {"turn_id": "turn-1"}}
 PENDING_REPLY_TEXT_HOLDS = frozenset(

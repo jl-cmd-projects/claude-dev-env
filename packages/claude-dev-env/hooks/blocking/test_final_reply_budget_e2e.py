@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
-GATE_SCRIPT = Path(__file__).resolve().parent / "final_reply_gate.py"
+HOOKS_ROOT = Path(__file__).resolve().parent.parent
+GATE_SCRIPT = HOOKS_ROOT / "blocking" / "final_reply_gate.py"
+NEXT_PROMPT_SCRIPT = HOOKS_ROOT / "session" / "tracking_nudge.py"
+SESSION_ID = "s-budget"
 REPORT_PROMPT = "open the PR for the sign-in handover fix"
 REPORT_RECAP = "PR 12774 is open, the body copy is deleted, checks are not watched"
 PULL_REQUEST_LINK = "https://github.com/o/r/pull/12774"
@@ -21,6 +24,7 @@ PAST_REPORT = (
     " pick the PR up once a review round is clean. Tell me if you want me to watch it, or"
     " leave it for the morning coordinator run, which reads open PRs at nine."
 )
+QUOTED_REPORT = "\n".join(f"> {each_line}" for each_line in PAST_REPORT.split(". "))
 SHORT_LINK_REPLY = f"[PR 12774]({PULL_REQUEST_LINK})"
 CODE_SPAN_WORDS = ("`a`" + " plain") * 50
 EXPLANATION_REPLY = " ".join(["The gate reads the transcript and compares each clause."] * 15)
@@ -31,38 +35,20 @@ def prompt_record(prompt_text: str) -> dict[str, object]:
 
 
 def wrap_up_record(recap_text: str) -> dict[str, object]:
-    tool_use = {
-        "type": "tool_use",
-        "id": "w1",
-        "name": "mcp__ccd_turn__wrap_up",
-        "input": {"recap": recap_text},
-    }
+    tool_use = {"type": "tool_use", "id": "w1", "name": "mcp__ccd_turn__wrap_up", "input": {"recap": recap_text}}
     return {"type": "assistant", "message": {"role": "assistant", "content": [tool_use]}}
 
 
-def run_gate_script(
-    tmp_path: Path, reply_text: str, all_records: list[dict[str, object]], agent_id: str = ""
-) -> subprocess.CompletedProcess[str]:
-    transcript_path = tmp_path / "session.jsonl"
-    transcript_path.write_text(
-        "\n".join(json.dumps(each_record) for each_record in all_records), encoding="utf-8"
-    )
-    hook_input: dict[str, object] = {
-        "hook_event_name": "Stop",
-        "stop_hook_active": False,
-        "last_assistant_message": reply_text,
-        "transcript_path": str(transcript_path),
-    }
-    if agent_id:
-        hook_input["agent_id"] = agent_id
+def run_hook(script_path: Path, hook_input: dict[str, object], home_directory: Path) -> subprocess.CompletedProcess[str]:
     environment = {
         **os.environ,
-        "HOME": str(tmp_path),
-        "USERPROFILE": str(tmp_path),
+        "HOME": str(home_directory),
+        "USERPROFILE": str(home_directory),
+        "TMPDIR": str(home_directory),
         "CLAUDE_CODE_SESSION_ATTENDED": "0",
     }
     return subprocess.run(
-        [sys.executable, str(GATE_SCRIPT)],
+        [sys.executable, str(script_path)],
         input=json.dumps(hook_input),
         capture_output=True,
         text=True,
@@ -71,27 +57,52 @@ def run_gate_script(
     )
 
 
-def test_should_refuse_the_past_report_for_repeating_the_recap(tmp_path: Path) -> None:
-    gate_run = run_gate_script(
-        tmp_path, PAST_REPORT, [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)]
-    )
-    reason = json.loads(gate_run.stdout)["reason"]
-    assert gate_run.returncode == 2
-    assert reason.startswith('The closing reply repeats "PR 12774 is open on the theme repository"')
-    assert "words outside code" not in reason
+def stop_then_next_prompt(
+    tmp_path: Path, reply_text: str, all_records: list[dict[str, object]], agent_id: str = ""
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    transcript_path = tmp_path / "session.jsonl"
+    transcript_path.write_text("\n".join(json.dumps(each_record) for each_record in all_records), encoding="utf-8")
+    stop_input: dict[str, object] = {
+        "hook_event_name": "Stop",
+        "session_id": SESSION_ID,
+        "stop_hook_active": False,
+        "last_assistant_message": reply_text,
+        "transcript_path": str(transcript_path),
+    }
+    if agent_id:
+        stop_input["agent_id"] = agent_id
+    stop_run = run_hook(GATE_SCRIPT, stop_input, tmp_path)
+    prompt_input = {
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": SESSION_ID,
+        "prompt": "ok",
+        "transcript_path": str(transcript_path),
+    }
+    prompt_run = run_hook(NEXT_PROMPT_SCRIPT, prompt_input, tmp_path)
+    prompt_output = json.loads(prompt_run.stdout) if prompt_run.stdout.strip() else {}
+    return stop_run, str(prompt_output.get("hookSpecificOutput", {}).get("additionalContext", ""))
 
 
-def test_should_refuse_the_past_report_for_length_when_no_recap_was_sent(tmp_path: Path) -> None:
-    gate_run = run_gate_script(tmp_path, PAST_REPORT, [prompt_record(REPORT_PROMPT)])
-    reason = json.loads(gate_run.stdout)["reason"]
-    assert gate_run.returncode == 2
-    assert reason.startswith("The closing reply has 147 words outside code, and the cap is 80.")
-    assert "repeats" not in reason
-
-
-def test_should_count_each_code_span_as_one_word(tmp_path: Path) -> None:
-    gate_run = run_gate_script(tmp_path, CODE_SPAN_WORDS, [prompt_record(REPORT_PROMPT)])
-    assert "has 100 words" in json.loads(gate_run.stdout)["reason"]
+@pytest.mark.parametrize(
+    ("reply_text", "all_records", "expected_note_start"),
+    [
+        (
+            PAST_REPORT,
+            [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)],
+            'Your last closing reply repeated "PR 12774 is open on the theme repository"',
+        ),
+        (PAST_REPORT, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 147 words outside code, and the cap is 80."),
+        (QUOTED_REPORT, [prompt_record("how did the builds go?")], "Your last closing reply had 147 words outside code"),
+        (CODE_SPAN_WORDS, [prompt_record(REPORT_PROMPT)], "Your last closing reply had 100 words outside code"),
+    ],
+)
+def test_should_allow_the_stop_and_carry_one_note_to_the_next_prompt(
+    tmp_path: Path, reply_text: str, all_records: list[dict[str, object]], expected_note_start: str
+) -> None:
+    stop_run, next_context = stop_then_next_prompt(tmp_path, reply_text, all_records)
+    assert (stop_run.returncode, stop_run.stdout) == (0, "")
+    assert expected_note_start in next_context
+    assert next_context.count("Your last closing reply") == 1
 
 
 @pytest.mark.parametrize(
@@ -102,8 +113,9 @@ def test_should_count_each_code_span_as_one_word(tmp_path: Path) -> None:
         (PAST_REPORT, [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)], "a1b2c3"),
     ],
 )
-def test_should_allow_a_link_line_an_explanation_and_a_subagent_reply(
+def test_should_leave_no_note_for_a_link_line_an_explanation_or_a_subagent_reply(
     tmp_path: Path, reply_text: str, all_records: list[dict[str, object]], agent_id: str
 ) -> None:
-    gate_run = run_gate_script(tmp_path, reply_text, all_records, agent_id)
-    assert (gate_run.returncode, gate_run.stdout) == (0, "")
+    stop_run, next_context = stop_then_next_prompt(tmp_path, reply_text, all_records, agent_id)
+    assert (stop_run.returncode, stop_run.stdout) == (0, "")
+    assert "Your last closing reply" not in next_context

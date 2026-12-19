@@ -19,11 +19,13 @@ are left out first, and the check is skipped when the transcript cannot be read:
     ok:   > Keep it or revert it?                                     (a quote)
     ok:   Both branches are rebuilt.
 
-It also keeps each fact on the screen once. When the turn sent a desktop
-``wrap_up`` recap or ask, a reply clause that restates one of its clauses is
-blocked. A reply with more than 80 words outside code is blocked unless the
-user's last typed message asked for detail or an explanation. Subagent replies
-and an unreadable transcript pass::
+It also keeps each fact on the screen once. The user has already read the
+reply when this hook runs, so these two findings let the stop go ahead and
+leave a note for the next prompt through ``reply_findings``. When the turn
+sent a desktop ``wrap_up`` recap or ask, a reply clause that restates one of
+its clauses gets a note. A reply with more than 80 words outside fences gets a
+note unless the user's last typed message asked for detail or an explanation.
+Subagent replies and an unreadable transcript get none::
 
     recap: PR 12774 is open, the body copy is deleted, checks are not watched
     flag:  I deleted the body copy.
@@ -44,10 +46,12 @@ if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
 from open_tasks_transcript import TranscriptReplay, replayed_transcript
+from reply_findings import ReplyFinding, record_reply_findings
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
 from hooks_constants.final_reply_gate_constants import (
     ALL_CLAUSE_STOP_WORDS,
     ALL_WORD_SUFFIXES,
@@ -57,12 +61,14 @@ from hooks_constants.final_reply_gate_constants import (
     CLOSING_REPLY_WORD_CAP,
     DETAIL_REQUEST_PATTERN,
     LINK_TARGET_PATTERN,
-    LONG_CLOSING_REPLY_MESSAGE,
+    LONG_CLOSING_REPLY_NOTE,
     MASKED_CODE_WORD,
     MINIMUM_SHARED_CLAUSE_WORDS,
     MINIMUM_STEM_LENGTH,
     REPEATED_CLAUSE_COVERAGE,
-    REPEATED_RECAP_MESSAGE,
+    REPEATED_RECAP_NOTE,
+    SESSION_ID_KEY,
+    ALL_STEM_ES_ENDINGS,
     SUBAGENT_ID_KEY,
     BACKSLASH,
     BACKSLASHES_PER_LITERAL,
@@ -292,16 +298,27 @@ def final_reply_violation(reply_text: str, transcript_path: object) -> str | Non
     return windows_path_violation(reply_text)
 
 
+def _unfenced_text(reply_text: str) -> str:
+    line_feed_text = reply_text.replace(CARRIAGE_RETURN_LINE_BREAK, LINE_BREAK)
+    return blocks_masked(line_feed_text, FENCE_OPENER_PATTERN, _fence_closer_for)
+
+
 def prose_word_count(reply_text: str) -> int:
-    """Return the number of words outside fences, HTML blocks, and quotes, with each code span as one word."""
-    prose_text = LINE_BREAK.join(prose_paragraphs_with_code_as(reply_text, MASKED_CODE_WORD))
+    """Return the number of words outside fences, with each code span as one word."""
+    prose_text = code_spans_masked(_unfenced_text(reply_text), MASKED_CODE_WORD)
     return sum(1 for each_token in prose_text.lower().split() if CLAUSE_WORD_PATTERN.search(each_token))
 
 
 def _word_stem(word_text: str) -> str:
     for each_suffix in ALL_WORD_SUFFIXES:
-        if word_text.endswith(each_suffix) and len(word_text) - len(each_suffix) >= MINIMUM_STEM_LENGTH:
-            return word_text[: -len(each_suffix)]
+        stem_text = word_text[: -len(each_suffix)]
+        if not word_text.endswith(each_suffix) or len(stem_text) < MINIMUM_STEM_LENGTH:
+            continue
+        if each_suffix == "es" and not stem_text.endswith(ALL_STEM_ES_ENDINGS):
+            continue
+        if each_suffix == "s" and stem_text.endswith("s"):
+            continue
+        return stem_text
     return word_text
 
 
@@ -332,8 +349,7 @@ def repeated_recap_clause(reply_text: str, all_recap_texts: list[str]) -> str | 
     all_recap_clauses = [
         each_words for each_text in all_recap_texts for _, each_words in _clause_word_sets(each_text)
     ]
-    prose_text = LINE_BREAK.join(prose_paragraphs(reply_text))
-    for each_clause, each_words in _clause_word_sets(prose_text):
+    for each_clause, each_words in _clause_word_sets(_unfenced_text(reply_text)):
         if any(_restates(each_words, each_recap_words) for each_recap_words in all_recap_clauses):
             return each_clause
     return None
@@ -345,12 +361,12 @@ def _restates(all_reply_words: frozenset[str], all_recap_words: frozenset[str]) 
     return shared_count >= max(MINIMUM_SHARED_CLAUSE_WORDS, REPEATED_CLAUSE_COVERAGE * shorter_count)
 
 
-def closing_reply_budget_violation(
+def closing_reply_budget_finding(
     all_hook_fields: dict[str, object], reply_text: str, replay: TranscriptReplay
-) -> str | None:
-    """Return the block reason for a closing reply that repeats the turn's recap or runs past the word cap.
+) -> ReplyFinding | None:
+    """Return the note for a closing reply that repeats the turn's recap or runs past the word cap.
 
-    A subagent reply and an unreadable transcript pass. A reply to a typed
+    A subagent reply and an unreadable transcript get none. A reply to a typed
     request for detail or an explanation may run past the cap.
     """
     transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
@@ -358,11 +374,15 @@ def closing_reply_budget_violation(
         return None
     repeated_clause = repeated_recap_clause(reply_text, replay.turn_recap_texts)
     if repeated_clause is not None:
-        return REPEATED_RECAP_MESSAGE.format(clause=repeated_clause)
+        return ReplyFinding(RECAP_REPEAT_RULE, repeated_clause, REPEATED_RECAP_NOTE.format(clause=repeated_clause))
     word_count = prose_word_count(reply_text)
     if word_count <= CLOSING_REPLY_WORD_CAP or DETAIL_REQUEST_PATTERN.search(replay.last_typed_text):
         return None
-    return LONG_CLOSING_REPLY_MESSAGE.format(word_count=word_count, word_cap=CLOSING_REPLY_WORD_CAP)
+    return ReplyFinding(
+        CLOSING_REPLY_LENGTH_RULE,
+        str(word_count),
+        LONG_CLOSING_REPLY_NOTE.format(word_count=word_count, word_cap=CLOSING_REPLY_WORD_CAP),
+    )
 
 
 def main() -> int:
@@ -375,10 +395,11 @@ def main() -> int:
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
     violation = final_reply_violation(reply_text, transcript_path)
     replay = replayed_transcript(transcript_path)
+    budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
+    if budget_finding is not None:
+        record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, [budget_finding])
     if violation is not None:
         block_reason = violation + REWRITE_INSTRUCTION
-    elif (budget_violation := closing_reply_budget_violation(hook_input, reply_text, replay)) is not None:
-        block_reason = budget_violation
     elif judge_owns_closing_question(hook_input, replay):
         block_reason = None
     else:
