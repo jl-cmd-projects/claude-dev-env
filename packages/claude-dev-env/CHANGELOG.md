@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.178.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.2...claude-dev-env-v8.178.3) (2026-12-19)
+
+
+### Documentation
+
+* **rules:** drop the pre-question word cap from the question rule ([#2956](https://github.com/jl-cmd-projects/claude-dev-env/issues/2956)) ([4cb36f7](https://github.com/jl-cmd-projects/claude-dev-env/commit/4cb36f721274278c727da23b4c21dc61bf03158f))
+
 ## [8.178.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.1...claude-dev-env-v8.178.2) (2026-12-19)
 
 
