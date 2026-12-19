@@ -17,29 +17,28 @@ const all_viewports = [
 ];
 const longest = 'A thread title that runs to the longest length a collector is likely to write, naming the pull request and what it changes in plain words for the reader';
 
-const thread = (title, state, minutes, extra = {}) => ({ kind: 'thread', title, state, url: `https://claude.ai/messages/chan_ci?thread=${minutes}`, last_activity_at: minutes_ago(minutes), ...extra });
-const ask = (url, needs) => ({ url, needs });
+const thread = (title, state, minutes, extra = {}) => ({ kind: 'thread', title, state, last_activity_at: minutes_ago(minutes), ...extra });
 const working_board = {
     schema: 'work-board/1', title: 'Every channel', updater: 'Board collector', updated_at: minutes_ago(1), heartbeat_seconds: 300, quiet_seconds: 300,
     channels: {
-        chan_ci: { position: 0, name: 'Build speed', url: 'https://claude.ai/messages/chan_ci', focus: 'Make the nightly build ten times faster.', items: {
-            run: thread('Timing run for every test shard', 'working', 2, { stands: 'Timed 72 of 100 shards so far.' }),
-            page: thread('Status page wording', 'working', 1, { stands: 'Rewriting the time units in full words.' }),
-            old: thread('Labeler split', 'done', 900),
+        chan_ci: { position: 0, name: 'Build speed', focus: 'Make the nightly build ten times faster.', items: {
+            cmsg_run: thread('Timing run for every test shard', 'working', 2, { stands: 'Timed 72 of 100 shards so far.' }),
+            cmsg_page: thread('Status page wording', 'working', 1, { stands: 'Rewriting the time units in full words.' }),
+            cmsg_old: thread('Labeler split', 'done', 900),
         } },
-        chan_mods: { position: 1, name: 'CI', url: 'https://claude.ai/messages/chan_mods', items: { theme: thread('Fix', 'working', 3) } },
-        chan_empty: { position: 2, name: 'Amazon sync', url: 'https://claude.ai/messages/chan_empty', items: {} },
+        chan_mods: { position: 1, name: 'CI', items: { cmsg_theme: thread('Fix', 'working', 3) } },
+        chan_empty: { position: 2, name: 'Amazon sync', items: {} },
     },
 };
 const attention_board = {
     ...working_board,
     channels: {
         ...working_board.channels,
-        chan_ask: { position: 3, name: 'Correction queue with a long channel name for wrapping', url: 'https://claude.ai/messages/chan_ask', items: {
-            waiting: thread(longest, 'waiting', 4, ask('https://claude.ai/messages/chan_ask', 'Pick which of the two plans to run first, the smaller one or the one that also renames the suite.')),
-            review: thread('Order history tests', 'review', 600, ask('https://claude.ai/messages/chan_ask', 'Look over the finished tests.')),
-            hush: thread('Watchdog rebuild', 'working', 14),
-            task: { kind: 'task', title: 'Sum up the export round', state: 'failed', ...ask('aibo://task/u1', 'It stopped and needs a restart.') },
+        chan_ask: { position: 3, name: 'Correction queue with a long channel name for wrapping', items: {
+            cmsg_waiting: thread(longest, 'waiting', 4, { needs: 'Pick which of the two plans to run first, the smaller one or the one that also renames the suite.' }),
+            cmsg_review: thread('Order history tests', 'review', 600, { needs: 'Look over the finished tests.' }),
+            cmsg_hush: thread('Watchdog rebuild', 'working', 14),
+            u0a1b2c3d: { kind: 'task', title: 'Sum up the export round', state: 'failed', needs: 'It stopped and needs a restart.' },
         } },
     },
 };
@@ -48,7 +47,7 @@ const all_cases = [
     ['attention', attention_board],
     ['stale', attention_board, 12],
     ['invalid', { ...working_board, updated_at: '2026-12-19T09:00:00Z' }],
-    ['quiet', { ...working_board, channels: { chan_ci: { ...working_board.channels.chan_ci, items: { old: thread('Labeler split', 'done', 900) } } } }],
+    ['quiet', { ...working_board, channels: { chan_ci: { ...working_board.channels.chan_ci, items: { cmsg_old: thread('Labeler split', 'done', 900) } } } }],
     ['empty', null],
 ];
 
