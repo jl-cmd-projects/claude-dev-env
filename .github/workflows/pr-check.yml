@@ -55,6 +55,8 @@ jobs:
         env:
           PLAIN_LANGUAGE_ENFORCE: ${{ vars.PLAIN_LANGUAGE_ENFORCE }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
           RELEASE_BRANCH_PREFIX: release-please--branches--
         run: |
           set -euo pipefail
@@ -63,10 +65,12 @@ jobs:
           if [ "${PLAIN_LANGUAGE_ENFORCE:-}" = true ]; then
             level=error
           fi
-          banned_word_level=error
-          case "$HEAD_REF" in
-            "$RELEASE_BRANCH_PREFIX"*) banned_word_level=$level ;;
-          esac
+          release_body_level=error
+          if [ "$HEAD_REPOSITORY" = "$REPOSITORY" ]; then
+            case "$HEAD_REF" in
+              "$RELEASE_BRANCH_PREFIX"*) release_body_level=$level ;;
+            esac
+          fi
           finding_count=0
           error_count=0
           for part in title body; do
@@ -78,6 +82,14 @@ jobs:
             findings=$(printf '%s' "$text" | python3 "$checker") || checker_status=$?
             if [ "$checker_status" -gt 1 ]; then
               exit "$checker_status"
+            fi
+            if [ "$checker_status" -eq 1 ] && [ -z "${findings//[[:space:]]/}" ]; then
+              echo "::error title=Plain language::The checker failed on the ${part} and printed no findings."
+              exit 1
+            fi
+            banned_word_level=error
+            if [ "$part" = body ]; then
+              banned_word_level=$release_body_level
             fi
             while IFS= read -r finding; do
               if [ -n "$finding" ]; then
