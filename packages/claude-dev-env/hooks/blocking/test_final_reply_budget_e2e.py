@@ -72,26 +72,26 @@ def run_gate_script(
 
 
 def test_should_refuse_the_past_report_for_repeating_the_recap(tmp_path: Path) -> None:
-    result = run_gate_script(
+    gate_run = run_gate_script(
         tmp_path, PAST_REPORT, [prompt_record(REPORT_PROMPT), wrap_up_record(REPORT_RECAP)]
     )
-    reason = json.loads(result.stdout)["reason"]
-    assert result.returncode == 2
+    reason = json.loads(gate_run.stdout)["reason"]
+    assert gate_run.returncode == 2
     assert reason.startswith('The closing reply repeats "PR 12774 is open on python-automation"')
     assert "words outside code" not in reason
 
 
 def test_should_refuse_the_past_report_for_length_when_no_recap_was_sent(tmp_path: Path) -> None:
-    result = run_gate_script(tmp_path, PAST_REPORT, [prompt_record(REPORT_PROMPT)])
-    reason = json.loads(result.stdout)["reason"]
-    assert result.returncode == 2
+    gate_run = run_gate_script(tmp_path, PAST_REPORT, [prompt_record(REPORT_PROMPT)])
+    reason = json.loads(gate_run.stdout)["reason"]
+    assert gate_run.returncode == 2
     assert reason.startswith("The closing reply has 145 words outside code, and the cap is 80.")
     assert "repeats" not in reason
 
 
 def test_should_count_each_code_span_as_one_word(tmp_path: Path) -> None:
-    result = run_gate_script(tmp_path, CODE_SPAN_WORDS, [prompt_record(REPORT_PROMPT)])
-    assert "has 100 words" in json.loads(result.stdout)["reason"]
+    gate_run = run_gate_script(tmp_path, CODE_SPAN_WORDS, [prompt_record(REPORT_PROMPT)])
+    assert "has 100 words" in json.loads(gate_run.stdout)["reason"]
 
 
 @pytest.mark.parametrize(
@@ -105,5 +105,5 @@ def test_should_count_each_code_span_as_one_word(tmp_path: Path) -> None:
 def test_should_allow_a_link_line_an_explanation_and_a_subagent_reply(
     tmp_path: Path, reply_text: str, all_records: list[dict[str, object]], agent_id: str
 ) -> None:
-    result = run_gate_script(tmp_path, reply_text, all_records, agent_id)
-    assert (result.returncode, result.stdout) == (0, "")
+    gate_run = run_gate_script(tmp_path, reply_text, all_records, agent_id)
+    assert (gate_run.returncode, gate_run.stdout) == (0, "")

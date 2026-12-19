@@ -43,7 +43,7 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
-from open_tasks_transcript import replayed_transcript
+from open_tasks_transcript import TranscriptReplay, replayed_transcript
 from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
@@ -345,7 +345,9 @@ def _restates(all_reply_words: frozenset[str], all_recap_words: frozenset[str]) 
     return shared_count >= max(MINIMUM_SHARED_CLAUSE_WORDS, REPEATED_CLAUSE_COVERAGE * shorter_count)
 
 
-def closing_reply_budget_violation(all_hook_fields: dict[str, object], reply_text: str) -> str | None:
+def closing_reply_budget_violation(
+    all_hook_fields: dict[str, object], reply_text: str, replay: TranscriptReplay
+) -> str | None:
     """Return the block reason for a closing reply that repeats the turn's recap or runs past the word cap.
 
     A subagent reply and an unreadable transcript pass. A reply to a typed
@@ -354,7 +356,6 @@ def closing_reply_budget_violation(all_hook_fields: dict[str, object], reply_tex
     transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
     if all_hook_fields.get(SUBAGENT_ID_KEY) or not isinstance(transcript_path, str) or not Path(transcript_path).is_file():
         return None
-    replay = replayed_transcript(transcript_path)
     repeated_clause = repeated_recap_clause(reply_text, replay.turn_recap_texts)
     if repeated_clause is not None:
         return REPEATED_RECAP_MESSAGE.format(clause=repeated_clause)
@@ -373,11 +374,12 @@ def main() -> int:
         return ALLOW_EXIT_CODE
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
     violation = final_reply_violation(reply_text, transcript_path)
+    replay = replayed_transcript(transcript_path)
     if violation is not None:
         block_reason = violation + REWRITE_INSTRUCTION
-    elif (budget_violation := closing_reply_budget_violation(hook_input, reply_text)) is not None:
+    elif (budget_violation := closing_reply_budget_violation(hook_input, reply_text, replay)) is not None:
         block_reason = budget_violation
-    elif judge_owns_closing_question(hook_input, replayed_transcript(transcript_path)):
+    elif judge_owns_closing_question(hook_input, replay):
         block_reason = None
     else:
         block_reason = unbriefed_question_violation(reply_text, transcript_path)
