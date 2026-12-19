@@ -59,12 +59,12 @@ jobs:
           finding_count=0
           for part in title body; do
             text=$(jq -r --arg part "$part" '.pull_request[$part] // ""' "$GITHUB_EVENT_PATH")
-            if [ -z "${text//[[:space:]]/}" ]; then
+            if printf '%s' "$text" | python3 -c 'import sys; sys.exit(bool(sys.stdin.buffer.read().decode("utf-8-sig").strip()))'; then
               continue
             fi
             checker_status=0
             findings=$(printf '%s' "$text" | python3 "$checker") || checker_status=$?
-            if [ "$checker_status" -gt 1 ]; then
+            if [ "$checker_status" -gt 1 ] || { [ "$checker_status" -eq 1 ] && [ -z "$findings" ]; }; then
               exit "$checker_status"
             fi
             while IFS= read -r finding; do
