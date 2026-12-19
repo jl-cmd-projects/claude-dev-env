@@ -87,8 +87,8 @@ const ago = ms => ms === null ? "never" : Date.now() - ms < 60000 ? "just now" :
 const SORT_LABELS = { attention: "Attention", time_left: "Time left", recent: "Recent", title: "Name" };
 const ROW_CLASS = { needs_you: "blocked", failed: "blocked", stale: "active unchecked", unchecked: "active unchecked", working: "active", idle: "idle", done: "done" };
 const saved = JSON.parse(localStorage.getItem("agent-hub") ?? "{}");
-const ui = { sort: saved.sort ?? "attention", buckets: saved.buckets ?? null, query: "", show_archived: saved.show_archived ?? false, theme: saved.theme ?? null };
-const save = () => localStorage.setItem("agent-hub", JSON.stringify({ sort: ui.sort, buckets: ui.buckets, show_archived: ui.show_archived, theme: ui.theme }));
+const ui = { sort: saved.sort ?? "attention", buckets: null, query: "", show_archived: saved.show_archived ?? false, theme: saved.theme ?? null };
+const save = () => localStorage.setItem("agent-hub", JSON.stringify({ sort: ui.sort, show_archived: ui.show_archived, theme: ui.theme }));
 let board = null;
 let link = "connecting";
 const last_markup = new Map();
@@ -155,7 +155,7 @@ const paint = () => {
   const timed = all_rows.filter(item => item.eta_seconds !== null && item.bucket !== "done" && !item.is_archived);
   const last = timed.reduce((latest, item) => Math.max(latest, item.finish_ms ?? 0), 0);
   putMarkup("eta", timed.length ? `Timed agents done around ${escapeHtml(clock(last))}<span>${count(timed.length, "agent")} post a status page with estimates. The rest show no time.</span>` : `No agent has a time estimate yet<span>Agents that post a status page show time left here.</span>`);
-  putMarkup("counts", AgentHubCore.ALL_BUCKETS.filter(bucket => tally[bucket]).map(bucket => `<button type="button" data-bucket="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><b>${tally[bucket]}</b> ${AgentHubCore.BUCKET_LABELS[bucket].toLowerCase()}</button>`).join(""));
+  putMarkup("counts", AgentHubCore.ALL_BUCKETS.filter(bucket => tally[bucket] || ui.buckets?.includes(bucket)).map(bucket => `<button type="button" data-bucket="${bucket}" aria-pressed="${Boolean(ui.buckets?.includes(bucket))}"><b>${tally[bucket] ?? 0}</b> ${AgentHubCore.BUCKET_LABELS[bucket].toLowerCase()}</button>`).join(""));
 
   const next = timed.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds)[0];
   put("nexttitle", next ? next.title : "No time estimates yet");
