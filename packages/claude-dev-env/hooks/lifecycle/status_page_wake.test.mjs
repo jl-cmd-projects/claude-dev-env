@@ -7,15 +7,16 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { runCli } from '../../.agents/skills/agent-status-page/status_update.mjs';
+import { runHook } from './status_page_wake.mjs';
 
 const hooks_directory = dirname(dirname(fileURLToPath(import.meta.url)));
 const hook_path = join(hooks_directory, 'lifecycle', 'status_page_wake.mjs');
 const session_id = 'incident-session';
 const minute = 60_000;
 
-function withHome(body) {
+async function withHome(body) {
     const home = mkdtempSync(join(tmpdir(), 'status-wake-'));
-    try { return body(home, join(home, '.claude', 'state', 'agent-status-runs')); } finally { rmSync(home, { recursive: true, force: true }); }
+    try { return await body(home, join(home, '.claude', 'state', 'agent-status-runs')); } finally { rmSync(home, { recursive: true, force: true }); }
 }
 
 function startIncidentRun(home, runs_directory, written_ms) {
@@ -44,7 +45,15 @@ test('should wake the agent when its page was written 16 minutes ago on a 20 min
     assert.match(result.stderr, /The status page "Perf run" was last written at .* and goes stale at /);
 }));
 
-test('should stay quiet after a newer write, a finished run, or with no recorded run', () => withHome((home, runs_directory) => {
+test('should stay quiet when a newer write lands while it sleeps', () => withHome(async (home, runs_directory) => {
+    const state_path = startIncidentRun(home, runs_directory, Date.now() - minute);
+    const pending_wake = runHook(JSON.stringify({ session_id }), 0.2, runs_directory);
+    runCli(['--state', state_path, 'check', 'replay'], Date.now(), session_id, runs_directory);
+    assert.equal(await pending_wake, null);
+    assert.match(await runHook(JSON.stringify({ session_id }), 0.2, runs_directory), /The status page "Perf run"/);
+}));
+
+test('should stay quiet for a finished run, another session, or with no recorded run', () => withHome((home, runs_directory) => {
     assert.equal(stopHook(home).status, 0);
     const state_path = startIncidentRun(home, runs_directory, Date.now() - 16 * minute);
     assert.equal(stopHook(home, 'other-session').status, 0);
