@@ -29,6 +29,7 @@ from pathlib import Path
 from dev_env_scripts_constants.start_context_projection_constants import (
     AGENT_INSTRUCTIONS_FILE_NAME,
     AGENT_LISTING_BLOCK,
+    BYTE_ORDER_MARK,
     ALL_AGENTS_DIRECTORY_PARTS,
     ALL_BLOCK_SCALAR_MARKERS,
     ALL_QUOTE_CHARACTERS,
@@ -62,13 +63,15 @@ from dev_env_scripts_constants.start_context_projection_constants import (
     UTF8_ENCODING,
 )
 
+
 def _frontmatter_fields(all_frontmatter_lines: list[str]) -> dict[str, str]:
     all_fields: dict[str, str] = {}
     current_key = ""
     for each_line in all_frontmatter_lines:
         is_continuation = each_line[:1].isspace()
         if is_continuation and current_key:
-            all_fields[current_key] = f"{all_fields[current_key]} {each_line.strip()}".strip()
+            joined_text = f"{all_fields[current_key]} {each_line.strip()}"
+            all_fields[current_key] = joined_text.strip().strip(ALL_QUOTE_CHARACTERS)
         key, separator, field_text = each_line.partition(":")
         if is_continuation or not separator:
             continue
@@ -81,13 +84,15 @@ def _frontmatter_fields(all_frontmatter_lines: list[str]) -> dict[str, str]:
 
 
 def _split_frontmatter(markdown_text: str) -> tuple[dict[str, str], str]:
-    all_lines = markdown_text.splitlines()
-    if not all_lines or all_lines[0].strip() != FRONTMATTER_FENCE:
+    all_lines = markdown_text.lstrip(BYTE_ORDER_MARK).splitlines()
+    all_fence_indexes = [
+        each_index
+        for each_index, each_line in enumerate(all_lines)
+        if each_line.strip() == FRONTMATTER_FENCE
+    ]
+    if len(all_fence_indexes) < 2 or all_fence_indexes[0] != 0:
         return {}, markdown_text
-    try:
-        closing_index = all_lines.index(FRONTMATTER_FENCE, 1)
-    except ValueError:
-        return {}, markdown_text
+    closing_index = all_fence_indexes[1]
     body = LINE_SEPARATOR.join(all_lines[closing_index + 1 :])
     return _frontmatter_fields(all_lines[1:closing_index]), body
 

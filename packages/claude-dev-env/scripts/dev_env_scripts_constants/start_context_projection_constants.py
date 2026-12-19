@@ -4,6 +4,7 @@ from __future__ import annotations
 
 START_CONTEXT_CHARACTER_CEILING = 20_000
 UTF8_ENCODING = "utf-8"
+BYTE_ORDER_MARK = "\ufeff"
 FRONTMATTER_FENCE = "---"
 LINE_SEPARATOR = "\n"
 SKILL_MANIFEST_FILE_NAME = "SKILL.md"

@@ -89,3 +89,14 @@ def test_moving_the_rule_behind_paths_should_clear_the_check(tmp_path: Path) -> 
         start_context_projection.main(["--check", "--package-root", str(tmp_path)]) == 0
     )
 
+
+def test_a_spaced_closing_fence_and_a_byte_order_mark_still_read_as_frontmatter(tmp_path: Path) -> None:
+    _small_package(tmp_path)
+    _write(
+        tmp_path / "rules" / "scoped.md",
+        "\ufeff---\npaths:\n  - '**/*.py'\n--- \n" + "x" * 500,
+    )
+    all_blocks = start_context_projection.projection_by_block(tmp_path)
+    assert all_blocks["always-loaded instruction files"] == len("Every rule is always on.\n") + len(
+        "# Always\nRead this.\n"
+    )
