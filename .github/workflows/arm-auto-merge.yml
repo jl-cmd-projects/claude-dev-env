@@ -43,29 +43,25 @@ jobs:
           ACTIONS_BOT_LOGIN: app/github-actions
           HOLD_LABEL: hold
           MAXIMUM_CHANGED_LINES: "400"
-          SIZE_REASON_MARKER: Over 400 lines because
         run: |
           set -euo pipefail
-          pull_request_state=$(gh pr view "$PULL_REQUEST_NUMBER" --json autoMergeRequest,state,labels,additions,deletions,body --jq '[.state, (.autoMergeRequest.enabledBy.login // ""), ([.labels[].name] | join(",")), (.additions + .deletions), ((.body // "") | gsub("[\\t\\r\\n]"; " "))] | @tsv')
-          state=$(printf '%s' "$pull_request_state" | cut -f1)
-          armed_by=$(printf '%s' "$pull_request_state" | cut -f2)
-          label_names=$(printf '%s' "$pull_request_state" | cut -f3)
-          changed_lines=$(printf '%s' "$pull_request_state" | cut -f4)
-          body_text=$(printf '%s' "$pull_request_state" | cut -f5-)
+          size_reason_marker="Over $MAXIMUM_CHANGED_LINES lines because"
+          pull_request_json=$(gh pr view "$PULL_REQUEST_NUMBER" --json autoMergeRequest,state,labels,additions,deletions,body)
+          state=$(jq -r '.state' <<< "$pull_request_json")
+          armed_by=$(jq -r '.autoMergeRequest.enabledBy.login // ""' <<< "$pull_request_json")
+          has_hold_label=$(jq --arg label "$HOLD_LABEL" 'any(.labels[]; .name == $label)' <<< "$pull_request_json")
+          changed_lines=$(jq '.additions + .deletions' <<< "$pull_request_json")
+          has_size_reason=$(jq --arg marker "$size_reason_marker" '(.body // "") | split("\n") | any(.[]; sub("^\\s+"; "") | startswith($marker))' <<< "$pull_request_json")
           echo "Pull request $PULL_REQUEST_NUMBER state: $state, armed by: ${armed_by:-nobody}, changed lines: $changed_lines"
           if [ "$state" != "OPEN" ]; then
             echo "Pull request $PULL_REQUEST_NUMBER is closed."
             exit 0
           fi
           hold_reason=""
-          case ",$label_names," in
-            *",$HOLD_LABEL,"*) hold_reason="it carries the $HOLD_LABEL label" ;;
-          esac
-          if [ -z "$hold_reason" ] && [ "$changed_lines" -gt "$MAXIMUM_CHANGED_LINES" ]; then
-            case "$body_text" in
-              *"$SIZE_REASON_MARKER"*) ;;
-              *) hold_reason="it changes $changed_lines lines, over the $MAXIMUM_CHANGED_LINES line cap, with no '$SIZE_REASON_MARKER' line in its body" ;;
-            esac
+          if [ "$has_hold_label" = true ]; then
+            hold_reason="it carries the $HOLD_LABEL label"
+          elif [ "$changed_lines" -gt "$MAXIMUM_CHANGED_LINES" ] && [ "$has_size_reason" != true ]; then
+            hold_reason="it changes $changed_lines lines, over the $MAXIMUM_CHANGED_LINES line cap, with no body line that starts '$size_reason_marker'"
           fi
           if [ -n "$hold_reason" ]; then
             if [ -n "$armed_by" ]; then

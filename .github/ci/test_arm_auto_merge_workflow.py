@@ -47,8 +47,7 @@ def run_arm_step(
     fake_gh.write_text(
         "#!/bin/bash\n"
         'if [ "$1 $2" = "pr view" ]; then\n'
-        '  while [ "$1" != "--jq" ]; do shift; done\n'
-        f'  jq -r "$2" "{view_path}"\n'
+        f'  cat "{view_path}"\n'
         'elif [ "$1 $2" = "pr merge" ]; then\n'
         f'  echo "$*" >> "{merge_log_path}"\n'
         "fi\n",
@@ -108,8 +107,11 @@ def test_should_disarm_any_arming_once_the_line_cap_is_passed(tmp_path: Path) ->
     assert merge_calls == ["pr merge 7 --disable-auto"]
 
 
-def test_should_match_the_hold_label_by_its_whole_name(tmp_path: Path) -> None:
-    merge_calls, _ = run_arm_step(tmp_path, label_names=("on-hold-later",))
+@pytest.mark.parametrize("label_name", ("on-hold-later", "risk,hold"))
+def test_should_match_the_hold_label_by_its_whole_name(
+    tmp_path: Path, label_name: str
+) -> None:
+    merge_calls, _ = run_arm_step(tmp_path, label_names=(label_name,))
 
     assert merge_calls == ["pr merge 7 --auto"]
 
@@ -131,6 +133,19 @@ def test_should_arm_a_pull_request_over_the_cap_that_states_its_reason(
     )
 
     assert merge_calls == ["pr merge 7 --auto"]
+
+
+def test_should_hold_when_the_reason_phrase_only_sits_inside_a_sentence(
+    tmp_path: Path,
+) -> None:
+    merge_calls, step_output = run_arm_step(
+        tmp_path,
+        additions=900,
+        body="I am not writing Over 400 lines because of this.",
+    )
+
+    assert merge_calls == []
+    assert "no body line that starts 'Over 400 lines because'" in step_output
 
 
 @pytest.mark.parametrize("event_type", ("labeled", "unlabeled", "edited"))
