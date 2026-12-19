@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.178.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.1...claude-dev-env-v8.178.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **hooks:** cap cloud sessions at 4 agents when usage cannot be read ([#2950](https://github.com/jl-cmd-projects/claude-dev-env/issues/2950)) ([2118ba8](https://github.com/jl-cmd-projects/claude-dev-env/commit/2118ba83c9b5a75db4bd0c6c9b3cc562e1e91a5b))
+
+
+### Refactoring
+
+* **hooks:** move the reply list helpers out of the question length gate ([#2951](https://github.com/jl-cmd-projects/claude-dev-env/issues/2951)) ([2878cbd](https://github.com/jl-cmd-projects/claude-dev-env/commit/2878cbd146d9a235c5b22e7c2ec24b89f7215e18))
+
 ## [8.178.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.0...claude-dev-env-v8.178.1) (2026-12-19)
 
 
