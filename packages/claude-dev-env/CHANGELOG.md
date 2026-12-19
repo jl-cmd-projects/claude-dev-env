@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.177.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.177.0...claude-dev-env-v8.177.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **hooks:** send reply wording findings to the next prompt ([#2941](https://github.com/jl-cmd-projects/claude-dev-env/issues/2941)) ([b3dcc29](https://github.com/jl-cmd-projects/claude-dev-env/commit/b3dcc29ca51420547ea5daca741c90d5d577a07c))
+
 ## [8.177.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.176.0...claude-dev-env-v8.177.0) (2026-12-19)
 
 
