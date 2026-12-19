@@ -133,20 +133,21 @@ def outside_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("head", "expected_text"),
+    ("repository", "head", "expected_text"),
     [
-        ("fits-x", ""),
-        ("large-x", "changes 450 lines"),
-        ("unknown-x", "could not measure"),
-        ("fork-only", "could not measure"),
-        ("someone:fits-x", "could not measure"),
+        ("Team/app", "fits-x", ""),
+        ("github.com/Team/app", "fits-x", ""),
+        ("Team/app", "large-x", "changes 450 lines"),
+        ("Team/app", "unknown-x", "could not measure"),
+        ("Team/app", "fork-only", "could not measure"),
+        ("Team/app", "someone:fits-x", "could not measure"),
     ],
 )
 def test_dispatch_outside_a_checkout_measures_the_worktree_of_the_named_repository(
-    outside_folder: Path, head: str, expected_text: str
+    outside_folder: Path, repository: str, head: str, expected_text: str
 ) -> None:
     command = (
-        "gh workflow run open-pr-as-app.yml --repo Team/app --ref main"
+        f"gh workflow run open-pr-as-app.yml --repo {repository} --ref main"
         f" -f head={head} -f base=main -f title=t -f execution_route=hosted"
     )
     gate_stdout = _gate_stdout(outside_folder, command, None)

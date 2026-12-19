@@ -294,9 +294,11 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
         for each_word in all_run_words
     ]
     text_by_input = {each_input[0]: each_input[-1] for each_input in all_inputs}
-    run_repository = dedupe.option_value(all_run_words, ALL_REPOSITORY_OPTIONS)
+    run_repository = dedupe.named_repository(
+        dedupe.option_value(all_run_words, ALL_REPOSITORY_OPTIONS) or ""
+    )
     if text_by_input and run_repository:
-        text_by_input = {"repo": run_repository, **text_by_input}
+        text_by_input = {"repo": openings.NAME_SEPARATOR.join(run_repository), **text_by_input}
     if not text_by_input:
         all_calls = dedupe.all_pull_request_argument_lists(command, openings.ALL_API_WORDS, "")
         all_dispatches = (_dispatch_inputs(each, folder) for each in all_calls)
