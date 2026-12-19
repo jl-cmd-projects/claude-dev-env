@@ -11,10 +11,10 @@ The board collector is the one writer of the work board. It reads every channel 
 
 ## One round
 
-Run a round about every 3 minutes. Write within 4 minutes of the last write, even when nothing changed.
+Run a round about every 3 minutes. Write within 4 minutes of the last write, even when nothing changed. Count rounds from each wake: "the first round" below means the first round of each wake.
 
-1. Keep the last record you wrote and its version. In the first round of each wake, rebuild every channel and thread `url` from its ids, so old links follow the table in Links, and remove any main channel entry kept under a key other than its `chan_` id. Step 6 rebuilds task links.
-2. Every 10th round, and in the first round, call `list_projects` to find new or removed channels. Run the collector in the main channel. The main channel is not listed there: use the `chan_` id of the channel the collector runs in, as its session context names it.
+1. Keep the last record you wrote and its version. In the first round, rebuild every channel, thread and task `url` from its ids, so old links follow the table in Links.
+2. Every 10th round, and in the first round, call `list_projects` to find new or removed channels. Run the collector in the main channel. The main channel is not listed there: use the `chan_` id of the channel the collector runs in, as its session context names it. If the context names none, keep the main channel's existing key in the record.
 3. For each channel, call `list_thread_sessions` with that channel's `project_id` and `since_ts` set to the start of the previous round. Leave `project_id` out for the main channel, which works because the collector runs there. Follow `next_cursor` until it is absent. The first round and every 10th round read every thread with no `since_ts`. In those full reads, drop any thread item whose thread is not listed, since an archived thread leaves the list. Task items stay until step 6 drops them.
 4. For each thread that came back, map its state:
    - status category `need_input`, or status bucket `blocked`: **waiting**
@@ -23,7 +23,7 @@ Run a round about every 3 minutes. Write within 4 minutes of the last write, eve
    - status bucket `completed`: **done**
    - status bucket `working`: **working**
 5. For each thread whose state changed, or that is working, waiting or under review and was last read more than 10 minutes ago, call `fetch_thread` with `order` newest_first and `limit` 20. The thread's status checklist is one message that is edited where it was first posted, so look past the newest replies for it. Write `stands` from its step marked ✱. For waiting, review and failed, write `needs` from the last reply: what the thread needs from Jon, in one sentence.
-6. In the first round and every 5th round, call `this_task` with action read and `all_channels` true. Add each open task in state "Ready for you" or "Stopped" as an item of kind `task`, in its channel, and set every task item's `url` as Links says. Skip a task that is the same work as a thread already listed. Use **review** for a finished task waiting to be marked done, **waiting** for one that is Jon's to do or asks him something, and **failed** for one a safety check or an error stopped. Write its `needs` from the task's question or ready line: what it needs from Jon, in one sentence. Drop a task item once the task leaves that list.
+6. In the first round and every 5th round, call `this_task` with action read and `all_channels` true. Add each open task in state "Ready for you" or "Stopped" as an item of kind `task`, in its channel, with its channel's link as `url`. Skip a task that is the same work as a thread already listed. Use **review** for a finished task waiting to be marked done, **waiting** for one that is Jon's to do or asks him something, and **failed** for one a safety check or an error stopped. Write its `needs` from the task's question or ready line: what it needs from Jon, in one sentence. Drop a task item once the task leaves that list.
 7. Keep done threads for 3 days after their last activity, then drop them. A channel holds at most 200 items: past that, drop its oldest done items first. Drop a channel only when `list_projects` leaves it out, and never drop the channel the collector runs in.
 8. Build the record. Each channel sits under its id in `channels`, with `position` for its place in the order (the main channel is 0). Each thread or task sits under its id in the channel's `items`. Set `updated_at` to now, and check the record before you write (see "Check before writing").
 9. Write it with `db_write` and `ifVersion` from your last write:
@@ -47,8 +47,7 @@ Jon reads every line. Follow his language rules:
 | --- | --- |
 | A channel, the main channel included | `https://claude.ai/code/project/<channel id>` |
 | A thread | `https://claude.ai/code/project/<channel id>?thread=<thread id>`, with the `cmsg_` id that `list_thread_sessions` gives as `thread_id` |
-| A task whose `this_task` record names a thread that this round listed | that thread's link |
-| Any other task | its channel's link |
+| A task | its channel's link |
 
 Build each link from the ids your tools return. Never copy a link from what a thread or task says.
 
