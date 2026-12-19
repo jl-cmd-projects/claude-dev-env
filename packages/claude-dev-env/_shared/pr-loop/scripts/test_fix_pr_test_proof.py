@@ -39,6 +39,19 @@ NODE_ALWAYS_PASSING_TEST_TEXT = (
     "import { test } from 'node:test';\n\n"
     "test('nothing in particular', () => {});\n"
 )
+NODE_PACKAGE_PASSING_TEST_TEXT = (
+    "import { test } from 'node:test';\n"
+    "import { strict as assert } from 'node:assert';\n"
+    "import { ONE } from 'proofpkg';\n\n"
+    "test('the installed package loads', () => {\n    assert.equal(ONE, 1);\n});\n"
+)
+NODE_PACKAGE_PROOF_TEST_TEXT = (
+    "import { test } from 'node:test';\n"
+    "import { strict as assert } from 'node:assert';\n"
+    "import { ONE } from 'proofpkg';\n"
+    "import { add } from './calc.mjs';\n\n"
+    "test('add sums both operands', () => {\n    assert.equal(add(ONE, 2), 3);\n});\n"
+)
 PLUGIN_MANIFEST_TEXT = '{"name": "calc"}\n'
 PLUGIN_HOOKS_TEXT = '{ "modules": ["./index.ts"] }\n'
 BUGGY_PLUGIN_PRODUCTION_TEXT = (
@@ -203,6 +216,52 @@ def test_a_node_fix_whose_changed_test_also_passes_on_base_fails(
 
     assert _run_check(repository_root, "fix(bin): sum operands", base_revision) == 1
     assert "passes on the base" in capsys.readouterr().err
+
+
+def _install_head_package(repository_root: Path) -> Path:
+    package_folder = repository_root / "bin" / "node_modules" / "proofpkg"
+    package_folder.mkdir(parents=True)
+    (package_folder / "package.json").write_text(
+        '{"name": "proofpkg", "type": "module", "main": "index.mjs"}\n', encoding="utf-8"
+    )
+    (package_folder / "index.mjs").write_text("export const ONE = 1;\n", encoding="utf-8")
+    (repository_root / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    return package_folder
+
+
+def test_a_node_fix_whose_package_importing_test_also_passes_on_base_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository_root, base_revision = _repository_at_buggy_node_base(tmp_path)
+    package_folder = _install_head_package(repository_root)
+    _commit_files(
+        repository_root,
+        {
+            "bin/calc.mjs": FIXED_NODE_PRODUCTION_TEXT,
+            "bin/calc.test.mjs": NODE_PACKAGE_PASSING_TEST_TEXT,
+        },
+    )
+
+    assert _run_check(repository_root, "fix(bin): sum operands", base_revision) == 1
+    assert "passes on the base" in capsys.readouterr().err
+    assert (package_folder / "index.mjs").is_file()
+
+
+def test_a_node_fix_whose_package_importing_test_fails_on_base_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository_root, base_revision = _repository_at_buggy_node_base(tmp_path)
+    _install_head_package(repository_root)
+    _commit_files(
+        repository_root,
+        {
+            "bin/calc.mjs": FIXED_NODE_PRODUCTION_TEXT,
+            "bin/calc.test.mjs": NODE_PACKAGE_PROOF_TEST_TEXT,
+        },
+    )
+
+    assert _run_check(repository_root, "fix(bin): sum operands", base_revision) == 0
+    assert "fail on the base and pass on the head" in capsys.readouterr().out
 
 
 def test_a_node_fix_whose_changed_test_fails_on_head_fails(

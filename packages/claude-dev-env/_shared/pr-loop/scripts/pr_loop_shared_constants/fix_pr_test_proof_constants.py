@@ -22,6 +22,7 @@ ALL_PLUGIN_TEST_COMMAND: tuple[str, ...] = ("claude", "plugin", "test", ".")
 PLUGIN_MANIFEST_DIRECTORY_NAME: str = ".claude-plugin"
 NODE_BASE_WORKTREE_TEMP_DIRECTORY_PREFIX: str = "fix_pr_test_proof_node_base_"
 NODE_BASE_WORKTREE_DIRECTORY_NAME: str = "tree"
+NODE_PACKAGES_DIRECTORY_NAME: str = "node_modules"
 CI_CONFIG_DIRECTORY_NAME: str = ".github"
 PASSED_EXIT_CODE: int = 0
 FAILED_EXIT_CODE: int = 1
