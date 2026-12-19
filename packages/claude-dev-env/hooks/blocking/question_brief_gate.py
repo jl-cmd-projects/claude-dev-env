@@ -44,6 +44,7 @@ hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
+from blocking.closing_reply_shapes import is_item_line, lines_outside_code_fences
 from blocking.step_note_gate import entry_content_blocks, read_transcript_tail
 from hooks_constants.ask_user_question_shape import count_prose_words
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
@@ -61,10 +62,8 @@ from hooks_constants.question_brief_gate_constants import (
     BLOCK_NAME_KEY,
     BLOCK_TYPE_KEY,
     BRIEF_TEXT_SEPARATOR,
-    CODE_FENCE_LINE_PATTERN,
     ENTRY_TYPE_KEY,
     LIST_ITEM_LIMIT_PART_TEMPLATE,
-    LIST_ITEM_LINE_PATTERN,
     MAXIMUM_BRIEF_LIST_ITEM_COUNT,
     MAXIMUM_BRIEF_WORD_COUNT,
     MESSAGE_KEY,
@@ -79,8 +78,6 @@ from hooks_constants.question_brief_gate_constants import (
     SUBAGENT_ID_PAYLOAD_KEY,
     SUBTYPE_KEY,
     SYSTEM_ENTRY_TYPE,
-    TABLE_ROW_LINE_PATTERN,
-    TABLE_SEPARATOR_LINE_PATTERN,
     TEXT_BLOCK_TYPE,
     TEXT_KEY,
     TOOL_NAME_PAYLOAD_KEY,
@@ -253,30 +250,6 @@ def brief_before_question(all_entries: Iterable[dict], tool_use_id: str) -> str 
             continue
         all_brief_texts.extend(_block_texts(each_block))
     return None
-
-
-def lines_outside_code_fences(brief_text: str) -> list[str]:
-    """Return each line of the text that sits outside a code fence; the fence lines themselves are left out."""
-    all_outside_lines: list[str] = []
-    is_inside_fence = False
-    for each_line in brief_text.splitlines():
-        if CODE_FENCE_LINE_PATTERN.match(each_line):
-            is_inside_fence = not is_inside_fence
-            continue
-        if not is_inside_fence:
-            all_outside_lines.append(each_line)
-    return all_outside_lines
-
-
-def is_item_line(line: str, next_line: str) -> bool:
-    """Return True for a bullet, a numbered line, or a table body row; a table header or separator row is no item."""
-    if LIST_ITEM_LINE_PATTERN.match(line):
-        return True
-    return bool(
-        TABLE_ROW_LINE_PATTERN.match(line)
-        and not TABLE_SEPARATOR_LINE_PATTERN.match(line)
-        and not TABLE_SEPARATOR_LINE_PATTERN.match(next_line)
-    )
 
 
 def count_list_items(brief_text: str) -> int:
