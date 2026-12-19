@@ -26,4 +26,4 @@ The TDD skill (`pstack:tdd`) carries the red, green, refactor procedure. No hook
 
 ## Fix proof job
 
-The `Fix test proof` job in `.github/workflows/pr-check.yml` runs `_shared/pr-loop/scripts/fix_pr_test_proof.py` on pull requests whose title starts with `fix`. Node proof tests end in `.test.mjs`, `.test.js`, or `.test.cjs`, and the job runs them with `node --test`. A docs-only or CI-only fix passes. A fix proven by a PowerShell test also needs Python or Node proof.
+The `Fix test proof` job in `.github/workflows/pr-check.yml` runs `_shared/pr-loop/scripts/fix_pr_test_proof.py` on pull requests whose title starts with `fix`. Node proof tests end in `.test.mjs`, `.test.js`, or `.test.cjs`, and the job runs them with `node --test` after it installs the package's JavaScript test dependencies. The base run links the head's installed `node_modules` folders into its checkout, so a test that imports a package fails there on behavior, not on a missing package. A docs-only or CI-only fix passes. A fix proven by a PowerShell test also needs Python or Node proof.
