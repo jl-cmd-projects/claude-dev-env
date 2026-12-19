@@ -87,6 +87,7 @@ def run_command_hook(
         "HOME": str(home_directory),
         "USERPROFILE": str(home_directory),
         "TMPDIR": str(home_directory),
+        "CLAUDE_PROJECT_DIR": "",
     }
     return subprocess.run(
         [sys.executable, script_path],

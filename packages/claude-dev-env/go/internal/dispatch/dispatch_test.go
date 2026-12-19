@@ -91,8 +91,9 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	questionInput := map[string]any{"questions": []any{map[string]any{
-		"question": "Which layout should the parser use?",
-		"header":   "Layout",
+		"question":    "Which layout should the parser use?",
+		"header":      "Layout",
+		"multiSelect": false,
 		"options": []any{
 			map[string]any{"label": "One module", "description": "The parser and writer share one file."},
 			map[string]any{"label": "Two modules", "description": "The parser and writer stay apart."},
@@ -131,7 +132,7 @@ func TestQuestionAfterLongBriefIsNotRefused(t *testing.T) {
 	}
 	runner := &Runner{HooksDir: hooksDir, ConfigDir: homeDir, PythonExe: "python3"}
 	res := runner.Dispatch("PreToolUse", payload)
-	if res.ExitCode != 0 || strings.Contains(res.Stdout, "deny") {
+	if res.ExitCode != 0 || strings.Contains(res.Stdout, `"deny"`) {
 		t.Fatalf("expected the question to pass, got %+v", res)
 	}
 }
