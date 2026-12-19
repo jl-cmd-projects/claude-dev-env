@@ -116,7 +116,11 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     if (all_problems.length) throw new Error(`the new state fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
     if (page_html !== null) writeFileSync(page_path, writeEmbeddedState(page_html, next_state));
     else if (state_path) writeFileSync(state_path, `${JSON.stringify(next_state, null, 2)}\n`);
-    recordOpenRun(session_id, page_path ?? state_path, page_path ? 'html' : 'state', runs_directory);
+    try {
+        recordOpenRun(session_id, page_path ?? state_path, page_path ? 'html' : 'state', runs_directory);
+    } catch (error) {
+        process.stderr.write(`the status was written, but the run record for the wake hook was not: ${error.message}\n`);
+    }
     return next_state;
 }
 
