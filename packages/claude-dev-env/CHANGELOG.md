@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.175.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.4...claude-dev-env-v8.175.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **installer:** keep prior files when rolling back through linked folders ([#2936](https://github.com/jl-cmd-projects/claude-dev-env/issues/2936)) ([9f775f8](https://github.com/jl-cmd-projects/claude-dev-env/commit/9f775f8009ce4eeebde4443ed042e39517c19269))
+
 ## [8.175.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.3...claude-dev-env-v8.175.4) (2026-12-19)
 
 
