@@ -302,7 +302,7 @@ def _unfenced_text(reply_text: str) -> str:
     return blocks_masked(line_feed_text, FENCE_OPENER_PATTERN, _fence_closer_for)
 
 
-def prose_word_count(reply_text: str) -> int:
+def _prose_word_count(reply_text: str) -> int:
     """Return the number of words outside fences, with each code span as one word."""
     prose_text = code_spans_masked(_unfenced_text(reply_text), MASKED_CODE_WORD)
     return sum(1 for each_token in prose_text.lower().split() if CLAUSE_WORD_PATTERN.search(each_token))
@@ -374,7 +374,7 @@ def closing_reply_budget_finding(
     repeated_clause = repeated_recap_clause(reply_text, replay.turn_recap_texts)
     if repeated_clause is not None:
         return ReplyFinding(RECAP_REPEAT_RULE, repeated_clause, REPEATED_RECAP_NOTE.format(clause=repeated_clause))
-    word_count = prose_word_count(reply_text)
+    word_count = _prose_word_count(reply_text)
     if word_count <= CLOSING_REPLY_WORD_CAP or DETAIL_REQUEST_PATTERN.search(replay.last_typed_text):
         return None
     return ReplyFinding(

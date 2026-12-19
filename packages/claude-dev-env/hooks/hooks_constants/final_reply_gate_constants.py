@@ -93,9 +93,13 @@ CLAUSE_WORD_PATTERN = re.compile(r"[a-z0-9]+")
 ALL_WORD_SUFFIXES = ("ing", "ed", "es", "s", "e")
 MINIMUM_STEM_LENGTH = 3
 ALL_CLAUSE_STOP_WORDS = frozenset(
-    "a an the is are was were be been being am i we you it its this that these those to of in on"
-    " for and or with now has have had so as at by from my our your me us there here then also"
-    " just still will can do does did".split()
+    {
+        "a", "an", "the", "is", "are", "was", "were", "be", "been", "being", "am", "i",
+        "we", "you", "it", "its", "this", "that", "these", "those", "to", "of", "in",
+        "on", "for", "and", "or", "with", "now", "has", "have", "had", "so", "as", "at",
+        "by", "from", "my", "our", "your", "me", "us", "there", "here", "then", "also",
+        "just", "still", "will", "can", "do", "does", "did",
+    }
 )
 MINIMUM_SHARED_CLAUSE_WORDS = 3
 REPEATED_CLAUSE_COVERAGE = 0.75
