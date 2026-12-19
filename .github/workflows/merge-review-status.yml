@@ -27,7 +27,7 @@ jobs:
           pull_request_number="${queue_branch_name#pr-}"
           pull_request_number="${pull_request_number%%-*}"
           head_sha=$(gh api "repos/$GH_REPO/pulls/$pull_request_number" --jq .head.sha)
-          state=$(gh api "repos/$GH_REPO/commits/$head_sha/status" | jq -r --arg c "$STATUS_CONTEXT" '[.statuses[] | select(.context == $c)][0].state // "missing"')
+          state=$(gh api "repos/$GH_REPO/commits/$head_sha/status" | jq -r --arg c "$STATUS_CONTEXT" '[.statuses[] | select(.context == $c)] | sort_by(.updated_at) | last | .state // "missing"')
           echo "Pull request $pull_request_number head $head_sha: $STATUS_CONTEXT is $state"
           if [ "$state" = "success" ]; then
             queue_state=success
