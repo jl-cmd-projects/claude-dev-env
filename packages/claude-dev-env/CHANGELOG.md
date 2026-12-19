@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.175.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.175.0...claude-dev-env-v8.175.1) (2026-12-19)
+
+
+### CI
+
+* **policy-lint:** exempt the plain language post gate from the hook configuration lint ([#2927](https://github.com/jl-cmd-projects/claude-dev-env/issues/2927)) ([1776ecc](https://github.com/jl-cmd-projects/claude-dev-env/commit/1776ecc25379b71d9b100543033404189472c0dd))
+
 ## [8.175.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.174.0...claude-dev-env-v8.175.0) (2026-12-19)
 
 
