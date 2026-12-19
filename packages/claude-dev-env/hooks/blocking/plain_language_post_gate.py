@@ -5,14 +5,13 @@ It reads the text of a Claude Duet chat message, edit or status checklist, runs
 ``find_reply_prose_findings`` from the installed ``scripts`` folder, which sits
 beside ``hooks`` both in this package and under ``~/.agents``, and denies the
 call with one line per finding. Text in fenced code and closed folds passes,
-because the checker leaves it out. A checker that cannot load or raises lets
-the call through.
+because the checker leaves it out. A checker that cannot load or raises shows
+the user a warning that names this gate and the error, and the call goes on.
 """
 
 from __future__ import annotations
 
 import importlib
-import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -39,7 +38,7 @@ from hooks_constants.plain_language_post_gate_constants import (
     TOOL_INPUT_KEY,
     TOOL_NAME_KEY,
 )
-from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
+from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 
 FindingsFinder = Callable[[str], list[tuple[int, int, str]]]
 
@@ -84,33 +83,30 @@ def deny_reason(text: str, find_findings: FindingsFinder) -> str | None:
     return LINE_BREAK.join([DENY_REASON_HEADER, *all_finding_lines])
 
 
-def main() -> int:
-    hook_input = read_hook_input_dictionary_from_stdin()
-    if hook_input is None:
-        return 0
-    tool_name = hook_input.get(TOOL_NAME_KEY)
-    tool_input = hook_input.get(TOOL_INPUT_KEY)
-    if not isinstance(tool_name, str) or not isinstance(tool_input, dict):
-        return 0
-    text = posted_text(tool_name, tool_input)
+def decision_for(all_hook_input_fields: dict[str, object]) -> dict[str, object] | None:
+    """Return the deny for a chat post with plain language findings, or None to let it through."""
+    tool_name = all_hook_input_fields.get(TOOL_NAME_KEY)
+    all_tool_input_fields = all_hook_input_fields.get(TOOL_INPUT_KEY)
+    if not isinstance(tool_name, str) or not isinstance(all_tool_input_fields, dict):
+        return None
+    text = posted_text(tool_name, all_tool_input_fields)
     if not text.strip():
-        return 0
-    try:
-        reason = deny_reason(text, load_findings_finder())
-    except Exception:
-        return 0
+        return None
+    reason = deny_reason(text, load_findings_finder())
     if reason is None:
-        return 0
+        return None
     log_hook_block(Path(__file__).name, HOOK_EVENT_NAME, reason, tool_name=tool_name)
-    deny_payload = {
+    return {
         "hookSpecificOutput": {
             "hookEventName": HOOK_EVENT_NAME,
             "permissionDecision": DENY_DECISION,
             "permissionDecisionReason": reason,
         }
     }
-    sys.stdout.write(json.dumps(deny_payload) + "\n")
-    return 0
+
+
+def main() -> int:
+    return print_decision_from_stdin(decision_for)
 
 
 if __name__ == "__main__":

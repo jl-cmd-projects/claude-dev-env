@@ -102,14 +102,25 @@ def test_should_ignore_other_tools(
     assert run_gate(monkeypatch, capsys, "mcp__hearthbot__react", {"text": "PR"}) == ""
 
 
-def test_should_allow_when_the_checker_cannot_load(
+def test_should_warn_the_user_when_the_checker_cannot_load(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def failing_loader() -> None:
         raise ImportError("checker missing")
 
     monkeypatch.setattr(plain_language_post_gate, "load_findings_finder", failing_loader)
-    assert run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": "the PR took 943s"}) == ""
+    hook_input = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__hearthbot__reply",
+        "tool_input": {"text": "the PR took 943s"},
+    }
+    monkeypatch.setattr(
+        "sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode("utf-8")))
+    )
+    assert plain_language_post_gate.main() == 0
+    decision = json.loads(capsys.readouterr().out.strip())
+    assert "hookSpecificOutput" not in decision
+    assert "checker missing" in decision["systemMessage"]
 
 
 def test_should_check_every_text_field_of_a_task_update(
