@@ -119,3 +119,10 @@ def test_should_leave_no_note_for_a_link_line_an_explanation_or_a_subagent_reply
     stop_run, next_context = stop_then_next_prompt(tmp_path, reply_text, all_records, agent_id)
     assert (stop_run.returncode, stop_run.stdout) == (0, "")
     assert "Your last closing reply" not in next_context
+
+
+def test_should_leave_no_note_for_a_reply_another_check_holds(tmp_path: Path) -> None:
+    garbled_path_report = PAST_REPORT + " The log is at D:\\Reports\\.claude now."
+    stop_run, next_context = stop_then_next_prompt(tmp_path, garbled_path_report, [prompt_record(REPORT_PROMPT)])
+    assert stop_run.returncode == 2
+    assert "Your last closing reply" not in next_context

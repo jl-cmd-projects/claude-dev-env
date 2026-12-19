@@ -51,6 +51,7 @@ from stop_judge_readiness import judge_owns_closing_question
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.closing_question_round_gate_constants import SESSION_ID_KEY, SUBAGENT_ID_KEY
 from hooks_constants.reply_findings_constants import CLOSING_REPLY_LENGTH_RULE, RECAP_REPEAT_RULE
 from hooks_constants.final_reply_gate_constants import (
     ALL_CLAUSE_STOP_WORDS,
@@ -67,9 +68,7 @@ from hooks_constants.final_reply_gate_constants import (
     MINIMUM_STEM_LENGTH,
     REPEATED_CLAUSE_COVERAGE,
     REPEATED_RECAP_NOTE,
-    SESSION_ID_KEY,
     ALL_STEM_ES_ENDINGS,
-    SUBAGENT_ID_KEY,
     BACKSLASH,
     BACKSLASHES_PER_LITERAL,
     BACKTICK_RUN_PATTERN,
@@ -395,9 +394,6 @@ def main() -> int:
     transcript_path = hook_input.get(TRANSCRIPT_PATH_KEY)
     violation = final_reply_violation(reply_text, transcript_path)
     replay = replayed_transcript(transcript_path)
-    budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
-    if budget_finding is not None:
-        record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, [budget_finding])
     if violation is not None:
         block_reason = violation + REWRITE_INSTRUCTION
     elif judge_owns_closing_question(hook_input, replay):
@@ -405,6 +401,8 @@ def main() -> int:
     else:
         block_reason = unbriefed_question_violation(reply_text, transcript_path)
     if block_reason is None:
+        budget_finding = closing_reply_budget_finding(hook_input, reply_text, replay)
+        record_reply_findings(hook_input.get(SESSION_ID_KEY), reply_text, [budget_finding] if budget_finding else [])
         return ALLOW_EXIT_CODE
     log_hook_block(
         Path(__file__).name, HOOK_EVENT_NAME, block_reason, offending_input_preview=reply_text

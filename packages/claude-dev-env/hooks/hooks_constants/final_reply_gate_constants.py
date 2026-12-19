@@ -77,7 +77,6 @@ UNBRIEFED_QUESTION_MESSAGE = (
     " each option's effect in its description. A repeated open question goes"
     " through the tool again with its brief. Then end the reply without the question."
 )
-SUBAGENT_ID_KEY = "agent_id"
 WRAP_UP_TOOL_NAME = "mcp__ccd_turn__wrap_up"
 ALL_WRAP_UP_TEXT_KEYS = ("recap", "ask")
 CLOSING_REPLY_WORD_CAP = 80
@@ -100,7 +99,6 @@ ALL_CLAUSE_STOP_WORDS = frozenset(
 )
 MINIMUM_SHARED_CLAUSE_WORDS = 3
 REPEATED_CLAUSE_COVERAGE = 0.75
-SESSION_ID_KEY = "session_id"
 ALL_STEM_ES_ENDINGS = ("s", "x", "z", "ch", "sh")
 LONG_CLOSING_REPLY_NOTE = (
     "Your last closing reply had {word_count} words outside code, and the cap is {word_cap}."
