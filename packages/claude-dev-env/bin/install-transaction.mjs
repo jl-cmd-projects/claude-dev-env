@@ -23,15 +23,17 @@ import {
     readFileSync,
     readdirSync,
     readlinkSync,
+    realpathSync,
     rmdirSync,
     rmSync,
     symlinkSync,
     unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ADDITIONAL_SETTINGS_BLOB_PREFIX } from './install-constants.mjs';
+import { normalizePathForComparison } from './resolve-install-root.mjs';
 import { writeFileAtomically } from './write-file-atomically.mjs';
 
 /** Env var that forces a throw after a named mutation phase (tests only). */
@@ -279,6 +281,33 @@ export function capturePriorInstallSnapshot(input) {
     });
 }
 
+/**
+ * Map a filesystem path to a canonical key for its directory entry slot.
+ *
+ * Resolves symlinks and junctions on the parent directory while keeping the
+ * leaf name intact, so two spellings of the same directory entry compare equal
+ * without collapsing a link onto its target.
+ *
+ * @param {string} absolutePath
+ * @param {(path: string) => string} resolvePhysicalPath
+ * @param {Map<string, string>} physicalParentByPath
+ * @returns {string}
+ */
+function canonicalEntrySlotKey(absolutePath, resolvePhysicalPath, physicalParentByPath) {
+    const resolvedPath = resolve(absolutePath);
+    const parentDirectory = dirname(resolvedPath);
+    let physicalParent = physicalParentByPath.get(parentDirectory);
+    if (physicalParent === undefined) {
+        try {
+            physicalParent = resolvePhysicalPath(parentDirectory);
+        } catch {
+            physicalParent = parentDirectory;
+        }
+        physicalParentByPath.set(parentDirectory, physicalParent);
+    }
+    return normalizePathForComparison(join(physicalParent, basename(resolvedPath)));
+}
+
 export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const io = options.io || {};
     const exists = io.existsSync || existsSync;
@@ -287,6 +316,7 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
     const unlink = io.unlinkSync || unlinkSync;
     const symlink = io.symlinkSync || symlinkSync;
     const lstat = io.lstatSync || lstatSync;
+    const resolvePhysicalPath = io.realpathSync || realpathSync.native;
 
     const filesDirectory = join(snapshot.journalRoot, FILES_DIRECTORY_NAME);
     const settingsSnapshots = snapshot.settingsSnapshots?.length > 0
@@ -318,14 +348,24 @@ export function restorePriorInstallSnapshot(snapshot, options = {}) {
         }
     }
 
-    const priorPathSet = new Set(snapshot.allFileEntries.map((eachEntry) => eachEntry.absolutePath));
+    const physicalParentByPath = new Map();
+    const entrySlotKey = (eachPath) => canonicalEntrySlotKey(
+        eachPath,
+        resolvePhysicalPath,
+        physicalParentByPath,
+    );
+    const protectedSlotKeys = new Set([
+        ...snapshot.allFileEntries.map((eachEntry) => entrySlotKey(eachEntry.absolutePath)),
+        ...settingsSnapshots
+            .filter((eachSnapshot) => typeof eachSnapshot.path === 'string' && eachSnapshot.path !== '')
+            .map((eachSnapshot) => entrySlotKey(eachSnapshot.path)),
+        ...(typeof snapshot.manifestFilePath === 'string' && snapshot.manifestFilePath !== ''
+            ? [entrySlotKey(snapshot.manifestFilePath)]
+            : []),
+    ]);
     const allWrittenPaths = Array.isArray(options.allWrittenPaths) ? options.allWrittenPaths : [];
     for (const eachWrittenPath of allWrittenPaths) {
-        if (priorPathSet.has(eachWrittenPath)) {
-            continue;
-        }
-        if (settingsSnapshots.some(eachSnapshot => eachSnapshot.path === eachWrittenPath)
-            || eachWrittenPath === snapshot.manifestFilePath) {
+        if (protectedSlotKeys.has(entrySlotKey(eachWrittenPath))) {
             continue;
         }
         try {
