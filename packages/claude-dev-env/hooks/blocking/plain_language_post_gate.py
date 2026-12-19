@@ -24,15 +24,16 @@ if hooks_root_directory not in sys.path:
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.plain_language_post_gate_constants import (
     ALL_CHAT_POST_TOOL_NAMES,
+    ALL_POSTED_TEXT_KEYS,
     CHECKER_FUNCTION_NAME,
     CHECKER_MODULE_NAME,
     DENY_DECISION,
     DENY_REASON_HEADER,
-    DENY_REASON_LINE_SEPARATOR,
     FINDING_LINE_TEMPLATE,
     HOOK_EVENT_NAME,
     INSTALL_ROOT_PARENT_DEPTH,
-    POSTED_TEXT_KEY,
+    LINE_BREAK,
+    POSTED_FIELD_SEPARATOR,
     QUOTED_LINE_LIMIT,
     SCRIPTS_DIRECTORY_NAME,
     TOOL_INPUT_KEY,
@@ -44,11 +45,14 @@ FindingsFinder = Callable[[str], list[tuple[int, int, str]]]
 
 
 def posted_text(tool_name: str, all_tool_input_fields: dict[str, object]) -> str:
-    """Return the prose a chat posting route sends a person, or an empty string."""
+    """Return the prose a chat posting route sends a person, each text field in its own paragraph."""
     if tool_name not in ALL_CHAT_POST_TOOL_NAMES:
         return ""
-    text = all_tool_input_fields.get(POSTED_TEXT_KEY)
-    return text if isinstance(text, str) else ""
+    return POSTED_FIELD_SEPARATOR.join(
+        each_value
+        for each_key in ALL_POSTED_TEXT_KEYS
+        if isinstance(each_value := all_tool_input_fields.get(each_key), str) and each_value.strip()
+    )
 
 
 def load_findings_finder() -> FindingsFinder:
@@ -63,7 +67,7 @@ def load_findings_finder() -> FindingsFinder:
 
 def deny_reason(text: str, find_findings: FindingsFinder) -> str | None:
     """Return the denial listing each finding with its line, or None for clean prose."""
-    all_lines = text.splitlines()
+    all_lines = text.split(LINE_BREAK)
     all_finding_lines = [
         FINDING_LINE_TEMPLATE.format(
             line=each_line,
@@ -77,7 +81,7 @@ def deny_reason(text: str, find_findings: FindingsFinder) -> str | None:
     ]
     if not all_finding_lines:
         return None
-    return DENY_REASON_LINE_SEPARATOR.join([DENY_REASON_HEADER, *all_finding_lines])
+    return LINE_BREAK.join([DENY_REASON_HEADER, *all_finding_lines])
 
 
 def main() -> int:

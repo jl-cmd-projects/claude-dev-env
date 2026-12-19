@@ -9,7 +9,25 @@ HOOK_EVENT_NAME = "PreToolUse"
 DENY_DECISION = "deny"
 TOOL_NAME_KEY = "tool_name"
 TOOL_INPUT_KEY = "tool_input"
-POSTED_TEXT_KEY = "text"
+ALL_POSTED_TEXT_KEYS: tuple[str, ...] = (
+    "text",
+    "title",
+    "description",
+    "question",
+    "facts",
+    "options",
+    "option_descriptions",
+    "read_more",
+    "done_note",
+    "done_label",
+    "new_update",
+    "outcome",
+    "steps",
+    "finished_step",
+    "blocked_reason",
+    "waiting_for",
+)
+POSTED_FIELD_SEPARATOR = "\n\n"
 
 ALL_CHAT_POST_TOOL_NAMES: frozenset[str] = ALL_CHAT_MESSAGE_TOOL_NAMES | {STATUS_CHECKLIST_TOOL_NAME}
 
@@ -24,5 +42,5 @@ DENY_REASON_HEADER = (
     " below and send it again. Spell out every short form and unit, drop the banned"
     " words, and say the point with no contrast against something it is not."
 )
-DENY_REASON_LINE_SEPARATOR = "\n"
+LINE_BREAK = "\n"
 FINDING_LINE_TEMPLATE = '- Line {line}, column {column}: {rule}, in "{quoted_line}"'

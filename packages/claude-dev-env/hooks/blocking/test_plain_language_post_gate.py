@@ -14,6 +14,7 @@ from hooks_constants.plain_language_post_gate_constants import (
 HOOKS_JSON_PATH = Path(__file__).resolve().parent.parent / "hooks.json"
 SCRIPT_PATTERN = re.compile(r"/hooks/([\w/]+\.py)")
 ALL_MATCH_EVERY_TOOL_MATCHERS = ("", "*")
+TASK_CARD_TOOL_NAME = "mcp__hearthbot__this_task"
 
 
 def run_gate(
@@ -72,7 +73,8 @@ def test_every_hearthbot_tool_that_posts_text_is_covered() -> None:
 def test_should_deny_a_chat_post_with_a_short_form(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tool_name: str
 ) -> None:
-    reason = run_gate(monkeypatch, capsys, tool_name, {"text": "the PR took 943s"})
+    posted_field = "question" if tool_name == TASK_CARD_TOOL_NAME else "text"
+    reason = run_gate(monkeypatch, capsys, tool_name, {posted_field: "the PR took 943s"})
     assert "Line 1, column 5: short-form: PR" in reason
     assert "time-unit: 943s" in reason
 
@@ -108,3 +110,25 @@ def test_should_allow_when_the_checker_cannot_load(
 
     monkeypatch.setattr(plain_language_post_gate, "load_findings_finder", failing_loader)
     assert run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": "the PR took 943s"}) == ""
+
+
+def test_should_check_every_text_field_of_a_task_update(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    task_update = {
+        "question": "Which plan should we pick?",
+        "facts": "The run took 943s.",
+        "steps": "\u2731 Open the PR",
+    }
+    reason = run_gate(monkeypatch, capsys, TASK_CARD_TOOL_NAME, task_update)
+    assert "time-unit: 943s" in reason
+    assert "short-form: PR" in reason
+    assert "Which plan" not in reason
+
+
+def test_should_quote_the_line_the_finding_is_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = "Intro line\u2028second line with PR in it\nthird line"
+    reason = run_gate(monkeypatch, capsys, "mcp__hearthbot__reply", {"text": text})
+    assert "second line with PR in it" in reason
