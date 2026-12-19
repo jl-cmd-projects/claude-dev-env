@@ -494,6 +494,7 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          CI_TESTS_DISABLED: ${{ vars.CI_TESTS_DISABLED }}
         run: npm test
 
       - uses: actions/setup-go@v5
