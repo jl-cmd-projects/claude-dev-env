@@ -18,6 +18,16 @@ are left out first, and the check is skipped when the transcript cannot be read:
     ok:   the same reply after an AskUserQuestion call in this turn
     ok:   > Keep it or revert it?                                     (a quote)
     ok:   Both branches are rebuilt.
+
+It also keeps each fact on the screen once. When the turn sent a desktop
+``wrap_up`` recap or ask, a reply clause that restates one of its clauses is
+blocked. A reply with more than 80 words outside code is blocked unless the
+user's last typed message asked for detail or an explanation. Subagent replies
+and an unreadable transcript pass::
+
+    recap: PR 12774 is open, the body copy is deleted, checks are not watched
+    flag:  I deleted the body copy.
+    ok:    [PR 12774](https://github.com/o/r/pull/12774)
 """
 
 from __future__ import annotations
@@ -39,7 +49,21 @@ from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.stop_hook_hold import hold_stop
 from hooks_constants.final_reply_gate_constants import (
+    ALL_CLAUSE_STOP_WORDS,
+    ALL_WORD_SUFFIXES,
     ALLOW_EXIT_CODE,
+    CLAUSE_BOUNDARY_PATTERN,
+    CLAUSE_WORD_PATTERN,
+    CLOSING_REPLY_WORD_CAP,
+    DETAIL_REQUEST_PATTERN,
+    LINK_TARGET_PATTERN,
+    LONG_CLOSING_REPLY_MESSAGE,
+    MASKED_CODE_WORD,
+    MINIMUM_SHARED_CLAUSE_WORDS,
+    MINIMUM_STEM_LENGTH,
+    REPEATED_CLAUSE_COVERAGE,
+    REPEATED_RECAP_MESSAGE,
+    SUBAGENT_ID_KEY,
     BACKSLASH,
     BACKSLASHES_PER_LITERAL,
     BACKTICK_RUN_PATTERN,
@@ -268,6 +292,78 @@ def final_reply_violation(reply_text: str, transcript_path: object) -> str | Non
     return windows_path_violation(reply_text)
 
 
+def prose_word_count(reply_text: str) -> int:
+    """Return the number of words outside fences, HTML blocks, and quotes, with each code span as one word."""
+    prose_text = LINE_BREAK.join(prose_paragraphs_with_code_as(reply_text, MASKED_CODE_WORD))
+    return sum(1 for each_token in prose_text.lower().split() if CLAUSE_WORD_PATTERN.search(each_token))
+
+
+def _word_stem(word_text: str) -> str:
+    for each_suffix in ALL_WORD_SUFFIXES:
+        if word_text.endswith(each_suffix) and len(word_text) - len(each_suffix) >= MINIMUM_STEM_LENGTH:
+            return word_text[: -len(each_suffix)]
+    return word_text
+
+
+def _clause_word_sets(text: str) -> list[tuple[str, frozenset[str]]]:
+    linkless_text = LINK_TARGET_PATTERN.sub(" ", text)
+    all_clauses: list[tuple[str, frozenset[str]]] = []
+    for each_clause in CLAUSE_BOUNDARY_PATTERN.split(linkless_text):
+        all_words = frozenset(
+            _word_stem(each_word)
+            for each_word in CLAUSE_WORD_PATTERN.findall(each_clause.lower())
+            if each_word not in ALL_CLAUSE_STOP_WORDS
+        )
+        if len(all_words) >= MINIMUM_SHARED_CLAUSE_WORDS:
+            all_clauses.append((each_clause.strip(), all_words))
+    return all_clauses
+
+
+def repeated_recap_clause(reply_text: str, all_recap_texts: list[str]) -> str | None:
+    """Return the first reply clause that restates a recap or ask clause, or None.
+
+    A clause restates another when they share at least three content words,
+    and the shared words cover most of the shorter clause::
+
+        recap: PR 12774 is open, the body copy is deleted, checks are not watched
+        flag:  I deleted the body copy.
+        ok:    [PR 12774](https://github.com/o/r/pull/12774)
+    """
+    all_recap_clauses = [
+        each_words for each_text in all_recap_texts for _, each_words in _clause_word_sets(each_text)
+    ]
+    prose_text = LINE_BREAK.join(prose_paragraphs(reply_text))
+    for each_clause, each_words in _clause_word_sets(prose_text):
+        if any(_restates(each_words, each_recap_words) for each_recap_words in all_recap_clauses):
+            return each_clause
+    return None
+
+
+def _restates(all_reply_words: frozenset[str], all_recap_words: frozenset[str]) -> bool:
+    shared_count = len(all_reply_words & all_recap_words)
+    shorter_count = min(len(all_reply_words), len(all_recap_words))
+    return shared_count >= max(MINIMUM_SHARED_CLAUSE_WORDS, REPEATED_CLAUSE_COVERAGE * shorter_count)
+
+
+def closing_reply_budget_violation(all_hook_fields: dict[str, object], reply_text: str) -> str | None:
+    """Return the block reason for a closing reply that repeats the turn's recap or runs past the word cap.
+
+    A subagent reply and an unreadable transcript pass. A reply to a typed
+    request for detail or an explanation may run past the cap.
+    """
+    transcript_path = all_hook_fields.get(TRANSCRIPT_PATH_KEY)
+    if all_hook_fields.get(SUBAGENT_ID_KEY) or not isinstance(transcript_path, str) or not Path(transcript_path).is_file():
+        return None
+    replay = replayed_transcript(transcript_path)
+    repeated_clause = repeated_recap_clause(reply_text, replay.turn_recap_texts)
+    if repeated_clause is not None:
+        return REPEATED_RECAP_MESSAGE.format(clause=repeated_clause)
+    word_count = prose_word_count(reply_text)
+    if word_count <= CLOSING_REPLY_WORD_CAP or DETAIL_REQUEST_PATTERN.search(replay.last_typed_text):
+        return None
+    return LONG_CLOSING_REPLY_MESSAGE.format(word_count=word_count, word_cap=CLOSING_REPLY_WORD_CAP)
+
+
 def main() -> int:
     hook_input = read_hook_input_dictionary_from_stdin()
     if hook_input is None:
@@ -279,6 +375,8 @@ def main() -> int:
     violation = final_reply_violation(reply_text, transcript_path)
     if violation is not None:
         block_reason = violation + REWRITE_INSTRUCTION
+    elif (budget_violation := closing_reply_budget_violation(hook_input, reply_text)) is not None:
+        block_reason = budget_violation
     elif judge_owns_closing_question(hook_input, replayed_transcript(transcript_path)):
         block_reason = None
     else:

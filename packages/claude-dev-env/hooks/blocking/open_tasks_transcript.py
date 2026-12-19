@@ -40,6 +40,8 @@ The replay also notes what the current turn did::
                              word such as ``get``, ``list`` or ``read`` and no
                              write word such as ``update``
     turn_sent_file_paths     the paths the turn's SendUserFile calls sent
+    turn_recap_texts         the recap and ask text of each desktop wrap_up call
+                             the turn sent
     turn_key                 the ``uuid`` of the Claude Code prompt record that
                              started the turn, or None for a Codex turn or a
                              record with no ``uuid``
@@ -77,6 +79,7 @@ if hooks_root_directory not in sys.path:
     sys.path.insert(0, hooks_root_directory)
 
 from hooks_constants.tool_names import ALL_QUESTION_TOOL_NAMES
+from hooks_constants.final_reply_gate_constants import ALL_WRAP_UP_TEXT_KEYS, WRAP_UP_TOOL_NAME
 from hooks_constants.open_tasks_stop_gate_constants import (
     ASSISTANT_RECORD_TYPE,
     ALL_TRACKER_TOOL_LISTING_NAMES,
@@ -289,6 +292,7 @@ class TranscriptReplay:
         self.has_turn_question_tool = False
         self.has_turn_read_tool = False
         self.turn_sent_file_paths: list[str] = []
+        self.turn_recap_texts: list[str] = []
         self.turn_key: str | None = None
         self.turn_origin: str | None = None
         self.turn_stop_feedback_texts: list[str] = []
@@ -317,6 +321,7 @@ class TranscriptReplay:
         self.has_turn_question_tool = False
         self.has_turn_read_tool = False
         self.turn_sent_file_paths = []
+        self.turn_recap_texts = []
         self.turn_key = None
         self.turn_origin = None
         self.turn_stop_feedback_texts = []
@@ -413,6 +418,12 @@ class TranscriptReplay:
             if is_from_assistant:
                 self.note_turn_tool(tool_name)
                 self.turn_sent_file_paths.extend(send_call_file_paths(tool_name, all_tool_arguments))
+                if tool_name == WRAP_UP_TOOL_NAME:
+                    self.turn_recap_texts.extend(
+                        each_text
+                        for each_key in ALL_WRAP_UP_TEXT_KEYS
+                        if isinstance(each_text := all_tool_arguments.get(each_key), str)
+                    )
         elif block_type == TOOL_RESULT_BLOCK_TYPE:
             self.apply_tool_result(all_block_fields)
 
