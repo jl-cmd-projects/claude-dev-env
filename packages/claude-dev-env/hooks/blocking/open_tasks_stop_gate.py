@@ -148,7 +148,7 @@ from hooks_constants.unattended_session import is_unattended_adapter_session
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask
 from open_tasks_transcript import TaskItem, TranscriptReplay, normalized_text, parsed_object, replayed_transcript
-from user_step_wording import file_waiting_phrase, operator_route_phrase, waiting_phrase
+from user_step_wording import file_waiting_phrase, inability_claim_phrase, operator_route_phrase, waiting_phrase
 from codex_continuation_review import continuation_review, user_requested_stop
 from hooks_constants.codex_continuation_constants import AGENT_TRANSCRIPT_KEY, CHILD_FLAG, CHILD_STOP_EVENT
 from closing_question_round_footer import list_check_text
@@ -177,6 +177,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     CURSOR_LOOP_COUNT_KEY,
     CURSOR_STATUS_KEY,
     HOOK_EVENT_NAME,
+    INABILITY_CLAIM_REASON_TEMPLATE,
     INCOMPLETE_STATUSES,
     KEEP_REPLY_INSTRUCTION,
     NO_STEP_INSTRUCTION,
@@ -621,6 +622,25 @@ def _host_stop_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     return stop_nudge(all_hook_input_fields, replay, all_items)
 
 
+def inability_claim_reason(all_hook_input_fields: dict[str, object]) -> str | None:
+    """Return the reason for a closing reply that says the agent cannot do something, or None.
+
+    ::
+
+        "I couldn't fire the routine on that account."   -> the reason naming "I couldn't"
+        "The fire on that account returned 200."         -> None
+        the same claim on a stop already held            -> None, so the hold comes once per turn
+        a stop inside a review child                     -> None
+    """
+    if is_held_stop(all_hook_input_fields):
+        return None
+    if os.environ.get(REVIEW_CHILD_ENVIRONMENT_VARIABLE) == REVIEW_CHILD_MARKER:
+        return None
+    reply_text = all_hook_input_fields.get(LAST_ASSISTANT_MESSAGE_KEY)
+    phrase = inability_claim_phrase(reply_text) if isinstance(reply_text, str) else None
+    return None if phrase is None else INABILITY_CLAIM_REASON_TEMPLATE.format(phrase=phrase)
+
+
 def operator_route_reason(all_hook_input_fields: dict[str, object]) -> str | None:
     """Return the reason for a closing reply that sends work to the user's computer, a secret, or a new service, or None.
 
@@ -653,7 +673,7 @@ def main() -> int:
     else:
         if is_unattended_adapter_session():
             return ALLOW_EXIT_CODE
-        all_reasons = [operator_route_reason(hook_input), _host_stop_reason(hook_input)]
+        all_reasons = [operator_route_reason(hook_input), inability_claim_reason(hook_input), _host_stop_reason(hook_input)]
         block_reason = WORD_SEPARATOR.join(each_reason for each_reason in all_reasons if each_reason) or None
     if block_reason is None:
         return ALLOW_EXIT_CODE

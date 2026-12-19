@@ -138,6 +138,15 @@ OPERATOR_ROUTE_REASON_TEMPLATE = (
     " When no route works, send one short reply that names each route you checked and what it returned. When"
     " the reply sends no work to the user, end the turn and leave the reply as it stands."
 )
+INABILITY_CLAIM_REASON_TEMPLATE = (
+    'The closing reply says something cannot be done ("{phrase}"). Before that claim reaches the user, try the'
+    " routes that reach the same result: a setting or variable you can change with the logins already on this"
+    " machine (gh and the other signed-in CLIs), plus a workflow or job that reads it; each browser you have,"
+    " including the one that can click and type; the service's own API with a login already stored here; the"
+    " job's own logs and records; and the skills and scripts already installed. When a route works, take it and"
+    " report the result. When none works, send one short reply that names each route you tried and what it"
+    " returned. When the reply makes no such claim about your own work, end the turn and leave it as it stands."
+)
 NO_STEP_INSTRUCTION = "When the wording hands the user no step, end the turn and leave the reply as it stands."
 WORKING_DIRECTORY_KEY = "cwd"
 SENT_FILES_KEY = "files"

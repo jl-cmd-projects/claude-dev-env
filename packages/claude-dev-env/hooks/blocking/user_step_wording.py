@@ -202,6 +202,7 @@ from hooks_constants.user_step_wording_constants import (
     OPENER_MARKER_CHARACTERS,
     NEGATED_TAIL_PATTERN,
     ODD_LINE_END_PATTERN,
+    INABILITY_CLAIM_PATTERN,
     OPERATOR_ROUTE_PATTERN,
     PHRASE_GROUP,
     ALL_NO_LONGER_WORDS,
@@ -340,6 +341,26 @@ def operator_route_phrase(shown_text: str) -> str | None:
         for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN)
     )
     return next((each_phrase for each_phrase in all_phrases if each_phrase is not None), None)
+
+
+def inability_claim_phrase(shown_text: str) -> str | None:
+    """Return the first phrase in Markdown or plain text where the agent says it cannot do something, or None.
+
+    ::
+
+        >>> inability_claim_phrase("I couldn't fire the routine on that account.")
+        "I couldn't"
+        >>> inability_claim_phrase("The browser is read-only for me.")
+        'is read-only for me'
+        >>> inability_claim_phrase("A test that can't fail proves nothing.") is None
+        True
+    """
+    line_fed_text = LINE_ENDING_PATTERN.sub(LINE_BREAK, shown_text)
+    all_claims = (
+        INABILITY_CLAIM_PATTERN.search(each_block)
+        for each_block in prose_paragraphs_with_code_as(line_fed_text, CODE_SPAN_STAND_IN)
+    )
+    return next((each_claim.group(PHRASE_GROUP) for each_claim in all_claims if each_claim is not None), None)
 
 
 def _first_waiting_phrase(all_blocks: Iterable[str]) -> str | None:

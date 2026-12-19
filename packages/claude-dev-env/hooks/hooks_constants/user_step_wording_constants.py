@@ -44,6 +44,21 @@ OPERATOR_ROUTE_PATTERN = re.compile(
     + "))",
     re.IGNORECASE,
 )
+INABILITY_CLAIM_PATTERN = re.compile(
+    WORD_START
+    + "(?P<" + PHRASE_GROUP + ">"
+    + (
+        r"(?:i|we)\s+(?:can['’]?t|cannot|can\s+not|could(?:n['’]t|\s+not)|(?:am|was|were)\s+unable\s+to"
+        r"|(?:have|had)\s+no\s+(?:way|route)\s+to)"
+        r"|(?:is|are)\s+read-only\s+for\s+(?:me|us)"
+        r"|only\s+(?:you|your\s+own\s+words|the\s+user)\s+can"
+        r"|has\s+no\s+(?:input|option|way|route)\s+to"
+        r"|no\s+(?:way|route)\s+(?:for\s+(?:me|us)\s+)?to"
+    ).replace(r"\s+", PHRASE_GAP)
+    + ")"
+    + WORD_END,
+    re.IGNORECASE,
+)
 CLAUSE_WORD_PATTERN = re.compile(r"(?<!\S)\S+")
 WORD_RUN_PATTERN = re.compile(r"\S+")
 EMPHASIS_MARKS = "*_"
