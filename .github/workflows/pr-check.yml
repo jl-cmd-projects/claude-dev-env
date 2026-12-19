@@ -53,9 +53,15 @@ jobs:
 
       - name: Check the pull request title and body for plain language
         if: ${{ !(startsWith(github.event.pull_request.head.ref, 'release-please--') && github.event.pull_request.user.login == 'github-actions[bot]') }}
+        env:
+          PLAIN_LANGUAGE_ENFORCE: ${{ vars.PLAIN_LANGUAGE_ENFORCE }}
         run: |
           set -euo pipefail
           checker=packages/claude-dev-env/scripts/reply_prose_check.py
+          level=error
+          if [ "${PLAIN_LANGUAGE_ENFORCE:-}" = false ]; then
+            level=warning
+          fi
           finding_count=0
           for part in title body; do
             text=$(jq -r --arg part "$part" '.pull_request[$part] // ""' "$GITHUB_EVENT_PATH")
@@ -64,19 +70,19 @@ jobs:
             fi
             checker_status=0
             findings=$(printf '%s' "$text" | python3 "$checker") || checker_status=$?
-            if [ "$checker_status" -gt 1 ] || { [ "$checker_status" -eq 1 ] && [ -z "$findings" ]; }; then
+            if [ "$checker_status" -gt 1 ] || { [ "$level" = error ] && [ "$checker_status" -eq 1 ] && [ -z "$findings" ]; }; then
               exit "$checker_status"
             fi
             while IFS= read -r finding; do
               if [ -n "$finding" ]; then
-                echo "::error title=Plain language::${part^} line ${finding}"
+                echo "::${level} title=Plain language::${part^} line ${finding}"
                 finding_count=$((finding_count + 1))
               fi
             done <<< "$findings"
           done
           if [ "$finding_count" -eq 0 ]; then
             echo "The pull request title and body pass the plain language check."
-          else
+          elif [ "$level" = error ]; then
             exit 1
           fi
 
