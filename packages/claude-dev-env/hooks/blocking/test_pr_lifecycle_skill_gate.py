@@ -143,6 +143,16 @@ def test_load_before_compaction_still_allows_action(tmp_path: Path) -> None:
     assert _run_main(_payload("git commit -m fix", _transcript(tmp_path, "pr-lifecycle", compact=True))) == (0, "")
 
 
+def test_skill_call_whose_result_failed_stays_denied(tmp_path: Path) -> None:
+    path = tmp_path / "failed.jsonl"
+    all_lines = [
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}),
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": "Unknown skill"}]}}),
+    ]
+    path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    _assert_denied(_payload("git commit -m fix", path))
+
+
 def test_compaction_with_no_load_in_the_session_stays_denied(tmp_path: Path) -> None:
     _assert_denied(_payload("git commit -m fix", _transcript(tmp_path, compact=True)))
 
