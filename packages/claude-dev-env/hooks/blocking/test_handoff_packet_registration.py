@@ -29,6 +29,7 @@ PLUGIN_ROOT = HOOKS_DIRECTORY.parent
 BUILD_SCRIPT = HOOKS_DIRECTORY / "blocking" / "handoff_packet.py"
 ALL_MATCH_EVERY_TOOL = ("", "*")
 EXACT_NAMES_MATCHER = re.compile(r"[A-Za-z0-9_|]+")
+PLUGIN_ROOT_SCRIPT_PATTERN = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/(?P<script>[^\s\"']+)")
 HANDOFF_DENY_OPENING = DENY_REASON_TEMPLATE.split("{", 1)[0]
 DEFAULT_HOOK_TIMEOUT_SECONDS = 60
 ALL_PASSED_ENVIRONMENT_NAMES = ("PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")
@@ -70,12 +71,22 @@ def _registered_commands(tool_name: str) -> list[tuple[str, int]]:
         for each_group in registrations["hooks"]["PreToolUse"]
         if matcher_takes(each_group.get("matcher", ""), tool_name)
     ]
-    return [
+    all_commands = [
         (each_hook["command"], each_hook.get("timeout", DEFAULT_HOOK_TIMEOUT_SECONDS))
         for each_group in all_groups
         for each_hook in each_group["hooks"]
         if each_hook.get("type") == "command"
     ]
+    all_missing_scripts = [
+        each_match.group("script")
+        for each_command, _ in all_commands
+        for each_match in PLUGIN_ROOT_SCRIPT_PATTERN.finditer(each_command)
+        if not (PLUGIN_ROOT / each_match.group("script")).is_file()
+    ]
+    assert all_missing_scripts == [], (
+        f"{tool_name} picks hooks with no script: {all_missing_scripts}"
+    )
+    return all_commands
 
 
 def _deny_reasons(command: str, completed: subprocess.CompletedProcess[str]) -> list[str]:
