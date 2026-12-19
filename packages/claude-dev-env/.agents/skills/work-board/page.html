@@ -42,18 +42,21 @@ section{margin-top:var(--gap)}
 ul.rows{list-style:none;margin:0;padding:0}
 .rows li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}
 .rows li:first-child{border-top:0}
-.rows i{width:12px;height:12px;border-radius:50%;margin-top:4px;background:var(--mut)}
+.rows i{width:12px;height:12px;border-radius:50%;margin-top:16px;background:var(--mut)}
+#needs .rows i{margin-top:4px}
 .rows .t{font-weight:600;overflow-wrap:anywhere}
+.rows a.t,.rows .t a{display:flex;align-items:center;min-height:44px;text-decoration:none}
+.rows a.t:hover,.rows .t a:hover{text-decoration:underline}
 .rows .c{color:var(--mut);font-weight:400;font-size:13px;display:block}
 .rows .n{grid-column:2/-1;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
 .rows .need{grid-column:2/-1;font-size:14px;overflow-wrap:anywhere}
-.rows .r{font-size:13px;color:var(--mut);text-align:end;font-variant-numeric:tabular-nums}
+.rows .r{font-size:13px;color:var(--mut);text-align:end;font-variant-numeric:tabular-nums;min-height:44px;display:flex;align-items:center;justify-content:flex-end}
 .rows a.go{grid-column:3;grid-row:1/3;align-self:center;min-height:44px;min-width:64px;display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:8px;font-weight:600;text-decoration:none;padding:0 12px}
 li.waiting i,li.review i{background:var(--ask)}li.failed i,li.silent i{background:var(--alarm);border-radius:3px}li.working i{background:var(--live)}
 li.silent .r,li.failed .r{color:var(--alarm);font-weight:600}
 #needs{border-left:6px solid var(--ask)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:var(--gap)}
-.card h2 a{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+.card h2 a{text-decoration:none;display:inline-flex;align-items:center;min-height:44px;min-width:44px}
 .card h2 a:hover{text-decoration:underline}
 details{margin-top:2px}
 summary{cursor:pointer;color:var(--mut);font-size:14px;font-weight:600;min-height:44px;display:flex;align-items:center}
@@ -140,8 +143,8 @@ const right = (item, now_ms) => {
   return `active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
 };
 const STATE_WORDS = { failed: "Stopped", waiting: "Needs your answer", review: "Ready for you to look at", silent: "Gone quiet", working: "Working", done: "Done" };
-const needRow = (item, now_ms) => `<li class="${item.flag}"><i aria-label="${STATE_WORDS[item.flag]}"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
-const itemRow = (item, now_ms) => `<li class="${item.flag}"><i aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
+const needRow = (item, now_ms) => `<li class="${item.flag}"><i aria-hidden="true"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
+const itemRow = (item, now_ms) => `<li class="${item.flag}"><i role="img" aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
 const cardFor = (channel, now_ms) => {
   const all_open = channel.items.filter(item => item.flag !== "done");
   const all_done = channel.items.filter(item => item.flag === "done");

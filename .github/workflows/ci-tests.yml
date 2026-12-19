@@ -257,6 +257,8 @@ jobs:
 
       - name: Install and run JS tests
         working-directory: packages/claude-dev-env
+        env:
+          CI_TESTS_DISABLED: ${{ vars.CI_TESTS_DISABLED }}
         run: |
           npm install
           npm test
@@ -492,6 +494,7 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          CI_TESTS_DISABLED: ${{ vars.CI_TESTS_DISABLED }}
         run: npm test
 
       - uses: actions/setup-go@v5
