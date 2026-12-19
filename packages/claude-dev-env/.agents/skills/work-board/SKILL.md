@@ -38,6 +38,8 @@ node build_page.mjs --out index.html --title "Every channel"
 
 Publish `index.html`, declare the `db` capability with `{"rules":[{"path":"board","read":"view","write":"admin"}]}`, then write each record to page database document `board/current`. The open page shows each write within seconds, with no republish. Each channel name and each item title on the page is its link.
 
+When the page's owner or an editor views it, each open thread has a Close button and each channel a Close all button. A press sends Claude a comment on the page, in the viewer's own name, asking it to close that thread or every open thread in that channel, with its id and link. The Claude session that published the page receives it, so publish the page from the session that can close threads, usually the main channel's. Declare `comments` beside `db` for these buttons.
+
 ## What the core promises
 
 | Promise | How it holds |
