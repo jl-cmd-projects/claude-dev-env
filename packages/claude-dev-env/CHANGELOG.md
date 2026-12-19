@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.180.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.179.0...claude-dev-env-v8.180.0) (2026-12-19)
+
+
+### Features
+
+* **agent-status-page:** one-write updates, 900-second heartbeat, standard phases ([#2964](https://github.com/jl-cmd-projects/claude-dev-env/issues/2964)) ([d5d2bea](https://github.com/jl-cmd-projects/claude-dev-env/commit/d5d2bea5a21780df65a99d7efc0a703b705dc30d))
+
 ## [8.179.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.3...claude-dev-env-v8.179.0) (2026-12-19)
 
 
