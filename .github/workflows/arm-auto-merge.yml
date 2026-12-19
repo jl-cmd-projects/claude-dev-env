@@ -49,9 +49,10 @@ jobs:
           pull_request_json=$(gh pr view "$PULL_REQUEST_NUMBER" --json autoMergeRequest,state,labels,additions,deletions,body)
           state=$(jq -r '.state' <<< "$pull_request_json")
           armed_by=$(jq -r '.autoMergeRequest.enabledBy.login // ""' <<< "$pull_request_json")
+          is_armed=$(jq '.autoMergeRequest != null' <<< "$pull_request_json")
           has_hold_label=$(jq --arg label "$HOLD_LABEL" 'any(.labels[]; (.name | ascii_downcase) == ($label | ascii_downcase))' <<< "$pull_request_json")
           changed_lines=$(jq '.additions + .deletions' <<< "$pull_request_json")
-          has_size_reason=$(jq --arg marker "$size_reason_marker" '(.body // "") | split("\n") | any(.[]; sub("^[\\s>*_`#-]+"; "") | ascii_downcase | startswith($marker | ascii_downcase) and (.[($marker | length):] | test("^[\\s:*_`\"(\\[]+\\w")))' <<< "$pull_request_json")
+          has_size_reason=$(jq --arg marker "$size_reason_marker" '(.body // "") | split("\n") | any(.[]; sub("^([\\s>*_`#+-]|[0-9]+[.)])+"; "") | ascii_downcase | startswith($marker | ascii_downcase) and (.[($marker | length):] | test("^[\\s:*_`\"(\\[]+\\w")))' <<< "$pull_request_json")
           echo "Pull request $PULL_REQUEST_NUMBER state: $state, armed by: ${armed_by:-nobody}, changed lines: $changed_lines"
           if [ "$state" != "OPEN" ]; then
             echo "Pull request $PULL_REQUEST_NUMBER is closed."
@@ -65,7 +66,7 @@ jobs:
           fi
           if [ -n "$hold_reason" ]; then
             echo "Pull request $PULL_REQUEST_NUMBER is not armed because $hold_reason."
-            if [ -n "$armed_by" ]; then
+            if [ "$is_armed" = true ]; then
               gh pr merge "$PULL_REQUEST_NUMBER" --disable-auto
             fi
             exit 0

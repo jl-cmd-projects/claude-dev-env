@@ -16,11 +16,17 @@ import yaml
 
 WORKFLOW_PATH = Path(__file__).resolve().parents[1] / "workflows" / "arm-auto-merge.yml"
 ACTIONS_BOT_LOGIN = "app/github-actions"
+ARM_STEP_NAME_PREFIX = "Arm auto-merge"
+ARMED_WITHOUT_LOGIN = "armed-without-login"
 
 
 def load_arm_step() -> dict:
     workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
-    return workflow["jobs"]["arm"]["steps"][-1]
+    return next(
+        each_step
+        for each_step in workflow["jobs"]["arm"]["steps"]
+        if each_step.get("name", "").startswith(ARM_STEP_NAME_PREFIX)
+    )
 
 
 def run_arm_step(
@@ -33,9 +39,14 @@ def run_arm_step(
     armed_by: str = "",
     merge_exit_status: int = 0,
 ) -> tuple[list[str], str]:
+    auto_merge_request = None
+    if armed_by == ARMED_WITHOUT_LOGIN:
+        auto_merge_request = {"enabledBy": None}
+    elif armed_by:
+        auto_merge_request = {"enabledBy": {"login": armed_by}}
     pull_request_view = {
         "state": "OPEN",
-        "autoMergeRequest": {"enabledBy": {"login": armed_by}} if armed_by else None,
+        "autoMergeRequest": auto_merge_request,
         "labels": [{"name": each_name} for each_name in label_names],
         "additions": additions,
         "deletions": deletions,
@@ -97,7 +108,9 @@ def test_should_leave_a_pull_request_with_the_hold_label_unarmed(
     assert "it carries the hold label" in step_output
 
 
-@pytest.mark.parametrize("armed_by", (ACTIONS_BOT_LOGIN, "app/merge-app", "a-person"))
+@pytest.mark.parametrize(
+    "armed_by", (ACTIONS_BOT_LOGIN, "app/merge-app", "a-person", ARMED_WITHOUT_LOGIN)
+)
 def test_should_disarm_any_arming_once_the_hold_label_lands(
     tmp_path: Path, armed_by: str
 ) -> None:
@@ -175,6 +188,9 @@ def test_should_hold_when_the_reason_line_names_no_reason(
         "- Over 400 lines because the fixture is one file.",
         "**Over 400 lines because** the fixture is one file.",
         "over 400 lines because the fixture is one file.",
+        "+ Over 400 lines because the fixture is one file.",
+        "1. Over 400 lines because the fixture is one file.",
+        "2) Over 400 lines because the fixture is one file.",
     ),
 )
 def test_should_arm_when_the_reason_line_carries_list_or_bold_marks(
