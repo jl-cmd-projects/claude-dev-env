@@ -97,7 +97,12 @@ ALL_FINDINGS_CHECKER_PARTS: tuple[str, ...] = (
 ALL_FINDINGS_MODULE = "tools.pr_body_preview"
 ALL_FINDINGS_FLAG = "--all-findings"
 ALL_FINDINGS_STANDARD_INPUT = "-"
-ALL_FINDINGS_VENV_PYTHON_PARTS: tuple[str, ...] = (".venv", "bin", "python")
+ALL_FINDINGS_HOOK_PARTS: tuple[str, ...] = (
+    ".claude",
+    "hooks",
+    "request_section_gate.py",
+)
+GIT_FOLDER_NAME = ".git"
 ALL_FINDINGS_TIMEOUT_SECONDS = 120
 ALL_FINDINGS_CODE = "pr-open-hook-finding"
 ALL_FINDINGS_UNAVAILABLE_CODE = "pr-open-hook-checker-failed"

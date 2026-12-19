@@ -31,12 +31,12 @@ from durable_post_lint_config.config.constants import (
     ALL_FINDINGS_CHECKER_PARTS,
     ALL_FINDINGS_CODE,
     ALL_FINDINGS_FLAG,
+    ALL_FINDINGS_HOOK_PARTS,
     ALL_FINDINGS_MODULE,
     ALL_FINDINGS_STANDARD_INPUT,
     ALL_FINDINGS_TIMEOUT_SECONDS,
     ALL_FINDINGS_UNAVAILABLE_CODE,
     ALL_FINDINGS_UNAVAILABLE_MESSAGE_TEMPLATE,
-    ALL_FINDINGS_VENV_PYTHON_PARTS,
     ALL_PATH_ANCHORED_VOLATILE_PATH_MARKERS,
     ALL_POST_ACTIONS,
     ALL_RELEASE_BODY_MARKERS,
@@ -55,6 +55,7 @@ from durable_post_lint_config.config.constants import (
     EMPTY_BODY_CODE,
     FOREIGN_PRODUCTION_LINE_CODE,
     FOREIGN_PRODUCTION_LINE_MESSAGE,
+    GIT_FOLDER_NAME,
     GIT_SUFFIX,
     HTML_TAG_PATTERN,
     INPUT_ERROR_EXIT_CODE,
@@ -286,29 +287,32 @@ def _foreign_production_line_findings(
 
 
 def _find_all_findings_root(start: Path) -> Path | None:
-    """Return the nearest folder at or above start that holds the PR-open checker.
+    """Return the checkout root of start when it holds the PR-open checker.
+
+    The search stops at the first folder that holds ``.git``, so it never leaves
+    the checkout the post is made from. The root must also hold the PR-open hook
+    the checker grades for, which Claude Code already runs from that checkout.
 
     Args:
         start: The folder the search begins in.
 
     Returns:
-        The checkout root whose ``tools/pr_body_preview/all_findings.py``
-        exists, or None when no folder at or above start holds it.
+        The checkout root that holds both the checker and the hook, or None.
     """
     for each_folder in (start, *start.parents):
-        if each_folder.joinpath(*ALL_FINDINGS_CHECKER_PARTS).is_file():
-            return each_folder
+        if not each_folder.joinpath(GIT_FOLDER_NAME).exists():
+            continue
+        is_trusted = all(
+            each_folder.joinpath(*each_parts).is_file()
+            for each_parts in (ALL_FINDINGS_CHECKER_PARTS, ALL_FINDINGS_HOOK_PARTS)
+        )
+        return each_folder if is_trusted else None
     return None
-
-
-def _checker_python(root: Path) -> str:
-    venv_python = root.joinpath(*ALL_FINDINGS_VENV_PYTHON_PARTS)
-    return str(venv_python) if venv_python.is_file() else sys.executable
 
 
 def _checker_command(root: Path, title: str | None) -> list[str]:
     all_command = [
-        _checker_python(root),
+        sys.executable,
         "-m",
         ALL_FINDINGS_MODULE,
         ALL_FINDINGS_FLAG,

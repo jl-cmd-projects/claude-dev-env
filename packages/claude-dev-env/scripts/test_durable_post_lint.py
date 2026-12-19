@@ -897,7 +897,9 @@ def test_a_post_inside_the_private_organization_may_name_it_in_url_form() -> Non
 @pytest.mark.parametrize(
     "top_text",
     [
-        THEME_LINE_DRAWING.replace("  S3 --> S4", "```\n\n```mermaid\nflowchart TD\n  S3 --> S4"),
+        THEME_LINE_DRAWING.replace(
+            "  S3 --> S4", "```\n\n```mermaid\nflowchart TD\n  S3 --> S4"
+        ),
         THEME_LINE_DRAWING.replace("<b>3 Preview</b>", "3 &lt;b&gt;Preview").replace(
             "<b>6 Store</b>", "6 &lt;b&gt;Store"
         ),
@@ -954,6 +956,11 @@ sys.stdout.write("No findings.\\n")
 def _write_fake_checker(root: Path) -> None:
     package = root / "tools" / "pr_body_preview"
     package.mkdir(parents=True)
+    (root / ".git").mkdir()
+    (root / ".claude" / "hooks").mkdir(parents=True)
+    (root / ".claude" / "hooks" / "request_section_gate.py").write_text(
+        "", encoding="utf-8"
+    )
     (root / "tools" / "__init__.py").write_text("", encoding="utf-8")
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "all_findings.py").write_text("", encoding="utf-8")
@@ -1021,3 +1028,40 @@ def test_should_refuse_when_the_checker_cannot_grade_the_text(
         "pr-open-hook-checker-failed"
     ]
     assert "checker broke" in all_findings[0].message
+
+
+def test_should_not_run_a_checker_outside_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_fake_checker(tmp_path)
+    inner_checkout = tmp_path / "other_repository"
+    (inner_checkout / ".git").mkdir(parents=True)
+    monkeypatch.chdir(inner_checkout)
+    all_codes = [
+        each_finding.code
+        for each_finding in durable_post_lint.lint_durable_post(
+            action="pr-create",
+            title="Add a thing",
+            body_text="BAD",
+        )
+    ]
+    assert "pr-open-hook-finding" not in all_codes
+    assert "invalid-pr-title" in all_codes
+
+
+def test_should_not_run_a_checker_without_the_hook_it_grades_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_fake_checker(tmp_path)
+    (tmp_path / ".claude" / "hooks" / "request_section_gate.py").unlink()
+    monkeypatch.chdir(tmp_path)
+    all_codes = [
+        each_finding.code
+        for each_finding in durable_post_lint.lint_durable_post(
+            action="pr-create",
+            title="Add a thing",
+            body_text="BAD",
+        )
+    ]
+    assert "pr-open-hook-finding" not in all_codes
+    assert "invalid-pr-title" in all_codes
