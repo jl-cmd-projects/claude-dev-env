@@ -121,7 +121,7 @@ test('a page built with its own title keeps that title until a record names anot
 
 function closeBoard() {
     const board = structuredClone(sample_board);
-    board.channels.c.items.k = { kind: 'task', title: 'Pick', state: 'waiting', url: 'aibo://task/u1', needs: 'Your pick.' };
+    board.channels.chan_c.items.u0000000b = { kind: 'task', title: 'Pick', state: 'waiting', needs: 'Your pick.' };
     return board;
 }
 
@@ -135,16 +135,16 @@ test('the owner can ask Claude to close a thread or a whole channel, by id and l
     const all_nodes = renderPage(closeBoard(), { claude: { use: async name => (name === 'comments' ? comments : null) } });
     await new Promise(resolve => setImmediate(resolve));
     assert.ok(all_nodes.classes.has('can-close'));
-    assert.match(all_nodes.channels.innerHTML, /data-thread="t"[^>]*>Close</);
-    assert.doesNotMatch(all_nodes.channels.innerHTML, /data-thread="k"/);
+    assert.match(all_nodes.channels.innerHTML, /data-thread="cmsg_t"[^>]*>Close</);
+    assert.doesNotMatch(all_nodes.channels.innerHTML, /data-thread="u0000000b"/);
     const press = dataset => all_nodes.click({ target: { closest: () => ({ dataset }) } });
-    press({ channel: 'c', thread: 't' });
+    press({ channel: 'chan_c', thread: 'cmsg_t' });
     await new Promise(resolve => setImmediate(resolve));
-    press({ channel: 'c' });
+    press({ channel: 'chan_c' });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(all_sent.length, 2);
-    assert.ok(all_sent[0].anchor && all_sent[0].text.includes('Thread id t, channel id c'));
-    assert.ok(all_sent[0].text.includes(sample_board.channels.c.items.t.url));
+    assert.ok(all_sent[0].anchor && all_sent[0].text.includes('Thread id cmsg_t, channel id chan_c'));
+    assert.ok(all_sent[0].text.includes('https://claude.ai/code/project/chan_c?thread=cmsg_t'));
     assert.equal(all_sent[1].threadId, 'thread_one');
     assert.match(all_sent[1].text, /every open thread in Build speed/);
     assert.match(all_nodes.closenote.textContent, /^Sent\./);
