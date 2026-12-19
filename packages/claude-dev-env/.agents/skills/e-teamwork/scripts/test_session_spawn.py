@@ -24,16 +24,21 @@ _Mutation = Callable[[dict[str, object]], None]
 
 
 def _built_call(
-    tmp_path: Path, role: str, all_extra_parts: dict[str, str] | None = None
+    tmp_path: Path,
+    role: str,
+    all_extra_parts: dict[str, str] | None = None,
+    is_worker_md_passed: bool = True,
 ) -> dict[str, object]:
     all_part_arguments: list[str] = []
     for each_name, each_text in {**_PARTS, **(all_extra_parts or {})}.items():
         part_path = tmp_path / f"{each_name}.txt"
         part_path.write_text(each_text, encoding="utf-8")
         all_part_arguments += [f"--{each_name}-file", str(part_path)]
-    worker_md_path = tmp_path / "poteto-mode" / "worker.md"
-    worker_md_path.parent.mkdir(exist_ok=True)
-    worker_md_path.write_text("rules", encoding="utf-8")
+    if is_worker_md_passed:
+        worker_md_path = tmp_path / "poteto-mode" / "worker.md"
+        worker_md_path.parent.mkdir(exist_ok=True)
+        worker_md_path.write_text("rules", encoding="utf-8")
+        all_part_arguments += ["--worker-md", str(worker_md_path)]
     completed = subprocess.run(
         [
             sys.executable,
@@ -51,8 +56,6 @@ def _built_call(
             "claude-opus-5-5",
             "--effort",
             "high",
-            "--worker-md",
-            str(worker_md_path),
             "--cwd",
             str(tmp_path),
             *all_part_arguments,
@@ -62,6 +65,19 @@ def _built_call(
         check=True,
     )
     return json.loads(completed.stdout)
+
+
+def _run_script(
+    tmp_path: Path, command: str, call: dict[str, object], *all_options: str
+) -> subprocess.CompletedProcess[str]:
+    call_path = tmp_path / "call.json"
+    call_path.write_text(json.dumps(call), encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(_SCRIPT_PATH), command, *all_options, str(call_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def _set(key: str, value: object) -> _Mutation:
@@ -111,7 +127,7 @@ def _relative_teamwork_reads() -> _Mutation:
         (
             "worker",
             _edit_prompt(lambda all_lines: ["Hello.", *all_lines[1:]]),
-            "prompt: the first line must be `Read <absolute path>/worker.md before anything else.`",
+            "prompt: the first line must be `Read <absolute path>/worker.md before anything else.` or the `Goal:` line",
         ),
         (
             "worker",
@@ -121,7 +137,7 @@ def _relative_teamwork_reads() -> _Mutation:
                     *all_lines[1:],
                 ]
             ),
-            "prompt: the first line must be `Read <absolute path>/worker.md before anything else.`",
+            "prompt: the first line must be `Read <absolute path>/worker.md before anything else.` or the `Goal:` line",
         ),
         ("worker", _drop_lines_starting("Goal: "), "prompt: no `Goal:` line"),
         (
@@ -177,13 +193,7 @@ def _relative_teamwork_reads() -> _Mutation:
             ),
             "prompt: worker.md 'C:/nowhere/poteto-mode/worker.md' is not an existing file",
         ),
-        (
-            "worker",
-            _set("effort", "extreme"),
-            "effort: 'extreme' must be one of low, medium, high, xhigh, max",
-        ),
         ("worker", _set("wake_when_done", 1), "wake_when_done: must be bool, got int"),
-        ("worker", _set("title", ""), "title: must not be empty"),
         ("worker", _set("model", 123), "model: must be str, got int"),
         (
             "worker",
@@ -208,16 +218,35 @@ def test_check_names_each_defect(
 ) -> None:
     call = _built_call(tmp_path, role)
     mutation(call)
-    call_path = tmp_path / "call.json"
-    call_path.write_text(json.dumps(call), encoding="utf-8")
-    completed = subprocess.run(
-        [sys.executable, str(_SCRIPT_PATH), "check", "--role", role, str(call_path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = _run_script(tmp_path, "check", call, "--role", role)
     assert completed.returncode == 1
     assert completed.stderr.splitlines() == [expected_line]
+
+
+def test_check_reports_every_defect_in_one_run(tmp_path: Path) -> None:
+    call = _built_call(tmp_path, "worker")
+    call.update(title="", effort="extreme", name="BAD NAME")
+    completed = _run_script(tmp_path, "check", call, "--role", "worker")
+    assert completed.returncode == 1
+    assert completed.stderr.splitlines() == [
+        "title: must not be empty",
+        "effort: 'extreme' must be one of low, medium, high, xhigh, max",
+        "name: 'BAD NAME' must be 1 to 24 characters of [a-z0-9-]",
+    ]
+
+
+def test_build_without_worker_md_starts_the_brief_at_the_goal(tmp_path: Path) -> None:
+    call = _built_call(tmp_path, "orchestrator", is_worker_md_passed=False)
+    assert str(call["prompt"]).startswith("Goal: Prove a warm pool halves CI time.\n")
+    completed = _run_script(tmp_path, "check", call, "--role", "orchestrator")
+    assert completed.returncode == 0
+
+
+def test_brief_prints_the_background_then_the_prompt(tmp_path: Path) -> None:
+    call = _built_call(tmp_path, "worker")
+    completed = _run_script(tmp_path, "brief", call)
+    assert completed.returncode == 0
+    assert completed.stdout == f"{_PARTS['background']}\n\n{call['prompt']}\n"
 
 
 def test_build_numbers_extra_reads_without_gaps_for_blank_lines(

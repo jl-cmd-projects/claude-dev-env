@@ -77,7 +77,10 @@ ALL_DONE_TAIL_LINES = (
 DEFECT_HANDLE = "name: {value!r} must be 1 to 24 characters of [a-z0-9-]"
 DEFECT_TITLE = "title: {length} characters; the limit is 59"
 DEFECT_BACKGROUND = "background: {length} characters; the minimum is 80"
-DEFECT_WORKER_LINE = "prompt: the first line must be `Read <absolute path>/worker.md before anything else.`"
+DEFECT_WORKER_LINE = (
+    "prompt: the first line must be `Read <absolute path>/worker.md before anything"
+    " else.` or the `Goal:` line"
+)
 DEFECT_WORKER_MISSING = "prompt: worker.md {path!r} is not an existing file"
 DEFECT_RELATIVE_READS = (
     "prompt: read paths must be absolute (pass an absolute --cwd): {paths}"
@@ -85,7 +88,7 @@ DEFECT_RELATIVE_READS = (
 DEFECT_NO_QUESTION = (
     "prompt: no no-question line in the hard-limits part (`" + NO_QUESTION_LINE + "`)"
 )
-DEFECT_TYPE = "{key}: must be {expected}, got {actual}"
+DEFECT_TYPE = "{key}: must be {expected}, got {found_type}"
 DEFECT_EMPTY = "{key}: must not be empty"
 DEFECT_EFFORT = "effort: {value!r} must be one of " + ", ".join(ALL_EFFORTS)
 DEFECT_GOAL = "prompt: no `Goal:` line"

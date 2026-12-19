@@ -49,7 +49,8 @@ will do, then pass the `build` output unchanged:
 `build` assembles the `prompt` in this order from the part files that
 [Starting seats](team-workflow.md#starting-seats) lists:
 
-1. `Read <absolute path>/worker.md before anything else.`
+1. `Read <absolute path>/worker.md before anything else.`, only when `build`
+   got `--worker-md`; without it the brief starts at the `Goal:` line.
 2. `Goal:` one sentence.
 3. The DeepStack lines: `SCOPE (role):`, `EXAMPLES (illustration only):`,
    `ZOOM-IN BLOCKER:`.
@@ -76,7 +77,9 @@ with its handle and owned branch, for example
 ## Fallback
 
 On a host with no session-start tool, or when the tool refuses, start the same
-seat as a background subagent with the JSON's `prompt` as its brief. When an
+seat as a background subagent with the brief that
+`session_spawn.py brief <call.json>` prints: the `background` text, then the
+`prompt`. When an
 Orchestrator can start neither, it saves each seat's `build` output to
 `.teamwork/scratch/<agent>/call.json`, lists the paths in `progress.md` and in
 its end-of-turn message, and ends its turn; the Sentinel starts them.

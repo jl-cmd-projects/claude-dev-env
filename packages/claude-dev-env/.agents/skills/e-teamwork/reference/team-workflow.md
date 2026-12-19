@@ -65,11 +65,14 @@ brief's nine parts.
   python "<script>" build --role worker \
     --title "<59 characters at most>" --handle <a-z0-9-, 24 at most> \
     --goal "<one sentence>" --model <model id> --effort <low|medium|high|xhigh|max> \
-    --worker-md <absolute path of poteto-mode worker.md> --cwd <absolute working directory> \
+    [--worker-md <absolute path of poteto-mode worker.md>] --cwd <absolute working directory> \
     --background-file <f> --deepstack-file <f> --state-file <f> --team-file <f> \
     --limits-file <f> --done-file <f> [--reads-file <f>]
   ```
 
+  Pass `--worker-md` with the absolute path of the pstack plugin's
+  `skills/poteto-mode/worker.md` when that plugin is installed, and leave it
+  out otherwise; the brief then starts with the `Goal:` line.
   It prints the JSON, or one line per defect and exit 1. Write a bold title
   line and one sentence on what the session will do, then pass the printed
   JSON to the session-start tool unchanged. `check --role <role> <call.json>`
@@ -79,7 +82,9 @@ brief's nine parts.
   id. `wake_when_done` continues the parent at each session's end-of-turn
   note, which replaces polling.
 - **Fallback:** On any other host, or when the tool refuses, start the same
-  seat as a background subagent with the JSON's `prompt` as its brief.
+  seat as a background subagent with the brief that
+  `python "<script>" brief <call.json>` prints: the `background` text, then the
+  `prompt`.
 
 ## Files
 

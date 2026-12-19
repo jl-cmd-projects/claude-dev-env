@@ -30,7 +30,9 @@ brief's nine parts.
   Send follow-ups by session id. Each session's end-of-turn note replaces
   polling.
 - **Fallback:** On any other host, or when the tool refuses, start the seat as
-  a background subagent with the JSON's `prompt` as its brief.
+  a background subagent with the brief that
+  `session_spawn.py brief <call.json>` prints: the `background` text, then the
+  `prompt`.
 
 When a message tool is missing, `progress.md` is the channel: the Sentinel
 reads it each time the Orchestrator's task reports back. On that channel an
@@ -61,8 +63,9 @@ the Sentinel resumes it, or spawns its successor, with the answer.
   `.teamwork/scratch/<agent>/call.json` and each gate brief under
   `.teamwork/scratch/<agent>/brief.md`, lists the parallel batch of paths in
   `progress.md` and its end-of-turn message, and ends its turn. Pass each
-  `call.json` to the session-start tool unchanged, or its `prompt` to a
-  background subagent on the fallback path. Spawn every listed brief in
+  `call.json` to the session-start tool unchanged, or on the fallback path
+  pass the brief that `session_spawn.py brief <call.json>` prints to a
+  background subagent. Spawn every listed brief in
   parallel with your native subagent tool, wait via event-driven wakeups, and
   resume the Orchestrator (or start its successor) with the returned verdicts
   and paths.
