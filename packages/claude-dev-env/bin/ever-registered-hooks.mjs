@@ -34,6 +34,7 @@ export const EVER_REGISTERED_HOOK_RELATIVE_PATHS = new Set([
     'blocking/conventional_pr_title_gate.py',
     'blocking/convergence_gate_blocker.py',
     'blocking/cursor_cli_python_misfire_blocker.py',
+    'blocking/deferred_pull_request_gate.py',
     'blocking/destructive-command-blocker.py',
     'blocking/destructive_command_blocker.py',
     'blocking/docker-settings-guard.py',
