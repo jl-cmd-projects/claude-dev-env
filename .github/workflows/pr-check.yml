@@ -59,7 +59,7 @@ jobs:
           finding_count=0
           for part in title body; do
             text=$(jq -r --arg part "$part" '.pull_request[$part] // ""' "$GITHUB_EVENT_PATH")
-            if printf '%s' "$text" | python3 -c 'import sys; sys.exit(bool(sys.stdin.buffer.read().decode("utf-8-sig").strip()))'; then
+            if ! printf '%s' "$text" | python3 -c 'import sys; sys.exit(0 if sys.stdin.buffer.read().decode("utf-8-sig").strip() else 1)'; then
               continue
             fi
             checker_status=0
