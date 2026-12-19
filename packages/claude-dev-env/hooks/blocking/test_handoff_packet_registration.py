@@ -268,5 +268,5 @@ def test_should_allow_the_built_handoff_as_a_reply_and_as_a_file(
 def test_should_allow_a_reply_that_only_mentions_a_local_file(
     work_folder: Path, local_notes: Path
 ) -> None:
-    reply = {"text": f"I updated {local_notes.as_posix()}."}
+    reply = {"text": f"I updated this file:\n\n```\n{local_notes.as_posix()}\n```\n"}
     assert registered_hook_denials("mcp__hearthbot__reply", reply, work_folder) == []
