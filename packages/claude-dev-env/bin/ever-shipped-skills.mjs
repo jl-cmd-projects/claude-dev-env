@@ -1,6 +1,7 @@
 export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'agent-prompt',
     'agent-status-page',
+    'agent-status-watchdog',
     'alwaysfix',
     'anthropic-plan',
     'auditing-claude-config',
