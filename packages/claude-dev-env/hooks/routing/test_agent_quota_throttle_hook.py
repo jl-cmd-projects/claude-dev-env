@@ -16,6 +16,11 @@ NOW_AT_20_PERCENT_ELAPSED = "2026-12-10T01:00:00+00:00"
 NOW_AT_5_PERCENT_ELAPSED = "2026-12-10T00:15:00+00:00"
 THREE_LIVE = [("launch", "a1"), ("launch", "a2"), ("launch", "a3")]
 FOUR_LIVE = [*THREE_LIVE, ("launch", "a4")]
+TWO_LIVE = [("launch", "a1"), ("launch", "a2")]
+ALL_SCRUBBED_ENV_NAMES = frozenset(
+    {"ANTIGRAVITY_HOOK_BRIDGE", "CLAUDE_CODE_REMOTE", "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED"}
+)
+CLOUD_SESSION_ENV = {"CLAUDE_CODE_REMOTE": "true"}
 
 
 def _usage_payload(five_hour_used: float, weekly_used: float = 10.0) -> dict[str, object]:
@@ -87,7 +92,7 @@ def _run_hook(
     process_env = {
         each_key: each_value
         for each_key, each_value in os.environ.items()
-        if each_key != "ANTIGRAVITY_HOOK_BRIDGE"
+        if each_key not in ALL_SCRUBBED_ENV_NAMES
     }
     process_env.update(
         {
@@ -203,6 +208,51 @@ def test_the_hook_decides_each_agent_spawn_by_live_agents_and_remaining_quota(
     assert decision["permissionDecision"] == "deny"
     reason = decision["permissionDecisionReason"]
     assert "\n" not in reason
+    for each_fragment in expected_fragments:
+        assert each_fragment in reason
+
+
+ALL_CLOUD_SCENARIOS = [
+    pytest.param(None, CLOUD_SESSION_ENV, THREE_LIVE, None, id="cloud session with unreadable usage allows a fourth agent"),
+    pytest.param(
+        None,
+        CLOUD_SESSION_ENV,
+        FOUR_LIVE,
+        ["cannot be read in this cloud session", "cap is 4", "4 live background agents"],
+        id="cloud session with unreadable usage is bounded at 4 live agents",
+    ),
+    pytest.param(
+        None,
+        {**CLOUD_SESSION_ENV, "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED": "0"},
+        TWO_LIVE,
+        ["usage reading failed", "cap is 2", "2 live background agents"],
+        id="switch off restores the cap of 2 in a cloud session",
+    ),
+    pytest.param(
+        _usage_payload(45.0),
+        CLOUD_SESSION_ENV,
+        THREE_LIVE,
+        ["cap of 3", "45% of the 5-hour window"],
+        id="cloud session with a readable usage keeps the table cap",
+    ),
+]
+
+
+@pytest.mark.parametrize(("usage_payload", "extra_env", "all_events", "expected_fragments"), ALL_CLOUD_SCENARIOS)
+def test_should_cap_a_cloud_session_with_unreadable_usage_at_the_top_tier(
+    tmp_path: Path,
+    usage_payload: object,
+    extra_env: dict[str, str],
+    all_events: list[tuple[str, str]],
+    expected_fragments: list[str] | None,
+) -> None:
+    completed = _run_hook(tmp_path, usage_payload, NOW_AT_60_PERCENT_ELAPSED, all_events, all_extra_env=extra_env)
+
+    assert completed.returncode == 0
+    if expected_fragments is None:
+        assert completed.stdout == ""
+        return
+    reason = json.loads(completed.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
     for each_fragment in expected_fragments:
         assert each_fragment in reason
 

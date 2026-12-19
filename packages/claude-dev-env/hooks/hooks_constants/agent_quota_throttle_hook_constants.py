@@ -41,6 +41,11 @@ EARLY_OVER_PACE_MINIMUM_USED_PERCENT = 10.0
 EARLY_OVER_PACE_ELAPSED_MULTIPLE = 2.0
 WEEKLY_NEAR_CAP_USED_PERCENT = 90.0
 UNREADABLE_USAGE_AGENT_CAP = 2
+CLOUD_SESSION_UNREADABLE_USAGE_AGENT_CAP = 4
+CLOUD_SESSION_ENV_VAR = "CLAUDE_CODE_REMOTE"
+CLOUD_SESSION_ACTIVE_VALUE = "true"
+CLOUD_FALLBACK_ENABLED_ENV_VAR = "CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED"
+ALL_CLOUD_FALLBACK_ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
 
 ASYNC_LAUNCH_STATUS = "async_launched"
 TOOL_USE_RESULT_KEY = "toolUseResult"
@@ -93,6 +98,11 @@ DENY_REASON_UNREADABLE_TEMPLATE = (
     "Agent spawn refused: the usage reading failed, so the cap is {cap}, and "
     "{live_count} live background agents already meet it. Wait for a running agent "
     "to finish, or start the chat with --ignore-usage."
+)
+DENY_REASON_CLOUD_UNREADABLE_TEMPLATE = (
+    "Agent spawn refused: usage cannot be read in this cloud session, so the cap is "
+    "{cap}, and {live_count} live background agents already meet it. Wait for a "
+    "running agent to finish, or start the chat with --ignore-usage."
 )
 WEEKLY_DENY_REASON_TEMPLATE = (
     "Agent spawn refused: the weekly usage window is at {used_percent:g}% used, so no "
