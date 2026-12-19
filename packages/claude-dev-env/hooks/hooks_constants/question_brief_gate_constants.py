@@ -1,13 +1,10 @@
 """Constants for the question brief gate PreToolUse hook.
 
 Groups: the brief limits, the transcript poll, the transcript shapes that
-mark the user's own input and the end of a turn, the list line patterns, and
-the refusal message.
+mark the user's own input and the end of a turn, and the refusal message.
 """
 
 from __future__ import annotations
-
-import re
 
 from hooks_constants.tool_names import ASK_USER_QUESTION_TOOL_NAME
 
@@ -49,11 +46,6 @@ ALL_MACHINE_PROMPT_PREFIXES = ("<task-notification", "<agent-message", "Stop hoo
 ALL_HELD_STOP_PROMPT_PREFIXES = ("Stop hook feedback",)
 PROMPT_TEXT_SEPARATOR = " "
 BRIEF_TEXT_SEPARATOR = "\n"
-
-LIST_ITEM_LINE_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
-TABLE_ROW_LINE_PATTERN = re.compile(r"^\s*\|.*\|\s*$")
-TABLE_SEPARATOR_LINE_PATTERN = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
-CODE_FENCE_LINE_PATTERN = re.compile(r"^\s*(?:```|~~~)")
 
 BLOCK_EXIT_CODE = 2
 ALLOW_EXIT_CODE = 0

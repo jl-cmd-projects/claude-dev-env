@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.178.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.0...claude-dev-env-v8.178.1) (2026-12-19)
+
+
+### Tests
+
+* **hooks:** run the plugin hook list end to end for the handoff gate ([#2946](https://github.com/jl-cmd-projects/claude-dev-env/issues/2946)) ([5e67d2b](https://github.com/jl-cmd-projects/claude-dev-env/commit/5e67d2b5713c6c0e29374b8dc5e38abc784bddfd))
+* **skills:** check the work board layout in Chrome at desktop and phone sizes ([#2948](https://github.com/jl-cmd-projects/claude-dev-env/issues/2948)) ([5b0ce62](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b0ce624be1f863ce5fcfe334080f328e24f6d2b))
+
+## [8.178.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.177.1...claude-dev-env-v8.178.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** hold a long closing reply or one that repeats the recap box ([#2942](https://github.com/jl-cmd-projects/claude-dev-env/issues/2942)) ([1100364](https://github.com/jl-cmd-projects/claude-dev-env/commit/1100364b46cf42b07a2913ec9301626e485a69d1))
+
 ## [8.177.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.177.0...claude-dev-env-v8.177.1) (2026-12-19)
 
 
