@@ -180,7 +180,8 @@ def test_sentinel_starts_each_successor_orchestrator() -> None:
     loaded_text = " ".join(_loaded_text().split())
     assert "Never start it yourself" in loaded_text
     assert "the Sentinel starts the successor with `build --role orchestrator`" in loaded_text
-    assert "start it with `build --role orchestrator` and the same inputs, so you stay its parent" in loaded_text
+    assert "the `state`, `team` and `done` parts that note names" in loaded_text
+    assert "so you stay its parent" in loaded_text
 
 
 def test_large_team_rounds_are_defined() -> None:

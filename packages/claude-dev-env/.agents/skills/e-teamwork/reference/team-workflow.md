@@ -144,8 +144,11 @@ for helper scripts, notes, and logs. Nothing of that goes in the project root.
    then run the failed gate again with a fresh agent.
 4. Record the result in `progress.md`.
 5. Hand off to a fresh successor Orchestrator before the next milestone:
-   write the handoff to `progress.md`, tell the Sentinel in your end-of-turn
-   note that a fresh Orchestrator is due, then end your turn. Never start it
+   write the handoff to `progress.md`, write the successor's `state`, `team`
+   and `done` parts for the next milestone under
+   `.teamwork/scratch/successor/`, tell the Sentinel in your end-of-turn note
+   that a fresh Orchestrator is due and where those parts are, then end your
+   turn. Never start it
    yourself: a started session's end-of-turn notes go to the session that
    started it, so the Sentinel starts the successor with
    `build --role orchestrator` and stays its parent. The successor reads the

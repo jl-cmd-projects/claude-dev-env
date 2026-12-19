@@ -55,9 +55,10 @@ the Sentinel resumes it, or spawns its successor, with the answer.
 - **Questions:** Pass an Orchestrator question to the user only when the answer
   changes scope. Pass the answer back to the active Orchestrator.
 - **Active Orchestrator:** When an Orchestrator's end-of-turn note says a
-  fresh Orchestrator is due, start it with `build --role orchestrator` and the
-  same inputs, so you stay its parent and its notes reach you, then talk to
-  the newest one.
+  fresh Orchestrator is due, start it with `build --role orchestrator`, the
+  `state`, `team` and `done` parts that note names, the first start's other
+  inputs, and `plan.md` in its reads file, so you stay its parent and its
+  notes reach you, then talk to the newest one.
 - **Starting for the team:** When an Orchestrator can start neither a session
   nor a subagent, it builds each seat's call with
   `--out .teamwork/scratch/<agent>/call.json` and saves each gate brief under
