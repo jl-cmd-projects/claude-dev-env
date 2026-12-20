@@ -122,6 +122,12 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
                 if (expected_status === 'working' || expected_status === 'unchecked') {
                     const top_finished = await page.locator('#list > li.done:not(:only-child), #list > li.skipped').count();
                     assert.equal(top_finished, 0, `${where}: finished or skipped tasks leaked into the top active list`);
+                    if (viewport.is_phone && await page.locator('#done-tasks-fold:not([hidden])').count()) {
+                        await page.locator('#done-tasks-fold summary').click();
+                        const cols = await page.locator('#done-list > li').first().evaluate(el => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length);
+                        assert.equal(cols, 2, `${where}: opened done-fold rows must collapse to 2 columns on phone`);
+                        await page.locator('#done-tasks-fold summary').click();
+                    }
                     for (const key of ['percent_bottom', 'bar_bottom', 'now_bottom']) assert.ok(layout[key] <= layout.viewport_height, `${where}: ${key} is below the fold`);
                 }
                 if (expected_status === 'stale' || expected_status === 'invalid' || expected_status === 'unchecked') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);
