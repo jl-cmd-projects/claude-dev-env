@@ -172,6 +172,17 @@ test('with two lapsed running tasks, each check step goes through, and a write t
     assert.equal(loadStatusCore().view(checked, start_ms + 22 * minute).status, 'working');
 }));
 
+test('a check on a task close to lapsing goes through while another task has lapsed, in the order due lists them', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    runCli(['--state', state_path, 'start', 'b'], start_ms);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'One commit'], start_ms + 5 * minute);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'Two commits'], start_ms + 11 * minute);
+    const checked = runCli(['--state', state_path, 'check', 'b', '--note', 'Tests green'], start_ms + 11 * minute);
+    assert.equal(loadStatusCore().view(checked, start_ms + 11 * minute).status, 'working');
+}));
+
 function startRun(folder, all_specs, all_starts) {
     const state_path = join(folder, 'state.json');
     runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', ...all_specs], start_ms);
