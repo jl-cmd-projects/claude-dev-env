@@ -8,7 +8,9 @@ import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../agent-status-page/status_update.mjs';
 import { buildPage } from '../agent-status-page/build_page.mjs';
-import { RELAY_NAME, listPeers, peerSessions } from './peer_relay.mjs';
+import { RELAY_NAME, listPeers, peerSessions, sendMessage } from './peer_relay.mjs';
+import { conversation } from './session_messages.mjs';
+import { messagePanel } from './detail_messages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUB_CORE_PATH = join(HERE, 'hub_core.js');
@@ -21,6 +23,7 @@ const STATUS_PAGE_PATH = join(HERE, '..', 'agent-status-page', 'page.html');
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const TOKEN_COOKIE = 'agent_hub_token';
 const MAX_BODY_BYTES = 2_000_000;
+const MAX_MESSAGE_CHARS = 4000;
 const AGENT_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 const scriptSafe = value => JSON.stringify(value).replace(/</g, '\\u003c');
 const DETAIL_LIVE_SCRIPT = (id, board) => `<script>(() => { const id = ${scriptSafe(id)}; const signature = each => JSON.stringify([each.statuses?.[id] ?? null, each.sessions?.find(session => session.id === id) ?? null]); let last = signature(${scriptSafe({ statuses: { [id]: board.statuses[id] ?? null }, sessions: board.sessions.filter(session => session.id === id) })}); const source = new EventSource('/api/events'); source.onmessage = event => { if (signature(JSON.parse(event.data)) !== last) location.reload(); }; })();</script>`;
@@ -279,6 +282,20 @@ function detailState(id, board) {
 }
 
 let is_relay_running = false;
+const findTranscript = sessionId => transcriptFiles().find(path => path.endsWith(`${sep}${sessionId}.jsonl`));
+const relayOptions = () => ({ cwd: relay_dir, findTranscript });
+
+async function guardedRelay(response, task) {
+  if (is_relay_running) return send(response, 409, { error: 'The relay is busy with another request. Try again in a minute.' });
+  is_relay_running = true;
+  try {
+    return send(response, 200, await task());
+  } catch (error) {
+    return send(response, 502, { error: error.message });
+  } finally {
+    is_relay_running = false;
+  }
+}
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://hub');
@@ -298,7 +315,7 @@ const server = createServer(async (request, response) => {
       const board = snapshot();
       const state = AGENT_ID_PATTERN.test(id) ? detailState(id, board) : null;
       if (!state) return send(response, 404, { error: 'No agent has that id.' });
-      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${DETAIL_LIVE_SCRIPT(id, board)}</body>`);
+      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${messagePanel(id)}${DETAIL_LIVE_SCRIPT(id, board)}</body>`);
       return send(response, 200, detail, 'text/html; charset=utf-8');
     }
     if (request.method === 'GET' && url.pathname === '/api/board') return send(response, 200, snapshot());
@@ -318,18 +335,27 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { saved: all_sessions.length });
     }
     if (request.method === 'POST' && url.pathname === '/api/peers/refresh') {
-      if (is_relay_running) return send(response, 409, { error: 'A refresh is already running.' });
-      is_relay_running = true;
-      try {
-        const all_peers = await listPeers({ cwd: relay_dir, findTranscript: sessionId => transcriptFiles().find(path => path.endsWith(`${sep}${sessionId}.jsonl`)) });
-        const all_found = peerSessions(all_peers, new Date().toISOString());
+      return guardedRelay(response, async () => {
+        const all_found = peerSessions(await listPeers(relayOptions()), new Date().toISOString());
         writeAtomic(peers_path, { fetched_at: new Date().toISOString(), sessions: all_found });
-        return send(response, 200, { saved: all_found.length });
-      } catch (error) {
-        return send(response, 502, { error: error.message });
-      } finally {
-        is_relay_running = false;
-      }
+        return { saved: all_found.length };
+      });
+    }
+    if (request.method === 'POST' && url.pathname === '/api/message') {
+      const body = await readBody(request);
+      const text = typeof body?.text === 'string' ? body.text.trim() : '';
+      if (!AGENT_ID_PATTERN.test(body?.id ?? '') || !text || text.length > MAX_MESSAGE_CHARS) return send(response, 400, { error: `Send { "id": an agent id, "text": 1 to ${MAX_MESSAGE_CHARS} characters }.` });
+      const session = snapshot().sessions.find(each => each.id === body.id);
+      if (!session) return send(response, 404, { error: 'No agent has that id.' });
+      return guardedRelay(response, () => sendMessage(session, text, relayOptions()));
+    }
+    const messages_match = url.pathname.match(/^\/api\/agent\/([^/]+)\/messages$/);
+    if (messages_match && request.method === 'GET') {
+      const id = decodeURIComponent(messages_match[1]);
+      const session = AGENT_ID_PATTERN.test(id) ? snapshot().sessions.find(each => each.id === id) : null;
+      if (!session) return send(response, 404, { error: 'No agent has that id.' });
+      const transcript_path = id.startsWith('peer-') ? null : findTranscript(id);
+      return send(response, 200, { environment_kind: session.environment_kind ?? null, messages: transcript_path ? conversation(transcript_path, RELAY_NAME) : [] });
     }
     const status_match = url.pathname.match(/^\/api\/status\/([^/]+)$/);
     if (status_match && request.method === 'POST') {

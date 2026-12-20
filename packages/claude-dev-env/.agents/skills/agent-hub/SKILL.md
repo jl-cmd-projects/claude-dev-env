@@ -22,6 +22,8 @@ The hub reads every Claude Code session on this machine from its transcript for 
 
 Cloud and Remote Control sessions come from Claude Code itself. The Refresh cloud button starts one short background session with Remote Control on, runs the documented `ListAgents` tool, reads the reply from its transcript and removes the session. The hub never reads or stores an account token and never calls an Anthropic address. A refresh costs one short low-effort session, runs only when asked, and lists the newest sessions Claude Code returns. `--relay-dir` names the folder that session runs in, default `relay` inside the hub folder. Claude Code must trust that folder once: run `claude` there and accept the prompt. The `claude` command must be the native install, a program the hub can start without a shell.
 
+Each agent page has a Talk box. A message goes out through the same short Remote Control session, using Claude Code's documented `SendMessage` tool, so the target session receives it and answers in its own conversation. The hub shows the answer by reading that session's transcript, with no extra cost. A cloud session takes the message but Claude Code does not let it answer by message, so its page says to read the reply in claude.ai/code. A Remote Control session on another machine behaves the same, and an offline one gets the message when it reconnects. A session set to refuse messages returns Not sent.
+
 ## Layout
 
 | File | What it does |
@@ -34,6 +36,9 @@ Cloud and Remote Control sessions come from Claude Code itself. The Refresh clou
 | [`hub_server.mjs`](hub_server.mjs) | Zero-dependency Node server: serves the page, stores records, pushes changes |
 | [`peer_relay.mjs`](peer_relay.mjs) | Runs Claude Code's own `ListAgents` in a short background session, parses its rows, and maps cloud and Remote Control sessions to hub rows |
 | [`peer_relay.test.mjs`](peer_relay.test.mjs) | Property test (fast-check) that every printed row reads back, and an example for which rows the hub keeps |
+| [`session_messages.mjs`](session_messages.mjs) | Reads the last twenty turns of one session transcript: what you typed, what the agent said, and messages from other sessions or the hub |
+| [`session_messages.test.mjs`](session_messages.test.mjs) | Property test (fast-check) that the last twenty turns come back in order with the right speaker |
+| [`detail_messages.mjs`](detail_messages.mjs) | The Talk box on an agent page: the conversation, the message form, and the note for cloud and Remote Control sessions |
 | [`hub.html`](hub.html) | The page. The server fills it with the agent status page's own stylesheet, so both pages share one look |
 | [`hub_core.test.mjs`](hub_core.test.mjs) | Property tests (fast-check) and examples for the row, link and sort rules |
 | [`hub_server.test.mjs`](hub_server.test.mjs) | End-to-end tests: `status_update.mjs` pushes to a live hub, the event stream carries it, and the token, Origin, Host and id guards refuse bad requests |

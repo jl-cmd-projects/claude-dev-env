@@ -190,6 +190,62 @@ test('should list cloud and Remote Control sessions that the official relay sess
   } finally { hub.stop(); }
 });
 
+test('should send a message through the relay and show the agent reply from its own transcript', async () => {
+  const lineOf = record => JSON.stringify({ sessionId: 'target-1', ...record });
+  const hub = await startHub(['--host', '127.0.0.1'], dir => {
+    const project = join(dir, 'home', '.claude', 'projects', 'demo');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, 'target-1.jsonl'), [
+      lineOf({ type: 'custom-title', customTitle: 'Target agent' }),
+      lineOf({ type: 'user', timestamp: '2026-12-20T10:00:00.000Z', message: { role: 'user', content: 'Work on the build' } }),
+      lineOf({ type: 'user', timestamp: '2026-12-20T10:01:00.000Z', message: { content: 'Another Claude session sent a message' }, origin: { kind: 'peer', name: 'hub-relay', body: 'Please report progress' } }),
+      lineOf({ type: 'assistant', timestamp: '2026-12-20T10:01:30.000Z', message: { content: [{ type: 'text', text: 'Progress: tests pass.' }] } }),
+    ].join('\n'));
+    const relay_path = join(project, 'relay-session.jsonl');
+    writeFileSync(relay_path, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Delivered to the session.' }] } }));
+    const fake_path = join(dir, 'fake_claude.mjs');
+    writeFileSync(fake_path, [
+      "import { appendFileSync } from 'node:fs';",
+      "const [first] = process.argv.slice(2);",
+      "appendFileSync(process.env.AGENT_HUB_FAKE_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');",
+      "if (first === '--bg') console.log('backgrounded · fake01 · hub-relay');",
+      "if (first === 'rm') console.log('removed fake01');",
+      "if (first === 'agents') console.log(JSON.stringify([{ id: 'fake01', sessionId: 'relay-session', state: 'done' }]));",
+    ].join('\n'));
+    writeFileSync(join(dir, 'peers.json'), JSON.stringify({ sessions: [{ id: 'peer-222222', title: 'Cloud job', environment_kind: 'anthropic_cloud', session_status: 'SESSION_STATUS_IDLE', status_bucket: 'SESSION_STATUS_BUCKET_REVIEW_READY', updated_at: '2026-12-20T10:00:00.000Z' }] }));
+    return { HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home'), CLAUDE_CONFIG_DIR: '', LLM_SETTINGS_PROFILES_ROOT: '', AGENT_HUB_CLAUDE: JSON.stringify([process.execPath, fake_path]), AGENT_HUB_FAKE_LOG: join(dir, 'argv.log') };
+  });
+  const relayPath = join(hub.dir, 'home', '.claude', 'projects', 'demo', 'relay-session.jsonl');
+  const calledWith = () => readFileSync(join(hub.dir, 'argv.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(call => call[0] === '--bg');
+  try {
+    const sent = await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Please report progress' });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(await sent.json(), { delivered: true, result: 'Delivered to the session.' });
+    const [first_call] = calledWith();
+    assert.ok(first_call.includes('ListAgents,SendMessage'));
+    assert.match(first_call.at(-1), /titled "Target agent"[\s\S]*<message>\nPlease report progress\n\n\(Sent from the agent hub\. Answer in your own session and do not send a message back\.\)\n<\/message>/);
+
+    const talk = await (await fetch(`${hub.base}/api/agent/target-1/messages`)).json();
+    assert.deepEqual(talk.messages.map(each => [each.role, each.text]), [['user', 'Work on the build'], ['you', 'Please report progress'], ['assistant', 'Progress: tests pass.']]);
+
+    await post(`${hub.base}/api/message`, { id: 'peer-222222', text: 'Hello cloud' });
+    assert.match(calledWith().at(-1).at(-1), /listed as \[222222\]/);
+    const cloud = await (await fetch(`${hub.base}/api/agent/peer-222222/messages`)).json();
+    assert.deepEqual(cloud, { environment_kind: 'anthropic_cloud', messages: [] });
+
+    writeFileSync(relayPath, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Not sent: that session refuses messages.' }] } }));
+    const refused = await (await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Again' })).json();
+    assert.equal(refused.delivered, false);
+
+    assert.equal((await post(`${hub.base}/api/message`, { id: 'target-1', text: '  ' })).status, 400);
+    assert.equal((await post(`${hub.base}/api/message`, { id: 'no-such-agent', text: 'Hi' })).status, 404);
+    assert.equal((await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Hi' }, { origin: 'http://evil.example' })).status, 403);
+    const page = await (await fetch(`${hub.base}/agent/target-1`)).text();
+    assert.match(page, /id="talk"/);
+    assert.match(page, /new EventSource\('\/api\/events'\)/);
+  } finally { hub.stop(); }
+});
+
 test('should serve a detail page for one agent from its status and refuse an unknown id', async () => {
   const hub = await startHub(['--host', '127.0.0.1']);
   try {

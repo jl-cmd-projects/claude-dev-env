@@ -90,6 +90,26 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
   }
 }
 
+const NOT_SENT_PATTERN = /^not (sent|delivered)/i;
+
+const sendPrompt = (target, text) => [
+  `Use the SendMessage tool exactly once to send the message between the markers to the session ${target}.`,
+  'Call ListAgents first only when you need the address. When no session or more than one session fits, send nothing and reply "Not sent:" with the reason.',
+  'Reply with the SendMessage tool result only.',
+  '<message>',
+  text,
+  '</message>',
+].join('\n');
+
+export const peerTarget = session => session.id.startsWith('peer-') ? `listed as [${session.id.slice('peer-'.length)}]` : `titled ${JSON.stringify(session.title)}`;
+
+const HUB_NOTICE = '(Sent from the agent hub. Answer in your own session and do not send a message back.)';
+
+export async function sendMessage(session, text, options) {
+  const tool_reply = (await relayTurn(sendPrompt(peerTarget(session), `${text}\n\n${HUB_NOTICE}`), 'ListAgents,SendMessage', options)).trim();
+  return { delivered: !NOT_SENT_PATTERN.test(tool_reply), result: tool_reply.slice(0, 500) };
+}
+
 export async function listPeers(options) {
   const all_peers = parsePeers(await relayTurn(LIST_PROMPT, 'ListAgents', options));
   if (!all_peers.length) throw new Error('Claude Code returned no session rows, so the saved list stays as it was.');
