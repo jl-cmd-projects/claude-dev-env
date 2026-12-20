@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.187.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.186.1...claude-dev-env-v8.187.0) (2026-12-20)
+
+
+### Features
+
+* **agent-hub:** open a detail page for each agent from its row ([#3003](https://github.com/jl-cmd-projects/claude-dev-env/issues/3003)) ([7f38b8b](https://github.com/jl-cmd-projects/claude-dev-env/commit/7f38b8bad4900f6671781b3610d7bd88b4072ccc))
+
+
+### Bug Fixes
+
+* **hooks:** keep a repository host other than github.com ([#3006](https://github.com/jl-cmd-projects/claude-dev-env/issues/3006)) ([ae06cc2](https://github.com/jl-cmd-projects/claude-dev-env/commit/ae06cc27d7d372091d667f3903061c859c1d89c6))
+
 ## [8.186.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.186.0...claude-dev-env-v8.186.1) (2026-12-20)
 
 
