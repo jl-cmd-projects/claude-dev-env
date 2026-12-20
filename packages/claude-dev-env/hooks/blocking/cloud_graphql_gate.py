@@ -29,7 +29,8 @@ the proxy's 403. The program is read past wrappers, shell keywords such as
 ``if`` and ``!``, command substitutions, ``eval``, ``Invoke-Expression``,
 ``find -exec``, ``Start-Process``, PowerShell ``-EncodedCommand`` and chained
 commands. Outside a
-cloud session the gate stays quiet, because GraphQL works there. Section 7.1 of
+cloud session, or when ``ANTIGRAVITY_HOOK_BRIDGE`` is ``1``, the gate stays
+quiet, because GraphQL works there. Section 7.1 of
 ``docs/references/cloud-pr-loop-compatibility.md`` holds the probe or gh source
 line behind each command in the map.
 
@@ -40,6 +41,7 @@ PowerShell tools.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -47,6 +49,10 @@ try:
     _hooks_root_directory = str(Path(__file__).resolve().parent.parent)
     if _hooks_root_directory not in sys.path:
         sys.path.insert(0, _hooks_root_directory)
+    from hooks_constants.agent_quota_throttle_hook_constants import (
+        ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE,
+        ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR,
+    )
     from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
         ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         DENY_DECISION,
@@ -189,7 +195,10 @@ def _write_deny_decision() -> None:
 
 def main() -> None:
     """Deny a GitHub GraphQL call inside a cloud session, or stay quiet."""
-    if not is_cloud_session():
+    if (
+        not is_cloud_session()
+        or os.environ.get(ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR) == ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE
+    ):
         return
     hook_payload = read_hook_input_dictionary_from_stdin()
     if hook_payload is None:
