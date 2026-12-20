@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.181.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.1...claude-dev-env-v8.181.0) (2026-12-20)
+
+
+### Features
+
+* **hooks:** wake the agent before its status page goes stale ([#2968](https://github.com/jl-cmd-projects/claude-dev-env/issues/2968)) ([4629631](https://github.com/jl-cmd-projects/claude-dev-env/commit/4629631a46a5d9b228cd623d29299890b8518aa2))
+
 ## [8.180.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.0...claude-dev-env-v8.180.1) (2026-12-20)
 
 
