@@ -294,3 +294,14 @@ test('a check on a finished task is refused while a running task has lapsed', ()
     assert.throws(() => runCli(['--state', state_path, 'check', 'plan', '--note', 'Plan agreed'], start_ms + 12 * minute), /leaves a running task unchecked[\s\S]*check build --note/);
     assert.equal(readFileSync(state_path, 'utf8'), before);
 }));
+
+test('a repeated check on a fresh task is refused while another running task has lapsed', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    runCli(['--state', state_path, 'start', 'b'], start_ms);
+    runCli(['--state', state_path, 'check', 'b', '--note', 'One commit'], start_ms + 12 * minute);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'check', 'b', '--note', 'Two commits'], start_ms + 13 * minute), /leaves a running task unchecked[\s\S]*check a --note/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
