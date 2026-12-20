@@ -1,14 +1,18 @@
 """Keep the session's review state, its file lock and the log for the turn review gate.
 
 Each session has one state file in the temp folder. It holds the snapshot each
-checkout was last reviewed up to, the hold count, and every finding by its id::
+checkout was last reviewed up to, the HEAD commit and the default branch
+commit at that snapshot, the hold count, and every finding by its id::
 
     turn-review-<session>.json
-        {"baselines": {"/work/app": "<snapshot B>"}, "blocks_in_a_row": 1,
+        {"baselines": {"/work/app": "<snapshot B>"},
+         "baseline_heads": {"/work/app": "<HEAD commit>"},
+         "default_tips": {"/work/app": "<main commit>"}, "blocks_in_a_row": 1,
          "findings": {"TR-1": {"text": "src/service.py:3 - ...", "status": "open"}}}
 
 A saved entry in another form is left out on load, such as a baseline that is
-not a commit name or a finding with an unknown status. A state file that
+not a commit name, a baseline head or default tip that is not a commit name,
+or a finding with an unknown status. A state file that
 cannot be read gives an empty state. A save that fails writes one log line.
 
 The lock functions take and release a lock on an open file, with ``msvcrt`` on
@@ -51,8 +55,10 @@ from hooks_constants.turn_review_gate_constants import (
     LOG_LINE_TEMPLATE,
     LOG_TEXT_ENCODING,
     LOG_UNENCODABLE_HANDLER,
+    STATE_BASELINE_HEADS_KEY,
     STATE_BASELINES_KEY,
     STATE_BLOCKS_KEY,
+    STATE_DEFAULT_TIPS_KEY,
     STATE_FILE_TEMPLATE,
     STATE_FINDINGS_KEY,
     STATE_LAST_WAKE_KEY,
@@ -137,6 +143,8 @@ class _ReviewState:
     last_wake_at: float | None = None
     open_turn_prompt_at: float | None = None
     all_findings: dict[str, _Finding] = field(default_factory=dict)
+    all_baseline_heads: dict[str, str] = field(default_factory=dict)
+    all_default_tips: dict[str, str] = field(default_factory=dict)
 
 
 def _saved_time(raw_value: object) -> float | None:
@@ -208,6 +216,14 @@ def _finding_record(finding: _Finding) -> dict[str, str | None]:
     }
 
 
+def _saved_commits(raw_commits: object) -> dict[str, str]:
+    return {
+        each_root: each_commit
+        for each_root, each_commit in (raw_commits.items() if isinstance(raw_commits, dict) else [])
+        if isinstance(each_root, str) and _is_commit_name(each_commit)
+    }
+
+
 def _load_state(session_id: object) -> _ReviewState:
     try:
         saved_state = json.loads(_state_path(session_id).read_text(encoding=STATE_TEXT_ENCODING))
@@ -215,22 +231,16 @@ def _load_state(session_id: object) -> _ReviewState:
         return _ReviewState()
     if not isinstance(saved_state, dict):
         return _ReviewState()
-    raw_baselines = saved_state.get(STATE_BASELINES_KEY)
-    all_baselines = {
-        each_root: each_commit
-        for each_root, each_commit in (
-            raw_baselines.items() if isinstance(raw_baselines, dict) else []
-        )
-        if isinstance(each_root, str) and _is_commit_name(each_commit)
-    }
     raw_blocks = saved_state.get(STATE_BLOCKS_KEY)
     return _ReviewState(
-        all_baselines,
+        _saved_commits(saved_state.get(STATE_BASELINES_KEY)),
         raw_blocks if isinstance(raw_blocks, int) else 0,
         saved_state.get(STATE_TURN_OPEN_KEY) is True,
         _saved_time(saved_state.get(STATE_LAST_WAKE_KEY)),
         _saved_time(saved_state.get(STATE_OPEN_TURN_PROMPT_KEY)),
         _saved_findings(saved_state.get(STATE_FINDINGS_KEY)),
+        _saved_commits(saved_state.get(STATE_BASELINE_HEADS_KEY)),
+        _saved_commits(saved_state.get(STATE_DEFAULT_TIPS_KEY)),
     )
 
 
@@ -241,6 +251,8 @@ def _save_state(session_id: object, review_state: _ReviewState) -> None:
             json.dumps(
                 {
                     STATE_BASELINES_KEY: review_state.all_baselines,
+                    STATE_BASELINE_HEADS_KEY: review_state.all_baseline_heads,
+                    STATE_DEFAULT_TIPS_KEY: review_state.all_default_tips,
                     STATE_BLOCKS_KEY: review_state.blocks_in_a_row,
                     STATE_TURN_OPEN_KEY: review_state.is_turn_open,
                     STATE_LAST_WAKE_KEY: review_state.last_wake_at,

@@ -11,6 +11,8 @@ Registered on ``Agent``. The cap comes from the remaining percent of the
     five-hour window over pace -> the cap halves, rounded down, floor 1 while 15% remains
     weekly window at its warn level -> 0, so every spawn is refused
     usage unreadable -> 2, and the deny says the reading failed
+    usage unreadable in a cloud session -> 4, and the deny says usage cannot be read there;
+        setting CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED to 0, false, no or off restores the cap of 2
     live agents under the cap -> no output; the spawn runs
     live agents at the cap -> deny with one line: live count, cap, used percent, reset time
     chat opted out with --ignore-usage -> no output
@@ -41,13 +43,17 @@ if routing_directory not in sys.path:
 from hooks_constants.agent_quota_throttle_hook_constants import (
     AGENT_TOOL_NAME,
     ALL_CAP_TIERS_BY_MINIMUM_REMAINING_PERCENT,
+    ALL_CLOUD_FALLBACK_OFF_VALUES,
     ANTIGRAVITY_HOOK_BRIDGE_ACTIVE_VALUE,
     ANTIGRAVITY_HOOK_BRIDGE_ENV_VAR,
     CACHE_ENCODING,
     CACHE_EXIT_CODE_KEY,
     CACHE_FETCHED_AT_KEY,
     CACHE_STDOUT_KEY,
+    CLOUD_FALLBACK_ENABLED_ENV_VAR,
+    CLOUD_SESSION_UNREADABLE_USAGE_AGENT_CAP,
     CONFIG_DIR_ENV_VAR,
+    DENY_REASON_CLOUD_UNREADABLE_TEMPLATE,
     DENY_REASON_TEMPLATE,
     DENY_REASON_UNREADABLE_TEMPLATE,
     EARLY_OVER_PACE_ELAPSED_MULTIPLE,
@@ -80,6 +86,7 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
     TRANSCRIPT_PATH_KEY,
     WEEKLY_DENY_REASON_TEMPLATE,
 )
+from hooks_constants.cloud_session import is_cloud_session
 from hooks_constants.hook_specific_output_keys import (
     HOOK_EVENT_NAME_KEY,
     HOOK_SPECIFIC_OUTPUT_KEY,
@@ -210,15 +217,29 @@ def _deny_output(reason: str) -> dict[str, object]:
     }
 
 
+def _cloud_fallback_applies() -> bool:
+    if not is_cloud_session():
+        return False
+    raw_setting = os.environ.get(CLOUD_FALLBACK_ENABLED_ENV_VAR, "").strip().lower()
+    return raw_setting not in ALL_CLOUD_FALLBACK_OFF_VALUES
+
+
+def _unreadable_deny_reason(live_count: int) -> str | None:
+    cap, template = (
+        (CLOUD_SESSION_UNREADABLE_USAGE_AGENT_CAP, DENY_REASON_CLOUD_UNREADABLE_TEMPLATE)
+        if _cloud_fallback_applies()
+        else (UNREADABLE_USAGE_AGENT_CAP, DENY_REASON_UNREADABLE_TEMPLATE)
+    )
+    if live_count < cap:
+        return None
+    return template.format(cap=cap, live_count=live_count)
+
+
 def _deny_reason(
     live_count: int, all_windows: dict[str, dict[str, object]] | None
 ) -> str | None:
     if all_windows is None:
-        if live_count < UNREADABLE_USAGE_AGENT_CAP:
-            return None
-        return DENY_REASON_UNREADABLE_TEMPLATE.format(
-            cap=UNREADABLE_USAGE_AGENT_CAP, live_count=live_count
-        )
+        return _unreadable_deny_reason(live_count)
     weekly_window = all_windows.get(SEVEN_DAY_WINDOW_NAME)
     all_five_hour_fields = all_windows.get(FIVE_HOUR_WINDOW_NAME)
     if weekly_window is not None and float(weekly_window[USED_PERCENT_KEY]) >= WEEKLY_NEAR_CAP_USED_PERCENT:

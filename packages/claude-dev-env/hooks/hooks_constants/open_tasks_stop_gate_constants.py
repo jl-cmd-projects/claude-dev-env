@@ -197,6 +197,10 @@ ALL_PROMISED_REPORT_PATTERNS = tuple(
 )
 PROMISE_NEGATOR_PATTERN = re.compile(r"\b(?:no|not|never|none|nothing)\b", re.IGNORECASE)
 REPLY_SENTENCE_END_PATTERN = re.compile(r"[.!?\n]")
+LIST_ITEM_LINE_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+TABLE_ROW_LINE_PATTERN = re.compile(r"^\s*\|.*\|\s*$")
+TABLE_SEPARATOR_LINE_PATTERN = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
+CODE_FENCE_LINE_PATTERN = re.compile(r"^\s*(?:```|~~~)")
 REPORT_VERB_ASK_PATTERN = re.compile(
     r"\b(?:report back|summari[sz]e|update me|let me know|tell me (?:when|once|how))\b", re.IGNORECASE
 )

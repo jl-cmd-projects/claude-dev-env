@@ -119,8 +119,8 @@ from turn_review_claim import (
     _judge_prompt,
     _JudgeRequest,
     _locked_stop_wake,
-    _prompt_baselines,
     _StopClaim,
+    _take_prompt_baselines,
 )
 from turn_review_findings import JudgeVerdict, dismiss_requests, finding_lines, judge_verdicts
 from turn_review_repositories import _opted_in_repository_roots, _opted_in_repository_slugs
@@ -199,7 +199,7 @@ def _record_prompt_baselines(
             return
         review_state = _load_state(session_id)
         now = time.time()
-        review_state.all_baselines = _prompt_baselines(review_state, all_roots)
+        _take_prompt_baselines(review_state, all_roots)
         review_state.open_turn_prompt_at = now if review_state.is_turn_open else None
         if not _is_wake_prompt(review_state, prompt_text, now):
             review_state.blocks_in_a_row = 0
