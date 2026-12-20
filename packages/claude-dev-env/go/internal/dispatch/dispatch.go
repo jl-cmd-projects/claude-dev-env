@@ -682,6 +682,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			r.py("blocking/final_reply_gate.py"),
 			r.py("blocking/open_tasks_stop_gate.py"),
 			r.py("blocking/auto_mode_refusal_stop_gate.py"),
+			r.py("blocking/agent_status_refresh_stop_gate.py"),
 			r.py("blocking/turn_review_gate.py"),
 		)
 		return r.runCalls(event, calls, raw, 1 == 1)
