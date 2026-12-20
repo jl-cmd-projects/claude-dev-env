@@ -19,23 +19,37 @@ began the next turn, so the stop leaves it open. A later claim closes it,
 which ends the open turn an interrupt left behind.
 
 Each baseline carries the HEAD commit H and the default branch commit T
-from when it was taken. At the stop, M is merge-base(HEAD, T). Snapshot A
-stays the base while M is in H's history: then HEAD holds no commit of T
-that H lacked, as after a commit, an amend or a reset on the same branch.
-Otherwise HEAD took in newer lines of T, through a switch onto main or a
-branch cut from it, a reset onto main, or a merge or rebase onto main, and
-M becomes the base, so lines the default branch held before the turn are
-not reviewed as its work::
+from when it was taken. At the stop, snapshot B holds the working tree. The
+base is the candidate that leaves the fewest added lines in the diff to B,
+then the fewest deleted lines, with snapshot A first on a tie::
 
-    prompt    ->  baseline A on branch feature, which lacks main's newest lines;
-                  main is at T
-    agent     ->  switches to branch fix, made from main, and adds one line
-    stop      ->  M = merge-base(HEAD, T) = T, not in feature's history;
-                  reviews T..B, the one line
+    A                          always
+    the clean merge of A, T    when HEAD took in T: T is in HEAD's history
+                               and not in H's
+    HEAD                       when H left HEAD's history but a branch still
+                               holds H, and HEAD is in the history of H or of T
+    merge-base(HEAD, T)        when H left HEAD's history but a branch still holds H
 
-T comes from before the turn, so a turn that lands its own commits on the
-default branch still has them reviewed. Without a saved H or T, or when
-HEAD and T share no history, the stop keeps snapshot A as the base.
+Each candidate holds only files from before the turn, so a line the turn
+wrote shows as added from every one of them. A line from before the turn
+shows from A when the turn moved HEAD to another commit, and the closer
+candidate leaves it out::
+
+    prompt    ->  baseline A on branch feature, one commit ahead of main
+    agent     ->  switches to main and changes nothing
+    stop      ->  A..B adds main's version of the line feature changed;
+                  HEAD..B adds nothing, so HEAD is the base and no review runs
+
+The merge of A and T covers a turn that rebases its branch onto main or
+merges main into it. A turn that stays on its branch without taking in T
+keeps only A, so a line it writes as main has it is still reviewed. A turn
+whose HEAD still holds H keeps only A and that merge, so a revert the turn
+commits on its branch is still reviewed. So does a turn that leaves no
+branch holding H, so a reset that drops commits from the branch is
+reviewed as the removal it is. When HEAD left H or took in T, an edit that
+puts back a line another candidate already holds at that spot is not
+reviewed. When HEAD left H, an edit left before the prompt that HEAD lacks
+is reviewed. Without a saved H, the stop keeps snapshot A as the base.
 
 The claim also lists the findings the reply contests. The judge gets the
 checkout path and one JSON object of data::
@@ -102,10 +116,14 @@ from hooks_constants.turn_review_gate_constants import (
 )
 from turn_review_findings import JudgeVerdict
 from turn_review_snapshot import (
+    changed_line_counts,
     default_branch_tip,
     head_commit,
     is_ancestor,
+    is_on_a_branch,
     merge_base,
+    merged_snapshot,
+    snapshot_onto,
     working_tree_snapshot,
 )
 from turn_review_state import (
@@ -157,18 +175,56 @@ def _take_prompt_baselines(review_state: _ReviewState, all_roots: list[Path]) ->
         _record_baseline_place(review_state, each_root)
 
 
-def _turn_base(review_state: _ReviewState, repository_root: Path) -> str | None:
-    base_commit = review_state.all_baselines.get(str(repository_root))
+def _candidate_bases(
+    review_state: _ReviewState, repository_root: Path, base_commit: str
+) -> list[str]:
     baseline_head = review_state.all_baseline_heads.get(str(repository_root))
     default_tip = review_state.all_default_tips.get(str(repository_root))
-    if base_commit is None or baseline_head is None or default_tip is None:
-        return base_commit
-    branch_base = merge_base(repository_root, HEAD_REVISION, default_tip)
-    if branch_base is None:
-        return base_commit
-    if is_ancestor(repository_root, branch_base, baseline_head):
-        return base_commit
-    return branch_base
+    if baseline_head is None:
+        return [base_commit]
+    all_candidates = [base_commit]
+    if (
+        default_tip is not None
+        and is_ancestor(repository_root, default_tip, HEAD_REVISION)
+        and not is_ancestor(repository_root, default_tip, baseline_head)
+    ):
+        all_candidates.append(merged_snapshot(repository_root, base_commit, default_tip))
+    if is_ancestor(repository_root, baseline_head, HEAD_REVISION) or not is_on_a_branch(
+        repository_root, baseline_head
+    ):
+        return [each for each in all_candidates if each is not None]
+    head = head_commit(repository_root)
+    all_known_tips = [each for each in (baseline_head, default_tip) if each is not None]
+    if head is not None and any(
+        is_ancestor(repository_root, head, each_tip) for each_tip in all_known_tips
+    ):
+        all_candidates.append(head)
+    if default_tip is not None:
+        all_candidates.append(merge_base(repository_root, HEAD_REVISION, default_tip))
+    return [each for each in all_candidates if each is not None]
+
+
+def _turn_range(
+    review_state: _ReviewState, repository_root: Path
+) -> tuple[str | None, str | None]:
+    base_commit = review_state.all_baselines.get(str(repository_root))
+    turn_commit = working_tree_snapshot(repository_root, base_commit)
+    if base_commit is None or turn_commit is None or turn_commit == base_commit:
+        return base_commit, turn_commit
+    all_counted_bases = []
+    for each_candidate in _candidate_bases(review_state, repository_root, base_commit):
+        line_counts = changed_line_counts(repository_root, each_candidate, turn_commit)
+        if line_counts is not None:
+            all_counted_bases.append((line_counts, each_candidate))
+    if not all_counted_bases:
+        return base_commit, turn_commit
+    _, closest_base = min(all_counted_bases, key=lambda each_counted: each_counted[0])
+    if closest_base == base_commit:
+        return base_commit, turn_commit
+    closest_turn_commit = snapshot_onto(repository_root, turn_commit, closest_base)
+    if closest_turn_commit is None:
+        return base_commit, turn_commit
+    return closest_base, closest_turn_commit
 
 
 @dataclass(frozen=True)
@@ -232,8 +288,7 @@ def _claim_locked_stop(
     all_next_baselines: dict[str, str] = {}
     all_turn_ranges: list[tuple[Path, str, str]] = []
     for each_root in all_roots:
-        base_commit = _turn_base(review_state, each_root)
-        turn_commit = working_tree_snapshot(each_root, base_commit)
+        base_commit, turn_commit = _turn_range(review_state, each_root)
         if turn_commit is None:
             continue
         all_next_baselines[str(each_root)] = turn_commit

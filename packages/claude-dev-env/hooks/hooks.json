@@ -327,16 +327,6 @@
         ]
       },
       {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/question_brief_gate.py",
-            "timeout": 10
-          }
-        ]
-      },
-      {
         "matcher": "Artifact|Skill",
         "hooks": [
           {
@@ -554,6 +544,14 @@
             "asyncRewake": true,
             "rewakeMessage": "The background review of your last reply's changes finished after that reply ended. Act on it, then continue with the user's request or keep waiting for their reply:",
             "rewakeSummary": "Turn review found problems"
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lifecycle/status_page_wake.mjs\"",
+            "timeout": 600,
+            "asyncRewake": true,
+            "rewakeMessage": "Your status page is due a write. Read the evidence and write it:",
+            "rewakeSummary": "Status page due"
           }
         ]
       }

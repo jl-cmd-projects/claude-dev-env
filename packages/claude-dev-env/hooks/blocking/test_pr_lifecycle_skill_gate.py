@@ -36,10 +36,16 @@ PROVEN_FOLLOWUP_BODY = (
 )
 
 
+def _skill_load_text(skill_name: str) -> str:
+    call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_skill", "name": "Skill", "input": {"skill": skill_name}}]}}
+    result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_skill", "content": f"Launching skill: {skill_name}"}]}}
+    return json.dumps(call) + "\n" + json.dumps(result)
+
+
 def _transcript(tmp_path: Path, skill_name: str | None = None, compact: bool = False) -> Path:
     lines = [json.dumps({"type": "user", "message": {"content": "Start."}})]
     if skill_name:
-        lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": skill_name}}]}}))
+        lines.append(_skill_load_text(skill_name))
     if compact:
         lines.append(json.dumps({"subtype": "compact_boundary"}))
     transcript_path = tmp_path / "session.jsonl"
@@ -139,14 +145,49 @@ def test_user_slash_command_loads_skill(tmp_path: Path) -> None:
     assert _run_main(_payload("git commit", path)) == (0, "")
 
 
-def test_compaction_requires_another_invocation(tmp_path: Path) -> None:
-    _assert_denied(_payload("git push", _transcript(tmp_path, "pr-lifecycle", compact=True)))
+def test_load_before_compaction_still_allows_action(tmp_path: Path) -> None:
+    assert _run_main(_payload("git commit -m fix", _transcript(tmp_path, "pr-lifecycle", compact=True))) == (0, "")
+
+
+def test_skill_call_whose_result_failed_stays_denied(tmp_path: Path) -> None:
+    path = tmp_path / "failed.jsonl"
+    all_lines = [
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}),
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": "Unknown skill"}]}}),
+    ]
+    path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    _assert_denied(_payload("git commit -m fix", path))
+
+
+def test_skill_call_with_no_result_before_compaction_stays_denied(tmp_path: Path) -> None:
+    path = tmp_path / "unfinished.jsonl"
+    all_lines = [
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}),
+        json.dumps({"subtype": "compact_boundary"}),
+    ]
+    path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    _assert_denied(_payload("git commit -m fix", path))
+
+
+def test_skill_result_without_the_skill_name_still_counts_after_compaction(tmp_path: Path) -> None:
+    path = tmp_path / "unnamed_result.jsonl"
+    all_lines = [
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}),
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Skill loaded"}]}}),
+        json.dumps({"subtype": "compact_boundary"}),
+    ]
+    path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    assert gate.decision_for(_payload("git commit -m fix", path)) is None
+
+
+def test_compaction_with_no_load_in_the_session_stays_denied(tmp_path: Path) -> None:
+    _assert_denied(_payload("git commit -m fix", _transcript(tmp_path, compact=True)))
 
 
 def test_agent_transcript_can_supply_invocation(tmp_path: Path) -> None:
     session_path = _transcript(tmp_path)
     agent_path = tmp_path / "agent.jsonl"
-    agent_path.write_text(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}) + "\n", encoding="utf-8")
+    agent_path.write_text(_skill_load_text("pr-lifecycle") + "\n", encoding="utf-8")
     payload = _payload("git push", session_path)
     payload["agent_transcript_path"] = str(agent_path)
     assert gate.decision_for(payload) is None
@@ -158,7 +199,7 @@ def _subagent_transcript(tmp_path: Path, agent_id: str, skill_name: str | None) 
     subagent_path = subagent_directory / f"agent-{agent_id}.jsonl"
     lines = [json.dumps({"type": "user", "message": {"content": "Task."}})]
     if skill_name:
-        lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": skill_name}}]}}))
+        lines.append(_skill_load_text(skill_name))
     subagent_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return subagent_path
 
@@ -197,7 +238,7 @@ def test_agent_id_with_path_separator_is_not_followed(tmp_path: Path) -> None:
     session_path = _transcript(tmp_path)
     escaped_path = tmp_path / "session" / "agent-x.jsonl"
     escaped_path.parent.mkdir(parents=True)
-    escaped_path.write_text(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}) + "\n", encoding="utf-8")
+    escaped_path.write_text(_skill_load_text("pr-lifecycle") + "\n", encoding="utf-8")
     payload = _payload("git push", session_path)
     payload["agent_id"] = "../agent-x"
     _assert_denied(payload)
@@ -276,12 +317,12 @@ def test_subagent_read_that_failed_was_partial_or_named_another_file_should_stay
     _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
 
 
-def test_subagent_read_of_the_skill_file_before_a_compaction_should_stay_denied(tmp_path: Path) -> None:
+def test_subagent_read_of_the_skill_file_before_a_compaction_should_allow(tmp_path: Path) -> None:
     all_lines = [
         *_skill_file_read_lines(WINDOWS_SKILL_FILE_PATH, None, {"content": SKILL_FILE_TEXT}),
         json.dumps({"subtype": "compact_boundary"}),
     ]
-    _assert_denied(_subagent_payload_after_lines(tmp_path, all_lines))
+    assert gate.decision_for(_subagent_payload_after_lines(tmp_path, all_lines)) is None
 
 
 def _antigravity_read_lines(
@@ -364,14 +405,14 @@ def test_antigravity_read_that_failed_was_partial_or_named_another_file_should_s
     _assert_denied(_payload("git commit -m test", session_path))
 
 
-def test_antigravity_read_before_a_checkpoint_should_stay_denied(tmp_path: Path) -> None:
+def test_antigravity_read_before_a_checkpoint_should_allow(tmp_path: Path) -> None:
     session_path = tmp_path / "antigravity-transcript.jsonl"
     all_lines = [
         *_antigravity_read_lines("read_file", "Path", WINDOWS_SKILL_FILE_PATH),
         json.dumps({"step_index": 12, "source": "SYSTEM", "type": "CHECKPOINT", "status": "DONE"}),
     ]
     session_path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
-    _assert_denied(_payload("git commit -m test", session_path))
+    assert gate.decision_for(_payload("git commit -m test", session_path)) is None
 
 
 def test_deny_reason_should_name_the_read_route_for_a_subagent_with_no_skill_tool() -> None:
@@ -632,9 +673,7 @@ EVALUATED_BODY = (
     "## Proof in practice\nRan `python probe.py`.\n\n"
     "## Eval\nTen labeled cases, exact-match grader. Ran `python eval.py`: 10/10.\n"
 )
-SKILL_LOAD_LINE = json.dumps(
-    {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}
-)
+SKILL_LOAD_LINE = _skill_load_text("pr-lifecycle")
 def _transcript_with_lines(tmp_path: Path, file_name: str, all_lines: list[str]) -> Path:
     transcript_path = tmp_path / file_name
     transcript_path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")

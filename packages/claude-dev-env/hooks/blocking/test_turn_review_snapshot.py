@@ -4,7 +4,13 @@ from pathlib import Path
 import pytest
 
 from hooks_constants.hook_time_budget import time_budget
-from turn_review_snapshot import default_branch_tip, turn_changed_paths, working_tree_snapshot
+from turn_review_snapshot import (
+    changed_line_counts,
+    default_branch_tip,
+    merged_snapshot,
+    turn_changed_paths,
+    working_tree_snapshot,
+)
 
 
 def git(repository: Path, *all_arguments: str) -> str:
@@ -60,6 +66,34 @@ def test_should_name_the_origin_default_branch_before_the_local_one(repository: 
     git(repository, "commit", "-q", "-am", "trunk work")
     git(repository, "update-ref", "refs/remotes/origin/main", "HEAD")
     assert default_branch_tip(repository) == git(repository, "rev-parse", "HEAD")
+
+
+def test_should_count_a_binary_file_as_one_added_and_one_deleted_line(repository: Path) -> None:
+    base_commit = working_tree_snapshot(repository, None)
+    assert base_commit is not None
+    (repository / "service.py").write_text("call(1)\nlog()\n")
+    (repository / "icon.bin").write_bytes(bytes(range(256)))
+    turn_commit = working_tree_snapshot(repository, base_commit)
+    assert turn_commit is not None
+    assert changed_line_counts(repository, base_commit, turn_commit) == (3, 2)
+
+
+def test_should_merge_two_commits_only_when_they_do_not_conflict(repository: Path) -> None:
+    git(repository, "switch", "-q", "-c", "notes")
+    (repository / "notes.txt").write_text("new\n")
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "-m", "notes")
+    git(repository, "switch", "-q", "-c", "other", "main")
+    (repository / "service.py").write_text("call(2)\n")
+    git(repository, "commit", "-q", "-am", "other work")
+    git(repository, "switch", "-q", "main")
+    (repository / "service.py").write_text("call(1)\n")
+    git(repository, "commit", "-q", "-am", "main work")
+    assert merged_snapshot(repository, "main", "other") is None
+    clean_merge = merged_snapshot(repository, "main", "notes")
+    assert clean_merge is not None
+    assert git(repository, "show", f"{clean_merge}:service.py") == "call(1)"
+    assert git(repository, "show", f"{clean_merge}:notes.txt") == "new"
 
 
 def test_should_return_none_outside_a_repository(tmp_path: Path) -> None:
