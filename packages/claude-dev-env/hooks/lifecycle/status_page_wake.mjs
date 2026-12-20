@@ -13,12 +13,14 @@
  * status_update.mjs records each session's run under OPEN_RUNS_DIRECTORY.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadStatusCore } from '../../.agents/skills/agent-status-page/status_core.mjs';
-import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../../.agents/skills/agent-status-page/status_update.mjs';
+const STATUS_SKILL_DIRECTORIES = ['../../.agents/skills/agent-status-page/', '../../skills/agent-status-page/'].map(each => new URL(each, import.meta.url));
+const STATUS_SKILL_DIRECTORY = STATUS_SKILL_DIRECTORIES.find(each => existsSync(new URL('status_core.mjs', each))) ?? STATUS_SKILL_DIRECTORIES[0];
+const { loadStatusCore } = await import(new URL('status_core.mjs', STATUS_SKILL_DIRECTORY));
+const { OPEN_RUNS_DIRECTORY, readEmbeddedState } = await import(new URL('status_update.mjs', STATUS_SKILL_DIRECTORY));
 
 export const WAKE_SHARE_OF_HEARTBEAT = 0.75;
 export const LONGEST_SLEEP_SECONDS = 540;
