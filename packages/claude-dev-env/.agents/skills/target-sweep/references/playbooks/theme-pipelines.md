@@ -17,7 +17,7 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 
 | Metric | Measure | Notes |
 | --- | --- | --- |
-| Stage wall time | Per-theme & batch P50/P95/max | Prep, Convert, icons, Dialer, sounds, strip, promote, cert-fix |
+| Stage wall time | Per-item & run P50/P95/max | Prep, Convert, icons, Dialer, sounds, strip, promote, cert-fix |
 | Subprocess count | Spawns per theme & batch | `ffmpeg`, `ffprobe`, `ace-step`, Chrome, Python |
 | Temp disk bytes | Peak outside final STP | `Art/Assets/Extracted`, `.tmp` archives, audio intermediates |
 | Integrity | ZIP/STP validity & counts | Zero corrupt archives or dropped `.9.png` markers |

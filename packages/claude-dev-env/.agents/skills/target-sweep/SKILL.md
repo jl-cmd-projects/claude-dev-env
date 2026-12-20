@@ -17,6 +17,8 @@ Route any target to category playbook(s), applying [references/shared-rules.md](
 node <this-skill>/scripts/classify_target.mjs <target-or-paths...>
 ```
 
+Validate this skill after editing: `node <this-skill>/scripts/check_target_sweep.mjs`.
+
 3. Open every matched playbook (one fresh worker per playbook when `fan_out: true`):
 
 | Category | Playbook | Use when |

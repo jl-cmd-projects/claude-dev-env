@@ -208,16 +208,16 @@ function parseArgs(argv) {
     }
     const key = flags[arg];
     if (!key) throw new Error(`unknown argument: ${arg}`);
-    const val = argv[++i];
-    if (!val || val.startsWith('--')) throw new Error(`missing value for ${arg}`);
-    opts[key] = resolve(val);
+    const optionPath = argv[++i];
+    if (!optionPath || optionPath.startsWith('--')) throw new Error(`missing value for ${arg}`);
+    opts[key] = resolve(optionPath);
   }
   return opts;
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const opts = parseArgs(process.argv.slice(2));
-  const result = await checkTargetSweep(opts.skillDir, { repoRoot: opts.repoRoot, companionRoot: opts.companionRoot });
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  process.exit(result.ok ? 0 : 1);
+  const report = await checkTargetSweep(opts.skillDir, { repoRoot: opts.repoRoot, companionRoot: opts.companionRoot });
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  process.exit(report.ok ? 0 : 1);
 }

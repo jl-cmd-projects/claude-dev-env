@@ -43,5 +43,5 @@ Apply [../shared-rules.md](../shared-rules.md) and [../inverse-trust-pyramid.md]
 
 - Omitting `per_page=100` or `--paginate` truncates REST lists at 30 items and causes duplicate creates.
 - Retrying a timed-out POST/submit without a journal, idempotency key, or readback duplicates live state.
-- Using a personal login instead of an App token breaks workflow triggers and audit trails.
+- Running writes under a personal login breaks workflow triggers and audit trails; require an App token.
 - Debug dumps (`curl -v`, headers, env dicts) leak tokens, PEMs, cookies, and home paths.
