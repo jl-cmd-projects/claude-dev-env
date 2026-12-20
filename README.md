@@ -222,6 +222,7 @@ that carry them.
 | `agent-status-watchdog` | Nudge a working agent before its status page turns red, and flag the owner when the page turns red |
 | `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
 | `build-eval` | Evaluate skills with a direct Codex review suite or `claude plugin eval` |
+| `cleanup` | Run a 90% deletion and optimization pass on a target without breaking checks |
 | `codex-cleanse` | [Preview or archive local Codex sessions on demand after seven days without activity](packages/claude-dev-env/.agents/skills/codex-cleanse/SKILL.md) |
 | `context-audit` | Inventory every file an agent loads from a checkout and list what to clean up |
 | `correction` | Turn a correction into a short handoff brief for a corrections intake |
@@ -248,6 +249,7 @@ that carry them.
 | `repairing-hook-boundaries` | Repair Claude and Codex hook failures at the first failing boundary |
 | `search-before-acting` | Search for what already does an ask and report it in four points before acting |
 | `second-account-workers` | Run local Claude workers through the second-account picker |
+| `suggest` | Pick the single highest-impact follow-up if no other follow-up were possible |
 | `skill-builder` | Author a skill package to the house conventions |
 | `step-notes` | Turn the step-note gate on or off |
 | `sync-dev-env` | Install claude-dev-env, link plugin skills into a running session, and schedule a daily re-sync |
