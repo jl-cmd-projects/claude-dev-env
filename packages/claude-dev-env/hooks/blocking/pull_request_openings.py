@@ -647,13 +647,13 @@ def opening_in_head_worktree(opening: Opening) -> Opening:
         opening: The pull request the call opens.
     """
     named = dedupe.named_repository(opening.repository)
-    owner, _, branch = opening.head.rpartition(size.HEAD_OWNER_SEPARATOR)
+    owner, _, branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)
     if named is None or not branch or (owner and owner.casefold() != named[0].casefold()):
         return opening
     if read(size.ALL_TOP_FOLDER_WORDS, opening.folder, None) is not None:
         return opening
     worktree = _head_worktree(
-        size.REPOSITORY_SEPARATOR.join(named).casefold(), branch, opening.folder
+        openings.NAME_SEPARATOR.join(named).casefold(), branch, opening.folder
     )
     return opening if worktree is None else replace(opening, folder=worktree)
 
