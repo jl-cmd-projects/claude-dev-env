@@ -59,6 +59,7 @@ document.getElementById('talk-form').onsubmit = async event => {
   const text = field.value.trim();
   if (!text) return;
   button.disabled = true;
+  window.agentHubSending = true;
   state.textContent = 'Sending through Claude Code. This takes up to a minute.';
   try {
     const reply = await fetch('/api/message', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, text }) });
@@ -69,6 +70,7 @@ document.getElementById('talk-form').onsubmit = async event => {
     state.textContent = 'Not sent.';
   }
   button.disabled = false;
+  window.agentHubSending = false;
   load();
 };
 load();
