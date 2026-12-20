@@ -475,3 +475,87 @@ test('a stale run reports stale before unchecked', () => {
         tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - 1000) }] };
     assert.equal(core.view(state, base_ms + 600_001).status, 'stale');
 });
+
+test('property: multi-item ranges keep ordered bounds, clamp rate divisor, and narrow spread below linear scaling', () => {
+    const itemTaskArb = fc.record({
+        total: fc.integer({ min: 2, max: 60 }),
+        done_ratio: fc.integer({ min: 0, max: 95 }),
+        low: fc.integer({ min: 10, max: 600 }),
+        mid_delta: fc.integer({ min: 0, max: 600 }),
+        high_delta: fc.integer({ min: 0, max: 1200 }),
+        slots: fc.integer({ min: 1, max: 12 }),
+    });
+    fc.assert(fc.property(itemTaskArb, ({ total, done_ratio, low, mid_delta, high_delta, slots }) => {
+        const done = Math.min(total - 1, Math.floor((total * done_ratio) / 100));
+        const remaining = total - done;
+        const mid = low + mid_delta;
+        const high = mid + high_delta;
+        const state = {
+            schema: 'agent-status/1', title: 'Items', goal: 'Ship items', activity: 'Working', updater: 'tester',
+            updated_at: iso(base_ms), heartbeat_seconds: 900,
+            tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - 60_000), checked_at: iso(base_ms), items: { done, total }, item_seconds: { low, mid, high }, concurrency: slots }],
+        };
+        const task_view = core.view(state, base_ms).tasks[0];
+        assert.ok(task_view.low_seconds <= task_view.remaining_seconds);
+        assert.ok(task_view.remaining_seconds <= task_view.high_seconds);
+        assert.equal(task_view.rate_seconds_per_item, mid / Math.min(slots, remaining));
+        const eff_waves = Math.max(1, remaining / slots);
+        if (eff_waves > 1.01 && high > low) {
+            assert.ok(task_view.high_seconds - task_view.low_seconds < eff_waves * (high - low));
+        }
+    }), runs);
+});
+
+test('property: observed item pace always reports is_lower_bound and never shrinks finish_ms when no item finishes', () => {
+    const rateArb = fc.record({
+        done: fc.integer({ min: 1, max: 30 }),
+        rem: fc.integer({ min: 1, max: 30 }),
+        elapsed_s: fc.integer({ min: 60, max: 20_000 }),
+        wait_s: fc.integer({ min: 1, max: 3600 }),
+    });
+    fc.assert(fc.property(rateArb, ({ done, rem, elapsed_s, wait_s }) => {
+        const state = {
+            schema: 'agent-status/1', title: 'Rate', goal: 'Finish', activity: 'Working', updater: 'tester',
+            updated_at: iso(base_ms), heartbeat_seconds: 86_400,
+            tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - elapsed_s * 1000), checked_at: iso(base_ms), items: { done, total: done + rem } }],
+        };
+        const earlier = core.view(state, base_ms);
+        const later = core.view(state, base_ms + wait_s * 1000);
+        assert.equal(earlier.eta.is_lower_bound, true);
+        assert.equal(later.eta.is_lower_bound, true);
+        assert.ok(later.eta.finish_ms >= earlier.eta.finish_ms);
+    }), runs);
+});
+
+test('property: acyclic dependency graphs always yield ordered critical-path bounds covering every open task', () => {
+    const dagArb = fc.integer({ min: 2, max: 8 }).chain(count =>
+        fc.array(fc.record({
+            state: fc.constantFrom('todo', 'active', 'done'),
+            estimate: fc.integer({ min: 60, max: 3600 }),
+            dep_mask: fc.integer({ min: 0, max: 15 }),
+        }), { minLength: count, maxLength: count }),
+    );
+    fc.assert(fc.property(dagArb, specs => {
+        const tasks = specs.map((spec, idx) => {
+            const deps = [];
+            for (let prior = 0; prior < idx; prior += 1) {
+                if ((spec.dep_mask >> (prior % 4)) & 1) deps.push(`t${prior}`);
+            }
+            const task = { id: `t${idx}`, title: `T${idx}`, state: spec.state, estimate_seconds: spec.estimate };
+            if (deps.length) task.depends_on = deps;
+            if (spec.state === 'active') { task.started_at = iso(base_ms - 30_000); task.checked_at = iso(base_ms); }
+            if (spec.state === 'done') { task.started_at = iso(base_ms - 600_000); task.finished_at = iso(base_ms - 300_000); }
+            return task;
+        });
+        const state = { schema: 'agent-status/1', title: 'DAG', goal: 'Run', activity: 'Busy', updater: 'tester', updated_at: iso(base_ms), heartbeat_seconds: 900, tasks };
+        assert.deepEqual(core.validate(state, base_ms), []);
+        const status_view = core.view(state, base_ms);
+        const open = status_view.tasks.filter(t => t.state !== 'done' && t.state !== 'skipped');
+        if (!open.length) return assert.equal(status_view.eta.seconds, 0);
+        assert.ok(status_view.eta.low_seconds <= status_view.eta.seconds);
+        assert.ok(status_view.eta.seconds <= status_view.eta.high_seconds);
+        assert.ok(status_view.eta.critical_path.length >= 1);
+        const max_single = Math.max(...open.map(t => t.remaining_seconds ?? 0));
+        assert.ok(status_view.eta.seconds >= max_single - 1e-6);
+    }), runs);
+});

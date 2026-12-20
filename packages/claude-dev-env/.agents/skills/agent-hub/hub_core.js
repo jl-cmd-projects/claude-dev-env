@@ -76,6 +76,7 @@ const AgentHubCore = (() => {
       url: SESSION_ID_PATTERN.test(id) ? SESSION_URL + id : null,
       links: has_status ? status_view.links : [],
       has_status,
+      has_session: Boolean(session),
     };
   }
 
