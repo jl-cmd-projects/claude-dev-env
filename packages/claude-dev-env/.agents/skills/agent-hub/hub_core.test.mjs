@@ -129,6 +129,13 @@ test('should trust a working status page over a session the platform marks ready
   assert.equal(item.eta_seconds, 3540);
 });
 
+test('should keep a blocked status visible after its quiet session is archived', () => {
+  const blocked = { id: 'a', title: 'A', state: 'blocked', note: 'Approve the deploy' };
+  const [item] = hub.rows([session('session_quiet0002', { session_status: 'SESSION_STATUS_ARCHIVED', status_bucket: 'SESSION_STATUS_BUCKET_REVIEW_READY' })], { session_quiet0002: status([blocked]) }, NOW, status_core);
+  assert.equal(item.bucket, 'needs_you');
+  assert.equal(item.is_archived, false);
+});
+
 test('should file a status page that went silent as stale and archive a finished one after a day', () => {
   const finished = { id: 'a', title: 'A', state: 'done', started_at: iso(-90000), finished_at: iso(-88000) };
   const all_rows = hub.rows([], { stalled: status([running(3600)], -900), old: status([finished], -88000) }, NOW, status_core);

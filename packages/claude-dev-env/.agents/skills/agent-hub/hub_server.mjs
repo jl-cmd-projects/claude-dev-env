@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, renameSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, existsSync, renameSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir, networkInterfaces, hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -44,10 +44,15 @@ function parseArgs(all_args) {
 const options = parseArgs(process.argv.slice(2));
 if (!options.claude_dirs.length) options.claude_dirs = [...new Set([join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR].filter(Boolean))];
 if (options.token !== null && !/^[A-Za-z0-9._~-]+$/.test(options.token)) throw new Error('The hub token needs letters, digits, dots, dashes, underscores or tildes.');
-if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) options.token = randomBytes(12).toString('hex');
 const status_dir = join(options.dir, 'status');
 const sessions_path = join(options.dir, 'sessions.json');
 mkdirSync(status_dir, { recursive: true });
+if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) {
+  const token_path = join(options.dir, 'token');
+  const saved_token = existsSync(token_path) ? readFileSync(token_path, 'utf8').trim() : '';
+  options.token = /^[0-9a-f]{24}$/.test(saved_token) ? saved_token : randomBytes(12).toString('hex');
+  writeFileSync(token_path, options.token, { mode: 0o600 });
+}
 const status_core = loadStatusCore();
 
 const readJson = path => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };

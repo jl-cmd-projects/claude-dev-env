@@ -46,7 +46,7 @@ const AgentHubCore = (() => {
     const has_status = status_view !== null && status_view.status !== "empty";
     const session_bucket = session ? sessionBucket(session) : null;
     const status_bucket = has_status ? STATUS_BUCKETS[status_view.status] : null;
-    const is_session_decisive = !status_bucket || ["needs_you", "failed"].includes(session_bucket) || session?.session_status === "SESSION_STATUS_ARCHIVED";
+    const is_session_decisive = !status_bucket || ["needs_you", "failed"].includes(session_bucket) || (session?.session_status === "SESSION_STATUS_ARCHIVED" && ["done", "idle"].includes(status_bucket));
     const bucket = (is_session_decisive ? session_bucket : status_bucket) ?? status_bucket ?? "idle";
     const needs_action = (session_bucket === "needs_you" ? session.post_turn_summary?.needs_action : null) ?? (status_view?.status === "blocked" ? blockedNote(status_view) : "");
     const session_updated_ms = parseTime(session?.updated_at);
@@ -66,10 +66,11 @@ const AgentHubCore = (() => {
       counts: has_status ? status_view.counts : null,
       problems: has_status ? status_view.problems : [],
       updated_ms: Number.isFinite(updated_ms) ? updated_ms : null,
+      status_updated_ms: has_status ? status_view.updated_ms ?? null : null,
       created_ms: parseTime(session?.created_at),
       machine: session ? machineOf(session) : "Status file",
       is_unread: Boolean(session?.unread),
-      is_archived: session ? session.session_status === "SESSION_STATUS_ARCHIVED" : bucket === "done" && now_ms - (updated_ms ?? now_ms) > FINISHED_ARCHIVE_SECONDS * 1000,
+      is_archived: session ? session.session_status === "SESSION_STATUS_ARCHIVED" && bucket === "done" : bucket === "done" && now_ms - (updated_ms ?? now_ms) > FINISHED_ARCHIVE_SECONDS * 1000,
       parent_id: session?.parent_session_id ?? null,
       url: SESSION_ID_PATTERN.test(id) ? SESSION_URL + id : null,
       links: has_status ? status_view.links : [],
