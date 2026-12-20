@@ -24,7 +24,8 @@ base is the candidate that leaves the fewest added lines in the diff to B,
 then the fewest deleted lines, with snapshot A first on a tie::
 
     A                          always
-    the clean merge of A, T    when the gate found T and T is not in H's history
+    the clean merge of A, T    when HEAD took in T: T is in HEAD's history
+                               and not in H's
     HEAD                       when H left HEAD's history but a branch still
                                holds H, and HEAD is in the history of H or of T
     merge-base(HEAD, T)        when H left HEAD's history but a branch still holds H
@@ -40,13 +41,15 @@ candidate leaves it out::
                   HEAD..B adds nothing, so HEAD is the base and no review runs
 
 The merge of A and T covers a turn that rebases its branch onto main or
-merges main into it. A turn whose HEAD still holds H keeps only A and that
-merge, so a revert the turn commits on its branch is still reviewed. So
-does a turn that leaves no branch holding H, so a reset that drops commits
-from the branch is reviewed as the removal it is. When HEAD left H, an edit
-that puts back a line another candidate already holds at that spot is not
-reviewed, and an edit left before the prompt that HEAD lacks is. Without a
-saved H, the stop keeps snapshot A as the base.
+merges main into it. A turn that stays on its branch without taking in T
+keeps only A, so a line it writes as main has it is still reviewed. A turn
+whose HEAD still holds H keeps only A and that merge, so a revert the turn
+commits on its branch is still reviewed. So does a turn that leaves no
+branch holding H, so a reset that drops commits from the branch is
+reviewed as the removal it is. When HEAD left H or took in T, an edit that
+puts back a line another candidate already holds at that spot is not
+reviewed. When HEAD left H, an edit left before the prompt that HEAD lacks
+is reviewed. Without a saved H, the stop keeps snapshot A as the base.
 
 The claim also lists the findings the reply contests. The judge gets the
 checkout path and one JSON object of data::
@@ -180,7 +183,11 @@ def _candidate_bases(
     if baseline_head is None:
         return [base_commit]
     all_candidates = [base_commit]
-    if default_tip is not None and not is_ancestor(repository_root, default_tip, baseline_head):
+    if (
+        default_tip is not None
+        and is_ancestor(repository_root, default_tip, HEAD_REVISION)
+        and not is_ancestor(repository_root, default_tip, baseline_head)
+    ):
         all_candidates.append(merged_snapshot(repository_root, base_commit, default_tip))
     if is_ancestor(repository_root, baseline_head, HEAD_REVISION) or not is_on_a_branch(
         repository_root, baseline_head

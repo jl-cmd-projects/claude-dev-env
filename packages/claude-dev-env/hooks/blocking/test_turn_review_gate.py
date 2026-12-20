@@ -827,6 +827,27 @@ def test_should_review_only_the_commit_the_turn_makes_after_it_leaves_its_branch
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
+@pytest.mark.parametrize("is_committed", [False, True])
+def test_should_review_a_line_the_turn_writes_as_main_has_it_on_a_branch_behind_main(
+    project: Path, gate_environment: dict[str, str], is_committed: bool
+) -> None:
+    repository = project / "app"
+    git(repository, "switch", "-q", "-c", "feature")
+    (repository / "src" / "feature.py").write_text("enabled = 1\n")
+    git(repository, "add", "-A")
+    git(repository, "commit", "-q", "-m", "earlier feature work")
+    git(repository, "switch", "-q", "main")
+    (repository / "src" / "service.py").write_text("@with_retry\ndef update():\n    call(timeout=5)\n")
+    git(repository, "commit", "-q", "-am", "main moves on")
+    git(repository, "switch", "-q", "feature")
+    run_hook(gate_environment, "UserPromptSubmit")
+    (repository / "src" / "service.py").write_text("@with_retry\ndef update():\n    call(timeout=5)\n")
+    if is_committed:
+        git(repository, "commit", "-q", "-am", "add a timeout")
+    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert reviewed_added_lines(repository, gate_environment) == ["+    call(timeout=5)"]
+
+
 @pytest.mark.parametrize(
     "all_git_arguments",
     [("revert", "--no-edit", "HEAD"), ("reset", "-q", "--hard", "HEAD~1")],
