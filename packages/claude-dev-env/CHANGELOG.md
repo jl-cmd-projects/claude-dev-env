@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.185.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.184.1...claude-dev-env-v8.185.0) (2026-12-20)
+
+
+### Features
+
+* **skills:** let the owner close a thread or a whole channel from the work board ([#2992](https://github.com/jl-cmd-projects/claude-dev-env/issues/2992)) ([55cd62f](https://github.com/jl-cmd-projects/claude-dev-env/commit/55cd62fab9538fb8a9278be23e867f9014781a37))
+
 ## [8.184.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.184.0...claude-dev-env-v8.184.1) (2026-12-20)
 
 
