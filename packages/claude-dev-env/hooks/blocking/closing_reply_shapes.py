@@ -92,6 +92,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     ASK_NEGATOR_PATTERN,
     BACKTICK_TEXT_PATTERN,
     ALL_INDENTED_LINE_PREFIXES,
+    CODE_FENCE_LINE_PATTERN,
     COMPLETION_NEGATOR_GROUP,
     COMPLETION_WORD_PATTERN,
     DONE_LEAD_TAIL_PATTERN,
@@ -100,6 +101,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     LEAD_NEGATOR_PATTERN,
     LEAD_QUOTED_TEXT_PATTERN,
     LIST_ASK_PATTERN,
+    LIST_ITEM_LINE_PATTERN,
     OPEN_ITEM_LEAD_PATTERN,
     OPEN_ITEM_LIST_MINIMUM,
     PROMISE_NEGATOR_PATTERN,
@@ -111,14 +113,11 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     REPORT_NOUN_ASK_PATTERN,
     REPORT_VERB_ASK_PATTERN,
     SPACED_QUOTE_PATTERN,
-)
-from hooks_constants.question_brief_gate_constants import (
     TABLE_ROW_LINE_PATTERN,
     TABLE_SEPARATOR_LINE_PATTERN,
 )
 from hooks_constants.spawn_readiness_hook_constants import ALL_HARNESS_ENVELOPE_MARKERS
 from open_task_asks import prompt_without_reminders
-from question_brief_gate import is_item_line, lines_outside_code_fences
 
 
 class OpenItemList(NamedTuple):
@@ -208,6 +207,30 @@ def _unnegated_promise(paragraph_text: str) -> str | None:
             is None
         ),
         None,
+    )
+
+
+def lines_outside_code_fences(brief_text: str) -> list[str]:
+    """Return each line of the text that sits outside a code fence; the fence lines themselves are left out."""
+    all_outside_lines: list[str] = []
+    is_inside_fence = False
+    for each_line in brief_text.splitlines():
+        if CODE_FENCE_LINE_PATTERN.match(each_line):
+            is_inside_fence = not is_inside_fence
+            continue
+        if not is_inside_fence:
+            all_outside_lines.append(each_line)
+    return all_outside_lines
+
+
+def is_item_line(line: str, next_line: str) -> bool:
+    """Return True for a bullet, a numbered line, or a table body row; a table header or separator row is no item."""
+    if LIST_ITEM_LINE_PATTERN.match(line):
+        return True
+    return bool(
+        TABLE_ROW_LINE_PATTERN.match(line)
+        and not TABLE_SEPARATOR_LINE_PATTERN.match(line)
+        and not TABLE_SEPARATOR_LINE_PATTERN.match(next_line)
     )
 
 

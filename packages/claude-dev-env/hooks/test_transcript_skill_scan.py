@@ -18,7 +18,7 @@ from transcript_skill_scan import (
     ScanCaps,
     TranscriptToolCall,
     is_skill_loaded_after_last_compaction,
-    is_skill_loaded_after_last_compaction_newest_first,
+    is_skill_loaded_newest_first,
     is_skill_loaded_since_last_prompt,
     skill_invocation_status,
     tool_calls_since_last_prompt,
@@ -280,7 +280,7 @@ STOP_AFTER_BLOCK_COUNT = 2
 
 
 def _newest_first_load(all_lines: list[str]) -> bool:
-    return is_skill_loaded_after_last_compaction_newest_first(
+    return is_skill_loaded_newest_first(
         list(reversed(all_lines)), NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS
     )
 
@@ -313,10 +313,10 @@ def test_newest_first_load_should_count_a_whole_skill_file_read_only_when_given_
     all_read_lines = _skill_file_read_and_result("C:\\skills\\verify\\skill.md")
     all_failed_read_lines = _skill_file_read_and_result("/skills/verify/SKILL.md", is_error=True)
     assert not _newest_first_load(_skill_file_read_and_result("/skills/pr-lifecycle/SKILL.md"))
-    assert is_skill_loaded_after_last_compaction_newest_first(
+    assert is_skill_loaded_newest_first(
         list(reversed(all_read_lines)), ("verify",), (), ("/verify/SKILL.md",)
     )
-    assert not is_skill_loaded_after_last_compaction_newest_first(
+    assert not is_skill_loaded_newest_first(
         list(reversed(all_failed_read_lines)), ("verify",), (), ("/verify/SKILL.md",)
     )
 
@@ -383,7 +383,7 @@ def _old_gate_answer(path: Path) -> bool:
 def _new_gate_answer(path: Path, block_size: int) -> bool:
     with open(path, "rb") as transcript:
         all_lines = transcript_lines_newest_first(transcript, "utf-8", "replace", block_size)
-        return is_skill_loaded_after_last_compaction_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
+        return is_skill_loaded_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
 
 
 def test_newest_first_scan_should_answer_as_the_old_gate_on_a_lone_carriage_return(tmp_path: Path) -> None:
@@ -437,7 +437,7 @@ def test_lines_newest_first_should_give_a_recent_load_before_reading_the_whole_f
     transcript_path.write_text("\n".join([*all_old_lines, _skill_entry("pr-lifecycle")]) + "\n", encoding="utf-8")
     with open(transcript_path, "rb") as transcript:
         all_lines = transcript_lines_newest_first(transcript, "utf-8", "replace", 256)
-        assert is_skill_loaded_after_last_compaction_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
+        assert is_skill_loaded_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
         assert transcript.tell() > transcript_path.stat().st_size - 1024
 
 
@@ -472,7 +472,7 @@ def _capped_lines(
 def _capped_load(content: bytes, block_size: int, all_cuts: list[int], is_seekable: bool = True) -> bool:
     transcript = io.BytesIO(content) if is_seekable else UnseekableTranscript(content)
     all_lines = _capped_lines(transcript, block_size, all_cuts)
-    return is_skill_loaded_after_last_compaction_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
+    return is_skill_loaded_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
 
 
 def _load_line() -> bytes:
@@ -537,7 +537,7 @@ def test_transcript_whose_end_seek_fails_should_be_read_newest_first_after_a_for
     content = b"x\n" + _load_line() + b"\nnewest"
     all_lines = _capped_lines(EndSeekRefusedTranscript(content), 7, [])
     assert all_lines[0] == "newest"
-    assert is_skill_loaded_after_last_compaction_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
+    assert is_skill_loaded_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
 
 
 def test_procfs_transcript_should_be_read_after_a_forward_copy() -> None:
@@ -562,7 +562,7 @@ def test_stream_at_exactly_the_copy_cap_should_be_read() -> None:
         all_cuts: list[int] = []
         all_lines = _capped_lines(EndSeekRefusedTranscript(content), each_block_size, all_cuts)
         assert all_cuts == []
-        assert is_skill_loaded_after_last_compaction_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
+        assert is_skill_loaded_newest_first(all_lines, NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS)
 
 
 def test_newest_first_scan_should_accept_antigravity_whole_skill_read_and_stop_at_checkpoint() -> None:
@@ -581,13 +581,13 @@ def test_newest_first_scan_should_accept_antigravity_whole_skill_read_and_stop_a
         ),
         json.dumps({"step_index": 21, "type": "GENERIC", "status": "DONE"}),
     ]
-    assert is_skill_loaded_after_last_compaction_newest_first(
+    assert is_skill_loaded_newest_first(
         reversed(all_lines), NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS, ("/pr-lifecycle/SKILL.md",)
     )
     all_lines_after_checkpoint = [
         *all_lines,
         json.dumps({"step_index": 22, "type": "CHECKPOINT", "status": "DONE"}),
     ]
-    assert not is_skill_loaded_after_last_compaction_newest_first(
+    assert not is_skill_loaded_newest_first(
         reversed(all_lines_after_checkpoint), NEWEST_FIRST_SKILL_NAMES, NEWEST_FIRST_MARKERS, ("/pr-lifecycle/SKILL.md",)
     )

@@ -22,6 +22,14 @@ python packages/claude-dev-env/scripts/context_budget_check.py --hooks
 
 It runs each hook in the policy's `hooks` list and prints the characters each one injects, its limit, and its baseline.
 
+## Check the whole start context
+
+```text
+python packages/claude-dev-env/scripts/start_context_projection.py --check
+```
+
+It adds up the text this package puts in every session before the first file is read: the `dev-env-session` agent body, `AGENTS.md` and each rule with no `paths:` key, and one listing line per skill and agent the model can load on its own. It exits 1 when the total is over `START_CONTEXT_CHARACTER_CEILING`. `scripts/test_start_context_projection.py` runs it in CI.
+
 ## Fix a finding
 
 | Finding | Fix |

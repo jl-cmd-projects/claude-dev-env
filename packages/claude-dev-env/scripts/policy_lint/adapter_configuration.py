@@ -138,7 +138,6 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
         hooks/blocking/artifact_current_page_gate.py     -> exempt
         hooks/blocking/send_user_file_worktree_root_gate.py -> exempt
         hooks/blocking/sent_file_question_gate.py        -> exempt
-        hooks/blocking/question_brief_gate.py            -> exempt
         hooks/blocking/final_reply_gate.py               -> exempt
         hooks/blocking/open_tasks_stop_gate.py           -> exempt
         hooks/blocking/auto_mode_refusal_stop_gate.py    -> exempt

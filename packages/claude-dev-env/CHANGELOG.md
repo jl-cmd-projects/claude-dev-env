@@ -1,5 +1,98 @@
 # Changelog
 
+## [8.182.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.182.0...claude-dev-env-v8.182.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **hooks:** match a Skill result by id when its text omits the skill name ([#2979](https://github.com/jl-cmd-projects/claude-dev-env/issues/2979)) ([36a8808](https://github.com/jl-cmd-projects/claude-dev-env/commit/36a8808d3e6c6c0cabf7dd209b5db94ee18a5e1b))
+
+## [8.182.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.181.0...claude-dev-env-v8.182.0) (2026-12-20)
+
+
+### Features
+
+* **durable-post-lint:** hand pull request title and body to the all-findings check ([#2974](https://github.com/jl-cmd-projects/claude-dev-env/issues/2974)) ([fdac33a](https://github.com/jl-cmd-projects/claude-dev-env/commit/fdac33a435f5936f4e18db9181dd84c78b96250a))
+
+## [8.181.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.1...claude-dev-env-v8.181.0) (2026-12-20)
+
+
+### Features
+
+* **hooks:** wake the agent before its status page goes stale ([#2968](https://github.com/jl-cmd-projects/claude-dev-env/issues/2968)) ([4629631](https://github.com/jl-cmd-projects/claude-dev-env/commit/4629631a46a5d9b228cd623d29299890b8518aa2))
+
+## [8.180.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.0...claude-dev-env-v8.180.1) (2026-12-20)
+
+
+### Documentation
+
+* **agents-guidance:** add worker run rules to tools guide ([#2970](https://github.com/jl-cmd-projects/claude-dev-env/issues/2970)) ([5b479c7](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b479c797c8584acf7abad63598e12e576c6473d))
+
+
+### Tests
+
+* **hooks:** prove a question after a long brief reaches the user ([#2969](https://github.com/jl-cmd-projects/claude-dev-env/issues/2969)) ([fa6462a](https://github.com/jl-cmd-projects/claude-dev-env/commit/fa6462af4c3ce0a29c746f882f5d6b9988e3096d))
+
+## [8.180.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.179.0...claude-dev-env-v8.180.0) (2026-12-19)
+
+
+### Features
+
+* **agent-status-page:** one-write updates, 900-second heartbeat, standard phases ([#2964](https://github.com/jl-cmd-projects/claude-dev-env/issues/2964)) ([d5d2bea](https://github.com/jl-cmd-projects/claude-dev-env/commit/d5d2bea5a21780df65a99d7efc0a703b705dc30d))
+
+## [8.179.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.3...claude-dev-env-v8.179.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** refuse a task list over 400 open characters ([#2962](https://github.com/jl-cmd-projects/claude-dev-env/issues/2962)) ([e2fa3bb](https://github.com/jl-cmd-projects/claude-dev-env/commit/e2fa3bbc01f201f12f9d878e05c81288432369ec))
+
+
+### Maintenance
+
+* **hooks:** retire the question length cap gate ([#2959](https://github.com/jl-cmd-projects/claude-dev-env/issues/2959)) ([7fe2cb7](https://github.com/jl-cmd-projects/claude-dev-env/commit/7fe2cb7ab26c25c1edab04a946528ec68661d6d2))
+
+## [8.178.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.2...claude-dev-env-v8.178.3) (2026-12-19)
+
+
+### Documentation
+
+* **rules:** drop the pre-question word cap from the question rule ([#2956](https://github.com/jl-cmd-projects/claude-dev-env/issues/2956)) ([4cb36f7](https://github.com/jl-cmd-projects/claude-dev-env/commit/4cb36f721274278c727da23b4c21dc61bf03158f))
+
+## [8.178.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.1...claude-dev-env-v8.178.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **hooks:** cap cloud sessions at 4 agents when usage cannot be read ([#2950](https://github.com/jl-cmd-projects/claude-dev-env/issues/2950)) ([2118ba8](https://github.com/jl-cmd-projects/claude-dev-env/commit/2118ba83c9b5a75db4bd0c6c9b3cc562e1e91a5b))
+
+
+### Refactoring
+
+* **hooks:** move the reply list helpers out of the question length gate ([#2951](https://github.com/jl-cmd-projects/claude-dev-env/issues/2951)) ([2878cbd](https://github.com/jl-cmd-projects/claude-dev-env/commit/2878cbd146d9a235c5b22e7c2ec24b89f7215e18))
+
+## [8.178.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.0...claude-dev-env-v8.178.1) (2026-12-19)
+
+
+### Tests
+
+* **hooks:** run the plugin hook list end to end for the handoff gate ([#2946](https://github.com/jl-cmd-projects/claude-dev-env/issues/2946)) ([5e67d2b](https://github.com/jl-cmd-projects/claude-dev-env/commit/5e67d2b5713c6c0e29374b8dc5e38abc784bddfd))
+* **skills:** check the work board layout in Chrome at desktop and phone sizes ([#2948](https://github.com/jl-cmd-projects/claude-dev-env/issues/2948)) ([5b0ce62](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b0ce624be1f863ce5fcfe334080f328e24f6d2b))
+
+## [8.178.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.177.1...claude-dev-env-v8.178.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** hold a long closing reply or one that repeats the recap box ([#2942](https://github.com/jl-cmd-projects/claude-dev-env/issues/2942)) ([1100364](https://github.com/jl-cmd-projects/claude-dev-env/commit/1100364b46cf42b07a2913ec9301626e485a69d1))
+
+## [8.177.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.177.0...claude-dev-env-v8.177.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **hooks:** send reply wording findings to the next prompt ([#2941](https://github.com/jl-cmd-projects/claude-dev-env/issues/2941)) ([b3dcc29](https://github.com/jl-cmd-projects/claude-dev-env/commit/b3dcc29ca51420547ea5daca741c90d5d577a07c))
+
 ## [8.177.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.176.0...claude-dev-env-v8.177.0) (2026-12-19)
 
 

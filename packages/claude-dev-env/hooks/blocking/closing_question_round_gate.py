@@ -132,9 +132,8 @@ The gate leaves a stop alone, with exit code 0 and no output, when:
 
 A transcript line over 16 MiB or a text over 2 MiB is skipped. The gate does
 not read ``stop_hook_active``. The closing round reason tells the agent to
-read the task list, its notes, and the live state of each item, to keep the
-turn's chat text inside the limit ``question_brief_gate.py`` counts, and to
-send each item as its own ``AskUserQuestion`` question. Each footer reason
+read the task list, its notes, and the live state of each item, to write one
+short chat brief, and to send each item as its own ``AskUserQuestion`` question. Each footer reason
 lists the tasks that started or changed with their key words and asks for a
 footer in plain words for the user that names only those. A hold exits with code 2 and writes the reason to
 stdout and stderr.
