@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.183.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.182.2...claude-dev-env-v8.183.0) (2026-12-20)
+
+
+### Features
+
+* **agent-status-page:** add a due command and a timed check step ([#2967](https://github.com/jl-cmd-projects/claude-dev-env/issues/2967)) ([440e2f4](https://github.com/jl-cmd-projects/claude-dev-env/commit/440e2f40de768023a6683a726dfa38e80b9c3a9b))
+
 ## [8.182.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.182.1...claude-dev-env-v8.182.2) (2026-12-20)
 
 
