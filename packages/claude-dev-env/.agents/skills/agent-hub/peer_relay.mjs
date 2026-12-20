@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { HUB_NOTICE } from './session_messages.mjs';
 
 export const RELAY_NAME = 'hub-relay';
 const REMOTE_KIND_ENVIRONMENTS = { cloud: 'anthropic_cloud', 'Remote Control': 'remote_control' };
@@ -102,8 +103,6 @@ const sendPrompt = (target, text) => [
 ].join('\n');
 
 export const peerTarget = session => session.id.startsWith('peer-') ? `listed as [${session.id.slice('peer-'.length)}]` : `titled ${JSON.stringify(session.title)}`;
-
-const HUB_NOTICE = '(Sent from the agent hub. Answer in your own session and do not send a message back.)';
 
 export async function sendMessage(session, text, options) {
   const tool_reply = (await relayTurn(sendPrompt(peerTarget(session), `${text}\n\n${HUB_NOTICE}`), 'ListAgents,SendMessage', options)).trim();

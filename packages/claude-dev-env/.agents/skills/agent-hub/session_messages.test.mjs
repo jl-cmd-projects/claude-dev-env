@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversation } from './session_messages.mjs';
+import { conversation, HUB_NOTICE } from './session_messages.mjs';
 
 const textArbitrary = fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9 .,!?-]{0,60}[A-Za-z0-9]$/);
 const turnArbitrary = fc.record({ role: fc.constantFrom('assistant', 'user', 'peer', 'hub'), text: textArbitrary });
@@ -12,7 +12,7 @@ const turnArbitrary = fc.record({ role: fc.constantFrom('assistant', 'user', 'pe
 const recordFor = turn => {
   if (turn.role === 'assistant') return { type: 'assistant', message: { content: [{ type: 'text', text: turn.text }] } };
   if (turn.role === 'user') return { type: 'user', message: { role: 'user', content: turn.text } };
-  return { type: 'user', message: { content: 'Another Claude session sent a message' }, origin: { kind: 'peer', name: turn.role === 'hub' ? 'hub-relay' : 'other-session', body: turn.text } };
+  return { type: 'user', message: { content: 'Another Claude session sent a message' }, origin: { kind: 'peer', name: turn.role === 'hub' ? 'hub-relay' : 'other-session', body: turn.role === 'hub' ? `${turn.text}\n\n${HUB_NOTICE}` : turn.text } };
 };
 const roleFor = role => role === 'hub' ? 'you' : role;
 

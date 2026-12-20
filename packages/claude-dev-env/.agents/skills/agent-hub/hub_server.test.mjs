@@ -198,7 +198,7 @@ test('should send a message through the relay and show the agent reply from its 
     writeFileSync(join(project, 'target-1.jsonl'), [
       lineOf({ type: 'custom-title', customTitle: 'Target agent' }),
       lineOf({ type: 'user', timestamp: '2026-12-20T10:00:00.000Z', message: { role: 'user', content: 'Work on the build' } }),
-      lineOf({ type: 'user', timestamp: '2026-12-20T10:01:00.000Z', message: { content: 'Another Claude session sent a message' }, origin: { kind: 'peer', name: 'hub-relay', body: 'Please report progress' } }),
+      lineOf({ type: 'user', timestamp: '2026-12-20T10:01:00.000Z', message: { content: 'Another Claude session sent a message' }, origin: { kind: 'peer', name: 'hub-relay', body: 'Please report progress\n\n(Sent from the agent hub. Answer in your own session and do not send a message back.)' } }),
       lineOf({ type: 'assistant', timestamp: '2026-12-20T10:01:30.000Z', message: { content: [{ type: 'text', text: 'Progress: tests pass.' }] } }),
     ].join('\n'));
     const relay_path = join(project, 'relay-session.jsonl');

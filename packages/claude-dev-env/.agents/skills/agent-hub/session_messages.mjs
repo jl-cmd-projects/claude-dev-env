@@ -1,5 +1,6 @@
 import { readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 
+export const HUB_NOTICE = '(Sent from the agent hub. Answer in your own session and do not send a message back.)';
 const TAIL_BYTES = 1_048_576;
 const MESSAGE_LIMIT = 20;
 const TEXT_LIMIT = 2000;
@@ -28,7 +29,8 @@ function messageFor(record, relay_name) {
   if (record.type !== 'user') return null;
   if (record.origin?.kind === 'peer') {
     const sent_by_hub = record.origin.name === relay_name;
-    return { role: sent_by_hub ? 'you' : 'peer', from: record.origin.name ?? null, text: String(record.origin.body ?? '') };
+    const body = String(record.origin.body ?? '');
+    return { role: sent_by_hub ? 'you' : 'peer', from: record.origin.name ?? null, text: sent_by_hub ? body.replace(`\n\n${HUB_NOTICE}`, '') : body };
   }
   return text && !text.startsWith('<') ? { role: 'user', text } : null;
 }
