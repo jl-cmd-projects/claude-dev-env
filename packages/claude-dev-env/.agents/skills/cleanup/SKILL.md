@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Run an optimization pass on a target (PR, feature, module, or diff). Try to delete 90% of the code without breaking anything, backing up to the highest working deletion percentage and reporting it. When an item cannot lose 90% of its code, aim for 90% better optimization instead.
+description: Delete 90% of target code or optimize 90% without breaking checks.
 ---
 
 # Cleanup

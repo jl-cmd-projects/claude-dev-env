@@ -1,6 +1,6 @@
 ---
 name: suggest
-description: Identify the single highest-impact follow-up for the current work. Use for /suggest or when asked which one follow-up to do next if no other follow-up were possible.
+description: Pick the one highest-impact follow-up.
 ---
 
 # Suggest
