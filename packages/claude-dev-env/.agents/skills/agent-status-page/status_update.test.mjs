@@ -124,7 +124,7 @@ test('a blocked task started again keeps the work it did before the block', () =
     assert.equal(resumed.tasks[0].started_at, new Date(start_ms).toISOString());
 }));
 
-test('starting a task stamps its check, and the stamp lapses after one heartbeat until a check step renews it', () => withFolder(folder => {
+test('starting a task stamps its check, and once it lapses a write that skips the check is refused until a check step renews it', () => withFolder(folder => {
     const state_path = join(folder, 'state.json');
     const core = loadStatusCore();
     const statusAt = ms => core.view(JSON.parse(readFileSync(state_path, 'utf8')), ms).status;
@@ -134,7 +134,9 @@ test('starting a task stamps its check, and the stamp lapses after one heartbeat
     assert.equal(statusAt(start_ms + minute), 'working');
     runCli(['--state', state_path, 'heartbeat'], start_ms + 10 * minute);
     assert.equal(statusAt(start_ms + 10 * minute), 'working');
-    runCli(['--state', state_path, 'heartbeat'], start_ms + 12 * minute);
+    const before_refusal = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'heartbeat'], start_ms + 12 * minute), /leaves a running task unchecked[\s\S]*check a --note/);
+    assert.equal(readFileSync(state_path, 'utf8'), before_refusal);
     assert.equal(statusAt(start_ms + 12 * minute), 'unchecked');
     const checked = runCli(['--state', state_path, 'check', 'a', '--note', 'Two commits, tests green'], start_ms + 13 * minute);
     assert.equal(checked.tasks[0].checked_at, new Date(start_ms + 13 * minute).toISOString());
@@ -157,6 +159,41 @@ test('the check step stamps only the task it names', () => withFolder(folder => 
     runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
     const checked = runCli(['--state', state_path, 'check', 'b'], start_ms + 5 * minute);
     assert.deepEqual(checked.tasks.map(task => task.checked_at), [new Date(start_ms + minute).toISOString(), new Date(start_ms + 5 * minute).toISOString()]);
+}));
+
+test('with two lapsed running tasks, each check step goes through, and a write that clears neither is refused', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'One commit'], start_ms + 20 * minute);
+    assert.throws(() => runCli(['--state', state_path, 'heartbeat'], start_ms + 21 * minute), /leaves a running task unchecked[\s\S]*check b --note/);
+    const checked = runCli(['--state', state_path, 'check', 'b', '--note', 'Tests green'], start_ms + 22 * minute);
+    assert.equal(loadStatusCore().view(checked, start_ms + 22 * minute).status, 'working');
+}));
+
+test('a check step that repairs a saved status failing its checks goes through while another running task has lapsed', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
+    const { updater, ...hand_written } = JSON.parse(readFileSync(state_path, 'utf8'));
+    writeFileSync(state_path, `${JSON.stringify(hand_written)}\n`);
+    assert.throws(() => runCli(['--state', state_path, '--updater', updater, 'heartbeat'], start_ms + 12 * minute), /leaves a running task unchecked/);
+    const repaired = runCli(['--state', state_path, '--updater', updater, 'check', 'a', '--note', 'One commit'], start_ms + 12 * minute);
+    assert.equal(repaired.updater, 'helper');
+    assert.equal(repaired.tasks[0].checked_at, new Date(start_ms + 12 * minute).toISOString());
+}));
+
+test('a check on a task close to lapsing goes through while another task has lapsed, in the order due lists them', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    runCli(['--state', state_path, 'start', 'b'], start_ms);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'One commit'], start_ms + 5 * minute);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'Two commits'], start_ms + 11 * minute);
+    const checked = runCli(['--state', state_path, 'check', 'b', '--note', 'Tests green'], start_ms + 11 * minute);
+    assert.equal(loadStatusCore().view(checked, start_ms + 11 * minute).status, 'working');
 }));
 
 function startRun(folder, all_specs, all_starts) {
@@ -260,3 +297,35 @@ test('a status with no heartbeat_seconds fails its checks', () => {
     const all_problems = loadStatusCore().validate(state, start_ms);
     assert.ok(all_problems.some(problem => problem.detail.includes('heartbeat_seconds')), JSON.stringify(all_problems));
 });
+
+test('a check on a finished task is refused while a running task has lapsed', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'plan|Plan', 'build|Build'], start_ms);
+    runCli(['--state', state_path, 'finish', 'plan'], start_ms);
+    runCli(['--state', state_path, 'start', 'build'], start_ms);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'check', 'plan', '--note', 'Plan agreed'], start_ms + 12 * minute), /leaves a running task unchecked[\s\S]*check build --note/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
+
+test('a repeated check on a fresh task is refused while another running task has lapsed', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms);
+    runCli(['--state', state_path, 'start', 'b'], start_ms);
+    runCli(['--state', state_path, 'check', 'b', '--note', 'One commit'], start_ms + 12 * minute);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'check', 'b', '--note', 'Two commits'], start_ms + 13 * minute), /leaves a running task unchecked[\s\S]*check a --note/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
+
+test('a new run starts inside a page whose saved status has no heartbeat', () => withFolder(folder => {
+    const page_path = join(folder, 'page.html');
+    writeFileSync(page_path, page_fixture);
+    runCli(['--html', page_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A'], start_ms);
+    const saved_without_heartbeat = readEmbeddedState(readFileSync(page_path, 'utf8'));
+    delete saved_without_heartbeat.heartbeat_seconds;
+    writeFileSync(page_path, writeEmbeddedState(readFileSync(page_path, 'utf8'), saved_without_heartbeat));
+    const restarted = runCli(['--html', page_path, '--title', 'Run two', '--goal', 'Ship again', 'init', 'x|X'], start_ms + minute);
+    assert.deepEqual(restarted.tasks.map(task => task.id), ['x']);
+}));

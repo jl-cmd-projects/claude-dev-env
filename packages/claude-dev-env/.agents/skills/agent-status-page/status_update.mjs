@@ -123,8 +123,19 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     const previous_state = page_html !== null ? readEmbeddedState(page_html)
         : state_path && step.command !== 'init' ? JSON.parse(readFileSync(state_path, 'utf8')) : null;
     const next_state = applyStep(previous_state, step, new Date(now_ms).toISOString());
-    const all_problems = loadStatusCore().validate(next_state, now_ms);
+    const core = loadStatusCore();
+    const all_problems = core.validate(next_state, now_ms);
     if (all_problems.length) throw new Error(`the new state fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
+    const all_unchecked_ids = notCheckedTaskIdsAt(core, next_state, now_ms);
+    const valid_previous_state = previous_state && !core.validate(previous_state, now_ms).length ? previous_state : null;
+    const all_previously_unchecked_ids = valid_previous_state ? notCheckedTaskIdsAt(core, valid_previous_state, now_ms) : [];
+    const all_previous_tasks = Array.isArray(previous_state?.tasks) ? previous_state.tasks : [];
+    const previous_checked_at_by_id = new Map(all_previous_tasks.map(each_task => [each_task?.id, each_task?.checked_at]));
+    const all_previously_due_ids = valid_previous_state ? notCheckedTaskIdsAt(core, valid_previous_state, now_ms + valid_previous_state.heartbeat_seconds / 2 * 1000)
+        : all_previous_tasks.filter(each_task => each_task?.state === 'active').map(each_task => each_task.id);
+    const is_renewing_a_check = next_state.tasks.some(each_task => each_task.state === 'active' && all_previously_due_ids.includes(each_task.id) && each_task.checked_at && each_task.checked_at !== previous_checked_at_by_id.get(each_task.id))
+        || all_previously_unchecked_ids.some(each_id => !all_unchecked_ids.includes(each_id));
+    if (all_unchecked_ids.length && !is_renewing_a_check) throw new Error(`the new state leaves a running task unchecked, so the page would read as not checked. Read the evidence, then run: ${all_unchecked_ids.map(each_id => `check ${each_id} --note "<what the evidence shows>"`).join('; ')}`);
     if (page_html !== null) writeFileSync(page_path, writeEmbeddedState(page_html, next_state));
     else if (state_path) writeFileSync(state_path, `${JSON.stringify(next_state, null, 2)}\n`);
     try {
@@ -152,6 +163,10 @@ export async function pushToHub(state, target, fetcher = fetch) {
     if (!hub_reply.ok) throw new Error(`the hub refused the status (${hub_reply.status}): ${await hub_reply.text()}`);
 }
 
+function notCheckedTaskIdsAt(core, state, probe_ms) {
+    return core.view({ ...state, updated_at: new Date(probe_ms).toISOString() }, probe_ms).tasks.filter(task_view => task_view.is_unchecked).map(task_view => task_view.id);
+}
+
 function dueLines(state, now_ms, within_seconds) {
     const core = loadStatusCore();
     const all_problems = core.validate(state, now_ms);
@@ -160,9 +175,8 @@ function dueLines(state, now_ms, within_seconds) {
     const ageMinutes = since => Math.floor(Math.max(0, now_ms - core.parseTime(since)) / 60_000);
     const all_lines = [];
     if (core.view(state, probe_ms).status === 'stale') all_lines.push(`status: last written ${ageMinutes(state.updated_at)} min ago, due for a write`);
-    const written_at_probe = { ...state, updated_at: new Date(probe_ms).toISOString() };
-    for (const each_view of core.view(written_at_probe, probe_ms).tasks.filter(task_view => task_view.is_unchecked)) {
-        const task = state.tasks.find(each_task => each_task.id === each_view.id);
+    for (const each_id of notCheckedTaskIdsAt(core, state, probe_ms)) {
+        const task = state.tasks.find(each_task => each_task.id === each_id);
         all_lines.push(`${task.id}: ${task.title}, last checked ${ageMinutes(task.checked_at ?? task.started_at)} min ago`);
     }
     return all_lines;
