@@ -53,7 +53,7 @@ li.group+li{border-top:0}
 </div>
 </section>
 <section class="panel tasks">
-<div class="head"><h2>Agents</h2><div class="tools"><div class="seg" id="sorts" role="group" aria-label="Sort"></div><input class="search" id="search" type="search" placeholder="Filter" aria-label="Filter agents"><label class="chkbox"><input type="checkbox" id="archived"> Archived</label></div></div>
+<div class="head"><h2>Agents</h2><div class="tools"><div class="seg" id="sorts" role="group" aria-label="Sort"></div><input class="search" id="search" type="search" placeholder="Filter" aria-label="Filter agents"><label class="chkbox"><input type="checkbox" id="archived"> Archived</label><button id="peers" type="button">Refresh cloud</button></div></div>
 <ol id="list"></ol>
 </section>
 <div class="src"><span id="source">Live from this hub</span><button id="theme" type="button">Theme: system</button></div>
@@ -97,7 +97,20 @@ const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = 
 
 const applyTheme = () => { if (ui.theme) document.documentElement.dataset.theme = ui.theme; else delete document.documentElement.dataset.theme; $("theme").textContent = `Theme: ${ui.theme ?? "system"}`; };
 $("theme").onclick = () => { ui.theme = ui.theme === "dark" ? "light" : ui.theme === "light" ? null : "dark"; applyTheme(); save(); };
-$("search").oninput = event => { ui.query = event.target.value; paint(); };
+$("peers").onclick = async () => {
+  const button = $("peers");
+  button.disabled = true;
+  button.textContent = "Reading cloud sessions…";
+  try {
+    const reply = await fetch("/api/peers/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const result = await reply.json();
+    button.textContent = reply.ok ? `Cloud: ${result.saved} sessions` : result.error;
+  } catch (error) {
+    button.textContent = "Refresh failed";
+  }
+  setTimeout(() => { button.disabled = false; button.textContent = "Refresh cloud"; }, 6000);
+};
+$("search").oninput =event => { ui.query = event.target.value; paint(); };
 $("archived").checked = ui.show_archived;
 $("archived").onchange = event => { ui.show_archived = event.target.checked; save(); paint(); };
 $("sorts").innerHTML = AgentHubCore.ALL_SORTS.map(sort => `<button type="button" data-sort="${sort}">${SORT_LABELS[sort]}</button>`).join("");

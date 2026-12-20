@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, existsSync, renameSync, realpathSync, statSync, openSync, readSync, closeSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, sep } from 'node:path';
 import { homedir, networkInterfaces, hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../agent-status-page/status_update.mjs';
 import { buildPage } from '../agent-status-page/build_page.mjs';
+import { RELAY_NAME, listPeers, peerSessions } from './peer_relay.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUB_CORE_PATH = join(HERE, 'hub_core.js');
@@ -27,7 +28,7 @@ const OPEN_RUNS_DIRECTORIES = [...new Set([OPEN_RUNS_DIRECTORY, process.env.CLAU
 const STATUS_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function parseArgs(all_args) {
-  const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? null, claude_dirs: [] };
+  const options = { port: 7878, host: '0.0.0.0', dir: join(homedir(), '.agent-hub'), token: process.env.AGENT_HUB_TOKEN ?? null, claude_dirs: [], relay_dir: null };
   for (let index = 0; index < all_args.length; index += 2) {
     const [flag, value] = [all_args[index], all_args[index + 1]];
     if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value.`);
@@ -38,11 +39,12 @@ function parseArgs(all_args) {
     else if (flag === '--host') options.host = value;
     else if (flag === '--dir') options.dir = value;
     else if (flag === '--claude-dir') options.claude_dirs.push(value);
+    else if (flag === '--relay-dir') options.relay_dir = value;
     else if (flag === '--token') {
       if (!/^[A-Za-z0-9._~-]+$/.test(value)) throw new Error('--token needs letters, digits, dots, dashes, underscores or tildes.');
       options.token = value;
     }
-    else throw new Error(`Unknown option ${flag}. Options: --port, --host, --dir, --token, --claude-dir.`);
+    else throw new Error(`Unknown option ${flag}. Options: --port, --host, --dir, --token, --claude-dir, --relay-dir.`);
   }
   return options;
 }
@@ -69,7 +71,10 @@ function claudeDirs() {
 if (options.token !== null && !/^[A-Za-z0-9._~-]+$/.test(options.token)) throw new Error('The hub token needs letters, digits, dots, dashes, underscores or tildes.');
 const status_dir = join(options.dir, 'status');
 const sessions_path = join(options.dir, 'sessions.json');
+const peers_path = join(options.dir, 'peers.json');
+const relay_dir = options.relay_dir ?? join(options.dir, 'relay');
 mkdirSync(status_dir, { recursive: true });
+mkdirSync(relay_dir, { recursive: true });
 if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) {
   const token_path = join(options.dir, 'token');
   const saved_token = existsSync(token_path) ? readFileSync(token_path, 'utf8').trim() : '';
@@ -148,7 +153,7 @@ function localSessions() {
   for (const { mtime_ms, records } of transcript_cache.values()) {
     const id = [...records].reverse().find(record => typeof record?.sessionId === 'string')?.sessionId;
     const session = local_sessions.fromTranscript(records, mtime_ms, now_ms, hostname(), waiting.get(id) ?? null);
-    if (session && (!by_id.has(session.id) || by_id.get(session.id).updated_at < session.updated_at)) by_id.set(session.id, session);
+    if (session && session.title !== RELAY_NAME && (!by_id.has(session.id) || by_id.get(session.id).updated_at < session.updated_at)) by_id.set(session.id, session);
   }
   return [...by_id.values()];
 }
@@ -176,7 +181,8 @@ function snapshot() {
   const all_posted = Array.isArray(sessions_record?.sessions) ? sessions_record.sessions : [];
   const all_local = localSessions();
   const local_ids = new Set(all_local.map(each => each.id));
-  const all_sessions = [...all_local, ...all_posted.filter(each => !local_ids.has(each?.id))];
+  const all_peers = readJson(peers_path)?.sessions ?? [];
+  const all_sessions = [...all_local, ...[...all_posted, ...all_peers].filter(each => !local_ids.has(each?.id))];
   const statuses = openRunStatuses();
   for (const name of readdirSync(status_dir)) {
     if (!name.endsWith('.json')) continue;
@@ -272,6 +278,8 @@ function detailState(id, board) {
   };
 }
 
+let is_relay_running = false;
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://hub');
   if (options.token && request.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
@@ -308,6 +316,20 @@ const server = createServer(async (request, response) => {
       if (!Array.isArray(all_sessions)) return send(response, 400, { error: 'Send the list_sessions result, or { "sessions": [...] }.' });
       writeAtomic(sessions_path, { fetched_at: new Date().toISOString(), sessions: all_sessions });
       return send(response, 200, { saved: all_sessions.length });
+    }
+    if (request.method === 'POST' && url.pathname === '/api/peers/refresh') {
+      if (is_relay_running) return send(response, 409, { error: 'A refresh is already running.' });
+      is_relay_running = true;
+      try {
+        const all_peers = await listPeers({ cwd: relay_dir, findTranscript: sessionId => transcriptFiles().find(path => path.endsWith(`${sep}${sessionId}.jsonl`)) });
+        const all_found = peerSessions(all_peers, new Date().toISOString());
+        writeAtomic(peers_path, { fetched_at: new Date().toISOString(), sessions: all_found });
+        return send(response, 200, { saved: all_found.length });
+      } catch (error) {
+        return send(response, 502, { error: error.message });
+      } finally {
+        is_relay_running = false;
+      }
     }
     const status_match = url.pathname.match(/^\/api\/status\/([^/]+)$/);
     if (status_match && request.method === 'POST') {

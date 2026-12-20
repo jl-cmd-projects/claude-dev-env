@@ -154,6 +154,35 @@ test('should list sessions from every account profile, one added while the hub r
   } finally { hub.stop(); }
 });
 
+test('should list cloud and Remote Control sessions that the official relay session reports', async () => {
+  const listing = ['This session is hub-relay [aaaaaa] - the name other sessions use.', '', 'Peer sessions (3):', '  Local chat [111111]  ·  interactive  ·  idle  ·  Claude Desktop session', '  Fix the build [222222]  ·  cloud  ·  idle', '  Jon-PC editor [333333]  ·  Remote Control  ·  offline'].join('\n');
+  const hub = await startHub(['--host', '127.0.0.1'], dir => {
+    const project = join(dir, 'home', '.claude', 'projects', 'demo');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, 'relay-session.jsonl'), JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: listing }] } }));
+    const fake_path = join(dir, 'fake_claude.mjs');
+    writeFileSync(fake_path, [
+      "import { appendFileSync } from 'node:fs';",
+      "const [first] = process.argv.slice(2);",
+      "appendFileSync(process.env.AGENT_HUB_FAKE_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');",
+      "if (first === '--bg') console.log('backgrounded · fake01 · hub-relay');",
+      "else if (first === 'agents') console.log(JSON.stringify([{ id: 'fake01', sessionId: 'relay-session', state: 'done' }]));",
+    ].join('\n'));
+    return { HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home'), CLAUDE_CONFIG_DIR: '', LLM_SETTINGS_PROFILES_ROOT: '', AGENT_HUB_CLAUDE: JSON.stringify([process.execPath, fake_path]), AGENT_HUB_FAKE_LOG: join(dir, 'argv.log') };
+  });
+  try {
+    const reply = await post(`${hub.base}/api/peers/refresh`, {});
+    assert.equal(reply.status, 200);
+    assert.deepEqual(await reply.json(), { saved: 2 });
+    const board = await (await fetch(`${hub.base}/api/board`)).json();
+    const cloud = board.sessions.filter(each => each.id.startsWith('peer-')).map(each => [each.id, each.title, each.environment_kind]).sort();
+    assert.deepEqual(cloud, [['peer-222222', 'Fix the build', 'anthropic_cloud'], ['peer-333333', 'Jon-PC editor', 'remote_control']]);
+    const all_calls = readFileSync(join(hub.dir, 'argv.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(all_calls[0].includes('--remote-control') && all_calls[0].includes('ListAgents'));
+    assert.deepEqual(all_calls.slice(-2).map(call => call[0]), ['stop', 'rm']);
+  } finally { hub.stop(); }
+});
+
 test('should serve a detail page for one agent from its status and refuse an unknown id', async () => {
   const hub = await startHub(['--host', '127.0.0.1']);
   try {

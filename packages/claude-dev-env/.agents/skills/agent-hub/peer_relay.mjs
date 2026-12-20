@@ -1,0 +1,82 @@
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export const RELAY_NAME = 'hub-relay';
+const REMOTE_KIND_ENVIRONMENTS = { cloud: 'anthropic_cloud', 'Remote Control': 'remote_control' };
+const PEER_ROW_PATTERN = /^ +(.+) \[([0-9a-f]{6})\]  ·  (interactive|background|cloud|Remote Control|subagent|teammate)  ·  ([a-z][a-z-]*)/;
+const FINISHED_STATES = new Set(['done', 'completed', 'failed', 'stopped', 'idle']);
+const RELAY_TIMEOUT_MS = 150_000;
+const RELAY_POLL_MS = 2000;
+const LIST_PROMPT = 'Call the ListAgents tool once. Reply with its output exactly as returned and nothing else.';
+
+const claudeCommand = () => {
+  const override = process.env.AGENT_HUB_CLAUDE;
+  return override?.startsWith('[') ? JSON.parse(override) : ['claude'];
+};
+
+export function parsePeers(text) {
+  return String(text).split('\n').flatMap(line => {
+    const match = PEER_ROW_PATTERN.exec(line);
+    return match ? [{ title: match[1], short_id: match[2], kind: match[3], state: match[4] }] : [];
+  });
+}
+
+export function peerSessions(all_peers, now_iso) {
+  return all_peers.filter(each => REMOTE_KIND_ENVIRONMENTS[each.kind]).map(each => ({
+    id: `peer-${each.short_id}`,
+    title: each.title,
+    environment_kind: REMOTE_KIND_ENVIRONMENTS[each.kind],
+    session_status: each.state === 'busy' ? 'SESSION_STATUS_RUNNING' : 'SESSION_STATUS_IDLE',
+    status_bucket: each.state === 'busy' ? 'SESSION_STATUS_BUCKET_WORKING' : 'SESSION_STATUS_BUCKET_REVIEW_READY',
+    updated_at: now_iso,
+    peer_state: each.state,
+  }));
+}
+
+export function lastAssistantText(transcript_path) {
+  let text = '';
+  for (const line of readFileSync(transcript_path, 'utf8').split('\n')) {
+    let record = null;
+    try { record = JSON.parse(line); } catch { continue; }
+    if (record?.type !== 'assistant' || !Array.isArray(record.message?.content)) continue;
+    const joined = record.message.content.filter(each => each.type === 'text').map(each => each.text).join('\n');
+    if (joined) text = joined;
+  }
+  return text;
+}
+
+function runClaude(all_args, cwd) {
+  const [command, ...all_prefix] = claudeCommand();
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [...all_prefix, ...all_args], { cwd, windowsHide: true });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { output += chunk; });
+    child.on('error', reject);
+    child.on('close', code => resolve({ code, output }));
+  });
+}
+
+export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
+  const started = await runClaude(['--bg', '--remote-control', RELAY_NAME, '--name', RELAY_NAME, '--model', 'claude-opus-5-5', '--effort', 'low', '--allowedTools', tools, '--', prompt], cwd);
+  const id = started.output.match(/backgrounded · (\w+)/)?.[1];
+  if (!id) throw new Error(started.output.trim().split('\n')[0] || 'The relay session did not start.');
+  try {
+    const deadline = Date.now() + RELAY_TIMEOUT_MS;
+    for (;;) {
+      const listing = await runClaude(['agents', '--json', '--all'], cwd);
+      const entry = JSON.parse(listing.output).find(each => each.id === id);
+      if (entry && FINISHED_STATES.has(entry.state)) return lastAssistantText(findTranscript(entry.sessionId));
+      if (Date.now() > deadline) throw new Error('The relay session took too long.');
+      await delay(RELAY_POLL_MS);
+    }
+  } finally {
+    await runClaude(['stop', id], cwd).catch(() => {});
+    await runClaude(['rm', id], cwd).catch(() => {});
+  }
+}
+
+export async function listPeers(options) {
+  return parsePeers(await relayTurn(LIST_PROMPT, 'ListAgents', options));
+}
