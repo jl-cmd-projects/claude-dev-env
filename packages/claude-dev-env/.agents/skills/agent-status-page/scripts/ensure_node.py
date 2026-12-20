@@ -14,8 +14,10 @@ It needs no administrator rights and does not change PATH.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -158,12 +160,15 @@ def install_node(
     program = _node_program(system, machine, fetch)
     target = _install_path(system)
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(f"{target.stem}{PARTIAL_FILE_SUFFIX}{target.suffix}")
+    partial = target.with_name(
+        f"{target.stem}.{os.getpid()}{PARTIAL_FILE_SUFFIX}{target.suffix}"
+    )
     try:
         partial.write_bytes(program)
         partial.chmod(EXECUTABLE_MODE)
         prove(partial)
-        partial.replace(target)
+        if not target.is_file():
+            partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
     return target
@@ -181,7 +186,13 @@ def main(fetch: Callable[[str], bytes] = _download) -> int:
     system = platform.system()
     try:
         node = find_node(system) or install_node(system, platform.machine(), fetch)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        http.client.HTTPException,
+        subprocess.SubprocessError,
+    ) as error:
         sys.stderr.write(f"{FAILURE_TEMPLATE.format(reason=error)}\n")
         return 1
     sys.stdout.write(f"{node}\n")

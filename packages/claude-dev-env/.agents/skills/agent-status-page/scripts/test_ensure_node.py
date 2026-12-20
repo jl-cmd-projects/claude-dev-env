@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib
 import io
 import json
@@ -125,3 +126,34 @@ def test_a_program_that_does_not_run_is_removed_and_reported(
 def test_an_unsupported_machine_is_named(home_without_node: Path) -> None:
     with pytest.raises(ValueError, match="FreeBSD on amd64"):
         ensure_node.install_node("FreeBSD", "amd64", _refuse_fetch)
+
+
+def test_a_dropped_download_is_reported_in_one_line(
+    home_without_node: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(ensure_node.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(ensure_node.platform, "machine", lambda: "AMD64")
+
+    def dropped(_url: str) -> bytes:
+        raise http.client.IncompleteRead(b"")
+
+    assert ensure_node.main(dropped) == 1
+    assert len(capsys.readouterr().err.splitlines()) == 1
+
+
+def test_a_second_install_during_the_first_leaves_one_working_node(
+    home_without_node: Path,
+) -> None:
+    fetch = _nodejs_org("win-x64/node.exe", PROGRAM)
+    target = home_without_node / ".local" / "bin" / "node.exe"
+
+    def other_install_finishes_first(_program: Path) -> None:
+        target.write_bytes(PROGRAM)
+
+    installed = ensure_node.install_node(
+        "Windows", "AMD64", fetch, other_install_finishes_first
+    )
+    assert installed == target
+    assert [each.name for each in target.parent.iterdir()] == ["node.exe"]
