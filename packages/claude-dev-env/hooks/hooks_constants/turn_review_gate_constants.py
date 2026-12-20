@@ -23,6 +23,14 @@ __all__ = [
     "GIT_OUTPUT_ENCODING",
     "GIT_OUTPUT_ERROR_HANDLING",
     "SNAPSHOT_COMMIT_MESSAGE",
+    "HEAD_REVISION",
+    "ALL_DEFAULT_BRANCH_REFERENCES",
+    "ALL_MERGE_TREE_ARGUMENTS",
+    "ALL_BRANCH_CONTAINING_ARGUMENTS",
+    "LOCAL_BRANCH_NAMESPACE",
+    "ALL_LINE_COUNT_ARGUMENTS",
+    "LINE_COUNT_COLUMN_SEPARATOR",
+    "BINARY_FILE_LINE_COUNT",
     "ALL_SNAPSHOT_IDENTITY_VARIABLES",
     "MAXIMUM_TURN_FILES",
     "MAXIMUM_BLOCKS_IN_A_ROW",
@@ -50,6 +58,8 @@ __all__ = [
     "NO_FINDINGS_MARKER",
     "STATE_FILE_TEMPLATE",
     "STATE_BASELINES_KEY",
+    "STATE_BASELINE_HEADS_KEY",
+    "STATE_DEFAULT_TIPS_KEY",
     "BASELINE_COMMIT_PATTERN",
     "STATE_BLOCKS_KEY",
     "STATE_TEMPORARY_PREFIX",
@@ -188,6 +198,20 @@ CHANGED_PATH_SEPARATOR = "\0"
 GIT_OUTPUT_ENCODING = "utf-8"
 GIT_OUTPUT_ERROR_HANDLING = "surrogateescape"
 SNAPSHOT_COMMIT_MESSAGE = "turn review snapshot"
+HEAD_REVISION = "HEAD"
+ALL_DEFAULT_BRANCH_REFERENCES = (
+    "refs/remotes/origin/HEAD",
+    "refs/remotes/origin/main",
+    "refs/remotes/origin/master",
+    "refs/heads/main",
+    "refs/heads/master",
+)
+ALL_MERGE_TREE_ARGUMENTS = ("merge-tree", "--write-tree")
+ALL_BRANCH_CONTAINING_ARGUMENTS = ("for-each-ref", "--count=1", "--format=%(refname)", "--contains")
+LOCAL_BRANCH_NAMESPACE = "refs/heads"
+ALL_LINE_COUNT_ARGUMENTS = ("diff", "--numstat")
+LINE_COUNT_COLUMN_SEPARATOR = "\t"
+BINARY_FILE_LINE_COUNT = 1
 ALL_SNAPSHOT_IDENTITY_VARIABLES = {
     "GIT_AUTHOR_NAME": "turn review",
     "GIT_AUTHOR_EMAIL": "turn-review",
@@ -236,6 +260,8 @@ JSON_ARRAY_START = "["
 NO_FINDINGS_MARKER = "(none)"
 STATE_FILE_TEMPLATE = "turn-review-{session_id}.json"
 STATE_BASELINES_KEY = "baselines"
+STATE_BASELINE_HEADS_KEY = "baseline_heads"
+STATE_DEFAULT_TIPS_KEY = "default_tips"
 BASELINE_COMMIT_PATTERN = r"[0-9a-f]{40}|[0-9a-f]{64}"
 STATE_BLOCKS_KEY = "blocks_in_a_row"
 STATE_TEMPORARY_PREFIX = ".turn-review-"

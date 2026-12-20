@@ -115,30 +115,35 @@ COMPLETED_ITEMS_REASON_TEMPLATE = (
     " TaskUpdate with status deleted (TodoWrite or update_plan: send the list without it)."
 )
 KEEP_REPLY_INSTRUCTION = "Then end the turn. Leave the reply as it stands."
-USER_STEP_LEAD_TEMPLATE = (
-    'This turn tells the user that something waits on them ("{phrase}"). An item can close while it'
-    " sits on a list, so in this turn read the live state of each item you show as open: the pull"
-    " request, the session, the setting, or the log. Drop each one that is done, and show the user"
-    " only what still stands open."
+USER_STEP_NOTE_TEMPLATE = (
+    'Your last reply told the user that something waits on them ("{phrase}"). An item can close while it'
+    " sits on a list, so before you show an item as open again, read its live state: the pull request, the"
+    " session, the setting, or the log. Show the user only what still stands open."
 )
-UNREAD_STEP_REASON = "The turn ran no read call."
-UNASKED_STEP_REASON = (
-    "The turn sent no question through the native question tool. Hand over each step on its own"
-    " through AskUserQuestion (Codex: request_user_input), one step per question: one short sentence"
-    " on what the step does, with the command block to paste or the link to open inside the"
-    " question. Keep long guides out of it. Where the host has no question tool, give each step its"
-    " own short paragraph with its block or link."
+UNREAD_STEP_NOTE = "That turn ran no read call."
+UNASKED_STEP_NOTE = (
+    "That turn sent no question through the native question tool. Hand over each step that still stands"
+    " through AskUserQuestion (Codex: request_user_input), one step per question: one short sentence on what"
+    " the step does, with the command block to paste or the link to open inside the question. Where the host"
+    " has no question tool, give each step its own short paragraph with its block or link."
 )
-OPERATOR_ROUTE_REASON_TEMPLATE = (
-    'The closing reply sends work outside your environment ("{phrase}"): to the user\'s own computer, to a'
-    " secret the user hands over, or to a service the user runs. Before that step reaches the user, check each"
-    " route inside your environment: the connectors and their share, export, and download tools; the network"
-    " allow-list, where one setting from the user opens a host; the skills and scripts already installed; and"
-    " the browser. When a route works, take it, and ask the user only for the one setting or yes it needs."
-    " When no route works, send one short reply that names each route you checked and what it returned. When"
-    " the reply sends no work to the user, end the turn and leave the reply as it stands."
+OPERATOR_ROUTE_NOTE_TEMPLATE = (
+    'Your last reply sent work outside your environment ("{phrase}"): to the user\'s own computer, to a secret'
+    " the user hands over, or to a service the user runs. Now check each route inside your environment: the"
+    " connectors and their share, export, and download tools; the network allow-list, where one setting from"
+    " the user opens a host; the skills and scripts already installed; and the browser. When a route works,"
+    " take it, and ask the user only for the one setting or yes it needs. When none works, name each route you"
+    " checked and what it returned."
 )
-NO_STEP_INSTRUCTION = "When the wording hands the user no step, end the turn and leave the reply as it stands."
+INABILITY_CLAIM_NOTE_TEMPLATE = (
+    'Your last reply said something cannot be done ("{phrase}"). Now try the routes that reach the same result:'
+    " a setting or variable you can change with the logins already on this machine (gh and the other signed-in"
+    " CLIs), plus a workflow or job that reads it; each browser you have, including the one that can click and"
+    " type; the service's own API with a login already stored here; the job's own logs and records; and the"
+    " skills and scripts already installed. When a route works, take it and report the result. When none works,"
+    " name each route you tried and what it returned. A step that needs the user's own password, permission"
+    " approval, or consent stays with the user."
+)
 WORKING_DIRECTORY_KEY = "cwd"
 SENT_FILES_KEY = "files"
 ALL_READ_TOOL_NAMES = frozenset(
@@ -192,6 +197,10 @@ ALL_PROMISED_REPORT_PATTERNS = tuple(
 )
 PROMISE_NEGATOR_PATTERN = re.compile(r"\b(?:no|not|never|none|nothing)\b", re.IGNORECASE)
 REPLY_SENTENCE_END_PATTERN = re.compile(r"[.!?\n]")
+LIST_ITEM_LINE_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+TABLE_ROW_LINE_PATTERN = re.compile(r"^\s*\|.*\|\s*$")
+TABLE_SEPARATOR_LINE_PATTERN = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
+CODE_FENCE_LINE_PATTERN = re.compile(r"^\s*(?:```|~~~)")
 REPORT_VERB_ASK_PATTERN = re.compile(
     r"\b(?:report back|summari[sz]e|update me|let me know|tell me (?:when|once|how))\b", re.IGNORECASE
 )
@@ -266,8 +275,6 @@ CLOSING_REPLY_HOLD_MARKER_NAME = "closing_reply_hold"
 ALL_OWN_REASON_OPENINGS = (
     "This turn worked on the user's ask and left the task list unchanged.",
     "The task list shows completed work beside open items",
-    "This turn tells the user that something waits on them",
     "The closing reply promises the user a later report",
     "The closing reply lists",
-    "The closing reply sends work outside your environment",
 )

@@ -10,6 +10,7 @@ import { buildPage } from './build_page.mjs';
 const now_ms = Date.parse('2026-12-18T22:50:00.000Z');
 const minutes_ago = count => new Date(now_ms - count * 60_000).toISOString();
 const screens_directory = process.env.WORK_BOARD_SCREENS_DIR;
+const is_switched_off = (process.env.CI_TESTS_DISABLED ?? '').split(/[\s,]+/).includes('work-board-layout');
 const all_viewports = [
     { name: 'desktop', width: 1280, height: 800, is_phone: false },
     { name: 'phone-390', width: 390, height: 844, is_phone: true },
@@ -52,14 +53,6 @@ const all_cases = [
     ['empty', null],
 ];
 
-async function launchBrowser() {
-    try {
-        return await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
-    } catch (error) {
-        if (process.env.CI || !/not found|doesn't exist|not installed/i.test(error.message)) throw error;
-        return null;
-    }
-}
 const LAMP_WORDS = { working: 'All moving', attention: 'Needs you', stale: 'Not updating', invalid: "Can't trust this data", quiet: 'Nothing running', empty: 'Waiting for the first update' };
 
 function measureLayout() {
@@ -83,14 +76,15 @@ function measureLayout() {
     };
 }
 
-test('the board lays out cleanly at desktop and phone sizes in every state', async context => {
-    const browser = await launchBrowser();
-    if (!browser) return context.skip('no Chrome on this machine; GitHub runs this test with Chrome');
+test('the board lays out cleanly at desktop and phone sizes in every state', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async () => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
     if (screens_directory) mkdirSync(screens_directory, { recursive: true });
     try {
         for (const viewport of all_viewports) {
             for (const [case_name, board, minutes_later = 0, can_close = false] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
+                const all_page_errors = [];
+                page.on('pageerror', error => all_page_errors.push(error.message));
                 await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
                 if (can_close) await page.addInitScript(() => { window.claude = { use: async name => (name === 'comments' ? { canSendToClaude: async () => 'available' } : null) }; });
                 await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
@@ -98,9 +92,11 @@ test('the board lays out cleanly at desktop and phone sizes in every state', asy
                 await page.route('https://board.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
                 await page.goto('https://board.test/', { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
+                await page.evaluate(() => document.querySelectorAll('main details').forEach(details => { details.open = true; }));
                 if (can_close) await page.waitForSelector('body.can-close button.close');
                 const layout = await page.evaluate(measureLayout);
                 const where = `${viewport.name} ${case_name}${can_close ? ' with close buttons' : ''}`;
+                assert.deepEqual(all_page_errors, [], `${where}: the page threw while drawing`);
                 assert.equal(layout.status, case_name, where);
                 assert.equal(layout.lamp_text, LAMP_WORDS[case_name], where);
                 assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);

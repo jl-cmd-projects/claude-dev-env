@@ -43,6 +43,7 @@ ul.rows{list-style:none;margin:0;padding:0}
 .rows li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.35}
 .rows li:first-child{border-top:0}
 .rows i{width:12px;height:12px;border-radius:50%;margin-top:16px;background:var(--mut)}
+#needs .rows i{margin-top:4px}
 .rows .t{font-weight:600;overflow-wrap:anywhere}
 .rows a.t,.rows .t a{display:flex;align-items:center;min-height:44px;text-decoration:none}
 .rows a.t:hover,.rows .t a:hover{text-decoration:underline}
@@ -149,7 +150,7 @@ const right = (item, now_ms) => {
   return `active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
 };
 const STATE_WORDS = { failed: "Stopped", waiting: "Needs your answer", review: "Ready for you to look at", silent: "Gone quiet", working: "Working", done: "Done" };
-const needRow = (item, now_ms) => `<li class="${item.flag}"><i role="img" aria-label="${STATE_WORDS[item.flag]}"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
+const needRow = (item, now_ms) => `<li class="${item.flag}"><i aria-hidden="true"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
 const closeButton = (item, channel_id) => (item.kind === "thread" && item.flag !== "done" ? `<button class="close" type="button" data-channel="${esc(channel_id)}" data-thread="${esc(item.id)}" aria-label="Close ${esc(item.title)}">Close</button>` : "");
 const itemRow = (item, now_ms, channel_id) => `<li class="${item.flag}"><i role="img" aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${closeButton(item, channel_id)}${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
 const cardFor = (channel, now_ms) => {

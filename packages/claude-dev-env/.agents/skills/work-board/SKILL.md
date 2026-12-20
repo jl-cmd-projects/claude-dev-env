@@ -47,8 +47,6 @@ node build_page.mjs --out index.html --title "Every channel"
 
 Publish `index.html`, declare the `db` capability with `{"rules":[{"path":"board","read":"view","write":"admin"}]}`, then write each record to page database document `board/current`. The open page shows each write within seconds, with no republish. Each channel name and each item title on the page is its link.
 
-When the page's owner or an editor views it, each open thread has a Close button and each channel a Close all button. A press sends Claude a comment on the page, in the viewer's own name, asking it to close that thread or every open thread in that channel, with its id and link. The Claude session that published the page receives it, so publish the page from the session that can close threads, usually the main channel's. Declare `comments` beside `db` for these buttons.
-
 ## What the core promises
 
 | Promise | How it holds |
@@ -69,4 +67,4 @@ cd packages/claude-dev-env && node --test .agents/skills/work-board/*.test.mjs
 - [`board_links.test.mjs`](board_links.test.mjs): every link opens its own item, a core that sends items to their channel page fails, and the Dec 18 record that did so is refused.
 - [`check_board.test.mjs`](check_board.test.mjs): the command the collector runs before each write.
 - [`build_page.test.mjs`](build_page.test.mjs): the built page carries the core byte for byte, and its words use no short forms.
-- [`layout.test.mjs`](layout.test.mjs): Chrome at 1280 by 800, 390 by 844 and 360 by 740 pixels in six states, with a link on every row. It skips when no Chrome is present, and runs on GitHub.
+- [`layout.test.mjs`](layout.test.mjs): Chrome at 1280 by 800, 390 by 844 and 360 by 740 pixels in six states, with a link on every row. It fails when Chrome cannot start, and runs on GitHub. The repository variable `CI_TESTS_DISABLED` set to `work-board-layout` takes it out of CI.

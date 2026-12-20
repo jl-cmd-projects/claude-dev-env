@@ -1,4 +1,5 @@
 export const EVER_SHIPPED_SKILL_NAMES = new Set([
+    'agent-hub',
     'agent-prompt',
     'agent-status-page',
     'agent-status-watchdog',

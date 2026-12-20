@@ -141,13 +141,14 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 <summary>For agents: how to keep this page current</summary>
 <ol>
 <li>This page shows one JSON object that follows the schema <code>agent-status/1</code>, printed in full below. Every field is described there.</li>
-<li>Write the whole object at every step: when you start a task, finish one, skip one, get blocked, or change what you are doing. Set <code>updated_at</code> to the current time on each write.</li>
+<li>Write the whole object at every step: when you start a task, finish one, skip one, get blocked, push, reach the PR gate, start or end a review pass, or change what you are doing. When a review round starts, write its start time to that task's <code>note</code>, and add its verdict when it ends. Set <code>updated_at</code> to the current time on each write.</li>
 <li>Write at least once every <code>heartbeat_seconds</code>, even when nothing changed. If no write arrives in that time, the page turns red, stops its live motion and hides time left, because it can no longer vouch for the data.</li>
-<li>On claude.ai, write the object to this artifact's page database at document <code>status/current</code>: read it with db_get for its version, then db_write with op set, that path, the object and ifVersion. The page shows each write within seconds, with no republish.</li>
+<li>On claude.ai, write the object to this artifact's page database at document <code>status/current</code>: read it with db_get for its version once, then db_write with op set, that path, the object and ifVersion. Use the version each db_write returns as the next ifVersion, so each later update is one write. The page shows each write within seconds, with no republish.</li>
 <li>In a copy of this file anywhere else, replace the JSON inside the script tag with id <code>agent-status-state</code>. The page then reads it on load.</li>
 <li>A watchdog may write its own record at <code>status/watchdog</code>. The page uses it only to add an amber "nudged" note or a "you were flagged" line. It never makes the page look healthier. The agent that does the work never writes that record.</li>
 <li>Build each write from the last one: change only what moved, keep finished tasks in the list, and keep task ids stable.</li>
 <li>Set <code>checked_at</code> on a running task only after you read its worker's commits, diff and progress note, and write its <code>note</code> from that evidence. A running task with no <code>checked_at</code>, or one older than <code>heartbeat_seconds</code>, turns the page amber and stops its live motion.</li>
+<li>Set a repeating check in the session that owns this page, at a third of <code>heartbeat_seconds</code>, and on each tick run <code>status_update.mjs due</code>, read the evidence for each task it lists, set its <code>checked_at</code> and write the page. A worker's report is never the only trigger for a write.</li>
 <li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
 </ol>
 <pre id="schema-view"></pre>

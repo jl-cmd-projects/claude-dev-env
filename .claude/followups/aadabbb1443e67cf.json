@@ -1,0 +1,8 @@
+{
+  "rule_id": "validators",
+  "file_path": "packages/claude-dev-env/hooks/blocking/user_step_wording.py",
+  "message": "packages/claude-dev-env/hooks/blocking/user_step_wording.py:361: Function 'inability_claim_phrase' has nesting depth 3 (max 2)",
+  "check_id": "validators/nesting-depth",
+  "severity": "smell",
+  "origin_commit": "e560d51b08707fa6ed54287ff5a47b4346a60078"
+}

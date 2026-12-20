@@ -581,8 +581,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 				r.py("blocking/send_user_file_worktree_root_gate.py"),
 				r.py("blocking/sent_file_question_gate.py"),
 			)
-		case "AskUserQuestion":
-			calls = append(calls, r.py("blocking/question_brief_gate.py"))
 		case "Skill":
 			calls = append(calls, r.py("session/artifact_template_pointer.py"))
 		case "mcp__hearthbot__start_thread_session":
@@ -684,6 +682,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			r.py("blocking/final_reply_gate.py"),
 			r.py("blocking/open_tasks_stop_gate.py"),
 			r.py("blocking/auto_mode_refusal_stop_gate.py"),
+			r.py("blocking/agent_status_refresh_stop_gate.py"),
 			r.py("blocking/turn_review_gate.py"),
 		)
 		return r.runCalls(event, calls, raw, 1 == 1)
