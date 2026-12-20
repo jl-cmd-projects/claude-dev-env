@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.185.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.185.0...claude-dev-env-v8.185.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **agent-status-page:** refuse a write that hides a lapsed check ([#2991](https://github.com/jl-cmd-projects/claude-dev-env/issues/2991)) ([c320e99](https://github.com/jl-cmd-projects/claude-dev-env/commit/c320e994f25d4026073b831d584a1261bb2b365d))
+
 ## [8.185.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.184.1...claude-dev-env-v8.185.0) (2026-12-20)
 
 
