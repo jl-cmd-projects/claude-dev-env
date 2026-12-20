@@ -24,6 +24,8 @@ Cloud and Remote Control sessions come from Claude Code itself. The Refresh clou
 
 Each agent page has a Talk box. A message goes out through the same short Remote Control session, using Claude Code's documented `SendMessage` tool, so the target session receives it and answers in its own conversation. The hub shows the answer by reading that session's transcript, with no extra cost. A cloud session takes the message but Claude Code does not let it answer by message, so its page says to read the reply in claude.ai/code. A Remote Control session on another machine behaves the same, and an offline one gets the message when it reconnects. A session set to refuse messages returns Not sent.
 
+Each session row on the main page has a Nudge button. It sends the fixed text `NUDGE_TEXT` from `peer_relay.mjs` through the same route (`POST /api/nudge`), asking the agent to update its status record and task list and answer in one line. Rows that come only from a status file have no session, so they get no Nudge and no Talk box.
+
 ## Layout
 
 | File | What it does |
