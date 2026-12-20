@@ -143,3 +143,61 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
         await browser.close();
     }
 });
+
+test('multi-clause activity renders as fact pills and long task notes fold cleanly', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    const dense_run = {
+        ...sample_run,
+        activity: 'Batch 1 merged. Batch 2 merged. Batch 3 merged. Batch 4 merged. Batch 5 merged. Batch 6 merged. Batch 7 blocked.',
+        tasks: [
+            {
+                id: 'dense',
+                title: 'Secondary checks re-running',
+                state: 'active',
+                started_at: minutes_ago(10),
+                checked_at: new Date(now_ms - 59_000).toISOString(),
+                items: { done: 0, total: 3 },
+                item_seconds: { low: 180, mid: 300, high: 480 },
+                note: 'Synced three branches onto the latest commit; lint is green and checks are waiting on Windows and cloud review runs right now.',
+            },
+            {
+                id: 'waiting',
+                title: 'Follow-up batch',
+                state: 'todo',
+                items: { done: 2, total: 5 },
+            },
+        ],
+    };
+    const abbr_run = {
+        ...sample_run,
+        activity: 'Waiting on e.g. Windows and PR 12 vs. PR 13 checks',
+    };
+    try {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        await page.clock.install({ time: new Date(now_ms) });
+        await page.setContent(buildPage({ title: 'Dense run', state: dense_run }), { waitUntil: 'load' });
+        assert.equal(await page.locator('#activity').isVisible(), false);
+        assert.equal(await page.locator('#activity-pills .fact-pill').count(), 7, 'every clause must render without silent drop');
+        assert.match(await page.locator('#list > li').nth(1).textContent(), /2 of 5 done/);
+        const note_summary = page.locator('details.note-more summary');
+        assert.equal(await page.locator('details.note-more').evaluate(el => el.open), false);
+        await note_summary.focus();
+        await note_summary.click();
+        assert.equal(await page.locator('details.note-more').evaluate(el => el.open), true);
+        await page.clock.fastForward(2000);
+        assert.match(await page.locator('#list > li').first().textContent(), /Checked 1 minute ago/);
+        assert.equal(await page.locator('details.note-more').evaluate(el => el.open), true, 'Full note must stay open across live ticks');
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName === 'SUMMARY'), true, 'summary focus must persist across live ticks');
+        await page.close();
+
+        const abbr_page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        await abbr_page.clock.setFixedTime(new Date(now_ms));
+        await abbr_page.setContent(buildPage({ title: 'Abbr run', state: abbr_run }), { waitUntil: 'load' });
+        assert.equal(await abbr_page.locator('#activity').isVisible(), true);
+        assert.equal(await abbr_page.locator('#activity-pills').isVisible(), false);
+        await abbr_page.close();
+    } finally {
+        await browser.close();
+    }
+});
