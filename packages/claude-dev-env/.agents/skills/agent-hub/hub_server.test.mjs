@@ -121,7 +121,7 @@ test('should show the estimate of an agent that keeps a status run, from the ope
   try {
     const base = await new Promise((resolve, reject) => {
       let text = '';
-      child.stdout.on('data', chunk => { text += chunk; const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\//); if (match) resolve(`http://127.0.0.1:${match[1]}`); });
+      child.stdout.on('data', chunk => { text += chunk; const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)/); if (match) resolve(`http://127.0.0.1:${match[1]}`); });
       child.on('exit', code => reject(new Error(`hub exited ${code}`)));
     });
     const board = await (await fetch(`${base}/api/board`)).json();
