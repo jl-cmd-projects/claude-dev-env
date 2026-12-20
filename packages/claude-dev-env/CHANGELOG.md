@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.182.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.182.1...claude-dev-env-v8.182.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **turn-review:** take the closest pre-turn base after the turn moves its checkout ([#2975](https://github.com/jl-cmd-projects/claude-dev-env/issues/2975)) ([84065c1](https://github.com/jl-cmd-projects/claude-dev-env/commit/84065c135a0610d48d6d4ac516ff72babdce9cba))
+
 ## [8.182.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.182.0...claude-dev-env-v8.182.1) (2026-12-20)
 
 
