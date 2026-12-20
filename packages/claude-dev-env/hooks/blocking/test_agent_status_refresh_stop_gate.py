@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -206,12 +207,13 @@ def test_should_hold_when_the_scheduling_call_came_before_the_last_status_start(
     _assert_held(completed)
 
 
-def test_should_hold_a_session_that_only_writes_to_an_existing_status_page(tmp_path: Path) -> None:
+def test_should_stay_quiet_in_a_session_that_only_refreshes_an_existing_status_page(
+    tmp_path: Path,
+) -> None:
     state_path = _state_file(tmp_path, ["active"])
 
-    completed = _run_gate(tmp_path, _write_call(state_path))
-
-    _assert_held(completed)
+    _assert_quiet(_run_gate(tmp_path, _write_call(state_path)))
+    _assert_quiet(_run_gate(tmp_path, _status_update_call(state_path, "heartbeat")))
 
 
 def test_should_stay_quiet_when_every_task_is_done_or_skipped(tmp_path: Path) -> None:
@@ -293,18 +295,47 @@ def test_should_not_open_a_status_path_outside_the_session_directory(tmp_path: P
     _assert_held(inside_run)
 
 
-@pytest.mark.parametrize(
-    "network_path", ["\\\\127.0.0.1\\share\\run.json", "//127.0.0.1/share/run.json", "\\\\?\\C:\\run.json"]
-)
-def test_should_not_open_a_network_or_device_path(tmp_path: Path, network_path: str) -> None:
-    all_records = _init_call() + _tool_call(
+ALL_UNOPENED_PATHS = [
+    "\\\\192.0.2.9\\share\\run.json",
+    "\\/192.0.2.9\\share\\run.json",
+    "/\\192.0.2.9\\share\\run.json",
+    "//192.0.2.9/share/run.json",
+    "\\\\?\\UNC\\192.0.2.9\\share\\run.json",
+    "\\\\.\\pipe\\run",
+    "../outside.json",
+    "sub/../../outside.json",
+]
+MAXIMUM_SECONDS_WITHOUT_NETWORK = 8.0
+
+
+def _unopened_path_routes(unopened_path: str) -> list[list[dict[str, object]]]:
+    write_call = _tool_call(
         "toolu_net",
         "ArtifactData",
-        {"action": "set", "collection": "status", "doc_id": "current", "file_path": network_path},
+        {"action": "set", "collection": "status", "doc_id": "current", "file_path": unopened_path},
     )
-    all_records += _status_update_call(network_path, "heartbeat", call_id="toolu_net_update")
+    return [
+        _init_call() + write_call,
+        _init_call() + _status_update_call(unopened_path, "heartbeat"),
+        _init_call()
+        + _status_update_call("run.json", "heartbeat", prefix=f'cd "{unopened_path}" && '),
+    ]
 
-    _assert_quiet(_run_gate(tmp_path, all_records))
+
+@pytest.mark.parametrize("unopened_path", ALL_UNOPENED_PATHS)
+def test_should_not_open_a_network_device_or_outside_path(
+    tmp_path: Path, unopened_path: str
+) -> None:
+    session_directory = tmp_path / "session"
+    session_directory.mkdir()
+    _state_file(tmp_path, ["active"], "outside.json")
+    for each_records in _unopened_path_routes(unopened_path):
+        started_at = time.monotonic()
+
+        completed = _run_gate_in(tmp_path, each_records, str(session_directory))
+
+        _assert_quiet(completed)
+        assert time.monotonic() - started_at < MAXIMUM_SECONDS_WITHOUT_NETWORK
 
 
 def test_should_ignore_a_status_write_whose_call_failed(tmp_path: Path) -> None:

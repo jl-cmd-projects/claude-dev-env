@@ -8,7 +8,8 @@ transcript at each Stop::
 
     status event      a Bash or PowerShell call that runs status_update.mjs, or an
                       ArtifactData set, update or batch write to status/current
-    status start      the last status_update.mjs init call, else the first status event
+    status start      the last status_update.mjs init call; a session with no init
+                      call, such as one run of a scheduled refresh, has none
     scheduling call   CronCreate, ScheduleWakeup or a scheduled-task create that
                       did not fail, after the status start
 
@@ -17,7 +18,7 @@ transcript at each Stop::
     start, one-shot call (ScheduleWakeup, recurring false)
         after the last status event                         -> quiet
     every task done or skipped in the last status           -> quiet
-    last status unreadable, or no status event              -> quiet
+    last status unreadable, or no status start              -> quiet
     stop_hook_active, or an unreadable transcript           -> quiet
 
 The last status is the one the newest status event names: its ArtifactData
@@ -30,9 +31,10 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import shlex
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 _hooks_root_directory = str(Path(__file__).resolve().parent.parent)
 if _hooks_root_directory not in sys.path:
@@ -42,7 +44,6 @@ from auto_mode_question_transcript import TranscriptCall, read_transcript
 from hooks_constants.agent_status_refresh_stop_gate_constants import (
     ACTION_INPUT_KEY,
     ALL_CLOSED_TASK_STATES,
-    ALL_NETWORK_PATH_PREFIXES,
     ALL_NODE_PROGRAM_NAMES,
     ALL_ONE_SHOT_TOOL_NAMES,
     ALL_SCHEDULING_TOOL_NAMES,
@@ -71,6 +72,7 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
     INIT_COMMAND_NAME,
     INLINE_STATUS_INPUT_KEY,
     MINIMUM_REFRESH_MINUTES,
+    NETWORK_PATH_PREFIX,
     OPTION_PREFIX,
     PATH_SEPARATOR_BACKSLASH,
     PATH_SEPARATOR_SLASH,
@@ -187,9 +189,7 @@ def _is_status_event(call: TranscriptCall) -> bool:
 
 def _status_start_index(all_events: list[int], all_calls: list[TranscriptCall]) -> int | None:
     all_init_indexes = [each for each in all_events if _runs_status_init(all_calls[each])]
-    if all_init_indexes:
-        return all_init_indexes[-1]
-    return all_events[0] if all_events else None
+    return all_init_indexes[-1] if all_init_indexes else None
 
 
 def _is_recurring(call: TranscriptCall) -> bool:
@@ -227,7 +227,18 @@ def _has_refresh_after(
 
 
 def _is_network_path(path_text: str) -> bool:
-    return path_text.startswith(ALL_NETWORK_PATH_PREFIXES)
+    backslash_text = path_text.replace(PATH_SEPARATOR_SLASH, PATH_SEPARATOR_BACKSLASH)
+    return backslash_text.startswith(NETWORK_PATH_PREFIX) or PureWindowsPath(
+        backslash_text
+    ).drive.startswith(NETWORK_PATH_PREFIX)
+
+
+def _is_inside(path_text: str, root_text: str) -> bool:
+    all_normalized_texts = [os.path.normcase(each) for each in (path_text, root_text)]
+    try:
+        return os.path.commonpath(all_normalized_texts) == all_normalized_texts[1]
+    except ValueError:
+        return False
 
 
 def _changed_directory(call: TranscriptCall) -> str | None:
@@ -246,11 +257,13 @@ def _readable_path(
     all_path_texts = [file_path, changed_directory or "", session_directory or ""]
     if session_directory is None or any(_is_network_path(each) for each in all_path_texts):
         return None
-    session_root = Path(session_directory)
-    base_directory = session_root / changed_directory if changed_directory else session_root
+    session_root = os.path.normpath(session_directory)
+    joined_path = os.path.normpath(os.path.join(session_root, changed_directory or "", file_path))
+    if not os.path.isabs(session_root) or not _is_inside(joined_path, session_root):
+        return None
     try:
-        resolved_path = (base_directory / file_path).resolve()
-        if not resolved_path.is_relative_to(session_root.resolve()):
+        resolved_path = Path(joined_path).resolve()
+        if not _is_inside(str(resolved_path), str(Path(session_root).resolve())):
             return None
     except (OSError, ValueError):
         return None
