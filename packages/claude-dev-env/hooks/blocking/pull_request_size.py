@@ -270,7 +270,8 @@ def oversize_or_base_reason(all_payload_fields: Mapping[str, object]) -> str | N
 
 def main(all_arguments: list[str]) -> int:
     """Check the create whose arguments these are, for callers outside the PreToolUse gate."""
-    reason = refusal_reason(opening_from_words(all_arguments, None, ""), None)
+    opening = opening_from_words(all_arguments, str(Path.cwd()), "")
+    reason = refusal_reason(_opening_in_head_worktree(opening), None)
     if reason is not None:
         sys.stderr.write(reason + "\n")
     return int(reason is not None)

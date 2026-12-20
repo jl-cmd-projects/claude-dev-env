@@ -164,6 +164,25 @@ def test_create_outside_a_checkout_measures_the_worktree_of_the_named_repository
     assert "changes 450 lines" in _gate_stdout(outside_folder, command, None)
 
 
+@pytest.mark.parametrize(
+    ("head", "expected_exit", "expected_text"),
+    [("fits-x", 0, ""), ("large-x", 1, "changes 450 lines")],
+)
+def test_size_script_outside_a_checkout_measures_the_worktree_of_the_named_repository(
+    outside_folder: Path, head: str, expected_exit: int, expected_text: str
+) -> None:
+    size_script = Path(pull_request_size.__file__)
+    all_create_words = ["--repo", "Team/app", "--head", head, "--base", "main", "--title", "t", "--body", "b"]
+    completed = subprocess.run(
+        [sys.executable, str(size_script), "gh", "pr", "create", *all_create_words],
+        cwd=outside_folder,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == expected_exit, completed.stderr
+    assert expected_text in completed.stderr
+
+
 def test_dispatch_outside_a_checkout_passes_over_a_folder_it_cannot_open(
     outside_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
