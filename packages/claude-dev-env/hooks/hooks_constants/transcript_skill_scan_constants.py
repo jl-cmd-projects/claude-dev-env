@@ -32,6 +32,7 @@ TOOL_USE_BLOCK_TYPE = "tool_use"
 USER_ENTRY_TYPE = "user"
 META_ENTRY_FIELD = "isMeta"
 TOOL_RESULT_BLOCK_TYPE = "tool_result"
+TOOL_RESULT_SCAN_TEXT = f'"{TOOL_RESULT_BLOCK_TYPE}"'
 IS_ERROR_FIELD = "is_error"
 TOOL_USE_ID_FIELD = "tool_use_id"
 ORIGIN_FIELD = "origin"
