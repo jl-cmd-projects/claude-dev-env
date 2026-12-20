@@ -12,10 +12,11 @@ import { runCli } from '../agent-status-page/status_update.mjs';
 const SERVER_PATH = fileURLToPath(new URL('./hub_server.mjs', import.meta.url));
 const UPDATE_PATH = fileURLToPath(new URL('../agent-status-page/status_update.mjs', import.meta.url));
 
-async function startHub(all_args) {
+async function startHub(all_args, makeEnvironment = null) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-hub-'));
   mkdirSync(join(dir, 'claude', 'projects', 'demo'), { recursive: true });
-  const child = spawn(process.execPath, [SERVER_PATH, '--dir', dir, '--claude-dir', join(dir, 'claude'), '--port', '0', ...all_args]);
+  const source_args = makeEnvironment ? [] : ['--claude-dir', join(dir, 'claude')];
+  const child = spawn(process.execPath, [SERVER_PATH, '--dir', dir, ...source_args, '--port', '0', ...all_args], { env: { ...process.env, ...makeEnvironment?.(dir) } });
   const address = await new Promise((resolve, reject) => {
     let text = '';
     child.stdout.on('data', chunk => { text += chunk; const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/(\?token=([0-9a-f]+))?/); if (match) resolve({ base: `http://127.0.0.1:${match[1]}`, token: match[3] ?? null }); });
@@ -127,4 +128,28 @@ test('should show the estimate of an agent that keeps a status run, from the ope
     const board = await (await fetch(`${base}/api/board`)).json();
     assert.equal(board.statuses[session_id].tasks[0].estimate_seconds, 600);
   } finally { child.kill(); rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
+});
+
+test('should list sessions from every account profile, one added while the hub runs included', async () => {
+  const addSession = (dir, home_name, id) => {
+    const project = join(dir, 'home', home_name, 'projects', 'demo');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, `${id}.jsonl`), JSON.stringify({ sessionId: id, type: 'user', message: { role: 'user', content: `Work on ${id}` } }));
+  };
+  const hub = await startHub(['--host', '127.0.0.1'], dir => {
+    addSession(dir, '.claude', 'main-1');
+    addSession(dir, '.claude-profiles/first', 'first-1');
+    return { HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home'), CLAUDE_CONFIG_DIR: '', LLM_SETTINGS_PROFILES_ROOT: '' };
+  });
+  try {
+    const sessionIds = async () => (await (await fetch(`${hub.base}/api/board`)).json()).sessions.map(each => each.id).sort();
+    assert.deepEqual(await sessionIds(), ['first-1', 'main-1']);
+    addSession(hub.dir, '.claude-profiles/second', 'second-1');
+    let all_ids = [];
+    for (let attempt = 0; attempt < 30 && all_ids.length < 3; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      all_ids = await sessionIds();
+    }
+    assert.deepEqual(all_ids, ['first-1', 'main-1', 'second-1']);
+  } finally { hub.stop(); }
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -68,4 +68,14 @@ test('should stay quiet for a finished run, another session, or with no recorded
     const finished = stopHook(home);
     assert.equal(finished.status, 0);
     assert.equal(finished.stderr, '');
+}));
+
+test('should load from the installed layout where the status page skill sits at skills/agent-status-page', () => withHome(home => {
+    const installed_hook_directory = join(home, 'hooks', 'lifecycle');
+    mkdirSync(installed_hook_directory, { recursive: true });
+    cpSync(hook_path, join(installed_hook_directory, 'status_page_wake.mjs'));
+    cpSync(join(hooks_directory, '..', '.agents', 'skills', 'agent-status-page'), join(home, 'skills', 'agent-status-page'), { recursive: true });
+    const result = spawnSync(process.execPath, [join(installed_hook_directory, 'status_page_wake.mjs')], { input: JSON.stringify({ session_id }), env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /ERR_MODULE_NOT_FOUND/);
 }));
