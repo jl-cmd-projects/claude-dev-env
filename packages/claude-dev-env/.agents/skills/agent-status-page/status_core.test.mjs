@@ -290,21 +290,31 @@ test('items with item_seconds and concurrency compute a range and respect single
     const status_view = core.view(state, base_ms);
     const batch = status_view.tasks[0];
     const last = status_view.tasks[1];
+    const eff_waves = 23 / 2;
+    const expected_mid = eff_waves * 300;
+    const spread = Math.sqrt(eff_waves);
     assert.equal(batch.eta_basis, 'item_estimate');
-    assert.equal(batch.low_seconds, (23 * 180) / 2);
-    assert.equal(batch.remaining_seconds, (23 * 300) / 2);
-    assert.equal(batch.high_seconds, (23 * 540) / 2);
+    assert.ok(Math.abs(batch.low_seconds - (expected_mid - spread * (300 - 180))) < 1e-6);
+    assert.ok(Math.abs(batch.remaining_seconds - expected_mid) < 1e-6);
+    assert.ok(Math.abs(batch.high_seconds - (expected_mid + spread * (540 - 300))) < 1e-6);
     assert.equal(batch.rate_seconds_per_item, 150);
     assert.deepEqual(batch.items, { done: 11, total: 34, remaining: 23 });
     assert.equal(last.low_seconds, 120);
     assert.equal(last.remaining_seconds, 240);
     assert.equal(last.high_seconds, 480);
-    assert.equal(status_view.eta.low_seconds, 2190);
-    assert.equal(status_view.eta.seconds, 3690);
-    assert.equal(status_view.eta.high_seconds, 6690);
-    assert.equal(status_view.eta.finish_low_ms, base_ms + 2_190_000);
-    assert.equal(status_view.eta.finish_high_ms, base_ms + 6_690_000);
+    assert.ok(Math.abs(status_view.eta.low_seconds - (batch.low_seconds + 120)) < 1e-6);
+    assert.ok(Math.abs(status_view.eta.seconds - (batch.remaining_seconds + 240)) < 1e-6);
+    assert.ok(Math.abs(status_view.eta.high_seconds - (batch.high_seconds + 480)) < 1e-6);
+    assert.ok(batch.high_seconds - batch.low_seconds < eff_waves * (540 - 180) * 0.5);
     assert.equal(status_view.eta.is_lower_bound, false);
+    const low_floor = core.view({
+        schema: 'agent-status/1', title: 'Floor', goal: 'Check floor', activity: 'Working', updater: 'helper',
+        updated_at: iso(base_ms), heartbeat_seconds: 900,
+        tasks: [{ id: 'single', title: 'Single item', state: 'active', started_at: iso(base_ms), checked_at: iso(base_ms), items: { done: 0, total: 1 }, item_seconds: { low: 100, mid: 200, high: 350 }, concurrency: 4 }],
+    }, base_ms).tasks[0];
+    assert.equal(low_floor.low_seconds, 100);
+    assert.equal(low_floor.remaining_seconds, 200);
+    assert.equal(low_floor.high_seconds, 350);
 });
 
 test('items without item_seconds use observed pace and narrow the spread as items finish', () => {

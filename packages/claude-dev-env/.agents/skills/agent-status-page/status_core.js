@@ -232,11 +232,15 @@ const AgentStatusCore = (() => {
     if (items && task.item_seconds) {
       const slots = task.concurrency ?? 1;
       const each = task.item_seconds;
-      const span = seconds => (items.remaining === 0 ? 0 : Math.max(seconds, (items.remaining * seconds) / slots));
+      const eff_waves = items.remaining === 0 ? 0 : Math.max(1, items.remaining / slots);
+      const mid = eff_waves * each.mid;
+      const spread = Math.sqrt(eff_waves);
+      const low = items.remaining === 0 ? 0 : Math.max(each.low, mid - spread * (each.mid - each.low));
+      const high = items.remaining === 0 ? 0 : Math.max(mid, mid + spread * (each.high - each.mid));
       return {
-        remaining_seconds: span(each.mid),
-        low_seconds: span(each.low),
-        high_seconds: span(each.high),
+        remaining_seconds: mid,
+        low_seconds: low,
+        high_seconds: high,
         overrun_seconds: 0,
         eta_basis: "item_estimate",
         rate_seconds_per_item: each.mid / slots,
