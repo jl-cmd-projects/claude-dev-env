@@ -125,6 +125,7 @@ export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'step-notes',
     'structure-prompt',
     'suggest',
+    'target-sweep',
     'sync-dev-env',
     'syncing-submodules',
     'task-build',
