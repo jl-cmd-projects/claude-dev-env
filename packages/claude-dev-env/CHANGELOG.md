@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.192.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.192.0...claude-dev-env-v8.192.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **hooks:** skip cloud GraphQL gate under Antigravity bridge ([#3025](https://github.com/jl-cmd-projects/claude-dev-env/issues/3025)) ([a70f9d3](https://github.com/jl-cmd-projects/claude-dev-env/commit/a70f9d329cb671111f6e59baa71b276543251cb7))
+
 ## [8.192.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.191.1...claude-dev-env-v8.192.0) (2026-12-20)
 
 
