@@ -1,35 +1,27 @@
 # Inverse Trust Pyramid & Performance Compass
 
-Modeled on Lauren Tan's (`@poteto`) SpaceXSI / Grok Bot talk *All Code Is Slop (Except Mine)* (AI Engineer Code Summit 2026) and the local `pstack` principles.
+Rubric modeled on Lauren Tan's (`@poteto`) talk *All Code Is Slop (Except Mine)* and `pstack` principles.
 
 ## Inverse Trust Pyramid (widest = highest leverage)
 
-1. **Codebase boundaries (widest).** Separate pure domain (`core/`), I/O and caches (`ingest/`), render/adapters (`ui/`), and static gates (`guards/`). Make the slow or wrong path structurally impossible to import.
-2. **Static analysis.** Convert every recurring regression (cross-layer imports, sync I/O on hot paths, blocking external fonts, ad-hoc timers, regex HTML surgery, hack comments, banned default colors) into an immediate lint/test failure pointing to the sanctioned path.
-3. **Verification.** Machine-verifiable proofs: property tests (`fast-check` / `hypothesis`), end-to-end tests against the built artifact, and frozen P95 budgets.
-4. **Prose & prompts (thin).** Keep only judgment calls that cannot be mechanically checked. Never add a second warning paragraph when a check can fail closed.
-5. **Human review (narrow tip).** Last resort, never the primary defense against regressions.
+1. **Codebase boundaries.** Split pure core, I/O/caches, adapters/render, and static guards so wrong imports fail.
+2. **Static analysis.** Turn recurring regressions into lint or schema failures pointing to the sanctioned path.
+3. **Verification.** Property tests (`fast-check` / `hypothesis`), built-artifact E2E tests, and frozen P95 budgets.
+4. **Prose.** Keep only judgment calls no check can enforce.
+5. **Human review.** Last resort, never the primary guard.
 
-## Performance Mantras (apply cheapest-first)
+## Performance Mantras (cheapest first)
 
-1. **Don't do it** — delete unused work, duplicate daemons, blocking assets, and speculative reads.
-2. **Don't do it again** — cache pre-parsed metadata, pre-serialized buffers, and ETags keyed by `mtime`/`size` or hash.
-3. **Do it less** — bound scans, paginate/batch APIs, and patch keyed DOM rows in place.
-4. **Do it later** — defer off-critical-path work behind background refreshes or explicit user actions.
-5. **Do it when they're not looking** — precompute snapshots and indexes before the request arrives.
-6. **Do it concurrently** — parallelize independent I/O (`Promise.all` / `ThreadPoolExecutor`) inside headroom guards.
-7. **Do it cheaper** — only after 1→6, optimize hot loops and allocations.
+1. **Don't do it** — delete unused work, duplicate daemons, blocking assets, speculative reads.
+2. **Don't do it again** — cache parsed metadata, buffers, and ETags keyed by `mtime`/size or hash.
+3. **Do it less** — bound scans, batch APIs, patch keyed DOM rows in place.
+4. **Do it later** — defer off-critical-path work to background refresh or user action.
+5. **Do it when idle** — precompute snapshots and indexes ahead of requests.
+6. **Do it concurrently** — parallelize independent I/O inside headroom caps.
+7. **Do it cheaper** — tune hot loops and allocations last.
 
-## Frozen P95 Benchmark Checklist (`benchmark-checklist`)
+## Frozen P95 checklist
 
-Before claiming any speedup, freeze one repeatable harness and report:
-
-- **Workload:** realistic worst-case size & churn (e.g., 100 rows, live repo size, representative payload bytes).
-- **Runs:** ≥5 alternating A/B rounds; report median, range, **P95**, and **P99/max**.
-- **Work & errors:** verify identical work happened and `errors === 0`.
-- **Named limiter:** isolate TCP/loopback/DNS overhead (e.g., keep-alive vs fresh connect) before trusting the number.
-- **Keep-or-revert:** one hypothesis per measurement; revert changes that stay within noise or break the regression gate.
-
-## Comment hygiene
-
-Strip comments that excuse hacks (`// hack`, `// workaround`, `// TODO perf`). Future agents read them as permission slips. Fix the structure or put an explicit allowlist entry in the guard with an owner and expiry.
+- Worst-case workload size and churn; ≥5 alternating A/B rounds reporting median, range, P95, and P99/max.
+- Identical work done, `errors === 0`, and named limiter isolated before trusting timings.
+- One hypothesis per run; revert noise or regressions.

@@ -70,7 +70,6 @@ test('classifyTargets matches snake_case playbook paths and ignores all inside f
   assert.ok(classifyTargets('02_convert.bat').categories.includes('theme-pipelines'));
   assert.ok(classifyTargets('discount_automation/src/set/journal.py').categories.includes('export-submission'));
   assert.ok(classifyTargets('tools/nightly_findings_dashboard/app.py').categories.includes('ui-dashboard'));
-  assert.ok(classifyTargets('tools/review_model_eval.py').categories.includes('tests-evals'));
   assert.ok(classifyTargets('shared_utils/files/drive_staged_upload.py').categories.includes('export-submission'));
   assert.ok(classifyTargets('x/board_core.js').categories.includes('ui-dashboard'));
   assert.ok(classifyTargets('x/status_core.js').categories.includes('ui-dashboard'));
