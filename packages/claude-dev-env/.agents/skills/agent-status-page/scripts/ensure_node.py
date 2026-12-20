@@ -174,18 +174,24 @@ def install_node(
     return target
 
 
-def main(fetch: Callable[[str], bytes] = _download) -> int:
+def main(
+    fetch: Callable[[str], bytes] = _download,
+    prove: Callable[[Path], None] = _run_once,
+) -> int:
     """Print where node is, installing it first when it is missing.
 
     Args:
         fetch: Reads the bytes at an address.
+        prove: Runs the program, and raises when it does not work.
 
     Returns:
         0 when node is there, 1 when it could not be installed.
     """
     system = platform.system()
     try:
-        node = find_node(system) or install_node(system, platform.machine(), fetch)
+        node = find_node(system) or install_node(
+            system, platform.machine(), fetch, prove
+        )
     except (
         OSError,
         ValueError,
