@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.191.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.191.0...claude-dev-env-v8.191.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **agent-status-page:** fix phone fold grid and critical-path footnote ([#3019](https://github.com/jl-cmd-projects/claude-dev-env/issues/3019)) ([fc18b98](https://github.com/jl-cmd-projects/claude-dev-env/commit/fc18b989a9c70306ec9a34982e5671e83731c0f8))
+
 ## [8.191.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.190.0...claude-dev-env-v8.191.0) (2026-12-20)
 
 
