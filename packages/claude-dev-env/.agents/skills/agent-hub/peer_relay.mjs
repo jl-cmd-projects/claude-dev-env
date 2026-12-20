@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { HUB_NOTICE } from './session_messages.mjs';
 
 export const RELAY_NAME = 'hub-relay';
 const REMOTE_KIND_ENVIRONMENTS = { cloud: 'anthropic_cloud', 'Remote Control': 'remote_control' };
@@ -88,6 +89,24 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
       if (removal?.standard_text.startsWith('removed')) break;
     }
   }
+}
+
+const SENT_PATTERN = /^sent:/i;
+
+const sendPrompt = (target, text) => [
+  `Use the SendMessage tool exactly once to send the message between the markers to the session ${target}.`,
+  'Call ListAgents first only when you need the address. When no session or more than one session fits, send nothing.',
+  'When the SendMessage tool reports the message was sent, reply "Sent:" followed by the tool result. For any other outcome, including a tool error, reply "Not sent:" followed by the reason.',
+  '<message>',
+  text,
+  '</message>',
+].join('\n');
+
+export const peerTarget = session => session.id.startsWith('peer-') ? `listed as [${session.id.slice('peer-'.length)}]` : `titled ${JSON.stringify(session.title)}`;
+
+export async function sendMessage(session, text, options) {
+  const tool_reply = (await relayTurn(sendPrompt(peerTarget(session), `${text}\n\n${HUB_NOTICE}`), 'ListAgents,SendMessage', options)).trim();
+  return { delivered: SENT_PATTERN.test(tool_reply), result: tool_reply.slice(0, 500) };
 }
 
 export async function listPeers(options) {
