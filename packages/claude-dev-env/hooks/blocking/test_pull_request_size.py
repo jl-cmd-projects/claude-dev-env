@@ -1,16 +1,23 @@
 """End-to-end test of the pull request size and base check over a scratch repository."""
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 import pull_request_size
 
+if TYPE_CHECKING:
+    from conftest import JudgeStub
+
 GATE_PATH = Path(__file__).resolve().parent / "pr_lifecycle_skill_gate.py"
+DISPATCHER_PATH = Path(__file__).resolve().parent / "bash_pre_tool_use_dispatcher.py"
 
 
 def _git(checkout: Path, *all_words: str) -> None:
@@ -181,6 +188,31 @@ def test_size_script_outside_a_checkout_measures_the_worktree_of_the_named_repos
     )
     assert completed.returncode == expected_exit, completed.stderr
     assert expected_text in completed.stderr
+
+
+@pytest.fixture
+def path_before_stub() -> str:
+    return os.environ["PATH"]
+
+
+def test_dispatch_outside_a_checkout_passes_every_bash_gate(
+    outside_folder: Path, path_before_stub: str, judge_stub: JudgeStub
+) -> None:
+    command = (
+        "gh workflow run open-pr-as-app.yml --repo Team/app --ref main"
+        " -f head=fits-x -f base=main -f title=t -f body=b -f execution_route=hosted"
+    )
+    payload = {"tool_name": "Bash", "cwd": str(outside_folder), "tool_input": {"command": command}}
+    stub_first_path = os.environ["PATH"] + os.pathsep + path_before_stub
+    dispatcher = subprocess.run(
+        [sys.executable, str(DISPATCHER_PATH)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": stub_first_path},
+    )
+    assert dispatcher.stdout.strip() == "", dispatcher.stdout
+    assert judge_stub.calls()
 
 
 def test_dispatch_outside_a_checkout_passes_over_a_folder_it_cannot_open(
