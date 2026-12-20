@@ -52,7 +52,8 @@ class Opening:
     """One pull request a call opens.
 
     Attributes:
-        repository: The ``owner/name`` the call names, or empty for the checkout's own.
+        repository: The ``owner/name`` the call names, ``host/owner/name`` for a host other
+            than github.com, or empty for the checkout's own.
         base: The target branch, or empty for the default branch or a shell variable.
         head: The source branch, or empty for the one checked out.
         title: The title, or empty.
