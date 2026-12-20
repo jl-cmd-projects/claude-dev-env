@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.186.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.185.2...claude-dev-env-v8.186.0) (2026-12-20)
+
+
+### Features
+
+* **skills:** add the full-send autonomous prompt skill ([#2994](https://github.com/jl-cmd-projects/claude-dev-env/issues/2994)) ([e84ef21](https://github.com/jl-cmd-projects/claude-dev-env/commit/e84ef21412f380d7bd5c4bba987354063127697f))
+
 ## [8.185.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.185.1...claude-dev-env-v8.185.2) (2026-12-20)
 
 
