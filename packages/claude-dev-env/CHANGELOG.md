@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.191.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.190.0...claude-dev-env-v8.191.0) (2026-12-20)
+
+
+### Features
+
+* **agent-status-page:** fold completed tasks and add timing property tests ([#3017](https://github.com/jl-cmd-projects/claude-dev-env/issues/3017)) ([7517827](https://github.com/jl-cmd-projects/claude-dev-env/commit/751782733404a32791022259952c952b65d2f51b))
+
 ## [8.190.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.189.0...claude-dev-env-v8.190.0) (2026-12-20)
 
 
