@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.189.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.188.1...claude-dev-env-v8.189.0) (2026-12-20)
+
+
+### Features
+
+* **agent-hub:** message an agent and read its reply from its own session ([#3012](https://github.com/jl-cmd-projects/claude-dev-env/issues/3012)) ([c2b8a2b](https://github.com/jl-cmd-projects/claude-dev-env/commit/c2b8a2be3b45088d82cb545581e67f0acdd18a35))
+
 ## [8.188.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.188.0...claude-dev-env-v8.188.1) (2026-12-20)
 
 
