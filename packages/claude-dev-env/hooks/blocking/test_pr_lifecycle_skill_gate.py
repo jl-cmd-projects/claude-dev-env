@@ -169,6 +169,17 @@ def test_skill_call_with_no_result_before_compaction_stays_denied(tmp_path: Path
     _assert_denied(_payload("git commit -m fix", path))
 
 
+def test_skill_result_without_the_skill_name_still_counts_after_compaction(tmp_path: Path) -> None:
+    path = tmp_path / "unnamed_result.jsonl"
+    all_lines = [
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}),
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Skill loaded"}]}}),
+        json.dumps({"subtype": "compact_boundary"}),
+    ]
+    path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    assert gate.decision_for(_payload("git commit -m fix", path)) is None
+
+
 def test_compaction_with_no_load_in_the_session_stays_denied(tmp_path: Path) -> None:
     _assert_denied(_payload("git commit -m fix", _transcript(tmp_path, compact=True)))
 
