@@ -258,10 +258,153 @@ test('a run with an active task shows its time left, the measured median for une
     assert.equal(status_view.current.id, 'b');
     assert.deepEqual(status_view.tasks.map(task => task.remaining_seconds), [0, 1200, 600]);
     assert.equal(status_view.tasks[2].eta_basis, 'measured');
-    assert.deepEqual(status_view.eta, { seconds: 1800, is_lower_bound: false, finish_ms: base_ms + 1_800_000, measured_count: 1 });
+    assert.deepEqual(status_view.eta, {
+        seconds: 1800, low_seconds: 1800, high_seconds: 1800,
+        is_lower_bound: false, finish_ms: base_ms + 1_800_000,
+        finish_low_ms: base_ms + 1_800_000, finish_high_ms: base_ms + 1_800_000,
+        measured_count: 1, method: 'sequential', critical_path: ['b', 'c'],
+        unknown_count: 0, overrun_count: 0,
+    });
     const overdue = core.view(state, base_ms + 1_500_000);
     assert.equal(overdue.tasks[1].overrun_seconds, 300);
+    assert.equal(overdue.tasks[1].is_overrun, true);
+    assert.equal(overdue.eta.overrun_count, 1);
     assert.equal(overdue.eta.is_lower_bound, true);
+});
+
+test('items with item_seconds and concurrency compute a range and respect single-item latency floor', () => {
+    const state = {
+        schema: 'agent-status/1', title: 'Queue', goal: 'Drain queue', activity: 'Merging PRs', updater: 'helper',
+        updated_at: iso(base_ms), heartbeat_seconds: 900,
+        tasks: [
+            {
+                id: 'batch', title: 'Merge batch', state: 'active', started_at: iso(base_ms - 600_000), checked_at: iso(base_ms),
+                items: { done: 11, total: 34 }, item_seconds: { low: 180, mid: 300, high: 540 }, concurrency: 2,
+            },
+            {
+                id: 'last', title: 'Final PR', state: 'todo',
+                items: { done: 0, total: 1 }, item_seconds: { low: 120, mid: 240, high: 480 }, concurrency: 4,
+            },
+        ],
+    };
+    const status_view = core.view(state, base_ms);
+    const batch = status_view.tasks[0];
+    const last = status_view.tasks[1];
+    assert.equal(batch.eta_basis, 'item_estimate');
+    assert.equal(batch.low_seconds, (23 * 180) / 2);
+    assert.equal(batch.remaining_seconds, (23 * 300) / 2);
+    assert.equal(batch.high_seconds, (23 * 540) / 2);
+    assert.equal(batch.rate_seconds_per_item, 150);
+    assert.deepEqual(batch.items, { done: 11, total: 34, remaining: 23 });
+    assert.equal(last.low_seconds, 120);
+    assert.equal(last.remaining_seconds, 240);
+    assert.equal(last.high_seconds, 480);
+    assert.equal(status_view.eta.low_seconds, 2190);
+    assert.equal(status_view.eta.seconds, 3690);
+    assert.equal(status_view.eta.high_seconds, 6690);
+    assert.equal(status_view.eta.finish_low_ms, base_ms + 2_190_000);
+    assert.equal(status_view.eta.finish_high_ms, base_ms + 6_690_000);
+    assert.equal(status_view.eta.is_lower_bound, false);
+});
+
+test('items without item_seconds use observed pace and narrow the spread as items finish', () => {
+    const makeState = done => ({
+        schema: 'agent-status/1', title: 'Batch', goal: 'Run batch', activity: 'Running', updater: 'helper',
+        updated_at: iso(base_ms), heartbeat_seconds: 900,
+        tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - done * 100_000), checked_at: iso(base_ms), items: { done, total: done + 10 } }],
+    });
+    const early = core.view(makeState(1), base_ms).tasks[0];
+    const later = core.view(makeState(16), base_ms).tasks[0];
+    assert.equal(early.eta_basis, 'rate');
+    assert.equal(early.rate_seconds_per_item, 100);
+    assert.equal(early.remaining_seconds, 1000);
+    assert.equal(early.low_seconds, 500);
+    assert.equal(early.high_seconds, 2000);
+    assert.equal(later.remaining_seconds, 1000);
+    assert.ok(later.high_seconds - later.low_seconds < early.high_seconds - early.low_seconds);
+});
+
+test('estimate_range_seconds tracks remaining range and flags overrun only past the high bound', () => {
+    const makeState = now_ms => ({
+        schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Working', updater: 'helper',
+        updated_at: iso(now_ms), heartbeat_seconds: 3600,
+        tasks: [
+            { id: 'a', title: 'A', state: 'active', started_at: iso(base_ms), checked_at: iso(now_ms), estimate_range_seconds: { low: 600, high: 1800 } },
+            { id: 'b', title: 'B', state: 'todo', estimate_range_seconds: { low: 300, high: 900 } },
+        ],
+    });
+    const within = core.view(makeState(base_ms + 1_500_000), base_ms + 1_500_000);
+    assert.equal(within.tasks[0].eta_basis, 'range');
+    assert.equal(within.tasks[0].remaining_seconds, 0);
+    assert.equal(within.tasks[0].low_seconds, 0);
+    assert.equal(within.tasks[0].high_seconds, 300);
+    assert.equal(within.tasks[0].is_overrun, false);
+    assert.equal(within.eta.low_seconds, 300);
+    assert.equal(within.eta.high_seconds, 1200);
+    const past = core.view(makeState(base_ms + 2_000_000), base_ms + 2_000_000);
+    assert.equal(past.tasks[0].overrun_seconds, 200);
+    assert.equal(past.tasks[0].is_overrun, true);
+    assert.equal(past.eta.overrun_count, 1);
+    assert.equal(past.eta.is_lower_bound, true);
+});
+
+test('depends_on computes critical path across parallel tasks instead of summing them', () => {
+    const state = {
+        schema: 'agent-status/1', title: 'Parallel', goal: 'Ship', activity: 'Running', updater: 'helper',
+        updated_at: iso(base_ms), heartbeat_seconds: 900,
+        tasks: [
+            { id: 'prep', title: 'Prep', state: 'done', started_at: iso(base_ms - 600_000), finished_at: iso(base_ms - 300_000) },
+            { id: 'batch1', title: 'Batch 1', state: 'active', started_at: iso(base_ms), checked_at: iso(base_ms), estimate_seconds: 1800, depends_on: ['prep'] },
+            { id: 'batch2', title: 'Batch 2', state: 'active', started_at: iso(base_ms), checked_at: iso(base_ms), estimate_seconds: 600, depends_on: ['prep'] },
+            { id: 'children', title: 'Children', state: 'todo', estimate_seconds: 900, depends_on: ['batch1'] },
+        ],
+    };
+    const status_view = core.view(state, base_ms);
+    assert.equal(status_view.eta.method, 'critical_path');
+    assert.equal(status_view.eta.seconds, 2700);
+    assert.deepEqual(status_view.eta.critical_path, ['batch1', 'children']);
+    assert.equal(status_view.tasks.find(task => task.id === 'batch1').on_critical_path, true);
+    assert.equal(status_view.tasks.find(task => task.id === 'children').on_critical_path, true);
+    assert.equal(status_view.tasks.find(task => task.id === 'batch2').on_critical_path, false);
+});
+
+test('counted items drive active progress without relying on elapsed time', () => {
+    const makeState = (done, elapsed_ms) => ({
+        schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Working', updater: 'helper',
+        updated_at: iso(base_ms + elapsed_ms), heartbeat_seconds: 86_400,
+        tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms), checked_at: iso(base_ms + elapsed_ms), items: { done, total: 10 }, item_seconds: { low: 60, mid: 120, high: 180 } }],
+    });
+    const early = core.view(makeState(2, 10_000), base_ms + 10_000);
+    const stalled = core.view(makeState(2, 7_200_000), base_ms + 7_200_000);
+    const nearly = core.view(makeState(10, 7_200_000), base_ms + 7_200_000);
+    assert.equal(early.progress_percent, 20);
+    assert.equal(stalled.progress_percent, 20);
+    assert.equal(nearly.progress_percent, 95);
+});
+
+test('new ETA fields reject invalid shapes, missing dependencies, self-dependencies, and cycles with plain messages', () => {
+    const base = {
+        schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Working', updater: 'helper',
+        updated_at: iso(base_ms), heartbeat_seconds: 900,
+    };
+    const bad_cases = [
+        [{ id: 'a', title: 'A', state: 'todo', items: { done: 5, total: 4 } }],
+        [{ id: 'a', title: 'A', state: 'todo', item_seconds: { low: 200, mid: 100, high: 300 } }],
+        [{ id: 'a', title: 'A', state: 'todo', estimate_seconds: 50, estimate_range_seconds: { low: 100, high: 200 } }],
+        [{ id: 'a', title: 'A', state: 'todo', concurrency: 0 }],
+        [{ id: 'a', title: 'A', state: 'todo', depends_on: ['missing'] }],
+        [{ id: 'a', title: 'A', state: 'todo', depends_on: ['a'] }],
+        [{ id: 'a', title: 'A', state: 'todo', depends_on: ['b'] }, { id: 'b', title: 'B', state: 'todo', depends_on: ['a'] }],
+    ];
+    for (const tasks of bad_cases) {
+        const all_problems = core.validate({ ...base, tasks }, base_ms);
+        assert.ok(all_problems.length > 0, JSON.stringify(tasks));
+        for (const problem of all_problems) {
+            assert.match(problem.text, /^[A-Z]/, problem.text);
+            assert.doesNotMatch(problem.text, PATH_OR_CODE, problem.text);
+            assert.ok(problem.text.split(/\s+/).length <= 25, problem.text);
+        }
+    }
 });
 
 const isUncheckedAt = (task, now_ms, heartbeat) => task.state === 'active' && (task.checked_at === undefined || now_ms - Date.parse(task.checked_at) > heartbeat * 1000);

@@ -45,7 +45,17 @@ const long_titles = {
     decide: { state: 'active', started_at: minutes_ago(5), checked_at: undefined, title: 'Selection rule: stop picking the slow tests for any shared change and keep the home-match scores the same' },
     shards: { checked_at: undefined, title: 'Time every test shard once, then the eight new parts, then compare the lane totals with the last run' },
 };
+const range_and_items_run = {
+    ...sample_run, title: 'PR queue drain', goal: 'Land every open PR in the queue using measured merge pace.',
+    activity: 'Shepherding 23 open PRs with 2 slots in the merge queue', updated_at: minutes_ago(1), heartbeat_seconds: 900,
+    tasks: [
+        { id: 'batch1', title: 'Merge Batch 1A and 1B PRs', state: 'active', started_at: minutes_ago(110), checked_at: minutes_ago(1), items: { done: 11, total: 27 }, item_seconds: { low: 240, mid: 420, high: 720 }, concurrency: 2, note: '2 entries in the merge queue' },
+        { id: 'side', title: 'Check unrelated PRs', state: 'active', started_at: minutes_ago(30), checked_at: minutes_ago(1), estimate_range_seconds: { low: 900, high: 1800 } },
+        { id: 'children', title: 'Land dependent child PRs', state: 'todo', items: { done: 0, total: 3 }, item_seconds: { low: 300, mid: 540, high: 900 }, concurrency: 1, depends_on: ['batch1'] },
+    ],
+};
 const all_cases = [
+    ['items-and-range', range_and_items_run, 'working'],
     ['unchecked-one', withTasks(sample_run, { shards: { checked_at: undefined } }), 'unchecked'],
     ['unchecked-old', withTasks(sample_run, { shards: { checked_at: minutes_ago(9) } }), 'unchecked'],
     ['unchecked-two-long', withTasks(sample_run, long_titles), 'unchecked'],

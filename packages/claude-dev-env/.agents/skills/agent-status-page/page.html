@@ -78,9 +78,10 @@ li.unchecked{background:linear-gradient(90deg,color-mix(in srgb,var(--warn) 18%,
 li.unchecked .glyph{border-color:var(--warn);background:var(--warn)}
 li.unchecked .mini b{background:var(--warn)}
 li .chk{color:var(--warn-ink);font-weight:600}
+li .cp{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--track);color:var(--mut);font-size:12px;font-weight:500;vertical-align:middle}
 li .mini{grid-column:2/-1;height:4px;background:var(--track);border-radius:3px;overflow:hidden;margin-top:4px}
 li .mini b{display:block;height:100%;background:var(--live)}
-@media(max-width:480px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start;white-space:normal}}
+@media(max-width:560px){li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}li .r{grid-column:2;text-align:start;white-space:normal}}
 .src{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;justify-content:space-between;margin-top:6px;color:var(--mut);font-size:13px}
 .src span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
 .src a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
@@ -149,7 +150,7 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 <li>Build each write from the last one: change only what moved, keep finished tasks in the list, and keep task ids stable.</li>
 <li>Set <code>checked_at</code> on a running task only after you read its worker's commits, diff and progress note, and write its <code>note</code> from that evidence. A running task with no <code>checked_at</code>, or one older than <code>heartbeat_seconds</code>, turns the page amber and stops its live motion.</li>
 <li>Set a repeating check in the session that owns this page, at a third of <code>heartbeat_seconds</code>, and on each tick run <code>status_update.mjs due</code>, read the evidence for each task it lists, set its <code>checked_at</code> and write the page. A worker's report is never the only trigger for a write.</li>
-<li>Give each task <code>estimate_seconds</code> when you can. Tasks with no estimate use the median time of tasks you finished, and the page says so. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
+<li>Give each task <code>estimate_seconds</code> (or <code>estimate_range_seconds</code>) when you can. For countable work, set <code>items</code> (<code>done</code> and <code>total</code>), optional <code>item_seconds</code> (<code>low</code>, <code>mid</code>, <code>high</code>) and <code>concurrency</code>. Set <code>depends_on</code> to model parallel work so time left uses the longest dependent chain. Tasks with no estimate use the median time of finished tasks. Never mark a task done before it is done: progress and time left are computed, not typed.</li>
 </ol>
 <pre id="schema-view"></pre>
 </details>
@@ -208,34 +209,62 @@ const etaFor = (status_view) => {
   if (status_view.status === "stale") return ["Time left: paused", "It returns when the agent checks in again"];
   if (status_view.status === "invalid" || status_view.status === "empty") return ["", ""];
   if (eta.seconds === null) return ["Time left: not enough data yet", "No open task has an estimate or a measured time"];
-  const unknown = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
-  const over = status_view.tasks.filter(task => task.overrun_seconds > 0).length;
-  const basis = eta.measured_count ? ` Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "";
+  const has_range = eta.low_seconds !== null && eta.high_seconds !== null && Math.round(eta.high_seconds) > Math.round(eta.low_seconds);
+  const unknown = eta.unknown_count ?? status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
+  const over = eta.overrun_count ?? status_view.tasks.filter(task => task.overrun_seconds > 0).length;
+  const open_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
+  const uses_rate = open_tasks.some(task => task.eta_basis === "rate");
+  const uses_items = open_tasks.some(task => task.eta_basis === "item_estimate");
+  const notes = [
+    eta.method === "critical_path" ? "Based on the longest dependent chain." : "",
+    uses_rate ? "Pace comes from finished items so far." : uses_items ? "Based on remaining items and per-item timing." : "",
+    eta.measured_count ? `Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "",
+  ].filter(Boolean).join(" ");
+  const suffix = notes ? ` ${notes}` : "";
+  const window_text = has_range
+    ? `${eta.is_lower_bound ? "Not before" : "Finish window between"} ${clock(eta.finish_low_ms)} and ${clock(eta.finish_high_ms)}`
+    : `${eta.is_lower_bound ? "Not before" : "Done around"} ${clock(eta.finish_ms)}`;
+  const headline_span = has_range ? `${duration(eta.low_seconds, false)} to ${duration(eta.high_seconds, false)}` : duration(eta.seconds, false);
   if (eta.is_lower_bound) {
     const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : ""].filter(Boolean).join(" and ");
-    return [`At least ${duration(eta.seconds, false)} left`, `Not before ${clock(eta.finish_ms)}, because ${reasons}.${basis}`];
+    return [`At least ${headline_span} left`, `${window_text}, because ${reasons}.${suffix}`];
   }
-  return [`About ${duration(eta.seconds, false)} left`, `Done around ${clock(eta.finish_ms)}.${basis}`];
+  return [`About ${headline_span} left`, `${window_text}.${suffix}`];
 };
 
+const hasRange = task => task.low_seconds !== null && task.high_seconds !== null && Math.round(task.high_seconds) > Math.round(task.low_seconds);
+
 const miniWidth = task => {
-  const total = task.state === "active" && task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
+  if (task.state !== "active") return null;
+  if (task.items && task.items.total > 0) return `${Math.min(100, (100 * task.items.done) / task.items.total).toFixed(1)}%`;
+  const total = task.remaining_seconds !== null ? task.elapsed_seconds + task.remaining_seconds - task.overrun_seconds : 0;
   return total > 0 ? `${Math.min(100, (100 * task.elapsed_seconds) / total).toFixed(1)}%` : null;
 };
 
-const rowFor = (task, is_stale) => {
+const rowFor = (task, is_stale, eta) => {
   let right = "";
   if (task.state === "done") right = task.duration_seconds !== null ? `took <b>${duration(task.duration_seconds, false)}</b>` : "done";
   else if (task.state === "skipped") right = "skipped";
   else if (task.state === "blocked") right = "blocked";
   else if (task.state === "active") {
-    const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
-    right = task.overrun_seconds > 0 ? `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over</span>` : `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
-  } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
+    if (is_stale) right = "paused";
+    else if (task.overrun_seconds > 0) right = `<b>${duration(task.elapsed_seconds, false)}</b> <span class="over">${duration(task.overrun_seconds, false)} over (remaining unknown)</span>`;
+    else if (task.items) {
+      const time_part = hasRange(task) ? `, ${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)} left` : task.remaining_seconds !== null ? `, about ${duration(task.remaining_seconds, false)} left` : "";
+      right = `<b>${task.items.done} of ${task.items.total}</b>${time_part}`;
+    } else if (hasRange(task)) right = `<b>${duration(task.elapsed_seconds, false)}</b>, ${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)} left`;
+    else {
+      const basis = task.remaining_seconds === null ? "" : ` of about ${duration(task.elapsed_seconds - task.overrun_seconds + task.remaining_seconds, false)}`;
+      right = `<b>${duration(task.elapsed_seconds, false)}</b>${basis}`;
+    }
+  } else right = is_stale ? "paused" : task.remaining_seconds === null ? "no estimate" : hasRange(task) ? `${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)}` : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const mini = miniWidth(task) === null ? "" : `<div class="mini"><b></b></div>`;
   const check = task.state !== "active" ? "" : task.check_age_seconds === null ? "Not checked: nobody has read the worker's work for this task" : task.is_unchecked ? `Not checked for ${duration(task.check_age_seconds, false)}` : `Checked ${task.check_age_seconds < 60 ? "just now" : duration(task.check_age_seconds, false) + " ago"}`;
   const check_markup = check ? `<span class="n${task.is_unchecked ? " chk" : ""}">${escapeHtml(check)}</span>` : "";
-  return `<li class="${task.state}${task.is_unchecked ? " unchecked" : ""}"><span class="glyph" aria-label="${task.is_unchecked ? "active, not checked" : task.state}"></span><span class="t">${escapeHtml(task.title)}</span><span class="r">${right}</span>${check_markup}${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
+  const items_line = task.items && !is_stale ? `${task.items.done} of ${task.items.total} done${task.items.remaining > 0 ? `, ${task.items.remaining} left` : ""}${task.rate_seconds_per_item !== null ? `, about ${duration(task.rate_seconds_per_item, true)} each` : ""}` : "";
+  const items_markup = items_line ? `<span class="n">${escapeHtml(items_line)}</span>` : "";
+  const cp_markup = !is_stale && eta?.method === "critical_path" && task.on_critical_path && task.state !== "done" && task.state !== "skipped" ? `<span class="cp">sets finish</span>` : "";
+  return `<li class="${task.state}${task.is_unchecked ? " unchecked" : ""}"><span class="glyph" aria-label="${task.is_unchecked ? "active, not checked" : task.state}"></span><span class="t">${escapeHtml(task.title)}${cp_markup}</span><span class="r">${right}</span>${check_markup}${items_markup}${task.note ? `<span class="n">${escapeHtml(task.note)}</span>` : ""}${mini}</li>`;
 };
 
 const paint = () => {
@@ -259,9 +288,16 @@ const paint = () => {
   put("activity", status_view.activity);
   if (current && status_view.status !== "stale") {
     const total = current.remaining_seconds === null ? null : current.elapsed_seconds + current.remaining_seconds - current.overrun_seconds;
-    $("timer").innerHTML = `<span>Running <b>${duration(current.elapsed_seconds, true)}</b></span><span>${total === null ? "no estimate" : current.overrun_seconds > 0 ? `${duration(current.overrun_seconds, false)} past its ${duration(total, false)} estimate` : `about ${duration(current.remaining_seconds, false)} left`}</span>`;
-    $("taskbar").hidden = total === null;
-    if (total) $("taskfill").style.width = `${Math.min(100, (100 * current.elapsed_seconds) / total)}%`;
+    const right_text = current.items
+      ? `${current.items.done} of ${current.items.total} done${hasRange(current) ? `, ${duration(current.low_seconds, false)} to ${duration(current.high_seconds, false)} left` : current.remaining_seconds !== null ? `, about ${duration(current.remaining_seconds, false)} left` : ""}`
+      : total === null ? "no estimate"
+      : current.overrun_seconds > 0 ? `${duration(current.overrun_seconds, false)} past its ${duration(total, false)} estimate (remaining unknown)`
+      : hasRange(current) ? `${duration(current.low_seconds, false)} to ${duration(current.high_seconds, false)} left`
+      : `about ${duration(current.remaining_seconds, false)} left`;
+    $("timer").innerHTML = `<span>Running <b>${duration(current.elapsed_seconds, true)}</b></span><span>${escapeHtml(right_text)}</span>`;
+    const width = miniWidth(current);
+    $("taskbar").hidden = width === null;
+    if (width !== null) $("taskfill").style.width = width;
   } else { $("timer").innerHTML = ""; $("taskbar").hidden = true; }
   if (status_view.updated_ms !== null) {
     const age = status_view.age_seconds;
@@ -300,7 +336,7 @@ const paint = () => {
     putMarkup("alertlist", "");
     $("alertwhy").hidden = true;
   }
-  const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale")).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
+  const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale", status_view.eta)).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
   putMarkup("list", list_html);
   const all_widths = status_view.tasks.map(miniWidth).filter(width => width !== null);
   $("list").querySelectorAll(".mini b").forEach((bar, index) => { bar.style.width = all_widths[index]; });
