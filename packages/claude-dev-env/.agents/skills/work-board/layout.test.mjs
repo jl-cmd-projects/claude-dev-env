@@ -46,6 +46,7 @@ const attention_board = {
 const all_cases = [
     ['working', working_board],
     ['attention', attention_board],
+    ['attention', attention_board, 0, true],
     ['stale', attention_board, 12],
     ['invalid', { ...working_board, updated_at: '2026-12-19T09:00:00Z' }],
     ['quiet', { ...working_board, channels: { chan_ci: { ...working_board.channels.chan_ci, items: { cmsg_old: thread('Labeler split', 'done', 900) } } } }],
@@ -80,17 +81,21 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
     if (screens_directory) mkdirSync(screens_directory, { recursive: true });
     try {
         for (const viewport of all_viewports) {
-            for (const [case_name, board, minutes_later = 0] of all_cases) {
+            for (const [case_name, board, minutes_later = 0, can_close = false] of all_cases) {
                 const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
                 const all_page_errors = [];
                 page.on('pageerror', error => all_page_errors.push(error.message));
                 await page.clock.setFixedTime(new Date(now_ms + minutes_later * 60_000));
+                if (can_close) await page.addInitScript(() => { window.claude = { use: async name => (name === 'comments' ? { canSendToClaude: async () => 'available' } : null) }; });
                 await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
-                await page.setContent(buildPage({ title: 'Every channel', state: board }), { waitUntil: 'load' });
+                const page_html = buildPage({ title: 'Every channel', state: board });
+                await page.route('https://board.test/', route => route.fulfill({ contentType: 'text/html', body: page_html }));
+                await page.goto('https://board.test/', { waitUntil: 'load' });
                 await page.evaluate(() => document.fonts.ready);
                 await page.evaluate(() => document.querySelectorAll('main details').forEach(details => { details.open = true; }));
+                if (can_close) await page.waitForSelector('body.can-close button.close');
                 const layout = await page.evaluate(measureLayout);
-                const where = `${viewport.name} ${case_name}`;
+                const where = `${viewport.name} ${case_name}${can_close ? ' with close buttons' : ''}`;
                 assert.deepEqual(all_page_errors, [], `${where}: the page threw while drawing`);
                 assert.equal(layout.status, case_name, where);
                 assert.equal(layout.lamp_text, LAMP_WORDS[case_name], where);
@@ -101,7 +106,7 @@ test('the board lays out cleanly at desktop and phone sizes in every state', { s
                 if (case_name === 'attention') assert.ok(layout.needs_top !== null && layout.needs_top < layout.viewport_height - 60, `${where}: the waiting-on-you list does not start on the first screen`);
                 if (case_name === 'stale' || case_name === 'invalid') assert.ok(layout.alert_top !== null && layout.alert_top < layout.viewport_height / 2, `${where}: the alert is not near the top`);
                 if (viewport.is_phone) assert.deepEqual(layout.all_small_targets, [], `${where}: tap targets under 44 pixels`);
-                if (screens_directory) await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}.png`), fullPage: true });
+                if (screens_directory) await page.screenshot({ path: join(screens_directory, `${viewport.name}-${case_name}${can_close ? "-close" : ""}.png`), fullPage: true });
                 await page.close();
             }
         }

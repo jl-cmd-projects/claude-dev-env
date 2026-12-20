@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Every channel</title>
-<meta name="claude:search" content="A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it turns red when the board or a thread stops updating. Like a mission control wall or an operations status board.">
+<meta name="claude:search" content="A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it turns red when the board or a thread stops updating. Every channel and item opens with one tap, and a thread or a whole channel can be closed from its row. Like a mission control wall or an operations status board.">
 <meta name="work-board:schema" content="work-board/1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -47,6 +47,12 @@ ul.rows{list-style:none;margin:0;padding:0}
 .rows .t{font-weight:600;overflow-wrap:anywhere}
 .rows a.t,.rows .t a{display:flex;align-items:center;min-height:44px;text-decoration:none}
 .rows a.t:hover,.rows .t a:hover{text-decoration:underline}
+.card h2{display:flex;align-items:center;justify-content:space-between;gap:10px}
+button.close{display:none;min-height:44px;min-width:64px;padding:0 12px;border:2px solid var(--line);border-radius:8px;background:none;color:var(--mut);font:inherit;font-size:14px;font-weight:600;cursor:pointer;flex:none;align-self:center}
+body.can-close button.close{display:inline-flex;align-items:center;justify-content:center}
+body.can-close .rows li:has(button.close){grid-template-columns:14px minmax(0,1fr) auto auto}
+@media(max-width:480px){body.can-close .rows li:has(button.close){grid-template-columns:14px minmax(0,1fr) auto}.rows button.close{grid-column:2/-1;justify-self:start}}
+#closenote{font-size:14px;margin:4px 0 0}
 .rows .c{color:var(--mut);font-weight:400;font-size:13px;display:block}
 .rows .n{grid-column:2/-1;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
 .rows .need{grid-column:2/-1;font-size:14px;overflow-wrap:anywhere}
@@ -93,6 +99,7 @@ body[data-status=stale] #board{opacity:.7}
 <div class="meter" aria-label="Time until the next update is due"><b id="freshfill"></b></div>
 <section class="panel" id="needs" hidden><h2>Waiting on you</h2><ul class="rows" id="needlist"></ul></section>
 <section class="grid" id="channels"></section>
+<p id="closenote" role="status"></p>
 </div>
 <div class="src" id="source">Snapshot inside this file</div>
 <details class="agents" id="work-board-instructions">
@@ -144,12 +151,13 @@ const right = (item, now_ms) => {
 };
 const STATE_WORDS = { failed: "Stopped", waiting: "Needs your answer", review: "Ready for you to look at", silent: "Gone quiet", working: "Working", done: "Done" };
 const needRow = (item, now_ms) => `<li class="${item.flag}"><i aria-hidden="true"></i><span class="t"><span class="c">${esc(item.channel_name)} · ${STATE_WORDS[item.flag]}</span>${link(item.url, item.title, "")}</span>${link(item.url, "Open", "go")}<span class="need">${esc(item.needs)}</span></li>`;
-const itemRow = (item, now_ms) => `<li class="${item.flag}"><i role="img" aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
+const closeButton = (item, channel_id) => (item.kind === "thread" && item.flag !== "done" ? `<button class="close" type="button" data-channel="${esc(channel_id)}" data-thread="${esc(item.id)}" aria-label="Close ${esc(item.title)}">Close</button>` : "");
+const itemRow = (item, now_ms, channel_id) => `<li class="${item.flag}"><i role="img" aria-label="${STATE_WORDS[item.flag]}"></i>${link(item.url, item.title, "t")}<span class="r">${esc(right(item, now_ms))}</span>${closeButton(item, channel_id)}${item.needs_you ? `<span class="need">${esc(item.needs)}</span>` : item.stands ? `<span class="n">${esc(item.stands)}</span>` : ""}</li>`;
 const cardFor = (channel, now_ms) => {
   const all_open = channel.items.filter(item => item.flag !== "done");
   const all_done = channel.items.filter(item => item.flag === "done");
   const tally = [[channel.counts.needs_you, "need you"], [channel.counts.silent, "gone quiet"], [channel.counts.working, "working"], [channel.counts.done, "done"]].filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(" · ") || "Nothing open";
-  return `<article class="panel card"><h2>${link(channel.url, channel.name, "")}</h2>${channel.focus ? `<p class="sub">${esc(channel.focus)}</p>` : ""}<p class="sub">${esc(tally)}</p>${all_open.length ? `<ul class="rows">${all_open.map(item => itemRow(item, now_ms)).join("")}</ul>` : ""}${all_done.length ? `<details><summary>Finished (${all_done.length})</summary><ul class="rows">${all_done.map(item => itemRow(item, now_ms)).join("")}</ul></details>` : ""}</article>`;
+  return `<article class="panel card"><h2>${link(channel.url, channel.name, "")}${channel.items.some(item => item.kind === "thread" && item.flag !== "done") ? `<button class="close" type="button" data-channel="${esc(channel.id)}" aria-label="Close every open thread in ${esc(channel.name)}">Close all</button>` : ""}</h2>${channel.focus ? `<p class="sub">${esc(channel.focus)}</p>` : ""}<p class="sub">${esc(tally)}</p>${all_open.length ? `<ul class="rows">${all_open.map(item => itemRow(item, now_ms, channel.id)).join("")}</ul>` : ""}${all_done.length ? `<details><summary>Finished (${all_done.length})</summary><ul class="rows">${all_done.map(item => itemRow(item, now_ms, channel.id)).join("")}</ul></details>` : ""}</article>`;
 };
 
 const lampFor = board_view => {
@@ -198,6 +206,38 @@ const paint = () => {
   put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, showing the last data received" }[source]);
 };
 
+let comments = null;
+let close_thread_id = null;
+let is_sending = false;
+const closeRequest = (channel, thread) => thread
+  ? `Please close this thread from the board: "${thread.title}" in ${channel.name}. Thread id ${thread.id}, channel id ${channel.id}, link ${thread.url}.`
+  : `Please close every open thread in ${channel.name} from the board. Channel id ${channel.id}, link ${channel.url}.`;
+const sendClose = async text => {
+  if (close_thread_id) {
+    try { return await comments.sendToClaude({ threadId: close_thread_id, text }); } catch (error) { if (error?.code !== "reply_limit") throw error; }
+  }
+  return comments.sendToClaude({ anchor: await comments.anchorFor($("channels")), text });
+};
+const askToClose = async button => {
+  if (is_sending || !comments) return;
+  const board_view = WorkBoardCore.view(live_state ?? embedded_state, Date.now());
+  const channel = board_view.channels.find(each => each.id === button.dataset.channel);
+  const thread = button.dataset.thread ? channel?.items.find(each => each.id === button.dataset.thread) : null;
+  if (!channel || (button.dataset.thread && !thread)) return;
+  is_sending = true;
+  put("closenote", "Asking Claude to close it.");
+  try {
+    close_thread_id = (await sendClose(closeRequest(channel, thread))).threadId;
+    put("closenote", "Sent. Claude closes it and answers in this page's comments, and the board shows it closed on its next update.");
+  } catch (error) {
+    put("closenote", error?.code === "consent_required" ? "Allow this page to comment for you, then press Close again." : "That request did not send. You can still close the thread from its own page.");
+  } finally { is_sending = false; }
+};
+document.addEventListener("click", event => {
+  const button = event.target.closest("button.close");
+  if (button) askToClose(button);
+});
+
 addEventListener("claude:export", event => {
   const board_view = WorkBoardCore.view(live_state ?? embedded_state, Date.now());
   event.detail.setRows("#channels", board_view.channels.flatMap(channel => channel.items.map(item => ({ Channel: channel.name, Item: item.title, State: STATE_WORDS[item.flag], "Where it stands": item.stands, "Needs from you": item.needs, Link: item.url }))));
@@ -206,6 +246,9 @@ addEventListener("claude:export", event => {
 paint();
 setInterval(paint, 15000);
 if (window.claude && typeof window.claude.use === "function") {
+  window.claude.use("comments").then(async namespace => {
+    if (namespace && await namespace.canSendToClaude() === "available") { comments = namespace; document.body.classList.add("can-close"); }
+  }).catch(() => {});
   source = "connecting";
   paint();
   window.claude.use("db").then(database => {

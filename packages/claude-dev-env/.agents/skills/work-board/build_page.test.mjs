@@ -71,7 +71,9 @@ function renderPage(board, page_window = {}, title = 'Every channel') {
     const all_nodes = {};
     const nodeFor = id => (all_nodes[id] ??= { textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {} });
     nodeFor('work-board-state').textContent = JSON.stringify(board);
-    const page_document = { title, getElementById: nodeFor, body: { dataset: {}, classList: { add() {}, remove() {} } }, addEventListener() {} };
+    const all_classes = new Set();
+    const page_document = { title, getElementById: nodeFor, body: { dataset: {}, classList: { add: name => all_classes.add(name), remove: name => all_classes.delete(name) } }, addEventListener: (_, on_click) => { all_nodes.click = on_click; } };
+    all_nodes.classes = all_classes;
     all_nodes.document = page_document;
     const page_scope = { document: page_document, addEventListener() {}, setInterval() {}, window: page_window };
     new Function(...Object.keys(page_scope), all_scripts.join('\n'))(...Object.values(page_scope));
@@ -103,7 +105,7 @@ test('the open page follows each live write, and falls back to its own snapshot 
     live_board.title = 'Ops';
     all_listeners['board/current']({ exists: true, data: () => live_board, metadata: { fromCache: false } });
     assert.match(all_nodes.channels.innerHTML, /Live run/);
-    assert.equal(all_nodes.source.textContent, "Live from this page's database");
+    assert.match(all_nodes.source.textContent, /^Live from this page/);
     assert.equal(all_nodes.document.title, 'Ops');
     all_listeners['board/current']({ exists: false, metadata: { fromCache: false } });
     assert.doesNotMatch(all_nodes.channels.innerHTML, /Live run/);
@@ -115,4 +117,42 @@ test('a page built with its own title keeps that title until a record names anot
     const all_nodes = renderPage(null, {}, 'Ops board');
     assert.equal(all_nodes.document.title, 'Ops board');
     assert.equal(all_nodes.title.textContent, 'Ops board');
+});
+
+function closeBoard() {
+    const board = structuredClone(sample_board);
+    board.channels.chan_c.items.u0000000b = { kind: 'task', title: 'Pick', state: 'waiting', needs: 'Your pick.' };
+    return board;
+}
+
+test('the owner can ask Claude to close a thread or a whole channel, by id and link, in one comment thread', async () => {
+    const all_sent = [];
+    const comments = {
+        canSendToClaude: async () => 'available',
+        anchorFor: async () => ({ path: 'channels', x: 0, y: 0 }),
+        sendToClaude: async target => { all_sent.push(target); return { threadId: 'thread_one', commentId: `c${all_sent.length}` }; },
+    };
+    const all_nodes = renderPage(closeBoard(), { claude: { use: async name => (name === 'comments' ? comments : null) } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(all_nodes.classes.has('can-close'));
+    assert.match(all_nodes.channels.innerHTML, /data-thread="cmsg_t"[^>]*>Close</);
+    assert.doesNotMatch(all_nodes.channels.innerHTML, /data-thread="u0000000b"/);
+    const press = dataset => all_nodes.click({ target: { closest: () => ({ dataset }) } });
+    press({ channel: 'chan_c', thread: 'cmsg_t' });
+    await new Promise(resolve => setImmediate(resolve));
+    press({ channel: 'chan_c' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(all_sent.length, 2);
+    assert.ok(all_sent[0].anchor && all_sent[0].text.includes('Thread id cmsg_t, channel id chan_c'));
+    assert.ok(all_sent[0].text.includes('https://claude.ai/code/project/chan_c?thread=cmsg_t'));
+    assert.equal(all_sent[1].threadId, 'thread_one');
+    assert.match(all_sent[1].text, /every open thread in Build speed/);
+    assert.match(all_nodes.closenote.textContent, /^Sent\./);
+});
+
+test('viewers who cannot send to Claude see no close buttons', async () => {
+    const comments = { canSendToClaude: async () => 'writers_only' };
+    const all_nodes = renderPage(closeBoard(), { claude: { use: async name => (name === 'comments' ? comments : null) } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(!all_nodes.classes.has('can-close'));
 });
