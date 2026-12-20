@@ -9,7 +9,7 @@ Follow [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md) for layer orde
 - Target is `whole repo`, `entire repo`, `all` (or `everything`, `repo-wide`, `monorepo`, or empty).
 - `classify_target.mjs` returns 3+ categories (`fan_out: true`).
 - Sweep spans both repositories or multiple top-level areas:
-  - companion automation repo (~9,500 files across `shared_utils`, `CDP Automations`, `.github`, `docs`, `tools`, `New Theme Automation`, `tests`).
+  - companion automation repo (~14,700 tracked files across `shared_utils`, `CDP Automations`, `.github`, `docs`, `tools`, `New Theme Automation`, `tests`).
   - `claude-dev-env` (`packages/claude-dev-env`, `.agents/skills`, hooks, `scripts`, `config`, `tests`, `.github`).
 
 ## Fan-out & isolation

@@ -73,15 +73,38 @@ test('classifyTargets matches snake_case playbook paths and ignores all inside f
   assert.ok(classifyTargets('tools/review_model_eval.py').categories.includes('tests-evals'));
   assert.ok(classifyTargets('shared_utils/files/drive_staged_upload.py').categories.includes('export-submission'));
   assert.ok(classifyTargets('x/board_core.js').categories.includes('ui-dashboard'));
+  assert.ok(classifyTargets('x/status_core.js').categories.includes('ui-dashboard'));
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/.agents/skills/agent-hub/hub_core.js').categories, ['ui-dashboard', 'data-shared-core']);
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/.agents/skills/work-board/board_core.js').categories, ['ui-dashboard', 'data-shared-core']);
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/.agents/skills/agent-status-page/status_core.js').categories, ['ui-dashboard', 'data-shared-core']);
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/.agents/skills/agent-status-watchdog/index.js').categories, ['ui-dashboard']);
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/.agents/skills/agent-status-watchdog/watchdog_core.mjs').categories, ['ui-dashboard', 'data-shared-core']);
+  assert.ok(classifyTargets('packages/claude-dev-env/scripts/local_report_publisher.py').categories.includes('export-submission'));
+  assert.ok(classifyTargets('packages/claude-dev-env/scripts/verify_installable_package.py').categories.includes('export-submission'));
+  assert.ok(classifyTargets('CDP Automations/portal_recapture/nine_patch_editor_check.py').categories.includes('theme-pipelines'));
+  assert.deepEqual(classifyTargets('tools/review_model_eval.py').categories, ['tests-evals', 'ci-hooks-tooling']);
+  assert.deepEqual(classifyTargets('shared_utils/theme_db/migrations/apply_theme_translations_table.py').categories, ['data-shared-core']);
+  assert.deepEqual(classifyTargets('shared_utils/theme_db/theme_queue_reader.py').categories, ['data-shared-core']);
+  assert.deepEqual(classifyTargets('shared_utils/theme_db/tests/test_theme_status_db_parity.py').categories, ['tests-evals', 'data-shared-core']);
+  assert.deepEqual(classifyTargets('packages\\claude-dev-env\\hooks\\pre.py').categories, ['ci-hooks-tooling']);
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/hooks-archived/publish.py').categories, ['export-submission', 'data-shared-core']);
+  assert.deepEqual(classifyTargets('packages/claude-dev-env/.agents/skills-archived/foo/bar.css').categories, ['ui-dashboard', 'data-shared-core']);
+  assert.deepEqual(classifyTargets('fix all dashboard bugs').categories, ['ui-dashboard']);
+  assert.deepEqual(classifyTargets('consolidate all hooks').categories, ['ci-hooks-tooling']);
+  assert.deepEqual(classifyTargets('everything in tests/test_login.py').categories, ['tests-evals']);
   assert.equal(classifyTargets('packages/claude-dev-env/docs/all.md').categories.includes('repo-wide'), false);
   assert.equal(classifyTargets('all-in-one.py').categories.includes('repo-wide'), false);
 });
 
-test('classify_target CLI emits valid routing JSON', () => {
+test('classify_target CLI emits valid routing JSON for separate and quoted args', () => {
   const out = execFileSync(process.execPath, [CLI_PATH, 'test_login.py', 'dashboard.html'], { encoding: 'utf8' });
   const parsed = JSON.parse(out);
   assert.deepEqual(parsed.categories, ['ui-dashboard', 'tests-evals']);
   assert.equal(parsed.fan_out, true);
+  const quoted = JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'foo.yml dashboard.html'], { encoding: 'utf8' }));
+  assert.deepEqual(quoted.categories, ['ui-dashboard', 'ci-hooks-tooling']);
+  const quotedTsx = JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'a.tsx README.md'], { encoding: 'utf8' }));
+  assert.deepEqual(quotedTsx.categories, ['ui-dashboard']);
 });
 
 test('classifyTargets fans out to repo-wide when 3+ categories match', () => {

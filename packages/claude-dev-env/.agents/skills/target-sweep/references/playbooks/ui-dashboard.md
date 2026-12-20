@@ -5,7 +5,7 @@ Make every dashboard, review page, and HTML snapshot fast, crisp, structurally g
 ## Use when
 
 - `claude-dev-env`: `.agents/skills/agent-hub/**`, `.agents/skills/agent-status-page/**`, `.agents/skills/agent-status-watchdog/**`, `.agents/skills/work-board/**`, and any `*.html`, `*.css`, or client `*.js`/`*.mjs` view.
-- companion automation repo: `tools/theme_batch_page/**`, `tools/nightly_findings_dashboard/**`, `theme_sounds/**` review pages, `shepherd_dashboard` views, and generated HTML snapshots.
+- companion automation repo: `tools/theme_batch_page/**`, `tools/nightly_findings_dashboard/**`, `theme_sounds/**` review pages, and generated HTML snapshots.
 - Any request naming a dashboard, status page, hub, review page, batch page, panel, drawer, or browser UI.
 
 ## Baseline & P95 target

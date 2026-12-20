@@ -14,7 +14,7 @@ Consolidate overlap, cut bloat, optimize P95, lock slow paths out structurally, 
 2. Run the deterministic classifier to pick matching playbook(s):
 
 ```bash
-node <this-skill>/scripts/classify_target.mjs "<target-or-paths>"
+node <this-skill>/scripts/classify_target.mjs <target-or-paths...>
 ```
 
 3. Open every matched playbook below (or all matched playbooks when sweeping a whole repo — **one fresh worker per playbook**, separated by path):
