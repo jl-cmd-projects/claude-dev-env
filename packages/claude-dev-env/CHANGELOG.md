@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.186.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.186.0...claude-dev-env-v8.186.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **agent-hub:** show estimates for agents that keep a status run ([#3000](https://github.com/jl-cmd-projects/claude-dev-env/issues/3000)) ([7e63b1c](https://github.com/jl-cmd-projects/claude-dev-env/commit/7e63b1c5d087579c4f5c9cdb27062f2ea4b3a73c))
+
 ## [8.186.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.185.2...claude-dev-env-v8.186.0) (2026-12-20)
 
 
