@@ -129,8 +129,10 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     const all_unchecked_ids = notCheckedTaskIdsAt(core, next_state, now_ms);
     const valid_previous_state = previous_state && !core.validate(previous_state, now_ms).length ? previous_state : null;
     const all_previously_unchecked_ids = valid_previous_state ? notCheckedTaskIdsAt(core, valid_previous_state, now_ms) : [];
-    const previous_checked_at_by_id = new Map((valid_previous_state?.tasks ?? []).map(each_task => [each_task.id, each_task.checked_at]));
-    const all_previously_due_ids = valid_previous_state ? notCheckedTaskIdsAt(core, valid_previous_state, now_ms + valid_previous_state.heartbeat_seconds / 2 * 1000) : [];
+    const all_previous_tasks = Array.isArray(previous_state?.tasks) ? previous_state.tasks : [];
+    const previous_checked_at_by_id = new Map(all_previous_tasks.map(each_task => [each_task?.id, each_task?.checked_at]));
+    const all_previously_due_ids = valid_previous_state ? notCheckedTaskIdsAt(core, valid_previous_state, now_ms + valid_previous_state.heartbeat_seconds / 2 * 1000)
+        : all_previous_tasks.filter(each_task => each_task?.state === 'active').map(each_task => each_task.id);
     const is_renewing_a_check = next_state.tasks.some(each_task => each_task.state === 'active' && all_previously_due_ids.includes(each_task.id) && each_task.checked_at && each_task.checked_at !== previous_checked_at_by_id.get(each_task.id))
         || all_previously_unchecked_ids.some(each_id => !all_unchecked_ids.includes(each_id));
     if (all_unchecked_ids.length && !is_renewing_a_check) throw new Error(`the new state leaves a running task unchecked, so the page would read as not checked. Read the evidence, then run: ${all_unchecked_ids.map(each_id => `check ${each_id} --note "<what the evidence shows>"`).join('; ')}`);
