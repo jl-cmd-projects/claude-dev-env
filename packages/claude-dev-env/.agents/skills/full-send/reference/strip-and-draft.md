@@ -18,13 +18,13 @@ Include in `CURRENT_PROMPT` scaled to blast radius:
 Each named component means:
 
 * Strict PR Exit Contract: the run ends only with a pushed branch and an open pull request, or with a named blocker that stops it.
-* Declarative Target State: the prompt states the end state to reach, not the steps to take.
+* Declarative Target State: the prompt states the end state to reach and leaves the route to the agent.
 * Autonomous Ambiguity Resolution: where the spec is unclear, the agent takes the most reasonable reading, logs it under `Assumptions`, and continues.
 * Anti-Cheat Recovery: the agent never weakens, skips, or deletes a check to get green; it fixes the cause.
 * Silent Read-Only Audit with Privacy Redlines: the agent inspects the target read-only before any change, reports nothing mid-run, and never prints secrets or personal data.
 * Isolated Branch/Worktree Execution: the work happens on a new branch or worktree, so the main checkout stays untouched.
 * Clean-Room Dual Proof: the change is proven by one passing case and one deliberately broken case, both run from a clean state.
 * Ground-Truth Override: current official docs and live versions beat stale text in the prompt.
-* Verbatim Artifacts: names, IDs, and quoted text the user supplied are copied exactly, not paraphrased.
+* Verbatim Artifacts: names, IDs, and quoted text the user supplied are copied exactly as given.
 
 Keep exact repo paths, commands, and IDs inside `CURRENT_PROMPT` (leaving brackets only for unknowns not supplied). Hold internally as `CURRENT_PROMPT`.
