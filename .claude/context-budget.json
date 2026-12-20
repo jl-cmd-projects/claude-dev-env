@@ -338,7 +338,7 @@
         ]
       },
       "packages/claude-dev-env/.agents/skills/pr-lifecycle/SKILL.md": {
-        "lines": 470,
+        "lines": 468,
         "sections": [
           "Confirm the required checks fired, and let CI run them",
           "Each stack level stands on its own",
