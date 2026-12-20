@@ -102,12 +102,12 @@ ALL_FINDINGS_HOOK_PARTS: tuple[str, ...] = (
     "hooks",
     "request_section_gate.py",
 )
-PR_DESCRIPTION_CHECKER_PARTS: tuple[str, ...] = (
+ALL_PR_DESCRIPTION_CHECKER_PARTS: tuple[str, ...] = (
     ".github",
     "ci",
     "pr_description_check.py",
 )
-REQUEST_GATE_BODY_PARTS: tuple[str, ...] = (
+ALL_REQUEST_GATE_BODY_PARTS: tuple[str, ...] = (
     ".claude",
     "hooks",
     "request_section_gate_body.py",

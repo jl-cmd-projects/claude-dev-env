@@ -70,12 +70,12 @@ from durable_post_lint_config.config.constants import (
     PATH_ANCHOR_CHARACTER,
     PATH_SEGMENT_START_CHARACTERS,
     PR_DESCRIPTION_CHECK_RUNNER,
-    PR_DESCRIPTION_CHECKER_PARTS,
+    ALL_PR_DESCRIPTION_CHECKER_PARTS,
     RELEASE_BRANCH_PREFIX,
     REPOSITORY_PATH_SEPARATOR,
     REPOSITORY_PREFIX_PATTERN,
     REPOSITORY_SEGMENT_COUNT,
-    REQUEST_GATE_BODY_PARTS,
+    ALL_REQUEST_GATE_BODY_PARTS,
     REWRITTEN_RELEASE_BODY_CODE,
     REWRITTEN_RELEASE_BODY_MESSAGE,
     TITLE_NOT_ALLOWED_MESSAGE,
@@ -128,7 +128,14 @@ def _text_has_anchored_marker(normalized_text: str, marker: str) -> bool:
 
 
 def find_volatile_path_marker(body_text: str) -> str | None:
-    """Return the first volatile path marker in a GitHub post body."""
+    """Return the first volatile path marker in a GitHub post body.
+
+    Args:
+        body_text: Markdown body text to scan for volatile local paths.
+
+    Returns:
+        The first matching marker string, or None when clean.
+    """
     normalized_text = body_text.replace("\\", PATH_ANCHOR_CHARACTER).lower()
     for each_marker in ALL_PATH_ANCHORED_VOLATILE_PATH_MARKERS:
         if _text_has_anchored_marker(normalized_text, each_marker):
@@ -140,7 +147,17 @@ def find_volatile_path_marker(body_text: str) -> str | None:
 
 
 def read_body_file(body_file: Path) -> str:
-    """Read one UTF-8 body file without exposing its contents on failure."""
+    """Read one UTF-8 body file without exposing its contents on failure.
+
+    Args:
+        body_file: Path to the UTF-8 text file to read.
+
+    Returns:
+        Decoded text contents of the file.
+
+    Raises:
+        DurablePostInputError: When the file cannot be read or decoded as UTF-8.
+    """
     try:
         return body_file.read_text(encoding=BODY_FILE_ENCODING)
     except (OSError, UnicodeError) as error:
@@ -309,7 +326,7 @@ def _find_repo_checker_root(start: Path) -> tuple[Path, str] | None:
             return each_folder, "all-findings"
         has_pr_description_check = all(
             each_folder.joinpath(*each_parts).is_file()
-            for each_parts in (PR_DESCRIPTION_CHECKER_PARTS, REQUEST_GATE_BODY_PARTS)
+            for each_parts in (ALL_PR_DESCRIPTION_CHECKER_PARTS, ALL_REQUEST_GATE_BODY_PARTS)
         )
         if has_pr_description_check:
             return each_folder, "pr-description-check"
@@ -521,7 +538,14 @@ def _parse_arguments(all_arguments: Sequence[str]) -> argparse.Namespace:
 
 
 def main(all_arguments: Sequence[str]) -> int:
-    """Validate one GitHub post and return its result status."""
+    """Validate one GitHub post and return its result status.
+
+    Args:
+        all_arguments: Command-line arguments excluding the program name.
+
+    Returns:
+        Exit code zero when clean, one on content findings, or two on input errors.
+    """
     arguments = _parse_arguments(all_arguments)
     try:
         body_text = (
