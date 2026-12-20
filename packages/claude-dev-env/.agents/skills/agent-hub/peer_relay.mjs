@@ -51,17 +51,18 @@ function runClaude(all_args, cwd) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...all_prefix, ...all_args], { cwd, windowsHide: true });
     let output = '';
+    let error_output = '';
     child.stdout.on('data', chunk => { output += chunk; });
-    child.stderr.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { error_output += chunk; });
     child.on('error', reject);
-    child.on('close', code => resolve({ code, output }));
+    child.on('close', code => resolve({ code, output, error_output }));
   });
 }
 
 export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
   const started = await runClaude(['--bg', '--remote-control', RELAY_NAME, '--name', RELAY_NAME, '--model', 'claude-opus-5-5', '--effort', 'low', '--allowedTools', tools, '--', prompt], cwd);
   const id = started.output.match(/backgrounded · (\w+)/)?.[1];
-  if (!id) throw new Error(started.output.trim().split('\n')[0] || 'The relay session did not start.');
+  if (!id) throw new Error(`${started.output}\n${started.error_output}`.trim().split('\n')[0] || 'The relay session did not start.');
   try {
     const deadline = Date.now() + RELAY_TIMEOUT_MS;
     for (;;) {
