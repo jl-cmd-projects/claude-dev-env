@@ -9,7 +9,6 @@ _CONSTANTS_SPEC = importlib.util.spec_from_file_location("pr_description_constan
 assert _CONSTANTS_SPEC and _CONSTANTS_SPEC.loader
 _CONSTANTS_MODULE = importlib.util.module_from_spec(_CONSTANTS_SPEC)
 _CONSTANTS_SPEC.loader.exec_module(_CONSTANTS_MODULE)
-ALL_REQUIRED_MARKERS: tuple[str, ...] = _CONSTANTS_MODULE.ALL_REQUIRED_MARKERS
 
 
 def _classify_missing_marker(body: str, marker: str) -> str:
@@ -29,7 +28,7 @@ def check_pr_description(body: str) -> list[str]:
     """
     errors: list[str] = []
     position = 0
-    for each_marker in ALL_REQUIRED_MARKERS:
+    for each_marker in _CONSTANTS_MODULE.ALL_REQUIRED_MARKERS:
         found = body.find(each_marker, position)
         if found == -1:
             errors.append(_classify_missing_marker(body, each_marker))
@@ -48,7 +47,7 @@ def main() -> int:
     errors = check_pr_description(body)
     if errors:
         for each_error in errors:
-            print(each_error, file=sys.stderr)
+            sys.stderr.write(f"{each_error}\n")
         return 1
     return 0
 
