@@ -78,16 +78,20 @@ def _batch_write_call(
 
 
 def _status_update_call(
-    state_path: Path, command_name: str, call_id: str = "toolu_update"
+    state_path: Path | str, arguments_text: str, prefix: str = "", call_id: str = "toolu_update"
 ) -> list[dict[str, object]]:
-    command = f'node "$HOME/.claude/skills/agent-status-page/status_update.mjs" --state {state_path.as_posix()} {command_name}'
+    state_text = state_path.as_posix() if isinstance(state_path, Path) else state_path
+    command = (
+        f'{prefix}node "$HOME/.claude/skills/agent-status-page/status_update.mjs" '
+        f"--state {state_text} {arguments_text}"
+    )
     return _tool_call(call_id, "Bash", {"command": command})
 
 
 def _schedule_call(
     call_id: str = "toolu_cron", tool_name: str = "CronCreate"
 ) -> list[dict[str, object]]:
-    return _tool_call(call_id, tool_name, {"cron": "4,34 * * * *", "prompt": "Refresh the status page"})
+    return _tool_call(call_id, tool_name, {"cron": "4,34 * * * *", "cronExpression": "4,34 * * * *", "prompt": "Refresh the status page"})
 
 
 def _state_file(tmp_path: Path, all_task_states: list[str], file_name: str = "run.json") -> Path:
@@ -110,6 +114,15 @@ def _run_gate(
     all_records: list[dict[str, object]],
     stop_hook_active: bool = False,
 ) -> subprocess.CompletedProcess[str]:
+    return _run_gate_in(tmp_path, all_records, str(tmp_path), stop_hook_active)
+
+
+def _run_gate_in(
+    tmp_path: Path,
+    all_records: list[dict[str, object]],
+    session_directory: str,
+    stop_hook_active: bool = False,
+) -> subprocess.CompletedProcess[str]:
     transcript_path = tmp_path / "transcript.jsonl"
     transcript_path.write_text(
         "".join(json.dumps(each_record) + "\n" for each_record in all_records), encoding="utf-8"
@@ -119,6 +132,7 @@ def _run_gate(
         "session_id": "status-session",
         "transcript_path": str(transcript_path),
         "stop_hook_active": stop_hook_active,
+        "cwd": session_directory,
     }
     return subprocess.run(
         [sys.executable, str(HOOK_SCRIPT)],
@@ -263,6 +277,111 @@ def test_should_stay_quiet_when_a_recurring_cron_came_before_the_last_status_wri
     state_path = _state_file(tmp_path, ["active"])
 
     _assert_quiet(_run_gate(tmp_path, _init_call() + _schedule_call() + _write_call(state_path)))
+
+
+def test_should_not_open_a_status_path_outside_the_session_directory(tmp_path: Path) -> None:
+    session_directory = tmp_path / "session"
+    session_directory.mkdir()
+    outside_path = _state_file(tmp_path, ["active"], "outside.json")
+    inside_path = _state_file(session_directory, ["active"], "inside.json")
+    payload_cwd = str(session_directory)
+
+    outside_run = _run_gate_in(tmp_path, _init_call() + _write_call(outside_path), payload_cwd)
+    inside_run = _run_gate_in(tmp_path, _init_call() + _write_call(inside_path), payload_cwd)
+
+    _assert_quiet(outside_run)
+    _assert_held(inside_run)
+
+
+@pytest.mark.parametrize(
+    "network_path", ["\\\\127.0.0.1\\share\\run.json", "//127.0.0.1/share/run.json", "\\\\?\\C:\\run.json"]
+)
+def test_should_not_open_a_network_or_device_path(tmp_path: Path, network_path: str) -> None:
+    all_records = _init_call() + _tool_call(
+        "toolu_net",
+        "ArtifactData",
+        {"action": "set", "collection": "status", "doc_id": "current", "file_path": network_path},
+    )
+    all_records += _status_update_call(network_path, "heartbeat", call_id="toolu_net_update")
+
+    _assert_quiet(_run_gate(tmp_path, all_records))
+
+
+def test_should_ignore_a_status_write_whose_call_failed(tmp_path: Path) -> None:
+    open_path = _state_file(tmp_path, ["active"], "open.json")
+    done_path = _state_file(tmp_path, ["done"], "done.json")
+
+    completed = _run_gate(
+        tmp_path,
+        _init_call() + _write_call(open_path) + _failed(_write_call(done_path, "toolu_failed")),
+    )
+
+    _assert_held(completed)
+
+
+def test_should_not_take_a_task_id_or_option_value_named_init_for_the_init_command(
+    tmp_path: Path,
+) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+    all_records = (
+        _init_call()
+        + _schedule_call()
+        + _status_update_call(state_path, "start init")
+        + _status_update_call(state_path, "--activity init heartbeat", call_id="toolu_option")
+    )
+
+    _assert_quiet(_run_gate(tmp_path, all_records))
+
+
+def test_should_not_count_a_shell_call_that_only_names_the_script(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+    read_call = _tool_call(
+        "toolu_cat", "Bash", {"command": 'cat "$HOME/.claude/skills/agent-status-page/status_update.mjs"'}
+    )
+
+    _assert_held(_run_gate(tmp_path, _init_call() + _write_call(state_path) + read_call))
+
+
+def test_should_follow_a_cd_before_a_relative_status_file(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    _state_file(tmp_path / "work", ["active"])
+    done_path = _state_file(tmp_path / "work", ["done"], "finished.json")
+
+    held = _run_gate(
+        tmp_path, _init_call() + _status_update_call("run.json", "heartbeat", prefix="cd work && ")
+    )
+    quiet = _run_gate(
+        tmp_path,
+        _init_call() + _status_update_call(done_path.name, "heartbeat", prefix="cd work && "),
+    )
+
+    _assert_held(held)
+    _assert_quiet(quiet)
+
+
+@pytest.mark.parametrize(
+    "task_input", [{"fireAt": "2026-12-20T10:00:00-08:00"}, {}], ids=["fires_once", "ad_hoc"]
+)
+def test_should_hold_when_the_scheduled_task_never_refreshes_repeatedly(
+    tmp_path: Path, task_input: dict[str, object]
+) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+    task_call = _tool_call(
+        "toolu_task", "mcp__scheduled-tasks__create_scheduled_task", {"taskId": "refresh", **task_input}
+    )
+
+    _assert_held(_run_gate(tmp_path, _init_call() + task_call + _write_call(state_path)))
+
+
+def test_should_stay_quiet_for_a_scheduled_task_with_a_cron_expression(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+    task_call = _tool_call(
+        "toolu_task",
+        "mcp__scheduled-tasks__create_scheduled_task",
+        {"taskId": "refresh", "cronExpression": "*/15 * * * *"},
+    )
+
+    _assert_quiet(_run_gate(tmp_path, _init_call() + task_call + _write_call(state_path)))
 
 
 def test_should_stay_quiet_in_a_session_that_never_touched_a_status_page(tmp_path: Path) -> None:

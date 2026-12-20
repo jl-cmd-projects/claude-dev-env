@@ -42,6 +42,8 @@ from auto_mode_question_transcript import TranscriptCall, read_transcript
 from hooks_constants.agent_status_refresh_stop_gate_constants import (
     ACTION_INPUT_KEY,
     ALL_CLOSED_TASK_STATES,
+    ALL_NETWORK_PATH_PREFIXES,
+    ALL_NODE_PROGRAM_NAMES,
     ALL_ONE_SHOT_TOOL_NAMES,
     ALL_SCHEDULING_TOOL_NAMES,
     ALL_SHELL_SEPARATOR_TOKENS,
@@ -54,10 +56,14 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
     BATCH_OPERATION_KEY,
     BATCH_WRITES_KEY,
     COLLECTION_INPUT_KEY,
+    CHANGE_DIRECTORY_COMMAND,
     COMMAND_INPUT_KEY,
+    CRON_EXPRESSION_KEY,
     DOCUMENT_ID_INPUT_KEY,
     EMBEDDED_STATUS_PATTERN,
+    EXECUTABLE_SUFFIX,
     FILE_PATH_INPUT_KEY,
+    FIRE_AT_KEY,
     HALF_DIVISOR,
     HEARTBEAT_SECONDS_KEY,
     HOLD_REASON_TEMPLATE,
@@ -65,12 +71,15 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
     INIT_COMMAND_NAME,
     INLINE_STATUS_INPUT_KEY,
     MINIMUM_REFRESH_MINUTES,
+    OPTION_PREFIX,
     PATH_SEPARATOR_BACKSLASH,
     PATH_SEPARATOR_SLASH,
     RECURRING_INPUT_KEY,
     REFRESH_INTERVAL_WITH_HEARTBEAT_TEMPLATE,
     REFRESH_INTERVAL_WITHOUT_HEARTBEAT,
+    SCHEDULED_TASK_TOOL_NAME,
     SECONDS_PER_MINUTE,
+    SHELL_OPTION_PREFIX,
     STATUS_COLLECTION,
     STATUS_DOCUMENT_ID,
     STATUS_FILE_ENCODING,
@@ -99,21 +108,38 @@ def _shell_tokens(command: str) -> list[str]:
         return normalized_command.split()
 
 
-def _arguments_after_script(all_segment_tokens: list[str]) -> list[str] | None:
-    for each_index, each_token in enumerate(all_segment_tokens):
-        if each_token.endswith(STATUS_UPDATE_SCRIPT_NAME):
-            return all_segment_tokens[each_index + 1 :]
-    return None
-
-
-def _status_update_arguments(call: TranscriptCall) -> list[str] | None:
+def _command_tokens(call: TranscriptCall) -> list[str] | None:
     if call.tool_name not in ALL_SHELL_TOOL_NAMES or not isinstance(call.tool_input, dict):
         return None
     command = call.tool_input.get(COMMAND_INPUT_KEY)
-    if not isinstance(command, str):
+    if not isinstance(command, str) or STATUS_UPDATE_SCRIPT_NAME not in command:
+        return None
+    return _shell_tokens(command)
+
+
+def _program_name(token: str) -> str:
+    return Path(token).name.lower().removesuffix(EXECUTABLE_SUFFIX)
+
+
+def _arguments_after_script(all_segment_tokens: list[str]) -> list[str] | None:
+    if not all_segment_tokens or _program_name(all_segment_tokens[0]) not in ALL_NODE_PROGRAM_NAMES:
+        return None
+    all_script_candidates = [
+        each_index
+        for each_index, each_token in enumerate(all_segment_tokens)
+        if each_index > 0 and not each_token.startswith(SHELL_OPTION_PREFIX)
+    ]
+    if not all_script_candidates:
+        return None
+    return all_segment_tokens[all_script_candidates[0] + 1 :]
+
+
+def _status_update_arguments(call: TranscriptCall) -> list[str] | None:
+    all_tokens = _command_tokens(call)
+    if all_tokens is None:
         return None
     for each_is_separator, each_segment in itertools.groupby(
-        _shell_tokens(command), key=lambda each_token: each_token in ALL_SHELL_SEPARATOR_TOKENS
+        all_tokens, key=lambda each_token: each_token in ALL_SHELL_SEPARATOR_TOKENS
     ):
         all_arguments = None if each_is_separator else _arguments_after_script(list(each_segment))
         if all_arguments is not None:
@@ -121,9 +147,18 @@ def _status_update_arguments(call: TranscriptCall) -> list[str] | None:
     return None
 
 
+def _status_command(all_arguments: list[str]) -> str | None:
+    all_remaining = iter(all_arguments)
+    for each_argument in all_remaining:
+        if not each_argument.startswith(OPTION_PREFIX):
+            return each_argument
+        next(all_remaining, None)
+    return None
+
+
 def _runs_status_init(call: TranscriptCall) -> bool:
     all_arguments = _status_update_arguments(call)
-    return all_arguments is not None and INIT_COMMAND_NAME in all_arguments
+    return all_arguments is not None and _status_command(all_arguments) == INIT_COMMAND_NAME
 
 
 def _status_writes(call: TranscriptCall) -> list[JsonObject]:
@@ -145,6 +180,8 @@ def _status_writes(call: TranscriptCall) -> list[JsonObject]:
 
 
 def _is_status_event(call: TranscriptCall) -> bool:
+    if call.is_error:
+        return False
     return _status_update_arguments(call) is not None or bool(_status_writes(call))
 
 
@@ -155,13 +192,29 @@ def _status_start_index(all_events: list[int], all_calls: list[TranscriptCall]) 
     return all_events[0] if all_events else None
 
 
-def _refreshes_after(call: TranscriptCall, index: int, last_event_index: int) -> bool:
-    if call.tool_name not in ALL_SCHEDULING_TOOL_NAMES or call.is_error:
+def _is_recurring(call: TranscriptCall) -> bool:
+    if call.tool_name in ALL_ONE_SHOT_TOOL_NAMES:
         return False
-    is_one_shot = call.tool_name in ALL_ONE_SHOT_TOOL_NAMES or (
-        isinstance(call.tool_input, dict) and call.tool_input.get(RECURRING_INPUT_KEY) is False
+    if not isinstance(call.tool_input, dict):
+        return True
+    if call.tool_name == SCHEDULED_TASK_TOOL_NAME:
+        return bool(call.tool_input.get(CRON_EXPRESSION_KEY))
+    return call.tool_input.get(RECURRING_INPUT_KEY) is not False
+
+
+def _never_fires(call: TranscriptCall) -> bool:
+    return (
+        call.tool_name == SCHEDULED_TASK_TOOL_NAME
+        and isinstance(call.tool_input, dict)
+        and not call.tool_input.get(CRON_EXPRESSION_KEY)
+        and not call.tool_input.get(FIRE_AT_KEY)
     )
-    return index > last_event_index or not is_one_shot
+
+
+def _refreshes_after(call: TranscriptCall, index: int, last_event_index: int) -> bool:
+    if call.tool_name not in ALL_SCHEDULING_TOOL_NAMES or call.is_error or _never_fires(call):
+        return False
+    return index > last_event_index or _is_recurring(call)
 
 
 def _has_refresh_after(
@@ -173,12 +226,45 @@ def _has_refresh_after(
     )
 
 
-def _status_from_file(file_path: str, working_directory: str | None) -> JsonObject | None:
-    path = Path(file_path)
-    if not path.is_absolute() and working_directory is not None:
-        path = Path(working_directory) / path
+def _is_network_path(path_text: str) -> bool:
+    return path_text.startswith(ALL_NETWORK_PATH_PREFIXES)
+
+
+def _changed_directory(call: TranscriptCall) -> str | None:
+    all_tokens = _command_tokens(call) or []
+    all_targets = [
+        all_tokens[each_index + 1]
+        for each_index, each_token in enumerate(all_tokens[:-1])
+        if each_token == CHANGE_DIRECTORY_COMMAND
+    ]
+    return all_targets[-1] if all_targets else None
+
+
+def _readable_path(
+    file_path: str, changed_directory: str | None, session_directory: str | None
+) -> Path | None:
+    all_path_texts = [file_path, changed_directory or "", session_directory or ""]
+    if session_directory is None or any(_is_network_path(each) for each in all_path_texts):
+        return None
+    session_root = Path(session_directory)
+    base_directory = session_root / changed_directory if changed_directory else session_root
     try:
-        status_text = path.read_text(encoding=STATUS_FILE_ENCODING)
+        resolved_path = (base_directory / file_path).resolve()
+        if not resolved_path.is_relative_to(session_root.resolve()):
+            return None
+    except (OSError, ValueError):
+        return None
+    return resolved_path
+
+
+def _status_from_file(
+    file_path: str, changed_directory: str | None, session_directory: str | None
+) -> JsonObject | None:
+    readable_path = _readable_path(file_path, changed_directory, session_directory)
+    if readable_path is None:
+        return None
+    try:
+        status_text = readable_path.read_text(encoding=STATUS_FILE_ENCODING)
         embedded_match = EMBEDDED_STATUS_PATTERN.search(status_text)
         status = json.loads(embedded_match.group(1) if embedded_match else status_text)
     except (OSError, ValueError):
@@ -200,10 +286,10 @@ def _status_file_names(call: TranscriptCall) -> list[str]:
     return all_names
 
 
-def _last_status(call: TranscriptCall, working_directory: str | None) -> JsonObject | None:
+def _last_status(call: TranscriptCall, session_directory: str | None) -> JsonObject | None:
     all_names = _status_file_names(call)
     if all_names:
-        return _status_from_file(all_names[-1], working_directory)
+        return _status_from_file(all_names[-1], _changed_directory(call), session_directory)
     all_writes = _status_writes(call)
     inline_status = all_writes[-1].get(INLINE_STATUS_INPUT_KEY) if all_writes else None
     return inline_status if isinstance(inline_status, dict) else None
@@ -255,9 +341,9 @@ def hold_reason_for_stop(all_stop_fields: JsonObject) -> str | None:
     start_index = _status_start_index(all_events, all_calls)
     if start_index is None or _has_refresh_after(all_calls, start_index, all_events[-1]):
         return None
-    working_directory = all_stop_fields.get(WORKING_DIRECTORY_KEY)
+    session_directory = all_stop_fields.get(WORKING_DIRECTORY_KEY)
     status = _last_status(
-        all_calls[all_events[-1]], working_directory if isinstance(working_directory, str) else None
+        all_calls[all_events[-1]], session_directory if isinstance(session_directory, str) else None
     )
     if status is None or _is_run_finished(status):
         return None
