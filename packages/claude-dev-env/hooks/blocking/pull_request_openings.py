@@ -678,10 +678,12 @@ def opening_in_head_worktree(opening: Opening) -> Opening:
 
 def _base_remote(opening: Opening) -> str:
     remote_text = read(openings.ALL_REMOTE_WORDS, opening.folder, None) or ""
+    named = dedupe.named_repository(opening.repository)
+    remote_end = openings.NAME_SEPARATOR.join(named) if named else opening.repository
     all_matches = (
         each_line.split(".")[1]
         for each_line in openings.URL_END_PATTERN.sub("", remote_text).splitlines()
-        if each_line.lower().endswith(opening.repository.lower() or openings.GH_DEFAULT_REMOTE_END)
+        if each_line.lower().endswith(remote_end.lower() or openings.GH_DEFAULT_REMOTE_END)
     )
     return next(all_matches, "" if opening.repository else openings.ORIGIN_REMOTE)
 

@@ -292,3 +292,21 @@ def test_opening_keeps_a_host_other_than_github_com(
 ) -> None:
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}
     assert [each.repository for each in all_openings(payload)] == [expected_repository]
+
+
+def test_create_on_an_enterprise_host_measures_against_its_ssh_remote(tmp_path: Path) -> None:
+    clone = tmp_path / "app"
+    clone.mkdir()
+    _git(clone, "init", "-b", "main")
+    _git(clone, "remote", "add", "origin", "git@ghe.corp:Team/app.git")
+    (clone / "a.py").write_text("line\n", encoding="utf-8")
+    _git(clone, "add", ".")
+    _git(clone, "commit", "-m", "base")
+    _git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(clone, "checkout", "-b", "large-x")
+    (clone / "b.py").write_text("line\n" * 450, encoding="utf-8")
+    _git(clone, "add", ".")
+    _git(clone, "commit", "-m", "large-x")
+    _git(clone, "update-ref", "refs/remotes/origin/large-x", "HEAD")
+    command = "gh pr create -R ghe.corp/Team/app --head large-x --base main --title t --body b"
+    assert "changes 450 lines" in _gate_stdout(clone, command, None)
