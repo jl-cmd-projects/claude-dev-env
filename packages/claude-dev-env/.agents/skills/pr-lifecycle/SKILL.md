@@ -5,6 +5,10 @@ description: Use for commits, pushes, pull requests (create, edit, comment, revi
 
 # Pull request lifecycle
 
+## Run the all-findings check first
+
+Before any call that opens a pull request, run `python -m tools.pr_body_preview --all-findings --title "<title>" --body-file <body.md>` from the target repository's checkout when it holds `tools/pr_body_preview/all_findings.py`. It prints every finding the PR-open hook would raise, each with its fix, and exits 1 until none remain. Then resolve the managed root (`CLAUDE_CONFIG_DIR` when set, `~/.claude` otherwise) and run `<managed-root>/scripts/durable_post_lint.py` before any pull request, issue, or GitHub MCP post. It checks the action-specific title, body, and volatile-path rules before credential lookup or network access, and hands pull request text to the all-findings check when the checkout holds it.
+
 ## Git workflow
 
 User-level rule: applies to **every** git repo that uses GitHub with `gh`. Small or non-primary repos follow the same rule unless the user says otherwise in the session.
@@ -41,12 +45,6 @@ failure signature in the release job log reads
 Publish the title and body file through
 `~/.agents/skills/pr-lifecycle/scripts/pull_request.py` under the agents home (a
 worktree holds no `.agents/` copy), as [publish a pull request](reference/publish-a-pull-request.md) says.
-
-Resolve the active managed root (`CLAUDE_CONFIG_DIR` when set, `~/.claude`
-otherwise), then run `<managed-root>/scripts/durable_post_lint.py` before any
-pull request, issue, or GitHub MCP post. The linter checks the action-specific
-title, body, and volatile-path rules before credential lookup or network
-access.
 
 Use `~/.agents/skills/pr-lifecycle/scripts/recover_legacy_author.py
 <exact-state-file> --confirm-inactive` only for one explicitly selected legacy
