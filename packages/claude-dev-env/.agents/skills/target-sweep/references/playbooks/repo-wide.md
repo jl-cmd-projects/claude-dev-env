@@ -45,7 +45,7 @@ Execute four ordered waves and verify each wave before opening the next:
 
 ## Cross-cutting verification
 
-- Require every category slice to pass its playbook's property tests, true E2E tests against the real artifact, and frozen P95 check.
+- Require every category slice to pass its playbook's property tests, end-to-end tests against the built artifact, and frozen P95 check.
 - Run repo-level gates on the combined tree after each wave:
   - Zero cross-layer regressions across the companion automation repo (`shared_utils`, `CDP Automations`, `New Theme Automation`, `tools`) and `claude-dev-env` (`packages/claude-dev-env`, `.agents/skills`, hooks, `scripts`, `config`).
   - Zero context-budget bloat in root instructions, skill indexes, or always-loaded hooks.
@@ -70,4 +70,4 @@ Finish with `suggest` naming the single highest-impact next sweep based on measu
 - **Monolithic whole-repo PR.** Exceeds diff-size and review gates, hides which slice broke CI or P95, and prevents partial landing; slice strictly by category.
 - **Micro-optimizing before deleting duplicates.** Tuning hot loops inside duplicate scripts, daemons, or speculative reads wastes effort; remove redundant work first.
 - **Editing shared main checkouts directly.** Parallel workers collide on dirty files, lockfiles, and root configs; isolate every worker in its own git worktree with non-overlapping paths.
-- **Reporting unmeasured proxy speedups.** Microbenchmarks, mock-only runs, or cold-cache guesses mask the real limiter; report only frozen alternating A/B runs with identical work and zero errors.
+- **Reporting unmeasured proxy speedups.** Microbenchmarks, mock-only runs, or cold-cache guesses mask the active limiter; report only frozen alternating A/B runs with identical work and zero errors.

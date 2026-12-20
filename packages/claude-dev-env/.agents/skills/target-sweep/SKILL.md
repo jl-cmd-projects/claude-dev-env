@@ -6,7 +6,7 @@ description: Consolidate, tune P95, guard, and test any target via category play
 
 # Target sweep
 
-Consolidate overlap, cut bloat, optimize P95, lock slow paths out structurally, add property + true E2E tests, and update the target's verification skill — on **any** target you point at.
+Consolidate overlap, cut bloat, optimize P95, lock slow paths out structurally, add property + end-to-end tests, and update the target's verification skill — on **any** target you point at.
 
 ## Resolve and route
 

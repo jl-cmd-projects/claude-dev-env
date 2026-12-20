@@ -6,7 +6,7 @@ Modeled on Lauren Tan's (`@poteto`) SpaceXSI / Grok Bot talk *All Code Is Slop (
 
 1. **Codebase boundaries (widest).** Separate pure domain (`core/`), I/O and caches (`ingest/`), render/adapters (`ui/`), and static gates (`guards/`). Make the slow or wrong path structurally impossible to import.
 2. **Static analysis.** Convert every recurring regression (cross-layer imports, sync I/O on hot paths, blocking external fonts, ad-hoc timers, regex HTML surgery, hack comments, banned default colors) into an immediate lint/test failure pointing to the sanctioned path.
-3. **Verification.** Machine-verifiable proofs: property tests (`fast-check` / `hypothesis`), true E2E tests against the real artifact, and frozen P95 budgets.
+3. **Verification.** Machine-verifiable proofs: property tests (`fast-check` / `hypothesis`), end-to-end tests against the built artifact, and frozen P95 budgets.
 4. **Prose & prompts (thin).** Keep only judgment calls that cannot be mechanically checked. Never add a second warning paragraph when a check can fail closed.
 5. **Human review (narrow tip).** Last resort, never the primary defense against regressions.
 
@@ -24,7 +24,7 @@ Modeled on Lauren Tan's (`@poteto`) SpaceXSI / Grok Bot talk *All Code Is Slop (
 
 Before claiming any speedup, freeze one repeatable harness and report:
 
-- **Workload:** realistic worst-case size & churn (e.g., 100 rows, real repo size, real payload bytes).
+- **Workload:** realistic worst-case size & churn (e.g., 100 rows, live repo size, representative payload bytes).
 - **Runs:** ≥5 alternating A/B rounds; report median, range, **P95**, and **P99/max**.
 - **Work & errors:** verify identical work happened and `errors === 0`.
 - **Named limiter:** isolate TCP/loopback/DNS overhead (e.g., keep-alive vs fresh connect) before trusting the number.

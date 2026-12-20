@@ -53,8 +53,8 @@ Extend `.semgrep/` (alongside `child_process_without_time_limit.yml`, `raw_subpr
 ## Testing net
 
 - **Property tests (`hypothesis`):** assert invariants across generated inputs — output pixel dimensions and aspect ratios, alpha/channel preservation and color bounds, deterministic slot/member naming, and idempotent rerun convergence (second run yields identical member bytes and manifest digests).
-- **True E2E on golden STP fixtures:** run public CLIs (`run.py`, `run_prep.py`, `stp_static_wallpaper_strip`, `stp_version_promoter`, `cert_fix_queue`) against isolated fixture copies, never mocked internal helpers only.
-- **Offline visual proof:** capture real rendered screens with `CDP Automations/` `python -m portal_recapture.offline_studio_preview --stp <theme.stp> --output <dir> --screen <NN>` and assert `outcome: "captured"` in each JSON receipt.
+- **End-to-end tests on golden STP fixtures:** run public CLIs (`run.py`, `run_prep.py`, `stp_static_wallpaper_strip`, `stp_version_promoter`, `cert_fix_queue`) against isolated fixture copies, never mocked internal helpers only.
+- **Offline visual proof:** capture rendered screens with `CDP Automations/` `python -m portal_recapture.offline_studio_preview --stp <theme.stp> --output <dir> --screen <NN>` and assert `outcome: "captured"` in each JSON receipt.
 - **Dual 9-patch parity:** confirm offline validator and headless Chrome editor oracle exit `0` and agree on every `.9.` entry.
 
 ## Verify & handoff

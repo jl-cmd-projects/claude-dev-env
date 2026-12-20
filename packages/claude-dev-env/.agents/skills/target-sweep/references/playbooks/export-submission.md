@@ -43,14 +43,14 @@ Encode every recurring rule as an automated lint, static test, or boundary check
 
 ## Testing net
 
-Prove pure invariants with property tests and transport behavior with real readback:
+Prove pure invariants with property tests and transport behavior with live readback:
 
 - **Property tests (`hypothesis` / `fast-check`):**
   - Pagination merging: duplicate page boundaries, empty final page, shuffled cursor chunks, and exact item-count preservation.
   - Idempotent retry state machines: partial failures, timeout-after-commit, repeated replays, and journal restarts converge to one remote state with zero duplicates.
   - Payload escaping: Unicode, quotes, newlines, XML/JSON control characters, and sanitized filenames round-trip without corruption or injection.
   - URL validation: disallowed schemes/hosts, query/fragment injection, percent-encoding tricks, and path traversal fail closed.
-- **True E2E tests:** run the real CLI, workflow script, or submission flow against `CDP Automations/mock_portal/`, a local fake API, or a dry-run staging package (for example local tarball packing via `verify_installable_package.py`). Assert the **readback** matches what was submitted, never just an HTTP `200` or mock call count.
+- **End-to-end tests:** run the live CLI, workflow script, or submission flow against `CDP Automations/mock_portal/`, a local fake API, or a dry-run staging package (for example local tarball packing via `verify_installable_package.py`). Assert the **readback** matches what was submitted, never just an HTTP `200` or mock call count.
 
 ## Verify & handoff
 

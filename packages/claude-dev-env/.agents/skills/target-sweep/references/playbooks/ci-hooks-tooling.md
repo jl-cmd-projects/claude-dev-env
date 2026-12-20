@@ -50,8 +50,8 @@ Prove invariants with machine-checked tests before finishing:
 
 - **Property tests:** run `hypothesis` or `fast-check` over hook boundary, path, shell-quoting, PR title, and PR description parsers with adversarial inputs (spaces, Windows paths, `&`, quotes, empty or oversize strings).
 - **Workflow YAML contract tests:** assert permissions, triggers, concurrency, `gh` invocations, and step wiring offline with stubbed `gh` (matching `.github/ci/test_merge_queue_workflows.py`, `test_arm_auto_merge_workflow.py`, and the companion repo's `.github/ci/test_switch_codex_model_workflow.py`).
-- **Hook replay tests:** replay real past incidents under isolated `HOME`, `transcript_path`, and temp state directories so live sessions stay untouched.
-- **End-to-end local check runs:** execute the real local check and pre-PR scripts (such as the companion repo local hook checker, `claude-dev-env`'s `scripts/check_pr_description.py`, and `.agents/skills/verify/scripts/verify-installer.mjs`) and assert exact exit codes and outputs.
+- **Hook replay tests:** replay recorded past incidents under isolated `HOME`, `transcript_path`, and temp state directories so live sessions stay untouched.
+- **End-to-end local check runs:** execute the live local check and pre-PR scripts (such as the companion repo local hook checker, `claude-dev-env`'s `scripts/check_pr_description.py`, and `.agents/skills/verify/scripts/verify-installer.mjs`) and assert exact exit codes and outputs.
 
 ## Verify & handoff
 

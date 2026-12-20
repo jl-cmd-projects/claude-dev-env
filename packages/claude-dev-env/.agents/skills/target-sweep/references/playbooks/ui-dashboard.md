@@ -1,6 +1,6 @@
 # UI & dashboards
 
-Make every dashboard, review page, and HTML snapshot fast, crisp, structurally guarded, and proven in a real browser using [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md).
+Make every dashboard, review page, and HTML snapshot fast, crisp, structurally guarded, and proven in a headless browser using [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md).
 
 ## Use when
 
@@ -46,9 +46,9 @@ Wire automated checks under `guards/` into the repo test command so violations f
 
 ## Testing net
 
-- **Property tests (`fast-check`):** test pure state reducers, filters, sorts, ID/URL sanitization, palette contrast/grey math, and every `guards/` rule (including negative fixtures proving each guard rejects real bad input). Use `hypothesis` for Python-side snapshot builders.
-- **True Playwright E2E:** boot the real local server (or open the real snapshot) and exercise every interactive control (search, filters, sorts, tabs, drawers, theme toggle), live SSE updates, and full page reload persistence with zero console or page errors.
-- **Phone viewport & screenshots:** verify zero horizontal overflow at `390x844`, capture desktop and `390x844` screenshots in light and dark mode, and inspect the actual PNGs for figure-ground clarity, clipping, and focus states.
+- **Property tests (`fast-check`):** test pure state reducers, filters, sorts, ID/URL sanitization, palette contrast/grey math, and every `guards/` rule (including negative fixtures proving each guard rejects malformed input). Use `hypothesis` for Python-side snapshot builders.
+- **Playwright end-to-end tests:** boot the local server (or open the built snapshot) and exercise every interactive control (search, filters, sorts, tabs, drawers, theme toggle), live SSE updates, and full page reload persistence with zero console or page errors.
+- **Phone viewport & screenshots:** verify zero horizontal overflow at `390x844`, capture desktop and `390x844` screenshots in light and dark mode, and inspect the rendered PNGs for figure-ground clarity, clipping, and focus states.
 
 ## Verify & handoff
 
@@ -60,6 +60,6 @@ Wire automated checks under `guards/` into the repo test command so violations f
 ## Pitfalls
 
 - **Windows `fetch` 15.6 ms loopback noise:** Windows timer granularity adds ~`15.6 ms` jitter to fresh loopback `fetch` connects. Measure with HTTP keep-alive (`http.Agent({ keepAlive: true })`) and `performance.now()` before chasing false regressions.
-- **Warm beige collapsing figure-ground despite AA math:** Off-white beige cards and muted warm borders can satisfy `4.5:1` text contrast yet blend into one flat sheet. Always inspect real light and dark screenshots alongside ratio checks.
+- **Warm beige collapsing figure-ground despite AA math:** Off-white beige cards and muted warm borders can satisfy `4.5:1` text contrast yet blend into one flat sheet. Always inspect light and dark screenshots alongside ratio checks.
 - **`server.close()` hanging on SSE or `fs.watch`:** Live event streams and open watchers keep Node alive so tests pass assertions and then hang on exit. Tie every server, SSE response, and watcher to one `AbortController` and abort plus close them in teardown.
 - **`rAF` paint timing in Playwright:** Waiting only on a DOM mutation skips the queued `requestAnimationFrame` commit, and fixed sleeps hide slow frames. Await a double `requestAnimationFrame` (or a performance commit mark) inside `page.evaluate` when timing the 100-row update budget.

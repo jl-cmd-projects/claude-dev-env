@@ -1,6 +1,6 @@
 # Tests & evals
 
-Cut redundant and flaky tests, tighten suite P95, block slow or unsafe test patterns structurally, and prove every user-facing feature against real artifacts. Follow [`../inverse-trust-pyramid.md`](../inverse-trust-pyramid.md) for layering, Performance Mantras, and the frozen 5-round benchmark checklist.
+Cut redundant and flaky tests, tighten suite P95, block slow or unsafe test patterns structurally, and prove every user-facing feature against built artifacts. Follow [`../inverse-trust-pyramid.md`](../inverse-trust-pyramid.md) for layering, Performance Mantras, and the frozen 5-round benchmark checklist.
 
 ## Use when
 
@@ -15,9 +15,9 @@ Freeze one repeatable harness (≥5 alternating A/B rounds, identical test selec
 - **Suite wall time P50 / P95:** measure the targeted lane and note worker count (`pytest` workers or `--test-concurrency=4`).
 - **Per-test tail latency:** capture the slowest 10 tests (`pytest --durations=10` or Node test reporter durations) and their share of wall time.
 - **Flaky retry rate:** count reruns, timeouts, and intermittent failures across the baseline rounds.
-- **Uncovered user-facing features:** count features in the target's verification surface that lack a real E2E test.
-- **Mock-only vs real-artifact ratio:** compare tests that only assert doubles against tests exercising real files, processes, browsers, or HTTP/SSE servers.
-- **Named limiter:** isolate whether tail latency comes from real sleeps, repeated browser/fixture startup, or unparallelized tests before changing code.
+- **Uncovered user-facing features:** count features in the target's verification surface that lack an end-to-end test.
+- **Mock-only vs artifact ratio:** compare tests that only assert doubles against tests exercising live files, processes, browsers, or HTTP/SSE servers.
+- **Named limiter:** isolate whether tail latency comes from wall-clock sleeps, repeated browser/fixture startup, or unparallelized tests before changing code.
 
 Hold any change that stays within noise or raises P95 or error count.
 
@@ -29,7 +29,7 @@ Delegate the first cut pass to `cleanup` (try deleting 90% or cutting P95 by 90%
 - Share expensive read-only fixtures at session or module scope while keeping mutable state, ports, and caches isolated per test.
 - Replace `time.sleep` and fixed `setTimeout` polling loops with explicit event, frame, file, or condition waits that fail on timeout with diagnostic output.
 - Isolate temporary files per test (`tmp_path` in pytest; `mkdtempSync` with `rmSync` in `finally` in Node) and never write into repo roots or theme directories.
-- Collapse one-off test harness wrappers into shared helpers that drive the real entry point.
+- Collapse one-off test harness wrappers into shared helpers that drive the production entry point.
 
 ## Structural guards
 
@@ -44,9 +44,9 @@ Turn every recurring test failure into an automatic check:
 ## Testing net
 
 - **Property tests:** cover every pure domain invariant (parsing, normalization, path safety, idempotence, round-trip formatting, grading math) with `hypothesis` in Python or `fast-check` (in `claude-dev-env` `devDependencies`) in Node.
-- **True E2E tests:** add at least one end-to-end test per user-facing feature asserting observable behavior on the real artifact — CLI stdout and exit code, generated file bytes, Playwright DOM interaction, or live local HTTP/SSE responses.
+- **End-to-end tests:** add at least one end-to-end test per user-facing feature asserting observable behavior on the built artifact — CLI stdout and exit code, generated file bytes, Playwright DOM interaction, or live local HTTP/SSE responses.
 - **Eval separation:** keep deterministic byte/format tests separate from rubric-graded AI evals (`tools/review_model_eval.py`, `convert-evals`, `build-eval`); preserve grader-validation vs stored-replay vs fresh-run labels, and keep draft eval criteria strictly `WARN`.
-- **Mutation proof:** prove every new guard, property test, and E2E test fails on a real past defect (or a temporary reverted fix) before trusting a green run.
+- **Mutation proof:** prove every new guard, property test, and E2E test fails on a recorded past defect (or a temporary reverted fix) before trusting a green run.
 
 ## Verify & handoff
 
@@ -63,4 +63,4 @@ Turn every recurring test failure into an automatic check:
 - **Windows `NODE_PATH` and ESM package resolution:** Node ESM ignores `NODE_PATH` for bare specifiers; resolve dependencies via local `node_modules` or `pathToFileURL`, and build paths with `join`.
 - **Leaked live environment variables:** inherited vars like `ANTIGRAVITY_LS_ADDRESS` or `GITHUB_TOKEN` turn isolated tests into live calls or flip conditional branches; scrub or override them per test with `monkeypatch.delenv` or an explicit child `env`.
 - **Asserting mock call order over user-visible output:** verifying call sequences locks tests to internals, breaks valid refactors, and stays green when output bytes, exit codes, or rendered states are wrong.
-- **Stale passing tests after API signature changes:** over-mocked tests and broad `except Exception` blocks stay green after parameters are renamed, removed, or reordered; call the real entry point and assert exact outputs or typed errors.
+- **Stale passing tests after API signature changes:** over-mocked tests and broad `except Exception` blocks stay green after parameters are renamed, removed, or reordered; call the production entry point and assert exact outputs or typed errors.
