@@ -8,6 +8,16 @@ description: >-
 
 A run's status is one `agent-status/1` JSON (JavaScript Object Notation) object, described in [`agent-status.schema.json`](agent-status.schema.json). [`status_core.js`](status_core.js) is the one place that decides what a status means: whether it is valid, fresh or stale, how far along it is, and how much time is left. Every tool that shows a status loads that same file, so what the tests prove is what people see. A page loads `status_core.js` with a script tag. A Node tool loads it with `loadStatusCore()` from [`status_core.mjs`](status_core.mjs).
 
+## Check Node first
+
+Every script here runs on Node.js. Before the first one in a session, run the check from this skill's folder, with `python3` on macOS and Linux:
+
+```bash
+python scripts/ensure_node.py
+```
+
+It prints where node is. When node is missing, it installs the newest long-term support build from [nodejs.org](https://nodejs.org/dist/) into `~/.local/bin`, checked against the published SHA-256 list. Use the printed path in place of `node` when `~/.local/bin` is not on PATH. On exit 1, report the line it prints.
+
 ## Make a page
 
 [`page.html`](page.html) is the page, with empty slots. [`build_page.mjs`](build_page.mjs) fills them with the core, the schema and a status, giving one HTML file that works anywhere:
