@@ -38,7 +38,7 @@ header p{color:var(--mut);margin:4px 0 0;max-width:72ch;font-size:15px;display:-
 .now h2{font-size:clamp(20px,2.3vw,27px);line-height:1.15;margin:2px 0 6px}
 .label{color:var(--mut);font-size:13px;font-weight:600}
 .activity{font-size:16px;margin:0 0 10px}
-.fact-pills{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}
+.fact-pills{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}.fact-pills[hidden]{display:none}
 .fact-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:var(--track);color:var(--ink);font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}
 .timer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font-size:14px;color:var(--mut);margin-bottom:6px;font-variant-numeric:tabular-nums}
 .timer b{color:var(--ink)}
@@ -193,7 +193,7 @@ const putMarkup = (id, markup) => {
   }
   if (focused_id !== null) {
     const match = [...host.querySelectorAll("details.note-more[data-task-id]")].find(node => node.dataset.taskId === focused_id);
-    match?.querySelector("summary")?.focus();
+    match?.querySelector("summary")?.focus({ preventScroll: true });
   }
 };
 const escapeHtml = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
@@ -245,9 +245,7 @@ const etaFor = (status_view) => {
   const over = eta.overrun_count ?? status_view.tasks.filter(task => task.overrun_seconds > 0).length;
   const open_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
   const uses_rate = open_tasks.some(task => task.eta_basis === "rate");
-  const uses_items = open_tasks.some(task => task.eta_basis === "item_estimate");
   const critical_uses_items = open_tasks.some(task => task.on_critical_path && task.eta_basis === "item_estimate");
-  const uses_measured = open_tasks.some(task => task.eta_basis === "measured");
   const window_text = has_range
     ? eta.is_lower_bound
       ? `Not before ${clock(eta.finish_low_ms)} (high end ${clock(eta.finish_high_ms)})`
@@ -320,7 +318,7 @@ const paint = () => {
   const current = status_view.current;
   put("nowtitle", current ? current.title : status_view.status === "finished" ? "All done" : status_view.status === "invalid" ? "Unknown" : "No task running");
   const activity_text = String(status_view.activity || "").replace(/\s+/g, " ").trim();
-  const activity_parts = activity_text ? activity_text.split(/(?:(?<!\b(?:e\.g|i\.e|vs|etc))[.;])\s+/i).map(part => part.replace(/\.+$/, "").trim()).filter(Boolean) : [];
+  const activity_parts = activity_text ? activity_text.split(/(?:(?<!\b(?:e\.g|i\.e|vs|etc|u\.s|no|mr|mrs|ms|dr|st))[.;])\s+/i).map(part => part.replace(/\.+$/, "").trim()).filter(Boolean) : [];
   if (activity_parts.length > 1) {
     $("activity").hidden = true;
     put("activity", "");
