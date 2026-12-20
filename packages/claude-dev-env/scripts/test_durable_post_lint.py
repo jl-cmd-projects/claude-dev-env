@@ -1065,3 +1065,76 @@ def test_should_not_run_a_checker_without_the_hook_it_grades_for(
     ]
     assert "pr-open-hook-finding" not in all_codes
     assert "invalid-pr-title" in all_codes
+
+
+FAKE_PR_DESCRIPTION_CHECK = """from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Verdict:
+    is_ok: bool
+    summary: str
+
+def description_verdict(title: str, body: str) -> Verdict:
+    if "## Request" not in body:
+        return Verdict(False, "Missing ## Request section.")
+    if "set -e" in title:
+        return Verdict(False, "Title contains flag -e.")
+    return Verdict(True, "ok")
+"""
+
+
+def _write_fake_pr_description_checker(root: Path) -> None:
+    (root / ".git").mkdir(parents=True)
+    ci = root / ".github" / "ci"
+    ci.mkdir(parents=True)
+    hooks = root / ".claude" / "hooks"
+    hooks.mkdir(parents=True)
+    (ci / "pr_description_check.py").write_text(
+        FAKE_PR_DESCRIPTION_CHECK, encoding="utf-8"
+    )
+    (hooks / "request_section_gate_body.py").write_text("", encoding="utf-8")
+
+
+def test_should_fall_back_to_pr_description_check_when_all_findings_is_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_fake_pr_description_checker(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    all_findings = durable_post_lint.lint_durable_post(
+        action="pr-create",
+        title="fix(ci): update check",
+        body_text=VALID_PR_BODY,
+    )
+    assert [each.code for each in all_findings] == ["pr-open-hook-finding"]
+    assert "Missing ## Request section." in all_findings[0].message
+
+
+def test_should_use_repo_root_even_when_cwd_is_another_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target_repo"
+    other = tmp_path / "other_repo"
+    _write_fake_pr_description_checker(target)
+    (other / ".git").mkdir(parents=True)
+    monkeypatch.chdir(other)
+    body_file = tmp_path / "body.md"
+    body_file.write_text(VALID_PR_BODY, encoding="utf-8")
+    completed_process = subprocess.run(
+        [
+            sys.executable,
+            str(Path(durable_post_lint.__file__)),
+            "--action",
+            "pr-create",
+            "--title",
+            "fix(ci): handle set -e",
+            "--body-file",
+            str(body_file),
+            "--repo-root",
+            str(target),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed_process.returncode == 1
+    assert "Missing ## Request section." in completed_process.stderr
