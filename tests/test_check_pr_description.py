@@ -39,7 +39,7 @@ flowchart TD
 
 ## How to revert
 
-- Revert this commit.
+- Revert this pull request.
 
 </details>
 
@@ -61,8 +61,8 @@ def test_rejects_missing_marker() -> None:
 
 def test_rejects_out_of_order_marker() -> None:
     body = VALID_BODY.replace(
-        "## Risk\n\n- Low risk.\n\n## How to revert\n\n- Revert this commit.",
-        "## How to revert\n\n- Revert this commit.\n\n## Risk\n\n- Low risk.",
+        "## Risk\n\n- Low risk.\n\n## How to revert\n\n- Revert this pull request.",
+        "## How to revert\n\n- Revert this pull request.\n\n## Risk\n\n- Low risk.",
     )
     errors = check_pr_description(body)
     assert errors == ["Marker out of order: ## How to revert"]

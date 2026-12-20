@@ -111,7 +111,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            config
           persist-credentials: false
 
       - name: Check pull request body format
