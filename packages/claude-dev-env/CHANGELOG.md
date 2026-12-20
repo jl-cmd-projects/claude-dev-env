@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.188.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.188.0...claude-dev-env-v8.188.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **agent-status-page:** read a repaired saved status the way a valid one is read ([#3005](https://github.com/jl-cmd-projects/claude-dev-env/issues/3005)) ([02e6cbd](https://github.com/jl-cmd-projects/claude-dev-env/commit/02e6cbd5ccf8204067647ce62d2a02526fd73769))
+
 ## [8.188.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.187.0...claude-dev-env-v8.188.0) (2026-12-20)
 
 
