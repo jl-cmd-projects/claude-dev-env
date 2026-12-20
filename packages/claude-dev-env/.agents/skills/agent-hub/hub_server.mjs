@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, existsSync, renameSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, watch, existsSync, renameSync, realpathSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir, networkInterfaces, hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +49,14 @@ function claudeDirs() {
   let all_profiles = [];
   try { all_profiles = readdirSync(profiles_root).map(each => join(profiles_root, each)); } catch {}
   const all_dirs = [join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR, ...all_profiles].filter(Boolean);
-  return [...new Set(all_dirs)].filter(each => existsSync(join(each, 'projects')));
+  const all_targets = new Map();
+  for (const each of all_dirs) {
+    if (!existsSync(join(each, 'projects'))) continue;
+    let target = each;
+    try { target = realpathSync(each).toLowerCase(); } catch {}
+    if (!all_targets.has(target)) all_targets.set(target, each);
+  }
+  return [...all_targets.values()];
 }
 
 if (options.token !== null && !/^[A-Za-z0-9._~-]+$/.test(options.token)) throw new Error('The hub token needs letters, digits, dots, dashes, underscores or tildes.');
