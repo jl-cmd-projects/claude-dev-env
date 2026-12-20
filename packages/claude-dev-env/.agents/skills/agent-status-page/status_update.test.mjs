@@ -284,3 +284,13 @@ test('a status with no heartbeat_seconds fails its checks', () => {
     const all_problems = loadStatusCore().validate(state, start_ms);
     assert.ok(all_problems.some(problem => problem.detail.includes('heartbeat_seconds')), JSON.stringify(all_problems));
 });
+
+test('a check on a finished task is refused while a running task has lapsed', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'plan|Plan', 'build|Build'], start_ms);
+    runCli(['--state', state_path, 'finish', 'plan'], start_ms);
+    runCli(['--state', state_path, 'start', 'build'], start_ms);
+    const before = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'check', 'plan', '--note', 'Plan agreed'], start_ms + 12 * minute), /leaves a running task unchecked[\s\S]*check build --note/);
+    assert.equal(readFileSync(state_path, 'utf8'), before);
+}));
