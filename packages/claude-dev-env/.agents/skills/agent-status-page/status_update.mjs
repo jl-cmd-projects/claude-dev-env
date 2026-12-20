@@ -135,6 +135,23 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     return next_state;
 }
 
+export function hubTarget(options, environment) {
+    const url = options.hub ?? environment.AGENT_HUB_URL;
+    if (!url) return null;
+    const id = options['hub-id'] ?? environment.AGENT_HUB_ID;
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id ?? '') || /^\.+$/.test(id)) throw new Error('--hub needs --hub-id (or AGENT_HUB_ID): 1 to 128 letters, digits, dots, dashes or underscores, such as the session id');
+    const endpoint = new URL(url);
+    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/api/status/${id}`;
+    return { endpoint: endpoint.href, token: environment.AGENT_HUB_TOKEN ?? null };
+}
+
+export async function pushToHub(state, target, fetcher = fetch) {
+    const headers = { 'content-type': 'application/json' };
+    if (target.token) headers.authorization = `Bearer ${target.token}`;
+    const hub_reply = await fetcher(target.endpoint, { method: 'POST', headers, body: JSON.stringify(state), signal: AbortSignal.timeout(10_000) });
+    if (!hub_reply.ok) throw new Error(`the hub refused the status (${hub_reply.status}): ${await hub_reply.text()}`);
+}
+
 function dueLines(state, now_ms, within_seconds) {
     const core = loadStatusCore();
     const all_problems = core.validate(state, now_ms);
@@ -164,14 +181,20 @@ export function runDue(all_raw, now_ms = Date.now()) {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
     const all_raw = process.argv.slice(2);
     const is_due = parseArguments(all_raw).command === 'due';
+    let state = null;
     try {
         if (is_due) {
             const all_lines = runDue(all_raw);
             process.stdout.write(all_lines.map(each_line => `${each_line}\n`).join(''));
             process.exitCode = all_lines.length ? 1 : 0;
-        } else process.stdout.write(`${JSON.stringify(runCli(all_raw), null, 2)}\n`);
+        } else {
+            const target = hubTarget(parseArguments(all_raw).options, process.env);
+            state = runCli(all_raw);
+            process.stdout.write(`${JSON.stringify(state, null, 2)}\n`);
+            if (target) await pushToHub(state, target);
+        }
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
-        process.exitCode = is_due ? 2 : 1;
+        process.exitCode = is_due ? 2 : state ? 3 : 1;
     }
 }

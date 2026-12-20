@@ -217,6 +217,7 @@ that carry them.
 
 | Skill | Purpose |
 |-------|---------|
+| `agent-hub` | See every agent session on the machine on one live page, sorted by who needs you, who is working and the time left |
 | `agent-status-page` | Show what an agent is doing, its progress, the time left and whether its updates still arrive, on one page that turns red when updates stop |
 | `agent-status-watchdog` | Nudge a working agent before its status page turns red, and flag the owner when the page turns red |
 | `alwaysfix` | Keep a long automated job running while each obstacle it hits lands as a merged fix with an end-to-end test |
