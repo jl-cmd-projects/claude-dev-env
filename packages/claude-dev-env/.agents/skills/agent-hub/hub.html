@@ -127,7 +127,7 @@ $("list").onclick = async event => {
   paint();
   setTimeout(() => { nudges.delete(id); paint(); }, 8000);
 };
-$("search").oninput =event => { ui.query = event.target.value; paint(); };
+$("search").oninput = event => { ui.query = event.target.value; paint(); };
 $("archived").checked = ui.show_archived;
 $("archived").onchange = event => { ui.show_archived = event.target.checked; save(); paint(); };
 $("sorts").innerHTML = AgentHubCore.ALL_SORTS.map(sort => `<button type="button" data-sort="${sort}">${SORT_LABELS[sort]}</button>`).join("");
