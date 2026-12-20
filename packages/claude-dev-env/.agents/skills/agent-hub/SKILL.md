@@ -21,7 +21,7 @@ It listens on every interface, so it works from a phone on the same Wi-Fi and ov
 - Put up the live clickable URL on the first reply, never a bare filename such as `status.html` and never a GitHub Gist, `htmlpreview.github.io`, or any external host.
 - Bind `hub_server.mjs` to `0.0.0.0` (the default) so Home Wi-Fi, Tailscale, and local links all work; reserve `--host 127.0.0.1` strictly for explicit loopback-only requests.
 - Verify every printed URL before replying: confirm `HTTP 200` (or `303` with `Set-Cookie` followed by `200` for token-protected `/` and `/agent/<id>` links).
-- Give the direct deep link on the first shot (`http://<LAN-IP>:<port>/agent/<id>?token=<token>`, `http://<TAILSCALE-IP>:<port>/agent/<id>?token=<token>`, and `http://127.0.0.1:<port>/agent/<id>` when unauthenticated). `?token=` works directly on `/` and `/agent/<id>`.
+- Give the direct deep link and hub overview link on the first shot (`http://<LAN-IP>:<port>/agent/<id>?token=<token>`, `http://<TAILSCALE-IP>:<port>/agent/<id>?token=<token>`, or omit `?token=` when no token is active, such as `--host 127.0.0.1` without `--token` or `AGENT_HUB_TOKEN`). `?token=` works directly on `/` and `/agent/<id>`.
 
 ## Feed it
 
