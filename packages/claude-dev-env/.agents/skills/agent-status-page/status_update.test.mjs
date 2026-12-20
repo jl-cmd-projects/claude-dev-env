@@ -353,3 +353,29 @@ test('a new run starts inside a page whose saved status has no heartbeat', () =>
     const restarted = runCli(['--html', page_path, '--title', 'Run two', '--goal', 'Ship again', 'init', 'x|X'], start_ms + minute);
     assert.deepEqual(restarted.tasks.map(task => task.id), ['x']);
 }));
+
+test('eta updates items, item timing, concurrency, range, and dependencies, and refuses bad specs', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A', 'b|B'], start_ms);
+    const updated = runCli([
+        '--state', state_path, 'eta', 'a',
+        '--items', '4/10', '--item-seconds', '120,240,420', '--concurrency', '2',
+        '--note', 'Four merged',
+    ], start_ms + minute);
+    assert.deepEqual(updated.tasks[0].items, { done: 4, total: 10 });
+    assert.deepEqual(updated.tasks[0].item_seconds, { low: 120, mid: 240, high: 420 });
+    assert.equal(updated.tasks[0].concurrency, 2);
+    assert.equal(updated.tasks[0].note, 'Four merged');
+    const ranged = runCli(['--state', state_path, 'eta', 'b', '--range', '300,900', '--depends-on', 'a'], start_ms + 2 * minute);
+    assert.deepEqual(ranged.tasks[1].estimate_range_seconds, { low: 300, high: 900 });
+    assert.deepEqual(ranged.tasks[1].depends_on, ['a']);
+    const before_refusal = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--items', '12/10'], start_ms + 3 * minute), /invalid item counts/);
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--items', '/10'], start_ms + 3 * minute), /done\/total whole numbers/);
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--item-seconds', '10,,30'], start_ms + 3 * minute), /3 comma-separated numbers/);
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--item-seconds', '10,20'], start_ms + 3 * minute), /3 comma-separated numbers/);
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--depends-on', 'b'], start_ms + 3 * minute), /waiting loop/);
+    assert.equal(readFileSync(state_path, 'utf8'), before_refusal);
+    const cleared = runCli(['--state', state_path, 'eta', 'b', '--depends-on', 'none'], start_ms + 3 * minute);
+    assert.equal(cleared.tasks[1].depends_on, undefined);
+}));

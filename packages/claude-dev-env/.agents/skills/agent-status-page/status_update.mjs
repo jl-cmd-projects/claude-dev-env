@@ -45,6 +45,52 @@ function parseTaskSpec(spec) {
     return task;
 }
 
+function parseNumberTuple(raw, expected_count, flag_name) {
+    const raw_parts = String(raw).split(',').map(part => part.trim());
+    if (raw_parts.length !== expected_count || raw_parts.some(part => !part.length)) {
+        throw new Error(`${flag_name} must be ${expected_count} comma-separated numbers`);
+    }
+    const all_parts = raw_parts.map(Number);
+    if (all_parts.some(value => !Number.isFinite(value))) {
+        throw new Error(`${flag_name} must be ${expected_count} comma-separated numbers`);
+    }
+    return all_parts;
+}
+
+function parseItems(raw) {
+    const raw_parts = String(raw).split('/').map(part => part.trim());
+    if (raw_parts.length !== 2 || raw_parts.some(part => !part.length)) {
+        throw new Error('--items must be done/total whole numbers');
+    }
+    const all_parts = raw_parts.map(Number);
+    if (all_parts.some(value => !Number.isInteger(value))) {
+        throw new Error('--items must be done/total whole numbers');
+    }
+    return { done: all_parts[0], total: all_parts[1] };
+}
+
+function applyEtaOptions(task, options) {
+    if (options.items !== undefined) task.items = parseItems(options.items);
+    if (options['item-seconds'] !== undefined) {
+        const [low, mid, high] = parseNumberTuple(options['item-seconds'], 3, '--item-seconds');
+        task.item_seconds = { low, mid, high };
+    }
+    if (options.concurrency !== undefined) {
+        const slots = Number(options.concurrency);
+        if (!Number.isInteger(slots)) throw new Error('--concurrency must be a whole number');
+        task.concurrency = slots;
+    }
+    if (options.range !== undefined) {
+        const [low, high] = parseNumberTuple(options.range, 2, '--range');
+        task.estimate_range_seconds = { low, high };
+    }
+    if (options['depends-on'] !== undefined) {
+        const raw = String(options['depends-on']).trim();
+        if (!raw || raw === 'none') delete task.depends_on;
+        else task.depends_on = raw.split(',').map(id => id.trim()).filter(Boolean);
+    }
+}
+
 export function applyStep(previous_state, step, now_iso) {
     const { command, all_arguments, options } = step;
     if (command !== 'init' && !Array.isArray(previous_state?.tasks)) throw new Error('no status to update: pass --state with a status file or --html with a page');
@@ -81,6 +127,8 @@ export function applyStep(previous_state, step, now_iso) {
         state.tasks.splice(after_index + 1, 0, task);
     } else if (command === 'estimate') {
         findTask(state, all_arguments[0]).estimate_seconds = Number(all_arguments[1]);
+    } else if (command === 'eta') {
+        applyEtaOptions(findTask(state, all_arguments[0]), options);
     } else if (command !== 'activity' && command !== 'heartbeat') {
         throw new Error(`unknown command "${command}"`);
     }

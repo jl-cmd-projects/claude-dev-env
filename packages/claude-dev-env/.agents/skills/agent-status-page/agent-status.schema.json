@@ -30,6 +30,11 @@
           "finished_at": {"type": "string", "format": "date-time", "description": "Required when done; not allowed when todo, active or blocked; not before started_at."},
           "checked_at": {"type": "string", "format": "date-time", "description": "When the writer last checked this task against its worker's evidence, such as commits, diff or progress note. An active task with no checked_at, or one older than heartbeat_seconds, is shown as unchecked."},
           "estimate_seconds": {"type": "number", "minimum": 1, "maximum": 2592000, "description": "Expected length of the task. Sets its share of overall progress and its time left."},
+          "estimate_range_seconds": {"type": "object", "required": ["low", "high"], "additionalProperties": false, "properties": {"low": {"type": "number", "minimum": 1, "maximum": 2592000}, "high": {"type": "number", "minimum": 1, "maximum": 2592000}}, "description": "Optional low and high expected length in seconds; used when per-item timing or observed item pace is not active."},
+          "items": {"type": "object", "required": ["done", "total"], "additionalProperties": false, "properties": {"done": {"type": "integer", "minimum": 0}, "total": {"type": "integer", "minimum": 1}}, "description": "Countable work units completed and planned. Drives counted progress and pace-based ETA."},
+          "item_seconds": {"type": "object", "required": ["low", "mid", "high"], "additionalProperties": false, "properties": {"low": {"type": "number", "minimum": 1, "maximum": 2592000}, "mid": {"type": "number", "minimum": 1, "maximum": 2592000}, "high": {"type": "number", "minimum": 1, "maximum": 2592000}}, "description": "Measured or historical seconds per item, ordered low <= mid <= high."},
+          "concurrency": {"type": "integer", "minimum": 1, "maximum": 64, "description": "Parallel item slots used with item_seconds. Defaults to 1."},
+          "depends_on": {"type": "array", "maxItems": 50, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}, "description": "Task ids that must finish before this task finishes. Enables critical-path ETA across parallel tasks."},
           "note": {"type": "string", "maxLength": 300, "description": "One short line shown under the task, such as a result or what it waits on."}
         }
       }
