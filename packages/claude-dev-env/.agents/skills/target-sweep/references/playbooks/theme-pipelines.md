@@ -1,12 +1,12 @@
 # Theme & media pipelines
 
-Consolidate, guard, speed up, and verify Samsung theme, icon, Dialer, sound, and STP pipelines end to end.
+Consolidate, guard, speed up, and verify theme, icon, Dialer, sound, and STP pipelines end to end.
 
 Follow [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md) for layer order, performance mantras, the P95 benchmark checklist, and comment hygiene; do not restate those rules here.
 
 ## Use when
 
-- Changes touch `python-automation` pipeline packages or launchers:
+- Changes touch companion automation repo pipeline packages or launchers:
   - `New Theme Automation/` (`01_prep.bat`, `02_convert.bat`, `run_prep.py`, `run.py`, `src/`).
   - `build_theme_icons/` (icon master generation, compositing, `export_ship_size.py`, `normalize_layers.py`, `pixel_firewall.py`).
   - `theme_dialer_pipeline/` (`cli_commands.py`, `pipeline/`, Dialer PSD composition and publication).
@@ -15,7 +15,7 @@ Follow [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md) for layer orde
   - `stp_version_promoter/` (`atomic_write.py`, `per_theme_loop.py`, `clock_font_resize.py`).
   - `cert_fix_queue/` (`run_cli.py`, `pipeline/`, `scripts/run_cert_fix_queue_daily_summary_task.cmd`).
 - Changes touch shared media helpers in `shared_utils/theme_assets/` or `shared_utils/files/`, or offline Studio tools in `CDP Automations/portal_recapture/` (`offline_studio_preview.py`, `nine_patch_editor_check.py`).
-- Nearby `claude-dev-env` wrappers (no runtime pipeline code lives here): `.agents/skills/windows-scheduled-task` (headless Task Scheduler jobs), `.agents/skills/fetch-large-file` (downloading >10 MB cloud theme archives with MD5 checks), `.agents/skills/build-eval` (tracks `verify-design-icon-pipeline/evals/run_evals.py` in `evals/review/baseline.md`), and `.agents/skills/codex-cleanse` (session cleanup, distinct from `python-automation`'s `.claude/skills/verify-codex-generated-images-cleanse`).
+- Nearby `claude-dev-env` wrappers (no runtime pipeline code lives here): `.agents/skills/windows-scheduled-task` (headless Task Scheduler jobs), `.agents/skills/fetch-large-file` (downloading >10 MB cloud theme archives with MD5 checks), `.agents/skills/build-eval` (tracks `verify-design-icon-pipeline/evals/run_evals.py` in `evals/review/baseline.md`), and `.agents/skills/codex-cleanse` (session cleanup, distinct from the companion repo's generated-images cleanup verify skill).
 
 ## Baseline & P95 target
 
@@ -45,7 +45,7 @@ Extend `.semgrep/` (alongside `child_process_without_time_limit.yml`, `raw_subpr
 
 - **Unvalidated 9-patch members:** reject any `.9.png` write bypassing `shared_utils.theme_assets.nine_patch_validity` (`checked_member_bytes` / CLI) and `portal_recapture.nine_patch_editor_check`.
 - **Unguarded overwrites of delivered STPs:** require pre-overwrite Drive backup (`shared_utils/files/drive_production_backup.py`), `Fixed STPs/<AccountFolder>/` invariant checks (`cert_fix_queue/docs/load-bearing-invariant.md`), and atomic sibling `.tmp` swap.
-- **Hardcoded local user paths:** block `C:\Users\...`, personal drive letters, and machine-specific Python binaries outside documented launcher configs (flag cases like hardcoded `C:\Python313\python.exe` in `.cmd` wrappers).
+- **Hardcoded local user paths:** block user-profile home directories, personal drive letters, and machine-specific Python binaries outside documented launcher configs (flag cases like hardcoded `C:\Python313\python.exe` in `.cmd` wrappers).
 - **Unbounded worker pools:** require explicit validated `--workers` caps and BLAS thread caps (`New Theme Automation/run.py`) on `ThreadPoolExecutor` / `ProcessPoolExecutor`.
 - **Swallowed non-zero exits:** fail any `subprocess` or `.bat`/`.cmd` wrapper that ignores `returncode`/`%errorlevel%` or silently converts errors into empty output or exit `0`.
 - **Duplicate asset-resize helpers:** route resize logic through `shared_utils/theme_assets/` (`imaging.py`, `transparent_contain_fit.py`, `dynamic_resize.py`) to avoid new ad-hoc `Image.resize` / `cv2.resize` wrappers across `build_theme_icons/`, `theme_dialer_pipeline/`, and `stp_version_promoter/`.

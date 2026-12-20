@@ -4,7 +4,7 @@ Consolidate shared data layers, cut P95 latency for reads and pure computes, and
 
 ## Use when
 
-- `python-automation`: `shared_utils/` (including `shared_utils/theme_db/`), `config/`, `packages/` (including `packages/file_store/`), `data/` (such as `data/midjourney_sref_catalog.json`), and Neon/Postgres theme DB schemas, migrations, or writers.
+- companion automation repo: `shared_utils/` (including `shared_utils/theme_db/`), `config/`, `packages/` (including `packages/file_store/`), `data/` (such as `data/midjourney_sref_catalog.json`), and Neon/Postgres theme DB schemas, migrations, or writers.
 - `claude-dev-env`: `packages/claude-dev-env/`, root `config/`, `packages/claude-dev-env/_shared/`, and pure JS/Python cores such as `packages/claude-dev-env/.agents/skills/agent-status-page/status_core.js`, `agent-hub/hub_core.js`, and `work-board/board_core.js`.
 - Triggers: `shared_utils`, `data`, `sql`, `neon`, `postgres`, `db`, `database`, `config`, `packages`, `schema`, `migration`, `core`, `model`, or `.sql` files.
 

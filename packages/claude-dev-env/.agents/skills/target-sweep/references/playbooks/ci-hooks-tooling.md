@@ -1,6 +1,6 @@
 # CI, hooks & tooling
 
-Shorten workflow and hook latency, collapse duplicate checks, and fail closed on policy, boundary, and regression drift across `python-automation` and `claude-dev-env`.
+Shorten workflow and hook latency, collapse duplicate checks, and fail closed on policy, boundary, and regression drift across the companion automation repo and `claude-dev-env`.
 
 Follow [`../inverse-trust-pyramid.md`](../inverse-trust-pyramid.md) throughout this sweep; do not restate its layers, mantras, or benchmark rules here.
 
@@ -8,7 +8,7 @@ Follow [`../inverse-trust-pyramid.md`](../inverse-trust-pyramid.md) throughout t
 
 Run this playbook when a target touches any of these paths or triggers:
 
-- `python-automation`: `.github/workflows/`, `.github/ci/`, `.claude/hooks/`, `.claude/hillclimb/`, `scripts/`, `tools/`.
+- companion automation repo: `.github/workflows/`, `.github/ci/`, `.claude/hooks/`, `.claude/hillclimb/`, `scripts/`, `tools/`.
 - `claude-dev-env`: `.github/workflows/`, `.github/ci/`, `.github/scripts/`, `packages/claude-dev-env/hooks/`, `.claude/hooks/`, `packages/claude-dev-env/bin/`, `scripts/`, `config/`.
 - Triggers: slow or queued CI runs, slow or flaky hooks, duplicate workflow steps, PR check or readiness failures, App-identity routing, merge-queue stalls, skill or installer drift, or CLI wrapper bugs.
 
@@ -28,7 +28,7 @@ Freeze one repeatable harness per [`../inverse-trust-pyramid.md`](../inverse-tru
 Delegate the first pass to `cleanup` (aim for 90% deleted or 90% faster; stop at the first failing gate):
 
 - Merge duplicate workflow steps into reusable workflows (for example `binary-optimization-reusable.yml`, `instruction-pairs-reusable.yml`) or shared `.github/ci/` and `.github/scripts/` helpers.
-- Collapse redundant hook wrappers into one dispatcher per event (matching `python-automation`'s `pre_tool_use_gates.py` and `claude-dev-env`'s `managed_native_hook_launcher.mjs`) and delete unused shims.
+- Collapse redundant hook wrappers into one dispatcher per event (matching the companion repo's `pre_tool_use_gates.py` and `claude-dev-env`'s `managed_native_hook_launcher.mjs`) and delete unused shims.
 - Batch GitHub REST and GraphQL reads with `per_page=100` pagination and scoped fields inside App token budgets; never loop per PR when one query covers the set.
 - Cache dependencies and Python/Node interpreters keyed by lockfile and config hashes to skip cold installs per job.
 - Parallelize independent CI shards and local checks within self-hosted runner and listener headroom limits.
@@ -49,7 +49,7 @@ Turn recurring CI and hook failures into failing checks:
 Prove invariants with machine-checked tests before finishing:
 
 - **Property tests:** run `hypothesis` or `fast-check` over hook boundary, path, shell-quoting, PR title, and PR description parsers with adversarial inputs (spaces, Windows paths, `&`, quotes, empty or oversize strings).
-- **Workflow YAML contract tests:** assert permissions, triggers, concurrency, `gh` invocations, and step wiring offline with stubbed `gh` (matching `.github/ci/test_merge_queue_workflows.py`, `test_arm_auto_merge_workflow.py`, and `python-automation`'s `.github/ci/test_switch_codex_model_workflow.py`).
+- **Workflow YAML contract tests:** assert permissions, triggers, concurrency, `gh` invocations, and step wiring offline with stubbed `gh` (matching `.github/ci/test_merge_queue_workflows.py`, `test_arm_auto_merge_workflow.py`, and the companion repo's `.github/ci/test_switch_codex_model_workflow.py`).
 - **Hook replay tests:** replay real past incidents under isolated `HOME`, `transcript_path`, and temp state directories so live sessions stay untouched.
 - **End-to-end local check runs:** execute the real local check and pre-PR scripts (such as the companion repo local hook checker, `claude-dev-env`'s `scripts/check_pr_description.py`, and `.agents/skills/verify/scripts/verify-installer.mjs`) and assert exact exit codes and outputs.
 
@@ -64,5 +64,5 @@ Prove invariants with machine-checked tests before finishing:
 
 - **Windows `gh` lookup:** `subprocess.run(["gh", ...])` can miss `gh.cmd` on Windows; resolve the executable with `shutil.which` (or shared `gh` shim helpers) before spawning.
 - **`cmd.exe` query splitting:** unquoted URLs containing `&per_page=100` split inside `cmd.exe` at `&`; pass argv lists without `shell=True`, use `-F per_page=100`, or quote explicitly.
-- **Wrong review-reply identity:** posting review replies or comments under a personal login breaks App attribution and audit gates; route automated replies through bot App workflows (for example `python-automation`'s `comment-as-app.yml` and `open-pr-as-app.yml`, or `claude-dev-env`'s `open-pr-as-app.yml`).
+- **Wrong review-reply identity:** posting review replies or comments under a personal login breaks App attribution and audit gates; route automated replies through bot App workflows (for example the companion repo's `comment-as-app.yml` and `open-pr-as-app.yml`, or `claude-dev-env`'s `open-pr-as-app.yml`).
 - **Start-context description ceilings:** lengthening skill descriptions or `SessionStart` context trips CI projection and context-budget tests; check length budgets before editing and trim prose to stay under the ceiling.

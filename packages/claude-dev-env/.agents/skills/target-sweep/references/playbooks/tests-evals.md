@@ -4,7 +4,7 @@ Cut redundant and flaky tests, tighten suite P95, block slow or unsafe test patt
 
 ## Use when
 
-- `python-automation`: `tests/`, co-located `test_*.py`, `tools/review_model_eval.py`, `.claude/skills/convert-evals`, `.github/ci/check_test_quality.py`, `.github/ci/hung_test_guard.py`, or pytest/eval fixture work.
+- companion automation repo: `tests/`, co-located `test_*.py`, `tools/review_model_eval.py`, `.claude/skills/convert-evals`, `.github/ci/check_test_quality.py`, `.github/ci/hung_test_guard.py`, or pytest/eval fixture work.
 - `claude-dev-env`: `tests/`, `bin/*.test.mjs`, `.agents/skills/**/*.test.mjs`, `scripts/ci/*.test.mjs`, `hooks/lifecycle/*.test.mjs`, `tests/fresh-session/**/*.test.mjs`, `.agents/skills/build-eval`, `.agents/skills/test-runner`, or hook/skill test suites.
 - Trigger when suite wall time drifts up, retries mask flakes, changes ship without observable proof, or tests rely on mocks or fixed sleeps.
 
@@ -52,7 +52,7 @@ Turn every recurring test failure into an automatic check:
 
 1. Re-run the exact frozen 5-round harness and report before/after P50, P95, tail tests, flaky retry rate, and mock-only vs real-artifact ratio; remove temporary backups.
 2. Run the matching suite for every touched target:
-   - `python-automation`: matching `.claude/skills/verify` playbook, targeted `pytest`, `tools/review_model_eval.py`, or `convert-evals` recipe.
+   - companion automation repo: matching `.claude/skills/verify` playbook, targeted `pytest`, `tools/review_model_eval.py`, or `convert-evals` recipe.
    - `claude-dev-env`: `npm test` (matching globs), `test-runner` for pytest or Playwright targets, and `build-eval` validation plus smoke for skill evals.
 3. Update the target's verification skill when commands, markers, or covered features change.
 4. Run `deslop` and `no-comments` to remove dead code and excuse comments.

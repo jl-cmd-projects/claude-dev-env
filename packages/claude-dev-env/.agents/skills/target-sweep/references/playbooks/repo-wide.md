@@ -9,7 +9,7 @@ Follow [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md) for layer orde
 - Target is `whole repo`, `entire repo`, `all` (or `everything`, `repo-wide`, `monorepo`, or empty).
 - `classify_target.mjs` returns 3+ categories (`fan_out: true`).
 - Sweep spans both repositories or multiple top-level areas:
-  - `python-automation` (~9,500 files across `shared_utils`, `CDP Automations`, `.github`, `docs`, `tools`, `New Theme Automation`, `tests`).
+  - companion automation repo (~9,500 files across `shared_utils`, `CDP Automations`, `.github`, `docs`, `tools`, `New Theme Automation`, `tests`).
   - `claude-dev-env` (`packages/claude-dev-env`, `.agents/skills`, hooks, `scripts`, `config`, `tests`, `.github`).
 
 ## Fan-out & isolation
@@ -47,7 +47,7 @@ Execute four ordered waves and verify each wave before opening the next:
 
 - Require every category slice to pass its playbook's property tests, true E2E tests against the real artifact, and frozen P95 check.
 - Run repo-level gates on the combined tree after each wave:
-  - Zero cross-layer regressions across `python-automation` (`shared_utils`, `CDP Automations`, `New Theme Automation`, `tools`) and `claude-dev-env` (`packages/claude-dev-env`, `.agents/skills`, hooks, `scripts`, `config`).
+  - Zero cross-layer regressions across the companion automation repo (`shared_utils`, `CDP Automations`, `New Theme Automation`, `tools`) and `claude-dev-env` (`packages/claude-dev-env`, `.agents/skills`, hooks, `scripts`, `config`).
   - Zero context-budget bloat in root instructions, skill indexes, or always-loaded hooks.
   - Zero leaked secrets, credentials, or tracked local state in diffs, logs, or test fixtures.
   - Updated `verify` router rows covering every added, moved, or removed surface.

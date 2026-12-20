@@ -250,7 +250,7 @@ that carry them.
 | `search-before-acting` | Search for what already does an ask and report it in four points before acting |
 | `second-account-workers` | Run local Claude workers through the second-account picker |
 | `suggest` | Pick the single highest-impact follow-up if no other follow-up were possible |
-| `target-sweep` | Route any target across `python-automation` or `claude-dev-env` to its playbook for consolidation, P95 tuning, structural guards, property tests, and E2E proof |
+| `target-sweep` | Route any target across the companion automation repo or `claude-dev-env` to its playbook for consolidation, P95 tuning, structural guards, property tests, and E2E proof |
 | `skill-builder` | Author a skill package to the house conventions |
 | `step-notes` | Turn the step-note gate on or off |
 | `sync-dev-env` | Install claude-dev-env, link plugin skills into a running session, and schedule a daily re-sync |
