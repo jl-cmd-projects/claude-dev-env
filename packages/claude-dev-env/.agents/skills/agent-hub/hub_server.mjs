@@ -21,7 +21,8 @@ const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const TOKEN_COOKIE = 'agent_hub_token';
 const MAX_BODY_BYTES = 2_000_000;
 const AGENT_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
-const DETAIL_LIVE_SCRIPT = (id, first_state) => `<script>(() => { let last = ${JSON.stringify(JSON.stringify(first_state)).replace(/</g, '\\u003c')}; const source = new EventSource('/api/events'); source.onmessage = event => { const next = JSON.stringify(JSON.parse(event.data).statuses?.[${JSON.stringify(id).replace(/</g, '\\u003c')}] ?? null); if (next !== last) location.reload(); }; })();</script>`;
+const scriptSafe = value => JSON.stringify(value).replace(/</g, '\\u003c');
+const DETAIL_LIVE_SCRIPT = (id, board) => `<script>(() => { const id = ${scriptSafe(id)}; const signature = each => JSON.stringify([each.statuses?.[id] ?? null, each.sessions?.find(session => session.id === id) ?? null]); let last = signature(${scriptSafe({ statuses: { [id]: board.statuses[id] ?? null }, sessions: board.sessions.filter(session => session.id === id) })}); const source = new EventSource('/api/events'); source.onmessage = event => { if (signature(JSON.parse(event.data)) !== last) location.reload(); }; })();</script>`;
 const OPEN_RUNS_DIRECTORIES = [...new Set([OPEN_RUNS_DIRECTORY, process.env.CLAUDE_CONFIG_DIR && join(process.env.CLAUDE_CONFIG_DIR, 'state', 'agent-status-runs')].filter(Boolean))];
 const STATUS_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
@@ -289,7 +290,7 @@ const server = createServer(async (request, response) => {
       const board = snapshot();
       const state = AGENT_ID_PATTERN.test(id) ? detailState(id, board) : null;
       if (!state) return send(response, 404, { error: 'No agent has that id.' });
-      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${DETAIL_LIVE_SCRIPT(id, board.statuses[id] ?? null)}</body>`);
+      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${DETAIL_LIVE_SCRIPT(id, board)}</body>`);
       return send(response, 200, detail, 'text/html; charset=utf-8');
     }
     if (request.method === 'GET' && url.pathname === '/api/board') return send(response, 200, snapshot());
