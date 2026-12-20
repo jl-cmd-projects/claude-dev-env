@@ -57,7 +57,8 @@ class Opening:
         head: The source branch, or empty for the one checked out.
         title: The title, or empty.
         body: The body the create's own body value sends, or empty when the hook cannot read it.
-        folder: The checkout the call runs in, or None for the process folder.
+        folder: The checkout the call runs in, the worktree on the head when the call runs
+            from a plain folder, or None for the process folder.
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
         is_body_read: False when the call sends a body the hook cannot read.
