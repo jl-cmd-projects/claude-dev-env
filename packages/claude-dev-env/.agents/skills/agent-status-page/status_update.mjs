@@ -123,8 +123,11 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     const previous_state = page_html !== null ? readEmbeddedState(page_html)
         : state_path && step.command !== 'init' ? JSON.parse(readFileSync(state_path, 'utf8')) : null;
     const next_state = applyStep(previous_state, step, new Date(now_ms).toISOString());
-    const all_problems = loadStatusCore().validate(next_state, now_ms);
+    const core = loadStatusCore();
+    const all_problems = core.validate(next_state, now_ms);
     if (all_problems.length) throw new Error(`the new state fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
+    const all_unchecked_ids = core.view(next_state, now_ms).tasks.filter(task_view => task_view.is_unchecked).map(task_view => task_view.id);
+    if (all_unchecked_ids.length) throw new Error(`the new state leaves a running task unchecked, so the page would read as not checked. Read the evidence, then run: ${all_unchecked_ids.map(each_id => `check ${each_id} --note "<what the evidence shows>"`).join('; ')}`);
     if (page_html !== null) writeFileSync(page_path, writeEmbeddedState(page_html, next_state));
     else if (state_path) writeFileSync(state_path, `${JSON.stringify(next_state, null, 2)}\n`);
     try {

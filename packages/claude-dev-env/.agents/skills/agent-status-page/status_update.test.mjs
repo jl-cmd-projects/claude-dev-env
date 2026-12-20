@@ -124,7 +124,7 @@ test('a blocked task started again keeps the work it did before the block', () =
     assert.equal(resumed.tasks[0].started_at, new Date(start_ms).toISOString());
 }));
 
-test('starting a task stamps its check, and the stamp lapses after one heartbeat until a check step renews it', () => withFolder(folder => {
+test('starting a task stamps its check, and once it lapses a write that skips the check is refused until a check step renews it', () => withFolder(folder => {
     const state_path = join(folder, 'state.json');
     const core = loadStatusCore();
     const statusAt = ms => core.view(JSON.parse(readFileSync(state_path, 'utf8')), ms).status;
@@ -134,7 +134,9 @@ test('starting a task stamps its check, and the stamp lapses after one heartbeat
     assert.equal(statusAt(start_ms + minute), 'working');
     runCli(['--state', state_path, 'heartbeat'], start_ms + 10 * minute);
     assert.equal(statusAt(start_ms + 10 * minute), 'working');
-    runCli(['--state', state_path, 'heartbeat'], start_ms + 12 * minute);
+    const before_refusal = readFileSync(state_path, 'utf8');
+    assert.throws(() => runCli(['--state', state_path, 'heartbeat'], start_ms + 12 * minute), /leaves a running task unchecked[\s\S]*check a --note/);
+    assert.equal(readFileSync(state_path, 'utf8'), before_refusal);
     assert.equal(statusAt(start_ms + 12 * minute), 'unchecked');
     const checked = runCli(['--state', state_path, 'check', 'a', '--note', 'Two commits, tests green'], start_ms + 13 * minute);
     assert.equal(checked.tasks[0].checked_at, new Date(start_ms + 13 * minute).toISOString());
