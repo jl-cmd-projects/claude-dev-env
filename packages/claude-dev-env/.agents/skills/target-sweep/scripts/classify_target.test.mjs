@@ -107,6 +107,60 @@ test('classify_target CLI emits valid routing JSON for separate and quoted args'
   assert.deepEqual(quotedTsx.categories, ['ui-dashboard']);
 });
 
+test('classifyTargets matches multi-word phrases, unquoted CLI phrases, and per-token theme_db skips', () => {
+  const phrases = [
+    ['status page', ['ui-dashboard']],
+    ['review page', ['ui-dashboard']],
+    ['batch page', ['ui-dashboard']],
+    ['work board', ['ui-dashboard']],
+    ['agent status page', ['ui-dashboard']],
+    ['agent status watchdog', ['ui-dashboard']],
+    ['cert fix', ['theme-pipelines']],
+    ['ace step', ['theme-pipelines']],
+    ['nine patch', ['theme-pipelines']],
+    ['api client', ['export-submission']],
+    ['verify installable package', ['export-submission']],
+    ['merge queue', ['ci-hooks-tooling']],
+    ['fast check', ['tests-evals']],
+    ['shared utils dashboard', ['ui-dashboard', 'data-shared-core']],
+    ['theme db', ['data-shared-core']],
+    ['whole repo', ['repo-wide']],
+    ['entire repo', ['repo-wide']],
+  ];
+  for (const [text, expected] of phrases) {
+    assert.deepEqual(classifyTargets(text).categories, expected, `quoted phrase: ${text}`);
+    assert.deepEqual(classifyTargets(text.split(' ')).categories, expected, `split phrase: ${text}`);
+  }
+  assert.deepEqual(
+    JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'whole', 'repo'], { encoding: 'utf8' })).categories,
+    ['repo-wide'],
+  );
+  assert.deepEqual(
+    JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'fix', 'all', 'dashboard', 'bugs'], { encoding: 'utf8' })).categories,
+    ['ui-dashboard'],
+  );
+  assert.deepEqual(
+    JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'everything', 'in', 'tests/test_login.py'], { encoding: 'utf8' })).categories,
+    ['tests-evals'],
+  );
+  assert.deepEqual(
+    JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'shared_utils/theme_db/reader.py icons'], { encoding: 'utf8' })).categories,
+    ['theme-pipelines', 'data-shared-core'],
+  );
+  assert.deepEqual(
+    classifyTargets('shared_utils/theme_db/a.py stp_version_promoter/x.py'),
+    classifyTargets(['shared_utils/theme_db/a.py', 'stp_version_promoter/x.py']),
+  );
+  assert.deepEqual(
+    classifyTargets('shared_utils/theme_db/reader.py New Theme Automation').categories,
+    ['theme-pipelines', 'data-shared-core'],
+  );
+  assert.deepEqual(
+    classifyTargets('shared_utils/theme_db/foo.py shared_utils/theme_assets/bar.py').categories,
+    ['theme-pipelines', 'data-shared-core'],
+  );
+});
+
 test('classifyTargets fans out to repo-wide when 3+ categories match', () => {
   const res = classifyTargets(['dashboard.html', 'New Theme Automation', 'tests/e2e.py']);
   assert.equal(res.fan_out, true);
