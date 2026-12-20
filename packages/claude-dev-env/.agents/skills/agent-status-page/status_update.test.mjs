@@ -196,6 +196,19 @@ test('a finish step that repairs a saved status failing its checks goes through 
     assert.equal(finished.tasks[0].state, 'done');
 }));
 
+test('each check step goes through on a saved status with no updated_at while two running tasks have lapsed', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
+    const { updated_at, ...hand_written } = JSON.parse(readFileSync(state_path, 'utf8'));
+    assert.ok(updated_at);
+    writeFileSync(state_path, `${JSON.stringify(hand_written)}\n`);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'One commit'], start_ms + 12 * minute);
+    const checked = runCli(['--state', state_path, 'check', 'b', '--note', 'Tests green'], start_ms + 13 * minute);
+    assert.equal(loadStatusCore().view(checked, start_ms + 13 * minute).status, 'working');
+}));
+
 test('a check on a task close to lapsing goes through while another task has lapsed, in the order due lists them', () => withFolder(folder => {
     const state_path = join(folder, 'state.json');
     runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
