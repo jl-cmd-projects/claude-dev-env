@@ -63,6 +63,6 @@ Prove invariants with machine-checked tests before finishing:
 ## Pitfalls
 
 - **Windows `gh` lookup:** `subprocess.run(["gh", ...])` can miss `gh.cmd` on Windows; resolve the executable with `shutil.which` (or shared `gh` shim helpers) before spawning.
-- **`cmd.exe` query splitting:** unquoted URLs containing `&per_page=100` split inside `cmd.exe` at `&`; pass argv lists without `shell=True`, use `-F per_page=100`, or quote explicitly.
+- **`cmd.exe` query splitting:** unquoted URLs containing `&per_page=100` split inside `cmd.exe` at `&`; pass argv lists without `shell=True`, use `--method GET -F per_page=100`, or quote explicitly.
 - **Wrong review-reply identity:** posting review replies or comments under a personal login breaks App attribution and audit gates; route automated replies through bot App workflows (for example the companion repo's `comment-as-app.yml` and `open-pr-as-app.yml`, or `claude-dev-env`'s `open-pr-as-app.yml`).
 - **Start-context description ceilings:** lengthening skill descriptions or `SessionStart` context trips CI projection and context-budget tests; check length budgets before editing and trim prose to stay under the ceiling.

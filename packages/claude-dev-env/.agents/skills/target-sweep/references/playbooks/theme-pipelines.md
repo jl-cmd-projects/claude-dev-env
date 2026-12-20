@@ -10,7 +10,7 @@ Follow [../inverse-trust-pyramid.md](../inverse-trust-pyramid.md) for layer orde
   - `New Theme Automation/` (`01_prep.bat`, `02_convert.bat`, `run_prep.py`, `run.py`, `src/`).
   - `build_theme_icons/` (icon master generation, compositing, `export_ship_size.py`, `normalize_layers.py`, `pixel_firewall.py`).
   - `theme_dialer_pipeline/` (`cli_commands.py`, `pipeline/`, Dialer PSD composition and publication).
-  - `theme_sounds/` (`ace_step/`, `sound_scripts/make_theme_sounds.py`, `master_r3.py`, `check_sounds.py`, `place_theme_sounds.py`).
+  - `theme_sounds/` (`ace_step/`, `sound_scripts/` containing `make_theme_sounds.py`, `master_r3.py`, `check_sounds.py`, `place_theme_sounds.py`).
   - `stp_static_wallpaper_strip/` (`python -m stp_static_wallpaper_strip <path-to.stp> [--execute] [--summary-json <path>]`).
   - `stp_version_promoter/` (`atomic_write.py`, `per_theme_loop.py`, `clock_font_resize.py`).
   - `cert_fix_queue/` (`run_cli.py`, `pipeline/`, `scripts/run_cert_fix_queue_daily_summary_task.cmd`).

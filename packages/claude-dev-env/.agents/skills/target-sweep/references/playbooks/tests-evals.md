@@ -35,7 +35,7 @@ Delegate the first cut pass to `cleanup` (try deleting 90% or cutting P95 by 90%
 
 Turn every recurring test failure into an automatic check:
 
-- Block unguarded `time.sleep` and fixed `setTimeout` waits in test files; allow real-clock waits only via an explicit allowlist entry with owner and expiry.
+- Block unguarded `time.sleep` and fixed `setTimeout` waits in test files; allow wall-clock waits only via an explicit allowlist entry with owner and expiry.
 - Block live network calls, credential reads, and production writes by default so tests fail closed unless explicitly opted in.
 - Enforce test registration in CI: verify every `test_*.py` is collected (e.g., `.github/ci/collected_test_counts.py`) and every `*.test.mjs` matches a glob in `package.json` `scripts.test`.
 - Enforce clean teardown of file watchers, SSE streams, headless browsers, and child processes; fail on leaked handles or hung workers (e.g., `.github/ci/hung_test_guard.py`).
@@ -50,7 +50,7 @@ Turn every recurring test failure into an automatic check:
 
 ## Verify & handoff
 
-1. Re-run the exact frozen 5-round harness and report before/after P50, P95, tail tests, flaky retry rate, and mock-only vs real-artifact ratio; remove temporary backups.
+1. Re-run the exact frozen 5-round harness and report before/after P50, P95, tail tests, flaky retry rate, and mock-only vs artifact ratio; remove temporary backups.
 2. Run the matching suite for every touched target:
    - companion automation repo: matching `.claude/skills/verify` playbook, targeted `pytest`, `tools/review_model_eval.py`, or `convert-evals` recipe.
    - `claude-dev-env`: `npm test` (matching globs), `test-runner` for pytest or Playwright targets, and `build-eval` validation plus smoke for skill evals.
