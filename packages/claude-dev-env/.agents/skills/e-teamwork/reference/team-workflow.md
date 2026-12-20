@@ -82,7 +82,7 @@ brief's nine parts.
 - **Link and follow:** Link each session in chat and in reports as
   `[title](#local_...)`, with its handle and branch. Send follow-ups by session
   id. `wake_when_done` continues the parent at each session's end-of-turn
-  note, which replaces polling.
+  note, which makes polling unnecessary.
 - **Fallback:** On any other host, or when the tool refuses, start the same
   seat as a background subagent with the brief that
   `python "<script>" brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one, then the `background` text, then the rest of the `prompt`.

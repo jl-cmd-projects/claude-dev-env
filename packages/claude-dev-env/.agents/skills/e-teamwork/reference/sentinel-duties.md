@@ -25,11 +25,11 @@ brief's nine parts.
   `python "${CLAUDE_SKILL_DIR}/scripts/session_spawn.py" build --role orchestrator ...`
   with the part files from
   [Starting seats](team-workflow.md#starting-seats). Pass the printed JSON to
-  the session-start tool unchanged. To save the call, add `--out <path>`
-  rather than shell redirection.
+  the session-start tool unchanged. Save the call with `--out <path>`,
+  which writes UTF-8 whatever the locale.
 - **Link and follow:** Link each session as `[title](#local_...)` in chat.
-  Send follow-ups by session id. Each session's end-of-turn note replaces
-  polling.
+  Send follow-ups by session id. Each session's end-of-turn note makes
+  polling unnecessary.
 - **Fallback:** On any other host, or when the tool refuses, start the seat as
   a background subagent with the brief that
   `session_spawn.py brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one, then the `background` text, then the rest of the `prompt`.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build and check the session-start call for an e-teamwork Orchestrator or Worker.
 
-The Sentinel builds the Orchestrator's call, and the Orchestrator builds each
-Worker's call, then passes the printed JSON to the host's session-start tool
+The Sentinel builds the Orchestrator's call. The Orchestrator builds each
+Worker's call. Each passes the printed JSON to the host's session-start tool
 unchanged::
 
     python session_spawn.py build --role worker --title "CI 10x: warm pool proof" \\
@@ -15,16 +15,17 @@ unchanged::
     python session_spawn.py check --role worker call.json
     python session_spawn.py brief call.json
 
-``--worker-md`` is optional; without it the brief starts with the ``Goal:``
-line. ``build`` runs ``check`` on its own output and prints nothing but the
-defects when one is found. ``check`` prints one line per defect and exits 1,
-or prints ``ok: <source>`` and exits 0. Defects and the ok line go to stderr,
-so stdout holds only the JSON. ``build --out call.json`` writes the JSON to that
-path as UTF-8 whatever the locale, and ``build`` and ``brief`` write UTF-8 bytes
-to stdout. On the fallback path, ``brief`` prints the brief for a background
-subagent: the ``worker.md`` line when the ``prompt`` starts with one, the
-``background`` text, then the rest of the ``prompt``, each followed by a blank
-line.
+``--worker-md`` is optional. Without it the brief starts with the ``Goal:``
+line. ``build`` runs ``check`` on its own output. It prints nothing but the
+defects when one is found. ``check`` prints one line per defect and exits 1.
+When no defect is found, it prints ``ok: <source>`` and exits 0. Defects and
+the ok line go to stderr, so stdout holds only the JSON.
+
+``build --out call.json`` writes the JSON to that path as UTF-8 whatever the
+locale. ``build`` and ``brief`` write UTF-8 bytes to stdout. On the fallback
+path, ``brief`` prints the brief for a background subagent. The brief holds the
+``worker.md`` line when the ``prompt`` starts with one, then the ``background``
+text, then the rest of the ``prompt``. A blank line follows each part.
 """
 
 from __future__ import annotations
@@ -37,15 +38,19 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from session_spawn_constants.config.constants import (
     ALL_CALL_KEYS,
+    ALL_CARRY_LINES_BY_ROLE,
     ALL_DEEPSTACK_LABELS,
     ALL_DONE_TAIL_LINES,
     ALL_EFFORTS,
+    ALL_FIELD_TYPE_BY_KEY,
     ALL_FIXED_FIELDS,
     ALL_ROLES,
+    ALL_TEAM_HEADING_BY_ROLE,
+    ALL_TEAM_WORKFLOW_RELATIVE_PATH,
     ALL_TEAMWORK_READS,
+    ALL_USE_WORKTREE_BY_ROLE,
     BRIEF_SEPARATOR,
     CARRY_HEADING,
-    CARRY_LINES_BY_ROLE,
     DEFECT_BACKGROUND,
     DEFECT_DEEPSTACK,
     DEFECT_DONE,
@@ -65,11 +70,11 @@ from session_spawn_constants.config.constants import (
     DEFECT_WORKER_MISSING,
     DEFECT_WORKTREE,
     DONE_HEADING,
-    FIELD_TYPE_BY_KEY,
     GOAL_LABEL,
     HANDLE_PATTERN,
     JSON_INDENT,
     LIMITS_HEADING,
+    LINE_SEPARATOR,
     MAXIMUM_TITLE_CHARACTERS,
     MINIMUM_BACKGROUND_CHARACTERS,
     NO_QUESTION_LINE,
@@ -80,11 +85,8 @@ from session_spawn_constants.config.constants import (
     READS_HEADING,
     STATE_HEADING,
     STDIN_MARKER,
-    TEAM_HEADING_BY_ROLE,
-    TEAM_WORKFLOW_RELATIVE_PATH,
     TEAMWORK_FOLDER,
     TEXT_ENCODING,
-    USE_WORKTREE_BY_ROLE,
     WORKER_RULES_LINE_PATTERN,
     WORKER_RULES_LINE_TEMPLATE,
 )
@@ -118,7 +120,7 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
     teamwork_folder = Path(arguments.cwd) / TEAMWORK_FOLDER
     progress_path = teamwork_folder / PROGRESS_FILENAME
     team_workflow_path = (
-        Path(__file__).resolve().parent.parent.joinpath(*TEAM_WORKFLOW_RELATIVE_PATH)
+        Path(__file__).resolve().parent.parent.joinpath(*ALL_TEAM_WORKFLOW_RELATIVE_PATH)
     )
     all_reads = [str(team_workflow_path)]
     all_reads.extend(
@@ -130,17 +132,17 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
             for each_line in _read_part(arguments.reads_file).splitlines()
             if each_line.strip()
         )
-    numbered_reads = "\n".join(
+    numbered_reads = LINE_SEPARATOR.join(
         f"{each_index}. `{each_read}`"
         for each_index, each_read in enumerate(all_reads, start=1)
     )
-    carry_lines = "\n".join(
+    carry_lines = LINE_SEPARATOR.join(
         each_line.format(
             script=Path(__file__).resolve().as_posix(), progress=progress_path
         )
-        for each_line in CARRY_LINES_BY_ROLE[arguments.role]
+        for each_line in ALL_CARRY_LINES_BY_ROLE[arguments.role]
     )
-    done_lines = "\n".join([_read_part(arguments.done_file), *ALL_DONE_TAIL_LINES])
+    done_lines = LINE_SEPARATOR.join([_read_part(arguments.done_file), *ALL_DONE_TAIL_LINES])
     all_worker_rules_lines = (
         [WORKER_RULES_LINE_TEMPLATE.format(path=arguments.worker_md)]
         if arguments.worker_md
@@ -152,7 +154,7 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
         _read_part(arguments.deepstack_file),
         f"{READS_HEADING}\n{numbered_reads}",
         f"{STATE_HEADING}\n{_read_part(arguments.state_file)}",
-        f"{TEAM_HEADING_BY_ROLE[arguments.role]}\n{_read_part(arguments.team_file)}",
+        f"{ALL_TEAM_HEADING_BY_ROLE[arguments.role]}\n{_read_part(arguments.team_file)}",
         f"{CARRY_HEADING}\n{carry_lines}",
         f"{LIMITS_HEADING}\n{NO_QUESTION_LINE}\n{_read_part(arguments.limits_file)}",
         f"{DONE_HEADING}\n{done_lines}",
@@ -161,7 +163,14 @@ def _assemble_brief(arguments: argparse.Namespace) -> str:
 
 
 def build_call(arguments: argparse.Namespace) -> dict[str, object]:
-    """Return the session-start arguments for one seat, in the tool's field order."""
+    """Return the session-start arguments for one seat, in the tool's field order.
+
+    Args:
+        arguments: The parsed ``build`` command line.
+
+    Returns:
+        The session-start call as a dict, ready for JSON output.
+    """
     return {
         "initiation": "user_asked",
         "title": arguments.title,
@@ -169,7 +178,7 @@ def build_call(arguments: argparse.Namespace) -> dict[str, object]:
         "context": "fresh",
         "model": arguments.model,
         "effort": arguments.effort,
-        "use_worktree": USE_WORKTREE_BY_ROLE[arguments.role],
+        "use_worktree": ALL_USE_WORKTREE_BY_ROLE[arguments.role],
         "wake_when_done": True,
         "background": _read_part(arguments.background_file),
         "prompt": _assemble_brief(arguments),
@@ -223,62 +232,69 @@ def _prompt_defects(prompt: str) -> list[str]:
     return all_defects
 
 
-def check_call(call: dict[str, object], role: str) -> list[str]:
+def check_call(all_call_fields: dict[str, object], role: str) -> list[str]:
     """Return one line per defect in a session-start call for the given role.
 
     A field that is missing, has the wrong type, or is empty skips only its own
     later checks, so one run lists every defect.
+
+    Args:
+        all_call_fields: The session-start call, keyed by field name.
+        role: The seat the call is for, ``orchestrator`` or ``worker``.
+
+    Returns:
+        One defect line per problem found; empty when the call is sound.
     """
     all_defects: list[str] = []
-    missing_keys = sorted(set(ALL_CALL_KEYS) - set(call))
-    unexpected_keys = sorted(set(call) - set(ALL_CALL_KEYS))
+    missing_keys = sorted(set(ALL_CALL_KEYS) - set(all_call_fields))
+    unexpected_keys = sorted(set(all_call_fields) - set(ALL_CALL_KEYS))
     if missing_keys or unexpected_keys:
         all_defects.append(
             DEFECT_KEYS.format(missing=missing_keys, unexpected=unexpected_keys)
         )
     all_usable_keys: set[str] = set()
-    for each_key, each_type in FIELD_TYPE_BY_KEY.items():
-        if each_key not in call:
+    for each_key, each_type in ALL_FIELD_TYPE_BY_KEY.items():
+        if each_key not in all_call_fields:
             continue
-        each_value = call[each_key]
-        if type(each_value) is not each_type:
+        each_field = all_call_fields[each_key]
+        if type(each_field) is not each_type:
             all_defects.append(
                 DEFECT_TYPE.format(
                     key=each_key,
                     expected=each_type.__name__,
-                    found_type=type(each_value).__name__,
+                    found_type=type(each_field).__name__,
                 )
             )
-        elif isinstance(each_value, str) and not each_value.strip():
+        elif isinstance(each_field, str) and not each_field.strip():
             all_defects.append(DEFECT_EMPTY.format(key=each_key))
         else:
             all_usable_keys.add(each_key)
     for each_key, each_expected in ALL_FIXED_FIELDS:
-        if each_key in all_usable_keys and call[each_key] != each_expected:
+        if each_key in all_usable_keys and all_call_fields[each_key] != each_expected:
             all_defects.append(
                 DEFECT_FIXED_FIELD.format(key=each_key, expected=each_expected)
             )
-    if "effort" in all_usable_keys and call["effort"] not in ALL_EFFORTS:
-        all_defects.append(DEFECT_EFFORT.format(value=call["effort"]))
-    handle = str(call.get("name"))
+    if "effort" in all_usable_keys and all_call_fields["effort"] not in ALL_EFFORTS:
+        all_defects.append(DEFECT_EFFORT.format(value=all_call_fields["effort"]))
+    handle = str(all_call_fields.get("name"))
     if "name" in all_usable_keys and re.fullmatch(HANDLE_PATTERN, handle) is None:
         all_defects.append(DEFECT_HANDLE.format(value=handle))
-    title_length = len(str(call.get("title")))
+    title_length = len(str(all_call_fields.get("title")))
     if "title" in all_usable_keys and title_length > MAXIMUM_TITLE_CHARACTERS:
         all_defects.append(DEFECT_TITLE.format(length=title_length))
-    background_length = len(str(call.get("background")).strip())
+    background_length = len(str(all_call_fields.get("background")).strip())
     if (
         "background" in all_usable_keys
         and background_length < MINIMUM_BACKGROUND_CHARACTERS
     ):
         all_defects.append(DEFECT_BACKGROUND.format(length=background_length))
-    expected_worktree = USE_WORKTREE_BY_ROLE[role]
-    if "use_worktree" in all_usable_keys and call["use_worktree"] is not expected_worktree:
+    expected_worktree = ALL_USE_WORKTREE_BY_ROLE[role]
+    if "use_worktree" in all_usable_keys and all_call_fields["use_worktree"] is not expected_worktree:
         all_defects.append(
             DEFECT_WORKTREE.format(expected=str(expected_worktree).lower(), role=role)
         )
     if "prompt" in all_usable_keys:
-        all_defects.extend(_prompt_defects(str(call["prompt"])))
+        all_defects.extend(_prompt_defects(str(all_call_fields["prompt"])))
     return all_defects
 
 
@@ -374,11 +390,11 @@ def _parse_arguments(all_argv: list[str]) -> argparse.Namespace:
 _COMMAND_BY_NAME = {"build": _run_build, "check": _run_check, "brief": _run_brief}
 
 
-def main(all_argv: list[str] | None = None) -> int:
+def main(all_argv: list[str]) -> int:
     """Run the build, check, or brief command and return its exit code."""
-    arguments = _parse_arguments(sys.argv[1:] if all_argv is None else all_argv)
+    arguments = _parse_arguments(all_argv)
     return _COMMAND_BY_NAME[arguments.command](arguments)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

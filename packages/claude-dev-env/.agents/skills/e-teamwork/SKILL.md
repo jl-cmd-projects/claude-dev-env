@@ -66,12 +66,12 @@ Auditor before it reports. The team does all of the execution.
    Pass `--worker-md` with the absolute path of the pstack plugin's
    `skills/poteto-mode/worker.md` when that plugin is installed, and leave it
    out otherwise. It prints the session-start JSON, or one line per defect and
-   exit 1. To save the call, add `--out <path>` rather than shell redirection.
+   exit 1. Save the call with `--out <path>`, which writes UTF-8 whatever the locale.
    Write a bold title line and one sentence on what the session will
    do, then pass the printed JSON to the session-start tool unchanged.
 3. **Link and follow:** Link the returned session as `[title](#local_...)` in
    chat. Send follow-ups by session id. `wake_when_done` continues you at each
-   session's end-of-turn note, which replaces polling.
+   session's end-of-turn note, which makes polling unnecessary.
 4. **Fallback:** On any other host, or when the tool refuses, start the
    Orchestrator as a background subagent with the brief that
    `session_spawn.py brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one, then the `background` text, then the rest of the `prompt`.

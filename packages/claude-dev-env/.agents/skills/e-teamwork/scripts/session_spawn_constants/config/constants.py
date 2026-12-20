@@ -4,13 +4,13 @@ ROLE_ORCHESTRATOR = "orchestrator"
 ROLE_WORKER = "worker"
 ALL_ROLES = (ROLE_ORCHESTRATOR, ROLE_WORKER)
 ALL_EFFORTS = ("low", "medium", "high", "xhigh", "max")
-USE_WORKTREE_BY_ROLE = {ROLE_ORCHESTRATOR: False, ROLE_WORKER: True}
+ALL_USE_WORKTREE_BY_ROLE = {ROLE_ORCHESTRATOR: False, ROLE_WORKER: True}
 ALL_FIXED_FIELDS = (
     ("initiation", "user_asked"),
     ("context", "fresh"),
     ("wake_when_done", True),
 )
-FIELD_TYPE_BY_KEY: dict[str, type] = {
+ALL_FIELD_TYPE_BY_KEY: dict[str, type] = {
     "initiation": str,
     "title": str,
     "name": str,
@@ -22,7 +22,7 @@ FIELD_TYPE_BY_KEY: dict[str, type] = {
     "background": str,
     "prompt": str,
 }
-ALL_CALL_KEYS = tuple(FIELD_TYPE_BY_KEY)
+ALL_CALL_KEYS = tuple(ALL_FIELD_TYPE_BY_KEY)
 HANDLE_PATTERN = r"[a-z0-9-]{1,24}"
 MAXIMUM_TITLE_CHARACTERS = 59
 MINIMUM_BACKGROUND_CHARACTERS = 80
@@ -37,7 +37,7 @@ ALL_DEEPSTACK_LABELS = (
 READS_HEADING = "Read these files in order:"
 READ_LINE_PATTERN = r"\d+\. `(?P<path>.+)`"
 STATE_HEADING = "State the parent verified:"
-TEAM_HEADING_BY_ROLE = {
+ALL_TEAM_HEADING_BY_ROLE = {
     ROLE_ORCHESTRATOR: "How the team runs here:",
     ROLE_WORKER: "Your track:",
 }
@@ -52,8 +52,8 @@ DONE_HEADING = "Done for the first turn:"
 TEAMWORK_FOLDER = ".teamwork"
 ALL_TEAMWORK_READS = ("request.md", "ENV_QUIRKS.md", "progress.md")
 PROGRESS_FILENAME = "progress.md"
-TEAM_WORKFLOW_RELATIVE_PATH = ("reference", "team-workflow.md")
-CARRY_LINES_BY_ROLE = {
+ALL_TEAM_WORKFLOW_RELATIVE_PATH = ("reference", "team-workflow.md")
+ALL_CARRY_LINES_BY_ROLE = {
     ROLE_ORCHESTRATOR: (
         (
             'Start each Worker as a session: run `python "{script}" build --role worker`'
@@ -99,6 +99,7 @@ DEFECT_WORKTREE = "use_worktree: must be {expected} for the {role} role"
 DEFECT_FIXED_FIELD = "{key}: must be {expected!r}"
 DEFECT_KEYS = "keys: missing {missing}, unexpected {unexpected}"
 BRIEF_SEPARATOR = "\n\n"
+LINE_SEPARATOR = "\n"
 JSON_INDENT = 2
 STDIN_MARKER = "-"
 TEXT_ENCODING = "utf-8"

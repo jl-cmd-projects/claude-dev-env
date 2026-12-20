@@ -288,7 +288,7 @@ def test_session_spawn_script_exists() -> None:
         "`[title](#local_...)`",
         "Send follow-ups by session id",
         "end-of-turn note",
-        "replaces polling",
+        "makes polling unnecessary",
         "brief <call.json>` prints: the `worker.md` line when the `prompt` starts with one",
     ],
 )
