@@ -31,6 +31,7 @@ _ENCODED_GH_PR_LIST = base64.b64encode("gh pr list".encode("utf-16-le")).decode(
 def cloud_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mark the hook process as running inside a Claude Code cloud session."""
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    monkeypatch.delenv("ANTIGRAVITY_HOOK_BRIDGE", raising=False)
 
 
 @pytest.mark.parametrize(
@@ -198,6 +199,19 @@ def test_should_stay_quiet_outside_a_cloud_session() -> None:
     assert (
         _stdout_from_main(
             {"tool_name": "Bash", "tool_input": {"command": "gh api graphql -f query=@q"}}
+        )
+        == ""
+    )
+
+
+def test_should_stay_quiet_under_antigravity_hook_bridge_in_a_cloud_session(
+    cloud_session: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTIGRAVITY_HOOK_BRIDGE", "1")
+    assert (
+        _stdout_from_main(
+            {"tool_name": "Bash", "tool_input": {"command": "gh pr view 12 --json title"}}
         )
         == ""
     )
