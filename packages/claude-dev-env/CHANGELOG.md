@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.193.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.192.1...claude-dev-env-v8.193.0) (2026-12-20)
+
+
+### Features
+
+* **skills:** add and harden target-sweep hub skill and seven playbooks ([#3024](https://github.com/jl-cmd-projects/claude-dev-env/issues/3024)) ([22797fd](https://github.com/jl-cmd-projects/claude-dev-env/commit/22797fdd843eba613fbe38c2e22c57520a93bb7e))
+
 ## [8.192.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.192.0...claude-dev-env-v8.192.1) (2026-12-20)
 
 
