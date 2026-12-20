@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import sys
 from pathlib import Path
+
+_LOGGER = logging.getLogger(__name__)
 
 _CONSTANTS_PATH = Path(__file__).resolve().parent.parent / "config" / "pr_description_constants.py"
 _CONSTANTS_SPEC = importlib.util.spec_from_file_location("pr_description_constants", _CONSTANTS_PATH)
@@ -46,8 +49,9 @@ def main() -> int:
     body = sys.stdin.buffer.read().decode("utf-8-sig")
     errors = check_pr_description(body)
     if errors:
+        logging.basicConfig(stream=sys.stderr, format="%(message)s", level=logging.ERROR)
         for each_error in errors:
-            sys.stderr.write(f"{each_error}\n")
+            _LOGGER.error("%s", each_error)
         return 1
     return 0
 
