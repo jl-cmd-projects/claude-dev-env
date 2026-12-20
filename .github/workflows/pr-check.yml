@@ -98,6 +98,27 @@ jobs:
             exit 1
           fi
 
+  description-format:
+    name: Validate PR description format
+    if: >-
+      github.event_name == 'pull_request' &&
+      !(startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+        github.event.pull_request.user.login == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Check pull request body format
+        run: |
+          set -euo pipefail
+          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | python3 scripts/check_pr_description.py
+
   fix-test-proof:
     name: Fix test proof
     if: >-
