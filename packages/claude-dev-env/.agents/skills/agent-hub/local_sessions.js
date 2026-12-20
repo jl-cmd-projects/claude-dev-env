@@ -45,8 +45,8 @@ const AgentHubLocalSessions = (() => {
     if (!all_turns.length) return null;
     const last = all_turns[all_turns.length - 1];
     const silent_seconds = (now_ms - modified_ms) / 1000;
-    const is_interrupted = last.type === "user" && /^\[Request interrupted/.test(textOf(last.message));
-    const is_mid_turn = !is_interrupted && (last.type === "user" || blocksOf(last.message).some(block => block.type === "tool_use"));
+    const is_local_note = last.type === "user" && /^(\[Request interrupted|<)/.test(textOf(last.message)) && !blocksOf(last.message).some(block => block.type === "tool_result");
+    const is_mid_turn = !is_local_note && (last.type === "user" || blocksOf(last.message).some(block => block.type === "tool_use"));
     const is_prompt_open = is_mid_turn && isObject(waiting) && Number.isFinite(waiting.at_ms) && waiting.at_ms >= modified_ms && silent_seconds < ARCHIVE_SECONDS;
     const question = pendingAsk(all_turns) ?? (is_prompt_open ? clip(waiting.message) || "A permission prompt waits for you." : null);
     const is_working = !question && is_mid_turn && silent_seconds < SILENT_SECONDS;

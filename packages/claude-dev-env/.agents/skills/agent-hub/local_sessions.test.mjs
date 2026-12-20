@@ -62,6 +62,7 @@ test('should read the states a person sees from short transcripts', () => {
   assert.equal(bucketOf([user('fix it'), assistant([toolUse('t1')]), user([toolResult('t1')])]), 'working');
   assert.equal(bucketOf([user('fix it'), assistant([text('Done, PR open.')])]), 'idle');
   assert.equal(bucketOf([user('fix it'), assistant([toolUse('t1')]), user([toolResult('t1')]), user([text('[Request interrupted by user for tool use]')])]), 'idle');
+  assert.equal(bucketOf([user('fix it'), assistant([text('Done.')]), user('<command-name>/model</command-name>'), user('<local-command-stdout>Set model</local-command-stdout>')]), 'idle');
   assert.equal(bucketOf([user('fix it'), assistant([toolUse('q', 'AskUserQuestion', { questions: [{ question: 'Merge?' }] })])]), 'needs_you');
   assert.equal(bucketOf([user('fix it'), assistant([text('Done.')])], 50000), 'done');
   const titled = local.fromTranscript([{ type: 'custom-title', sessionId: 'abc', customTitle: 'Export fix' }, user('fix it'), assistant([text('ok')])], NOW, NOW);
