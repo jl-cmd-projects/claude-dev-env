@@ -135,11 +135,43 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     return next_state;
 }
 
+function dueLines(state, now_ms, within_seconds) {
+    const core = loadStatusCore();
+    const all_problems = core.validate(state, now_ms);
+    if (all_problems.length) throw new Error(`the status fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
+    const probe_ms = now_ms + (within_seconds ?? state.heartbeat_seconds / 2) * 1000;
+    const ageMinutes = since => Math.floor(Math.max(0, now_ms - core.parseTime(since)) / 60_000);
+    const all_lines = [];
+    if (core.view(state, probe_ms).status === 'stale') all_lines.push(`status: last written ${ageMinutes(state.updated_at)} min ago, due for a write`);
+    const written_at_probe = { ...state, updated_at: new Date(probe_ms).toISOString() };
+    for (const each_view of core.view(written_at_probe, probe_ms).tasks.filter(task_view => task_view.is_unchecked)) {
+        const task = state.tasks.find(each_task => each_task.id === each_view.id);
+        all_lines.push(`${task.id}: ${task.title}, last checked ${ageMinutes(task.checked_at ?? task.started_at)} min ago`);
+    }
+    return all_lines;
+}
+
+export function runDue(all_raw, now_ms = Date.now()) {
+    const { options } = parseArguments(all_raw);
+    if (!options.html && !options.state) throw new Error('usage: status_update.mjs [--state file.json | --html page.html] due [--within seconds]');
+    const state = options.html ? readEmbeddedState(readFileSync(options.html, 'utf8')) : JSON.parse(readFileSync(options.state, 'utf8'));
+    const has_within = 'within' in options;
+    const within_seconds = has_within ? Number(options.within) : undefined;
+    if (has_within && !(options.within?.trim() && Number.isFinite(within_seconds) && within_seconds >= 0)) throw new Error('--within must be a number of seconds, 0 or more');
+    return dueLines(state, now_ms, within_seconds);
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+    const all_raw = process.argv.slice(2);
+    const is_due = parseArguments(all_raw).command === 'due';
     try {
-        process.stdout.write(`${JSON.stringify(runCli(process.argv.slice(2)), null, 2)}\n`);
+        if (is_due) {
+            const all_lines = runDue(all_raw);
+            process.stdout.write(all_lines.map(each_line => `${each_line}\n`).join(''));
+            process.exitCode = all_lines.length ? 1 : 0;
+        } else process.stdout.write(`${JSON.stringify(runCli(all_raw), null, 2)}\n`);
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
-        process.exitCode = 1;
+        process.exitCode = is_due ? 2 : 1;
     }
 }
