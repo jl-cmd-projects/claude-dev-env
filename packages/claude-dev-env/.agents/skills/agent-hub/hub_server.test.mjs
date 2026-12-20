@@ -202,7 +202,7 @@ test('should send a message through the relay and show the agent reply from its 
       lineOf({ type: 'assistant', timestamp: '2026-12-20T10:01:30.000Z', message: { content: [{ type: 'text', text: 'Progress: tests pass.' }] } }),
     ].join('\n'));
     const relay_path = join(project, 'relay-session.jsonl');
-    writeFileSync(relay_path, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Delivered to the session.' }] } }));
+    writeFileSync(relay_path, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Sent: Delivered to the session.' }] } }));
     const fake_path = join(dir, 'fake_claude.mjs');
     writeFileSync(fake_path, [
       "import { appendFileSync } from 'node:fs';",
@@ -220,7 +220,7 @@ test('should send a message through the relay and show the agent reply from its 
   try {
     const sent = await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Please report progress' });
     assert.equal(sent.status, 200);
-    assert.deepEqual(await sent.json(), { delivered: true, result: 'Delivered to the session.' });
+    assert.deepEqual(await sent.json(), { delivered: true, result: 'Sent: Delivered to the session.' });
     const [first_call] = calledWith();
     assert.ok(first_call.includes('ListAgents,SendMessage'));
     assert.match(first_call.at(-1), /titled "Target agent"[\s\S]*<message>\nPlease report progress\n\n\(Sent from the agent hub\. Answer in your own session and do not send a message back\.\)\n<\/message>/);
@@ -236,6 +236,8 @@ test('should send a message through the relay and show the agent reply from its 
     writeFileSync(relayPath, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Not sent: that session refuses messages.' }] } }));
     const refused = await (await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Again' })).json();
     assert.equal(refused.delivered, false);
+    writeFileSync(relayPath, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Error: the session refuses messages.' }] } }));
+    assert.equal((await (await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Once more' })).json()).delivered, false);
 
     assert.equal((await post(`${hub.base}/api/message`, { id: 'target-1', text: '  ' })).status, 400);
     assert.equal((await post(`${hub.base}/api/message`, { id: 'no-such-agent', text: 'Hi' })).status, 404);

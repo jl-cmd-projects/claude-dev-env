@@ -91,12 +91,12 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
   }
 }
 
-const NOT_SENT_PATTERN = /^not (sent|delivered)/i;
+const SENT_PATTERN = /^sent:/i;
 
 const sendPrompt = (target, text) => [
   `Use the SendMessage tool exactly once to send the message between the markers to the session ${target}.`,
-  'Call ListAgents first only when you need the address. When no session or more than one session fits, send nothing and reply "Not sent:" with the reason.',
-  'Reply with the SendMessage tool result only.',
+  'Call ListAgents first only when you need the address. When no session or more than one session fits, send nothing.',
+  'When the SendMessage tool reports the message was sent, reply "Sent:" followed by the tool result. For any other outcome, including a tool error, reply "Not sent:" followed by the reason.',
   '<message>',
   text,
   '</message>',
@@ -106,7 +106,7 @@ export const peerTarget = session => session.id.startsWith('peer-') ? `listed as
 
 export async function sendMessage(session, text, options) {
   const tool_reply = (await relayTurn(sendPrompt(peerTarget(session), `${text}\n\n${HUB_NOTICE}`), 'ListAgents,SendMessage', options)).trim();
-  return { delivered: !NOT_SENT_PATTERN.test(tool_reply), result: tool_reply.slice(0, 500) };
+  return { delivered: SENT_PATTERN.test(tool_reply), result: tool_reply.slice(0, 500) };
 }
 
 export async function listPeers(options) {
