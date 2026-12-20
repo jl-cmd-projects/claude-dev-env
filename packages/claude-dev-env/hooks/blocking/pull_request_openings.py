@@ -305,11 +305,11 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     last_repository_words = (
         all_run_words[all_repository_indexes[-1] :] if all_repository_indexes else []
     )
-    run_repository = dedupe.named_repository(
+    run_repository = _repository_name(
         dedupe.option_value(last_repository_words, ALL_REPOSITORY_OPTIONS) or ""
     )
     if text_by_input and run_repository:
-        text_by_input = {"repo": openings.NAME_SEPARATOR.join(run_repository), **text_by_input}
+        text_by_input = {"repo": run_repository, **text_by_input}
     if not text_by_input:
         all_calls = dedupe.all_pull_request_argument_lists(command, openings.ALL_API_WORDS, "")
         all_dispatches = (_dispatch_inputs(each, folder) for each in all_calls)
@@ -464,10 +464,8 @@ def opening_from_words(
     """
     head = next(iter(all_option_values(all_words, "--head", "H")), "")
     base = next(iter(all_option_values(all_words, "--base", "B")), "")
-    repository = dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS)
-    named_repository = dedupe.named_repository(repository or "")
     all_fields = {
-        "repo": openings.NAME_SEPARATOR.join(named_repository) if named_repository else repository,
+        "repo": _repository_name(dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS) or ""),
         "base": base or _merge_base_setting(head, folder),
         "head": head,
         "title": dedupe.title_from_arguments(all_words),
@@ -486,6 +484,24 @@ def opening_from_words(
         if all_starts:
             body_word = BodyWord(all_command_words, all_starts[-1] + body_index)
     return _opening(all_fields, folder, command, body_file, body_word)
+
+
+def _repository_name(repository_value: str) -> str:
+    """Return a repository option value as gh reads it, with a github.com host dropped.
+
+    ::
+
+        "o/r"             -> "o/r"
+        "github.com/o/r"  -> "o/r"
+        "ghe.corp/o/r"    -> "ghe.corp/o/r"
+        "notaslug"        -> "notaslug"
+    """
+    named = dedupe.named_repository(repository_value)
+    all_parts = repository_value.split(openings.NAME_SEPARATOR)
+    host = all_parts[-3] if len(all_parts) > 2 else ""
+    if named is None or host.casefold() not in {"", openings.GITHUB_HOST}:
+        return repository_value
+    return openings.NAME_SEPARATOR.join(named)
 
 
 def moves_branch(command: str) -> bool:
