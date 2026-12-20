@@ -20,6 +20,11 @@ snapshot A holds the old line's files::
                                          that exists, or None
     merge_base(root, "HEAD", tip)    ->  the newest commit HEAD and tip share
     is_ancestor(root, base, old)     ->  True when base is in old's history
+    is_on_a_branch(root, old)        ->  whether a local branch still holds old
+    merged_snapshot(root, A, tip)    ->  a commit holding the clean merge of A
+                                         and tip, or None on a conflict
+    changed_line_counts(root, X, B)  ->  (lines added, lines deleted) from X to B
+    snapshot_onto(root, B, X)        ->  a commit holding B's files, parent X
 """
 
 from __future__ import annotations
@@ -33,16 +38,22 @@ from pathlib import Path
 from hooks_constants.hook_time_budget import call_timeout
 from hooks_constants.subprocess_window import hidden_window_creation_flags
 from hooks_constants.turn_review_gate_constants import (
+    ALL_BRANCH_CONTAINING_ARGUMENTS,
     ALL_CHANGED_PATH_ARGUMENTS,
     ALL_DEFAULT_BRANCH_REFERENCES,
     ALL_INDEX_PATH_ARGUMENTS,
+    ALL_LINE_COUNT_ARGUMENTS,
+    ALL_MERGE_TREE_ARGUMENTS,
     ALL_SNAPSHOT_IDENTITY_VARIABLES,
+    BINARY_FILE_LINE_COUNT,
     CHANGED_PATH_SEPARATOR,
     GIT_COMMAND_TIMEOUT_SECONDS,
     GIT_OUTPUT_ENCODING,
     GIT_OUTPUT_ERROR_HANDLING,
     GIT_INDEX_FILE_ENVIRONMENT_VARIABLE,
     HEAD_REVISION,
+    LINE_COUNT_COLUMN_SEPARATOR,
+    LOCAL_BRANCH_NAMESPACE,
     SNAPSHOT_COMMIT_MESSAGE,
     TEMPORARY_INDEX_FILE_NAME,
 )
@@ -114,10 +125,16 @@ def working_tree_snapshot(repository_root: Path, base_commit: str | None) -> str
         and _git_output(repository_root, ["rev-parse", f"{base_commit}^{{tree}}"], None) == tree
     ):
         return base_commit
-    parent = base_commit or "HEAD"
+    return _snapshot_commit(repository_root, tree, [base_commit or HEAD_REVISION])
+
+
+def _snapshot_commit(repository_root: Path, tree: str, all_parents: list[str]) -> str | None:
+    all_parent_arguments = [
+        each_argument for each_parent in all_parents for each_argument in ("-p", each_parent)
+    ]
     return _git_output(
         repository_root,
-        ["commit-tree", tree, "-p", parent, "-m", SNAPSHOT_COMMIT_MESSAGE],
+        ["commit-tree", tree, *all_parent_arguments, "-m", SNAPSHOT_COMMIT_MESSAGE],
         {**os.environ, **ALL_SNAPSHOT_IDENTITY_VARIABLES},
     )
 
@@ -154,6 +171,71 @@ def is_ancestor(repository_root: Path, ancestor: str, descendant: str) -> bool:
         _git_output(repository_root, ["merge-base", "--is-ancestor", ancestor, descendant], None)
         is not None
     )
+
+
+def is_on_a_branch(repository_root: Path, commit: str) -> bool:
+    """Return whether some local branch is ``commit`` or has it in its history."""
+    return bool(
+        _git_output(
+            repository_root,
+            [*ALL_BRANCH_CONTAINING_ARGUMENTS, commit, LOCAL_BRANCH_NAMESPACE],
+            None,
+        )
+    )
+
+
+def merged_snapshot(repository_root: Path, first_commit: str, second_commit: str) -> str | None:
+    """Return a commit that holds the clean merge of two commits.
+
+    Returns:
+        A commit whose parents are both commits, or None when the merge
+        conflicts or git cannot build it.
+    """
+    merged_tree = _git_output(
+        repository_root, [*ALL_MERGE_TREE_ARGUMENTS, first_commit, second_commit], None
+    )
+    if not merged_tree:
+        return None
+    return _snapshot_commit(repository_root, merged_tree, [first_commit, second_commit])
+
+
+def changed_line_counts(
+    repository_root: Path, base_commit: str, turn_commit: str
+) -> tuple[int, int] | None:
+    """Return how many lines the diff from ``base_commit`` to ``turn_commit`` adds and deletes.
+
+    Returns:
+        The added and deleted line totals, with each binary file counted as
+        one line of each, or None when git cannot diff the two commits.
+    """
+    line_count_text = _git_output(
+        repository_root, [*ALL_LINE_COUNT_ARGUMENTS, base_commit, turn_commit], None
+    )
+    if line_count_text is None:
+        return None
+    added_total = 0
+    deleted_total = 0
+    for each_line in line_count_text.splitlines():
+        added_text, _, remaining_text = each_line.partition(LINE_COUNT_COLUMN_SEPARATOR)
+        deleted_text, _, _ = remaining_text.partition(LINE_COUNT_COLUMN_SEPARATOR)
+        added_total += int(added_text) if added_text.isdigit() else BINARY_FILE_LINE_COUNT
+        deleted_total += int(deleted_text) if deleted_text.isdigit() else BINARY_FILE_LINE_COUNT
+    return added_total, deleted_total
+
+
+def snapshot_onto(repository_root: Path, snapshot_commit: str, base_commit: str) -> str | None:
+    """Return a commit that holds the files of ``snapshot_commit`` with ``base_commit`` as its parent.
+
+    Returns:
+        ``base_commit`` itself when both hold the same files, the new commit
+        otherwise, or None when git cannot build it.
+    """
+    snapshot_tree = _git_output(repository_root, ["rev-parse", f"{snapshot_commit}^{{tree}}"], None)
+    if snapshot_tree is None:
+        return None
+    if _git_output(repository_root, ["rev-parse", f"{base_commit}^{{tree}}"], None) == snapshot_tree:
+        return base_commit
+    return _snapshot_commit(repository_root, snapshot_tree, [base_commit])
 
 
 def turn_changed_paths(repository_root: Path, base_commit: str, turn_commit: str) -> list[str]:
