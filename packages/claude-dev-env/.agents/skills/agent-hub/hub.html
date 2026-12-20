@@ -120,7 +120,7 @@ const rightFor = item => {
 };
 
 const rowFor = item => {
-  const title = item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>` : escapeHtml(item.title);
+  const title = `<a href="/agent/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a>`;
   const meta = [item.machine, `updated ${ago(item.updated_ms)}`, item.counts ? `${item.counts.done} of ${item.counts.total} tasks done` : "", item.parent_id ? "worker" : ""].filter(Boolean).join(" · ");
   const activity = [item.current_task, item.activity].filter(Boolean).join(" · ");
   const warn = item.needs_action || (item.problems.length ? `Status failed its checks: ${item.problems[0].text}` : item.bucket === "stale" ? `No update for ${duration((Date.now() - (item.status_updated_ms ?? item.updated_ms)) / 1000)}` : "");

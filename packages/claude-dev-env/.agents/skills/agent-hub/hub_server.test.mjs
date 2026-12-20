@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdtempSync, rmSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -151,5 +151,24 @@ test('should list sessions from every account profile, one added while the hub r
       all_ids = await sessionIds();
     }
     assert.deepEqual(all_ids, ['first-1', 'main-1', 'second-1']);
+  } finally { hub.stop(); }
+});
+
+test('should serve a detail page for one agent from its status and refuse an unknown id', async () => {
+  const hub = await startHub(['--host', '127.0.0.1']);
+  try {
+    const state_dir = mkdtempSync(join(tmpdir(), 'agent-state-'));
+    const state_path = join(state_dir, 'run.json');
+    runCli(['--state', state_path, '--updater', 'test', '--title', 'Build the hub', '--goal', 'Ship it', 'init', 'a|Plan|600'], Date.now(), 'detail-session', join(state_dir, 'runs'));
+    const reply = await post(`${hub.base}/api/status/detail-session`, JSON.parse(readFileSync(state_path, 'utf8')));
+    assert.equal(reply.status, 200);
+    const detail = await fetch(`${hub.base}/agent/detail-session`);
+    const detail_text = await detail.text();
+    assert.equal(detail.status, 200);
+    assert.match(detail_text, /<title>Build the hub<\/title>/);
+    assert.match(detail_text, /"estimate_seconds": 600/);
+    assert.match(detail_text, /new EventSource\('\/api\/events'\)/);
+    assert.equal((await fetch(`${hub.base}/agent/not-an-agent`)).status, 404);
+    assert.equal((await fetch(`${hub.base}/agent/${encodeURIComponent('../x')}`)).status, 404);
   } finally { hub.stop(); }
 });
