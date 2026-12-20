@@ -243,7 +243,7 @@ const AgentStatusCore = (() => {
         high_seconds: high,
         overrun_seconds: 0,
         eta_basis: "item_estimate",
-        rate_seconds_per_item: each.mid / slots,
+        rate_seconds_per_item: items.remaining === 0 ? null : each.mid / Math.min(slots, items.remaining),
         items,
       };
     }
@@ -440,7 +440,8 @@ const AgentStatusCore = (() => {
       const resolved_ms = Number.isFinite(finish_ms) ? finish_ms : updated_ms;
       eta = { ...eta, seconds: 0, low_seconds: 0, high_seconds: 0, finish_ms: resolved_ms, finish_low_ms: resolved_ms, finish_high_ms: resolved_ms };
     } else if (!is_stale && all_known.length) {
-      const is_lower_bound = unknown_count > 0 || overrun_count > 0 || counts.active === 0;
+      const has_drifting_rate = all_open.some(task => task.eta_basis === "rate");
+      const is_lower_bound = unknown_count > 0 || overrun_count > 0 || counts.active === 0 || has_drifting_rate;
       if (has_dependencies) {
         const solved = computeCriticalPath(state.tasks, all_task_views);
         const path_set = new Set(solved.critical_path);

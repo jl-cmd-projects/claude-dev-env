@@ -315,6 +315,7 @@ test('items with item_seconds and concurrency compute a range and respect single
     assert.equal(low_floor.low_seconds, 100);
     assert.equal(low_floor.remaining_seconds, 200);
     assert.equal(low_floor.high_seconds, 350);
+    assert.equal(low_floor.rate_seconds_per_item, 200);
 });
 
 test('items without item_seconds use observed pace and narrow the spread as items finish', () => {
@@ -323,9 +324,11 @@ test('items without item_seconds use observed pace and narrow the spread as item
         updated_at: iso(base_ms), heartbeat_seconds: 900,
         tasks: [{ id: 'a', title: 'A', state: 'active', started_at: iso(base_ms - done * 100_000), checked_at: iso(base_ms), items: { done, total: done + 10 } }],
     });
-    const early = core.view(makeState(1), base_ms).tasks[0];
+    const early_view = core.view(makeState(1), base_ms);
+    const early = early_view.tasks[0];
     const later = core.view(makeState(16), base_ms).tasks[0];
     assert.equal(early.eta_basis, 'rate');
+    assert.equal(early_view.eta.is_lower_bound, true);
     assert.equal(early.rate_seconds_per_item, 100);
     assert.equal(early.remaining_seconds, 1000);
     assert.equal(early.low_seconds, 500);

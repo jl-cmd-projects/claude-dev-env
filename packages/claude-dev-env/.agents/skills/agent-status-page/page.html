@@ -222,11 +222,13 @@ const etaFor = (status_view) => {
   ].filter(Boolean).join(" ");
   const suffix = notes ? ` ${notes}` : "";
   const window_text = has_range
-    ? `${eta.is_lower_bound ? "Not before" : "Finish window between"} ${clock(eta.finish_low_ms)} and ${clock(eta.finish_high_ms)}`
+    ? eta.is_lower_bound
+      ? `Not before ${clock(eta.finish_low_ms)} (high end ${clock(eta.finish_high_ms)})`
+      : `Finish window between ${clock(eta.finish_low_ms)} and ${clock(eta.finish_high_ms)}`
     : `${eta.is_lower_bound ? "Not before" : "Done around"} ${clock(eta.finish_ms)}`;
   const headline_span = has_range ? `${duration(eta.low_seconds, false)} to ${duration(eta.high_seconds, false)}` : duration(eta.seconds, false);
   if (eta.is_lower_bound) {
-    const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : ""].filter(Boolean).join(" and ");
+    const reasons = [status_view.counts.active ? "" : "no task is running, so the finish moves later each minute", unknown ? `${unknown} task${unknown > 1 ? "s have" : " has"} no time yet` : "", over ? `${over} task${over > 1 ? "s are" : " is"} past ${over > 1 ? "their" : "its"} estimate` : "", uses_rate ? "pace slows while running items wait to finish" : ""].filter(Boolean).join(" and ");
     return [`At least ${headline_span} left`, `${window_text}, because ${reasons}.${suffix}`];
   }
   return [`About ${headline_span} left`, `${window_text}.${suffix}`];

@@ -347,6 +347,8 @@ test('eta updates items, item timing, concurrency, range, and dependencies, and 
     assert.deepEqual(ranged.tasks[1].depends_on, ['a']);
     const before_refusal = readFileSync(state_path, 'utf8');
     assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--items', '12/10'], start_ms + 3 * minute), /invalid item counts/);
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--items', '/10'], start_ms + 3 * minute), /done\/total whole numbers/);
+    assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--item-seconds', '10,,30'], start_ms + 3 * minute), /3 comma-separated numbers/);
     assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--item-seconds', '10,20'], start_ms + 3 * minute), /3 comma-separated numbers/);
     assert.throws(() => runCli(['--state', state_path, 'eta', 'a', '--depends-on', 'b'], start_ms + 3 * minute), /waiting loop/);
     assert.equal(readFileSync(state_path, 'utf8'), before_refusal);

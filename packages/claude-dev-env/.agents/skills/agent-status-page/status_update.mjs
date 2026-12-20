@@ -46,16 +46,24 @@ function parseTaskSpec(spec) {
 }
 
 function parseNumberTuple(raw, expected_count, flag_name) {
-    const all_parts = String(raw).split(',').map(part => Number(part.trim()));
-    if (all_parts.length !== expected_count || all_parts.some(value => !Number.isFinite(value))) {
+    const raw_parts = String(raw).split(',').map(part => part.trim());
+    if (raw_parts.length !== expected_count || raw_parts.some(part => !part.length)) {
+        throw new Error(`${flag_name} must be ${expected_count} comma-separated numbers`);
+    }
+    const all_parts = raw_parts.map(Number);
+    if (all_parts.some(value => !Number.isFinite(value))) {
         throw new Error(`${flag_name} must be ${expected_count} comma-separated numbers`);
     }
     return all_parts;
 }
 
 function parseItems(raw) {
-    const all_parts = String(raw).split('/').map(part => Number(part.trim()));
-    if (all_parts.length !== 2 || all_parts.some(value => !Number.isInteger(value))) {
+    const raw_parts = String(raw).split('/').map(part => part.trim());
+    if (raw_parts.length !== 2 || raw_parts.some(part => !part.length)) {
+        throw new Error('--items must be done/total whole numbers');
+    }
+    const all_parts = raw_parts.map(Number);
+    if (all_parts.some(value => !Number.isInteger(value))) {
         throw new Error('--items must be done/total whole numbers');
     }
     return { done: all_parts[0], total: all_parts[1] };
