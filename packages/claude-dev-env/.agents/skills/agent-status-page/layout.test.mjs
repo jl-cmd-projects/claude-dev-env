@@ -143,3 +143,37 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
         await browser.close();
     }
 });
+
+test('multi-clause activity renders as fact pills and long task notes fold cleanly', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    const dense_run = {
+        ...sample_run,
+        activity: '65 merged (11 per hour). Done: 22 of 22 named queue. 6 pull requests in remote checks.',
+        tasks: [
+            {
+                id: 'dense',
+                title: 'Secondary checks re-running',
+                state: 'active',
+                started_at: minutes_ago(10),
+                checked_at: minutes_ago(1),
+                items: { done: 0, total: 3 },
+                item_seconds: { low: 180, mid: 300, high: 480 },
+                note: 'Synced three branches onto the latest commit; lint is green and checks are waiting on Windows and cloud review runs right now.',
+            },
+        ],
+    };
+    try {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        await page.clock.setFixedTime(new Date(now_ms));
+        await page.setContent(buildPage({ title: 'Dense run', state: dense_run }), { waitUntil: 'load' });
+        assert.equal(await page.locator('#activity').isVisible(), false);
+        assert.equal(await page.locator('#activity-pills .fact-pill').count(), 3);
+        assert.equal(await page.locator('details.note-more').count(), 1);
+        assert.equal(await page.locator('details.note-more').evaluate(el => el.open), false);
+        assert.equal(await page.locator('#list .n.one-line').count(), 1);
+        await page.close();
+    } finally {
+        await browser.close();
+    }
+});
