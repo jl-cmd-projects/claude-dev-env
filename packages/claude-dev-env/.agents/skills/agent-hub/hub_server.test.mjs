@@ -181,6 +181,11 @@ test('should list cloud and Remote Control sessions that the official relay sess
     const all_calls = readFileSync(join(hub.dir, 'argv.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
     assert.ok(all_calls[0].includes('--remote-control') && all_calls[0].includes('ListAgents'));
     assert.deepEqual(all_calls.slice(-2).map(call => call[0]), ['stop', 'rm']);
+    writeFileSync(join(hub.dir, 'home', '.claude', 'projects', 'demo', 'relay-session.jsonl'), JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'No rows today.' }] } }));
+    const failed = await post(`${hub.base}/api/peers/refresh`, {});
+    assert.equal(failed.status, 502);
+    const kept = (await (await fetch(`${hub.base}/api/board`)).json()).sessions.filter(each => each.id.startsWith('peer-'));
+    assert.equal(kept.length, 2);
   } finally { hub.stop(); }
 });
 

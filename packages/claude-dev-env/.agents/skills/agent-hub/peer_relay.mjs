@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const RELAY_NAME = 'hub-relay';
 const REMOTE_KIND_ENVIRONMENTS = { cloud: 'anthropic_cloud', 'Remote Control': 'remote_control' };
 const PEER_ROW_PATTERN = /^ +(.+) \[([0-9a-f]{6})\]  ·  (interactive|background|cloud|Remote Control|subagent|teammate)  ·  ([a-z][a-z-]*)/;
-const FINISHED_STATES = new Set(['done', 'completed', 'failed', 'stopped', 'idle']);
+const FINISHED_STATES = new Set(['done', 'completed', 'failed', 'stopped']);
 const RELAY_TIMEOUT_MS = 150_000;
 const RELAY_POLL_MS = 2000;
 const LIST_PROMPT = 'Call the ListAgents tool once. Reply with its output exactly as returned and nothing else.';
@@ -68,7 +68,13 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
     for (;;) {
       const listing = await runClaude(['agents', '--json', '--all'], cwd);
       const entry = JSON.parse(listing.output).find(each => each.id === id);
-      if (entry && FINISHED_STATES.has(entry.state)) return lastAssistantText(findTranscript(entry.sessionId));
+      if (entry && FINISHED_STATES.has(entry.state)) {
+        const transcript_path = findTranscript(entry.sessionId);
+        if (!transcript_path) throw new Error('The relay session wrote no transcript in a folder the hub reads.');
+        const reply = lastAssistantText(transcript_path);
+        if (!reply) throw new Error('The relay session ended without a reply.');
+        return reply;
+      }
       if (Date.now() > deadline) throw new Error('The relay session took too long.');
       await delay(RELAY_POLL_MS);
     }
@@ -79,5 +85,7 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
 }
 
 export async function listPeers(options) {
-  return parsePeers(await relayTurn(LIST_PROMPT, 'ListAgents', options));
+  const all_peers = parsePeers(await relayTurn(LIST_PROMPT, 'ListAgents', options));
+  if (!all_peers.length) throw new Error('Claude Code returned no session rows, so the saved list stays as it was.');
+  return all_peers;
 }
