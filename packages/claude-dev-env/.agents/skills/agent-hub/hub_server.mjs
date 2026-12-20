@@ -315,7 +315,7 @@ const server = createServer(async (request, response) => {
       const board = snapshot();
       const state = AGENT_ID_PATTERN.test(id) ? detailState(id, board) : null;
       if (!state) return send(response, 404, { error: 'No agent has that id.' });
-      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${messagePanel(id)}${DETAIL_LIVE_SCRIPT(id, board)}</body>`);
+      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${board.sessions.some(each => each.id === id) ? messagePanel(id) : ''}${DETAIL_LIVE_SCRIPT(id, board)}</body>`);
       return send(response, 200, detail, 'text/html; charset=utf-8');
     }
     if (request.method === 'GET' && url.pathname === '/api/board') return send(response, 200, snapshot());

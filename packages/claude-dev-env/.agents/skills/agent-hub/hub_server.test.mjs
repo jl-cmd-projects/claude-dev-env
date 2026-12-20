@@ -259,6 +259,7 @@ test('should serve a detail page for one agent from its status and refuse an unk
     assert.equal(detail.status, 200);
     assert.match(detail_text, /<title>Build the hub<\/title>/);
     assert.match(detail_text, /"estimate_seconds": 600/);
+    assert.doesNotMatch(detail_text, /id="talk"/);
     assert.match(detail_text, /new EventSource\('\/api\/events'\)/);
     assert.equal((await fetch(`${hub.base}/agent/not-an-agent`)).status, 404);
     assert.equal((await fetch(`${hub.base}/agent/${encodeURIComponent('../x')}`)).status, 404);
