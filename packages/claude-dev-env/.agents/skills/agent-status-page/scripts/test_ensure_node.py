@@ -157,3 +157,17 @@ def test_a_second_install_during_the_first_leaves_one_working_node(
     )
     assert installed == target
     assert [each.name for each in target.parent.iterdir()] == ["node.exe"]
+
+
+def test_a_missing_node_is_installed_and_its_path_is_printed(
+    home_without_node: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(ensure_node.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(ensure_node.platform, "machine", lambda: "AMD64")
+    fetch = _nodejs_org("win-x64/node.exe", PROGRAM)
+    assert ensure_node.main(fetch, lambda _program: None) == 0
+    installed = home_without_node / ".local" / "bin" / "node.exe"
+    assert capsys.readouterr().out.strip() == str(installed)
+    assert installed.read_bytes() == PROGRAM
