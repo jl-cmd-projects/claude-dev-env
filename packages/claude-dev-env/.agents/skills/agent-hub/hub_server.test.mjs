@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
+import { runCli } from '../agent-status-page/status_update.mjs';
 
 const SERVER_PATH = fileURLToPath(new URL('./hub_server.mjs', import.meta.url));
 const UPDATE_PATH = fileURLToPath(new URL('../agent-status-page/status_update.mjs', import.meta.url));
@@ -108,4 +109,22 @@ test('should list a desktop session from its transcript and show a waiting quest
     assert.equal(session.status_bucket, 'SESSION_STATUS_BUCKET_BLOCKED');
     assert.equal(session.post_turn_summary.needs_action, 'Merge the fix now?');
   } finally { hub.stop(); }
+});
+
+test('should show the estimate of an agent that keeps a status run, from the open run record', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'agent-hub-home-'));
+  const runs_directory = join(home, '.claude', 'state', 'agent-status-runs');
+  const session_id = 'estimate-session';
+  runCli(['--state', join(home, 'run.json'), '--updater', 'test', '--title', 'Build', '--goal', 'Ship it', 'init', 'a|Plan|600'], Date.now(), session_id, runs_directory);
+  const dir = mkdtempSync(join(tmpdir(), 'agent-hub-'));
+  const child = spawn(process.execPath, [SERVER_PATH, '--dir', dir, '--claude-dir', join(dir, 'claude'), '--port', '0', '--host', '127.0.0.1'], { env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: '' } });
+  try {
+    const base = await new Promise((resolve, reject) => {
+      let text = '';
+      child.stdout.on('data', chunk => { text += chunk; const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\//); if (match) resolve(`http://127.0.0.1:${match[1]}`); });
+      child.on('exit', code => reject(new Error(`hub exited ${code}`)));
+    });
+    const board = await (await fetch(`${base}/api/board`)).json();
+    assert.equal(board.statuses[session_id].tasks[0].estimate_seconds, 600);
+  } finally { child.kill(); rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });

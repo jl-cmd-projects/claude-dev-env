@@ -6,6 +6,7 @@ import { homedir, networkInterfaces, hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
+import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../agent-status-page/status_update.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUB_CORE_PATH = join(HERE, 'hub_core.js');
@@ -18,6 +19,7 @@ const STATUS_PAGE_PATH = join(HERE, '..', 'agent-status-page', 'page.html');
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const TOKEN_COOKIE = 'agent_hub_token';
 const MAX_BODY_BYTES = 2_000_000;
+const OPEN_RUNS_DIRECTORIES = [...new Set([OPEN_RUNS_DIRECTORY, process.env.CLAUDE_CONFIG_DIR && join(process.env.CLAUDE_CONFIG_DIR, 'state', 'agent-status-runs')].filter(Boolean))];
 const STATUS_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
 function parseArgs(all_args) {
@@ -130,13 +132,31 @@ function localSessions() {
   return [...by_id.values()];
 }
 
+function openRunStatuses() {
+  const by_id = {};
+  for (const directory of OPEN_RUNS_DIRECTORIES) {
+    let all_names = [];
+    try { all_names = readdirSync(directory); } catch { continue; }
+    for (const name of all_names) {
+      const run = name.endsWith('.json') ? readJson(join(directory, name)) : null;
+      if (typeof run?.path !== 'string') continue;
+      try {
+        const text = readFileSync(run.path, 'utf8');
+        const state = run.kind === 'html' ? readEmbeddedState(text) : JSON.parse(text);
+        if (state?.schema === 'agent-status/1') by_id[name.slice(0, -5)] = state;
+      } catch {}
+    }
+  }
+  return by_id;
+}
+
 function snapshot() {
   const sessions_record = readJson(sessions_path);
   const all_posted = Array.isArray(sessions_record?.sessions) ? sessions_record.sessions : [];
   const all_local = localSessions();
   const local_ids = new Set(all_local.map(each => each.id));
   const all_sessions = [...all_local, ...all_posted.filter(each => !local_ids.has(each?.id))];
-  const statuses = {};
+  const statuses = openRunStatuses();
   for (const name of readdirSync(status_dir)) {
     if (!name.endsWith('.json')) continue;
     const state = readJson(join(status_dir, name));
