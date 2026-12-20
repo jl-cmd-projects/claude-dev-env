@@ -69,10 +69,13 @@ from durable_post_lint_config.config.constants import (
     MISSING_HEADING_MESSAGE_TEMPLATE,
     PATH_ANCHOR_CHARACTER,
     PATH_SEGMENT_START_CHARACTERS,
+    PR_DESCRIPTION_CHECK_RUNNER,
+    ALL_PR_DESCRIPTION_CHECKER_PARTS,
     RELEASE_BRANCH_PREFIX,
     REPOSITORY_PATH_SEPARATOR,
     REPOSITORY_PREFIX_PATTERN,
     REPOSITORY_SEGMENT_COUNT,
+    ALL_REQUEST_GATE_BODY_PARTS,
     REWRITTEN_RELEASE_BODY_CODE,
     REWRITTEN_RELEASE_BODY_MESSAGE,
     TITLE_NOT_ALLOWED_MESSAGE,
@@ -125,7 +128,14 @@ def _text_has_anchored_marker(normalized_text: str, marker: str) -> bool:
 
 
 def find_volatile_path_marker(body_text: str) -> str | None:
-    """Return the first volatile path marker in a GitHub post body."""
+    """Return the first volatile path marker in a GitHub post body.
+
+    Args:
+        body_text: Markdown body text to scan for volatile local paths.
+
+    Returns:
+        The first matching marker string, or None when clean.
+    """
     normalized_text = body_text.replace("\\", PATH_ANCHOR_CHARACTER).lower()
     for each_marker in ALL_PATH_ANCHORED_VOLATILE_PATH_MARKERS:
         if _text_has_anchored_marker(normalized_text, each_marker):
@@ -137,7 +147,17 @@ def find_volatile_path_marker(body_text: str) -> str | None:
 
 
 def read_body_file(body_file: Path) -> str:
-    """Read one UTF-8 body file without exposing its contents on failure."""
+    """Read one UTF-8 body file without exposing its contents on failure.
+
+    Args:
+        body_file: Path to the UTF-8 text file to read.
+
+    Returns:
+        Decoded text contents of the file.
+
+    Raises:
+        DurablePostInputError: When the file cannot be read or decoded as UTF-8.
+    """
     try:
         return body_file.read_text(encoding=BODY_FILE_ENCODING)
     except (OSError, UnicodeError) as error:
@@ -286,31 +306,44 @@ def _foreign_production_line_findings(
     ]
 
 
-def _find_all_findings_root(start: Path) -> Path | None:
-    """Return the checkout root of start when it holds the PR-open checker.
+def _find_repo_checker_root(start: Path) -> tuple[Path, str] | None:
+    """Return ``(root, kind)`` for the checkout's PR description checker.
 
-    The search stops at the first folder that holds ``.git``, so it never leaves
-    the checkout the post is made from. The root must also hold the PR-open hook
-    the checker grades for, which Claude Code already runs from that checkout.
-
-    Args:
-        start: The folder the search begins in.
-
-    Returns:
-        The checkout root that holds both the checker and the hook, or None.
+    Checks ``tools/pr_body_preview/all_findings.py`` with
+    ``.claude/hooks/request_section_gate.py`` first, then falls back to
+    ``.github/ci/pr_description_check.py`` with
+    ``.claude/hooks/request_section_gate_body.py``. Stops at the first folder
+    that holds ``.git``.
     """
     for each_folder in (start, *start.parents):
         if not each_folder.joinpath(GIT_FOLDER_NAME).exists():
             continue
-        is_trusted = all(
+        has_all_findings = all(
             each_folder.joinpath(*each_parts).is_file()
             for each_parts in (ALL_FINDINGS_CHECKER_PARTS, ALL_FINDINGS_HOOK_PARTS)
         )
-        return each_folder if is_trusted else None
+        if has_all_findings:
+            return each_folder, "all-findings"
+        has_pr_description_check = all(
+            each_folder.joinpath(*each_parts).is_file()
+            for each_parts in (ALL_PR_DESCRIPTION_CHECKER_PARTS, ALL_REQUEST_GATE_BODY_PARTS)
+        )
+        if has_pr_description_check:
+            return each_folder, "pr-description-check"
+        return None
     return None
 
 
-def _checker_command(root: Path, title: str | None) -> list[str]:
+def _checker_command(
+    root: Path, title: str | None, kind: str = "all-findings"
+) -> list[str]:
+    if kind == "pr-description-check":
+        return [
+            sys.executable,
+            "-c",
+            PR_DESCRIPTION_CHECK_RUNNER,
+            title or "",
+        ]
     all_command = [
         sys.executable,
         "-m",
@@ -336,14 +369,15 @@ def _unavailable_finding(root: Path, detail: str) -> list[DurablePostFinding]:
 
 
 def _delegated_text_findings(
-    root: Path, title: str | None, body_text: str
+    root: Path, title: str | None, body_text: str, kind: str = "all-findings"
 ) -> list[DurablePostFinding]:
-    """Grade the title and body with the PR-open hook's own collect-all checker.
+    """Grade the title and body with the repository's PR description checker.
 
     Args:
         root: The checkout that holds the checker.
         title: The pull request title, when the action carries one.
         body_text: The pull request body.
+        kind: Which checker contract exists at ``root``.
 
     Returns:
         No findings when the checker passes the text, one finding that holds
@@ -352,7 +386,7 @@ def _delegated_text_findings(
     """
     try:
         completed = subprocess.run(
-            _checker_command(root, title),
+            _checker_command(root, title, kind),
             cwd=root,
             input=body_text,
             capture_output=True,
@@ -443,6 +477,7 @@ def lint_durable_post(
     body_text: str | None,
     head_branch: str | None = None,
     repository: str | None = None,
+    repo_root: Path | None = None,
 ) -> tuple[DurablePostFinding, ...]:
     """Return content findings for one locally valid GitHub post request.
 
@@ -457,28 +492,30 @@ def lint_durable_post(
         body_text: The post body, when the action carries one.
         head_branch: The pull request head branch, when known.
         repository: The ``owner/name`` the post targets, when known.
+        repo_root: Optional target checkout root holding the PR checker.
 
     A pull request title and body checked from inside a checkout that holds
-    the PR-open hook's collect-all checker are graded by that checker in place
-    of the local title and heading rules, so both name the same findings.
+    the PR-open hook's checker (or passed via ``repo_root``) are graded by that
+    checker in place of the local title and heading rules, so both name the
+    same findings.
 
     Returns:
         Every finding, title findings first.
     """
     _validate_request_shape(action, title, body_text)
-    checker_root = (
-        _find_all_findings_root(Path.cwd())
+    checker_match = (
+        _find_repo_checker_root(repo_root if repo_root is not None else Path.cwd())
         if action in ALL_TITLE_ACTIONS
         and body_text is not None
         and not _is_release_automation_branch(head_branch)
         else None
     )
     all_delegated_findings = (
-        _delegated_text_findings(checker_root, title, body_text)
-        if checker_root is not None and body_text is not None
+        _delegated_text_findings(checker_match[0], title, body_text, checker_match[1])
+        if checker_match is not None and body_text is not None
         else []
     )
-    is_delegated = checker_root is not None
+    is_delegated = checker_match is not None
     return (
         *_title_findings(title, is_delegated=is_delegated),
         *_private_term_findings(title, repository),
@@ -496,11 +533,19 @@ def _parse_arguments(all_arguments: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--body-file", type=Path)
     parser.add_argument("--head-branch")
     parser.add_argument("--repository")
+    parser.add_argument("--repo-root", type=Path)
     return parser.parse_args(list(all_arguments))
 
 
 def main(all_arguments: Sequence[str]) -> int:
-    """Validate one GitHub post and return its result status."""
+    """Validate one GitHub post and return its result status.
+
+    Args:
+        all_arguments: Command-line arguments excluding the program name.
+
+    Returns:
+        Exit code zero when clean, one on content findings, or two on input errors.
+    """
     arguments = _parse_arguments(all_arguments)
     try:
         body_text = (
@@ -514,6 +559,7 @@ def main(all_arguments: Sequence[str]) -> int:
             body_text=body_text,
             head_branch=arguments.head_branch,
             repository=arguments.repository,
+            repo_root=arguments.repo_root,
         )
     except (DurablePostInputError, DurablePostUsageError) as error:
         sys.stderr.write(f"{error}\n")

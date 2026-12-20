@@ -102,6 +102,26 @@ ALL_FINDINGS_HOOK_PARTS: tuple[str, ...] = (
     "hooks",
     "request_section_gate.py",
 )
+ALL_PR_DESCRIPTION_CHECKER_PARTS: tuple[str, ...] = (
+    ".github",
+    "ci",
+    "pr_description_check.py",
+)
+ALL_REQUEST_GATE_BODY_PARTS: tuple[str, ...] = (
+    ".claude",
+    "hooks",
+    "request_section_gate_body.py",
+)
+PR_DESCRIPTION_CHECK_RUNNER = (
+    "import sys; "
+    "sys.path.insert(0, '.github/ci'); "
+    "import pr_description_check as c; "
+    "title = sys.argv[1] if len(sys.argv) > 1 else ''; "
+    "body = sys.stdin.read(); "
+    "v = c.description_verdict(title, body); "
+    "print(v.summary) if not v.is_ok else None; "
+    "raise SystemExit(0 if v.is_ok else 1)"
+)
 GIT_FOLDER_NAME = ".git"
 ALL_FINDINGS_TIMEOUT_SECONDS = 120
 ALL_FINDINGS_CODE = "pr-open-hook-finding"
