@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 __all__ = [
     "STOP_EVENT_NAME",
     "ALLOW_EXIT_CODE",
@@ -17,6 +19,14 @@ __all__ = [
     "PATH_SEPARATOR_SLASH",
     "ARTIFACT_DATA_TOOL_NAME",
     "ALL_WRITE_ACTIONS",
+    "BATCH_ACTION",
+    "BATCH_WRITES_KEY",
+    "BATCH_OPERATION_KEY",
+    "ALL_STATE_OPTIONS",
+    "ALL_ONE_SHOT_TOOL_NAMES",
+    "RECURRING_INPUT_KEY",
+    "WORKING_DIRECTORY_KEY",
+    "EMBEDDED_STATUS_PATTERN",
     "ACTION_INPUT_KEY",
     "COLLECTION_INPUT_KEY",
     "DOCUMENT_ID_INPUT_KEY",
@@ -54,6 +64,10 @@ PATH_SEPARATOR_SLASH = "/"
 
 ARTIFACT_DATA_TOOL_NAME = "ArtifactData"
 ALL_WRITE_ACTIONS = frozenset({"set", "update"})
+BATCH_ACTION = "batch"
+BATCH_WRITES_KEY = "writes"
+BATCH_OPERATION_KEY = "op"
+ALL_STATE_OPTIONS = frozenset({"--state", "--html"})
 ACTION_INPUT_KEY = "action"
 COLLECTION_INPUT_KEY = "collection"
 DOCUMENT_ID_INPUT_KEY = "doc_id"
@@ -64,6 +78,13 @@ STATUS_DOCUMENT_ID = "current"
 
 ALL_SCHEDULING_TOOL_NAMES = frozenset(
     {"CronCreate", "ScheduleWakeup", "mcp__scheduled-tasks__create_scheduled_task"}
+)
+
+ALL_ONE_SHOT_TOOL_NAMES = frozenset({"ScheduleWakeup"})
+RECURRING_INPUT_KEY = "recurring"
+WORKING_DIRECTORY_KEY = "cwd"
+EMBEDDED_STATUS_PATTERN = re.compile(
+    r'<script type="application/json" id="agent-status-state">(.*?)</script>', re.DOTALL
 )
 
 TASKS_KEY = "tasks"

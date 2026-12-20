@@ -6,21 +6,24 @@ The ``agent-status-page`` skill asks for a write at least once every
 goes stale whenever no other session reports to it. The gate reads the session
 transcript at each Stop::
 
-    status start      a Bash or PowerShell call that runs status_update.mjs with
-                      the init command (the last one counts), else the first
-                      ArtifactData write to status/current
+    status event      a Bash or PowerShell call that runs status_update.mjs, or an
+                      ArtifactData set, update or batch write to status/current
+    status start      the last status_update.mjs init call, else the first status event
     scheduling call   CronCreate, ScheduleWakeup or a scheduled-task create that
                       did not fail, after the status start
 
     start, no scheduling call after it, a task still open  -> hold
-    start, scheduling call after it                         -> quiet
-    every task done or skipped in the written status        -> quiet
-    no status start in the session                          -> quiet
+    start, recurring scheduling call after it               -> quiet
+    start, one-shot call (ScheduleWakeup, recurring false)
+        after the last status event                         -> quiet
+    every task done or skipped in the last status           -> quiet
+    last status unreadable, or no status event              -> quiet
     stop_hook_active, or an unreadable transcript           -> quiet
 
-The status object comes from the last status/current write: its ``file_path``
-file as it stands now, else its inline ``data``. A status that cannot be read
-counts as open. A hold exits 2 with a block object, through ``hold_stop``.
+The last status is the one the newest status event names: its ArtifactData
+``file_path`` file as it stands now, else its inline ``data``, or the ``--state``
+JSON file or ``--html`` page that status_update.mjs was given. A hold exits 2
+with a block object, through ``hold_stop``.
 """
 
 from __future__ import annotations
@@ -39,15 +42,21 @@ from auto_mode_question_transcript import TranscriptCall, read_transcript
 from hooks_constants.agent_status_refresh_stop_gate_constants import (
     ACTION_INPUT_KEY,
     ALL_CLOSED_TASK_STATES,
+    ALL_ONE_SHOT_TOOL_NAMES,
     ALL_SCHEDULING_TOOL_NAMES,
     ALL_SHELL_SEPARATOR_TOKENS,
     ALL_SHELL_TOOL_NAMES,
+    ALL_STATE_OPTIONS,
     ALL_WRITE_ACTIONS,
     ALLOW_EXIT_CODE,
     ARTIFACT_DATA_TOOL_NAME,
+    BATCH_ACTION,
+    BATCH_OPERATION_KEY,
+    BATCH_WRITES_KEY,
     COLLECTION_INPUT_KEY,
     COMMAND_INPUT_KEY,
     DOCUMENT_ID_INPUT_KEY,
+    EMBEDDED_STATUS_PATTERN,
     FILE_PATH_INPUT_KEY,
     HALF_DIVISOR,
     HEARTBEAT_SECONDS_KEY,
@@ -58,6 +67,7 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
     MINIMUM_REFRESH_MINUTES,
     PATH_SEPARATOR_BACKSLASH,
     PATH_SEPARATOR_SLASH,
+    RECURRING_INPUT_KEY,
     REFRESH_INTERVAL_WITH_HEARTBEAT_TEMPLATE,
     REFRESH_INTERVAL_WITHOUT_HEARTBEAT,
     SECONDS_PER_MINUTE,
@@ -70,6 +80,7 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
     TASK_STATE_KEY,
     TASKS_KEY,
     TRANSCRIPT_PATH_KEY,
+    WORKING_DIRECTORY_KEY,
 )
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
@@ -88,74 +99,113 @@ def _shell_tokens(command: str) -> list[str]:
         return normalized_command.split()
 
 
-def _segment_runs_init(all_segment_tokens: list[str]) -> bool:
-    all_script_indexes = [
-        each_index
-        for each_index, each_token in enumerate(all_segment_tokens)
-        if each_token.endswith(STATUS_UPDATE_SCRIPT_NAME)
-    ]
-    return bool(all_script_indexes) and INIT_COMMAND_NAME in all_segment_tokens[all_script_indexes[0] + 1 :]
-
-
-def _init_follows_status_update(all_tokens: list[str]) -> bool:
-    return any(
-        _segment_runs_init(list(each_segment))
-        for is_separator, each_segment in itertools.groupby(
-            all_tokens, key=lambda each_token: each_token in ALL_SHELL_SEPARATOR_TOKENS
-        )
-        if not is_separator
-    )
-
-
-def _runs_status_init(call: TranscriptCall) -> bool:
-    if call.tool_name not in ALL_SHELL_TOOL_NAMES or not isinstance(call.tool_input, dict):
-        return False
-    command = call.tool_input.get(COMMAND_INPUT_KEY)
-    return isinstance(command, str) and _init_follows_status_update(_shell_tokens(command))
-
-
-def _writes_status_document(call: TranscriptCall) -> bool:
-    if call.tool_name != ARTIFACT_DATA_TOOL_NAME or not isinstance(call.tool_input, dict):
-        return False
-    return (
-        call.tool_input.get(ACTION_INPUT_KEY) in ALL_WRITE_ACTIONS
-        and call.tool_input.get(COLLECTION_INPUT_KEY) == STATUS_COLLECTION
-        and call.tool_input.get(DOCUMENT_ID_INPUT_KEY) == STATUS_DOCUMENT_ID
-    )
-
-
-def _status_start_index(all_calls: list[TranscriptCall]) -> int | None:
-    all_init_indexes = [
-        each_index for each_index, each_call in enumerate(all_calls) if _runs_status_init(each_call)
-    ]
-    if all_init_indexes:
-        return all_init_indexes[-1]
-    for each_index, each_call in enumerate(all_calls):
-        if _writes_status_document(each_call):
-            return each_index
+def _arguments_after_script(all_segment_tokens: list[str]) -> list[str] | None:
+    for each_index, each_token in enumerate(all_segment_tokens):
+        if each_token.endswith(STATUS_UPDATE_SCRIPT_NAME):
+            return all_segment_tokens[each_index + 1 :]
     return None
 
 
-def _has_scheduling_call_after(all_calls: list[TranscriptCall], start_index: int) -> bool:
+def _status_update_arguments(call: TranscriptCall) -> list[str] | None:
+    if call.tool_name not in ALL_SHELL_TOOL_NAMES or not isinstance(call.tool_input, dict):
+        return None
+    command = call.tool_input.get(COMMAND_INPUT_KEY)
+    if not isinstance(command, str):
+        return None
+    for each_is_separator, each_segment in itertools.groupby(
+        _shell_tokens(command), key=lambda each_token: each_token in ALL_SHELL_SEPARATOR_TOKENS
+    ):
+        all_arguments = None if each_is_separator else _arguments_after_script(list(each_segment))
+        if all_arguments is not None:
+            return all_arguments
+    return None
+
+
+def _runs_status_init(call: TranscriptCall) -> bool:
+    all_arguments = _status_update_arguments(call)
+    return all_arguments is not None and INIT_COMMAND_NAME in all_arguments
+
+
+def _status_writes(call: TranscriptCall) -> list[JsonObject]:
+    if call.tool_name != ARTIFACT_DATA_TOOL_NAME or not isinstance(call.tool_input, dict):
+        return []
+    action = call.tool_input.get(ACTION_INPUT_KEY)
+    all_candidates: list[object] = [{**call.tool_input, BATCH_OPERATION_KEY: action}]
+    if action == BATCH_ACTION:
+        all_batch_writes = call.tool_input.get(BATCH_WRITES_KEY)
+        all_candidates = all_batch_writes if isinstance(all_batch_writes, list) else []
+    return [
+        each_candidate
+        for each_candidate in all_candidates
+        if isinstance(each_candidate, dict)
+        and each_candidate.get(BATCH_OPERATION_KEY) in ALL_WRITE_ACTIONS
+        and each_candidate.get(COLLECTION_INPUT_KEY) == STATUS_COLLECTION
+        and each_candidate.get(DOCUMENT_ID_INPUT_KEY) == STATUS_DOCUMENT_ID
+    ]
+
+
+def _is_status_event(call: TranscriptCall) -> bool:
+    return _status_update_arguments(call) is not None or bool(_status_writes(call))
+
+
+def _status_start_index(all_events: list[int], all_calls: list[TranscriptCall]) -> int | None:
+    all_init_indexes = [each for each in all_events if _runs_status_init(all_calls[each])]
+    if all_init_indexes:
+        return all_init_indexes[-1]
+    return all_events[0] if all_events else None
+
+
+def _refreshes_after(call: TranscriptCall, index: int, last_event_index: int) -> bool:
+    if call.tool_name not in ALL_SCHEDULING_TOOL_NAMES or call.is_error:
+        return False
+    is_one_shot = call.tool_name in ALL_ONE_SHOT_TOOL_NAMES or (
+        isinstance(call.tool_input, dict) and call.tool_input.get(RECURRING_INPUT_KEY) is False
+    )
+    return index > last_event_index or not is_one_shot
+
+
+def _has_refresh_after(
+    all_calls: list[TranscriptCall], start_index: int, last_event_index: int
+) -> bool:
     return any(
-        each_call.tool_name in ALL_SCHEDULING_TOOL_NAMES and not each_call.is_error
-        for each_call in all_calls[start_index + 1 :]
+        _refreshes_after(all_calls[each_index], each_index, last_event_index)
+        for each_index in range(start_index + 1, len(all_calls))
     )
 
 
-def _written_status(all_calls: list[TranscriptCall]) -> JsonObject | None:
-    all_writes = [each for each in all_calls if _writes_status_document(each)]
-    if not all_writes or not isinstance(all_writes[-1].tool_input, dict):
+def _status_from_file(file_path: str, working_directory: str | None) -> JsonObject | None:
+    path = Path(file_path)
+    if not path.is_absolute() and working_directory is not None:
+        path = Path(working_directory) / path
+    try:
+        status_text = path.read_text(encoding=STATUS_FILE_ENCODING)
+        embedded_match = EMBEDDED_STATUS_PATTERN.search(status_text)
+        status = json.loads(embedded_match.group(1) if embedded_match else status_text)
+    except (OSError, ValueError):
         return None
-    write_input = all_writes[-1].tool_input
-    file_path = write_input.get(FILE_PATH_INPUT_KEY)
-    inline_status = write_input.get(INLINE_STATUS_INPUT_KEY)
-    if isinstance(file_path, str):
-        try:
-            status_text = Path(file_path).read_text(encoding=STATUS_FILE_ENCODING)
-            inline_status = json.loads(status_text)
-        except (OSError, ValueError):
-            inline_status = None
+    return status if isinstance(status, dict) else None
+
+
+def _status_file_names(call: TranscriptCall) -> list[str]:
+    all_arguments = _status_update_arguments(call) or []
+    all_names = [
+        all_arguments[each_index + 1]
+        for each_index, each_argument in enumerate(all_arguments[:-1])
+        if each_argument in ALL_STATE_OPTIONS
+    ]
+    for each_write in _status_writes(call):
+        file_path = each_write.get(FILE_PATH_INPUT_KEY)
+        if isinstance(file_path, str):
+            all_names.append(file_path)
+    return all_names
+
+
+def _last_status(call: TranscriptCall, working_directory: str | None) -> JsonObject | None:
+    all_names = _status_file_names(call)
+    if all_names:
+        return _status_from_file(all_names[-1], working_directory)
+    all_writes = _status_writes(call)
+    inline_status = all_writes[-1].get(INLINE_STATUS_INPUT_KEY) if all_writes else None
     return inline_status if isinstance(inline_status, dict) else None
 
 
@@ -201,11 +251,15 @@ def hold_reason_for_stop(all_stop_fields: JsonObject) -> str | None:
     if not isinstance(raw_transcript_path, str):
         return None
     all_calls = read_transcript(Path(raw_transcript_path)).all_calls
-    start_index = _status_start_index(all_calls)
-    if start_index is None or _has_scheduling_call_after(all_calls, start_index):
+    all_events = [each_index for each_index, each in enumerate(all_calls) if _is_status_event(each)]
+    start_index = _status_start_index(all_events, all_calls)
+    if start_index is None or _has_refresh_after(all_calls, start_index, all_events[-1]):
         return None
-    status = _written_status(all_calls)
-    if _is_run_finished(status):
+    working_directory = all_stop_fields.get(WORKING_DIRECTORY_KEY)
+    status = _last_status(
+        all_calls[all_events[-1]], working_directory if isinstance(working_directory, str) else None
+    )
+    if status is None or _is_run_finished(status):
         return None
     return HOLD_REASON_TEMPLATE.format(interval=_refresh_interval(status))
 

@@ -60,14 +60,38 @@ def _write_call(state_path: Path, call_id: str = "toolu_write") -> list[dict[str
     )
 
 
+def _batch_write_call(
+    state_path: Path, call_id: str = "toolu_batch"
+) -> list[dict[str, object]]:
+    all_writes = [
+        {
+            "op": "set",
+            "collection": "status",
+            "doc_id": "current",
+            "file_path": str(state_path),
+        },
+        {"op": "set", "collection": "status", "doc_id": "watchdog", "data": {"checked": True}},
+    ]
+    return _tool_call(
+        call_id, "ArtifactData", {"action": "batch", "url": PAGE_URL, "writes": all_writes}
+    )
+
+
+def _status_update_call(
+    state_path: Path, command_name: str, call_id: str = "toolu_update"
+) -> list[dict[str, object]]:
+    command = f'node "$HOME/.claude/skills/agent-status-page/status_update.mjs" --state {state_path.as_posix()} {command_name}'
+    return _tool_call(call_id, "Bash", {"command": command})
+
+
 def _schedule_call(
     call_id: str = "toolu_cron", tool_name: str = "CronCreate"
 ) -> list[dict[str, object]]:
     return _tool_call(call_id, tool_name, {"cron": "4,34 * * * *", "prompt": "Refresh the status page"})
 
 
-def _state_file(tmp_path: Path, all_task_states: list[str]) -> Path:
-    state_path = tmp_path / "run.json"
+def _state_file(tmp_path: Path, all_task_states: list[str], file_name: str = "run.json") -> Path:
+    state_path = tmp_path / file_name
     status = {
         "schema": "agent-status/1",
         "title": "Tree size cut",
@@ -180,6 +204,65 @@ def test_should_stay_quiet_when_every_task_is_done_or_skipped(tmp_path: Path) ->
     state_path = _state_file(tmp_path, ["done", "skipped", "done"])
 
     _assert_quiet(_run_gate(tmp_path, _init_call() + _write_call(state_path)))
+
+
+def test_should_read_the_last_status_from_a_batch_write(tmp_path: Path) -> None:
+    open_path = _state_file(tmp_path, ["active"], "open.json")
+    done_path = _state_file(tmp_path, ["done", "skipped"], "done.json")
+
+    _assert_quiet(
+        _run_gate(tmp_path, _init_call() + _write_call(open_path) + _batch_write_call(done_path))
+    )
+    _assert_held(_run_gate(tmp_path, _init_call() + _batch_write_call(open_path)))
+
+
+def test_should_stay_quiet_when_status_update_wrote_a_finished_run(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["done", "done"])
+
+    _assert_quiet(_run_gate(tmp_path, _init_call() + _status_update_call(state_path, "heartbeat")))
+
+
+def test_should_hold_when_status_update_left_a_task_open(tmp_path: Path) -> None:
+    state_path = _state_file(tmp_path, ["done", "active"])
+
+    _assert_held(_run_gate(tmp_path, _init_call() + _status_update_call(state_path, "heartbeat")))
+
+
+def test_should_stay_quiet_when_the_last_status_file_is_gone(tmp_path: Path) -> None:
+    state_path = tmp_path / "removed.json"
+
+    _assert_quiet(_run_gate(tmp_path, _init_call() + _write_call(state_path)))
+
+
+def test_should_hold_when_only_a_one_shot_wake_came_before_the_last_status_write(
+    tmp_path: Path,
+) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    completed = _run_gate(
+        tmp_path,
+        _init_call() + _schedule_call(tool_name="ScheduleWakeup") + _write_call(state_path),
+    )
+
+    _assert_held(completed)
+
+
+def test_should_hold_when_a_cron_that_fires_once_came_before_the_last_status_write(
+    tmp_path: Path,
+) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+    once_call = _schedule_call()
+    once_call[0]["message"]["content"][0]["input"]["recurring"] = False
+
+    _assert_held(_run_gate(tmp_path, _init_call() + once_call + _write_call(state_path)))
+
+
+def test_should_stay_quiet_when_a_recurring_cron_came_before_the_last_status_write(
+    tmp_path: Path,
+) -> None:
+    state_path = _state_file(tmp_path, ["active"])
+
+    _assert_quiet(_run_gate(tmp_path, _init_call() + _schedule_call() + _write_call(state_path)))
 
 
 def test_should_stay_quiet_in_a_session_that_never_touched_a_status_page(tmp_path: Path) -> None:
