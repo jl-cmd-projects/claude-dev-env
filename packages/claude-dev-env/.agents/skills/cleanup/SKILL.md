@@ -18,9 +18,9 @@ Run a focused deletion and optimization pass on `<target>`.
 ## Procedure
 
 1. Record the baseline: files in scope, line count, passing checks, and any relevant runtime or size metric.
-2. Attempt to delete 90% of the code in `<target>` while keeping all existing behavior and checks green.
-3. If deleting 90% breaks tests, build, or behavior, back up incrementally until every check passes. That point is the deletion point.
-4. For any item where deleting 90% is infeasible, aim for a 90% optimization improvement instead (latency, memory, I/O, or algorithmic work) as the compromise.
+2. Have an agent do an optimization pass on the work you built. Try to delete 90% of the code, without breaking anything.
+3. If they cannot confidently delete 90% without breaking things, back up until they get to a point where things are all working. That is the deletion point; report that final percentage.
+4. While they do it, focus on optimizations. If they can reach 90% better optimization for a given item that cannot remove 90% of its code, that is a suitable compromise.
 5. Re-run the relevant tests and checks to prove the final state works.
 
 ## Output
