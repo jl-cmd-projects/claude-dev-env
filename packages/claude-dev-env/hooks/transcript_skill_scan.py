@@ -63,6 +63,7 @@ from hooks_constants.transcript_skill_scan_constants import (
     TASK_NOTIFICATION_SUMMARY_OPENING_TAG,
     TASK_NOTIFICATION_TOOL_USE_ID_PATTERN,
     TOOL_RESULT_BLOCK_TYPE,
+    TOOL_RESULT_SCAN_TEXT,
     TRANSCRIPT_BLOCK_BYTES,
     TRANSCRIPT_LINE_BYTE_CAP,
     TOOL_USE_BLOCK_TYPE,
@@ -170,6 +171,12 @@ def _relevant_entry(each_line: str, skill_names: Collection[str]) -> dict[str, o
     ):
         return None
     return _parsed_entry(each_line)
+
+
+def _tool_result_entry(each_line: str) -> dict[str, object]:
+    if TOOL_RESULT_SCAN_TEXT not in each_line:
+        return {}
+    return _parsed_entry(each_line) or {}
 
 
 def skill_invocation_status(
@@ -335,7 +342,8 @@ def is_skill_loaded_newest_first(
     the same way when its paired ``GENERIC`` step has status ``DONE``, and an
     Antigravity ``CHECKPOINT`` entry ends the scan as a compact boundary does.
     The ending is compared in any letter case, but only a line that holds a
-    skill name as written is read, so the path must hold the name in that case.
+    skill name as written is read for a call, so the path must hold the name
+    in that case. Every tool result line is read for its id.
     A subagent or Antigravity session with no Skill tool loads a skill that way.
 
     Args:
@@ -358,6 +366,7 @@ def is_skill_loaded_newest_first(
                 all_done_step_indices.add(done_step)
         all_entry_fields = _relevant_entry(each_line, skill_names)
         if all_entry_fields is None:
+            all_succeeded_ids.update(_succeeded_result_ids(_tool_result_entry(each_line)))
             continue
         if _is_compaction_boundary(all_entry_fields):
             if stops_at_compaction:

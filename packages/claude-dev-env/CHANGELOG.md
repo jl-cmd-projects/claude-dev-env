@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.182.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.182.0...claude-dev-env-v8.182.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **hooks:** match a Skill result by id when its text omits the skill name ([#2979](https://github.com/jl-cmd-projects/claude-dev-env/issues/2979)) ([36a8808](https://github.com/jl-cmd-projects/claude-dev-env/commit/36a8808d3e6c6c0cabf7dd209b5db94ee18a5e1b))
+
+## [8.182.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.181.0...claude-dev-env-v8.182.0) (2026-12-20)
+
+
+### Features
+
+* **durable-post-lint:** hand pull request title and body to the all-findings check ([#2974](https://github.com/jl-cmd-projects/claude-dev-env/issues/2974)) ([fdac33a](https://github.com/jl-cmd-projects/claude-dev-env/commit/fdac33a435f5936f4e18db9181dd84c78b96250a))
+
 ## [8.181.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.1...claude-dev-env-v8.181.0) (2026-12-20)
 
 
