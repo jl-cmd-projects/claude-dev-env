@@ -18,7 +18,10 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 
 - On claude.ai, publish that file and give it a page database: declare the `db` capability with `{"rules":[{"path":"status","read":"view","write":"admin"}]}`, then write each status to document `status/current` with `db_write` (op `set`, `ifVersion` from the latest `db_get`). The open page shows each write within seconds, with no republish.
 - Anywhere else, the page reads the JSON in its script tag with id `agent-status-state`. Replace that JSON to update it.
-- Write the whole object at every step, and at least once every `heartbeat_seconds`.
+- Write the whole object at every phase change, push, PR gate and pre-PR pass included, and at least once every `heartbeat_seconds`. `init` sets `heartbeat_seconds` to 900, so 15 minutes of silence turns the page red. Keep `--heartbeat` at 900 or lower.
+- When a verifier or review round starts, write its start time to that task's `note`. When the round ends, add its verdict, as in `--note "Round 2 started 14:05, verdict: 3 findings fixed"`.
+- Ending your turn does not stop the clock: the `lifecycle/status_page_wake.mjs` Stop hook wakes you before the page goes stale, as [lifecycle-cleanup.md](../../../hooks/features/lifecycle-cleanup.md) says. When it wakes you, read the evidence and write the status.
+- Right after `init`, schedule a timed refresh every half of `heartbeat_seconds` or less (`CronCreate`, `ScheduleWakeup`, or a scheduled task) that runs `heartbeat` and writes the object to `status/current`. A write made only when another session reports goes stale. [`hooks/blocking/agent_status_refresh_stop_gate.py`](../../../hooks/blocking/agent_status_refresh_stop_gate.py) holds a turn end while an unfinished status has no such scheduling call after its `init`.
 - The page has light and dark themes and a phone layout. It moves only while a task runs on fresh data, and not at all under reduced motion. Its "For agents" section tells any agent that opens the file how to keep it current.
 - A watchdog can write its own record to `status/watchdog` beside the status. [`watchdog_overlay.js`](watchdog_overlay.js) decides what the page adds from it: an amber "Nudged at 9:41 PM to send a fresh update" note while the run is open, a "You were flagged at 9:50 PM" line on the red alert, and a "Watchdog not checking" note when the watchdog's last check is over 6 minutes old, one missed check past its five-minute write. It never changes what the core decided, so the record can only add a warning. Its property tests are in [`watchdog_overlay.test.mjs`](watchdog_overlay.test.mjs).
 - Every time on the page is written out in full words, such as "2 hours 10 minutes left". When a status fails its checks, the page lists each problem as a plain sentence and keeps the field each one names in a closed "Details for agents" fold.
@@ -38,6 +41,8 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 
 Set a task's `checked_at` only after you read its worker's evidence: commits, diff and progress note. Write the task's `note` from that evidence.
 
+Before you hand over the page link, set a repeating check in the session that owns the page, at a third of `heartbeat_seconds`, using the host's timer tool, such as a recurring scheduled prompt. Each tick runs `status_update.mjs due`, reads the evidence for each task it lists, runs `check` for it, and writes the page. A worker's report is never the only trigger for a write. `due` writes nothing. It exits 0 when nothing is due, 1 when a task or the status will go stale within the margin, and 2 on an error. The margin is half of `heartbeat_seconds` and the tick is a third, so a task a tick lists has a sixth of `heartbeat_seconds` left for that tick's own work.
+
 ## Proof
 
 [`status_core.test.mjs`](status_core.test.mjs) runs `status_core.js` through property tests, written with the fast-check library, and worked examples:
@@ -48,10 +53,12 @@ cd packages/claude-dev-env && node --test .agents/skills/agent-status-page/*.tes
 
 ## Update a status
 
+After the first publish, each update is one command and one write. Run `status_update.mjs`, then pass the object it prints to one `db_write` (op `set`, path `status/current`, `ifVersion` from the version your last `db_write` returned). Read the guide, `describe_capabilities`, `db_get` or a screenshot only for the first publish, or when a write is refused for a stale version.
+
 [`status_update.mjs`](status_update.mjs) applies one step, stamps `updated_at`, and refuses to write a status that fails the core's checks. It then lists each problem as a plain sentence, with the field it names in brackets for agents:
 
 ```bash
-node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
+node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" init "plan|Plan the work|600" "build|Build it"
 node status_update.mjs --state run.json start plan --activity "Reading the logs"
 node status_update.mjs --state run.json check plan --note "Two commits, tests green"
 node status_update.mjs --state run.json finish plan --note "Plan agreed"
@@ -59,4 +66,6 @@ node status_update.mjs --state run.json heartbeat
 node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
+Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`, and `due [--within seconds]`, which writes nothing and names each running task and the status that will pass `heartbeat_seconds` within the margin (default half of it). Options: `--note`, `--activity`, `--updater`, `--heartbeat`. `init` with no task list starts the standard phases: `plan`, `build`, `verify`, `push`, `passes` (Pre-PR passes) and `pr`. Every command but `due` prints the new object, ready to write to the page database with `db_write`. `due` prints its lines and writes nothing. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
+
+`--hub URL` with `--hub-id ID` (or `AGENT_HUB_URL`, `AGENT_HUB_ID`, `AGENT_HUB_TOKEN`) also posts each new status to an [agent hub](../agent-hub/SKILL.md). The local write happens first. When the hub refuses the post, the command prints why and exits 3.

@@ -77,7 +77,6 @@ ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/artifact_current_page_gate.py",
     "blocking/send_user_file_worktree_root_gate.py",
     "blocking/sent_file_question_gate.py",
-    "blocking/question_brief_gate.py",
     "blocking/haiku_spawn_slim_gate.py",
     "blocking/final_reply_gate.py",
     "blocking/open_tasks_stop_gate.py",
@@ -92,6 +91,7 @@ ALL_ACTION_BOUNDARY_EXEMPT_REGISTRATION_PATHS = (
     "blocking/handoff_packet_gate.py",
     "blocking/plain_language_post_gate.py",
     "blocking/deferred_pull_request_gate.py",
+    "blocking/agent_status_refresh_stop_gate.py",
 )
 ALL_TEST_DIRECTORY_NAMES = frozenset({"tests"})
 ALL_END_TO_END_TEST_MARKERS = ("e2e", "end_to_end")
