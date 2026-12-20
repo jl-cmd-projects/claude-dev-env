@@ -1,6 +1,6 @@
 {
     "name": "claude-dev-env",
-    "version": "8.181.0",
+    "version": "8.182.0",
     "description": "Claude Code development standards — rules, hooks, agents, commands, and skills",
     "type": "module",
     "bin": {
