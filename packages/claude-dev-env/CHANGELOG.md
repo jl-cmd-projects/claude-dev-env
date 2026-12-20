@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.180.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.0...claude-dev-env-v8.180.1) (2026-12-20)
+
+
+### Documentation
+
+* **agents-guidance:** add worker run rules to tools guide ([#2970](https://github.com/jl-cmd-projects/claude-dev-env/issues/2970)) ([5b479c7](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b479c797c8584acf7abad63598e12e576c6473d))
+
+
+### Tests
+
+* **hooks:** prove a question after a long brief reaches the user ([#2969](https://github.com/jl-cmd-projects/claude-dev-env/issues/2969)) ([fa6462a](https://github.com/jl-cmd-projects/claude-dev-env/commit/fa6462af4c3ce0a29c746f882f5d6b9988e3096d))
+
 ## [8.180.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.179.0...claude-dev-env-v8.180.0) (2026-12-19)
 
 
