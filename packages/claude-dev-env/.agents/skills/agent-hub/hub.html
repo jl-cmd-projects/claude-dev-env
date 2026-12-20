@@ -23,6 +23,7 @@ li.idle .glyph{border-style:dotted}
 li .t a{text-decoration:none}
 li .t a:hover{text-decoration:underline}
 li .unread{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--live);margin-left:6px;vertical-align:middle}
+li .nudge{font-size:13px;min-height:36px;padding:0 14px}
 li.group{display:block;padding:14px 6px 4px;color:var(--mut);font-size:13px;font-weight:600}
 li.group:first-child{padding-top:2px}
 li.group+li{border-top:0}
@@ -110,7 +111,23 @@ $("peers").onclick = async () => {
   }
   setTimeout(() => { button.disabled = false; button.textContent = "Refresh cloud"; }, 6000);
 };
-$("search").oninput = event => { ui.query = event.target.value; paint(); };
+const nudges = new Map();
+$("list").onclick = async event => {
+  const id = event.target.closest("[data-nudge]")?.dataset.nudge;
+  if (!id || nudges.has(id)) return;
+  nudges.set(id, "Nudging…");
+  paint();
+  try {
+    const reply = await fetch("/api/nudge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    const result = await reply.json();
+    nudges.set(id, !reply.ok ? result.error : result.delivered ? "Nudged" : result.result);
+  } catch (error) {
+    nudges.set(id, "Nudge failed");
+  }
+  paint();
+  setTimeout(() => { nudges.delete(id); paint(); }, 8000);
+};
+$("search").oninput =event => { ui.query = event.target.value; paint(); };
 $("archived").checked = ui.show_archived;
 $("archived").onchange = event => { ui.show_archived = event.target.checked; save(); paint(); };
 $("sorts").innerHTML = AgentHubCore.ALL_SORTS.map(sort => `<button type="button" data-sort="${sort}">${SORT_LABELS[sort]}</button>`).join("");
@@ -140,7 +157,8 @@ const rowFor = item => {
   const all_links = [item.url ? { label: "Open session", url: item.url } : null, ...item.links].filter(Boolean);
   const links = all_links.length ? `<span class="n">${all_links.map(each => `<a href="${escapeHtml(each.url)}" target="_blank" rel="noopener">${escapeHtml(each.label)}</a>`).join(" · ")}</span>` : "";
   const mini = item.progress_percent === null || item.bucket === "done" ? "" : `<div class="mini"><b style="width:${item.progress_percent}%"></b></div>`;
-  return `<li class="${ROW_CLASS[item.bucket]}"><span class="glyph" aria-label="${AgentHubCore.BUCKET_LABELS[item.bucket]}"></span><span class="t">${title}${item.is_unread ? `<span class="unread" title="Unread"></span>` : ""}</span><span class="r">${rightFor(item)}</span>${warn ? `<span class="n chk">${escapeHtml(warn)}</span>` : ""}${activity ? `<span class="n">${escapeHtml(activity)}</span>` : ""}<span class="n">${escapeHtml(meta)}</span>${links}${mini}</li>`;
+  const nudge = item.has_session && item.bucket !== "done" ? `<span class="n"><button class="nudge" type="button" data-nudge="${escapeHtml(item.id)}"${nudges.has(item.id) ? " disabled" : ""}>${escapeHtml(nudges.get(item.id) ?? "Nudge")}</button></span>` : "";
+  return `<li class="${ROW_CLASS[item.bucket]}"><span class="glyph" aria-label="${AgentHubCore.BUCKET_LABELS[item.bucket]}"></span><span class="t">${title}${item.is_unread ? `<span class="unread" title="Unread"></span>` : ""}</span><span class="r">${rightFor(item)}</span>${warn ? `<span class="n chk">${escapeHtml(warn)}</span>` : ""}${activity ? `<span class="n">${escapeHtml(activity)}</span>` : ""}<span class="n">${escapeHtml(meta)}</span>${links}${nudge}${mini}</li>`;
 };
 
 const paint = () => {

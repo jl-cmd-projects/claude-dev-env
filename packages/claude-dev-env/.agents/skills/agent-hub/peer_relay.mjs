@@ -91,7 +91,9 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
   }
 }
 
-const SENT_PATTERN = /^sent:/i;
+export const NUDGE_TEXT = 'Nudge from the agent hub: your status on the agent hub is out of date. Update your agent status record (current task, tasks done, progress, time left) and your task list, then answer here in one short line saying what you updated.';
+
+const SENT_PATTERN =/^sent:/i;
 
 const sendPrompt = (target, text) => [
   `Use the SendMessage tool exactly once to send the message between the markers to the session ${target}.`,
