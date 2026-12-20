@@ -464,8 +464,10 @@ def opening_from_words(
     """
     head = next(iter(all_option_values(all_words, "--head", "H")), "")
     base = next(iter(all_option_values(all_words, "--base", "B")), "")
+    repository = dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS)
+    named_repository = dedupe.named_repository(repository or "")
     all_fields = {
-        "repo": dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS),
+        "repo": openings.NAME_SEPARATOR.join(named_repository) if named_repository else repository,
         "base": base or _merge_base_setting(head, folder),
         "head": head,
         "title": dedupe.title_from_arguments(all_words),
