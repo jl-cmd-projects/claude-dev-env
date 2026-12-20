@@ -53,7 +53,8 @@ function claudeDirs() {
   for (const each of all_dirs) {
     if (!existsSync(join(each, 'projects'))) continue;
     let target = each;
-    try { target = realpathSync(each).toLowerCase(); } catch {}
+    try { target = realpathSync(each); } catch {}
+    if (process.platform === 'win32') target = target.toLowerCase();
     if (!all_targets.has(target)) all_targets.set(target, each);
   }
   return [...all_targets.values()];
