@@ -26,7 +26,7 @@ The page listens on `/api/events` and redraws on every change. Each row whose id
 
 | Route | Body | Effect |
 | --- | --- | --- |
-| `POST /api/sessions` | The `list_sessions` result, or `{ "sessions": [...] }` | Replaces the session list |
+| `POST /api/sessions` | The `list_sessions` result, or `{ "sessions": [...] }` | Sets the session list to the posted one |
 | `POST /api/status/<session id>` | One `agent-status/1` object | Saves it after the status core's checks; a failing status gets `422` with each problem |
 | `GET /api/board` | | The raw sessions and statuses |
 | `GET /api/events` | | Server-sent events: one snapshot on connect and one after each change |

@@ -148,8 +148,8 @@ export function hubTarget(options, environment) {
 export async function pushToHub(state, target, fetcher = fetch) {
     const headers = { 'content-type': 'application/json' };
     if (target.token) headers.authorization = `Bearer ${target.token}`;
-    const response = await fetcher(target.endpoint, { method: 'POST', headers, body: JSON.stringify(state), signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error(`the hub refused the status (${response.status}): ${await response.text()}`);
+    const hub_reply = await fetcher(target.endpoint, { method: 'POST', headers, body: JSON.stringify(state), signal: AbortSignal.timeout(10_000) });
+    if (!hub_reply.ok) throw new Error(`the hub refused the status (${hub_reply.status}): ${await hub_reply.text()}`);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

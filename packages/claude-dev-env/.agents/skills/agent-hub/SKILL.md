@@ -6,7 +6,7 @@ description: >-
 
 # Agent hub
 
-One page for many agents. Each row is one session, one `agent-status/1` record, or both joined by id. The hub sorts rows into buckets, in this order of attention: needs you, failed, no recent update, not checked, working, stopped, done. A session the platform marks ready for review only means its turn ended, so the hub lists it as stopped.
+One page for many agents. Each row is one session, one `agent-status/1` record, or both joined by id. The hub sorts rows into buckets, in this order of attention: needs you, failed, stale, unchecked, working, stopped, done. The hub lists a session the platform marks ready for review as stopped, because its turn has ended.
 
 ## Run it
 
@@ -37,5 +37,5 @@ The hub reads every Claude Code session on this machine from its transcript in `
 ## Proof
 
 ```bash
-cd packages/claude-dev-env && node --test .agents/skills/agent-hub/*.test.mjs
+node --test "packages/claude-dev-env/.agents/skills/agent-*/*.test.mjs"
 ```
