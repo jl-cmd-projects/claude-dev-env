@@ -83,3 +83,7 @@ test('EVER_SHIPPED_SKILL_NAMES includes the e-swarm and e-teamwork skills', () =
     assert.equal(EVER_SHIPPED_SKILL_NAMES.has('e-swarm'), true);
     assert.equal(EVER_SHIPPED_SKILL_NAMES.has('e-teamwork'), true);
 });
+
+test('EVER_SHIPPED_SKILL_NAMES includes the full-send skill', () => {
+    assert.equal(EVER_SHIPPED_SKILL_NAMES.has('full-send'), true);
+});

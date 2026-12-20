@@ -234,6 +234,7 @@ that carry them.
 | `everything-search` | Fast Windows file search through the Everything es.exe tool |
 | `fetch-large-file` | Fetch a file too large for a connector's download tool over HTTPS, check its size and md5, and revoke the link |
 | `fresh-branch` | Fresh branch from origin/main in an isolated worktree |
+| `full-send` | Draft, upgrade, or audit autonomous agent prompts that run to a verified, open PR, hardened through three judge loops to 10/10 |
 | `grok-spawn` | Spawn headless grok worker fleets through preflight and batch spawn |
 | `handoff` | Pause work and write a first-person handoff for a new session in a different environment |
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |

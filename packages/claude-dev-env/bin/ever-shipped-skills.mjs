@@ -42,6 +42,7 @@ export const EVER_SHIPPED_SKILL_NAMES = new Set([
     'findbugs',
     'fixbugs',
     'fresh-branch',
+    'full-send',
     'gen-9-patch-icons',
     'gen-all-icons',
     'gen-clock-numbers',
