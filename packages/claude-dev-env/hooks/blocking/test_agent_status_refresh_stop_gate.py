@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import builtins
+import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
-import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 _BLOCKING_DIRECTORY = Path(__file__).resolve().parent
 HOOK_SCRIPT = _BLOCKING_DIRECTORY / "agent_status_refresh_stop_gate.py"
+_hook_specification = importlib.util.spec_from_file_location("agent_status_refresh_stop_gate", HOOK_SCRIPT)
+gate_module = importlib.util.module_from_spec(_hook_specification)
+_hook_specification.loader.exec_module(gate_module)
 HOOKS_CONFIGURATION = _BLOCKING_DIRECTORY.parent / "hooks.json"
 SCRIPT_COMMAND = "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/agent_status_refresh_stop_gate.py"
 HOLD_EXIT_CODE = 2
@@ -118,23 +125,33 @@ def _run_gate(
     return _run_gate_in(tmp_path, all_records, str(tmp_path), stop_hook_active)
 
 
-def _run_gate_in(
-    tmp_path: Path,
-    all_records: list[dict[str, object]],
-    session_directory: str,
-    stop_hook_active: bool = False,
-) -> subprocess.CompletedProcess[str]:
+def _write_transcript(tmp_path: Path, all_records: list[dict[str, object]]) -> Path:
     transcript_path = tmp_path / "transcript.jsonl"
     transcript_path.write_text(
         "".join(json.dumps(each_record) + "\n" for each_record in all_records), encoding="utf-8"
     )
-    payload = {
+    return transcript_path
+
+
+def _stop_payload(
+    transcript_path: Path, session_directory: str, stop_hook_active: bool = False
+) -> dict[str, object]:
+    return {
         "hook_event_name": "Stop",
         "session_id": "status-session",
         "transcript_path": str(transcript_path),
         "stop_hook_active": stop_hook_active,
         "cwd": session_directory,
     }
+
+
+def _run_gate_in(
+    tmp_path: Path,
+    all_records: list[dict[str, object]],
+    session_directory: str,
+    stop_hook_active: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    payload = _stop_payload(_write_transcript(tmp_path, all_records), session_directory, stop_hook_active)
     return subprocess.run(
         [sys.executable, str(HOOK_SCRIPT)],
         input=json.dumps(payload),
@@ -305,7 +322,18 @@ ALL_UNOPENED_PATHS = [
     "../outside.json",
     "sub/../../outside.json",
 ]
-MAXIMUM_SECONDS_WITHOUT_NETWORK = 8.0
+ALL_WATCHED_FILESYSTEM_CALLS = (
+    (builtins, "open"),
+    (io, "open"),
+    (os, "stat"),
+    (os, "lstat"),
+    (os, "scandir"),
+    (os, "listdir"),
+    (os.path, "realpath"),
+    (os.path, "exists"),
+    (os.path, "isfile"),
+    (os.path, "isdir"),
+)
 
 
 def _unopened_path_routes(unopened_path: str) -> list[list[dict[str, object]]]:
@@ -322,6 +350,17 @@ def _unopened_path_routes(unopened_path: str) -> list[list[dict[str, object]]]:
     ]
 
 
+def _recording(
+    original_call: Callable[..., object], all_touched_paths: list[str]
+) -> Callable[..., object]:
+    def record_then_call(path: object = None, *arguments: object, **keyword_arguments: object) -> object:
+        if isinstance(path, (str, bytes, os.PathLike)):
+            all_touched_paths.append(os.fsdecode(path))
+        return original_call(path, *arguments, **keyword_arguments)
+
+    return record_then_call
+
+
 @pytest.mark.parametrize("unopened_path", ALL_UNOPENED_PATHS)
 def test_should_not_open_a_network_device_or_outside_path(
     tmp_path: Path, unopened_path: str
@@ -330,12 +369,20 @@ def test_should_not_open_a_network_device_or_outside_path(
     session_directory.mkdir()
     _state_file(tmp_path, ["active"], "outside.json")
     for each_records in _unopened_path_routes(unopened_path):
-        started_at = time.monotonic()
+        transcript_path = _write_transcript(tmp_path, each_records)
+        payload = _stop_payload(transcript_path, str(session_directory))
+        all_touched_paths: list[str] = []
+        with pytest.MonkeyPatch.context() as patch:
+            for each_owner, each_name in ALL_WATCHED_FILESYSTEM_CALLS:
+                patch.setattr(
+                    each_owner, each_name, _recording(getattr(each_owner, each_name), all_touched_paths)
+                )
+            hold_reason = gate_module.hold_reason_for_stop(payload)
 
-        completed = _run_gate_in(tmp_path, each_records, str(session_directory))
-
-        _assert_quiet(completed)
-        assert time.monotonic() - started_at < MAXIMUM_SECONDS_WITHOUT_NETWORK
+        all_other_paths = [each for each in all_touched_paths if each != str(transcript_path)]
+        assert hold_reason is None
+        assert all_other_paths == []
+        _assert_quiet(_run_gate_in(tmp_path, each_records, str(session_directory)))
 
 
 def test_should_ignore_a_status_write_whose_call_failed(tmp_path: Path) -> None:

@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.184.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.184.0...claude-dev-env-v8.184.1) (2026-12-20)
+
+
+### Tests
+
+* **hooks:** prove the status gate opens no refused path without a time bound ([#2988](https://github.com/jl-cmd-projects/claude-dev-env/issues/2988)) ([4b6f64a](https://github.com/jl-cmd-projects/claude-dev-env/commit/4b6f64a85807e71e4888fbec6e07a07b18c7cc2e))
+
 ## [8.184.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.183.0...claude-dev-env-v8.184.0) (2026-12-20)
 
 
