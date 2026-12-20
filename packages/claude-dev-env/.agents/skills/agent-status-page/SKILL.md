@@ -40,6 +40,8 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 
 Set a task's `checked_at` only after you read its worker's evidence: commits, diff and progress note. Write the task's `note` from that evidence.
 
+Before you hand over the page link, set a repeating check in the session that owns the page, at a third of `heartbeat_seconds`, using the host's timer tool, such as a recurring scheduled prompt. Each tick runs `status_update.mjs due`, reads the evidence for each task it lists, runs `check` for it, and writes the page. A worker's report is never the only trigger for a write. `due` writes nothing. It exits 0 when nothing is due, 1 when a task or the status will go stale within the margin, and 2 on an error. The margin is half of `heartbeat_seconds` and the tick is a third, so a task a tick lists has a sixth of `heartbeat_seconds` left for that tick's own work.
+
 ## Proof
 
 [`status_core.test.mjs`](status_core.test.mjs) runs `status_core.js` through property tests, written with the fast-check library, and worked examples:
@@ -63,6 +65,6 @@ node status_update.mjs --state run.json heartbeat
 node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`, `--heartbeat`. `init` with no task list starts the standard phases: `plan`, `build`, `verify`, `push`, `passes` (Pre-PR passes) and `pr`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
+Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`, and `due [--within seconds]`, which writes nothing and names each running task and the status that will pass `heartbeat_seconds` within the margin (default half of it). Options: `--note`, `--activity`, `--updater`, `--heartbeat`. `init` with no task list starts the standard phases: `plan`, `build`, `verify`, `push`, `passes` (Pre-PR passes) and `pr`. Every command but `due` prints the new object, ready to write to the page database with `db_write`. `due` prints its lines and writes nothing. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
 
 `--hub URL` with `--hub-id ID` (or `AGENT_HUB_URL`, `AGENT_HUB_ID`, `AGENT_HUB_TOKEN`) also posts each new status to an [agent hub](../agent-hub/SKILL.md). The local write happens first. When the hub refuses the post, the command prints why and exits 3.
