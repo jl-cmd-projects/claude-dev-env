@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../agent-status-page/status_update.mjs';
+import { buildPage } from '../agent-status-page/build_page.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUB_CORE_PATH = join(HERE, 'hub_core.js');
@@ -19,6 +20,8 @@ const STATUS_PAGE_PATH = join(HERE, '..', 'agent-status-page', 'page.html');
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const TOKEN_COOKIE = 'agent_hub_token';
 const MAX_BODY_BYTES = 2_000_000;
+const AGENT_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
+const DETAIL_LIVE_SCRIPT = (id, first_state) => `<script>(() => { let last = ${JSON.stringify(JSON.stringify(first_state)).replace(/</g, '\\u003c')}; const source = new EventSource('/api/events'); source.onmessage = event => { const next = JSON.stringify(JSON.parse(event.data).statuses?.[${JSON.stringify(id).replace(/</g, '\\u003c')}] ?? null); if (next !== last) location.reload(); }; })();</script>`;
 const OPEN_RUNS_DIRECTORIES = [...new Set([OPEN_RUNS_DIRECTORY, process.env.CLAUDE_CONFIG_DIR && join(process.env.CLAUDE_CONFIG_DIR, 'state', 'agent-status-runs')].filter(Boolean))];
 const STATUS_ID_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
@@ -252,6 +255,22 @@ const send = (response, code, body, type = 'application/json') => {
   response.end(typeof body === 'string' ? body : JSON.stringify(body));
 };
 
+const SESSION_TASK_STATES = { SESSION_STATUS_BUCKET_BLOCKED: 'blocked', SESSION_STATUS_BUCKET_FAILED: 'blocked', SESSION_STATUS_BUCKET_WORKING: 'active', SESSION_STATUS_BUCKET_COMPLETED: 'done' };
+
+function detailState(id, board) {
+  if (board.statuses[id] && typeof board.statuses[id] === 'object') return board.statuses[id];
+  const session = board.sessions.find(each => each.id === id);
+  if (!session) return null;
+  const is_waiting = session.session_status !== 'SESSION_STATUS_RUNNING' && Boolean(session.post_turn_summary?.needs_action);
+  const task_state = session.session_status === 'SESSION_STATUS_ARCHIVED' ? 'done' : is_waiting ? 'blocked' : SESSION_TASK_STATES[session.status_bucket] ?? 'pending';
+  const activity = session.post_turn_summary?.needs_action || session.task_summary || session.post_turn_summary?.recent_action || 'No status page from this agent yet.';
+  return {
+    schema: 'agent-status/1', title: session.title || id, goal: session.title || id, activity: activity.slice(0, 300),
+    updated_at: session.updated_at ?? new Date().toISOString(), updater: 'agent hub, from the transcript', heartbeat_seconds: 900,
+    tasks: [{ id: 'session', title: session.title || id, state: task_state, ...(task_state === 'blocked' ? { note: activity.slice(0, 300) } : {}) }],
+  };
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://hub');
   if (options.token && request.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
@@ -265,6 +284,14 @@ const server = createServer(async (request, response) => {
   }
   try {
     if (request.method === 'GET' && url.pathname === '/') return send(response, 200, page(), 'text/html; charset=utf-8');
+    if (request.method === 'GET' && url.pathname.startsWith('/agent/')) {
+      const id = decodeURIComponent(url.pathname.slice('/agent/'.length));
+      const board = snapshot();
+      const state = AGENT_ID_PATTERN.test(id) ? detailState(id, board) : null;
+      if (!state) return send(response, 404, { error: 'No agent has that id.' });
+      const detail = buildPage({ title: state.title, state }).replace('</body>', () => `${DETAIL_LIVE_SCRIPT(id, board.statuses[id] ?? null)}</body>`);
+      return send(response, 200, detail, 'text/html; charset=utf-8');
+    }
     if (request.method === 'GET' && url.pathname === '/api/board') return send(response, 200, snapshot());
     if (request.method === 'GET' && url.pathname === '/api/events') {
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
