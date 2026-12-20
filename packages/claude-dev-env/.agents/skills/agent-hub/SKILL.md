@@ -18,7 +18,7 @@ It listens on every interface, so it works from a phone on the same Wi-Fi and ov
 
 ## Feed it
 
-The hub reads every Claude Code session on this machine from its transcript in `~/.claude/projects`, and in `$CLAUDE_CONFIG_DIR/projects` when that is set, so it works with any account. `--claude-dir` names other config folders and can repeat. It rescans every 3 seconds. Agents can also push their own status through `status_update.mjs --hub` for progress and time left. Routes, the push command, links and bucket rules are in [reference/feed-it.md](reference/feed-it.md).
+The hub reads every Claude Code session on this machine from its transcript for every account: `~/.claude`, each profile in `~/.claude-profiles` (or `$LLM_SETTINGS_PROFILES_ROOT`), and `$CLAUDE_CONFIG_DIR`. A profile added later shows up on the next scan. `--claude-dir` reads only the config folders it names and can repeat. It rescans every 3 seconds. Agents can also push their own status through `status_update.mjs --hub` for progress and time left. Routes, the push command, links and bucket rules are in [reference/feed-it.md](reference/feed-it.md).
 
 ## Layout
 

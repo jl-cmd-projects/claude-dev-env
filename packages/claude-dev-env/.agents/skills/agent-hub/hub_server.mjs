@@ -42,7 +42,16 @@ function parseArgs(all_args) {
 }
 
 const options = parseArgs(process.argv.slice(2));
-if (!options.claude_dirs.length) options.claude_dirs = [...new Set([join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR].filter(Boolean))];
+const profiles_root = process.env.LLM_SETTINGS_PROFILES_ROOT || join(homedir(), '.claude-profiles');
+
+function claudeDirs() {
+  if (options.claude_dirs.length) return options.claude_dirs;
+  let all_profiles = [];
+  try { all_profiles = readdirSync(profiles_root).map(each => join(profiles_root, each)); } catch {}
+  const all_dirs = [join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR, ...all_profiles].filter(Boolean);
+  return [...new Set(all_dirs)].filter(each => existsSync(join(each, 'projects')));
+}
+
 if (options.token !== null && !/^[A-Za-z0-9._~-]+$/.test(options.token)) throw new Error('The hub token needs letters, digits, dots, dashes, underscores or tildes.');
 const status_dir = join(options.dir, 'status');
 const sessions_path = join(options.dir, 'sessions.json');
@@ -75,7 +84,7 @@ function readEnds(path, size) {
 
 function transcriptFiles() {
   const all_files = [];
-  for (const claude_dir of options.claude_dirs) {
+  for (const claude_dir of claudeDirs()) {
     const projects_dir = join(claude_dir, 'projects');
     let all_projects = [];
     try { all_projects = readdirSync(projects_dir, { withFileTypes: true }).filter(each => each.isDirectory()); } catch { continue; }
@@ -265,5 +274,5 @@ server.listen(options.port, options.host, () => {
   const suffix = options.token ? `/?token=${options.token}` : '/';
   console.log(`Agent hub reads ${options.dir}`);
   for (const address of all_addresses) console.log(`  http://${address}:${server.address().port}${suffix}`);
-  console.log(`Reading Claude sessions from ${options.claude_dirs.map(each => join(each, 'projects')).join(', ')}`);
+  console.log(`Reading Claude sessions from ${claudeDirs().map(each => join(each, 'projects')).join(', ') || 'no folder yet'}`);
 });
