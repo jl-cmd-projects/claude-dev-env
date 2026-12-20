@@ -47,3 +47,4 @@ ALL_DEFAULT_BASES = ("HEAD", "main")
 HEAD_OWNER_SEPARATOR = ":"
 ALL_REMOTE_URL_WORDS = ("git", "remote", "get-url")
 ALL_CURRENT_BRANCH_WORDS = ("git", "branch", "--show-current")
+GITHUB_HOST = "github.com"
