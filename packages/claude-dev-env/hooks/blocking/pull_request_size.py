@@ -190,8 +190,15 @@ def _candidate_roots(folder: str | None) -> Iterator[str]:
     except OSError:
         return
     for each_child in all_children:
-        if not each_child.name.startswith(size.HIDDEN_NAME_PREFIX) and each_child.is_dir():
+        if not each_child.name.startswith(size.HIDDEN_NAME_PREFIX) and _is_open_folder(each_child):
             yield str(each_child)
+
+
+def _is_open_folder(child: Path) -> bool:
+    try:
+        return child.is_dir()
+    except OSError:
+        return False
 
 
 def _head_worktree(repository: str, branch: str, folder: str | None) -> str | None:

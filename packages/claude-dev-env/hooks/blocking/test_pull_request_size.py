@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+import pull_request_size
+
 GATE_PATH = Path(__file__).resolve().parent / "pr_lifecycle_skill_gate.py"
 
 
@@ -160,6 +162,30 @@ def test_create_outside_a_checkout_measures_the_worktree_of_the_named_repository
 ) -> None:
     command = "gh pr create -R Team/app --head large-x --base main --title t --body b"
     assert "changes 450 lines" in _gate_stdout(outside_folder, command, None)
+
+
+def test_dispatch_outside_a_checkout_passes_over_a_folder_it_cannot_open(
+    outside_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locked_link = outside_folder / "aa-locked"
+    locked_link.symlink_to(outside_folder / "no-such-target")
+    original_is_dir = Path.is_dir
+
+    def is_dir_refusing_the_locked_link(self: Path, *all_arguments: object, **all_options: object) -> bool:
+        if self.name == locked_link.name:
+            raise PermissionError(13, "Permission denied", str(self))
+        return original_is_dir(self, *all_arguments, **all_options)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir_refusing_the_locked_link)
+    command = (
+        "gh workflow run open-pr-as-app.yml --repo Team/app --ref main"
+        " -f head=fits-x -f base=main -f title=t -f execution_route=hosted"
+    )
+    payload = {"tool_name": "Bash", "cwd": str(outside_folder), "tool_input": {"command": command}}
+    try:
+        assert pull_request_size.oversize_or_base_reason(payload) is None
+    finally:
+        locked_link.unlink()
 
 
 def _gate_stdout(checkout: Path, command: str, environment: dict[str, str] | None) -> str:
