@@ -45,10 +45,11 @@ const AgentHubCore = (() => {
   function row(id, session, status_view, now_ms) {
     const has_status = status_view !== null && status_view.status !== "empty";
     const session_bucket = session ? sessionBucket(session) : null;
-    const status_bucket = has_status ? STATUS_BUCKETS[status_view.status] : null;
+    const is_waiting_on_person = has_status && ["blocked", "stale"].includes(status_view.status) && status_view.tasks.some(task => task.state === "blocked") && !status_view.tasks.some(task => task.state === "active");
+    const status_bucket = is_waiting_on_person ? "needs_you" : has_status ? STATUS_BUCKETS[status_view.status] : null;
     const is_session_decisive = !status_bucket || ["needs_you", "failed"].includes(session_bucket) || (session?.session_status === "SESSION_STATUS_ARCHIVED" && ["done", "idle"].includes(status_bucket));
     const bucket = (is_session_decisive ? session_bucket : status_bucket) ?? status_bucket ?? "idle";
-    const needs_action = (session_bucket === "needs_you" ? session.post_turn_summary?.needs_action : null) ?? (status_view?.status === "blocked" ? blockedNote(status_view) : "");
+    const needs_action = (session_bucket === "needs_you" ? session.post_turn_summary?.needs_action : null) ?? (is_waiting_on_person || status_view?.status === "blocked" ? blockedNote(status_view) : "");
     const session_updated_ms = parseTime(session?.updated_at);
     const updated_ms = Math.max(session_updated_ms ?? -Infinity, has_status ? status_view.updated_ms ?? -Infinity : -Infinity);
     const eta = has_status ? status_view.eta : null;

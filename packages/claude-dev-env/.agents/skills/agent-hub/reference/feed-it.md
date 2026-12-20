@@ -31,5 +31,5 @@ The page listens on `/api/events` and redraws on every change. Each row whose id
 | `GET /api/board` | | The raw sessions and statuses |
 | `GET /api/events` | | Server-sent events: one snapshot on connect and one after each change |
 
-A session's bucket comes from `status_bucket`. A session that is not running and carries `post_turn_summary.needs_action` goes to "needs you"; a running session's question is from an earlier turn, so it is ignored. A status record's bucket comes from the status core's verdict. When both exist, the status record decides, because the agent writes it from its own task list. The session still decides when it waits on the person, failed, or is archived.
+A session's bucket comes from `status_bucket`. A session that is not running and carries `post_turn_summary.needs_action` goes to "needs you"; a running session's question is from an earlier turn, so it is ignored. A status record's bucket comes from the status core's verdict. When both exist, the status record decides, because the agent writes it from its own task list. The session still decides when it waits on the person or failed, and when it is archived while its status is done or stopped. A status with a blocked task and no running task stays under needs you after its heartbeat lapses, because a waiting agent writes nothing more.
 
