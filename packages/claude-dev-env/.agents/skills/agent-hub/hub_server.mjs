@@ -8,7 +8,7 @@ import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../agent-status-page/status_update.mjs';
 import { buildPage } from '../agent-status-page/build_page.mjs';
-import { RELAY_NAME, listPeers, peerSessions, sendMessage } from './peer_relay.mjs';
+import { NUDGE_TEXT, RELAY_NAME, listPeers, peerSessions, sendMessage } from './peer_relay.mjs';
 import { conversation } from './session_messages.mjs';
 import { messagePanel } from './detail_messages.mjs';
 
@@ -297,6 +297,12 @@ async function guardedRelay(response, task) {
   }
 }
 
+function sendToAgent(response, id, text) {
+  const session = snapshot().sessions.find(each => each.id === id);
+  if (!session) return send(response, 404, { error: 'No agent has that id.' });
+  return guardedRelay(response, () => sendMessage(session, text, relayOptions()));
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://hub');
   if (options.token && request.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
@@ -345,9 +351,12 @@ const server = createServer(async (request, response) => {
       const body = await readBody(request);
       const text = typeof body?.text === 'string' ? body.text.trim() : '';
       if (!AGENT_ID_PATTERN.test(body?.id ?? '') || !text || text.length > MAX_MESSAGE_CHARS) return send(response, 400, { error: `Send { "id": an agent id, "text": 1 to ${MAX_MESSAGE_CHARS} characters }.` });
-      const session = snapshot().sessions.find(each => each.id === body.id);
-      if (!session) return send(response, 404, { error: 'No agent has that id.' });
-      return guardedRelay(response, () => sendMessage(session, text, relayOptions()));
+      return sendToAgent(response, body.id, text);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/nudge') {
+      const body = await readBody(request);
+      if (!AGENT_ID_PATTERN.test(body?.id ?? '')) return send(response, 400, { error: 'Send { "id": an agent id }.' });
+      return sendToAgent(response, body.id, NUDGE_TEXT);
     }
     const messages_match = url.pathname.match(/^\/api\/agent\/([^/]+)\/messages$/);
     if (messages_match && request.method === 'GET') {

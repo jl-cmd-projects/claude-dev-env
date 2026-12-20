@@ -239,6 +239,14 @@ test('should send a message through the relay and show the agent reply from its 
     writeFileSync(relayPath, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Error: the session refuses messages.' }] } }));
     assert.equal((await (await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Once more' })).json()).delivered, false);
 
+    writeFileSync(relayPath, JSON.stringify({ sessionId: 'relay-session', type: 'assistant', message: { content: [{ type: 'text', text: 'Sent: Delivered.' }] } }));
+    const nudged = await (await post(`${hub.base}/api/nudge`, { id: 'target-1' })).json();
+    assert.equal(nudged.delivered, true);
+    assert.match(calledWith().at(-1).at(-1), /Nudge from the agent hub: your status on the agent hub is out of date/);
+    assert.equal((await post(`${hub.base}/api/nudge`, { id: 'no-such-agent' })).status, 404);
+    assert.equal((await post(`${hub.base}/api/nudge`, {})).status, 400);
+    assert.match(await (await fetch(`${hub.base}/`)).text(), /data-nudge/);
+
     assert.equal((await post(`${hub.base}/api/message`, { id: 'target-1', text: '  ' })).status, 400);
     assert.equal((await post(`${hub.base}/api/message`, { id: 'no-such-agent', text: 'Hi' })).status, 404);
     assert.equal((await post(`${hub.base}/api/message`, { id: 'target-1', text: 'Hi' }, { origin: 'http://evil.example' })).status, 403);
