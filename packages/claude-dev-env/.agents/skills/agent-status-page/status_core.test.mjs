@@ -481,8 +481,8 @@ test('property: multi-item ranges keep ordered bounds, clamp rate divisor, and n
         total: fc.integer({ min: 2, max: 60 }),
         done_ratio: fc.integer({ min: 0, max: 95 }),
         low: fc.integer({ min: 10, max: 600 }),
-        mid_delta: fc.integer({ min: 1, max: 600 }),
-        high_delta: fc.integer({ min: 1, max: 1200 }),
+        mid_delta: fc.integer({ min: 0, max: 600 }),
+        high_delta: fc.integer({ min: 0, max: 1200 }),
         slots: fc.integer({ min: 1, max: 12 }),
     });
     fc.assert(fc.property(itemTaskArb, ({ total, done_ratio, low, mid_delta, high_delta, slots }) => {
@@ -500,7 +500,7 @@ test('property: multi-item ranges keep ordered bounds, clamp rate divisor, and n
         assert.ok(task_view.remaining_seconds <= task_view.high_seconds);
         assert.equal(task_view.rate_seconds_per_item, mid / Math.min(slots, remaining));
         const eff_waves = Math.max(1, remaining / slots);
-        if (eff_waves > 1.01) {
+        if (eff_waves > 1.01 && high > low) {
             assert.ok(task_view.high_seconds - task_view.low_seconds < eff_waves * (high - low));
         }
     }), runs);

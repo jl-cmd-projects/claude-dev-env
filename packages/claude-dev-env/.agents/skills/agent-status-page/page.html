@@ -91,6 +91,7 @@ li .mini b{display:block;height:100%;background:var(--live)}
 .done-fold ol{list-style:none;margin:0;padding:0}
 .done-fold li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:1px 10px;padding:8px 6px;border-top:1px solid var(--line);font-size:15px}
 .done-fold li:first-child{border-top:0}
+@media(max-width:560px){.done-fold li{grid-template-columns:18px minmax(0,1fr);padding:8px 2px}}
 details{margin-top:4px;background:var(--panel);border-radius:12px;padding:0 var(--pad)}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 details[open]{padding-bottom:12px}
@@ -221,10 +222,11 @@ const etaFor = (status_view) => {
   const open_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
   const uses_rate = open_tasks.some(task => task.eta_basis === "rate");
   const uses_items = open_tasks.some(task => task.eta_basis === "item_estimate");
+  const critical_uses_items = open_tasks.some(task => task.on_critical_path && task.eta_basis === "item_estimate");
   const uses_measured = open_tasks.some(task => task.eta_basis === "measured");
   const notes = [
-    eta.method === "critical_path" && uses_items ? "Longest chain using remaining item pace." : eta.method === "critical_path" ? "Based on the longest dependent chain." : "",
-    uses_rate ? "Pace comes from finished items so far." : uses_items && eta.method !== "critical_path" ? "Based on remaining items and per-item timing." : "",
+    eta.method === "critical_path" && critical_uses_items ? "Longest chain using per-item timing." : eta.method === "critical_path" ? "Based on the longest dependent chain." : "",
+    uses_rate ? "Pace comes from finished items so far." : uses_items && !(eta.method === "critical_path" && critical_uses_items) ? "Based on remaining items and per-item timing." : "",
     eta.measured_count && uses_measured ? `Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "",
   ].filter(Boolean).join(" ");
   const suffix = notes ? ` ${notes}` : "";
@@ -348,7 +350,8 @@ const paint = () => {
   const active_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
   const finished_tasks = status_view.tasks.filter(task => task.state === "done" || task.state === "skipped");
   const is_all_done = status_view.status === "finished" || (!active_tasks.length && finished_tasks.length > 0);
-  const list_html = active_tasks.map(task => rowFor(task, status_view.status === "stale", status_view.eta)).join("") || `<li class="${is_all_done ? "done" : "todo"}"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : is_all_done ? "All tasks completed" : "No tasks yet"}</span><span class="r"></span></li>`;
+  const has_done = finished_tasks.some(task => task.state === "done");
+  const list_html = active_tasks.map(task => rowFor(task, status_view.status === "stale", status_view.eta)).join("") || `<li class="${is_all_done ? "done" : "todo"}"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : is_all_done ? (has_done ? "All tasks completed" : "All tasks skipped") : "No tasks yet"}</span><span class="r"></span></li>`;
   putMarkup("list", list_html);
   const done_fold = $("done-tasks-fold");
   if (finished_tasks.length) {
