@@ -120,6 +120,8 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
                 assert.ok(layout.scroll_width <= layout.viewport_width, `${where}: page scrolls sideways (${layout.scroll_width} > ${layout.viewport_width})`);
                 assert.deepEqual(layout.all_offenders, [], `${where}: text overflows or leaves the screen`);
                 if (expected_status === 'working' || expected_status === 'unchecked') {
+                    const top_finished = await page.locator('#list > li.done:not(:only-child), #list > li.skipped').count();
+                    assert.equal(top_finished, 0, `${where}: finished or skipped tasks leaked into the top active list`);
                     for (const key of ['percent_bottom', 'bar_bottom', 'now_bottom']) assert.ok(layout[key] <= layout.viewport_height, `${where}: ${key} is below the fold`);
                 }
                 if (expected_status === 'stale' || expected_status === 'invalid' || expected_status === 'unchecked') assert.ok(layout.alert_bottom !== null && layout.alert_bottom <= layout.viewport_height, `${where}: the alert is not on the first screen`);

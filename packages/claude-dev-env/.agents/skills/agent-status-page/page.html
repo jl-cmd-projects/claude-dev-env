@@ -85,6 +85,12 @@ li .mini b{display:block;height:100%;background:var(--live)}
 .src{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;justify-content:space-between;margin-top:6px;color:var(--mut);font-size:13px}
 .src span{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
 .src a{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+.done-fold{margin:8px 0 0;background:var(--track);border-radius:8px;padding:0 12px}
+.done-fold summary{min-height:44px;font-size:13px;font-weight:500;color:var(--mut)}
+.done-fold[open]{padding-bottom:8px}
+.done-fold ol{list-style:none;margin:0;padding:0}
+.done-fold li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:1px 10px;padding:8px 6px;border-top:1px solid var(--line);font-size:15px}
+.done-fold li:first-child{border-top:0}
 details{margin-top:4px;background:var(--panel);border-radius:12px;padding:0 var(--pad)}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 details[open]{padding-bottom:12px}
@@ -136,7 +142,7 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 </div>
 </div>
 </section>
-<section class="panel tasks"><h2>Tasks</h2><ol id="list"></ol></section>
+<section class="panel tasks"><h2>Tasks</h2><ol id="list"></ol><details class="done-fold" id="done-tasks-fold" hidden><summary id="done-tasks-summary"></summary><ol id="done-list"></ol></details></section>
 <div class="src"><span id="source">Snapshot inside this file</span><span id="links"></span></div>
 <details id="agent-status-instructions">
 <summary>For agents: how to keep this page current</summary>
@@ -215,10 +221,11 @@ const etaFor = (status_view) => {
   const open_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
   const uses_rate = open_tasks.some(task => task.eta_basis === "rate");
   const uses_items = open_tasks.some(task => task.eta_basis === "item_estimate");
+  const uses_measured = open_tasks.some(task => task.eta_basis === "measured");
   const notes = [
-    eta.method === "critical_path" ? "Based on the longest dependent chain." : "",
-    uses_rate ? "Pace comes from finished items so far." : uses_items ? "Based on remaining items and per-item timing." : "",
-    eta.measured_count ? `Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "",
+    eta.method === "critical_path" && uses_items ? "Longest chain using remaining item pace." : eta.method === "critical_path" ? "Based on the longest dependent chain." : "",
+    uses_rate ? "Pace comes from finished items so far." : uses_items && eta.method !== "critical_path" ? "Based on remaining items and per-item timing." : "",
+    eta.measured_count && uses_measured ? `Tasks with no estimate use the typical time of the ${count(eta.measured_count, "finished task")}.` : "",
   ].filter(Boolean).join(" ");
   const suffix = notes ? ` ${notes}` : "";
   const window_text = has_range
@@ -338,9 +345,23 @@ const paint = () => {
     putMarkup("alertlist", "");
     $("alertwhy").hidden = true;
   }
-  const list_html = status_view.tasks.map(task => rowFor(task, status_view.status === "stale", status_view.eta)).join("") || `<li class="todo"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : "No tasks yet"}</span><span class="r"></span></li>`;
+  const active_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
+  const finished_tasks = status_view.tasks.filter(task => task.state === "done" || task.state === "skipped");
+  const is_all_done = status_view.status === "finished" || (!active_tasks.length && finished_tasks.length > 0);
+  const list_html = active_tasks.map(task => rowFor(task, status_view.status === "stale", status_view.eta)).join("") || `<li class="${is_all_done ? "done" : "todo"}"><span class="glyph"></span><span class="t">${status_view.status === "invalid" ? "Tasks hidden until the data passes its checks" : is_all_done ? "All tasks completed" : "No tasks yet"}</span><span class="r"></span></li>`;
   putMarkup("list", list_html);
-  const all_widths = status_view.tasks.map(miniWidth).filter(width => width !== null);
+  const done_fold = $("done-tasks-fold");
+  if (finished_tasks.length) {
+    done_fold.hidden = false;
+    const done_count = finished_tasks.filter(task => task.state === "done").length;
+    const skipped_count = finished_tasks.filter(task => task.state === "skipped").length;
+    put("done-tasks-summary", [done_count ? `${done_count} completed` : "", skipped_count ? `${skipped_count} skipped` : ""].filter(Boolean).join(", "));
+    putMarkup("done-list", finished_tasks.map(task => rowFor(task, status_view.status === "stale", status_view.eta)).join(""));
+  } else {
+    done_fold.hidden = true;
+    putMarkup("done-list", "");
+  }
+  const all_widths = active_tasks.map(miniWidth).filter(width => width !== null);
   $("list").querySelectorAll(".mini b").forEach((bar, index) => { bar.style.width = all_widths[index]; });
   put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates…", lost: "Live connection lost, so this shows the last data received" }[source]);
   putMarkup("links", status_view.links.map(link => `<a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`).join(""));
