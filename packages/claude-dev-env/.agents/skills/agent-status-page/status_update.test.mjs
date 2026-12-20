@@ -305,3 +305,14 @@ test('a repeated check on a fresh task is refused while another running task has
     assert.throws(() => runCli(['--state', state_path, 'check', 'b', '--note', 'Two commits'], start_ms + 13 * minute), /leaves a running task unchecked[\s\S]*check a --note/);
     assert.equal(readFileSync(state_path, 'utf8'), before);
 }));
+
+test('a new run starts inside a page whose saved status has no heartbeat', () => withFolder(folder => {
+    const page_path = join(folder, 'page.html');
+    writeFileSync(page_path, page_fixture);
+    runCli(['--html', page_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'a|A'], start_ms);
+    const saved_without_heartbeat = readEmbeddedState(readFileSync(page_path, 'utf8'));
+    delete saved_without_heartbeat.heartbeat_seconds;
+    writeFileSync(page_path, writeEmbeddedState(readFileSync(page_path, 'utf8'), saved_without_heartbeat));
+    const restarted = runCli(['--html', page_path, '--title', 'Run two', '--goal', 'Ship again', 'init', 'x|X'], start_ms + minute);
+    assert.deepEqual(restarted.tasks.map(task => task.id), ['x']);
+}));
