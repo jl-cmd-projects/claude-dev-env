@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.188.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.187.0...claude-dev-env-v8.188.0) (2026-12-20)
+
+
+### Features
+
+* **agent-hub:** list cloud sessions through Claude Code's own ListAgents ([#3007](https://github.com/jl-cmd-projects/claude-dev-env/issues/3007)) ([448503a](https://github.com/jl-cmd-projects/claude-dev-env/commit/448503a59e24537626fab0f3eb5cc38b6a615a27))
+
 ## [8.187.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.186.1...claude-dev-env-v8.187.0) (2026-12-20)
 
 
