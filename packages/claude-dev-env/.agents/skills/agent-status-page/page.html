@@ -179,7 +179,23 @@ body[data-status=unchecked] .lampword{color:var(--warn-ink)}
 const $ = id => document.getElementById(id);
 const put = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
 const last_markup = new Map();
-const putMarkup = (id, markup) => { if (last_markup.get(id) !== markup) { $(id).innerHTML = markup; last_markup.set(id, markup); } };
+const putMarkup = (id, markup) => {
+  if (last_markup.get(id) === markup) return;
+  const host = $(id);
+  const all_open_notes = [...host.querySelectorAll("details.note-more[open][data-task-id]")].map(node => node.dataset.taskId);
+  const focused_note = document.activeElement?.tagName === "SUMMARY" ? document.activeElement.closest("details.note-more[data-task-id]") : null;
+  const focused_id = focused_note && host.contains(focused_note) ? focused_note.dataset.taskId : null;
+  host.innerHTML = markup;
+  last_markup.set(id, markup);
+  for (const task_id of all_open_notes) {
+    const match = [...host.querySelectorAll("details.note-more[data-task-id]")].find(node => node.dataset.taskId === task_id);
+    if (match) match.open = true;
+  }
+  if (focused_id !== null) {
+    const match = [...host.querySelectorAll("details.note-more[data-task-id]")].find(node => node.dataset.taskId === focused_id);
+    match?.querySelector("summary")?.focus();
+  }
+};
 const escapeHtml = text => String(text).replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 const count = (number, unit) => `${number} ${unit}${number === 1 ? "" : "s"}`;
 const duration = (seconds, has_seconds) => {
@@ -238,10 +254,10 @@ const etaFor = (status_view) => {
       : `Finish window ${clock(eta.finish_low_ms)} to ${clock(eta.finish_high_ms)}`
     : `${eta.is_lower_bound ? "Not before" : "Done around"} ${clock(eta.finish_ms)}`;
   const headline_span = has_range ? `${duration(eta.low_seconds, false)} to ${duration(eta.high_seconds, false)}` : duration(eta.seconds, false);
-  const basis_note = eta.method === "critical_path" && critical_uses_items ? "Longest chain" : uses_rate ? "Measured pace" : "";
+  const basis_note = [eta.method === "critical_path" && critical_uses_items ? "Longest chain" : "", uses_rate ? "Measured pace" : ""].filter(Boolean).join(", ");
   const suffix = basis_note ? ` (${basis_note})` : "";
   if (eta.is_lower_bound) {
-    const reasons = [status_view.counts.active ? "" : "no task running", unknown ? `${unknown} task${unknown > 1 ? "s" : ""} untimed` : "", over ? `${over} past estimate` : ""].filter(Boolean).join(", ");
+    const reasons = [status_view.counts.active ? "" : "no task running", unknown ? `${unknown} task${unknown > 1 ? "s" : ""} untimed` : "", over ? `${over} past estimate` : "", uses_rate ? "pace slows while waiting" : ""].filter(Boolean).join(", ");
     return [`At least ${headline_span} left`, `${window_text}${reasons ? `, ${reasons}` : ""}${suffix}`];
   }
   return [`${headline_span} left`, `${window_text}${suffix}`];
@@ -276,10 +292,11 @@ const rowFor = (task, is_stale, eta) => {
   const mini = miniWidth(task) === null ? "" : `<div class="mini"><b></b></div>`;
   const check = task.state !== "active" ? "" : task.check_age_seconds === null ? "Not checked yet" : task.is_unchecked ? `Not checked for ${duration(task.check_age_seconds, false)}` : `Checked ${task.check_age_seconds < 60 ? "just now" : duration(task.check_age_seconds, false) + " ago"}`;
   const check_markup = check ? `<span class="n${task.is_unchecked ? " chk" : ""}">${escapeHtml(check)}</span>` : "";
-  const items_line = task.items && !is_stale && task.rate_seconds_per_item !== null ? `About ${duration(task.rate_seconds_per_item, true)} each` : "";
+  const has_count_in_right = task.state === "active" && !is_stale && !(task.overrun_seconds > 0) && Boolean(task.items);
+  const items_line = !task.items || is_stale ? "" : has_count_in_right ? (task.rate_seconds_per_item !== null ? `About ${duration(task.rate_seconds_per_item, true)} each` : "") : `${task.items.done} of ${task.items.total} done${task.rate_seconds_per_item !== null ? `, about ${duration(task.rate_seconds_per_item, true)} each` : ""}`;
   const items_markup = items_line ? `<span class="n">${escapeHtml(items_line)}</span>` : "";
   const note_text = task.note ? String(task.note).trim() : "";
-  const note_markup = !note_text ? "" : note_text.length > 110 ? `<span class="n one-line">${escapeHtml(note_text)}</span><details class="note-more"><summary>Full note</summary><p>${escapeHtml(note_text)}</p></details>` : `<span class="n">${escapeHtml(note_text)}</span>`;
+  const note_markup = !note_text ? "" : note_text.length > 110 ? `<span class="n one-line">${escapeHtml(note_text)}</span><details class="note-more" data-task-id="${escapeHtml(task.id)}"><summary>Full note</summary><p>${escapeHtml(note_text)}</p></details>` : `<span class="n">${escapeHtml(note_text)}</span>`;
   const cp_markup = !is_stale && eta?.method === "critical_path" && task.on_critical_path && task.state !== "done" && task.state !== "skipped" ? `<span class="cp">sets finish</span>` : "";
   return `<li class="${task.state}${task.is_unchecked ? " unchecked" : ""}"><span class="glyph" aria-label="${task.is_unchecked ? "active, not checked" : task.state}"></span><span class="t">${escapeHtml(task.title)}${cp_markup}</span><span class="r">${right}</span>${check_markup}${items_markup}${note_markup}${mini}</li>`;
 };
@@ -303,12 +320,12 @@ const paint = () => {
   const current = status_view.current;
   put("nowtitle", current ? current.title : status_view.status === "finished" ? "All done" : status_view.status === "invalid" ? "Unknown" : "No task running");
   const activity_text = String(status_view.activity || "").replace(/\s+/g, " ").trim();
-  const activity_parts = activity_text ? activity_text.split(/[.;]\s+/).map(part => part.replace(/\.+$/, "").trim()).filter(Boolean) : [];
+  const activity_parts = activity_text ? activity_text.split(/(?:(?<!\b(?:e\.g|i\.e|vs|etc))[.;])\s+/i).map(part => part.replace(/\.+$/, "").trim()).filter(Boolean) : [];
   if (activity_parts.length > 1) {
     $("activity").hidden = true;
     put("activity", "");
     $("activity-pills").hidden = false;
-    putMarkup("activity-pills", activity_parts.slice(0, 6).map(part => `<span class="fact-pill">${escapeHtml(part)}</span>`).join(""));
+    putMarkup("activity-pills", activity_parts.map(part => `<span class="fact-pill">${escapeHtml(part)}</span>`).join(""));
   } else {
     $("activity").hidden = false;
     put("activity", activity_text);
