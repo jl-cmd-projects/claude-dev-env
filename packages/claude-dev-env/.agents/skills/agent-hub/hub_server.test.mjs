@@ -275,3 +275,24 @@ test('should serve a detail page for one agent from its status and refuse an unk
     assert.equal((await fetch(`${hub.base}/agent/${encodeURIComponent('../x')}`)).status, 404);
   } finally { hub.stop(); }
 });
+
+test('should accept ?token= directly on /agent/<id> and redirect to the clean detail URL', async () => {
+  const hub = await startHub(['--host', '0.0.0.0']);
+  try {
+    const state_dir = mkdtempSync(join(tmpdir(), 'agent-state-token-'));
+    const state_path = join(state_dir, 'run.json');
+    runCli(['--state', state_path, '--updater', 'test', '--title', 'Deep link', '--goal', 'Work first shot', 'init', 'a|Run|600'], Date.now(), 'pre-enqueue-speedup', join(state_dir, 'runs'));
+    assert.equal((await post(`${hub.base}/api/status/pre-enqueue-speedup`, JSON.parse(readFileSync(state_path, 'utf8')), { authorization: `Bearer ${hub.token}` })).status, 200);
+    assert.equal((await fetch(`${hub.base}/agent/pre-enqueue-speedup`)).status, 401);
+    assert.equal((await fetch(`${hub.base}/api/board?token=${hub.token}`, { redirect: 'manual' })).status, 401);
+    assert.equal((await fetch(`${hub.base}/agent/pre-enqueue-speedup?token=wrong-token`, { redirect: 'manual' })).status, 401);
+    const redirect = await fetch(`${hub.base}/agent/pre-enqueue-speedup?token=${hub.token}`, { redirect: 'manual' });
+    assert.equal(redirect.status, 303);
+    assert.equal(redirect.headers.get('location'), '/agent/pre-enqueue-speedup');
+    const cookie = redirect.headers.get('set-cookie')?.split(';')[0] ?? '';
+    assert.match(cookie, /^agent_hub_token=/);
+    const detail = await fetch(`${hub.base}/agent/pre-enqueue-speedup`, { headers: { cookie } });
+    assert.equal(detail.status, 200);
+    assert.match(await detail.text(), /<title>Deep link<\/title>/);
+  } finally { hub.stop(); }
+});

@@ -16,6 +16,13 @@ node hub_server.mjs --port 7878
 
 It listens on every interface, so it works from a phone on the same Wi-Fi and over Tailscale; off this machine it prints an address with a token. Data lives in `~/.agent-hub`, or the folder `--dir` names. Tokens, cookies and which requests it refuses are in [reference/access.md](reference/access.md).
 
+## Handing over the URL
+
+- Put up the live clickable URL on the first reply, never a bare filename such as `status.html` and never a GitHub Gist, `htmlpreview.github.io`, or any external host.
+- Bind `hub_server.mjs` to `0.0.0.0` (the default) so Home Wi-Fi, Tailscale, and local links all work; reserve `--host 127.0.0.1` strictly for explicit loopback-only requests.
+- Verify every printed URL before replying: confirm `HTTP 200` (or `303` with `Set-Cookie` followed by `200` for token-protected `/` and `/agent/<id>` links).
+- Give the direct deep link on the first shot (`http://<LAN-IP>:<port>/agent/<id>?token=<token>`, `http://<TAILSCALE-IP>:<port>/agent/<id>?token=<token>`, and `http://127.0.0.1:<port>/agent/<id>` when unauthenticated). `?token=` works directly on `/` and `/agent/<id>`.
+
 ## Feed it
 
 The hub reads every Claude Code session on this machine from its transcript for every account: `~/.claude`, each profile in `~/.claude-profiles` (or `$LLM_SETTINGS_PROFILES_ROOT`), and `$CLAUDE_CONFIG_DIR`. A profile added later shows up on the next scan. `--claude-dir` reads only the config folders it names and can repeat. It rescans every 3 seconds. Agents can also push their own status through `status_update.mjs --hub` for progress and time left. Routes, the push command, links and bucket rules are in [reference/feed-it.md](reference/feed-it.md).

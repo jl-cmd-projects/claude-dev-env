@@ -36,6 +36,15 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 - A watchdog can write its own record to `status/watchdog` beside the status. [`watchdog_overlay.js`](watchdog_overlay.js) decides what the page adds from it: an amber "Nudged at 9:41 PM to send a fresh update" note while the run is open, a "You were flagged at 9:50 PM" line on the red alert, and a "Watchdog not checking" note when the watchdog's last check is over 6 minutes old, one missed check past its five-minute write. It never changes what the core decided, so the record can only add a warning. Its property tests are in [`watchdog_overlay.test.mjs`](watchdog_overlay.test.mjs).
 - Every time on the page is written out in full words, such as "2 hours 10 minutes left". When a status fails its checks, the page lists each problem as a plain sentence and keeps the field each one names in a closed "Details for agents" fold.
 
+## Handing over the live URL
+
+Follow these rules on the first reply whenever you create a status page outside claude.ai:
+
+1. **Keep it private.** Never publish a status page to a GitHub Gist, `htmlpreview.github.io`, Pastebin, or any public or unlisted external host.
+2. **Serve it over your private network.** Push the status to the local [agent hub](../agent-hub/SKILL.md) bound to `0.0.0.0` (default) so Home Wi-Fi, Tailscale, and local devices can open it. Never hand back a bare filename (`status.html`) or a `127.0.0.1`-only link unless the user explicitly asked for loopback only.
+3. **Verify before replying.** Confirm each URL you print returns `HTTP 200` (for token-protected hubs, confirm `?token=<token>` on `/` or `/agent/<id>` returns `303` with `Set-Cookie` and the redirected clean URL returns `200`).
+4. **Print direct clickable links on the first shot.** Include Home Wi-Fi (`http://<LAN-IP>:<port>/agent/<id>?token=<token>`), Tailscale (`http://<TAILSCALE-IP>:<port>/agent/<id>?token=<token>`), and the hub overview link. Omit `?token=` when no token is active.
+
 ## What the core promises
 
 | Promise | How it holds |
