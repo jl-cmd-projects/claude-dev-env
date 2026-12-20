@@ -79,23 +79,17 @@ export function classifyTargets(inputs = []) {
     .filter(Boolean);
   if (!parts.length) return { categories: ['repo-wide'], playbooks: [PLAYBOOKS['repo-wide']], fan_out: true };
   const phraseText = parts.join(' ');
-  const themePhrase = parts
-    .filter(p => !THEME_DB_RE.test(p) && !THEME_EXPORT_PATH_RE.test(p) && !UI_TOOL_PATH_RE.test(p))
-    .join(' ');
-  const exportPhrase = parts.filter(p => !BUILD_THEME_ICONS_PATH_RE.test(p)).join(' ');
-  const testsPhrase = parts.filter(p => !WORKFLOW_PATH_RE.test(p)).join(' ');
   const ciParts = parts.filter(p => !((UI_SKILL_PATH_RE.test(p) || UI_TOOL_PATH_RE.test(p)) && !/\.ya?ml$/i.test(p)));
-  const ciPhrase = ciParts.map(p => p.replace(CLI_MODULE_FILENAME_RE, '/module.py')).join(' ');
+  const phrases = {
+    'theme-pipelines': parts.filter(p => !THEME_DB_RE.test(p) && !THEME_EXPORT_PATH_RE.test(p) && !UI_TOOL_PATH_RE.test(p)).join(' '),
+    'export-submission': parts.filter(p => !BUILD_THEME_ICONS_PATH_RE.test(p)).join(' '),
+    'tests-evals': parts.filter(p => !WORKFLOW_PATH_RE.test(p)).join(' '),
+    'ci-hooks-tooling': ciParts.map(p => p.replace(CLI_MODULE_FILENAME_RE, '/module.py')).join(' '),
+  };
   const matched = new Set();
   for (const { cat, phraseRe, pathRe } of RULES) {
     const activeParts = cat === 'ci-hooks-tooling' ? ciParts : parts;
-    const activePhrase =
-      cat === 'theme-pipelines' ? themePhrase
-        : cat === 'export-submission' ? exportPhrase
-          : cat === 'tests-evals' ? testsPhrase
-            : cat === 'ci-hooks-tooling' ? ciPhrase
-              : phraseText;
-    if (phraseRe.test(activePhrase) || (pathRe && activeParts.some(p => pathRe.test(p)))) {
+    if (phraseRe.test(phrases[cat] ?? phraseText) || (pathRe && activeParts.some(p => pathRe.test(p)))) {
       matched.add(cat);
     }
   }

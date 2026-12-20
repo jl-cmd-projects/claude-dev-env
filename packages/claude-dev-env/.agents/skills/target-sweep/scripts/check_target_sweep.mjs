@@ -3,113 +3,88 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const MAX_DESCRIPTION_CHARS = 280;
-const MAX_PLAYBOOK_LINES = 60;
-const MAX_PROSE_LINE_CHARS = 120;
-const REQUIRED_SHARED_REFS = [
-  'references/inverse-trust-pyramid.md',
-  'references/shared-rules.md',
-];
-const CODEX_POLICY_OFF = 'policy:\n  allow_implicit_invocation: false\n';
-const BANNED_WORD_RE = /\b(?:real-world|really|real|actually|actual|genuine)\b/ig;
-const ADJECTIVAL_TRUE_RE = /\btrue\b/ig;
-const PREDICATIVE_TRUE_LEADS = new Set([
-  'is', 'are', 'was', 'were', 'be', 'been', 'being',
-  'stays', 'remains', 'holds', 'returns', 'sets', 'equals',
-]);
-const EXCUSE_COMMENT_RE = /(?:\/\/|\/\*)\s*(?:hack|workaround|TODO|FIXME|XXX|eslint-disable|@ts-ignore|@ts-expect-error)\b/i;
-const CDE_ONLY_PATH_RE = /`((?:packages\/claude-dev-env|\.agents\/skills\/verify)\/[A-Za-z0-9_./-]+\.(?:py|mjs|js|md|json|yml|yaml|sh|ps1))`/g;
-const COMPANION_OR_SHARED_PATH_RE = /`((?:\.github|scripts)\/[A-Za-z0-9_./-]+\.(?:py|mjs|js|md|json|yml|yaml|sh|ps1))`/g;
-const LOCAL_LINK_RE = /\]\(([^)#\s"']+)(?:#[^)\s"']*)?(?:\s+["'][^"']*["'])?\)/g;
+const MAX_DESC = 280;
+const MAX_LINES = 60;
+const MAX_PROSE = 120;
+const SHARED_REFS = ['references/inverse-trust-pyramid.md', 'references/shared-rules.md'];
+const CODEX_OFF = 'policy:\n  allow_implicit_invocation: false\n';
+const BANNED_RE = /\b(?:real-world|really|real|actually|actual|genuine)\b/ig;
+const TRUE_RE = /\btrue\b/ig;
+const PRED_TRUE = new Set(['is', 'are', 'was', 'were', 'be', 'been', 'being', 'stays', 'remains', 'holds', 'returns', 'sets', 'equals']);
+const EXCUSE_RE = /(?:\/\/|\/\*)\s*(?:hack|workaround|TODO|FIXME|XXX|eslint-disable|@ts-ignore|@ts-expect-error)\b/i;
+const CDE_PATH_RE = /`((?:packages\/claude-dev-env|\.agents\/skills\/verify)\/[A-Za-z0-9_./-]+\.(?:py|mjs|js|md|json|yml|yaml|sh|ps1))`/g;
+const SHARED_PATH_RE = /`((?:\.github|scripts)\/[A-Za-z0-9_./-]+\.(?:py|mjs|js|md|json|yml|yaml|sh|ps1))`/g;
+const LINK_RE = /\]\(([^)#\s"']+)(?:#[^)\s"']*)?(?:\s+["'][^"']*["'])?\)/g;
 
 let importSeq = 0;
 
-function normalizeLf(text) {
-  return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-}
+const normLf = t => t.replace(/\r\n?/g, '\n');
+const posixRel = (root, p) => relative(root, p).replace(/\\/g, '/');
+const isInside = (root, p) => { const r = relative(root, p); return !r.startsWith('..') && !isAbsolute(r); };
 
-function listFilesRecursive(dir) {
+function walk(dir) {
   if (!existsSync(dir)) return [];
-  const results = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) results.push(...listFilesRecursive(full));
-    else if (entry.isFile()) results.push(full);
-  }
-  return results.sort();
+  return readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(e => {
+    const full = join(dir, e.name);
+    return e.isDirectory() ? walk(full) : e.isFile() ? [full] : [];
+  });
 }
 
-function isInsideRoot(root, candidate) {
-  const rel = relative(root, candidate);
-  return !rel.startsWith('..') && !isAbsolute(rel);
+function eachProseLine(text, fn) {
+  let fence = 0;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*(`{3,})/.exec(lines[i]);
+    if (m) {
+      if (!fence) fence = m[1].length;
+      else if (m[1].length >= fence && lines[i].trim() === m[1]) fence = 0;
+      continue;
+    }
+    if (!fence) fn(lines[i], i + 1);
+  }
+  return fence === 0;
 }
 
 function normalizeClause(line) {
-  let s = line.trim();
-  if (!s || s.startsWith('#') || s.startsWith('| ---')) return null;
-  s = s.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '');
-  s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-  s = s.replace(/[*_`]+/g, '');
-  s = s.replace(/\s+/g, ' ').trim().toLowerCase().replace(/[.:;]+$/, '');
-  return s.split(' ').length >= 6 ? s : null;
+  const s = line.trim()
+    .replace(/^(?:[-*+]|\d+\.)\s+/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`]+/g, '')
+    .replace(/\s+/g, ' ').trim().toLowerCase().replace(/[.:;]+$/, '');
+  return !s || s.startsWith('#') || s.startsWith('| ---') || s.split(' ').length < 6 ? null : s;
 }
 
-function isProseLineExempt(line) {
+function isExemptLine(line) {
   const s = line.trim();
   if (!s || s.startsWith('|') || s.startsWith('```')) return true;
-  if (/https?:\/\/\S+/.test(s) && s.replace(/https?:\/\/\S+/g, '<URL>').length <= MAX_PROSE_LINE_CHARS) return true;
-  if (/\]\([^)]+\)/.test(s) && s.replace(/\]\([^)]+\)/g, ']()').length <= MAX_PROSE_LINE_CHARS) return true;
+  if (/https?:\/\/\S+/.test(s) && s.replace(/https?:\/\/\S+/g, '<URL>').length <= MAX_PROSE) return true;
+  if (/\]\([^)]+\)/.test(s) && s.replace(/\]\([^)]+\)/g, ']()').length <= MAX_PROSE) return true;
   if (/^(?:[-*+]|\d+\.)?\s*`[^`]+`$/.test(s)) return true;
-  if (/(?:python|node|gh|git|pytest|npm)\s+/.test(s) && s.includes('`')) {
-    if (s.replace(/`[^`]+`/g, '<CMD>').length <= MAX_PROSE_LINE_CHARS) return true;
-  }
-  if (/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]{25,}/.test(s)) {
-    if (s.replace(/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+/g, '<PATH>').length <= MAX_PROSE_LINE_CHARS) return true;
-  }
-  return false;
+  if (/(?:python|node|gh|git|pytest|npm)\s+/.test(s) && s.includes('`') && s.replace(/`[^`]+`/g, '<CMD>').length <= MAX_PROSE) return true;
+  return /[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]{25,}/.test(s) && s.replace(/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+/g, '<PATH>').length <= MAX_PROSE;
 }
 
-function stripInlineNonProse(line) {
-  return line
-    .replace(/`[^`]*`/g, ' ')
-    .replace(/\]\([^)]*\)/g, ']()')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/<[A-Za-z_][^>]*>/g, ' ');
+function scanBanned(text, rel, add) {
+  const body = text.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, m => '\n'.repeat(m.split('\n').length - 1));
+  eachProseLine(body, (raw, lineNo) => {
+    const prose = raw.replace(/`[^`]*`/g, ' ').replace(/\]\([^)]*\)/g, ']()').replace(/https?:\/\/\S+/g, ' ').replace(/<[A-Za-z_][^>]*>/g, ' ');
+    for (const m of prose.matchAll(BANNED_RE)) add('banned-words', `${rel}:${lineNo} contains banned word "${m[0]}"`);
+    for (const m of prose.matchAll(TRUE_RE)) {
+      const prev = (prose.slice(0, m.index).trim().toLowerCase().split(/\s+/).pop() ?? '').replace(/[,;:("']+$/, '');
+      if (!PRED_TRUE.has(prev)) add('banned-words', `${rel}:${lineNo} contains banned word "true"`);
+    }
+  });
 }
 
-function findBannedWords(text) {
-  const hits = [];
-  const rawLf = normalizeLf(text);
-  const body = rawLf.replace(/^---\n[\s\S]*?\n---(?:\n|$)/, match => '\n'.repeat(match.split('\n').length - 1));
-  const lines = body.split('\n');
-  let fenceLen = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const fenceMatch = /^\s*(`{3,})/.exec(raw);
-    if (fenceMatch) {
-      if (fenceLen === 0) fenceLen = fenceMatch[1].length;
-      else if (fenceMatch[1].length >= fenceLen && raw.trim() === fenceMatch[1]) fenceLen = 0;
-      continue;
-    }
-    if (fenceLen > 0) continue;
-    const prose = stripInlineNonProse(raw);
-    for (const m of prose.matchAll(BANNED_WORD_RE)) {
-      hits.push({ line: i + 1, word: m[0] });
-    }
-    for (const tm of prose.matchAll(ADJECTIVAL_TRUE_RE)) {
-      const before = prose.slice(0, tm.index).trim().toLowerCase().split(/\s+/);
-      const prev = (before[before.length - 1] ?? '').replace(/[,;:("']+$/, '');
-      if (!PREDICATIVE_TRUE_LEADS.has(prev)) hits.push({ line: i + 1, word: 'true' });
-    }
-  }
-  return hits;
+function checkRegexPaths(re, text, ok, onFail) {
+  re.lastIndex = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) if (!ok(m[1])) onFail(m[1]);
 }
 
-async function loadPlaybooksMap(skillDir) {
-  const classifierPath = join(skillDir, 'scripts', 'classify_target.mjs');
-  if (!existsSync(classifierPath)) return null;
-  const mod = await import(`${pathToFileURL(classifierPath).href}?t=${++importSeq}`);
-  return mod.PLAYBOOKS ?? null;
+async function loadPlaybooks(skillDir) {
+  const p = join(skillDir, 'scripts', 'classify_target.mjs');
+  return existsSync(p) ? (await import(`${pathToFileURL(p).href}?t=${++importSeq}`)).PLAYBOOKS ?? null : null;
 }
 
 export async function checkTargetSweep(skillDir, options = {}) {
@@ -117,201 +92,125 @@ export async function checkTargetSweep(skillDir, options = {}) {
   const repoRoot = options.repoRoot ? resolve(options.repoRoot) : null;
   const companionRoot = options.companionRoot ? resolve(options.companionRoot) : null;
   const errors = [];
-  const docTexts = new Map();
-  const addError = (rule, message) => errors.push({ rule, message });
-  const readCached = file => {
-    if (!docTexts.has(file)) docTexts.set(file, normalizeLf(readFileSync(file, 'utf8')));
-    return docTexts.get(file);
-  };
+  const cache = new Map();
+  const add = (rule, message) => errors.push({ rule, message });
+  const read = f => (cache.has(f) || cache.set(f, normLf(readFileSync(f, 'utf8'))), cache.get(f));
 
   const skillMdPath = join(root, 'SKILL.md');
-  const openaiPath = join(root, 'agents', 'openai.yaml');
-  const playbooksDir = join(root, 'references', 'playbooks');
-
   if (!existsSync(skillMdPath)) {
-    addError('manifest', 'SKILL.md is missing');
+    add('manifest', 'SKILL.md is missing');
     return { ok: false, errors, playbook_count: 0, doc_count: 0, script_count: 0 };
   }
 
-  const skillMd = readCached(skillMdPath);
-  const fmMatch = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(skillMd);
-  if (!fmMatch) {
-    addError('manifest', 'SKILL.md is missing YAML frontmatter');
+  const skillMd = read(skillMdPath);
+  const fm = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(skillMd)?.[1];
+  if (!fm) add('manifest', 'SKILL.md is missing YAML frontmatter');
+  else {
+    if (!/^name:\s*target-sweep$/m.test(fm)) add('manifest', 'SKILL.md frontmatter must set name: target-sweep');
+    if (!/^disable-model-invocation:\s*true$/m.test(fm)) add('manifest', 'SKILL.md frontmatter must set disable-model-invocation: true');
+    const desc = /^description:\s*(.+)$/m.exec(fm)?.[1]?.trim();
+    if (!desc) add('manifest', 'SKILL.md frontmatter must set description');
+    else if (/^[>|][+-]?$/.test(desc)) add('manifest', 'SKILL.md description must be a single-line scalar');
+    else if (desc.length > MAX_DESC) add('manifest', `SKILL.md description exceeds ${MAX_DESC} chars (${desc.length})`);
+  }
+
+  const openaiPath = join(root, 'agents', 'openai.yaml');
+  if (!existsSync(openaiPath) || normLf(readFileSync(openaiPath, 'utf8')) !== CODEX_OFF) {
+    add('manifest', 'agents/openai.yaml must set policy.allow_implicit_invocation: false');
+  }
+
+  const playbooksDir = join(root, 'references', 'playbooks');
+  const playbookPaths = walk(playbooksDir).filter(p => p.endsWith('.md'));
+  if (!playbookPaths.length) add('playbook-registry', 'references/playbooks/ contains zero playbook markdown files');
+
+  const playbooks = await loadPlaybooks(root);
+  if (!playbooks || typeof playbooks !== 'object' || Array.isArray(playbooks)) {
+    add('playbook-registry', 'scripts/classify_target.mjs must export PLAYBOOKS object');
   } else {
-    const fm = fmMatch[1];
-    if (!/^name:\s*target-sweep$/m.test(fm)) addError('manifest', 'SKILL.md frontmatter must set name: target-sweep');
-    if (!/^disable-model-invocation:\s*true$/m.test(fm)) addError('manifest', 'SKILL.md frontmatter must set disable-model-invocation: true');
-    const descMatch = /^description:\s*(.+)$/m.exec(fm);
-    if (!descMatch) addError('manifest', 'SKILL.md frontmatter must set description');
-    else {
-      const desc = descMatch[1].trim();
-      if (/^[>|][+-]?$/.test(desc)) addError('manifest', 'SKILL.md description must be a single-line scalar');
-      else if (desc.length > MAX_DESCRIPTION_CHARS) {
-        addError('manifest', `SKILL.md description exceeds ${MAX_DESCRIPTION_CHARS} chars (${desc.length})`);
-      }
+    const expected = new Set(Object.values(playbooks));
+    const disk = new Set(playbookPaths.map(p => posixRel(root, p)));
+    if (expected.size !== Object.keys(playbooks).length) add('playbook-registry', 'PLAYBOOKS maps multiple keys to the same path');
+    for (const rel of expected) {
+      if (!disk.has(rel)) add('playbook-registry', `missing playbook listed in PLAYBOOKS: ${rel}`);
+      if (!skillMd.includes(rel)) add('link-integrity', `SKILL.md missing link to ${rel}`);
     }
+    for (const rel of disk) if (!expected.has(rel)) add('playbook-registry', `orphan playbook absent from PLAYBOOKS: ${rel}`);
   }
 
-  if (!existsSync(openaiPath) || normalizeLf(readFileSync(openaiPath, 'utf8')) !== CODEX_POLICY_OFF) {
-    addError('manifest', 'agents/openai.yaml must set policy.allow_implicit_invocation: false');
+  for (const ref of SHARED_REFS) {
+    if (!existsSync(join(root, ref))) add('link-integrity', `missing required reference: ${ref}`);
+    if (!skillMd.includes(ref)) add('link-integrity', `SKILL.md missing link to ${ref}`);
   }
 
-  const playbookPaths = listFilesRecursive(playbooksDir).filter(p => p.endsWith('.md'));
-  if (playbookPaths.length === 0) {
-    addError('playbook-registry', 'references/playbooks/ contains zero playbook markdown files');
-  }
-
-  const playbooksMap = await loadPlaybooksMap(root);
-  if (!playbooksMap || typeof playbooksMap !== 'object' || Array.isArray(playbooksMap)) {
-    addError('playbook-registry', 'scripts/classify_target.mjs must export PLAYBOOKS object');
-  } else {
-    const mapKeys = Object.keys(playbooksMap);
-    const expectedRel = new Set(Object.values(playbooksMap));
-    if (expectedRel.size !== mapKeys.length) {
-      addError('playbook-registry', 'PLAYBOOKS maps multiple keys to the same path');
-    }
-    const diskRel = new Set(playbookPaths.map(p => relative(root, p).replace(/\\/g, '/')));
-    for (const rel of expectedRel) {
-      if (!diskRel.has(rel)) addError('playbook-registry', `missing playbook listed in PLAYBOOKS: ${rel}`);
-      if (!skillMd.includes(rel)) addError('link-integrity', `SKILL.md missing link to ${rel}`);
-    }
-    for (const rel of diskRel) {
-      if (!expectedRel.has(rel)) addError('playbook-registry', `orphan playbook absent from PLAYBOOKS: ${rel}`);
-    }
-  }
-
-  for (const reqRef of REQUIRED_SHARED_REFS) {
-    if (!existsSync(join(root, reqRef))) addError('link-integrity', `missing required reference: ${reqRef}`);
-    if (!skillMd.includes(reqRef)) addError('link-integrity', `SKILL.md missing link to ${reqRef}`);
-  }
-
-  const docFiles = [skillMdPath, ...listFilesRecursive(join(root, 'references')).filter(p => p.endsWith('.md'))];
+  const docFiles = [skillMdPath, ...walk(join(root, 'references')).filter(p => p.endsWith('.md'))];
   for (const file of docFiles) {
-    const rel = relative(root, file).replace(/\\/g, '/');
-    const text = readCached(file);
-    let m;
-    LOCAL_LINK_RE.lastIndex = 0;
-    while ((m = LOCAL_LINK_RE.exec(text)) !== null) {
-      const target = m[1].trim();
-      if (/^(?:https?:|mailto:)/.test(target)) continue;
-      const targetPath = resolve(dirname(file), target);
-      if (!isInsideRoot(root, targetPath) || !existsSync(targetPath)) {
-        addError('link-integrity', `${rel} has broken local link: ${target}`);
-      }
-    }
-    for (const hit of findBannedWords(text)) {
-      addError('banned-words', `${rel}:${hit.line} contains banned word "${hit.word}"`);
-    }
+    const rel = posixRel(root, file);
+    const text = read(file);
+    checkRegexPaths(LINK_RE, text, target => {
+      if (/^(?:https?:|mailto:)/.test(target)) return true;
+      const dest = resolve(dirname(file), target);
+      return isInside(root, dest) && existsSync(dest);
+    }, target => add('link-integrity', `${rel} has broken local link: ${target}`));
+    scanBanned(text, rel, add);
     if (repoRoot) {
-      CDE_ONLY_PATH_RE.lastIndex = 0;
-      while ((m = CDE_ONLY_PATH_RE.exec(text)) !== null) {
-        if (!existsSync(join(repoRoot, m[1]))) {
-          addError('repo-paths', `${rel} references missing repo path: ${m[1]}`);
-        }
-      }
+      checkRegexPaths(CDE_PATH_RE, text, p => existsSync(join(repoRoot, p)), p => add('repo-paths', `${rel} references missing repo path: ${p}`));
       if (companionRoot) {
-        COMPANION_OR_SHARED_PATH_RE.lastIndex = 0;
-        while ((m = COMPANION_OR_SHARED_PATH_RE.exec(text)) !== null) {
-          if (!existsSync(join(repoRoot, m[1])) && !existsSync(join(companionRoot, m[1]))) {
-            addError('repo-paths', `${rel} references missing path in both repos: ${m[1]}`);
-          }
-        }
+        checkRegexPaths(SHARED_PATH_RE, text, p => existsSync(join(repoRoot, p)) || existsSync(join(companionRoot, p)), p => add('repo-paths', `${rel} references missing path in both repos: ${p}`));
       }
     }
   }
 
-  const clauseOwners = new Map();
+  const clauses = new Map();
   for (const full of playbookPaths) {
-    const rel = relative(root, full).replace(/\\/g, '/');
-    const text = readCached(full);
-    const lines = text.split('\n');
-    const lineCount = text.endsWith('\n') ? lines.length - 1 : lines.length;
-    if (lineCount > MAX_PLAYBOOK_LINES) {
-      addError('one-screen', `${rel} has ${lineCount} lines (limit ${MAX_PLAYBOOK_LINES})`);
+    const rel = posixRel(root, full);
+    const text = read(full);
+    const lineCount = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+    if (lineCount > MAX_LINES) add('one-screen', `${rel} has ${lineCount} lines (limit ${MAX_LINES})`);
+    for (const req of ['../shared-rules.md', '../inverse-trust-pyramid.md']) {
+      if (!text.includes(req)) add('link-integrity', `${rel} missing link to ${req}`);
     }
-    if (!text.includes('../shared-rules.md')) {
-      addError('link-integrity', `${rel} missing link to ../shared-rules.md`);
-    }
-    if (!text.includes('../inverse-trust-pyramid.md')) {
-      addError('link-integrity', `${rel} missing link to ../inverse-trust-pyramid.md`);
-    }
-    let fenceLen = 0;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const fenceMatch = /^\s*(`{3,})/.exec(line);
-      if (fenceMatch) {
-        if (fenceLen === 0) fenceLen = fenceMatch[1].length;
-        else if (fenceMatch[1].length >= fenceLen && line.trim() === fenceMatch[1]) fenceLen = 0;
-        continue;
-      }
-      if (fenceLen > 0) continue;
-      if (line.length > MAX_PROSE_LINE_CHARS && !isProseLineExempt(line)) {
-        addError('one-screen', `${rel}:${i + 1} prose line is ${line.length} chars (limit ${MAX_PROSE_LINE_CHARS})`);
-      }
+    const closed = eachProseLine(text, (line, lineNo) => {
+      if (line.length > MAX_PROSE && !isExemptLine(line)) add('one-screen', `${rel}:${lineNo} prose line is ${line.length} chars (limit ${MAX_PROSE})`);
       const nc = normalizeClause(line);
-      if (nc) {
-        if (!clauseOwners.has(nc)) clauseOwners.set(nc, new Set());
-        clauseOwners.get(nc).add(rel);
-      }
-    }
-    if (fenceLen > 0) addError('one-screen', `${rel} has an unclosed code fence`);
+      if (nc) (clauses.get(nc) ?? clauses.set(nc, new Set()).get(nc)).add(rel);
+    });
+    if (!closed) add('one-screen', `${rel} has an unclosed code fence`);
+  }
+  for (const [clause, owners] of clauses) {
+    if (owners.size >= 2) add('deduplication', `clause repeated across ${[...owners].sort().join(', ')}: ${clause.slice(0, 80)}`);
   }
 
-  for (const [clause, owners] of clauseOwners.entries()) {
-    if (owners.size >= 2) {
-      addError('deduplication', `clause repeated across ${[...owners].sort().join(', ')}: ${clause.slice(0, 80)}`);
-    }
-  }
-
-  const scriptFiles = listFilesRecursive(join(root, 'scripts')).filter(p => p.endsWith('.mjs'));
+  const scriptFiles = walk(join(root, 'scripts')).filter(p => p.endsWith('.mjs'));
   for (const file of scriptFiles) {
-    const rel = relative(root, file).replace(/\\/g, '/');
-    const lines = normalizeLf(readFileSync(file, 'utf8')).split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      if (EXCUSE_COMMENT_RE.test(lines[i])) {
-        addError('excuse-comments', `${rel}:${i + 1} contains workaround-excuse comment`);
-      }
-    }
+    const rel = posixRel(root, file);
+    normLf(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+      if (EXCUSE_RE.test(line)) add('excuse-comments', `${rel}:${i + 1} contains workaround-excuse comment`);
+    });
   }
 
-  const routerPath = join(root, 'scripts', 'classify_target.mjs');
-  if (!existsSync(routerPath)) addError('command-surface', 'missing scripts/classify_target.mjs');
-  if (!skillMd.includes('scripts/classify_target.mjs')) {
-    addError('command-surface', 'SKILL.md missing scripts/classify_target.mjs command');
-  }
-  const repoWidePath = join(playbooksDir, 'repo-wide.md');
-  if (existsSync(repoWidePath) && !readCached(repoWidePath).includes('scripts/classify_target.mjs')) {
-    addError('command-surface', 'references/playbooks/repo-wide.md missing scripts/classify_target.mjs command');
+  if (!skillMd.includes('scripts/classify_target.mjs')) add('command-surface', 'SKILL.md missing scripts/classify_target.mjs command');
+  const repoWide = join(playbooksDir, 'repo-wide.md');
+  if (existsSync(repoWide) && !read(repoWide).includes('scripts/classify_target.mjs')) {
+    add('command-surface', 'references/playbooks/repo-wide.md missing scripts/classify_target.mjs command');
   }
 
-  return {
-    ok: errors.length === 0,
-    errors,
-    playbook_count: playbookPaths.length,
-    doc_count: docFiles.length,
-    script_count: scriptFiles.length,
-  };
-}
-
-function requireValue(argv, index, flag) {
-  const val = argv[index];
-  if (!val || val.startsWith('--')) throw new Error(`missing value for ${flag}`);
-  return resolve(val);
+  return { ok: !errors.length, errors, playbook_count: playbookPaths.length, doc_count: docFiles.length, script_count: scriptFiles.length };
 }
 
 function parseArgs(argv) {
   const opts = { skillDir: resolve(import.meta.dirname, '..'), repoRoot: null, companionRoot: null };
+  const flags = { '--skill-dir': 'skillDir', '--repo-root': 'repoRoot', '--companion-root': 'companionRoot' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--skill-dir') opts.skillDir = requireValue(argv, ++i, arg);
-    else if (arg === '--repo-root') opts.repoRoot = requireValue(argv, ++i, arg);
-    else if (arg === '--companion-root') opts.companionRoot = requireValue(argv, ++i, arg);
-    else if (arg === '--help' || arg === '-h') {
+    if (arg === '--help' || arg === '-h') {
       process.stdout.write('usage: check_target_sweep.mjs [--skill-dir <dir>] [--repo-root <dir>] [--companion-root <dir>]\n');
       process.exit(0);
-    } else {
-      throw new Error(`unknown argument: ${arg}`);
     }
+    const key = flags[arg];
+    if (!key) throw new Error(`unknown argument: ${arg}`);
+    const val = argv[++i];
+    if (!val || val.startsWith('--')) throw new Error(`missing value for ${arg}`);
+    opts[key] = resolve(val);
   }
   return opts;
 }
