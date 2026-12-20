@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.185.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.185.1...claude-dev-env-v8.185.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **hooks:** measure the head worktree when a dispatch runs outside a checkout ([#2989](https://github.com/jl-cmd-projects/claude-dev-env/issues/2989)) ([4765665](https://github.com/jl-cmd-projects/claude-dev-env/commit/4765665776a0f4f7fe81a8466ccf752ca2aa1dee))
+
 ## [8.185.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.185.0...claude-dev-env-v8.185.1) (2026-12-20)
 
 
