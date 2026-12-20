@@ -30,18 +30,18 @@ Delegate the first pass to `cleanup` (aim for 90% deleted or 90% faster; stop at
 - Merge duplicate workflow steps into reusable workflows (for example `binary-optimization-reusable.yml`, `instruction-pairs-reusable.yml`) or shared `.github/ci/` and `.github/scripts/` helpers.
 - Collapse redundant hook wrappers into one dispatcher per event (matching `python-automation`'s `pre_tool_use_gates.py` and `claude-dev-env`'s `managed_native_hook_launcher.mjs`) and delete unused shims.
 - Batch GitHub REST and GraphQL reads with `per_page=100` pagination and scoped fields inside App token budgets; never loop per PR when one query covers the set.
-- Cache dependencies and Python/Node interpreters keyed by lockfile and config hashes instead of cold-installing per job.
+- Cache dependencies and Python/Node interpreters keyed by lockfile and config hashes to skip cold installs per job.
 - Parallelize independent CI shards and local checks within self-hosted runner and listener headroom limits.
 
 ## Structural guards
 
-Turn recurring CI and hook failures into failing checks, not prose warnings:
+Turn recurring CI and hook failures into failing checks:
 
 - **PR metadata:** fail closed on missing PR template markers, headings, or title rules (`scripts/check_pr_description.py`, `.github/workflows/pr-check.yml`).
 - **Pinning:** reject unpinned third-party actions and unpinned interpreter versions (respect `packages/claude-dev-env/hooks/test_python_floor.py` and repo pinning rules).
 - **Least privilege:** require explicit `permissions:` blocks on every workflow and job so tokens never inherit write defaults.
 - **Skill & registry drift:** fail when `verify*` skills go unregistered or when `README.md`, `installable-surfaces.manifest.json`, `ever-shipped-skills.mjs`, or `ever-registered-hooks.mjs` drift from disk.
-- **Hook regressions:** gate hook changes on replay against recorded incident cases (for example `python-automation`'s `.claude/hillclimb/hook_replay.py` and `.claude/hillclimb/incidents/cases/`).
+- **Hook regressions:** gate hook changes on replay against recorded incident cases using the companion repo hook replay script and incident case fixtures.
 - **Bypass bans:** reject `--no-verify` and similar gate-skipping flags statically and in pre-tool hooks.
 
 ## Testing net
@@ -51,12 +51,12 @@ Prove invariants with machine-checked tests before finishing:
 - **Property tests:** run `hypothesis` or `fast-check` over hook boundary, path, shell-quoting, PR title, and PR description parsers with adversarial inputs (spaces, Windows paths, `&`, quotes, empty or oversize strings).
 - **Workflow YAML contract tests:** assert permissions, triggers, concurrency, `gh` invocations, and step wiring offline with stubbed `gh` (matching `.github/ci/test_merge_queue_workflows.py`, `test_arm_auto_merge_workflow.py`, and `python-automation`'s `.github/ci/test_switch_codex_model_workflow.py`).
 - **Hook replay tests:** replay real past incidents under isolated `HOME`, `transcript_path`, and temp state directories so live sessions stay untouched.
-- **End-to-end local check runs:** execute the real local check and pre-PR scripts (such as `python-automation`'s `scripts/check_local_hooks.py`, `claude-dev-env`'s `scripts/check_pr_description.py`, and `.agents/skills/verify/scripts/verify-installer.mjs`) and assert exact exit codes and outputs.
+- **End-to-end local check runs:** execute the real local check and pre-PR scripts (such as the companion repo local hook checker, `claude-dev-env`'s `scripts/check_pr_description.py`, and `.agents/skills/verify/scripts/verify-installer.mjs`) and assert exact exit codes and outputs.
 
 ## Verify & handoff
 
 - Re-run the frozen P95 harness and confirm before/after deltas with zero errors and identical work performed.
-- Update owning verification docs when contracts or commands change: `python-automation`'s `.claude/skills/verify/ci.md` and `hooks.md`; `claude-dev-env`'s `packages/claude-dev-env/.agents/skills/repairing-hook-boundaries/`, `.agents/skills/verify/features/repository-claude-hooks.md`, `hook-lifecycle.md`, `merge-readiness.md`, and repo PR check docs.
+- Update owning verification docs when contracts or commands change: the companion repo verify playbooks (`ci` and `hooks`); `claude-dev-env`'s `packages/claude-dev-env/.agents/skills/repairing-hook-boundaries/`, `.agents/skills/verify/features/repository-claude-hooks.md`, `hook-lifecycle.md`, `merge-readiness.md`, and repo PR check docs.
 - Run `deslop` and `no-comments` on the diff to strip hack excuses and redundant comments.
 - Finish with `suggest` naming the single highest-impact follow-up.
 
@@ -65,4 +65,4 @@ Prove invariants with machine-checked tests before finishing:
 - **Windows `gh` lookup:** `subprocess.run(["gh", ...])` can miss `gh.cmd` on Windows; resolve the executable with `shutil.which` (or shared `gh` shim helpers) before spawning.
 - **`cmd.exe` query splitting:** unquoted URLs containing `&per_page=100` split inside `cmd.exe` at `&`; pass argv lists without `shell=True`, use `-F per_page=100`, or quote explicitly.
 - **Wrong review-reply identity:** posting review replies or comments under a personal login breaks App attribution and audit gates; route automated replies through bot App workflows (for example `python-automation`'s `comment-as-app.yml` and `open-pr-as-app.yml`, or `claude-dev-env`'s `open-pr-as-app.yml`).
-- **Start-context description ceilings:** lengthening skill descriptions or `SessionStart` context trips CI projection and context-budget tests; check length budgets before editing and trim prose instead of raising ceilings.
+- **Start-context description ceilings:** lengthening skill descriptions or `SessionStart` context trips CI projection and context-budget tests; check length budgets before editing and trim prose to stay under the ceiling.

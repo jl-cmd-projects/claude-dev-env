@@ -30,17 +30,17 @@ Delegate the first cut to `cleanup`, backing up at the first failing gate:
 - Migrate every caller to the single canonical API, then delete legacy APIs in one wave.
 - Collapse one-caller wrappers, pass-through adapters, and duplicate helper files.
 - Replace repeated shape assumptions across modules with one authoritative registry or schema (for example, config JSON schemas, table column lists, or typed record builders).
-- Batch SQL and API reads (`WHERE id = ANY(...)`, joins, or bulk fetches) instead of looping per item.
+- Batch SQL and API reads (`WHERE id = ANY(...)`, joins, or bulk fetches) to avoid per-item loops.
 - Cache pre-parsed immutable metadata (catalogs, schemas, compiled patterns) once per process or key by `mtime`/size or content hash.
 - Delete unused exports, dead config constants, and speculative columns before adding indexes or tuning loops.
 
 ## Structural guards
 
-Encode rules as failing lints or tests rather than prose warnings:
+Encode rules as failing lints or tests:
 
 - **Pure core isolation:** fail if pure core modules (`status_core.js`, `hub_core.js`, `board_core.js`, or pure `shared_utils/` helpers) import `fs`, network clients, DB drivers, subprocesses, or `process.env`/`os.environ`.
 - **Parameterized SQL only:** reject string concatenation, f-strings, or template literals inside SQL execution calls.
-- **Strict boundary parsing:** validate external payloads, JSON files, and DB rows at ingress; reject malformed shapes with actionable errors instead of coercing them away.
+- **Strict boundary parsing:** validate external payloads, JSON files, and DB rows at ingress; reject malformed shapes with actionable errors.
 - **Safe state writes:** enforce a single writer or separated per-actor state files, and persist via temp file plus atomic rename (`os.replace` / `fs.renameSync` after flush) so crashes never truncate live state.
 - **Context and import budgets:** check start-context size against `.claude/context-budget.json` and fail when cold import time or transitive dependency count exceeds the frozen budget.
 
@@ -58,7 +58,7 @@ Avoid mock-only coverage for SQL, serialization, or core state machines.
 ## Verify & handoff
 
 1. Re-run the frozen benchmark harness and record the before/after table with the verified limiter.
-2. Update the affected verification surface: `.claude/skills/verify/neon-writes.md` for Neon/Postgres write changes, the affected package README, and the core test suite (for example, `status_core.test.mjs`, `hub_core.test.mjs`, `board_core.test.mjs`, or `shared_utils/*/tests/`).
+2. Update the affected verification surface: the companion repo `neon-writes` verify playbook for Neon/Postgres write changes, the affected package README, and the core test suite (for example, `status_core.test.mjs`, `hub_core.test.mjs`, `board_core.test.mjs`, or `shared_utils/*/tests/`).
 3. Run `deslop` and `no-comments` on touched files before committing.
 4. Confirm tests, lints, and structural guards pass at the final diff.
 5. Finish with `suggest` for the single highest-impact follow-up.

@@ -35,7 +35,7 @@ Set explicit P95 and peak-temp budgets from the frozen baseline before keeping a
 
 - Delegate deletion and simplification to `cleanup`; remove dead scripts, redundant staging copies, and obsolete format fallbacks before tuning loops.
 - Eliminate duplicate image, ZIP, and audio passes: reuse decoded PIL/OpenCV images, inspect archive members in one `ZipFile` open, and reuse cached sound captions/clips (`.theme-sound-captions/captions-<digest>.json`, `.theme-sounds/clips/`) when inputs match.
-- Reuse warm processes instead of spawning per asset: batch `ffmpeg`/`ffprobe` or Python work and keep ACE-Step serialized through `<ACE-Step folder>/.ace-step-turn.lock` rather than relaunching per clip.
+- Reuse warm processes across assets: batch `ffmpeg`/`ffprobe` or Python work and keep ACE-Step serialized through `<ACE-Step folder>/.ace-step-turn.lock`.
 - Batch I/O against network shares (`Y:`), keep source archives read-only, and stream passthrough entries (`shared_utils/theme_assets/stp_archive.py`) into sibling `.tmp` files before atomic `os.replace` (`stp_version_promoter/atomic_write.py`).
 - Bound parallel workers to measured host CPU, RAM, and share headroom (`verify_parallel_convert.py drive --workers N`); never spawn unbounded pools.
 
@@ -48,7 +48,7 @@ Extend `.semgrep/` (alongside `child_process_without_time_limit.yml`, `raw_subpr
 - **Hardcoded local user paths:** block `C:\Users\...`, personal drive letters, and machine-specific Python binaries outside documented launcher configs (flag cases like hardcoded `C:\Python313\python.exe` in `.cmd` wrappers).
 - **Unbounded worker pools:** require explicit validated `--workers` caps and BLAS thread caps (`New Theme Automation/run.py`) on `ThreadPoolExecutor` / `ProcessPoolExecutor`.
 - **Swallowed non-zero exits:** fail any `subprocess` or `.bat`/`.cmd` wrapper that ignores `returncode`/`%errorlevel%` or silently converts errors into empty output or exit `0`.
-- **Duplicate asset-resize helpers:** route resize logic through `shared_utils/theme_assets/` (`imaging.py`, `transparent_contain_fit.py`, `dynamic_resize.py`) instead of adding new ad-hoc `Image.resize` / `cv2.resize` wrappers across `build_theme_icons/`, `theme_dialer_pipeline/`, and `stp_version_promoter/`.
+- **Duplicate asset-resize helpers:** route resize logic through `shared_utils/theme_assets/` (`imaging.py`, `transparent_contain_fit.py`, `dynamic_resize.py`) to avoid new ad-hoc `Image.resize` / `cv2.resize` wrappers across `build_theme_icons/`, `theme_dialer_pipeline/`, and `stp_version_promoter/`.
 
 ## Testing net
 
@@ -59,14 +59,14 @@ Extend `.semgrep/` (alongside `child_process_without_time_limit.yml`, `raw_subpr
 
 ## Verify & handoff
 
-1. Route every changed path through `python-automation`'s `.claude/skills/verify/SKILL.md`:
-   - Prep: `.claude/skills/verify-theme-prep/SKILL.md` (`verify_theme_prep.py doctor`).
-   - Convert: `.claude/skills/verify/convert.md` (`verify_theme_conversion.py doctor`, `verify_parallel_convert.py`).
-   - Offline Studio: `.claude/skills/verify-theme-studio/SKILL.md`.
-   - Icons & 9-patch: `.claude/skills/verify-design-icon-pipeline/SKILL.md` and `.claude/skills/verify/references/nine-patch-validity.md`.
-   - Dialer: `.claude/skills/verify-design-dialer-pipeline/SKILL.md` (`verify_published_dialer.py`).
-   - Sounds: `.claude/skills/verify/theme-sounds.md` (`bash .claude/hooks/theme_sounds_environment.sh check`).
-   - Cert fixes: `.claude/skills/verify-cert-fixes/SKILL.md` (`verify_cert_fixes.py doctor`).
+1. Route every changed path through the companion repo `verify` router skill:
+   - Prep: `verify-theme-prep` (`verify_theme_prep.py doctor`).
+   - Convert: `verify` convert playbook (`verify_theme_conversion.py doctor`, `verify_parallel_convert.py`).
+   - Offline Studio: `verify-theme-studio`.
+   - Icons & 9-patch: `verify-design-icon-pipeline` and the `nine-patch-validity` reference.
+   - Dialer: `verify-design-dialer-pipeline` (`verify_published_dialer.py`).
+   - Sounds: `verify` theme-sounds playbook (`theme_sounds_environment.sh check`).
+   - Cert fixes: `verify-cert-fixes` (`verify_cert_fixes.py doctor`).
 2. Save proof logs outside `Art/Assets/Extracted` (e.g., `.audit/<run-id>/`) and report each oracle verdict and exit code on its own line.
 3. Run `deslop` and `no-comments` on changed files before commit, re-run the frozen P95 harness, and finish with `suggest` naming the single highest-impact follow-up.
 

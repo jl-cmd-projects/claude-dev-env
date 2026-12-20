@@ -35,7 +35,7 @@ Follow [`references/inverse-trust-pyramid.md`](references/inverse-trust-pyramid.
 
 1. **Audit & freeze baseline.** Record runtime line count, duplicate/overlap files, passing checks, and a repeatable **5-round P95 benchmark** (with error count, work done, and named limiter per `benchmark-checklist`).
 2. **Consolidate & cut.** Delegate to `cleanup` (try deleting 90% or reaching 90% faster without breaking behavior; back up at the first failing gate). Apply Performance Mantras 1→7 before micro-optimizing.
-3. **Lock down structurally.** Add automated boundary/static/runtime guards (`guards/` or repo lint/test) so slow, blocking, duplicate, or low-contrast paths fail immediately instead of becoming prose warnings.
+3. **Lock down structurally.** Add automated boundary/static/runtime guards (`guards/` or repo lint/test) so slow, blocking, duplicate, or low-contrast paths fail immediately.
 4. **Prove every feature.** Add property tests (`fast-check` / `hypothesis`) for every domain invariant and true E2E tests for every user-facing flow — never mock-only proxies.
 5. **Re-measure & keep honest.** Re-run the exact frozen P95 harness, compare before vs after, and drop dead backups.
 6. **Update verification & pick next.** Update the target's verification skill (`create-verification-skill` / `maintain-verification-skill` / project `verify`), run `deslop` / `no-comments` before commit, and finish with `suggest` for the single highest-impact follow-up.

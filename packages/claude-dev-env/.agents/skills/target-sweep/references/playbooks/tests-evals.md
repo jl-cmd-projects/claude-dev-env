@@ -29,11 +29,11 @@ Delegate the first cut pass to `cleanup` (try deleting 90% or cutting P95 by 90%
 - Share expensive read-only fixtures at session or module scope while keeping mutable state, ports, and caches isolated per test.
 - Replace `time.sleep` and fixed `setTimeout` polling loops with explicit event, frame, file, or condition waits that fail on timeout with diagnostic output.
 - Isolate temporary files per test (`tmp_path` in pytest; `mkdtempSync` with `rmSync` in `finally` in Node) and never write into repo roots or theme directories.
-- Collapse one-off test harness wrappers into shared helpers that drive the real entry point instead of a parallel copy.
+- Collapse one-off test harness wrappers into shared helpers that drive the real entry point.
 
 ## Structural guards
 
-Turn every recurring test failure into an automatic check instead of a prose reminder:
+Turn every recurring test failure into an automatic check:
 
 - Block unguarded `time.sleep` and fixed `setTimeout` waits in test files; allow real-clock waits only via an explicit allowlist entry with owner and expiry.
 - Block live network calls, credential reads, and production writes by default so tests fail closed unless explicitly opted in.
@@ -60,7 +60,7 @@ Turn every recurring test failure into an automatic check instead of a prose rem
 
 ## Pitfalls
 
-- **Windows `NODE_PATH` and ESM package resolution:** Node ESM ignores `NODE_PATH` for bare specifiers; resolve dependencies via local `node_modules` or `pathToFileURL`, and build paths with `join` instead of hardcoded slashes.
+- **Windows `NODE_PATH` and ESM package resolution:** Node ESM ignores `NODE_PATH` for bare specifiers; resolve dependencies via local `node_modules` or `pathToFileURL`, and build paths with `join`.
 - **Leaked live environment variables:** inherited vars like `ANTIGRAVITY_LS_ADDRESS` or `GITHUB_TOKEN` turn isolated tests into live calls or flip conditional branches; scrub or override them per test with `monkeypatch.delenv` or an explicit child `env`.
-- **Asserting mock call order instead of user-visible output:** verifying call sequences locks tests to internals, breaks valid refactors, and stays green when output bytes, exit codes, or rendered states are wrong.
+- **Asserting mock call order over user-visible output:** verifying call sequences locks tests to internals, breaks valid refactors, and stays green when output bytes, exit codes, or rendered states are wrong.
 - **Stale passing tests after API signature changes:** over-mocked tests and broad `except Exception` blocks stay green after parameters are renamed, removed, or reordered; call the real entry point and assert exact outputs or typed errors.

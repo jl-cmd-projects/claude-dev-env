@@ -36,6 +36,6 @@ export function classifyTargets(inputs = []) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const result = classifyTargets(process.argv.slice(2));
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  const routing = classifyTargets(process.argv.slice(2));
+  process.stdout.write(`${JSON.stringify(routing, null, 2)}\n`);
 }

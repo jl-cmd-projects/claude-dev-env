@@ -60,6 +60,6 @@ Wire automated checks under `guards/` into the repo test command so violations f
 ## Pitfalls
 
 - **Windows `fetch` 15.6 ms loopback noise:** Windows timer granularity adds ~`15.6 ms` jitter to fresh loopback `fetch` connects. Measure with HTTP keep-alive (`http.Agent({ keepAlive: true })`) and `performance.now()` before chasing false regressions.
-- **Warm beige collapsing figure-ground despite AA math:** Off-white beige cards and muted warm borders can satisfy `4.5:1` text contrast yet blend into one flat sheet. Always inspect real light and dark screenshots instead of trusting ratios alone.
+- **Warm beige collapsing figure-ground despite AA math:** Off-white beige cards and muted warm borders can satisfy `4.5:1` text contrast yet blend into one flat sheet. Always inspect real light and dark screenshots alongside ratio checks.
 - **`server.close()` hanging on SSE or `fs.watch`:** Live event streams and open watchers keep Node alive so tests pass assertions and then hang on exit. Tie every server, SSE response, and watcher to one `AbortController` and abort plus close them in teardown.
 - **`rAF` paint timing in Playwright:** Waiting only on a DOM mutation skips the queued `requestAnimationFrame` commit, and fixed sleeps hide slow frames. Await a double `requestAnimationFrame` (or a performance commit mark) inside `page.evaluate` when timing the 100-row update budget.

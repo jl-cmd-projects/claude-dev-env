@@ -14,7 +14,7 @@ Modeled on Lauren Tan's (`@poteto`) SpaceXSI / Grok Bot talk *All Code Is Slop (
 
 1. **Don't do it** — delete unused work, duplicate daemons, blocking assets, and speculative reads.
 2. **Don't do it again** — cache pre-parsed metadata, pre-serialized buffers, and ETags keyed by `mtime`/`size` or hash.
-3. **Do it less** — bound scans, paginate/batch APIs, patch keyed DOM rows instead of rebuilding full lists.
+3. **Do it less** — bound scans, paginate/batch APIs, and patch keyed DOM rows in place.
 4. **Do it later** — defer off-critical-path work behind background refreshes or explicit user actions.
 5. **Do it when they're not looking** — precompute snapshots and indexes before the request arrives.
 6. **Do it concurrently** — parallelize independent I/O (`Promise.all` / `ThreadPoolExecutor`) inside headroom guards.
