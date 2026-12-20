@@ -126,8 +126,11 @@ export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CL
     const core = loadStatusCore();
     const all_problems = core.validate(next_state, now_ms);
     if (all_problems.length) throw new Error(`the new state fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
-    const all_unchecked_ids = core.view(next_state, now_ms).tasks.filter(task_view => task_view.is_unchecked).map(task_view => task_view.id);
-    if (all_unchecked_ids.length) throw new Error(`the new state leaves a running task unchecked, so the page would read as not checked. Read the evidence, then run: ${all_unchecked_ids.map(each_id => `check ${each_id} --note "<what the evidence shows>"`).join('; ')}`);
+    const uncheckedIds = state => state ? core.view({ ...state, updated_at: next_state.updated_at }, now_ms).tasks.filter(task_view => task_view.is_unchecked).map(task_view => task_view.id) : [];
+    const all_unchecked_ids = uncheckedIds(next_state);
+    const all_previously_unchecked_ids = uncheckedIds(previous_state);
+    const is_clearing_a_check = all_previously_unchecked_ids.some(each_id => !all_unchecked_ids.includes(each_id));
+    if (all_unchecked_ids.length && !is_clearing_a_check) throw new Error(`the new state leaves a running task unchecked, so the page would read as not checked. Read the evidence, then run: ${all_unchecked_ids.map(each_id => `check ${each_id} --note "<what the evidence shows>"`).join('; ')}`);
     if (page_html !== null) writeFileSync(page_path, writeEmbeddedState(page_html, next_state));
     else if (state_path) writeFileSync(state_path, `${JSON.stringify(next_state, null, 2)}\n`);
     try {

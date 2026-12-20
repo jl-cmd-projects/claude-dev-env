@@ -161,6 +161,17 @@ test('the check step stamps only the task it names', () => withFolder(folder => 
     assert.deepEqual(checked.tasks.map(task => task.checked_at), [new Date(start_ms + minute).toISOString(), new Date(start_ms + 5 * minute).toISOString()]);
 }));
 
+test('with two lapsed running tasks, each check step goes through, and a write that clears neither is refused', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', 'a|A', 'b|B'], start_ms);
+    runCli(['--state', state_path, 'start', 'a'], start_ms + minute);
+    runCli(['--state', state_path, 'start', 'b'], start_ms + minute);
+    runCli(['--state', state_path, 'check', 'a', '--note', 'One commit'], start_ms + 20 * minute);
+    assert.throws(() => runCli(['--state', state_path, 'heartbeat'], start_ms + 21 * minute), /leaves a running task unchecked[\s\S]*check b --note/);
+    const checked = runCli(['--state', state_path, 'check', 'b', '--note', 'Tests green'], start_ms + 22 * minute);
+    assert.equal(loadStatusCore().view(checked, start_ms + 22 * minute).status, 'working');
+}));
+
 function startRun(folder, all_specs, all_starts) {
     const state_path = join(folder, 'state.json');
     runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', '--heartbeat', '600', 'init', ...all_specs], start_ms);
