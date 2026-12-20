@@ -8,6 +8,8 @@ const PEER_ROW_PATTERN = /^ +(.+) \[([0-9a-f]{6})\]  ·  (interactive|background
 const FINISHED_STATES = new Set(['done', 'completed', 'failed', 'stopped']);
 const RELAY_TIMEOUT_MS = 150_000;
 const RELAY_POLL_MS = 2000;
+const RELAY_REMOVE_WAIT_MS = 2000;
+const RELAY_REMOVE_ATTEMPTS = 4;
 const LIST_PROMPT = 'Call the ListAgents tool once. Reply with its output exactly as returned and nothing else.';
 
 const claudeCommand = () => {
@@ -80,7 +82,11 @@ export async function relayTurn(prompt, tools, { cwd, findTranscript }) {
     }
   } finally {
     await runClaude(['stop', id], cwd).catch(() => {});
-    await runClaude(['rm', id], cwd).catch(() => {});
+    for (let attempt = 0; attempt < RELAY_REMOVE_ATTEMPTS; attempt += 1) {
+      await delay(RELAY_REMOVE_WAIT_MS);
+      const removal = await runClaude(['rm', id], cwd).catch(() => null);
+      if (removal?.output.startsWith('removed')) break;
+    }
   }
 }
 

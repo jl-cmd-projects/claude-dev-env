@@ -167,6 +167,7 @@ test('should list cloud and Remote Control sessions that the official relay sess
       "appendFileSync(process.env.AGENT_HUB_FAKE_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');",
       "if (first === '--bg') console.log('backgrounded · fake01 · hub-relay');",
       "else if (first === 'agents') console.error('A new Claude Code version is available.');",
+      "if (first === 'rm') console.log('removed fake01');",
       "if (first === 'agents') console.log(JSON.stringify([{ id: 'fake01', sessionId: 'relay-session', state: 'done' }]));",
     ].join('\n'));
     return { HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home'), CLAUDE_CONFIG_DIR: '', LLM_SETTINGS_PROFILES_ROOT: '', AGENT_HUB_CLAUDE: JSON.stringify([process.execPath, fake_path]), AGENT_HUB_FAKE_LOG: join(dir, 'argv.log') };
