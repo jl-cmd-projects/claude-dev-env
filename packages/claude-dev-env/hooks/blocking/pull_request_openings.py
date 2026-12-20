@@ -285,6 +285,7 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
 
         gh workflow run <file> -f head=h -f title=t                    -> those inputs
         gh workflow run <file> -R o/r -f head=h -f title=t             -> those inputs, repo o/r
+        gh workflow run <file> -R x/y -R o/r -f head=h -f title=t      -> repo o/r, the last one
         gh api -X POST repos/o/r/actions/workflows/<file>/dispatches
             --input request.json                                       -> its inputs, repo o/r
         either one whose inputs name no head or no title               -> None
@@ -296,8 +297,16 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
         for each_word in all_run_words
     ]
     text_by_input = {each_input[0]: each_input[-1] for each_input in all_inputs}
+    all_repository_indexes = [
+        each_index
+        for each_index, each_word in enumerate(all_run_words)
+        if each_word.partition("=")[0] in ALL_REPOSITORY_OPTIONS
+    ]
+    last_repository_words = (
+        all_run_words[all_repository_indexes[-1] :] if all_repository_indexes else []
+    )
     run_repository = dedupe.named_repository(
-        dedupe.option_value(all_run_words, ALL_REPOSITORY_OPTIONS) or ""
+        dedupe.option_value(last_repository_words, ALL_REPOSITORY_OPTIONS) or ""
     )
     if text_by_input and run_repository:
         text_by_input = {"repo": openings.NAME_SEPARATOR.join(run_repository), **text_by_input}

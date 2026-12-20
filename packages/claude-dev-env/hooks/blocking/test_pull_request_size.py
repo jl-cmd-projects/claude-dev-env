@@ -146,6 +146,7 @@ def outside_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     [
         ("Team/app", "fits-x", ""),
         ("github.com/Team/app", "fits-x", ""),
+        ("someone/app --repo Team/app", "fits-x", ""),
         ("Team/app", "large-x", "changes 450 lines"),
         ("Team/app", "unknown-x", "could not measure"),
         ("Team/app", "fork-only", "could not measure"),
