@@ -25,6 +25,7 @@ from blocking.merge_review_gate_parts.open_request import (
 )
 from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
 from hooks_constants import pull_request_openings_constants as openings
+from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_BODY_FILE_OPTIONS,
     ALL_BODY_OPTIONS,
@@ -56,7 +57,8 @@ class Opening:
         head: The source branch, or empty for the one checked out.
         title: The title, or empty.
         body: The body the create's own body value sends, or empty when the hook cannot read it.
-        folder: The checkout the call runs in, or None for the process folder.
+        folder: The checkout the call runs in, the worktree on the head when the call runs
+            from a plain folder, or None for the process folder.
         is_readable: False when the same command commits or checks out a branch as well.
         is_pushed: True when GitHub opens it from the pushed branch: a workflow or a GitHub tool.
         is_body_read: False when the call sends a body the hook cannot read.
@@ -282,16 +284,32 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
     ::
 
         gh workflow run <file> -f head=h -f title=t                    -> those inputs
+        gh workflow run <file> -R o/r -f head=h -f title=t             -> those inputs, repo o/r
+        gh workflow run <file> -R x/y -R o/r -f head=h -f title=t      -> repo o/r, the last one
         gh api -X POST repos/o/r/actions/workflows/<file>/dispatches
             --input request.json                                       -> its inputs, repo o/r
         either one whose inputs name no head or no title               -> None
     """
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
+    all_run_words = next(all_runs, [])
     all_inputs = [
         openings.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)
-        for each_word in next(all_runs, [])
+        for each_word in all_run_words
     ]
     text_by_input = {each_input[0]: each_input[-1] for each_input in all_inputs}
+    all_repository_indexes = [
+        each_index
+        for each_index, each_word in enumerate(all_run_words)
+        if each_word.partition("=")[0] in ALL_REPOSITORY_OPTIONS
+    ]
+    last_repository_words = (
+        all_run_words[all_repository_indexes[-1] :] if all_repository_indexes else []
+    )
+    run_repository = dedupe.named_repository(
+        dedupe.option_value(last_repository_words, ALL_REPOSITORY_OPTIONS) or ""
+    )
+    if text_by_input and run_repository:
+        text_by_input = {"repo": openings.NAME_SEPARATOR.join(run_repository), **text_by_input}
     if not text_by_input:
         all_calls = dedupe.all_pull_request_argument_lists(command, openings.ALL_API_WORDS, "")
         all_dispatches = (_dispatch_inputs(each, folder) for each in all_calls)
@@ -446,8 +464,10 @@ def opening_from_words(
     """
     head = next(iter(all_option_values(all_words, "--head", "H")), "")
     base = next(iter(all_option_values(all_words, "--base", "B")), "")
+    repository = dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS)
+    named_repository = dedupe.named_repository(repository or "")
     all_fields = {
-        "repo": dedupe.option_value(all_words, ALL_REPOSITORY_OPTIONS),
+        "repo": openings.NAME_SEPARATOR.join(named_repository) if named_repository else repository,
         "base": base or _merge_base_setting(head, folder),
         "head": head,
         "title": dedupe.title_from_arguments(all_words),
@@ -493,6 +513,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         gh api .../workflows/<file>/dispatches --input f -> one, from the inputs in f, is_pushed True
         a create_pull_request tool                       -> one, from its fields, is_pushed True
         gh pr create --help, or any other command        -> nothing
+        any of these from a plain folder, naming o/r and h -> in the worktree on h of o/r
 
     Args:
         all_payload_fields: The parsed PreToolUse input.
@@ -513,8 +534,11 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         body_text = workflow_body_text(command) if is_run else None
         if body_text is not None:
             all_fields = {**all_fields, openings.BODY_INPUT_NAME: body_text}
-        yield replace(
-            _opening(all_fields, folder, shell_command, body_file, body_word), is_pushed=True
+        yield opening_in_head_worktree(
+            replace(
+                _opening(all_fields, folder, shell_command, body_file, body_word),
+                is_pushed=True,
+            )
         )
     all_creates = [
         each_create
@@ -530,7 +554,110 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
             each_create.all_command_words,
         )
         is_readable = each_create.is_head_settled or not moves_branch(command)
-        yield replace(opening, is_readable=is_readable)
+        yield opening_in_head_worktree(replace(opening, is_readable=is_readable))
+
+
+def _origin_repository(folder: str) -> str:
+    origin_url = (read(size.ALL_ORIGIN_URL_WORDS, folder, None) or "").strip()
+    match = size.GITHUB_REMOTE_PATTERN.fullmatch(origin_url)
+    return match.group("repository").casefold() if match else ""
+
+
+def _worktree_identity(folder: str) -> tuple[str, str, str] | None:
+    all_lines = (read(size.ALL_WORKTREE_IDENTITY_WORDS, folder, None) or "").splitlines()
+    if len(all_lines) != size.WORKTREE_IDENTITY_LINE_COUNT:
+        return None
+    top_folder, common_folder, head_ref = all_lines
+    return str(Path(top_folder).resolve()), str(Path(common_folder).resolve()), head_ref
+
+
+def _listed_worktree(folder: str, branch: str) -> str:
+    listing = read(size.ALL_WORKTREE_LIST_WORDS, folder, None) or ""
+    for each_record in listing.split(size.RECORD_END):
+        all_fields = each_record.split(size.FIELD_END)
+        if size.WORKTREE_BRANCH_PREFIX + branch in all_fields:
+            return all_fields[0].removeprefix(size.WORKTREE_PATH_PREFIX)
+    return ""
+
+
+def _candidate_roots(folder: str | None) -> Iterator[str]:
+    hook_folder = str(Path(__file__).resolve().parent)
+    hook_checkout = (read(size.ALL_TOP_FOLDER_WORDS, hook_folder, None) or "").strip()
+    if hook_checkout:
+        yield hook_checkout
+    if folder is None:
+        return
+    try:
+        all_children = sorted(Path(folder).iterdir())
+    except OSError:
+        return
+    for each_child in all_children:
+        if not each_child.name.startswith(size.HIDDEN_NAME_PREFIX) and _is_open_folder(each_child):
+            yield str(each_child)
+
+
+def _is_open_folder(child: Path) -> bool:
+    try:
+        return child.is_dir()
+    except OSError:
+        return False
+
+
+def _head_worktree(repository: str, branch: str, folder: str | None) -> str | None:
+    head_ref = size.BRANCH_REF_PREFIX + branch
+    all_searched_common_folders: list[str] = []
+    for each_root in _candidate_roots(folder):
+        if _origin_repository(each_root) != repository:
+            continue
+        identity = _worktree_identity(each_root)
+        if identity is None:
+            continue
+        top_folder, common_folder, root_head_ref = identity
+        if root_head_ref == head_ref:
+            return top_folder
+        if common_folder in all_searched_common_folders:
+            continue
+        all_searched_common_folders.append(common_folder)
+        worktree = _listed_worktree(each_root, branch)
+        if not worktree:
+            continue
+        worktree_identity = _worktree_identity(worktree)
+        if worktree_identity == (str(Path(worktree).resolve()), common_folder, head_ref):
+            return worktree
+    return None
+
+
+def opening_in_head_worktree(opening: Opening) -> Opening:
+    """Return the opening with its folder set to the worktree on its head, when its folder is no checkout.
+
+    Any opening run from a folder outside any checkout, a workflow dispatch or a create,
+    can name a repository and a head branch. The worktree of that repository on that
+    branch is the one to measure::
+
+        cwd a plain folder, --repo o/r, head h
+            -> the worktree on h of the checkout whose origin is o/r
+        cwd a checkout                              -> the opening as it is
+        no --repo, no head, or head x:h for o/r     -> the opening as it is
+        no worktree on h, or only one of a fork     -> the opening as it is
+
+    The candidates, in order, are the hook's own checkout, then the folders inside the
+    call's folder, hidden ones skipped. Each counts only when its ``origin`` is the named
+    repository. A candidate on the head branch is the answer; otherwise its worktree list
+    names the worktree on that branch, and that worktree must share its git folder.
+
+    Args:
+        opening: The pull request the call opens.
+    """
+    named = dedupe.named_repository(opening.repository)
+    owner, _, branch = opening.head.rpartition(openings.HEAD_OWNER_SEPARATOR)
+    if named is None or not branch or (owner and owner.casefold() != named[0].casefold()):
+        return opening
+    if read(size.ALL_TOP_FOLDER_WORDS, opening.folder, None) is not None:
+        return opening
+    worktree = _head_worktree(
+        openings.NAME_SEPARATOR.join(named).casefold(), branch, opening.folder
+    )
+    return opening if worktree is None else replace(opening, folder=worktree)
 
 
 def _base_remote(opening: Opening) -> str:
