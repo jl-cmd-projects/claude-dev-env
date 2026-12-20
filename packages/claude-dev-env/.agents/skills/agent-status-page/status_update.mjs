@@ -1,8 +1,22 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadStatusCore } from './status_core.mjs';
+
+export const OPEN_RUNS_DIRECTORY = join(homedir(), '.claude', 'state', 'agent-status-runs');
+export const DEFAULT_HEARTBEAT_SECONDS = 900;
+
+export const STANDARD_PHASE_TASKS = [
+    'plan|Plan the change',
+    'build|Build the change',
+    'verify|Prove it end to end',
+    'push|Push the branch',
+    'passes|Pre-PR passes',
+    'pr|Open the PR and clear its gate',
+];
 
 const STATE_PATTERN = /(<script type="application\/json" id="agent-status-state">)([\s\S]*?)(<\/script>)/;
 
@@ -38,8 +52,8 @@ export function applyStep(previous_state, step, now_iso) {
     if (command === 'init') {
         Object.assign(state, {
             schema: 'agent-status/1', title: options.title, goal: options.goal,
-            activity: options.activity ?? 'Starting', heartbeat_seconds: Number(options.heartbeat ?? 300),
-            tasks: all_arguments.map(parseTaskSpec),
+            activity: options.activity ?? 'Starting', heartbeat_seconds: Number(options.heartbeat ?? DEFAULT_HEARTBEAT_SECONDS),
+            tasks: (all_arguments.length ? all_arguments : STANDARD_PHASE_TASKS).map(parseTaskSpec),
         });
     } else if (command === 'start') {
         const task = findTask(state, all_arguments[0]);
@@ -92,7 +106,15 @@ export function parseArguments(all_raw) {
     return { command, all_arguments, options };
 }
 
-export function runCli(all_raw, now_ms = Date.now()) {
+export function recordOpenRun(session_id, run_path, run_kind, runs_directory = OPEN_RUNS_DIRECTORY) {
+    if (!session_id || !run_path || !/^[\w-]+$/.test(session_id)) return null;
+    mkdirSync(runs_directory, { recursive: true });
+    const record_path = join(runs_directory, `${session_id}.json`);
+    writeFileSync(record_path, `${JSON.stringify({ path: resolve(run_path), kind: run_kind })}\n`);
+    return record_path;
+}
+
+export function runCli(all_raw, now_ms = Date.now(), session_id = process.env.CLAUDE_CODE_SESSION_ID, runs_directory = OPEN_RUNS_DIRECTORY) {
     const step = parseArguments(all_raw);
     if (!step.command) throw new Error('usage: status_update.mjs [--state file.json | --html page.html] [--updater name] <command> [arguments]');
     const page_path = step.options.html;
@@ -105,6 +127,11 @@ export function runCli(all_raw, now_ms = Date.now()) {
     if (all_problems.length) throw new Error(`the new state fails its checks:\n${all_problems.map(problem => `- ${problem.text} (${problem.detail})`).join('\n')}`);
     if (page_html !== null) writeFileSync(page_path, writeEmbeddedState(page_html, next_state));
     else if (state_path) writeFileSync(state_path, `${JSON.stringify(next_state, null, 2)}\n`);
+    try {
+        recordOpenRun(session_id, page_path ?? state_path, page_path ? 'html' : 'state', runs_directory);
+    } catch (error) {
+        process.stderr.write(`the status was written, but the run record for the wake hook was not: ${error.message}\n`);
+    }
     return next_state;
 }
 

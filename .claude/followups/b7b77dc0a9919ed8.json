@@ -1,0 +1,8 @@
+{
+  "rule_id": "package-inventory",
+  "file_path": "packages/claude-dev-env/.agents/skills/agent-status-watchdog/watchdog_core.mjs",
+  "message": "production file is absent from package inventory",
+  "check_id": "package-inventory",
+  "severity": "smell",
+  "origin_commit": "5e67d2b5713c6c0e29374b8dc5e38abc784bddfd"
+}

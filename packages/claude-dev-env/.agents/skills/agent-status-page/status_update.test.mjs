@@ -7,8 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { loadStatusCore } from './status_core.mjs';
-import { readEmbeddedState, runCli, writeEmbeddedState } from './status_update.mjs';
+import { DEFAULT_HEARTBEAT_SECONDS, readEmbeddedState, runCli, writeEmbeddedState } from './status_update.mjs';
 
+process.env.CLAUDE_CODE_SESSION_ID = '';
 const script_path = join(dirname(fileURLToPath(import.meta.url)), 'status_update.mjs');
 const start_ms = Date.parse('2026-12-18T12:00:00.000Z');
 const minute = 60_000;
@@ -38,7 +39,7 @@ test('a run started, worked and finished through the updater stays valid and rea
 test('a step that would leave the state invalid is refused and the file is left as it was', () => withFolder(folder => {
     const state_path = join(folder, 'state.json');
     const created = runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init', 'only|Only task'], start_ms);
-    assert.equal(created.heartbeat_seconds, 300);
+    assert.equal(created.heartbeat_seconds, 900);
     const before = readFileSync(state_path, 'utf8');
     assert.throws(() => runCli(['--state', state_path, 'finish', 'missing'], start_ms + minute), /no task with id "missing"/);
     assert.throws(() => runCli(['--state', state_path, 'estimate', 'only', '0'], start_ms + minute), /fails its checks:\n- Task 1 has an estimate of zero or less \(tasks\[0\]\.estimate_seconds must be a number from 1 to 2592000\)/);
@@ -157,3 +158,24 @@ test('the check step stamps only the task it names', () => withFolder(folder => 
     const checked = runCli(['--state', state_path, 'check', 'b'], start_ms + 5 * minute);
     assert.deepEqual(checked.tasks.map(task => task.checked_at), [new Date(start_ms + minute).toISOString(), new Date(start_ms + 5 * minute).toISOString()]);
 }));
+
+test('init with no task list starts the standard phases, push and pre-PR passes included, and flags a 15-minute silence as stale', () => withFolder(folder => {
+    const state_path = join(folder, 'state.json');
+    const created = runCli(['--state', state_path, '--updater', 'helper', '--title', 'Run', '--goal', 'Ship it', 'init'], start_ms);
+    assert.equal(created.heartbeat_seconds, DEFAULT_HEARTBEAT_SECONDS);
+    assert.equal(DEFAULT_HEARTBEAT_SECONDS, 900);
+    assert.deepEqual(created.tasks.map(task => task.id), ['plan', 'build', 'verify', 'push', 'passes', 'pr']);
+    assert.equal(created.tasks.find(task => task.id === 'passes').title, 'Pre-PR passes');
+    const core = loadStatusCore();
+    assert.notEqual(core.view(created, start_ms + 15 * minute).status, 'stale');
+    assert.equal(core.view(created, start_ms + 15 * minute + 1000).status, 'stale');
+}));
+
+test('a status with no heartbeat_seconds fails its checks', () => {
+    const state = {
+        schema: 'agent-status/1', title: 'Run', goal: 'Goal', activity: 'Idle', updater: 'helper',
+        updated_at: new Date(start_ms).toISOString(), tasks: [{ id: 'push', title: 'Push the branch', state: 'todo' }],
+    };
+    const all_problems = loadStatusCore().validate(state, start_ms);
+    assert.ok(all_problems.some(problem => problem.detail.includes('heartbeat_seconds')), JSON.stringify(all_problems));
+});

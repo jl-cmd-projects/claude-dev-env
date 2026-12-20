@@ -132,6 +132,21 @@ def _invokes_skill(
     return next(_named_skill_inputs(all_entry_fields, skill_names), None) is not None
 
 
+def _invokes_skill_with_success(
+    all_entry_fields: dict[str, object],
+    skill_names: Collection[str],
+    slash_command_markers: Collection[str],
+    all_succeeded_ids: set[object] | None,
+) -> bool:
+    command_text = _user_command_text(all_entry_fields)
+    if command_text is not None:
+        return any(marker in command_text for marker in slash_command_markers)
+    return any(
+        all_succeeded_ids is None or each_block.get("id") in all_succeeded_ids
+        for each_block in _named_skill_blocks(all_entry_fields, skill_names)
+    )
+
+
 def _parsed_entry(each_line: str) -> dict[str, object] | None:
     try:
         all_entry_fields = json.loads(each_line)
@@ -288,13 +303,14 @@ def _reads_whole_skill_file(
     return False
 
 
-def is_skill_loaded_after_last_compaction_newest_first(
+def is_skill_loaded_newest_first(
     all_lines_newest_first: Iterable[str],
     skill_names: Collection[str],
     slash_command_markers: Collection[str],
     all_skill_file_suffixes: Collection[str] = (),
+    stops_at_compaction: bool = True,
 ) -> bool:
-    """Return whether a matching invocation follows the last compact boundary, reading the newest line first.
+    """Return whether a matching invocation follows the last compact boundary, or any load when ``stops_at_compaction`` is False, reading the newest line first.
 
     ::
 
@@ -303,10 +319,15 @@ def is_skill_loaded_after_last_compaction_newest_first(
         no load and no compact boundary             -> False
         newest first: result, Read of .../pr-lifecycle/SKILL.md   -> True, with "/pr-lifecycle/SKILL.md" a suffix
         the same Read with a limit, an offset past 1, an error result, or no result -> False
+        newest first: compact boundary, ..., load, with stops_at_compaction False  -> True
+        newest first: error result, Skill call with that id, stops_at_compaction False -> False
+        a Skill call with no result yet, stops_at_compaction False                   -> False
 
-    The first load or compact boundary met decides. With no skill file
-    suffixes, the answer equals ``is_skill_loaded_after_last_compaction`` on
-    the same lines in file order. A ``Read`` call counts as a load when its
+    By default the first load or compact boundary met decides, and with no
+    skill file suffixes the answer equals ``is_skill_loaded_after_last_compaction``
+    on the same lines in file order. With ``stops_at_compaction`` False, any
+    load in the lines decides, and a Skill call counts only once a newer tool
+    result carries its id with no ``is_error``. A ``Read`` call counts as a load when its
     ``file_path``, with backslashes read as slashes, ends with one of
     ``all_skill_file_suffixes``, it sets no ``limit`` and no ``offset`` past
     line 1, and a newer tool result carries its id with no ``is_error``. An
@@ -324,6 +345,8 @@ def is_skill_loaded_after_last_compaction_newest_first(
         all_skill_file_suffixes: Path endings of the skill's own file that a
             whole-file ``Read`` of counts as a load, such as
             ``/pr-lifecycle/SKILL.md``. Empty counts no ``Read``.
+        stops_at_compaction: When False, compact boundaries and Antigravity
+            checkpoints are passed over, so a load anywhere in the session counts.
     """
     all_folded_suffixes = tuple(_normalized_path(each_suffix) for each_suffix in all_skill_file_suffixes)
     all_succeeded_ids: set[object] = set()
@@ -337,12 +360,15 @@ def is_skill_loaded_after_last_compaction_newest_first(
         if all_entry_fields is None:
             continue
         if _is_compaction_boundary(all_entry_fields):
-            return False
-        if _invokes_skill(all_entry_fields, skill_names, slash_command_markers):
+            if stops_at_compaction:
+                return False
+            continue
+        all_succeeded_ids.update(_succeeded_result_ids(all_entry_fields))
+        required_result_ids = None if stops_at_compaction else all_succeeded_ids
+        if _invokes_skill_with_success(all_entry_fields, skill_names, slash_command_markers, required_result_ids):
             return True
         if not all_folded_suffixes:
             continue
-        all_succeeded_ids.update(_succeeded_result_ids(all_entry_fields))
         if _reads_whole_skill_file(all_entry_fields, all_folded_suffixes, all_succeeded_ids):
             return True
         if _reads_whole_antigravity_skill_file(all_entry_fields, all_folded_suffixes, all_done_step_indices):

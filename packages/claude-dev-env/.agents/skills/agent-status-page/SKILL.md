@@ -18,7 +18,9 @@ node build_page.mjs --out build-status.html --title "Nightly build" --state run.
 
 - On claude.ai, publish that file and give it a page database: declare the `db` capability with `{"rules":[{"path":"status","read":"view","write":"admin"}]}`, then write each status to document `status/current` with `db_write` (op `set`, `ifVersion` from the latest `db_get`). The open page shows each write within seconds, with no republish.
 - Anywhere else, the page reads the JSON in its script tag with id `agent-status-state`. Replace that JSON to update it.
-- Write the whole object at every step, and at least once every `heartbeat_seconds`.
+- Write the whole object at every phase change, push, PR gate and pre-PR pass included, and at least once every `heartbeat_seconds`. `init` sets `heartbeat_seconds` to 900, so 15 minutes of silence turns the page red. Keep `--heartbeat` at 900 or lower.
+- When a verifier or review round starts, write its start time to that task's `note`. When the round ends, add its verdict, as in `--note "Round 2 started 14:05, verdict: 3 findings fixed"`.
+- Ending your turn does not stop the clock: the `lifecycle/status_page_wake.mjs` Stop hook wakes you before the page goes stale, as [lifecycle-cleanup.md](../../../hooks/features/lifecycle-cleanup.md) says. When it wakes you, read the evidence and write the status.
 - The page has light and dark themes and a phone layout. It moves only while a task runs on fresh data, and not at all under reduced motion. Its "For agents" section tells any agent that opens the file how to keep it current.
 - A watchdog can write its own record to `status/watchdog` beside the status. [`watchdog_overlay.js`](watchdog_overlay.js) decides what the page adds from it: an amber "Nudged at 9:41 PM to send a fresh update" note while the run is open, a "You were flagged at 9:50 PM" line on the red alert, and a "Watchdog not checking" note when the watchdog's last check is over 6 minutes old, one missed check past its five-minute write. It never changes what the core decided, so the record can only add a warning. Its property tests are in [`watchdog_overlay.test.mjs`](watchdog_overlay.test.mjs).
 - Every time on the page is written out in full words, such as "2 hours 10 minutes left". When a status fails its checks, the page lists each problem as a plain sentence and keeps the field each one names in a closed "Details for agents" fold.
@@ -48,10 +50,12 @@ cd packages/claude-dev-env && node --test .agents/skills/agent-status-page/*.tes
 
 ## Update a status
 
+After the first publish, each update is one command and one write. Run `status_update.mjs`, then pass the object it prints to one `db_write` (op `set`, path `status/current`, `ifVersion` from the version your last `db_write` returned). Read the guide, `describe_capabilities`, `db_get` or a screenshot only for the first publish, or when a write is refused for a stale version.
+
 [`status_update.mjs`](status_update.mjs) applies one step, stamps `updated_at`, and refuses to write a status that fails the core's checks. It then lists each problem as a plain sentence, with the field it names in brackets for agents:
 
 ```bash
-node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" --heartbeat 300 init "plan|Plan the work|600" "build|Build it"
+node status_update.mjs --state run.json --updater "Build helper" --title "Nightly build" --goal "Cut the nightly build time" init "plan|Plan the work|600" "build|Build it"
 node status_update.mjs --state run.json start plan --activity "Reading the logs"
 node status_update.mjs --state run.json check plan --note "Two commits, tests green"
 node status_update.mjs --state run.json finish plan --note "Plan agreed"
@@ -59,4 +63,4 @@ node status_update.mjs --state run.json heartbeat
 node status_update.mjs --html build-status.html start build
 ```
 
-Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.
+Commands: `init`, `start`, `check id`, `finish`, `skip`, `block`, `add "id|title|seconds" [--after id]`, `estimate id seconds`, `activity text`, `heartbeat`. Options: `--note`, `--activity`, `--updater`, `--heartbeat`. `init` with no task list starts the standard phases: `plan`, `build`, `verify`, `push`, `passes` (Pre-PR passes) and `pr`. It prints the new object, ready to write to the page database with `db_write`. `--html` updates the status inside an exported page. `start` stamps `checked_at` with the start time, and `check id` stamps it again. Run `check` only after you read the worker's evidence.

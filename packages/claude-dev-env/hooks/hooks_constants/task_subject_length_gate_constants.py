@@ -13,8 +13,10 @@ __all__ = [
     "PRE_TOOL_USE_EVENT_NAME",
     "DENY_DECISION",
     "MAXIMUM_SUBJECT_CHARACTERS",
+    "MAXIMUM_OPEN_LIST_CHARACTERS",
     "LONG_SUBJECT_REASON_TEMPLATE",
     "LONG_TODO_ITEM_REASON_TEMPLATE",
+    "LONG_OPEN_LIST_REASON_TEMPLATE",
 ]
 
 TOOL_NAME_KEY = "tool_name"
@@ -27,6 +29,7 @@ TODO_CONTENT_KEY = "content"
 PRE_TOOL_USE_EVENT_NAME = "PreToolUse"
 DENY_DECISION = "deny"
 MAXIMUM_SUBJECT_CHARACTERS = 80
+MAXIMUM_OPEN_LIST_CHARACTERS = 400
 
 _SHORTEN_INSTRUCTION = (
     " The user reads the task list to see where things stand and what is left."
@@ -40,4 +43,14 @@ LONG_SUBJECT_REASON_TEMPLATE = (
 LONG_TODO_ITEM_REASON_TEMPLATE = (
     'Task list item {position} ("{content}") is {length} characters and the limit is {maximum}.'
     + _SHORTEN_INSTRUCTION
+)
+LONG_OPEN_LIST_REASON_TEMPLATE = (
+    "With this item the open task list would hold {count} items and {length} characters,"
+    " and the limit is {maximum}."
+    " The user reads the whole open list at a glance, so a list with one item per worker, pull request"
+    " or step reads as a wall of words."
+    " Merge the open items into one item per outcome the user waits on, about 50 characters each:"
+    " rename one item per outcome with TaskUpdate, move the per-worker and per-pull-request detail"
+    " into its description, and mark the items it replaces completed or deleted."
+    " Create a new item only once the open list is under the limit."
 )

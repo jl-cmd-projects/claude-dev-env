@@ -1,5 +1,43 @@
 # Changelog
 
+## [8.180.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.180.0...claude-dev-env-v8.180.1) (2026-12-20)
+
+
+### Documentation
+
+* **agents-guidance:** add worker run rules to tools guide ([#2970](https://github.com/jl-cmd-projects/claude-dev-env/issues/2970)) ([5b479c7](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b479c797c8584acf7abad63598e12e576c6473d))
+
+
+### Tests
+
+* **hooks:** prove a question after a long brief reaches the user ([#2969](https://github.com/jl-cmd-projects/claude-dev-env/issues/2969)) ([fa6462a](https://github.com/jl-cmd-projects/claude-dev-env/commit/fa6462af4c3ce0a29c746f882f5d6b9988e3096d))
+
+## [8.180.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.179.0...claude-dev-env-v8.180.0) (2026-12-19)
+
+
+### Features
+
+* **agent-status-page:** one-write updates, 900-second heartbeat, standard phases ([#2964](https://github.com/jl-cmd-projects/claude-dev-env/issues/2964)) ([d5d2bea](https://github.com/jl-cmd-projects/claude-dev-env/commit/d5d2bea5a21780df65a99d7efc0a703b705dc30d))
+
+## [8.179.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.3...claude-dev-env-v8.179.0) (2026-12-19)
+
+
+### Features
+
+* **hooks:** refuse a task list over 400 open characters ([#2962](https://github.com/jl-cmd-projects/claude-dev-env/issues/2962)) ([e2fa3bb](https://github.com/jl-cmd-projects/claude-dev-env/commit/e2fa3bbc01f201f12f9d878e05c81288432369ec))
+
+
+### Maintenance
+
+* **hooks:** retire the question length cap gate ([#2959](https://github.com/jl-cmd-projects/claude-dev-env/issues/2959)) ([7fe2cb7](https://github.com/jl-cmd-projects/claude-dev-env/commit/7fe2cb7ab26c25c1edab04a946528ec68661d6d2))
+
+## [8.178.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.2...claude-dev-env-v8.178.3) (2026-12-19)
+
+
+### Documentation
+
+* **rules:** drop the pre-question word cap from the question rule ([#2956](https://github.com/jl-cmd-projects/claude-dev-env/issues/2956)) ([4cb36f7](https://github.com/jl-cmd-projects/claude-dev-env/commit/4cb36f721274278c727da23b4c21dc61bf03158f))
+
 ## [8.178.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.178.1...claude-dev-env-v8.178.2) (2026-12-19)
 
 
