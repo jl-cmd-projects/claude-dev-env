@@ -57,3 +57,27 @@ UNLISTED_NAME = "files past the ones GitHub lists"
 ALL_VIEWED_KEYS = ("baseRefName", "headRefName", "body")
 ALL_DEFAULT_BRANCH_WORDS = ("gh", "repo", "view", "--json", "defaultBranchRef")
 DEFAULT_BRANCH_TEXT_TEMPLATE = '"name":"{base}"'
+ALL_ORIGIN_URL_WORDS = ("git", "config", "--get", "remote.origin.url")
+ALL_WORKTREE_IDENTITY_WORDS = (
+    "git",
+    "rev-parse",
+    "--path-format=absolute",
+    "--show-toplevel",
+    "--git-common-dir",
+    "--symbolic-full-name",
+    "HEAD",
+)
+WORKTREE_IDENTITY_LINE_COUNT = 3
+ALL_WORKTREE_LIST_WORDS = ("git", "worktree", "list", "--porcelain", "-z")
+WORKTREE_PATH_PREFIX = "worktree "
+RECORD_END = "\0\0"
+BRANCH_REF_PREFIX = "refs/heads/"
+WORKTREE_BRANCH_PREFIX = "branch " + BRANCH_REF_PREFIX
+HIDDEN_NAME_PREFIX = "."
+GITHUB_REMOTE_PATTERN = re.compile(
+    r"(?:https?://(?:[^/\s@]+@)?github\.com/|"
+    r"ssh://(?:[^/\s@]+@)?(?:github\.com|ssh\.github\.com:443)/|"
+    r"[^/\s@:]+@github\.com:)"
+    r"(?P<repository>[\w.-]+/[\w.-]+?)(?:\.git)?/?",
+    re.IGNORECASE | re.ASCII,
+)
