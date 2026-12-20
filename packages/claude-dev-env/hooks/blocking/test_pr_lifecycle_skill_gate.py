@@ -36,10 +36,16 @@ PROVEN_FOLLOWUP_BODY = (
 )
 
 
+def _skill_load_text(skill_name: str) -> str:
+    call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_skill", "name": "Skill", "input": {"skill": skill_name}}]}}
+    result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_skill", "content": f"Launching skill: {skill_name}"}]}}
+    return json.dumps(call) + "\n" + json.dumps(result)
+
+
 def _transcript(tmp_path: Path, skill_name: str | None = None, compact: bool = False) -> Path:
     lines = [json.dumps({"type": "user", "message": {"content": "Start."}})]
     if skill_name:
-        lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": skill_name}}]}}))
+        lines.append(_skill_load_text(skill_name))
     if compact:
         lines.append(json.dumps({"subtype": "compact_boundary"}))
     transcript_path = tmp_path / "session.jsonl"
@@ -153,6 +159,16 @@ def test_skill_call_whose_result_failed_stays_denied(tmp_path: Path) -> None:
     _assert_denied(_payload("git commit -m fix", path))
 
 
+def test_skill_call_with_no_result_before_compaction_stays_denied(tmp_path: Path) -> None:
+    path = tmp_path / "unfinished.jsonl"
+    all_lines = [
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}),
+        json.dumps({"subtype": "compact_boundary"}),
+    ]
+    path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+    _assert_denied(_payload("git commit -m fix", path))
+
+
 def test_compaction_with_no_load_in_the_session_stays_denied(tmp_path: Path) -> None:
     _assert_denied(_payload("git commit -m fix", _transcript(tmp_path, compact=True)))
 
@@ -160,7 +176,7 @@ def test_compaction_with_no_load_in_the_session_stays_denied(tmp_path: Path) -> 
 def test_agent_transcript_can_supply_invocation(tmp_path: Path) -> None:
     session_path = _transcript(tmp_path)
     agent_path = tmp_path / "agent.jsonl"
-    agent_path.write_text(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}) + "\n", encoding="utf-8")
+    agent_path.write_text(_skill_load_text("pr-lifecycle") + "\n", encoding="utf-8")
     payload = _payload("git push", session_path)
     payload["agent_transcript_path"] = str(agent_path)
     assert gate.decision_for(payload) is None
@@ -172,7 +188,7 @@ def _subagent_transcript(tmp_path: Path, agent_id: str, skill_name: str | None) 
     subagent_path = subagent_directory / f"agent-{agent_id}.jsonl"
     lines = [json.dumps({"type": "user", "message": {"content": "Task."}})]
     if skill_name:
-        lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": skill_name}}]}}))
+        lines.append(_skill_load_text(skill_name))
     subagent_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return subagent_path
 
@@ -211,7 +227,7 @@ def test_agent_id_with_path_separator_is_not_followed(tmp_path: Path) -> None:
     session_path = _transcript(tmp_path)
     escaped_path = tmp_path / "session" / "agent-x.jsonl"
     escaped_path.parent.mkdir(parents=True)
-    escaped_path.write_text(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}) + "\n", encoding="utf-8")
+    escaped_path.write_text(_skill_load_text("pr-lifecycle") + "\n", encoding="utf-8")
     payload = _payload("git push", session_path)
     payload["agent_id"] = "../agent-x"
     _assert_denied(payload)
@@ -646,9 +662,7 @@ EVALUATED_BODY = (
     "## Proof in practice\nRan `python probe.py`.\n\n"
     "## Eval\nTen labeled cases, exact-match grader. Ran `python eval.py`: 10/10.\n"
 )
-SKILL_LOAD_LINE = json.dumps(
-    {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "pr-lifecycle"}}]}}
-)
+SKILL_LOAD_LINE = _skill_load_text("pr-lifecycle")
 def _transcript_with_lines(tmp_path: Path, file_name: str, all_lines: list[str]) -> Path:
     transcript_path = tmp_path / file_name
     transcript_path.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
