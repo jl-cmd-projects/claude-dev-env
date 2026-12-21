@@ -68,7 +68,7 @@ def is_allowed_pair(model: object, effort: object) -> bool:
     ::
 
         ("claude-opus-5-5", "high") -> True       ("opus", "max") -> False
-        ("claude-haiku-5-5", "max") -> True       ("gpt-5", "low") -> False
+        ("claude-haiku-5-5", "max") -> False      ("gpt-5", "low") -> False
 
     Args:
         model: A model alias or id.
