@@ -35,10 +35,8 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
-from hooks_constants.pull_request_size_constants import ALL_READY_WORDS, REDIRECT_PATTERN
 from blocking.followup_pr_dedupe import (
     all_create_argument_lists,
-    all_pull_request_argument_lists,
     create_tool_fields,
     duplicate_followup_reason,
     shell_command,
@@ -46,18 +44,16 @@ from blocking.followup_pr_dedupe import (
 from blocking.gate_run_reads import gate_run, read_deadlines_started
 from blocking.merge_review_gate_parts.create_folders import all_placed_creates
 from blocking.pull_request_openings import normalized_command, workflow_opening
-from blocking.pull_request_size import oversize_or_base_reason
+from blocking.pull_request_size import marks_ready, oversize_or_base_reason
 from hooks_constants.gate_fault import gate_fault_reason
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
 
 
 def _matches_shell_command(command: str, folder: str | None) -> bool:
-    command_without_redirects = REDIRECT_PATTERN.sub("", command)
-    all_ready_argument_lists = all_pull_request_argument_lists(command_without_redirects, ALL_READY_WORDS, "")
     return (
         next(all_create_argument_lists(command), None) is not None
         or workflow_opening(command, folder) is not None
-        or next(all_ready_argument_lists, None) is not None
+        or marks_ready(command)
         or bool(all_placed_creates(command, folder))
     )
 

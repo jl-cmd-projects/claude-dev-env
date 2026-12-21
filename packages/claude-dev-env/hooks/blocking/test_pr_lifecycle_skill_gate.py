@@ -317,6 +317,7 @@ ALL_OPENING_COMMANDS = (
     "gh workflow run open.yml -f head=h -f title=t",
     "gh pr ready 7",
     "gh pr 2>/dev/null ready 7",
+    "T=$(env) gh pr ready 7",
     "X=$(git push) gh pr create --fill",
     "GH_TOKEN=$(gh auth token -u me) gh pr create --fill",
     "case x in x) gh pr create --fill ;; esac",

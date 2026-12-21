@@ -121,14 +121,36 @@ def refusal_reason(
     return size.OVERSIZE_REASON_TEMPLATE.format(line_count=line_count)
 
 
+def _ready_selector(all_segment_tokens: list[str]) -> list[str] | None:
+    ready_text = shlex.join(unquoted_token(each) for each in all_segment_tokens if each != ")")
+    return next(dedupe.all_pull_request_argument_lists(ready_text, size.ALL_READY_WORDS, ""), None)
+
+
+def _all_segments_without_redirects(command: str) -> Iterator[list[str]]:
+    return dedupe.all_command_segments(size.REDIRECT_PATTERN.sub("", command))
+
+
+def marks_ready(command: str) -> bool:
+    """Return whether a shell command marks a pull request ready, as the size check reads it.
+
+    ::
+
+        gh pr ready 7                -> True
+        gh pr 2>/dev/null ready 7    -> True
+        T=$(env) gh pr ready 7       -> True
+        gh pr view 7                 -> False
+    """
+    return any(_ready_selector(each) is not None for each in _all_segments_without_redirects(command))
+
+
 def _all_ready_reasons(command: str, folder: str | None) -> Iterator[str | None]:
     state = FolderState(folder, True)
     all_seen: list[tuple[str | None, list[str]]] = []
-    for each_segment in dedupe.all_command_segments(size.REDIRECT_PATTERN.sub("", command)):
+    for each_segment in _all_segments_without_redirects(command):
         state = state_after_folder_change(each_segment, state)
-        ready_text = shlex.join(unquoted_token(each) for each in each_segment if each != ")")
-        all_selectors = dedupe.all_pull_request_argument_lists(ready_text, size.ALL_READY_WORDS, "")
-        selector = next(all_selectors, [size.UNDO_OPTION])
+        selector = _ready_selector(each_segment)
+        if selector is None:
+            continue
         folder_selector = (state.folder, selector)
         if folder_selector in all_seen or size.UNDO_OPTION in selector or not state.is_followed:
             continue
