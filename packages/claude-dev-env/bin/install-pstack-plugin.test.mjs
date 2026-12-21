@@ -121,10 +121,10 @@ test('a failed Claude refresh falls back to removing and adding the marketplace 
     assert.equal(outcome.status, 'installed');
     assert.deepEqual(runner.calls.map(call => call.commandArguments), [
         ['plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
-        ['plugin', 'uninstall', 'usage-wrapup@claude-mods-framework'],
-        ['plugin', 'marketplace', 'remove', 'claude-mods-framework'],
+        ['plugin', 'uninstall', 'usage-wrapup@mod-deck'],
+        ['plugin', 'marketplace', 'remove', 'mod-deck'],
         ['plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
-        ['plugin', 'install', 'usage-wrapup@claude-mods-framework', '--scope', 'user'],
+        ['plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
     ]);
 });
 
@@ -351,7 +351,7 @@ test('the usage-wrapup plan adds the mods framework marketplace and installs the
     assert.equal(plan.homeVariable, 'CLAUDE_CONFIG_DIR');
     assert.deepEqual(plan.commands, [
         ['plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
-        ['plugin', 'install', 'usage-wrapup@claude-mods-framework', '--scope', 'user'],
+        ['plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
     ]);
 });
 
@@ -367,9 +367,9 @@ test('installing usage-wrapup runs only the Claude commands, inside the managed 
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
-        ['claude', 'plugin', 'marketplace', 'update', 'claude-mods-framework'],
-        ['claude', 'plugin', 'install', 'usage-wrapup@claude-mods-framework', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'usage-wrapup@claude-mods-framework', '--scope', 'user'],
+        ['claude', 'plugin', 'marketplace', 'update', 'mod-deck'],
+        ['claude', 'plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
+        ['claude', 'plugin', 'update', 'usage-wrapup@mod-deck', '--scope', 'user'],
     ]);
     for (const call of runner.calls) {
         assert.deepEqual(call.environment, { CLAUDE_CONFIG_DIR: ROOTS.claudeRoot });
@@ -403,7 +403,7 @@ test('the usage-wrapup opt-out flag and variable turn off only usage-wrapup', ()
 for (const spec of [DRAWER_CORE_PLUGIN_SPEC, USAGE_WRAPUP_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC]) {
     test(`${spec.name} comes from the whole mods framework marketplace`, () => {
         assert.equal(spec.marketplaceRepository, 'jl-cmd-projects/claude-mods-framework');
-        assert.equal(spec.pluginIdentifier, `${spec.name}@claude-mods-framework`);
+        assert.equal(spec.pluginIdentifier, `${spec.name}@mod-deck`);
         assert.deepEqual(spec.sparsePaths, []);
     });
 }
@@ -417,13 +417,13 @@ test('should add and update the mods framework marketplace once for drawer-core,
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
-        ['claude', 'plugin', 'marketplace', 'update', 'claude-mods-framework'],
-        ['claude', 'plugin', 'install', 'drawer-core@claude-mods-framework', '--scope', 'user'],
-        ['claude', 'plugin', 'install', 'usage-wrapup@claude-mods-framework', '--scope', 'user'],
-        ['claude', 'plugin', 'install', 'subagent-models@claude-mods-framework', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'drawer-core@claude-mods-framework', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'usage-wrapup@claude-mods-framework', '--scope', 'user'],
-        ['claude', 'plugin', 'update', 'subagent-models@claude-mods-framework', '--scope', 'user'],
+        ['claude', 'plugin', 'marketplace', 'update', 'mod-deck'],
+        ['claude', 'plugin', 'install', 'drawer-core@mod-deck', '--scope', 'user'],
+        ['claude', 'plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
+        ['claude', 'plugin', 'install', 'subagent-models@mod-deck', '--scope', 'user'],
+        ['claude', 'plugin', 'update', 'drawer-core@mod-deck', '--scope', 'user'],
+        ['claude', 'plugin', 'update', 'usage-wrapup@mod-deck', '--scope', 'user'],
+        ['claude', 'plugin', 'update', 'subagent-models@mod-deck', '--scope', 'user'],
     ]);
 });
 
@@ -481,7 +481,7 @@ test('a Claude home that holds the old subagent-models copy gets only that copy 
     const claudeRoot = mkdtempSync(join(tmpdir(), 'retired-plugin-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
     mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'subagent-models', '0.3.0'), { recursive: true });
-    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'usage-wrapup', '0.4.0'), { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'usage-wrapup', '0.4.0'), { recursive: true });
     const runner = recordingRunner();
     const outcome = removeRetiredMarketplacePlugins(ALL_REPLACED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
@@ -953,7 +953,7 @@ test('should run no Claude command for pstack when the account sync supplies it,
 
 test('should install the mods framework plugins the account sync does not supply', (context) => {
     const claudeRoot = claudeHomeWithAccountSync(context, [
-        { name: 'drawer-core', marketplaceName: 'claude-mods-framework' },
+        { name: 'drawer-core', marketplaceName: 'mod-deck' },
     ]);
     const runner = recordingRunner();
     const allSpecs = [DRAWER_CORE_PLUGIN_SPEC, USAGE_WRAPUP_PLUGIN_SPEC];
