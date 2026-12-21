@@ -87,3 +87,27 @@ test('EVER_SHIPPED_SKILL_NAMES includes the e-swarm and e-teamwork skills', () =
 test('EVER_SHIPPED_SKILL_NAMES includes the full-send skill', () => {
     assert.equal(EVER_SHIPPED_SKILL_NAMES.has('full-send'), true);
 });
+
+test('EVER_SHIPPED_SKILL_NAMES retains retired doc-gist and source-command skills for pruning', () => {
+    const sourceSkillsDirectory = join(
+        PACKAGE_DIRECTORY,
+        PACKAGE_AGENTS_HOME_DIRECTORY_NAME,
+        MANAGED_SKILLS_DIRECTORY_NAME,
+    );
+    const allRetiredSkillNames = [
+        'doc-gist',
+        'source-command-commit',
+        'source-command-docupdate',
+        'source-command-hook-log-extract',
+        'source-command-hook-log-init',
+        'source-command-implement',
+        'source-command-right-size',
+        'source-command-stubcheck',
+        'source-command-sum',
+        'source-command-update-theme-db',
+    ];
+    for (const eachSkillName of allRetiredSkillNames) {
+        assert.equal(EVER_SHIPPED_SKILL_NAMES.has(eachSkillName), true, eachSkillName);
+        assert.equal(existsSync(join(sourceSkillsDirectory, eachSkillName)), false, eachSkillName);
+    }
+});
