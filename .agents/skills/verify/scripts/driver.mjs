@@ -88,6 +88,40 @@ export function inspectInstalledGuidance(guidancePath, claudeHome) {
     };
 }
 
+/**
+ * Verify that model-invocable skills link to `.agents/skills` and named-only skills stay in `.claude/skills` and `skills.json`.
+ *
+ * @param {string} skillsDirectory Installed `~/.claude/skills` directory.
+ * @param {string} agentsHomeSkillsDirectory Installed `~/.agents/skills` directory.
+ * @param {string} antigravityManifestPath Installed `~/.gemini/config/skills.json` path.
+ * @returns {{ passed: boolean, linkedSkills: import('node:fs').Dirent[], directSkills: import('node:fs').Dirent[] }}
+ */
+export function inspectInstalledSkills(skillsDirectory, agentsHomeSkillsDirectory, antigravityManifestPath) {
+    if (!existsSync(skillsDirectory) || !lstatSync(skillsDirectory).isDirectory()) {
+        return { passed: false, linkedSkills: [], directSkills: [] };
+    }
+    const installedSkills = readdirSync(skillsDirectory, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink());
+    const linkedSkills = installedSkills.filter((entry) => entry.isSymbolicLink());
+    const directSkills = installedSkills.filter((entry) => !entry.isSymbolicLink());
+    const antigravityManifest = existsSync(antigravityManifestPath)
+        ? JSON.parse(readFileSync(antigravityManifestPath, 'utf8'))
+        : null;
+    const manifestNames = new Set(
+        Array.isArray(antigravityManifest?.entries)
+            ? antigravityManifest.entries.flatMap((item) => (Array.isArray(item?.include_only) ? item.include_only : []))
+            : [],
+    );
+    const passed = linkedSkills.length > 0
+        && linkedSkills.every((entry) => existsSync(join(skillsDirectory, entry.name))
+            && existsSync(join(agentsHomeSkillsDirectory, entry.name))
+            && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name)))
+        && directSkills.every((entry) => entry.isDirectory()
+            && !existsSync(join(agentsHomeSkillsDirectory, entry.name))
+            && manifestNames.has(entry.name));
+    return { passed, linkedSkills, directSkills };
+}
+
 const checks = [];
 
 function record(label, passed, detail) {
@@ -177,28 +211,12 @@ function main() {
                 && installedSkills.some((entry) => existsSync(join(agentsHomeSkillsDirectory, entry.name))),
             agentsHomeSkillsDirectory,
         );
-        const linkedSkills = installedSkills.filter((entry) => entry.isSymbolicLink());
-        const directSkills = installedSkills.filter((entry) => !entry.isSymbolicLink());
         const antigravityManifestPath = join(sandboxHome, '.gemini', 'config', 'skills.json');
-        const antigravityManifest = existsSync(antigravityManifestPath)
-            ? JSON.parse(readFileSync(antigravityManifestPath, 'utf8'))
-            : null;
-        const manifestNames = new Set(
-            Array.isArray(antigravityManifest?.entries)
-                ? antigravityManifest.entries.flatMap((item) => (Array.isArray(item?.include_only) ? item.include_only : []))
-                : [],
-        );
+        const skillLayout = inspectInstalledSkills(skillsDirectory, agentsHomeSkillsDirectory, antigravityManifestPath);
+        const { linkedSkills, directSkills } = skillLayout;
         record(
             '~/.claude/skills links model-invocable skills and isolates named-only skills',
-            existsSync(skillsDirectory)
-                && lstatSync(skillsDirectory).isDirectory()
-                && linkedSkills.length > 0
-                && linkedSkills.every((entry) => existsSync(join(skillsDirectory, entry.name))
-                    && existsSync(join(agentsHomeSkillsDirectory, entry.name))
-                    && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name)))
-                && directSkills.every((entry) => entry.isDirectory()
-                    && !existsSync(join(agentsHomeSkillsDirectory, entry.name))
-                    && manifestNames.has(entry.name)),
+            skillLayout.passed,
             `${linkedSkills.length} linked, ${directSkills.length} named-only`,
         );
         const sampleSkillName = linkedSkills.find((entry) => existsSync(join(skillsDirectory, entry.name, 'SKILL.md')))?.name;
