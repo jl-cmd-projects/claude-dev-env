@@ -4,7 +4,7 @@ Back to [Model choice guides](README.md).
 
 ## In brief
 
-When a result is not good enough, first give the agent a way to check its own work. Then raise effort where the model has a step. Then move up one model at a lower effort.
+When a result is not good enough, first give the agent a way to check its own work. Then raise effort where the model has a step. Then move up one model.
 
 **When this applies:** A task fails or comes back weak on its current model and effort, and you want to try again. Every rung uses a pair from [Subagent model and effort](../rule-guides/subagent-model-effort.md).
 
@@ -18,6 +18,7 @@ The order comes from [Which Claude model should you build with](https://claude.d
 
 The rungs for steps 2 and 3, in order:
 
+- Haiku low to Haiku medium.
 - Haiku medium to Sonnet medium.
 - Sonnet medium to Opus low.
 - Opus low to Opus medium.
