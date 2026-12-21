@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.200.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.0...claude-dev-env-v8.200.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **installer:** name the mods marketplace mod-deck so its plugins install ([#3054](https://github.com/jl-cmd-projects/claude-dev-env/issues/3054)) ([64f54b6](https://github.com/jl-cmd-projects/claude-dev-env/commit/64f54b6967bcdbe768c4c2c67fa23d3a55de0e3e))
+* **installer:** remove plugin copies left under the old store name ([#3059](https://github.com/jl-cmd-projects/claude-dev-env/issues/3059)) ([9de7588](https://github.com/jl-cmd-projects/claude-dev-env/commit/9de75885900f5ebeda67845f7b58cabb6994149d))
+
 ## [8.200.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.199.0...claude-dev-env-v8.200.0) (2026-12-21)
 
 
