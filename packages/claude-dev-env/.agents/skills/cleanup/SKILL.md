@@ -15,18 +15,22 @@ Run a focused deletion and optimization pass on `<target>`.
   - When this session focused on a feature, module, or diff, target that scope.
   - Otherwise, ask the user which target to clean up.
 
+## Classify the target
+
+Split targets before setting expectations:
+
+- **New scaffolding, scripts, or large additions:** apply the 90% deletion or 90% speedup bar.
+- **Surgical bug fixes (small production diffs):** keep the minimum lines needed to prove and repair the defect with zero unrelated files. Report these separately from bulk code cuts.
+
 ## Procedure
 
-1. Record the baseline: files in scope, line count, passing checks, and any relevant runtime or size metric.
-2. Have an agent do an optimization pass on the work you built. Try to delete 90% of the code, without breaking anything.
-3. If they cannot confidently delete 90% without breaking things, back up until they get to a point where things are all working. That is the deletion point; report that final percentage.
-4. While they do it, focus on optimizations. If they can reach 90% better optimization for a given item that cannot remove 90% of its code, that is a suitable compromise.
-5. Re-run the relevant tests and checks to prove the final state works.
+1. Record the baseline: files in scope, line count, passing checks, and target classification. Whenever the target runs code (scripts, checks, tests, builds), time it before editing and name the slowest step.
+2. When cleaning multiple PRs, a folder, or a batch, inspect sibling PRs and existing repository helpers before editing one target in isolation. Pull repeated harnesses, wrappers, or boilerplate into one shared helper instead of leaving copies behind.
+3. Have an agent do an optimization pass on the work you built. Try to delete 90% of the code without breaking anything.
+4. When trimming lines stalls below 90%, test at least one structural swap before settling — for example, replace OS threads with deterministic replay, cache repeated builds or subprocesses, or replace custom code with the standard library or an existing repository helper.
+5. Do not stop after minor trims (dead imports, whitespace, tiny helper merges). If you still cannot hit 90% deletion or 90% speedup without breaking checks, back up to the smallest working point and list each kept block with why removing it breaks behavior and which structural swap you tried.
+6. Re-run the relevant tests and checks, and re-measure runtime for every executable target, to prove the final state works.
 
 ## Output
 
-Report:
-- Resolved target and scope
-- Baseline lines vs final lines and the final deletion percentage
-- Any items handled with a 90% optimization compromise and the measured gain
-- Verification command and result
+Follow the required report checklist in [reference/output.md](reference/output.md).
