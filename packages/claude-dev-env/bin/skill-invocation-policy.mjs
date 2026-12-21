@@ -22,6 +22,8 @@ import { isPathWithinManagedRoot, normalizePathForComparison } from './resolve-i
 const SKILL_MANIFEST_FILE_NAME = 'SKILL.md';
 const FRONTMATTER_FENCE = '---';
 const MODEL_INVOCATION_OFF_LINE = /^disable-model-invocation:\s*true\s*$/;
+const WINDOWS_UNC_PREFIX = '\\\\?\\UNC\\';
+const WINDOWS_EXTENDED_PREFIX = '\\\\?\\';
 
 export const CODEX_POLICY_RELATIVE_PATH = join('agents', 'openai.yaml');
 export const CODEX_IMPLICIT_INVOCATION_OFF = 'policy:\n  allow_implicit_invocation: false\n';
@@ -62,17 +64,73 @@ export function hasCodexImplicitInvocationDisabled(skillDirectory) {
     }
 }
 
+function stripWindowsExtendedPrefix(pathText) {
+    if (pathText.startsWith(WINDOWS_UNC_PREFIX)) {
+        return `\\\\${pathText.slice(WINDOWS_UNC_PREFIX.length)}`;
+    }
+    if (pathText.startsWith(WINDOWS_EXTENDED_PREFIX)) {
+        return pathText.slice(WINDOWS_EXTENDED_PREFIX.length);
+    }
+    return pathText;
+}
+
+function isDistinctFromClaudeAndAgents(candidateDirectory, roots) {
+    if (!candidateDirectory) return false;
+    const candidateKey = normalizePathForComparison(candidateDirectory);
+    if (roots.skillsInstallDirectory && candidateKey === normalizePathForComparison(roots.skillsInstallDirectory)) {
+        return false;
+    }
+    if (roots.skillsLookupDirectory && candidateKey === normalizePathForComparison(roots.skillsLookupDirectory)) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Return the harness skill directories eligible for named-only links in this install run.
+ *
+ * @param {{
+ *   source?: string,
+ *   skillsInstallDirectory?: string,
+ *   skillsLookupDirectory?: string,
+ *   codexSkillsInstallDirectory?: string | null,
+ *   antigravitySkillsInstallDirectory?: string | null,
+ * }} roots Install roots returned by resolveInstallRoot.
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} [environment]
+ * @returns {{ codexSkillsInstallDirectory: string | null, antigravitySkillsInstallDirectory: string | null }}
+ */
+export function activeHarnessNamedSkillDirectories(roots, environment = process.env) {
+    const isDefaultHome = !roots.source || roots.source === 'default-home';
+    const hasExplicitCodexHome = Boolean(environment?.CODEX_HOME?.trim());
+    const codexCandidate = (isDefaultHome || hasExplicitCodexHome)
+        ? (roots.codexSkillsInstallDirectory ?? null)
+        : null;
+    const antigravityCandidate = isDefaultHome
+        ? (roots.antigravitySkillsInstallDirectory ?? null)
+        : null;
+    return {
+        codexSkillsInstallDirectory: isDistinctFromClaudeAndAgents(codexCandidate, roots)
+            ? codexCandidate
+            : null,
+        antigravitySkillsInstallDirectory: isDistinctFromClaudeAndAgents(antigravityCandidate, roots)
+            ? antigravityCandidate
+            : null,
+    };
+}
+
 /**
  * Resolve every install destination for one shipped skill across harnesses.
  *
  * @param {string} skillSourceDirectory Source folder of the skill.
  * @param {string} skillName Directory name of the skill.
  * @param {{
+ *   source?: string,
  *   skillsInstallDirectory: string,
  *   skillsLookupDirectory: string,
  *   codexSkillsInstallDirectory?: string | null,
  *   antigravitySkillsInstallDirectory?: string | null,
- * }} roots Install roots returned by resolveInstallRoots.
+ * }} roots Install roots returned by resolveInstallRoot.
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} [environment]
  * @returns {{
  *   visibility: 'model-invocable' | 'named-only',
  *   copyDestination: string,
@@ -81,7 +139,7 @@ export function hasCodexImplicitInvocationDisabled(skillDirectory) {
  *   withdrawFromAgentsHome: boolean,
  * }}
  */
-export function resolveSkillMirrorTargets(skillSourceDirectory, skillName, roots) {
+export function resolveSkillMirrorTargets(skillSourceDirectory, skillName, roots, environment = process.env) {
     if (!isModelInvocationDisabled(skillSourceDirectory)) {
         return {
             visibility: 'model-invocable',
@@ -91,16 +149,17 @@ export function resolveSkillMirrorTargets(skillSourceDirectory, skillName, roots
             withdrawFromAgentsHome: false,
         };
     }
+    const activeDirectories = activeHarnessNamedSkillDirectories(roots, environment);
     const codexAllowsExplicitOnly = hasCodexImplicitInvocationDisabled(skillSourceDirectory);
     const antigravityAllowed = ANTIGRAVITY_NAMED_SKILL_ALLOWLIST.has(skillName);
     return {
         visibility: 'named-only',
         copyDestination: join(roots.skillsLookupDirectory, skillName),
-        codexLinkPath: codexAllowsExplicitOnly && roots.codexSkillsInstallDirectory
-            ? join(roots.codexSkillsInstallDirectory, skillName)
+        codexLinkPath: codexAllowsExplicitOnly && activeDirectories.codexSkillsInstallDirectory
+            ? join(activeDirectories.codexSkillsInstallDirectory, skillName)
             : null,
-        antigravityLinkPath: antigravityAllowed && roots.antigravitySkillsInstallDirectory
-            ? join(roots.antigravitySkillsInstallDirectory, skillName)
+        antigravityLinkPath: antigravityAllowed && activeDirectories.antigravitySkillsInstallDirectory
+            ? join(activeDirectories.antigravitySkillsInstallDirectory, skillName)
             : null,
         withdrawFromAgentsHome: true,
     };
@@ -150,7 +209,7 @@ export function isOwnedHarnessSkillLink(harnessLinkPath, skillsLookupDirectory) 
     const resolvedLookupRoot = resolve(skillsLookupDirectory);
     const expectedTarget = join(resolvedLookupRoot, basename(harnessLinkPath));
     if (isDirectoryPointerTo(harnessLinkPath, expectedTarget)) return true;
-    const rawTarget = readlinkSync(harnessLinkPath);
+    const rawTarget = stripWindowsExtendedPrefix(readlinkSync(harnessLinkPath));
     const normalizedTarget = resolve(dirname(harnessLinkPath), rawTarget);
     return isPathWithinManagedRoot(normalizedTarget, resolvedLookupRoot)
         && normalizePathForComparison(normalizedTarget) === normalizePathForComparison(expectedTarget);

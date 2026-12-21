@@ -20,6 +20,7 @@ import {
 import { EVER_REGISTERED_HOOK_RELATIVE_PATHS } from './ever-registered-hooks.mjs';
 import { EVER_SHIPPED_SKILL_NAMES } from './ever-shipped-skills.mjs';
 import {
+    activeHarnessNamedSkillDirectories,
     ensureHarnessNamedSkillLink,
     removeOwnedHarnessSkillLink,
     resolveSkillMirrorTargets,
@@ -532,6 +533,8 @@ export function linkEnabledPluginSkills({
     ];
     if (codexHome) {
         commandArguments.push('--codex-home', codexHome);
+    } else {
+        commandArguments.push('--no-codex-home');
     }
     const outcome = spawnSync(
         file,
@@ -2824,14 +2827,16 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
             if (didMove) movedDirectoryCount++;
         }
     }
+    const activeHarnessDirectories = activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION);
     for (const eachHarnessSkillsDirectory of [
-        INSTALL_ROOT_RESOLUTION.codexSkillsInstallDirectory,
-        INSTALL_ROOT_RESOLUTION.antigravitySkillsInstallDirectory,
+        activeHarnessDirectories.codexSkillsInstallDirectory,
+        activeHarnessDirectories.antigravitySkillsInstallDirectory,
     ]) {
         if (!eachHarnessSkillsDirectory || lstatSync(eachHarnessSkillsDirectory, { throwIfNoEntry: false })?.isDirectory() !== true) {
             continue;
         }
         for (const eachSkillName of [...priorSkillNames, ...retiredSkillNames]) {
+            if (typeof eachSkillName !== 'string') continue;
             if (NEVER_PRUNED_SKILL_DIRECTORIES.has(eachSkillName)) continue;
             if (installedSkillNames.has(eachSkillName)) continue;
             if (
@@ -3822,10 +3827,11 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     );
     allInstalledFiles.push(...skillLinks.createdLinkPaths);
     const harnessSkillLinkPaths = [];
+    const activeHarnessDirectories = activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION);
     for (const eachDecision of harnessSkillMirrorDecisions) {
         for (const [linkPath, harnessDirectory] of [
-            [eachDecision.codexLinkPath, INSTALL_ROOT_RESOLUTION.codexSkillsInstallDirectory],
-            [eachDecision.antigravityLinkPath, INSTALL_ROOT_RESOLUTION.antigravitySkillsInstallDirectory],
+            [eachDecision.codexLinkPath, activeHarnessDirectories.codexSkillsInstallDirectory],
+            [eachDecision.antigravityLinkPath, activeHarnessDirectories.antigravitySkillsInstallDirectory],
         ]) {
             if (linkPath) {
                 const linkOutcome = ensureHarnessNamedSkillLink(
@@ -3848,14 +3854,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         }
     }
     if (!selectedGroups) {
-        const shouldSyncCodexPluginLinks = INSTALL_ROOT_RESOLUTION.source === 'default-home'
-            || Boolean(process.env.CODEX_HOME?.trim());
         const linkedPluginSkills = linkEnabledPluginSkills({
             pythonCommand,
             claudeHome: CLAUDE_HOME,
             agentsHome: AGENTS_HOME,
             skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
-            codexHome: shouldSyncCodexPluginLinks ? INSTALL_ROOT_RESOLUTION.codexHomeDirectory : null,
+            codexHome: activeHarnessDirectories.codexSkillsInstallDirectory
+                ? INSTALL_ROOT_RESOLUTION.codexHomeDirectory
+                : null,
         });
         summary.linkedPluginSkills = linkedPluginSkills;
         if (linkedPluginSkills.status === 'failed') {
@@ -4159,8 +4165,13 @@ function executeUninstallPlan(plan, helpers = {}) {
             }
         } catch { /* leave non-empty dirs */ }
     }
-    removeEmptyDirectoryTree(INSTALL_ROOT_RESOLUTION.codexSkillsInstallDirectory);
-    removeEmptyDirectoryTree(INSTALL_ROOT_RESOLUTION.antigravitySkillsInstallDirectory);
+    const activeHarnessDirectories = activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION);
+    if (activeHarnessDirectories.codexSkillsInstallDirectory) {
+        removeEmptyDirectoryTree(activeHarnessDirectories.codexSkillsInstallDirectory);
+    }
+    if (activeHarnessDirectories.antigravitySkillsInstallDirectory) {
+        removeEmptyDirectoryTree(activeHarnessDirectories.antigravitySkillsInstallDirectory);
+    }
     removeEmptyDirectoryTree(INSTALL_ROOT_RESOLUTION.skillsInstallDirectory);
     removeEmptyDirectoryTree(INSTALL_ROOT_RESOLUTION.agentsInstallDirectory);
     removeEmptyDirectoryTree(AGENTS_HOME);

@@ -8,8 +8,12 @@ import {
     ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
     CODEX_IMPLICIT_INVOCATION_OFF,
     CODEX_POLICY_RELATIVE_PATH,
+    activeHarnessNamedSkillDirectories,
+    ensureHarnessNamedSkillLink,
     hasCodexImplicitInvocationDisabled,
     isModelInvocationDisabled,
+    isOwnedHarnessSkillLink,
+    removeOwnedHarnessSkillLink,
     resolveSkillMirrorTargets,
 } from './skill-invocation-policy.mjs';
 
@@ -148,5 +152,62 @@ test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .c
         rmSync(namedWithCodex, { recursive: true, force: true });
         rmSync(namedWithoutCodex, { recursive: true, force: true });
         rmSync(openSkill, { recursive: true, force: true });
+    }
+});
+
+test('activeHarnessNamedSkillDirectories isolates non-default installs and blocks Claude/agents collisions', () => {
+    const explicitRoots = {
+        source: 'explicit-target',
+        skillsInstallDirectory: join('tmp', 'target.agents', 'skills'),
+        skillsLookupDirectory: join('tmp', 'target', 'skills'),
+        codexSkillsInstallDirectory: join('home', '.codex', 'skills'),
+        antigravitySkillsInstallDirectory: join('home', '.gemini', 'config', 'skills'),
+    };
+    assert.deepEqual(activeHarnessNamedSkillDirectories(explicitRoots, {}), {
+        codexSkillsInstallDirectory: null,
+        antigravitySkillsInstallDirectory: null,
+    });
+    assert.deepEqual(
+        activeHarnessNamedSkillDirectories(explicitRoots, { CODEX_HOME: join('custom', '.codex') }),
+        {
+            codexSkillsInstallDirectory: join('home', '.codex', 'skills'),
+            antigravitySkillsInstallDirectory: null,
+        },
+    );
+    const collidingRoots = {
+        source: 'default-home',
+        skillsInstallDirectory: join('home', '.agents', 'skills'),
+        skillsLookupDirectory: join('home', '.claude', 'skills'),
+        codexSkillsInstallDirectory: join('home', '.agents', 'skills'),
+        antigravitySkillsInstallDirectory: join('home', '.claude', 'skills'),
+    };
+    assert.deepEqual(activeHarnessNamedSkillDirectories(collidingRoots, {}), {
+        codexSkillsInstallDirectory: null,
+        antigravitySkillsInstallDirectory: null,
+    });
+});
+
+test('ensureHarnessNamedSkillLink and removeOwnedHarnessSkillLink preserve user entries and remove dangling owned links', () => {
+    const sandbox = mkdtempSync(join(tmpdir(), 'cdev-harness-link-'));
+    const lookupRoot = join(sandbox, '.claude', 'skills');
+    const codexRoot = join(sandbox, '.codex', 'skills');
+    const skillTarget = join(lookupRoot, 'target-sweep');
+    const userDir = join(codexRoot, 'target-sweep');
+    try {
+        mkdirSync(skillTarget, { recursive: true });
+        mkdirSync(userDir, { recursive: true });
+        assert.equal(ensureHarnessNamedSkillLink(skillTarget, userDir, lookupRoot).action, 'skipped-user-entry');
+        assert.equal(removeOwnedHarnessSkillLink(userDir, lookupRoot), false);
+        rmSync(userDir, { recursive: true, force: true });
+
+        assert.equal(ensureHarnessNamedSkillLink(skillTarget, userDir, lookupRoot).action, 'created');
+        assert.equal(ensureHarnessNamedSkillLink(skillTarget, userDir, lookupRoot).action, 'already-pointing');
+        assert.equal(isOwnedHarnessSkillLink(userDir, lookupRoot), true);
+
+        rmSync(skillTarget, { recursive: true, force: true });
+        assert.equal(isOwnedHarnessSkillLink(userDir, lookupRoot), true);
+        assert.equal(removeOwnedHarnessSkillLink(userDir, lookupRoot), true);
+    } finally {
+        rmSync(sandbox, { recursive: true, force: true });
     }
 });

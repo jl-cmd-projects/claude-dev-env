@@ -779,3 +779,27 @@ def test_should_skip_codex_named_links_when_codex_home_collides_with_agents_or_c
     link_plugin_skills._sync_links(claude_home, agents_home, codex_home=claude_home)
     assert sorted(each.name for each in (agents_home / "skills").iterdir()) == ["tdd"]
     assert not (claude_home / "skills" / "visual-plan").exists()
+
+
+def test_should_honor_no_codex_home_flag_in_cli(
+    claude_home: Path, agents_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("visual-plan",))
+    turn_model_invocation_off(install_path, "visual-plan")
+    vp_policy = install_path / "skills" / "visual-plan" / "agents"
+    vp_policy.mkdir(parents=True, exist_ok=True)
+    (vp_policy / "openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "link_plugin_skills.py",
+            "--claude-home",
+            str(claude_home),
+            "--agents-home",
+            str(agents_home),
+            "--no-codex-home",
+        ],
+    )
+    assert link_plugin_skills.main() == 0
+    assert not (claude_home.parent / ".codex" / "skills" / "visual-plan").exists()

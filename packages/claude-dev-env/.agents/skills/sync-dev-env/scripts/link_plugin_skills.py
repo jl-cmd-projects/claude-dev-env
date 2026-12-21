@@ -701,10 +701,15 @@ def main() -> int:
     parser.add_argument("--claude-home", type=Path, default=DEFAULT_CLAUDE_HOME)
     parser.add_argument("--agents-home", type=Path, default=None)
     parser.add_argument("--codex-home", type=Path, default=None)
+    parser.add_argument("--no-codex-home", action="store_true")
     parsed_arguments = parser.parse_args()
     claude_home = Path(os.path.abspath(parsed_arguments.claude_home))
     agents_home = parsed_arguments.agents_home or default_agents_home(claude_home)
-    codex_home = parsed_arguments.codex_home or default_codex_home(claude_home)
+    codex_home = (
+        None
+        if parsed_arguments.no_codex_home
+        else parsed_arguments.codex_home or default_codex_home(claude_home)
+    )
     outcome_counts = _sync_links(claude_home, agents_home, codex_home=codex_home)
     print(
         SUMMARY_REPORT.format(

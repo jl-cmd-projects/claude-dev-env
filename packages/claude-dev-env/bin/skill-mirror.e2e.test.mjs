@@ -283,3 +283,28 @@ test('E2E: JS policy module, plugin linker, and start context projection agree o
         assert.equal(flags.codex_off, jsCodexOff, `${skillName}: Codex opt-out check disagrees between Python and JS`);
     }
 });
+
+test('E2E: --target install without CODEX_HOME leaves default .codex and .gemini/config/skills untouched', () => {
+    const homeDirectory = mkdtempSync(join(tmpdir(), 'cde-target-isolation-e2e-'));
+    const targetDirectory = join(homeDirectory, 'disposable', '.claude');
+    try {
+        const result = spawnSync(
+            process.execPath,
+            [INSTALLER_SCRIPT, '--no-git-hooks', '--target', targetDirectory],
+            {
+                env: {
+                    ...installerEnv(homeDirectory),
+                    CODEX_HOME: '',
+                },
+                encoding: 'utf8',
+            },
+        );
+        assert.equal(result.status, 0, result.stderr || result.stdout);
+        assert.equal(existsSync(join(targetDirectory, 'skills', 'target-sweep', 'SKILL.md')), true);
+        assert.equal(existsSync(join(homeDirectory, '.codex', 'skills', 'target-sweep')), false);
+        assert.equal(existsSync(join(homeDirectory, 'disposable', '.codex', 'skills', 'target-sweep')), false);
+        assert.equal(existsSync(join(homeDirectory, '.gemini', 'config', 'skills', 'target-sweep')), false);
+    } finally {
+        rmSync(homeDirectory, { recursive: true, force: true });
+    }
+});
