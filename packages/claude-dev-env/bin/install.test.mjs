@@ -3635,7 +3635,7 @@ test('a pstack install after a --no-pstack install seeds the Codex model sheet',
 });
 
 const USAGE_WRAPUP_CLAUDE_COMMANDS = Object.freeze([
-    'claude plugin marketplace add jl-cmd-projects/claude-mods-framework',
+    'claude plugin marketplace add jl-cmd-projects/mod-deck',
     'claude plugin marketplace update mod-deck',
     'claude plugin install drawer-core@mod-deck --scope user',
     'claude plugin install usage-wrapup@mod-deck --scope user',
@@ -3716,7 +3716,7 @@ test('the help output names the usage-wrapup opt-out beside the pstack one', () 
 });
 
 const MODS_FRAMEWORK_PLUGIN_CLAUDE_COMMANDS = Object.freeze([
-    'claude plugin marketplace add jl-cmd-projects/claude-mods-framework',
+    'claude plugin marketplace add jl-cmd-projects/mod-deck',
     'claude plugin marketplace update mod-deck',
     'claude plugin install drawer-core@mod-deck --scope user',
     'claude plugin install usage-wrapup@mod-deck --scope user',
