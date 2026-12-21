@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.194.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.194.0...claude-dev-env-v8.194.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **install:** list ten retired skills for automatic pruning ([#3033](https://github.com/jl-cmd-projects/claude-dev-env/issues/3033)) ([16da79e](https://github.com/jl-cmd-projects/claude-dev-env/commit/16da79e6ecce4cc214b3ccf89a12cd1dc842c9bf))
+
 ## [8.194.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.193.0...claude-dev-env-v8.194.0) (2026-12-21)
 
 
