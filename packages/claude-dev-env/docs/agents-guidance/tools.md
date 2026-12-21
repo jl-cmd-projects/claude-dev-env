@@ -25,4 +25,4 @@ These rules apply to every worker and every kickoff that starts one. They cut ti
 - **Images.** Shrink an image with [`agent_image_copy.py`](../../scripts/agent_image_copy.py) before you Read it.
 - **Briefs.** Put the four labelled lines the [orchestrator skill](../../.agents/skills/orchestrator/SKILL.md) names in every brief: `Outcome:`, `Scope settled:`, `Suggested route:`, and `On a blocker:`.
 - **Titles.** Keep a session title to 25 characters or fewer, in sentence case.
-- **Effort.** On Opus, Fable, or Haiku, a routine build or verify phase may run at `medium` effort once the root cause is known. Sonnet stays at `high`. The allowed pairs are in [subagent model and effort](../rule-guides/subagent-model-effort.md).
+- **Effort.** A routine build or verify phase may run at `low` effort once the root cause is known. The allowed pairs are in [subagent model and effort](../rule-guides/subagent-model-effort.md).

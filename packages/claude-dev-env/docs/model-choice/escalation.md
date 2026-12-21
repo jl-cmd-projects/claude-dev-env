@@ -4,7 +4,7 @@ Back to [Model choice guides](README.md).
 
 ## In brief
 
-When a result is not good enough, first give the agent a way to check its own work. Then raise effort where the model has a step. Then move up one model at a lower effort.
+When a result is not good enough, first give the agent a way to check its own work. Then raise effort where the model has a step. Then move up one model.
 
 **When this applies:** A task fails or comes back weak on its current model and effort, and you want to try again. Every rung uses a pair from [Subagent model and effort](../rule-guides/subagent-model-effort.md).
 
@@ -14,14 +14,15 @@ The order comes from [Which Claude model should you build with](https://claude.d
 
 1. Add self-verification. Give the agent a test, a build or a script that tells it when the work is done.
 2. Raise effort one level, where the [effort levels file](../../hooks/hooks_constants/subagent_effort_levels.json) allows the model a higher effort.
-3. Move up one model, at a lower effort. For a model the file allows only one effort, step 2 is this step.
+3. Move up one model. Fable runs at low only and has no rung here, so a failed Fable run goes to Opus at high.
 
-The model rungs, in order:
+The rungs for steps 2 and 3, in order:
 
-- Haiku max to Sonnet high.
-- Sonnet high to Opus medium.
-- Opus medium to Fable low or Fable medium. Start Fable at a lower effort, as the article says.
-- Fable medium to Fable high.
+- Haiku low to Haiku medium.
+- Haiku medium to Sonnet medium.
+- Sonnet medium to Opus low.
+- Opus low to Opus medium.
+- Opus medium to Opus high.
 
 To confirm that a rung helps, follow [Measuring model choice](measuring.md).
 
@@ -34,7 +35,7 @@ The article says to try effort before you change models. Past high, one more eff
 - In the article's FrontierCode 2.0 run, Fable at high scored 45.3%. Opus at max scored 45.5% at about twice the cost per task.
 - In the article's Terminal-Bench 3.0 run, Opus at high scored 58.9%. Fable 5.1 at max scored 58.0% and used about twice the tokens. Max effort added cost and no score.
 
-Choose the effort from the allowed pairs in the [effort levels file](../../hooks/hooks_constants/subagent_effort_levels.json). Opus at medium keeps most of the score for less spend. Past Opus at high, Fable at high gives about the same score for less cost.
+Choose the effort from the allowed pairs in the [effort levels file](../../hooks/hooks_constants/subagent_effort_levels.json). Opus at high is the top rung.
 
 ## Low first, then retry the failures
 
@@ -42,10 +43,9 @@ The article runs every task at low effort, then reruns only the failures at high
 
 Here, run the cheaper pair first, then rerun only the failures on the next pair up:
 
-- Haiku low, then Haiku high.
-- Fable low, then Fable high.
-- Sonnet high, then Opus medium.
-- Opus medium, then Fable.
+- Haiku low, then Haiku medium.
+- Sonnet medium, then Opus low.
+- Opus low, then Opus medium.
 
 This works only when a check can tell which tasks failed. Add that check first, as step 1 says.
 

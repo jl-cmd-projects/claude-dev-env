@@ -113,8 +113,8 @@ test('worked example: Claude Code on a machine with two Claude accounts and no C
         accounts: { claude: 2, codex: 0 }, broker_path: '/tools/account_broker.py', report_directory: '/tmp/reports',
     });
     assert.deepEqual(plan.attempts.map(attempt => attempt.argv), [[
-        'python3', '/tools/account_broker.py', 'run', '--product', 'claude', '--report', join('/tmp/reports', 'haiku-high.json'),
-        'claude', '-p', '--model', 'haiku', '--effort', 'high',
+        'python3', '/tools/account_broker.py', 'run', '--product', 'claude', '--report', join('/tmp/reports', 'haiku-medium.json'),
+        'claude', '-p', '--model', 'haiku', '--effort', 'medium',
     ]]);
     assert.deepEqual(plan.skipped.map(skip => skip.step_id), ['luna-high', 'helium-low']);
 });

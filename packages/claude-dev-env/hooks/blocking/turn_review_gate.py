@@ -3,7 +3,7 @@
 
 The agent edits ``src/service.py`` and drops a retry. The turn ends at once.
 In the background, a separate ``claude -p`` run reviews only that turn's edits
-with ``/code-review low``, on Sonnet at high effort. A finding exits 2 and wakes the agent with it::
+with ``/code-review low``, on Sonnet at medium effort. A finding exits 2 and wakes the agent with it::
 
     prompt arrives  ->  snapshot A of the working tree
     agent edits     ->  src/service.py loses @with_retry
@@ -21,7 +21,7 @@ finding. The agent fixes the finding or contests it with one reply line, and
 a separate judge run decides::
 
     reply ends with "Dismiss TR-1: the caller retries the update"
-    stop            ->  claude -p --model sonnet --effort high, prompt on stdin
+    stop            ->  claude -p --model sonnet --effort medium, prompt on stdin
     judge approves  ->  TR-1 dismissed, reason saved, one log line, no wake
     judge rejects   ->  TR-1 upheld; exit 2: "Dismissal of TR-1 rejected: <reason>. Fix it."
 

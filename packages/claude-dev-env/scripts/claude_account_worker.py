@@ -73,8 +73,8 @@ def worker_effort(model: str | None, effort: str | None) -> str | None:
 
     ::
 
-        ("opus", "xhigh") -> "medium"     ("sonnet", None) -> "high"
-        ("haiku", "max") -> "max"         (None, "low") -> "low"
+        ("opus", "xhigh") -> "low"        ("sonnet", None) -> "medium"
+        ("haiku", "max") -> "low"         (None, "low") -> "low"
 
     A model outside every Anthropic family keeps the effort it was given.
 

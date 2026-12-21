@@ -222,7 +222,7 @@ MAXIMUM_TURN_FILES = 30
 MAXIMUM_BLOCKS_IN_A_ROW = 3
 REVIEW_EFFORT = "low"
 REVIEW_MODEL_ALIAS = "sonnet"
-REVIEW_MODEL_EFFORT = "high"
+REVIEW_MODEL_EFFORT = "medium"
 REVIEW_TIMEOUT_SECONDS = 240
 STOP_RUN_BUDGET_SECONDS = 280
 PROMPT_RUN_BUDGET_SECONDS = 25
@@ -358,7 +358,7 @@ FINDING_TURN_KEY = "turn"
 FINDING_STATUS_KEY = "status"
 FINDING_JUDGE_REASON_KEY = "judge_reason"
 JUDGE_MODEL_ALIAS = "sonnet"
-JUDGE_EFFORT = "high"
+JUDGE_EFFORT = "medium"
 JUDGE_PROMPT_TEMPLATE = (
     "You judge requests to dismiss findings of a code review. An agent changed the code in "
     "the git repository at {repository}, which is your working directory. A reviewer "

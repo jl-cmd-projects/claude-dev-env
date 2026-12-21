@@ -63,7 +63,7 @@ the screen.
 Add `--effort "<level>"` to set the worker's effort. With `--model` set, the
 script keeps the effort inside
 [Subagent model and effort](~/.claude/docs/rule-guides/subagent-model-effort.md).
-`--model opus --effort xhigh` runs at `medium`, and `--model sonnet` alone runs at `high`.
+`--model opus --effort xhigh` runs at `low`, and `--model sonnet` alone runs at `medium`.
 
 Read the JSON report and worker log after the process ends. The JSON fields are
 `account`, `reason`, `exit_code`, `duration_seconds`, `result`, and `is_error`.
