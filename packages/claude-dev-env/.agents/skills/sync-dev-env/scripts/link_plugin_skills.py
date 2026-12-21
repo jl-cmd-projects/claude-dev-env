@@ -393,7 +393,14 @@ def _has_codex_implicit_invocation_disabled(skill_directory: Path) -> bool:
 
 
 def named_only_codex_skill_directories_of(install_path: Path) -> list[Path]:
-    """List plugin skill folders that turn model invocation off and disable Codex implicit invocation."""
+    """List plugin skill folders that turn model invocation off and disable Codex implicit invocation.
+
+    Args:
+        install_path: The plugin install directory.
+
+    Returns:
+        Sorted subdirectories holding SKILL.md that turn model invocation off and opt out of Codex implicit invocation.
+    """
     skills_root = install_path / SKILLS_DIRECTORY_NAME
     if not skills_root.is_dir():
         return []
@@ -531,6 +538,61 @@ def remove_owned_links(
     return removed_count
 
 
+def _converge_skill_directory(
+    skills_directory: Path,
+    target_by_name: dict[str, Path],
+    plugin_cache: Path,
+    all_recorded_roots: Container[Path],
+    synced_root: Path,
+    outcome_counts: Counter,
+) -> None:
+    skills_directory.mkdir(parents=True, exist_ok=True)
+    outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
+        skills_directory,
+        plugin_cache,
+        target_by_name,
+        REMOVED_REPORT,
+        all_recorded_roots,
+        synced_root,
+    )
+    for each_name, each_target in sorted(target_by_name.items()):
+        outcome_counts[
+            _link_one_skill(
+                skills_directory / each_name,
+                each_target,
+                plugin_cache,
+                all_recorded_roots,
+                synced_root,
+            )
+        ] += 1
+
+
+def _sync_codex_named_links(
+    claude_home: Path,
+    codex_home: Path | None,
+    agents_skills_directory: Path,
+    claude_skills_directory: Path,
+    plugin_cache: Path,
+    records_by_plugin: dict[str, list[dict]],
+    all_recorded_roots: Container[Path],
+    synced_root: Path,
+    outcome_counts: Counter,
+) -> None:
+    if codex_home is None:
+        return
+    codex_skills_directory = (codex_home / SKILLS_DIRECTORY_NAME).resolve()
+    if codex_skills_directory in (agents_skills_directory, claude_skills_directory):
+        return
+    _converge_skill_directory(
+        codex_skills_directory,
+        _desired_codex_named_skill_targets(claude_home, records_by_plugin),
+        plugin_cache,
+        all_recorded_roots,
+        synced_root,
+        outcome_counts,
+    )
+
+
 def _sync_links(
     claude_home: Path, agents_home: Path, codex_home: Path | None = None
 ) -> Counter:
@@ -552,71 +614,34 @@ def _sync_links(
         The count of each outcome name across every entry the run touched.
     """
     agents_skills_directory = (agents_home / SKILLS_DIRECTORY_NAME).resolve()
-    agents_skills_directory.mkdir(parents=True, exist_ok=True)
+    claude_skills_directory = (claude_home / SKILLS_DIRECTORY_NAME).resolve()
     plugin_cache = Path(os.path.realpath(claude_home / PLUGIN_CACHE_RELATIVE_PATH))
     synced_root = Path(os.path.realpath(claude_home / SYNCED_PLUGINS_RELATIVE_PATH))
     records_by_plugin = _installed_records(claude_home)
     all_recorded_roots = _recorded_install_roots(records_by_plugin)
-    target_by_name = _desired_skill_targets(claude_home, records_by_plugin)
     outcome_counts: Counter = Counter()
-    claude_skills_directory = (claude_home / SKILLS_DIRECTORY_NAME).resolve()
-    outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
+    _converge_skill_directory(
         agents_skills_directory,
+        _desired_skill_targets(claude_home, records_by_plugin),
         plugin_cache,
-        target_by_name,
-        REMOVED_REPORT,
         all_recorded_roots,
         synced_root,
+        outcome_counts,
     )
-    for each_name, each_target in sorted(target_by_name.items()):
-        outcome_counts[
-            _link_one_skill(
-                agents_skills_directory / each_name,
-                each_target,
-                plugin_cache,
-                all_recorded_roots,
-                synced_root,
-            )
-        ] += 1
-    if codex_home is not None:
-        codex_skills_directory = (codex_home / SKILLS_DIRECTORY_NAME).resolve()
-        if codex_skills_directory not in (
-            agents_skills_directory,
-            claude_skills_directory,
-        ):
-            codex_skills_directory.mkdir(parents=True, exist_ok=True)
-            codex_target_by_name = _desired_codex_named_skill_targets(
-                claude_home, records_by_plugin
-            )
-            outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
-                codex_skills_directory,
-                plugin_cache,
-                codex_target_by_name,
-                REMOVED_REPORT,
-                all_recorded_roots,
-                synced_root,
-            )
-            for each_name, each_target in sorted(codex_target_by_name.items()):
-                outcome_counts[
-                    _link_one_skill(
-                        codex_skills_directory / each_name,
-                        each_target,
-                        plugin_cache,
-                        all_recorded_roots,
-                        synced_root,
-                    )
-                ] += 1
-    if (
-        claude_skills_directory.is_dir()
-        and claude_skills_directory != agents_skills_directory
-    ):
+    _sync_codex_named_links(
+        claude_home,
+        codex_home,
+        agents_skills_directory,
+        claude_skills_directory,
+        plugin_cache,
+        records_by_plugin,
+        all_recorded_roots,
+        synced_root,
+        outcome_counts,
+    )
+    if claude_skills_directory.is_dir() and claude_skills_directory != agents_skills_directory:
         outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
-            claude_skills_directory,
-            plugin_cache,
-            (),
-            CLAUDE_FOLDER_REMOVED_REPORT,
-            all_recorded_roots,
-            synced_root,
+            claude_skills_directory, plugin_cache, (), CLAUDE_FOLDER_REMOVED_REPORT, all_recorded_roots, synced_root
         )
     return outcome_counts
 
@@ -683,7 +708,14 @@ def default_agents_home(claude_home: Path) -> Path:
 
 
 def default_codex_home(claude_home: Path) -> Path | None:
-    """Pick the Codex home paired with a standard .claude home."""
+    """Pick the Codex home paired with a standard .claude home.
+
+    Args:
+        claude_home: The Claude Code home directory.
+
+    Returns:
+        The sibling .codex folder when claude_home is named .claude, else None.
+    """
     if os.path.normcase(claude_home.name) == os.path.normcase(
         CLAUDE_HOME_DIRECTORY_NAME
     ):
