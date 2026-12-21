@@ -67,6 +67,5 @@ checks read that one list. A synchronization test requires the rule file
 
 | Rule | Role |
 |---|---|
-| [`asd-ste100-language.md`](asd-ste100-language.md) | Plain word choice, sentence style, and tone |
 | [`correction-lens.md`](../../rules/correction-lens.md) | Every correction becomes a control at the highest layer that can hold it |
 | [`research-mode.md`](research-mode.md) | A claim carries its source |

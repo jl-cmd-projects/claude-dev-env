@@ -83,17 +83,14 @@ the rule still binds. Open the control.
 
 ## Rule table
 
-Each rule in [`rules/index.md`](../../rules/index.md) pairs with what enforces it. A correction on a rule whose row reads "none" or "review" is a repeat the first time it comes back: fix it one layer up and change the row in the same pull request. The rule's own guide holds the full Enforcement line. The always-loaded files stay inside the byte budget that `scripts/tests/test_rule_index_shape.py` sets, so the table lives here, in the guide every correction reads.
+Each rule in [`rules/index.md`](../../rules/index.md) and [`rules/attended-sessions.md`](../../rules/attended-sessions.md) pairs with what enforces it. A correction on a rule whose row reads "none" or "review" is a repeat the first time it comes back: fix it one layer up and change the row in the same pull request. The rule's own guide holds the full Enforcement line. The always-loaded files stay inside the byte budget that `scripts/tests/test_rule_index_shape.py` sets, so the table lives here, in the guide every correction reads.
 
 | Rule | Enforced by |
 |---|---|
-| Plain language | None |
 | No contrast framing | Staged policy lint and `scripts/durable_post_lint.py` on authored text |
 | Research mode | None |
 | Verify before asking | None |
-| Verified work | `hooks/routing/spawn_oversight_hook.py` denies a brief with no `Outcome:` or `On a blocker:` line |
 | Verify runtime state | None |
-| Explore thoroughly | The pull request gate denies a body with no "Existing work" section |
 | Features start with an eval | None |
 | Request scope | None |
 | Fix the root problem | `hooks/blocking/open_tasks_stop_gate.py` holds a reply that sends work to the user's computer, a secret, or a new service; review holds the workaround test |

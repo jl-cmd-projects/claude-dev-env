@@ -3193,6 +3193,7 @@ function executeInstallPlan(plan) {
         priorManifestFiles: [
             ...(plan.priorManifest.files || []),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, 'AGENTS.md'),
+            join(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory), 'AGENTS.md'),
             ...codexSolSettingSnapshotPaths(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             codexSolPromptPath(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, SOL_PROMPT_FILE_NAME),
@@ -3583,6 +3584,15 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         if (packageGuidancePath) {
             allCodexGuidancePaths.push(packageGuidancePath);
             console.log(`  \u2713 ${packageGuidancePath} (Codex package guidance)`);
+        }
+        const antigravityGuidancePath = writeCodexPackageGuidance(
+            dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory),
+            `${packageGuidanceText.trimEnd()}\n\n${renderCodexRuleGuidance(join(PACKAGE_ROOT, 'rules'), join(CLAUDE_HOME, 'rules'))}\n`,
+            allPackageGuidancePaths,
+        );
+        if (antigravityGuidancePath) {
+            allCodexGuidancePaths.push(antigravityGuidancePath);
+            console.log(`  \u2713 ${antigravityGuidancePath} (Antigravity package guidance)`);
         }
     }
     if (!selectedGroups) {
@@ -4191,6 +4201,7 @@ function executeUninstallPlan(plan, helpers = {}) {
     removeCursorAgentsGuidanceHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeDeepStackCursorHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeAntigravityHooks(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
+    removeCodexPackageGuidance(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory));
     if (activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION).antigravitySkillsInstallDirectory) {
         removeAntigravitySkillsManifestEntry({
             antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
@@ -4269,6 +4280,7 @@ function uninstall() {
         priorManifestFiles: [
             ...plan.removableFiles,
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, 'AGENTS.md'),
+            join(dirname(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory), 'AGENTS.md'),
             ...codexSolSettingSnapshotPaths(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             codexSolPromptPath(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, SOL_PROMPT_FILE_NAME),

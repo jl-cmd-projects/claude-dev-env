@@ -499,8 +499,7 @@ def build_deny_payload(deny_reason: str) -> dict[str, object]:
                 "Rewrite the affected comments or documentation to describe "
                 "only the current state. For example:\n"
                 '  BAD: "Uses X instead of Y"  →  GOOD: "Uses X"\n'
-                '  BAD: "Previously configured via Z"  →  GOOD: "Configured via Z"\n'
-                "Apply ~/.claude/docs/rule-guides/asd-ste100-language.md for user-facing language."
+                '  BAD: "Previously configured via Z"  →  GOOD: "Configured via Z"'
             ),
         },
         "systemMessage": "Agent wrote comparative/historical language - describe current state only",

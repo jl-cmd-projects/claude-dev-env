@@ -7,6 +7,7 @@ BATCHING_PARAGRAPH_KEY: str = "batching_paragraph"
 SKIPPED_PARTS_KEY: str = "skipped_in_unattended_runs"
 SKIPPED_PART_ID_KEY: str = "id"
 PRUNED_BUILT_IN_TOOLS_KEY: str = "pruned_built_in_tools"
+ATTENDED_ONLY_RULE_FILES_KEY: str = "attended_only_rule_files"
 
 OPT_IN_FILE_NAME: str = "unattended-adapter.json"
 OPT_IN_FILE_ENVIRONMENT_VARIABLE: str = "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE"

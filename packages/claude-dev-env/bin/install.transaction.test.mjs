@@ -742,9 +742,9 @@ test('installer fault from a linked home profile preserves restored prior files 
         const manifestPath = join(primaryHome, '.claude', '.claude-dev-env-manifest.json');
         const parsedManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
         const removedPriorRule = parsedManifest.files.find(
-            (eachPath) => eachPath.replaceAll('\\', '/').endsWith('/rules/bdd.md'),
+            (eachPath) => eachPath.replaceAll('\\', '/').endsWith('/rules/testing.md'),
         );
-        assert.ok(removedPriorRule, 'core install should ship rules/bdd.md');
+        assert.ok(removedPriorRule, 'core install should ship rules/testing.md');
         rmSync(removedPriorRule);
         parsedManifest.files = parsedManifest.files.filter((eachPath) => eachPath !== removedPriorRule);
         const priorManifestText = `${JSON.stringify(parsedManifest, null, 2)}\n`;

@@ -61,14 +61,12 @@ def test_executor_consult_block_names_orchestrating_session() -> None:
 
 _OVERSEE_PATH = _SKILL_DIR / "reference" / "oversee-delegated-work.md"
 _COMPLETION_PATH = _SKILL_DIR / "reference" / "completion-reporting.md"
-_VERIFIED_WORK_GUIDE = "~/.claude/docs/rule-guides/verified-work.md"
 
 
 def test_independent_verification_is_no_longer_conditional() -> None:
     text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     assert "Use independent verification where the task or repository requires it." not in text
-    assert "Run every piece through the verified-work flow" in text
-    assert _VERIFIED_WORK_GUIDE in text
+    assert "Before you accept a finished piece, have a fresh `verifier` agent check it" in text
 
 
 def test_a_separate_verifier_checks_delegated_work() -> None:
@@ -89,7 +87,7 @@ def test_completion_needs_a_passed_verifier() -> None:
 def test_a_piece_that_changes_no_behaviour_passes_without_a_reproduction() -> None:
     for each_path in (_SKILL_DIR / "SKILL.md", _OVERSEE_PATH, _COMPLETION_PATH):
         text = each_path.read_text(encoding="utf-8")
-        assert "a piece that changes no behaviour passes as step 6 of" in text.lower(), each_path.name
+        assert "a piece that changes no behaviour passes when the diff shows that" in text.lower(), each_path.name
 
 
 def test_orchestrator_routes_refresh_to_its_reference() -> None:

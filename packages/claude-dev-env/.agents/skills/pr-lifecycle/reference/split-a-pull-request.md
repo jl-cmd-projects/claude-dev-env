@@ -13,7 +13,7 @@ Split when the change carries more than one purpose, or when one small part carr
 
 Try the cheaper move first. Mark generated or data files that swell the diff with a `linguist-generated` line in `.gitattributes`, then judge the size again against the [size bar](#size-bar).
 
-Decide the slices when you write the plan. The Delivery section of `~/.claude/docs/rule-guides/verified-work.md` already delivers each verified piece as its own pull request based on `main`. The steps in [Split a pull request that is already open](#split-a-pull-request-that-is-already-open) repair a pull request where that did not happen.
+Decide the slices when you write the plan. `~/.claude/rules/direct-to-main.md` delivers each piece as its own pull request based on `main`. The steps in [Split a pull request that is already open](#split-a-pull-request-that-is-already-open) repair a pull request where that did not happen.
 
 ## Size bar
 

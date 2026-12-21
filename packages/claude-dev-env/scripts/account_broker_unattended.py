@@ -1,16 +1,20 @@
-"""Add the unattended launch profile to a broker child that is a ``claude`` print run, when the local opt-in is on.
+"""Add the unattended launch profile to a broker child that is a ``claude`` print run.
 
 The rules live in ``_shared/unattended-adapter/scripts/unattended_adapter.py``.
-This module finds that file, reads the opt-in the broker's own environment
-names, and writes the files a profile points at, beside the broker state; the
-empty MCP config only when the pruning switch passes it::
+This module finds that file and reads the opt-in the broker's own environment
+names. It then writes the files a profile points at, beside the broker state.
+The empty MCP config is written only when the pruning switch passes it::
 
     ~/.claude/account-broker/unattended-profiles/<digest of the profile text>.json
     ~/.claude/account-broker/unattended-profiles/empty-mcp-config.json
 
+The opt-in decides what the profile leaves out::
+
+    no opt-in file, as on a fresh install -> the rule files only an attended session needs
+    opt-in on                             -> the user CLAUDE.md and every rule
+
 Every other case launches the child exactly as the caller wrote it::
 
-    no opt-in file (a fresh install)              -> unchanged
     a codex child, an interactive claude          -> unchanged
     a claude command whose -p comes after "--"     -> unchanged
     --restricted, --bare, or the child's own --settings -> unchanged
@@ -18,6 +22,7 @@ Every other case launches the child exactly as the caller wrote it::
     the adapter import, an adapter call, or a profile write raises -> unchanged
     a profile folder path with a cmd.exe metacharacter -> unchanged
     CI exemption on and a GitHub Actions job      -> unchanged
+    the opt-in file sets "enabled" to false       -> unchanged
 """
 
 from __future__ import annotations
@@ -84,9 +89,8 @@ def _write_if_changed(target_path: Path, file_text: str) -> None:
 def _profiled_arguments(adapter: ModuleType, all_argv: Sequence[str], account_home: Path, state_directory: Path) -> list[str]:
     opt_in_path = adapter.opt_in_file_path(os.environ, Path.home())
     opt_in = adapter.read_opt_in(opt_in_path)
-    if not opt_in.is_enabled:
-        return list(all_argv)
-    profile_text = json.dumps(adapter.profile_settings(account_home, opt_in_path), indent=PROFILE_JSON_INDENT) + "\n"
+    profile_fields = adapter.profile_settings(account_home, opt_in_path, opt_in)
+    profile_text = json.dumps(profile_fields, indent=PROFILE_JSON_INDENT) + "\n"
     profile_directory = state_directory / PROFILE_DIRECTORY_NAME
     if any(each_character in str(profile_directory) for each_character in CMD_SHELL_METACHARACTERS):
         return list(all_argv)
