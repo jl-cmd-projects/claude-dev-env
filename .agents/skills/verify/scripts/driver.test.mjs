@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { inspectInstalledGuidance, inspectInstalledSkills, resolveDriverPaths } from './driver.mjs';
 
@@ -41,27 +41,30 @@ test('inspectInstalledGuidance should name a pointed-to file the install did not
     });
 });
 
-test('resolveDriverPaths should reach the repository root from the skill scripts directory', () => {
-    const paths = resolveDriverPaths('C:/workspace/.agents/skills/verify/scripts');
+const SAMPLE_REPOSITORY_ROOT = resolve(tmpdir(), 'workspace');
+const SAMPLE_DRIVER_DIRECTORY = join(SAMPLE_REPOSITORY_ROOT, '.agents', 'skills', 'verify', 'scripts');
 
-    assert.equal(paths.repositoryRoot.replaceAll('\\', '/'), 'C:/workspace');
+test('resolveDriverPaths should reach the repository root from the skill scripts directory', () => {
+    const paths = resolveDriverPaths(SAMPLE_DRIVER_DIRECTORY);
+
+    assert.equal(paths.repositoryRoot, SAMPLE_REPOSITORY_ROOT);
 });
 
 test('resolveDriverPaths should point the package root at the published package', () => {
-    const paths = resolveDriverPaths('C:/workspace/.agents/skills/verify/scripts');
+    const paths = resolveDriverPaths(SAMPLE_DRIVER_DIRECTORY);
 
     assert.equal(
-        paths.packageRoot.replaceAll('\\', '/'),
-        'C:/workspace/packages/claude-dev-env',
+        paths.packageRoot,
+        join(SAMPLE_REPOSITORY_ROOT, 'packages', 'claude-dev-env'),
     );
 });
 
 test('resolveDriverPaths should name the installer entry point inside the package', () => {
-    const paths = resolveDriverPaths('C:/workspace/.agents/skills/verify/scripts');
+    const paths = resolveDriverPaths(SAMPLE_DRIVER_DIRECTORY);
 
     assert.equal(
-        paths.installEntry.replaceAll('\\', '/'),
-        'C:/workspace/packages/claude-dev-env/bin/install.mjs',
+        paths.installEntry,
+        join(SAMPLE_REPOSITORY_ROOT, 'packages', 'claude-dev-env', 'bin', 'install.mjs'),
     );
 });
 
