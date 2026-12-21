@@ -56,5 +56,4 @@ The `/fix-followups` command reads the brief, fixes each rule group, opens a pul
 
 | Rule | Role |
 |---|---|
-| [CI Owns the Gate](../../.agents/skills/pr-lifecycle/SKILL.md#ci-owns-the-gate) | The full check suite runs once, on CI |
-| [Git workflow](../../.agents/skills/pr-lifecycle/SKILL.md#git-workflow) | A red required check blocks the branch |
+| [CI Owns the Gate](../../.agents/skills/pr-lifecycle/SKILL.md#ci-owns-the-gate) | The full check suite runs once, on CI, and a red required check blocks the branch |

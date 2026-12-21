@@ -32,7 +32,7 @@ type Runner struct {
 
 var (
 	reCreatePR         = regexp.MustCompile(`^mcp__.*__create_pull_request$`)
-	rePRLifecycle      = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)$`)
+	rePRLifecycle      = regexp.MustCompile(`^mcp__.*__(create_pull_request|actions_run_trigger)$`)
 	reResolveThread    = regexp.MustCompile(`^(mcp__.*__resolve_review_thread|mcp__.*__pull_request_review_write)$`)
 	reMergeReview      = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge)$`)
 	reUpdateMessage    = regexp.MustCompile(`^mcp__.*__update_message$`)

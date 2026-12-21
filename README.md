@@ -142,7 +142,6 @@ Behavioral rules loaded into every session.
 | `prompt-workflow-context-controls` | Prompt workflows stay low-context |
 | `research-mode` | Settle each fact with the first permitted tool that reaches it, cite sources, use direct quotes |
 | `shell-invocation` | Use pwsh, and keep shell substitution out of Bash commands |
-| `skill-pointers` | Load the pull request lifecycle skill before governed actions |
 | `testing` | Complete mocks, reference TEST_QUALITY.md |
 | `verify-before-asking` | Answer with a tool what a tool can answer |
 | `verify-runtime-state` | A runtime verdict rests on a live probe from this session |
@@ -239,7 +238,7 @@ that carry them.
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |
 | `mod-playbooks` | Drive a mod, open its menus and panes, and capture each screen |
 | `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents. `/orchestrator-refresh` routes to its refresh reference |
-| `pr-lifecycle` | Rules for commits, pushes, pull requests, review threads, and merges |
+| `pr-lifecycle` | Steps to open, split, review, publish, or merge a pull request |
 | `pr-visual` | Review a PR's summary and code, then display an interactive diagram or data chart with visual drilldowns. Ships with full and core installs |
 | `webgl-presents` | Build animated WebGL presentations as single HTML files that open offline. Ships with full and core installs |
 | `privacy-hygiene` | Full-repo sweep for personal data and secrets before a commit or post |
@@ -279,7 +278,7 @@ Automated enforcement that runs on Claude Code events. The installer detects you
 | Bash | `destructive-command-blocker` | Blocks rm -rf, git reset --hard, and other destructive commands |
 | Bash | `block-main-commit` | Blocks direct commits to main/master branch |
 | Bash | `test-preflight-check` | Validates server health and database before test runs |
-| Bash\|PowerShell\|GitHub PR tools | `pr_lifecycle_skill_gate` | Requires the pull request lifecycle skill before governed actions, and denies a second open `Follow-up to #N` pull request for one parent |
+| Bash\|PowerShell\|GitHub PR tools | `pr_lifecycle_skill_gate` | Denies a second open `Follow-up to #N` pull request for one parent, and an oversize or off-`main` one with no stated reason |
 | Bash\|PowerShell\|mcp__\*__resolve_review_thread\|mcp__\*__pull_request_review_write | `resolve_thread_reply_gate` | Denies a review thread resolve, through either MCP resolve route, a shell resolveReviewThread mutation, or a `ccr/comments/<id>/resolve` call, until a reply on that same thread posted after the last user prompt and the thread's last resolve |
 | Bash\|PowerShell\|GitHub PR tools | `pull_request_judge` | Has a model read a pull request before it opens, and denies a second functional item, unit test bloat, or a missing end-to-end proof |
 | Task\|Agent | `parallel-task-blocker` | Limits concurrent Task/Agent delegations |

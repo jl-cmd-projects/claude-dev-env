@@ -154,11 +154,9 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
     while its roster hosts one allow-and-rewrite hook. Its path segment reads as
     a policy boundary that the chain never carries.
 
-    The pull request lifecycle gate denies a commit, push, pull request, or
-    merge call once, until the session loads the ``pr-lifecycle`` skill. It
-    decides when a rule set loads and no code or safety policy. It also denies
-    a second open ``Follow-up to #N`` pull request for one parent, a delivery
-    rule that names the open follow-up to extend.
+    The pull request lifecycle gate denies a second open ``Follow-up to #N``
+    pull request for one parent, a delivery rule that names the open follow-up
+    to extend, and an oversize or off-``main`` one whose body states no reason.
 
     The step-note gate allows every call until the user runs ``/step-notes on``.
     It asks for a readable status line and decides no code or safety policy.
