@@ -177,3 +177,60 @@ jobs:
             --title "$PR_TITLE" \
             --base HEAD^1 \
             --repository-root .
+
+  feature-e2e-proof:
+    name: Feature E2E proof
+    if: >-
+      github.event_name == 'pull_request' &&
+      (startsWith(github.event.pull_request.title, 'feat:') ||
+       startsWith(github.event.pull_request.title, 'feat!:') ||
+       startsWith(github.event.pull_request.title, 'feat('))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python test dependencies
+        run: |
+          pip install -e packages/claude-dev-env/ \
+            -r packages/claude-dev-env/scripts/pr_verification/requirements.txt \
+            pytest \
+            pyyaml \
+            Pillow \
+            ruff \
+            mypy
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install the Claude Code CLI for plugin tests
+        run: npm install --global @anthropic-ai/claude-code@2.1.288
+
+      - name: Install the package's JavaScript test dependencies
+        working-directory: packages/claude-dev-env
+        run: npm install
+
+      - name: Configure git identity for test repos
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+
+      - name: Require a feature to carry a passing end-to-end test
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PYTHONPATH: packages/claude-dev-env/_shared/pr-loop/scripts
+        run: |
+          python packages/claude-dev-env/_shared/pr-loop/scripts/feature_e2e_proof.py \
+            --title "$PR_TITLE" \
+            --base HEAD^1 \
+            --repository-root .

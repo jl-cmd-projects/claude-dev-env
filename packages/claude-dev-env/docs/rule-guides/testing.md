@@ -27,3 +27,7 @@ The TDD skill (`pstack:tdd`) carries the red, green, refactor procedure. No hook
 ## Fix proof job
 
 The `Fix test proof` job in `.github/workflows/pr-check.yml` runs `_shared/pr-loop/scripts/fix_pr_test_proof.py` on pull requests whose title starts with `fix`. Node proof tests end in `.test.mjs`, `.test.js`, or `.test.cjs`, and the job runs them with `node --test` after it installs the package's JavaScript test dependencies. The base run links the head's installed `node_modules` folders into its checkout, so a test that imports a package fails there only because of the behavior it checks. A docs-only or CI-only fix passes. A fix proven by a PowerShell test also needs Python or Node proof.
+
+## Feature end-to-end proof job
+
+The `Feature E2E proof` job in `.github/workflows/pr-check.yml` runs `_shared/pr-loop/scripts/feature_e2e_proof.py` on pull requests whose title starts with `feat`. Any feature that changes production code needs a passing end-to-end test named with `e2e` or `end_to_end` as whole tokens (such as `test_drawer_e2e.py`, `drawer-e2e.test.mjs`, or `test_flow_end_to_end.py`) or placed under an `e2e/` or `end_to_end/` folder. Exercise the surface a user clicks or runs, including launching a local host or browser harness when the feature lives inside an app panel. A docs-only or CI-only feature passes.
