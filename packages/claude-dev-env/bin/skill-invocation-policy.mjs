@@ -267,6 +267,17 @@ function manifestPathMatches(entryPath, targetKey) {
 }
 
 /**
+ * Check whether Antigravity skills.json is absent or holds a readable manifest object.
+ *
+ * @param {string} antigravityConfigDirectory Target Antigravity config directory.
+ * @returns {boolean} Whether stale owned links may be safely removed.
+ */
+export function hasValidAntigravitySkillsManifest(antigravityConfigDirectory) {
+    const manifestPath = join(antigravityConfigDirectory, ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME);
+    return readSkillsManifestObject(manifestPath) !== null;
+}
+
+/**
  * Merge the allowlisted named-only skills entry into Antigravity skills.json.
  *
  * @param {{
@@ -276,11 +287,6 @@ function manifestPathMatches(entryPath, targetKey) {
  * }} options Target config directory, Claude skills folder, and allowed names.
  * @returns {string | null} The manifest path when changed, or null otherwise.
  */
-export function hasValidAntigravitySkillsManifest(antigravityConfigDirectory) {
-    const manifestPath = join(antigravityConfigDirectory, ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME);
-    return readSkillsManifestObject(manifestPath) !== null;
-}
-
 export function writeAntigravitySkillsManifest({
     antigravityConfigDirectory,
     skillsLookupDirectory,
