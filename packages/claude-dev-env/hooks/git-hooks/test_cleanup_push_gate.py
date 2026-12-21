@@ -1,0 +1,491 @@
+"""Unit and git integration tests for cleanup_push_gate."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import cleanup_push_gate
+import pytest
+from test_native_hook_support import (
+    create_bare_repository,
+    run_git,
+)
+
+
+def _create_repo_with_origin_main(tmp_path: Path) -> tuple[Path, Path, str]:
+    bare_path = create_bare_repository(tmp_path)
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    run_git(repo_path, "init", "--initial-branch=main", "--quiet")
+    run_git(repo_path, "config", "user.email", "test@example.invalid")
+    run_git(repo_path, "config", "user.name", "Gate Test")
+    run_git(repo_path, "remote", "add", "origin", str(bare_path))
+    (repo_path / "base.py").write_text("BASE = 1\n", encoding="utf-8")
+    run_git(repo_path, "add", "base.py")
+    run_git(repo_path, "commit", "--quiet", "-m", "base")
+    run_git(repo_path, "push", "--quiet", "-u", "origin", "main")
+    run_git(repo_path, "checkout", "--quiet", "-b", "feat/work")
+    base_commit = run_git(repo_path, "rev-parse", "HEAD").stdout.strip()
+    return repo_path, tmp_path / "records", base_commit
+
+
+def _commit_python_lines(
+    repo_path: Path, filename: str, count: int, prefix: str = "value"
+) -> tuple[str, str]:
+    body = "".join(f"{prefix}_{index} = {index}\n" for index in range(count))
+    (repo_path / filename).write_text(body, encoding="utf-8")
+    run_git(repo_path, "add", filename)
+    run_git(repo_path, "commit", "--quiet", "-m", f"add {count} lines")
+    commit_sha = run_git(repo_path, "rev-parse", "HEAD").stdout.strip()
+    tree_sha = run_git(repo_path, "rev-parse", "HEAD^{tree}").stdout.strip()
+    return commit_sha, tree_sha
+
+
+def _write_json_record(record_dir: Path, tree_sha: str, payload: dict[str, object]) -> Path:
+    record_dir.mkdir(parents=True, exist_ok=True)
+    record_path = record_dir / f"{tree_sha}.json"
+    record_path.write_text(json.dumps(payload), encoding="utf-8")
+    return record_path
+
+
+def _full_payload(tree_sha: str, base_commit: str) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "mode": "full-mode",
+        "lanes": ["speed-focused", "cleanup-focused"],
+        "pass1_summary": "Removed duplicate path",
+        "pass2_summary": "Trimmed unused branches",
+        "parity_verified": True,
+        "mutation_verified": True,
+        "base_commit": base_commit,
+        "tree": tree_sha,
+        "recorded_at": "2026-12-21T13:00:00Z",
+    }
+
+
+def _targeted_payload(
+    tree_sha: str, base_commit: str, lane: str = "speed-focused"
+) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "mode": "targeted-mode",
+        "lanes": [lane],
+        "pass1_summary": "Collapsed repeated calls",
+        "base_commit": base_commit,
+        "tree": tree_sha,
+        "recorded_at": "2026-12-21T13:00:00Z",
+    }
+
+
+def test_100_lines_passes_without_record(tmp_path: Path) -> None:
+    repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    commit_sha, _ = _commit_python_lines(repo_path, "mod.py", 100)
+    result = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert result.allowed is True
+    assert result.functional_added_lines == 100
+
+
+def test_101_lines_blocks_without_record_and_names_remediation(tmp_path: Path) -> None:
+    repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    commit_sha, _ = _commit_python_lines(repo_path, "mod.py", 101)
+    result = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert result.allowed is False
+    assert result.functional_added_lines == 101
+    assert "targeted-mode" in result.reason
+    assert "speed-focused" in result.reason
+    assert "full-mode" in result.reason
+    assert "write-record" in result.reason
+
+
+def test_101_lines_blocks_targeted_cleanup_focused_lane(tmp_path: Path) -> None:
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 101)
+    _write_json_record(
+        record_dir, tree_sha, _targeted_payload(tree_sha, base_commit, lane="cleanup-focused")
+    )
+    result = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert result.allowed is False
+    assert "cleanup-focused satisfies neither tier" in result.reason
+
+
+def test_101_and_200_lines_pass_with_targeted_speed_focused(tmp_path: Path) -> None:
+    for line_count in (101, 200):
+        case_dir = tmp_path / f"case_{line_count}"
+        case_dir.mkdir()
+        repo_path, record_dir, base_commit = _create_repo_with_origin_main(case_dir)
+        commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", line_count)
+        _write_json_record(record_dir, tree_sha, _targeted_payload(tree_sha, base_commit))
+        result = cleanup_push_gate.evaluate_commit(
+            repo_path, commit_sha, record_directory=record_dir
+        )
+        assert result.allowed is True
+        assert result.functional_added_lines == line_count
+
+
+def test_150_lines_passes_with_full_mode(tmp_path: Path) -> None:
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 150)
+    _write_json_record(record_dir, tree_sha, _full_payload(tree_sha, base_commit))
+    result = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert result.allowed is True
+
+
+def test_201_lines_blocks_targeted_and_passes_full_mode(tmp_path: Path) -> None:
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 201)
+    _write_json_record(record_dir, tree_sha, _targeted_payload(tree_sha, base_commit))
+    blocked = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert blocked.allowed is False
+    assert "require full-mode" in blocked.reason
+
+    _write_json_record(record_dir, tree_sha, _full_payload(tree_sha, base_commit))
+    allowed = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert allowed.allowed is True
+
+
+def test_ancestor_tree_record_allows_followup_fix_commit(tmp_path: Path) -> None:
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
+    _, cleaned_tree = _commit_python_lines(repo_path, "mod.py", 210)
+    _write_json_record(record_dir, cleaned_tree, _full_payload(cleaned_tree, base_commit))
+    followup_sha, _ = _commit_python_lines(repo_path, "fix.py", 3, prefix="fix")
+    result = cleanup_push_gate.evaluate_commit(repo_path, followup_sha, record_directory=record_dir)
+    assert result.allowed is True
+
+
+def test_corrupt_and_partial_records_fail_closed(tmp_path: Path) -> None:
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "mod.py", 205)
+    record_dir.mkdir(parents=True, exist_ok=True)
+    (record_dir / f"{tree_sha}.json").write_text("{not-json", encoding="utf-8")
+    corrupt = cleanup_push_gate.evaluate_commit(repo_path, commit_sha, record_directory=record_dir)
+    assert corrupt.allowed is False
+    assert "invalid JSON" in corrupt.reason
+
+    for field, bad_value in (
+        ("schema_version", True),
+        ("schema_version", 2),
+        ("pass1_summary", "   "),
+        ("pass2_summary", ""),
+        ("parity_verified", False),
+        ("mutation_verified", False),
+        ("tree", "a" * 40),
+        ("lanes", ["speed-focused", "speed-focused"]),
+        ("recorded_at", "2026-12-21T13:00:00+02:00"),
+    ):
+        payload = _full_payload(tree_sha, base_commit)
+        payload[field] = bad_value
+        _write_json_record(record_dir, tree_sha, payload)
+        result = cleanup_push_gate.evaluate_commit(
+            repo_path, commit_sha, record_directory=record_dir
+        )
+        assert result.allowed is False, f"expected failure for {field}={bad_value!r}"
+
+
+def test_blank_comment_and_generated_lines_are_ignored() -> None:
+    diff_text = "\n".join(
+        [
+            "diff --git a/app.py b/app.py",
+            "+++ b/app.py",
+            "@@ -0,0 +1,5 @@",
+            "+",
+            "+# comment only",
+            "+x = 1",
+            "+   ",
+            "+y = 2  # inline comment counts",
+            "diff --git a/web.js b/web.js",
+            "+++ b/web.js",
+            "@@ -0,0 +1,4 @@",
+            "+// line comment",
+            "+/* block start */",
+            "+ * doc continuation",
+            "+export const ready = 1;",
+            "diff --git a/query.sql b/query.sql",
+            "+++ b/query.sql",
+            "@@ -0,0 +1,2 @@",
+            "+-- sql comment",
+            "+SELECT 1;",
+            "diff --git a/page.html b/page.html",
+            "+++ b/page.html",
+            "@@ -0,0 +1,2 @@",
+            "+<!-- comment -->",
+            "+<p>hi</p>",
+            "diff --git a/package-lock.json b/package-lock.json",
+            "+++ b/package-lock.json",
+            "@@ -0,0 +1,120 @@",
+            *(f'+  "k{index}": {index},' for index in range(120)),
+            "diff --git a/static/app.min.js b/static/app.min.js",
+            "+++ b/static/app.min.js",
+            "@@ -0,0 +1,1 @@",
+            "+var a=1;var b=2;",
+            "diff --git a/dist/out.js b/dist/out.js",
+            "+++ b/dist/out.js",
+            "@@ -0,0 +1,1 @@",
+            "+console.log(1);",
+            "diff --git a/gen/schema_pb2.py b/gen/schema_pb2.py",
+            "+++ b/gen/schema_pb2.py",
+            "@@ -0,0 +1,1 @@",
+            "+DESCRIPTOR = None",
+        ]
+    )
+    assert cleanup_push_gate.count_functional_added_lines(diff_text) == 5
+
+
+def test_skips_deletion_cloud_ci_cleanup_record_and_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    commit_sha, _ = _commit_python_lines(repo_path, "big.py", 220)
+    zero_sha = "0" * 40
+
+    for line in (
+        f"(delete) {zero_sha} refs/heads/old {commit_sha}\n",
+        f"refs/heads/claude/cloud-ci-1 {commit_sha} refs/heads/claude/cloud-ci-1 {zero_sha}\n",
+        f"refs/heads/claude/cleanup-record/abc {commit_sha} refs/heads/claude/cleanup-record/abc {zero_sha}\n",
+    ):
+        assert (
+            cleanup_push_gate.run_pre_push_gate(
+                line.encode("utf-8"),
+                ["origin"],
+                repo_dir=repo_path,
+                record_directory=record_dir,
+            )
+            == 0
+        )
+
+    monkeypatch.setenv("CLOUD_CI_SESSION", "1")
+    normal_line = f"refs/heads/feat/work {commit_sha} refs/heads/feat/work {zero_sha}\n"
+    assert (
+        cleanup_push_gate.run_pre_push_gate(
+            normal_line.encode("utf-8"),
+            ["origin"],
+            repo_dir=repo_path,
+            record_directory=record_dir,
+        )
+        == 0
+    )
+
+    monkeypatch.delenv("CLOUD_CI_SESSION")
+    run_git(repo_path, "checkout", "--quiet", "-b", "claude/cloud-ci-current")
+    assert (
+        cleanup_push_gate.evaluate_commit(repo_path, "HEAD", record_directory=record_dir).allowed
+        is True
+    )
+
+
+def test_write_record_validates_and_writes_schema(tmp_path: Path) -> None:
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(tmp_path)
+    commit_sha, tree_sha = _commit_python_lines(repo_path, "big.py", 205)
+    script_path = Path(cleanup_push_gate.__file__).resolve()
+
+    missing_proofs = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "write-record",
+            "--repo",
+            str(repo_path),
+            "--record-dir",
+            str(record_dir),
+            "--mode",
+            "full-mode",
+            "--lanes",
+            "speed-focused,cleanup-focused",
+            "--pass1-summary",
+            "first pass",
+            "--pass2-summary",
+            "second pass",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_proofs.returncode == 1
+    assert not (record_dir / f"{tree_sha}.json").exists()
+
+    cleanup_only = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "write-record",
+            "--repo",
+            str(repo_path),
+            "--record-dir",
+            str(record_dir),
+            "--mode",
+            "targeted-mode",
+            "--lanes",
+            "cleanup-focused",
+            "--pass1-summary",
+            "cleanup only",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cleanup_only.returncode == 1
+
+    valid_write = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "write-record",
+            "--repo",
+            str(repo_path),
+            "--record-dir",
+            str(record_dir),
+            "--mode",
+            "full-mode",
+            "--lanes",
+            "speed-focused,cleanup-focused",
+            "--pass1-summary",
+            "first pass",
+            "--pass2-summary",
+            "second pass",
+            "--parity-verified",
+            "--mutation-verified",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert valid_write.returncode == 0, valid_write.stderr
+    saved = json.loads((record_dir / f"{tree_sha}.json").read_text(encoding="utf-8"))
+    assert saved["schema_version"] == 1
+    assert saved["mode"] == "full-mode"
+    assert saved["lanes"] == ["speed-focused", "cleanup-focused"]
+    assert saved["parity_verified"] is True
+    assert saved["mutation_verified"] is True
+    assert saved["base_commit"] == base_commit
+    assert saved["tree"] == tree_sha
+    assert (
+        cleanup_push_gate.evaluate_commit(
+            repo_path, commit_sha, record_directory=record_dir
+        ).allowed
+        is True
+    )
+
+
+def test_empty_repo_without_base_passes_gracefully(tmp_path: Path) -> None:
+    empty_repo = tmp_path / "empty"
+    empty_repo.mkdir()
+    run_git(empty_repo, "init", "--initial-branch=main", "--quiet")
+    assert (
+        cleanup_push_gate.evaluate_commit(
+            empty_repo, "HEAD", record_directory=tmp_path / "records"
+        ).allowed
+        is True
+    )
+
+
+def test_next_dir_and_hunk_triple_plus_lines_are_counted_accurately() -> None:
+    assert cleanup_push_gate.is_generated_or_ignored_path(".next/static/app.js") is True
+    diff_text = "\n".join(
+        [
+            "diff --git a/app.py b/app.py",
+            "+++ b/app.py",
+            "@@ -0,0 +1,4 @@",
+            "+x = 1",
+            "+++ /dev/null",
+            "+y = 2",
+            "+z = 3",
+            "diff --git a/.next/static/chunk.js b/.next/static/chunk.js",
+            "+++ b/.next/static/chunk.js",
+            "@@ -0,0 +1,2 @@",
+            "+console.log(1);",
+            "+console.log(2);",
+        ]
+    )
+    assert cleanup_push_gate.count_functional_added_lines(diff_text) == 4
+
+
+def test_cloud_ci_local_branch_pushed_to_main_is_not_skipped(tmp_path: Path) -> None:
+    repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    commit_sha, _ = _commit_python_lines(repo_path, "big.py", 120)
+    zero_sha = "0" * 40
+    line = f"refs/heads/claude/cloud-ci-1 {commit_sha} refs/heads/main {zero_sha}\n"
+    exit_code = cleanup_push_gate.run_pre_push_gate(
+        line.encode("utf-8"), ["origin"], repo_dir=repo_path, record_directory=record_dir
+    )
+    assert exit_code == 1
+
+
+def test_ancestor_cap_50_and_targeted_ancestor_fails_over_200(tmp_path: Path) -> None:
+    cap_dir = tmp_path / "cap"
+    cap_dir.mkdir()
+    repo_path, record_dir, base_commit = _create_repo_with_origin_main(cap_dir)
+    _, cleaned_tree = _commit_python_lines(repo_path, "big.py", 205)
+    _write_json_record(record_dir, cleaned_tree, _full_payload(cleaned_tree, base_commit))
+    for each_step in range(51):
+        _commit_python_lines(repo_path, f"f_{each_step}.py", 1, prefix=f"v{each_step}")
+    assert (
+        cleanup_push_gate.evaluate_commit(
+            repo_path, "HEAD", record_directory=record_dir
+        ).allowed
+        is False
+    )
+
+    tier_dir = tmp_path / "tier"
+    tier_dir.mkdir()
+    tier_repo, tier_records, tier_base = _create_repo_with_origin_main(tier_dir)
+    _, targeted_tree = _commit_python_lines(tier_repo, "part1.py", 120, prefix="p1")
+    _write_json_record(tier_records, targeted_tree, _targeted_payload(targeted_tree, tier_base))
+    tip_sha, _ = _commit_python_lines(tier_repo, "part2.py", 90, prefix="p2")
+    rejected = cleanup_push_gate.evaluate_commit(tier_repo, tip_sha, record_directory=tier_records)
+    assert rejected.allowed is False
+    assert "full-mode" in rejected.reason
+
+
+def test_cli_check_stdin_all_branches_non_ascii_and_missing_repo(tmp_path: Path) -> None:
+    repo_path, record_dir, _ = _create_repo_with_origin_main(tmp_path)
+    run_git(repo_path, "checkout", "--quiet", "-b", "feat/café")
+    commit_sha, _ = _commit_python_lines(repo_path, "café_module.py", 105)
+    script_path = Path(cleanup_push_gate.__file__).resolve()
+    zero_sha = "0" * 40
+    stdin_payload = f"refs/heads/feat/café {commit_sha} refs/heads/feat/café {zero_sha}\n"
+
+    stdin_run = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "check",
+            "--repo",
+            str(repo_path),
+            "--record-dir",
+            str(record_dir),
+            "--stdin",
+        ],
+        input=stdin_payload.encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    assert stdin_run.returncode == 1
+    assert b"targeted-mode" in stdin_run.stderr
+
+    all_branches_run = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "check",
+            "--repo",
+            str(repo_path),
+            "--record-dir",
+            str(record_dir),
+            "--all-branches",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert all_branches_run.returncode == 1
+
+    missing_repo = tmp_path / "does-not-exist"
+    assert (
+        cleanup_push_gate.evaluate_commit(
+            missing_repo, "HEAD", record_directory=record_dir
+        ).allowed
+        is True
+    )

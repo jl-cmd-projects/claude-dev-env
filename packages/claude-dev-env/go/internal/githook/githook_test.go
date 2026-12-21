@@ -87,20 +87,49 @@ func TestResolveGitDirsAndNativeMetadata(t *testing.T) {
 	}
 }
 
+func writeStubCleanupGate(t *testing.T, hooksDir string, exitCode int, stderrText string) {
+	t.Helper()
+	gitHooksDir := filepath.Join(hooksDir, "git-hooks")
+	if err := os.MkdirAll(gitHooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "import sys\n"
+	if stderrText != "" {
+		script += "sys.stderr.write(" + `"` + stderrText + `\n"` + ")\n"
+	}
+	script += "sys.exit(" + string(rune('0'+exitCode)) + ")\n"
+	if err := os.WriteFile(filepath.Join(gitHooksDir, "cleanup_push_gate.py"), []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testPythonExe(t *testing.T) string {
+	t.Helper()
+	for _, candidate := range []string{"python3", "python"} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path
+		}
+	}
+	t.Skip("python interpreter unavailable")
+	return ""
+}
+
 func TestPrePushAdvisoryOutput(t *testing.T) {
 	t.Setenv(TargetRepoEnvVar, "")
+	hooksDir := t.TempDir()
+	writeStubCleanupGate(t, hooksDir, 0, "")
 	var outBuf, errBuf bytes.Buffer
 	rc := Run(
 		"pre-push",
 		t.TempDir(),
-		t.TempDir(),
-		"python",
+		hooksDir,
+		testPythonExe(t),
 		strings.NewReader("refs/heads/topic 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n"),
 		&outBuf,
 		&errBuf,
 	)
 	if rc != 0 {
-		t.Fatalf("expected exit 0, got %d", rc)
+		t.Fatalf("expected exit 0, got %d (stderr=%q)", rc, errBuf.String())
 	}
 	want := "Advisory: push would send local branch 'topic' to protected remote branch 'main'. The native hook permits the push."
 	if runtime.GOOS == "windows" {
@@ -110,6 +139,46 @@ func TestPrePushAdvisoryOutput(t *testing.T) {
 	}
 	if errBuf.String() != want {
 		t.Fatalf("stderr = %q, want %q", errBuf.String(), want)
+	}
+}
+
+func TestPrePushBlocksWhenCleanupGateFailsOrIsMissing(t *testing.T) {
+	t.Setenv(TargetRepoEnvVar, "")
+	pythonExe := testPythonExe(t)
+	payload := "refs/heads/feat/x 1111111111111111111111111111111111111111 refs/heads/feat/x 2222222222222222222222222222222222222222\n"
+
+	hooksDir := t.TempDir()
+	writeStubCleanupGate(t, hooksDir, 1, "cleanup-blocked")
+	var outBuf, errBuf bytes.Buffer
+	rc := Run("pre-push", t.TempDir(), hooksDir, pythonExe, strings.NewReader(payload), &outBuf, &errBuf)
+	if rc != 1 {
+		t.Fatalf("expected exit 1 when cleanup gate rejects, got %d", rc)
+	}
+	if !strings.Contains(errBuf.String(), "cleanup-blocked") {
+		t.Fatalf("expected cleanup-blocked in stderr, got %q", errBuf.String())
+	}
+
+	var missingOut, missingErr bytes.Buffer
+	rcMissing := Run("pre-push", t.TempDir(), t.TempDir(), pythonExe, strings.NewReader(payload), &missingOut, &missingErr)
+	if rcMissing == 0 {
+		t.Fatalf("expected non-zero exit when cleanup_push_gate.py is missing")
+	}
+	if !strings.Contains(missingErr.String(), "cleanup push gate missing") {
+		t.Fatalf("expected missing-gate message in stderr, got %q", missingErr.String())
+	}
+
+	shimDir := filepath.Join(t.TempDir(), "custom-git-hooks")
+	if err := os.MkdirAll(shimDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shimGate := filepath.Join(shimDir, "cleanup_push_gate.py")
+	if err := os.WriteFile(shimGate, []byte("import sys\nsys.stderr.write('shim-dir-gate\\n')\nsys.exit(3)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var shimOut, shimErr bytes.Buffer
+	rcShim := RunWithArgs("pre-push", t.TempDir(), t.TempDir(), pythonExe, filepath.Join(shimDir, "pre-push"), nil, strings.NewReader(payload), &shimOut, &shimErr)
+	if rcShim != 3 || !strings.Contains(shimErr.String(), "shim-dir-gate") {
+		t.Fatalf("expected exit 3 from shim-dir gate, got rc=%d stderr=%q", rcShim, shimErr.String())
 	}
 }
 
@@ -161,12 +230,14 @@ func TestRunWithArgsForwardsPrePushArgsAndStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := "refs/heads/topic 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n"
+	hooksDir := t.TempDir()
+	writeStubCleanupGate(t, hooksDir, 0, "")
 	var outBuf, errBuf bytes.Buffer
 	rc := RunWithArgs(
 		"pre-push",
 		repoRoot,
-		t.TempDir(),
-		"python",
+		hooksDir,
+		testPythonExe(t),
 		"",
 		[]string{"origin", "https://example.invalid/org/repo.git"},
 		strings.NewReader(payload),

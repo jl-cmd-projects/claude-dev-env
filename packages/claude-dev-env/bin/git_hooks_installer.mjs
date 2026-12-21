@@ -145,9 +145,17 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         ? 'try:\n'
             + '    chained_stdin_bytes = sys.stdin.buffer.read()\n'
             + '    sys.stdin = io.StringIO(chained_stdin_bytes.decode("utf-8", errors="replace"))\n'
-            + 'except (OSError, AttributeError, ValueError):\n'
-            + '    chained_stdin_bytes = b""\n'
+            + 'except (OSError, AttributeError, ValueError) as stdin_error:\n'
+            + '    print("claude-dev-env: failed to read pre-push stdin: " + str(stdin_error), file=sys.stderr)\n'
+            + '    sys.exit(1)\n'
         : 'chained_stdin_bytes = None\n';
+    const cleanupPushGateBlock = gitNativeHookName === 'pre-push' && pythonModuleName === 'pre_push'
+        ? '\n'
+            + 'import cleanup_push_gate\n'
+            + 'cleanup_gate_exit_code = cleanup_push_gate.run_pre_push_gate(chained_stdin_bytes, sys.argv[1:])\n'
+            + 'if cleanup_gate_exit_code != 0:\n'
+            + '    sys.exit(cleanup_gate_exit_code)\n'
+        : '';
     return (
         shimContentHeader
         + `"""${SHIM_DOCSTRING}"""\n`
@@ -178,6 +186,7 @@ function buildShimContent(pythonModuleName, gitNativeHookName, nativeHookBinary,
         + `    print(${failureMessage} + str(advisory_error), file=sys.stderr)\n`
         + 'if advisory_exit_code:\n'
         + `    print(${nonzeroMessage} + str(advisory_exit_code), file=sys.stderr)\n`
+        + cleanupPushGateBlock
         + '\n'
         + 'def _repository_opted_into_hook_chain():\n'
         + '    try:\n'

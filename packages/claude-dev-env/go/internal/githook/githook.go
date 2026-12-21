@@ -397,30 +397,76 @@ func RunWithArgs(
 	stderr io.Writer,
 ) int {
 	chainedStdin := stdin
+	var rawPrePushStdin []byte
 	if hookName == "pre-push" {
 		rawStdin, err := io.ReadAll(stdin)
-		chainedStdin = bytes.NewReader(nil)
-		if err == nil {
-			chainedStdin = bytes.NewReader(rawStdin)
-			if localBranch, remoteBranch, violated := FindProtectedBranchPushViolation(string(rawStdin)); violated {
-				lineEnding := "\n"
-				if runtime.GOOS == "windows" {
-					lineEnding = "\r\n"
-				}
-				fmt.Fprintf(
-					stderr,
-					"Advisory: push would send local branch '%s' to protected remote branch '%s'. The native hook permits the push.%s",
-					localBranch,
-					remoteBranch,
-					lineEnding,
-				)
+		if err != nil {
+			fmt.Fprintf(stderr, "claude-dev-env: failed to read pre-push stdin: %v\n", err)
+			return 1
+		}
+		rawPrePushStdin = rawStdin
+		chainedStdin = bytes.NewReader(rawStdin)
+		if localBranch, remoteBranch, violated := FindProtectedBranchPushViolation(string(rawStdin)); violated {
+			lineEnding := "\n"
+			if runtime.GOOS == "windows" {
+				lineEnding = "\r\n"
 			}
+			fmt.Fprintf(
+				stderr,
+				"Advisory: push would send local branch '%s' to protected remote branch '%s'. The native hook permits the push.%s",
+				localBranch,
+				remoteBranch,
+				lineEnding,
+			)
 		}
 	}
 	if IsTargetRepository(cwd) {
 		runVerificationNotice(hookName, cwd, hooksDir, pythonExe, stdout, stderr)
 	}
+	if hookName == "pre-push" {
+		if cleanupExitCode := runCleanupPushGate(cwd, hooksDir, selfShimPath, pythonExe, hookArgs, rawPrePushStdin, stdout, stderr); cleanupExitCode != 0 {
+			return cleanupExitCode
+		}
+	}
 	return chainRepositoryHook(hookName, cwd, selfShimPath, hookArgs, chainedStdin, stdout, stderr)
+}
+
+func runCleanupPushGate(
+	cwd string,
+	hooksDir string,
+	selfShimPath string,
+	pythonExe string,
+	hookArgs []string,
+	rawStdin []byte,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	gateScript := filepath.Join(hooksDir, "git-hooks", "cleanup_push_gate.py")
+	if selfShimPath != "" {
+		gateScript = filepath.Join(filepath.Dir(resolveHookPath(selfShimPath)), "cleanup_push_gate.py")
+	}
+	if _, err := os.Stat(gateScript); err != nil {
+		fmt.Fprintf(stderr, "claude-dev-env: cleanup push gate missing at %s (%v)\n", gateScript, err)
+		return 1
+	}
+	args := []string{gateScript, "check", "--stdin"}
+	if len(hookArgs) > 0 && strings.TrimSpace(hookArgs[0]) != "" {
+		args = append(args, "--remote", hookArgs[0])
+	}
+	cmd := exec.Command(pythonExe, args...)
+	cmd.Dir = cwd
+	cmd.Stdin = bytes.NewReader(rawStdin)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() >= 0 {
+			return exitErr.ExitCode()
+		}
+		fmt.Fprintf(stderr, "claude-dev-env: cleanup push gate failed to run: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func runVerificationNotice(hookName string, cwd string, hooksDir string, pythonExe string, stdout io.Writer, stderr io.Writer) {
