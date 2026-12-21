@@ -456,7 +456,9 @@ def test_a_workflow_run_reads_a_quoted_multi_line_body_whole(
     assert ('"deny"' in judge_hook.stdout) == bool(expected_calls), judge_hook.stdout
 
 
-@pytest.mark.parametrize("program", ["gh", "timeout 60 gh", "GH_TOKEN=x gh", "if true; then gh"])
+@pytest.mark.parametrize(
+    "program", ["gh", "timeout 60 gh", "GH_TOKEN=x gh", "GH_REPO=o/r gh", "if true; then gh"]
+)
 def test_a_workflow_run_sends_a_quoted_file_read_as_written(
     judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, program: str
 ) -> None:
