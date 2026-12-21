@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.198.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.197.0...claude-dev-env-v8.198.0) (2026-12-21)
+
+
+### Features
+
+* **policy:** enforce cross-harness skill parity and manifest ownership ([#3046](https://github.com/jl-cmd-projects/claude-dev-env/issues/3046)) ([9d898ec](https://github.com/jl-cmd-projects/claude-dev-env/commit/9d898ecdbfe5de4cf7659ffe14e43f0a0bf720f3))
+
+
+### Refactoring
+
+* **skills:** register every named-only skill through the Antigravity manifest ([#3045](https://github.com/jl-cmd-projects/claude-dev-env/issues/3045)) ([81555f1](https://github.com/jl-cmd-projects/claude-dev-env/commit/81555f1e11cea48d9ab49443929656e4f5fd910b))
+
 ## [8.197.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.196.0...claude-dev-env-v8.197.0) (2026-12-21)
 
 
