@@ -67,9 +67,24 @@ test('Codex guidance loads shared rules and directs scoped reads to installed fi
     assert.match(rendered, /Report the check result\./u);
     const installedGuide = join(homes.root, '.claude', 'docs', 'guide.md').replaceAll('\\', '/');
     assert.ok(rendered.includes(`[guide](<${installedGuide}>)`));
-    assert.ok(rendered.includes(`For \`**/test_*.py\`, \`**/*.spec.*\`, read \`${join(target, 'testing.md').replaceAll('\\', '/')}\`.`));
-    assert.ok(rendered.includes(`For \`**/scripts/**\`, read \`${join(target, 'scripts.md').replaceAll('\\', '/')}\`.`));
+    const targetRoot = target.replaceAll('\\', '/');
+    assert.ok(rendered.includes(`## File-scoped rules (under \`${targetRoot}/\`)`));
+    assert.ok(rendered.includes('- `**/test_*.py`, `**/*.spec.*`: `testing.md`.'));
+    assert.ok(rendered.includes('- `**/scripts/**`: `scripts.md`.'));
     assert.ok(!rendered.includes('Run focused tests.'));
+});
+
+test('file-scoped rules sharing the same paths group onto one line', (context) => {
+    const homes = makeHomes(context);
+    const source = join(homes.root, 'rules');
+    const target = join(homes.root, '.claude', 'rules');
+    mkdirSync(source);
+    writeFileSync(join(source, 'alpha.md'), '---\npaths:\n  - "**/*.py"\n---\n\nAlpha.\n');
+    writeFileSync(join(source, 'beta.md'), '---\npaths:\n  - "**/*.py"\n---\n\nBeta.\n');
+
+    const rendered = renderCodexRuleGuidance(source, target);
+
+    assert.ok(rendered.includes('- `**/*.py`: `alpha.md`, `beta.md`.'));
 });
 
 test('a complete skill-load block is removed and the lines around it stay', () => {
