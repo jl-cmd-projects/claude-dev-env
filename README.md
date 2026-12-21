@@ -238,7 +238,7 @@ that carry them.
 | `issue-tracker` | File, update, and close GitHub work as one epic with native sub-issues |
 | `mod-playbooks` | Drive a mod, open its menus and panes, and capture each screen |
 | `orchestrator` | Turn the session into an advisor-orchestrator that spawns executor subagents. `/orchestrator-refresh` routes to its refresh reference |
-| `pr-lifecycle` | Rules for commits, pushes, pull requests, review threads, and merges |
+| `pr-lifecycle` | Steps to open, split, review, publish, or merge a pull request |
 | `pr-visual` | Review a PR's summary and code, then display an interactive diagram or data chart with visual drilldowns. Ships with full and core installs |
 | `webgl-presents` | Build animated WebGL presentations as single HTML files that open offline. Ships with full and core installs |
 | `privacy-hygiene` | Full-repo sweep for personal data and secrets before a commit or post |

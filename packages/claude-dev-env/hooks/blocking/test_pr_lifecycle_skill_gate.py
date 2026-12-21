@@ -81,12 +81,11 @@ def test_hook_has_its_own_pre_tool_use_registration() -> None:
     matching_groups = [
         each_group
         for each_group in all_groups
-        if each_group["matcher"]
-        == "mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)"
+        if any(each_hook["command"].endswith("/pr_lifecycle_skill_gate.py") for each_hook in each_group["hooks"])
     ]
     assert matching_groups == [
         {
-            "matcher": "mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge|update_pull_request|actions_run_trigger)",
+            "matcher": "mcp__.*__(create_pull_request|actions_run_trigger)",
             "hooks": [
                 {
                     "type": "command",
@@ -307,12 +306,6 @@ def test_action_in_a_session_that_loaded_no_skill_should_pass_silently(tmp_path:
     assert _run_main(_payload(command, _transcript(tmp_path))) == (0, "")
 
 
-@pytest.mark.parametrize("tool_suffix", ["merge_pull_request", "enable_pr_auto_merge", "update_pull_request"])
-def test_github_tool_in_a_session_that_loaded_no_skill_should_pass(tmp_path: Path, tool_suffix: str) -> None:
-    payload = _payload("", _transcript(tmp_path), "mcp__github__" + tool_suffix)
-    assert _run_main(payload) == (0, "")
-
-
 ALL_OPENING_COMMANDS = (
     "gh pr create --fill",
     "gh pr new --fill",
@@ -323,6 +316,10 @@ ALL_OPENING_COMMANDS = (
     "uv run pull_request.py create",
     "gh workflow run open.yml -f head=h -f title=t",
     "gh pr ready 7",
+    "gh pr 2>/dev/null ready 7",
+    "X=$(git push) gh pr create --fill",
+    "GH_TOKEN=$(gh auth token -u me) gh pr create --fill",
+    "case x in x) gh pr create --fill ;; esac",
 )
 
 

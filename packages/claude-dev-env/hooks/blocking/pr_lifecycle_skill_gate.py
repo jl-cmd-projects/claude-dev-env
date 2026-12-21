@@ -35,7 +35,7 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
-from hooks_constants.pull_request_size_constants import ALL_READY_WORDS
+from hooks_constants.pull_request_size_constants import ALL_READY_WORDS, REDIRECT_PATTERN
 from blocking.followup_pr_dedupe import (
     all_create_argument_lists,
     all_pull_request_argument_lists,
@@ -44,28 +44,32 @@ from blocking.followup_pr_dedupe import (
     shell_command,
 )
 from blocking.gate_run_reads import gate_run, read_deadlines_started
-from blocking.pull_request_openings import workflow_opening
+from blocking.merge_review_gate_parts.create_folders import all_placed_creates
+from blocking.pull_request_openings import normalized_command, workflow_opening
 from blocking.pull_request_size import oversize_or_base_reason
 from hooks_constants.gate_fault import gate_fault_reason
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
 
 
 def _matches_shell_command(command: str, folder: str | None) -> bool:
-    all_ready_argument_lists = all_pull_request_argument_lists(command, ALL_READY_WORDS, "")
+    command_without_redirects = REDIRECT_PATTERN.sub("", command)
+    all_ready_argument_lists = all_pull_request_argument_lists(command_without_redirects, ALL_READY_WORDS, "")
     return (
         next(all_create_argument_lists(command), None) is not None
         or workflow_opening(command, folder) is not None
         or next(all_ready_argument_lists, None) is not None
+        or bool(all_placed_creates(command, folder))
     )
 
 
 def _is_governed_action(all_payload_fields: dict[str, object]) -> bool:
     if create_tool_fields(all_payload_fields) is not None:
         return True
-    command = shell_command(all_payload_fields)
+    if shell_command(all_payload_fields) is None:
+        return False
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
-    return command is not None and _matches_shell_command(command, folder)
+    return _matches_shell_command(normalized_command(all_payload_fields), folder)
 
 
 def _subagent_transcript_path(all_payload_fields: dict[str, object]) -> str | None:

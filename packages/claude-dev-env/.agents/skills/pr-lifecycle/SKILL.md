@@ -20,6 +20,7 @@ The target repository's own rules win over every line here: its checks, its draf
 ### Before you open one
 
 - Run the tests for what you changed, and name the commands and their results in the body.
+- Read `git status` before the last commit. Stage every file you changed, and leave out an untracked file the user did not ask for.
 - List the open pull requests that touch your files, so you do not repeat a peer's work.
 - **Compare the test count before you push.** Run `python -m pytest --collect-only -q` once for each pytest command CI runs, on your head and on the base. Run the base in a worktree: `git worktree add <scratch folder> $(git merge-base HEAD origin/<default branch>)`. For a stack level, the base is the level below it. When the head collects fewer tests, restore them, or name each removed test in the pull request body with the reason it went.
 - Write the body to a file and follow [publish a pull request](reference/publish-a-pull-request.md). It covers `pull_request.py`, the linter, and the author.
@@ -30,7 +31,7 @@ A symbol belongs at the level that first **uses** it. Import the modules a level
 
 ## CI Owns the Gate
 
-Run the checks the repository's instructions name before a push. Where they name none, run the tests for what you changed and let CI run the full gate. After the push, read the required checks with `gh api repos/<owner>/<repo>/rules/branches/<trunk>` and confirm each one reports on the head. A required check that never ran is a finding.
+Run the checks the repository's instructions name before a push. Where they name none, run the tests for what you changed and let CI run the full gate. After the push, read the required checks with `gh api repos/<owner>/<repo>/rules/branches/<trunk>` and confirm each one reports on the head. A red required check blocks the branch, and one that never ran is a finding.
 
 A policy lint run with `--staged` or `--base <revision>` reports only what the change introduced. `--files` and `--repository` also report old breaches, so a red run there can name a line you never touched. CI uses the merge base.
 
