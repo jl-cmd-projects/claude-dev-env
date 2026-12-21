@@ -9,234 +9,106 @@ from code_rules_gate_parts.tests._repo_test_helpers import (
     run_git,
 )
 
-PRODUCTION_PYTHON_TEXT = "def greet(name: str) -> str:\n    return f'hello {name}'\n"
-PASSING_PYTHON_E2E_TEXT = (
+PY_GREET = "def greet(name: str) -> str:\n    return f'hello {name}'\n"
+PY_PASS = (
     "from greeter import greet\n\n\n"
-    "def test_greet_returns_message() -> None:\n"
-    "    assert greet('world') == 'hello world'\n"
+    "def test_greet_returns_message() -> None:\n    assert greet('world') == 'hello world'\n"
 )
-FAILING_PYTHON_E2E_TEXT = (
-    "from greeter import greet\n\n\n"
-    "def test_greet_returns_message() -> None:\n"
-    "    assert greet('world') == 'wrong'\n"
-)
-PRODUCTION_NODE_TEXT = "export function greet(name) {\n  return `hello ${name}`;\n}\n"
-PASSING_NODE_E2E_TEXT = (
-    "import { test } from 'node:test';\n"
-    "import { strict as assert } from 'node:assert';\n"
+PY_FAIL = PY_PASS.replace("'hello world'", "'wrong'")
+JS_GREET = "export function greet(name) {\n  return `hello ${name}`;\n}\n"
+JS_PASS_FLAT = (
+    "import { test } from 'node:test';\nimport { strict as assert } from 'node:assert';\n"
     "import { greet } from './greeter.mjs';\n\n"
-    "test('greet returns message', () => {\n  assert.equal(greet('world'), 'hello world');\n});\n"
+    "test('greet', () => { assert.equal(greet('world'), 'hello world'); });\n"
 )
-PASSING_FOLDER_NODE_E2E_TEXT = (
-    "import { test } from 'node:test';\n"
-    "import { strict as assert } from 'node:assert';\n"
-    "import { greet } from '../greeter.mjs';\n\n"
-    "test('greet returns message', () => {\n  assert.equal(greet('world'), 'hello world');\n});\n"
-)
+JS_PASS_NESTED = JS_PASS_FLAT.replace("./greeter.mjs", "../greeter.mjs")
+NO_E2E = "no end-to-end test"
+ONE_PASS = "1 changed end-to-end test(s) pass"
+CONFTEST = "import pytest\n"
 
 
 def _commit_files(repository_root: Path, all_file_texts: dict[str, str]) -> None:
-    for each_relative_path, each_text in all_file_texts.items():
-        file_path = repository_root / each_relative_path
+    for relative_path, text in all_file_texts.items():
+        file_path = repository_root / relative_path
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.write_text(each_text, encoding="utf-8")
+        file_path.write_text(text, encoding="utf-8")
     run_git(repository_root, "add", "-A")
     run_git(repository_root, "commit", "--no-verify", "-m", "change")
 
 
-def _head_revision(repository_root: Path) -> str:
-    return run_git(repository_root, "rev-parse", "HEAD").stdout.decode().strip()
-
-
-def _base_repository(tmp_path: Path) -> tuple[Path, str]:
+def _run_check(tmp_path: Path, title: str, all_files: dict[str, str]) -> int:
     repository_root = repository_with_root_pytest_config(tmp_path)
     _commit_files(repository_root, {"README.md": "hello\n"})
-    return repository_root, _head_revision(repository_root)
-
-
-def test_non_feature_title_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "fix: tiny patch",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
+    base_revision = run_git(repository_root, "rev-parse", "HEAD").stdout.decode().strip()
+    if all_files:
+        _commit_files(repository_root, all_files)
+    return feature_e2e_proof.main(
+        ["--title", title, "--base", base_revision, "--repository-root", str(repository_root)]
     )
-    assert exit_code == 0
-    assert "outside the feat type" in capsys.readouterr().out
 
 
-def test_docs_only_feature_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(repository_root, {"docs/guide.md": "updated\n"})
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat: add guide",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 0
-    assert "no production code" in capsys.readouterr().out
-
-
-def test_feature_with_unit_test_only_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(
-        repository_root,
+ALL_CASES = [
+    ("fix: tiny patch", {}, 0, "out", ("outside the feat type",)),
+    ("feat: add guide", {"docs/guide.md": "updated\n"}, 1, "err", (NO_E2E,)),
+    ("feat: add greeter", {"greeter.py": PY_GREET, "test_greeter.py": PY_PASS}, 1, "err", (NO_E2E,)),
+    (
+        "feat: add endpoint",
+        {"greeter.py": PY_GREET, "test_send_to_endpoint.py": PY_PASS, "test_backend_to_end.py": PY_PASS},
+        1,
+        "err",
+        (NO_E2E,),
+    ),
+    ("feat: add fixture", {"e2e/conftest.py": CONFTEST}, 1, "err", (NO_E2E,)),
+    ("feat: add greeter", {"greeter.py": PY_GREET, "test_greeter_e2e.py": PY_PASS}, 0, "out", (ONE_PASS,)),
+    (
+        "feat: add greeter",
+        {"greeter.py": PY_GREET, "e2e/conftest.py": CONFTEST, "e2e/test_greeter.py": PY_PASS},
+        0,
+        "out",
+        (ONE_PASS,),
+    ),
+    ("feat(ui): add greeter", {"greeter.mjs": JS_GREET, "greeter-e2e.test.mjs": JS_PASS_FLAT}, 0, "out", (ONE_PASS,)),
+    ("feat: add greeter", {"greeter.mjs": JS_GREET, "e2e/greeter.test.mjs": JS_PASS_NESTED}, 0, "out", (ONE_PASS,)),
+    ("feat: add drawer", {"greeter.mjs": JS_GREET, "end-to-end/drawer.test.mjs": JS_PASS_NESTED}, 0, "out", (ONE_PASS,)),
+    (
+        "feat: multi package",
         {
-            "greeter.py": PRODUCTION_PYTHON_TEXT,
-            "test_greeter.py": PASSING_PYTHON_E2E_TEXT,
+            "pkg_a/pytest.ini": "[pytest]\n",
+            "pkg_a/greeter.py": PY_GREET,
+            "pkg_a/test_a_e2e.py": PY_PASS,
+            "pkg_b/pytest.ini": "[pytest]\n",
+            "pkg_b/greeter.py": PY_GREET.replace("hello", "hi"),
+            "pkg_b/test_b_e2e.py": PY_PASS.replace("hello", "hi"),
         },
-    )
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat: add greeter",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 1
-    assert "no end-to-end test" in capsys.readouterr().err
+        0,
+        "out",
+        ("2 changed end-to-end test(s) pass",),
+    ),
+    (
+        "feat: add greeter",
+        {"greeter.py": PY_GREET, "test_greeter_end_to_end.py": PY_FAIL},
+        1,
+        "err",
+        ("fails on the head", "test_greet_returns_message"),
+    ),
+]
 
 
-def test_feature_with_lookalike_test_name_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("title", "all_files", "expected_code", "expected_stream", "all_expected_texts"), ALL_CASES
+)
+def test_feature_e2e_proof_behavior(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    title: str,
+    all_files: dict[str, str],
+    expected_code: int,
+    expected_stream: str,
+    all_expected_texts: tuple[str, ...],
 ) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(
-        repository_root,
-        {
-            "greeter.py": PRODUCTION_PYTHON_TEXT,
-            "test_send_to_endpoint.py": PASSING_PYTHON_E2E_TEXT,
-            "test_backend_to_end.py": PASSING_PYTHON_E2E_TEXT,
-        },
-    )
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat: add endpoint",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 1
-    assert "no end-to-end test" in capsys.readouterr().err
-
-
-def test_feature_with_passing_python_e2e_test_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(
-        repository_root,
-        {
-            "greeter.py": PRODUCTION_PYTHON_TEXT,
-            "test_greeter_e2e.py": PASSING_PYTHON_E2E_TEXT,
-        },
-    )
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat: add greeter",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 0
-    assert "1 changed end-to-end test(s) pass" in capsys.readouterr().out
-
-
-def test_feature_with_hyphenated_node_e2e_test_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(
-        repository_root,
-        {
-            "greeter.mjs": PRODUCTION_NODE_TEXT,
-            "greeter-e2e.test.mjs": PASSING_NODE_E2E_TEXT,
-        },
-    )
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat(ui): add greeter",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 0
-    assert "1 changed end-to-end test(s) pass" in capsys.readouterr().out
-
-
-def test_feature_with_node_e2e_folder_test_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(
-        repository_root,
-        {
-            "greeter.mjs": PRODUCTION_NODE_TEXT,
-            "e2e/greeter.test.mjs": PASSING_FOLDER_NODE_E2E_TEXT,
-        },
-    )
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat: add greeter",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 0
-    assert "1 changed end-to-end test(s) pass" in capsys.readouterr().out
-
-
-def test_feature_with_failing_python_e2e_test_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repository_root, base_revision = _base_repository(tmp_path)
-    _commit_files(
-        repository_root,
-        {
-            "greeter.py": PRODUCTION_PYTHON_TEXT,
-            "test_greeter_end_to_end.py": FAILING_PYTHON_E2E_TEXT,
-        },
-    )
-    exit_code = feature_e2e_proof.main(
-        [
-            "--title",
-            "feat: add greeter",
-            "--base",
-            base_revision,
-            "--repository-root",
-            str(repository_root),
-        ]
-    )
-    assert exit_code == 1
-    assert "fails on the head" in capsys.readouterr().err
+    exit_code = _run_check(tmp_path, title, all_files)
+    captured = capsys.readouterr()
+    stream_text = captured.out if expected_stream == "out" else captured.err
+    assert exit_code == expected_code
+    for expected_text in all_expected_texts:
+        assert expected_text in stream_text
