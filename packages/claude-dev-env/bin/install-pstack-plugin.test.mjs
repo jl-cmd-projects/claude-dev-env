@@ -450,7 +450,13 @@ test('should remove each old copy whose mods framework replacement installed', (
             [DRAWER_CORE_PLUGIN_SPEC, USAGE_WRAPUP_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC],
             { status: 'installed' },
         ).map(spec => spec.pluginIdentifier),
-        ['usage-wrapup@claude-dev-env', 'subagent-models@claude-dev-env'],
+        [
+            'usage-wrapup@claude-dev-env',
+            'subagent-models@claude-dev-env',
+            'drawer-core@claude-mods-framework',
+            'usage-wrapup@claude-mods-framework',
+            'subagent-models@claude-mods-framework',
+        ],
     );
 });
 
@@ -461,7 +467,7 @@ test('should keep the old usage-wrapup copy when the install skipped usage-wrapu
             [DRAWER_CORE_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC],
             { status: 'installed' },
         ).map(spec => spec.pluginIdentifier),
-        ['subagent-models@claude-dev-env'],
+        ['subagent-models@claude-dev-env', 'drawer-core@claude-mods-framework', 'subagent-models@claude-mods-framework'],
     );
 });
 
@@ -489,6 +495,20 @@ test('a Claude home that holds the old subagent-models copy gets only that copy 
         ['claude', 'plugin', 'uninstall', 'subagent-models@claude-dev-env'],
     ]);
     assert.deepEqual(outcome.removedIdentifiers, ['subagent-models@claude-dev-env']);
+});
+
+test('a Claude home that holds a copy from the former marketplace name has it uninstalled', (context) => {
+    const claudeRoot = mkdtempSync(join(tmpdir(), 'renamed-marketplace-'));
+    context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0'), { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'drawer-core', '0.4.0'), { recursive: true });
+    const runner = recordingRunner();
+    const outcome = removeRetiredMarketplacePlugins(ALL_REPLACED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
+    assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
+        ['claude', 'plugin', 'uninstall', 'drawer-core@claude-mods-framework'],
+    ]);
+    assert.deepEqual(outcome.removedIdentifiers, ['drawer-core@claude-mods-framework']);
+    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'drawer-core', '0.4.0')), true);
 });
 
 test('a Claude home that holds a retired plugin gets it uninstalled and its orphaned versions deleted', (context) => {
@@ -1002,16 +1022,18 @@ const MODS_FRAMEWORK_CHECKOUT = resolve(
     process.env.MODS_FRAMEWORK_CHECKOUT || join(import.meta.dirname, '..', '..', '..', '..', 'claude-mods-framework'),
 );
 const MODS_FRAMEWORK_REMOTE_URL = `https://github.com/${MODS_FRAMEWORK_MARKETPLACE_REPOSITORY}.git`;
-const CLAUDE_CLI_PROBE = runHostCommand('claude', ['--version']);
 
 test(
     'should install the mods plugins through the production installer from a marketplace checkout',
     {
         skip: !existsSync(join(MODS_FRAMEWORK_CHECKOUT, '.claude-plugin', 'marketplace.json'))
-            ? 'no claude-mods-framework checkout (set MODS_FRAMEWORK_CHECKOUT)'
-            : CLAUDE_CLI_PROBE.status !== 0 && 'claude CLI is not installed',
+            && 'no claude-mods-framework checkout (set MODS_FRAMEWORK_CHECKOUT)',
     },
     (context) => {
+        if (runHostCommand('claude', ['--version']).status !== 0) {
+            context.skip('claude CLI is not installed');
+            return;
+        }
         const claudeRoot = mkdtempSync(join(tmpdir(), 'mods-marketplace-'));
         context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
         const environment = {
