@@ -46,7 +46,10 @@ from hooks_constants.shell_command_pipeline import (
     segments_with_following_operator,
 )
 from hooks_constants.shell_command_segments import git_subcommand_tokens
-from hooks_constants.shell_command_wrappers import segment_program_and_arguments
+from hooks_constants.shell_command_wrappers import (
+    all_wrapped_command_texts,
+    segment_program_and_arguments,
+)
 
 
 @dataclass(frozen=True)
@@ -170,14 +173,18 @@ def _read_parts(
     return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
 
 
-def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
+def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
+    """Yield each logical line and its words, the one parse both body readers share."""
     for each_line in quote_aware_lines(command) or []:
-        all_words = with_launcher_home_written(
-            each_line, operator_aware_tokens(each_line, True) or []
-        )
+        all_words = operator_aware_tokens(each_line, True) or []
+        yield each_line, with_launcher_home_written(each_line, all_words)
+
+
+def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
+    for each_line, each_words in _command_lines(command):
         all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
-        if len(all_words) == len(all_marked_words):
-            yield all_words, all_marked_words
+        if len(each_words) == len(all_marked_words):
+            yield each_words, all_marked_words
 
 
 def _all_marked_words(body_word: BodyWord, command: str) -> list[str]:
@@ -343,7 +350,14 @@ class _BodyField:
 @lru_cache(maxsize=1)
 def _first_quoted_run(command: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     """Return the first workflow run's segment words and arguments, parsed once per command."""
-    all_runs = dedupe.all_quoted_line_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS)
+    all_line_words = (
+        each_words
+        for each_text in all_wrapped_command_texts(command)
+        for _, each_words in _command_lines(each_text)
+    )
+    all_runs = dedupe.all_quoted_line_argument_lists(
+        all_line_words, openings.ALL_WORKFLOW_RUN_WORDS
+    )
     first_run = next(all_runs, None)
     return None if first_run is None else (first_run[0], tuple(first_run[1]))
 

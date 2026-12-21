@@ -521,3 +521,21 @@ def test_a_create_through_a_home_launcher_reads_a_multi_line_body_with_a_file_re
     assert len(all_calls) == 1, judge_hook.stdout
     written_as = '"body": ' + json.dumps("Old output.\nNew output.") + ", "
     assert written_as in all_calls[0]["stdin"], all_calls
+
+
+def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "body.md").write_text("New output.", encoding="utf-8")
+    command = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    command += "--ref ~/.agents/skills/pr-lifecycle/scripts/pull_request.py "
+    command += '-f body="Old output.\n$(cat ../body.md)"'
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert len(all_calls) == 1, judge_hook.stdout
+    written_as = '"body": ' + json.dumps("Old output.\nNew output.") + ", "
+    assert written_as in all_calls[0]["stdin"], all_calls
