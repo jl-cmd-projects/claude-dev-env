@@ -501,14 +501,14 @@ test('a Claude home that holds a copy from the former marketplace name has it un
     const claudeRoot = mkdtempSync(join(tmpdir(), 'renamed-marketplace-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
     mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0'), { recursive: true });
-    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0'), { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'drawer-core', '0.4.0'), { recursive: true });
     const runner = recordingRunner();
     const outcome = removeRetiredMarketplacePlugins(ALL_REPLACED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'uninstall', 'drawer-core@claude-mods-framework'],
     ]);
     assert.deepEqual(outcome.removedIdentifiers, ['drawer-core@claude-mods-framework']);
-    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0')), true);
+    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'drawer-core', '0.4.0')), true);
 });
 
 test('a Claude home that holds a retired plugin gets it uninstalled and its orphaned versions deleted', (context) => {
