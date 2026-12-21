@@ -303,11 +303,13 @@ function sendToAgent(response, id, text) {
   return guardedRelay(response, () => sendMessage(session, text, relayOptions()));
 }
 
+const isTokenPagePath = pathname => pathname === '/' || (pathname.startsWith('/agent/') && AGENT_ID_PATTERN.test(pathname.slice('/agent/'.length)));
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://hub');
-  if (options.token && request.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
+  if (options.token && request.method === 'GET' && isTokenPagePath(url.pathname) && url.searchParams.has('token')) {
     if (!matchesToken(url.searchParams.get('token'))) return send(response, 401, { error: 'That token is wrong.' });
-    response.writeHead(303, { location: '/', 'set-cookie': `${TOKEN_COOKIE}=${options.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+    response.writeHead(303, { location: url.pathname, 'set-cookie': `${TOKEN_COOKIE}=${options.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
     return response.end();
   }
   if (!isAllowed(request)) return send(response, 401, { error: 'Open the address with ?token= once, or send an Authorization: Bearer header.' });
