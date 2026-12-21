@@ -20,10 +20,14 @@ import {
 import { EVER_REGISTERED_HOOK_RELATIVE_PATHS } from './ever-registered-hooks.mjs';
 import { EVER_SHIPPED_SKILL_NAMES } from './ever-shipped-skills.mjs';
 import {
+    ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
     activeHarnessNamedSkillDirectories,
     ensureHarnessNamedSkillLink,
+    hasValidAntigravitySkillsManifest,
+    removeAntigravitySkillsManifestEntry,
     removeOwnedHarnessSkillLink,
     resolveSkillMirrorTargets,
+    writeAntigravitySkillsManifest,
 } from './skill-invocation-policy.mjs';
 import {
     installNativeHookBinary, managedHookCommand, nativeHookBinaryPath, restorePythonHookCommands,
@@ -3840,26 +3844,51 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     allInstalledFiles.push(...skillLinks.createdLinkPaths);
     const harnessSkillLinkPaths = [];
     const activeHarnessDirectories = activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION);
+    const antigravityManifestSkillNames = [];
     for (const eachDecision of harnessSkillMirrorDecisions) {
-        for (const [linkPath, harnessDirectory] of [
-            [eachDecision.codexLinkPath, activeHarnessDirectories.codexSkillsInstallDirectory],
-            [eachDecision.antigravityLinkPath, activeHarnessDirectories.antigravitySkillsInstallDirectory],
-        ]) {
-            if (linkPath) {
-                const linkOutcome = ensureHarnessNamedSkillLink(
-                    eachDecision.skillLookupPath,
-                    linkPath,
-                    INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
-                );
-                if (linkOutcome.action === 'created' || linkOutcome.action === 'repointed') {
-                    allInstalledFiles.push(linkOutcome.linkPath);
-                }
-                if (linkOutcome.action !== 'skipped-user-entry') {
-                    harnessSkillLinkPaths.push(linkOutcome.linkPath);
-                }
-            } else if (harnessDirectory) {
+        if (eachDecision.codexLinkPath) {
+            const linkOutcome = ensureHarnessNamedSkillLink(
+                eachDecision.skillLookupPath,
+                eachDecision.codexLinkPath,
+                INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+            );
+            if (linkOutcome.action === 'created' || linkOutcome.action === 'repointed') {
+                allInstalledFiles.push(linkOutcome.linkPath);
+            }
+            if (linkOutcome.action !== 'skipped-user-entry') {
+                harnessSkillLinkPaths.push(linkOutcome.linkPath);
+            }
+        } else if (activeHarnessDirectories.codexSkillsInstallDirectory) {
+            removeOwnedHarnessSkillLink(
+                join(activeHarnessDirectories.codexSkillsInstallDirectory, eachDecision.skillName),
+                INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+            );
+        }
+        if (activeHarnessDirectories.antigravitySkillsInstallDirectory) {
+            removeOwnedHarnessSkillLink(
+                join(activeHarnessDirectories.antigravitySkillsInstallDirectory, eachDecision.skillName),
+                INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+            );
+        }
+        if (eachDecision.antigravityLinkPath && ANTIGRAVITY_NAMED_SKILL_ALLOWLIST.has(eachDecision.skillName)) {
+            antigravityManifestSkillNames.push(eachDecision.skillName);
+        }
+    }
+    if (!selectedGroups && activeHarnessDirectories.antigravitySkillsInstallDirectory) {
+        const antigravityManifestPath = writeAntigravitySkillsManifest({
+            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
+            skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+            includeOnlySkillNames: antigravityManifestSkillNames,
+        });
+        const canRemoveStaleLinks = antigravityManifestPath !== null
+            || hasValidAntigravitySkillsManifest(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
+        if (
+            canRemoveStaleLinks
+            && lstatSync(activeHarnessDirectories.antigravitySkillsInstallDirectory, { throwIfNoEntry: false })?.isDirectory() === true
+        ) {
+            for (const eachEntry of readdirSync(activeHarnessDirectories.antigravitySkillsInstallDirectory)) {
                 removeOwnedHarnessSkillLink(
-                    join(harnessDirectory, eachDecision.skillName),
+                    join(activeHarnessDirectories.antigravitySkillsInstallDirectory, eachEntry),
                     INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
                 );
             }
@@ -4162,6 +4191,12 @@ function executeUninstallPlan(plan, helpers = {}) {
     removeCursorAgentsGuidanceHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeDeepStackCursorHooks(INSTALL_ROOT_RESOLUTION.cursorInstallDirectory);
     removeAntigravityHooks(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
+    if (activeHarnessNamedSkillDirectories(INSTALL_ROOT_RESOLUTION).antigravitySkillsInstallDirectory) {
+        removeAntigravitySkillsManifestEntry({
+            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
+            skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+        });
+    }
     throwIfFault(FAULT_PHASES.AFTER_SETTINGS_WRITE);
 
     unsetGlobalGitHooksPathIfOurs();

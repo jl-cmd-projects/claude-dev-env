@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,8 +13,10 @@ import {
     hasCodexImplicitInvocationDisabled,
     isModelInvocationDisabled,
     isOwnedHarnessSkillLink,
+    removeAntigravitySkillsManifestEntry,
     removeOwnedHarnessSkillLink,
     resolveSkillMirrorTargets,
+    writeAntigravitySkillsManifest,
 } from './skill-invocation-policy.mjs';
 
 const PACKAGE_DIRECTORY = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -229,6 +231,94 @@ test('ensureHarnessNamedSkillLink and removeOwnedHarnessSkillLink preserve user 
         rmSync(skillTarget, { recursive: true, force: true });
         assert.equal(isOwnedHarnessSkillLink(userDir, lookupRoot), true);
         assert.equal(removeOwnedHarnessSkillLink(userDir, lookupRoot), true);
+    } finally {
+        rmSync(sandbox, { recursive: true, force: true });
+    }
+});
+
+test('writeAntigravitySkillsManifest and removeAntigravitySkillsManifestEntry preserve user entries and manage only the Claude skills entry', () => {
+    const sandbox = mkdtempSync(join(tmpdir(), 'cdev-ag-manifest-'));
+    const configDir = join(sandbox, '.gemini', 'config');
+    const claudeSkills = join(sandbox, '.claude', 'skills');
+    const manifestPath = join(configDir, 'skills.json');
+    try {
+        mkdirSync(configDir, { recursive: true });
+        writeFileSync(
+            manifestPath,
+            `${JSON.stringify({ inherits: [{ path: '/shared/skills.json' }], entries: [{ path: '/user/skills' }] }, null, 2)}\n`,
+        );
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: ['target-sweep', 'e-code-review', 'e-simplify'],
+            }),
+            manifestPath,
+        );
+        const written = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        assert.deepEqual(written.inherits, [{ path: '/shared/skills.json' }]);
+        assert.deepEqual(written.entries, [
+            { path: '/user/skills' },
+            {
+                path: claudeSkills.replaceAll('\\', '/'),
+                include_only: ['e-code-review', 'e-simplify', 'target-sweep'],
+            },
+        ]);
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: ['target-sweep', 'e-code-review', 'e-simplify'],
+            }),
+            null,
+        );
+        assert.equal(
+            removeAntigravitySkillsManifestEntry({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+            }),
+            manifestPath,
+        );
+        const afterRemove = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        assert.deepEqual(afterRemove, {
+            inherits: [{ path: '/shared/skills.json' }],
+            entries: [{ path: '/user/skills' }],
+        });
+        assert.equal(
+            removeAntigravitySkillsManifestEntry({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+            }),
+            null,
+        );
+        writeFileSync(manifestPath, '{ "entries": "not-an-array" }\n');
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: ['target-sweep'],
+            }),
+            null,
+        );
+        writeFileSync(manifestPath, '{invalid json');
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: ['target-sweep'],
+            }),
+            null,
+        );
+        rmSync(manifestPath, { force: true });
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: [],
+            }),
+            null,
+        );
+        assert.equal(existsSync(manifestPath), false);
     } finally {
         rmSync(sandbox, { recursive: true, force: true });
     }
