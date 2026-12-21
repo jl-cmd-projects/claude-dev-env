@@ -3,9 +3,9 @@
 Read [docs/review/review.md](docs/review/review.md) before reviewing this repository.
 Apply current changed repository instructions before copied hosted policy.
 
-No new code comments; keep comments on untouched code; docstrings allowed. When touching commented code, remove its comment; remove changed directive, TODO, FIXME, HACK, XXX, and type-ignore comments in production and tests. Full rule: [CODE_RULES.md](packages/claude-dev-env/docs/CODE_RULES.md#comment-preservation).
+Do not add code comments. Preserve existing comments. Docstrings remain allowed. When a change touches code that an existing comment describes or is attached to, remove that comment. Leave comments tied to untouched code unchanged. Keep comment cleanup inside the requested task. Production and tests follow one rule. Changed directive, TODO, FIXME, HACK, XXX, and type-ignore comments are removed. Full rule: [CODE_RULES.md](packages/claude-dev-env/docs/CODE_RULES.md#comment-preservation).
 
-Banned word: `real` (plus `really`, `real-world`, `actual`, `actually`, `genuine`, `true`). Never use them anywhere: chat, commits, PRs, docs, comments, headings, or identifiers. No exceptions, including emphasis or contrast with tests/mocks/fixtures/hypotheticals; delete the word or name the evidence instead (failing check, log line, number, file:line). Full rule: [banned-word.md](packages/claude-dev-env/docs/agents-guidance/banned-word.md).
+Banned word: real. Never write real, really, or real-world in chat, commits, PRs, docs, comments, headings, or identifiers. This ban has no exception. Swapping in actual, actually, genuine, or true is the same move; delete the word or name the evidence instead (failing check, log line, number, file:line). Full rule: [banned-word.md](packages/claude-dev-env/docs/agents-guidance/banned-word.md).
 
 # Operator rules and what enforces them
 
