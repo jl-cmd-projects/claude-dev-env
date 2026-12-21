@@ -1,16 +1,4 @@
-"""Require every feature pull request to carry a passing user-based end-to-end test.
-
-::
-
-    title "fix: ..."                                       -> pass, nothing to prove
-    title "feat: ..." changing only docs or .github        -> fail
-    title "feat: ..." with only a unit test or conftest.py -> fail
-    title "feat: ..." with passing test_feature_e2e.py     -> pass
-    title "feat: ..." with passing drawer-e2e.test.mjs     -> pass
-    title "feat: ..." with passing e2e/feature.test.mjs    -> pass
-    title "feat: ..." with passing end-to-end/a.test.mjs   -> pass
-    title "feat: ..." with failing e2e test                -> fail
-"""
+"""Require every feature pull request to carry a passing user-based end-to-end test."""
 
 from __future__ import annotations
 
@@ -72,7 +60,7 @@ def is_e2e_test_path(file_path: Path, repository_root: Path) -> bool:
 
 def _run_group(all_command: list[str], group_root: Path) -> bool:
     test_run = subprocess.run(
-        all_command, cwd=group_root, capture_output=True, text=True, check=False
+        all_command, cwd=group_root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
     if test_run.returncode == 0:
         return True
@@ -103,18 +91,16 @@ def _python_group_commands(
     ]
 
 
-def _e2e_paths(all_paths: list[Path], repository_root: Path) -> list[Path]:
-    return [path for path in all_paths if is_e2e_test_path(path, repository_root)]
-
-
 def _collect_commands(
     all_changed_paths: list[Path], repository_root: Path
 ) -> tuple[int, list[tuple[list[str], Path]]]:
     all_python = staged_test_running._pytest_target_paths(
-        _e2e_paths(_changed_python_tests(all_changed_paths), repository_root)
+        [path for path in _changed_python_tests(all_changed_paths) if is_e2e_test_path(path, repository_root)]
     )
-    all_node = _e2e_paths(_changed_node_tests(all_changed_paths), repository_root)
-    all_plugin = _e2e_paths(_changed_plugin_tests(all_changed_paths, repository_root), repository_root)
+    all_node = [path for path in _changed_node_tests(all_changed_paths) if is_e2e_test_path(path, repository_root)]
+    all_plugin = [
+        path for path in _changed_plugin_tests(all_changed_paths, repository_root) if is_e2e_test_path(path, repository_root)
+    ]
     all_commands = _python_group_commands(all_python, repository_root)
     if all_node:
         node_args = [path.relative_to(repository_root).as_posix() for path in all_node]
