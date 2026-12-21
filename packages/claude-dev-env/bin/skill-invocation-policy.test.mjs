@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-    ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
     CODEX_IMPLICIT_INVOCATION_OFF,
     CODEX_POLICY_RELATIVE_PATH,
     activeHarnessNamedSkillDirectories,
@@ -104,7 +103,7 @@ test('target-sweep checker uses the same Codex implicit-invocation policy string
     );
 });
 
-test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .codex when openai.yaml opts out, and into Antigravity only when allowlisted', () => {
+test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .codex when openai.yaml opts out, and into the Antigravity manifest', () => {
     const roots = {
         skillsInstallDirectory: join('home', '.agents', 'skills'),
         skillsLookupDirectory: join('home', '.claude', 'skills'),
@@ -117,11 +116,6 @@ test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .c
     try {
         mkdirSync(join(namedWithCodex, 'agents'), { recursive: true });
         writeFileSync(join(namedWithCodex, CODEX_POLICY_RELATIVE_PATH), CODEX_IMPLICIT_INVOCATION_OFF);
-        assert.deepEqual([...ANTIGRAVITY_NAMED_SKILL_ALLOWLIST].sort(), [
-            'e-code-review',
-            'e-simplify',
-            'target-sweep',
-        ]);
         assert.deepEqual(resolveSkillMirrorTargets(namedWithCodex, 'target-sweep', roots), {
             visibility: 'named-only',
             copyDestination: join(roots.skillsLookupDirectory, 'target-sweep'),
@@ -133,14 +127,14 @@ test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .c
             visibility: 'named-only',
             copyDestination: join(roots.skillsLookupDirectory, 'eli5'),
             codexLinkPath: join(roots.codexSkillsInstallDirectory, 'eli5'),
-            includeInAntigravityManifest: false,
+            includeInAntigravityManifest: true,
             withdrawFromAgentsHome: true,
         });
         assert.deepEqual(resolveSkillMirrorTargets(namedWithoutCodex, 'unguarded', roots), {
             visibility: 'named-only',
             copyDestination: join(roots.skillsLookupDirectory, 'unguarded'),
             codexLinkPath: null,
-            includeInAntigravityManifest: false,
+            includeInAntigravityManifest: true,
             withdrawFromAgentsHome: true,
         });
         assert.deepEqual(resolveSkillMirrorTargets(openSkill, 'open', roots), {

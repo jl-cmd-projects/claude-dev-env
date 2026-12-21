@@ -9,7 +9,7 @@
  * omits skills with `disable-model-invocation: true` from `<skills>` and reads
  * `~/.gemini/config/skills.json` without symlinks or junctions, so named-only
  * skills stay out of `~/.agents/skills` for Codex and other scanners while
- * skills in `ANTIGRAVITY_NAMED_SKILL_ALLOWLIST` are listed in `skills.json`.
+ * every shipped named-only skill is listed in `skills.json`.
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -30,12 +30,6 @@ const WINDOWS_EXTENDED_PREFIX = '\\\\?\\';
 
 export const CODEX_POLICY_RELATIVE_PATH = join('agents', 'openai.yaml');
 export const CODEX_IMPLICIT_INVOCATION_OFF = 'policy:\n  allow_implicit_invocation: false\n';
-
-export const ANTIGRAVITY_NAMED_SKILL_ALLOWLIST = Object.freeze(new Set([
-    'target-sweep',
-    'e-code-review',
-    'e-simplify',
-]));
 
 /**
  * @param {string} skillDirectory A skill folder that may hold SKILL.md.
@@ -171,14 +165,13 @@ export function resolveSkillMirrorTargets(skillSourceDirectory, skillName, roots
     }
     const activeDirectories = activeHarnessNamedSkillDirectories(roots, environment);
     const codexAllowsExplicitOnly = hasCodexImplicitInvocationDisabled(skillSourceDirectory);
-    const antigravityAllowed = ANTIGRAVITY_NAMED_SKILL_ALLOWLIST.has(skillName);
     return {
         visibility: 'named-only',
         copyDestination: join(roots.skillsLookupDirectory, skillName),
         codexLinkPath: codexAllowsExplicitOnly && activeDirectories.codexSkillsInstallDirectory
             ? join(activeDirectories.codexSkillsInstallDirectory, skillName)
             : null,
-        includeInAntigravityManifest: antigravityAllowed && Boolean(activeDirectories.antigravitySkillsInstallDirectory),
+        includeInAntigravityManifest: Boolean(activeDirectories.antigravitySkillsInstallDirectory),
         withdrawFromAgentsHome: true,
     };
 }

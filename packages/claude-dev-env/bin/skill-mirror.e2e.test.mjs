@@ -16,7 +16,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectoryPointerTo } from './publish-directory-pointer.mjs';
 import {
-    ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
     CODEX_IMPLICIT_INVOCATION_OFF,
     CODEX_POLICY_RELATIVE_PATH,
     hasCodexImplicitInvocationDisabled,
@@ -140,14 +139,12 @@ test('E2E: full install routes model-invocable skills to .agents, named-only ski
             assert.equal(lstatSync(antigravityEntry, { throwIfNoEntry: false }), undefined, `${name} must not rely on a link in .gemini/config/skills`);
         }
 
-        const expectedAllowlist = [...ANTIGRAVITY_NAMED_SKILL_ALLOWLIST].sort();
-        assert.deepEqual(expectedAllowlist, ['e-code-review', 'e-simplify', 'target-sweep']);
         assert.deepEqual(readdirSync(antigravitySkills).sort(), ['personal-ag-skill']);
         assert.deepEqual(JSON.parse(readFileSync(antigravityManifest, 'utf8')), {
             entries: [
                 {
                     path: resolve(claudeSkills).replaceAll('\\', '/'),
-                    include_only: expectedAllowlist,
+                    include_only: namedOnly,
                 },
             ],
         });
