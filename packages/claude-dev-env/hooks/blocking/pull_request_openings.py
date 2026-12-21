@@ -25,6 +25,7 @@ from blocking.merge_review_gate_parts.open_request import (
     open_request_for,
 )
 from blocking.merge_review_gate_parts.quoted_lines import expansion_marked_line, quote_aware_lines
+from blocking.merge_review_gate_parts.settled_steps import with_launcher_home_written
 from hooks_constants import pull_request_openings_constants as openings
 from hooks_constants import pull_request_size_constants as size
 from hooks_constants.followup_pr_dedupe_constants import (
@@ -171,7 +172,9 @@ def _read_parts(
 
 def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
     for each_line in quote_aware_lines(command) or []:
-        all_words = operator_aware_tokens(each_line, True) or []
+        all_words = with_launcher_home_written(
+            each_line, operator_aware_tokens(each_line, True) or []
+        )
         all_marked_words = operator_aware_tokens(expansion_marked_line(each_line), True) or []
         if len(all_words) == len(all_marked_words):
             yield all_words, all_marked_words
