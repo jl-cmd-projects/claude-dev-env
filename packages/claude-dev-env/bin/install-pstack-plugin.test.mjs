@@ -488,6 +488,7 @@ test('a Claude home that holds the old subagent-models copy gets only that copy 
     const claudeRoot = mkdtempSync(join(tmpdir(), 'retired-plugin-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
     mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-dev-env', 'subagent-models', '0.3.0'), { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'usage-wrapup', '0.4.0'), { recursive: true });
     const runner = recordingRunner();
     const outcome = removeRetiredMarketplacePlugins(ALL_REPLACED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
