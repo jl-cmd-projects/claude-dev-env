@@ -23,7 +23,7 @@ export const PSTACK_PLUGIN_SPEC = Object.freeze({
     optOutVariable: PSTACK_PLUGIN_OPT_OUT_VARIABLE,
 });
 
-export const MODS_FRAMEWORK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/claude-mods-framework';
+export const MODS_FRAMEWORK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/mod-deck';
 export const MODS_FRAMEWORK_MARKETPLACE_NAME = 'mod-deck';
 const RENAMED_MODS_FRAMEWORK_MARKETPLACE_NAME = 'claude-mods-framework';
 

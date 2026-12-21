@@ -121,10 +121,10 @@ test('a failed Claude refresh falls back to removing and adding the marketplace 
     const outcome = installMarketplacePlugins([USAGE_WRAPUP_PLUGIN_SPEC], { ...ROOTS, hosts: ['claude'] }, runner);
     assert.equal(outcome.status, 'installed');
     assert.deepEqual(runner.calls.map(call => call.commandArguments), [
-        ['plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
+        ['plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
         ['plugin', 'uninstall', 'usage-wrapup@mod-deck'],
         ['plugin', 'marketplace', 'remove', 'mod-deck'],
-        ['plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
+        ['plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
         ['plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
     ]);
 });
@@ -351,7 +351,7 @@ test('the usage-wrapup plan adds the mods framework marketplace and installs the
     assert.equal(plan.executable, 'claude');
     assert.equal(plan.homeVariable, 'CLAUDE_CONFIG_DIR');
     assert.deepEqual(plan.commands, [
-        ['plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
+        ['plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
         ['plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
     ]);
 });
@@ -367,7 +367,7 @@ test('installing usage-wrapup runs only the Claude commands, inside the managed 
     assert.equal(outcome.status, 'installed');
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
-        ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
+        ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
         ['claude', 'plugin', 'marketplace', 'update', 'mod-deck'],
         ['claude', 'plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
         ['claude', 'plugin', 'update', 'usage-wrapup@mod-deck', '--scope', 'user'],
@@ -403,7 +403,7 @@ test('the usage-wrapup opt-out flag and variable turn off only usage-wrapup', ()
 
 for (const spec of [DRAWER_CORE_PLUGIN_SPEC, USAGE_WRAPUP_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC]) {
     test(`${spec.name} comes from the whole mods framework marketplace`, () => {
-        assert.equal(spec.marketplaceRepository, 'jl-cmd-projects/claude-mods-framework');
+        assert.equal(spec.marketplaceRepository, 'jl-cmd-projects/mod-deck');
         assert.equal(spec.pluginIdentifier, `${spec.name}@mod-deck`);
         assert.deepEqual(spec.sparsePaths, []);
     });
@@ -417,7 +417,7 @@ test('should add and update the mods framework marketplace once for drawer-core,
     assert.equal(outcome.status, 'installed');
     assert.deepEqual(outcome.hosts.map(host => host.host), ['claude']);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
-        ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/claude-mods-framework'],
+        ['claude', 'plugin', 'marketplace', 'add', 'jl-cmd-projects/mod-deck'],
         ['claude', 'plugin', 'marketplace', 'update', 'mod-deck'],
         ['claude', 'plugin', 'install', 'drawer-core@mod-deck', '--scope', 'user'],
         ['claude', 'plugin', 'install', 'usage-wrapup@mod-deck', '--scope', 'user'],
@@ -501,14 +501,14 @@ test('a Claude home that holds a copy from the former marketplace name has it un
     const claudeRoot = mkdtempSync(join(tmpdir(), 'renamed-marketplace-'));
     context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
     mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0'), { recursive: true });
-    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'drawer-core', '0.4.0'), { recursive: true });
+    mkdirSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0'), { recursive: true });
     const runner = recordingRunner();
     const outcome = removeRetiredMarketplacePlugins(ALL_REPLACED_PLUGIN_SPECS, { claudeRoot, environment: {} }, runner);
     assert.deepEqual(runner.calls.map(call => [call.executable, ...call.commandArguments]), [
         ['claude', 'plugin', 'uninstall', 'drawer-core@claude-mods-framework'],
     ]);
     assert.deepEqual(outcome.removedIdentifiers, ['drawer-core@claude-mods-framework']);
-    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'mod-deck', 'drawer-core', '0.4.0')), true);
+    assert.equal(existsSync(join(claudeRoot, 'plugins', 'cache', 'claude-mods-framework', 'drawer-core', '0.4.0')), true);
 });
 
 test('a Claude home that holds a retired plugin gets it uninstalled and its orphaned versions deleted', (context) => {
@@ -567,7 +567,7 @@ test('a failed retired plugin uninstall is reported as failed and keeps its cach
 test('should refuse one plan for plugins from two marketplaces', () => {
     assert.throws(
         () => marketplacePluginsPlan([PSTACK_PLUGIN_SPEC, SUBAGENT_MODELS_PLUGIN_SPEC], 'claude'),
-        /subagent-models comes from jl-cmd-projects\/claude-mods-framework/,
+        /subagent-models comes from jl-cmd-projects\/mod-deck/,
     );
 });
 
@@ -670,7 +670,7 @@ test('a held folder that was not searched adds no claim about what holds it', ()
 
 test('should delete a half-made marketplace clone before the shared marketplace add', () => {
     const claudeRoot = mkdtempSync(join(tmpdir(), 'cde-stale-clone-'));
-    const cloneDirectory = join(claudeRoot, 'plugins', 'marketplaces', 'jl-cmd-projects-claude-mods-framework..clone');
+    const cloneDirectory = join(claudeRoot, 'plugins', 'marketplaces', 'jl-cmd-projects-mod-deck..clone');
     mkdirSync(join(cloneDirectory, '.git'), { recursive: true });
     writeFileSync(join(cloneDirectory, '.git', 'shallow.lock'), '');
     const allCloneStatesAtAdd = [];
@@ -1019,7 +1019,7 @@ test('should uninstall a marketplace pstack an earlier run left beside the accou
 });
 
 const MODS_FRAMEWORK_CHECKOUT = resolve(
-    process.env.MODS_FRAMEWORK_CHECKOUT || join(import.meta.dirname, '..', '..', '..', '..', 'claude-mods-framework'),
+    process.env.MODS_FRAMEWORK_CHECKOUT || join(import.meta.dirname, '..', '..', '..', '..', 'mod-deck'),
 );
 const MODS_FRAMEWORK_REMOTE_URL = `https://github.com/${MODS_FRAMEWORK_MARKETPLACE_REPOSITORY}.git`;
 
@@ -1027,7 +1027,7 @@ test(
     'should install the mods plugins through the production installer from a marketplace checkout',
     {
         skip: !existsSync(join(MODS_FRAMEWORK_CHECKOUT, '.claude-plugin', 'marketplace.json'))
-            && 'no claude-mods-framework checkout (set MODS_FRAMEWORK_CHECKOUT)',
+            && 'no mod-deck checkout (set MODS_FRAMEWORK_CHECKOUT)',
     },
     (context) => {
         if (runHostCommand('claude', ['--version']).status !== 0) {
