@@ -3873,7 +3873,15 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             antigravityManifestSkillNames.push(eachDecision.skillName);
         }
     }
-    if (activeHarnessDirectories.antigravitySkillsInstallDirectory) {
+    if (!selectedGroups && activeHarnessDirectories.antigravitySkillsInstallDirectory) {
+        if (lstatSync(activeHarnessDirectories.antigravitySkillsInstallDirectory, { throwIfNoEntry: false })?.isDirectory() === true) {
+            for (const eachEntry of readdirSync(activeHarnessDirectories.antigravitySkillsInstallDirectory)) {
+                removeOwnedHarnessSkillLink(
+                    join(activeHarnessDirectories.antigravitySkillsInstallDirectory, eachEntry),
+                    INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+                );
+            }
+        }
         writeAntigravitySkillsManifest({
             antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
             skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -284,6 +284,41 @@ test('writeAntigravitySkillsManifest and removeAntigravitySkillsManifestEntry pr
             inherits: [{ path: '/shared/skills.json' }],
             entries: [{ path: '/user/skills' }],
         });
+        assert.equal(
+            removeAntigravitySkillsManifestEntry({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+            }),
+            null,
+        );
+        writeFileSync(manifestPath, '{ "entries": "not-an-array" }\n');
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: ['target-sweep'],
+            }),
+            null,
+        );
+        writeFileSync(manifestPath, '{invalid json');
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: ['target-sweep'],
+            }),
+            null,
+        );
+        rmSync(manifestPath, { force: true });
+        assert.equal(
+            writeAntigravitySkillsManifest({
+                antigravityConfigDirectory: configDir,
+                skillsLookupDirectory: claudeSkills,
+                includeOnlySkillNames: [],
+            }),
+            null,
+        );
+        assert.equal(existsSync(manifestPath), false);
     } finally {
         rmSync(sandbox, { recursive: true, force: true });
     }

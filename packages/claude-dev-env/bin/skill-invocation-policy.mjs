@@ -8,12 +8,13 @@
  * `policy.allow_implicit_invocation: false`. Antigravity reads
  * `~/.agents/skills` and `~/.gemini/config/skills` with no prompt-hiding
  * switch, so named-only skills stay out of `~/.agents/skills`; only skills in
- * `ANTIGRAVITY_NAMED_SKILL_ALLOWLIST` link into `~/.gemini/config/skills`.
+ * `ANTIGRAVITY_NAMED_SKILL_ALLOWLIST` are registered in `~/.gemini/config/skills.json`.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME } from './install-constants.mjs';
+import { writeFileAtomically } from './write-file-atomically.mjs';
 import {
     directoryPointerTypeForPlatform,
     isDirectoryPointerTo,
@@ -247,10 +248,14 @@ export function removeOwnedHarnessSkillLink(harnessLinkPath, skillsLookupDirecto
 }
 
 function readSkillsManifestObject(manifestPath) {
-    if (!existsSync(manifestPath)) return {};
+    const entry = lstatSync(manifestPath, { throwIfNoEntry: false });
+    if (!entry) return {};
+    if (!entry.isFile()) return null;
     try {
         const parsed = JSON.parse(readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+        if ('entries' in parsed && !Array.isArray(parsed.entries)) return null;
+        return parsed;
     } catch {
         return null;
     }
@@ -276,30 +281,34 @@ export function writeAntigravitySkillsManifest({
     skillsLookupDirectory,
     includeOnlySkillNames,
 }) {
+    const sortedNames = [...new Set(includeOnlySkillNames)].sort();
+    if (sortedNames.length === 0) {
+        return removeAntigravitySkillsManifestEntry({
+            antigravityConfigDirectory,
+            skillsLookupDirectory,
+        });
+    }
     const manifestPath = join(antigravityConfigDirectory, ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME);
     const current = readSkillsManifestObject(manifestPath);
     if (current === null) return null;
     const existingEntries = Array.isArray(current.entries) ? current.entries : [];
-    const targetKey = normalizePathForComparison(skillsLookupDirectory);
+    const targetKey = normalizePathForComparison(stripWindowsExtendedPrefix(skillsLookupDirectory));
     const retainedEntries = existingEntries.filter(
         eachEntry => !manifestPathMatches(eachEntry?.path, targetKey),
     );
-    const sortedNames = [...new Set(includeOnlySkillNames)].sort();
-    const updatedEntries = sortedNames.length > 0
-        ? [
-            ...retainedEntries,
-            {
-                path: resolve(skillsLookupDirectory).replaceAll('\\', '/'),
-                include_only: sortedNames,
-            },
-        ]
-        : retainedEntries;
+    const updatedEntries = [
+        ...retainedEntries,
+        {
+            path: resolve(skillsLookupDirectory).replaceAll('\\', '/'),
+            include_only: sortedNames,
+        },
+    ];
     const updated = { ...current, entries: updatedEntries };
     const updatedText = `${JSON.stringify(updated, null, 2)}\n`;
     const currentText = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : null;
     if (currentText === updatedText) return null;
     mkdirSync(antigravityConfigDirectory, { recursive: true });
-    writeFileSync(manifestPath, updatedText, 'utf8');
+    writeFileAtomically(manifestPath, updatedText);
     return manifestPath;
 }
 
@@ -321,7 +330,7 @@ export function removeAntigravitySkillsManifestEntry({
     const current = readSkillsManifestObject(manifestPath);
     if (current === null) return null;
     const existingEntries = Array.isArray(current.entries) ? current.entries : [];
-    const targetKey = normalizePathForComparison(skillsLookupDirectory);
+    const targetKey = normalizePathForComparison(stripWindowsExtendedPrefix(skillsLookupDirectory));
     const retainedEntries = existingEntries.filter(
         eachEntry => !manifestPathMatches(eachEntry?.path, targetKey),
     );
@@ -331,6 +340,6 @@ export function removeAntigravitySkillsManifestEntry({
         unlinkSync(manifestPath);
         return manifestPath;
     }
-    writeFileSync(manifestPath, `${JSON.stringify({ ...current, entries: retainedEntries }, null, 2)}\n`, 'utf8');
+    writeFileAtomically(manifestPath, `${JSON.stringify({ ...current, entries: retainedEntries }, null, 2)}\n`);
     return manifestPath;
 }
