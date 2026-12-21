@@ -38,7 +38,7 @@ Pick the model by the work, then an effort the file allows for it.
 - Haiku: finding files, reading logs, running tests, summing up, and sorting or pulling data out of many items. A Haiku mistake is cheap to spot.
 - Sonnet: well-scoped work, such as a bug fix or a feature built to a clear spec.
 - Opus: code edits, judgment calls, and decisions that rest on what other subagents report.
-- Fable: the hardest work, such as a large migration, planning a design, leading many subagents, or a long run with no one watching.
+- Fable: low effort only. Hard work, such as a large migration or a long run with no one watching, goes to Opus at high.
 - A built-in agent such as Explore runs on the session's model unless the spawn names one, so name the model.
 
 The [model choice guides](../model-choice/README.md) cover which model, escalation, context and caching, subagents and fan-out, measuring, and API compatibility.

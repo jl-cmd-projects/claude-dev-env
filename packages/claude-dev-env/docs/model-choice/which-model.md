@@ -29,7 +29,7 @@ This table adapts [Which Claude model should you build with](https://claude.dev/
 ## Move down
 
 - Move to Sonnet medium for well-scoped work, such as bug fixes and features built to a spec.
-- Migrations and performance work can still need Opus. A major one can need Fable.
+- Migrations and performance work can still need Opus. A major one can need Opus at high.
 - Move to Haiku for high-volume work that a check can confirm, such as classification, routing and extraction.
 - Move to Haiku for subagents that do side tasks. A wrong Haiku answer is cheap to spot.
 - Keep small models off long agent loops. They suit short, checkable steps.
