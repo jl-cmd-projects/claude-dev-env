@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.196.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.195.0...claude-dev-env-v8.196.0) (2026-12-21)
+
+
+### Features
+
+* **skills:** centralize named-only skill mirror policy for Codex and Antigravity ([#3037](https://github.com/jl-cmd-projects/claude-dev-env/issues/3037)) ([b479d0e](https://github.com/jl-cmd-projects/claude-dev-env/commit/b479d0e8027e01712459f9cac41a74cbba1f623f))
+
+
+### Bug Fixes
+
+* **codex:** deduplicate shared skills in Codex config ([#3039](https://github.com/jl-cmd-projects/claude-dev-env/issues/3039)) ([6462bd9](https://github.com/jl-cmd-projects/claude-dev-env/commit/6462bd95db4d0217160efcfbca227f56e7f9725c))
+
+
+### Documentation
+
+* **rules:** add plain language graphs and pre-pull-request cleanup rules ([#3036](https://github.com/jl-cmd-projects/claude-dev-env/issues/3036)) ([9d0b1f4](https://github.com/jl-cmd-projects/claude-dev-env/commit/9d0b1f4ea207f1fbf2a8930fba53c1a0a6c1ef88))
+
+
+### Maintenance
+
+* **context:** trim starting context and group Codex scoped rules ([#3038](https://github.com/jl-cmd-projects/claude-dev-env/issues/3038)) ([c80a74e](https://github.com/jl-cmd-projects/claude-dev-env/commit/c80a74e5b29278a535acc7f3ef204e0da5c0b65e))
+
 ## [8.195.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.194.1...claude-dev-env-v8.195.0) (2026-12-21)
 
 
