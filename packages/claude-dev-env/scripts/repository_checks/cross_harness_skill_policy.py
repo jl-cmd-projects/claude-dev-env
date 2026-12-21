@@ -186,7 +186,11 @@ def _is_scanned_production_source(relative_path: str) -> bool:
 
 
 def _has_direct_antigravity_write(source_text: str) -> bool:
-    all_lines = source_text.splitlines()
+    all_lines = [
+        each_line
+        for each_line in source_text.splitlines()
+        if not skill_constants.LINE_COMMENT_PATTERN.match(each_line)
+    ]
     window_size = skill_constants.STATEMENT_WINDOW_LINES
     return any(
         skill_constants.ANTIGRAVITY_TARGET_PATTERN.search(window_text)

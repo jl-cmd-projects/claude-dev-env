@@ -27,7 +27,6 @@ ALL_EXCLUDED_SOURCE_SEGMENTS: frozenset[str] = frozenset(
 ALL_ALLOWED_ANTIGRAVITY_WRITER_PATHS: frozenset[str] = frozenset(
     {
         "packages/claude-dev-env/bin/skill-invocation-policy.mjs",
-        "packages/claude-dev-env/bin/install-constants.mjs",
     }
 )
 EXCLUDED_SOURCE_PREFIX = "packages/claude-dev-env/scripts/repository_checks/"
@@ -51,11 +50,13 @@ ANTIGRAVITY_TARGET_PATTERN = re.compile(
     re.IGNORECASE,
 )
 DIRECT_WRITE_OR_LINK_PATTERN = re.compile(
-    r"(?:\bsymlinkSync\b|\bfs\.symlink\b|\bos\.symlink\b|\bsymlink_to\s*\(|\bmklink\b|\bNew-Item\b"
+    r"(?:\bsymlinkSync\b|\bsymlink\s*\(|\bos\.symlink\b|\bsymlink_to\s*\(|\bmklink\b|\bNew-Item\b"
     r"|\bwriteFileSync\b|\bwriteFileAtomically\b|\bwriteFile\s*\(|\bwrite_text\s*\(|\bwrite_bytes\s*\("
-    r"|\bcpSync\b|\bcopyFileSync\b|\bshutil\.copy\w*\b|\bSet-Content\b|\bOut-File\b"
+    r"|\bcpSync\b|\bcopyFileSync\b|\bcopyFile\s*\(|\brenameSync\b|\brename\s*\(|\bshutil\.copy\w*\b"
+    r"|\bCopy-Item\b|\bSet-Content\b|\bOut-File\b"
     r"|\bopen\s*\([^)]*(?:['\"][wa+]|mode\s*=\s*['\"][wa+]))"
 )
+LINE_COMMENT_PATTERN = re.compile(r"^\s*(?://|#)")
 STATEMENT_WINDOW_LINES = 6
 CRLF_NEWLINE = "\r\n"
 CR_NEWLINE = "\r"

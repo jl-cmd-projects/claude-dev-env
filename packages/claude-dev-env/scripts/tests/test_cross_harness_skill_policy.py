@@ -153,7 +153,27 @@ def test_should_allow_owner_module_tests_and_policy_helpers(tmp_path: Path) -> N
                 "writeFileSync(join(home, '.gemini', 'config', 'skills.json'), '{}');\n"
             ),
             "packages/claude-dev-env/.agents/skills-archived/old/SKILL.md": _NAMED_ONLY_SKILL,
+            "packages/claude-dev-env/bin/comment_only.mjs": (
+                "// Do not call writeFileSync on ~/.gemini/config/skills.json directly\n"
+            ),
         },
     )
     assert exit_code == SUCCESS_EXIT_CODE
     assert stdout_text == ""
+
+
+def test_should_fail_on_promise_symlink_and_copy_item_targeting_antigravity(
+    tmp_path: Path,
+) -> None:
+    js_target = "packages/claude-dev-env/bin/rogue_async.mjs"
+    ps_target = "packages/claude-dev-env/scripts/rogue_copy.ps1"
+    exit_code, stdout_text = _run_fixture(
+        tmp_path,
+        {
+            js_target: "await fs.promises.symlink(src, join(home, '.gemini', 'config', 'skills', 'x'));\n",
+            ps_target: "Copy-Item $src (Join-Path $HOME '.gemini/config/skills/x')\n",
+        },
+    )
+    assert exit_code == FINDINGS_EXIT_CODE
+    assert f"{js_target}:" in stdout_text
+    assert f"{ps_target}:" in stdout_text
