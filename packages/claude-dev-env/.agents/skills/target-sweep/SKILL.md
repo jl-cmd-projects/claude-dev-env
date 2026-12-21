@@ -33,4 +33,4 @@ Validate this skill after editing: `node <this-skill>/scripts/check_target_sweep
 
 ## Composes with
 
-`cleanup`, `suggest`, `poteto-mode` (`perf-issue`, `hillclimb`, `architect`, `benchmark-checklist`), `deslop`, `no-comments`, `create-verification-skill`, `maintain-verification-skill`, `principle-encode-lessons-in-structure`, `principle-boundary-discipline`, `principle-separate-before-serializing-shared-state`, `principle-explain-the-number`.
+`cleanup` (`full-mode` both lanes / `targeted-mode` speed or cleanup), `suggest`, `poteto-mode` (`perf-issue`, `hillclimb`, `architect`, `benchmark-checklist`), `deslop`, `no-comments`, `create-verification-skill`, `maintain-verification-skill`, `principle-encode-lessons-in-structure`, `principle-boundary-discipline`, `principle-separate-before-serializing-shared-state`, `principle-explain-the-number`.
