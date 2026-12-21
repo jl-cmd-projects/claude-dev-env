@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.199.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.198.0...claude-dev-env-v8.199.0) (2026-12-21)
+
+
+### Features
+
+* **hooks:** add global two-tier cleanup push gate ([#3051](https://github.com/jl-cmd-projects/claude-dev-env/issues/3051)) ([d8cca9f](https://github.com/jl-cmd-projects/claude-dev-env/commit/d8cca9f6ebffea1a487aa24821eb8d7fb291b4e4))
+
 ## [8.198.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.197.0...claude-dev-env-v8.198.0) (2026-12-21)
 
 
