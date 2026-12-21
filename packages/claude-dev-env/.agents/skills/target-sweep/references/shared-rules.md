@@ -5,7 +5,9 @@ Every playbook follows these rules plus [inverse-trust-pyramid.md](inverse-trust
 ## Execution sequence
 
 1. Freeze baseline: runtime lines, duplicates, passing checks, and 5-round P95 harness (`benchmark-checklist`).
-2. Cut first: delegate to `cleanup` (target 90% deleted or 90% faster; stop at first failing gate).
+2. Cut first: route `cleanup` to one mode (stop at first failing gate):
+   - `full-mode` (both lanes): speed-focused Pass 1 plus cleanup/trim-focused Pass 2 for new scaffolding, scripts, large additions, multi-PR or repo-wide sweeps (90% bar, draft-lock working PRs, shared-helper estimate and PR-size split check, restore ready after checks).
+   - `targeted-mode` (one lane, chosen explicitly): `speed-focused` (structural swaps, interleaved A/B timing, named limiter/floor, clean diff without Pass 2 trim) OR `cleanup-focused` (delete dead/redundant code, shrink bloat, consolidate repetition; time if executable and verify parity/tests, skipping 90% speedup swaps).
 3. Optimize cheaply: apply Mantras 1→7 before hot-loop edits; revert changes within noise or raising errors.
 4. Lock structurally: add fail-closed guards so slow, unsafe, or duplicate paths fail before merge.
 5. Prove behavior: add `fast-check` / `hypothesis` property tests and built-artifact E2E tests (avoid mock proxies).
