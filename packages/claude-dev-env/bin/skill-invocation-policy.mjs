@@ -54,9 +54,12 @@ export function isModelInvocationDisabled(skillDirectory) {
  */
 export function hasCodexImplicitInvocationDisabled(skillDirectory) {
     const policyPath = join(skillDirectory, CODEX_POLICY_RELATIVE_PATH);
-    if (!existsSync(policyPath)) return false;
-    const normalized = readFileSync(policyPath, 'utf8').replace(/\r\n?/g, '\n');
-    return normalized === CODEX_IMPLICIT_INVOCATION_OFF;
+    try {
+        const normalized = readFileSync(policyPath, 'utf8').replace(/\r\n?/g, '\n');
+        return normalized === CODEX_IMPLICIT_INVOCATION_OFF;
+    } catch {
+        return false;
+    }
 }
 
 /**

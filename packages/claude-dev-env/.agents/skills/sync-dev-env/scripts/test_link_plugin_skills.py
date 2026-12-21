@@ -762,3 +762,20 @@ def test_should_link_a_plugin_skill_that_names_the_flag_only_in_its_body(
     run_sync(claude_home, agents_home, monkeypatch)
 
     assert (agents_home / "skills" / "how").is_symlink()
+
+
+def test_should_skip_codex_named_links_when_codex_home_collides_with_agents_or_claude(
+    claude_home: Path, agents_home: Path
+) -> None:
+    install_path = install_plugin(claude_home, "1.0.0", ("tdd", "visual-plan"))
+    turn_model_invocation_off(install_path, "visual-plan")
+    vp_policy = install_path / "skills" / "visual-plan" / "agents"
+    vp_policy.mkdir(parents=True, exist_ok=True)
+    (vp_policy / "openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n")
+
+    link_plugin_skills._sync_links(claude_home, agents_home, codex_home=agents_home)
+    assert sorted(each.name for each in (agents_home / "skills").iterdir()) == ["tdd"]
+
+    link_plugin_skills._sync_links(claude_home, agents_home, codex_home=claude_home)
+    assert sorted(each.name for each in (agents_home / "skills").iterdir()) == ["tdd"]
+    assert not (claude_home / "skills" / "visual-plan").exists()

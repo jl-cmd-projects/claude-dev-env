@@ -80,6 +80,16 @@ test('each shipped skill carries the Codex implicit-invocation policy exactly wh
     assert.deepEqual(allMismatches, []);
 });
 
+test('hasCodexImplicitInvocationDisabled returns false when openai.yaml is a directory', () => {
+    const skillDirectory = skillWithManifest('---\nname: dir-policy\ndisable-model-invocation: true\n---\n');
+    try {
+        mkdirSync(join(skillDirectory, CODEX_POLICY_RELATIVE_PATH), { recursive: true });
+        assert.equal(hasCodexImplicitInvocationDisabled(skillDirectory), false);
+    } finally {
+        rmSync(skillDirectory, { recursive: true, force: true });
+    }
+});
+
 test('target-sweep checker uses the same Codex implicit-invocation policy string as the central module', () => {
     const checkerText = readFileSync(CHECK_TARGET_SWEEP_SCRIPT, 'utf8');
     assert.equal(

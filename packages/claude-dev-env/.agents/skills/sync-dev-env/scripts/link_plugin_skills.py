@@ -580,28 +580,32 @@ def _sync_links(
         ] += 1
     if codex_home is not None:
         codex_skills_directory = (codex_home / SKILLS_DIRECTORY_NAME).resolve()
-        codex_skills_directory.mkdir(parents=True, exist_ok=True)
-        codex_target_by_name = _desired_codex_named_skill_targets(
-            claude_home, records_by_plugin
-        )
-        outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
-            codex_skills_directory,
-            plugin_cache,
-            codex_target_by_name,
-            REMOVED_REPORT,
-            all_recorded_roots,
-            synced_root,
-        )
-        for each_name, each_target in sorted(codex_target_by_name.items()):
-            outcome_counts[
-                _link_one_skill(
-                    codex_skills_directory / each_name,
-                    each_target,
-                    plugin_cache,
-                    all_recorded_roots,
-                    synced_root,
-                )
-            ] += 1
+        if codex_skills_directory not in (
+            agents_skills_directory,
+            claude_skills_directory,
+        ):
+            codex_skills_directory.mkdir(parents=True, exist_ok=True)
+            codex_target_by_name = _desired_codex_named_skill_targets(
+                claude_home, records_by_plugin
+            )
+            outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
+                codex_skills_directory,
+                plugin_cache,
+                codex_target_by_name,
+                REMOVED_REPORT,
+                all_recorded_roots,
+                synced_root,
+            )
+            for each_name, each_target in sorted(codex_target_by_name.items()):
+                outcome_counts[
+                    _link_one_skill(
+                        codex_skills_directory / each_name,
+                        each_target,
+                        plugin_cache,
+                        all_recorded_roots,
+                        synced_root,
+                    )
+                ] += 1
     if (
         claude_skills_directory.is_dir()
         and claude_skills_directory != agents_skills_directory

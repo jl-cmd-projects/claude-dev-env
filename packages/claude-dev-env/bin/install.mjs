@@ -2834,6 +2834,16 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
         for (const eachSkillName of [...priorSkillNames, ...retiredSkillNames]) {
             if (NEVER_PRUNED_SKILL_DIRECTORIES.has(eachSkillName)) continue;
             if (installedSkillNames.has(eachSkillName)) continue;
+            if (
+                !eachSkillName
+                || eachSkillName === '.'
+                || eachSkillName === '..'
+                || eachSkillName.includes('/')
+                || eachSkillName.includes('\\')
+                || basename(eachSkillName) !== eachSkillName
+            ) {
+                continue;
+            }
             removeOwnedHarnessSkillLink(
                 join(eachHarnessSkillsDirectory, eachSkillName),
                 INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
@@ -3838,12 +3848,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         }
     }
     if (!selectedGroups) {
+        const shouldSyncCodexPluginLinks = INSTALL_ROOT_RESOLUTION.source === 'default-home'
+            || Boolean(process.env.CODEX_HOME?.trim());
         const linkedPluginSkills = linkEnabledPluginSkills({
             pythonCommand,
             claudeHome: CLAUDE_HOME,
             agentsHome: AGENTS_HOME,
             skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
-            codexHome: INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
+            codexHome: shouldSyncCodexPluginLinks ? INSTALL_ROOT_RESOLUTION.codexHomeDirectory : null,
         });
         summary.linkedPluginSkills = linkedPluginSkills;
         if (linkedPluginSkills.status === 'failed') {
