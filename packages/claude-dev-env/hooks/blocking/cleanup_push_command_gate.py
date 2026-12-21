@@ -390,7 +390,8 @@ def _requests_from_segment(all_segment_tokens: list[str], current_cwd: Path) -> 
     if lowered in ALL_PYTHON_RUNNER_NAMES:
         inner_tokens = _unwrap_python_passthrough(all_arguments)
         if inner_tokens is not None:
-            return _requests_from_segment(inner_tokens, current_cwd)
+            _, all_inner_requests = _requests_from_segment(inner_tokens, current_cwd)
+            return current_cwd, all_inner_requests
     return current_cwd, []
 
 

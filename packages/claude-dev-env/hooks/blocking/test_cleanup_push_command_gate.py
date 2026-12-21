@@ -103,14 +103,14 @@ def test_push_command_variants_are_extracted(tmp_path: Path) -> None:
     encoded = base64.b64encode("git push --no-verify origin feat/x".encode("utf-16le")).decode(
         "ascii"
     )
-    assert (
-        len(
-            cleanup_push_command_gate.find_push_check_requests(
-                f"pwsh -EncodedCommand {encoded}", tmp_path
-            )
-        )
-        == 1
-    )
+    for each_encoded_cmd in (
+        f"pwsh -EncodedCommand {encoded}",
+        f"pwsh -ec {encoded}",
+        f'pwsh "-ec" {encoded}',
+    ):
+        assert (
+            len(cleanup_push_command_gate.find_push_check_requests(each_encoded_cmd, tmp_path)) == 1
+        ), each_encoded_cmd
     subshell = cleanup_push_command_gate.find_push_check_requests(
         "(cd /tmp/clean) && git push --no-verify origin feat/x", tmp_path
     )
@@ -135,6 +135,12 @@ def test_push_command_variants_are_extracted(tmp_path: Path) -> None:
         )
         == []
     )
+    child_cd = cleanup_push_command_gate.find_push_check_requests(
+        'python -c "pass" x.py -- cd /does-not-exist && git push --no-verify origin feat/x',
+        tmp_path,
+    )
+    assert len(child_cd) == 1
+    assert child_cd[0].repo_dir == tmp_path
     if os.name == "nt":
         assert cleanup_push_command_gate._resolve_directory(tmp_path, "/c/dev/repo") == Path(
             "C:/dev/repo"
