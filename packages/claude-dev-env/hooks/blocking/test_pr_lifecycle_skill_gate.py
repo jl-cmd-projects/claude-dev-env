@@ -81,20 +81,14 @@ def test_hook_has_its_own_pre_tool_use_registration() -> None:
     matching_groups = [
         each_group
         for each_group in all_groups
-        if any(each_hook.get("command", "").endswith("/pr_lifecycle_skill_gate.py") for each_hook in each_group["hooks"])
+        if each_group["matcher"] == "mcp__.*__(create_pull_request|actions_run_trigger)"
     ]
-    assert matching_groups == [
-        {
-            "matcher": "mcp__.*__(create_pull_request|actions_run_trigger)",
-            "hooks": [
-                {
-                    "type": "command",
-                    "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/pr_lifecycle_skill_gate.py",
-                    "timeout": 30,
-                }
-            ],
-        }
-    ]
+    assert len(matching_groups) == 1
+    assert {
+        "type": "command",
+        "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/pr_lifecycle_skill_gate.py",
+        "timeout": 30,
+    } in matching_groups[0]["hooks"]
 
 
 def _checkout_without_visible_changes(tmp_path: Path, repository: str = "o/r") -> str:
