@@ -81,7 +81,7 @@ def test_hook_has_its_own_pre_tool_use_registration() -> None:
     matching_groups = [
         each_group
         for each_group in all_groups
-        if any(each_hook["command"].endswith("/pr_lifecycle_skill_gate.py") for each_hook in each_group["hooks"])
+        if any(each_hook.get("command", "").endswith("/pr_lifecycle_skill_gate.py") for each_hook in each_group["hooks"])
     ]
     assert matching_groups == [
         {
