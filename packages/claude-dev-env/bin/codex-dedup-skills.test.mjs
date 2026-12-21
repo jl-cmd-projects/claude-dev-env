@@ -69,13 +69,18 @@ test('supports single-quoted, dotted, and inline TOML plugins while rejecting tr
     makeSkill(join(box.agentsHome, 'skills', 'from-dotted'));
     makeSkill(join(box.agentsHome, 'skills', 'from-inline'));
     makeSkill(join(box.agentsHome, 'skills', 'escaped'));
+    makeSkill(join(box.codexHome, 'plugins', 'cache', 'mkt-d', 'plug-d', '1.0.0', 'skills', 'nested-ignored'));
+    makeSkill(join(box.agentsHome, 'skills', 'nested-ignored'));
     const config = [
-        "[plugins.'plug-a@mkt-a']",
-        'enabled = true',
-        '',
         'plugins."plug-b@mkt-b".enabled = true',
         'plugins."plug-c@mkt-c" = { enabled = true }',
         'plugins."../escape@../../.." = { enabled = true }',
+        '',
+        "[plugins.'plug-a@mkt-a']",
+        'enabled = true',
+        '',
+        '[profiles.work]',
+        'plugins."plug-d@mkt-d".enabled = true',
         '',
     ].join('\n');
 
@@ -88,15 +93,23 @@ test('supports single-quoted, dotted, and inline TOML plugins while rejecting tr
     ]);
 });
 
-test('handles symlink cycles without recursing forever', (context) => {
+test('detects duplicate sibling symlinks sharing one target and stops cycles', (context) => {
     const box = makeSandbox(context);
+    const sharedTarget = join(box.root, 'shared-skill');
+    makeSkill(sharedTarget);
+    mkdirSync(join(box.agentsHome, 'skills', 'bucket-a'), { recursive: true });
+    mkdirSync(join(box.agentsHome, 'skills', 'bucket-b'), { recursive: true });
+    symlinkSync(sharedTarget, join(box.agentsHome, 'skills', 'bucket-a', 'shared-skill'), 'junction');
+    symlinkSync(sharedTarget, join(box.agentsHome, 'skills', 'bucket-b', 'shared-skill'), 'junction');
     const skillDir = join(box.agentsHome, 'skills', 'loop-skill');
     makeSkill(skillDir);
     symlinkSync(join(box.agentsHome, 'skills'), join(skillDir, 'cycle'), 'junction');
 
     const duplicates = findDuplicateCodexSkillPaths(box.codexHome, box.agentsHome, '');
 
-    assert.deepEqual(duplicates, []);
+    assert.deepEqual(duplicates, [
+        join(box.agentsHome, 'skills', 'bucket-b', 'shared-skill', 'SKILL.md').replaceAll('\\', '/'),
+    ]);
 });
 
 test('write is idempotent, preserves CRLF, ignores mid-line markers, and removes cleanly', (context) => {

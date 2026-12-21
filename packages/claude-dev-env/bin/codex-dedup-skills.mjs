@@ -18,7 +18,7 @@ const SKILL_FILE_NAME = 'SKILL.md';
 const PLUGIN_TABLE_HEADER_PATTERN = /^\s*\[\s*plugins\s*\.\s*(?:"([^"@]+@[^"]+)"|'([^'@]+@[^']+)')\s*\]\s*(?:#.*)?$/u;
 const DOTTED_PLUGIN_ENABLED_PATTERN = /^\s*plugins\s*\.\s*(?:"([^"@]+@[^"]+)"|'([^'@]+@[^']+)')\s*\.\s*enabled\s*=\s*true\b(?:\s*#.*)?\s*$/u;
 const INLINE_PLUGIN_TABLE_PATTERN = /^\s*plugins\s*\.\s*(?:"([^"@]+@[^"]+)"|'([^'@]+@[^']+)')\s*=\s*\{([^}]*)\}\s*(?:#.*)?$/u;
-const ENABLED_TRUE_KEY_PATTERN = /^\s*enabled\s*=\s*true\b(?:\s*#.*)?\s*$/u;
+const PLUGIN_ENABLED_KEY_PATTERN = /^\s*enabled\s*=\s*true\b(?:\s*#.*)?\s*$/u;
 const ANY_TABLE_HEADER_PATTERN = /^\s*\[/u;
 const UNSAFE_SEGMENT_PATTERN = /[/\\]|\.\./u;
 
@@ -59,40 +59,44 @@ function collectSkillFiles(rootDirectory) {
     const rootEntry = statSync(rootDirectory, { throwIfNoEntry: false });
     if (!rootEntry || !rootEntry.isDirectory()) return [];
     const results = [];
-    const seenDirectories = new Set();
+    const ancestors = new Set();
     const visit = (directory) => {
         const canonical = safeRealpath(directory);
-        if (!canonical || seenDirectories.has(canonical)) return;
-        seenDirectories.add(canonical);
-        let entries;
+        if (!canonical || ancestors.has(canonical)) return;
+        ancestors.add(canonical);
         try {
-            entries = readdirSync(directory, { withFileTypes: true });
-        } catch {
-            return;
-        }
-        const sortedEntries = [...entries].sort((left, right) => compareCodeUnits(left.name, right.name));
-        for (const entry of sortedEntries) {
-            if (entry.name.startsWith('.')) continue;
-            const fullPath = join(directory, entry.name);
-            if (entry.name === SKILL_FILE_NAME) {
-                if (entry.isFile()) {
-                    results.push(fullPath);
+            let entries;
+            try {
+                entries = readdirSync(directory, { withFileTypes: true });
+            } catch {
+                return;
+            }
+            const sortedEntries = [...entries].sort((left, right) => compareCodeUnits(left.name, right.name));
+            for (const entry of sortedEntries) {
+                if (entry.name.startsWith('.')) continue;
+                const fullPath = join(directory, entry.name);
+                if (entry.name === SKILL_FILE_NAME) {
+                    if (entry.isFile()) {
+                        results.push(fullPath);
+                        continue;
+                    }
+                    if (entry.isSymbolicLink()) {
+                        const target = statSync(fullPath, { throwIfNoEntry: false });
+                        if (target?.isFile()) results.push(fullPath);
+                    }
+                    continue;
+                }
+                if (entry.isDirectory()) {
+                    visit(fullPath);
                     continue;
                 }
                 if (entry.isSymbolicLink()) {
                     const target = statSync(fullPath, { throwIfNoEntry: false });
-                    if (target?.isFile()) results.push(fullPath);
+                    if (target?.isDirectory()) visit(fullPath);
                 }
-                continue;
             }
-            if (entry.isDirectory()) {
-                visit(fullPath);
-                continue;
-            }
-            if (entry.isSymbolicLink()) {
-                const target = statSync(fullPath, { throwIfNoEntry: false });
-                if (target?.isDirectory()) visit(fullPath);
-            }
+        } finally {
+            ancestors.delete(canonical);
         }
     };
     visit(rootDirectory);
@@ -111,31 +115,36 @@ function parsePluginSpec(rawSpec) {
 function enabledCodexPlugins(configText) {
     const pluginsByKey = new Map();
     let activePluginKey = null;
+    let isRootSection = true;
     for (const rawLine of configText.split(/\r?\n/u)) {
         const tableMatch = PLUGIN_TABLE_HEADER_PATTERN.exec(rawLine);
         if (tableMatch) {
             activePluginKey = tableMatch[1] ?? tableMatch[2];
+            isRootSection = false;
             continue;
         }
         if (ANY_TABLE_HEADER_PATTERN.test(rawLine)) {
             activePluginKey = null;
+            isRootSection = false;
             continue;
         }
-        const dottedMatch = DOTTED_PLUGIN_ENABLED_PATTERN.exec(rawLine);
-        if (dottedMatch) {
-            const spec = parsePluginSpec(dottedMatch[1] ?? dottedMatch[2]);
-            if (spec) pluginsByKey.set(`${spec.plugin}@${spec.marketplace}`, spec);
-            continue;
-        }
-        const inlineMatch = INLINE_PLUGIN_TABLE_PATTERN.exec(rawLine);
-        if (inlineMatch) {
-            if (/(?:^|,)\s*enabled\s*=\s*true\b/u.test(inlineMatch[3])) {
-                const spec = parsePluginSpec(inlineMatch[1] ?? inlineMatch[2]);
+        if (isRootSection) {
+            const dottedMatch = DOTTED_PLUGIN_ENABLED_PATTERN.exec(rawLine);
+            if (dottedMatch) {
+                const spec = parsePluginSpec(dottedMatch[1] ?? dottedMatch[2]);
                 if (spec) pluginsByKey.set(`${spec.plugin}@${spec.marketplace}`, spec);
+                continue;
             }
-            continue;
+            const inlineMatch = INLINE_PLUGIN_TABLE_PATTERN.exec(rawLine);
+            if (inlineMatch) {
+                if (/(?:^|,)\s*enabled\s*=\s*true\b/u.test(inlineMatch[3])) {
+                    const spec = parsePluginSpec(inlineMatch[1] ?? inlineMatch[2]);
+                    if (spec) pluginsByKey.set(`${spec.plugin}@${spec.marketplace}`, spec);
+                }
+                continue;
+            }
         }
-        if (activePluginKey && ENABLED_TRUE_KEY_PATTERN.test(rawLine)) {
+        if (activePluginKey && PLUGIN_ENABLED_KEY_PATTERN.test(rawLine)) {
             const spec = parsePluginSpec(activePluginKey);
             if (spec) pluginsByKey.set(`${spec.plugin}@${spec.marketplace}`, spec);
         }
@@ -313,6 +322,7 @@ export function writeCodexSkillDedup(codexHome, agentsHome) {
     if (updatedText === '' && currentText === null) return null;
     mkdirSync(codexHome, { recursive: true });
     if (updatedText === '') {
+        if (codexConfigIsBorrowed(codexHome)) return null;
         unlinkSync(configPath);
     } else {
         writeFileSync(configPath, updatedText, 'utf8');
