@@ -6,14 +6,15 @@ It is the one file every harness adapter reads: the batching paragraph, the
 parts an unattended run skips, the rule files only an attended session needs,
 and the six built-in tools the pruning switch keeps.
 
-One part acts on every install: a ``claude`` print run the broker launches
-leaves out the rule files only an attended session needs. The rest waits for
-the opt-in file. The opt-in is the file
+One part acts unless the opt-in file turns it off: a ``claude`` print run the
+broker launches leaves out the rule files only an attended session needs. The
+rest waits for the opt-in file. The opt-in is the file
 ``OPT_IN_FILE_NAME`` in the managed root, the folder ``CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE``
 names or else ``~/.claude``, or the file ``OPT_IN_FILE_ENVIRONMENT_VARIABLE``
 names. No install writes it. Only a JSON ``true`` turns a switch on::
 
     no file, unreadable, or "enabled": "yes"   -> every switch off; the attended-only rule files still stay out
+    {"enabled": false}                         -> nothing acts; the broker launches the child as written
     {"enabled": true}                          -> the adapter on; no batching paragraph, pruning off, CI jobs included
     {"enabled": true, "send_batching_paragraph": true, "prune_tools_and_mcp": true, "exempt_ci_jobs": true} -> every switch on
 
@@ -45,6 +46,7 @@ Pruning adds flags only while the opt-in is on::
     child has an MCP flag               -> no MCP flags
     codex, an interactive claude, or a print flag after "--"   -> unchanged
     CI exemption on and a GitHub Actions job    -> unchanged
+    "enabled": false                    -> unchanged
 """
 
 from __future__ import annotations
@@ -124,12 +126,17 @@ class InstructionSource(NamedTuple):
 
 
 class OptIn(NamedTuple):
-    """The four local switches; each is off unless the opt-in file sets it to JSON ``true``."""
+    """The local switches.
+
+    Four are off unless the opt-in file sets them to JSON ``true``.
+    ``is_switched_off`` is on when the file sets ``enabled`` to JSON ``false``.
+    """
 
     is_enabled: bool
     should_prune_tools_and_mcp: bool
     should_exempt_ci_jobs: bool
     should_send_batching_paragraph: bool
+    is_switched_off: bool = False
 
 
 def instruction_source_path() -> Path:
@@ -194,6 +201,7 @@ def read_opt_in(opt_in_path: Path) -> OptIn:
         all_fields.get(OPT_IN_PRUNE_KEY) is True,
         all_fields.get(OPT_IN_EXEMPT_CI_KEY) is True,
         all_fields.get(OPT_IN_BATCHING_KEY) is True,
+        all_fields.get(OPT_IN_ENABLED_KEY) is False,
     )
 
 
@@ -403,8 +411,9 @@ def launch_profile_arguments(
 
     Args:
         all_argv: The child command, program first.
-        opt_in: The local switches. The CI exemption applies whether or not
-            the adapter is on, and pruning only while it is on.
+        opt_in: The local switches. A file that sets ``enabled`` to ``false``
+            leaves the command as written. The CI exemption applies whether or
+            not the adapter is on, and pruning only while it is on.
         all_environment: The broker's environment, read for the CI exemption.
         profile_path: The settings file the profile passes.
         mcp_config_path: The empty MCP config the pruning switch passes.
@@ -413,7 +422,7 @@ def launch_profile_arguments(
         The command to launch, equal to ``all_argv`` whenever no profile applies.
     """
     unchanged = list(all_argv)
-    if not _is_claude_print_command(all_argv):
+    if opt_in.is_switched_off or not _is_claude_print_command(all_argv):
         return unchanged
     if opt_in.should_exempt_ci_jobs and is_ci_job(all_environment):
         return unchanged

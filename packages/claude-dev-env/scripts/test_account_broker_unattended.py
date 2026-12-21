@@ -137,7 +137,7 @@ def _launched(
     return all_launches[0][0], all_launches[0][1], outcome.returncode
 
 
-@pytest.mark.parametrize("all_fields", [None, {"enabled": False}, {"enabled": "yes"}], ids=["no-file", "false", "not-a-boolean"])
+@pytest.mark.parametrize("all_fields", [None, {"enabled": "yes"}], ids=["no-file", "not-a-boolean"])
 def test_print_trial_leaves_out_only_the_attended_rules_while_the_opt_in_is_off(
     account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object] | None
 ) -> None:
@@ -157,6 +157,17 @@ def test_print_trial_leaves_out_only_the_attended_rules_while_the_opt_in_is_off(
         ]
     }
     assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in launched_environment
+    assert exit_code == 3
+
+
+def test_print_trial_launches_as_written_when_the_opt_in_file_says_false(
+    account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _opt_in(tmp_path, monkeypatch, {"enabled": False})
+
+    launched_argv, _, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    assert launched_argv == list(TRIAL_ARGUMENTS)
     assert exit_code == 3
 
 
