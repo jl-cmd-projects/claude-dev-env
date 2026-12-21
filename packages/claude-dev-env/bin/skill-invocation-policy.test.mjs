@@ -1,15 +1,21 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isModelInvocationDisabled } from './skill-invocation-policy.mjs';
+import {
+    ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
+    CODEX_IMPLICIT_INVOCATION_OFF,
+    CODEX_POLICY_RELATIVE_PATH,
+    hasCodexImplicitInvocationDisabled,
+    isModelInvocationDisabled,
+    resolveSkillMirrorTargets,
+} from './skill-invocation-policy.mjs';
 
 const PACKAGE_DIRECTORY = dirname(dirname(fileURLToPath(import.meta.url)));
 const SHIPPED_SKILLS_DIRECTORY = join(PACKAGE_DIRECTORY, '.agents', 'skills');
-const CODEX_POLICY_RELATIVE_PATH = join('agents', 'openai.yaml');
-const CODEX_IMPLICIT_INVOCATION_OFF = 'policy:\n  allow_implicit_invocation: false\n';
+const CHECK_TARGET_SWEEP_SCRIPT = join(SHIPPED_SKILLS_DIRECTORY, 'target-sweep', 'scripts', 'check_target_sweep.mjs');
 
 function skillWithManifest(manifestText) {
     const skillDirectory = mkdtempSync(join(tmpdir(), 'cdev-skill-policy-'));
@@ -66,12 +72,71 @@ test('each shipped skill carries the Codex implicit-invocation policy exactly wh
     for (const eachEntry of readdirSync(SHIPPED_SKILLS_DIRECTORY, { withFileTypes: true })) {
         if (!eachEntry.isDirectory()) continue;
         const skillDirectory = join(SHIPPED_SKILLS_DIRECTORY, eachEntry.name);
-        const codexPolicyPath = join(skillDirectory, CODEX_POLICY_RELATIVE_PATH);
-        const hasCodexPolicyOff = existsSync(codexPolicyPath)
-            && readFileSync(codexPolicyPath, 'utf8') === CODEX_IMPLICIT_INVOCATION_OFF;
+        const hasCodexPolicyOff = hasCodexImplicitInvocationDisabled(skillDirectory);
         if (isModelInvocationDisabled(skillDirectory) !== hasCodexPolicyOff) {
             allMismatches.push(eachEntry.name);
         }
     }
     assert.deepEqual(allMismatches, []);
+});
+
+test('target-sweep checker uses the same Codex implicit-invocation policy string as the central module', () => {
+    const checkerText = readFileSync(CHECK_TARGET_SWEEP_SCRIPT, 'utf8');
+    assert.equal(
+        checkerText.includes(`const CODEX_OFF = '${CODEX_IMPLICIT_INVOCATION_OFF.replaceAll('\n', '\\n')}';`),
+        true,
+    );
+});
+
+test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .codex when openai.yaml opts out, and into Antigravity only when allowlisted', () => {
+    const roots = {
+        skillsInstallDirectory: join('home', '.agents', 'skills'),
+        skillsLookupDirectory: join('home', '.claude', 'skills'),
+        codexSkillsInstallDirectory: join('home', '.codex', 'skills'),
+        antigravitySkillsInstallDirectory: join('home', '.gemini', 'config', 'skills'),
+    };
+    const namedWithCodex = skillWithManifest('---\nname: target-sweep\ndisable-model-invocation: true\n---\n');
+    const namedWithoutCodex = skillWithManifest('---\nname: unguarded\ndisable-model-invocation: true\n---\n');
+    const openSkill = skillWithManifest('---\nname: open\n---\n');
+    try {
+        mkdirSync(join(namedWithCodex, 'agents'), { recursive: true });
+        writeFileSync(join(namedWithCodex, CODEX_POLICY_RELATIVE_PATH), CODEX_IMPLICIT_INVOCATION_OFF);
+        assert.deepEqual([...ANTIGRAVITY_NAMED_SKILL_ALLOWLIST].sort(), [
+            'e-code-review',
+            'e-simplify',
+            'target-sweep',
+        ]);
+        assert.deepEqual(resolveSkillMirrorTargets(namedWithCodex, 'target-sweep', roots), {
+            visibility: 'named-only',
+            copyDestination: join(roots.skillsLookupDirectory, 'target-sweep'),
+            codexLinkPath: join(roots.codexSkillsInstallDirectory, 'target-sweep'),
+            antigravityLinkPath: join(roots.antigravitySkillsInstallDirectory, 'target-sweep'),
+            withdrawFromAgentsHome: true,
+        });
+        assert.deepEqual(resolveSkillMirrorTargets(namedWithCodex, 'eli5', roots), {
+            visibility: 'named-only',
+            copyDestination: join(roots.skillsLookupDirectory, 'eli5'),
+            codexLinkPath: join(roots.codexSkillsInstallDirectory, 'eli5'),
+            antigravityLinkPath: null,
+            withdrawFromAgentsHome: true,
+        });
+        assert.deepEqual(resolveSkillMirrorTargets(namedWithoutCodex, 'unguarded', roots), {
+            visibility: 'named-only',
+            copyDestination: join(roots.skillsLookupDirectory, 'unguarded'),
+            codexLinkPath: null,
+            antigravityLinkPath: null,
+            withdrawFromAgentsHome: true,
+        });
+        assert.deepEqual(resolveSkillMirrorTargets(openSkill, 'open', roots), {
+            visibility: 'model-invocable',
+            copyDestination: join(roots.skillsInstallDirectory, 'open'),
+            codexLinkPath: null,
+            antigravityLinkPath: null,
+            withdrawFromAgentsHome: false,
+        });
+    } finally {
+        rmSync(namedWithCodex, { recursive: true, force: true });
+        rmSync(namedWithoutCodex, { recursive: true, force: true });
+        rmSync(openSkill, { recursive: true, force: true });
+    }
 });

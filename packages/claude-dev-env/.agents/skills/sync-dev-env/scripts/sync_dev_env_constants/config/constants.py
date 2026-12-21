@@ -4,6 +4,7 @@ from pathlib import Path
 
 CLAUDE_HOME_DIRECTORY_NAME = ".claude"
 AGENTS_HOME_DIRECTORY_NAME = ".agents"
+CODEX_HOME_DIRECTORY_NAME = ".codex"
 DEFAULT_CLAUDE_HOME = Path.home() / CLAUDE_HOME_DIRECTORY_NAME
 INSTALLED_PLUGINS_RELATIVE_PATH = Path("plugins") / "installed_plugins.json"
 PLUGIN_CACHE_RELATIVE_PATH = Path("plugins") / "cache"
@@ -19,6 +20,8 @@ SKILLS_DIRECTORY_NAME = "skills"
 SKILL_MANIFEST_FILE_NAME = "SKILL.md"
 FRONTMATTER_FENCE = "---"
 MODEL_INVOCATION_OFF_PATTERN = r"^disable-model-invocation:\s*true\s*$"
+CODEX_POLICY_RELATIVE_PATH = Path("agents") / "openai.yaml"
+CODEX_IMPLICIT_INVOCATION_OFF = "policy:\n  allow_implicit_invocation: false\n"
 ENABLED_PLUGINS_KEY = "enabledPlugins"
 PLUGINS_KEY = "plugins"
 INSTALL_PATH_KEY = "installPath"

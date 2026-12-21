@@ -32,6 +32,9 @@ from sync_dev_env_constants.config.constants import (
     AGENTS_HOME_DIRECTORY_NAME,
     CLAUDE_FOLDER_REMOVED_REPORT,
     CLAUDE_HOME_DIRECTORY_NAME,
+    CODEX_HOME_DIRECTORY_NAME,
+    CODEX_IMPLICIT_INVOCATION_OFF,
+    CODEX_POLICY_RELATIVE_PATH,
     CREATED_REPORT,
     DEFAULT_CLAUDE_HOME,
     ENABLED_PLUGINS_KEY,
@@ -379,6 +382,41 @@ def skill_directories_of(install_path: Path) -> list[Path]:
     ]
 
 
+def _has_codex_implicit_invocation_disabled(skill_directory: Path) -> bool:
+    """Tell whether agents/openai.yaml disables implicit invocation in Codex."""
+    policy_path = skill_directory / CODEX_POLICY_RELATIVE_PATH
+    try:
+        normalized = policy_path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return normalized == CODEX_IMPLICIT_INVOCATION_OFF
+
+
+def named_only_codex_skill_directories_of(install_path: Path) -> list[Path]:
+    """List plugin skill folders that turn model invocation off and disable Codex implicit invocation."""
+    skills_root = install_path / SKILLS_DIRECTORY_NAME
+    if not skills_root.is_dir():
+        return []
+    return [
+        each_directory
+        for each_directory in sorted(skills_root.iterdir())
+        if (each_directory / SKILL_MANIFEST_FILE_NAME).is_file()
+        and _is_model_invocation_disabled(each_directory)
+        and _has_codex_implicit_invocation_disabled(each_directory)
+    ]
+
+
+def _desired_codex_named_skill_targets(
+    claude_home: Path, records_by_plugin: dict[str, list[dict]]
+) -> dict[str, Path]:
+    """Map each named-only plugin skill that opts out of Codex implicit invocation to its directory."""
+    target_by_name: dict[str, Path] = {}
+    for each_install_path in _enabled_install_paths(claude_home, records_by_plugin):
+        for each_directory in named_only_codex_skill_directories_of(each_install_path):
+            target_by_name.setdefault(each_directory.name, each_directory)
+    return target_by_name
+
+
 def _desired_skill_targets(
     claude_home: Path, records_by_plugin: dict[str, list[dict]]
 ) -> dict[str, Path]:
@@ -493,15 +531,22 @@ def remove_owned_links(
     return removed_count
 
 
-def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
-    """Converge the agents skills directory on one link per enabled plugin skill.
+def _sync_links(
+    claude_home: Path, agents_home: Path, codex_home: Path | None = None
+) -> Counter:
+    """Converge the agents and optional Codex skills folders on enabled plugin skills.
 
-    The Claude skills directory gets no plugin links. An owned link left there is removed,
-    unless that directory is the agents skills directory itself.
+    Model-invocable plugin skills link into the agents skills directory.
+    Named-only plugin skills stay out of the agents skills directory so
+    Antigravity never loads them on its own; those that also disable Codex
+    implicit invocation link into the Codex skills directory alone.
+    The Claude skills directory gets no plugin links. An owned link left there
+    is removed, unless that directory is the agents skills directory itself.
 
     Args:
         claude_home: The Claude Code home directory.
-        agents_home: The agents home directory that Codex reads.
+        agents_home: The agents home directory that Codex and Antigravity read.
+        codex_home: Optional Codex home directory for named-only plugin links.
 
     Returns:
         The count of each outcome name across every entry the run touched.
@@ -533,6 +578,30 @@ def _sync_links(claude_home: Path, agents_home: Path) -> Counter:
                 synced_root,
             )
         ] += 1
+    if codex_home is not None:
+        codex_skills_directory = (codex_home / SKILLS_DIRECTORY_NAME).resolve()
+        codex_skills_directory.mkdir(parents=True, exist_ok=True)
+        codex_target_by_name = _desired_codex_named_skill_targets(
+            claude_home, records_by_plugin
+        )
+        outcome_counts[REMOVED_OUTCOME] += remove_owned_links(
+            codex_skills_directory,
+            plugin_cache,
+            codex_target_by_name,
+            REMOVED_REPORT,
+            all_recorded_roots,
+            synced_root,
+        )
+        for each_name, each_target in sorted(codex_target_by_name.items()):
+            outcome_counts[
+                _link_one_skill(
+                    codex_skills_directory / each_name,
+                    each_target,
+                    plugin_cache,
+                    all_recorded_roots,
+                    synced_root,
+                )
+            ] += 1
     if (
         claude_skills_directory.is_dir()
         and claude_skills_directory != agents_skills_directory
@@ -609,6 +678,15 @@ def default_agents_home(claude_home: Path) -> Path:
     return claude_home.with_name(f"{claude_home.name}{AGENTS_HOME_DIRECTORY_NAME}")
 
 
+def default_codex_home(claude_home: Path) -> Path | None:
+    """Pick the Codex home paired with a standard .claude home."""
+    if os.path.normcase(claude_home.name) == os.path.normcase(
+        CLAUDE_HOME_DIRECTORY_NAME
+    ):
+        return claude_home.with_name(CODEX_HOME_DIRECTORY_NAME)
+    return None
+
+
 def main() -> int:
     """Parse the homes from the command line, sync the links, and print a summary.
 
@@ -618,10 +696,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--claude-home", type=Path, default=DEFAULT_CLAUDE_HOME)
     parser.add_argument("--agents-home", type=Path, default=None)
+    parser.add_argument("--codex-home", type=Path, default=None)
     parsed_arguments = parser.parse_args()
     claude_home = Path(os.path.abspath(parsed_arguments.claude_home))
     agents_home = parsed_arguments.agents_home or default_agents_home(claude_home)
-    outcome_counts = _sync_links(claude_home, agents_home)
+    codex_home = parsed_arguments.codex_home or default_codex_home(claude_home)
+    outcome_counts = _sync_links(claude_home, agents_home, codex_home=codex_home)
     print(
         SUMMARY_REPORT.format(
             linked=outcome_counts[LINKED_OUTCOME],
