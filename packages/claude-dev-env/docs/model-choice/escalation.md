@@ -14,9 +14,9 @@ The order comes from [Which Claude model should you build with](https://claude.d
 
 1. Add self-verification. Give the agent a test, a build or a script that tells it when the work is done.
 2. Raise effort one level, where the [effort levels file](../../hooks/hooks_constants/subagent_effort_levels.json) allows the model a higher effort.
-3. Move up one model, at a lower effort. For a model the file allows only one effort, step 2 is this step.
+3. Move up one model. For a model the file allows only one effort, step 2 is this step.
 
-The model rungs, in order:
+The rungs for steps 2 and 3, in order:
 
 - Haiku medium to Sonnet medium.
 - Sonnet medium to Opus low.

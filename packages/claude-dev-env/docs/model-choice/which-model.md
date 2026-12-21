@@ -14,9 +14,9 @@ This table adapts [Which Claude model should you build with](https://claude.dev/
 
 | Job | Start here | Note |
 | --- | --- | --- |
-| Everyday engineering, debugging, features over many PRs | Opus low | Then raise Opus to medium and high. |
+| Everyday engineering, debugging, features over many PRs | Opus low | The article starts at Opus medium. Then raise Opus to medium and high. |
 | Well-scoped coding, such as a bug fix or a feature built to a spec | Sonnet medium | Same as the article. |
-| Classification, routing, tagging, data extraction | Haiku low | Haiku runs at low or medium here. |
+| Classification, routing, tagging, data extraction | Haiku low | The article starts at Haiku medium. Haiku runs at low or medium here. |
 | Side-task subagents: file search, log reading, summaries | Haiku through `lean-worker`, or Sonnet medium | Adapted. See [Subagents and fan-out](subagents-and-fan-out.md). |
 | Chat and interactive work | Sonnet medium, or Haiku for simple chat at volume | Same as the article. |
 | Everyday docs, slides and sheets | Sonnet medium | Use Opus medium for complex financial models or large source docs. |
