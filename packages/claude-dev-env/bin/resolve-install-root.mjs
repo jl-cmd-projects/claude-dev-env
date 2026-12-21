@@ -48,8 +48,11 @@ export const MANIFEST_FILE_NAME = '.claude-dev-env-manifest.json';
  *   allDeclaredExternalPaths: string[],
  *   allDeclaredExternalDirectories: string[],
  *   codexRulesInstallDirectory: string,
+ *   codexSkillsInstallDirectory: string,
  *   cursorInstallDirectory: string,
  *   cursorRulesInstallDirectory: string,
+ *   antigravityConfigDirectory: string,
+ *   antigravitySkillsInstallDirectory: string,
  *   agentsHome: string,
  *   skillsInstallDirectory: string,
  *   agentsInstallDirectory: string,
@@ -136,6 +139,9 @@ export function resolveInstallRoot(options = {}) {
     const codexRulesInstallDirectory = resolve(
         join(codexHomeDirectory, CODEX_RULES_DIRECTORY_NAME),
     );
+    const codexSkillsInstallDirectory = resolve(
+        join(codexHomeDirectory, MANAGED_SKILLS_DIRECTORY_NAME),
+    );
     const codexHooksInstallDirectory = resolve(
         join(codexHomeDirectory, CODEX_HOOKS_DIRECTORY_NAME),
     );
@@ -147,6 +153,9 @@ export function resolveInstallRoot(options = {}) {
     );
     const antigravityConfigDirectory = resolve(
         join(homeDirectory, '.gemini', 'config'),
+    );
+    const antigravitySkillsInstallDirectory = resolve(
+        join(antigravityConfigDirectory, MANAGED_SKILLS_DIRECTORY_NAME),
     );
     const agentsHome = resolveAgentsHome(managedRoot);
     const skillsInstallDirectory = join(agentsHome, MANAGED_SKILLS_DIRECTORY_NAME);
@@ -166,15 +175,19 @@ export function resolveInstallRoot(options = {}) {
         allDeclaredExternalPaths: [mypyIniInstallPath],
         allDeclaredExternalDirectories: [
             codexRulesInstallDirectory,
+            codexSkillsInstallDirectory,
             codexHooksInstallDirectory,
             cursorInstallDirectory,
             antigravityConfigDirectory,
+            antigravitySkillsInstallDirectory,
             agentsHome,
         ],
         codexRulesInstallDirectory,
+        codexSkillsInstallDirectory,
         cursorInstallDirectory,
         cursorRulesInstallDirectory,
         antigravityConfigDirectory,
+        antigravitySkillsInstallDirectory,
         agentsHome,
         skillsInstallDirectory,
         agentsInstallDirectory,
