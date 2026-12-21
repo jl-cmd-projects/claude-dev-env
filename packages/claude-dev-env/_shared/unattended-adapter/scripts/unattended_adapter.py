@@ -433,9 +433,9 @@ def _linked_form(written_path: Path) -> Path | None:
     return linked_path if linked_path != written_path.absolute() else None
 
 
-def _exclude_patterns(written_path: Path, pattern_suffix: str = "") -> list[str]:
+def _written_and_linked_forms(written_path: Path) -> list[str]:
     all_paths = [written_path, _linked_form(written_path)]
-    return [f"{each_path.as_posix()}{pattern_suffix}" for each_path in all_paths if each_path is not None]
+    return [each_path.as_posix() for each_path in all_paths if each_path is not None]
 
 
 def profile_settings(account_home: Path, opt_in_path: Path, opt_in: OptIn) -> dict[str, object]:
@@ -463,13 +463,13 @@ def profile_settings(account_home: Path, opt_in_path: Path, opt_in: OptIn) -> di
             CLAUDE_MD_EXCLUDES_KEY: [
                 each_pattern
                 for each_file_name in load_instruction_source().all_attended_only_rule_files
-                for each_pattern in _exclude_patterns(rules_directory / each_file_name)
+                for each_pattern in _written_and_linked_forms(rules_directory / each_file_name)
             ]
         }
     return {
         CLAUDE_MD_EXCLUDES_KEY: [
-            *_exclude_patterns(account_home / USER_CLAUDE_MD_FILE_NAME),
-            *_exclude_patterns(rules_directory, f"/{ALL_FILES_GLOB}"),
+            *_written_and_linked_forms(account_home / USER_CLAUDE_MD_FILE_NAME),
+            *[f"{each_form}/{ALL_FILES_GLOB}" for each_form in _written_and_linked_forms(rules_directory)],
         ],
         SETTINGS_ENVIRONMENT_KEY: {OPT_IN_FILE_ENVIRONMENT_VARIABLE: str(opt_in_path)},
     }
