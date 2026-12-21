@@ -1,21 +1,17 @@
-"""Deny pull request lifecycle actions until their skill appears in the transcript.
+"""Deny a pull request opening that repeats a follow-up, is oversize, or is off ``main``.
 
-A Skill tool load counts, and so does a whole-file Read of ``pr-lifecycle/SKILL.md`` that
-succeeded, so a subagent with no Skill tool can satisfy the gate from its own transcript.
+The gate asks for no skill load. It reads a create, a workflow run that opens a pull request,
+and ``gh pr ready``. Every other call passes.
 
 A gate silent at its 30 s ``hooks.json`` timeout lets the call through, so its git and GitHub reads
-and its transcript scans end by 21 s. ``blocking/gate_run_reads.py`` draws that budget.
+end by 21 s. ``blocking/gate_run_reads.py`` draws that budget.
 A deny from a run that cut a read short says a second run may pass.
-Each transcript scan reads the newest line first, so a recent skill load answers early.
-A deny from a scan the deadline stopped says to load the skill again.
 """
 
 from __future__ import annotations
 
 import re
-import shlex
 import sys
-from collections.abc import Callable, Iterable
 from pathlib import Path
 
 hooks_directory = str(Path(__file__).resolve().parent.parent)
@@ -25,340 +21,51 @@ if hooks_directory not in sys.path:
 from hooks_constants.pr_lifecycle_skill_gate_constants import (
     AGENT_ID_FIELD,
     AGENT_ID_PATTERN,
-    ALL_API_ACTION_NAMES,
-    ALL_COMMAND_PREFIX_WORDS,
-    ALL_GH_PULL_REQUEST_READ_SUBCOMMANDS,
-    ALL_GH_PULL_REQUEST_SUBCOMMANDS,
-    ALL_GITHUB_MCP_TOOL_SUFFIXES,
-    ALL_PIECE_REPLACEMENT_TEXTS,
-    ALL_PREFIX_OPTIONS_WITH_VALUE,
-    ALL_PYTHON_EXECUTABLES,
-    ALL_SHELL_WRAPPER_EXECUTABLES,
-    ALL_SKILL_FILE_SUFFIXES,
-    ALL_SLASH_COMMAND_MARKERS,
     ALL_TRANSCRIPT_PATH_FIELDS,
-    COMMAND_PIECE_PATTERN,
-    BACKTICK_SUBSTITUTION_GROUP,
-    COMMAND_SUBSTITUTION_PATTERN,
-    DOLLAR_SUBSTITUTION_GROUP,
-    COMMAND_WHITESPACE,
     DENY_DECISION,
-    DENY_REASON,
-    DOUBLE_QUOTE,
-    DOUBLE_QUOTED_ESCAPE_PATTERN,
-    ENVIRONMENT_ASSIGNMENT_PATTERN,
-    ESCAPED_CHARACTER_GROUP,
     GATE_NAME,
-    GH_API_COMMAND,
-    GH_PULL_REQUEST_COMMAND,
-    GIT_ACTIONS,
-    GIT_GLOBAL_OPTIONS_WITH_VALUE,
     HOOK_EVENT_NAME,
-    LINE_CONTINUATION_PIECE,
-    LINE_END,
-    MERGE_PATH_SUFFIX,
-    NO_COMMENT_CHARACTERS,
-    OPTION_AND_VALUE_WORD_COUNT,
-    PATH_SEPARATOR_PATTERN,
     PERMISSION_DECISION_REASON_KEY,
-    PULL_REQUEST_SCRIPT_NAME,
-    SCAN_RAN_OUT_SENTENCE,
-    ALL_NESTED_PROGRAM_NAMES,
-    ALL_NESTED_PROGRAM_WRAPPER_NAMES,
-    EVAL_ARGUMENT_SEPARATOR,
-    EVAL_PROGRAM_NAME,
-    PYTHON_OPTIONS_WITH_VALUE,
-    REMOVED_TEXT,
-    SEGMENT_BREAK,
     SESSION_TRANSCRIPT_PATH_FIELD,
-    SHELL_TOOL_NAMES,
-    SKILL_NAME,
     SUBAGENT_TRANSCRIPT_DIRECTORY_NAME,
     SUBAGENT_TRANSCRIPT_FILE_TEMPLATE,
-    UNCLOSED_QUOTE_PIECE,
 )
-from hooks_constants.gh_command_words import gh_command_words
 from hooks_constants.hook_specific_output_keys import (
     HOOK_SPECIFIC_OUTPUT_KEY,
     PERMISSION_DECISION_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
-from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY, UTF8_ENCODING
-from blocking.followup_pr_dedupe import all_create_argument_lists, create_tool_fields, duplicate_followup_reason
-from blocking.gate_run_reads import (
-    GateRun,
-    ReadSlice,
-    gate_run,
-    read_deadlines_started,
-    transcript_lines_within_slice,
+from hooks_constants.pull_request_size_constants import ALL_READY_WORDS
+from blocking.followup_pr_dedupe import (
+    all_create_argument_lists,
+    all_pull_request_argument_lists,
+    create_tool_fields,
+    duplicate_followup_reason,
+    shell_command,
 )
+from blocking.gate_run_reads import gate_run, read_deadlines_started
 from blocking.pull_request_openings import workflow_opening
 from blocking.pull_request_size import oversize_or_base_reason
 from hooks_constants.gate_fault import gate_fault_reason
 from hooks_constants.gate_run_reads_constants import READS_RAN_OUT_SENTENCE
-from transcript_skill_scan import (
-    is_skill_loaded_newest_first,
-)
-
-
-def _joined_piece_text(piece: re.Match[str]) -> str:
-    """Return one command piece with its backslash-newline line continuations removed.
-
-    ::
-
-        \\<newline>          ->  ""
-        "gi\\<newline>t"     ->  "git"
-        'gi\\<newline>t'     ->  unchanged
-
-    Args:
-        piece: One match of ``COMMAND_PIECE_PATTERN`` on the raw command.
-
-    Returns:
-        The piece text as bash reads it after joining continuations.
-    """
-    if piece.lastgroup == LINE_CONTINUATION_PIECE:
-        return REMOVED_TEXT
-    if piece.group().startswith(DOUBLE_QUOTE):
-        return DOUBLE_QUOTED_ESCAPE_PATTERN.sub(_without_line_continuation, piece.group())
-    return piece.group()
-
-
-def _without_line_continuation(escape: re.Match[str]) -> str:
-    return REMOVED_TEXT if escape.group(ESCAPED_CHARACTER_GROUP) == LINE_END else escape.group()
-
-
-def _unquoted_segment_texts(command: str) -> list[str] | None:
-    """Split a command at each separator outside quotes, escapes, and comments.
-
-    ::
-
-        git commit -m "&" -a && git push  ->  ['git commit -m "&" -a ', '', ' git push']
-        git status # a; b                 ->  ['git status ']
-
-    Args:
-        command: One shell command as the tool received it.
-
-    Returns:
-        The raw text of each segment in order, or None when a quote never closes.
-    """
-    all_raw_pieces = list(COMMAND_PIECE_PATTERN.finditer(command))
-    if any(each_piece.lastgroup == UNCLOSED_QUOTE_PIECE for each_piece in all_raw_pieces):
-        return None
-    joined_command = REMOVED_TEXT.join(_joined_piece_text(each_piece) for each_piece in all_raw_pieces)
-    all_pieces = list(COMMAND_PIECE_PATTERN.finditer(joined_command))
-    marked_command = REMOVED_TEXT.join(
-        ALL_PIECE_REPLACEMENT_TEXTS.get(each_piece.lastgroup, each_piece.group()) for each_piece in all_pieces
-    )
-    return marked_command.split(SEGMENT_BREAK)
-
-
-def _command_segments(command: str) -> list[list[str]]:
-    all_segment_texts = _unquoted_segment_texts(command)
-    if all_segment_texts is None:
-        return []
-    all_segments: list[list[str]] = []
-    for each_text in all_segment_texts:
-        lexer = shlex.shlex(each_text, posix=True)
-        lexer.whitespace = COMMAND_WHITESPACE
-        lexer.whitespace_split = True
-        lexer.commenters = NO_COMMENT_CHARACTERS
-        try:
-            all_words = list(lexer)
-        except ValueError:
-            all_words = each_text.split()
-        if all_words:
-            all_segments.append(all_words)
-    return all_segments
-
-
-def next_command_word(
-    all_words: list[str], start: int, all_options_with_value: frozenset[str]
-) -> tuple[str | None, int]:
-    """Return the first word from ``start`` that is no option, and the index after it.
-
-    ::
-
-        ["git", "-C", "repo", "commit"], 1, {"-C"}  -> ("commit", 4)
-        ["git", "--no-pager"], 1, {"-C"}            -> (None, 2)
-
-    Args:
-        all_words: One command's words, executable first.
-        start: The index to start reading at.
-        all_options_with_value: Options whose next word is their value.
-    """
-    index = start
-    while index < len(all_words):
-        each_word = all_words[index]
-        if each_word in all_options_with_value:
-            index += OPTION_AND_VALUE_WORD_COUNT
-            continue
-        if each_word.startswith("-"):
-            index += 1
-            continue
-        return each_word, index + 1
-    return None, index
-
-
-def _is_git_action(all_words: list[str]) -> bool:
-    action, _ = next_command_word(all_words, 1, GIT_GLOBAL_OPTIONS_WITH_VALUE)
-    return action in GIT_ACTIONS
-
-
-def _is_pull_request_action(all_gh_words: list[str]) -> bool:
-    all_subcommand_words = all_gh_words[1:]
-    if not all_subcommand_words:
-        return False
-    subcommand, *all_later_words = all_subcommand_words
-    if subcommand not in ALL_GH_PULL_REQUEST_READ_SUBCOMMANDS:
-        return True
-    return any(each_word in ALL_GH_PULL_REQUEST_SUBCOMMANDS for each_word in all_later_words)
-
-
-def _is_gh_action(all_words: list[str]) -> bool:
-    all_gh_words = gh_command_words(all_words[1:])
-    if all_gh_words[:1] == [GH_PULL_REQUEST_COMMAND]:
-        return _is_pull_request_action(all_gh_words)
-    if all_gh_words[:1] != [GH_API_COMMAND]:
-        return False
-    all_api_arguments = all_words[all_words.index(GH_API_COMMAND, 1) + 1 :]
-    if any(each_name in each_word for each_word in all_api_arguments for each_name in ALL_API_ACTION_NAMES):
-        return True
-    return any(
-        each_word.split("?", 1)[0].rstrip("/").endswith(MERGE_PATH_SUFFIX)
-        for each_word in all_api_arguments
-    )
-
-
-def _words_from_executable(all_words: list[str]) -> list[str]:
-    index = 0
-    while index < len(all_words):
-        each_word = all_words[index]
-        if re.match(ENVIRONMENT_ASSIGNMENT_PATTERN, each_word):
-            index += 1
-            continue
-        if file_name(each_word) not in ALL_COMMAND_PREFIX_WORDS:
-            return all_words[index:]
-        index += 1
-        while index < len(all_words) and all_words[index].startswith("-"):
-            is_valued = all_words[index] in ALL_PREFIX_OPTIONS_WITH_VALUE
-            index += OPTION_AND_VALUE_WORD_COUNT if is_valued else 1
-    return []
-
-
-def file_name(path_word: str) -> str:
-    """Return the lowercased last path part of a word, such as ``git.exe`` for ``C:\\Git\\git.exe``.
-
-    Args:
-        path_word: A command word that may carry a path.
-    """
-    return re.split(PATH_SEPARATOR_PATTERN, path_word)[-1].lower()
-
-
-def _runs_pull_request_script(all_words: list[str]) -> bool:
-    script, _ = next_command_word(all_words, 1, PYTHON_OPTIONS_WITH_VALUE)
-    return script is not None and file_name(script) == PULL_REQUEST_SCRIPT_NAME
-
-
-def executable_word_lists(command: str) -> list[list[str]]:
-    """Return each command's words from its executable on, with shell wrapper arguments read as commands.
-
-    ::
-
-        "cd repo && git commit -m x"        -> [["cd", "repo"], ["git", "commit", "-m", "x"]]
-        "env A=1 git push"                  -> [["git", "push"]]
-        "bash -c 'git add x; git commit'"   -> ends with [["git", "add", "x"], ["git", "commit"]]
-
-    Args:
-        command: The shell command text.
-    """
-    all_word_lists: list[list[str]] = []
-    for each_segment in _command_segments(command):
-        all_command_words = _words_from_executable(each_segment)
-        if not all_command_words:
-            continue
-        all_word_lists.extend(_command_and_nested_word_lists(all_command_words))
-    for each_match in COMMAND_SUBSTITUTION_PATTERN.finditer(command):
-        inner_command = (
-            each_match.group(DOLLAR_SUBSTITUTION_GROUP)
-            if each_match.group(DOLLAR_SUBSTITUTION_GROUP) is not None
-            else each_match.group(BACKTICK_SUBSTITUTION_GROUP)
-        )
-        all_word_lists.extend(executable_word_lists(inner_command))
-    return all_word_lists
-
-
-def _command_and_nested_word_lists(all_command_words: list[str]) -> list[list[str]]:
-    return [all_command_words, *_wrapped_word_lists(all_command_words), *_nested_program_word_lists(all_command_words)]
-
-
-def _nested_program_word_lists(all_command_words: list[str]) -> list[list[str]]:
-    if file_name(all_command_words[0]) not in ALL_NESTED_PROGRAM_WRAPPER_NAMES:
-        return []
-    all_word_lists: list[list[str]] = []
-    for each_index in range(1, len(all_command_words)):
-        if file_name(all_command_words[each_index]) in ALL_NESTED_PROGRAM_NAMES:
-            all_word_lists.extend(_command_and_nested_word_lists(all_command_words[each_index:]))
-    return all_word_lists
-
-
-def _wrapped_word_lists(all_command_words: list[str]) -> list[list[str]]:
-    if file_name(all_command_words[0]) == EVAL_PROGRAM_NAME:
-        return executable_word_lists(EVAL_ARGUMENT_SEPARATOR.join(all_command_words[1:]))
-    if file_name(all_command_words[0]) not in ALL_SHELL_WRAPPER_EXECUTABLES:
-        return []
-    return [
-        each_word_list
-        for each_argument in all_command_words[1:]
-        for each_word_list in executable_word_lists(each_argument)
-    ]
 
 
 def _matches_shell_command(command: str, folder: str | None) -> bool:
-    if next(all_create_argument_lists(command), None) is not None or workflow_opening(command, folder) is not None:
-        return True
-    for each_command_words in executable_word_lists(command):
-        executable = file_name(each_command_words[0])
-        if executable == PULL_REQUEST_SCRIPT_NAME:
-            return True
-        if executable in ALL_PYTHON_EXECUTABLES and _runs_pull_request_script(each_command_words):
-            return True
-        if executable in {"git", "git.exe"} and _is_git_action(each_command_words):
-            return True
-        if executable in {"gh", "gh.exe"} and _is_gh_action(each_command_words):
-            return True
-    return False
+    all_ready_argument_lists = all_pull_request_argument_lists(command, ALL_READY_WORDS, "")
+    return (
+        next(all_create_argument_lists(command), None) is not None
+        or workflow_opening(command, folder) is not None
+        or next(all_ready_argument_lists, None) is not None
+    )
 
 
 def _is_governed_action(all_payload_fields: dict[str, object]) -> bool:
-    tool_name = all_payload_fields.get("tool_name")
-    if not isinstance(tool_name, str):
-        return False
-    if tool_name.endswith(ALL_GITHUB_MCP_TOOL_SUFFIXES) or create_tool_fields(all_payload_fields) is not None:
+    if create_tool_fields(all_payload_fields) is not None:
         return True
-    if tool_name not in SHELL_TOOL_NAMES:
-        return False
-    tool_input = all_payload_fields.get("tool_input")
+    command = shell_command(all_payload_fields)
     working_directory = all_payload_fields.get("cwd")
     folder = working_directory if isinstance(working_directory, str) else None
-    return isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and _matches_shell_command(tool_input["command"], folder)
-
-
-def _scanned_transcript(path: str, scan: Callable[[Iterable[str]], bool], read_slice: ReadSlice) -> bool | None:
-    try:
-        with open(path, "rb") as transcript:
-            return scan(transcript_lines_within_slice(transcript, UTF8_ENCODING, DECODE_ERRORS_POLICY, read_slice))
-    except OSError:
-        return None
-
-
-def _shows_skill_load(all_lines_newest_first: Iterable[str]) -> bool:
-    return is_skill_loaded_newest_first(
-        all_lines_newest_first,
-        (SKILL_NAME,),
-        ALL_SLASH_COMMAND_MARKERS,
-        ALL_SKILL_FILE_SUFFIXES,
-        stops_at_compaction=False,
-    )
+    return command is not None and _matches_shell_command(command, folder)
 
 
 def _subagent_transcript_path(all_payload_fields: dict[str, object]) -> str | None:
@@ -381,11 +88,9 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
 
     ::
 
-        pr-lifecycle skill not loaded                     -> DENY_REASON
         second follow-up pull request for one parent      -> DUPLICATE_FOLLOWUP_REASON_TEMPLATE
         follow-up read of open pull requests unanswered   -> UNANSWERED_FOLLOWUP_REASON_TEMPLATE
         follow-up with no repository, origin unread       -> UNREAD_ORIGIN_FOLLOWUP_REASON_TEMPLATE
-        skill deny from a scan the deadline stopped       -> that reason + SCAN_RAN_OUT_SENTENCE
         over 400 changed lines, no reason in the body     -> OVERSIZE_REASON_TEMPLATE
         a base other than main, no reason in the body     -> OTHER_BASE_REASON_TEMPLATE
         any deny above in a run whose deadline cut a read -> that reason + READS_RAN_OUT_SENTENCE
@@ -401,22 +106,11 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         return None
     with gate_run() as run:
         try:
-            reason = _first_broken_rule_reason(all_payload_fields, run)
+            reason = duplicate_followup_reason(all_payload_fields) or oversize_or_base_reason(all_payload_fields)
         except Exception as error:
             return deny_decision(gate_fault_reason(GATE_NAME, error))
     note = READS_RAN_OUT_SENTENCE if run.was_read_cut_short else ""
     return None if reason is None else deny_decision(reason + note)
-
-
-def _scan_note(run: GateRun, cut_scan_count_before: int) -> str:
-    return SCAN_RAN_OUT_SENTENCE if run.cut_scan_count > cut_scan_count_before else ""
-
-
-def _first_broken_rule_reason(all_fields: dict[str, object], run: GateRun) -> str | None:
-    cut_scan_count_before = run.cut_scan_count
-    if _is_skill_unloaded(all_fields):
-        return DENY_REASON + _scan_note(run, cut_scan_count_before)
-    return duplicate_followup_reason(all_fields) or oversize_or_base_reason(all_fields)
 
 
 def transcript_paths(all_payload_fields: dict[str, object]) -> list[str]:
@@ -433,14 +127,6 @@ def transcript_paths(all_payload_fields: dict[str, object]) -> list[str]:
     paths = [all_payload_fields.get(field) for field in ALL_TRANSCRIPT_PATH_FIELDS]
     paths.append(_subagent_transcript_path(all_payload_fields))
     return list(dict.fromkeys(path for path in paths if isinstance(path, str) and path))
-
-
-def _is_skill_unloaded(all_payload_fields: dict[str, object]) -> bool:
-    readable_paths = transcript_paths(all_payload_fields)
-    if not readable_paths:
-        return False
-    statuses = [_scanned_transcript(path, _shows_skill_load, ReadSlice.PROOF_AND_LOOK) for path in readable_paths]
-    return not any(status is None or status for status in statuses)
 
 
 def deny_decision(reason: str) -> dict[str, object]:
