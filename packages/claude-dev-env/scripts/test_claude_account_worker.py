@@ -87,7 +87,7 @@ def test_should_send_prompt_and_flags_to_broker(
     assert captured["product"] is Product.CLAUDE
     assert captured["argv"] == [
         "claude", "-p", "--output-format", "json", "--permission-mode", "plan", "--model", "sonnet",
-        "--effort", "medium",
+        "--effort", "low",
     ]
     assert captured["stdin_text"] == "standalone brief"
     assert captured["cwd"] == tmp_path
@@ -123,7 +123,7 @@ def test_should_run_the_worker_at_an_allowed_effort(
     [
         ("opus", "xhigh", "low"),
         ("opus", "high", "high"),
-        ("sonnet", None, "medium"),
+        ("sonnet", None, "low"),
         ("haiku", "medium", "medium"),
         ("haiku", "max", "low"),
         ("gpt-5", "xhigh", "xhigh"),
