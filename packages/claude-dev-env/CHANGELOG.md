@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.200.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.199.0...claude-dev-env-v8.200.0) (2026-12-21)
+
+
+### Features
+
+* **hooks:** lower subagent effort defaults for the 5.6 models ([#3057](https://github.com/jl-cmd-projects/claude-dev-env/issues/3057)) ([4039a5c](https://github.com/jl-cmd-projects/claude-dev-env/commit/4039a5cb4c3089cc96a338bdf97f8c8855dfa751))
+* **rules:** remove five outdated rules and trim background runs ([#3055](https://github.com/jl-cmd-projects/claude-dev-env/issues/3055)) ([48b45a6](https://github.com/jl-cmd-projects/claude-dev-env/commit/48b45a6e1fe27cffa4963cb74a63631bd128faf2))
+
 ## [8.199.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.198.0...claude-dev-env-v8.199.0) (2026-12-21)
 
 

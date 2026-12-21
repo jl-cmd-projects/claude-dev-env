@@ -24,7 +24,7 @@ export const PSTACK_PLUGIN_SPEC = Object.freeze({
 });
 
 export const MODS_FRAMEWORK_MARKETPLACE_REPOSITORY = 'jl-cmd-projects/claude-mods-framework';
-export const MODS_FRAMEWORK_MARKETPLACE_NAME = 'claude-mods-framework';
+export const MODS_FRAMEWORK_MARKETPLACE_NAME = 'mod-deck';
 
 export const USAGE_WRAPUP_PLUGIN_SPEC = Object.freeze({
     name: 'usage-wrapup',
