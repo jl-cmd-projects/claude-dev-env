@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.194.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.193.0...claude-dev-env-v8.194.0) (2026-12-21)
+
+
+### Features
+
+* **agent-status-page:** make status page layout and copy skimmable ([#3028](https://github.com/jl-cmd-projects/claude-dev-env/issues/3028)) ([5703a7a](https://github.com/jl-cmd-projects/claude-dev-env/commit/5703a7acb2f96fd5026268c60670bf7bca696488))
+
 ## [8.193.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.192.1...claude-dev-env-v8.193.0) (2026-12-20)
 
 
