@@ -27,7 +27,7 @@ The current agent owns the user's outcome, its own work, and any delegated work.
 Keep the goal, decisions, ownership, and next actions in the parent context.
 Put bulk research, logs, and implementation detail in bounded worker contexts and linked artifacts.
 Do short work inline when that keeps the task clear.
-This session is the advisor for its executors. A fresh `verifier` agent checks each returned claim, per `~/.claude/docs/rule-guides/verified-work.md`.
+This session is the advisor for its executors. A fresh `verifier` agent checks each returned result.
 
 ## Gotchas
 
@@ -115,7 +115,7 @@ Read the evidence needed for your decision. Keep lengthy output in files and ret
 Check scope, acceptance results, and unresolved work before accepting a worker's conclusion.
 Repeat verification after each repair. Give a fresh verifier the request, the revised patch and the original checks. Let the verifier reach an independent conclusion.
 Review every close a worker reports. Send a close back to that worker when it routes a defect the worker found in its own subject to another issue or epic. The issue stays open until that defect's fix merges, in its own pull request when the fix has its own purpose.
-Run every piece through the verified-work flow: a fresh `verifier` agent checks the research, the plan, and the fix, and the fix check reproduces the issue before it confirms the fix; a piece that changes no behaviour passes as step 6 of `~/.claude/docs/rule-guides/verified-work.md` says.
+Before you accept a finished piece, have a fresh `verifier` agent check it in the mode that fits. A fix check reproduces the issue before it confirms the fix. A piece that changes no behaviour passes when the diff shows that and every existing check stays green.
 Checkpoint after decisions and state changes, before waiting, and before a known compaction.
 
 ### Complete the requested outcome

@@ -41,10 +41,6 @@
         [
           "packages/claude-dev-env/rules/index.md",
           ".claude/rules/index.md"
-        ],
-        [
-          "packages/claude-dev-env/docs/rule-guides/verified-work.md",
-          ".claude/docs/rule-guides/verified-work.md"
         ]
       ]
     },

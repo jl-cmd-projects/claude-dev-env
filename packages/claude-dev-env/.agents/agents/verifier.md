@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Separate checker for the verified-work flow. Spawn a fresh one after research, after the plan, and after the fix of each piece of work. It never checks work it did. For a fix it reproduces the issue on the old state first, then confirms the issue is gone on the new state, and it does not pass a fix whose issue it could not reproduce.
+description: Separate checker for another agent's research, plan, or fix. It never checks work it did. For a fix it reproduces the issue on the old state first, then confirms the issue is gone on the new state, and it does not pass a fix whose issue it could not reproduce.
 tools: Read, Glob, Grep, Bash, PowerShell
 ---
 

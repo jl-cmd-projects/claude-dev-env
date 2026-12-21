@@ -328,33 +328,10 @@ def _emitted_directive() -> str:
     return json.loads(stdout)["hookSpecificOutput"]["additionalContext"]
 
 
-def test_the_emitted_directive_runs_research_plan_and_fix_in_order() -> None:
+def test_the_emitted_directive_checks_the_result_before_it_is_reported() -> None:
     directive = _emitted_directive()
-    research_position = directive.index("research, then a separate verifier checks the research")
-    plan_position = directive.index("plan, then a separate verifier checks that the plan fixes the researched issue")
-    fix_position = directive.index("implement, then a separate verifier reproduces the issue")
-    assert research_position < plan_position < fix_position
-
-
-def test_the_emitted_directive_reproduces_the_issue_before_it_confirms_the_fix() -> None:
-    directive = _emitted_directive()
-    assert directive.index("reproduces the issue on the old state") < directive.index(
-        "confirms the fix on the new state"
-    )
-
-
-def test_the_emitted_directive_passes_a_piece_that_changes_no_behaviour_without_a_reproduction() -> None:
-    directive = _emitted_directive()
-    assert (
-        "a piece that changes no behaviour passes when the verifier confirms from the diff "
-        "that no behaviour changed and every existing check stays green"
-    ) in directive
-
-
-def test_the_emitted_directive_keeps_the_verifier_apart_from_the_worker() -> None:
-    directive = _emitted_directive()
-    assert "Spawn a fresh verifier agent for each check, never the agent that did the work" in directive
-    assert "leave the worker's conclusion out" in directive
+    assert "Before you report it as done, check the result against its evidence" in directive
+    assert "for a fix, reproduce the issue on the old state first" in directive
 
 
 def test_the_emitted_directive_asks_before_new_scope_and_keeps_in_scope_work_moving() -> None:
@@ -363,20 +340,11 @@ def test_the_emitted_directive_asks_before_new_scope_and_keeps_in_scope_work_mov
     assert "keep in-scope work moving while the question waits" in directive
 
 
-def test_the_emitted_directive_reports_only_verified_results() -> None:
-    assert "Report as done only what a verifier passed, with its evidence" in _emitted_directive()
-
-
-def test_the_emitted_directive_ends_the_chain_at_the_verifier() -> None:
-    assert "A verifier's check ends the chain and gets no verifier of its own" in _emitted_directive()
-
-
-def test_the_emitted_directive_commits_each_passed_piece_as_its_own_pull_request() -> None:
+def test_the_emitted_directive_commits_each_finished_piece_as_its_own_pull_request() -> None:
     directive = _emitted_directive()
-    assert "When a piece's verifier passes and the brief allows commits, commit that piece alone as its own pull request" in directive
+    assert "When the brief allows commits, commit each finished piece alone as its own pull request" in directive
     assert "based on main, one functional item, aim for 400 changed lines or fewer, proven end to end, no unit test that proof covers" in directive
     assert "Otherwise hand the piece back uncommitted and say so." in directive
-    assert directive.index("confirms the fix on the new state") < directive.index("commit that piece alone")
 
 
 def test_the_emitted_directive_stays_context_only_and_inside_its_budget() -> None:

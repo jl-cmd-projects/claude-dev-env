@@ -1,4 +1,4 @@
-"""The verifier agent carries the verified-work contract: three modes, reproduce first, and no pass without a reproduction."""
+"""The verifier agent carries its contract: three modes, reproduce first, and no pass without a reproduction."""
 
 from pathlib import Path
 

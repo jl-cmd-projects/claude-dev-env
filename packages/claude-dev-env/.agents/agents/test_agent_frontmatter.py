@@ -472,10 +472,6 @@ EXPECTED_SOURCE_LINK_PAIRS = {
             "packages/claude-dev-env/rules/paired-test-coverage.md",
         ),
         (
-            "<managed-root>/rules/bdd.md",
-            "packages/claude-dev-env/rules/bdd.md",
-        ),
-        (
             "<managed-root>/docs/rule-guides/verify-before-asking.md",
             "packages/claude-dev-env/docs/rule-guides/verify-before-asking.md",
         ),

@@ -9,8 +9,6 @@ and deliver them as one pull request.
 The repository root is `$ARGUMENTS`, or the current repository when that is
 blank.
 
-Use `docs/rule-guides/asd-ste100-language.md` for user-facing wording.
-
 ## 1. Read the ledger
 
 Run `cde followup brief --repository-root <root>`. The ledger is the
