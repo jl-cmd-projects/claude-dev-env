@@ -35,6 +35,7 @@ from hooks_constants.followup_pr_dedupe_constants import (
     STANDARD_INPUT_PATH,
 )
 from hooks_constants.merge_review_gate_constants import (
+    LAUNCHER_SCRIPT_FILE_NAME,
     ALL_EXPANSION_MARKS,
     ALL_MERGE_BASE_READ_ARGUMENTS,
     MERGE_BASE_SETTING_TEMPLATE,
@@ -174,10 +175,15 @@ def _read_parts(
 
 
 def _command_lines(command: str) -> Iterator[tuple[str, list[str]]]:
-    """Yield each logical line and its words, the one parse both body readers share."""
+    """Yield each logical line and its words, split the same way for both body readers.
+
+    A managed launcher word whose home bash expands comes with that home written out.
+    """
     for each_line in quote_aware_lines(command) or []:
         all_words = operator_aware_tokens(each_line, True) or []
-        yield each_line, with_launcher_home_written(each_line, all_words)
+        if LAUNCHER_SCRIPT_FILE_NAME in each_line:
+            all_words = with_launcher_home_written(each_line, all_words)
+        yield each_line, all_words
 
 
 def _marked_lines(command: str) -> Iterator[tuple[list[str], list[str]]]:
