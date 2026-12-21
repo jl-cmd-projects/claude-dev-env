@@ -8,6 +8,9 @@ from pathlib import Path
 from repository_checks import tracked_tree
 from repository_checks.claude_md import collect_claude_md_orphan_findings
 from repository_checks.config import constants as repository_constants
+from repository_checks.cross_harness_skill_policy import (
+    collect_cross_harness_skill_policy_findings,
+)
 from repository_checks.env_var_documentation import (
     collect_env_var_documentation_findings,
 )
@@ -76,6 +79,10 @@ def _all_collectors() -> tuple[tuple[str, RepositoryCollector], ...]:
         (
             repository_constants.CHECK_ID_CLAUDE_MD_ORPHANS,
             collect_claude_md_orphan_findings,
+        ),
+        (
+            repository_constants.CHECK_ID_CROSS_HARNESS_SKILL_POLICY,
+            collect_cross_harness_skill_policy_findings,
         ),
         (
             repository_constants.CHECK_ID_ENV_VAR_DOCUMENTATION,
