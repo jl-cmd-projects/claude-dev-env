@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.200.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.2...claude-dev-env-v8.200.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **hooks:** read a create body through a home-folder script path ([#3062](https://github.com/jl-cmd-projects/claude-dev-env/issues/3062)) ([c96c8c6](https://github.com/jl-cmd-projects/claude-dev-env/commit/c96c8c61507176be77f4f82141c78877cc48a885))
+
 ## [8.200.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.1...claude-dev-env-v8.200.2) (2026-12-21)
 
 
