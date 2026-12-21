@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.195.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.194.1...claude-dev-env-v8.195.0) (2026-12-21)
+
+
+### Features
+
+* **cleanup:** add five missing cleanup rules ([#3035](https://github.com/jl-cmd-projects/claude-dev-env/issues/3035)) ([21952d3](https://github.com/jl-cmd-projects/claude-dev-env/commit/21952d30f56e00ea984e48bb1d35ca4ffcff5b00))
+
 ## [8.194.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.194.0...claude-dev-env-v8.194.1) (2026-12-21)
 
 
