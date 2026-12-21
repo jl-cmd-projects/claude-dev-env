@@ -102,19 +102,36 @@ function isDistinctFromClaudeAndAgents(candidateDirectory, roots) {
 export function activeHarnessNamedSkillDirectories(roots, environment = process.env) {
     const isDefaultHome = !roots.source || roots.source === 'default-home';
     const hasExplicitCodexHome = Boolean(environment?.CODEX_HOME?.trim());
-    const codexCandidate = (isDefaultHome || hasExplicitCodexHome)
+    const defaultCodexSkills = roots.homeDirectory
+        ? join(roots.homeDirectory, '.codex', 'skills')
+        : null;
+    const isDefaultCodexTarget = Boolean(
+        defaultCodexSkills
+        && roots.codexSkillsInstallDirectory
+        && normalizePathForComparison(roots.codexSkillsInstallDirectory) === normalizePathForComparison(defaultCodexSkills),
+    );
+    const codexCandidate = (isDefaultHome || (hasExplicitCodexHome && !isDefaultCodexTarget))
         ? (roots.codexSkillsInstallDirectory ?? null)
         : null;
     const antigravityCandidate = isDefaultHome
         ? (roots.antigravitySkillsInstallDirectory ?? null)
         : null;
+    const resolvedCodex = isDistinctFromClaudeAndAgents(codexCandidate, roots)
+        ? codexCandidate
+        : null;
+    const resolvedAntigravity = isDistinctFromClaudeAndAgents(antigravityCandidate, roots)
+        ? antigravityCandidate
+        : null;
+    if (
+        resolvedCodex
+        && resolvedAntigravity
+        && normalizePathForComparison(resolvedCodex) === normalizePathForComparison(resolvedAntigravity)
+    ) {
+        return { codexSkillsInstallDirectory: null, antigravitySkillsInstallDirectory: null };
+    }
     return {
-        codexSkillsInstallDirectory: isDistinctFromClaudeAndAgents(codexCandidate, roots)
-            ? codexCandidate
-            : null,
-        antigravitySkillsInstallDirectory: isDistinctFromClaudeAndAgents(antigravityCandidate, roots)
-            ? antigravityCandidate
-            : null,
+        codexSkillsInstallDirectory: resolvedCodex,
+        antigravitySkillsInstallDirectory: resolvedAntigravity,
     };
 }
 

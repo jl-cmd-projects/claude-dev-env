@@ -155,9 +155,10 @@ test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .c
     }
 });
 
-test('activeHarnessNamedSkillDirectories isolates non-default installs and blocks Claude/agents collisions', () => {
+test('activeHarnessNamedSkillDirectories isolates non-default installs and blocks Claude/agents/harness collisions', () => {
     const explicitRoots = {
         source: 'explicit-target',
+        homeDirectory: 'home',
         skillsInstallDirectory: join('tmp', 'target.agents', 'skills'),
         skillsLookupDirectory: join('tmp', 'target', 'skills'),
         codexSkillsInstallDirectory: join('home', '.codex', 'skills'),
@@ -168,9 +169,19 @@ test('activeHarnessNamedSkillDirectories isolates non-default installs and block
         antigravitySkillsInstallDirectory: null,
     });
     assert.deepEqual(
-        activeHarnessNamedSkillDirectories(explicitRoots, { CODEX_HOME: join('custom', '.codex') }),
+        activeHarnessNamedSkillDirectories(explicitRoots, { CODEX_HOME: join('home', '.codex') }),
         {
-            codexSkillsInstallDirectory: join('home', '.codex', 'skills'),
+            codexSkillsInstallDirectory: null,
+            antigravitySkillsInstallDirectory: null,
+        },
+    );
+    assert.deepEqual(
+        activeHarnessNamedSkillDirectories(
+            { ...explicitRoots, codexSkillsInstallDirectory: join('custom', '.codex', 'skills') },
+            { CODEX_HOME: join('custom', '.codex') },
+        ),
+        {
+            codexSkillsInstallDirectory: join('custom', '.codex', 'skills'),
             antigravitySkillsInstallDirectory: null,
         },
     );
@@ -182,6 +193,17 @@ test('activeHarnessNamedSkillDirectories isolates non-default installs and block
         antigravitySkillsInstallDirectory: join('home', '.claude', 'skills'),
     };
     assert.deepEqual(activeHarnessNamedSkillDirectories(collidingRoots, {}), {
+        codexSkillsInstallDirectory: null,
+        antigravitySkillsInstallDirectory: null,
+    });
+    const crossHarnessRoots = {
+        source: 'default-home',
+        skillsInstallDirectory: join('home', '.agents', 'skills'),
+        skillsLookupDirectory: join('home', '.claude', 'skills'),
+        codexSkillsInstallDirectory: join('home', '.gemini', 'config', 'skills'),
+        antigravitySkillsInstallDirectory: join('home', '.gemini', 'config', 'skills'),
+    };
+    assert.deepEqual(activeHarnessNamedSkillDirectories(crossHarnessRoots, {}), {
         codexSkillsInstallDirectory: null,
         antigravitySkillsInstallDirectory: null,
     });
