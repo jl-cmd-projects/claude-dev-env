@@ -7,8 +7,9 @@
  * three global side effects: it copies files under ~/.claude/ and ~/.agents/, sets
  * `git config --global core.hooksPath`, and writes ~/.mypy.ini. There is no
  * flag to redirect the target, so this driver isolates every side effect by
- * spawning the installer with HOME, USERPROFILE, and GIT_CONFIG_GLOBAL all
- * pointed at a throwaway sandbox directory. Node's os.homedir() follows
+ * spawning the installer with HOME, USERPROFILE, CODEX_HOME, and
+ * GIT_CONFIG_GLOBAL all pointed at a throwaway sandbox directory. Node's
+ * os.homedir() follows
  * USERPROFILE on Windows and HOME on POSIX, so setting both redirects the
  * install target on either platform without touching the real ~/.claude/.
  *
@@ -88,6 +89,48 @@ export function inspectInstalledGuidance(guidancePath, claudeHome) {
     };
 }
 
+/**
+ * Verify that model-invocable skills link to `.agents/skills` and named-only skills stay in `.claude/skills` and `skills.json`.
+ *
+ * @param {string} skillsDirectory Installed `~/.claude/skills` directory.
+ * @param {string} agentsHomeSkillsDirectory Installed `~/.agents/skills` directory.
+ * @param {string} antigravityManifestPath Installed `~/.gemini/config/skills.json` path.
+ * @returns {{ passed: boolean, linkedSkills: import('node:fs').Dirent[], directSkills: import('node:fs').Dirent[] }}
+ */
+export function inspectInstalledSkills(skillsDirectory, agentsHomeSkillsDirectory, antigravityManifestPath) {
+    if (!existsSync(skillsDirectory) || !lstatSync(skillsDirectory).isDirectory()) {
+        return { passed: false, linkedSkills: [], directSkills: [] };
+    }
+    const installedSkills = readdirSync(skillsDirectory, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink());
+    const linkedSkills = installedSkills.filter((entry) => entry.isSymbolicLink());
+    const directSkills = installedSkills.filter((entry) => !entry.isSymbolicLink());
+    const antigravityManifest = existsSync(antigravityManifestPath)
+        ? JSON.parse(readFileSync(antigravityManifestPath, 'utf8'))
+        : null;
+    const normalizeManifestPath = (value) => {
+        if (typeof value !== 'string' || !value.trim()) return '';
+        const normalized = resolve(value.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '')).replaceAll('\\', '/');
+        return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+    };
+    const expectedSkillsPath = normalizeManifestPath(skillsDirectory);
+    const manifestNames = new Set(
+        Array.isArray(antigravityManifest?.entries)
+            ? antigravityManifest.entries
+                .filter((item) => normalizeManifestPath(item?.path) === expectedSkillsPath)
+                .flatMap((item) => (Array.isArray(item?.include_only) ? item.include_only : []))
+            : [],
+    );
+    const passed = linkedSkills.length > 0
+        && linkedSkills.every((entry) => existsSync(join(skillsDirectory, entry.name))
+            && existsSync(join(agentsHomeSkillsDirectory, entry.name))
+            && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name)))
+        && directSkills.every((entry) => entry.isDirectory()
+            && !existsSync(join(agentsHomeSkillsDirectory, entry.name))
+            && manifestNames.has(entry.name));
+    return { passed, linkedSkills, directSkills };
+}
+
 const checks = [];
 
 function record(label, passed, detail) {
@@ -119,6 +162,7 @@ function runInstaller(sandboxHome, installerArguments) {
             ...process.env,
             HOME: sandboxHome,
             USERPROFILE: sandboxHome,
+            CODEX_HOME: join(sandboxHome, '.codex'),
             GIT_CONFIG_GLOBAL: gitConfigGlobal,
         },
     });
@@ -176,18 +220,15 @@ function main() {
                 && installedSkills.some((entry) => existsSync(join(agentsHomeSkillsDirectory, entry.name))),
             agentsHomeSkillsDirectory,
         );
+        const antigravityManifestPath = join(sandboxHome, '.gemini', 'config', 'skills.json');
+        const skillLayout = inspectInstalledSkills(skillsDirectory, agentsHomeSkillsDirectory, antigravityManifestPath);
+        const { linkedSkills, directSkills } = skillLayout;
         record(
-            '~/.claude/skills is a folder of skill links',
-            existsSync(skillsDirectory)
-                && lstatSync(skillsDirectory).isDirectory()
-                && installedSkills.length > 0
-                && installedSkills.every((entry) => entry.isSymbolicLink()
-                    && existsSync(join(skillsDirectory, entry.name))
-                    && existsSync(join(agentsHomeSkillsDirectory, entry.name))
-                    && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name))),
-            skillsDirectory,
+            '~/.claude/skills links model-invocable skills and isolates named-only skills',
+            skillLayout.passed,
+            `${linkedSkills.length} linked, ${directSkills.length} named-only`,
         );
-        const sampleSkillName = installedSkills.find((entry) => existsSync(join(skillsDirectory, entry.name, 'SKILL.md')))?.name;
+        const sampleSkillName = linkedSkills.find((entry) => existsSync(join(skillsDirectory, entry.name, 'SKILL.md')))?.name;
         if (sampleSkillName) {
             const lookupSkillPath = join(skillsDirectory, sampleSkillName, 'SKILL.md');
             const canonicalSkillPath = join(agentsHomeSkillsDirectory, sampleSkillName, 'SKILL.md');

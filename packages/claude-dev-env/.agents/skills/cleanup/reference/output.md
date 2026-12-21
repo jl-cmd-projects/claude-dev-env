@@ -2,9 +2,10 @@
 
 Report every item below:
 
-- Resolved target, scope, and classification (new scaffolding, script, or large addition vs surgical bug fix)
-- Cross-PR or shared-helper consolidation performed (or why none existed)
-- Baseline lines vs final lines and the final deletion percentage, reporting surgical bug fixes separately from bulk code cuts
-- Before/after runtime measurement, slowest step named, and any structural swap tried
-- Kept-block justification whenever a new scaffolding, script, or large addition target stops below 90% deletion and 90% speedup
-- Verification command and result
+- Resolved target, scope, classification, and mode chosen (`full-mode` with both lanes vs `targeted-mode` naming `speed-focused` or `cleanup-focused`)
+- Draft-to-ready status and whether prior approvals survived (PR targets in `full-mode`)
+- Shared-helper check on `origin/main`, consolidation performed, reusable-helper line estimate, and PR-size split check (or why none applied)
+- Baseline lines vs final lines, final deletion percentage, and Pass 2 trim before/after lines when Pass 2 ran (report surgical bug fixes separately from bulk code cuts)
+- Before/after runtime measurement (interleaved A/B pairs, separate profiler, and startup/import floor in `full-mode`; interleaved A/B timing with named limiter/floor in `targeted-mode` `speed-focused`; targeted timing when executable in `targeted-mode` `cleanup-focused`), slowest step named, structural swap tried, and byte-for-byte parity plus in-memory mutation proofs when Pass 2 ran
+- Kept-block justification whenever a `full-mode` target stops below 90% deletion and 90% speedup
+- Verification commands and results
