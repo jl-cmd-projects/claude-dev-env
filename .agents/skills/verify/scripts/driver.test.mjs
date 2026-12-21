@@ -91,7 +91,32 @@ test('inspectInstalledSkills passes when model-invocable skills link to agents a
         assert.equal(result.linkedSkills.length, 1);
         assert.equal(result.directSkills.length, 1);
 
+        writeFileSync(manifestPath, JSON.stringify({
+            entries: [{ path: join(home, 'other-skills'), include_only: ['target-sweep'] }],
+        }));
+        assert.equal(inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath).passed, false);
+
         writeFileSync(manifestPath, JSON.stringify({ entries: [] }));
+        assert.equal(inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath).passed, false);
+
+        rmSync(manifestPath);
+        assert.equal(inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath).passed, false);
+
+        writeFileSync(manifestPath, JSON.stringify({
+            entries: [{ path: claudeSkills, include_only: ['target-sweep'] }],
+        }));
+        mkdirSync(join(agentsSkills, 'target-sweep'), { recursive: true });
+        assert.equal(inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath).passed, false);
+        rmSync(join(agentsSkills, 'target-sweep'), { recursive: true, force: true });
+
+        rmSync(join(claudeSkills, 'open-skill'), { recursive: true, force: true });
+        const decoySkill = join(home, 'decoy-skill');
+        mkdirSync(decoySkill, { recursive: true });
+        symlinkSync(
+            decoySkill,
+            join(claudeSkills, 'open-skill'),
+            process.platform === 'win32' ? 'junction' : 'dir',
+        );
         assert.equal(inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath).passed, false);
     } finally {
         rmSync(home, { recursive: true, force: true });
