@@ -32,5 +32,5 @@ When `ledger.py` and `asks_check.py` exist on the host:
 ## Cursor
 
 - `sessionStart` runs `cursor_agents_guidance.py` to inject installed `AGENTS.md` as `additional_context`.
-- Verified on interactive `cursor-agent` (2026.10.16, Windows): `sessionStart` injects guidance; `stop` sends one follow-up on open todos and stays silent on Esc (`aborted`/`error`); commands run via `pwsh -NonInteractive -File` (`&` prefixes quoted paths with spaces; Cursor editor 3.24.12 shares that rule).
+- Verified on interactive `cursor-agent` (2026.10.16, Windows): `sessionStart` injects guidance; `stop` (earlier `Blocked:`-line gate version) sends one follow-up on open todos and stays silent on Esc (`aborted`/`error`); commands run via `pwsh -NonInteractive -File` (`&` prefixes quoted paths with spaces; Cursor editor 3.24.12 shares that rule).
 - Limits: `cursor-agent -p` skips `stop`/`beforeSubmitPrompt`; Cursor editor untested; when Claude Code hooks from this package are installed in the same home, Cursor also runs `~/.claude/settings.json` hooks, so the gate runs twice at each stop with no Cursor follow-up limit (gate skips `loop_count > 0`); one Claude-format entry in `~/.cursor/hooks.json` makes Cursor skip the whole file (installer writes native entries only and converts older ones).
