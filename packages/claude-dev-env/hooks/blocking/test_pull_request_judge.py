@@ -407,3 +407,43 @@ def test_a_workflow_run_judges_the_body_field_gh_sends(
     assert len(all_calls) == 1
     assert "New output." in all_calls[0]["stdin"]
     assert "PRIVATE NOTE" not in all_calls[0]["stdin"]
+
+
+@pytest.mark.parametrize(
+    "body_field",
+    [
+        "-f body='{body}'",
+        '-f body="{body}"',
+        "-f 'body={body}'",
+        "--raw-field=body='{body}'",
+    ],
+)
+@pytest.mark.parametrize(
+    ("body", "expected_calls"),
+    [
+        ('Old output.\nNew output. It says "done"', 1),
+        ("Old output.\nPull request points exception: `a.py` needs both.\nNew output.", 0),
+    ],
+)
+def test_a_workflow_run_reads_a_quoted_multi_line_body_whole(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    body_field: str,
+    body: str,
+    expected_calls: int,
+) -> None:
+    if body_field.startswith('-f body="'):
+        written_body = body.replace('"', '\\"').replace("`", "\\`")
+    else:
+        written_body = body
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    command = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
+    command += body_field.format(body=written_body)
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert len(all_calls) == expected_calls, judge_hook.stdout
+    written_as = "\"body\": " + json.dumps(body) + ", "
+    assert all(written_as in each["stdin"] for each in all_calls), all_calls
+    assert ('"deny"' in judge_hook.stdout) == bool(expected_calls), judge_hook.stdout

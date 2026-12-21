@@ -291,10 +291,9 @@ def workflow_opening(command: str, folder: str | None) -> dict[str, str] | None:
             --input request.json                                       -> its inputs, repo o/r
         either one whose inputs name no head or no title               -> None
     """
-    all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
-    all_run_words = next(all_runs, [])
+    all_run_words = list(_first_run_arguments(command) or ())
     all_inputs = [
-        openings.FIELD_OPTION_PATTERN.sub("", unquoted_token(each_word)).split("=", 1)
+        openings.FIELD_OPTION_PATTERN.sub("", each_word).split("=", 1)
         for each_word in all_run_words
     ]
     text_by_input = {each_input[0]: each_input[-1] for each_input in all_inputs}
@@ -327,9 +326,20 @@ class _BodyField:
     index: int
 
 
-def _run_words(command: str) -> tuple[str, ...]:
+def _first_run_arguments(command: str) -> tuple[str, ...] | None:
+    """Return the words after the first workflow run with their shell quotes removed, or None."""
+    all_quoted_runs = dedupe.all_quoted_line_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS)
+    quoted_run = next(all_quoted_runs, None)
+    if quoted_run is not None:
+        return tuple(quoted_run)
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
-    return (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *next(all_runs, []))
+    line_run = next(all_runs, None)
+    return None if line_run is None else tuple(unquoted_token(each_word) for each_word in line_run)
+
+
+def _run_words(command: str) -> tuple[str, ...]:
+    all_arguments = _first_run_arguments(command) or ()
+    return (openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS, *all_arguments)
 
 
 def _effective_body_field(command: str) -> _BodyField | None:
@@ -341,7 +351,7 @@ def _effective_body_field(command: str) -> _BodyField | None:
         -F body=@notes.md -f body=x   -> the field with @notes.md, as gh reads raw fields first
         -f body=x                     -> the field with x
     """
-    all_words = [unquoted_token(each_word) for each_word in _run_words(command)]
+    all_words = list(_run_words(command))
     all_body_fields = [
         _BodyField(each_is_typed, each_value, each_index)
         for each_is_typed, each_value, each_index in _all_field_values(all_words)
@@ -541,10 +551,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     tool_fields = dedupe.create_tool_fields(all_payload_fields)
     all_fields = tool_fields or workflow_opening(command, folder)
     if all_fields:
-        all_runs = dedupe.all_pull_request_argument_lists(
-            command, openings.ALL_WORKFLOW_RUN_WORDS, ""
-        )
-        is_run = not tool_fields and next(all_runs, None) is not None
+        is_run = not tool_fields and _first_run_arguments(command) is not None
         body_file = workflow_body_file(command) if is_run else None
         body_word = workflow_body_word(command) if is_run else None
         shell_command = command if is_run else ""
