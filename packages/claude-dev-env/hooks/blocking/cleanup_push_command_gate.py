@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
 )
 from hooks_constants.cleanup_push_command_gate_constants import (
     ALL_CD_PROGRAM_NAMES,
+    ALL_PYTHON_RUNNER_NAMES,
+    PYTHON_SCRIPT_SUFFIX,
     ALL_DELETE_LONG_OPTIONS,
     ALL_DOUBLE_CONTROL_OPERATORS,
     ALL_DRY_RUN_LONG_OPTIONS,
@@ -100,6 +103,15 @@ def _resolve_directory(base_dir: Path, raw_target: str) -> Path:
     return candidate if candidate.is_absolute() else base_dir / candidate
 
 
+def _option_flag_value(token: str, next_val: str, flag_name: str, index: int) -> tuple[int, str] | None:
+    if token == flag_name and next_val:
+        return index + OPTION_WITH_VALUE_STEP, next_val
+    prefix = f"{flag_name}="
+    if token.startswith(prefix):
+        return index + 1, unquoted_token(token[len(prefix) :])
+    return None
+
+
 def _step_git_global_option(all_arguments: list[str], index: int, context: _GitContext) -> tuple[int, _GitContext]:
     token = unquoted_token(all_arguments[index])
     next_val = unquoted_token(all_arguments[index + 1]) if index + 1 < len(all_arguments) else ""
@@ -107,16 +119,13 @@ def _step_git_global_option(all_arguments: list[str], index: int, context: _GitC
         return index + OPTION_WITH_VALUE_STEP, _GitContext(_resolve_directory(context.repo_dir, next_val) if next_val else context.repo_dir, context.git_dir, context.work_tree)
     if token.startswith("-C") and len(token) > GIT_DASH_C_PREFIX_LEN:
         return index + 1, _GitContext(_resolve_directory(context.repo_dir, unquoted_token(token[GIT_DASH_C_PREFIX_LEN:])), context.git_dir, context.work_tree)
-    if token == "--git-dir" and next_val:
-        return index + OPTION_WITH_VALUE_STEP, _GitContext(context.repo_dir, str(_resolve_directory(context.repo_dir, next_val)), context.work_tree)
-    if token.startswith("--git-dir="):
-        return index + 1, _GitContext(context.repo_dir, str(_resolve_directory(context.repo_dir, unquoted_token(token.split("=", 1)[1]))), context.work_tree)
-    if token == "--work-tree" and next_val:
-        work_path = _resolve_directory(context.repo_dir, next_val)
-        return index + OPTION_WITH_VALUE_STEP, _GitContext(work_path, context.git_dir, str(work_path))
-    if token.startswith("--work-tree="):
-        work_path = _resolve_directory(context.repo_dir, unquoted_token(token.split("=", 1)[1]))
-        return index + 1, _GitContext(work_path, context.git_dir, str(work_path))
+    git_dir_hit = _option_flag_value(token, next_val, "--git-dir", index)
+    if git_dir_hit is not None:
+        return git_dir_hit[0], _GitContext(context.repo_dir, str(_resolve_directory(context.repo_dir, git_dir_hit[1])), context.work_tree)
+    work_tree_hit = _option_flag_value(token, next_val, "--work-tree", index)
+    if work_tree_hit is not None:
+        work_path = _resolve_directory(context.repo_dir, work_tree_hit[1])
+        return work_tree_hit[0], _GitContext(work_path, context.git_dir, str(work_path))
     step = OPTION_WITH_VALUE_STEP if token in ALL_GIT_GLOBAL_OPTIONS_WITH_VALUE else 1
     return index + step, context
 
@@ -216,7 +225,8 @@ def _step_gh_argument(all_arguments: list[str], index: int, ref_value: str, all_
 
 
 def _parse_gh_workflow_push_request(all_arguments: list[str], repo_dir: Path) -> PushCheckRequest | None:
-    ref_value, index, all_positionals = "", 0, []
+    ref_value, index = "", 0
+    all_positionals: list[str] = []
     while index < len(all_arguments):
         index, ref_value = _step_gh_argument(all_arguments, index, ref_value, all_positionals)
     if len(all_positionals) < MINIMUM_GH_WORKFLOW_POSITIONALS:
@@ -342,16 +352,27 @@ def _tokenize_shell_line(line_text: str, preserve_backslashes: bool, allow_apost
     return all_tokens
 
 
-def _segments_for_text(command_text: str, allow_apostrophe: bool = False) -> list[tuple[list[str], str]]:
-    preserve_backslashes = os.name == "nt"
+def _build_segments(command_text: str, tokenize_line: Callable[[str], list[str]]) -> list[tuple[list[str], str]]:
     all_segments: list[tuple[list[str], str]] = []
     for each_line in scannable_command_lines(join_line_continuations(command_text)):
         if not each_line.strip():
             continue
-        all_tokens = _tokenize_shell_line(each_line, preserve_backslashes, allow_apostrophe)
+        all_tokens = tokenize_line(each_line)
         if all_tokens:
             all_segments.extend(segments_with_following_operator(all_tokens))
     return all_segments
+
+
+def _unwrap_python_passthrough(all_arguments: list[str]) -> list[str] | None:
+    try:
+        marker_index = next(idx for idx, tok in enumerate(all_arguments) if unquoted_token(tok) == END_OF_OPTIONS_MARKER)
+    except StopIteration:
+        return None
+    before_marker = all_arguments[:marker_index]
+    after_marker = all_arguments[marker_index + 1 :]
+    if not after_marker or not any(unquoted_token(tok).lower().endswith(PYTHON_SCRIPT_SUFFIX) for tok in before_marker):
+        return None
+    return after_marker
 
 
 def _requests_from_segment(all_segment_tokens: list[str], current_cwd: Path) -> tuple[Path, list[PushCheckRequest]]:
@@ -366,6 +387,10 @@ def _requests_from_segment(all_segment_tokens: list[str], current_cwd: Path) -> 
     if lowered == GH_PROGRAM_NAME:
         workflow_request = _parse_gh_workflow_push_request(all_arguments, current_cwd)
         return current_cwd, ([] if workflow_request is None else [workflow_request])
+    if lowered in ALL_PYTHON_RUNNER_NAMES:
+        inner_tokens = _unwrap_python_passthrough(all_arguments)
+        if inner_tokens is not None:
+            return _requests_from_segment(inner_tokens, current_cwd)
     return current_cwd, []
 
 
@@ -392,20 +417,10 @@ def _pop_subshell_cwds(current_cwd: Path, all_cwd_stack: list[Path], close_count
     return restored
 
 
-def _fallback_segments_for_text(command_text: str, is_posix: bool) -> list[tuple[list[str], str]]:
-    all_segments: list[tuple[list[str], str]] = []
-    for each_line in scannable_command_lines(join_line_continuations(command_text)):
-        if not each_line.strip():
-            continue
-        all_tokens = operator_aware_tokens(each_line, is_posix=is_posix)
-        if all_tokens:
-            all_segments.extend(segments_with_following_operator(all_tokens))
-    return all_segments
-
-
 def _requests_from_segments(all_segments: list[tuple[list[str], str]], initial_cwd: Path) -> list[PushCheckRequest]:
     all_requests: list[PushCheckRequest] = []
-    current_cwd, all_cwd_stack = initial_cwd, []
+    current_cwd = initial_cwd
+    all_cwd_stack: list[Path] = []
     for each_segment, each_operator in all_segments:
         all_inner, close_count = _advance_subshell_cwd(each_segment, each_operator, current_cwd, all_cwd_stack)
         current_cwd, all_segment_requests = _requests_from_segment(all_inner, current_cwd)
@@ -415,14 +430,26 @@ def _requests_from_segments(all_segments: list[tuple[list[str], str]], initial_c
 
 
 def _requests_for_text(command_text: str, initial_cwd: Path) -> list[PushCheckRequest]:
-    all_primary = _requests_from_segments(_segments_for_text(command_text), initial_cwd)
+    preserve_backslashes = os.name == "nt"
+
+    def _primary_tok(line: str) -> list[str]:
+        return _tokenize_shell_line(line, preserve_backslashes, False)
+
+    def _apostrophe_tok(line: str) -> list[str]:
+        return _tokenize_shell_line(line, preserve_backslashes, True)
+
+    all_primary = _requests_from_segments(_build_segments(command_text, _primary_tok), initial_cwd)
     if all_primary or FAST_PATH_SUBSTRING not in command_text.lower():
         return all_primary
-    all_apostrophe = _requests_from_segments(_segments_for_text(command_text, allow_apostrophe=True), initial_cwd)
+    all_apostrophe = _requests_from_segments(_build_segments(command_text, _apostrophe_tok), initial_cwd)
     if all_apostrophe:
         return all_apostrophe
     for each_posix_mode in (True, False):
-        all_fallback = _requests_from_segments(_fallback_segments_for_text(command_text, each_posix_mode), initial_cwd)
+
+        def _fallback_tok(line: str, posix_mode: bool = each_posix_mode) -> list[str]:
+            return operator_aware_tokens(line, is_posix=posix_mode) or []
+
+        all_fallback = _requests_from_segments(_build_segments(command_text, _fallback_tok), initial_cwd)
         if all_fallback:
             return all_fallback
     return []
@@ -487,7 +514,7 @@ def _emit_deny(reason: str) -> None:
     sys.stdout.flush()
 
 
-def main() -> None:
+def main(gate_script: Path | None = None) -> None:
     """Block uncleaned git push or push-as-app.yml workflow invocations."""
     all_hook_payload = read_hook_input_dictionary_from_stdin()
     if all_hook_payload is None or all_hook_payload.get("tool_name") not in ALL_BASH_AND_POWERSHELL_TOOL_NAMES:
@@ -497,7 +524,7 @@ def main() -> None:
     if not isinstance(command, str):
         return
     for each_request in find_push_check_requests(command, _initial_cwd_from_payload(all_hook_payload)):
-        deny_reason = check_push_request(each_request)
+        deny_reason = check_push_request(each_request, gate_script=gate_script)
         if deny_reason is not None:
             log_hook_block(GATE_HOOK_NAME, HOOK_EVENT_NAME, deny_reason, str(all_hook_payload.get("tool_name")), command)
             _emit_deny(deny_reason)

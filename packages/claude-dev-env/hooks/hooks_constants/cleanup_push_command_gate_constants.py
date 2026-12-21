@@ -28,6 +28,8 @@ ALL_GH_OPTIONS_WITH_VALUE: frozenset[str] = frozenset(
     {"-R", "--repo", "-r", "--ref", "-f", "--raw-field", "-F", "--field", "--json"}
 )
 ALL_CD_PROGRAM_NAMES: frozenset[str] = frozenset({"cd", "pushd", "set-location", "sl"})
+ALL_PYTHON_RUNNER_NAMES: frozenset[str] = frozenset({"python", "python3", "py", "uv"})
+PYTHON_SCRIPT_SUFFIX: str = ".py"
 ALL_DRY_RUN_LONG_OPTIONS: frozenset[str] = frozenset({"--dry-run"})
 ALL_DELETE_LONG_OPTIONS: frozenset[str] = frozenset({"--delete"})
 END_OF_OPTIONS_MARKER: str = "--"

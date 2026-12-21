@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,9 +16,12 @@ from test_native_hook_support import (
 )
 
 
-def _create_repo_with_origin_main(tmp_path: Path) -> tuple[Path, Path, str]:
-    bare_path = create_bare_repository(tmp_path)
-    repo_path = tmp_path / "repo"
+_TEMPLATE_STATE: dict[str, Path] = {}
+
+
+def _ensure_template_repo(template_root: Path) -> tuple[Path, Path]:
+    bare_path = create_bare_repository(template_root)
+    repo_path = template_root / "repo"
     repo_path.mkdir()
     run_git(repo_path, "init", "--initial-branch=main", "--quiet")
     run_git(repo_path, "config", "user.email", "test@example.invalid")
@@ -28,7 +32,26 @@ def _create_repo_with_origin_main(tmp_path: Path) -> tuple[Path, Path, str]:
     run_git(repo_path, "commit", "--quiet", "-m", "base")
     run_git(repo_path, "push", "--quiet", "-u", "origin", "main")
     run_git(repo_path, "checkout", "--quiet", "-b", "feat/work")
-    base_commit = run_git(repo_path, "rev-parse", "HEAD").stdout.strip()
+    return bare_path, repo_path
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _base_repo_template(tmp_path_factory: pytest.TempPathFactory) -> None:
+    bare_path, repo_path = _ensure_template_repo(tmp_path_factory.mktemp("cleanup_gate_tpl"))
+    _TEMPLATE_STATE["bare"] = bare_path
+    _TEMPLATE_STATE["repo"] = repo_path
+
+
+def _create_repo_with_origin_main(tmp_path: Path) -> tuple[Path, Path, str]:
+    template_bare = _TEMPLATE_STATE["bare"]
+    bare_path = tmp_path / template_bare.name
+    repo_path = tmp_path / "repo"
+    shutil.copytree(template_bare, bare_path)
+    shutil.copytree(_TEMPLATE_STATE["repo"], repo_path)
+    config_path = repo_path / ".git" / "config"
+    config_text = config_path.read_text(encoding="utf-8")
+    config_path.write_text(config_text.replace(str(template_bare), str(bare_path)), encoding="utf-8")
+    base_commit = (repo_path / ".git" / "refs" / "heads" / "main").read_text(encoding="utf-8").strip()
     return repo_path, tmp_path / "records", base_commit
 
 

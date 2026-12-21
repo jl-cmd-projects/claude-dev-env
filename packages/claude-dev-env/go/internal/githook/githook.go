@@ -441,9 +441,13 @@ func runCleanupPushGate(
 	stdout io.Writer,
 	stderr io.Writer,
 ) int {
-	gateScript := filepath.Join(hooksDir, "git-hooks", "cleanup_push_gate.py")
+	fallbackScript := filepath.Join(hooksDir, "git-hooks", "cleanup_push_gate.py")
+	gateScript := fallbackScript
 	if selfShimPath != "" {
-		gateScript = filepath.Join(filepath.Dir(resolveHookPath(selfShimPath)), "cleanup_push_gate.py")
+		siblingScript := filepath.Join(filepath.Dir(resolveHookPath(selfShimPath)), "cleanup_push_gate.py")
+		if _, err := os.Stat(siblingScript); err == nil {
+			gateScript = siblingScript
+		}
 	}
 	if _, err := os.Stat(gateScript); err != nil {
 		fmt.Fprintf(stderr, "claude-dev-env: cleanup push gate missing at %s (%v)\n", gateScript, err)

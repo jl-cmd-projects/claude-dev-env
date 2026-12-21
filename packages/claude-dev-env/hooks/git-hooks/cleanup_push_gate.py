@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import functools
 import io
 import json
 import os
@@ -253,7 +254,7 @@ def parse_pre_push_stdin(stdin_text: str) -> list[PushRefTarget]:
     return [
         PushRefTarget(all_fields[LOCAL_REFERENCE_FIELD_INDEX], all_fields[LOCAL_SHA_FIELD_INDEX], all_fields[REMOTE_REFERENCE_FIELD_INDEX])
         for each_line in stdin_text.splitlines()
-        if len((all_fields := each_line.split())) >= STDIN_LINE_FIELD_COUNT
+        if len(all_fields := each_line.split()) >= STDIN_LINE_FIELD_COUNT
     ]
 
 
@@ -291,9 +292,7 @@ def _resolve_base_reference(
     if explicit_base:
         return explicit_base if _resolve_commit_sha(repo_dir, explicit_base, all_git_prefix) else None
 
-    def ask_git(all_git_args: list[str]) -> tuple[int, str]:
-        return _run_git(repo_dir, all_git_args, all_git_prefix)
-
+    ask_git = functools.partial(_run_git, repo_dir, all_git_prefix=all_git_prefix)
     with contextlib.redirect_stderr(io.StringIO()):
         resolved = resolve_usable_base_reference(DEFAULT_REMOTE_BASE_REFERENCE, remote_name, ask_git)
     return resolved if resolved is not None else _resolve_fallback_base(repo_dir, pushed_branch, all_git_prefix)
@@ -346,14 +345,14 @@ def _find_matching_record(
 
 def _pushed_branch_or_skip(
     repo_dir: Path, commit_sha: str, local_ref: str, remote_ref: str,
-    all_git_prefix: tuple[str, ...] = (),
+    all_git_prefix: tuple[str, ...] = (), all_environment: dict[str, str] | None = None,
 ) -> str | None:
     branch = (remote_ref or local_ref).removeprefix(LOCAL_BRANCH_REFERENCE_PREFIX)
     if branch:
         return branch
     _, current_branch = _run_git(repo_dir, list(ALL_GIT_CURRENT_BRANCH_QUERY), all_git_prefix)
     inferred_ref = f"{LOCAL_BRANCH_REFERENCE_PREFIX}{current_branch}" if current_branch and current_branch != "HEAD" else ""
-    if inferred_ref and should_skip_push_target(inferred_ref, commit_sha, inferred_ref):
+    if inferred_ref and should_skip_push_target(inferred_ref, commit_sha, inferred_ref, all_environment):
         return None
     return current_branch
 
@@ -379,19 +378,26 @@ def _evaluate_against_base(
     return GateEvaluation(False, added_lines, required_tier, tip_tree, merge_base, reason)
 
 
-def evaluate_commit(
-    repo_dir: Path, target_commit: str = "HEAD", remote_name: str = DEFAULT_REMOTE_NAME,
-    explicit_base: str | None = None, record_directory: Path | None = None,
-    local_ref: str = "", remote_ref: str = "", all_git_prefix: tuple[str, ...] = (),
+def _emit_if_denied(evaluation: GateEvaluation) -> int:
+    if evaluation.allowed:
+        return 0
+    sys.stderr.write(evaluation.reason + "\n")
+    return 1
+
+
+def _evaluate_target(
+    repo_dir: Path, target_commit: str, remote_name: str,
+    explicit_base: str | None, record_directory: Path | None,
+    local_ref: str, remote_ref: str, all_git_prefix: tuple[str, ...],
+    all_environment: dict[str, str] | None,
 ) -> GateEvaluation:
-    """Evaluate one commit against the cleanup push gate contract."""
     resolved_dir = default_record_directory() if record_directory is None else record_directory
-    if should_skip_push_target(local_ref, target_commit, remote_ref):
+    if should_skip_push_target(local_ref, target_commit, remote_ref, all_environment):
         return GateEvaluation(True, 0, "", "", "")
     commit_sha = _resolve_commit_sha(repo_dir, target_commit, all_git_prefix)
     if not commit_sha:
         return GateEvaluation(True, 0, "", "", "")
-    pushed_branch = _pushed_branch_or_skip(repo_dir, commit_sha, local_ref, remote_ref, all_git_prefix)
+    pushed_branch = _pushed_branch_or_skip(repo_dir, commit_sha, local_ref, remote_ref, all_git_prefix, all_environment)
     if pushed_branch is None:
         return GateEvaluation(True, 0, "", "", "")
     base_ref = _resolve_base_reference(repo_dir, remote_name, explicit_base, pushed_branch, all_git_prefix)
@@ -403,19 +409,35 @@ def evaluate_commit(
     return _evaluate_against_base(repo_dir, commit_sha, merge_base, resolved_dir, all_git_prefix)
 
 
+def evaluate_commit(
+    repo_dir: Path, target_commit: str = "HEAD", remote_name: str = DEFAULT_REMOTE_NAME,
+    explicit_base: str | None = None, record_directory: Path | None = None,
+    local_ref: str = "", remote_ref: str = "", all_git_prefix: tuple[str, ...] = (),
+    all_environment: dict[str, str] | None = None,
+) -> GateEvaluation:
+    """Evaluate one commit against the cleanup push gate contract."""
+    return _evaluate_target(
+        repo_dir, target_commit, remote_name, explicit_base, record_directory,
+        local_ref, remote_ref, all_git_prefix, all_environment,
+    )
+
+
 def run_pre_push_gate(
     stdin_bytes: bytes, all_hook_arguments: list[str],
     repo_dir: Path | None = None, record_directory: Path | None = None,
+    all_environment: dict[str, str] | None = None,
 ) -> int:
     """Run the blocking cleanup gate for a git pre-push invocation."""
     target_dir = Path.cwd() if repo_dir is None else repo_dir
     remote_name = resolve_remote_name_from_arguments(["pre-push", *all_hook_arguments])
     for each_target in parse_pre_push_stdin(stdin_bytes.decode("utf-8", errors="replace")):
-        if should_skip_push_target(each_target.local_ref, each_target.local_sha, each_target.remote_ref):
+        if should_skip_push_target(each_target.local_ref, each_target.local_sha, each_target.remote_ref, all_environment):
             continue
-        evaluation = evaluate_commit(target_dir, each_target.local_sha, remote_name, None, record_directory, each_target.local_ref, each_target.remote_ref)
-        if not evaluation.allowed:
-            sys.stderr.write(evaluation.reason + "\n")
+        evaluation = _evaluate_target(
+            target_dir, each_target.local_sha, remote_name, None, record_directory,
+            each_target.local_ref, each_target.remote_ref, (), all_environment,
+        )
+        if _emit_if_denied(evaluation) != 0:
             return 1
     return 0
 
@@ -485,8 +507,7 @@ def _check_all_branches(repo_dir: Path, args: argparse.Namespace, record_dir: Pa
         if len(all_fields) < MINIMUM_BRANCH_REF_FIELDS:
             continue
         evaluation = evaluate_commit(repo_dir, all_fields[1], args.remote, args.base, record_dir, all_fields[0], all_fields[0], all_git_prefix)
-        if not evaluation.allowed:
-            sys.stderr.write(evaluation.reason + "\n")
+        if _emit_if_denied(evaluation) != 0:
             return 1
     return 0
 
@@ -500,10 +521,7 @@ def _check_command(args: argparse.Namespace) -> int:
     if args.stdin:
         return run_pre_push_gate(sys.stdin.buffer.read(), [args.remote] if args.remote else [], repo_dir, record_dir)
     evaluation = evaluate_commit(repo_dir, args.commit, args.remote, args.base, record_dir, args.local_ref, args.remote_ref, all_git_prefix)
-    if not evaluation.allowed:
-        sys.stderr.write(evaluation.reason + "\n")
-        return 1
-    return 0
+    return _emit_if_denied(evaluation)
 
 
 def _default_for_flag(flag_name: str) -> str | None:
@@ -514,12 +532,17 @@ def _register_subparser_args(subparser: argparse.ArgumentParser, subcommand_name
     for each_flag in ALL_COMMON_CLI_FLAGS:
         subparser.add_argument(each_flag, default=_default_for_flag(each_flag))
     if subcommand_name == SUBCOMMAND_CHECK:
-        subparser.add_argument("--local-ref", default=""); subparser.add_argument("--remote-ref", default="")
-        subparser.add_argument("--stdin", action="store_true"); subparser.add_argument("--all-branches", action="store_true")
+        for each_flag in ("--local-ref", "--remote-ref"):
+            subparser.add_argument(each_flag, default="")
+        for each_flag in ("--stdin", "--all-branches"):
+            subparser.add_argument(each_flag, action="store_true")
         return
-    subparser.add_argument("--mode", required=True, choices=(MODE_TARGETED, MODE_FULL)); subparser.add_argument("--lanes", action="append", required=True)
-    subparser.add_argument("--pass1-summary", default=""); subparser.add_argument("--pass2-summary", default="")
-    subparser.add_argument("--parity-verified", action="store_true"); subparser.add_argument("--mutation-verified", action="store_true")
+    subparser.add_argument("--mode", required=True, choices=(MODE_TARGETED, MODE_FULL))
+    subparser.add_argument("--lanes", action="append", required=True)
+    for each_flag in ("--pass1-summary", "--pass2-summary"):
+        subparser.add_argument(each_flag, default="")
+    for each_flag in ("--parity-verified", "--mutation-verified"):
+        subparser.add_argument(each_flag, action="store_true")
 
 
 def build_parser() -> argparse.ArgumentParser:

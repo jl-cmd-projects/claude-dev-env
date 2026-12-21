@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import base64
-import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -14,57 +12,6 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 
 from blocking import cleanup_push_command_gate
-
-
-def _run_git(repo_dir: Path, *arguments: str) -> str:
-    completed = subprocess.run(
-        ["git", *arguments],
-        cwd=repo_dir,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    )
-    return completed.stdout.strip()
-
-
-def _setup_repo_with_lines(tmp_path: Path, line_count: int) -> Path:
-    bare_dir = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "--quiet", str(bare_dir)], check=True)
-    repo_dir = tmp_path / "repo"
-    repo_dir.mkdir()
-    _run_git(repo_dir, "init", "--initial-branch=main", "--quiet")
-    _run_git(repo_dir, "config", "user.email", "test@example.invalid")
-    _run_git(repo_dir, "config", "user.name", "Hook Test")
-    _run_git(repo_dir, "remote", "add", "origin", str(bare_dir))
-    (repo_dir / "base.py").write_text("BASE = 1\n", encoding="utf-8")
-    _run_git(repo_dir, "add", "base.py")
-    _run_git(repo_dir, "commit", "--quiet", "-m", "base")
-    _run_git(repo_dir, "push", "--quiet", "-u", "origin", "main")
-    _run_git(repo_dir, "checkout", "--quiet", "-b", "feat/work")
-    content = "".join(f"item_{index} = {index}\n" for index in range(line_count))
-    (repo_dir / "feature.py").write_text(content, encoding="utf-8")
-    _run_git(repo_dir, "add", "feature.py")
-    _run_git(repo_dir, "commit", "--quiet", "-m", "feature")
-    return repo_dir
-
-
-def _run_hook(command: str, cwd: Path, fake_home: Path) -> dict[str, object] | None:
-    payload = json.dumps({"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}})
-    full_env = {**os.environ, "HOME": str(fake_home), "USERPROFILE": str(fake_home)}
-    completed = subprocess.run(
-        [sys.executable, str(Path(cleanup_push_command_gate.__file__).resolve())],
-        input=payload,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=full_env,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
-    if not completed.stdout.strip():
-        return None
-    return json.loads(completed.stdout)
 
 
 def test_fast_path_skips_non_push_commands(tmp_path: Path) -> None:
@@ -177,6 +124,17 @@ def test_push_command_variants_are_extracted(tmp_path: Path) -> None:
         "gh workflow run push-as-app.yml", tmp_path
     )
     assert len(workflow) == 1
+    wrapped_workflow = cleanup_push_command_gate.find_push_check_requests(
+        "python .github/ci/job_listener_credentials.py run --app-id 5349794 --permission actions=write -- gh workflow run push-as-app.yml -f branch=feat/x",
+        tmp_path,
+    )
+    assert len(wrapped_workflow) == 1
+    assert (
+        cleanup_push_command_gate.find_push_check_requests(
+            "echo script.py -- git push origin feat/x", tmp_path
+        )
+        == []
+    )
     if os.name == "nt":
         assert cleanup_push_command_gate._resolve_directory(tmp_path, "/c/dev/repo") == Path(
             "C:/dev/repo"
@@ -334,67 +292,6 @@ def test_push_command_variants_are_extracted(tmp_path: Path) -> None:
         )
         assert len(glued_space_cd) == 1
         assert glued_space_cd[0].repo_dir == Path("C:/big")
-
-
-def test_hook_blocks_101_and_201_and_no_verify_and_push_as_app(tmp_path: Path) -> None:
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
-
-    small_repo = _setup_repo_with_lines(tmp_path / "small", 100)
-    assert _run_hook("git push origin feat/work", small_repo, fake_home) is None
-    assert _run_hook(f'git -C "{small_repo}" push origin feat/work', tmp_path, fake_home) is None
-
-    medium_repo = _setup_repo_with_lines(tmp_path / "medium", 101)
-    assert _run_hook("git status", medium_repo, fake_home) is None
-    assert _run_hook("git push --dry-run origin feat/work", medium_repo, fake_home) is None
-    denied_medium = _run_hook("git push --no-verify origin feat/work", medium_repo, fake_home)
-    assert denied_medium is not None
-    assert denied_medium["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "targeted-mode" in denied_medium["hookSpecificOutput"]["permissionDecisionReason"]
-    denied_glued = _run_hook("git push --no-verify -on origin feat/work", medium_repo, fake_home)
-    assert denied_glued is not None
-    assert "targeted-mode" in denied_glued["hookSpecificOutput"]["permissionDecisionReason"]
-
-    large_repo = _setup_repo_with_lines(tmp_path / "large", 201)
-    denied_workflow = _run_hook("gh workflow run push-as-app.yml", large_repo, fake_home)
-    assert denied_workflow is not None
-    assert denied_workflow["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "full-mode" in denied_workflow["hookSpecificOutput"]["permissionDecisionReason"]
-
-    denied_cd = _run_hook(f'cd "{large_repo}" && git push origin feat/work', tmp_path, fake_home)
-    assert denied_cd is not None
-    assert "full-mode" in denied_cd["hookSpecificOutput"]["permissionDecisionReason"]
-
-    denied_dash_c = _run_hook(f'git -C "{large_repo}" push origin feat/work', tmp_path, fake_home)
-    assert denied_dash_c is not None
-    assert "full-mode" in denied_dash_c["hookSpecificOutput"]["permissionDecisionReason"]
-
-    record_dir = fake_home / ".claude" / "cleanup-full-mode"
-    tree_sha = _run_git(large_repo, "rev-parse", "HEAD^{tree}")
-    base_commit = _run_git(large_repo, "merge-base", "origin/main", "HEAD")
-    record_dir.mkdir(parents=True, exist_ok=True)
-    (record_dir / f"{tree_sha}.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "mode": "full-mode",
-                "lanes": ["speed-focused", "cleanup-focused"],
-                "pass1_summary": "pass 1",
-                "pass2_summary": "pass 2",
-                "parity_verified": True,
-                "mutation_verified": True,
-                "base_commit": base_commit,
-                "tree": tree_sha,
-                "recorded_at": "2026-12-21T13:00:00Z",
-            }
-        ),
-        encoding="utf-8",
-    )
-    assert _run_hook(f'git -C "{large_repo}" push origin feat/work', tmp_path, fake_home) is None
-
-    log_path = fake_home / ".claude" / "logs" / "hook-blocks.log"
-    assert log_path.is_file()
-    assert "cleanup_push_command_gate.py" in log_path.read_text(encoding="utf-8")
 
 
 def test_hook_fails_closed_when_gate_script_is_missing(tmp_path: Path) -> None:

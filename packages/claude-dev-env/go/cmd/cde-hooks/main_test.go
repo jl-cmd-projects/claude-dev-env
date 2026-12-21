@@ -106,6 +106,10 @@ func TestRunGitHookUnwrapsPrefixPythonWrapperForChainedArgsAndSelfSymlink(t *tes
 	if err := os.WriteFile(prePushShim, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	stubGate := filepath.Join(globalHooksDir, "cleanup_push_gate.py")
+	if err := os.WriteFile(stubGate, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	previousDir, err := os.Getwd()
 	if err != nil {
