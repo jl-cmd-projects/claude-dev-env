@@ -54,3 +54,7 @@ Swap abstract metaphor nouns for concrete words (substrate→base, wedge→add, 
 ## Plain speech
 
 Name the mechanism or the number. Leave feeling out. One idea per sentence. Active voice. Strong verbs over adverbs. utilize/leverage→use, facilitate→help, numerous→many.
+
+## Easy-to-read updates and charts
+
+Lead with whether anything needs the reader's click. State what landed, what is moving, and what waits in short grouped bullets. Write calm, everyday words with zero technical clutter unless asked. Show exact numbers and rendered charts or tables when comparing states, sizes, speed, or results.
