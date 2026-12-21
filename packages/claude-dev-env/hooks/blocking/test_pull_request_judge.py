@@ -447,3 +447,20 @@ def test_a_workflow_run_reads_a_quoted_multi_line_body_whole(
     written_as = "\"body\": " + json.dumps(body) + ", "
     assert all(written_as in each["stdin"] for each in all_calls), all_calls
     assert ('"deny"' in judge_hook.stdout) == bool(expected_calls), judge_hook.stdout
+@pytest.mark.parametrize("program", ["gh", "timeout 60 gh", "GH_TOKEN=x gh", "if true; then gh"])
+def test_a_workflow_run_sends_a_quoted_file_read_as_written(
+    judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, program: str
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout / "secret.txt").write_text("PRIVATE NOTE TEXT\n", encoding="utf-8")
+    body = "Old output.\nRun `cat secret.txt` or $(cat secret.txt). New output."
+    inputs = "workflow run open.yml -f head=feature -f base=main -f title=t"
+    command = f"{program} {inputs} -f body='{body}'"
+    if program.startswith("if "):
+        command += "; fi"
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert len(all_calls) == 1, judge_hook.stdout
+    assert '"body": ' + json.dumps(body) + ", " in all_calls[0]["stdin"]
+    assert "PRIVATE NOTE" not in all_calls[0]["stdin"]

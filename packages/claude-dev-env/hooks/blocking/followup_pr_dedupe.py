@@ -423,16 +423,19 @@ def all_pull_request_argument_lists(
         yield all_arguments
 
 
-def all_quoted_line_argument_lists(command: str, all_gh_words: list[str]) -> Iterator[list[str]]:
-    """Return the words bash gives each gh call of one action, with a quoted line break kept.
+def all_quoted_line_argument_lists(
+    command: str, all_gh_words: list[str]
+) -> Iterator[tuple[tuple[str, ...], list[str]]]:
+    """Return each gh call of one action as bash reads it, with a quoted line break kept.
 
     ::
 
-        workflow run f.yml -f body='a<line break>b'  -> ["f.yml", "-f", "body=a<line break>b"]
-        pr view 7, for the workflow run action       -> nothing
+        time gh workflow run f.yml -f body='a<line break>b'
+            -> the segment's words from "time" on, and ["f.yml", "-f", "body=a<line break>b"]
+        gh pr view 7, for the workflow run action  -> nothing
 
-    Each example starts after ``gh``. The words come with their shell quotes
-    already removed. A command whose quotes or groups never close yields nothing.
+    Each call comes as its segment's words and the action's arguments, with
+    shell quotes already removed. A command whose quotes or groups never close yields nothing.
 
     Args:
         command: The shell command text.
@@ -444,11 +447,15 @@ def all_quoted_line_argument_lists(command: str, all_gh_words: list[str]) -> Ite
         for each_line in quote_aware_lines(each_text) or []
     )
     all_call_arguments = (
-        _command_arguments(each_segment, all_gh_words, "")
+        (tuple(each_segment), _command_arguments(each_segment, all_gh_words, ""))
         for each_words in all_line_words
         for each_segment, _ in segments_with_following_operator(each_words)
     )
-    return (each_arguments for each_arguments in all_call_arguments if each_arguments is not None)
+    return (
+        (each_segment, each_arguments)
+        for each_segment, each_arguments in all_call_arguments
+        if each_arguments is not None
+    )
 
 
 def all_create_argument_lists(command: str) -> Iterator[list[str]]:
