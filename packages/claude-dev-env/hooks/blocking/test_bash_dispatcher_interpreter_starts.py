@@ -25,7 +25,7 @@ from hooks_constants.bash_pre_tool_use_dispatcher_constants import (
 )
 
 
-def test_bash_roster_starts_only_the_secret_gate_the_rewriter_the_two_note_hooks_and_the_nine_gates() -> None:
+def test_bash_roster_starts_only_the_secret_gate_the_rewriter_the_two_note_hooks_and_the_ten_gates() -> None:
     assert ALL_BASH_HOSTED_HOOK_ENTRIES == (
         BashHostedHookEntry(
             script_relative_path="blocking/secret_input_gate.py",
@@ -63,6 +63,10 @@ def test_bash_roster_starts_only_the_secret_gate_the_rewriter_the_two_note_hooks
         ),
         BashHostedHookEntry(
             script_relative_path="blocking/transcript_root_search_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
+            script_relative_path="blocking/cleanup_push_command_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
         BashHostedHookEntry(

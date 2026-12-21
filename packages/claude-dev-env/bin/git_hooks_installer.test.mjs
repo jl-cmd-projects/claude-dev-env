@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { copyFileSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -611,6 +611,10 @@ test('generated pre-push shim forwards argv and stdin to .githooks/pre-push whil
             join(gitHooksDirectory, 'pre_push.py'),
             'import sys\n\ndef main():\n    payload = sys.stdin.read()\n    sys.stderr.write("advisory-saw:" + payload.strip() + "\\n")\n    return 0\n',
         );
+        writeFileSync(
+            join(gitHooksDirectory, 'cleanup_push_gate.py'),
+            'def run_pre_push_gate(stdin_bytes, hook_arguments):\n    return 0\n',
+        );
         const shimPath = writeGitHookShim({
             gitHooksDirectory,
             gitNativeHookName: 'pre-push',
@@ -699,6 +703,7 @@ test('native cde-hooks with prefix-arg Python forwards exact hook args and prese
         { mode: 0o755 },
     );
     writeFileSync(join(gitHooksDirectory, 'pre_push.py'), 'import sys\n\ndef main():\n    sys.stdin.read()\n    return 0\n');
+    writeFileSync(join(gitHooksDirectory, 'cleanup_push_gate.py'), 'def run_pre_push_gate(stdin_bytes, hook_arguments):\n    return 0\n');
     writeFileSync(join(gitHooksDirectory, 'pre_commit.py'), 'def main():\n    return 0\n');
     const prePushShim = writeGitHookShim({
         gitHooksDirectory,
@@ -776,6 +781,120 @@ test('generated shim runs a .githooks/<hook> without a shebang through sh', { sk
         const runResult = spawnSync(shimPath, [], { cwd: repositoryRoot, encoding: 'utf8' });
         assert.equal(runResult.status, 4, runResult.stderr);
         assert.match(runResult.stderr, /plain-shell/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated pre-push shim blocks git push when cleanup_push_gate rejects without cde.chainRepoHooks', () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'gated-push-repo');
+    const bareRepositoryRoot = join(temporaryRoot, 'remote.git');
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_push.py'), 'def main():\n    return 0\n');
+        writeFileSync(
+            join(gitHooksDirectory, 'cleanup_push_gate.py'),
+            'import sys\ndef run_pre_push_gate(stdin_bytes, hook_arguments):\n    sys.stderr.write("cleanup-gate-blocked\\n")\n    return 1\n',
+        );
+        writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-push',
+            pythonModuleName: 'pre_push',
+            python: { file: process.platform === 'win32' ? 'python' : 'python3', prefixArguments: [] },
+        });
+        initializeGitRepository(repositoryRoot, { optIntoHookChain: false });
+        writeFileSync(join(repositoryRoot, 'README.md'), 'initial\n');
+        execFileSync('git', ['add', 'README.md'], { cwd: repositoryRoot });
+        execFileSync('git', ['commit', '--quiet', '-m', 'initial'], { cwd: repositoryRoot });
+        execFileSync('git', ['init', '--bare', '--quiet', bareRepositoryRoot], { cwd: temporaryRoot });
+        execFileSync('git', ['remote', 'add', 'origin', bareRepositoryRoot], { cwd: repositoryRoot });
+        execFileSync('git', ['config', 'core.hooksPath', gitHooksDirectory], { cwd: repositoryRoot });
+
+        const pushRun = spawnSync('git', ['push', 'origin', 'main'], {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+        });
+        assert.notEqual(pushRun.status, 0);
+        assert.match(pushRun.stderr, /cleanup-gate-blocked/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated pre-push shim fails closed when cleanup_push_gate is missing', () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    try {
+        writeFileSync(join(gitHooksDirectory, 'pre_push.py'), 'def main():\n    return 0\n');
+        const shimPath = writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-push',
+            pythonModuleName: 'pre_push',
+        });
+        const runResult = spawnSync(process.platform === 'win32' ? 'python' : 'python3', [shimPath], {
+            encoding: 'utf8',
+            input: '',
+        });
+        assert.notEqual(runResult.status, 0);
+        assert.match(runResult.stderr, /cleanup_push_gate/);
+    } finally {
+        rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+});
+
+
+test('generated pre-push shim enforces cleanup_push_gate end-to-end without cde.chainRepoHooks', () => {
+    const { temporaryRoot, gitHooksDirectory } = makeTemporaryGitHooksDirectory();
+    const repositoryRoot = join(temporaryRoot, 'e2e-repo');
+    const bareRepositoryRoot = join(temporaryRoot, 'remote.git');
+    const fakeHome = join(temporaryRoot, 'home');
+    const sourceGitHooksDirectory = new URL('../hooks/git-hooks', import.meta.url);
+    const pythonExe = process.platform === 'win32' ? 'python' : 'python3';
+    try {
+        cpSync(sourceGitHooksDirectory, gitHooksDirectory, { recursive: true });
+        writeGitHookShim({
+            gitHooksDirectory,
+            gitNativeHookName: 'pre-push',
+            pythonModuleName: 'pre_push',
+            python: { file: pythonExe, prefixArguments: [] },
+        });
+        mkdirSync(fakeHome, { recursive: true });
+        initializeGitRepository(repositoryRoot, { optIntoHookChain: false });
+        execFileSync('git', ['init', '--bare', '--quiet', bareRepositoryRoot], { cwd: temporaryRoot });
+        execFileSync('git', ['remote', 'add', 'origin', bareRepositoryRoot], { cwd: repositoryRoot });
+        writeFileSync(join(repositoryRoot, 'base.py'), 'BASE = 1\n');
+        execFileSync('git', ['add', 'base.py'], { cwd: repositoryRoot });
+        execFileSync('git', ['commit', '--quiet', '-m', 'base'], { cwd: repositoryRoot });
+        execFileSync('git', ['push', '--quiet', '-u', 'origin', 'main'], { cwd: repositoryRoot });
+        execFileSync('git', ['checkout', '--quiet', '-b', 'feat/e2e'], { cwd: repositoryRoot });
+        const lines = Array.from({ length: 101 }, (_, index) => `item_${index} = ${index}\n`).join('');
+        writeFileSync(join(repositoryRoot, 'feature.py'), lines);
+        execFileSync('git', ['add', 'feature.py'], { cwd: repositoryRoot });
+        execFileSync('git', ['commit', '--quiet', '-m', 'add 101 lines'], { cwd: repositoryRoot });
+        execFileSync('git', ['config', 'core.hooksPath', gitHooksDirectory], { cwd: repositoryRoot });
+        const env = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome };
+
+        const blocked = spawnSync('git', ['push', 'origin', 'feat/e2e'], { cwd: repositoryRoot, encoding: 'utf8', env });
+        assert.notEqual(blocked.status, 0);
+        assert.match(blocked.stderr, /targeted-mode/);
+
+        const writeRecord = spawnSync(
+            pythonExe,
+            [
+                join(gitHooksDirectory, 'cleanup_push_gate.py'),
+                'write-record',
+                '--repo', repositoryRoot,
+                '--mode', 'targeted-mode',
+                '--lanes', 'speed-focused',
+                '--pass1-summary', 'Trimmed duplicate calls',
+            ],
+            { encoding: 'utf8', env },
+        );
+        assert.equal(writeRecord.status, 0, writeRecord.stderr);
+
+        const allowed = spawnSync('git', ['push', 'origin', 'feat/e2e'], { cwd: repositoryRoot, encoding: 'utf8', env });
+        assert.equal(allowed.status, 0, allowed.stderr);
     } finally {
         rmSync(temporaryRoot, { recursive: true, force: true });
     }

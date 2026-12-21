@@ -52,6 +52,10 @@ def test_roster_checks_writes_before_the_notes_and_runs_the_resolve_gate_last() 
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
         BashHostedHookEntry(
+            script_relative_path="blocking/cleanup_push_command_gate.py",
+            applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
+        ),
+        BashHostedHookEntry(
             script_relative_path="blocking/pr_lifecycle_skill_gate.py",
             applicable_tool_names=ALL_BASH_AND_POWERSHELL_TOOL_NAMES,
         ),
