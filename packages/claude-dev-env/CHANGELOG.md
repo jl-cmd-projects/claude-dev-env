@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.200.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.1...claude-dev-env-v8.200.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **hooks:** read a multi-line workflow run body whole ([#3058](https://github.com/jl-cmd-projects/claude-dev-env/issues/3058)) ([175b57c](https://github.com/jl-cmd-projects/claude-dev-env/commit/175b57c4d8901405550c1ee76620e36bffee2064))
+
 ## [8.200.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.200.0...claude-dev-env-v8.200.1) (2026-12-21)
 
 
