@@ -7,8 +7,9 @@
  * three global side effects: it copies files under ~/.claude/ and ~/.agents/, sets
  * `git config --global core.hooksPath`, and writes ~/.mypy.ini. There is no
  * flag to redirect the target, so this driver isolates every side effect by
- * spawning the installer with HOME, USERPROFILE, and GIT_CONFIG_GLOBAL all
- * pointed at a throwaway sandbox directory. Node's os.homedir() follows
+ * spawning the installer with HOME, USERPROFILE, CODEX_HOME, and
+ * GIT_CONFIG_GLOBAL all pointed at a throwaway sandbox directory. Node's
+ * os.homedir() follows
  * USERPROFILE on Windows and HOME on POSIX, so setting both redirects the
  * install target on either platform without touching the real ~/.claude/.
  *
@@ -107,9 +108,17 @@ export function inspectInstalledSkills(skillsDirectory, agentsHomeSkillsDirector
     const antigravityManifest = existsSync(antigravityManifestPath)
         ? JSON.parse(readFileSync(antigravityManifestPath, 'utf8'))
         : null;
+    const normalizeManifestPath = (value) => {
+        if (typeof value !== 'string' || !value.trim()) return '';
+        const normalized = resolve(value.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '')).replaceAll('\\', '/');
+        return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+    };
+    const expectedSkillsPath = normalizeManifestPath(skillsDirectory);
     const manifestNames = new Set(
         Array.isArray(antigravityManifest?.entries)
-            ? antigravityManifest.entries.flatMap((item) => (Array.isArray(item?.include_only) ? item.include_only : []))
+            ? antigravityManifest.entries
+                .filter((item) => normalizeManifestPath(item?.path) === expectedSkillsPath)
+                .flatMap((item) => (Array.isArray(item?.include_only) ? item.include_only : []))
             : [],
     );
     const passed = linkedSkills.length > 0
