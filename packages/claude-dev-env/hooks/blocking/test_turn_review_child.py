@@ -82,7 +82,7 @@ def test_should_build_the_review_command_for_the_range_with_read_only_options() 
         "--model",
         "sonnet",
         "--effort",
-        "high",
+        "medium",
     ]
     assert review_command[review_command.index("--tools") + 1] == "Read,Grep,Glob,Bash"
     assert review_command[review_command.index("--permission-mode") + 1] == "dontAsk"
@@ -93,7 +93,7 @@ def test_should_build_the_review_command_for_the_range_with_read_only_options() 
 
 def test_should_build_the_judge_command_with_no_prompt_argument() -> None:
     judge_command = _judge_command("claude")
-    assert judge_command[:6] == ["claude", "-p", "--model", "sonnet", "--effort", "high"]
+    assert judge_command[:6] == ["claude", "-p", "--model", "sonnet", "--effort", "medium"]
     assert "--no-session-persistence" in judge_command
 
 

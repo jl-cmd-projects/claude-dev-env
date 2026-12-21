@@ -18,10 +18,10 @@ The order comes from [Which Claude model should you build with](https://claude.d
 
 The model rungs, in order:
 
-- Haiku max to Sonnet high.
-- Sonnet high to Opus medium.
-- Opus medium to Fable low or Fable medium. Start Fable at a lower effort, as the article says.
-- Fable medium to Fable high.
+- Haiku medium to Sonnet medium.
+- Sonnet medium to Opus low.
+- Opus low to Opus medium.
+- Opus medium to Opus high.
 
 To confirm that a rung helps, follow [Measuring model choice](measuring.md).
 
@@ -34,7 +34,7 @@ The article says to try effort before you change models. Past high, one more eff
 - In the article's FrontierCode 2.0 run, Fable at high scored 45.3%. Opus at max scored 45.5% at about twice the cost per task.
 - In the article's Terminal-Bench 3.0 run, Opus at high scored 58.9%. Fable 5.1 at max scored 58.0% and used about twice the tokens. Max effort added cost and no score.
 
-Choose the effort from the allowed pairs in the [effort levels file](../../hooks/hooks_constants/subagent_effort_levels.json). Opus at medium keeps most of the score for less spend. Past Opus at high, Fable at high gives about the same score for less cost.
+Choose the effort from the allowed pairs in the [effort levels file](../../hooks/hooks_constants/subagent_effort_levels.json). Opus at low keeps most of the score for less spend. Opus at high is the top rung.
 
 ## Low first, then retry the failures
 
@@ -42,10 +42,9 @@ The article runs every task at low effort, then reruns only the failures at high
 
 Here, run the cheaper pair first, then rerun only the failures on the next pair up:
 
-- Haiku low, then Haiku high.
-- Fable low, then Fable high.
-- Sonnet high, then Opus medium.
-- Opus medium, then Fable.
+- Haiku low, then Haiku medium.
+- Sonnet medium, then Opus low.
+- Opus low, then Opus high.
 
 This works only when a check can tell which tasks failed. Add that check first, as step 1 says.
 

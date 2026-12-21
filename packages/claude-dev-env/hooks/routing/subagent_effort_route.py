@@ -4,13 +4,13 @@ The allowed efforts and the default for each family come from the
 hand-edited ``hooks_constants/subagent_effort_levels.json``. With the
 shipped file::
 
-    {"model": "opus", "effort": "max"}              -> effort "medium"
+    {"model": "opus", "effort": "max"}              -> effort "low"
     {"model": "opus", "effort": "high"}             -> unchanged
-    {"model": "claude-sonnet-5-5"}                  -> effort "high"
-    {"model": "fable", "effort": "max"}             -> effort "high"
-    {"model": "haiku", "effort": "max"}             -> unchanged
+    {"model": "claude-sonnet-5-6"}                  -> effort "medium"
+    {"model": "fable", "effort": "max"}             -> effort "low"
+    {"model": "haiku", "effort": "max"}             -> effort "low"
     {"subagent_type": "fork"}                       -> unchanged
-    {} with the parent on Opus                      -> effort "medium"
+    {} with the parent on Opus                      -> effort "low"
 """
 
 from __future__ import annotations
@@ -143,8 +143,8 @@ def routed_effort(family: str, effort: object, all_efforts_by_family: Mapping[st
 
     ::
 
-        ("opus", "max") -> "medium"       ("fable", "low") -> "low"
-        ("sonnet", None) -> "high"
+        ("opus", "max") -> "low"          ("fable", "low") -> "low"
+        ("sonnet", None) -> "medium"
 
     Args:
         family: An Anthropic model family.

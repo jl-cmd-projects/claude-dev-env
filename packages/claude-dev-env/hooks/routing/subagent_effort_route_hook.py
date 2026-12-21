@@ -6,10 +6,10 @@ with the effort levels in ``hooks_constants/subagent_effort_levels.json``,
 read on every run. A spawn that names no model takes the family of the
 session's last assistant model from the transcript. With the shipped file::
 
-    model "opus", effort "max"          -> updatedInput with effort "medium"
+    model "opus", effort "max"          -> updatedInput with effort "low"
     model "opus", effort "high"         -> no output
-    model "sonnet", no effort           -> updatedInput with effort "high"
-    model "haiku", effort "max"         -> no output
+    model "sonnet", no effort           -> updatedInput with effort "medium"
+    model "haiku", effort "max"         -> updatedInput with effort "low"
     subagent_type "fork"                -> no output
     no model, unreadable transcript     -> no output
 """

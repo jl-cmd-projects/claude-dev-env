@@ -58,8 +58,8 @@ def _assert_reshaped(stdout: str) -> None:
     assert "permissionDecision" not in decision
     assert decision["updatedInput"] == {
         **SPAWN_INPUT,
-        "model": "claude-opus-5-5",
-        "effort": "medium",
+        "model": "claude-opus-5-6",
+        "effort": "low",
     }
 
 
@@ -102,7 +102,7 @@ def test_ignore_usage_skips_the_meter_for_this_session_across_turns(
     )
     spawn_input = {**SPAWN_INPUT, "model": "claude-sonnet-5-5"}
     decision = _hook_specific_output(_run_hook(pace_script, spawn_input, **session))
-    assert decision["updatedInput"] == {**spawn_input, "effort": "high"}
+    assert decision["updatedInput"] == {**spawn_input, "effort": "medium"}
     assert not meter_call.exists()
 
     _assert_reshaped(_run_hook(
@@ -159,9 +159,9 @@ def test_should_pass_the_spawn_through_unchanged_when_usage_is_under_pace(
 @pytest.mark.parametrize(
     ("spawn_pair", "routed_effort"),
     [
-        ({"model": "claude-opus-5-5", "effort": "xhigh"}, "medium"),
-        ({"model": "claude-sonnet-5-5"}, "high"),
-        ({"model": "claude-fable-5-2", "effort": "max"}, "high"),
+        ({"model": "claude-opus-5-5", "effort": "xhigh"}, "low"),
+        ({"model": "claude-sonnet-5-5"}, "medium"),
+        ({"model": "claude-fable-5-2", "effort": "max"}, "low"),
     ],
 )
 def test_should_route_an_effort_outside_the_rule_when_usage_is_under_pace(
@@ -180,7 +180,7 @@ def test_should_route_an_effort_outside_the_rule_when_usage_is_under_pace(
     [
         {"model": "claude-opus-5-5", "effort": "medium"},
         {"model": "claude-fable-5-2", "effort": "low"},
-        {"model": "claude-haiku-5-5", "effort": "max"},
+        {"model": "claude-haiku-5-5", "effort": "medium"},
     ],
 )
 def test_should_pass_an_allowed_pair_through_when_usage_is_under_pace(
@@ -249,7 +249,7 @@ def test_should_quote_a_capped_pace_verdict_in_the_reshape_context(tmp_path: Pat
     )
     context_prefix = (
         "Usage over pace or unreadable: this thread spawn now runs on "
-        "claude-opus-5-5 at medium effort. Pace verdict: "
+        "claude-opus-5-6 at low effort. Pace verdict: "
     )
     assert decision["additionalContext"] == context_prefix + json.dumps(long_verdict)[:600]
 

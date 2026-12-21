@@ -1,6 +1,6 @@
 {
-  "opus": {"allowed": ["medium", "high"], "default": "medium"},
-  "sonnet": {"allowed": ["high"], "default": "high"},
-  "fable": {"allowed": ["low", "medium", "high"], "default": "high"},
-  "haiku": {"allowed": ["low", "medium", "high", "xhigh", "max"], "default": "medium"}
+  "opus": {"allowed": ["low", "medium", "high"], "default": "low"},
+  "sonnet": {"allowed": ["low", "medium"], "default": "medium"},
+  "fable": {"allowed": ["low"], "default": "low"},
+  "haiku": {"allowed": ["low", "medium"], "default": "low"}
 }
