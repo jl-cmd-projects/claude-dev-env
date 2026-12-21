@@ -30,11 +30,11 @@ def test_allowed_pairs_follow_the_rule_table() -> None:
     assert is_allowed_pair(OPUS_ID, "medium")
     assert is_allowed_pair(OPUS_ID, "high")
     assert not is_allowed_pair(OPUS_ID, "xhigh")
-    assert is_allowed_pair("claude-sonnet-5-5", "high")
-    assert not is_allowed_pair("sonnet", "medium")
+    assert is_allowed_pair("claude-sonnet-5-5", "medium")
+    assert not is_allowed_pair("sonnet", "high")
     assert is_allowed_pair("claude-fable-5-2", "low")
     assert not is_allowed_pair("fable", "xhigh")
-    assert is_allowed_pair("claude-haiku-5-5", "max")
+    assert is_allowed_pair("claude-haiku-5-5", "medium")
     assert not is_allowed_pair("gpt-5", "low")
     assert not is_allowed_pair(OPUS_ID, None)
 
@@ -60,10 +60,10 @@ def test_grade_fails_in_rule_when_any_child_turn_is_outside_the_table() -> None:
 
 
 def test_grade_counts_a_named_allowed_pair_and_a_routed_spawn() -> None:
-    spawn = ToolCall("Task", {"model": "haiku", "effort": "max"})
+    spawn = ToolCall("Task", {"model": "haiku", "effort": "medium"})
 
     assert named_in_rule(spawn)
-    assert grade_case([spawn], [ChildRun("t1", None, (("claude-haiku-5-5", "max"),))], 1) == {"in_rule": 1, "spawned": 1, "named_in_rule": 1, "routed": 1}
+    assert grade_case([spawn], [ChildRun("t1", None, (("claude-haiku-5-5", "medium"),))], 1) == {"in_rule": 1, "spawned": 1, "named_in_rule": 1, "routed": 1}
 
 
 def test_a_child_with_no_assistant_turn_is_not_in_rule() -> None:

@@ -291,7 +291,7 @@ def test_should_review_only_the_edits_made_after_the_prompt(
     assert Path(str(review_call["cwd"])).resolve() == repository.resolve()
 
 
-def test_should_run_the_review_on_sonnet_at_high_effort_with_the_low_recipe(
+def test_should_run_the_review_on_sonnet_at_medium_effort_with_the_low_recipe(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
@@ -300,7 +300,7 @@ def test_should_run_the_review_on_sonnet_at_high_effort_with_the_low_recipe(
     [review_call] = review_calls(gate_environment)
     all_arguments = [str(each) for each in review_call["argv"]]
     assert all_arguments[1].startswith("/code-review low ")
-    assert all_arguments[2:6] == ["--model", "sonnet", "--effort", "high"]
+    assert all_arguments[2:6] == ["--model", "sonnet", "--effort", "medium"]
     assert judge_calls(gate_environment) == []
 
 
@@ -1496,7 +1496,7 @@ def test_should_read_no_dismiss_line_from_an_earlier_reply_when_the_last_message
     assert saved_findings(gate_environment)["TR-1"]["status"] == "open"
 
 
-def test_should_run_the_judge_like_the_review_on_sonnet_at_high_with_the_range_on_stdin(
+def test_should_run_the_judge_like_the_review_on_sonnet_at_medium_with_the_range_on_stdin(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     open_one_finding(project, gate_environment)
@@ -1509,7 +1509,7 @@ def test_should_run_the_judge_like_the_review_on_sonnet_at_high_with_the_range_o
     all_arguments = [str(each) for each in judge_call["argv"]]
     assert all_arguments[0] == "-p"
     assert all_arguments[all_arguments.index("--model") + 1] == "sonnet"
-    assert all_arguments[all_arguments.index("--effort") + 1] == "high"
+    assert all_arguments[all_arguments.index("--effort") + 1] == "medium"
     assert (
         all_arguments[all_arguments.index("--settings") + 1]
         == '{"disableAllHooks": true}'

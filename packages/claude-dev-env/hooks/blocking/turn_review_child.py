@@ -4,7 +4,7 @@ Each run is a separate ``claude -p`` process that starts in the checkout it
 reads::
 
     review  ->  claude -p "/code-review low A..B"
-    judge   ->  claude -p --model sonnet --effort high, prompt on stdin
+    judge   ->  claude -p --model sonnet --effort medium, prompt on stdin
 
 The review and judge
 runs carry ``CLAUDE_TURN_REVIEW_CHILD=1`` and none of the parent session's id,

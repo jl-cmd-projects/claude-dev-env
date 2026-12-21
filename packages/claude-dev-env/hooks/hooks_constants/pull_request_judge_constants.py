@@ -25,7 +25,7 @@ Data:
 $DATA
 """
 DATA_PLACEHOLDER = "$DATA"
-ALL_MODEL_WORDS = ("--model", "sonnet", "--effort", "high")
+ALL_MODEL_WORDS = ("--model", "sonnet", "--effort", "medium")
 JUDGE_TIMEOUT_SECONDS = 60
 DIFF_CHARACTER_LIMIT = 120_000
 BODY_CHARACTER_LIMIT = 40_000
