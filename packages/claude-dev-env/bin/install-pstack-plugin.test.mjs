@@ -1021,10 +1021,15 @@ test(
             GIT_CONFIG_VALUE_0: MODS_FRAMEWORK_REMOTE_URL,
         };
         const allSpecs = modsFrameworkPluginSpecs([], {});
+        const runWithCheckoutRewrite = (executable, commandArguments, options = {}) => runHostCommand(
+            executable,
+            commandArguments,
+            { ...options, environment: { ...environment, ...options.environment } },
+        );
         const outcome = installMarketplacePlugins(
             allSpecs,
             { claudeRoot, hosts: ['claude'], environment },
-            { writeLine: () => {} },
+            { runCommand: runWithCheckoutRewrite, writeLine: () => {} },
         );
         assert.equal(outcome.status, 'installed', JSON.stringify(outcome));
         const listed = runHostCommand('claude', ['plugin', 'list'], { environment });
