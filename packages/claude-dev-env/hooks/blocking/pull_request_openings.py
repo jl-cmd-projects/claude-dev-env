@@ -243,7 +243,9 @@ def resolved_body(
         all_part_live_indexes = _live_indexes(submitted, command, body_word)
         if all_part_live_indexes is not None:
             all_parts = [each for each in all_parts if each[0] in all_part_live_indexes]
-        elif "\n" in submitted and [(start, end) for start, end, _ in all_parts] != [(0, len(submitted))]:
+        elif "\n" in submitted and [(start, end) for start, end, _ in all_parts] != [
+            (0, len(submitted))
+        ]:
             return None
     if any(each_text is None for _, _, each_text in all_parts):
         return None
