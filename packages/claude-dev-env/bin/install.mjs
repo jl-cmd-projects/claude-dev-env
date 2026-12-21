@@ -20,7 +20,6 @@ import {
 import { EVER_REGISTERED_HOOK_RELATIVE_PATHS } from './ever-registered-hooks.mjs';
 import { EVER_SHIPPED_SKILL_NAMES } from './ever-shipped-skills.mjs';
 import {
-    ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
     activeHarnessNamedSkillDirectories,
     ensureHarnessNamedSkillLink,
     hasValidAntigravitySkillsManifest,
@@ -2870,13 +2869,14 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
  * Take a skill whose SKILL.md turns model invocation off out of the agents home,
  * so the copy loop can write it to the Claude skills lookup folder alone.
  *
- * Codex and Antigravity scan the agents skills folder, and Antigravity has no
- * switch that keeps a skill there from loading on its own, so the skill must not
- * sit there. The lookup entry a prior install published as a link into the
- * agents home is unlinked first, so the copy that follows writes a folder of its
- * own and never writes through the link. The agents-home folder, whether a prior
- * install wrote it or someone put it there, moves into this run's backup rather
- * than being deleted.
+ * Codex scans the agents skills folder, so named-only skills stay out of that
+ * folder while allowlisted entries are listed in `~/.gemini/config/skills.json`
+ * (Antigravity Desktop `hub-2.42.0` omits skills with
+ * `disable-model-invocation: true` from `<skills>`). The lookup entry a prior
+ * install published as a link into the agents home is unlinked first, so the
+ * copy that follows writes a folder of its own and never writes through the
+ * link. The agents-home folder, whether a prior install wrote it or someone put
+ * it there, moves into this run's backup rather than being deleted.
  *
  * @param {string} skillLookupPath The skill's path under the Claude skills lookup folder.
  * @param {string} skillAgentsHomePath The skill's path under the agents skills folder.
@@ -3439,7 +3439,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 skillName: skillDir.name,
                 skillLookupPath,
                 codexLinkPath: mirrorTargets.codexLinkPath,
-                antigravityLinkPath: mirrorTargets.antigravityLinkPath,
+                includeInAntigravityManifest: mirrorTargets.includeInAntigravityManifest,
             });
             if (existsSync(join(skillSourceDirectory, SKILL_MANIFEST_FILENAME))) {
                 installedSkillNames.add(skillDir.name);
@@ -3870,7 +3870,7 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
             );
         }
-        if (eachDecision.antigravityLinkPath && ANTIGRAVITY_NAMED_SKILL_ALLOWLIST.has(eachDecision.skillName)) {
+        if (eachDecision.includeInAntigravityManifest) {
             antigravityManifestSkillNames.push(eachDecision.skillName);
         }
     }
@@ -4343,7 +4343,7 @@ Examples:
   npx ${PACKAGE_NAME} --profiles editor,mel --only core
 
 Install location: ~/.claude/ by default; CLAUDE_CONFIG_DIR or --target selects another managed root.
-Skills and agents live under ~/.agents (sibling of ~/.claude). ~/.claude/agents is a directory pointer to that home, and ~/.claude/skills is a folder of links to the skills there, plus its own copy of each skill whose SKILL.md sets disable-model-invocation: true, which stays out of ~/.agents/skills so Codex and Antigravity never load it on their own.
+Skills and agents live under ~/.agents (sibling of ~/.claude). ~/.claude/agents is a directory pointer to that home, and ~/.claude/skills is a folder of links to the skills there, plus its own copy of each skill whose SKILL.md sets disable-model-invocation: true, which stays out of ~/.agents/skills for Codex and other scanners while allowlisted skills are listed in ~/.gemini/config/skills.json (Antigravity Desktop hub-2.42.0 omits skills with disable-model-invocation: true from <skills>).
 Named profiles resolve under LLM_SETTINGS_PROFILES_ROOT or ~/.claude-profiles/<directoryName>.
 Codex exec-policy files copy into ~/.codex/rules, or CODEX_HOME/rules when CODEX_HOME is set.
 A reinstall moves the Cursor rule files older installs generated under ~/.cursor/rules into the run backup.

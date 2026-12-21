@@ -126,28 +126,28 @@ test('resolveSkillMirrorTargets routes named-only skills out of .agents, into .c
             visibility: 'named-only',
             copyDestination: join(roots.skillsLookupDirectory, 'target-sweep'),
             codexLinkPath: join(roots.codexSkillsInstallDirectory, 'target-sweep'),
-            antigravityLinkPath: join(roots.antigravitySkillsInstallDirectory, 'target-sweep'),
+            includeInAntigravityManifest: true,
             withdrawFromAgentsHome: true,
         });
         assert.deepEqual(resolveSkillMirrorTargets(namedWithCodex, 'eli5', roots), {
             visibility: 'named-only',
             copyDestination: join(roots.skillsLookupDirectory, 'eli5'),
             codexLinkPath: join(roots.codexSkillsInstallDirectory, 'eli5'),
-            antigravityLinkPath: null,
+            includeInAntigravityManifest: false,
             withdrawFromAgentsHome: true,
         });
         assert.deepEqual(resolveSkillMirrorTargets(namedWithoutCodex, 'unguarded', roots), {
             visibility: 'named-only',
             copyDestination: join(roots.skillsLookupDirectory, 'unguarded'),
             codexLinkPath: null,
-            antigravityLinkPath: null,
+            includeInAntigravityManifest: false,
             withdrawFromAgentsHome: true,
         });
         assert.deepEqual(resolveSkillMirrorTargets(openSkill, 'open', roots), {
             visibility: 'model-invocable',
             copyDestination: join(roots.skillsInstallDirectory, 'open'),
             codexLinkPath: null,
-            antigravityLinkPath: null,
+            includeInAntigravityManifest: false,
             withdrawFromAgentsHome: false,
         });
     } finally {

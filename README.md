@@ -211,7 +211,7 @@ Slash commands for common workflows.
 ### Skills
 
 Each skill lands under the agents home, and `~/.claude/skills` holds one link to each skill directory there. Plugin links in the agents home get no entry.
-A skill whose `SKILL.md` frontmatter sets `disable-model-invocation: true` lands in `~/.claude/skills` alone, as its own copy, and stays out of `~/.agents/skills`. Claude Code, Cursor, and Grok then load it only when you name it, such as `/eli5`. Codex and Antigravity scan `~/.agents/skills`, so they never load it on their own; the skill's `agents/openai.yaml` sets `allow_implicit_invocation: false` for a Codex session inside this repository. A later install moves an earlier `~/.agents/skills` copy into the prune backup, and returns the skill there once the flag is removed.
+A skill whose `SKILL.md` frontmatter sets `disable-model-invocation: true` lands in `~/.claude/skills` alone, as its own copy, and stays out of `~/.agents/skills`. Claude Code, Cursor, and Grok then load it only when you name it, such as `/eli5`. Keeping it out of `~/.agents/skills` protects Codex and other scanners that ignore the flag; the skill's `agents/openai.yaml` sets `allow_implicit_invocation: false` for Codex. Antigravity Desktop `hub-2.42.0` omits skills with `disable-model-invocation: true` from `<skills>` and registers allowlisted named-only skills through `~/.gemini/config/skills.json` with no symlinks or junctions. A later install moves an earlier `~/.agents/skills` copy into the prune backup, and returns the skill there once the flag is removed.
 A declared dependency package can add more; `node bin/install.mjs --help` names the groups
 that carry them.
 
