@@ -66,8 +66,11 @@ export const SUBAGENT_MODEL_POLICY_FILE_NAME = 'subagent-model-policy.json';
  * Claude Code still looks up skills at `~/.claude/skills`, which the installer
  * fills with one directory link per skill in that agents-home folder. A skill
  * whose SKILL.md sets `disable-model-invocation: true` is copied to
- * `~/.claude/skills` alone and kept out of the agents home, so harnesses that
- * scan the agents home never load it on their own. The
+ * `~/.claude/skills` alone and kept out of the agents home, so Codex and other
+ * scanners that ignore the flag never load it on their own; named-only skills
+ * are listed in `~/.gemini/config/skills.json`, and Antigravity Desktop
+ * `hub-2.42.0` omits skills with `disable-model-invocation: true` from `<skills>`.
+ * The
  * dependency walk reads the resolved skills source, the retired-skill prune
  * reads the installed skill directories, and the per-root stale-file prune
  * names the agents-home folder as one of its roots. One spelling serves every

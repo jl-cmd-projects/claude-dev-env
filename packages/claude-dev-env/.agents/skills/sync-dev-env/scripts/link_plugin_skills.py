@@ -335,8 +335,9 @@ def _is_model_invocation_disabled(skill_directory: Path) -> bool:
     """Tell whether a skill's SKILL.md frontmatter turns model invocation off.
 
     Claude Code loads such a skill from its plugin and honors the flag there.
-    Codex and Antigravity have no such flag, so the skill stays out of the
-    agents skills folder they scan.
+    Antigravity Desktop ``hub-2.42.0`` omits skills with this flag from
+    ``<skills>``. Named-only plugin skills stay out of the agents skills folder
+    for Codex and other scanners that ignore the flag.
 
     Args:
         skill_directory: The skill directory that holds SKILL.md.
@@ -599,9 +600,10 @@ def _sync_links(
     """Converge the agents and optional Codex skills folders on enabled plugin skills.
 
     Model-invocable plugin skills link into the agents skills directory.
-    Named-only plugin skills stay out of the agents skills directory so
-    Antigravity never loads them on its own; those that also disable Codex
-    implicit invocation link into the Codex skills directory alone.
+    Named-only plugin skills stay out of the agents skills directory for Codex
+    and other scanners that ignore ``disable-model-invocation`` (Antigravity
+    Desktop ``hub-2.42.0`` omits them from ``<skills>``); those that also
+    disable Codex implicit invocation link into the Codex skills directory alone.
     The Claude skills directory gets no plugin links. An owned link left there
     is removed, unless that directory is the agents skills directory itself.
 

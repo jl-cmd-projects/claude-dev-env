@@ -5,10 +5,11 @@
  * reachable only when a person names it. Claude Code, Cursor, and Grok honor
  * that field under `~/.claude/skills`. Codex reads `~/.codex/skills` and hides
  * a skill from its prompt when `agents/openai.yaml` sets
- * `policy.allow_implicit_invocation: false`. Antigravity reads
- * `~/.agents/skills` and `~/.gemini/config/skills` with no prompt-hiding
- * switch, so named-only skills stay out of `~/.agents/skills`; only skills in
- * `ANTIGRAVITY_NAMED_SKILL_ALLOWLIST` are registered in `~/.gemini/config/skills.json`.
+ * `policy.allow_implicit_invocation: false`. Antigravity Desktop `hub-2.42.0`
+ * omits skills with `disable-model-invocation: true` from `<skills>` and reads
+ * `~/.gemini/config/skills.json` without symlinks or junctions, so named-only
+ * skills stay out of `~/.agents/skills` for Codex and other scanners while
+ * every shipped named-only skill is listed in `skills.json`.
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -29,12 +30,6 @@ const WINDOWS_EXTENDED_PREFIX = '\\\\?\\';
 
 export const CODEX_POLICY_RELATIVE_PATH = join('agents', 'openai.yaml');
 export const CODEX_IMPLICIT_INVOCATION_OFF = 'policy:\n  allow_implicit_invocation: false\n';
-
-export const ANTIGRAVITY_NAMED_SKILL_ALLOWLIST = Object.freeze(new Set([
-    'target-sweep',
-    'e-code-review',
-    'e-simplify',
-]));
 
 /**
  * @param {string} skillDirectory A skill folder that may hold SKILL.md.
@@ -154,7 +149,7 @@ export function activeHarnessNamedSkillDirectories(roots, environment = process.
  *   visibility: 'model-invocable' | 'named-only',
  *   copyDestination: string,
  *   codexLinkPath: string | null,
- *   antigravityLinkPath: string | null,
+ *   includeInAntigravityManifest: boolean,
  *   withdrawFromAgentsHome: boolean,
  * }}
  */
@@ -164,22 +159,19 @@ export function resolveSkillMirrorTargets(skillSourceDirectory, skillName, roots
             visibility: 'model-invocable',
             copyDestination: join(roots.skillsInstallDirectory, skillName),
             codexLinkPath: null,
-            antigravityLinkPath: null,
+            includeInAntigravityManifest: false,
             withdrawFromAgentsHome: false,
         };
     }
     const activeDirectories = activeHarnessNamedSkillDirectories(roots, environment);
     const codexAllowsExplicitOnly = hasCodexImplicitInvocationDisabled(skillSourceDirectory);
-    const antigravityAllowed = ANTIGRAVITY_NAMED_SKILL_ALLOWLIST.has(skillName);
     return {
         visibility: 'named-only',
         copyDestination: join(roots.skillsLookupDirectory, skillName),
         codexLinkPath: codexAllowsExplicitOnly && activeDirectories.codexSkillsInstallDirectory
             ? join(activeDirectories.codexSkillsInstallDirectory, skillName)
             : null,
-        antigravityLinkPath: antigravityAllowed && activeDirectories.antigravitySkillsInstallDirectory
-            ? join(activeDirectories.antigravitySkillsInstallDirectory, skillName)
-            : null,
+        includeInAntigravityManifest: Boolean(activeDirectories.antigravitySkillsInstallDirectory),
         withdrawFromAgentsHome: true,
     };
 }
@@ -188,7 +180,7 @@ export function resolveSkillMirrorTargets(skillSourceDirectory, skillName, roots
  * Ensure a named-only skill link exists in a harness skills directory without clobbering user entries.
  *
  * @param {string} skillLookupPath The skill folder under ~/.claude/skills.
- * @param {string} harnessLinkPath The target link path under ~/.codex/skills or ~/.gemini/config/skills.
+ * @param {string} harnessLinkPath The target link path under ~/.codex/skills.
  * @param {string} skillsLookupDirectory The owning ~/.claude/skills directory.
  * @returns {{ action: 'created' | 'already-pointing' | 'repointed' | 'skipped-user-entry', linkPath: string }}
  */
@@ -218,7 +210,7 @@ export function ensureHarnessNamedSkillLink(skillLookupPath, harnessLinkPath, sk
 /**
  * Check whether harnessLinkPath is a symlink pointing to the same-named skill inside skillsLookupDirectory.
  *
- * @param {string} harnessLinkPath Candidate path under ~/.codex/skills or ~/.gemini/config/skills.
+ * @param {string} harnessLinkPath Candidate path under ~/.codex/skills or a legacy link under ~/.gemini/config/skills.
  * @param {string} skillsLookupDirectory The owning ~/.claude/skills directory.
  * @returns {boolean}
  */
@@ -237,7 +229,7 @@ export function isOwnedHarnessSkillLink(harnessLinkPath, skillsLookupDirectory) 
 /**
  * Remove a managed named-only skill link from a harness skills directory when present.
  *
- * @param {string} harnessLinkPath Candidate path under ~/.codex/skills or ~/.gemini/config/skills.
+ * @param {string} harnessLinkPath Candidate path under ~/.codex/skills or a legacy link under ~/.gemini/config/skills.
  * @param {string} skillsLookupDirectory The owning ~/.claude/skills directory.
  * @returns {boolean} Whether an owned link was removed.
  */
@@ -278,13 +270,13 @@ export function hasValidAntigravitySkillsManifest(antigravityConfigDirectory) {
 }
 
 /**
- * Merge the allowlisted named-only skills entry into Antigravity skills.json.
+ * Merge the named-only skills entry into Antigravity skills.json.
  *
  * @param {{
  *   antigravityConfigDirectory: string,
  *   skillsLookupDirectory: string,
  *   includeOnlySkillNames: Iterable<string>,
- * }} options Target config directory, Claude skills folder, and allowed names.
+ * }} options Target config directory, Claude skills folder, and named-only skill names.
  * @returns {string | null} The manifest path when changed, or null otherwise.
  */
 export function writeAntigravitySkillsManifest({
