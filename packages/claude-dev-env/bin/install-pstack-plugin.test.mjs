@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
+    MODS_FRAMEWORK_MARKETPLACE_NAME,
     PSTACK_MARKETPLACE_REPOSITORY,
     PSTACK_PLUGIN_HOSTS,
     PSTACK_PLUGIN_IDENTIFIER,
@@ -996,3 +998,31 @@ test('should uninstall a marketplace pstack an earlier run left beside the accou
     ]);
     assert.equal(runner.calls[0].environment.CLAUDE_CONFIG_DIR, claudeRoot);
 });
+
+const MODS_FRAMEWORK_CHECKOUT = resolve(
+    process.env.MODS_FRAMEWORK_CHECKOUT || join(import.meta.dirname, '..', '..', '..', '..', 'claude-mods-framework'),
+);
+const CLAUDE_CLI_PROBE = spawnSync('claude', ['--version'], { encoding: 'utf8' });
+
+test(
+    'should register and install the mods plugins through Claude Code from a marketplace checkout',
+    {
+        skip: !existsSync(join(MODS_FRAMEWORK_CHECKOUT, '.claude-plugin', 'marketplace.json'))
+            ? 'no claude-mods-framework checkout (set MODS_FRAMEWORK_CHECKOUT)'
+            : CLAUDE_CLI_PROBE.status !== 0 && 'claude CLI is not installed',
+    },
+    (context) => {
+        const claudeRoot = mkdtempSync(join(tmpdir(), 'mods-marketplace-'));
+        context.after(() => rmSync(claudeRoot, { recursive: true, force: true }));
+        const environment = { ...process.env, CLAUDE_CONFIG_DIR: claudeRoot };
+        const runClaude = (...commandArguments) => spawnSync('claude', commandArguments, { env: environment, encoding: 'utf8' });
+        const added = runClaude('plugin', 'marketplace', 'add', MODS_FRAMEWORK_CHECKOUT);
+        assert.equal(added.status, 0, added.stdout + added.stderr);
+        const updated = runClaude('plugin', 'marketplace', 'update', MODS_FRAMEWORK_MARKETPLACE_NAME);
+        assert.equal(updated.status, 0, updated.stdout + updated.stderr);
+        for (const eachSpec of modsFrameworkPluginSpecs()) {
+            const installed = runClaude('plugin', 'install', eachSpec.pluginIdentifier, '--scope', 'user');
+            assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+        }
+    },
+);
