@@ -137,6 +137,13 @@ def _dispatched_create(
         (QUOTED_TWIN_CREATE, "", FAULT, UNREAD_BODY, 0),
         (ESCAPED_NESTED_CREATE, "", FAULT, UNREAD_BODY, 0),
         (DOUBLE_QUOTED_TWIN_CREATE, "", FAULT, "Split them into one pull request each", 1),
+        (
+            "bash -c '" + CAT_CREATE + "'",
+            "Old output. New output.",
+            FAULT,
+            "Split them into one pull request each",
+            1,
+        ),
     ],
 )
 def test_a_create_waits_for_the_judge(
@@ -444,9 +451,11 @@ def test_a_workflow_run_reads_a_quoted_multi_line_body_whole(
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
     all_calls = judge_stub.calls()
     assert len(all_calls) == expected_calls, judge_hook.stdout
-    written_as = "\"body\": " + json.dumps(body) + ", "
+    written_as = '"body": ' + json.dumps(body) + ", "
     assert all(written_as in each["stdin"] for each in all_calls), all_calls
     assert ('"deny"' in judge_hook.stdout) == bool(expected_calls), judge_hook.stdout
+
+
 @pytest.mark.parametrize("program", ["gh", "timeout 60 gh", "GH_TOKEN=x gh", "if true; then gh"])
 def test_a_workflow_run_sends_a_quoted_file_read_as_written(
     judge_stub: JudgeStub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, program: str
@@ -464,3 +473,26 @@ def test_a_workflow_run_sends_a_quoted_file_read_as_written(
     assert len(all_calls) == 1, judge_hook.stdout
     assert '"body": ' + json.dumps(body) + ", " in all_calls[0]["stdin"]
     assert "PRIVATE NOTE" not in all_calls[0]["stdin"]
+
+
+@pytest.mark.parametrize(
+    ("all_body_fields", "is_expanded"),
+    [
+        (""" -f body='New $(date)' -F body="New $(date)\"""", True),
+        (""" -F body="New $(date)" -f body='New $(date)'""", True),
+        (""" -F body='New $(date)' -f body="New $(date)\"""", False),
+    ],
+)
+def test_a_workflow_run_reads_the_quoting_of_the_body_word_gh_sends(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    all_body_fields: str,
+    is_expanded: bool,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    command = "gh workflow run open.yml -f head=feature -f base=main -f title=t" + all_body_fields
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert (UNREAD_BODY in judge_hook.stdout) == is_expanded, judge_hook.stdout
+    assert len(judge_stub.calls()) == int(not is_expanded)

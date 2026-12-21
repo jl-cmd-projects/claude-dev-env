@@ -10,6 +10,7 @@ import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from itertools import product
 from pathlib import Path
 
@@ -227,7 +228,7 @@ def resolved_body(
         a here-document tag the command opens twice -> None
         a file the command names again, as when it writes the file -> None
         'Run `cat a`' in single quotes  -> "Run `cat a`", with no file read
-        a file read in a word the hook cannot place -> None
+        a multi-line value with a file read, in a word the hook cannot place -> None
         "$BODY", "Summary: $BODY", "${X}", "`date`", or a file that is missing -> None
 
     Args:
@@ -240,9 +241,10 @@ def resolved_body(
     all_parts = _read_parts(submitted, folder, command)
     if all_parts and command:
         all_part_live_indexes = _live_indexes(submitted, command, body_word)
-        if all_part_live_indexes is None:
+        if all_part_live_indexes is not None:
+            all_parts = [each for each in all_parts if each[0] in all_part_live_indexes]
+        elif "\n" in submitted and [each[:2] for each in all_parts] != [(0, len(submitted))]:
             return None
-        all_parts = [each for each in all_parts if each[0] in all_part_live_indexes]
     if any(each_text is None for _, _, each_text in all_parts):
         return None
     all_read_indexes = {
@@ -333,12 +335,19 @@ class _BodyField:
     index: int
 
 
+@lru_cache(maxsize=1)
+def _first_quoted_run(command: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Return the first workflow run's segment words and arguments, parsed once per command."""
+    all_runs = dedupe.all_quoted_line_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS)
+    first_run = next(all_runs, None)
+    return None if first_run is None else (first_run[0], tuple(first_run[1]))
+
+
 def _first_run_arguments(command: str) -> tuple[str, ...] | None:
     """Return the words after the first workflow run with their shell quotes removed, or None."""
-    all_quoted_runs = dedupe.all_quoted_line_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS)
-    quoted_run = next(all_quoted_runs, None)
+    quoted_run = _first_quoted_run(command)
     if quoted_run is not None:
-        return tuple(quoted_run[1])
+        return quoted_run[1]
     all_runs = dedupe.all_pull_request_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS, "")
     line_run = next(all_runs, None)
     return None if line_run is None else tuple(unquoted_token(each_word) for each_word in line_run)
@@ -380,13 +389,14 @@ def workflow_body_word(command: str) -> BodyWord | None:
     if not body_field:
         return None
     run_words = _run_words(command)
-    all_runs = dedupe.all_quoted_line_argument_lists(command, openings.ALL_WORKFLOW_RUN_WORDS)
-    quoted_run = next(all_runs, None)
+    quoted_run = _first_quoted_run(command)
     if quoted_run is None:
         return BodyWord(run_words, body_field.index)
     all_segment_words, _ = quoted_run
     body_word = run_words[body_field.index]
-    return BodyWord(all_segment_words, all_segment_words.index(body_word))
+    all_places = [each for each, word in enumerate(all_segment_words) if word == body_word]
+    later_twins = run_words[body_field.index + 1 :].count(body_word)
+    return BodyWord(all_segment_words, all_places[-1 - later_twins])
 
 
 def _option_word_index(all_words: list[str], all_option_names: frozenset[str]) -> int | None:
