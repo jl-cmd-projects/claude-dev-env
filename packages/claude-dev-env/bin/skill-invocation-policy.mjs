@@ -276,6 +276,11 @@ function manifestPathMatches(entryPath, targetKey) {
  * }} options Target config directory, Claude skills folder, and allowed names.
  * @returns {string | null} The manifest path when changed, or null otherwise.
  */
+export function hasValidAntigravitySkillsManifest(antigravityConfigDirectory) {
+    const manifestPath = join(antigravityConfigDirectory, ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME);
+    return readSkillsManifestObject(manifestPath) !== null;
+}
+
 export function writeAntigravitySkillsManifest({
     antigravityConfigDirectory,
     skillsLookupDirectory,
@@ -299,7 +304,7 @@ export function writeAntigravitySkillsManifest({
     const updatedEntries = [
         ...retainedEntries,
         {
-            path: resolve(skillsLookupDirectory).replaceAll('\\', '/'),
+            path: stripWindowsExtendedPrefix(resolve(skillsLookupDirectory)).replaceAll('\\', '/'),
             include_only: sortedNames,
         },
     ];

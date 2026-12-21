@@ -23,6 +23,7 @@ import {
     ANTIGRAVITY_NAMED_SKILL_ALLOWLIST,
     activeHarnessNamedSkillDirectories,
     ensureHarnessNamedSkillLink,
+    hasValidAntigravitySkillsManifest,
     removeAntigravitySkillsManifestEntry,
     removeOwnedHarnessSkillLink,
     resolveSkillMirrorTargets,
@@ -3874,7 +3875,17 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
         }
     }
     if (!selectedGroups && activeHarnessDirectories.antigravitySkillsInstallDirectory) {
-        if (lstatSync(activeHarnessDirectories.antigravitySkillsInstallDirectory, { throwIfNoEntry: false })?.isDirectory() === true) {
+        const antigravityManifestPath = writeAntigravitySkillsManifest({
+            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
+            skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
+            includeOnlySkillNames: antigravityManifestSkillNames,
+        });
+        const canRemoveStaleLinks = antigravityManifestPath !== null
+            || hasValidAntigravitySkillsManifest(INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory);
+        if (
+            canRemoveStaleLinks
+            && lstatSync(activeHarnessDirectories.antigravitySkillsInstallDirectory, { throwIfNoEntry: false })?.isDirectory() === true
+        ) {
             for (const eachEntry of readdirSync(activeHarnessDirectories.antigravitySkillsInstallDirectory)) {
                 removeOwnedHarnessSkillLink(
                     join(activeHarnessDirectories.antigravitySkillsInstallDirectory, eachEntry),
@@ -3882,11 +3893,6 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
                 );
             }
         }
-        writeAntigravitySkillsManifest({
-            antigravityConfigDirectory: INSTALL_ROOT_RESOLUTION.antigravityConfigDirectory,
-            skillsLookupDirectory: INSTALL_ROOT_RESOLUTION.skillsLookupDirectory,
-            includeOnlySkillNames: antigravityManifestSkillNames,
-        });
     }
     if (!selectedGroups) {
         const linkedPluginSkills = linkEnabledPluginSkills({
