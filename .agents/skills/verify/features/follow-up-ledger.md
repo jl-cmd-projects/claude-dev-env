@@ -5,7 +5,7 @@ A local gate that finds a non-breaking smell records it in a per-checkout ledger
 ## Sub-features
 
 - The ledger directory `.claude/followups/`, one JSON file per finding with `rule_id`, `check_id`, `file_path`, `message`, `severity`, and `origin_commit`. Each file name is a hash of the check id, path, and message. `hooks/followup_ledger.py` writes and reads it.
-- The gates that write to it. `scripts/validate_instruction_pairs.py` records `instruction-filename` and `instruction-git-mode` and exits 0. `scripts/repository_policy.py` records its `package-inventory` finding through `scripts/repository_checks/followups.py`.
+- The gates that write to it. `scripts/validate_instruction_pairs.py` records `instruction-filename` and `instruction-git-mode` and exits 0. `scripts/repository_policy.py` records its `package-inventory` finding through `scripts/repository_checks/followups.py`. `scripts/cde_lint.py` records `Severity.WARNING` diagnostics automatically on lint runs.
 - `cde followup list`, `ingest REPORT`, `brief`, `count`, `clear`, and `dedupe`, run by `scripts/followup_cli.py`. Each takes `--repository-root PATH`.
 - The `check_id` field of `cde lint --format json`, which `ingest` copies into each record.
 - The `/fix-followups` command in `commands/fix-followups.md`, which reads `brief`, fixes each check group, opens a pull request, and runs `clear`.
@@ -48,7 +48,7 @@ Expected results:
 Run the paired tests:
 
 ```powershell
-python -m pytest packages/claude-dev-env/hooks/test_followup_ledger.py packages/claude-dev-env/scripts/test_followup_cli.py packages/claude-dev-env/scripts/test_validate_instruction_pairs.py -q
+python -m pytest packages/claude-dev-env/hooks/test_followup_ledger.py packages/claude-dev-env/hooks/test_followup_ledger_maintenance.py packages/claude-dev-env/scripts/test_followup_cli.py packages/claude-dev-env/scripts/test_validate_instruction_pairs.py packages/claude-dev-env/scripts/tests/test_followups.py -q
 node --test packages/claude-dev-env/bin/cde.test.mjs
 ```
 
@@ -56,11 +56,11 @@ node --test packages/claude-dev-env/bin/cde.test.mjs
 
 - `--repository-root` defaults to the working directory. A command run from a subdirectory reads and writes a separate ledger under that subdirectory.
 - `ingest` records every diagnostic as a `smell`, including the ones `cde lint` marks `error`. Settle the blocking findings before you ingest a report.
-- `cde lint` exits 1 when it writes any diagnostic. Read the report file, and ignore that exit code before `ingest`.
+- `cde lint` exits 1 only for `Severity.ERROR` (`3` for `failed_rules`, `0` for clean or warnings-only). Read the report file before `ingest`.
 - Write the lint report from `pwsh` 7, whose `>` writes UTF-8 with no byte-order mark. `ingest` reads UTF-8 only, so a UTF-16 file from the Windows PowerShell 5.1 `>` or a UTF-8 file with a byte-order mark stops with `cannot read the lint report` and exit 2.
 - A diagnostic with no `check_id` records its `rule_id` in that field. A diagnostic with no `rule_id` or no `message` is skipped.
 - A record is written once per `check_id`, path, and message. A second `ingest` of the same report adds no file.
-- `origin_commit` comes from the `.git/HEAD` file and the loose ref it names. It is empty in a linked worktree, where `.git` is a file, and after `git pack-refs` moves the branch ref into `packed-refs`.
+- `origin_commit` follows `gitdir:`/`commondir` for linked worktrees and reads `packed-refs` after `git pack-refs`.
 - The `brief` footer names `python <absolute path>/followup_cli.py clear`, the script inside the package that ran it.
 - The first record writes `.claude/followups/.gitignore` holding `*` when the directory has none, so `git status` lists nothing from the ledger directory. A committed `.gitignore`, such as this repository's `!*.json`, stays as it is. `clear` removes every `*.json` file and a legacy `smells.jsonl`, and keeps the `.gitignore`.
 - `list` and `brief` sort findings by check id, path, and message.

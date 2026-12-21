@@ -5,9 +5,9 @@ A second Claude subscription runs agents beside the main account. The profile sy
 ## Sub-features
 
 - Profile sync. `scripts/claude_account_profile.py` links each shared entry of the main home into `~/.claude-profiles/ev`, moves a stale copy into `.replaced/<time>/`, and removes a link whose main entry is gone.
-- Per-account state. Sign-in, `.claude.json`, history, and the state folders in `claude_account_constants.py` stay in each profile and are never linked.
+- Per-account state. Sign-in, `.claude.json`, history, and the state folders in `scripts/dev_env_scripts_constants/claude_account_constants.py` stay in each profile and are never linked.
 - Launcher. The sync writes `claude-ev.cmd`, which sets `CLAUDE_CONFIG_DIR` to the profile and passes every argument to `claude`.
-- Account broker. `scripts/account_broker.py` prints a decision and account readings for `choose`, or runs a command with `run`.
+- Account broker. `scripts/account_broker.py` handles `choose`, `check`, `accounts`, `identity`, `limits`, `pool`, and `run`. Both `MAIN_*` and `SECOND_*` ceilings are 99% weekly / 95% 5-hour.
 - Usage probe. `scripts/claude_chain_usage.py` reads one account's short and weekly meters for the broker.
 
 ## How to get to it (user POV)
@@ -40,11 +40,11 @@ The tests assert the chosen account, the main account guard, usage-limit fall-th
 
 ## Live meters
 
-To inspect a configured account list, run `python packages/claude-dev-env/scripts/account_broker.py choose --product claude`. Its JSON output carries `decision`, `accounts`, and `state_path`. A wait decision includes `resets_at` and exits with code 3. Keep the output out of this repository because it names local paths.
+To inspect a configured account list, run `python packages/claude-dev-env/scripts/account_broker.py choose --product claude`. Its JSON output carries `decision` (including `wait_cause`, `meter_unread`, `meter_unread_details`, and `retry_at` on waits), `accounts`, and `state_path`. A wait decision includes `resets_at` and exits with code 3; no usable account exits with code 4. Keep the output out of this repository because it names local paths.
 
 ## Gotchas
 
 - Keep credential files out of test fixtures. The broker tests use fake meter readings.
-- An unread main meter never picks main.
+- An unread meter never picks any local Claude account (cloud sessions run without reading a meter).
 - On Windows a shared directory links as a junction. On other systems it links as a symbolic link. A shared file links as a symbolic link, or as a hard link when the system refuses a symbolic link.
 - The launcher is a Windows command file. On other systems the proof reads its text and does not run it.

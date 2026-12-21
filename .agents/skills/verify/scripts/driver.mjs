@@ -119,6 +119,7 @@ function runInstaller(sandboxHome, installerArguments) {
             ...process.env,
             HOME: sandboxHome,
             USERPROFILE: sandboxHome,
+            CODEX_HOME: join(sandboxHome, '.codex'),
             GIT_CONFIG_GLOBAL: gitConfigGlobal,
         },
     });
@@ -176,18 +177,31 @@ function main() {
                 && installedSkills.some((entry) => existsSync(join(agentsHomeSkillsDirectory, entry.name))),
             agentsHomeSkillsDirectory,
         );
+        const linkedSkills = installedSkills.filter((entry) => entry.isSymbolicLink());
+        const directSkills = installedSkills.filter((entry) => !entry.isSymbolicLink());
+        const antigravityManifestPath = join(sandboxHome, '.gemini', 'config', 'skills.json');
+        const antigravityManifest = existsSync(antigravityManifestPath)
+            ? JSON.parse(readFileSync(antigravityManifestPath, 'utf8'))
+            : null;
+        const manifestNames = new Set(
+            Array.isArray(antigravityManifest?.entries)
+                ? antigravityManifest.entries.flatMap((item) => (Array.isArray(item?.include_only) ? item.include_only : []))
+                : [],
+        );
         record(
-            '~/.claude/skills is a folder of skill links',
+            '~/.claude/skills links model-invocable skills and isolates named-only skills',
             existsSync(skillsDirectory)
                 && lstatSync(skillsDirectory).isDirectory()
-                && installedSkills.length > 0
-                && installedSkills.every((entry) => entry.isSymbolicLink()
-                    && existsSync(join(skillsDirectory, entry.name))
+                && linkedSkills.length > 0
+                && linkedSkills.every((entry) => existsSync(join(skillsDirectory, entry.name))
                     && existsSync(join(agentsHomeSkillsDirectory, entry.name))
-                    && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name))),
-            skillsDirectory,
+                    && realpathSync.native(join(skillsDirectory, entry.name)) === realpathSync.native(join(agentsHomeSkillsDirectory, entry.name)))
+                && directSkills.every((entry) => entry.isDirectory()
+                    && !existsSync(join(agentsHomeSkillsDirectory, entry.name))
+                    && manifestNames.has(entry.name)),
+            `${linkedSkills.length} linked, ${directSkills.length} named-only`,
         );
-        const sampleSkillName = installedSkills.find((entry) => existsSync(join(skillsDirectory, entry.name, 'SKILL.md')))?.name;
+        const sampleSkillName = linkedSkills.find((entry) => existsSync(join(skillsDirectory, entry.name, 'SKILL.md')))?.name;
         if (sampleSkillName) {
             const lookupSkillPath = join(skillsDirectory, sampleSkillName, 'SKILL.md');
             const canonicalSkillPath = join(agentsHomeSkillsDirectory, sampleSkillName, 'SKILL.md');

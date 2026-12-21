@@ -18,4 +18,4 @@ Run `npm test` from `packages/claude-dev-env`. Use the tests under `tests/fresh-
 
 ## Gotchas
 
-Fresh-session tests use disposable profiles. The command-line interface path is opt-in and needs explicit binary mappings.
+Fresh-session tests use disposable profiles and simulated fake probes by default (`transport: 'fake-probe'`); they do not cover `commands/` or the `@../AGENTS.md` indirection in `CLAUDE.md`. Live CLI launch is opt-in with `FRESH_SESSION_REAL_CLI=1` or `--real-cli` and explicit `FRESH_SESSION_MAIN_CLI`/`CLAUDE_CLI_BINARY`, `FRESH_SESSION_PROFILE_A_CLI`, and `FRESH_SESSION_PROFILE_B_CLI` binary mappings.

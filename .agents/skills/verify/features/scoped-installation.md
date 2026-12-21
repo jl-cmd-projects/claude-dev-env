@@ -14,8 +14,8 @@ Use `--only core`, `--profile <name>`, `--profiles <names>`, or `--target <path>
 
 ## Driving it with Node.js
 
-Run `node --test packages/claude-dev-env/bin/install.test.mjs` and select scoped-install tests with `--test-name-pattern` when needed.
+Run `node --test packages/claude-dev-env/bin/install.profiles.test.mjs packages/claude-dev-env/bin/install.profile-root.test.mjs packages/claude-dev-env/bin/install.profile-settings.test.mjs` for profile/target selection and isolation, or `packages/claude-dev-env/bin/install.test.mjs` for group/Stop-gate coverage.
 
 ## Gotchas
 
-Every destination must remain inside a disposable test root. Named profiles can publish several configuration trees.
+Every destination must remain inside a disposable test root. `--target` and `--profile`/`--profiles` are mutually exclusive, precedence is `--target > CLAUDE_CONFIG_DIR > ~/.claude`, `--only` takes a space-separated value (not `--only=`), and non-default targets isolate `<root-name>.agents` and `CODEX_HOME`.
