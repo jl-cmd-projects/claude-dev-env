@@ -498,3 +498,26 @@ def test_a_workflow_run_reads_the_quoting_of_the_body_word_gh_sends(
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
     assert (UNREAD_BODY in judge_hook.stdout) == is_expanded, judge_hook.stdout
     assert len(judge_stub.calls()) == int(not is_expanded)
+
+
+@pytest.mark.parametrize(
+    "launcher_home",
+    ["~", "$HOME", '"$HOME"'],
+)
+def test_a_create_through_a_home_launcher_reads_a_multi_line_body_with_a_file_read(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    launcher_home: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    (checkout.parent / "body.md").write_text("New output.", encoding="utf-8")
+    command = f"python3 {launcher_home}/.agents/skills/pr-lifecycle/scripts/pull_request.py"
+    command += ' create --repo o/r --head feature --base main --title t --body "Old output.'
+    command += '\n$(cat ../body.md)"'
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    all_calls = judge_stub.calls()
+    assert len(all_calls) == 1, judge_hook.stdout
+    written_as = '"body": ' + json.dumps("Old output.\nNew output.") + ", "
+    assert written_as in all_calls[0]["stdin"], all_calls
