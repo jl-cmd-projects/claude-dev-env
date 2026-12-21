@@ -26,9 +26,9 @@ Split targets before setting expectations:
 
 1. Record the baseline: files in scope, line count, passing checks, and target classification. Whenever the target runs code (scripts, checks, tests, builds), time it before editing and name the slowest step.
 2. When cleaning multiple PRs, a folder, or a batch, inspect sibling PRs and existing repository helpers before editing one target in isolation. Pull repeated harnesses, wrappers, or boilerplate into one shared helper instead of leaving copies behind.
-3. Have an agent do an optimization pass on the work you built. Try to delete 90% of the code without breaking anything.
-4. When trimming lines stalls below 90%, test at least one structural swap before settling — for example, replace OS threads with deterministic replay, cache repeated builds or subprocesses, or replace custom code with the standard library or an existing repository helper.
-5. Do not stop after minor trims (dead imports, whitespace, tiny helper merges). If you still cannot hit 90% deletion or 90% speedup without breaking checks, back up to the smallest working point and list each kept block with why removing it breaks behavior and which structural swap you tried.
+3. Have an agent run the optimization pass. For new scaffolding, scripts, or large additions, try to delete 90% of the code without breaking anything; for surgical bug fixes, trim only unused code or unrelated files.
+4. For 90%-bar targets where trimming lines stalls below 90%, test at least one structural swap before settling — for example, replace OS threads with deterministic replay, cache repeated builds or subprocesses, or replace custom code with the standard library or an existing repository helper.
+5. For 90%-bar targets, do not stop after minor trims (dead imports, whitespace, tiny helper merges). If you still cannot hit 90% deletion or 90% speedup without breaking checks, back up to the smallest working point and list each kept block with why removing it breaks behavior and which structural swap you tried.
 6. Re-run the relevant tests and checks, and re-measure runtime for every executable target, to prove the final state works.
 
 ## Output
