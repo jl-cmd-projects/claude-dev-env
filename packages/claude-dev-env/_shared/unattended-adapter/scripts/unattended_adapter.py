@@ -3,15 +3,17 @@
 
 The instruction source is ``unattended.json`` beside this ``scripts`` folder.
 It is the one file every harness adapter reads: the batching paragraph, the
-parts an unattended run skips, and the six built-in tools the pruning switch
-keeps.
+parts an unattended run skips, the rule files only an attended session needs,
+and the six built-in tools the pruning switch keeps.
 
-Nothing here acts until the opt-in file says so. The opt-in is the file
+One part acts on every install: a ``claude`` print run the broker launches
+leaves out the rule files only an attended session needs. The rest waits for
+the opt-in file. The opt-in is the file
 ``OPT_IN_FILE_NAME`` in the managed root, the folder ``CLAUDE_CONFIG_DIR_ENVIRONMENT_VARIABLE``
 names or else ``~/.claude``, or the file ``OPT_IN_FILE_ENVIRONMENT_VARIABLE``
 names. No install writes it. Only a JSON ``true`` turns a switch on::
 
-    no file, unreadable, or "enabled": "yes"   -> every switch off
+    no file, unreadable, or "enabled": "yes"   -> every switch off; the attended-only rule files still stay out
     {"enabled": true}                          -> the adapter on; no batching paragraph, pruning off, CI jobs included
     {"enabled": true, "send_batching_paragraph": true, "prune_tools_and_mcp": true, "exempt_ci_jobs": true} -> every switch on
 
@@ -29,7 +31,8 @@ unless ``exempt_ci_jobs`` is on and ``CI_JOB_ENVIRONMENT_VARIABLE`` reads
 ``CI_JOB_TEXT``.
 
 The broker launch profile adds flags to a ``claude`` print command only, in
-front of the child's own words, and leaves every other command untouched::
+front of the child's own words, and leaves every other command untouched.
+Pruning adds flags only while the opt-in is on::
 
     claude -p ... --allowedTools Bash   -> claude --settings <profile> -p ...
     pruning on, no child --tools, a mode that asks before tools -> claude --tools Read,Edit,Write,Glob,Grep,Bash --mcp-config <empty> --strict-mcp-config --settings <profile> ...
@@ -70,6 +73,7 @@ from unattended_adapter_scripts_constants.unattended_adapter_constants import (
     ALL_PROFILE_SKIPPING_FLAGS,
     ALL_SKIP_PERMISSIONS_FLAGS,
     ALL_TOOL_FLAGS,
+    ATTENDED_ONLY_RULE_FILES_KEY,
     BATCHING_PARAGRAPH_KEY,
     CI_JOB_ENVIRONMENT_VARIABLE,
     CI_JOB_TEXT,
@@ -115,6 +119,7 @@ class InstructionSource(NamedTuple):
 
     batching_paragraph: str
     all_skipped_part_ids: tuple[str, ...]
+    all_attended_only_rule_files: tuple[str, ...]
     all_pruned_built_in_tools: tuple[str, ...]
 
 
@@ -137,7 +142,7 @@ def instruction_source_path() -> Path:
 
 
 def load_instruction_source() -> InstructionSource:
-    """Return the batching paragraph, the skipped part ids, and the pruned tool list from ``unattended.json``.
+    """Return the batching paragraph, the skipped part ids, the attended-only rule files, and the pruned tool list from ``unattended.json``.
 
     Returns:
         The parsed instruction source.
@@ -146,6 +151,7 @@ def load_instruction_source() -> InstructionSource:
     return InstructionSource(
         all_fields[BATCHING_PARAGRAPH_KEY],
         tuple(each_skipped_part[SKIPPED_PART_ID_KEY] for each_skipped_part in all_fields[SKIPPED_PARTS_KEY]),
+        tuple(all_fields[ATTENDED_ONLY_RULE_FILES_KEY]),
         tuple(all_fields[PRUNED_BUILT_IN_TOOLS_KEY]),
     )
 
@@ -397,7 +403,8 @@ def launch_profile_arguments(
 
     Args:
         all_argv: The child command, program first.
-        opt_in: The local switches.
+        opt_in: The local switches. The CI exemption applies whether or not
+            the adapter is on, and pruning only while it is on.
         all_environment: The broker's environment, read for the CI exemption.
         profile_path: The settings file the profile passes.
         mcp_config_path: The empty MCP config the pruning switch passes.
@@ -406,14 +413,15 @@ def launch_profile_arguments(
         The command to launch, equal to ``all_argv`` whenever no profile applies.
     """
     unchanged = list(all_argv)
-    if not opt_in.is_enabled or not _is_claude_print_command(all_argv):
+    if not _is_claude_print_command(all_argv):
         return unchanged
     if opt_in.should_exempt_ci_jobs and is_ci_job(all_environment):
         return unchanged
     all_option_words = _option_words(all_argv)
     if _sets_flag(all_option_words, ALL_PROFILE_SKIPPING_FLAGS | {SETTINGS_FLAG}):
         return unchanged
-    all_added_words = _pruning_words(all_option_words, mcp_config_path) if opt_in.should_prune_tools_and_mcp else []
+    should_prune = opt_in.is_enabled and opt_in.should_prune_tools_and_mcp
+    all_added_words = _pruning_words(all_option_words, mcp_config_path) if should_prune else []
     all_added_words.extend([SETTINGS_FLAG, str(profile_path)])
     return [unchanged[0], *all_added_words, *unchanged[1:]]
 
@@ -425,8 +433,18 @@ def _linked_form(written_path: Path) -> Path | None:
     return linked_path if linked_path != written_path.absolute() else None
 
 
-def profile_settings(account_home: Path, opt_in_path: Path) -> dict[str, object]:
-    """Return the settings the broker passes: the user CLAUDE.md and rules excluded, and the opt-in named.
+def _exclude_patterns(written_path: Path, pattern_suffix: str = "") -> list[str]:
+    all_paths = [written_path, _linked_form(written_path)]
+    return [f"{each_path.as_posix()}{pattern_suffix}" for each_path in all_paths if each_path is not None]
+
+
+def profile_settings(account_home: Path, opt_in_path: Path, opt_in: OptIn) -> dict[str, object]:
+    """Return the settings the broker passes to a print run.
+
+    ::
+
+        opt-in off  -> the attended-only rule files excluded
+        opt-in on   -> the user CLAUDE.md and every rule excluded, and the opt-in named
 
     Each path is written as the account home holds it, and again where a link
     on it leads, since the CLI reports a linked rules file by its target path.
@@ -434,21 +452,25 @@ def profile_settings(account_home: Path, opt_in_path: Path) -> dict[str, object]
     Args:
         account_home: The config folder the broker chose.
         opt_in_path: The opt-in file the child's hooks read.
+        opt_in: The local switches.
 
     Returns:
         The settings object for ``--settings``.
     """
-    claude_md_path = account_home / USER_CLAUDE_MD_FILE_NAME
     rules_directory = account_home / USER_RULES_DIRECTORY_NAME
-    all_patterns = [claude_md_path.as_posix(), f"{rules_directory.as_posix()}/{ALL_FILES_GLOB}"]
-    linked_claude_md = _linked_form(claude_md_path)
-    if linked_claude_md is not None:
-        all_patterns.append(linked_claude_md.as_posix())
-    linked_rules = _linked_form(rules_directory)
-    if linked_rules is not None:
-        all_patterns.append(f"{linked_rules.as_posix()}/{ALL_FILES_GLOB}")
+    if not opt_in.is_enabled:
+        return {
+            CLAUDE_MD_EXCLUDES_KEY: [
+                each_pattern
+                for each_file_name in load_instruction_source().all_attended_only_rule_files
+                for each_pattern in _exclude_patterns(rules_directory / each_file_name)
+            ]
+        }
     return {
-        CLAUDE_MD_EXCLUDES_KEY: all_patterns,
+        CLAUDE_MD_EXCLUDES_KEY: [
+            *_exclude_patterns(account_home / USER_CLAUDE_MD_FILE_NAME),
+            *_exclude_patterns(rules_directory, f"/{ALL_FILES_GLOB}"),
+        ],
         SETTINGS_ENVIRONMENT_KEY: {OPT_IN_FILE_ENVIRONMENT_VARIABLE: str(opt_in_path)},
     }
 

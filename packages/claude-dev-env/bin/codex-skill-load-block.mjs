@@ -11,6 +11,9 @@ export const DEEPEN_GUIDANCE_BLOCK_START = '<!-- claude-dev-env deepen: start --
 export const DEEPEN_GUIDANCE_BLOCK_END = '<!-- claude-dev-env deepen: end -->';
 
 const WINDOWS_LONG_PATH_PREFIX = '\\\\?\\';
+const UNATTENDED_SOURCE_URL = new URL('../_shared/unattended-adapter/unattended.json', import.meta.url);
+const ATTENDED_RULES_HEADING = '## Rules for attended sessions';
+const ATTENDED_RULES_SCOPE = 'A run nobody watches, such as `codex exec` or a headless Antigravity run, skips this section and the question presentation block.';
 
 function managedBlock(blockStart, blockBody, blockEnd) {
     const terminatedBody = blockBody.endsWith('\n') ? blockBody : `${blockBody}\n`;
@@ -99,7 +102,9 @@ export function writeCodexAgentsGuidance(codexHome, packageGuidanceText, allPack
 }
 
 /**
- * Keep CODEX_HOME/AGENTS.md carrying the package guidance, with no skill-load block.
+ * Keep AGENTS.md in one agent home carrying the package guidance, with no skill-load block.
+ *
+ * The home is CODEX_HOME for Codex and ~/.gemini for Antigravity.
  *
  * An existing skill-load block is removed. A symbolic link that points at the
  * package guidance, the shared agents-home copy or the retired copy under the
@@ -126,12 +131,21 @@ function hasCurrentQuestionBlock(codexHome, policyText) {
     return retained.replaceAll('\r\n', '\n').includes(block.trimEnd().replaceAll('\r\n', '\n'));
 }
 
+/**
+ * Render the rules folder as one guidance text for a host that loads a single AGENTS.md.
+ *
+ * Rules every session needs come first in full. Rules that only an attended
+ * session needs, as unattended.json lists them, follow under a heading that
+ * tells an unattended run to skip them. File-scoped rules are listed by path.
+ */
 export function renderCodexRuleGuidance(sourceDirectory, installedDirectory, { codexHome, shouldWriteQuestionBlock } = {}) {
     const ruleFiles = readdirSync(sourceDirectory, { withFileTypes: true })
         .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
         .map(entry => entry.name)
         .sort();
+    const attendedOnlyRuleFiles = JSON.parse(readFileSync(UNATTENDED_SOURCE_URL, 'utf8')).attended_only_rule_files;
     const globalRules = [];
+    const attendedRules = [];
     const scopedRuleNamesByPaths = new Map();
     for (const name of ruleFiles) {
         const sourceText = readFileSync(join(sourceDirectory, name), 'utf8');
@@ -142,7 +156,8 @@ export function renderCodexRuleGuidance(sourceDirectory, installedDirectory, { c
             : sourceText.trim();
         const scope = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(rule);
         if (!scope) {
-            globalRules.push(rule.replace(/\]\((\.\.?\/[^)\s]+)\)/gu, (_, target) => {
+            const targetRules = attendedOnlyRuleFiles.includes(name) ? attendedRules : globalRules;
+            targetRules.push(rule.replace(/\]\((\.\.?\/[^)\s]+)\)/gu, (_, target) => {
                 const installedTarget = resolve(installedDirectory, target).replaceAll('\\', '/');
                 return `](<${installedTarget}>)`;
             }));
@@ -161,6 +176,7 @@ export function renderCodexRuleGuidance(sourceDirectory, installedDirectory, { c
     return [
         '## Shared rules',
         ...globalRules,
+        ...(attendedRules.length > 0 ? [ATTENDED_RULES_HEADING, ATTENDED_RULES_SCOPE, ...attendedRules] : []),
         `## File-scoped rules (under \`${installedRoot}/\`)`,
         scopedRules.join('\n'),
     ].join('\n\n');

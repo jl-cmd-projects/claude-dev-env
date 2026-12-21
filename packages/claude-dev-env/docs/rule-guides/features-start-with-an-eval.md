@@ -25,7 +25,7 @@ An eval is three things for one feature: a set of input cases with their expecte
 For a feature that changes an agent surface:
 
 1. Find or build the feature's eval before the change: its cases with their expected results, a runner, and a grader. The `build-eval` skill can help design one. A reproducible, re-runnable check is still required before any done claim. Red before the fix, the wrong twin fails, and undo fails again. Only the forced position as the very first action is retired.
-2. Run the existing-work search from [`explore-thoroughly.md`](explore-thoroughly.md) next. Look for cases, graders, and runners that exist.
+2. Run the `search-before-acting` skill next. Look for cases, graders, and runners that exist.
 3. Ask the user to approve the inputs and the grading method, and to approve the cost before the first paid run. Ask through the session's question tool. Where the host says to keep working while a question waits, continue on the option you recommended and change course if the answer differs.
 4. Run the eval before the change to get a baseline, build the feature, and run it again.
 5. Give the pull request an "Eval" section. Name the cases and the grader, give the command that runs the eval in backticks, and quote the baseline and the result.

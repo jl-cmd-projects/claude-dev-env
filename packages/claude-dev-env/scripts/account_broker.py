@@ -646,8 +646,7 @@ def run_job(
     Args:
         product: Account product.
         all_argv: The command to run. A ``claude`` print run gets the unattended
-            launch profile when the local opt-in is on, as
-            ``account_broker_unattended.py`` describes.
+            launch profile, as ``account_broker_unattended.py`` describes.
         timeout_seconds: Seconds before the job is stopped, or None for no limit.
         stdin_text: Bytes or text sent to the command's stdin on each attempt.
         cwd: Working directory of the command.

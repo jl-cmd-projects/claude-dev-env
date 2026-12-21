@@ -11,7 +11,6 @@ Read once before your first reply (`hooks/session/working_style_prompt.py` point
 ## Presentation
 
 - Use ELI5 (beginner framing, large visuals, minimal text, one stable self-contained HTML artifact updated in place, and sharing) when needed.
-- Follow `~/.claude/docs/rule-guides/asd-ste100-language.md` for user-facing prose.
 - Stay concise with short caveats. Give high-level answers by default; add depth when requested.
 - Match document length to the task; use current context and exact repository names.
 

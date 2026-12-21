@@ -9,7 +9,7 @@ Each case runs once per rep in a new git workspace copied from ``fixture/``.
 Each variant installs its rule files, as ``_state.json`` lists them:
 
     baseline   nothing
-    shipped    the rules index and the verified-work guide
+    shipped    the rules index
     v2, v3     the candidate text under ``candidates/<variant>/``
     no-scope   the shipped files with the scope text removed
 

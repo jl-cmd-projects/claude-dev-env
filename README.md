@@ -122,7 +122,6 @@ Behavioral rules loaded into every session.
 | Rule | What it does |
 |------|-------------|
 | `anti-corollary-tests` | Each test carries information; skip corollary matrices |
-| `asd-ste100-language` | Plain word choice, sentence style, and tone for user-facing text |
 | `bdd` | Discovery, illustration, and should-style specifications around the TDD loop |
 | `cleanup-temp-files` | Remove scratch files after tasks complete |
 | `code-standards` | Point at CODE_RULES.md for review and code generation |
@@ -130,7 +129,6 @@ Behavioral rules loaded into every session.
 | `destructive-commands` | Allowed removal forms, and destructive literals kept out of command strings |
 | `doc-inventory-integrity` | A doc that inventories code stays in step with the directory |
 | `docstring-prose-matches-implementation` | A docstring's enumeration covers every behavior the body applies |
-| `explore-thoroughly` | Search for existing work before acting on an ask, read before proposing |
 | `failure-blast-radius` | Name what a raise stops: the run, or one member of a batch |
 | `falsify-before-green` | A check's green counts once that check ran red on a named break |
 | `filesystem-search` | Every filesystem search names a scope |
@@ -194,7 +192,7 @@ Specialized agent prompts for common development tasks. Claude Code automaticall
 | `poteto-agent` | Delegates to the installed pstack poteto-mode skill for the task in each call |
 | `lean-worker` | Default worker for a task that only reads, searches, edits files, and runs shell commands |
 | `dev-env-session` | Runs a worker under the claude-dev-env session prompt |
-| `verifier` | Separate checker for the verified-work flow: checks research and plans, and reproduces an issue before it confirms the fix |
+| `verifier` | Separate checker for delegated work: checks research and plans, and reproduces an issue before it confirms the fix |
 
 The 8 personal agents this package shipped before `poteto-agent` are archived
 under `.agents/agents-archived/`, each with a restore command in

@@ -60,6 +60,5 @@ A pull request based on `main` runs its checks against the code it merges into. 
 
 | Rule | Role |
 |---|---|
-| [`verified-work.md`](verified-work.md) | Each piece a verifier passes is one commit and one pull request onto `main` |
 | [`pr-lifecycle`](../../.agents/skills/pr-lifecycle/SKILL.md) | The slice test, the size bar, and the pull request steps |
 | [`build-needs-a-user.md`](../../rules/build-needs-a-user.md) | A new tool names its caller |

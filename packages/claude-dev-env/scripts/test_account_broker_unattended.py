@@ -1,4 +1,4 @@
-"""Tests for the broker's unattended launch profile: off on a fresh install, and only ever added to a claude print run."""
+"""Tests for the broker's unattended launch profile: added to a claude print run only, with the full profile behind the opt-in."""
 
 from __future__ import annotations
 
@@ -137,29 +137,43 @@ def _launched(
     return all_launches[0][0], all_launches[0][1], outcome.returncode
 
 
-@pytest.mark.usefixtures("account_home")
-def test_fresh_install_launches_a_print_trial_unchanged() -> None:
-    launched_argv, launched_environment, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
-
-    assert launched_argv == list(TRIAL_ARGUMENTS)
-    assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in launched_environment
-
-
-@pytest.mark.usefixtures("account_home")
 @pytest.mark.parametrize("all_fields", [None, {"enabled": False}, {"enabled": "yes"}], ids=["no-file", "false", "not-a-boolean"])
-def test_broker_writes_no_file_while_the_opt_in_is_off(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object] | None
+def test_print_trial_leaves_out_only_the_attended_rules_while_the_opt_in_is_off(
+    account_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_fields: dict[str, object] | None
 ) -> None:
     if all_fields is not None:
         _opt_in(tmp_path, monkeypatch, all_fields)
-    state_directory = account_broker.broker_state_path().parent
-    all_files_before = sorted(state_directory.rglob("*")) if state_directory.exists() else []
 
-    _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+    launched_argv, launched_environment, exit_code = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
 
-    all_files_after = sorted(state_directory.rglob("*")) if state_directory.exists() else []
-    assert [each for each in all_files_after if "unattended-profiles" in each.parts] == []
-    assert [each for each in all_files_after if each not in all_files_before and each.suffix == ".json" and each.name != "state.json"] == []
+    assert launched_argv[:2] == ["claude", "--settings"]
+    assert launched_argv[3:] == list(TRIAL_ARGUMENTS[1:])
+    rules_directory = (account_home / "rules").as_posix()
+    assert json.loads(Path(launched_argv[2]).read_text(encoding="utf-8")) == {
+        "claudeMdExcludes": [
+            f"{rules_directory}/attended-sessions.md",
+            f"{rules_directory}/correction-lens.md",
+            f"{rules_directory}/question-presentation.md",
+        ]
+    }
+    assert "CLAUDE_DEV_ENV_UNATTENDED_OPT_IN_FILE" not in launched_environment
+    assert exit_code == 3
+
+
+def test_print_trial_names_a_linked_rule_file_by_both_paths(account_home: Path, tmp_path: Path) -> None:
+    shared_rule = tmp_path / "shared" / "correction-lens.md"
+    shared_rule.parent.mkdir()
+    shared_rule.write_text("# Correction lens\n", encoding="utf-8")
+    try:
+        (account_home / "rules" / "correction-lens.md").symlink_to(shared_rule)
+    except OSError:
+        pytest.skip("this host cannot create a file link")
+
+    launched_argv, _, _ = _launched(Product.CLAUDE, TRIAL_ARGUMENTS)
+
+    all_excludes = json.loads(Path(launched_argv[2]).read_text(encoding="utf-8"))["claudeMdExcludes"]
+    assert (account_home / "rules" / "correction-lens.md").as_posix() in all_excludes
+    assert shared_rule.resolve().as_posix() in all_excludes
 
 
 def test_opted_in_print_trial_gets_the_settings_profile_that_excludes_the_user_claude_md_and_rules(

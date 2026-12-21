@@ -343,8 +343,13 @@ def test_security_review_argv_passes_the_broker_byte_identical(opt_in: OptIn) ->
     assert _profile_for(SECURITY_REVIEW_ARGUMENTS, opt_in) == SECURITY_REVIEW_ARGUMENTS
 
 
-def test_profile_adds_nothing_without_the_opt_in() -> None:
-    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, True, False, False)) == TRIAL_ARGUMENTS
+def test_profile_without_the_opt_in_adds_the_settings_file_and_prunes_nothing() -> None:
+    assert _profile_for(TRIAL_ARGUMENTS, OptIn(False, True, False, False)) == [
+        "claude",
+        "--settings",
+        "profile.json",
+        *TRIAL_ARGUMENTS[1:],
+    ]
 
 
 def test_profile_adds_the_settings_file_to_a_print_trial() -> None:
@@ -597,7 +602,7 @@ def test_profile_settings_exclude_the_user_claude_md_and_rules_as_written_and_as
     except OSError:
         pytest.skip("this host cannot create a directory link")
 
-    settings = profile_settings(account_home, opt_in_path)
+    settings = profile_settings(account_home, opt_in_path, OptIn(True, False, False, False))
 
     as_written = account_home.as_posix()
     as_linked = (live_home / "rules").resolve().as_posix()

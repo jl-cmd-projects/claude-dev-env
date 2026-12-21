@@ -18,5 +18,6 @@
       "description": "The SessionStart notes stay out; the batching paragraph is the only SessionStart text."
     }
   ],
+  "attended_only_rule_files": ["attended-sessions.md", "correction-lens.md", "question-presentation.md"],
   "pruned_built_in_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Bash"]
 }
