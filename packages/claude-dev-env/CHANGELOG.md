@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.197.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.196.0...claude-dev-env-v8.197.0) (2026-12-21)
+
+
+### Features
+
+* **ci:** require passing end-to-end test on feature pull requests ([#3042](https://github.com/jl-cmd-projects/claude-dev-env/issues/3042)) ([c69d4ac](https://github.com/jl-cmd-projects/claude-dev-env/commit/c69d4aca7fd17a09b395c35f0b656c8d38063171))
+
+
+### Bug Fixes
+
+* **skills:** register allowlisted Antigravity skills through a manifest ([#3044](https://github.com/jl-cmd-projects/claude-dev-env/issues/3044)) ([c2a2a83](https://github.com/jl-cmd-projects/claude-dev-env/commit/c2a2a836537f6e6b4e5199536e02819a3452d871))
+
 ## [8.196.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.195.0...claude-dev-env-v8.196.0) (2026-12-21)
 
 
