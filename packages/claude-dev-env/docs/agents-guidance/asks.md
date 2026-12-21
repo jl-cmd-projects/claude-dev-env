@@ -1,70 +1,36 @@
 # Asks
 
-**When this applies:** Every ask from the user, in every session and every host (Claude Code, Codex, Cursor).
+**When this applies:** Every user ask on Claude Code, Codex, and Cursor.
 
 ## In brief
 
-Work every ask from the user now, without pause, until it is done with proof you saw or blocked on something only the user can give. No deadlines and no "later". Each ask is a task list item, and the user follows your work there. Keep each item's status current as the work moves. The Stop hook `open_tasks_stop_gate.py` holds a turn once when it leaves work undone or misleads the user about where the work stands.
+Work every ask continuously until done with observed proof, or blocked on something only the user can give. Track each ask as one task item and keep status current. `open_tasks_stop_gate.py` holds a turn once when it leaves work undone or misleads on status.
 
 ## Rule
 
-- Work every ask as soon as it arrives, and keep working it until it is done with proof you saw. Asks have no due dates and no deadlines. Every ask is worked now, continuously.
-- Stop working an ask only when it is done with proof, or when it is blocked on something only the user can give: a decision, an approval, an account, or a credential. Put a blocked ask in front of the user in the same reply.
-- "Later", "next time", and "parked" are not outcomes. A defect found along the way that is not part of the ask counts as handled once an issue or an open pull request names it.
-- Record each ask as one item in the session tracker: `TaskCreate`, `TodoWrite`, or the Codex `update_plan` tool. The user follows your work there.
-- Keep each item's status current as the work moves: in progress when you start it, completed only after you saw the proof. A long turn updates the list at each step, so the list never lags the work.
-- An item blocked on the user stays open, and the reply says what the user must give.
-- Name each item by its outcome in the user's words, so the user sees at a glance where the work stands and what is left. Keep internal procedure steps, playbook step names, and skill names out of the list the user follows. Put them in a private checklist file, such as `todo.md` in the work folder.
-- When the user asks where things stand, answer with what is done, what is being built, what is left, and what needs the user.
+- Work every ask immediately without deadlines or "later"/"next time"/"parked"; stop only when done with proof or blocked on user-only input (decision, approval, account, credential), surfaced in the same reply.
+- Unrelated defects found along the way count as handled once named in an issue or open PR.
+- Track each ask as one item named by its outcome in the user's words in `TaskCreate`, `TodoWrite`, or Codex `update_plan` (no procedure/playbook/skill names — keep steps in a private file like `todo.md`). Move to in progress on start, completed only after proof; update at each step on long turns so the list never lags. Keep blocked items open and state what the user must give.
+- When asked for status, report done, in progress, left, and needs user.
 
 ## Completion reports
 
-Judge completion against the user's outcome and acceptance conditions. Report a verified main outcome as complete when only incidental recordkeeping remains, even when that administration was requested. Missing deliverables, required verification, approvals governing the outcome, stated completion prerequisites, and work needed for usability, safety, or completeness keep the affected goal open.
-
-When one task combines a completed outcome and unfinished administration, preserve the goal and evidence, mark the main work complete, and track administration as a separate open follow-up. Do reachable administrative work now. Report the main outcome first and mention administration separately when useful.
+Judge completion against the user's outcome and acceptance conditions. Report the main outcome complete when only incidental recordkeeping remains (preserve the goal and evidence, do reachable admin now, track administration as a separate open follow-up, report main outcome first and admin separately when useful). Missing deliverables, required verification, governing approvals, stated prerequisites, or usability/safety/completeness gaps keep the goal open.
 
 ## Asks ledger
 
-When the host keeps an asks ledger with `ledger.py` and `asks_check.py`, record each ask in it too:
-
-- Record work as it happens with `ledger.py update --id <id> --progress --note "<what was done>"`. A status, owner, or note edit without `--progress` is not progress.
-- Close an ask only with `ledger.py close --id <id> --proof <proof>`.
-- Before you report or end a turn, run `asks_check.py --agent <your agent name> --self <your agent name>`. Act on every flagged row now, or put it in front of the user in this reply.
+When `ledger.py` and `asks_check.py` exist on the host:
+- Log progress with `ledger.py update --id <id> --progress --note "<what was done>"` (edits without `--progress` do not count).
+- Close only with `ledger.py close --id <id> --proof <proof>`.
+- Run `asks_check.py --agent <name> --self <name>` before reporting or ending a turn; act on or surface every flagged row now.
 
 ## Enforcement
 
-The installer registers `open_tasks_stop_gate.py` as a Stop hook for each host:
-
-- Claude Code: `hooks.json`. One small model call judges whether the turn may end, as [the stop judge](../rule-guides/question-presentation.md#the-stop-judge) describes. An install into `~/.claude` also adds the same Stop entry to every profile under `~/.claude-profiles` that has its own `settings.json`, and removes the separate closing round Stop entry an older install left there. A gate the profile already runs from its own copy of the script is skipped. A profile whose `settings.json` links to `~/.claude/settings.json` already has the entry. Uninstall removes only those entries. On install, a profile `settings.json` that is not valid JSON is left unchanged and listed under Action needed with its path and parse error, and the rest of the install goes on. On uninstall, such a file that still names either gate stops the uninstall before anything changes, so the manifest stays and a rerun after the fix removes the gates; one that names neither gate is left as it is.
-- Codex: `$CODEX_HOME/hooks.json`. Codex turns the reason into a continuation prompt.
-- Cursor: a native `stop` entry in `~/.cursor/hooks.json`. The reason comes back as `followup_message`, the next user message. A stop with status `aborted` or `error` passes, so a turn the user cancels stays silent.
-
-On Codex and Cursor, the gate holds a turn once when all three hold:
-
-- The prompt that started the turn asks for work. A question, an acknowledgement such as `thanks!`, and an envelope such as `<task-notification>` do not.
-- The turn ran a work tool: any tool but a tracker call, the session title tool, `AskUserQuestion`, a hearthbot decision card, Codex `request_user_input`, `ToolSearch`, `TaskList`, or `TaskGet`. A turn that only asks the user a question passes.
-- The turn made no tracker call: TaskCreate, TaskUpdate, TodoWrite, the Codex `update_plan`, or the Claude Code desktop `mcp__ccd_turn__update_plan`.
-
-It also holds a turn once when the closing reply promises a later report the prompt did not ask for, or lists open decisions in chat when the turn sent no question tool call. Phrase checks find both. [Conduct gates](../../hooks/features/conduct-gates.md) describes them. A held turn passes, so the gate adds at most one step to a turn.
-
-In Claude Code, `task_subject_outcome_gate.py` denies a task list item named as a procedure step. [Conduct gates](../../hooks/features/conduct-gates.md) lists what it matches.
-
-In Claude Code, `tracking_nudge.py` runs on `UserPromptSubmit`. For the session's first prompt that asks for work, and the first after each compaction, it adds one note that asks for an item in the session's task list tool, so the agent tracks the ask before it starts. On a turn that an event starts, such as a `<task-notification>` or a queued `<agent-message>` with no message from the user, it adds one note while the session title shows the red flag, so the agent clears the flag when the event leaves the user nothing to do. The hook runs only when a prompt starts a turn, so a notification that arrives in the middle of a turn gets no note. These prompts get no wake note: a `<wake reason="external-event">` envelope, a plain `[SYSTEM NOTIFICATION - NOT USER INPUT]` prompt, a body that quotes its own closing tag, two envelopes in one prompt, an envelope with a lead line before it, and an agent message whose sender is empty or `human` in any letter case. The note never blocks.
+- **Claude Code (`hooks.json`):** `open_tasks_stop_gate.py` runs a small stop-judge call ([stop judge](../rule-guides/question-presentation.md#the-stop-judge)) and registers on `~/.claude-profiles/*/settings.json` too, removing older closing-round Stop entries (skipping linked/self-copied gates; uninstall removes only those entries; invalid JSON profiles are logged under Action needed with path and parse error on install while the rest continues, and stop uninstall only if naming either gate so the manifest stays and a rerun removes them, while profiles naming neither stay untouched). `task_subject_outcome_gate.py` denies procedure-step task subjects ([conduct gates](../../hooks/features/conduct-gates.md)). `tracking_nudge.py` (`UserPromptSubmit`, non-blocking; runs only when a prompt starts a turn, so mid-turn notices get no note) reminds on the first work prompt (and first after compaction), and adds a clear-flag note on event turns when the title shows a red flag (excluding `<wake reason="external-event">`, `[SYSTEM NOTIFICATION - NOT USER INPUT]`, quoted closing tags, multi-envelopes, lead lines, and empty/`human` senders in any letter case).
+- **Codex (`$CODEX_HOME/hooks.json`) & Cursor (`~/.cursor/hooks.json`):** `open_tasks_stop_gate.py` returns a continuation/`followup_message` (silent on `aborted`/`error`) and holds once when all three apply: prompt asks for work (not a question/`thanks!`/`<task-notification>`), turn ran a work tool (excluding tracker, title, `AskUserQuestion`, hearthbot decision card, Codex `request_user_input`, `ToolSearch`, `TaskList`, `TaskGet`), and made no tracker call (`TaskCreate`, `TaskUpdate`, `TodoWrite`, Codex `update_plan`, `mcp__ccd_turn__update_plan`). Question-only turns pass; a held turn passes on retry (at most one added step). Also holds once on unrequested later-report promises or chat open-decision lists without a question tool call ([conduct gates](../../hooks/features/conduct-gates.md)).
 
 ## Cursor
 
-Cursor keeps user rules in its app settings. The installer adds a native `sessionStart` entry, `cursor_agents_guidance.py`, that feeds the installed `AGENTS.md` to each Cursor session as `additional_context`.
-
-What has been seen to work, in an interactive `cursor-agent` session (version 2026.10.16, Windows):
-
-- The `sessionStart` entry runs, and the session can quote the Asks line. Without it, the session cannot.
-- The `stop` entry runs at the end of each turn. This test ran on the earlier version of the gate, which read `Blocked:` lines in the reply. With an open todo left, the gate sent one follow-up, and the agent closed the turn with a `Blocked:` line. Without the gate, the turn ended at "Done." with the todo still open.
-- A turn cancelled with Esc sends `stop` with status `aborted`, then `error`. The gate stays silent for both.
-- On Windows, each hook command runs in PowerShell: Cursor writes it into a temporary `.ps1` script and starts `pwsh -NonInteractive -File` on it. A command that starts with a quote gets the `&` call operator first, so a quoted Python path with a space runs. A probe from `C:/.../py space/venv/Scripts/python.exe` ran with both a bare and a quoted script path. The Cursor editor (3.24.12) has the same `&` rule in its hook runner.
-
-Limits:
-
-- `cursor-agent -p` (print mode) does not send `stop` or `beforeSubmitPrompt`, so the gate never runs there.
-- The Cursor editor has not been tested.
-- Cursor also runs the hooks in `~/.claude/settings.json` by default. When Claude Code hooks from this package are installed in the same home, the gate runs twice at each Cursor stop. A stop hook that comes from that file has no follow-up limit in Cursor, so the gate passes any stop whose `loop_count` is above 0.
-- One entry in the Claude Code format inside `~/.cursor/hooks.json` makes Cursor skip every hook in that file. The installer writes only native entries and converts older ones.
+- `sessionStart` runs `cursor_agents_guidance.py` to inject installed `AGENTS.md` as `additional_context`.
+- Verified on interactive `cursor-agent` (2026.10.16, Windows): `sessionStart` injects guidance; `stop` (earlier `Blocked:`-line gate version) sends one follow-up on open todos and stays silent on Esc (`aborted`/`error`); commands run via `pwsh -NonInteractive -File` (`&` prefixes quoted paths with spaces; Cursor editor 3.24.12 shares that rule).
+- Limits: `cursor-agent -p` skips `stop`/`beforeSubmitPrompt`; Cursor editor untested; when Claude Code hooks from this package are installed in the same home, Cursor also runs `~/.claude/settings.json` hooks, so the gate runs twice at each stop with no Cursor follow-up limit (gate skips `loop_count > 0`); one Claude-format entry in `~/.cursor/hooks.json` makes Cursor skip the whole file (installer writes native entries only and converts older ones).
