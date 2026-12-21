@@ -28,7 +28,7 @@ Codex spawns follow their own policy in [Automatic child model choices](../subag
 
 - Name both the model and the effort. A spawn that leaves either one out takes the parent's, and the effort route hook then moves an effort outside the file to that model's default.
 - A fork always takes its parent's model and effort. Fork only from a parent whose own pair the file allows.
-- For `claude -p`, pass the pair as flags, such as `--model claude-opus-5-5 --effort medium` or `--model claude-sonnet-5-5 --effort high`.
+- For `claude -p`, pass the pair as flags, such as `--model claude-opus-5-6 --effort low` or `--model claude-sonnet-5-6 --effort medium`.
 - When a brief, skill, hook, setting or default gives a pair the file does not allow, use an allowed pair for that model and say so in your report.
 
 ## Which model gets which work
@@ -38,7 +38,7 @@ Pick the model by the work, then an effort the file allows for it.
 - Haiku: finding files, reading logs, running tests, summing up, and sorting or pulling data out of many items. A Haiku mistake is cheap to spot.
 - Sonnet: well-scoped work, such as a bug fix or a feature built to a clear spec.
 - Opus: code edits, judgment calls, and decisions that rest on what other subagents report.
-- Fable: the hardest work, such as a large migration, planning a design, leading many subagents, or a long run with no one watching.
+- Fable: low effort only. Hard work, such as a large migration or a long run with no one watching, goes to Opus at high.
 - A built-in agent such as Explore runs on the session's model unless the spawn names one, so name the model.
 
 The [model choice guides](../model-choice/README.md) cover which model, escalation, context and caching, subagents and fan-out, measuring, and API compatibility.

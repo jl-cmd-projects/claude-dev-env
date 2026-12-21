@@ -12,7 +12,7 @@ export const DUET_NOTE = 'Claude Duet runs a routine on its default model, so th
 const ALL_HOST_MODEL_NOTES = { duet: DUET_NOTE, antigravity: ANTIGRAVITY_NOTE };
 
 export const LADDER = Object.freeze([
-    Object.freeze({ id: 'haiku-high', label: 'Haiku at high effort', product: 'claude', model: 'haiku', effort: 'high', unknown: null }),
+    Object.freeze({ id: 'haiku-medium', label: 'Haiku at medium effort', product: 'claude', model: 'haiku', effort: 'medium', unknown: null }),
     Object.freeze({ id: 'luna-high', label: 'Luna at high effort', product: 'codex', model: 'gpt-6-luna', effort: 'high', unknown: null }),
     Object.freeze({ id: 'helium-low', label: 'Helium at low effort', product: null, model: null, effort: 'low', unknown: HELIUM_IN_APP }),
 ]);

@@ -193,9 +193,9 @@ def test_should_fall_back_to_the_built_in_levels_with_one_line_naming_the_fault(
     assert fallback_levels == load_effort_levels(SHIPPED_EFFORT_LEVELS_PATH)
     assert route_spawn_input({"model": "opus", "effort": "high"}, None, fallback_levels) is None
     assert route_spawn_input({"model": "opus", "effort": "max"}, None, fallback_levels) == (
-        {"model": "opus", "effort": "medium"},
+        {"model": "opus", "effort": "low"},
         "opus",
-        "medium",
+        "low",
     )
     diagnostic_lines = capsys.readouterr().err.splitlines()
     assert len(diagnostic_lines) == 1
@@ -219,9 +219,9 @@ def test_should_fall_back_when_the_file_is_missing(
     missing_path = tmp_path / "absent.json"
     fallback_levels = load_effort_levels(missing_path)
     assert route_spawn_input({"model": "sonnet"}, None, fallback_levels) == (
-        {"model": "sonnet", "effort": "high"},
+        {"model": "sonnet", "effort": "low"},
         "sonnet",
-        "high",
+        "low",
     )
     diagnostic_lines = capsys.readouterr().err.splitlines()
     assert len(diagnostic_lines) == 1
