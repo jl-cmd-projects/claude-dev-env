@@ -5,10 +5,10 @@ Three read-only commands tell the agent that drives a pull request whether it ma
 ## Sub-features
 
 - `merge-verdict` prints one `MERGE` or `HOLD` line for a pull request. It exits 0, 1, or 2.
-- `merge-hold-reasons` names one repair for a draft, a head behind the base, a conflict, a failing required check, a failing or running check, an unknown merge state, and open review threads.
+- `merge-hold-reasons` names one repair for a draft, a head behind the base (including with an active merge queue), a merge-queue ejection, a conflict, a failing required check, a failing or running check, an unknown merge state, and open review threads.
 - `review-closure-verdict` prints one `CLOSED` or `OPEN` line, then one line per waiting finding. It exits 0, 1, or 2.
-- `review-closure-driver` counts replies from the account that opened the pull request, plus each `--driver-login`.
-- `review-closure-workflow` runs the closure check as the `Review closure` job on each pull request push, review, and review comment, and posts a `Review closure` check run on the head for each top-level comment posted or edited.
+- `review-closure-driver` counts replies from the account that opened the pull request, plus each `--driver-login`, and honors repeatable `--notice-marker` entries.
+- `review-closure-workflow` runs the closure check as the `Review closure` job on each pull request push, review, review comment, and `merge_group` event, and posts a `Review closure` check run on the head for each top-level comment posted or edited.
 - `merge-gate-snapshot` compares the policy document with the checked-in ruleset snapshot.
 - `merge-gate-live` compares the policy document with the live ruleset, and `--refresh` rewrites the snapshot.
 
@@ -27,7 +27,7 @@ Preconditions:
 - Commands run from the repository root with Python 3.11 or later.
 
 - **Merge verdict on a draft.** Run `python packages/claude-dev-env/scripts/agent_merge_check.py jl-cmd/claude-dev-env <draft number>`. The line reads `HOLD jl-cmd/claude-dev-env#<number> <short sha> :: The pull request is a draft` and the exit code is `1`.
-- **Merge verdict on a ready pull request.** Run the same command on an open ready pull request. A clean head with no open thread prints `MERGE ... :: green, no open review thread, ready for the agent to merge` and exits `0`. A red required check prints `HOLD ... :: A required status check is not passing on this head` and exits `1`.
+- **Merge verdict on a ready pull request.** Run the same command on an open ready pull request. A clean head with no open thread prints `MERGE ... :: green, no open review thread, ready for the agent to merge` and exits `0`. A red required check prints `HOLD ... :: A required check is not passing on this head: <context> (<state>).` (falling back to the generic message only when details are unavailable) and exits `1`.
 - **Merge verdict on an unstable head.** Run the same command on a pull request GitHub reports as `unstable`. When every check's newest run and the newest status of every context on the head passes, it prints `MERGE` and exits `0`, even with an older cancelled or failed run or status of the same check. When a newest run is failed, cancelled, or still running, it prints `HOLD ... :: A check on this head is not passing: <check> (<state>)` and exits `1`. A head with no check run and no status keeps the generic `HOLD` reason.
 - **Unreadable state.** Run the command with a pull request number that does not exist. It prints `HTTP Error 404: Not Found` to stderr and exits `2`.
 - **Review closure.** Run `python packages/claude-dev-env/scripts/review_closure.py jl-cmd/claude-dev-env <number>`. A head with every finding answered prints `CLOSED ... :: every review finding on this commit is answered` and exits `0`. A waiting finding prints `OPEN ... :: <count> review finding(s) wait on the driving agent`, one `  - <file, comment URL, or check>: <reason>` line per finding, and exits `1`.

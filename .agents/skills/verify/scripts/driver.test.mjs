@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import { inspectInstalledGuidance, resolveDriverPaths } from './driver.mjs';
+import { inspectInstalledGuidance, inspectInstalledSkills, resolveDriverPaths } from './driver.mjs';
 
 function withInstalledHome(guidanceText, allInstalledRelativePaths, inspect) {
     const home = mkdtempSync(join(tmpdir(), 'cde-guidance-'));
@@ -41,26 +41,59 @@ test('inspectInstalledGuidance should name a pointed-to file the install did not
     });
 });
 
-test('resolveDriverPaths should reach the repository root from the skill scripts directory', () => {
-    const paths = resolveDriverPaths('C:/workspace/.agents/skills/verify/scripts');
+const SAMPLE_REPOSITORY_ROOT = resolve(tmpdir(), 'workspace');
+const SAMPLE_DRIVER_DIRECTORY = join(SAMPLE_REPOSITORY_ROOT, '.agents', 'skills', 'verify', 'scripts');
 
-    assert.equal(paths.repositoryRoot.replaceAll('\\', '/'), 'C:/workspace');
+test('resolveDriverPaths should reach the repository root from the skill scripts directory', () => {
+    const paths = resolveDriverPaths(SAMPLE_DRIVER_DIRECTORY);
+
+    assert.equal(paths.repositoryRoot, SAMPLE_REPOSITORY_ROOT);
 });
 
 test('resolveDriverPaths should point the package root at the published package', () => {
-    const paths = resolveDriverPaths('C:/workspace/.agents/skills/verify/scripts');
+    const paths = resolveDriverPaths(SAMPLE_DRIVER_DIRECTORY);
 
     assert.equal(
-        paths.packageRoot.replaceAll('\\', '/'),
-        'C:/workspace/packages/claude-dev-env',
+        paths.packageRoot,
+        join(SAMPLE_REPOSITORY_ROOT, 'packages', 'claude-dev-env'),
     );
 });
 
 test('resolveDriverPaths should name the installer entry point inside the package', () => {
-    const paths = resolveDriverPaths('C:/workspace/.agents/skills/verify/scripts');
+    const paths = resolveDriverPaths(SAMPLE_DRIVER_DIRECTORY);
 
     assert.equal(
-        paths.installEntry.replaceAll('\\', '/'),
-        'C:/workspace/packages/claude-dev-env/bin/install.mjs',
+        paths.installEntry,
+        join(SAMPLE_REPOSITORY_ROOT, 'packages', 'claude-dev-env', 'bin', 'install.mjs'),
     );
+});
+
+test('inspectInstalledSkills passes when model-invocable skills link to agents and named-only skills register in skills.json', () => {
+    const home = mkdtempSync(join(tmpdir(), 'cde-skills-layout-'));
+    try {
+        const agentsSkills = join(home, '.agents', 'skills');
+        const claudeSkills = join(home, '.claude', 'skills');
+        const manifestPath = join(home, '.gemini', 'config', 'skills.json');
+        mkdirSync(join(agentsSkills, 'open-skill'), { recursive: true });
+        mkdirSync(join(claudeSkills, 'target-sweep'), { recursive: true });
+        mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+        symlinkSync(
+            join(agentsSkills, 'open-skill'),
+            join(claudeSkills, 'open-skill'),
+            process.platform === 'win32' ? 'junction' : 'dir',
+        );
+        writeFileSync(manifestPath, JSON.stringify({
+            entries: [{ path: claudeSkills, include_only: ['target-sweep'] }],
+        }));
+
+        const result = inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath);
+        assert.equal(result.passed, true);
+        assert.equal(result.linkedSkills.length, 1);
+        assert.equal(result.directSkills.length, 1);
+
+        writeFileSync(manifestPath, JSON.stringify({ entries: [] }));
+        assert.equal(inspectInstalledSkills(claudeSkills, agentsSkills, manifestPath).passed, false);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
 });
