@@ -11,8 +11,9 @@
  * `ANTIGRAVITY_NAMED_SKILL_ALLOWLIST` link into `~/.gemini/config/skills`.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME } from './install-constants.mjs';
 import {
     directoryPointerTypeForPlatform,
     isDirectoryPointerTo,
@@ -243,4 +244,93 @@ export function removeOwnedHarnessSkillLink(harnessLinkPath, skillsLookupDirecto
     if (!isOwnedHarnessSkillLink(harnessLinkPath, skillsLookupDirectory)) return false;
     unlinkSync(harnessLinkPath);
     return true;
+}
+
+function readSkillsManifestObject(manifestPath) {
+    if (!existsSync(manifestPath)) return {};
+    try {
+        const parsed = JSON.parse(readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+function manifestPathMatches(entryPath, targetKey) {
+    if (typeof entryPath !== 'string' || !entryPath.trim()) return false;
+    return normalizePathForComparison(stripWindowsExtendedPrefix(entryPath)) === targetKey;
+}
+
+/**
+ * Merge the allowlisted named-only skills entry into Antigravity skills.json.
+ *
+ * @param {{
+ *   antigravityConfigDirectory: string,
+ *   skillsLookupDirectory: string,
+ *   includeOnlySkillNames: Iterable<string>,
+ * }} options Target config directory, Claude skills folder, and allowed names.
+ * @returns {string | null} The manifest path when changed, or null otherwise.
+ */
+export function writeAntigravitySkillsManifest({
+    antigravityConfigDirectory,
+    skillsLookupDirectory,
+    includeOnlySkillNames,
+}) {
+    const manifestPath = join(antigravityConfigDirectory, ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME);
+    const current = readSkillsManifestObject(manifestPath);
+    if (current === null) return null;
+    const existingEntries = Array.isArray(current.entries) ? current.entries : [];
+    const targetKey = normalizePathForComparison(skillsLookupDirectory);
+    const retainedEntries = existingEntries.filter(
+        eachEntry => !manifestPathMatches(eachEntry?.path, targetKey),
+    );
+    const sortedNames = [...new Set(includeOnlySkillNames)].sort();
+    const updatedEntries = sortedNames.length > 0
+        ? [
+            ...retainedEntries,
+            {
+                path: resolve(skillsLookupDirectory).replaceAll('\\', '/'),
+                include_only: sortedNames,
+            },
+        ]
+        : retainedEntries;
+    const updated = { ...current, entries: updatedEntries };
+    const updatedText = `${JSON.stringify(updated, null, 2)}\n`;
+    const currentText = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : null;
+    if (currentText === updatedText) return null;
+    mkdirSync(antigravityConfigDirectory, { recursive: true });
+    writeFileSync(manifestPath, updatedText, 'utf8');
+    return manifestPath;
+}
+
+/**
+ * Remove the managed Claude skills entry from Antigravity skills.json when present.
+ *
+ * @param {{
+ *   antigravityConfigDirectory: string,
+ *   skillsLookupDirectory: string,
+ * }} options Target config directory and Claude skills folder.
+ * @returns {string | null} The manifest path when changed, or null otherwise.
+ */
+export function removeAntigravitySkillsManifestEntry({
+    antigravityConfigDirectory,
+    skillsLookupDirectory,
+}) {
+    const manifestPath = join(antigravityConfigDirectory, ANTIGRAVITY_SKILLS_MANIFEST_FILE_NAME);
+    if (!existsSync(manifestPath)) return null;
+    const current = readSkillsManifestObject(manifestPath);
+    if (current === null) return null;
+    const existingEntries = Array.isArray(current.entries) ? current.entries : [];
+    const targetKey = normalizePathForComparison(skillsLookupDirectory);
+    const retainedEntries = existingEntries.filter(
+        eachEntry => !manifestPathMatches(eachEntry?.path, targetKey),
+    );
+    if (retainedEntries.length === existingEntries.length) return null;
+    const hasOtherTopLevelKeys = Object.keys(current).some(eachKey => eachKey !== 'entries');
+    if (retainedEntries.length === 0 && !hasOtherTopLevelKeys) {
+        unlinkSync(manifestPath);
+        return manifestPath;
+    }
+    writeFileSync(manifestPath, `${JSON.stringify({ ...current, entries: retainedEntries }, null, 2)}\n`, 'utf8');
+    return manifestPath;
 }

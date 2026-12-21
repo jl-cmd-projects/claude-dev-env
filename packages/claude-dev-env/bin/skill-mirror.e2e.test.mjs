@@ -99,7 +99,9 @@ test('E2E: full install routes model-invocable skills to .agents, named-only ski
     const claudeSkills = join(homeDirectory, '.claude', 'skills');
     const agentsSkills = join(homeDirectory, '.agents', 'skills');
     const codexSkills = join(homeDirectory, '.codex', 'skills');
-    const antigravitySkills = join(homeDirectory, '.gemini', 'config', 'skills');
+    const antigravityConfig = join(homeDirectory, '.gemini', 'config');
+    const antigravitySkills = join(antigravityConfig, 'skills');
+    const antigravityManifest = join(antigravityConfig, 'skills.json');
     const personalCodexSkill = join(codexSkills, 'personal-codex-skill');
     const personalAgSkill = join(antigravitySkills, 'personal-ag-skill');
     mkdirSync(personalCodexSkill, { recursive: true });
@@ -135,20 +137,20 @@ test('E2E: full install routes model-invocable skills to .agents, named-only ski
             assert.equal(isDirectoryPointerTo(codexEntry, claudeEntry), true, `${name} Codex link must point to .claude/skills`);
             assert.equal(hasCodexImplicitInvocationDisabled(codexEntry), true, `${name} must hide from Codex prompt`);
             const antigravityEntry = join(antigravitySkills, name);
-            if (ANTIGRAVITY_NAMED_SKILL_ALLOWLIST.has(name)) {
-                assert.equal(lstatSync(antigravityEntry).isSymbolicLink(), true, `${name} must be linked in .gemini/config/skills`);
-                assert.equal(isDirectoryPointerTo(antigravityEntry, claudeEntry), true, `${name} Antigravity link must point to .claude/skills`);
-            } else {
-                assert.equal(lstatSync(antigravityEntry, { throwIfNoEntry: false }), undefined, `${name} must stay out of .gemini/config/skills`);
-            }
+            assert.equal(lstatSync(antigravityEntry, { throwIfNoEntry: false }), undefined, `${name} must not rely on a link in .gemini/config/skills`);
         }
 
         const expectedAllowlist = [...ANTIGRAVITY_NAMED_SKILL_ALLOWLIST].sort();
         assert.deepEqual(expectedAllowlist, ['e-code-review', 'e-simplify', 'target-sweep']);
-        assert.deepEqual(
-            readdirSync(antigravitySkills).sort(),
-            [...expectedAllowlist, 'personal-ag-skill'].sort(),
-        );
+        assert.deepEqual(readdirSync(antigravitySkills).sort(), ['personal-ag-skill']);
+        assert.deepEqual(JSON.parse(readFileSync(antigravityManifest, 'utf8')), {
+            entries: [
+                {
+                    path: resolve(claudeSkills).replaceAll('\\', '/'),
+                    include_only: expectedAllowlist,
+                },
+            ],
+        });
 
         const agentsSkillNamesWithFlagOff = readdirSync(agentsSkills, { withFileTypes: true })
             .filter(entry => entry.isDirectory() && isModelInvocationDisabled(join(agentsSkills, entry.name)))
@@ -168,7 +170,7 @@ test('E2E: full install routes model-invocable skills to .agents, named-only ski
         );
         assert.equal(uninstallResult.status, 0, uninstallResult.stderr || uninstallResult.stdout);
         assert.equal(lstatSync(join(codexSkills, 'target-sweep'), { throwIfNoEntry: false }), undefined);
-        assert.equal(lstatSync(join(antigravitySkills, 'target-sweep'), { throwIfNoEntry: false }), undefined);
+        assert.equal(existsSync(antigravityManifest), false);
         assert.equal(existsSync(join(personalCodexSkill, 'SKILL.md')), true);
         assert.equal(existsSync(join(personalAgSkill, 'SKILL.md')), true);
     } finally {
@@ -304,6 +306,7 @@ test('E2E: --target install without CODEX_HOME leaves default .codex and .gemini
         assert.equal(existsSync(join(homeDirectory, '.codex', 'skills', 'target-sweep')), false);
         assert.equal(existsSync(join(homeDirectory, 'disposable', '.codex', 'skills', 'target-sweep')), false);
         assert.equal(existsSync(join(homeDirectory, '.gemini', 'config', 'skills', 'target-sweep')), false);
+        assert.equal(existsSync(join(homeDirectory, '.gemini', 'config', 'skills.json')), false);
     } finally {
         rmSync(homeDirectory, { recursive: true, force: true });
     }
