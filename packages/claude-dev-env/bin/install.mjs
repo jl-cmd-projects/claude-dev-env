@@ -102,6 +102,10 @@ import {
     writeAntigravityHooks,
 } from './antigravity-hooks.mjs';
 import {
+    removeCodexSkillDedup,
+    writeCodexSkillDedup,
+} from './codex-dedup-skills.mjs';
+import {
     codexSolPromptPath,
     codexSolSettingSnapshotPaths,
     installCodexSolPrompt,
@@ -3536,6 +3540,14 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
             allCodexGuidancePaths.push(solSettingPath);
             console.log(`  \u2713 ${solSettingPath} (Codex trimmed Sol prompt setting)`);
         }
+        const dedupedCodexSkills = writeCodexSkillDedup(
+            INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
+            AGENTS_HOME,
+        );
+        if (dedupedCodexSkills) {
+            allCodexGuidancePaths.push(dedupedCodexSkills.configPath);
+            console.log(`  \u2713 ${dedupedCodexSkills.configPath} (Codex duplicate skills disabled: ${dedupedCodexSkills.disabledCount})`);
+        }
     }
     syncWrittenPaths([...allInstalledFiles, ...allCodexGuidancePaths, ...publishedPointerPaths]);
     throwIfFault(FAULT_PHASES.AFTER_FILE_STAGING);
@@ -4003,6 +4015,7 @@ function executeUninstallPlan(plan, helpers = {}) {
     removeCodexQuestionGuidance(INSTALL_ROOT_RESOLUTION.codexHomeDirectory);
     removeCodexDeepenGuidance(INSTALL_ROOT_RESOLUTION.codexHomeDirectory);
     removeCodexSolSetting(INSTALL_ROOT_RESOLUTION.codexHomeDirectory);
+    removeCodexSkillDedup(INSTALL_ROOT_RESOLUTION.codexHomeDirectory);
     throwIfFault(FAULT_PHASES.AFTER_FILE_STAGING);
 
     if (existsSync(plan.settingsPath)) {
