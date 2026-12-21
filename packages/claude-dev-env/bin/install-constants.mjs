@@ -67,7 +67,7 @@ export const SUBAGENT_MODEL_POLICY_FILE_NAME = 'subagent-model-policy.json';
  * fills with one directory link per skill in that agents-home folder. A skill
  * whose SKILL.md sets `disable-model-invocation: true` is copied to
  * `~/.claude/skills` alone and kept out of the agents home, so Codex and other
- * scanners that ignore the flag never load it on their own; allowlisted skills
+ * scanners that ignore the flag never load it on their own; named-only skills
  * are listed in `~/.gemini/config/skills.json`, and Antigravity Desktop
  * `hub-2.42.0` omits skills with `disable-model-invocation: true` from `<skills>`.
  * The

@@ -2870,7 +2870,7 @@ function pruneRetiredSkills(installedSkillNames, priorManifestSkills) {
  * so the copy loop can write it to the Claude skills lookup folder alone.
  *
  * Codex scans the agents skills folder, so named-only skills stay out of that
- * folder while allowlisted entries are listed in `~/.gemini/config/skills.json`
+ * folder while those skills are listed in `~/.gemini/config/skills.json`
  * (Antigravity Desktop `hub-2.42.0` omits skills with
  * `disable-model-invocation: true` from `<skills>`). The lookup entry a prior
  * install published as a link into the agents home is unlinked first, so the
@@ -4343,7 +4343,7 @@ Examples:
   npx ${PACKAGE_NAME} --profiles editor,mel --only core
 
 Install location: ~/.claude/ by default; CLAUDE_CONFIG_DIR or --target selects another managed root.
-Skills and agents live under ~/.agents (sibling of ~/.claude). ~/.claude/agents is a directory pointer to that home, and ~/.claude/skills is a folder of links to the skills there, plus its own copy of each skill whose SKILL.md sets disable-model-invocation: true, which stays out of ~/.agents/skills for Codex and other scanners while allowlisted skills are listed in ~/.gemini/config/skills.json (Antigravity Desktop hub-2.42.0 omits skills with disable-model-invocation: true from <skills>).
+Skills and agents live under ~/.agents (sibling of ~/.claude). ~/.claude/agents is a directory pointer to that home, and ~/.claude/skills is a folder of links to the skills there, plus its own copy of each skill whose SKILL.md sets disable-model-invocation: true, which stays out of ~/.agents/skills for Codex and other scanners while those skills are listed in ~/.gemini/config/skills.json (Antigravity Desktop hub-2.42.0 omits skills with disable-model-invocation: true from <skills>).
 Named profiles resolve under LLM_SETTINGS_PROFILES_ROOT or ~/.claude-profiles/<directoryName>.
 Codex exec-policy files copy into ~/.codex/rules, or CODEX_HOME/rules when CODEX_HOME is set.
 A reinstall moves the Cursor rule files older installs generated under ~/.cursor/rules into the run backup.

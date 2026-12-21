@@ -270,13 +270,13 @@ export function hasValidAntigravitySkillsManifest(antigravityConfigDirectory) {
 }
 
 /**
- * Merge the allowlisted named-only skills entry into Antigravity skills.json.
+ * Merge the named-only skills entry into Antigravity skills.json.
  *
  * @param {{
  *   antigravityConfigDirectory: string,
  *   skillsLookupDirectory: string,
  *   includeOnlySkillNames: Iterable<string>,
- * }} options Target config directory, Claude skills folder, and allowed names.
+ * }} options Target config directory, Claude skills folder, and named-only skill names.
  * @returns {string | null} The manifest path when changed, or null otherwise.
  */
 export function writeAntigravitySkillsManifest({
