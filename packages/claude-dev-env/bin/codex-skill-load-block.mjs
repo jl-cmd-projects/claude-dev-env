@@ -132,7 +132,7 @@ export function renderCodexRuleGuidance(sourceDirectory, installedDirectory, { c
         .map(entry => entry.name)
         .sort();
     const globalRules = [];
-    const scopedRules = [];
+    const scopedRuleNamesByPaths = new Map();
     for (const name of ruleFiles) {
         const sourceText = readFileSync(join(sourceDirectory, name), 'utf8');
         const hasSeparatePolicy = name === 'question-presentation.md'
@@ -148,15 +148,20 @@ export function renderCodexRuleGuidance(sourceDirectory, installedDirectory, { c
             }));
             continue;
         }
-        const installedPath = join(installedDirectory, name).replaceAll('\\', '/');
         const patterns = scope[1].replace(/^paths:\s*/mu, '').replace(/^\s*-\s*/gmu, '').split(/\r?\n/u);
         const pathsText = patterns.map(pattern => `\`${pattern.trim().replace(/^["']|["']$/gu, '')}\``).join(', ');
-        scopedRules.push(`- For ${pathsText}, read \`${installedPath}\`.`);
+        const group = scopedRuleNamesByPaths.get(pathsText) ?? [];
+        group.push(name);
+        scopedRuleNamesByPaths.set(pathsText, group);
     }
+    const installedRoot = installedDirectory.replaceAll('\\', '/').replace(/\/+$/u, '');
+    const scopedRules = [...scopedRuleNamesByPaths.entries()].map(
+        ([pathsText, names]) => `- ${pathsText}: ${names.map(name => `\`${name}\``).join(', ')}.`,
+    );
     return [
         '## Shared rules',
         ...globalRules,
-        '## File-scoped rules',
+        `## File-scoped rules (under \`${installedRoot}/\`)`,
         scopedRules.join('\n'),
     ].join('\n\n');
 }
