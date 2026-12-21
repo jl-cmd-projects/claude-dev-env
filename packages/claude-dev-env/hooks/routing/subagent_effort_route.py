@@ -6,7 +6,7 @@ shipped file::
 
     {"model": "opus", "effort": "max"}              -> effort "low"
     {"model": "opus", "effort": "high"}             -> unchanged
-    {"model": "claude-sonnet-5-6"}                  -> effort "medium"
+    {"model": "claude-sonnet-5-6"}                  -> effort "low"
     {"model": "fable", "effort": "max"}             -> effort "low"
     {"model": "haiku", "effort": "max"}             -> effort "low"
     {"subagent_type": "fork"}                       -> unchanged
@@ -144,7 +144,7 @@ def routed_effort(family: str, effort: object, all_efforts_by_family: Mapping[st
     ::
 
         ("opus", "max") -> "low"          ("fable", "low") -> "low"
-        ("sonnet", None) -> "medium"
+        ("sonnet", None) -> "low"
 
     Args:
         family: An Anthropic model family.

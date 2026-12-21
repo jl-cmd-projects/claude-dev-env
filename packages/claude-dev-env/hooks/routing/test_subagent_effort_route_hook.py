@@ -58,9 +58,9 @@ def test_should_move_an_opus_spawn_at_xhigh_to_low() -> None:
     assert "permissionDecision" not in decision
 
 
-def test_should_give_a_sonnet_spawn_with_no_effort_medium() -> None:
+def test_should_give_a_sonnet_spawn_with_no_effort_low() -> None:
     decision = _hook_specific_output(_run_hook({"model": "sonnet", "prompt": "Do X."}))
-    assert decision["updatedInput"]["effort"] == "medium"
+    assert decision["updatedInput"]["effort"] == "low"
 
 
 def test_should_use_the_last_parent_model_when_the_spawn_names_none(tmp_path: Path) -> None:

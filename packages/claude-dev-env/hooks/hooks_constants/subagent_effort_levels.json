@@ -1,6 +1,6 @@
 {
   "opus": {"allowed": ["low", "medium", "high"], "default": "low"},
-  "sonnet": {"allowed": ["low", "medium"], "default": "medium"},
+  "sonnet": {"allowed": ["low", "medium"], "default": "low"},
   "fable": {"allowed": ["low"], "default": "low"},
   "haiku": {"allowed": ["low", "medium"], "default": "low"}
 }

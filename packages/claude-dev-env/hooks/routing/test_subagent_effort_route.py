@@ -219,9 +219,9 @@ def test_should_fall_back_when_the_file_is_missing(
     missing_path = tmp_path / "absent.json"
     fallback_levels = load_effort_levels(missing_path)
     assert route_spawn_input({"model": "sonnet"}, None, fallback_levels) == (
-        {"model": "sonnet", "effort": "medium"},
+        {"model": "sonnet", "effort": "low"},
         "sonnet",
-        "medium",
+        "low",
     )
     diagnostic_lines = capsys.readouterr().err.splitlines()
     assert len(diagnostic_lines) == 1

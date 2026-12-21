@@ -102,7 +102,7 @@ def test_ignore_usage_skips_the_meter_for_this_session_across_turns(
     )
     spawn_input = {**SPAWN_INPUT, "model": "claude-sonnet-5-5"}
     decision = _hook_specific_output(_run_hook(pace_script, spawn_input, **session))
-    assert decision["updatedInput"] == {**spawn_input, "effort": "medium"}
+    assert decision["updatedInput"] == {**spawn_input, "effort": "low"}
     assert not meter_call.exists()
 
     _assert_reshaped(_run_hook(
@@ -160,7 +160,7 @@ def test_should_pass_the_spawn_through_unchanged_when_usage_is_under_pace(
     ("spawn_pair", "routed_effort"),
     [
         ({"model": "claude-opus-5-5", "effort": "xhigh"}, "low"),
-        ({"model": "claude-sonnet-5-5"}, "medium"),
+        ({"model": "claude-sonnet-5-5"}, "low"),
         ({"model": "claude-fable-5-2", "effort": "max"}, "low"),
     ],
 )

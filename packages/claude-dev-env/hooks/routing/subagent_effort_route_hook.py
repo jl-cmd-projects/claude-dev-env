@@ -8,7 +8,7 @@ session's last assistant model from the transcript. With the shipped file::
 
     model "opus", effort "max"          -> updatedInput with effort "low"
     model "opus", effort "high"         -> no output
-    model "sonnet", no effort           -> updatedInput with effort "medium"
+    model "sonnet", no effort           -> updatedInput with effort "low"
     model "haiku", effort "max"         -> updatedInput with effort "low"
     subagent_type "fork"                -> no output
     no model, unreadable transcript     -> no output
