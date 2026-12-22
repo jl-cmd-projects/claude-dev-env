@@ -30,7 +30,7 @@ from git_hooks_constants.cleanup_push_gate_constants import (
     ALL_TARGETED_REQUIRED_LANES, CLOUD_CI_SESSION_ENV_VAR, CLOUD_CI_SESSION_SKIP_VALUE,
     DIFF_PLUS_HEADER_PREFIX_LEN, DIFF_QUOTED_B_PREFIX_LEN, DOT_SLASH_PREFIX_LEN, FULL_THRESHOLD_LINES,
     GIT_TIMEOUT_SECONDS, HEX_SHA_PATTERN, JSON_INDENT_SPACES, LANE_CLEANUP_FOCUSED,
-    LANE_SPEED_FOCUSED, MAX_ANCESTOR_COMMITS, MINIMUM_BRANCH_REF_FIELDS, MODE_FULL, MODE_TARGETED, SCHEMA_VERSION,
+    LANE_SPEED_FOCUSED, MAX_ANCESTOR_COMMITS, MINIMUM_BRANCH_REF_FIELDS, MODE_FULL, MODE_TARGETED, REPOSITORY_SLUG_PATTERN, SCHEMA_VERSION,
     SUBCOMMAND_CHECK, SUBCOMMAND_WRITE_RECORD, TARGETED_THRESHOLD_LINES, TREE_SHA_PATTERN,
 )
 from pre_push_base_reference import resolve_remote_name_from_arguments, resolve_usable_base_reference
@@ -461,17 +461,24 @@ def _resolve_write_targets(repo_dir: Path, args: argparse.Namespace) -> tuple[st
     return commit_sha, tree_sha, base_commit
 
 
+def _repository_slug(repo_dir: Path, remote_name: str) -> str:
+    _, remote_url = _run_git(repo_dir, ["remote", "get-url", remote_name])
+    slug_match = REPOSITORY_SLUG_PATTERN.search(remote_url)
+    return slug_match["slug"] if slug_match else ""
+
+
 def _write_record_command(args: argparse.Namespace) -> int:
     repo_dir = Path(args.repo).resolve()
     record_dir = Path(args.record_dir) if args.record_dir else default_record_directory()
     targets = _resolve_write_targets(repo_dir, args)
     if targets is None:
         return 1
-    _, tree_sha, base_commit = targets
+    commit_sha, tree_sha, base_commit = targets
     record: dict[str, object] = {
         "schema_version": SCHEMA_VERSION, "mode": args.mode, "lanes": _parse_lanes(args.lanes or []),
         "pass1_summary": (args.pass1_summary or "").strip(), "base_commit": base_commit, "tree": tree_sha,
         "recorded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "commit": commit_sha, "repository": _repository_slug(repo_dir, args.remote),
     }
     if args.mode == MODE_FULL:
         record.update(pass2_summary=(args.pass2_summary or "").strip(), parity_verified=bool(args.parity_verified), mutation_verified=bool(args.mutation_verified))

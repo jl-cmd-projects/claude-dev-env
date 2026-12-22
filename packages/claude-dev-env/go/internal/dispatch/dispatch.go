@@ -637,7 +637,7 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			calls = append(calls, r.py("blocking/bash_post_call_dispatcher.py"))
 		}
 		if reOwnedPRPost.MatchString(toolName) {
-			calls = append(calls, r.py("advisory/owned_pr_review_loop.py"))
+			calls = append(calls, r.py("advisory/owned_pr_review_loop.py"), r.py("advisory/cleanup_label.py"))
 		}
 		if reVerifyBeforeAct.MatchString(toolName) {
 			calls = append(calls, r.py("blocking/verify_before_acting.py"))

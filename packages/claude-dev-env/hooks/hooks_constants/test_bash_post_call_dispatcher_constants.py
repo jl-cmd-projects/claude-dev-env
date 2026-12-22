@@ -14,6 +14,7 @@ def test_roster_runs_the_pr_reminder_the_review_loop_and_the_verify_gate() -> No
     assert all_script_paths == [
         "advisory/pr_done_reminder.py",
         "advisory/owned_pr_review_loop.py",
+        "advisory/cleanup_label.py",
         "blocking/verify_before_acting.py",
     ]
 
