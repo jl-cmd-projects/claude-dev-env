@@ -44,8 +44,8 @@ The tool returns the session id (`local_...`) that links and follow-ups use.
 | 5 | The state the parent verified, with SHAs | `state` file |
 | 6 | Orchestrator: the Worker cap, which Workers start now with their first proof and finish line, and which wait. Worker: branch, owned files, first proof, finish line. | `team` file |
 | 7 | How to start Workers with the same script, and the absolute path of the progress log | `build` |
-| 8 | The user's hard limits, word for word, then a line that bans question and title rename tools | `limits` file, and `build` |
-| 9 | What exists when the first turn ends, then the 40-line report (`Verdict`, `Changed files`, `Commands run / Receipt SHA`, `Open risks`) | `done` file, and `build` |
+| 8 | The user's hard limits, word for word, then a line that bans question and title rename tools and says to make any choice it can undo and report it | `limits` file, and `build` |
+| 9 | What exists when the first turn ends, then the 40-line report (`Verdict`, `Changed files`, `Commands run / Receipt SHA`, `Open risks`), and a line to act on each completion note without polling | `done` file, and `build` |
 
 The Orchestrator's first report names each Worker as a linked session with its handle and branch, for example `[<Project>: <track>](#local_...)` (`<handle>`) owning `<branch>`.
 

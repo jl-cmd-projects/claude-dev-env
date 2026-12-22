@@ -9,8 +9,9 @@ Use this before a completion report or an answer about whether work is done.
 | Unfinished item | Effect on the goal |
 |---|---|
 | A missing deliverable, required check, needed approval, or requested delivery | The goal stays open. |
-| A step the user named as part of done, or one the result cannot be used safely without | The goal stays open. |
-| Recordkeeping that changes nothing about the result, such as an unsent status notice | The goal is complete. The notice stays open as its own task. |
+| An administrative step the user named as part of done, one that carries an essential requested result, or one whose absence affects usability, safety, or completeness | The goal stays open. |
+| Administration whose absence changes nothing about the result, its use, or its acceptance, such as a requested status notice not yet sent | The goal is complete. The item stays open as its own task. Mention it separately when it is useful or the active reporting rules require it. |
 
-Do reachable recordkeeping before you end the turn. Otherwise leave its next action or blocker on its task, and never mark it done to tidy the report.
-One finished goal closes neither the other goals nor the run.
+When one tracker item mixes the finished outcome with unfinished administration, mark its work complete, keep the outcome's goal and evidence, and open a separate administrative follow-up.
+Do reachable administrative work before you end the turn. Otherwise leave its next action or blocker on its task, and never mark it done to tidy the report.
+One finished goal closes neither the other goals nor the run. The acceptance conditions in the run record decide what the remaining work affects.
