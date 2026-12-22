@@ -98,11 +98,16 @@ def _late_fonts(page: Page, root: Locator) -> None:
     root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
     first_node.focus()
     zoomed_width = canvas.bounding_box()["width"]
+    first_node.press("Enter")
+    first_node.focus()
     page.evaluate(c.FINISH_FONTS_EXPRESSION)
     assert first_node.evaluate("(n)=>n===document.activeElement"), "Fonts that load late must not take the focus"
+    assert first_node.get_attribute("aria-expanded") == "true"
+    open_map = root.locator(c.STEP_MAP_SELECTOR).evaluate(c.STEP_MAP_MARKUP_EXPRESSION)
     assert canvas.bounding_box()["width"] == zoomed_width, "Fonts that load late must not reset the zoom"
-    first_node.blur()
-    root.get_by_role("button", name="Fit", exact=True).click()
+    first_node.press("Enter")
+    fresh_map = root.locator(c.STEP_MAP_SELECTOR).evaluate(c.STEP_MAP_MARKUP_EXPRESSION)
+    assert open_map == fresh_map, "An open step map must fit the fonts that loaded late"
 
 
 def _keyboard_and_zoom(page: Page, root: Locator) -> None:
@@ -275,15 +280,17 @@ def verify(path: Path, proof_directory: Path, browser_path: str | None = None, s
         page = browser.new_page(viewport=c.ALL_DESKTOP_VIEWPORT, device_scale_factor=1)
         all_errors = []
         page.on("pageerror", lambda each_error: all_errors.append(str(each_error)))
-        page.evaluate(c.HOLD_FONTS_EXPRESSION)
         page.set_content(path.read_text(encoding="utf-8"))
         root = page.locator(c.ROOT_SELECTOR)
-        _late_fonts(page, root)
         all_scenes = root.locator(c.DATA_SCENES_SELECTOR).evaluate(c.READ_SCENES_EXPRESSION)
         _dashboard(page, root, all_scenes, proof_directory)
         all_verdicts = [_verify_scene(page, root, each_scene, each_index, proof_directory) for each_index, each_scene in enumerate(all_scenes)]
         _verify_mobile(page, root, proof_directory)
         _verify_isolation(page, path.read_text(encoding="utf-8"))
+        page.set_viewport_size(c.ALL_DESKTOP_VIEWPORT)
+        page.evaluate(c.HOLD_FONTS_EXPRESSION)
+        page.set_content(path.read_text(encoding="utf-8"))
+        _late_fonts(page, root)
         assert not all_errors, all_errors
         browser.close()
     report = {"input": str(path), "diagrams": all_verdicts, "browser_errors": all_errors, "mobile_stacked_panel": "pass", "multiple_widget_isolation": "pass", "dark_host_contrast": "pass"}

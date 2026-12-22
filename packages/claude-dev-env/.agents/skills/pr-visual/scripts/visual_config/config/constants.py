@@ -123,7 +123,12 @@ HOLD_FONTS_EXPRESSION = (
     "() => { const ready = new Promise(resolve => { window.finishFonts = resolve; }); "
     "Object.defineProperty(Document.prototype, 'fonts', { configurable: true, get: () => ({ ready }) }); }"
 )
-FINISH_FONTS_EXPRESSION = "async () => { window.finishFonts(); await new Promise(requestAnimationFrame); }"
+FINISH_FONTS_EXPRESSION = (
+    "async () => { const own = CanvasRenderingContext2D.prototype.measureText; "
+    "CanvasRenderingContext2D.prototype.measureText = function (words) { return { width: own.call(this, words).width * 1.4 }; }; "
+    "window.finishFonts(); await new Promise(requestAnimationFrame); }"
+)
+STEP_MAP_MARKUP_EXPRESSION = "(n)=>n.outerHTML"
 PANEL_PARTS_SELECTOR = ".drawer .content > *"
 STACKED_PARTS_EXPRESSION = (
     "parts => parts.some((part, index) => index > 0 && part.getBoundingClientRect().top "

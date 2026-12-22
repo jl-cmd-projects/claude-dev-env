@@ -29,4 +29,4 @@ The viewer is a widget that other pages mount, so its style lives under its own 
 
 ## Check
 
-`scripts/verify.py` drives every node, mini-diagram, neighbor jump, fold, panel, zoom and keyboard step, both color schemes under a hostile host theme, two widgets on one page, and the phone layout. Then open its screenshots at 1440 pixels with the panel open and closed, and read every title, label and connection.
+`scripts/verify.py` drives every node, its mini-diagram, its first neighbor jump, every fold, panel, zoom and keyboard step, both color schemes under a hostile host theme, two widgets on one page, and the phone layout. Then open its screenshots at 1440 pixels with the panel open and closed, and read every title, label and connection.
