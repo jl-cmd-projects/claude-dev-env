@@ -60,6 +60,7 @@ VIEWER_PATH = SKILL_ROOT / "assets" / "viewer.html"
 ICONS_PATH = SKILL_ROOT / "assets" / "icons.symbols"
 ALL_DESKTOP_VIEWPORT = {"width": 1440, "height": 1200}
 ALL_MOBILE_VIEWPORT = {"width": 390, "height": 844}
+ALL_WIDE_VIEWPORT = {"width": 2560, "height": 1200}
 ROOT_SELECTOR = "[data-pr-visual]"
 DRAWER_SELECTOR = ".drawer"
 STAGE_SELECTOR = ".stage"

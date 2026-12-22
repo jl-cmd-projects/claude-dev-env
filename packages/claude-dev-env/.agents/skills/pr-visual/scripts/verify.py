@@ -92,8 +92,12 @@ def _keyboard_and_zoom(page: Page, root: Locator) -> None:
     page.keyboard.press("Enter")
     page.keyboard.press("Escape")
     assert first_node.evaluate("(n)=>n===document.activeElement")
+    canvas = root.locator(c.CANVAS_SELECTOR)
+    page.set_viewport_size(c.ALL_WIDE_VIEWPORT)
+    fitted_width = canvas.bounding_box()["width"]
     root.get_by_role("button", name=c.ZOOM_BUTTON_LABEL, exact=True).click()
-    assert root.locator(c.CANVAS_SELECTOR).evaluate(c.CANVAS_WIDTH_EXPRESSION)
+    assert canvas.bounding_box()["width"] > fitted_width, "Zoom in must enlarge a map that already fits a wide screen"
+    page.set_viewport_size(c.ALL_DESKTOP_VIEWPORT)
     root.get_by_role("button", name="Fit", exact=True).click()
     assert root.locator(c.CANVAS_SELECTOR).evaluate(c.CANVAS_WIDTH_EXPRESSION) == ""
     assert not root.locator(".canvas svg text").evaluate_all(c.OVERFLOW_EXPRESSION)

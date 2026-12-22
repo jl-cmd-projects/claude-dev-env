@@ -118,7 +118,7 @@ const scenes = JSON.parse($('[data-scenes]').textContent), icons = `__ICONS__`, 
 const SANS = '"IBM Plex Sans","Helvetica Neue",Arial,sans-serif', LINE = 22, MARGIN = 28;
 const isIssue = scene => scene.pr.kind === 'issue', refName = scene => (isIssue(scene) ? 'Issue' : 'Pull request');
 const canvas = $('.canvas'), tabs = $('.tabs'), drawer = $('.drawer'), workspace = $('.workspace'), content = $('.content');
-let active = 0, zoom = 1, map_width = 1440, last_focus;
+let active = 0, map_width = 1440, last_focus;
 canvas.id = prefix + 'diagram'; drawer.id = prefix + 'details';
 
 function el(tag, attributes = {}, value) {
@@ -339,8 +339,7 @@ function drawFlow(svg, scene) {
   all_card_arrows.forEach(([path, target, kind]) => cardArrow(svg, path, target, kind));
 }
 function setZoom(value, is_fit = false) {
-  zoom = Math.max(.25, Math.min(2, value));
-  canvas.style.width = is_fit ? '' : `${map_width * zoom}px`;
+  canvas.style.width = is_fit ? '' : `${map_width * Math.max(.25, Math.min(2, value))}px`;
   canvas.style.minWidth = is_fit ? '' : '0';
   canvas.style.maxWidth = is_fit ? '' : 'none';
 }
@@ -373,8 +372,9 @@ scenes.forEach((scene, index) => {
 tabs.hidden = scenes.length < 2;
 $('.close').onclick = () => close();
 root.addEventListener('keydown', event => { if (event.key === 'Escape' && !drawer.hidden) { event.preventDefault(); close(); } });
-$('[data-plus]').onclick = () => setZoom(zoom + .2);
-$('[data-minus]').onclick = () => setZoom(zoom - .2);
+const shownZoom = () => canvas.getBoundingClientRect().width / map_width;
+$('[data-plus]').onclick = () => setZoom(shownZoom() + .2);
+$('[data-minus]').onclick = () => setZoom(shownZoom() - .2);
 $('[data-fit]').onclick = () => setZoom(1, true);
 const showWords = (title, field) => event => { resetSelection(); const scene = scenes[active]; openPanel(title, event.currentTarget, ...scene[field].map(each => dom('p', each)), field === 'comparison' && scene.summary && fold(`${refName(scene)} description at capture`, dom('pre', scene.summary))); };
 $('[data-compare]').onclick = showWords('Summary vs code', 'comparison');
