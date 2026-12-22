@@ -116,11 +116,11 @@ test('registers the turn review Stop hook in the background on Claude Code only'
         );
         const [stopHook] = turnReviewHooks('Stop');
         assert.equal(turnReviewHooks('Stop').length, 1);
-        assert.equal(stopHook.asyncRewake, true);
+        assert.equal(stopHook.async, true);
         assert.equal(stopHook.timeout, 300);
-        assert.equal(typeof stopHook.rewakeSummary, 'string');
+        assert.equal(stopHook.asyncRewake, undefined);
         const [promptHook] = turnReviewHooks('UserPromptSubmit');
-        assert.equal(promptHook.asyncRewake, undefined);
+        assert.equal(promptHook.async, undefined);
         const codexHooksText = readFileSync(join(homeDirectory, '.codex', 'hooks.json'), 'utf8');
         assert.equal(codexHooksText.includes('turn_review_gate.py'), false, 'Codex gets no turn review');
         const cursorHooksPath = join(homeDirectory, DEFAULT_CURSOR_DIRECTORY_NAME, 'hooks.json');
@@ -700,7 +700,7 @@ test('a blocked shared rule destination fails the install and keeps the existing
 });
 
 
-test('a full install writes only native Cursor hooks: AGENTS.md on sessionStart and the open tasks gate on stop; uninstall removes exactly those', () => {
+test('a full install writes only native Cursor hooks: AGENTS.md on sessionStart and no open tasks gate; uninstall removes exactly those', () => {
     const homeDirectory = mkdtempSync(join(tmpdir(), 'cdev-cursor-guidance-'));
     try {
         const cursorHooksPath = join(homeDirectory, DEFAULT_CURSOR_DIRECTORY_NAME, 'hooks.json');
@@ -738,10 +738,7 @@ test('a full install writes only native Cursor hooks: AGENTS.md on sessionStart 
         assert.match(readFileSync(guidancePath, 'utf8'), /\*\*Asks\*\*/);
         const sessionOutput = execSync(guidanceCommands[0], { input: '{}', encoding: 'utf8' });
         assert.equal(JSON.parse(sessionOutput).additional_context, readFileSync(guidancePath, 'utf8'));
-        const gateCommands = cursorHooks.hooks.stop.map(entry => entry.command).filter(command => command.includes('open_tasks_stop_gate.py'));
-        assert.equal(gateCommands.length, 1);
-        assert.deepEqual(cursorHooks.hooks.stop.filter(entry => entry.command === userStopEntry.command), [userStopEntry]);
-        assert.equal(execSync(gateCommands[0], { input: '{"conversation_id": "c-1", "status": "completed"}', encoding: 'utf8' }), '');
+        assert.deepEqual(cursorHooks.hooks.stop, [userStopEntry]);
         assert.equal(cursorHooks.hooks.beforeSubmitPrompt, undefined);
 
         runInstaller(homeDirectory, ['--uninstall']);

@@ -272,7 +272,7 @@ const titleFor = item => `<h3><a href="/agent/${encodeURIComponent(item.id)}">${
 const placeFor = item => [item.machine, item.counts ? `${item.counts.done} of ${count(item.counts.total, "task")} done` : "", item.parent_id ? "worker" : ""].filter(Boolean).join(", ");
 const doingFor = item => [item.current_task, item.activity].filter(Boolean).join(": ");
 
-const needFor = item => item.needs_action || (item.problems.length ? `Its status failed the checks: ${item.problems[0].text}` : "");
+const needFor = item => [item.needs_action, item.problems.length ? `Its status failed the checks: ${item.problems[0].text}` : ""].filter(Boolean).join(" ");
 
 const meterFor = item => item.progress_percent === null || item.bucket === "done" ? "" : `<div class="meter" role="img" aria-label="${item.progress_percent}% done"><i style="width:${item.progress_percent}%"></i></div>`;
 

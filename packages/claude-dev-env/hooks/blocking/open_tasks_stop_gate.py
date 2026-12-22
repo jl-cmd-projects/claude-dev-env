@@ -2,8 +2,8 @@
 """Stop hook that decides whether an agent may end its turn.
 
 A Claude Code stop goes to the stop judge: a free check, then one small model
-call, as ``stop_judge.py`` describes. Yes prints nothing, and no gives the
-agent one sentence. A review child goes ahead at once.
+call, as ``stop_judge.py`` describes. Yes prints nothing, and no saves one
+sentence for the next prompt. A review child goes ahead at once.
 
 A Cursor payload and a Codex turn get the checks below.
 
@@ -15,7 +15,10 @@ leaves a trace there: at least one tracker call after the prompt::
     update_plan                    (Codex)
     mcp__ccd_turn__update_plan     (Claude Code desktop plan)
 
-The gate holds the turn once when all three hold::
+The user has already read the closing reply when a Stop hook runs, so the gate
+holds no turn: every finding is saved with
+``reply_findings.record_reply_findings`` and ``session/tracking_nudge.py`` adds
+each note to the next prompt. The gate saves a note when all three hold::
 
     the prompt that started the turn asks for work   (open_task_asks.is_ask)
     the turn ran a work tool: any tool but a tracker call, the title tool,
@@ -23,25 +26,25 @@ The gate holds the turn once when all three hold::
         or Codex request_user_input
     the turn made no tracker call
 
-    block: "Export the APKs" -> Bash, Edit -> stop
+    note:  "Export the APKs" -> Bash, Edit -> stop
     allow: "Export the APKs" -> TaskCreate, Bash, Edit -> stop
     allow: "did the export fail?" -> Bash -> stop
     allow: "Export the APKs" -> reply only -> stop
     allow: "Export the APKs" -> AskUserQuestion -> stop
 
-A Claude Code session that has no tracker tool cannot act on that hold, so the
+A Claude Code session that has no tracker tool cannot act on that note, so the
 gate passes the turn when the transcript shows the session's tool lists and no
 tracker in them::
 
     allow: prompt_snapshot tools and deferred_tools_delta name no tracker,
            and no deferred_tools_record or call names one
-    block: a deferred_tools_delta lists TaskCreate, even when not yet loaded
-    block: no prompt_snapshot tools list or no deferred_tools_delta (Codex, Cursor)
+    note:  a deferred_tools_delta lists TaskCreate, even when not yet loaded
+    note:  no prompt_snapshot tools list or no deferred_tools_delta (Codex, Cursor)
 
-The user reads the task list to see what is open, so the gate also holds the
-turn once when completed items sit beside open ones::
+The user reads the task list to see what is open, so the gate also saves a note
+when completed items sit beside open ones::
 
-    block: 27 completed, 13 pending -> stop
+    note:  27 completed, 13 pending -> stop
     allow: 3 completed, none open   -> stop
     allow: 13 pending               -> stop
 
@@ -55,11 +58,7 @@ item that a later list carried does not count::
 A list that ``CLAUDE_CODE_TASK_LIST_ID`` shares with other sessions is left
 alone.
 
-The user has already read the closing reply when a Stop hook runs, so a hold
-on its wording makes the user read a second reply. Three wording checks
-record a finding with ``reply_findings.record_reply_findings`` and let the
-stop go ahead; ``session/tracking_nudge.py`` adds each note to the next
-prompt::
+Three wording checks read the reply::
 
     operator route: the reply sends work to the user's own computer, a secret the
         user hands over, or a service the user runs, with the phrases
@@ -86,21 +85,21 @@ one model call in ``closing_reply_judge.py`` reads the reply; Codex and Cursor
 stops, and a host with no ``claude``, use the phrase checks that
 ``closing_reply_shapes.py`` describes. A judge that times out or gives no
 usable verdict lets the stop go ahead. A stop inside a judge or review child
-(``CLAUDE_TURN_REVIEW_CHILD=1``) goes ahead at once. The gate holds the turn
-once::
+(``CLAUDE_TURN_REVIEW_CHILD=1``) goes ahead at once. The gate saves these notes
+once per turn::
 
-    block: "The benchmark table will be posted when you get back."  no typed prompt asked for a report
-    block: "What I deferred:" over 3 or more items             no question tool call this turn
+    note:  "The benchmark table will be posted when you get back."  no typed prompt asked for a report
+    note:  "What I deferred:" over 3 or more items             no question tool call this turn
     allow: the same list after an AskUserQuestion call
     allow: an "In progress:" footer over 9 items     the list check reads only the reply above the footer
     allow: the same promise after the prompt "report back when the run ends"
     allow: any reply when the transcript cannot be read
 
-Such a hold names what it found and the steps, then one line that ends the
-turn, then when the reply may stay as it is::
+Each of these findings names what it found and the steps, then one line for
+the next reply, then when the reply may stay as it is::
 
-    promise only   -> "The user has already read the held reply, so do not send it again. Then send a short reply that holds only the corrected lines and end the turn. Leave the promise as it is only when ..."
-    list present   -> "Then send a short reply that names what you did and end the turn. Leave the list as it is only when ..."
+    promise only   -> "The user has already read that reply, so leave it as it is and apply this rule in your next reply. Leave the promise as it is only when ..."
+    list present   -> "In your next reply, name what you did in one short line. Leave the list as it is only when ..."
 
 One reason carries every finding.
 
@@ -110,12 +109,11 @@ An unattended run lets every stop go ahead at once, with no check, when the loca
     allow: opt-in on, a print run or CLAUDE_CODE_SESSION_ATTENDED=0
     unchanged: no opt-in file (a fresh install), an opt-in whose enabled is not true, or an attended session
 
-A hold exits with code 2 and writes the reason to stdout and stderr. Claude
-Code marks a held stop with ``stop_hook_active``. Codex turns the reason into
-a continuation prompt. A Cursor payload (it carries ``conversation_id``) exits
-with code 0 and gets the reason as ``followup_message``, which Cursor submits
-as the next user message; a Cursor stop whose ``loop_count`` shows a follow-up already sent
-passes, and so does one whose ``status`` is ``aborted`` or ``error``. A TodoWrite
+Every stop exits with code 0 and prints nothing. A finding is saved under the
+payload's ``session_id``; a payload with none records nothing, and Cursor
+registers no prompt hook that delivers notes. A Cursor stop (its payload carries
+``conversation_id``) whose ``loop_count`` is above 0, or whose ``status`` is
+``aborted`` or ``error``, gets no finding. A TodoWrite
 call that a Cursor ``CallDynamicTool`` call wraps counts as a TodoWrite call.
 """
 
@@ -138,7 +136,7 @@ from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY
 from hooks_constants.once_per_session_constants import SESSION_ID_KEY
-from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.deferred_finding import defer_stop_finding
 from hooks_constants.unattended_session import is_unattended_adapter_session
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask
@@ -391,7 +389,7 @@ def tracker_reasons(
 
 
 class ClosingReplyFinding(NamedTuple):
-    """One closing-reply shape the gate found: what it found and the steps, the line that ends the turn, and when to keep the reply."""
+    """One closing-reply shape the gate found: what it found and the steps, the line for the next reply, and when to keep the reply."""
 
     reason: str
     closing_instruction: str
@@ -519,7 +517,7 @@ def turn_block_reason(all_hook_input_fields: dict[str, object], replay: Transcri
 
     ::
 
-        tracker finding only           -> the finding, then "Then end the turn. Leave the reply as it stands."
+        tracker finding only           -> the finding, then "Leave the reply as it stands."
         promise and list findings      -> both findings, the list's closing line, then both keep conditions
 
     A Codex continuation asks for the next authorized step when the closing text still describes unfinished work.
@@ -563,7 +561,7 @@ def continued_stop_reason(all_hook_input_fields: dict[str, object], replay: Tran
 
         another hook held, the reply promises a report, first time this turn  -> the promised report reason
         the same turn again                                                    -> None
-        a stop after this gate held the turn                                   -> None
+        a stop after this gate noted the turn                                   -> None
         no turn key, a Cursor payload, or a marker that cannot be kept         -> None
 
     The turn key is the ``uuid`` of the prompt record that started the turn.
@@ -672,7 +670,9 @@ def main() -> int:
     if block_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, CHILD_STOP_EVENT if is_child_stop else HOOK_EVENT_NAME, block_reason)
-    return hold_stop(hook_input, block_reason)
+    if is_child_stop:
+        return ALLOW_EXIT_CODE
+    return defer_stop_finding(hook_input, Path(__file__).stem, block_reason)
 
 
 if __name__ == "__main__":

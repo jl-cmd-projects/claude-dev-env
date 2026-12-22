@@ -9,6 +9,14 @@ from __future__ import annotations
 
 ENTER_WORKTREE_TOOL_NAME: str = "EnterWorktree"
 ENTER_WORKTREE_PATH_INPUT_KEY: str = "path"
+MANAGED_WORKTREES_FOLDER: str = "/.claude/worktrees/"
+
+PROMPTING_PATH_DENY_REASON: str = (
+    "This call would stop a cloud session on a permission prompt: {path} is outside a "
+    ".claude/worktrees/ folder. Run `cd {path}` in Bash instead. A checkout the shell must "
+    "stay in goes under the repository: `git worktree add <repo>/.claude/worktrees/<name> <ref>`, "
+    "then `cd` there."
+)
 
 ORIGIN_REMOTE_NAME: str = "origin"
 ORIGIN_HEAD_SYMBOLIC_REF: str = "refs/remotes/origin/HEAD"

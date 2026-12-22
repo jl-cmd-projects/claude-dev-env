@@ -11,7 +11,6 @@ from hooks_constants.closing_question_round_gate_constants import (
     PATH_EDGE_CHARACTERS,
     NO_OPEN_ITEMS_DECLARATION,
     OPEN_ITEM_MARKER_PATTERN,
-    OUTPUT_WATCHDOG_SECONDS,
     STDIN_WATCHDOG_SECONDS,
 )
 
@@ -65,7 +64,7 @@ def test_escaped_printable_ascii_pattern_should_find_only_printable_ascii_escape
 
 
 def test_watchdogs_should_end_a_held_stop_inside_the_host_timeout_of_ten_seconds() -> None:
-    assert STDIN_WATCHDOG_SECONDS + OUTPUT_WATCHDOG_SECONDS < 10
+    assert STDIN_WATCHDOG_SECONDS < 10
 
 
 @pytest.mark.parametrize(

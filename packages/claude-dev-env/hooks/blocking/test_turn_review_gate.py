@@ -12,6 +12,7 @@ import pytest
 import turn_review_gate
 import turn_review_snapshot
 import turn_review_state
+from stop_note_test_support import take_stop_finding
 from pii_prevention_blocker_parts import repository_exemption
 
 GATE_PATH = Path(turn_review_gate.__file__)
@@ -66,6 +67,9 @@ if os.environ.get("STUB_BLOCK_STATE_WRITE"):
         each_state_file.mkdir()
 print(json.dumps({"type": "result", "is_error": False, "result": os.environ["STUB_REVIEW_TEXT"]}))
 """
+
+
+pytestmark = pytest.mark.usefixtures("isolated_notes")
 
 
 @pytest.fixture(autouse=True)
@@ -155,15 +159,17 @@ def run_hook(
         env=environment,
         check=False,
     )
-    hook_output = json.loads(completed_process.stdout) if completed_process.stdout.strip() else {}
-    if not hook_output:
-        assert completed_process.returncode == 0, completed_process.stderr
-        assert completed_process.stdout == ""
-        assert completed_process.stderr == ""
-        return hook_output
-    assert completed_process.returncode == 2, completed_process.stderr
-    assert completed_process.stderr == str(hook_output["reason"])
-    return hook_output
+    assert completed_process.returncode == 0, completed_process.stderr
+    assert completed_process.stdout == ""
+    assert completed_process.stderr == ""
+    if hook_event_name != "Stop":
+        return {}
+    return saved_finding(environment)
+
+
+def saved_finding(environment: dict[str, str]) -> dict[str, object]:
+    finding = take_stop_finding(SESSION_ID, "turn_review_gate", environment["TMPDIR"])
+    return {} if finding is None else {"reason": finding}
 
 
 def start_hook(environment: dict[str, str], hook_event_name: str) -> subprocess.Popen[str]:
@@ -191,13 +197,6 @@ def wait_for_review_calls(environment: dict[str, str], expected_count: int) -> N
 def saved_state(environment: dict[str, str]) -> dict[str, object]:
     [state_file] = Path(environment["TMPDIR"]).glob("turn-review-*.json")
     return json.loads(state_file.read_text())
-
-
-def age_last_wake(environment: dict[str, str], seconds: float) -> None:
-    [state_file] = Path(environment["TMPDIR"]).glob("turn-review-*.json")
-    state = json.loads(state_file.read_text())
-    state["last_wake_at"] = state["last_wake_at"] - seconds
-    state_file.write_text(json.dumps(state))
 
 
 def edit_service(project: Path, round_number: int) -> None:
@@ -236,7 +235,7 @@ def test_should_block_the_stop_with_the_finding_when_the_turn_leaves_a_bug(
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
     stop_output = run_hook(gate_environment, "Stop")
-    assert stop_output["decision"] == "block"
+    assert "reason" in stop_output
     assert FINDING_TEXT in str(stop_output["reason"])
     assert "app" in str(stop_output["reason"])
 
@@ -257,7 +256,7 @@ def test_should_block_the_stop_with_the_finding_when_the_review_state_cannot_be_
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
     stop_output = run_hook({**gate_environment, "STUB_BLOCK_STATE_WRITE": "1"}, "Stop")
-    assert stop_output["decision"] == "block"
+    assert "reason" in stop_output
     assert FINDING_TEXT in str(stop_output["reason"])
 
 
@@ -370,7 +369,7 @@ def test_should_read_the_json_findings_after_an_empty_list_in_the_prose(
     )
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def test_should_keep_a_json_finding_whose_summary_holds_an_empty_list(
@@ -381,7 +380,7 @@ def test_should_keep_a_json_finding_whose_summary_holds_an_empty_list(
     )
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def test_should_keep_the_json_findings_before_an_empty_list_in_the_prose(
@@ -393,7 +392,7 @@ def test_should_keep_the_json_findings_before_an_empty_list_in_the_prose(
     )
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def test_should_skip_a_project_folder_it_cannot_read(
@@ -421,7 +420,7 @@ def test_should_read_a_text_finding_beside_an_inline_empty_list(
     )
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def test_should_allow_the_stop_without_a_review_when_the_turn_changed_nothing(
@@ -454,7 +453,7 @@ def test_should_block_on_a_finding_the_review_reports_as_json(
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
     stop_output = run_hook(gate_environment, "Stop")
-    assert stop_output["decision"] == "block"
+    assert "reason" in stop_output
     assert "src/service.py:1 The retry is gone." in str(stop_output["reason"])
 
 
@@ -467,7 +466,7 @@ def test_should_read_the_json_findings_after_a_bracket_in_the_prose(
     )
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def test_should_allow_the_stop_when_the_json_findings_are_empty(
@@ -565,8 +564,8 @@ def test_should_stop_blocking_after_three_blocks_in_a_row(
         (project / "app" / "src" / "service.py").write_text(
             f"def update():\n    call({each_round})\n"
         )
-        all_decisions.append(run_hook(gate_environment, "Stop").get("decision"))
-    assert all_decisions == ["block", "block", "block", None]
+        all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
+    assert all_decisions == [True, True, True, False]
     assert len(review_calls(gate_environment)) == 3
 
 
@@ -578,10 +577,9 @@ def test_should_reset_the_block_count_on_a_user_prompt_after_a_capped_stop(
         edit_service(project, each_round)
         run_hook(gate_environment, "Stop")
     assert run_hook(gate_environment, "Stop") == {}
-    age_last_wake(gate_environment, 60)
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def test_should_reset_the_block_count_on_a_user_prompt_after_two_wakes(
@@ -591,13 +589,12 @@ def test_should_reset_the_block_count_on_a_user_prompt_after_two_wakes(
     all_decisions = []
     for each_round in range(2):
         edit_service(project, each_round)
-        all_decisions.append(run_hook(gate_environment, "Stop").get("decision"))
-    age_last_wake(gate_environment, 60)
+        all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
     run_hook(gate_environment, "UserPromptSubmit")
     for each_round in range(2, 6):
         edit_service(project, each_round)
-        all_decisions.append(run_hook(gate_environment, "Stop").get("decision"))
-    assert all_decisions == ["block", "block", "block", "block", "block", None]
+        all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
+    assert all_decisions == [True, True, True, True, True, False]
 
 
 def test_should_keep_the_block_count_on_a_task_notification_prompt(
@@ -607,7 +604,6 @@ def test_should_keep_the_block_count_on_a_task_notification_prompt(
     for each_round in range(3):
         edit_service(project, each_round)
         run_hook(gate_environment, "Stop")
-    age_last_wake(gate_environment, 60)
     run_hook(
         gate_environment,
         "UserPromptSubmit",
@@ -623,12 +619,12 @@ def test_should_reset_the_block_count_on_a_stop_that_changed_nothing(
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
     edit_service(project, 0)
-    all_decisions = [run_hook(gate_environment, "Stop").get("decision")]
-    all_decisions.append(run_hook(gate_environment, "Stop").get("decision"))
+    all_decisions = [run_hook(gate_environment, "Stop").get("reason") is not None]
+    all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
     for each_round in range(1, 4):
         edit_service(project, each_round)
-        all_decisions.append(run_hook(gate_environment, "Stop").get("decision"))
-    assert all_decisions == ["block", None, "block", "block", "block"]
+        all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
+    assert all_decisions == [True, False, True, True, True]
 
 
 def test_should_review_the_turn_when_the_next_prompt_runs_before_its_stop(
@@ -638,7 +634,7 @@ def test_should_review_the_turn_when_the_next_prompt_runs_before_its_stop(
     drop_retry(project)
     run_hook(gate_environment, "UserPromptSubmit")
     stop_output = run_hook(gate_environment, "Stop")
-    assert stop_output["decision"] == "block"
+    assert "reason" in stop_output
     assert FINDING_TEXT in str(stop_output["reason"])
 
 
@@ -708,7 +704,7 @@ def test_should_review_only_the_lines_the_turn_adds_after_it_switches_branches(
     (repository / "src" / "config.py").write_text("retries = 3\ntimeout = 5\n")
     git(repository, "commit", "-q", "-am", "add a timeout")
     add_log_line(repository)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+timeout = 5", "+    log()"]
 
 
@@ -723,7 +719,7 @@ def test_should_review_a_commit_the_turn_pushes_to_main_after_the_switch(
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
     git(repository, "update-ref", "refs/remotes/origin/main", "HEAD")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
@@ -743,7 +739,7 @@ def test_should_leave_out_the_earlier_commits_of_the_branch_the_turn_rewrites_or
     git(repository, *all_commit_arguments)
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
@@ -756,7 +752,7 @@ def test_should_keep_the_prompt_snapshot_as_the_base_in_a_checkout_with_no_defau
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
     git(repository, "switch", "-q", "-c", "other")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
@@ -767,7 +763,7 @@ def test_should_review_a_commit_the_turn_makes_on_the_branch_it_started_on(
     run_hook(gate_environment, "UserPromptSubmit")
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
@@ -823,7 +819,7 @@ def test_should_review_only_the_commit_the_turn_makes_after_it_leaves_its_branch
     git(repository, "switch", "-q", "-c", "fix", "main")
     add_log_line(repository)
     git(repository, "commit", "-q", "-am", "log each update")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
@@ -844,7 +840,7 @@ def test_should_review_a_line_the_turn_writes_as_main_has_it_on_a_branch_behind_
     (repository / "src" / "service.py").write_text("@with_retry\ndef update():\n    call(timeout=5)\n")
     if turn_line_state == "committed":
         git(repository, "commit", "-q", "-am", "add a timeout")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    call(timeout=5)"]
 
 
@@ -859,7 +855,7 @@ def test_should_review_the_turn_undoing_a_commit_of_its_branch(
     start_on_a_feature_commit(repository)
     run_hook(gate_environment, "UserPromptSubmit")
     git(repository, *all_git_arguments)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    call()"]
 
 
@@ -878,7 +874,7 @@ def test_should_leave_out_the_earlier_commits_of_a_branch_the_turn_brings_up_to_
     run_hook(gate_environment, "UserPromptSubmit")
     git(repository, *all_git_arguments)
     add_log_line(repository)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert reviewed_added_lines(repository, gate_environment) == ["+    log()"]
 
 
@@ -928,7 +924,7 @@ def test_should_start_the_turn_on_the_first_stop_without_a_prompt_snapshot(
     drop_retry(project)
     assert run_hook(gate_environment, "Stop") == {}
     (project / "app" / "src" / "service.py").write_text("def update():\n    call(1)\n")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
 
 
 def _hang_git_calls(monkeypatch: pytest.MonkeyPatch, hung_folder: Path, hung_word: str) -> None:
@@ -1008,7 +1004,7 @@ def test_should_end_the_prompt_inside_its_run_budget_when_git_add_hangs(
     assert time.monotonic() - started_at < 1.5
 
 
-def test_should_keep_counting_holds_when_each_wake_fires_a_prompt_event(
+def test_should_reset_the_count_on_each_quick_user_prompt_after_a_noted_stop(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
@@ -1017,13 +1013,13 @@ def test_should_keep_counting_holds_when_each_wake_fires_a_prompt_event(
         (project / "app" / "src" / "service.py").write_text(
             f"def update():\n    call({each_round})\n"
         )
-        all_decisions.append(run_hook(gate_environment, "Stop").get("decision"))
+        all_decisions.append(run_hook(gate_environment, "Stop").get("reason") is not None)
         run_hook(gate_environment, "UserPromptSubmit")
-    assert all_decisions == ["block", "block", "block", None]
-    assert len(review_calls(gate_environment)) == 3
+    assert all_decisions == [True, True, True, True]
+    assert len(review_calls(gate_environment)) == 4
 
 
-def test_should_stay_capped_on_a_prompt_that_comes_right_after_the_third_hold(
+def test_should_review_again_on_a_user_prompt_that_comes_right_after_the_third_note(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
@@ -1034,8 +1030,8 @@ def test_should_stay_capped_on_a_prompt_that_comes_right_after_the_third_hold(
         run_hook(gate_environment, "Stop")
     run_hook(gate_environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(gate_environment, "Stop") == {}
-    assert len(review_calls(gate_environment)) == 3
+    assert "reason" in run_hook(gate_environment, "Stop")
+    assert len(review_calls(gate_environment)) == 4
 
 
 def test_should_review_a_range_once_when_a_second_stop_comes_during_the_review(
@@ -1048,8 +1044,8 @@ def test_should_review_a_range_once_when_a_second_stop_comes_during_the_review(
     second_stop_output = run_hook(gate_environment, "Stop")
     first_stdout, first_stderr = first_stop.communicate(timeout=30)
     assert second_stop_output == {}
-    assert first_stop.returncode == 2, first_stderr
-    assert json.loads(first_stdout)["decision"] == "block"
+    assert (first_stop.returncode, first_stdout, first_stderr) == (0, "", "")
+    assert "reason" in saved_finding(gate_environment)
     assert len(review_calls(gate_environment)) == 1
 
 
@@ -1096,6 +1092,7 @@ def test_should_print_nothing_when_the_review_times_out(
     capsys.readouterr()
     assert _run_gate_in_process(monkeypatch, gate_environment, "Stop") == 0
     assert capsys.readouterr() == ("", "")
+    assert saved_finding(gate_environment) == {}
     assert "did not finish: timed out" in turn_review_log(isolated_home)
 
 
@@ -1163,9 +1160,9 @@ def test_should_log_a_line_that_holds_a_lone_surrogate_as_escape_text(
 
 def test_should_register_the_stop_review_to_run_in_the_background() -> None:
     [stop_registration] = registered_turn_review_hooks("Stop")
-    assert stop_registration["asyncRewake"] is True
+    assert stop_registration["async"] is True
     assert stop_registration["timeout"] > turn_review_gate.STOP_RUN_BUDGET_SECONDS
-    assert str(stop_registration["rewakeSummary"]).strip()
+    assert not {"asyncRewake", "rewakeMessage", "rewakeSummary"} & set(stop_registration)
 
 
 def test_should_keep_the_prompt_snapshot_in_the_foreground() -> None:
@@ -1174,7 +1171,7 @@ def test_should_keep_the_prompt_snapshot_in_the_foreground() -> None:
     assert "async" not in prompt_registration
 
 
-def test_should_hold_a_headless_stop_through_the_decision_and_the_exit_code(
+def test_should_save_a_headless_stop_finding_and_print_nothing(
     project: Path, gate_environment: dict[str, str]
 ) -> None:
     run_hook(gate_environment, "UserPromptSubmit")
@@ -1188,11 +1185,8 @@ def test_should_hold_a_headless_stop_through_the_decision_and_the_exit_code(
         env=gate_environment,
         check=False,
     )
-    assert completed_process.returncode == 2
-    hold_output = json.loads(completed_process.stdout)
-    assert hold_output["decision"] == "block"
-    assert hold_output["reason"] == completed_process.stderr
-    assert FINDING_TEXT in completed_process.stderr
+    assert (completed_process.returncode, completed_process.stdout, completed_process.stderr) == (0, "", "")
+    assert FINDING_TEXT in str(saved_finding(gate_environment)["reason"])
 
 
 def test_should_wait_for_the_state_lock_before_it_claims_the_turn(
@@ -1206,8 +1200,8 @@ def test_should_wait_for_the_state_lock_before_it_claims_the_turn(
         running_stop = start_hook(gate_environment, "Stop")
         time.sleep(0.5)
     stop_stdout, stop_stderr = running_stop.communicate(timeout=30)
-    assert running_stop.returncode == 2, stop_stderr
-    assert json.loads(stop_stdout)["decision"] == "block"
+    assert (running_stop.returncode, stop_stdout, stop_stderr) == (0, "", "")
+    assert "reason" in saved_finding(gate_environment)
 
 
 def test_should_count_the_hold_when_the_lock_frees_late_after_the_review(
@@ -1222,8 +1216,8 @@ def test_should_count_the_hold_when_the_lock_frees_late_after_the_review(
         assert is_locked
         time.sleep(turn_review_gate.STATE_LOCK_WAIT_SECONDS + 1.5)
     stop_stdout, stop_stderr = running_stop.communicate(timeout=30)
-    assert running_stop.returncode == 2, stop_stderr
-    assert json.loads(stop_stdout)["decision"] == "block"
+    assert (running_stop.returncode, stop_stdout, stop_stderr) == (0, "", "")
+    assert "reason" in saved_finding(gate_environment)
     assert saved_state(gate_environment)["blocks_in_a_row"] == 1
 
 
@@ -1250,6 +1244,7 @@ def test_should_pass_the_stop_quietly_when_the_lock_stays_busy_after_the_review(
     assert _run_gate_in_process(monkeypatch, gate_environment, "Stop") == 0
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == ("", "")
+    assert saved_finding(gate_environment) == {}
     assert len(all_lock_calls) == 2
     assert "Stop left the review state alone" in turn_review_log(isolated_home)
 
@@ -1267,7 +1262,8 @@ def test_should_keep_the_review_state_in_the_file_the_state_module_names(
     assert list(state_directory.glob("turn-review-*.json")) == []
     [moved_state_file] = state_directory.glob("moved-review-*.json")
     moved_state = json.loads(moved_state_file.read_text())
-    assert stop_exit_code == 2
+    assert stop_exit_code == 0
+    assert "reason" in saved_finding(gate_environment)
     assert moved_state["blocks_in_a_row"] == 1
     assert moved_state["findings"]["TR-1"]["status"] == "open"
 
@@ -1278,10 +1274,10 @@ def test_should_review_both_turns_when_two_prompts_in_a_row_beat_their_stops(
     run_hook(gate_environment, "UserPromptSubmit")
     edit_service(project, 0)
     run_hook(gate_environment, "UserPromptSubmit")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     edit_service(project, 1)
     run_hook(gate_environment, "UserPromptSubmit")
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     assert len(review_calls(gate_environment)) == 2
 
 
@@ -1325,7 +1321,7 @@ def stop_with_reply(environment: dict[str, str], reply_text: str) -> dict[str, o
 def open_one_finding(project: Path, environment: dict[str, str]) -> None:
     run_hook(environment, "UserPromptSubmit")
     drop_retry(project)
-    assert run_hook(environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(environment, "Stop")
 
 
 def saved_findings(environment: dict[str, str]) -> dict[str, dict[str, object]]:
@@ -1631,6 +1627,7 @@ def test_should_keep_the_finding_open_and_print_nothing_when_the_judge_runs_out_
         == 0
     )
     assert capsys.readouterr() == ("", "")
+    assert saved_finding(gate_environment) == {}
     assert saved_findings(gate_environment)["TR-1"]["status"] == "open"
     assert "judge of app did not finish" in turn_review_log(isolated_home)
 
@@ -1670,11 +1667,10 @@ def test_should_count_a_rejection_toward_the_hold_cap_and_skip_the_judge_at_the_
 ) -> None:
     open_one_finding(project, gate_environment)
     edit_service(project, 1)
-    assert run_hook(gate_environment, "Stop")["decision"] == "block"
+    assert "reason" in run_hook(gate_environment, "Stop")
     gate_environment["STUB_JUDGE_TEXT"] = judge_answer(("TR-1", "reject", JUDGE_REASON))
     assert (
-        stop_with_reply(gate_environment, "Dismiss TR-1: It retries.")["decision"]
-        == "block"
+        "reason" in stop_with_reply(gate_environment, "Dismiss TR-1: It retries.")
     )
     assert saved_state(gate_environment)["blocks_in_a_row"] == 3
     assert stop_with_reply(gate_environment, "Dismiss TR-2: It retries.") == {}

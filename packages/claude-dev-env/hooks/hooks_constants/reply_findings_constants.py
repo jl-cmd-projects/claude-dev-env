@@ -30,6 +30,6 @@ CLOSING_REPLY_LENGTH_RULE = "closing-reply-length"
 RECAP_REPEAT_RULE = "recap-repeat"
 
 REPLY_NOTES_LEAD = (
-    "Notes on your last reply. The user already read it, so do not send it again or apologize for it."
+    "Notes on your last reply. The user already read it, so never send, restate or summarize it again, and do not apologize for it."
     " Apply each note from this reply on:"
 )

@@ -56,8 +56,8 @@ class LedgerEntry:
         action_summary: One short line that names the step.
         sequence: The step's place in refusal order.
         answer: ``allowed``, ``kept``, or None while the step is pending.
-        question_holds: How many turns the Stop gate held to ask about it.
-        rule_holds: How many turns the Stop gate held for its rule.
+        question_holds: How many notes the Stop gate saved to ask about it.
+        rule_holds: How many notes the Stop gate saved for its rule.
         is_question_asked: Whether the Stop gate saw its question asked.
         question_card_offset: The transcript offset of the decision card
             that asked it, or None when no card asked it.
