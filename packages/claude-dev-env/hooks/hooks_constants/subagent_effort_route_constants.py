@@ -48,6 +48,7 @@ ROUTED_CONTEXT_TEMPLATE = (
 PERMISSION_MODE_KEY = "permission_mode"
 AUTO_PERMISSION_MODE = "auto"
 DENY_DECISION = "deny"
+EFFORT_NAME_SEPARATOR = ", "
 AUTO_MODE_REFUSAL_TEMPLATE = (
     'Subagent model and effort rule: send this same call again with effort "{effort}". '
     "A {family} spawn may run at: {allowed}. "

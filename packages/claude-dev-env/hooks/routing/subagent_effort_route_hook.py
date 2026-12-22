@@ -48,6 +48,7 @@ from hooks_constants.subagent_effort_route_constants import (
     AUTO_PERMISSION_MODE,
     DENY_DECISION,
     EFFORT_LEVELS_PATH,
+    EFFORT_NAME_SEPARATOR,
     MODEL_INPUT_KEY,
     PERMISSION_MODE_KEY,
     ROUTED_CONTEXT_TEMPLATE,
@@ -135,7 +136,7 @@ def decide_hook_output(all_hook_payload: dict[str, object] | None) -> dict[str, 
                 PERMISSION_DECISION_REASON_KEY: AUTO_MODE_REFUSAL_TEMPLATE.format(
                     family=family,
                     effort=effort,
-                    allowed=", ".join(all_efforts_by_family[family].allowed),
+                    allowed=EFFORT_NAME_SEPARATOR.join(all_efforts_by_family[family].allowed),
                 ),
             }
         }
