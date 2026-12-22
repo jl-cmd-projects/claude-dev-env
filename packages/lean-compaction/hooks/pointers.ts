@@ -9,7 +9,7 @@ const GUIDANCE = [
   'Leave a skill whose work is finished alone, and do not repeat one-time setup. Arguments in a file came with the earlier load and are not a new request.',
 ].join('\n')
 
-export type Section = { name: string; text: string; isPointers: boolean }
+type Section = { name: string; text: string; isPointers: boolean }
 
 /** Each skill in the engine's block. A resume fills one section with the pointers sent earlier, marked `isPointers`. */
 export function sectionsIn(block: string): Section[] {

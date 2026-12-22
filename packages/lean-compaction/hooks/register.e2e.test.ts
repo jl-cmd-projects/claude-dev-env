@@ -5,17 +5,15 @@ const INTRO = 'The following skills were invoked EARLIER in this session.\n\n'
 const ledger = `### Skill: ledger\nPath: projectSettings:ledger\n\nBase directory for this skill: C:\\work\\skills\\ledger\n\n# Ledger\n\n---\n\n${LONG}\n\nARGUMENTS: add a refund of 12.50`
 const bundled = `### Skill: dataviz\nPath: bundled:dataviz\n\n${LONG}`
 const block = (...sections: string[]) => INTRO + sections.join('\n\n---\n\n')
-const attachment = (type: string, text: string) => ({ type, text, origin: { kind: 'engine' } }) as never
+const attachment = (type: string, text: string, agentId?: string) => ({ type, text, origin: { kind: 'engine' }, agentId }) as never
 
-const summary = [{ role: 'user', text: 'Summary.', toolUses: [] }] as never
-const listingOf = (agentId: string) => ({ type: 'skill_listing', text: 'listing', origin: { kind: 'engine' }, agentId }) as never
+const compactionRow = (text: string, type = 'user', agentId?: string) => ({ message: { type, role: 'user', content: [{ type: 'text', text }] }, door: 'compaction', origin: { kind: 'engine' }, uuid: 'u1', agentId }) as never
 
 const engine = (on: never, scratchpadDir: string | undefined, canWrite: (path: string) => boolean = () => true) => {
   const listen = on as unknown as (event: string, hook: (_: unknown, e: { path: string; text: string }) => unknown) => void
   const files: Record<string, string> = {}
-  listen('session.info', () => ({ value: { transcriptPath: '/t.jsonl', scratchpadDir } }))
+  listen('session.info', () => ({ value: { scratchpadDir } }))
   listen('prompt.attachment', (_, e) => ({ text: e.text }))
-  listen('session.compact', () => ({ messages: summary }))
   listen('fs.write', (_, e) => {
     if (!canWrite(e.path)) throw new Error('disk full')
     files[e.path.replace(/^.*[\\/]/, '')] = e.text
@@ -42,15 +40,14 @@ test('names that differ only in punctuation, case or script get their own files'
 test('a compaction after a resume keeps the saved text and still lists every skill', async ($, on) => {
   const files = engine(on as never, '/scratch')
   const first = await $.prompt.attachment(attachment('invoked_skills', block(ledger, bundled)))
-  await $.prompt.attachment(attachment('skill_listing', 'listing'))
   const again = await $.prompt.attachment(attachment('invoked_skills', block(`### Skill: ledger\nPath: projectSettings:ledger\n\n${first.text}`)))
   expect(files['ledger.md']).toBe(ledger)
   expect(again.text).toBe(first.text)
-  expect((await $.prompt.attachment(attachment('skill_listing', 'listing'))).text).toBe('listing')
-  await $.session.compact({ trigger: 'manual', messages: summary })
-  expect((await $.prompt.attachment(listingOf('a1'))).text).toBe('listing')
-  expect((await $.prompt.attachment(attachment('skill_listing', 'listing'))).text).toMatch(/^listing\n\nSkills loaded earlier[^]*- ledger: [^]*- dataviz: /)
-  expect((await $.prompt.attachment(attachment('skill_listing', 'listing'))).text).toBe('listing')
+  const stored = async (row: never) => JSON.stringify(await $.session.append(row))
+  for (const _ of [1, 2]) expect(await stored(compactionRow('Summary.'))).toMatch(/Summary\.[^]*- ledger: [^]*- dataviz: /)
+  for (const row of [compactionRow('<local-command-stdout>Compacted'), compactionRow('Boundary', 'system'), compactionRow('Summary.', 'user', 'a1')]) {
+    expect((await stored(row)).includes('- ledger: ')).toBe(false)
+  }
 })
 
 test('the list of saved skills is kept with the conversation', async ($, on) => {
@@ -103,9 +100,8 @@ test('with no scratch folder, every skill keeps its full text', async ($, on) =>
   expect((await $.prompt.attachment(attachment('invoked_skills', block(ledger, bundled)))).text).toBe(block(ledger, bundled))
 })
 
-test('a listing with no earlier skill, and a subagent, pass unchanged', async ($, on) => {
+test('a summary with no earlier skill, and a subagent, pass unchanged', async ($, on) => {
   engine(on as never, '/scratch')
-  expect((await $.prompt.attachment(attachment('skill_listing', 'listing'))).text).toBe('listing')
-  const inSubagent = { type: 'invoked_skills', text: block(ledger), origin: { kind: 'engine' }, agentId: 'a1' } as never
-  expect((await $.prompt.attachment(inSubagent)).text).toBe(block(ledger))
+  expect(JSON.stringify(await $.session.append(compactionRow('Summary.'))).includes('Skills loaded earlier')).toBe(false)
+  expect((await $.prompt.attachment(attachment('invoked_skills', block(ledger), 'a1'))).text).toBe(block(ledger))
 })
