@@ -520,6 +520,9 @@ def _holds_body(all_words: Sequence[str]) -> bool:
 
 
 def _keeps_folder(all_words: list[str], all_chain_texts: Sequence[str]) -> bool:
+    all_words = list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_words))
+    if not all_words:
+        return True
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
     if tuple(all_words) in openings.ALL_STAY_PUT_COMMANDS:
         return True

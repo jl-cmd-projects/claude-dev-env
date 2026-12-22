@@ -70,8 +70,9 @@ WINDOWS_PROGRAM_SUFFIX = ".exe"
 ALL_FOLDER_KEEPING_PROGRAM_NAMES = frozenset(
     {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "gh", "cat", "eval"}
     | {"echo", "printf", "true", "false", ":", "ls", "pwd", "date", "sleep", "test", "["}
-    | {"set", "export", "mkdir", "head", "tail", "grep", "wc", "git", "jq"}
+    | {"set", "mkdir", "head", "tail", "grep", "wc", "git", "jq"}
 )
 ALL_STAY_PUT_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
+ASSIGNMENT_WORD_PATTERN = re.compile(r"[A-Za-z_]\w*\+?=")
 EVAL_PROGRAM_NAME = "eval"
 WORD_QUOTING_PATTERN = re.compile(r"""["'\\^`]""")
