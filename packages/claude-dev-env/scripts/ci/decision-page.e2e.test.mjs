@@ -23,8 +23,8 @@ test('should save the picked answers for the owner and restore only choices the 
       const recordAt = path => {
         const [, id, field] = path.match(/^answers\/(.+)-(choice|note)$/);
         return {
-          get: async () => { await window.slow_read; if (earlier === 'unreadable') throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
-          set: async record => { await window.slow_save; window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
+          get: async () => { await window.slow_read; if (earlier === 'unreadable' || window.is_offline) throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
+          set: async record => { await window.slow_save; if (path === window.refused_path) throw new Error('refused'); window.records[id] = { ...window.records[id], [field]: record[field] }; window.all_writes.push(path); },
         };
       };
       const comments = { canSendToClaude: async () => 'available', anchorFor: async () => ({}), sendToClaude: async comment => { window.all_comments.push(comment); return { threadId: 'thread' }; } };
@@ -76,9 +76,8 @@ test('should save the picked answers for the owner and restore only choices the 
   for (const fault of ['unreadable', 'refused']) {
     const unread = await openPage(fault);
     await unread.locator('.option[data-id="date"]').first().click();
-    await unread.click('#send:text("Send answers")');
-    await unread.waitForSelector('#receipt:not([hidden])');
-    assert.match(await unread.innerText('#receipt'), /were not saved/, fault);
+    await unread.click('#send:text("Copy answers")');
+    await unread.getByText('Copied. Paste it into the chat.').waitFor();
     assert.deepEqual(await unread.evaluate(() => [window.all_writes, window.all_comments]), [[], []], fault);
   }
 
@@ -122,9 +121,25 @@ test('should save the picked answers for the owner and restore only choices the 
   await older.locator('[data-note="date"]').fill('');
   assert.equal(await older.isDisabled('#send'), false);
 
+  const partial = await openPage(null);
+  await partial.locator('#send:text("Send answers")').waitFor();
+  await partial.evaluate(() => { window.is_offline = true; });
+  await partial.locator('.option[data-id="date"]').first().click();
+  await partial.locator('[data-note="date"]').fill('Check with support first');
+  await partial.click('#send');
+  await partial.getByText('Your answers were not saved.').waitFor();
+  await partial.evaluate(() => { window.is_offline = false; window.refused_path = 'answers/date-note'; });
+  await partial.click('#send');
+  await partial.getByText(/^Not saved: .*note.*The rest is saved\. Press Send to try again\.$/).waitFor();
+  assert.deepEqual(await partial.evaluate(() => [window.all_writes, window.all_comments]), [['answers/date-choice'], []]);
+  await partial.evaluate(() => { window.refused_path = null; });
+  await partial.click('#send');
+  await partial.waitForFunction(() => window.all_comments.length);
+  assert.deepEqual(await partial.evaluate(() => window.all_writes), ['answers/date-choice', 'answers/date-note']);
+
   const hasty = await openPage(null);
-  await hasty.addInitScript(() => { window.slow_read = new Promise(resolve => { window.finish_read = resolve; }); });
-  await hasty.reload();
+  await hasty.locator('#send:text("Send answers")').waitFor();
+  await hasty.evaluate(() => { window.slow_read = new Promise(resolve => { window.finish_read = resolve; }); });
   await hasty.locator('[data-note="date"]').fill('As sent');
   await hasty.click('#send:text("Send answers")');
   await hasty.locator('[data-note="date"]').fill('Typed later');
