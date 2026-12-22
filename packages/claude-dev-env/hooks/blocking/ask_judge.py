@@ -12,6 +12,7 @@ command hook asks the same two questions of the ``claude`` judge and answers::
 from __future__ import annotations
 
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,6 +26,7 @@ from hooks_constants.ask_judge_constants import (
     CLAIM_SOURCE_PROMPT,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_TIMEOUT_SECONDS,
+    MISSING_REASON,
     NEEDED_ASK_PROMPT,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
@@ -36,14 +38,24 @@ def failure_reason(answer_text: str | None) -> str | None:
     """Return the reason of a failing verdict, or None for a pass or an unreadable answer."""
     if answer_text is None:
         return None
-    try:
-        verdict = json.loads(answer_text[answer_text.find("{") : answer_text.rfind("}") + 1])
-    except (ValueError, RecursionError):
-        return None
-    if not isinstance(verdict, dict) or verdict.get(VERDICT_PASS_KEY) is not False:
+    verdict = _first_verdict(answer_text)
+    if verdict is None or verdict.get(VERDICT_PASS_KEY) is not False:
         return None
     reason = verdict.get(VERDICT_REASON_KEY)
-    return REASON_WORD_SEPARATOR.join(reason.split()) if isinstance(reason, str) and reason.strip() else None
+    words = reason.split() if isinstance(reason, str) else []
+    return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
+
+
+def _first_verdict(answer_text: str) -> dict[str, object] | None:
+    decoder = json.JSONDecoder()
+    for each_start in (each_match.start() for each_match in re.finditer("{", answer_text)):
+        try:
+            candidate, _ = decoder.raw_decode(answer_text, each_start)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(candidate, dict) and VERDICT_PASS_KEY in candidate:
+            return candidate
+    return None
 
 
 def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
@@ -71,6 +83,7 @@ def main() -> None:
                 judge_command(claude_path),
                 each_prompt.replace(HOOK_INPUT_PLACEHOLDER, hook_input),
                 JUDGE_TIMEOUT_SECONDS,
+    MISSING_REASON,
             ),
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
         )

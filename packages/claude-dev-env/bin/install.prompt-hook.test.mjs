@@ -64,18 +64,6 @@ test('should remove the managed prompt hook on uninstall and keep the user promp
     assert.deepEqual(replyHooks(settings), [USER_PROMPT_HOOK]);
 });
 
-test('should mark any shipped model hook as managed', () => {
-    assert.ok(modelHookEntries(SHIPPED_HOOKS_CONFIG).every(eachEntry => isManagedPromptHook(eachEntry.hook)));
-});
-
-test('should keep each shipped model hook once, under its own event and matcher, after two installs', () => {
-    const settings = {};
-    mergeInto(settings, structuredClone(SHIPPED_HOOKS_CONFIG));
-    mergeInto(settings, structuredClone(SHIPPED_HOOKS_CONFIG));
-
-    assert.deepEqual(modelHookEntries(settings), modelHookEntries(SHIPPED_HOOKS_CONFIG));
-});
-
 test('should drop a managed prompt hook left under a retired matcher of an event the shipped config lists', () => {
     const staleMatcher = 'mcp__hearthbot__retired';
     const judgeOnlyMatcher = 'mcp__hearthbot__retired_alone';

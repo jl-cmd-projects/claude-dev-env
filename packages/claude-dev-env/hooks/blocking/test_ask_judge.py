@@ -56,3 +56,8 @@ def test_a_needless_ask_is_denied_with_the_reason_alone(tmp_path: Path) -> None:
     specific = answer["hookSpecificOutput"]
     assert specific["permissionDecision"] == "deny"
     assert specific["permissionDecisionReason"] == "Needless ask: x"
+
+
+def test_a_failing_verdict_amid_prose_and_without_a_reason_still_denies(tmp_path: Path) -> None:
+    answer = json.loads(_run_hook(tmp_path, 'Checked {a}. {"ok": false}', PASS))
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"

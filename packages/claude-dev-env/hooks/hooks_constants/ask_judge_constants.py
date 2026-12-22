@@ -7,6 +7,7 @@ from hooks_constants.stop_judge_constants import NEEDED_ASK_CRITERIA, NEEDLESS_A
 HOOK_INPUT_PLACEHOLDER = "$ARGUMENTS"
 JUDGE_TIMEOUT_SECONDS = 40
 REASON_WORD_SEPARATOR = " "
+MISSING_REASON = "The message check failed it and gave no reason."
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
 
