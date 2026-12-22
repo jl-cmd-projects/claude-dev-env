@@ -75,6 +75,8 @@ const BoardView = (() => {
     const focused_key = document.activeElement?.dataset?.key;
     const focused_row = document.activeElement?.closest?.("[data-item], [data-alert-item]")?.dataset;
     const focused_item = focused_row?.item ?? focused_row?.alertItem;
+    const isInView = node => { const place = node.getBoundingClientRect(); return place.bottom > 0 && place.top < innerHeight; };
+    const was_in_view = Boolean(focused_key) && isInView(document.activeElement);
     const urgent = model.arrange === "flat" ? [] : all_rows.filter(item => item.needs_you);
     document.body.dataset.status = model.status ?? "";
     $("stamp").className = `stamp ${model.stamp.state ?? ""}`;
@@ -101,7 +103,9 @@ const BoardView = (() => {
     if (focused_key && document.activeElement.dataset.key !== focused_key) {
       const moved = () => [...document.querySelectorAll("[data-item], [data-alert-item]")].find(node => focused_item && (node.dataset.item ?? node.dataset.alertItem) === focused_item)?.querySelector("a[data-key]");
       const again = [...document.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key) ?? moved();
-      (again?.closest("details:not([open])")?.querySelector("summary") ?? again)?.focus({ preventScroll: true });
+      const target = again?.closest("details:not([open])")?.querySelector("summary") ?? again;
+      target?.focus({ preventScroll: true });
+      if (target && was_in_view) target.scrollIntoView({ block: "nearest" });
     }
   };
 

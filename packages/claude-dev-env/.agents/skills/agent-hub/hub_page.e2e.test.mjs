@@ -240,6 +240,22 @@ test('should open the finished agents again when the search changes', async cont
   await page.locator('#done').getByText('Price check').waitFor();
 });
 
+test('should bring a focused agent into view when it moves down the page', async context => {
+  const waiting = timedStatus('Launch checklist');
+  const page = await openHub(context, {
+    sessions: Array.from({ length: 12 }, (_, index) => session(`session_rest${index}`, `Agent ${index}`, 'WORKING')),
+    statuses: { session_waiting: { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] } },
+  });
+  if (!page) return;
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.locator('#urgent h3 a').focus();
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'done', finished_at: ago(5) }] });
+  await page.locator('#urgent h3 a').waitFor({ state: 'detached' });
+  const place = await page.evaluate(() => { const { top, bottom } = document.activeElement.getBoundingClientRect(); return { tag: document.activeElement.tagName, top, bottom }; });
+  assert.notEqual(place.tag, 'BODY');
+  assert.ok(place.top >= 0 && place.bottom <= 500, JSON.stringify(place));
+});
+
 test('should send a nudge for the agent whose button is pressed', async context => {
   const directory = mkdtempSync(join(tmpdir(), 'agent-hub-relay-'));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
