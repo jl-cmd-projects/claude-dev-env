@@ -507,9 +507,7 @@ def _moves_folder_before_body(command: str) -> bool:
         (cd sub && ls) && gh workflow run ...              -> False, the subshell ends
         echo cd; gh workflow run ...                       -> False
 
-    A command ahead of the send counts when it is not known to keep the folder and it
-    names a folder change, such as ``cd``, ``eval``, ``source`` or ``env -C``. A plain
-    child program such as ``make`` cannot move the shell.
+    Every command ahead of the send has to be one known to keep the folder.
     """
     outer_text = command
     subshell_count = 1
@@ -523,17 +521,8 @@ def _moves_folder_before_body(command: str) -> bool:
             map(openings.SAFE_EXPORT_NAME_PATTERN.fullmatch, all_words[1:])
         )
         if not is_export and not _keeps_folder(all_words, (command,)):
-            if _names_folder_move(all_words):
-                return True
+            return True
     return True
-
-
-def _names_folder_move(all_words: list[str]) -> bool:
-    return all_words[:1] == [openings.DOT_SOURCE_PROGRAM_NAME] or any(
-        each_word in openings.ALL_FOLDER_MOVING_WORDS
-        or openings.ENV_CHDIR_OPTION_PATTERN.match(each_word) is not None
-        for each_word in all_words
-    )
 
 
 def _without_shell_prefix(all_words: list[str]) -> list[str]:
