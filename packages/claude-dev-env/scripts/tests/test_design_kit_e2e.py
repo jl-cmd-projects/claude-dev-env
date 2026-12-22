@@ -54,7 +54,12 @@ def test_should_pass_a_page_whose_kit_block_matches_the_kit_file(
 
 @pytest.mark.parametrize(
     "opening_tag",
-    ['<style data-kit="docket">', "<style media=\"all\" data-kit='docket'>"],
+    [
+        '<style data-kit="docket">',
+        "<style media=\"all\" data-kit='docket'>",
+        "<style data-kit = docket>",
+        '<STYLE DATA-KIT="docket">',
+    ],
 )
 def test_should_fail_an_edited_block_however_its_tag_is_written(
     tmp_path: Path, opening_tag: str
@@ -74,7 +79,7 @@ def test_should_fail_when_a_page_copies_a_kit_that_is_missing(tmp_path: Path) ->
     assert CHECK_ID_DESIGN_KIT in stdout_text + stderr_text
 
 
-def test_should_take_every_plan_page_color_from_the_kit() -> None:
+def test_should_take_every_light_and_dark_plan_color_from_the_kit() -> None:
     all_kit_colors, all_plan_colors = (
         set(re.findall(r"light-dark\([^)]*\)", each_path.read_text(encoding="utf-8")))
         for each_path in (

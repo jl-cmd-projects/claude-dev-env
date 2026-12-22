@@ -36,7 +36,9 @@ def collect_design_kit_findings(
     Returns:
         One finding for each page that carries a differing block.
     """
-    block_pattern = re.compile(DESIGN_KIT_BLOCK_PATTERN_TEXT, re.DOTALL)
+    block_pattern = re.compile(
+        DESIGN_KIT_BLOCK_PATTERN_TEXT, re.DOTALL | re.IGNORECASE
+    )
     all_blocks_by_page = {
         each_path: block_pattern.findall(
             (repository_root / each_path).read_text(

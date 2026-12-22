@@ -58,7 +58,7 @@ DESIGN_KIT_RELATIVE_PATH = (
     "packages/claude-dev-env/docs/templates/artifact-page/kit.css"
 )
 DESIGN_KIT_BLOCK_PATTERN_TEXT = (
-    r"""<style\b[^>]*\bdata-kit=["']docket["'][^>]*>(.*?)</style>"""
+    r"""<style\b[^>]*\bdata-kit\s*=\s*["']?docket\b[^>]*>(.*?)</style\s*>"""
 )
 DESIGN_KIT_PAGE_SUFFIX = ".html"
 DESIGN_KIT_MESSAGE = (
