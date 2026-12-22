@@ -57,9 +57,8 @@ CLAUDE_MD_MISSING_FILE_MESSAGE_TEMPLATE = "references missing file {filename}"
 DESIGN_KIT_RELATIVE_PATH = (
     "packages/claude-dev-env/docs/templates/artifact-page/kit.css"
 )
-DESIGN_KIT_BLOCK_PATTERN_TEXT = (
-    r"""<style\b[^>]*\bdata-kit\s*=\s*["']?docket\b[^>]*>(.*?)</style\s*>"""
-)
+DESIGN_KIT_STYLE_TAG = "style"
+DESIGN_KIT_BLOCK_ATTRIBUTE = ("data-kit", "docket")
 DESIGN_KIT_PAGE_SUFFIX = ".html"
 DESIGN_KIT_MESSAGE = (
     'the <style data-kit="docket"> block differs from docs/templates/artifact-page/'

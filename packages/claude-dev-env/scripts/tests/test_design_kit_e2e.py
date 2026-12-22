@@ -42,11 +42,18 @@ def _repository_with_page(
     return repository_root
 
 
-def test_should_pass_a_page_whose_kit_block_matches_the_kit_file(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("block_text", "opening_tag"),
+    [
+        (_KIT_TEXT, '<style data-kit="docket">'),
+        ("p { gap: 0; }", '<style data-kit="docket-preview">'),
+    ],
+)
+def test_should_pass_a_matching_kit_block_and_any_other_style(
+    tmp_path: Path, block_text: str, opening_tag: str
 ) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(tmp_path, _KIT_TEXT)
+        _repository_with_page(tmp_path, block_text, opening_tag)
     )
     assert exit_code == SUCCESS_EXIT_CODE
     assert CHECK_ID_DESIGN_KIT not in stdout_text
@@ -59,6 +66,7 @@ def test_should_pass_a_page_whose_kit_block_matches_the_kit_file(
         "<style media=\"all\" data-kit='docket'>",
         "<style data-kit = docket>",
         '<STYLE DATA-KIT="docket">',
+        '<style title="a > b" data-kit="docket">',
     ],
 )
 def test_should_fail_an_edited_block_however_its_tag_is_written(
