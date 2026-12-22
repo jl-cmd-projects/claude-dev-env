@@ -25,7 +25,7 @@ An orchestrator hands the tracker one **issue-candidate** JSON record per obstac
 | `evidence` | The error text, command, or log line from this session, word for word | A code block in `Machine details` |
 | `where` | The file, hook, gate, or tool the evidence names, relative to the repository root. No temporary path. | `Machine details` |
 | `impact` | Work blocked, times hit, workaround forced, in plain words | `Scope and acceptance` |
-| `proposed_fix` | The change, the failure it removes, and when that failure happens. A risky new feature names its kill switch. | `Scope and acceptance` |
+| `proposed_fix` | The change, the failure it removes, and when that failure happens. A risky new feature names a kill switch that starts on and turns the feature off right away if anything breaks. | `Scope and acceptance` |
 | `blocking` | `true` makes the label `type: roadblock`, whatever `kind` says | The `type:` label |
 
 ## For each record, in order
