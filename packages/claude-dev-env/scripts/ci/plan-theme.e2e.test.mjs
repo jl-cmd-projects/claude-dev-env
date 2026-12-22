@@ -4,10 +4,11 @@ import test from 'node:test';
 
 import { chromium } from 'playwright';
 
-const PLUGIN_ADDRESS = 'https://raw.githubusercontent.com/anthropics/claude-plugins-community/d384e89be45cda3353221d11b877b9b2c869d7b6/html-plan/skills/html-plan/';
 const ALL_PLUGIN_FILES = ['examples/scheduled-send.html', 'runtime/htmlplan.css', 'runtime/htmlplan.js'];
 const KIT_NAME_BY_PLAN_NAME = { paper: 'paper', card: 'surface', sunk: 'sunk', ink: 'ink', line: 'line', band: 'band', accent: 'accent', 'accent-soft': 'accent-wash', amber: 'you', red: 'stuck', green: 'done', purple: 'idle' };
 const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
+const PLUGIN_PIN = /checkout ([0-9a-f]{40})/.exec(template('html-plan/README.md'))[1];
+const PLUGIN_ADDRESS = `https://raw.githubusercontent.com/anthropics/claude-plugins-community/${PLUGIN_PIN}/html-plan/skills/html-plan/`;
 
 const fetchPluginFile = async name => {
   const reply = await fetch(PLUGIN_ADDRESS + name, { signal: AbortSignal.timeout(20000) });
@@ -28,6 +29,7 @@ const readColors = names => {
 
 const findHardToRead = () => {
   for (const kind of ['', 'nw-cmark', 'lost']) document.body.insertAdjacentHTML('beforeend', `<button class="nw-pin-dot ${kind}">1</button>`);
+  document.body.insertAdjacentHTML('beforeend', '<div class="mk-frame browser"><div class="mk-bar"><span class="url">plan.test</span></div></div>');
   const channels = color => color.match(/[\d.]+/g).map(Number);
   const luminance = color => channels(color).slice(0, 3).map(part => part / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)).reduce((sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index], 0);
   const backgroundOf = node => {
