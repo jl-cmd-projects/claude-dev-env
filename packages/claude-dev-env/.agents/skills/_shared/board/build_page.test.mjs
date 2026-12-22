@@ -22,6 +22,7 @@ test('should write counts and lengths of time in whole words', () => {
     assert.deepEqual([1, 2].map(number => words.count(number, 'task')), ['1 task', '2 tasks']);
     assert.deepEqual([0, 30, 3720, 90000].map(seconds => words.duration(seconds)), ['0 seconds', 'under 1 minute', '1 hour 2 minutes', '1 day 1 hour']);
     assert.equal(words.duration(65, true), '1 minute 5 seconds');
+    assert.deepEqual([87000, 89400].map(seconds => words.duration(seconds)), ['1 day 10 minutes', '1 day 50 minutes']);
     assert.deepEqual([59, 120].map(words.ago), ['just now', '2 minutes ago']);
     assert.equal(escapeHtml(`<a href="x">'&`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;');
 });
