@@ -97,17 +97,6 @@ def test_a_quoted_pass_before_a_broken_refusal_still_denies(tmp_path: Path) -> N
     assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_without_a_signed_in_judge_a_reversible_go_ahead_is_denied(tmp_path: Path) -> None:
-    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message="Should I push the fix?")
-    assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
 def test_a_passing_answer_after_a_broken_example_passes(tmp_path: Path) -> None:
     quoted = 'Not {"ok": false, "reason": "say "this""}. {"ok": true}'
     assert _run_hook(tmp_path, quoted, PASS) == ""
-
-
-def test_without_a_judge_a_go_ahead_for_a_hard_to_undo_step_posts(tmp_path: Path) -> None:
-    message = "Should I run the delete on the production table?"
-    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=message)
-    assert "permissionDecision" not in json.loads(printed)["hookSpecificOutput"]

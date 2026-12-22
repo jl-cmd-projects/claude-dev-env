@@ -18,20 +18,6 @@ NO_VERDICT_LOG_MESSAGE = "ask judge: a judge answer held no verdict, so that che
 VERDICT_PASS_KEY = "ok"
 VERDICT_REASON_KEY = "reason"
 BROKEN_ANSWER_TAIL_PATTERN = r'["}]'
-REVERSIBLE_ASK_PATTERN = (
-    r"(?i)\b(?:should I|shall I|want me to|would you like me to)\s+(?:also\s+)?"
-    r"(?:push|commit|continue|proceed|fix|run|rerun|retry|check|open|update|keep going)\b"
-)
-HARD_TO_UNDO_PATTERN = (
-    r"(?i)\b(?:forc\w*|delet\w*|destroy\w*|drop\w*|remov\w*|wip\w*|reset\w*|overwrit\w*|"
-    r"deploy\w*|publish\w*|releas\w*|send\w*|post\w*|merg\w*|secret\w*|permission\w*|"
-    r"prod\w*|main|master|migrat\w*|pay\w*|purchas\w*)\b"
-)
-TOOL_INPUT_KEY = "tool_input"
-REVERSIBLE_ASK_REASON = (
-    "Needless ask: this asks leave for a routine step. Do it if your task already covers it "
-    "and it can be undone, or name the refusal or gate that bars you."
-)
 SELF_CHECK_REMINDER = (
     "No signed-in judge can read this message, so check it yourself. Give each fact its "
     "source. If it asks the user for something that fits none of these, do that step "

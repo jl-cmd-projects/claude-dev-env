@@ -31,16 +31,12 @@ from hooks_constants.ask_judge_constants import (
     CLAIM_CHECK_NAME,
     CLAIM_SOURCE_PROMPT,
     FAILING_ANSWER_PATTERN,
-    HARD_TO_UNDO_PATTERN,
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_TIMEOUT_SECONDS,
     MISSING_REASON,
     NEEDED_ASK_PROMPT,
     NO_VERDICT_LOG_MESSAGE,
-    REVERSIBLE_ASK_PATTERN,
-    REVERSIBLE_ASK_REASON,
     SELF_CHECK_REMINDER,
-    TOOL_INPUT_KEY,
     REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
@@ -60,16 +56,6 @@ def failure_reason(answer_text: str | None) -> str | None:
     reason = verdict.get(VERDICT_REASON_KEY)
     words = reason.split() if isinstance(reason, str) else []
     return REASON_WORD_SEPARATOR.join(words) or MISSING_REASON
-
-
-def _unjudged_ask_reason(hook_input: str) -> str | None:
-    try:
-        message = json.dumps(json.loads(hook_input)[TOOL_INPUT_KEY])
-    except (ValueError, KeyError, TypeError, RecursionError):
-        return None
-    if re.search(HARD_TO_UNDO_PATTERN, message):
-        return None
-    return REVERSIBLE_ASK_REASON if re.search(REVERSIBLE_ASK_PATTERN, message) else None
 
 
 def _judged_reason(check_name: str, answer_text: str | None) -> str | None:
@@ -129,7 +115,7 @@ def main() -> None:
     claude_path = judge_executable()
     hook_input = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     if claude_path is None:
-        sys.stdout.write(json.dumps(hook_answer(_unjudged_ask_reason(hook_input), SELF_CHECK_REMINDER)))
+        sys.stdout.write(json.dumps(hook_answer(None, SELF_CHECK_REMINDER)))
         return
     with ThreadPoolExecutor() as each_pool:
         all_answers = each_pool.map(
