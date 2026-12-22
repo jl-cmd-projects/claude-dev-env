@@ -7,6 +7,12 @@ live in dev_env_scripts_constants alongside timing.py.
 ARTIFACTS_RELEASE_TAG: str = "artifacts"
 """Release tag that holds durable post artifacts."""
 
+ARTIFACTS_ROLLOVER_TAG_TEMPLATE: str = "{tag}-{ordinal}"
+"""Tag of the second and later artifacts releases, such as artifacts-2."""
+
+ARTIFACTS_RELEASE_ASSET_LIMIT: int = 900
+"""File count that moves uploads to the next release. GitHub stops at 1,000."""
+
 ARTIFACTS_RELEASE_TITLE: str = "Durable post artifacts"
 """Human-readable title for the artifacts release."""
 

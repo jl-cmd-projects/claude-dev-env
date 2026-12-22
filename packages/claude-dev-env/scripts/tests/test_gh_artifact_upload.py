@@ -296,3 +296,95 @@ def test_optimize_png_losslessly_leaves_other_formats_alone(
 
     assert source_file.read_bytes() == b"PK archive"
     assert recorded_calls == []
+
+
+class _GhReleases:
+    """A stand-in for ``gh release`` that keeps each release's file count."""
+
+    def __init__(self, file_count_by_tag: dict[str, int]) -> None:
+        self.file_count_by_tag = file_count_by_tag
+        self.rival_tag = ""
+
+    def run(
+        self, all_command_arguments: list[str], **_keyword_arguments: object
+    ) -> types.SimpleNamespace:
+        if all_command_arguments[0] != "gh":
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        action, tag = all_command_arguments[2:4]
+        is_done = getattr(self, f"_{action}")(tag)
+        all_assets = [
+            {
+                "url": f"https://github.com/owner/repo/releases/download/{tag}/out.png",
+                "createdAt": "2026-12-22T20:38:28Z",
+            }
+        ] * self.file_count_by_tag.get(tag, 0)
+        return types.SimpleNamespace(
+            returncode=0 if is_done else 1,
+            stdout=json.dumps({"assets": all_assets}),
+            stderr="" if is_done else "HTTP 422: Validation Failed",
+        )
+
+    def _view(self, tag: str) -> bool:
+        return tag in self.file_count_by_tag
+
+    def _create(self, tag: str) -> bool:
+        if tag == self.rival_tag:
+            self.file_count_by_tag[tag] = 1
+        if tag in self.file_count_by_tag:
+            return False
+        self.file_count_by_tag[tag] = 0
+        return True
+
+    def _upload(self, tag: str) -> bool:
+        if self.file_count_by_tag[tag] >= 1000:
+            return False
+        self.file_count_by_tag[tag] += 1
+        return True
+
+
+@pytest.mark.parametrize(
+    ("file_count_by_tag", "rival_tag", "expected_tag"),
+    [
+        ({"artifacts": 899}, "", "artifacts"),
+        ({"artifacts": 900, "artifacts-2": 5}, "", "artifacts-2"),
+        ({"artifacts": 1000}, "", "artifacts-2"),
+        ({"artifacts": 1000, "artifacts-2": 900}, "", "artifacts-3"),
+        ({"artifacts": 1000}, "artifacts-2", "artifacts-2"),
+    ],
+    ids=[
+        "room",
+        "first-full",
+        "next-missing",
+        "first-and-second-full",
+        "lost-create",
+    ],
+)
+def test_upload_artifact_lands_on_the_first_release_with_room(
+    file_count_by_tag: dict[str, int],
+    rival_tag: str,
+    expected_tag: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_file = tmp_path / "out.png"
+    source_file.write_bytes(b"binary")
+    releases = _GhReleases(dict(file_count_by_tag))
+    releases.rival_tag = rival_tag
+    monkeypatch.setattr(subprocess, "run", releases.run)
+
+    asset_url = mod.upload_artifact(str(source_file), "owner/repo")
+
+    assert asset_url.split("/")[-2] == expected_tag
+
+
+def test_upload_artifact_raises_when_a_release_with_room_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = tmp_path / "out.png"
+    source_file.write_bytes(b"binary")
+    releases = _GhReleases({"artifacts": 5})
+    monkeypatch.setattr(releases, "_upload", lambda _tag: False)
+    monkeypatch.setattr(subprocess, "run", releases.run)
+
+    with pytest.raises(mod.ArtifactUploadError, match="422"):
+        mod.upload_artifact(str(source_file), "owner/repo")
