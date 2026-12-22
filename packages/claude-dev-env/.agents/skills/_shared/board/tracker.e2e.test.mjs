@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { chromium } from 'playwright';
 
-const page_html = readFileSync(new URL('../../docs/templates/artifact-page/template.html', import.meta.url), 'utf8');
-const DATA_BLOCK = /(id="tracker-data">)[\s\S]*?(<\/script>)/;
+import { buildPage } from './build_tracker.mjs';
+
 const tracker = {
   title: 'Launch work',
   updated: '2026-01-15T17:30:00Z',
@@ -27,7 +26,7 @@ test('should lead with what needs the reader, show each item once and find a fin
   context.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
-  await page.setContent(page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(tracker) + close));
+  await page.setContent(buildPage({ state: tracker }));
 
   assert.equal(await page.innerText('h1'), '1 thing needs you');
   assert.deepEqual((await page.locator('[data-item]').evaluateAll(all_cards => all_cards.map(card => card.dataset.item))), ['date', 'login', 'site', 'guide']);
@@ -43,7 +42,7 @@ test('should lead with what needs the reader, show each item once and find a fin
 
   const { guide, ...others } = tracker.items;
   const visit = async (visitor, data) => {
-    await visitor.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: page_html.replace(DATA_BLOCK, (_, open, close) => open + JSON.stringify(data) + close) }));
+    await visitor.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: buildPage({ state: data }) }));
     await visitor.goto('https://page.test/');
   };
   const one_project = { ...tracker, items: { ...others, date: { ...others.date, owner: 'unlisted' } } };
@@ -69,7 +68,7 @@ test('should lead with what needs the reader, show each item once and find a fin
   await visit(returning, finished_proposal);
   assert.equal(await returning.getByText('Your 1 steps to create Guide').isVisible(), true);
   assert.equal(await returning.getByText('Steps removed').count(), 0);
-  const finished_list = returning.locator('#done');
+  const finished_list = returning.locator('#done > details');
   await finished_list.locator('> summary').click();
   await returning.reload();
   assert.equal(await finished_list.getAttribute('open'), null);

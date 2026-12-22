@@ -1,12 +1,12 @@
 # Marking what changed between review rounds
 
-A page that a reviewer reads more than once shows what changed since their last look. The template marks only the parts that changed: each one gets a thin bar on its left edge and a small "Changed" label at its start. The card around them stays as it is. There is no diff and no list of changes. A mark shows where the page changed; the page itself still holds only the current state, with each item once, as [Republish a page](README.md#republish-a-page) says.
+A page that a reviewer reads more than once shows what changed since their last look. The work tracker marks only the parts that changed: each one gets a thin bar on its left edge and a small "Changed" label at its start. The card around them stays as it is. There is no diff and no list of changes. A mark shows where the page changed; the page itself still holds only the current state, with each item once, as [Republish a page](README.md#republish-a-page) says.
 
 ## Data
 
 | Field | Where | Meaning |
 |---|---|---|
-| `round` | top of the data block | The review round this revision answers. Add one each time the page is republished after feedback. |
+| `round` | top of the tracker data | The review round this revision answers. Add one each time the page is republished after feedback. |
 | `changed_round` | an item | The round in which this item last changed. |
 | `changed_parts` | an item | The parts that changed: `title`, `next`, `summary`, `steps`, `links`. An item with no list gets no mark. |
 

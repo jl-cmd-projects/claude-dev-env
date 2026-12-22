@@ -1,11 +1,11 @@
 # Artifact page template
 
-Three templates live here. Pick the one that fits the ask before you write a line.
+Two templates live here, and the work tracker is built from the shared board. Pick the one that fits the ask before you write a line.
 
 | Ask | Template |
 |---|---|
 | A status or progress report on one piece of work: what is done, where it is stuck, and what comes next. Prefer it for every such report unless the person asks for another shape | `status-flowchart.html` |
-| A tracker, board, review page or dashboard that lists many items for people to read and click | [`template.html`](template.html) |
+| A tracker, board, review page or dashboard that lists many items for people to read and click | The work tracker, built from a JSON file: see [Fill in the tracker](#fill-in-the-tracker) |
 | A picture of how things connect: a map, a flow, who calls what, old next to new. Also any ask for "only visuals" or "no words" | [`diagram.html`](diagram.html) |
 
 `diagram.html` draws the content in inline SVG: boxes for things, arrows for links, and color for state. Labels are a few words. Text in bordered cards is a tracker, so it never answers a visual-only ask.
@@ -26,14 +26,21 @@ Render the page and look at the screenshot before you publish. Headless Chromium
 
 ## Fill in the tracker
 
-- Replace the JSON in `<script type="application/json" id="tracker-data">`.
+Write the tracker's data as JSON, starting from [`tracker.example.json`](../../../.agents/skills/_shared/board/tracker.example.json), then build the page:
+
+```bash
+node ~/.claude/skills/_shared/board/build_tracker.mjs --out page.html --state tracker.json
+```
+
+The builder writes one HTML file that holds the page, its styles, its script and the data.
+
 - `items` is an object keyed by item id, so each item has one entry. When two entries share a key, the page keeps the last one and drops the first with no error.
 - An item's state comes from `status` (`open`, `doing`, `blocked`, `done`) and `needs_you`. `card` says a card exists for it, which sets its step.
 - `round`, `changed_round` and `changed_parts` mark what changed since the reader's last look, as [review-rounds.md](review-rounds.md) says.
 
 ## House rules for a page built from it
 
-- Start from `template.html`. Keep its structure and house style, and replace the sample data and the parts the new page does not need.
+- Build a tracker with `build_tracker.mjs`. For another page, keep the kit's structure and house style.
 - Keep the page, its styles, its script and its data in one HTML file that opens with no build step.
 - Inside any JSON data block, write every `<` as `\u003c`. A label that holds `</script>` or `<!--` then stays text and cannot end or swallow the block.
 - Text is 16px or larger at 7:1 contrast. Gray stays on lines and borders.
@@ -48,7 +55,7 @@ Render the page and look at the screenshot before you publish. Headless Chromium
 Ask an agent: "convert <artifact link> to our format."
 
 1. Read the published page with the Artifact tool's `read` action, and keep its data and every working control.
-2. Map each part to its piece in `template.html`: the records to `items` in the JSON data block, and their groups to `owners`.
+2. Map each part to its piece in the tracker data: the records to `items`, and their groups to `owners`.
 3. Apply the house rules above and the kit's color tokens.
 4. Check that text is 16px or larger, text contrast is 7:1 or better, and the page has no horizontal scroll at 390px, in light and dark.
 5. Publish as [Republish a page](#republish-a-page) says.

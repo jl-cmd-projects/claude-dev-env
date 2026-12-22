@@ -16,7 +16,8 @@
 .card header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .card h2 { font-size: 24px; }
 .rows { list-style: none; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); }
-.rows > li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(50%); gap: 2px var(--s3); align-items: center; padding: var(--s2) var(--s3); }
+.rows > li { max-width: none; display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(50%); gap: 2px var(--s3); align-items: start; padding: var(--s2) var(--s3); }
+.rows > li > .mark { margin-top: 15px; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .card .rows { border: 0; }
 .card .rows > li { padding-inline: 0; }
@@ -34,12 +35,10 @@ h3 a, h3 span, .card h2 a { color: inherit; text-decoration-color: var(--line); 
 .empty p { margin-inline: auto; }
 #note { max-width: none; margin-inline: calc(-1 * var(--gutter)); }
 #guide ol { padding-left: var(--s4); display: grid; gap: var(--s2); }
-.card .rows > li, #urgent .rows > li { grid-template-columns: 14px minmax(0, 1fr); align-items: start; }
-.card .rows > li > .mark, #urgent .rows > li > .mark { margin-top: 15px; }
+.card .rows > li, #urgent .rows > li { grid-template-columns: 14px minmax(0, 1fr); }
 .card .side, #urgent .side { grid-column: 2; justify-content: flex-start; }
 @media (max-width: 700px) {
   .find { flex: 1 1 100%; }
   .rows > li { grid-template-columns: 14px minmax(0, 1fr); }
-  .rows > li > .mark { align-self: start; margin-top: 15px; }
   .side { grid-column: 2; justify-content: flex-start; }
 }
