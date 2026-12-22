@@ -12,7 +12,7 @@ request URL back into the record::
 
 The commit finds the pull request, so the label arrives however the pull
 request opened. A record with no pull request yet stays pending for a week.
-This hook never blocks.
+Each call reads the three newest pending records. This hook never blocks.
 """
 
 from __future__ import annotations
@@ -29,8 +29,10 @@ for each_import_directory in (_hooks_root_directory / "git-hooks", _hooks_root_d
         sys.path.insert(0, str(each_import_directory))
 
 from atomic_file_writer import write_text_atomically
-from cleanup_push_gate import default_record_directory, validate_record_payload
-from git_hooks_constants.cleanup_push_gate_constants import JSON_INDENT_SPACES, MODE_TARGETED
+from git_hooks_constants.cleanup_push_gate_constants import (
+    ALL_DEFAULT_RECORD_SUBPATH,
+    JSON_INDENT_SPACES,
+)
 from hooks_constants.atomic_file_writer_constants import ATOMIC_WRITE_TEMPORARY_SUFFIX
 from hooks_constants.cleanup_label_constants import (
     CLEANUP_LABEL_NAME,
@@ -42,6 +44,7 @@ from hooks_constants.cleanup_label_constants import (
     LABEL_REFUSED_TEMPLATE,
     LABELED_PULL_REQUEST_KEY,
     MAXIMUM_PENDING_RECORD_AGE_SECONDS,
+    MAXIMUM_RECORDS_PER_CALL,
     NOTE_SEPARATOR,
     PULL_REQUEST_COMMAND_PATTERN,
     RECORD_FILE_GLOB,
@@ -91,10 +94,8 @@ def _pending_record(record_path: Path) -> dict[str, object] | None:
         record = json.loads(record_path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
-    is_valid, _ = validate_record_payload(record, record_path.stem, MODE_TARGETED)
-    if not is_valid or not record.get("repository") or record.get(LABELED_PULL_REQUEST_KEY):
-        return None
-    return record
+    is_pending = bool(record.get("repository")) and LABELED_PULL_REQUEST_KEY not in record
+    return record if is_pending else None
 
 
 def _label_from_record(record_path: Path, all_record_fields: dict[str, object]) -> str | None:
@@ -132,11 +133,17 @@ def main() -> None:
     hook_payload = read_hook_input_dictionary_from_stdin()
     if hook_payload is None or not _may_change_pull_requests(hook_payload):
         return
+    all_record_paths = Path.home().joinpath(*ALL_DEFAULT_RECORD_SUBPATH).glob(RECORD_FILE_GLOB)
+    all_pending = [
+        (each_path, record)
+        for each_path in all_record_paths
+        if (record := _pending_record(each_path)) is not None
+    ]
+    all_pending.sort(key=lambda each_pending: str(each_pending[1]["recorded_at"]), reverse=True)
     all_notes = [
         label_note
-        for each_path in sorted(default_record_directory().glob(RECORD_FILE_GLOB))
-        if (record := _pending_record(each_path)) is not None
-        and (label_note := _label_from_record(each_path, record)) is not None
+        for each_path, each_record in all_pending[:MAXIMUM_RECORDS_PER_CALL]
+        if (label_note := _label_from_record(each_path, each_record)) is not None
     ]
     if all_notes:
         write_post_tool_use_context_to_stdout(NOTE_SEPARATOR.join(all_notes))

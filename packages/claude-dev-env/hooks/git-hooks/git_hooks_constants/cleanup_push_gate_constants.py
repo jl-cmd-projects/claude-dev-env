@@ -29,7 +29,7 @@ ALL_SKIP_REF_PREFIXES: tuple[str, ...] = (
     "refs/heads/claude/cleanup-record/",
 )
 HEX_SHA_PATTERN: re.Pattern[str] = re.compile(r"^[0-9a-fA-F]{7,64}$")
-REPOSITORY_SLUG_PATTERN: re.Pattern[str] = re.compile(r"[/:](?P<slug>[\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+REPOSITORY_SLUG_PATTERN: re.Pattern[str] = re.compile(r"(?:^|[/@])github\.com[/:](?P<slug>[\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 TREE_SHA_PATTERN: re.Pattern[str] = re.compile(r"^[0-9a-fA-F]{40,64}$")
 
 GIT_TIMEOUT_SECONDS: int = 30
