@@ -788,6 +788,69 @@ def test_a_home_path_stays_unread_when_the_command_moves_home(
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout
 
 
+@pytest.mark.parametrize("option", ["--body-file ~/body.md", '--body "$(cat ~/body.md)"'])
+def test_a_create_leaves_a_home_path_unread_when_the_command_moves_home(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    option: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    monkeypatch.setenv("HOME", str(checkout.parent))
+    (checkout.parent / "body.md").write_text("Summary", encoding="utf-8")
+    command = f"export HOME=sub && gh pr create --base main --head feature --title t {option}"
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert judge_stub.calls() == []
+    assert '"deny"' in judge_hook.stdout, judge_hook.stdout
+
+
+@pytest.mark.parametrize(
+    "command_tail",
+    [
+        "cd ~/w && gh pr create --base main --head feature --title t --body-file body.md",
+        "gh api repos/o/r/actions/workflows/open.yml/dispatches --input ~/request.json",
+        "cd && gh pr create --base main --head feature --title t --body-file body.md",
+        "cd -P && gh pr create --base main --head feature --title t --body-file body.md",
+        "cd >/dev/null && gh pr create --base main --head feature --title t --body-file body.md",
+        "gh api repos/o/r/actions/workflows/open.yml/dispatches --input ~/only-moved.json",
+    ],
+)
+def test_a_command_that_moves_home_and_uses_a_tilde_is_denied_unjudged(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command_tail: str,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    monkeypatch.setenv("HOME", str(checkout.parent))
+    inputs = {"head": "feature", "base": "main", "title": "t", "body": "Summary"}
+    request_text = json.dumps({"ref": "main", "inputs": inputs})
+    (checkout.parent / "request.json").write_text(request_text, encoding="utf-8")
+    (checkout.parent / "w").symlink_to(checkout)
+    (checkout / "body.md").write_text("Summary", encoding="utf-8")
+    command = f"export HOME=sub && {command_tail}"
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert judge_stub.calls() == []
+    assert '"deny"' in judge_hook.stdout, judge_hook.stdout
+
+
+def test_a_variable_name_ending_in_home_does_not_move_home(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    command = (
+        'gh pr create --base main --head feature --title "Read JAVA_HOME"'
+        ' --body "The hook reads ~/.claude once."'
+    )
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert len(judge_stub.calls()) == 1, judge_hook.stdout
+
+
 def _bash_executable() -> str:
     """Return the bash to run, skipping the Windows WSL launcher named bash."""
     if sys.platform != "win32":

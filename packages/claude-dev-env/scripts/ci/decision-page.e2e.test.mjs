@@ -21,6 +21,7 @@ test('should save the picked answers for the owner and restore only choices the 
       window.all_comments = [];
       window.records = { ...earlier?.answers };
       const recordAt = path => {
+        if (window.is_broken) throw new Error('broken');
         const [, id, field] = path.match(/^answers\/(.+)-(choice|note)$/);
         return {
           get: async () => { await window.slow_read; if (earlier === 'unreadable' || window.is_offline || window.is_unreadable) throw new Error('offline'); const saved = window.records[id]; return { exists: saved?.[field] !== undefined, data: () => saved }; },
@@ -57,7 +58,7 @@ test('should save the picked answers for the owner and restore only choices the 
   await page.locator('[data-note="date"]').fill('Check with support first');
   await page.click('#send');
   await page.waitForFunction(() => window.all_writes.length);
-  await page.waitForFunction(() => document.querySelector('#receipt-text').textContent);
+  await page.getByText("Sent. Claude replies in this page's comments.").waitFor();
   assert.equal(await page.getAttribute('#receipt-text', 'role'), 'status');
   await page.waitForFunction(() => document.activeElement.id === 'receipt-text');
   const saved = await page.evaluate(() => window.records);
@@ -239,6 +240,24 @@ test('should save the picked answers for the owner and restore only choices the 
   await offline.locator('#send:text("Copy answers")').click();
   await offline.waitForFunction(() => document.querySelector('#receipt-text').textContent);
   await offline.waitForFunction(() => document.activeElement !== document.body);
+
+  const broken = await openPage(null);
+  await broken.locator('.option[data-id="date"]').first().click();
+  await broken.evaluate(() => { window.is_broken = true; });
+  await broken.click('#send');
+  await broken.getByText('Your answers were not saved.').waitFor();
+  assert.match(await broken.inputValue('#out'), /\S/);
+
+  const single = await openPage(null);
+  const one_question = page_html.replace(/(<script type="application\/json" id="decision-data">)([\s\S]*?)(<\/script>)/, (_, open, json, close) => {
+    const data = JSON.parse(json);
+    return open + JSON.stringify({ ...data, items: data.items.filter(item => item.id === 'date'), steps: [] }) + close;
+  });
+  await single.route('https://page.test/', route => route.fulfill({ contentType: 'text/html', body: one_question }));
+  await single.goto('https://page.test/');
+  await single.locator('.option[data-id="date"]').first().click();
+  await single.click('#clear');
+  assert.equal(await single.evaluate(() => document.activeElement.className), 'option');
 
   const busy = await openPage(null);
   await busy.evaluate(() => { window.slow_save = new Promise(resolve => { window.finish_save = resolve; }); });

@@ -1,5 +1,36 @@
 # Changelog
 
+## [8.206.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.0...claude-dev-env-v8.206.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** leave a body unread when a command moves home ([#3130](https://github.com/jl-cmd-projects/claude-dev-env/issues/3130)) ([63ceed7](https://github.com/jl-cmd-projects/claude-dev-env/commit/63ceed7b24a4810e5a445417862dcf3e253ca3e2))
+
+## [8.206.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.4...claude-dev-env-v8.206.0) (2026-12-22)
+
+
+### Features
+
+* **templates:** draw every status, flow and map from one picture page ([#3122](https://github.com/jl-cmd-projects/claude-dev-env/issues/3122)) ([ca8cff9](https://github.com/jl-cmd-projects/claude-dev-env/commit/ca8cff982aa3c4f0aca66e519ee5ae23e4069316))
+
+
+### Refactoring
+
+* **work-board:** draw the board with one shared list view ([#3124](https://github.com/jl-cmd-projects/claude-dev-env/issues/3124)) ([3635056](https://github.com/jl-cmd-projects/claude-dev-env/commit/3635056662c3cf60849fde5803436e1412edc2e4))
+
+## [8.205.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.3...claude-dev-env-v8.205.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** refuse an unlisted effort in auto mode instead of changing it ([#3120](https://github.com/jl-cmd-projects/claude-dev-env/issues/3120)) ([7a84271](https://github.com/jl-cmd-projects/claude-dev-env/commit/7a842710c1706fabdc50351fdbf72f7f85c40f4e))
+
+
+### Refactoring
+
+* **templates:** keep the shared page parts in one folder ([#3118](https://github.com/jl-cmd-projects/claude-dev-env/issues/3118)) ([9cce3cd](https://github.com/jl-cmd-projects/claude-dev-env/commit/9cce3cda8176efca9b90c1d1e4ec0ea934fbc015))
+
 ## [8.205.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.2...claude-dev-env-v8.205.3) (2026-12-22)
 
 

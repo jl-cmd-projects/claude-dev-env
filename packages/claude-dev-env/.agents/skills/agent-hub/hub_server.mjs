@@ -76,7 +76,8 @@ const status_dir = join(options.dir, 'status');
 const sessions_path = join(options.dir, 'sessions.json');
 const peers_path = join(options.dir, 'peers.json');
 const relay_dir = options.relay_dir ?? join(options.dir, 'relay');
-mkdirSync(status_dir, { recursive: true });
+const waiting_dir = join(options.dir, 'waiting');
+for (const folder of [status_dir, waiting_dir]) mkdirSync(folder, { recursive: true });
 mkdirSync(relay_dir, { recursive: true });
 if (!options.token && !LOOPBACK_HOSTS.includes(options.host)) {
   const token_path = join(options.dir, 'token');
@@ -141,7 +142,6 @@ function scanTranscripts() {
 }
 
 function waitingPrompts() {
-  const waiting_dir = join(options.dir, 'waiting');
   const by_id = new Map();
   let all_names = [];
   try { all_names = readdirSync(waiting_dir); } catch { return by_id; }
@@ -245,7 +245,7 @@ function broadcast() {
   }, 150);
 }
 try {
-  watch(options.dir, { recursive: true }, broadcast);
+  for (const folder of [options.dir, status_dir, waiting_dir]) watch(folder, broadcast);
 } catch {
   setInterval(broadcast, 2000);
 }

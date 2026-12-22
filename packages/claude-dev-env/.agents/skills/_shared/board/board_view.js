@@ -23,17 +23,15 @@ const BoardView = (() => {
       all_waits.forEach((node, index) => { node.innerHTML = all_words[index]; });
       return;
     }
-    const focused_key = host.contains?.(document.activeElement) ? document.activeElement.dataset.key : null;
     const all_folds = new Map([...(host.querySelectorAll?.("details[data-key]") ?? [])].map(node => [node.dataset.key, node]));
     host.innerHTML = markup;
     for (const node of host.querySelectorAll?.("details[data-key]") ?? []) {
       const before = all_folds.get(node.dataset.key);
       if (before && before.dataset.open === node.dataset.open) node.open = before.open;
     }
-    if (focused_key) [...host.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key)?.focus({ preventScroll: true });
   };
 
-  const openState = is_open => (is_open ? ` data-open="true" open` : "");
+  const openState = is_open => (is_open ? ` data-open="${esc(String(is_open))}" open` : "");
   const stamped = (item, part) => (item.stamps?.[part] ? ` data-changed-round="${esc(item.stamps[part])}" data-changed-part="${part}"` : "");
   const paragraph = (words, css, attributes = "") => (words ? `<p${css ? ` class="${css}"` : ""}${attributes}>${esc(words)}</p>` : "");
   const meter = progress => (progress ? `<div class="meter" role="img" aria-label="${esc(progress.label ?? `${progress.percent}% done`)}"><i style="width:${progress.percent}%"></i></div>${paragraph(progress.label)}` : "");
@@ -41,18 +39,18 @@ const BoardView = (() => {
     if (!more.summary) return paragraph(more.text, "", stamped(item, more.part));
     const list_tag = more.ordered ? "ol" : "ul";
     const items = more.items?.length ? `<${list_tag}>${more.items.map(each => `<li>${esc(each)}</li>`).join("")}</${list_tag}>` : "";
-    return `<details data-key="${esc(`${item.id}|${more.summary}`)}"${openState(more.open)}${stamped(item, more.part)}><summary>${esc(more.summary)}</summary>${items}${paragraph(more.text)}</details>`;
+    return `<details data-key="${esc(`${item.id}|${more.summary}`)}"${openState(more.open)}${stamped(item, more.part)}><summary data-key="${esc(`summary|${item.id}|${more.summary}`)}">${esc(more.summary)}</summary>${items}${paragraph(more.text)}</details>`;
   };
   const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
 
   const row = item => {
-    const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}`)).join("");
+    const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}|${each.url}`)).join("");
     const actions = (item.actions ?? []).map(action => button(action, item.id)).join("");
     const when = item.when ? `<span data-wait>${esc(item.when)}</span>` : "";
     return `<li class="${item.state}" data-item="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}${item.badge ? ` <span class="chip">${esc(item.badge)}</span>` : ""}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
   };
   const list = all_rows => (all_rows.length ? `<ul class="rows">${all_rows.map(row).join("")}</ul>` : "");
-  const doneFold = (all_done, key, words, is_open) => (all_done.length ? `<details data-key="done|${esc(key)}"${openState(is_open)}><summary>${esc(words)}</summary>${list(all_done)}</details>` : "");
+  const doneFold = (all_done, key, words, is_open) => (all_done.length ? `<details data-key="done|${esc(key)}"${openState(is_open)}><summary data-key="summary|${esc(key)}">${esc(words)}</summary>${list(all_done)}</details>` : "");
 
   const header = group => `<header><h2>${linked(group.url, group.title, "", `${group.key}|title`)}</h2>${(group.actions ?? []).map(action => button(action, group.key)).join("")}</header>`;
   const groupedCards = (all_groups, all_rows) => {
@@ -79,7 +77,8 @@ const BoardView = (() => {
 
   const draw = model => {
     const all_rows = model.rows ?? [];
-    const urgent = all_rows.filter(item => item.needs_you);
+    const focused_key = document.activeElement?.dataset?.key;
+    const urgent = model.arrange === "flat" ? [] : all_rows.filter(item => item.needs_you);
     document.body.dataset.status = model.status ?? "";
     $("stamp").className = `stamp ${model.stamp.state ?? ""}`;
     text("stamp-text", model.stamp.text);
@@ -89,19 +88,23 @@ const BoardView = (() => {
     $("alert").hidden = !model.alert;
     if (model.alert) {
       $("alert").className = `callout ${model.alert.state}`;
-      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.text}`)}</li>`).join("");
+      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.url ?? each.text}`)}</li>`).join("");
       put("alert", `<h3>${esc(model.alert.title ?? "")}</h3>${paragraph(model.alert.text)}${items ? `<ul>${items}</ul>` : ""}`);
     }
     $("tools").hidden = !model.tools;
     put("filters", (model.tools?.filters ?? []).map(filter => `<button type="button"${filter.state ? ` class="${filter.state}" data-state="${filter.state}"` : ""} data-filter="${esc(filter.key)}" data-key="filter|${esc(filter.key)}" aria-pressed="${Boolean(filter.pressed)}">${filter.state ? `<span class="mark"></span>` : ""}${esc(filter.label)}</button>`).join(""));
     put("urgent", urgent.length ? `<h2 class="you"><span class="mark"></span>Needs you</h2>${list(urgent)}` : "");
     if (model.arrange === "group") put("rest", groupedCards(model.groups, all_rows));
-    else if (model.arrange === "flat") put("rest", list(all_rows.filter(item => !item.needs_you)));
+    else if (model.arrange === "flat") put("rest", list(all_rows));
     else put("rest", lanes(model.groups ?? [], all_rows));
     const finished = model.arrange === "state" ? all_rows.filter(item => item.is_done && !item.needs_you) : [];
     put("done", model.empty ? `<div class="empty"><p>${esc(model.empty)}</p></div>` : doneFold(finished, "all", `Done, ${finished.length}`, model.is_done_open));
     put("buttons", (model.buttons ?? []).map(action => button(action, "")).join(""));
     text("source", model.source ?? "");
+    if (focused_key && document.activeElement.dataset.key !== focused_key) {
+      const again = [...document.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key);
+      (again?.closest("details:not([open])")?.querySelector("summary") ?? again)?.focus({ preventScroll: true });
+    }
   };
 
   const start = ({ guide, onAction, onFilter, onQuery, onSort, sorts, sort }) => {

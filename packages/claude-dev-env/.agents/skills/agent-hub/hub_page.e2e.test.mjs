@@ -105,6 +105,35 @@ test('should keep the keyboard on the same agent when two agents share a link an
   assert.equal(await link.evaluate(node => node === document.activeElement), true);
 });
 
+test('should keep the keyboard on the second of two links with one label', async context => {
+  const links = ['one', 'two'].map(page_name => ({ label: 'Plan', url: `https://example.com/${page_name}` }));
+  const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links } } });
+  if (!page) return;
+  await page.locator('a[href="https://example.com/two"]').focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Alpha'), links, activity: 'Next step' });
+  await page.locator('main').getByText('Next step').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.href), 'https://example.com/two');
+});
+
+test('should put a waiting agent in its place by name, and first in the attention sort', async context => {
+  const page = await openHub(context, { sessions: [session('session_zebra', 'Zebra', 'BLOCKED'), session('session_alpha', 'Alpha', 'WORKING')] });
+  if (!page) return;
+  await page.waitForSelector('main h3');
+  assert.deepEqual(await page.locator('main h3').allInnerTexts(), ['Zebra', 'Alpha']);
+  await page.selectOption('#sorts', 'title');
+  assert.deepEqual(await page.locator('main h3').allInnerTexts(), ['Alpha', 'Zebra']);
+});
+
+test('should keep the keyboard on an agent that starts to need the person', async context => {
+  const working = timedStatus('Alpha');
+  const page = await openHub(context, { statuses: { session_alpha: working } });
+  if (!page) return;
+  await page.locator('#rest h3 a').focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...working, tasks: [{ ...working.tasks[0], state: 'blocked', note: 'Pick a week' }] });
+  await page.locator('#urgent h3 a').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Alpha');
+});
+
 test('should show a status posted to the running hub without a reload', async context => {
   const page = await openHub(context);
   if (!page) return;
@@ -134,6 +163,12 @@ test('should keep a waiting agent in view and the keyboard in place while a filt
   const waiting = timedStatus('Launch checklist');
   await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
   await page.locator('#alert').getByText('Launch checklist').waitFor();
+  const alert_link = page.locator('#alert a');
+  await alert_link.focus();
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a day' }] });
+  await page.locator('#alert').getByText('Pick a day').waitFor();
+  assert.equal(await alert_link.evaluate(link => link === document.activeElement), true);
+  await agent.focus();
   assert.equal(await page.locator('main h3 a').count(), 1);
   const working = timedStatus('Faster search');
   await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
@@ -162,4 +197,45 @@ test('should show finished agents at once when a filter or a search asks for the
   assert.equal(await finished.isVisible(), false);
   await page.fill('#search', 'label');
   assert.equal(await finished.isVisible(), true);
+});
+
+test('should move the keyboard to the Done line when the focused agent finishes', async context => {
+  const page = await openHub(context, {
+    sessions: [session('session_timed', 'Faster search', 'WORKING'), session('session_other', 'Price check', 'WORKING')],
+    statuses: { session_timed: timedStatus('Faster search'), session_other: timedStatus('Price check') },
+  });
+  if (!page) return;
+  await page.locator('[data-item="session_timed"] h3 a').focus();
+  for (const id of ['session_timed', 'session_other']) {
+    const status = timedStatus(id === 'session_timed' ? 'Faster search' : 'Price check');
+    await post(new URL(`/api/status/${id}`, page.url()), { ...status, tasks: [{ ...status.tasks[0], state: 'done', finished_at: ago(5) }] });
+    await page.locator('#done summary').getByText(id === 'session_timed' ? 'Done, 1' : 'Done, 2').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.matches('#done summary')), true, id);
+  }
+});
+
+test('should open the finished agents again when the search changes', async context => {
+  const page = await openHub(context, { sessions: [session('session_one', 'Faster search', 'COMPLETED'), session('session_two', 'Price check', 'COMPLETED')] });
+  if (!page) return;
+  await page.fill('#search', 'Faster');
+  await page.locator('#done').getByText('Faster search').waitFor();
+  await page.click('#done summary');
+  await post(new URL('/api/sessions', page.url()), { sessions: [session('session_one', 'Faster search again', 'COMPLETED'), session('session_two', 'Price check', 'COMPLETED')] });
+  await page.waitForFunction(() => document.querySelector('#done').textContent.includes('Faster search again'));
+  assert.equal(await page.locator('#done details').evaluate(node => node.open), false);
+  await page.fill('#search', 'Price');
+  await page.locator('#done').getByText('Price check').waitFor();
+  await page.click('#done summary');
+  await page.getByRole('button', { name: /^Done/ }).click();
+  await page.locator('#done').getByText('Price check').waitFor();
+});
+
+test('should send a nudge for the agent whose button is pressed', async context => {
+  const page = await openHub(context, { sessions: [session('session_one', 'Faster search', 'WORKING'), session('session_two', 'Price check', 'WORKING')] });
+  if (!page) return;
+  const all_sent = [];
+  await page.route('**/api/nudge', route => { all_sent.push(route.request().postDataJSON()); return route.fulfill({ json: { delivered: true } }); });
+  await page.locator('[data-item="session_two"]').getByRole('button', { name: 'Nudge' }).click();
+  await page.locator('[data-item="session_two"]').getByRole('button', { name: 'Nudged' }).waitFor();
+  assert.deepEqual(all_sent, [{ id: 'session_two' }]);
 });

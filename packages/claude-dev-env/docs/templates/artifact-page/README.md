@@ -1,19 +1,30 @@
 # Artifact page template
 
-Three templates live here, and the work tracker is built from the shared board. Pick the one that fits the ask before you write a line.
+Find the ask, open its template, and fill in the data before you write a line of your own.
 
 | Ask | Template |
 |---|---|
-| A status or progress report on one piece of work: what is done, where it is stuck, and what comes next. Prefer it for every such report unless the person asks for another shape | `status-flowchart.html` |
+| A status or progress report on one piece of work, one flow, one comparison, or a map of how things connect. Also any ask for "only visuals" or "no words" | [`diagram.html`](diagram.html) |
 | A tracker, board, review page or dashboard that lists many items for people to read and click | The work tracker, built from a JSON file: see [Fill in the tracker](#fill-in-the-tracker) |
 | Questions a person must answer, each with its own background, choices and notes. Also any ask for option cards | [`decision.html`](decision.html) |
-| A picture of how things connect: a map, a flow, who calls what, old next to new. Also any ask for "only visuals" or "no words" | [`diagram.html`](diagram.html) |
+| A plan or evidence in several parts, where each claim opens to its reasons | [html-plan](../html-plan/README.md) |
+| A plan shown as pictures, with decisions and notes the reader sends back | The `/visual-plan` command |
 
-`diagram.html` draws the content in inline SVG: boxes for things, arrows for links, and color for state. Labels are a few words. Text in bordered cards is a tracker, so it never answers a visual-only ask.
+Four pages have their own skill, which fills them: `agent-status-page` for one agent's live progress, `agent-hub` for every session on this computer, `work-board` for every channel's open items, and `pr-visual` for what a pull request changes.
 
-Show a diagram whole when the page opens, scaled to the page width. Never put a diagram in a box with a fixed or maximum height, because the reader then sees only part of it. A wide diagram may add a full-size button that lets the page scroll.
+Show every picture whole when the page opens, scaled to the page width, and never in a box with a fixed or maximum height. A wide one may add a full-size button.
+Keep each label in a picture to three plain words or fewer, with no abbreviations or item numbers.
 
-`status-flowchart.html` reads left to right. Done steps are green boxes, each yes-or-no check is a diamond, a stuck step is an amber box under its check with a dashed recheck loop back to it, and the next step is a dashed box. A click on any shape opens its detail from the `detail-data` block below the chart. Replace the `<title>`, the `h1`, the svg `aria-label`, the shapes, the arrows and the `detail-data` entries with the work being reported. Keep each label to three words or fewer, in plain words with no abbreviations or item numbers.
+## Fill in the diagram
+
+Replace the `<title>` and the JSON in `<script type="application/json" id="diagram-data">`. The page draws one thick line and fits the screen by itself. The line fills as steps finish and breaks where a step is `stuck` or `you`, with the reason beside the gap.
+
+- `headline` is the page heading and tab title. It overrides `<title>`. `stamp` is the line above it. Leave either out to hide it.
+- `nodes` is an object keyed by step id. Each step has a `label`, a `state` from the kit, an optional `kind` (`step`, `check` for a yes-or-no question, `end`), and an optional `detail` of one sentence, shown beside the step. Give every step its state: one left out reads Done before a finished or moving step, and Not started otherwise. A check with no state takes the `stuck` or `you` state of the reason linked to it.
+- `links` lists connections as `from` and `to`, with a `label` such as Yes or No. `back: true` marks a return to an earlier step.
+- To show why a check is held, link it to the reason with a No, and link the reason back to it with `back: true`. The way back to the check draws only when that link has a label, such as Recheck.
+- A picture is a flow when any node has a `kind` or the links form one chain. Otherwise it is a map: each thing that others use gets its own line, and its users are the stops on it.
+- `key` renames a state for this picture, such as `{"done": "Keep", "stuck": "Retire"}`.
 
 ## The kit
 
@@ -85,11 +96,9 @@ Use this page when several separate questions each need background, and the read
 
 Ask an agent: "convert <artifact link> to our format."
 
-1. Read the published page with the Artifact tool's `read` action, and keep its data and every working control.
-2. Map each part to its piece in the tracker data: the records to `items`, and their groups to `owners`.
-3. Apply the house rules above and the kit's color tokens.
-4. Check that text is 16px or larger, text contrast is 7:1 or better, and the page has no horizontal scroll at 390px, in light and dark.
-5. Publish as [Republish a page](#republish-a-page) says.
+1. Read the published page with the Artifact tool's `read` action. Keep its data and every working control.
+2. Pick the template from the table above, and move the data into it. For the tracker, the records go in `items` and their groups in `owners`.
+3. Publish as [Republish a page](#republish-a-page) says.
 
 ## Republish a page
 

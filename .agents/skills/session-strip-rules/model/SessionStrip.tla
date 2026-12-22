@@ -3,8 +3,8 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT MaxOpen
 
-VARIABLES steps, ask, stopped, open, owed
-vars == <<steps, ask, stopped, open, owed>>
+VARIABLES steps, ask, waits, outcome, open, owed
+vars == <<steps, ask, waits, outcome, open, owed>>
 
 Ids == {"1", "2"}
 Texts == {"A", "B"}
@@ -60,9 +60,9 @@ Changed(q, i, t, st) ==
                       ELSE q[n]]
        IN OnlyCurrent(next, IF st = "in_progress" /\ \E s \in Range(next) : s.id = i /\ s.text # "" THEN i ELSE "")
 
-Init == steps = <<>> /\ ask = "" /\ stopped = FALSE /\ open = {} /\ owed = FALSE
+Init == steps = <<>> /\ ask = "" /\ waits = 0 /\ outcome = "none" /\ open = {} /\ owed = FALSE
 
-Untouched == UNCHANGED <<ask, stopped, open, owed>>
+Untouched == UNCHANGED <<ask, waits, outcome, open, owed>>
 
 ListWritten == \E items \in ItemLists : steps' = FromItems(items) /\ Untouched
 
@@ -84,32 +84,48 @@ QuestionAsked ==
     /\ open' = open \cup {q}
     /\ ask' = q
     /\ owed' = TRUE
-    /\ UNCHANGED <<steps, stopped>>
+    /\ UNCHANGED <<steps, waits, outcome>>
 
 QuestionAnswered ==
   \E q \in open :
     /\ open' = open \ {q}
     /\ ask' = ""
     /\ owed' = (open' # {})
-    /\ UNCHANGED <<steps, stopped>>
+    /\ UNCHANGED <<steps, waits, outcome>>
 
 PersonReplied ==
-  open = {} /\ ask' = "" /\ owed' = FALSE /\ UNCHANGED <<steps, stopped, open>>
+  open = {} /\ ask' = "" /\ owed' = FALSE /\ UNCHANGED <<steps, waits, outcome, open>>
 
 TurnStarted ==
-  open = {} /\ stopped' = FALSE /\ UNCHANGED <<steps, ask, open, owed>>
+  open = {} /\ waits' = 0 /\ outcome' = "none" /\ UNCHANGED <<steps, ask, open, owed>>
 
 TurnFinished ==
   \E q \in Questions \cup {""}, reason \in {"answer", "aborted"} :
     /\ open = {}
     /\ ask' = (IF q # "" THEN q ELSE ask)
     /\ owed' = (owed \/ q # "")
-    /\ stopped' = (reason # "answer")
-    /\ UNCHANGED <<steps, open>>
+    /\ outcome' = (IF reason = "answer" THEN "checking" ELSE "stopped")
+    /\ UNCHANGED <<steps, waits, open>>
+
+WorkCounted ==
+  \E n \in {0, 1} : waits' = n /\ UNCHANGED <<steps, ask, outcome, open, owed>>
+
+Unfinished == {n \in DOMAIN steps : steps[n].text # "" /\ steps[n].status # "completed"}
+OnLastStep == Cardinality(Unfinished) = 1 /\ \A n \in Unfinished : InProgress(steps[n])
+CheckedOff ==
+  [n \in DOMAIN steps |->
+     IF InProgress(steps[n]) THEN [steps[n] EXCEPT !.status = "completed"] ELSE steps[n]]
+
+AnswerJudged ==
+  \E verdict \in {"left", "unknown", "done"} :
+    /\ outcome' = (IF outcome = "checking" THEN verdict ELSE outcome)
+    /\ steps' = (IF outcome = "checking" /\ verdict = "done" /\ OnLastStep THEN CheckedOff ELSE steps)
+    /\ UNCHANGED <<ask, waits, open, owed>>
 
 Next ==
   \/ ListWritten \/ PlanMoved \/ TaskCreated \/ TaskChanged
   \/ QuestionAsked \/ QuestionAnswered \/ PersonReplied \/ TurnStarted \/ TurnFinished
+  \/ WorkCounted \/ AnswerJudged
 
 Spec == Init /\ [][Next]_vars
 
@@ -123,7 +139,7 @@ Representative(t) ==
      ELSE FirstWith(steps, Same)
 Shown == {Representative(steps[n].text) : n \in Nonblank}
 
-Done == ask = "" /\ ~stopped /\ \A n \in Shown : steps[n].status = "completed"
+Done == ask = "" /\ waits = 0 /\ outcome = "done" /\ \A n \in Shown : steps[n].status = "completed"
 AllFinished == \A n \in Nonblank : steps[n].status = "completed"
 HasCurrent == \E n \in DOMAIN steps : InProgress(steps[n])
 CurrentOnScreen == \E n \in Shown : InProgress(steps[n])
@@ -131,6 +147,7 @@ CurrentOnScreen == \E n \in Shown : InProgress(steps[n])
 QuestionNeverHidden == owed => ask # ""
 NothingShownTwice == \A m, n \in Shown : m # n => steps[m].text # steps[n].text
 DoneNeverWithUnfinished == Done => AllFinished
+DoneOnlyWhenJudged == Done => waits = 0 /\ outcome = "done"
 OneCurrentStep == Cardinality({n \in DOMAIN steps : InProgress(steps[n])}) <= 1
 CurrentStepShown == HasCurrent => CurrentOnScreen
 ====
