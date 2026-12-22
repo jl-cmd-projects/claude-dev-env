@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.205.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.3...claude-dev-env-v8.205.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** refuse an unlisted effort in auto mode instead of changing it ([#3120](https://github.com/jl-cmd-projects/claude-dev-env/issues/3120)) ([7a84271](https://github.com/jl-cmd-projects/claude-dev-env/commit/7a842710c1706fabdc50351fdbf72f7f85c40f4e))
+
+
+### Refactoring
+
+* **templates:** keep the shared page parts in one folder ([#3118](https://github.com/jl-cmd-projects/claude-dev-env/issues/3118)) ([9cce3cd](https://github.com/jl-cmd-projects/claude-dev-env/commit/9cce3cda8176efca9b90c1d1e4ec0ea934fbc015))
+
 ## [8.205.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.2...claude-dev-env-v8.205.3) (2026-12-22)
 
 
