@@ -545,7 +545,7 @@ def _keeps_folder(all_words: list[str], all_chain_texts: Sequence[str]) -> bool:
     if all_words[0].startswith("-") or "=" in all_words[0]:
         return False
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
-    if program == openings.ENV_PROGRAM_NAME:
+    if program in openings.ALL_PREFIX_PROGRAM_NAMES:
         all_env_words = all_words[1:]
         if all_env_words[:1] == [openings.OPTION_TERMINATOR]:
             all_env_words = all_env_words[1:]

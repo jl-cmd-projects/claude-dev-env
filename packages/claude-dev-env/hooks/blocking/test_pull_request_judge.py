@@ -669,6 +669,7 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """export GH_TOKEN; {run}-F body=@../body.md; bash -c 'gh workflow list' """,
             "New output.\n\n",
         ),
+        ("""command bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -731,6 +732,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -Csub/git bash -c '{run}-F body=@../body.md' """,
         """bash -c 'gh workflow list body=x; cd sub; {run}-F body=@../body.md' """,
         """bash -c 'cd sub && {run}-f body="$(cat ../same.md)"' """,
+        """command cd sub; bash -c '{run}-F body=@../body.md' """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
