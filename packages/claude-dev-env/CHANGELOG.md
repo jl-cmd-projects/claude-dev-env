@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.202.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.2...claude-dev-env-v8.202.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** read a wrapped request description the way it is sent ([#3070](https://github.com/jl-cmd-projects/claude-dev-env/issues/3070)) ([352432a](https://github.com/jl-cmd-projects/claude-dev-env/commit/352432a000c36437316452d264757ae30c9a5202))
+
+
+### Refactoring
+
+* **pr-visual:** draw the change at reading size on the shared look ([#3081](https://github.com/jl-cmd-projects/claude-dev-env/issues/3081)) ([989644c](https://github.com/jl-cmd-projects/claude-dev-env/commit/989644c7334376e6d452192615ddc1bb35e23852))
+
 ## [8.202.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.1...claude-dev-env-v8.202.2) (2026-12-22)
 
 

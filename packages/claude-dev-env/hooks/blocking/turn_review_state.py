@@ -61,7 +61,6 @@ from hooks_constants.turn_review_gate_constants import (
     STATE_DEFAULT_TIPS_KEY,
     STATE_FILE_TEMPLATE,
     STATE_FINDINGS_KEY,
-    STATE_LAST_WAKE_KEY,
     STATE_LOCK_BYTE_COUNT,
     STATE_OPEN_TURN_PROMPT_KEY,
     STATE_SAVE_FAILURE_DIAGNOSTIC_TEMPLATE,
@@ -140,7 +139,6 @@ class _ReviewState:
     all_baselines: dict[str, str] = field(default_factory=dict)
     blocks_in_a_row: int = 0
     is_turn_open: bool = False
-    last_wake_at: float | None = None
     open_turn_prompt_at: float | None = None
     all_findings: dict[str, _Finding] = field(default_factory=dict)
     all_baseline_heads: dict[str, str] = field(default_factory=dict)
@@ -236,7 +234,6 @@ def _load_state(session_id: object) -> _ReviewState:
         _saved_commits(saved_state.get(STATE_BASELINES_KEY)),
         raw_blocks if isinstance(raw_blocks, int) else 0,
         saved_state.get(STATE_TURN_OPEN_KEY) is True,
-        _saved_time(saved_state.get(STATE_LAST_WAKE_KEY)),
         _saved_time(saved_state.get(STATE_OPEN_TURN_PROMPT_KEY)),
         _saved_findings(saved_state.get(STATE_FINDINGS_KEY)),
         _saved_commits(saved_state.get(STATE_BASELINE_HEADS_KEY)),
@@ -255,7 +252,6 @@ def _save_state(session_id: object, review_state: _ReviewState) -> None:
                     STATE_DEFAULT_TIPS_KEY: review_state.all_default_tips,
                     STATE_BLOCKS_KEY: review_state.blocks_in_a_row,
                     STATE_TURN_OPEN_KEY: review_state.is_turn_open,
-                    STATE_LAST_WAKE_KEY: review_state.last_wake_at,
                     STATE_OPEN_TURN_PROMPT_KEY: review_state.open_turn_prompt_at,
                     STATE_FINDINGS_KEY: {
                         each_id: _finding_record(each_finding)

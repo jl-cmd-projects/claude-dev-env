@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold a turn end while a live agent-status page has no timed refresh.
+"""Note, at turn end, a live agent-status page that has no timed refresh.
 
 The ``agent-status-page`` skill asks for a write at least once every
 ``heartbeat_seconds``. A page whose only writer is the session that built it
@@ -13,7 +13,7 @@ transcript at each Stop::
     scheduling call   CronCreate, ScheduleWakeup or a scheduled-task create that
                       did not fail, after the status start
 
-    start, no scheduling call after it, a task still open  -> hold
+    start, no scheduling call after it, a task still open  -> note
     start, recurring scheduling call after it               -> quiet
     start, one-shot call (ScheduleWakeup, recurring false)
         after the last status event                         -> quiet
@@ -23,8 +23,9 @@ transcript at each Stop::
 
 The last status is the one the newest status event names: its ArtifactData
 ``file_path`` file as it stands now, else its inline ``data``, or the ``--state``
-JSON file or ``--html`` page that status_update.mjs was given. A hold exits 2
-with a block object, through ``hold_stop``.
+JSON file or ``--html`` page that status_update.mjs was given. A note is saved
+for the next prompt through ``defer_stop_finding``; the gate holds no turn,
+prints nothing and exits 0.
 """
 
 from __future__ import annotations
@@ -95,7 +96,7 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
 )
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.deferred_finding import defer_stop_finding
 
 JsonObject = dict[str, object]
 
@@ -333,13 +334,13 @@ def _refresh_interval(status: JsonObject | None) -> str:
 
 
 def hold_reason_for_stop(all_stop_fields: JsonObject) -> str | None:
-    """Return the hold text for one Stop payload, or None to let the turn end.
+    """Return the finding text for one Stop payload, or None for no finding.
 
     Args:
         all_stop_fields: The Stop hook input JSON.
 
     Returns:
-        The hold text when the session started a status page, scheduled no
+        The finding text when the session started a status page, scheduled no
         refresh after it, and has a task still open; otherwise None.
     """
     if all_stop_fields.get(HOOK_EVENT_NAME_KEY) != STOP_EVENT_NAME:
@@ -364,10 +365,10 @@ def hold_reason_for_stop(all_stop_fields: JsonObject) -> str | None:
 
 
 def main() -> int:
-    """Hold the turn end while a status page has no timed refresh, else stay quiet.
+    """Save a note while a status page has no timed refresh, else stay quiet.
 
     Returns:
-        Zero for a quiet pass, and the hold exit code for a hold.
+        Zero, whether or not a note was saved.
     """
     all_stop_fields = read_hook_input_dictionary_from_stdin()
     if all_stop_fields is None:
@@ -376,7 +377,7 @@ def main() -> int:
     if hold_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, STOP_EVENT_NAME, hold_reason)
-    return hold_stop(all_stop_fields, hold_reason)
+    return defer_stop_finding(all_stop_fields, Path(__file__).stem, hold_reason)
 
 
 if __name__ == "__main__":

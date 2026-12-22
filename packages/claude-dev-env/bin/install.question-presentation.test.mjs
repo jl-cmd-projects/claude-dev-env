@@ -84,7 +84,7 @@ test('full install should restore question guidance nested in the retired deepen
     const guidance = readFileSync(guidancePath, 'utf8');
     assert.ok(guidance.startsWith('My notes  \r\nKeep this line.\r\n'));
     assert.doesNotMatch(guidance, /<!-- claude-dev-env deepen:/u);
-    assert.equal(guidance.match(/^Before each ask,/gmu)?.length ?? 0, 1);
+    assert.equal(guidance.match(/^Before an ask,/gmu)?.length ?? 0, 1);
     assert.ok(guidance.includes(`<!-- claude-dev-env question presentation: start -->\n${policy}<!-- claude-dev-env question presentation: end -->`));
 });
 
@@ -99,7 +99,7 @@ test('--only core should keep one current question policy after a full install',
 
     assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
     const guidance = readFileSync(guidancePath, 'utf8');
-    assert.equal(guidance.match(/^Before each ask,/gmu)?.length, 1);
+    assert.equal(guidance.match(/^Before an ask,/gmu)?.length, 1);
     assert.equal(guidance, original);
 });
 
@@ -117,7 +117,7 @@ test('--only core should recognize the CRLF question block and preserve personal
 
     assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
     const guidance = readFileSync(guidancePath, 'utf8');
-    assert.equal(guidance.match(/^Before each ask,/gmu)?.length, 1);
+    assert.equal(guidance.match(/^Before an ask,/gmu)?.length, 1);
     assert.ok(guidance.startsWith(notes));
     assert.ok(guidance.endsWith(question));
 });
@@ -138,7 +138,7 @@ test('--only core should replace a question policy nested in the old package', (
 
     assert.equal(refresh.status, 0, refresh.stdout + refresh.stderr);
     const guidance = readFileSync(guidancePath, 'utf8');
-    assert.match(guidance, /^Before each ask,/mu);
+    assert.match(guidance, /^Before an ask,/mu);
     assert.doesNotMatch(guidance, /<!-- claude-dev-env question presentation: start -->/u);
 });
 
@@ -148,7 +148,7 @@ test('--only core should supply the current question policy on fresh and stale i
     const first = installInScratchHome(homeDirectory, ['--only', 'core']);
     assert.equal(first.status, 0, first.stdout + first.stderr);
     const fresh = readFileSync(guidancePath, 'utf8');
-    assert.match(fresh, /^Before each ask,/mu);
+    assert.match(fresh, /^Before an ask,/mu);
     assert.doesNotMatch(fresh, /<!-- claude-dev-env question presentation: start -->/u);
     const stale = '<!-- claude-dev-env question presentation: start -->\nOld policy\n<!-- claude-dev-env question presentation: end -->\n';
     writeFileSync(guidancePath, stale);

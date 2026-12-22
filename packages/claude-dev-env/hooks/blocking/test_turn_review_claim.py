@@ -59,15 +59,10 @@ def log_text(home_directory: Path) -> str:
     return log_path.read_text() if log_path.exists() else ""
 
 
-def test_should_count_a_prompt_inside_the_wake_window_or_a_task_notification_as_the_wake() -> None:
-    woken_state = _ReviewState(last_wake_at=1000.0)
-    assert _is_wake_prompt(woken_state, "next task", 1009.9) is True
-    assert _is_wake_prompt(woken_state, "next task", 1010.0) is False
-    assert (
-        _is_wake_prompt(_ReviewState(), "  <task-notification>done</task-notification>", 0.0)
-        is True
-    )
-    assert _is_wake_prompt(_ReviewState(), "next task", 0.0) is False
+def test_should_count_only_a_task_notification_as_the_wake() -> None:
+    assert _is_wake_prompt("  <task-notification>done</task-notification>") is True
+    assert _is_wake_prompt("next task") is False
+    assert _is_wake_prompt(None) is False
 
 
 def test_should_keep_the_saved_baseline_only_while_the_turn_is_open(repository: Path) -> None:
@@ -178,7 +173,6 @@ def test_should_wake_with_the_rejections_in_id_order_and_the_new_findings(tmp_pa
         "TR-11": "open",
     }
     assert saved_state.blocks_in_a_row == 2
-    assert saved_state.last_wake_at is not None
 
 
 def test_should_dismiss_quietly_on_an_approval_and_keep_a_capped_hold_count(
@@ -200,5 +194,4 @@ def test_should_dismiss_quietly_on_an_approval_and_keep_a_capped_hold_count(
         assert saved_state.all_findings["TR-1"].status == "dismissed"
         assert saved_state.all_findings["TR-1"].judge_reason == "The caller retries."
         assert saved_state.blocks_in_a_row == each_expected_blocks
-        assert saved_state.last_wake_at is None
     assert "[turn_review_gate] TR-1 dismissed: The caller retries." in log_text(isolated_home)
