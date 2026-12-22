@@ -9,7 +9,7 @@ Registered on ``Agent``. The cap comes from the remaining percent of the
 
     remaining 70% and up -> 4 live agents, 50-69 -> 3, 30-49 -> 2, 15-29 -> 1, under 15 -> 0
     five-hour window over pace -> the cap halves, rounded down, floor 1 while 15% remains
-    weekly window at its warn level -> 0, so every spawn is refused
+    weekly window at 100% used -> 0, so every spawn is refused
     usage unreadable -> 2, and the deny says the reading failed
     usage unreadable in a cloud session -> 4, and the deny says usage cannot be read there;
         setting CLAUDE_AGENT_QUOTA_CLOUD_FALLBACK_ENABLED to 0, false, no or off restores the cap of 2
@@ -79,7 +79,7 @@ from hooks_constants.agent_quota_throttle_hook_constants import (
     SEVEN_DAY_WINDOW_NAME,
     UNREADABLE_USAGE_AGENT_CAP,
     USED_PERCENT_KEY,
-    WEEKLY_NEAR_CAP_USED_PERCENT,
+    WEEKLY_SPENT_USED_PERCENT,
     WINDOW_NAME_KEY,
     WINDOWS_KEY,
     TOOL_NAME_KEY,
@@ -242,7 +242,7 @@ def _deny_reason(
         return _unreadable_deny_reason(live_count)
     weekly_window = all_windows.get(SEVEN_DAY_WINDOW_NAME)
     all_five_hour_fields = all_windows.get(FIVE_HOUR_WINDOW_NAME)
-    if weekly_window is not None and float(weekly_window[USED_PERCENT_KEY]) >= WEEKLY_NEAR_CAP_USED_PERCENT:
+    if weekly_window is not None and float(weekly_window[USED_PERCENT_KEY]) >= WEEKLY_SPENT_USED_PERCENT:
         return WEEKLY_DENY_REASON_TEMPLATE.format(
             live_count=live_count,
             used_percent=float(weekly_window[USED_PERCENT_KEY]),

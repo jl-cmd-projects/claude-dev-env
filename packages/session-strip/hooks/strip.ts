@@ -82,6 +82,16 @@ function changed(steps: readonly Step[], event: Extract<Event, { kind: 'changed'
   return onlyCurrent(next, event.status === 'in_progress' && next.some(step => step.id === event.id && step.content) ? event.id : undefined)
 }
 
+const unfinished = (steps: readonly Step[]): Step[] => steps.filter(step => step.content && step.status !== 'completed')
+
+function isOnLastStep(steps: readonly Step[]): boolean {
+  const rest = unfinished(steps)
+  return rest.length === 1 && rest[0]!.status === 'in_progress'
+}
+
+const checkedOff = (steps: readonly Step[]): readonly Step[] =>
+  isOnLastStep(steps) ? steps.map(step => (step.status === 'in_progress' ? { ...step, status: 'completed' } : step)) : steps
+
 const CLOSING_LINES = 5
 const FENCED = /```[\s\S]*?```/g
 const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
@@ -114,7 +124,8 @@ export function reduce(state: State, event: Event): State {
     case 'waiting':
       return { ...state, waits: event.count }
     case 'judged':
-      return state.outcome === 'checking' ? { ...state, outcome: event.outcome } : state
+      if (state.outcome !== 'checking') return state
+      return { ...state, steps: event.outcome === 'done' ? checkedOff(state.steps) : state.steps, outcome: event.outcome }
   }
 }
 
@@ -147,7 +158,8 @@ export function standing(state: State, isWorking: boolean): keyof typeof HEADLIN
   if (isWorking) return 'working'
   if (state.outcome === 'stopped') return 'stopped'
   if (state.waits > 0) return 'waiting'
-  if (state.steps.some(step => step.content && step.status !== 'completed')) return 'left'
+  const isUndecided = state.outcome === 'checking' || state.outcome === 'unknown'
+  if (unfinished(state.steps).length > 0 && !(isUndecided && isOnLastStep(state.steps))) return 'left'
   return state.outcome
 }
 

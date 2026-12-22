@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.206.3](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.2...claude-dev-env-v8.206.3) (2026-12-22)
+
+
+### Refactoring
+
+* **agent-hub:** draw the hub with the shared list view ([#3129](https://github.com/jl-cmd-projects/claude-dev-env/issues/3129)) ([f167985](https://github.com/jl-cmd-projects/claude-dev-env/commit/f167985fd00d3d02661baad9ad169aeb1aed5d70))
+
+## [8.206.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.1...claude-dev-env-v8.206.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** let agents start until the weekly window is spent ([#3126](https://github.com/jl-cmd-projects/claude-dev-env/issues/3126)) ([00b8ef4](https://github.com/jl-cmd-projects/claude-dev-env/commit/00b8ef4bad7d4475454e16782f2ac5eb72a43e62))
+
+## [8.206.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.0...claude-dev-env-v8.206.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **hooks:** leave a body unread when a command moves home ([#3130](https://github.com/jl-cmd-projects/claude-dev-env/issues/3130)) ([63ceed7](https://github.com/jl-cmd-projects/claude-dev-env/commit/63ceed7b24a4810e5a445417862dcf3e253ca3e2))
+
 ## [8.206.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.4...claude-dev-env-v8.206.0) (2026-12-22)
 
 
