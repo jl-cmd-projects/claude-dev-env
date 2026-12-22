@@ -1,5 +1,38 @@
 # Changelog
 
+## [8.202.2](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.1...claude-dev-env-v8.202.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **templates:** show a hub status error beside its request ([f566f70](https://github.com/jl-cmd-projects/claude-dev-env/commit/f566f70a17956538edb8ed803d40c9269e40995f))
+
+
+### Documentation
+
+* **templates:** say search opens a folded Done list ([b6930fe](https://github.com/jl-cmd-projects/claude-dev-env/commit/b6930fe10dfb37d27e4d89dd140af943f980b8fb))
+* **templates:** say search opens a folded Done list ([23958a2](https://github.com/jl-cmd-projects/claude-dev-env/commit/23958a2fb78df97c61a6d2d25208bc1d79a560d5))
+
+
+### Reverts
+
+* **templates:** move the Done search line to its own change ([1506de1](https://github.com/jl-cmd-projects/claude-dev-env/commit/1506de152e8c43086896f4f837bcfb25ac1f3612))
+
+## [8.202.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.202.0...claude-dev-env-v8.202.1) (2026-12-22)
+
+
+### Tests
+
+* **unattended-adapter:** wait for the child before reading its command line ([5b8df7f](https://github.com/jl-cmd-projects/claude-dev-env/commit/5b8df7f96d1fdf62bc80b93f9f790080da69570f))
+* **unattended-adapter:** wait for the child before reading its command line ([cc6f1c1](https://github.com/jl-cmd-projects/claude-dev-env/commit/cc6f1c135888d52a5721cc895ce30f23eb933cd4))
+
+## [8.202.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.6...claude-dev-env-v8.202.0) (2026-12-22)
+
+
+### Features
+
+* **templates:** open the work tracker on what needs the reader ([#3084](https://github.com/jl-cmd-projects/claude-dev-env/issues/3084)) ([ce33f78](https://github.com/jl-cmd-projects/claude-dev-env/commit/ce33f780f141a689cba64ac30421243d0f83c0e0))
+
 ## [8.201.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.5...claude-dev-env-v8.201.6) (2026-12-22)
 
 

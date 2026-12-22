@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { chromium } from 'playwright';
+
+const session = (id, title, bucket, more = {}) => ({ id, title, session_status: 'SESSION_STATUS_IDLE', status_bucket: `SESSION_STATUS_BUCKET_${bucket}`, updated_at: new Date().toISOString(), environment_kind: 'anthropic_cloud', tags: [], ...more });
+
+const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
+const timedStatus = title => ({ schema: 'agent-status/1', title, goal: 'Goal', activity: 'Doing', updater: 'agent', updated_at: ago(30), heartbeat_seconds: 300, tasks: [{ id: 'a', title: 'A', state: 'active', started_at: ago(60), checked_at: ago(30), estimate_seconds: 1200 }] });
+
+async function openHub(context, { sessions = [], statuses = {} } = {}) {
+  const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
+    if (process.env.CI) throw error;
+    return null;
+  });
+  if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+  context.after(() => browser.close());
+  const directory = mkdtempSync(join(tmpdir(), 'agent-hub-page-'));
+  for (const folder of ['status', 'claude/projects']) mkdirSync(join(directory, folder), { recursive: true });
+  for (const [id, status] of Object.entries(statuses)) writeFileSync(join(directory, 'status', `${id}.json`), JSON.stringify(status));
+  const environment = { ...process.env, HOME: directory, USERPROFILE: directory, AGENT_HUB_TOKEN: undefined, CLAUDE_CONFIG_DIR: undefined, LLM_SETTINGS_PROFILES_ROOT: undefined };
+  const server = spawn(process.execPath, [fileURLToPath(new URL('./hub_server.mjs', import.meta.url)), '--dir', directory, '--claude-dir', join(directory, 'claude'), '--port', '0', '--host', '127.0.0.1'], { env: environment });
+  context.after(() => { server.kill(); rmSync(directory, { recursive: true, force: true }); });
+  const address = await new Promise((resolve, reject) => {
+    server.stdout.on('data', chunk => { const found = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/); if (found) resolve(found[0]); });
+    server.on('exit', code => reject(new Error(`the hub stopped with ${code}`)));
+  });
+  await post(`${address}/api/sessions`, { sessions });
+  const page = await browser.newPage();
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+  await page.goto(address);
+  return page;
+}
+
+async function post(address, body) {
+  const answer = await fetch(address, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal(answer.ok, true, await answer.clone().text());
+}
+
+test('should say what a waiting agent needs and what is wrong with a bad status in every sort', async context => {
+  const page = await openHub(context, {
+    sessions: [session('session_waiting', 'Launch checklist', 'BLOCKED', { task_summary: 'Drafting the launch list', post_turn_summary: { needs_action: 'Pick the launch week.' } }), session('session_broken', 'Nightly build', 'WORKING'), session('session_paused', 'Price check', 'BLOCKED'), session('session_done', 'Label cleanup', 'COMPLETED', { task_summary: 'Renamed every label', environment_kind: 'bridge' })],
+    statuses: { session_waiting: { schema: 'agent-status/1', title: 'Launch checklist' }, session_broken: { schema: 'agent-status/1', title: 'Nightly build' }, session_paused: timedStatus('Price check') },
+  });
+  if (!page) return;
+  await page.waitForSelector('#list h3');
+  assert.equal(await page.innerText('#scope'), '3 open agents');
+  for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
+    await page.selectOption('#sorts', sort);
+    const list_text = await page.textContent('#list');
+    assert.match(list_text, /Pick the launch week\./, sort);
+    assert.match(await page.textContent('#list [data-agent="session_waiting"]'), /Pick the launch week\..*Its status failed the checks: \S/, sort);
+    assert.match(list_text, /Drafting the launch list/, sort);
+    assert.match(list_text, /Renamed every label/, sort);
+    assert.match(list_text, /Its status failed the checks: \S/, sort);
+    assert.equal(await page.locator('.meter').count(), 1, sort);
+    for (const label of ['Needs you', 'Stuck', 'Done']) assert.ok(list_text.includes(label), `${label} in ${sort}`);
+  }
+});
+
+test('should tell an agent how to post its status', async context => {
+  const page = await openHub(context);
+  if (!page) return;
+  await page.click('#agent-hub-instructions summary');
+  const steps_text = await page.innerText('#agent-hub-instructions ol');
+  for (const wanted of ['POST /api/status/<your session id>', 'Authorization: Bearer <token>', '--hub-id', 'Either way, set AGENT_HUB_TOKEN']) assert.ok(steps_text.includes(wanted), wanted);
+});
+
+test('should show the time left, the last update and the last finish in every sort', async context => {
+  const page = await openHub(context, { sessions: [session('session_timed', 'Faster search', 'WORKING')], statuses: { session_timed: timedStatus('Faster search') } });
+  if (!page) return;
+  await page.waitForSelector('#list h3');
+  for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
+    await page.selectOption('#sorts', sort);
+    assert.match(await page.textContent('#list'), /left\. Updated \S/, sort);
+  }
+  assert.match(await page.textContent('#next'), /All agents with an estimate finish around \d/);
+
+  await post(new URL('/api/status/session_linked', page.url()), { ...timedStatus('Many links'), links: Array.from({ length: 6 }, (_, index) => ({ label: `The long and careful write-up of design number ${index}`, url: `https://example.com/${index}` })) });
+  await page.locator('#list').getByText('Many links').waitFor();
+  const [about, row] = await page.locator('.agent', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('.about'), agent].map(node => node.getBoundingClientRect().width));
+  assert.ok(about > row * 0.4, `${about} of ${row}`);
+  assert.equal(await page.textContent('#scope'), '2 open agents');
+
+  const late = timedStatus('Slower search');
+  await post(new URL('/api/status/session_late', page.url()), { ...late, tasks: [{ ...late.tasks[0], started_at: ago(3600) }] });
+  await page.locator('#list').getByText('Past its estimate.').waitFor();
+  assert.match(await page.textContent('#next'), /1 agent is past its estimate\. Earliest full estimate: Faster search.*The others finish around \d/);
+});
+
+test('should keep the keyboard on the same agent when two agents share a link and trade places', async context => {
+  const links = [{ label: 'Plan', url: 'https://example.com/plan' }];
+  const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links }, session_beta: { ...timedStatus('Beta'), links } } });
+  if (!page) return;
+  await page.selectOption('#sorts', 'title');
+  const link = page.locator('.agent', { hasText: 'Beta' }).getByText('Plan');
+  await link.focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Zeta'), links });
+  await page.locator('#list').getByText('Zeta').waitFor();
+  assert.equal(await link.evaluate(node => node === document.activeElement), true);
+});
+
+test('should show a status posted to the running hub without a reload', async context => {
+  const page = await openHub(context);
+  if (!page) return;
+  await page.waitForSelector('#list .empty');
+  await page.evaluate(() => { window.all_news = []; new MutationObserver(() => window.all_news.push(document.querySelector('[role="alert"]').textContent)).observe(document.querySelector('[role="alert"]') ?? document.createElement('p'), { childList: true, characterData: true, subtree: true }); });
+  await post(new URL('/api/status/session_served1', page.url()), { ...timedStatus('Faster search'), activity: 'Timing each query' });
+  await page.waitForSelector('#list h3');
+  assert.match(await page.innerText('#list'), /Faster search[\s\S]*Timing each query/);
+
+  const waiting = timedStatus('Launch checklist');
+  for (const activity of ['Waiting', 'Still waiting']) {
+    await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, activity, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
+    await page.getByText(activity, { exact: true }).waitFor();
+  }
+  assert.deepEqual(await page.evaluate(() => window.all_news), ['Launch checklist needs you.']);
+  await post(new URL('/api/status/session_namesake', page.url()), { ...waiting, activity: 'Same title', tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a day' }] });
+  await page.getByText('Same title', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.all_news), ['Launch checklist needs you.', 'Launch checklist needs you.']);
+});
+
+test('should keep a waiting agent in view and the keyboard in place while a filter is on', async context => {
+  const page = await openHub(context, { sessions: [session('session_timed', 'Faster search', 'WORKING')], statuses: { session_timed: timedStatus('Faster search') } });
+  if (!page) return;
+  await page.click('[data-bucket="working"]');
+  const agent = page.locator('#list h3 a');
+  await agent.focus();
+  const waiting = timedStatus('Launch checklist');
+  await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
+  await page.locator('#hidden-waiting').getByText('Launch checklist').waitFor();
+  assert.equal(await page.locator('#list h3').count(), 1);
+  const working = timedStatus('Faster search');
+  await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
+  await page.locator('#list').getByText('Timing again').waitFor();
+  assert.equal(await agent.evaluate(link => link === document.activeElement), true);
+  await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
+  await page.locator('#next').getByText('The others finish around').waitFor();
+  assert.match(await page.textContent('#next'), /^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
+  await page.click('[data-bucket="working"]');
+  assert.equal(await page.isVisible('#hidden-waiting'), false);
+  assert.equal(await page.innerText('#headline'), 'All moving');
+  await post(new URL('/api/sessions', page.url()), { sessions: [session('session_timed', 'Faster search', 'WORKING'), session('session_rest', 'Old draft', 'REVIEW_READY')] });
+  await page.locator('#list').getByText('Old draft').waitFor();
+  assert.equal(await page.innerText('#headline'), '2 of 3 agents moving');
+});
