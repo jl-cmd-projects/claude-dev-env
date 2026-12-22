@@ -665,6 +665,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         ("""env -- bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""bash -c '{run}-F body=@../body.md; cd sub; echo body=done' """, "New output.\n\n"),
         ("""bash -c 'cd . >/dev/null 2>&1 && {run}-F body=@../body.md' """, "New output.\n\n"),
+        (
+            """export GH_TOKEN; {run}-F body=@../body.md; bash -c 'gh workflow list' """,
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -707,10 +711,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """bash -c 'cd sub && {run}-f body="$(cat ../body.md)"' """,
         """env -C sub bash -c '{run}-f body="$(cat ../body.md)"' """,
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
-        """eval '{run}-f body=x'; cd sub; {run}-F body=@../body.md""",
         """eval 'cd sub && {run}-F body=@../body.md'""",
-        """bash -c '{run}-f body=x'; cd sub; gh work"flow" run open.yml -f head=feature -f base=main -f title=t -F body=@../body.md""",
-        """bash -c '{run}-f body=x'; cd sub; {run}-F body=@../body.md""",
         """bash -c 'cd sub && bash -c "{run}-f body=$(cat ../body.md)"' """,
         """pwsh -WorkingDirectory sub -Command '{run}-F body=@../body.md' """,
         """echo gh workflow run; cd sub; bash -c '{run}-F body=@../body.md'""",

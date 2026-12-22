@@ -475,13 +475,7 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
     run. A sibling script runs in its own shell, and an ``eval`` off that path is refused.
     """
     quoted_run = _first_quoted_run(command)
-    is_wrapped = any(
-        openings.ALL_WORKFLOW_RUN_WORDS[0] in each_segment
-        for each_text, _ in _script_texts(command)
-        if each_text != command
-        for each_segment in _script_segments(each_text)
-    )
-    if quoted_run is None or not is_wrapped:
+    if quoted_run is None or quoted_run[2] == command:
         return False
     all_chain_texts = _script_chain(command, quoted_run[2])
     if all_chain_texts is None:
