@@ -6,12 +6,11 @@ keeps, and the session transcript::
 
     flow switch off, playbook missing, or print mode -> turn ends, no output
     answers read from transcript_path                -> answered entries leave the queue
-    pending entry, not asked, not held yet           -> question hold, 4 groups at most
-    allowed entry, no add call names it, held under 2 times -> rule hold
-    none left                                        -> turn ends, no output
-    a transcript it cannot read                      -> no calls seen, holds as above
-    any other error                                  -> turn ends, no output
-    reader closed stdout before the hold             -> exit 0, the hold text is dropped
+    pending entry, not asked, not noted yet          -> question note, 4 groups at most
+    allowed entry, no add call names it, noted under 2 times -> rule note
+    none left                                        -> turn ends, no note
+    a transcript it cannot read                      -> no calls seen, notes as above
+    any other error                                  -> turn ends, no note
 
 An entry counts as asked once an answered ``AskUserQuestion`` call at or after
 a question record's ``transcript_offset`` asks that record's exact text, with
@@ -21,13 +20,14 @@ step?`` claims the oldest pending, unasked group of that tool that has an
 entry with a question record at or before the card, and within it those
 entries. Each card claims one
 group, and the entry keeps the card's offset so a later Stop does not claim
-again with it. The question hold reminds the agent once per entry to file the refusal as
+again with it. The question note reminds the agent once per entry to file the refusal as
 an issue and ask the user nothing; it does not check the filing. The asked mark stays on the entry. An add call
 is a Bash call that did not fail whose command holds ``add_auto_mode_rule.py
 add`` and the entry's id, which its ledger file name carries. The gate keeps
 its own counts in each entry file, so it acts the same whether or not
-``stop_hook_active`` is set, and an entry holds three turns at most. A hold
-exits 2 with a block object, through ``hold_stop``.
+``stop_hook_active`` is set, and an entry gets three notes at most. Each note is
+saved for the next prompt through ``defer_stop_finding``; the gate holds no
+turn, prints nothing and exits 0.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ from hooks_constants.auto_mode_refusal_stop_gate_constants import (
     STOP_EVENT_NAME,
 )
 from hooks_constants.hook_block_logger import log_hook_block
-from hooks_constants.stop_hook_hold import hold_stop
+from hooks_constants.deferred_finding import defer_stop_finding
 
 
 def _all_text_values(tool_input: object) -> list[str]:
@@ -373,13 +373,7 @@ def main() -> int:
     if hold_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, STOP_EVENT_NAME, hold_reason)
-    try:
-        exit_code = hold_stop(payload, hold_reason)
-        sys.stdout.flush()
-    except OSError:
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return ALLOW_EXIT_CODE
-    return exit_code
+    return defer_stop_finding(payload, Path(__file__).stem, hold_reason)
 
 
 if __name__ == "__main__":

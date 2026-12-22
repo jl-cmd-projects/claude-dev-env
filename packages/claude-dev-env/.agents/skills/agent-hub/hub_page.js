@@ -109,6 +109,7 @@ const paint = () => {
     arrange: ui.sort === "attention" ? "state" : "flat",
     groups: ALL_BUCKETS.map(bucket => ({ key: bucket, title: BUCKET_LABELS[bucket], state: STATE_CLASS[bucket] })),
     rows: shown.map(rowFor),
+    is_done_open: Boolean(ui.buckets?.includes("done") || ui.query.trim()),
     empty: shown.length ? "" : all_rows.length ? "No agent matches." : "Agents appear here as soon as a session runs on this machine.",
     buttons,
   });
@@ -163,6 +164,8 @@ BoardView.start({
 const events = new EventSource("/api/events");
 events.onmessage = event => { link = "live"; board = JSON.parse(event.data); paint(); };
 events.onerror = () => { link = "down"; paint(); };
+$("stamp").setAttribute("role", "status");
+$("alert").removeAttribute("role");
 applyTheme();
 paint();
 setInterval(paint, 15000);

@@ -41,12 +41,15 @@ doc-ask ol.rank li button, h3 .anchor, .nw-pop.note .k, .mc-head, .mc-btn, .mc-s
 .mc-events .lbl, .mc-ev, .mc-path, .mc-log, .mc-card, .mc-name, .mc-here, .mc-go, .mc-stage > .stage-h, .stage-h,
 svg.nw:not(.machine) text { font-size: 16px !important; }
 
-.nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
+.nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text,
+.card.drop, .c-body tr.rem td.ln, .sc-ent.gone, .sc-ent h5 small { opacity: 1 !important; }
 .cl-tg, .tr-guide { color: var(--ink); }
 .mk-frame.terminal .mk-bar { color: #e6e3dc; }
+.mk-frame.desktop .mk-bar { color: #333333; }
 .mk-frame.browser .mk-bar .url { color: #4d4d4d; }
 .nw-bar .nw-respond .n, .nw-bar .nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on { background: var(--accent); }
 .nw-bar .nw-respond .n.ok { background: var(--green); }
 .nw-bar .nw-respond .n, .nw-next, .has-comment > .nw-cbtn, .nw-cbtn.on, .nw-askrow.todo .s, .nw-asks .ttl b.todo, .nw-pop.note .k, .nw-pin-dot { color: var(--on-accent) !important; }
 .mc-say .now { color: var(--paper); }
 .mc-kind { color: var(--on-accent); }
+.nw-pin-dot.nw-cmark, .nw-pin-dot.lost { color: var(--paper) !important; }

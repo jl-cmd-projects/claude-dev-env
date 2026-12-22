@@ -34,8 +34,9 @@ export function fillPage(page_source, { title, slots }) {
     return title === undefined ? page_html : page_html.replace(TITLE_SLOT, () => `<title>${escapeHtml(title)}</title>`);
 }
 
-export function buildBoard({ title, state = null, corePaths, pagePath, stylePaths = [] }) {
-    return fillPage(`${readSource(SHELL_PATH)}\n`, {
+export function buildBoard({ title, state = null, corePaths, pagePath, stylePaths = [], metas = {} }) {
+    const meta_tags = Object.entries(metas).map(([name, content]) => `<meta name="${name}" content="${escapeHtml(content)}">\n`).join('');
+    return fillPage(`${readSource(SHELL_PATH)}\n`.replace('</title>\n', whole => whole + meta_tags), {
         title,
         slots: {
             'board-style': [VIEW_STYLE_PATH, ...stylePaths].map(readSource).join('\n'),

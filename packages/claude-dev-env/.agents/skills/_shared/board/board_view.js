@@ -24,16 +24,20 @@ const BoardView = (() => {
       return;
     }
     const focused_key = host.contains?.(document.activeElement) ? document.activeElement.dataset.key : null;
-    const all_folds = new Map([...(host.querySelectorAll?.("details[data-key]") ?? [])].map(node => [node.dataset.key, node.open]));
+    const all_folds = new Map([...(host.querySelectorAll?.("details[data-key]") ?? [])].map(node => [node.dataset.key, node]));
     host.innerHTML = markup;
-    for (const node of host.querySelectorAll?.("details[data-key]") ?? []) if (all_folds.has(node.dataset.key)) node.open = all_folds.get(node.dataset.key);
+    for (const node of host.querySelectorAll?.("details[data-key]") ?? []) {
+      const before = all_folds.get(node.dataset.key);
+      if (before && before.dataset.open === node.dataset.open) node.open = before.open;
+    }
     if (focused_key) [...host.querySelectorAll("[data-key]")].find(node => node.dataset.key === focused_key)?.focus({ preventScroll: true });
   };
 
+  const openState = is_open => (is_open ? ` data-open="true" open` : "");
   const stamped = (item, part) => (item.stamps?.[part] ? ` data-changed-round="${esc(item.stamps[part])}" data-changed-part="${part}"` : "");
   const paragraph = (words, css, attributes = "") => (words ? `<p${css ? ` class="${css}"` : ""}${attributes}>${esc(words)}</p>` : "");
   const meter = progress => (progress ? `<div class="meter" role="img" aria-label="${esc(progress.label ?? `${progress.percent}% done`)}"><i style="width:${progress.percent}%"></i></div>${paragraph(progress.label)}` : "");
-  const fold = (item, more) => `<details data-key="${esc(`${item.id}|${more.summary}`)}"${more.open ? " open" : ""}${stamped(item, more.part)}><summary>${esc(more.summary)}</summary>${more.items?.length ? `<ul>${more.items.map(each => `<li>${esc(each)}</li>`).join("")}</ul>` : ""}${paragraph(more.text)}</details>`;
+  const fold = (item, more) => `<details data-key="${esc(`${item.id}|${more.summary}`)}"${openState(more.open)}${stamped(item, more.part)}><summary>${esc(more.summary)}</summary>${more.items?.length ? `<ul>${more.items.map(each => `<li>${esc(each)}</li>`).join("")}</ul>` : ""}${paragraph(more.text)}</details>`;
   const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
 
   const row = item => {
@@ -43,7 +47,7 @@ const BoardView = (() => {
     return `<li class="${item.state}" data-row="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}${item.badge ? ` <span class="chip">${esc(item.badge)}</span>` : ""}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
   };
   const list = all_rows => (all_rows.length ? `<ul class="rows">${all_rows.map(row).join("")}</ul>` : "");
-  const doneFold = (all_done, key, words, is_open) => (all_done.length ? `<details data-key="done|${esc(key)}"${is_open ? " open" : ""}><summary>${esc(words)}</summary>${list(all_done)}</details>` : "");
+  const doneFold = (all_done, key, words, is_open) => (all_done.length ? `<details data-key="done|${esc(key)}"${openState(is_open)}><summary>${esc(words)}</summary>${list(all_done)}</details>` : "");
 
   const header = group => `<header><h2>${linked(group.url, group.title, "", `${group.key}|title`)}</h2>${(group.actions ?? []).map(action => button(action, group.key)).join("")}</header>`;
   const groupedCards = (all_groups, all_rows) => {
@@ -53,7 +57,7 @@ const BoardView = (() => {
     const all_busy = all_groups.filter(group => openRows(group).length);
     const all_quiet = all_groups.filter(group => !openRows(group).length);
     const cards = all_busy.map(group => `<article class="card">${header(group)}${paragraph(group.focus)}${list(openRows(group))}${doneOf(group)}</article>`);
-    if (all_quiet.length) cards.push(`<article class="card"><h2>Nothing else open</h2>${all_quiet.map(group => `${header(group)}${doneOf(group)}`).join("")}</article>`);
+    if (all_quiet.length) cards.push(`<article class="card"><h2>Nothing else open</h2>${all_quiet.map(group => `<div>${header(group)}${paragraph(group.focus)}${doneOf(group)}</div>`).join("")}</article>`);
     return cards.length ? `<div class="cards">${cards.join("")}</div>` : "";
   };
   const lanes = (all_groups, all_rows) => all_groups.map(group => {

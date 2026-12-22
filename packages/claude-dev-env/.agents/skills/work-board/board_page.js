@@ -12,7 +12,7 @@ let is_sending = false;
 
 const STAMP_STATE = { working: "moving", attention: "you", quiet: "idle", stale: "stuck", invalid: "stuck", empty: "idle" };
 const ITEM_STATE = { failed: "stuck", waiting: "you", review: "you", silent: "stuck", working: "moving", done: "done" };
-const STATE_WORDS = { failed: "Stuck", waiting: "Needs you", review: "Needs you", silent: "Not updating", working: "Moving", done: "Done" };
+const STATE_WORDS = { failed: "Stuck", waiting: "Needs your answer", review: "Needs your review", silent: "Not updating", working: "Moving", done: "Done" };
 const SOURCE_WORDS = { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates", lost: "Live connection lost, showing the last data received" };
 const GUIDE = {
   title: "For agents: how to keep this page current",
@@ -46,8 +46,9 @@ const whenFor = (item, now_ms) => {
   if (item.flag === "silent") return `Not updating for ${duration(item.silent_seconds)}`;
   return item.last_activity_ms === null ? "" : `Active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
 };
+const rowKey = (channel_id, item) => `${channel_id}/${item.id}`;
 const rowFor = (item, channel_id, channel_name, now_ms) => ({
-  id: item.id, group: channel_id, title: item.title, url: item.url, state: ITEM_STATE[item.flag], label: STATE_WORDS[item.flag],
+  id: rowKey(channel_id, item), group: channel_id, title: item.title, url: item.url, state: ITEM_STATE[item.flag], label: STATE_WORDS[item.flag],
   needs_you: item.needs_you, is_done: item.flag === "done",
   need: item.needs_you ? item.needs : "", doing: item.needs_you ? "" : item.stands, place: item.needs_you ? channel_name : "",
   when: whenFor(item, now_ms),
@@ -68,7 +69,7 @@ const paint = () => {
   const title = board_view.title || page_title;
   if (document.title !== title) document.title = title;
   const fresh = board_view.updated_ms === null ? "Channels and threads appear here when the collector writes its first record." : `Updated ${ago(board_view.age_seconds)} by ${board_view.updater}. Next update due by ${clock(board_view.stale_at_ms)}.`;
-  const row_of = new Map(board_view.channels.flatMap(channel => channel.items.map(item => [item.id, rowFor(item, channel.id, channel.name, now_ms)])));
+  const row_of = new Map(board_view.channels.flatMap(channel => channel.items.map(item => [rowKey(channel.id, item), rowFor(item, channel.id, channel.name, now_ms)])));
   BoardView.draw({
     status,
     stamp: { state: STAMP_STATE[status], text: title },
@@ -78,7 +79,7 @@ const paint = () => {
     alert: alertFor(board_view, now_ms),
     arrange: "group",
     groups: board_view.channels.map(channel => ({ key: channel.id, title: channel.name, url: channel.url, focus: channel.focus, actions: channel.items.some(isClosable) ? [{ key: "close", label: "Close all", aria: `Close every open thread in ${channel.name}` }] : [] })),
-    rows: [...board_view.needs_you.map(item => row_of.get(item.id)), ...[...row_of.values()].filter(row => !row.needs_you)],
+    rows: [...board_view.needs_you.map(item => row_of.get(rowKey(item.channel_id, item))), ...[...row_of.values()].filter(row => !row.needs_you)],
     source: SOURCE_WORDS[source],
   });
 };
@@ -95,9 +96,10 @@ const sendClose = async text => {
 const askToClose = async (_, row_id) => {
   if (is_sending || !comments) return;
   const all_channels = currentView().channels;
-  const channel = all_channels.find(each => each.id === row_id || each.items.some(item => item.id === row_id));
+  const channel = all_channels.find(each => each.id === row_id.split("/")[0]);
   if (!channel) return;
-  const thread = channel.items.find(each => each.id === row_id);
+  const thread = channel.items.find(each => rowKey(channel.id, each) === row_id);
+  if (!thread && row_id !== channel.id) return;
   is_sending = true;
   $("note").textContent = "Asking Claude to close it.";
   try {

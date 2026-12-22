@@ -6,8 +6,13 @@ import { BOARD_CORE_PATH } from './board_core.mjs';
 
 export const PAGE_SCRIPT_PATH = fileURLToPath(new URL('./board_page.js', import.meta.url));
 
+const PAGE_METAS = {
+    'claude:search': 'A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it says so when the board or a thread stops updating. Every channel and item opens with one tap, and a thread or a whole channel can be closed from its row. Like a mission control wall or an operations status board.',
+    'work-board:schema': 'work-board/1',
+};
+
 export function buildPage({ title = 'Every channel', state = null } = {}) {
-    return buildBoard({ title, state, corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH });
+    return buildBoard({ title, state, corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH, metas: PAGE_METAS });
 }
 
 runWhenMain(import.meta.url, buildPage, 'build_page.mjs --out page.html [--title "Page title"] [--state board.json]');
