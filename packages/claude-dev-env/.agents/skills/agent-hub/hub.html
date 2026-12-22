@@ -121,7 +121,7 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
 .card h3 { font: 500 24px/1.2 var(--serif); }
 .card h3, .card p, .agent { overflow-wrap: anywhere; }
 .rows { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); }
-.agent { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px var(--s3); align-items: center; padding: var(--s2) var(--s2) var(--s2) var(--s4); }
+.agent { display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(50%); gap: 2px var(--s3); align-items: center; padding: var(--s2) var(--s2) var(--s2) var(--s4); }
 .agent + .agent { border-top: 1px solid var(--line); }
 .agent .about { padding-block: var(--s1); }
 .agent h3 a, .card h3 a { color: inherit; text-decoration-color: var(--line); display: inline-block; }
@@ -324,7 +324,9 @@ const paint = () => {
   document.title = waiting ? `(${waiting}) Agent hub` : "Agent hub";
   put("headline", headlineFor(tally, open.length));
   $("scope").hidden = !open.length;
-  put("scope", `${count(open.length, "open agent")} on ${count(new Set(open.map(item => item.machine)).size, "machine")}`);
+  const placed = open.filter(item => item.has_session);
+  const unplaced = open.length - placed.length;
+  put("scope", `${count(open.length, "open agent")}${placed.length ? ` on ${count(new Set(placed.map(item => item.machine)).size, "machine")}` : ""}${unplaced ? `, ${unplaced} with no machine known` : ""}`);
   const fetched = board.sessions_fetched_at ? Date.parse(board.sessions_fetched_at) : null;
   put("stamp", link === "live" ? `Agent hub, live${fetched ? `, sessions read ${ago(fetched)}` : ""}` : `Agent hub, reconnecting. This is the last list it sent${fetched ? `, from ${clock(fetched)}` : ""}.`);
   const timed = open.filter(item => item.eta_seconds > 0).sort((a, b) => a.eta_seconds - b.eta_seconds);

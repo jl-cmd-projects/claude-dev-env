@@ -80,6 +80,12 @@ test('should show the time left, the last update and the last finish in every so
   }
   assert.match(await page.textContent('#next'), /All agents with an estimate finish around \d/);
 
+  await post(new URL('/api/status/session_linked', page.url()), { ...timedStatus('Many links'), links: Array.from({ length: 6 }, (_, index) => ({ label: `The long and careful write-up of design number ${index}`, url: `https://example.com/${index}` })) });
+  await page.locator('#list').getByText('Many links').waitFor();
+  const [about, row] = await page.locator('.agent', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('.about'), agent].map(node => node.getBoundingClientRect().width));
+  assert.ok(about > row * 0.4, `${about} of ${row}`);
+  assert.equal(await page.textContent('#scope'), '2 open agents on 1 machine, 1 with no machine known');
+
   const late = timedStatus('Slower search');
   await post(new URL('/api/status/session_late', page.url()), { ...late, tasks: [{ ...late.tasks[0], started_at: ago(3600) }] });
   await page.locator('#list').getByText('Past its estimate.').waitFor();
