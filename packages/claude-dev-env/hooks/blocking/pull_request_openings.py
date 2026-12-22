@@ -180,6 +180,15 @@ def _file_text(
         return None
 
 
+def _without_trailing_line_ends(text: str) -> str:
+    """Drop the line ends bash drops from a substitution, Git Bash's CRLF pairs included."""
+    if sys.platform != "win32":
+        return text.rstrip("\n")
+    stripped_text = text.rstrip("\r\n")
+    tail = text[len(stripped_text) :].replace("\r\n", "\n")
+    return stripped_text + tail.rstrip("\n")
+
+
 def _here_document_text(tag: str, command: str) -> str | None:
     escaped_tag = re.escape(tag)
     all_openers = re.findall(
@@ -212,9 +221,7 @@ def _read_parts(
     return sorted(all_here_parts + all_file_parts, key=lambda each_part: each_part[0])
 
 
-def _command_lines(
-    command: str, is_unescaped: bool = False
-) -> Iterator[tuple[str, list[str]]]:
+def _command_lines(command: str, is_unescaped: bool = False) -> Iterator[tuple[str, list[str]]]:
     """Yield each logical line and its words, split the same way for both body readers.
 
     A managed launcher word whose home bash expands comes with that home written out.
@@ -222,9 +229,7 @@ def _command_lines(
     a double-quoted ``\\$`` reads as ``$``, as bash sends it.
     """
     for each_line in quote_aware_lines(command) or []:
-        split_line = (
-            _double_quoted_expansions_unescaped(each_line) if is_unescaped else each_line
-        )
+        split_line = _double_quoted_expansions_unescaped(each_line) if is_unescaped else each_line
         all_words = operator_aware_tokens(split_line, True) or []
         if any(LAUNCHER_SCRIPT_FILE_NAME in each_word for each_word in all_words):
             all_words = with_launcher_home_written(each_line, all_words)
@@ -234,12 +239,14 @@ def _command_lines(
 def _double_quoted_expansions_unescaped(line: str) -> str:
     """Drop the backslash before a ``$`` or backtick inside double quotes, as bash does."""
     return openings.DOUBLE_QUOTED_PART_PATTERN.sub(
-        lambda part: openings.ESCAPED_EXPANSION_PATTERN.sub(
-            lambda pair: pair.group(0) if pair.group(1) == "\\" else pair.group(1),
-            part.group(0),
-        )
-        if part.group(0).startswith('"')
-        else part.group(0),
+        lambda part: (
+            openings.ESCAPED_EXPANSION_PATTERN.sub(
+                lambda pair: pair.group(0) if pair.group(1) == "\\" else pair.group(1),
+                part.group(0),
+            )
+            if part.group(0).startswith('"')
+            else part.group(0)
+        ),
         line,
     )
 
@@ -331,9 +338,7 @@ def _inner_text_is_single_quoted(submitted: str, script: str) -> bool:
     )
 
 
-def _wrapped_line_scripts(
-    line: str, all_words: list[str]
-) -> Iterator[tuple[str, ScriptQuoting]]:
+def _wrapped_line_scripts(line: str, all_words: list[str]) -> Iterator[tuple[str, ScriptQuoting]]:
     """Yield each script a wrapper on this line runs, as bash hands it over."""
     unescaped_line = _double_quoted_expansions_unescaped(line)
     all_typed_words = all_operator_split_tokens(all_words)
@@ -382,9 +387,7 @@ def _script_texts(command: str) -> Iterator[tuple[str, ScriptQuoting]]:
         )
 
 
-def _marked_lines(
-    command: str, is_unescaped: bool
-) -> Iterator[tuple[list[str], list[str]]]:
+def _marked_lines(command: str, is_unescaped: bool) -> Iterator[tuple[list[str], list[str]]]:
     for each_line, each_words in _command_lines(command, is_unescaped):
         marked_line = expansion_marked_line(each_line)
         if is_unescaped:
@@ -518,10 +521,7 @@ def _keeps_folder_until_body(script: str, all_chain_texts: Sequence[str]) -> boo
 def _sends_body(all_words: list[str]) -> bool:
     all_command_words = list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_words))
     run_words = [openings.GH_PROGRAM, *openings.ALL_WORKFLOW_RUN_WORDS]
-    return (
-        all_command_words[: len(run_words)] == run_words
-        and _holds_body(all_command_words)
-    )
+    return all_command_words[: len(run_words)] == run_words and _holds_body(all_command_words)
 
 
 def _holds_body(all_words: Sequence[str]) -> bool:
@@ -607,6 +607,8 @@ def resolved_body(
     if any(each_text is None for _, _, each_text in all_parts):
         return None
     if body_word is not None and body_word.outer_script is not None:
+        if any("\r" in (text or "") for _, _, text in all_parts):
+            return None
         all_special = (
             openings.ALL_SINGLE_QUOTE_SPECIALS
             if _inner_text_is_single_quoted(submitted, body_word.outer_script)
@@ -630,7 +632,10 @@ def resolved_body(
     body_pieces = []
     end_of_last_part = 0
     for each_start, each_end, each_text in all_parts:
-        body_pieces += [submitted[end_of_last_part:each_start], openings.TRAILING_LINE_END_PATTERN.sub("", each_text or "")]
+        body_pieces += [
+            submitted[end_of_last_part:each_start],
+            _without_trailing_line_ends(each_text or ""),
+        ]
         end_of_last_part = each_end
     return "".join([*body_pieces, submitted[end_of_last_part:]])
 

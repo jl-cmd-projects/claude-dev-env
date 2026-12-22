@@ -655,7 +655,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         ("""echo starting; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""cd .; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""bash -c 'cd sub'; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
-        ("""bash -c 'cd sub; echo body=note'; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        (
+            """bash -c 'cd sub; echo body=note'; bash -c '{run}-F body=@../body.md' """,
+            "New output.\n\n",
+        ),
         ("""set -e; pwd; git status; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""GH_TOKEN=x bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""env GH_TOKEN=x bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
@@ -794,7 +797,10 @@ def test_the_judged_body_is_the_one_bash_hands_gh(
         check=True,
     )
     _hook(JUDGE_PATH, _bash_payload(checkout, command))
-    written_as = "\"body\": " + json.dumps(sent_path.read_bytes().decode("utf-8")) + ", "
+    if b"\r" in file_text and command.startswith('bash -c "'):
+        assert judge_stub.calls() == []
+        return
+    written_as = '"body": ' + json.dumps(sent_path.read_bytes().decode("utf-8")) + ", "
     assert all(written_as in each["stdin"] for each in judge_stub.calls())
     assert judge_stub.calls()
 
