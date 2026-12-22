@@ -226,6 +226,9 @@ test('should save the picked answers for the owner and restore only choices the 
   await busy.locator('[data-note="date"]').fill('One more thought');
   assert.equal(await busy.isDisabled('#send'), true);
   await busy.evaluate(() => window.finish_save());
+  await busy.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await busy.evaluate(() => [...document.querySelectorAll('.tab .words')].map(words => words.checkVisibility())), Array(await busy.locator('.tab').count()).fill(true), 'question names on a narrow screen');
+  assert.ok(await busy.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'no sideways scroll on a narrow screen');
   await busy.waitForSelector('#send:not([disabled])');
   assert.deepEqual(await busy.evaluate(() => [window.all_writes.length, window.all_comments.length]), [1, 1]);
 });
