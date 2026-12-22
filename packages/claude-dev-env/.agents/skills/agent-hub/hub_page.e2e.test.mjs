@@ -198,3 +198,18 @@ test('should show finished agents at once when a filter or a search asks for the
   await page.fill('#search', 'label');
   assert.equal(await finished.isVisible(), true);
 });
+
+test('should move the keyboard to the Done line when the focused agent finishes', async context => {
+  const page = await openHub(context, {
+    sessions: [session('session_timed', 'Faster search', 'WORKING'), session('session_other', 'Price check', 'WORKING')],
+    statuses: { session_timed: timedStatus('Faster search'), session_other: timedStatus('Price check') },
+  });
+  if (!page) return;
+  await page.locator('[data-item="session_timed"] h3 a').focus();
+  for (const id of ['session_timed', 'session_other']) {
+    const status = timedStatus(id === 'session_timed' ? 'Faster search' : 'Price check');
+    await post(new URL(`/api/status/${id}`, page.url()), { ...status, tasks: [{ ...status.tasks[0], state: 'done', finished_at: ago(5) }] });
+    await page.locator('#done summary').getByText(id === 'session_timed' ? 'Done, 1' : 'Done, 2').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.matches('#done summary')), true, id);
+  }
+});
