@@ -202,8 +202,16 @@ let embedded_state = null;
 try { embedded_state = JSON.parse($("work-board-state").textContent); } catch { embedded_state = "unreadable"; }
 let live_state = null;
 let source = "embedded";
-let last_need_html = "";
-let last_channel_html = "";
+const WAIT_WORDS = /(?<=data-wait>)[^<]*/g;
+const all_drawn = {};
+const draw = (id, html) => {
+  if (html === all_drawn[id]) return;
+  const is_same_list = html.replace(WAIT_WORDS, "") === all_drawn[id]?.replace(WAIT_WORDS, "");
+  all_drawn[id] = html;
+  if (!is_same_list) return void ($(id).innerHTML = html);
+  const all_words = html.match(WAIT_WORDS);
+  $(id).querySelectorAll("[data-wait]").forEach((node, index) => { node.textContent = all_words[index]; });
+};
 
 const STATE_CLASS = { working: "moving", attention: "you", quiet: "idle", stale: "stuck", invalid: "stuck", empty: "idle" };
 const ITEM_CLASS = { failed: "stuck", waiting: "you", review: "you", silent: "stuck", working: "moving", done: "done" };
@@ -215,12 +223,13 @@ const right = (item, now_ms) => {
   return item.last_activity_ms === null ? "" : `Active ${ago((now_ms - item.last_activity_ms) / 1000)}`;
 };
 const markFor = item => `<span class="mark" role="img" aria-label="${STATE_WORDS[item.flag]}"></span>`;
-const needRow = (item, now_ms) => `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}<div><p class="need">${esc(item.needs)}</p><p class="from">${esc(item.channel_name)}: ${link(item.url, item.title, "")}${waitFor(item, now_ms) ? `<span>, ${waitFor(item, now_ms)}</span>` : ""}</p></div>${link(item.url, "Open", "button go")}</li>`;
+const timed = (css, words) => `<span class="${css}" data-wait>${words}</span>`;
+const needRow = (item, now_ms) => `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}<div><p class="need">${esc(item.needs)}</p><p class="from">${esc(item.channel_name)}: ${link(item.url, item.title, "")}${waitFor(item, now_ms) ? timed("", `, ${waitFor(item, now_ms)}`) : ""}</p></div>${link(item.url, "Open", "button go")}</li>`;
 const isClosable = item => item.kind === "thread" && item.flag !== "done";
 const closeButton = (item, channel_id) => (isClosable(item) ? `<button class="close" type="button" data-channel="${esc(channel_id)}" data-thread="${esc(item.id)}" aria-label="Close ${esc(item.title)}">Close</button>` : "");
 const itemRow = (item, now_ms, channel_id) => {
   const when = right(item, now_ms);
-  return `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}${link(item.url, item.title, "t")}${closeButton(item, channel_id)}${item.stands && !item.needs_you ? `<span class="n">${esc(item.stands)}</span>` : ""}${when ? `<span class="r">${esc(when)}</span>` : ""}</li>`;
+  return `<li class="${ITEM_CLASS[item.flag]}">${markFor(item)}${link(item.url, item.title, "t")}${closeButton(item, channel_id)}${item.stands && !item.needs_you ? `<span class="n">${esc(item.stands)}</span>` : ""}${when ? timed("r", when) : ""}</li>`;
 };
 const doneFold = (all_done, now_ms, channel_id) => (all_done.length ? `<details><summary>${all_done.length} done</summary><ul class="rows">${all_done.map(item => itemRow(item, now_ms, channel_id)).join("")}</ul></details>` : "");
 const isOpen = item => item.flag !== "done";
@@ -265,8 +274,8 @@ const paint = () => {
   $("needs").hidden = board_view.needs_you.length === 0;
   const need_html = board_view.needs_you.map(item => needRow(item, now_ms)).join("");
   const channel_html = board_view.channels.filter(channel => channel.items.some(isOpen)).map(channel => cardFor(channel, now_ms)).join("") + restCard(board_view.channels.filter(channel => !channel.items.some(isOpen)), now_ms);
-  if (need_html !== last_need_html) { $("needlist").innerHTML = need_html; last_need_html = need_html; }
-  if (channel_html !== last_channel_html) { $("channels").innerHTML = channel_html; last_channel_html = channel_html; }
+  draw("needlist", need_html);
+  draw("channels", channel_html);
   put("source", { live: "Live from this page's database", embedded: "Snapshot inside this file", connecting: "Connecting to live updates", lost: "Live connection lost, showing the last data received" }[source]);
 };
 
