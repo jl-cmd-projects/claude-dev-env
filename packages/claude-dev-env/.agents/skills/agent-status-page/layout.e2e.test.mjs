@@ -201,3 +201,20 @@ test('multi-clause activity renders as fact pills and long task notes fold clean
         await browser.close();
     }
 });
+
+test('should say how long each running task has run, when the page last updated and when the next update is due', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    context.after(() => browser.close());
+    const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-US' });
+    await page.clock.setFixedTime(new Date(now_ms));
+    const readPage = async state => {
+        await page.setContent(buildPage({ title: 'Times', state }), { waitUntil: 'load' });
+        return (await page.innerText('body')).replace(/\s+/g, ' ');
+    };
+    const running_text = await readPage(range_and_items_run);
+    assert.match(running_text, /Running for 1 hour 50 minutes\. Checked 1 minute ago/);
+    assert.match(running_text, /Running for 30 minutes\. Checked 1 minute ago/);
+    assert.match(running_text, /Updated at 9:49 PM, 1 minute ago, by Build helper\. Next update due by 10:04 PM\./);
+    assert.match(await readPage({ ...sample_run, updated_at: minutes_ago(12) }), /last report, from 9:38 PM\. The next one was due by 9:43 PM, so it is overdue by 7 minutes\./);
+});

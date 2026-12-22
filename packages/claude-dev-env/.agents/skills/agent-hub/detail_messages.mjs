@@ -1,19 +1,15 @@
 const scriptSafe = value => JSON.stringify(value).replace(/</g, '\\u003c');
 
 const PANEL_STYLE = `
-#talk h2{font-size:18px;margin:0 0 6px}
-#talk .note{color:var(--mut);font-size:14px;margin:0 0 10px}
-#talklog{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px;max-height:46vh;overflow:auto}
-#talklog li{display:block;border-radius:10px;padding:8px 12px;background:var(--track);white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
-#talklog li.you{border-left:4px solid var(--live)}
-#talklog li.assistant{border-left:4px solid var(--done)}
-#talklog li.peer{border-left:4px solid var(--warn)}
-#talklog .who{display:block;color:var(--mut);font-size:12px;margin-bottom:2px}
-#talk form{display:grid;gap:8px}
-#talk textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:72px;resize:vertical;width:100%;box-sizing:border-box}
-#talk button{font:inherit;justify-self:start;padding:8px 18px;border-radius:999px;border:0;background:var(--live);color:#fff;cursor:pointer}
-#talk button:disabled{opacity:.55;cursor:wait}
-#talkstate{color:var(--mut);font-size:14px;min-height:1.2em}
+#talk{max-width:1360px;margin-inline:auto;width:100%;padding:0 var(--gutter) var(--s6);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3)}
+#talklog{list-style:none;padding:0;display:grid;gap:var(--s2);max-height:46vh;overflow:auto}
+#talklog:empty,#talknote:empty{display:none}
+#talklog li{max-width:none;border-radius:var(--round);padding:var(--s2) var(--s3);background:var(--idle-wash);white-space:pre-wrap;overflow-wrap:anywhere}
+#talklog li.you{background:var(--accent-wash)}
+#talklog .who{display:block;font-weight:600;font-size:16px}
+#talk form{display:grid;gap:var(--s2)}
+#talk textarea{min-height:88px;resize:vertical}
+#talk button{justify-self:start}
 `;
 
 const PANEL_SCRIPT = id => `(() => {
@@ -45,7 +41,7 @@ async function load() {
       item.className = message.role;
       const who = document.createElement('span');
       who.className = 'who';
-      who.textContent = (ROLE_NAMES[message.role] ?? message.role) + (message.role === 'peer' && message.from ? ' (' + message.from + ')' : '') + (message.at ? ' · ' + new Date(message.at).toLocaleTimeString() : '');
+      who.textContent = (ROLE_NAMES[message.role] ?? message.role) + (message.role === 'peer' && message.from ? ' (' + message.from + ')' : '') + (message.at ? ', ' + new Date(message.at).toLocaleTimeString() : '');
       item.append(who, message.text);
       return item;
     }));
@@ -77,4 +73,4 @@ load();
 setInterval(load, 3000);
 })();`;
 
-export const messagePanel = id => `<style>${PANEL_STYLE}</style><main><section class="panel" id="talk"><h2>Talk to this agent</h2><p class="note" id="talknote"></p><ol id="talklog"></ol><form id="talk-form"><textarea id="talktext" maxlength="4000" placeholder="Write a message" aria-label="Message to this agent"></textarea><button id="talksend" type="submit">Send</button><div id="talkstate" role="status"></div></form></section></main><script>${PANEL_SCRIPT(id)}</script>`;
+export const messagePanel = id => `<style>${PANEL_STYLE}</style><section id="talk"><h2>Talk to this agent</h2><p id="talknote"></p><ol id="talklog"></ol><form id="talk-form"><textarea id="talktext" maxlength="4000" placeholder="Write a message" aria-label="Message to this agent"></textarea><button class="primary" id="talksend" type="submit">Send</button><div id="talkstate" role="status"></div></form></section><script>${PANEL_SCRIPT(id)}</script>`;
