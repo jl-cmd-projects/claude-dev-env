@@ -28,6 +28,7 @@ def collect_design_kit_findings(
         <style data-kit="docket">{kit.css}</style>        -> ok
         <style data-kit="docket">{an edited copy}</style> -> flag
         a page with no data-kit block                     -> ok
+        a block inside a comment, script or attribute     -> ok
 
     Args:
         repository_root: Git repository root that holds the tracked files.
@@ -40,11 +41,15 @@ def collect_design_kit_findings(
         DESIGN_KIT_BLOCK_PATTERN_TEXT, re.DOTALL | re.IGNORECASE
     )
     all_blocks_by_page = {
-        each_path: block_pattern.findall(
-            (repository_root / each_path).read_text(
-                encoding=UTF8_ENCODING, errors="replace"
+        each_path: [
+            each_token["kit"]
+            for each_token in block_pattern.finditer(
+                (repository_root / each_path).read_text(
+                    encoding=UTF8_ENCODING, errors="replace"
+                )
             )
-        )
+            if each_token["kit"] is not None
+        ]
         for each_path in all_tracked_paths
         if each_path.endswith(DESIGN_KIT_PAGE_SUFFIX)
         and (repository_root / each_path).is_file()

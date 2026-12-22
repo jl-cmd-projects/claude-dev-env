@@ -47,6 +47,9 @@ def _repository_with_page(
     [
         (_KIT_TEXT, '<style data-kit="docket">'),
         ("p { gap: 0; }", '<style data-kit="docket-preview">'),
+        ("p {} --><style>", '<!-- <style data-kit="docket">'),
+        ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
+        ("p {}</style>'><style>", "<p title='<style data-kit=docket>"),
     ],
 )
 def test_should_pass_a_matching_kit_block_and_any_other_style(
