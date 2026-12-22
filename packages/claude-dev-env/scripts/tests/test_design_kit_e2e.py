@@ -57,6 +57,7 @@ def _repository_with_page(
         ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
         ("p {}</style>'><style>", "<p title='<style data-kit=docket>"),
         ("p {}</style></iframe><style>", "<iframe><style data-kit=docket>"),
+        ("p {}</style></noscript><style>", "<noscript><style data-kit=docket>"),
         (
             "p {}</style></template><style>",
             "<template><template></template><style data-kit=docket>",

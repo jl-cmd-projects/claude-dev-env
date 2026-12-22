@@ -25,13 +25,15 @@ doc-claim[data-l="1"] > .pl-row > .pl-claim { font: 500 22px/1.25 var(--serif) !
 @media (min-width: 1180px) { .nw-toc.rail { inset: 0 auto 0 0; width: 250px; padding: 32px 10px 90px 14px; background: var(--paper); border-right: 1px solid var(--line); z-index: 40; } }
 .pl-body > p, .pl-body > ul { font-size: 17px !important; }
 
-small, code, bdi, h4, th, table, pre, figcaption, details > summary, .caption, .dek, .kicker, .meta, .pill,
+small, code, bdi, h4, th, table, dl.kv, dl.kv dt, pre, figcaption, details > summary, .caption, .dek, .kicker, .meta, .pill,
 .mk-cap, .mk-label, .mk-bar, .fig-cap, .fig-zoom, .mc-to, .mc-hint, .mc-now, .mc-now *,
 .pl-num, .pl-chev, .pl-bdg, p.pl-claim, doc-note, doc-note > strong:first-child,
 doc-ask::before, doc-ask label small, doc-ask label .sug, doc-ask label > span,
 doc-changes, doc-changes b, .ch-tag, .ch-n, .q-head, .q-via, .q-from, .q-at, .q-body,
 .c-lang, .c-lines, .c-cap, .c-pin b, .c-body td, .cl-head, .cl-kind, .cl-title, .cl-counts, .cl-counts b, .cl-nm, .cl-rail, .cl-tg, .cl-note, .cl-loc, .tr-name, .tr-guide, .tr-note,
 .nw-askrow, .nw-askrow .k, .nw-askrow .s, .nw-askrow .q small, .nw-asks .ttl, .nw-asks .ttl b, .nw-bar .nw-respond .n, .nw-btn, .nw-cbtn, .nw-err, .nw-next, .nw-pin-dot, .nw-pin-list, .nw-pop, .nw-pop .ref, .nw-pop textarea, .nw-respond, .nw-send-state, .nw-sheet .hint, .nw-toast, .nw-toc, .nw-toc a, .nw-toc .ttl,
+.sc-ent td, .sc-ent tr.pk td.f::before, .cl-row .cl-nm::before, .cl-row .cl-nm::after, .cl-det doc-code, .cl-ex-kind, .cl-ex-note, .cl-files, .cl-file,
+.tr-row .tr-name::after, doc-ask label doc-code, .mc-kind, .mc-events .lbl::after, .mc-path .lbl, .mc-log td, .mc-desc,
 svg.nw text { font-size: 16px !important; }
 
 .nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
