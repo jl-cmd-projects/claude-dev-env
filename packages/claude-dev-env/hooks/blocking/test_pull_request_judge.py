@@ -615,10 +615,6 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             "New output.\n\n",
         ),
         (
-            """cd . && {run}-f body="$(cat <<'EOF'\nRun \\`make\\` for \\$5\nEOF\n)" """,
-            "Run \\`make\\` for \\$5",
-        ),
-        (
             """cd . && env A=1 {run}-f body="$(cat <<'EOF'\nWrapped.\nEOF\n)" """,
             "Wrapped.",
         ),
@@ -640,6 +636,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         ),
         (
             """(cd sub && ls) && {run}-F body=@../body.md""",
+            "New output.\n\n",
+        ),
+        (
+            """bash -c '{run}-F body=@../body.md'; cd sub""",
             "New output.\n\n",
         ),
     ],

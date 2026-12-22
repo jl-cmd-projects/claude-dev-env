@@ -516,6 +516,19 @@ def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
     return all_words
 
 
+def _launches_the_run(word: str) -> bool:
+    """Return whether a shell argument is itself a script that dispatches a workflow."""
+    for each_segment in _script_segments(unquoted_token(word)):
+        all_words = _words_from_the_program(each_segment)
+        action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
+        if (
+            all_words[:1] == [openings.GH_PROGRAM]
+            and action_words == openings.ALL_WORKFLOW_RUN_WORDS
+        ):
+            return True
+    return False
+
+
 def _keeps_folder_until_run(script: str) -> bool:
     for each_segment in _script_segments(script):
         all_words = _words_from_the_program(each_segment)
@@ -528,6 +541,10 @@ def _keeps_folder_until_run(script: str) -> bool:
             openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
         ):
             return False
+        if program not in openings.ALL_NON_LAUNCHING_PROGRAM_NAMES and any(
+            _launches_the_run(each_word) for each_word in all_words[1:]
+        ):
+            return True
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
         if program == openings.GH_PROGRAM and action_words == openings.ALL_WORKFLOW_RUN_WORDS:
             return True
