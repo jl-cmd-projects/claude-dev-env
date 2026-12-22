@@ -8,6 +8,7 @@ import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { loadStatusCore, STATUS_CORE_PATH } from '../agent-status-page/status_core.mjs';
 import { OPEN_RUNS_DIRECTORY, readEmbeddedState } from '../agent-status-page/status_update.mjs';
 import { buildPage } from '../agent-status-page/build_page.mjs';
+import { buildBoard } from '../_shared/board/build_page.mjs';
 import { NUDGE_TEXT, RELAY_NAME, listPeers, peerSessions, sendMessage } from './peer_relay.mjs';
 import { conversation } from './session_messages.mjs';
 import { messagePanel } from './detail_messages.mjs';
@@ -18,7 +19,7 @@ const LOCAL_SESSIONS_PATH = join(HERE, 'local_sessions.js');
 const TRANSCRIPT_TAIL_BYTES = 262_144;
 const TRANSCRIPT_MAX_AGE_MS = 3 * 86_400_000;
 const TRANSCRIPT_SCAN_MS = 3000;
-const PAGE_PATH = join(HERE, 'hub.html');
+const PAGE_SCRIPT_PATH = join(HERE, 'hub_page.js');
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const TOKEN_COOKIE = 'agent_hub_token';
 const MAX_BODY_BYTES = 2_000_000;
@@ -195,9 +196,7 @@ function snapshot() {
 }
 
 function page() {
-  return readFileSync(PAGE_PATH, 'utf8')
-    .replace('<script id="agent-status-core"></script>', () => `<script id="agent-status-core">${readFileSync(STATUS_CORE_PATH, 'utf8')}</script>`)
-    .replace('<script id="agent-hub-core"></script>', () => `<script id="agent-hub-core">${readFileSync(HUB_CORE_PATH, 'utf8')}</script>`);
+  return buildBoard({ title: 'Agent hub', corePaths: [STATUS_CORE_PATH, HUB_CORE_PATH], pagePath: PAGE_SCRIPT_PATH });
 }
 
 const matchesToken = text => {

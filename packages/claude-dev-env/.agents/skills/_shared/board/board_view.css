@@ -1,5 +1,6 @@
 .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .masthead { padding-block: var(--s4); }
+.stamp:not(.you, .stuck, .moving, .done, .idle) > .mark { display: none; }
 .masthead, .page { overflow-wrap: anywhere; }
 .page { width: 100%; gap: var(--s4); padding-top: var(--s4); align-content: start; }
 .figures { gap: var(--s2) var(--s5); }
@@ -7,7 +8,7 @@
 .find select { width: auto; flex: none; }
 #filters button[data-state] { border-color: transparent; background: var(--wash); color: var(--tone); }
 #filters button[aria-pressed="true"] { border-color: var(--tone, var(--accent)); }
-#urgent:empty, #rest:empty, #done:empty, #note:empty, #lines:empty { display: none; }
+#buttons:empty, #source:empty, #urgent:empty, #rest:empty, #done:empty, #note:empty, #lines:empty { display: none; }
 #rest, .lane, .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; }
 .lane, #urgent { display: grid; gap: var(--s2); }
 .lane > h2, #urgent > h2 { display: flex; align-items: center; gap: var(--s2); font: 600 18px/1.3 var(--sans); color: var(--tone); }

@@ -245,7 +245,7 @@ test('should send a message through the relay and show the agent reply from its 
     assert.match(calledWith().at(-1).at(-1), /Nudge from the agent hub: your status on the agent hub is out of date/);
     assert.equal((await post(`${hub.base}/api/nudge`, { id: 'no-such-agent' })).status, 404);
     assert.equal((await post(`${hub.base}/api/nudge`, {})).status, 400);
-    assert.match(await (await fetch(`${hub.base}/`)).text(), /data-nudge/);
+    assert.match(await (await fetch(`${hub.base}/`)).text(), /key: "nudge"/);
 
     assert.equal((await post(`${hub.base}/api/message`, { id: 'target-1', text: '  ' })).status, 400);
     assert.equal((await post(`${hub.base}/api/message`, { id: 'no-such-agent', text: 'Hi' })).status, 404);

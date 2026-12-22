@@ -5,7 +5,11 @@ const BoardView = (() => {
   const drawn = {};
 
   const isSafe = url => { try { return ["http:", "https:", "aibo:"].includes(new URL(url, "https://page.invalid/").protocol); } catch { return false; } };
-  const linked = (url, words, css, key) => (url && isSafe(url) ? `<a${css ? ` class="${css}"` : ""} data-key="${esc(key)}" href="${esc(url)}" target="_blank" rel="noopener">${esc(words)}</a>` : `<span${css ? ` class="${css}"` : ""}>${esc(words)}</span>`);
+  const linked = (url, words, css, key) => {
+    const attributes = css ? ` class="${css}"` : "";
+    if (!url || !isSafe(url)) return `<span${attributes}>${esc(words)}</span>`;
+    return `<a${attributes} data-key="${esc(key)}" href="${esc(url)}"${url.startsWith("/") ? "" : ` target="_blank" rel="noopener"`}>${esc(words)}</a>`;
+  };
   const text = (id, words) => { const node = $(id); if (node.textContent !== words) node.textContent = words; };
 
   const put = (id, markup) => {
@@ -30,13 +34,13 @@ const BoardView = (() => {
   const paragraph = (words, css, attributes = "") => (words ? `<p${css ? ` class="${css}"` : ""}${attributes}>${esc(words)}</p>` : "");
   const meter = progress => (progress ? `<div class="meter" role="img" aria-label="${esc(progress.label ?? `${progress.percent}% done`)}"><i style="width:${progress.percent}%"></i></div>${paragraph(progress.label)}` : "");
   const fold = (item, more) => `<details data-key="${esc(`${item.id}|${more.summary}`)}"${more.open ? " open" : ""}${stamped(item, more.part)}><summary>${esc(more.summary)}</summary>${more.items?.length ? `<ul>${more.items.map(each => `<li>${esc(each)}</li>`).join("")}</ul>` : ""}${paragraph(more.text)}</details>`;
-  const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
+  const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
 
   const row = item => {
     const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}`)).join("");
     const actions = (item.actions ?? []).map(action => button(action, item.id)).join("");
     const when = item.when ? `<span data-wait>${esc(item.when)}</span>` : "";
-    return `<li class="${item.state}" data-row="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
+    return `<li class="${item.state}" data-row="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}${item.badge ? ` <span class="chip">${esc(item.badge)}</span>` : ""}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
   };
   const list = all_rows => (all_rows.length ? `<ul class="rows">${all_rows.map(row).join("")}</ul>` : "");
   const doneFold = (all_done, key, words, is_open) => (all_done.length ? `<details data-key="done|${esc(key)}"${is_open ? " open" : ""}><summary>${esc(words)}</summary>${list(all_done)}</details>` : "");
@@ -80,6 +84,7 @@ const BoardView = (() => {
     else put("rest", lanes(model.groups ?? [], all_rows));
     const finished = model.arrange === "state" ? all_rows.filter(item => item.is_done && !item.needs_you) : [];
     put("done", model.empty ? `<div class="empty"><p>${esc(model.empty)}</p></div>` : doneFold(finished, "all", `Done, ${finished.length}`, model.is_done_open));
+    put("buttons", (model.buttons ?? []).map(action => button(action, "")).join(""));
     text("source", model.source ?? "");
   };
 

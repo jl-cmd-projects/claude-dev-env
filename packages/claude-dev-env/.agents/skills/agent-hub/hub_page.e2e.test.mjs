@@ -48,13 +48,13 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
     statuses: { session_waiting: { schema: 'agent-status/1', title: 'Launch checklist' }, session_broken: { schema: 'agent-status/1', title: 'Nightly build' }, session_paused: timedStatus('Price check') },
   });
   if (!page) return;
-  await page.waitForSelector('#list h3');
-  assert.equal(await page.innerText('#scope'), '3 open agents');
+  await page.waitForSelector('main h3');
+  assert.match(await page.innerText('#figures'), /^3\s+open agents$/);
   for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
     await page.selectOption('#sorts', sort);
-    const list_text = await page.textContent('#list');
+    const list_text = await page.textContent('main');
     assert.match(list_text, /Pick the launch week\./, sort);
-    assert.match(await page.textContent('#list [data-agent="session_waiting"]'), /Pick the launch week\..*Its status failed the checks: \S/, sort);
+    assert.match(await page.textContent('[data-row="session_waiting"]'), /Pick the launch week\..*Its status failed the checks: \S/, sort);
     assert.match(list_text, /Drafting the launch list/, sort);
     assert.match(list_text, /Renamed every label/, sort);
     assert.match(list_text, /Its status failed the checks: \S/, sort);
@@ -66,31 +66,31 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
 test('should tell an agent how to post its status', async context => {
   const page = await openHub(context);
   if (!page) return;
-  await page.click('#agent-hub-instructions summary');
-  const steps_text = await page.innerText('#agent-hub-instructions ol');
+  await page.click('#guide summary');
+  const steps_text = await page.innerText('#guide ol');
   for (const wanted of ['POST /api/status/<your session id>', 'Authorization: Bearer <token>', '--hub-id', 'Either way, set AGENT_HUB_TOKEN']) assert.ok(steps_text.includes(wanted), wanted);
 });
 
 test('should show the time left, the last update and the last finish in every sort', async context => {
   const page = await openHub(context, { sessions: [session('session_timed', 'Faster search', 'WORKING')], statuses: { session_timed: timedStatus('Faster search') } });
   if (!page) return;
-  await page.waitForSelector('#list h3');
+  await page.waitForSelector('main h3');
   for (const sort of await page.$$eval('#sorts option', all_options => all_options.map(option => option.value))) {
     await page.selectOption('#sorts', sort);
-    assert.match(await page.textContent('#list'), /left\. Updated \S/, sort);
+    assert.match(await page.textContent('main'), /left\. Updated \S/, sort);
   }
-  assert.match(await page.textContent('#next'), /All agents with an estimate finish around \d/);
+  assert.match(await page.textContent('#lines'), /All agents with an estimate finish around \d/);
 
   await post(new URL('/api/status/session_linked', page.url()), { ...timedStatus('Many links'), links: Array.from({ length: 6 }, (_, index) => ({ label: `The long and careful write-up of design number ${index}`, url: `https://example.com/${index}` })) });
-  await page.locator('#list').getByText('Many links').waitFor();
-  const [about, row] = await page.locator('.agent', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('.about'), agent].map(node => node.getBoundingClientRect().width));
+  await page.locator('main').getByText('Many links').waitFor();
+  const [about, row] = await page.locator('li[data-row]', { hasText: 'Many links' }).evaluate(agent => [agent.querySelector('h3').parentElement, agent].map(node => node.getBoundingClientRect().width));
   assert.ok(about > row * 0.4, `${about} of ${row}`);
-  assert.equal(await page.textContent('#scope'), '2 open agents');
+  assert.match(await page.innerText('#figures'), /^2\s+open agents$/);
 
   const late = timedStatus('Slower search');
   await post(new URL('/api/status/session_late', page.url()), { ...late, tasks: [{ ...late.tasks[0], started_at: ago(3600) }] });
-  await page.locator('#list').getByText('Past its estimate.').waitFor();
-  assert.match(await page.textContent('#next'), /1 agent is past its estimate\. Earliest full estimate: Faster search.*The others finish around \d/);
+  await page.locator('main').getByText('Past its estimate.').waitFor();
+  assert.match(await page.textContent('#lines'), /1 agent is past its estimate\. Earliest full estimate: Faster search.*The others finish around \d/);
 });
 
 test('should keep the keyboard on the same agent when two agents share a link and trade places', async context => {
@@ -98,21 +98,21 @@ test('should keep the keyboard on the same agent when two agents share a link an
   const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links }, session_beta: { ...timedStatus('Beta'), links } } });
   if (!page) return;
   await page.selectOption('#sorts', 'title');
-  const link = page.locator('.agent', { hasText: 'Beta' }).getByText('Plan');
+  const link = page.locator('li[data-row]', { hasText: 'Beta' }).getByText('Plan');
   await link.focus();
   await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Zeta'), links });
-  await page.locator('#list').getByText('Zeta').waitFor();
+  await page.locator('main').getByText('Zeta').waitFor();
   assert.equal(await link.evaluate(node => node === document.activeElement), true);
 });
 
 test('should show a status posted to the running hub without a reload', async context => {
   const page = await openHub(context);
   if (!page) return;
-  await page.waitForSelector('#list .empty');
+  await page.waitForSelector('main .empty');
   await page.evaluate(() => { window.all_news = []; new MutationObserver(() => window.all_news.push(document.querySelector('[role="alert"]').textContent)).observe(document.querySelector('[role="alert"]') ?? document.createElement('p'), { childList: true, characterData: true, subtree: true }); });
   await post(new URL('/api/status/session_served1', page.url()), { ...timedStatus('Faster search'), activity: 'Timing each query' });
-  await page.waitForSelector('#list h3');
-  assert.match(await page.innerText('#list'), /Faster search[\s\S]*Timing each query/);
+  await page.waitForSelector('main h3');
+  assert.match(await page.innerText('main'), /Faster search[\s\S]*Timing each query/);
 
   const waiting = timedStatus('Launch checklist');
   for (const activity of ['Waiting', 'Still waiting']) {
@@ -128,24 +128,24 @@ test('should show a status posted to the running hub without a reload', async co
 test('should keep a waiting agent in view and the keyboard in place while a filter is on', async context => {
   const page = await openHub(context, { sessions: [session('session_timed', 'Faster search', 'WORKING')], statuses: { session_timed: timedStatus('Faster search') } });
   if (!page) return;
-  await page.click('[data-bucket="working"]');
-  const agent = page.locator('#list h3 a');
+  await page.click('[data-filter="working"]');
+  const agent = page.locator('#rest h3 a');
   await agent.focus();
   const waiting = timedStatus('Launch checklist');
   await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
-  await page.locator('#hidden-waiting').getByText('Launch checklist').waitFor();
-  assert.equal(await page.locator('#list h3').count(), 1);
+  await page.locator('#alert').getByText('Launch checklist').waitFor();
+  assert.equal(await page.locator('main h3 a').count(), 1);
   const working = timedStatus('Faster search');
   await post(new URL('/api/status/session_timed', page.url()), { ...working, activity: 'Timing again', tasks: [...working.tasks, { id: 'b', title: 'B', state: 'todo' }] });
-  await page.locator('#list').getByText('Timing again').waitFor();
+  await page.locator('main').getByText('Timing again').waitFor();
   assert.equal(await agent.evaluate(link => link === document.activeElement), true);
   await post(new URL('/api/status/session_waiting', page.url()), { ...timedStatus('Launch checklist'), activity: 'Writing the list' });
-  await page.locator('#next').getByText('The others finish around').waitFor();
-  assert.match(await page.textContent('#next'), /^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
-  await page.click('[data-bucket="working"]');
-  assert.equal(await page.isVisible('#hidden-waiting'), false);
+  await page.locator('#lines').getByText('The others finish around').waitFor();
+  assert.match(await page.textContent('#lines'), /^Earliest full estimate: Launch checklist, about .*1 agent has a partial estimate and finishes no earlier than \d.* The others finish around \d/);
+  await page.click('[data-filter="working"]');
+  assert.equal(await page.isVisible('#alert'), false);
   assert.equal(await page.innerText('#headline'), 'All moving');
   await post(new URL('/api/sessions', page.url()), { sessions: [session('session_timed', 'Faster search', 'WORKING'), session('session_rest', 'Old draft', 'REVIEW_READY')] });
-  await page.locator('#list').getByText('Old draft').waitFor();
+  await page.locator('main').getByText('Old draft').waitFor();
   assert.equal(await page.innerText('#headline'), '2 of 3 agents moving');
 });
