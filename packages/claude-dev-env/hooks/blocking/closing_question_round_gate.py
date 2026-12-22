@@ -220,7 +220,6 @@ from hooks_constants.closing_question_round_gate_constants import (
     MAXIMUM_QUOTED_LINE_COUNT,
     MAXIMUM_QUOTED_LINE_LENGTH,
     OPEN_ITEM_LINES_LABEL,
-    OUTPUT_WATCHDOG_SECONDS,
     QUOTED_LINE_TEMPLATE,
     REASON_PART_SEPARATOR,
     SCANNED_PARAGRAPH_SEPARATOR,
@@ -1531,11 +1530,6 @@ def _stop_decision(deadline_at: float) -> int:
     return defer_stop_finding(all_hook_input_fields, Path(__file__).stem, block_reason)
 
 
-def _allow_now(output_lock: threading.Lock) -> None:
-    if output_lock.acquire(blocking=False):
-        os._exit(ALLOW_EXIT_CODE)
-
-
 def main() -> int:
     """Decide the stop in this process and return its exit code."""
     deadline_at = time.monotonic() + STOP_DEADLINE_SECONDS
@@ -1545,33 +1539,15 @@ def main() -> int:
         return ALLOW_EXIT_CODE
 
 
-def _decision_run(payload_bytes: bytes, deadline_at: float) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
+def _decision_run(payload_bytes: bytes, deadline_at: float) -> None:
+    subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), DECISION_PROCESS_FLAG],
         input=payload_bytes,
-        capture_output=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         timeout=max(deadline_at - time.monotonic(), 0.0),
         check=False,
     )
-
-
-def _relayed_exit_code(completed_decision: subprocess.CompletedProcess[bytes]) -> int:
-    output_watchdog = threading.Timer(OUTPUT_WATCHDOG_SECONDS, os._exit, args=(ALLOW_EXIT_CODE,))
-    output_watchdog.daemon = True
-    output_watchdog.start()
-    all_outputs = (
-        (sys.stderr, completed_decision.stderr),
-        (sys.stdout, completed_decision.stdout),
-    )
-    try:
-        for each_stream, each_output in all_outputs:
-            each_stream.buffer.write(each_output)
-            each_stream.buffer.flush()
-    except (OSError, ValueError):
-        return ALLOW_EXIT_CODE
-    finally:
-        output_watchdog.cancel()
-    return completed_decision.returncode
 
 
 def supervised_main() -> int:
@@ -1580,33 +1556,25 @@ def supervised_main() -> int:
     One C-level step, such as a JSON parse, can hold the interpreter for seconds,
     and no thread of the same process runs then. The child is killed at the
     deadline, and a watchdog thread here ends a stdin read that never finishes
-    at 8.5 seconds. A child that exits with a code other than 0 allows the
-    stop with no output, and so do a closed standard stream and output that
-    cannot be written. The child's stderr and then its stdout are written and
-    flushed here, and a write that has not finished 1 second after it starts,
-    such as one to a full pipe nobody reads, ends the process with 0.
+    at 8.5 seconds. The child saves its own note and its output is discarded,
+    so every stop goes ahead with no output. A closed standard stream allows
+    the stop before the child starts.
     """
     if sys.stdin is None or sys.stdout is None or sys.stderr is None:
         return ALLOW_EXIT_CODE
     deadline_at = time.monotonic() + STOP_DEADLINE_SECONDS + WATCHDOG_GRACE_SECONDS
-    output_lock = threading.Lock()
-    watchdog = threading.Timer(STDIN_WATCHDOG_SECONDS, _allow_now, args=(output_lock,))
+    watchdog = threading.Timer(STDIN_WATCHDOG_SECONDS, os._exit, args=(ALLOW_EXIT_CODE,))
     watchdog.daemon = True
     watchdog.start()
     try:
         payload_bytes = sys.stdin.buffer.read(MAXIMUM_PAYLOAD_BYTES + 1)
-        if len(payload_bytes) > MAXIMUM_PAYLOAD_BYTES:
-            return ALLOW_EXIT_CODE
-        completed_decision = _decision_run(payload_bytes, deadline_at)
+        if len(payload_bytes) <= MAXIMUM_PAYLOAD_BYTES:
+            _decision_run(payload_bytes, deadline_at)
     except (OSError, subprocess.SubprocessError):
         return ALLOW_EXIT_CODE
     finally:
         watchdog.cancel()
-    if completed_decision.returncode != ALLOW_EXIT_CODE:
-        return ALLOW_EXIT_CODE
-    if not output_lock.acquire(blocking=False):
-        return ALLOW_EXIT_CODE
-    return _relayed_exit_code(completed_decision)
+    return ALLOW_EXIT_CODE
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ saves no note, so each note is counted.
 slugs listed in ``CLAUDE_TURN_REVIEW_REPOSITORIES``. The hook saves a note for at most
 three stops in a row, skips a turn that changed more than 30 files, and saves
 nothing when the review fails or times out. A user's prompt resets the count. A
-prompt within 10 seconds of the last note, or a task notification, keeps it.
+task notification keeps it.
 A stop gets 280 seconds of work and a prompt 25, under the 300 and 30
 second registrations. A git call or review that would start after that time
 is skipped.

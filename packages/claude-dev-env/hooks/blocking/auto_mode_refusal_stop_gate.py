@@ -373,13 +373,7 @@ def main() -> int:
     if hold_reason is None:
         return ALLOW_EXIT_CODE
     log_hook_block(Path(__file__).name, STOP_EVENT_NAME, hold_reason)
-    try:
-        exit_code = defer_stop_finding(payload, Path(__file__).stem, hold_reason)
-        sys.stdout.flush()
-    except OSError:
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return ALLOW_EXIT_CODE
-    return exit_code
+    return defer_stop_finding(payload, Path(__file__).stem, hold_reason)
 
 
 if __name__ == "__main__":

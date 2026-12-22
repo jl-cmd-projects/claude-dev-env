@@ -3,7 +3,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -181,26 +180,6 @@ def test_should_allow_within_ten_seconds_when_a_scan_step_never_reads_the_clock(
     assert time.monotonic() - started_at < 10
 
 
-def test_watchdog_should_not_exit_once_the_hold_output_has_started(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    all_exit_codes: list[int] = []
-    monkeypatch.setattr(closing_question_round_gate.os, "_exit", all_exit_codes.append)
-    output_lock = threading.Lock()
-    output_lock.acquire()
-    closing_question_round_gate._allow_now(output_lock)
-    assert all_exit_codes == []
-
-
-def test_watchdog_should_exit_with_allow_before_any_hold_output(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    all_exit_codes: list[int] = []
-    monkeypatch.setattr(closing_question_round_gate.os, "_exit", all_exit_codes.append)
-    closing_question_round_gate._allow_now(threading.Lock())
-    assert all_exit_codes == [0]
-
-
 def test_should_allow_a_payload_over_the_payload_cap_without_parsing_it(
     tmp_path: Path,
 ) -> None:
@@ -285,34 +264,3 @@ def test_supervised_main_should_allow_with_no_output_when_the_decision_times_out
     monkeypatch.setattr(closing_question_round_gate.subprocess, "run", timed_out_run)
     assert closing_question_round_gate.supervised_main() == 0
     assert capsys.readouterr().out == ""
-
-
-def test_supervised_main_should_relay_the_decision_output_and_exit_code(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def held_run(*all_arguments: object, **all_options: object) -> object:
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout=b'{"x": 1}', stderr=b"why")
-
-    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
-    monkeypatch.setattr(closing_question_round_gate.subprocess, "run", held_run)
-    assert closing_question_round_gate.supervised_main() == 0
-    captured = capsys.readouterr()
-    assert (captured.out, captured.err) == ('{"x": 1}', "why")
-
-
-def test_supervised_main_should_allow_when_the_output_cannot_be_written(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def held_run(*all_arguments: object, **all_options: object) -> object:
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout=b'{"x": 1}', stderr=b"why")
-
-    class ClosedStream:
-        buffer = io.BufferedWriter(io.BytesIO())
-
-        def __init__(self) -> None:
-            self.buffer.close()
-
-    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
-    monkeypatch.setattr("sys.stdout", ClosedStream())
-    monkeypatch.setattr(closing_question_round_gate.subprocess, "run", held_run)
-    assert closing_question_round_gate.supervised_main() == 0
