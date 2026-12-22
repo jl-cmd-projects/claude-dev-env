@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -172,4 +172,24 @@ test('the built page keeps the description search reads and names its record sch
     const page_html = buildPage();
     assert.match(page_html, /<meta name="claude:search" content="A live board of every chat channel/);
     assert.match(page_html, /<meta name="work-board:schema" content="work-board\/1">/);
+});
+
+test('the build value changes with the markup, styles and scripts, and never with the title or record', () => {
+    const buildOf = page_html => /<meta name="work-board:build" content="([0-9a-f]{64})">/.exec(page_html)[1];
+    assert.equal(buildOf(buildPage({ title: 'Another title', state: sample_board })), buildOf(buildPage()));
+    const folder = mkdtempSync(join(tmpdir(), 'work-board-value-'));
+    try {
+        for (const each_folder of ['work-board', '_shared/board']) cpSync(fileURLToPath(new URL(`../${each_folder}`, import.meta.url)), join(folder, each_folder), { recursive: true });
+        const out_path = join(folder, 'page.html');
+        const all_builds = [buildOf(buildPage())];
+        for (const [each_file, extra] of [['_shared/board/board.html', '<!-- -->'], ['_shared/board/kit.css', '/**/'], ['_shared/board/board_view.css', '/**/'], ['work-board/board_page.js', '/**/']]) {
+            appendFileSync(join(folder, each_file), extra);
+            const built = spawnSync(process.execPath, [join(folder, 'work-board/build_page.mjs'), '--out', out_path], { encoding: 'utf8' });
+            assert.equal(built.status, 0, built.stderr);
+            all_builds.push(buildOf(readFileSync(out_path, 'utf8')));
+        }
+        assert.equal(new Set(all_builds).size, 5);
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+    }
 });
