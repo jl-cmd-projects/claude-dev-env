@@ -1,0 +1,174 @@
+import type { State, Status, Step } from '../types'
+
+export type Line = { text: string; tone: 'headline' | 'ask' | 'current' | 'step' }
+export type Listed = { content: string; status: string }
+
+export type Event =
+  | { kind: 'listed'; items: readonly Listed[] }
+  | { kind: 'moved'; advance: boolean; done: readonly number[]; start: number }
+  | { kind: 'created'; id: string; content: string }
+  | { kind: 'changed'; id: string; content: string; status: string }
+  | { kind: 'asked'; question: string }
+  | { kind: 'answered' }
+  | { kind: 'replied' }
+  | { kind: 'started' }
+  | { kind: 'finished'; answer: string; reason: string }
+
+export type ToolCall = { tool?: unknown; agentId?: unknown } & Record<string, unknown>
+
+export const EMPTY: State = { steps: [], ask: '', isStopped: false }
+export const HEADLINES = {
+  needs: '✋ I need you',
+  working: '⚙️ I am working',
+  stopped: '⏹️ I stopped before finishing',
+  done: '✅ I am done. Nothing needed.',
+} as const
+
+const TEXT_LIMIT = 100
+const MARKS: Record<Status, string> = { completed: '✓', in_progress: '▶', pending: '○' }
+const URGENCY: Record<Status, number> = { completed: 0, pending: 1, in_progress: 2 }
+
+export function clean(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const points = [...value.replace(/[\s\u0085]+/g, ' ').trim()]
+  return points.length > TEXT_LIMIT ? `${points.slice(0, TEXT_LIMIT - 1).join('').trimEnd()}…` : points.join('')
+}
+
+const isStatus = (value: unknown): value is Status => value === 'pending' || value === 'in_progress' || value === 'completed'
+
+function onlyCurrent(steps: readonly Step[], currentId: string | undefined): Step[] {
+  const kept = currentId ?? steps.find(step => step.status === 'in_progress')?.id
+  return steps.map(step => (step.status === 'in_progress' && step.id !== kept ? { ...step, status: 'pending' } : step))
+}
+
+function listed(items: readonly Listed[]): Step[] {
+  const steps = items.map((item, index): Step => ({ id: String(index + 1), content: clean(item.content), status: isStatus(item.status) ? item.status : 'pending' }))
+  return onlyCurrent(
+    steps.map((step, index) => (items[index]?.status === 'deleted' ? { ...step, content: '' } : step)),
+    undefined,
+  )
+}
+
+function moved(steps: readonly Step[], event: Extract<Event, { kind: 'moved' }>): Step[] {
+  const finished = steps.map((step, index): Step =>
+    event.done.includes(index + 1) || (event.advance && step.status === 'in_progress') ? { ...step, status: 'completed' } : step,
+  )
+  const named = finished[event.start - 1]
+  const chosen = named?.content ? named : event.advance ? finished.find(step => step.content && step.status === 'pending') : undefined
+  if (!chosen) return finished
+  return onlyCurrent(
+    finished.map(step => (step === chosen ? { ...step, status: 'in_progress' } : step)),
+    chosen.id,
+  )
+}
+
+function changed(steps: readonly Step[], event: Extract<Event, { kind: 'changed' }>): Step[] {
+  if (event.status === 'deleted') return steps.filter(step => step.id !== event.id)
+  const next = steps.map(step =>
+    step.id === event.id && (step.content || clean(event.content))
+      ? { ...step, content: clean(event.content) || step.content, status: isStatus(event.status) ? event.status : step.status }
+      : step,
+  )
+  return onlyCurrent(next, event.status === 'in_progress' && next.some(step => step.id === event.id && step.content) ? event.id : undefined)
+}
+
+const CLOSING_LINES = 5
+const FENCED = /```[\s\S]*?```/g
+const ASKS = /[?？](?=$|[^A-Za-z0-9=&\/#%-])/
+
+export function questionIn(answer: string): string {
+  const lines = answer.replace(FENCED, '').split('\n').map(line => line.replace(/[*`]/g, '').trim()).filter(Boolean)
+  return clean(lines.slice(-CLOSING_LINES).findLast(line => ASKS.test(line)) ?? '')
+}
+
+export function reduce(state: State, event: Event): State {
+  switch (event.kind) {
+    case 'listed':
+      return { ...state, steps: listed(event.items) }
+    case 'moved':
+      return { ...state, steps: moved(state.steps, event) }
+    case 'created':
+      if (state.steps.some(step => step.id === event.id)) return state
+      return { ...state, steps: [...state.steps, { id: event.id, content: clean(event.content), status: 'pending' }] }
+    case 'changed':
+      return { ...state, steps: changed(state.steps, event) }
+    case 'asked':
+      return { ...state, ask: clean(event.question) || state.ask }
+    case 'answered':
+    case 'replied':
+      return { ...state, ask: '' }
+    case 'started':
+      return { ...state, isStopped: false }
+    case 'finished':
+      return { ...state, ask: questionIn(event.answer) || state.ask, isStopped: event.reason !== 'answer' }
+  }
+}
+
+function shownSteps(steps: readonly Step[]): Step[] {
+  const byContent = new Map<string, Step>()
+  for (const step of steps) {
+    const seen = byContent.get(step.content)
+    if (step.content && (!seen || URGENCY[step.status] > URGENCY[seen.status])) byContent.set(step.content, step)
+  }
+  return [...byContent.values()]
+}
+
+const stepLine = (step: Step): Line => ({ text: `${MARKS[step.status]} ${step.content}`, tone: step.status === 'in_progress' ? 'current' : 'step' })
+
+function fitted(steps: readonly Step[], room: number): Line[] {
+  if (steps.length <= room) return steps.map(stepLine)
+  if (room <= 0) return []
+  const current = Math.max(0, steps.findIndex(step => step.status === 'in_progress'))
+  if (room === 1) return [stepLine(steps[current]!)]
+  const size = room - 1
+  const from = Math.min(current, steps.length - size)
+  return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
+}
+
+export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
+  const steps = shownSteps(state.steps)
+  const isUnfinished = state.isStopped || steps.some(step => step.status !== 'completed')
+  const headline = state.ask ? HEADLINES.needs : isWorking ? HEADLINES.working : isUnfinished ? HEADLINES.stopped : HEADLINES.done
+  const top: Line[] = [{ text: headline, tone: 'headline' }]
+  if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
+  return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
+}
+
+const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
+
+const listedFrom = (value: unknown): Listed[] =>
+  (Array.isArray(value) ? value : []).map(item => ({ content: String(record(item)['content'] ?? ''), status: String(record(item)['status'] ?? '') }))
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+export function questionAsked(call: ToolCall): string {
+  if (call.agentId !== undefined || call.tool !== 'AskUserQuestion') return ''
+  const questions = call['questions']
+  return clean(record(Array.isArray(questions) ? questions[0] : undefined)['question'])
+}
+
+export function taskEvent(call: ToolCall, result: unknown): Event | null {
+  const tool = text(call.tool)
+  if (call.agentId !== undefined) return null
+  if (tool.endsWith('__update_plan')) {
+    if (Array.isArray(call['items'])) return { kind: 'listed', items: listedFrom(call['items']) }
+    const done = call['done']
+    return {
+      kind: 'moved',
+      advance: call['advance'] === true,
+      done: Array.isArray(done) ? done.filter((position): position is number => typeof position === 'number') : [],
+      start: typeof call['start'] === 'number' ? call['start'] : 0,
+    }
+  }
+  if (tool === 'TodoWrite') return { kind: 'listed', items: listedFrom(call['todos']) }
+  if (tool === 'TaskUpdate') return { kind: 'changed', id: text(call['taskId']), content: text(call['subject']), status: text(call['status']) }
+  if (tool === 'TaskCreate') {
+    const task = record(record(result)['task'])
+    return typeof task['id'] === 'string' ? { kind: 'created', id: task['id'], content: text(task['subject']) } : null
+  }
+  return null
+}
+
+const AUTOMATED_ORIGINS = ['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'plugin']
+
+export const isFromPerson = (originKind: unknown): boolean => !AUTOMATED_ORIGINS.includes(text(originKind))
