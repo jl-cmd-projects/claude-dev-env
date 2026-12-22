@@ -105,6 +105,25 @@ test('should keep the keyboard on the same agent when two agents share a link an
   assert.equal(await link.evaluate(node => node === document.activeElement), true);
 });
 
+test('should keep the keyboard on the second of two links with one label', async context => {
+  const links = ['one', 'two'].map(page_name => ({ label: 'Plan', url: `https://example.com/${page_name}` }));
+  const page = await openHub(context, { statuses: { session_alpha: { ...timedStatus('Alpha'), links } } });
+  if (!page) return;
+  await page.locator('a[href="https://example.com/two"]').focus();
+  await post(new URL('/api/status/session_alpha', page.url()), { ...timedStatus('Alpha'), links, activity: 'Next step' });
+  await page.locator('main').getByText('Next step').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.href), 'https://example.com/two');
+});
+
+test('should put a waiting agent in its place by name, and first in the attention sort', async context => {
+  const page = await openHub(context, { sessions: [session('session_zebra', 'Zebra', 'BLOCKED'), session('session_alpha', 'Alpha', 'WORKING')] });
+  if (!page) return;
+  await page.waitForSelector('main h3');
+  assert.deepEqual(await page.locator('main h3').allInnerTexts(), ['Zebra', 'Alpha']);
+  await page.selectOption('#sorts', 'title');
+  assert.deepEqual(await page.locator('main h3').allInnerTexts(), ['Alpha', 'Zebra']);
+});
+
 test('should show a status posted to the running hub without a reload', async context => {
   const page = await openHub(context);
   if (!page) return;

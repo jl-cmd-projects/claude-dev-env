@@ -41,7 +41,7 @@ const BoardView = (() => {
   const button = (action, row_id) => `<button type="button" data-action="${esc(action.key)}" data-row="${esc(row_id)}" data-key="${esc(`${row_id}|${action.key}`)}"${action.aria ? ` aria-label="${esc(action.aria)}"` : ""}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}${action.disabled ? " disabled" : ""}>${esc(action.label)}</button>`;
 
   const row = item => {
-    const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}`)).join("");
+    const links = (item.links ?? []).map(each => linked(each.url, each.label, each.is_button ? "button" : "", `${item.id}|${each.label}|${each.url}`)).join("");
     const actions = (item.actions ?? []).map(action => button(action, item.id)).join("");
     const when = item.when ? `<span data-wait>${esc(item.when)}</span>` : "";
     return `<li class="${item.state}" data-item="${esc(item.id)}"><span class="mark" role="img" aria-label="${esc(item.label)}"></span><div><h3${stamped(item, "title")}>${linked(item.url, item.title, "", `${item.id}|title`)}${item.badge ? ` <span class="chip">${esc(item.badge)}</span>` : ""}</h3>${paragraph(item.need, "need")}${paragraph(item.doing, "", stamped(item, "doing"))}${meter(item.progress)}${paragraph(item.place)}${(item.more ?? []).map(more => fold(item, more)).join("")}</div><div class="side">${when}${links ? `<span class="row"${stamped(item, "links")}>${links}</span>` : ""}${actions}</div></li>`;
@@ -74,7 +74,7 @@ const BoardView = (() => {
 
   const draw = model => {
     const all_rows = model.rows ?? [];
-    const urgent = all_rows.filter(item => item.needs_you);
+    const urgent = model.arrange === "flat" ? [] : all_rows.filter(item => item.needs_you);
     document.body.dataset.status = model.status ?? "";
     $("stamp").className = `stamp ${model.stamp.state ?? ""}`;
     text("stamp-text", model.stamp.text);
@@ -84,14 +84,14 @@ const BoardView = (() => {
     $("alert").hidden = !model.alert;
     if (model.alert) {
       $("alert").className = `callout ${model.alert.state}`;
-      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.text}`)}</li>`).join("");
+      const items = (model.alert.items ?? []).map(each => `<li>${linked(each.url, each.text, "", `alert|${each.text}|${each.url}`)}</li>`).join("");
       put("alert", `<h3>${esc(model.alert.title ?? "")}</h3>${paragraph(model.alert.text)}${items ? `<ul>${items}</ul>` : ""}`);
     }
     $("tools").hidden = !model.tools;
     put("filters", (model.tools?.filters ?? []).map(filter => `<button type="button"${filter.state ? ` class="${filter.state}" data-state="${filter.state}"` : ""} data-filter="${esc(filter.key)}" data-key="filter|${esc(filter.key)}" aria-pressed="${Boolean(filter.pressed)}">${filter.state ? `<span class="mark"></span>` : ""}${esc(filter.label)}</button>`).join(""));
     put("urgent", urgent.length ? `<h2 class="you"><span class="mark"></span>Needs you</h2>${list(urgent)}` : "");
     if (model.arrange === "group") put("rest", groupedCards(model.groups, all_rows));
-    else if (model.arrange === "flat") put("rest", list(all_rows.filter(item => !item.needs_you)));
+    else if (model.arrange === "flat") put("rest", list(all_rows));
     else put("rest", lanes(model.groups ?? [], all_rows));
     const finished = model.arrange === "state" ? all_rows.filter(item => item.is_done && !item.needs_you) : [];
     put("done", model.empty ? `<div class="empty"><p>${esc(model.empty)}</p></div>` : doneFold(finished, "all", `Done, ${finished.length}`, model.is_done_open));
