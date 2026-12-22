@@ -275,10 +275,8 @@ const etaFor = (status_view) => {
   if (["stale", "invalid", "empty"].includes(status_view.status)) return ["", ""];
   if (eta.seconds === null) return ["", "Time left appears once a task has an estimate or a measured time."];
   const has_range = eta.low_seconds !== null && eta.high_seconds !== null && Math.round(eta.high_seconds) > Math.round(eta.low_seconds);
-  const unknown = eta.unknown_count ?? status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped" && task.remaining_seconds === null).length;
-  const over = eta.overrun_count ?? status_view.tasks.filter(task => task.overrun_seconds > 0).length;
-  const open_tasks = status_view.tasks.filter(task => task.state !== "done" && task.state !== "skipped");
-  const uses_rate = open_tasks.some(task => task.eta_basis === "rate");
+  const { unknown_count: unknown, overrun_count: over } = eta;
+  const uses_rate = status_view.tasks.some(task => task.state !== "done" && task.state !== "skipped" && task.eta_basis === "rate");
   const window_text = has_range
     ? eta.is_lower_bound
       ? `Not before ${clock(eta.finish_low_ms)} (high end ${clock(eta.finish_high_ms)})`
