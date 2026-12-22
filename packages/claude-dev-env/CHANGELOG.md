@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.6](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.5...claude-dev-env-v8.201.6) (2026-12-22)
+
+
+### Refactoring
+
+* **hooks:** retire the session-rename hooks ([#3088](https://github.com/jl-cmd-projects/claude-dev-env/issues/3088)) ([9204eb9](https://github.com/jl-cmd-projects/claude-dev-env/commit/9204eb96df1015c45632f0315dd1d8fcb635903d))
+
 ## [8.201.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.4...claude-dev-env-v8.201.5) (2026-12-22)
 
 
