@@ -61,7 +61,8 @@ DESIGN_KIT_BLOCK_PATTERN_TEXT = (
     r"""<!--.*?-->"""
     r"""|<style(?=[\s>])(?P<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>"""
     r"""(?P<style>.*?)</style\s*>"""
-    r"""|<(?P<raw>script|textarea|title)(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
+    r"""|<(?P<raw>script|textarea|title|iframe|noembed|noframes|xmp)"""
+    r"""(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
     r""".*?</(?P=raw)\s*>"""
     r"""|</?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>"""
 )

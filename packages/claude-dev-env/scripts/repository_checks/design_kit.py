@@ -73,7 +73,7 @@ def collect_design_kit_findings(
             and _is_kit_style(each_token["attributes"])
         ]
         for each_path in all_tracked_paths
-        if each_path.endswith(DESIGN_KIT_PAGE_SUFFIX)
+        if each_path.lower().endswith(DESIGN_KIT_PAGE_SUFFIX)
         and (repository_root / each_path).is_file()
     }
     if not any(all_blocks_by_page.values()):

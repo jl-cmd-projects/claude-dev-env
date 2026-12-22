@@ -30,12 +30,15 @@ _KIT_TEXT = ":root { --ink: #111; }\nbody { margin: 0; }\n"
 
 
 def _repository_with_page(
-    tmp_path: Path, block_text: str, opening_tag: str = '<style data-kit="docket">'
+    tmp_path: Path,
+    block_text: str,
+    opening_tag: str = '<style data-kit="docket">',
+    page_name: str = "board.html",
 ) -> Path:
     repository_root = seed_clean_repository(tmp_path / "repo")
     write_text(repository_root / DESIGN_KIT_RELATIVE_PATH, _KIT_TEXT)
     write_text(
-        repository_root / "pages" / "board.html",
+        repository_root / "pages" / page_name,
         f"{opening_tag}\n{block_text}</style><style>.own {{ gap: 0; }}</style>\n",
     )
     commit_tracked_files(repository_root)
@@ -52,6 +55,7 @@ def _repository_with_page(
         ("p {} --><style>", '<!-- <style data-kit="docket">'),
         ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
         ("p {}</style>'><style>", "<p title='<style data-kit=docket>"),
+        ("p {}</style></iframe><style>", "<iframe><style data-kit=docket>"),
     ],
 )
 def test_should_pass_a_matching_kit_block_and_any_other_style(
@@ -83,6 +87,14 @@ def test_should_fail_an_edited_block_however_its_tag_is_written(
     )
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html:" in stdout_text
+
+
+def test_should_check_a_page_with_an_uppercase_extension(tmp_path: Path) -> None:
+    exit_code, stdout_text, _stderr_text = run_policy(
+        _repository_with_page(tmp_path, "p {}", page_name="board.HTML")
+    )
+    assert exit_code == FINDINGS_EXIT_CODE
+    assert f"{CHECK_ID_DESIGN_KIT}: pages/board.HTML:" in stdout_text
 
 
 def test_should_fail_when_a_page_copies_a_kit_that_is_missing(tmp_path: Path) -> None:
