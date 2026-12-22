@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.201.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.4...claude-dev-env-v8.201.5) (2026-12-22)
+
+
+### Documentation
+
+* **briefs:** give every worker one brief and one report ([#3079](https://github.com/jl-cmd-projects/claude-dev-env/issues/3079)) ([73988e8](https://github.com/jl-cmd-projects/claude-dev-env/commit/73988e8ae7b26f582a0d8575a1a761a972a887dd))
+
 ## [8.201.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.201.3...claude-dev-env-v8.201.4) (2026-12-22)
 
 
