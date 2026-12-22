@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.206.5](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.4...claude-dev-env-v8.206.5) (2026-12-22)
+
+
+### Refactoring
+
+* **templates:** build the work tracker with the shared list view ([#3139](https://github.com/jl-cmd-projects/claude-dev-env/issues/3139)) ([122bca1](https://github.com/jl-cmd-projects/claude-dev-env/commit/122bca1cecb3bc0b930e42effb0fdce9eb7e7449))
+
 ## [8.206.4](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.206.3...claude-dev-env-v8.206.4) (2026-12-22)
 
 
