@@ -19,7 +19,7 @@ Keep each label in a picture to three plain words or fewer, with no abbreviation
 
 Replace the `<title>` and the JSON in `<script type="application/json" id="diagram-data">`. The page draws one thick line and fits the screen by itself. The line fills as steps finish and breaks where a step is `stuck` or `you`, with the reason beside the gap.
 
-- `headline` is the page heading and tab title, and replaces `<title>`. `stamp` is the line above it. Leave either out to hide it.
+- `headline` is the page heading and tab title. It overrides `<title>`. `stamp` is the line above it. Leave either out to hide it.
 - `nodes` is an object keyed by step id. Each step has a `label`, a `state` from the kit, an optional `kind` (`step`, `check` for a yes-or-no question, `end`), and an optional `detail` of one sentence, shown beside the step. Give every step its state: one left out reads Done before a finished or moving step, and Not started otherwise. A check with no state takes the `stuck` or `you` state of the reason linked to it.
 - `links` lists connections as `from` and `to`, with a `label` such as Yes or No. `back: true` marks a return to an earlier step.
 - To show why a check is held, link it to the reason with a No, and link the reason back to it with `back: true`. The way back to the check draws only when that link has a label, such as Recheck.
