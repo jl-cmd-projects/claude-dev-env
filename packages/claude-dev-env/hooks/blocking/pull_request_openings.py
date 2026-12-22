@@ -458,7 +458,7 @@ def _may_move_folder(command: str) -> bool:
 
 def _holds_a_folder_move(all_words: list[str]) -> bool:
     all_names = {
-        each_word.strip(openings.GROUP_CHARACTERS).replace("\\", "").rpartition("/")[2]
+        each_word.strip(openings.GROUP_CHARACTERS).replace("\\", "").rpartition("/")[2].lower()
         for each_word in all_words
     }
     if not all_names.isdisjoint(openings.ALL_FOLDER_MOVE_PROGRAM_NAMES):

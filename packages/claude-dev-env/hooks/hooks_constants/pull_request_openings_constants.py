@@ -62,7 +62,9 @@ ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 GROUP_CHARACTERS = "(){};"
-ALL_FOLDER_MOVE_PROGRAM_NAMES = ("cd", "pushd", "popd")
+ALL_FOLDER_MOVE_PROGRAM_NAMES = (
+    "cd", "pushd", "popd", "chdir", "sl", "set-location", "push-location", "pop-location",
+)
 ALL_FOLDER_MOVE_FLAGS = (
     (re.compile(r"-execdir$|-okdir$|--chdir"), ""),
     (re.compile(r"-[A-Za-z0-9]*C"), "env"),
