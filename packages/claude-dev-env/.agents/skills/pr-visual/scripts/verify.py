@@ -32,9 +32,11 @@ def _check_node(root: Locator, node: dict) -> None:
     assert not root.locator(c.PANEL_CHART_TEXT_SELECTOR).evaluate_all(c.OVERFLOW_EXPRESSION), "Panel chart text is cut off"
     assert not root.locator(c.CARD_CHART_TEXT_SELECTOR).evaluate_all(c.STACKED_TEXT_EXPRESSION), "Card chart text overlaps"
     assert not root.locator(c.ALL_BAR_CHARTS_SELECTOR).evaluate_all(c.VALUES_ON_BARS_EXPRESSION), "A value must stay off its bar"
+    if node.get("chart"):
+        assert root.locator(c.PANEL_CONTENT_SELECTOR).evaluate(c.SHOWS_VALUES_EXPRESSION, node["chart"]["points"]), "The panel must show every value"
     if node.get("chart", {}).get("kind") == "bar":
         all_card_labels = root.locator(c.NODE_TARGET_SELECTOR.format(target=node["id"])).evaluate(c.ALL_CARD_LABELS_EXPRESSION)
-        assert root.locator(c.PANEL_CONTENT_SELECTOR).evaluate(c.EXPLAINS_BARS_EXPRESSION, [node["chart"]["points"], all_card_labels]), "The panel must show every value and explain the labels on its card"
+        assert root.locator(c.PANEL_CONTENT_SELECTOR).evaluate(c.EXPLAINS_BARS_EXPRESSION, [node["chart"]["points"], all_card_labels]), "The panel must explain the labels on its card"
     assert not root.locator(c.PANEL_PARTS_SELECTOR).evaluate_all(c.STACKED_PARTS_EXPRESSION), "Panel parts overlap"
     _panel_layout(root)
     assert root.locator(".drawer [data-embedded-chart]").count() == int(bool(node.get("chart")))

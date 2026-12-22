@@ -220,23 +220,30 @@ function embeddedChart(chart) {
   const figure = dom('figure', undefined, 'embedded-chart'), points = chart.points, is_bar = chart.kind === 'bar', ys = [0, ...points.map(point => point.values.y)], low = Math.min(...ys), span = Math.max(...ys) - low || 1;
   const x_lines = wrap(chart.x_label, 336, 600), y_lines = wrap(chart.y_label, 336, 600), rise = 20 * (y_lines.length - 1);
   const widest = values => Math.max(...values.map(value => widthOf(value, 600))), side = Math.max(10, widest(points.flatMap(point => is_bar ? [String(point.values.y)] : [String(point.values.x), String(point.values.y)])) / 2 + 2);
-  const box = { left: Math.max(52, widest([0, .5, 1].map(part => short(low + span * part))) + 12), right: 340 - side, top: 60, bottom: 196 }, scale = scales(chart, points, box);
+  const gap = is_bar ? 8 : side + 4, box = { left: Math.max(52, widest([0, .5, 1].map(part => short(low + span * part))) + gap + 4), right: 340 - side, top: 60, bottom: 196 }, scale = scales(chart, points, box);
   const svg = el('svg', { viewBox: `0 ${-rise} 340 ${256 + rise + 20 * (x_lines.length - 1)}`, role: 'img', 'aria-label': `${chart.title}. ${chart.caption}` });
   const all_labels = is_bar ? slotLabels(points) : points.map(point => String(point.values.x));
   const has_values = !is_bar || hasValueRoom(points, scale);
+  const all_drawn = is_bar ? [] : points.map((point, index) => ({ x: scale.x(point.values.x, index), half: 5, top: scale.y(point.values.y) - 5, bottom: scale.y(point.values.y) + 5 }));
+  const placed = (x, y, value, css) => {
+    const half = widthOf(value, 600) / 2 + 2, top = y - 15, bottom = y + 4, is_free = !all_drawn.some(other => other.top < bottom && other.bottom > top && Math.abs(other.x - x) < other.half + half);
+    if (is_free) { all_drawn.push({ x, half, top, bottom }); text(svg, x, y, value, css, 'middle'); }
+    return is_free;
+  };
   figure.dataset.embeddedChart = chart.kind;
-  for (let step = 0; step <= 2; step++) { const value = scale.low + scale.y_span * step / 2, y = scale.y(value); svg.append(el('line', { x1: box.left, y1: y, x2: box.right, y2: y, class: 'grid' })); text(svg, box.left - 8, y + 5, short(value), 'tick', 'end'); }
+  for (let step = 0; step <= 2; step++) { const value = scale.low + scale.y_span * step / 2, y = scale.y(value); svg.append(el('line', { x1: box.left, y1: y, x2: box.right, y2: y, class: 'grid' })); text(svg, box.left - gap, y + 5, short(value), 'tick', 'end'); }
   svg.append(el('line', { x1: box.left, y1: scale.y(0), x2: box.right, y2: scale.y(0), class: 'base' }));
   if (chart.kind === 'line') svg.append(trace(scale, points));
-  points.forEach((point, index) => {
+  const all_shown = points.map((point, index) => {
     const x = scale.x(point.values.x, index), y = scale.y(point.values.y);
     svg.append(chart.kind === 'bar' ? barAt(scale, point, index, Math.min(74, scale.slot * .55)) : el('circle', { cx: x, cy: y, r: 6, class: 'datum' }));
-    if (has_values) text(svg, x, (is_bar ? Math.min(y, scale.y(0)) : y) - 10, String(point.values.y), 'step-value', 'middle');
-    text(svg, x, 218, all_labels[index], 'tick', 'middle');
+    const is_named = placed(x, 218, all_labels[index], 'tick');
+    return has_values && placed(x, (is_bar ? Math.min(y, scale.y(0)) : y) - 10, String(point.values.y), 'step-value') && is_named;
   });
   lines(svg, 0, 18 - rise, y_lines, 'axis', 'start', 20); lines(svg, 170, 246, x_lines, 'axis', 'middle', 20);
   figure.append(dom('h3', `${chart.title}, ${basisWord(chart)}`), svg, dom('figcaption', chart.caption));
-  if (!has_values || (is_bar && all_labels.some((label, index) => label !== points[index].label))) figure.append(dom('p', points.map((point, index) => `${all_labels[index]}: ${point.label}${has_values ? '' : ` is ${point.values.y}`}`).join(', ')));
+  if (!is_bar && all_shown.includes(false)) figure.append(dom('p', points.map(point => `${point.label}: ${point.values.x}, ${point.values.y}`).join('; ')));
+  if (is_bar && (!has_values || all_labels.some((label, index) => label !== points[index].label))) figure.append(dom('p', points.map((point, index) => `${all_labels[index]}: ${point.label}${has_values ? '' : ` is ${point.values.y}`}`).join(', ')));
   return figure;
 }
 function slotLabels(points) {

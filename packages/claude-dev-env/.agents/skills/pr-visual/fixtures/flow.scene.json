@@ -264,6 +264,82 @@
           "source": 0,
           "pointer": "/samples/2/duration_ms"
         }
+      },
+      "chart": {
+        "kind": "scatter",
+        "title": "Captured fixture durations",
+        "basis": "source-example",
+        "caption": "Synthetic fixture values for renderer verification.",
+        "x_label": "Sample size (items)",
+        "y_label": "Duration (ms)",
+        "unit": "ms",
+        "points": [
+          {
+            "label": "Reading 1",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/0/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/0/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Reading 2",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/0/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/1/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Reading 3",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/2/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/2/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Reading 4",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/2/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/3"
+              }
+            }
+          },
+          {
+            "label": "Reading 5",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/2/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/1/duration_ms"
+              }
+            }
+          }
+        ]
       }
     }
   ],
