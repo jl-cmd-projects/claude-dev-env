@@ -41,7 +41,8 @@ doc-ask ol.rank li button, h3 .anchor, .nw-pop.note .k, .mc-head, .mc-btn, .mc-s
 .mc-events .lbl, .mc-ev, .mc-path, .mc-log, .mc-card, .mc-name, .mc-here, .mc-go, .mc-stage > .stage-h, .stage-h,
 svg.nw:not(.machine) text { font-size: 16px !important; }
 
-.nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text { opacity: 1 !important; }
+.nw-cbtn, .cl-loc, .fig-zoom, .mc-ev[disabled], .nw-btn[disabled], svg.nw .msg.mc-past path, svg.nw .msg.mc-past text,
+.card.drop, .c-body tr.rem td.ln, .sc-ent.gone, .sc-ent h5 small { opacity: 1 !important; }
 .cl-tg, .tr-guide { color: var(--ink); }
 .mk-frame.terminal .mk-bar { color: #e6e3dc; }
 .mk-frame.desktop .mk-bar { color: #333333; }
