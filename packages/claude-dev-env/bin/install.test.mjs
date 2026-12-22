@@ -1323,6 +1323,7 @@ test('retired hook registrations stay managed so reinstall removes them', () => 
         'blocking/question_to_user_enforcer.py',
         'blocking/session_handoff_blocker.py',
         'blocking/artifact_look_gate.py',
+        'blocking/session_title_format_gate.py',
         'blocking/session_title_stop_gate.py',
         'blocking/session_title_turn_gate.py',
         'session/issue_tracker_session_starter.py',

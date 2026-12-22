@@ -19,8 +19,7 @@ the scripts and the brief templates; it holds no spawn logic of its own.
   teammate chat stays in this session. Each Grok worker uses `poteto-agent`.
   The runner resolves the user pstack plugin through the selected Claude
   profile's `plugins/installed_plugins.json` and includes its poteto skill content and
-  its resolved path in the prompt. Each task states its role, permitted edits,
-  acceptance checks, and report contract.
+  its resolved path in the prompt.
 - Each worker gets its own `--leader-socket`. Sharing one socket across processes
   races and fails.
 - Preflight is a soft gate: a fallthrough reason means skip the fleet and use
@@ -55,7 +54,7 @@ Copy this checklist and check items off as you go.
 
 ```
 [ ] 1. Preflight (#96 soft gate)
-[ ] 2. Write prompt-part files (briefs + report contract)
+[ ] 2. Write prompt-part files (brief + profile lines)
 [ ] 3. Write the batch JSON spec
 [ ] 4. Run spawn_grok_batch.py
 [ ] 5. Read the batch summary and per-worker reports
@@ -93,16 +92,9 @@ cache). Reuse that same path for preflight and the batch launcher.
 
 ### 2. Write prompt-part files
 
-For each worker, write one or more part files on disk. Assemble from:
-
-| Part | Source |
-|---|---|
-| Role brief | [`reference/worker-briefs.md`](reference/worker-briefs.md) — readonly or build template |
-| Report contract | Same file — every worker ends with the report sections |
-| Task body | Task-specific scope, paths, acceptance lines (you author this) |
-
-Order matters: the batch launcher joins part bodies in list order after the
-tool-profile header. Put the brief first, task body next, report contract last.
+Write each worker's part files as [`reference/worker-briefs.md`](reference/worker-briefs.md)
+says: the filled worker brief first, then the lines for its profile. The batch
+launcher joins the parts in list order after the tool-profile header.
 
 Flag sets and profile meaning:
 [`reference/flag-profiles.md`](reference/flag-profiles.md).
@@ -145,8 +137,8 @@ Each worker entry carries `role_name`, `tool_profile`, `returncode`,
 `classification`, `is_ok`, `report_text`, `output_file`, `leader_socket`,
 `prompt_file`, `debug_file`.
 
-Open each `output_file` (or use `report_text`) and check the report contract
-sections. Failed workers (`is_ok` false) keep their classification
+Open each `output_file` (or use `report_text`) and check its `Verdict`,
+`Changed`, `Proof`, and `Open` lines. Failed workers (`is_ok` false) keep their classification
 (`usage_limit`, `auth_failure`, `timeout`, `error`) for routing; read their
 `debug_file` for the grok-side log of the run.
 
@@ -160,7 +152,7 @@ The calling session:
 
 1. Diffs the worktrees the build workers touched
 2. Re-runs the named tests
-3. Maps each acceptance line to evidence
+3. Matches each `Done when` line to its proof
 4. Stages, commits, pushes, and posts GitHub updates as needed
 
 Build workers stop at stage-ready edits and a written report. They do not run
@@ -179,7 +171,7 @@ Build workers stop at stage-ready edits and a written report. They do not run
 | File | Purpose |
 |---|---|
 | `SKILL.md` | Trigger, gotchas, process, batch shape, composition |
-| `reference/worker-briefs.md` | Readonly brief, build brief, report contract templates |
+| `reference/worker-briefs.md` | How to fill the shared worker brief, and the lines each profile adds |
 | `reference/flag-profiles.md` | Readonly vs build flags, shared flags, socket and stagger rules |
 | `reference/batch-spec.md` | Batch JSON spec shape and worker fields |
 

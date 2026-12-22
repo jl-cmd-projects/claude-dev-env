@@ -37,7 +37,6 @@ var (
 	reMergeReview      = regexp.MustCompile(`^mcp__.*__(create_pull_request|merge_pull_request|enable_pr_auto_merge)$`)
 	reUpdateMessage    = regexp.MustCompile(`^mcp__.*__update_message$`)
 	reIssueComment     = regexp.MustCompile(`^mcp__.*__(add_issue_comment|issue_write|update_issue_comment)$`)
-	reSetSessionTitle  = regexp.MustCompile(`^mcp__.*__set_session_title$`)
 	reWakeup           = regexp.MustCompile(`^(ScheduleWakeup|CronCreate|mcp__.*__(send_later|create_trigger|update_trigger))$`)
 	reOwnedPRPost      = regexp.MustCompile(`^(exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
 	reCodexOwnedPRPost = regexp.MustCompile(`^(Bash|PowerShell|exec_command|shell_command|mcp__.*__(create_pull_request|github_create_pull_request))$`)
@@ -610,9 +609,6 @@ func (r *Runner) dispatchClaude(event string, payload map[string]any, raw []byte
 			}
 			if reIssueComment.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/issue_close_handoff_gate.py"))
-			}
-			if reSetSessionTitle.MatchString(toolName) {
-				calls = append(calls, r.py("blocking/session_title_format_gate.py"))
 			}
 			if reWakeup.MatchString(toolName) {
 				calls = append(calls, r.py("blocking/wakeup_cap_gate.py"))
