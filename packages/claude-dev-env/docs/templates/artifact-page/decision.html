@@ -449,9 +449,10 @@ const copyAnswers = async text => {
   receipt("Copied. Paste it into the chat.");
 };
 const saveAnswers = async text => {
+  const record = { answers: { ...answers }, text, sent_at: new Date().toISOString() };
   try { await database; } catch { return false; }
   if (!db) return true;
-  try { await db.doc("answers/latest").set({ answers, text, sent_at: new Date().toISOString() }); return true; } catch { return false; }
+  try { await db.doc("answers/latest").set(record); return true; } catch { return false; }
 };
 const NOT_SAVED = "Your answers were not saved. Copy this text and paste it into the chat.";
 const deliver = async text => {
