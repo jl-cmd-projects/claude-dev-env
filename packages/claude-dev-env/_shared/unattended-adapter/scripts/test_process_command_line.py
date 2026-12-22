@@ -19,10 +19,13 @@ def test_cli_process_arguments_reads_a_live_child_command_line() -> None:
     if sys.platform not in ("win32", "linux"):
         pytest.skip("command lines are read on Windows and Linux only")
     child = subprocess.Popen(
-        [sys.executable, "-c", "import sys; sys.stdin.read()", "--print-marker-word"],
+        [sys.executable, "-c", "import sys; print(flush=True); sys.stdin.read()", "--print-marker-word"],
         stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
     )
     try:
+        assert child.stdout is not None
+        child.stdout.readline()
         all_arguments = cli_process_arguments(child.pid)
     finally:
         child.communicate(b"")
