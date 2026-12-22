@@ -460,32 +460,39 @@ def _moves_folder_before_run(script: str) -> bool:
         for each_segment, _ in segments_with_following_operator(
             operator_aware_tokens(each_line, True) or []
         )
+        if each_segment
     ]
-    is_order_unknown = any(
-        each_word in openings.ALL_REORDERING_WORDS or each_word.endswith(openings.FUNCTION_MARK)
-        for each_segment in all_segments
-        for each_word in each_segment
-    )
+    if not all(_is_plain_word(each_word) for each in all_segments for each_word in each):
+        return any(_is_folder_move(each_segment) for each_segment in all_segments)
     all_run_indexes = [
         index for index, each_segment in enumerate(all_segments) if _is_workflow_run(each_segment)
     ]
-    end = len(all_segments)
-    if all_run_indexes and not is_order_unknown:
-        end = all_run_indexes[-1] + 1
-    return any(_is_folder_move(each_segment) for each_segment in all_segments[:end])
+    end = all_run_indexes[-1] + 1 if all_run_indexes else len(all_segments)
+    return any(
+        _is_folder_move(each_segment)
+        for each_segment in all_segments[:end]
+        if _program_name(each_segment[0]) not in openings.ALL_INERT_PROGRAM_NAMES
+    )
+
+
+def _is_plain_word(word: str) -> bool:
+    return (
+        word not in openings.ALL_COMPOUND_WORDS
+        and not word.startswith(openings.ALL_GROUP_OPENERS)
+        and not word.endswith(openings.GROUP_OPENER)
+        and openings.FUNCTION_MARK not in word
+    )
 
 
 def _is_workflow_run(all_segment_words: list[str]) -> bool:
     all_words = tuple(all_segment_words)
-    return openings.GH_PROGRAM in map(_program_name, all_words) and tuple(
+    return _program_name(all_words[0]) == openings.GH_PROGRAM and tuple(
         openings.ALL_WORKFLOW_RUN_WORDS
     ) in zip(all_words, all_words[1:])
 
 
 def _is_folder_move(all_segment_words: list[str]) -> bool:
-    all_names = [_program_name(each_word) for each_word in all_segment_words]
-    if all_names and all_names[0] in openings.ALL_INERT_PROGRAM_NAMES:
-        return False
+    all_names = {_program_name(each_word) for each_word in all_segment_words}
     if not openings.ALL_FOLDER_MOVE_PROGRAM_NAMES.isdisjoint(all_names):
         return True
     return _has_folder_move_flag(all_segment_words)

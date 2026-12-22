@@ -63,7 +63,11 @@ FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 GROUP_CHARACTERS = "(){};"
 ALL_INERT_PROGRAM_NAMES = frozenset({"echo", "printf"})
-ALL_REORDERING_WORDS = frozenset({"for", "while", "until", "function"})
+ALL_COMPOUND_WORDS = frozenset(
+    {"for", "while", "until", "select", "function", "do", "(", ")", "{", "}"}
+)
+ALL_GROUP_OPENERS = ("(", "{")
+GROUP_OPENER = "("
 FUNCTION_MARK = "()"
 ALL_FOLDER_MOVE_PROGRAM_NAMES = frozenset(
     {"cd", "pushd", "popd", "chdir", "sl", "set-location", "push-location", "pop-location"}
