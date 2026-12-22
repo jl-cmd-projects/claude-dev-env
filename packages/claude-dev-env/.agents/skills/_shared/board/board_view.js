@@ -46,9 +46,10 @@ const BoardView = (() => {
     const in_group = group => all_rows.filter(item => item.group === group.key);
     const openRows = group => in_group(group).filter(item => !item.needs_you && !item.is_done);
     const doneOf = group => { const all_done = in_group(group).filter(item => item.is_done && !item.needs_you); return doneFold(all_done, group.key, `${all_done.length} done`); };
-    const all_busy = all_groups.filter(group => openRows(group).length);
-    const all_quiet = all_groups.filter(group => !openRows(group).length);
-    const cards = all_busy.map(group => `<article class="card">${header(group)}${paragraph(group.focus)}${list(openRows(group))}${doneOf(group)}</article>`);
+    const isBusy = group => in_group(group).some(item => !item.is_done);
+    const all_busy = all_groups.filter(isBusy);
+    const all_quiet = all_groups.filter(group => !isBusy(group));
+    const cards = all_busy.map(group => `<article class="card">${header(group)}${paragraph(group.focus)}${openRows(group).length ? list(openRows(group)) : paragraph("Everything open here is in the list above.")}${doneOf(group)}</article>`);
     if (all_quiet.length) cards.push(`<article class="card"><h2>Nothing else open</h2>${all_quiet.map(group => `<div>${header(group)}${paragraph(group.focus)}${doneOf(group)}</div>`).join("")}</article>`);
     return cards.length ? `<div class="cards">${cards.join("")}</div>` : "";
   };

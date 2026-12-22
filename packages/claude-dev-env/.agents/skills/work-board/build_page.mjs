@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { buildBoard, runWhenMain } from '../_shared/board/build_page.mjs';
@@ -12,7 +13,9 @@ const PAGE_METAS = {
 };
 
 export function buildPage({ title = 'Every channel', state = null } = {}) {
-    return buildBoard({ title, state, corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH, metas: PAGE_METAS });
+    const parts = { corePaths: [BOARD_CORE_PATH], pagePath: PAGE_SCRIPT_PATH };
+    const build = createHash('sha256').update(buildBoard({ ...parts, title: '', metas: PAGE_METAS })).digest('hex');
+    return buildBoard({ ...parts, title, state, metas: { ...PAGE_METAS, 'work-board:build': build } });
 }
 
 runWhenMain(import.meta.url, buildPage, 'build_page.mjs --out page.html [--title "Page title"] [--state board.json]');

@@ -185,3 +185,19 @@ test('should fill the status region that readers already had before Close was pr
     await page.waitForFunction(() => document.querySelector('#note').textContent);
     assert.equal(await note.count(), 1);
 });
+
+test('should keep a card for a channel whose only open work needs the reader', { skip: is_switched_off && 'CI_TESTS_DISABLED lists work-board-layout' }, async context => {
+    const browser = await chromium.launch({ channel: process.env.WORK_BOARD_BROWSER_CHANNEL ?? 'chrome' });
+    context.after(() => browser.close());
+    const page = await openBoardPage(browser);
+    const channels = {
+        chan_ask: { position: 0, name: 'Order history', items: { cmsg_review: thread('Order history tests', 'review', 600, { needs: 'Look over the finished tests.' }) } },
+        chan_empty: { position: 1, name: 'Amazon sync', items: {} },
+    };
+    await page.setContent(buildPage({ state: { ...working_board, channels } }));
+    const cardOf = name => page.locator('#rest .card').filter({ has: page.getByRole('link', { name, exact: true }) });
+    assert.match(await cardOf('Order history').innerText(), /Everything open here is in the list above/);
+    assert.doesNotMatch(await cardOf('Order history').innerText(), /Nothing else open/);
+    assert.match(await cardOf('Amazon sync').innerText(), /Nothing else open/);
+    assert.equal(await page.getByText('Order history tests', { exact: true }).count(), 1);
+});
