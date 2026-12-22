@@ -7,7 +7,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from http import HTTPStatus
@@ -18,7 +18,6 @@ if hooks_directory not in sys.path:
     sys.path.insert(0, hooks_directory)
 
 from blocking.gate_run_reads import ReadSlice, answer_once, answer_within_allowance, child_stdout
-from blocking.merge_review_gate_parts.quoted_lines import quote_aware_lines
 from hooks_constants.followup_pr_dedupe_constants import (
     ALL_BODY_FILE_OPTIONS,
     ALL_BODY_OPTIONS,
@@ -68,7 +67,6 @@ from hooks_constants.pull_request_command_constants import (
 from hooks_constants.pytest_invocation import all_tokens_after_wrappers, unquoted_token
 from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY, UTF8_ENCODING
 from hooks_constants.shell_command_pipeline import (
-    operator_aware_tokens,
     pipeline_segments_for_command,
     segments_with_following_operator,
 )
@@ -424,28 +422,22 @@ def all_pull_request_argument_lists(
 
 
 def all_quoted_line_argument_lists(
-    command: str, all_gh_words: list[str]
+    all_line_words: Iterable[list[str]], all_gh_words: list[str]
 ) -> Iterator[tuple[tuple[str, ...], list[str]]]:
-    """Return each gh call of one action as bash reads it, with a quoted line break kept.
+    """Return each gh call of one action among the lines bash reads, with a quoted line break kept.
 
     ::
 
-        time gh workflow run f.yml -f body='a<line break>b'
+        ["time", "gh", "workflow", "run", "f.yml", "-f", "body=a<line break>b"]
             -> the segment's words from "time" on, and ["f.yml", "-f", "body=a<line break>b"]
-        gh pr view 7, for the workflow run action  -> nothing
+        the words of gh pr view 7, for the workflow run action  -> nothing
 
-    Each call comes as its segment's words and the action's arguments, with
-    shell quotes already removed. A command whose quotes or groups never close yields nothing.
+    Each call comes as its segment's words and the action's arguments.
 
     Args:
-        command: The shell command text.
+        all_line_words: The words of each logical line, shell quotes already removed.
         all_gh_words: The gh words that name the action.
     """
-    all_line_words = (
-        operator_aware_tokens(each_line, True) or []
-        for each_text in all_wrapped_command_texts(command)
-        for each_line in quote_aware_lines(each_text) or []
-    )
     all_call_arguments = (
         (tuple(each_segment), _command_arguments(each_segment, all_gh_words, ""))
         for each_words in all_line_words
