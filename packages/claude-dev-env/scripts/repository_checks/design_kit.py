@@ -29,7 +29,7 @@ def _is_kit_style(attributes_text: str) -> bool:
     """Tell whether a browser applies this style tag and its ``data-kit`` names the kit."""
     text_by_attribute: dict[str, str] = {}
     for each_attribute in re.finditer(
-        DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT, attributes_text
+        DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT, attributes_text, re.ASCII
     ):
         text_by_attribute.setdefault(
             each_attribute["name"].lower(),
@@ -53,7 +53,7 @@ def _applied_kit_blocks(page_text: str) -> list[str]:
     all_blocks: list[str] = []
     template_depth = 0
     for each_token in re.finditer(
-        DESIGN_KIT_BLOCK_PATTERN_TEXT, page_text, re.DOTALL | re.IGNORECASE
+        DESIGN_KIT_BLOCK_PATTERN_TEXT, page_text, re.DOTALL | re.IGNORECASE | re.ASCII
     ):
         template_tag = each_token["template"]
         if template_tag is not None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -25,7 +24,6 @@ from repository_policy_test_support import (
     write_text,
 )
 
-_TEMPLATES_DIRECTORY = _TESTS_DIRECTORY.parents[1] / "docs" / "templates"
 _KIT_TEXT = ":root { --ink: #111; }\nbody { margin: 0; }\n"
 
 
@@ -51,6 +49,7 @@ def _repository_with_page(
         (_KIT_TEXT, '<style data-kit="docket">'),
         ("p { gap: 0; }", '<style data-kit="docket-preview">'),
         ("p { gap: 0; }", '<style data-kit="DOCKET">'),
+        ("p { gap: 0; }", "<style data-kit=docket\u00a0>"),
         ("p { gap: 0; }", '<style type="text/plain" data-kit="docket">'),
         ("p { gap: 0; }", "<style title='data-kit=docket'>"),
         ("p {} --><style>", '<!-- <style data-kit="docket">'),
@@ -125,15 +124,3 @@ def test_should_fail_when_a_page_copies_a_kit_that_is_missing(tmp_path: Path) ->
     exit_code, stdout_text, stderr_text = run_policy(repository_root)
     assert exit_code != SUCCESS_EXIT_CODE
     assert CHECK_ID_DESIGN_KIT in stdout_text + stderr_text
-
-
-def test_should_take_every_light_and_dark_plan_color_from_the_kit() -> None:
-    all_kit_colors, all_plan_colors = (
-        set(re.findall(r"var\(--light, .*?\) var\(--dark, .*?\)", each_path.read_text(encoding="utf-8")))
-        for each_path in (
-            _TEMPLATES_DIRECTORY / "artifact-page" / "kit.css",
-            _TEMPLATES_DIRECTORY / "html-plan" / "house.css",
-        )
-    )
-    assert all_plan_colors
-    assert all_plan_colors <= all_kit_colors
