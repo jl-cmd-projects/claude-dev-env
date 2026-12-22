@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """PreToolUse hook: route an agent about to build an artifact page by scope.
 
-Registered on ``Artifact|Skill``. It adds one paragraph of ``additionalContext``
-when a session starts a new artifact page. A status or progress report, one
-flow or one comparison is a picture from
-``docs/templates/artifact-page/diagram.html``, unless the person asks for
-another shape. Questions for a person use ``decision.html`` beside it. A
-multi-part plan or evidence is an html-plan page from
+Registered on ``Artifact|Skill|mcp__claude-artifacts__guide``. It adds one paragraph of ``additionalContext``
+when a session starts a new artifact page. A page someone watches updates
+itself, and a status or progress report, one flow, one comparison or an
+explainer is drawn fresh, both as ``docs/templates/artifact-page/README.md``
+says. Questions for a person use ``decision.html`` beside it. A multi-part
+plan or evidence is an html-plan page from
 ``docs/templates/html-plan/README.md``. Every other page picks its template
 from ``docs/templates/artifact-page/README.md``:
 
 ::
 
     Artifact {"action": "quickstart", ...}   -> the pointer line
+    mcp__claude-artifacts__guide {...}       -> the pointer line
     Skill    {"skill": "artifact-design"}    -> the pointer line
     Artifact {"action": "publish", ...}      -> no output
     Skill    {"skill": "pr-lifecycle"}       -> no output
@@ -36,7 +37,7 @@ from hooks_constants.artifact_template_pointer_constants import (
     ARTIFACT_QUICKSTART_ACTION,
     ARTIFACT_TEMPLATE_PATH,
     ARTIFACT_TOOL_NAME,
-    DIAGRAM_TEMPLATE_PATH,
+    GUIDE_TOOL_NAME,
     HTML_PLAN_TEMPLATE_README_PATH,
     PACKAGE_ROOT_DIRECTORY,
     POINTER_TEXT_TEMPLATE,
@@ -87,6 +88,8 @@ def starts_an_artifact_page(tool_name: object, tool_input: object) -> bool:
     """
     if not isinstance(tool_input, dict):
         return False
+    if tool_name == GUIDE_TOOL_NAME:
+        return True
     if tool_name == ARTIFACT_TOOL_NAME:
         return tool_input.get(ARTIFACT_ACTION_INPUT_KEY) == ARTIFACT_QUICKSTART_ACTION
     if tool_name == SKILL_TOOL_NAME:
@@ -108,7 +111,6 @@ def decide_hook_output(all_hook_fields: dict[str, object]) -> dict[str, object] 
         HOOK_SPECIFIC_OUTPUT_KEY: {
             HOOK_EVENT_NAME_KEY: PRE_TOOL_USE_EVENT_NAME,
             ADDITIONAL_CONTEXT_KEY: POINTER_TEXT_TEMPLATE.format(
-                path_of_diagram=installed_template_path(DIAGRAM_TEMPLATE_PATH),
                 path_of_plan_readme=installed_template_path(HTML_PLAN_TEMPLATE_README_PATH),
                 path_of_page_readme=installed_template_path(ARTIFACT_TEMPLATE_PATH),
             ),
