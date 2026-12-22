@@ -65,7 +65,9 @@ ALL_STAY_IN_FOLDER_WORDS = ["cd", "."]
 BASH_TOOL_NAME = "Bash"
 SUBSHELL_STAND_IN = r"\1 true"
 BASH_SUBSHELL_PATTERN = re.compile(r"""(^|[;&|\n])[ \t]*\((?![^)]*workflow)[^()'"`$\\#<\n]*\)""")
-ALL_NON_LAUNCHING_PROGRAM_NAMES = frozenset({"gh", "git", "echo", "printf", "cat", "grep"})
+ALL_SCRIPT_LAUNCHER_NAMES = frozenset(
+    {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"}
+)
 HOME_MARK = "~"
 WINDOWS_PROGRAM_SUFFIX = ".exe"
 END_OF_OPTIONS_WORD = "--"

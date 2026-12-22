@@ -541,8 +541,10 @@ def _keeps_folder_until_run(script: str) -> bool:
             openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
         ):
             return False
-        if program not in openings.ALL_NON_LAUNCHING_PROGRAM_NAMES and any(
-            _launches_the_run(each_word) for each_word in all_words[1:]
+        if (
+            program in openings.ALL_SCRIPT_LAUNCHER_NAMES
+            and script.count(openings.ALL_WORKFLOW_RUN_WORDS[0]) == 1
+            and any(_launches_the_run(each_word) for each_word in all_words[1:])
         ):
             return True
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]

@@ -690,6 +690,8 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -iC sub bash -c '{run}-F body=@../body.md' """,
         """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """echo workflow run && cd sub && {run}-F body=@../body.md""",
+        """true '{run}'; cd sub; {run}-F body=@../body.md""",
+        """bash -c '{run}-f body=x'; cd sub; {run}-F body=@../body.md""",
         "cat <<EOF\n; (\nEOF\ncd sub\ncat <<EOF\n)\nEOF\n{run}-F body=@../body.md",
         """bash -c 'cd sub && bash -c "{run}-f body=$(cat ../body.md)"' """,
         """pwsh -WorkingDirectory sub -Command '{run}-F body=@../body.md' """,
