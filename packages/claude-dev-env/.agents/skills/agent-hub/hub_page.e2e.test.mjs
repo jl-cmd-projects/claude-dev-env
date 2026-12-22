@@ -45,7 +45,7 @@ async function post(address, body) {
 test('should say what a waiting agent needs and what is wrong with a bad status in every sort', async context => {
   const page = await openHub(context, {
     sessions: [session('session_waiting', 'Launch checklist', 'BLOCKED', { task_summary: 'Drafting the launch list', post_turn_summary: { needs_action: 'Pick the launch week.' } }), session('session_broken', 'Nightly build', 'WORKING'), session('session_paused', 'Price check', 'BLOCKED'), session('session_done', 'Label cleanup', 'COMPLETED', { task_summary: 'Renamed every label', environment_kind: 'bridge' })],
-    statuses: { session_broken: { schema: 'agent-status/1', title: 'Nightly build' }, session_paused: timedStatus('Price check') },
+    statuses: { session_waiting: { schema: 'agent-status/1', title: 'Launch checklist' }, session_broken: { schema: 'agent-status/1', title: 'Nightly build' }, session_paused: timedStatus('Price check') },
   });
   if (!page) return;
   await page.waitForSelector('#list h3');
@@ -54,6 +54,7 @@ test('should say what a waiting agent needs and what is wrong with a bad status 
     await page.selectOption('#sorts', sort);
     const list_text = await page.textContent('#list');
     assert.match(list_text, /Pick the launch week\./, sort);
+    assert.match(await page.textContent('#list [data-agent="session_waiting"]'), /Pick the launch week\..*Its status failed the checks: \S/, sort);
     assert.match(list_text, /Drafting the launch list/, sort);
     assert.match(list_text, /Renamed every label/, sort);
     assert.match(list_text, /Its status failed the checks: \S/, sort);
