@@ -9,7 +9,7 @@ import shlex
 import sys
 import tempfile
 from collections import deque
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from functools import lru_cache
@@ -459,10 +459,10 @@ def _is_fixed_path(name: str) -> bool:
 
 
 def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
-    """Return whether an inner shell may read the file from a folder the hook cannot know.
+    """Return whether a wrapped request may read its file from another folder.
 
-    Inside a wrapper script the read is trusted only when the command and every script
-    it wraps is one plain command, so nothing can change folder first.
+    The read is trusted only when every command up to the one holding the body keeps
+    the folder, in the command and, for an inner read, in every script it wraps.
     """
     all_texts = [each_text for each_text, _ in _script_texts(command)]
     is_wrapped = any(
@@ -471,16 +471,25 @@ def _may_move_folder(command: str, is_read_by_outer_shell: bool) -> bool:
         if each_text != command
         for each_segment in _script_segments(each_text)
     )
-    if not is_wrapped or is_read_by_outer_shell:
+    if not is_wrapped:
         return False
-    return not all(_is_one_plain_command(each_text) for each_text in all_texts)
+    all_read_texts = [command] if is_read_by_outer_shell else all_texts
+    return not all(_keeps_folder_until_body(each_text) for each_text in all_read_texts)
 
 
-def _is_one_plain_command(script: str) -> bool:
+def _keeps_folder_until_body(script: str) -> bool:
     all_segments = list(_script_segments(script))
-    if len(all_segments) != 1:
-        return False
-    all_words = all_segments[0]
+    all_body_positions = [
+        each_position
+        for each_position, each_segment in enumerate(all_segments)
+        if any(openings.BODY_ASSIGNMENT in each_word for each_word in each_segment)
+    ]
+    if all_body_positions:
+        all_segments = all_segments[: all_body_positions[-1] + 1]
+    return bool(all_segments) and all(map(_keeps_folder, all_segments))
+
+
+def _keeps_folder(all_words: Sequence[str]) -> bool:
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
     return program in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES and not any(
         openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words

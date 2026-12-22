@@ -650,6 +650,8 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """cd . && {run}-f body="$(cat ../body.md)" """,
             "New output.",
         ),
+        ("""bash -c '{run}-F body=@../body.md && echo done' """, "New output.\n\n"),
+        ("""bash -c '{run}-F body=@../body.md'; cd sub""", "New output.\n\n"),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -705,6 +707,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """bash -c 'cd sub && gh workflow  run o.yml -f head=feature -f base=main -f title=t -F body=@../body.md' """,
         """bash -c 'cd sub && gh work"flow" run o.yml -f head=feature -f base=main -f title=t -F body=@../body.md' """,
         """bash -c 'cd sub && bash -c "{run}-F body=@../body.md"' """,
+        """cd sub; bash -c "{run}-f body='$(cat ../body.md)'" """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(
