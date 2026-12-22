@@ -1,4 +1,4 @@
-"""Constants for the stop judge, and the one definition of a needed ask that the stop judge and the chat-message ask judge share."""
+"""Constants for the stop judge, and the one definition of a needed ask that the stop judge and both prompt ask judges share."""
 
 import re
 

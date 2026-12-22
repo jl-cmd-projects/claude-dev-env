@@ -1,6 +1,6 @@
 """Property tests: no Stop hook makes the user read anything twice.
 
-The one prompt Stop hook, the needless-ask judge, continues a turn with new work and is covered by
+The one prompt Stop hook, the needless-ask judge, holds a turn once by design and is covered by
 test_stop_judge_ask_definition.py.
 """
 
@@ -21,6 +21,7 @@ from hypothesis import strategies as st
 
 from hooks_constants.reply_findings_constants import FINDINGS_FILE_TEMPLATE, NOTE_KEY
 from hooks_constants.deferred_finding import defer_stop_finding
+from hooks_constants.stop_judge_constants import REPLY_ASK_JUDGE_STATUS_MESSAGE
 from reply_findings import ReplyFinding, record_reply_findings, take_reply_notes
 
 HOOKS_DIRECTORY = Path(__file__).resolve().parents[1]
@@ -59,7 +60,7 @@ def _stop_hooks() -> list[dict[str, object]]:
         for each_event in STOP_EVENTS
         for each_group in registry["hooks"].get(each_event, [])
         for each_hook in each_group["hooks"]
-        if each_hook["type"] != "prompt"
+        if each_hook.get("statusMessage") != REPLY_ASK_JUDGE_STATUS_MESSAGE
     ]
 
 
