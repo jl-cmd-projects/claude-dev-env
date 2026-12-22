@@ -659,6 +659,9 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
         ("""set -e; pwd; git status; bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""GH_TOKEN=x bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
         ("""env GH_TOKEN=x bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""env -- bash -c '{run}-F body=@../body.md' """, "New output.\n\n"),
+        ("""bash -c '{run}-F body=@../body.md; cd sub; echo body=done' """, "New output.\n\n"),
+        ("""bash -c 'cd . >/dev/null 2>&1 && {run}-F body=@../body.md' """, "New output.\n\n"),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -720,6 +723,8 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """eval 'cd sub; echo body=note'; bash -c '{run}-F body=@../body.md' """,
         """A=/usr/bin/bash cd sub; bash -c '{run}-F body=@../body.md' """,
         """BASH_ENV=./move.sh bash -c '{run}-F body=@../body.md' """,
+        """env --chdir=sub/bash bash -c '{run}-F body=@../body.md' """,
+        """env -Csub/git bash -c '{run}-F body=@../body.md' """,
     ],
 )
 def test_a_wrapped_body_the_hook_cannot_know_stays_unread(

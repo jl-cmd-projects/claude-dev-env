@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from functools import lru_cache
-from itertools import product, takewhile
+from itertools import dropwhile, product, takewhile
 from pathlib import Path
 
 from blocking import followup_pr_dedupe as dedupe
@@ -502,15 +502,21 @@ def _script_chain(command: str, script: str) -> tuple[str, ...] | None:
 
 def _keeps_folder_until_body(script: str, all_chain_texts: Sequence[str]) -> bool:
     all_segments = list(_script_segments(script))
-    all_body_positions = [
-        each_position
-        for each_position, each_segment in enumerate(all_segments)
-        if _holds_body(each_segment)
-    ]
-    if all_body_positions:
-        all_segments = all_segments[: all_body_positions[-1] + 1]
+    for each_position, each_segment in enumerate(all_segments):
+        if _inner_text(each_segment) in all_chain_texts[1:] or _sends_body(each_segment):
+            all_segments = all_segments[: each_position + 1]
+            break
     return bool(all_segments) and all(
         _keeps_folder(each_segment, all_chain_texts) for each_segment in all_segments
+    )
+
+
+def _sends_body(all_words: list[str]) -> bool:
+    all_command_words = list(dropwhile(openings.ASSIGNMENT_WORD_PATTERN.match, all_words))
+    return (
+        all_command_words[:1] == [openings.GH_PROGRAM]
+        and openings.ALL_WORKFLOW_RUN_WORDS[0] in all_command_words
+        and _holds_body(all_command_words)
     )
 
 
@@ -528,10 +534,16 @@ def _keeps_folder(all_words: list[str], all_chain_texts: Sequence[str]) -> bool:
     all_words = all_words[len(all_assignments) :]
     if not all_words:
         return True
+    if all_words[0].startswith("-") or "=" in all_words[0]:
+        return False
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
     if program == openings.ENV_PROGRAM_NAME:
-        return _keeps_folder(all_words[1:], all_chain_texts)
-    if tuple(all_words) in openings.ALL_STAY_PUT_COMMANDS:
+        all_env_words = all_words[1:]
+        if all_env_words[:1] == [openings.OPTION_TERMINATOR]:
+            all_env_words = all_env_words[1:]
+        return _keeps_folder(all_env_words, all_chain_texts)
+    all_operands = [each for each in _without_redirections(all_words) if not each.isdigit()]
+    if tuple(all_operands) in openings.ALL_STAY_PUT_COMMANDS:
         return True
     if program == openings.EVAL_PROGRAM_NAME and _inner_text(all_words) not in all_chain_texts:
         return False

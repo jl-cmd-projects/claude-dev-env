@@ -76,5 +76,6 @@ ALL_STAY_PUT_COMMANDS = frozenset({("cd", "."), ("cd", "./")})
 ASSIGNMENT_WORD_PATTERN = re.compile(r"[A-Za-z_]\w*\+?=")
 SAFE_ASSIGNMENT_PATTERN = re.compile(r"(?:GH_TOKEN|GITHUB_TOKEN|GH_HOST|GH_REPO)=")
 ENV_PROGRAM_NAME = "env"
+OPTION_TERMINATOR = "--"
 EVAL_PROGRAM_NAME = "eval"
 WORD_QUOTING_PATTERN = re.compile(r"""["'\\^`]""")
