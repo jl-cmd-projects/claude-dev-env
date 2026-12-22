@@ -25,86 +25,53 @@ from repository_policy_test_support import (
 )
 
 _KIT_TEXT = ":root { --ink: #111; }\nbody { margin: 0; }\n"
+_KIT_BLOCK = f'<style data-kit="docket">\n{_KIT_TEXT}</style>'
 
 
 def _repository_with_page(
-    tmp_path: Path,
-    block_text: str,
-    opening_tag: str = '<style data-kit="docket">',
-    page_name: str = "board.html",
+    tmp_path: Path, page_text: str, page_name: str = "board.html"
 ) -> Path:
     repository_root = seed_clean_repository(tmp_path / "repo")
     write_text(repository_root / DESIGN_KIT_RELATIVE_PATH, _KIT_TEXT)
-    write_text(
-        repository_root / "pages" / page_name,
-        f"{opening_tag}\n{block_text}</style><style>.own {{ gap: 0; }}</style>\n",
-    )
+    write_text(repository_root / "pages" / page_name, page_text)
     commit_tracked_files(repository_root)
     return repository_root
 
 
 @pytest.mark.parametrize(
-    ("block_text", "opening_tag"),
+    "page_text",
     [
-        (_KIT_TEXT, '<style data-kit="docket">'),
-        ("p { gap: 0; }", '<style data-kit="docket-preview">'),
-        ("p { gap: 0; }", '<style data-kit="DOCKET">'),
-        ("p { gap: 0; }", "<style data-kit=docket\u00a0>"),
-        ("p { gap: 0; }", '<style type="text/plain" data-kit="docket">'),
-        ("p { gap: 0; }", "<style title='data-kit=docket'>"),
-        ("p {} --><style>", '<!-- <style data-kit="docket">'),
-        ("p {}</style>'</script><style>", "<script>'<style data-kit=docket>"),
-        ("p {}</style>'><style>", "<p title='<style data-kit=docket>"),
-        ("p {}</style></iframe><style>", "<iframe><style data-kit=docket>"),
-        ("p {}</style></textarea><style>", "<textarea/><style data-kit=docket>"),
-        ("p {}</style></template><style>", "<template/><style data-kit=docket>"),
-        (
-            "p {}</style></template><style>",
-            "<template><template></template><style data-kit=docket>",
-        ),
+        f"{_KIT_BLOCK}<style>.own {{ gap: 0; }}</style>",
+        "<style>.own { gap: 0; }</style><p>A page with its own look.</p>",
     ],
 )
-def test_should_pass_a_matching_kit_block_and_any_other_style(
-    tmp_path: Path, block_text: str, opening_tag: str
+def test_should_pass_a_page_with_an_exact_copy_or_none(
+    tmp_path: Path, page_text: str
 ) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(tmp_path, block_text, opening_tag)
+        _repository_with_page(tmp_path, page_text)
     )
     assert exit_code == SUCCESS_EXIT_CODE
     assert CHECK_ID_DESIGN_KIT not in stdout_text
 
 
 @pytest.mark.parametrize(
-    "opening_tag",
+    "page_text",
     [
-        '<style data-kit="docket">',
-        "<style media=\"all\" data-kit='docket'>",
-        "<style data-kit = docket>",
-        '<STYLE DATA-KIT="docket">',
-        '<style/data-kit="docket">',
-        '<style title="a > b" data-kit="docket">',
-        '<style data-kit="dock&#101;t">',
-        '<style type="Text/CSS" data-kit="docket">',
-        '<template><p></template><style data-kit="docket">',
+        _KIT_BLOCK.replace("#111", "#222"),
+        _KIT_BLOCK.replace('"docket"', "docket"),
+        _KIT_BLOCK.replace("<style data-kit", "<STYLE DATA-KIT"),
+        _KIT_BLOCK.replace('"docket"', '"docket" media="all"'),
+        _KIT_BLOCK.replace('"docket"', '"other"'),
+        _KIT_BLOCK + _KIT_BLOCK.replace("#111", "#222"),
+        f"<!-- {_KIT_BLOCK.replace('#111', '#222')} -->",
     ],
 )
-def test_should_fail_an_edited_block_however_its_tag_is_written(
-    tmp_path: Path, opening_tag: str
+def test_should_fail_a_page_whose_copy_is_not_exact(
+    tmp_path: Path, page_text: str
 ) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(tmp_path, _KIT_TEXT.replace("#111", "#222"), opening_tag)
-    )
-    assert exit_code == FINDINGS_EXIT_CODE
-    assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html: defect: " in stdout_text
-
-
-def test_should_fail_an_edited_block_shown_when_scripts_are_off(tmp_path: Path) -> None:
-    exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(
-            tmp_path,
-            "p {}</style></noscript><style>",
-            '<head><noscript><style data-kit="docket">',
-        )
+        _repository_with_page(tmp_path, page_text)
     )
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{CHECK_ID_DESIGN_KIT}: pages/board.html: defect: " in stdout_text
@@ -112,14 +79,16 @@ def test_should_fail_an_edited_block_shown_when_scripts_are_off(tmp_path: Path) 
 
 def test_should_check_a_page_with_an_uppercase_extension(tmp_path: Path) -> None:
     exit_code, stdout_text, _stderr_text = run_policy(
-        _repository_with_page(tmp_path, "p {}", page_name="board.HTML")
+        _repository_with_page(
+            tmp_path, "<style data-kit>p {}</style>", page_name="board.HTML"
+        )
     )
     assert exit_code == FINDINGS_EXIT_CODE
     assert f"{CHECK_ID_DESIGN_KIT}: pages/board.HTML:" in stdout_text
 
 
 def test_should_fail_when_a_page_copies_a_kit_that_is_missing(tmp_path: Path) -> None:
-    repository_root = _repository_with_page(tmp_path, "")
+    repository_root = _repository_with_page(tmp_path, _KIT_BLOCK)
     (repository_root / DESIGN_KIT_RELATIVE_PATH).unlink()
     exit_code, stdout_text, stderr_text = run_policy(repository_root)
     assert exit_code != SUCCESS_EXIT_CODE

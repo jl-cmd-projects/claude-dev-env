@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 const template = name => readFileSync(new URL(`../../docs/templates/${name}`, import.meta.url), 'utf8');
 const KIT_NAME_BY_PLAN_NAME = { paper: 'paper', card: 'surface', sunk: 'sunk', ink: 'ink', line: 'line', band: 'band', accent: 'accent', 'accent-soft': 'accent-wash', amber: 'you', red: 'stuck', green: 'done', purple: 'idle' };
 const plugin_colors = Object.keys(KIT_NAME_BY_PLAN_NAME).map(name => `--${name}: magenta;`).join(' ');
-const plugin_css = `:root { ${plugin_colors} } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${plugin_colors} } } :root[data-theme="dark"] { ${plugin_colors} } body { background: var(--paper); color: var(--ink); }`;
+const plugin_css = process.env.HTML_PLAN_STYLESHEET ? readFileSync(process.env.HTML_PLAN_STYLESHEET, 'utf8') : `:root { ${plugin_colors} } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${plugin_colors} } } :root[data-theme="dark"] { ${plugin_colors} } body { background: var(--paper); color: var(--ink); }`;
 
 test('should paint a plan page in the kit colors in every theme', async context => {
   const browser = await chromium.launch({ channel: process.env.AGENT_STATUS_BROWSER_CHANNEL ?? 'chrome' }).catch(error => {
@@ -23,7 +23,8 @@ test('should paint a plan page in the kit colors in every theme', async context 
     await page.setContent(`<!doctype html><html${theme ? ` data-theme="${theme}"` : ''}><head>${all_sheets.map(css => `<style>${css}</style>`).join('')}</head><body><h1>Plan</h1></body></html>`);
     return page.evaluate(names => {
       const body = getComputedStyle(document.body);
-      return [body.backgroundColor, body.color, ...names.map(name => {
+      const painted = [document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor).find(color => color !== 'rgba(0, 0, 0, 0)');
+      return [painted, body.color, ...names.map(name => {
         const swatch = document.body.appendChild(document.createElement('i'));
         swatch.style.color = `var(--${name})`;
         return getComputedStyle(swatch).color;

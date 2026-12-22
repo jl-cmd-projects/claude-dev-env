@@ -57,29 +57,13 @@ CLAUDE_MD_MISSING_FILE_MESSAGE_TEMPLATE = "references missing file {filename}"
 DESIGN_KIT_RELATIVE_PATH = (
     "packages/claude-dev-env/docs/templates/artifact-page/kit.css"
 )
-DESIGN_KIT_BLOCK_PATTERN_TEXT = (
-    r"""<!--.*?-->"""
-    r"""|<style(?=[\s/>])(?P<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>"""
-    r"""(?P<style>.*?)</style\s*>"""
-    r"""|<(?P<raw>script|textarea|title|iframe|noembed|noframes|xmp)"""
-    r"""(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
-    r""".*?</(?P=raw)\s*>"""
-    r"""|<(?P<template>/?template)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>"""
-    r"""|</?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>"""
-)
-DESIGN_KIT_ATTRIBUTE_PATTERN_TEXT = (
-    r"""(?P<name>[^\s=/>]+)(?:\s*=\s*"""
-    r"""(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s>]*)))?"""
-)
-TEMPLATE_CLOSE_TAG_NAME = "/template"
-DESIGN_KIT_ATTRIBUTE_NAME = "data-kit"
-STYLE_TYPE_ATTRIBUTE_NAME = "type"
-ALL_APPLIED_STYLE_TYPES = ("", "text/css")
-DESIGN_KIT_ATTRIBUTE_VALUE = "docket"
+DESIGN_KIT_BLOCK_TEMPLATE = '<style data-kit="docket">\n{kit_text}</style>'
+DESIGN_KIT_MARKER = "data-kit"
 DESIGN_KIT_PAGE_SUFFIX = ".html"
 DESIGN_KIT_MESSAGE = (
-    'defect: the <style data-kit="docket"> block differs from docs/templates/artifact-page/'
-    "kit.css; paste that file into the block and keep page styles in a second <style>"
+    'defect: data-kit may appear only in an exact copy of the kit; write '
+    '<style data-kit="docket">, paste docs/templates/artifact-page/kit.css on the '
+    'next line, close it with </style>, and keep page styles in a second <style>'
 )
 PACKAGE_INVENTORY_MESSAGE_TEMPLATE = "production file is absent from package inventory"
 PYTEST_TESTPATH_MESSAGE_TEMPLATE = (

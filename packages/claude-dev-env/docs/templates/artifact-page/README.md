@@ -16,7 +16,7 @@ Show a diagram whole when the page opens, scaled to the page width. Never put a 
 
 ## The kit
 
-[`kit.css`](kit.css) is the shared look for these pages: colors, type, buttons, cards and the five states. Each color holds a light and a dark value as `var(--light, #fff) var(--dark, #000)`, and the page's theme picks one. To give a page this look, paste the file into `<style data-kit="docket">` and put the page's own styles in a second `<style>`. A template with no such block still has its older look. `scripts/repository_policy.py` fails when an inlined copy differs from the file. A copy inside `<noscript>` counts too, because readers with scripts off see it.
+[`kit.css`](kit.css) is the shared look for these pages: colors, type, buttons, cards and the five states. Each color holds a light and a dark value as `var(--light, #fff) var(--dark, #000)`, and the page's theme picks one. To give a page this look, write `<style data-kit="docket">`, paste the file on the next line, close it with `</style>`, and put the page's own styles in a second `<style>`. A template with no such block still has its older look. `scripts/repository_policy.py` compares text and never parses the page: `data-kit` may appear in an `.html` file only as part of that exact block, comments included.
 
 The five states keep one name, class and shape on every page: `you` (Needs you), `stuck` (Stuck), `moving` (Moving), `done` (Done), `idle` (Not started).
 
