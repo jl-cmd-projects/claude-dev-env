@@ -100,6 +100,12 @@ function measureLayout() {
     };
 }
 
+const openStatusPage = async (browser, options) => {
+    const page = await browser.newPage(options);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+    return page;
+};
+
 test('the page lays out cleanly at desktop and phone sizes in every state', async context => {
     const browser = await launchBrowser();
     if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
@@ -107,7 +113,7 @@ test('the page lays out cleanly at desktop and phone sizes in every state', asyn
     try {
         for (const viewport of all_viewports) {
             for (const [case_name, state, expected_status] of all_cases) {
-                const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
+                const page = await openStatusPage(browser, { viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.is_phone, isMobile: viewport.is_phone, reducedMotion: 'reduce' });
                 const all_page_errors = [];
                 page.on('pageerror', error => all_page_errors.push(error.message));
                 await page.clock.setFixedTime(new Date(now_ms));
@@ -174,7 +180,7 @@ test('multi-clause activity renders as fact pills and long task notes fold clean
         activity: 'Waiting on e.g. Windows and PR 12 vs. PR 13 checks',
     };
     try {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        const page = await openStatusPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
         await page.clock.install({ time: new Date(now_ms) });
         await page.setContent(buildPage({ title: 'Dense run', state: dense_run }), { waitUntil: 'load' });
         assert.equal(await page.locator('#activity').isVisible(), false);
@@ -191,7 +197,7 @@ test('multi-clause activity renders as fact pills and long task notes fold clean
         assert.equal(await page.evaluate(() => document.activeElement?.tagName === 'SUMMARY'), true, 'summary focus must persist across live ticks');
         await page.close();
 
-        const abbr_page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        const abbr_page = await openStatusPage(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
         await abbr_page.clock.setFixedTime(new Date(now_ms));
         await abbr_page.setContent(buildPage({ title: 'Abbr run', state: abbr_run }), { waitUntil: 'load' });
         assert.equal(await abbr_page.locator('#activity').isVisible(), true);
@@ -200,4 +206,45 @@ test('multi-clause activity renders as fact pills and long task notes fold clean
     } finally {
         await browser.close();
     }
+});
+
+test('should say how long each running task has run, when the page last updated and when the next update is due', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    context.after(() => browser.close());
+    const page = await openStatusPage(browser, { timezoneId: 'UTC', locale: 'en-US' });
+    await page.clock.setFixedTime(new Date(now_ms));
+    const readPage = async state => {
+        await page.setContent(buildPage({ title: 'Times', state }), { waitUntil: 'load' });
+        return (await page.innerText('body')).replace(/\s+/g, ' ');
+    };
+    const running_text = await readPage(range_and_items_run);
+    assert.match(running_text, /Running for 1 hour 50 minutes\. Checked 1 minute ago/);
+    assert.match(running_text, /Running for 30 minutes\. Checked 1 minute ago/);
+    assert.match(running_text, /Updated at 9:49 PM, 1 minute ago, by Build helper\. Next update due by 10:04 PM\./);
+    const withRunning = all_tasks => ({ ...sample_run, tasks: all_tasks.map(task => ({ state: 'active', started_at: minutes_ago(60), checked_at: minutes_ago(1), ...task })) });
+    assert.match(await readPage(withRunning([{ id: 'rate', title: 'Land the queue', items: { done: 2, total: 10 } }])), /, at the measured pace\./);
+    assert.match(await readPage(withRunning([{ id: 'late', title: 'Time the shards', estimate_seconds: 600 }, { id: 'open', title: 'Write the report' }, { id: 'more', title: 'Watch the checks', state: 'todo' }, { id: 'last', title: 'Close out', state: 'todo', estimate_seconds: 600 }])), /2 tasks untimed, 1 past estimate/);
+    const withFinished = (...all_states) => ({ ...sample_run, tasks: all_states.map((state, index) => ({ id: `end-${index}`, title: `Task ${index}`, state, started_at: minutes_ago(60), finished_at: minutes_ago(30) })) });
+    assert.match(await readPage(withFinished('done', 'done')), /Every task is done\./);
+    assert.match(await readPage(withFinished('skipped', 'skipped')), /Every task was skipped\./);
+    assert.match(await readPage(withFinished('done', 'skipped')), /Every task is done or skipped\./);
+    const readStale = checked_minutes_ago => readPage({ ...withTasks(sample_run, { shards: { checked_at: minutes_ago(checked_minutes_ago) } }), updated_at: minutes_ago(12) });
+    const stale_text = await readStale(13);
+    assert.match(stale_text, /\d+ of \d+ tasks, \d+ running, (\d+ blocked, )?\d+ to do/);
+    assert.match(stale_text, /Last checked at 9:37 PM/);
+    assert.match(await readStale(5), /Last checked at 9:45 PM/);
+    assert.match(stale_text, /last report, from 9:38 PM\. The next one was due by 9:43 PM, so it is overdue by 7 minutes\./);
+});
+
+test('should show the saved status while the web font request is still open', async context => {
+    const browser = await launchBrowser();
+    if (!browser) return context.skip('no Chrome on this machine; CI runs this test with Chrome');
+    context.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, () => {});
+    await page.clock.setFixedTime(new Date(now_ms));
+    const [, state, expected_status] = all_cases[0];
+    page.setContent(buildPage({ title: 'Held fonts', state }), { waitUntil: 'commit' }).catch(() => {});
+    await page.waitForFunction(status => document.body?.dataset.status === status, expected_status, { timeout: 15000 });
 });
