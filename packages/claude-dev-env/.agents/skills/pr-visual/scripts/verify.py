@@ -92,6 +92,11 @@ def _check_board_text(root: Locator, selector: str) -> None:
         assert _contrast(background, each_text["color"]) >= c.MINIMUM_BOARD_CONTRAST, each_text
 
 
+def _check_text_size(root: Locator) -> None:
+    shrunk_text = root.locator(c.ALL_DRAWN_TEXT_SELECTOR).evaluate_all(c.SHRUNK_TEXT_EXPRESSION)
+    assert not shrunk_text, f"Drawn below 16 pixels on screen: {shrunk_text}"
+
+
 def _late_fonts(page: Page, root: Locator, opener_selector: str) -> None:
     opener = root.locator(opener_selector).first
     canvas = root.locator(c.CANVAS_SELECTOR)
@@ -108,6 +113,13 @@ def _late_fonts(page: Page, root: Locator, opener_selector: str) -> None:
     assert opener.evaluate("(n)=>n===document.activeElement"), "Closing must return the focus after fonts load late"
     opener.press("Enter")
     assert open_panel == panel.inner_html(), "An open panel must fit the fonts that loaded late"
+
+
+def _late_fonts_on_link(page: Page, root: Locator) -> None:
+    link = root.locator(c.BOARD_LINK_SELECTOR).first
+    link.focus()
+    page.evaluate(c.FINISH_FONTS_EXPRESSION)
+    assert link.evaluate("(n)=>n===document.activeElement"), "Fonts that load late must leave the focus on a link"
 
 
 def _keyboard_and_zoom(page: Page, root: Locator) -> None:
@@ -158,10 +170,12 @@ def _scene_screenshots(page: Page, root: Locator, scene: dict, proof_directory: 
 
 def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proof_directory: Path) -> dict:
     _open_scene(root, scene_index)
+    _check_text_size(root)
     all_nodes = root.locator(c.NODE_SELECTOR)
     for each_node in scene["nodes"]:
         root.locator(c.NODE_TARGET_SELECTOR.format(target=each_node["id"])).click()
         _check_node(root, each_node)
+        _check_text_size(root)
         _navigate_related(root)
         page.keyboard.press("Escape")
         assert root.locator(c.DRAWER_SELECTOR).is_hidden()
@@ -196,6 +210,7 @@ def _verify_mobile(page: Page, root: Locator, proof_directory: Path) -> None:
     page.set_viewport_size(c.ALL_MOBILE_VIEWPORT)
     root.locator(c.NODE_SELECTOR).first.click()
     _panel_layout(root, is_mobile=True)
+    _check_text_size(root)
     assert root.locator(c.STAGE_SELECTOR).evaluate(c.REACHES_RIGHT_EDGE_EXPRESSION), "The whole map must fit the phone or scroll into view"
     page.screenshot(path=str(proof_directory / c.MOBILE_SCREENSHOT_NAME), full_page=True)
     page.keyboard.press("Escape")
@@ -292,6 +307,10 @@ def verify(path: Path, proof_directory: Path, browser_path: str | None = None, s
             page.evaluate(c.HOLD_FONTS_EXPRESSION)
             page.set_content(path.read_text(encoding="utf-8"))
             _late_fonts(page, root, each_selector)
+        page.evaluate(c.HOLD_FONTS_EXPRESSION)
+        page.set_content(path.read_text(encoding="utf-8"))
+        if root.locator(c.BOARD_LINK_SELECTOR).count():
+            _late_fonts_on_link(page, root)
         assert not all_errors, all_errors
         browser.close()
     report = {"input": str(path), "diagrams": all_verdicts, "browser_errors": all_errors, "mobile_stacked_panel": "pass", "multiple_widget_isolation": "pass", "dark_host_contrast": "pass"}

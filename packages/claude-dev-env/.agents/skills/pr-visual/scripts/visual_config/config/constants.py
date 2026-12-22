@@ -129,6 +129,9 @@ FINISH_FONTS_EXPRESSION = (
     "window.finishFonts(); await new Promise(requestAnimationFrame); }"
 )
 PANEL_CONTENT_SELECTOR = ".drawer .content"
+ALL_DRAWN_TEXT_SELECTOR = ".canvas svg text, .drawer:not([hidden]) svg text"
+SHRUNK_TEXT_EXPRESSION = "(nodes)=>nodes.filter(n=>parseFloat(getComputedStyle(n).fontSize)*n.getScreenCTM().a<15.9).map(n=>n.textContent)"
+BOARD_LINK_SELECTOR = ".canvas a"
 PANEL_PARTS_SELECTOR = ".drawer .content > *"
 STACKED_PARTS_EXPRESSION = (
     "parts => parts.some((part, index) => index > 0 && part.getBoundingClientRect().top "

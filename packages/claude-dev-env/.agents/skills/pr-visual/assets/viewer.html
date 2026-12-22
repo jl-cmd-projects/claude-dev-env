@@ -48,7 +48,7 @@
 [data-pr-visual] .workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); max-height: clamp(600px, 88vh, 1000px); border-block: 1px solid var(--line); background: var(--surface); overflow: hidden; }
 [data-pr-visual] .workspace.open { grid-template-columns: minmax(0, 1fr) min(440px, 43%); height: clamp(600px, 88vh, 1000px); }
 [data-pr-visual] .stage { overflow: auto; overscroll-behavior: contain; min-height: 0; }
-[data-pr-visual] .canvas { width: 100%; min-width: calc(var(--map) * .8); max-width: calc(var(--map) * 1.25); margin-inline: auto; }
+[data-pr-visual] .canvas { width: 100%; min-width: var(--map); max-width: calc(var(--map) * 1.25); margin-inline: auto; }
 [data-pr-visual] svg { width: 100%; display: block; }
 [data-pr-visual] svg text { font: 400 16px var(--sans); fill: var(--ink); }
 [data-pr-visual] svg :is(.node-label, .board-group) { font-weight: 600; font-size: 19px; }
@@ -121,7 +121,11 @@ const SANS = '"IBM Plex Sans","Helvetica Neue",Arial,sans-serif', LINE = 22, MAR
 const isIssue = scene => scene.pr.kind === 'issue', refName = scene => (isIssue(scene) ? 'Issue' : 'Pull request');
 const canvas = $('.canvas'), tabs = $('.tabs'), drawer = $('.drawer'), workspace = $('.workspace'), content = $('.content');
 let active = 0, map_width = 1440, last_focus, paintMap;
-const fitted = make => Object.assign(make(), { make });
+const fitted = make => {
+  const part = Object.assign(make(), { make }), svg = part.querySelector('svg') ?? part;
+  svg.style.minWidth = `${svg.viewBox.baseVal.width}px`;
+  return part;
+};
 canvas.id = prefix + 'diagram'; drawer.id = prefix + 'details';
 
 function el(tag, attributes = {}, value) {
@@ -164,7 +168,7 @@ function mini(flow) {
   const all_edges = (flow.edges || flow.steps.slice(1).map((_, index) => ({ from: index, to: index + 1 }))).map(edge => ({ kind: 'green', ...edge }));
   const next_edges = flow.steps.map((_, index) => all_edges.find(edge => edge.from === index && edge.to === index + 1));
   const all_branches = all_edges.filter(edge => !next_edges.includes(edge));
-  const rail_width = all_branches.length ? 26 + 12 * all_branches.length : 4, map_right = Math.max(392, 244 + rail_width), card_right = map_right - rail_width, text_width = card_right - 74;
+  const rail_width = all_branches.length ? 26 + 12 * all_branches.length : 4, map_right = Math.max(332, 244 + rail_width), card_right = map_right - rail_width, text_width = card_right - 74;
   const svg = el('svg', { class: 'detail-map', role: 'img', 'aria-label': flow.title });
   let y = 4;
   flow.steps.forEach((step, index) => {
@@ -207,8 +211,8 @@ const barAt = (scale, point, index, width) => { const top = scale.y(point.values
 const trace = (scale, points) => el('path', { d: points.map((point, index) => [scale.x(point.values.x, index), scale.y(point.values.y)]).sort((a, b) => a[0] - b[0]).map((pair, index) => `${index ? 'L' : 'M'}${pair.join(' ')}`).join(' '), class: 'wire' });
 const basisWord = chart => (chart.basis === 'source-example' ? 'source example' : 'captured data');
 function embeddedChart(chart) {
-  const figure = dom('figure', undefined, 'embedded-chart'), box = { left: 52, right: 390, top: 60, bottom: 196 }, points = chart.points, scale = scales(chart, points, box);
-  const svg = el('svg', { viewBox: '0 0 400 256', role: 'img', 'aria-label': `${chart.title}. ${chart.caption}` });
+  const figure = dom('figure', undefined, 'embedded-chart'), box = { left: 52, right: 330, top: 60, bottom: 196 }, points = chart.points, scale = scales(chart, points, box);
+  const svg = el('svg', { viewBox: '0 0 340 256', role: 'img', 'aria-label': `${chart.title}. ${chart.caption}` });
   figure.dataset.embeddedChart = chart.kind;
   for (let step = 0; step <= 2; step++) { const value = scale.low + scale.y_span * step / 2, y = scale.y(value); svg.append(el('line', { x1: box.left, y1: y, x2: box.right, y2: y, class: 'grid' })); text(svg, box.left - 8, y + 5, short(value), 'tick', 'end'); }
   svg.append(el('line', { x1: box.left, y1: scale.y(0), x2: box.right, y2: scale.y(0), class: 'base' }));
@@ -276,7 +280,7 @@ function showNode(id) {
   keepInView(trigger);
 }
 function cardFlow(steps) {
-  const width = 392, pad = 14, flow = el('svg', { class: 'card-flow', role: 'img', 'aria-label': steps.map(step => step.label).join(', then ') });
+  const width = 340, pad = 14, flow = el('svg', { class: 'card-flow', role: 'img', 'aria-label': steps.map(step => step.label).join(', then ') });
   let y = 4;
   steps.forEach((step, index) => {
     const body = wrap(step.text, width - pad * 2 - 4), height = pad * 2 + LINE + body.length * LINE;
@@ -390,7 +394,7 @@ function draw(index) {
   setZoom(1, true);
 }
 function refit() {
-  const pressables = () => [...canvas.querySelectorAll('[role="button"]')], opened = $('[data-node][aria-expanded="true"]')?.dataset.node;
+  const pressables = () => [...canvas.querySelectorAll('[role="button"], a')], opened = $('[data-node][aria-expanded="true"]')?.dataset.node;
   const [opener, focused] = [last_focus, document.activeElement].map(node => pressables().indexOf(node));
   paintMap();
   all('[data-node]').forEach(node => { if (node.dataset.node === opened) node.setAttribute('aria-expanded', 'true'); });
