@@ -958,14 +958,29 @@ def opening_from_words(
 
 
 def _is_home_lost(command: str) -> bool:
-    """Return whether the command rewrites the home folder and also names a path with a tilde."""
+    """Return whether the command rewrites the home folder and also has a step that reads it."""
     all_command_text = openings.WORD_QUOTING_PATTERN.sub(
         "", command.replace(openings.LINE_CONTINUATION, "")
     )
     return (
         openings.HOME_WRITE_PATTERN.search(all_command_text) is not None
-        and openings.HOME_PATH_MARK in all_command_text
+        and openings.HOME_USE_PATTERN.search(all_command_text) is not None
     )
+
+
+def _unread_dispatch(command: str, folder: str | None) -> Opening | None:
+    """Return an unread opening for a file dispatch made after the home folder moved, or None."""
+    if not _is_home_lost(command):
+        return None
+    for each_call in dedupe.all_pull_request_argument_lists(command, openings.ALL_API_WORDS, ""):
+        all_paths = (
+            openings.DISPATCH_PATH_PATTERN.search(unquoted_token(each)) for each in each_call
+        )
+        dispatch_path = next(filter(None, all_paths), None)
+        if dispatch_path and dedupe.option_value(each_call, openings.ALL_INPUT_OPTIONS):
+            unread = _opening({"repo": dispatch_path.group(1)}, folder, "", None, None)
+            return replace(unread, is_body_read=False, is_pushed=True)
+    return None
 
 
 def _repository_name(repository_value: str) -> str:
@@ -1021,7 +1036,10 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
     command = normalized_command(all_payload_fields)
     tool_fields = dedupe.create_tool_fields(all_payload_fields)
     all_fields = tool_fields or workflow_opening(command, folder)
-    if all_fields:
+    unread_dispatch = None if tool_fields else _unread_dispatch(command, folder)
+    if unread_dispatch is not None:
+        yield unread_dispatch
+    elif all_fields:
         is_run = not tool_fields and _first_run_arguments(command) is not None
         body_file = workflow_body_file(command) if is_run else None
         body_word = workflow_body_word(command) if is_run else None
