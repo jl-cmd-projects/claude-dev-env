@@ -20,7 +20,8 @@ test('a long description is cut, and the text around the list stays', async ($, 
 
 test('a description that sets a rule, a quoted one and a saved skill file stay whole', async ($, on) => {
   echo(on as never)
-  const listing = `- ship: ${LONG} Never call it yourself.\n- mcp: "${LONG}"\n- ledger: C:/${'folder/'.repeat(20)}ledger.md`
+  const limits = ['Never call it yourself.', 'Quality only, it does not hunt for bugs.', "Don't use for staging.", 'Skip unless asked.', 'Solely for releases.']
+  const listing = `${limits.map((limit, position) => `- ship${position}: ${LONG} ${limit}`).join('\n')}\n- mcp: "${LONG}"\n- ledger: C:/${'folder/'.repeat(20)}ledger.md`
   expect((await $.prompt.attachment(attachment('skill_listing', listing))).text).toBe(listing)
 })
 
@@ -29,4 +30,8 @@ test('only the restating section leaves the instructions', async ($, on) => {
   const rule = (name: string) => `Contents of ${name}:\n\n# ${name}\n\nDo it.\n\n`
   const before = `${rule('a.md')}## In Plain Words\n\nDo it, plainly.\n\n${rule('b.md')}## In Plain Words\nAgain.\n\n## Boundaries\nStay.\n</system-reminder>`
   expect((await $.prompt.attachment(attachment('instructions', before))).text).toBe(`${rule('a.md')}${rule('b.md')}## Boundaries\nStay.\n</system-reminder>`)
+  const memory = `${rule('a.md')}## In Plain Words\nAgain.\n\nAuto-memory is shown below.\n`
+  expect((await $.prompt.attachment(attachment('instructions', memory))).text).toBe(`${rule('a.md')}Auto-memory is shown below.\n`)
+  const fenced = `Template:\n\n\`\`\`md\n## In Plain Words\nText\n\`\`\`\n\nNever push to main.\n\n${rule('b.md')}`
+  expect((await $.prompt.attachment(attachment('instructions', fenced))).text).toBe(fenced)
 })
