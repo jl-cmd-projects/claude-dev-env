@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 const sharedPath = name => fileURLToPath(new URL(name, import.meta.url));
 
-export const KIT_PATH = sharedPath('./kit.css');
-export const FRAME_PATH = sharedPath('./frame.css');
+const KIT_PATH = sharedPath('./kit.css');
+const FRAME_PATH = sharedPath('./frame.css');
 export const WORDS_PATH = sharedPath('./words.js');
 
 const SLOT_PATTERN = /(<(script|style)\b[^>]*\bid="([\w-]+)"[^>]*>)[\s\S]*?(<\/\2>)/g;
