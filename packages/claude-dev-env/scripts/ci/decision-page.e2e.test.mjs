@@ -19,7 +19,7 @@ test('should save the picked answers for the owner and restore only choices the 
     await page.addInitScript(earlier => {
       window.all_writes = [];
       const answers = {
-        get: async () => ({ exists: Boolean(earlier), data: () => earlier }),
+        get: async () => { if (earlier === 'unreadable') throw new Error('offline'); return { exists: Boolean(earlier), data: () => earlier }; },
         set: async record => { window.all_writes.push(record); },
       };
       window.claude = { use: async name => (name === 'db' ? { doc: () => answers } : null) };
@@ -44,4 +44,10 @@ test('should save the picked answers for the owner and restore only choices the 
   await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
   assert.equal(await restored.locator('img').count(), 0);
+
+  const unread = await openPage('unreadable');
+  await unread.locator('.option[data-id="date"]').first().click();
+  await unread.click('#send');
+  await unread.waitForSelector('#receipt:not([hidden])');
+  assert.deepEqual(await unread.evaluate(() => window.all_writes), []);
 });

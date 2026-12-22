@@ -476,9 +476,9 @@ const sendAnswers = async text => {
 $("send").addEventListener("click", () => canSend() ? sendAnswers(answerText()) : copyAnswers(answerText()));
 const useDatabase = async namespace => {
   if (!namespace) return;
+  const snapshot = await namespace.doc("answers/latest").get();
   db = namespace;
   draw();
-  const snapshot = await db.doc("answers/latest").get();
   if (!snapshot.exists || load(CONFIG.storageKey) !== null || Object.keys(answers).length) return;
   Object.assign(answers, checkedAnswers(snapshot.data().answers));
   for (const field of document.querySelectorAll("[data-note]")) field.value = answers[field.dataset.note]?.note || "";
