@@ -29,7 +29,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.55 var(--sans); overflow-x: clip; overflow-wrap: break-word; }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1 { font: 500 clamp(32px, 5vw, 48px)/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; max-width: 24ch; }
 h2 { font: 500 28px/1.2 var(--serif); }
@@ -317,7 +317,7 @@ const rowFor = (task, is_stale, eta, current_id) => {
   } else right = is_stale || task.remaining_seconds === null ? "" : hasRange(task) ? `${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)}` : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const mini = miniWidth(task) === null ? "" : `<div class="meter"><i></i></div>`;
   const checked = task.check_age_seconds === null ? "Not checked yet" : task.is_unchecked ? `Not checked for ${duration(task.check_age_seconds, false)}` : `Checked ${task.check_age_seconds < 60 ? "just now" : duration(task.check_age_seconds, false) + " ago"}`;
-  const check = task.state !== "active" || is_stale ? "" : `Running for ${duration(task.elapsed_seconds, false)}. ${checked}`;
+  const check = task.state !== "active" ? "" : is_stale ? checked : `Running for ${duration(task.elapsed_seconds, false)}. ${checked}`;
   const check_markup = check ? `<span class="n">${escapeHtml(check)}</span>` : "";
   const has_count_in_right = task.state === "active" && !is_stale && !(task.overrun_seconds > 0) && Boolean(task.items);
   const items_line = !task.items || is_stale ? "" : has_count_in_right ? (task.rate_seconds_per_item !== null ? `About ${duration(task.rate_seconds_per_item, true)} each` : "") : `${task.items.done} of ${task.items.total} done${task.rate_seconds_per_item !== null ? `, about ${duration(task.rate_seconds_per_item, true)} each` : ""}`;
@@ -358,7 +358,7 @@ const paint = () => {
   $("barfill").style.width = has_progress ? `${status_view.progress_fraction * 100}%` : "0";
   $("bar").setAttribute("aria-valuenow", has_progress ? String(status_view.progress_percent) : "0");
   const counts = status_view.counts;
-  put("counts", counts ? `${counts.done} of ${count(counts.total, "task")}${counts.skipped ? `, ${counts.skipped} skipped` : ""}` : "");
+  put("counts", counts ? `${counts.done} of ${count(counts.total, "task")}${[[counts.active, "running"], [counts.blocked, "blocked"], [counts.todo, "to do"], [counts.skipped, "skipped"]].filter(([number]) => number).map(([number, words]) => `, ${number} ${words}`).join("")}` : "");
   $("fresh").hidden = status_view.updated_ms === null || status === "stale";
   if (status_view.updated_ms !== null) put("fresh", `Updated at ${clock(status_view.updated_ms)}, ${status_view.age_seconds < 60 ? "just now" : duration(status_view.age_seconds, false) + " ago"}, by ${status_view.updater}.${status_view.stale_at_ms === null ? "" : ` Next update due by ${clock(status_view.stale_at_ms)}.`}`);
   $("goalbox").hidden = !status_view.goal;
