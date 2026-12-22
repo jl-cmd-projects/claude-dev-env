@@ -211,9 +211,11 @@ const barAt = (scale, point, index, width) => { const top = scale.y(point.values
 const trace = (scale, points) => el('path', { d: points.map((point, index) => [scale.x(point.values.x, index), scale.y(point.values.y)]).sort((a, b) => a[0] - b[0]).map((pair, index) => `${index ? 'L' : 'M'}${pair.join(' ')}`).join(' '), class: 'wire' });
 const basisWord = chart => (chart.basis === 'source-example' ? 'source example' : 'captured data');
 function embeddedChart(chart) {
-  const figure = dom('figure', undefined, 'embedded-chart'), box = { left: 52, right: 330, top: 60, bottom: 196 }, points = chart.points, scale = scales(chart, points, box);
+  const figure = dom('figure', undefined, 'embedded-chart'), points = chart.points, is_bar = chart.kind === 'bar', ys = [0, ...points.map(point => point.values.y)], low = Math.min(...ys), span = Math.max(...ys) - low || 1;
+  const widest = values => Math.max(...values.map(value => widthOf(value, 600))), side = Math.max(10, widest(points.flatMap(point => is_bar ? [String(point.values.y)] : [String(point.values.x), String(point.values.y)])) / 2 + 2);
+  const box = { left: Math.max(52, widest([0, .5, 1].map(part => short(low + span * part))) + 12), right: 340 - side, top: 60, bottom: 196 }, scale = scales(chart, points, box);
   const svg = el('svg', { viewBox: '0 0 340 256', role: 'img', 'aria-label': `${chart.title}. ${chart.caption}` });
-  const is_bar = chart.kind === 'bar', all_labels = is_bar ? slotLabels(points) : points.map(point => String(point.values.x));
+  const all_labels = is_bar ? slotLabels(points) : points.map(point => String(point.values.x));
   figure.dataset.embeddedChart = chart.kind;
   for (let step = 0; step <= 2; step++) { const value = scale.low + scale.y_span * step / 2, y = scale.y(value); svg.append(el('line', { x1: box.left, y1: y, x2: box.right, y2: y, class: 'grid' })); text(svg, box.left - 8, y + 5, short(value), 'tick', 'end'); }
   svg.append(el('line', { x1: box.left, y1: scale.y(0), x2: box.right, y2: scale.y(0), class: 'base' }));

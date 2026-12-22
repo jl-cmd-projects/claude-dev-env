@@ -246,6 +246,43 @@
           "source": 0,
           "pointer": "/samples/2/duration_ms"
         }
+      },
+      "chart": {
+        "kind": "line",
+        "title": "Captured fixture durations",
+        "basis": "source-example",
+        "caption": "Synthetic fixture values for renderer verification.",
+        "x_label": "Sample size (items)",
+        "y_label": "Duration (ms)",
+        "points": [
+          {
+            "label": "Sample 1",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/samples/0/size"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/samples/0/duration_ms"
+              }
+            }
+          },
+          {
+            "label": "Large sample",
+            "metrics": {
+              "x": {
+                "source": 0,
+                "pointer": "/changes_ms/1"
+              },
+              "y": {
+                "source": 0,
+                "pointer": "/changes_ms/1"
+              }
+            }
+          }
+        ],
+        "unit": "ms"
       }
     }
   ],
