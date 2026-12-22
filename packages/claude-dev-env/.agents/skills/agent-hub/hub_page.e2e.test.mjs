@@ -90,7 +90,15 @@ test('should show a status posted to the running hub without a reload', async co
   const page = await openHub(context);
   if (!page) return;
   await page.waitForSelector('#list .empty');
+  await page.evaluate(() => { window.all_news = []; new MutationObserver(() => window.all_news.push(document.querySelector('[role="alert"]').textContent)).observe(document.querySelector('[role="alert"]') ?? document.createElement('p'), { childList: true, characterData: true, subtree: true }); });
   await post(new URL('/api/status/session_served1', page.url()), { ...timedStatus('Faster search'), activity: 'Timing each query' });
   await page.waitForSelector('#list h3');
   assert.match(await page.innerText('#list'), /Faster search[\s\S]*Timing each query/);
+
+  const waiting = timedStatus('Launch checklist');
+  for (const activity of ['Waiting', 'Still waiting']) {
+    await post(new URL('/api/status/session_waiting', page.url()), { ...waiting, activity, tasks: [{ ...waiting.tasks[0], state: 'blocked', note: 'Pick a week' }] });
+    await page.getByText(activity, { exact: true }).waitFor();
+  }
+  assert.deepEqual(await page.evaluate(() => window.all_news), ['Launch checklist needs you.']);
 });

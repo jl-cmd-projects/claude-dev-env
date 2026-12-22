@@ -58,6 +58,7 @@ img { max-width: 100%; height: auto; display: block; }
 .done { --tone: var(--done); --wash: var(--done-wash); }
 .idle { --tone: var(--idle); --wash: var(--idle-wash); }
 
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .mark { flex: none; width: 14px; height: 14px; border: 3px solid var(--tone); }
 .you > .mark { border-radius: 50%; }
 .stuck > .mark { transform: rotate(45deg) scale(.85); background: var(--tone); }
@@ -147,6 +148,7 @@ body { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-colum
 <body>
 <header class="masthead">
   <p class="stamp" id="stamp" role="status">Connecting</p>
+  <p class="unseen" id="news" role="alert"></p>
   <h1 id="headline">Agent hub</h1>
   <p id="scope" hidden></p>
   <p id="next" hidden></p>
@@ -287,6 +289,15 @@ const headlineFor = tally => {
   return tally.working ? "All moving" : "Nothing running";
 };
 
+let all_waiting = [];
+const announce = all_items => {
+  const now_waiting = all_items.filter(item => ["needs_you", "failed"].includes(item.bucket)).map(item => ({ key: `${item.id} ${item.bucket}`, words: `${item.title} ${item.bucket === "failed" ? "is stuck" : "needs you"}.` }));
+  const all_keys = now_waiting.map(({ key }) => key);
+  if (all_keys.length === all_waiting.length && all_keys.every(key => all_waiting.includes(key))) return;
+  put("news", now_waiting.filter(({ key }) => !all_waiting.includes(key)).map(({ words }) => words).join(" "));
+  all_waiting = all_keys;
+};
+
 const paint = () => {
   if (!board) {
     if (link === "down") { put("headline", "Not updating"); put("stamp", "Agent hub, reconnecting"); }
@@ -297,6 +308,7 @@ const paint = () => {
   const shown = AgentHubCore.arrange(all_rows, ui);
   const visible = all_rows.filter(item => ui.show_archived || !item.is_archived);
   const open = visible.filter(item => item.bucket !== "done");
+  announce(open);
   const waiting = tally.needs_you + tally.failed;
   document.title = waiting ? `(${waiting}) Agent hub` : "Agent hub";
   put("headline", headlineFor(tally));
