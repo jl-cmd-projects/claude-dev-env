@@ -836,6 +836,21 @@ def test_a_command_that_moves_home_and_uses_a_tilde_is_denied_unjudged(
     assert '"deny"' in judge_hook.stdout, judge_hook.stdout
 
 
+def test_a_literal_body_that_mentions_home_is_still_judged(
+    judge_stub: JudgeStub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
+    _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
+    command = (
+        'gh pr create --base main --head feature --title "Keep HOME fixed"'
+        ' --body "The hook reads ~/.claude once."'
+    )
+    judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))
+    assert len(judge_stub.calls()) == 1, judge_hook.stdout
+
+
 def _bash_executable() -> str:
     """Return the bash to run, skipping the Windows WSL launcher named bash."""
     if sys.platform != "win32":

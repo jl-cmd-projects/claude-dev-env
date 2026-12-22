@@ -952,13 +952,20 @@ def opening_from_words(
         if all_starts:
             body_word = BodyWord(all_command_words, all_starts[-1] + body_index)
     opening = _opening(all_fields, folder, command, body_file, body_word)
-    if _is_home_lost(command):
+    literal_texts = (str(all_fields["title"] or ""), str(all_fields["body"] or ""))
+    if _is_home_lost(command, literal_texts):
         return replace(opening, body="", is_body_read=False)
     return opening
 
 
-def _is_home_lost(command: str) -> bool:
-    """Return whether the command rewrites the home folder and also has a step that reads it."""
+def _is_home_lost(command: str, all_literal_texts: Sequence[str] = ()) -> bool:
+    """Return whether the command rewrites the home folder and also has a step that reads it.
+
+    A title or body of plain prose, with no shell expansion, is left out of the search.
+    """
+    for each_text in all_literal_texts:
+        if " " in each_text and "$" not in each_text and "`" not in each_text:
+            command = command.replace(each_text, "", 1)
     all_command_text = openings.WORD_QUOTING_PATTERN.sub(
         "", command.replace(openings.LINE_CONTINUATION, "")
     )
@@ -977,7 +984,8 @@ def _unread_dispatch(command: str, folder: str | None) -> Opening | None:
             openings.DISPATCH_PATH_PATTERN.search(unquoted_token(each)) for each in each_call
         )
         dispatch_path = next(filter(None, all_paths), None)
-        if dispatch_path and dedupe.option_value(each_call, openings.ALL_INPUT_OPTIONS):
+        input_name = dedupe.option_value(each_call, openings.ALL_INPUT_OPTIONS)
+        if dispatch_path and input_name and not Path(input_name).is_absolute():
             unread = _opening({"repo": dispatch_path.group(1)}, folder, "", None, None)
             return replace(unread, is_body_read=False, is_pushed=True)
     return None
