@@ -100,7 +100,7 @@ Reuse a reachable worker whose context fits. Give a fresh worker the saved assig
 
 Register each delegated task before spawn and set one owner before the worker writes.
 Keep one writer per shared file. Isolate concurrent writers in separate worktrees or output directories.
-Write each brief from [the worker brief](../../../docs/agent-spawn-protocol.md), installed at `~/.claude/docs/agent-spawn-protocol.md`. Add the user's relevant words, the goal ID, and the assignment locator.
+Write each brief from [the worker brief](../../../docs/agent-spawn-protocol.md), installed at `~/.claude/docs/agent-spawn-protocol.md`. Add the user's relevant words, the goal ID, the assignment locator, and the standing instructions the worker must load and pass on to any worker it starts.
 For independent changes, start each branch in a separate worktree from freshly fetched main or the repository's default branch.
 Hand the user only a step that needs their action.
 Paste the consult block from [consult the orchestrator](reference/consult-the-orchestrator.md) into each executor's brief, and answer consults as it says.

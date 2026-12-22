@@ -37,7 +37,7 @@ Open: <unverified claims, scope gaps, and what blocks you, or none>
 For a worker that writes code, add:
 
 ```text
-Make the smallest change that meets Done when: one item, 400 changed lines or fewer with tests, based on main.
+Make the smallest change that meets Done when: one item, based on main. Aim for 400 changed lines or fewer with tests, and say under Open why a change needs more.
 Prove it through the entry point a user or caller uses, before and after. Add a unit test only for what that proof cannot reach.
 Do not commit, push, or call gh. The lead session reviews the diff and owns every Git step.
 ```
