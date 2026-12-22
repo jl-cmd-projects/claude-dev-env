@@ -588,6 +588,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """bash -c '{run}-f title="Fix cd handling" -f body="$(cat ../body.md)"'""",
             "New output.",
         ),
+        (
+            """{run}-F body=@../body.md; cd sub""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -628,6 +632,11 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
         """env -C sub bash -c '{run}-f body="$(cat ../body.md)"' """,
         """cd sub && {run}-f body="$(cat ../body.md)" """,
         """cd sub && {run}-F body=@../body.md""",
+        """command cd sub && {run}-F body=@../body.md""",
+        """X=1 cd sub && {run}-F body=@../body.md""",
+        """if cd sub && {run}-F body=@../body.md""",
+        """env -iC sub bash -c '{run}-F body=@../body.md' """,
+        """echo "workflow run"; cd sub && {run}-F body=@../body.md""",
         """bash -c "{run}-f body=$(cat ../body.md)" """,
         """bash -c "bash -c '{run}-f body=$(cat ../body.md)'" """,
     ],

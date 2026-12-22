@@ -438,12 +438,53 @@ def _is_cut_substitution(submitted: str, command: str, body_word: BodyWord | Non
     )
 
 
-def _is_relative_file_read(substitution: str) -> bool:
-    file_read = openings.FILE_READ_PATTERN.fullmatch(substitution)
-    if file_read is None:
-        return False
-    name = file_read.group("name") or file_read.group("quoted")
-    return not name.startswith(openings.ALL_FIXED_PATH_PREFIXES)
+def _reads_a_relative_file(text: str) -> bool:
+    all_names = (
+        each_read.group("name") or each_read.group("quoted")
+        for each_read in openings.FILE_READ_PATTERN.finditer(text)
+    )
+    return any(openings.FIXED_PATH_PATTERN.match(each_name) is None for each_name in all_names)
+
+
+def _is_folder_moved_before_run(command: str) -> bool:
+    return any(_moves_folder_before_run(each_text) for each_text, _ in _script_texts(command))
+
+
+def _moves_folder_before_run(script: str) -> bool:
+    all_segments = (
+        each_segment
+        for each_line in quote_aware_lines(script) or []
+        for each_segment, _ in segments_with_following_operator(
+            operator_aware_tokens(each_line, True) or []
+        )
+    )
+    for each_segment in all_segments:
+        if _is_folder_move(each_segment):
+            return True
+        if tuple(openings.ALL_WORKFLOW_RUN_WORDS) in zip(each_segment, each_segment[1:]):
+            return False
+    return False
+
+
+def _is_folder_move(all_segment_words: list[str]) -> bool:
+    all_words = [each_word.lstrip(openings.GROUP_OPENERS) for each_word in all_segment_words]
+    program = next(
+        (
+            each_word.lstrip("\\")
+            for each_word in all_words
+            if each_word
+            and each_word not in openings.ALL_LEADING_KEYWORDS
+            and openings.ASSIGNMENT_PATTERN.match(each_word) is None
+        ),
+        "",
+    )
+    if program in openings.ALL_FOLDER_MOVE_PROGRAM_NAMES:
+        return True
+    return any(
+        flag_pattern.match(each_word) and (not owner or owner in all_words)
+        for each_word in all_words
+        for flag_pattern, owner in openings.ALL_FOLDER_MOVE_FLAGS
+    )
 
 
 def resolved_body(
@@ -486,12 +527,6 @@ def resolved_body(
         ]:
             return None
     if any(each_text is None for _, _, each_text in all_parts):
-        return None
-    is_relative_read = any(
-        _is_relative_file_read(submitted[start:end]) for start, end, _ in all_parts
-    )
-    is_workflow_run = body_word is not None and body_word.is_unescaped
-    if is_relative_read and is_workflow_run and openings.FOLDER_MOVE_PATTERN.search(command):
         return None
     if body_word is not None and body_word.outer_script is not None:
         all_special = (
@@ -735,10 +770,7 @@ def _opening(
     )
     body: str | None = str(all_fields.get("body") or "")
     if body_file is not None:
-        is_moved = not body_file.startswith(openings.ALL_FIXED_PATH_PREFIXES) and bool(
-            openings.FOLDER_MOVE_PATTERN.search(command)
-        )
-        body = None if is_moved else _file_text(body_file, folder, command)
+        body = _file_text(body_file, folder, command)
     elif command and body:
         body = resolved_body(body, folder, command, body_word)
     return Opening(
@@ -857,12 +889,16 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
         body_text = workflow_body_text(command) if is_run else None
         if body_text is not None:
             all_fields = {**all_fields, openings.BODY_INPUT_NAME: body_text}
-        yield opening_in_head_worktree(
-            replace(
-                _opening(all_fields, folder, shell_command, body_file, body_word),
-                is_pushed=True,
-            )
+        run_opening = _opening(all_fields, folder, shell_command, body_file, body_word)
+        submitted_body = str(all_fields.get(openings.BODY_INPUT_NAME) or "")
+        is_relative_read = (
+            run_opening.body != submitted_body and _reads_a_relative_file(submitted_body)
+            if body_file is None
+            else openings.TYPED_FIXED_PATH_PATTERN.match(body_file) is None
         )
+        if is_run and is_relative_read and _is_folder_moved_before_run(command):
+            run_opening = replace(run_opening, body="", is_body_read=False)
+        yield opening_in_head_worktree(replace(run_opening, is_pushed=True))
     all_creates = [
         each_create
         for each_create in all_placed_creates(command, folder)

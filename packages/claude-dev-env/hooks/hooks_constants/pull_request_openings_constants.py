@@ -60,10 +60,16 @@ CMD_PROGRAM_NAME = "cmd"
 VARIABLE_OPENER = "$"
 PAYLOAD_WORD_PATTERN = re.compile(r"""[\s='"]""")
 ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
-FOLDER_MOVE_PATTERN = re.compile(
-    r"""(?:^|[;&|({\n'"`]|\bdo|\bthen)\s*(?:cd|pushd|popd)(?![\w./-])"""
-    r"|(?<![\w-])(?:-execdir|-okdir|--chdir)(?![\w-])"
-    r"|\benv\s+(?:\S+\s+)*?-C"
-    r"|\bsudo\s+(?:\S+\s+)*?-D"
+FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
+TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
+GROUP_OPENERS = "({"
+ASSIGNMENT_PATTERN = re.compile(r"[A-Za-z_]\w*=")
+ALL_LEADING_KEYWORDS = (
+    "if", "elif", "else", "then", "do", "while", "until", "!", "time", "command", "builtin",
 )
-ALL_FIXED_PATH_PREFIXES = ("/", "~")
+ALL_FOLDER_MOVE_PROGRAM_NAMES = ("cd", "pushd", "popd")
+ALL_FOLDER_MOVE_FLAGS = (
+    (re.compile(r"-execdir$|-okdir$|--chdir"), ""),
+    (re.compile(r"-[A-Za-z0-9]*C"), "env"),
+    (re.compile(r"-[A-Za-z]*D"), "sudo"),
+)
