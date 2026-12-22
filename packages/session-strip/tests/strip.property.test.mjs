@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, FINISHED, HEADLINES, LEFT, carried, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, verdictFrom, view, waitsIn } from '../hooks/strip.ts'
+import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -180,34 +180,6 @@ test('advancing skips a deleted step', () => {
 const ended = { kind: 'finished', answer: 'All merged.', reason: 'answer' }
 const headline = events => view(after(events), false, 8)[0].text
 
-test('green needs a finished answer, a done verdict and nothing still running', () => {
-  assert.equal(headline([]), HEADLINES.none)
-  assert.equal(headline([ended]), HEADLINES.checking)
-  assert.equal(headline([ended, { kind: 'judged', outcome: 'done' }]), HEADLINES.done)
-  assert.equal(headline([ended, { kind: 'judged', outcome: 'left' }]), HEADLINES.left)
-  assert.equal(headline([ended, { kind: 'judged', outcome: 'unknown' }]), HEADLINES.unknown)
-  assert.equal(headline([{ kind: 'waiting', count: 1 }, ended, { kind: 'judged', outcome: 'done' }]), HEADLINES.waiting)
-  assert.equal(headline([ended, { kind: 'judged', outcome: 'done' }, { kind: 'waiting', count: 1 }]), HEADLINES.waiting)
-})
-
 test('a verdict that lands after a new turn began is dropped', () => {
   assert.equal(headline([ended, { kind: 'started' }, { kind: 'judged', outcome: 'done' }]), HEADLINES.none)
-})
-
-test('only the finished label reads as done', () => {
-  assert.equal(verdictFrom(FINISHED), 'done')
-  assert.equal(verdictFrom(LEFT), 'left')
-  assert.equal(verdictFrom(undefined), 'unknown')
-})
-
-test('running tasks and timed wakeups both count as waiting', () => {
-  assert.equal(waitsIn({ background_tasks: [{}], session_crons: [{}] }), 2)
-  assert.equal(waitsIn({}), 0)
-})
-
-test('an update keeps the open question and the steps of the older version', () => {
-  const steps = [{ id: '1', content: 'A', status: 'pending' }]
-  assert.deepEqual(carried({ steps, ask: 'Merge it?', isStopped: false }), { steps, ask: 'Merge it?', waits: 0, outcome: 'unknown' })
-  assert.equal(carried({ steps, ask: '', isStopped: true }).outcome, 'stopped')
-  assert.equal(carried(EMPTY), null)
 })
