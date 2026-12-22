@@ -409,7 +409,7 @@ function draw(index) {
   if (tabs.children.length > 1) { canvas.setAttribute('role', 'tabpanel'); canvas.setAttribute('aria-labelledby', tabs.children[index].id); }
   outside($('[data-ref]'), pr.url).textContent = `${refName(scene)} ${pr.number}, ${state}, ${pr.changed_files} ${unit}${pr.changed_files === 1 ? '' : 's'}`;
   $('[data-title]').textContent = scene.title; $('[data-subtitle]').textContent = scene.subtitle;
-  for (const side of ['before', 'after']) $(`[data-${side}]`).textContent = scene[side].replace(new RegExp(`^${side}\\s*:?\\s*`, 'i'), '');
+  for (const side of ['before', 'after']) $(`[data-${side}]`).textContent = scene[side].replace(new RegExp(`^${side}\\s*:\\s*`, 'i'), '');
   $('.notes').replaceChildren(...scene.notes.map(note => { const block = dom('div'); block.append(dom('h3', note.label), dom('p', [note.text].flat().join(' '))); return block; }));
   $('[data-stamp]').textContent = `${isIssue(scene) ? 'Tracker read' : 'Code reviewed'} ${new Date(pr.observed_at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} Eastern time, at ${pr.head.slice(0, 10)}.`;
   defs.innerHTML = icons.replace(/id="([^"]+)"/g, (_, id) => `id="${prefix}${id}"`);

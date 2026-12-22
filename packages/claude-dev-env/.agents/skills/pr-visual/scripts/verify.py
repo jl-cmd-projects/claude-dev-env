@@ -63,6 +63,12 @@ def _open_scene(root: Locator, scene_index: int) -> None:
     assert all_tabs.nth(scene_index).get_attribute("aria-selected") == "true"
 
 
+def _check_change_words(root: Locator, scene: dict) -> None:
+    for each_side in c.ALL_CHANGE_SIDES:
+        expected_words = re.sub(c.SIDE_HEADING_PATTERN.format(side=each_side), "", scene[each_side], flags=re.IGNORECASE)
+        assert root.locator(c.SIDE_SELECTOR.format(side=each_side)).text_content() == expected_words, "Only an explicit side heading may be dropped"
+
+
 def _toolbar_details(root: Locator, scene: dict) -> None:
     for each_label, each_field in c.ALL_PANEL_FIELDS_BY_LABEL.items():
         root.get_by_role("button", name=each_label, exact=True).click()
@@ -202,6 +208,7 @@ def _verify_scene(page: Page, root: Locator, scene: dict, scene_index: int, proo
         page.keyboard.press("Escape")
         assert root.locator(c.DRAWER_SELECTOR).is_hidden()
         assert root.locator(c.SELECTED_NODE_SELECTOR).count() == 0
+    _check_change_words(root, scene)
     _toolbar_details(root, scene)
     _check_board(root, scene)
     _keyboard_and_zoom(page, root)
