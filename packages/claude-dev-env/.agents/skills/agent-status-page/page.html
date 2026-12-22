@@ -116,7 +116,6 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 .progress .row { gap: var(--s1) var(--s4); font-variant-numeric: tabular-nums; }
 .page { gap: var(--s4); padding-top: var(--s4); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-items: start; }
-.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 .lead { font: 500 24px/1.3 var(--serif); }
 .fact-pills { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .fact-pill { padding: 3px 12px; border-radius: 99px; background: var(--idle-wash); font-size: 16px; max-width: 100%; overflow-wrap: anywhere; }
@@ -155,8 +154,8 @@ body[data-status="working"] .now.moving > .mark, body[data-status="working"] .st
 @media (max-width: 600px) {
   .masthead { padding-block: var(--s3); gap: var(--s2); }
   .lead, .now .t { font-size: 20px; }
-  .page, .work { gap: var(--s3); padding-top: var(--s3); }
-  .work { padding: 0; }
+  .page, .work { gap: var(--s3); }
+  .page { padding-top: var(--s3); }
   .callout { padding: var(--s3); gap: var(--s1); }
   .tasks li { grid-template-columns: 14px minmax(0, 1fr); padding-inline: var(--s3); }
   .r { grid-column: 2; text-align: start; }
@@ -178,7 +177,7 @@ body[data-status="working"] .now.moving > .mark, body[data-status="working"] .st
 <main class="page">
   <div class="callout" id="alert" hidden role="alert"><h3 id="alerttitle"></h3><p id="alerttext"></p><p id="alertflag" hidden></p><ul id="alertlist" hidden></ul><details id="alertwhy" hidden><summary>Details for agents</summary><ul id="alertdetail"></ul></details></div>
   <div class="split">
-    <section class="work" aria-label="Tasks">
+    <section class="section work" aria-label="Tasks">
       <p class="lead" id="activity" hidden></p>
       <div class="fact-pills" id="activity-pills" hidden></div>
       <div class="tasks"><ol id="list"></ol><details id="done-tasks-fold" hidden><summary id="done-tasks-summary"></summary><ol id="done-list"></ol></details></div>
@@ -240,6 +239,7 @@ const duration = (seconds, has_seconds) => {
   const all_parts = [hours ? count(hours, "hour") : "", minutes ? count(minutes, "minute") : "", has_seconds && (rest || whole === 0) ? count(rest, "second") : ""];
   return all_parts.filter(Boolean).join(" ");
 };
+const spanOf = part => `${duration(part.low_seconds, false)} to ${duration(part.high_seconds, false)}`;
 const clock = ms => {
   const moment = new Date(ms), today = new Date();
   const is_today = moment.toDateString() === today.toDateString();
@@ -284,7 +284,7 @@ const etaFor = (status_view) => {
       ? `Not before ${clock(eta.finish_low_ms)} (high end ${clock(eta.finish_high_ms)})`
       : `Finish window ${clock(eta.finish_low_ms)} to ${clock(eta.finish_high_ms)}`
     : `${eta.is_lower_bound ? "Not before" : "Done around"} ${clock(eta.finish_ms)}`;
-  const headline_span = has_range ? `${duration(eta.low_seconds, false)} to ${duration(eta.high_seconds, false)}` : duration(eta.seconds, false);
+  const headline_span = has_range ? spanOf(eta) : duration(eta.seconds, false);
   const suffix = uses_rate ? ", at the measured pace" : "";
   if (eta.is_lower_bound) {
     const reasons = [status_view.counts.active ? "" : "no task running", unknown ? `${unknown} task${unknown > 1 ? "s" : ""} untimed` : "", over ? `${over} past estimate` : "", uses_rate ? "pace slows while waiting" : ""].filter(Boolean).join(", ");
@@ -311,11 +311,11 @@ const rowFor = (task, is_stale, eta, current_id) => {
     if (is_stale) right = "Paused";
     else if (task.overrun_seconds > 0) right = `<b>${duration(task.overrun_seconds, false)}</b> past its estimate`;
     else if (task.items) {
-      const time_part = hasRange(task) ? `, ${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)} left` : task.remaining_seconds !== null ? `, about ${duration(task.remaining_seconds, false)} left` : "";
+      const time_part = hasRange(task) ? `, ${spanOf(task)} left` : task.remaining_seconds !== null ? `, about ${duration(task.remaining_seconds, false)} left` : "";
       right = `<b>${task.items.done} of ${task.items.total}</b>${time_part}`;
-    } else if (hasRange(task)) right = `<b>${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)}</b> left`;
+    } else if (hasRange(task)) right = `<b>${spanOf(task)}</b> left`;
     else if (task.remaining_seconds !== null) right = `about <b>${duration(task.remaining_seconds, false)}</b> left`;
-  } else right = is_stale || task.remaining_seconds === null ? "" : hasRange(task) ? `${duration(task.low_seconds, false)} to ${duration(task.high_seconds, false)}` : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
+  } else right = is_stale || task.remaining_seconds === null ? "" : hasRange(task) ? spanOf(task) : `about ${duration(task.remaining_seconds, false)}${task.eta_basis === "measured" ? " (typical time)" : ""}`;
   const mini = miniWidth(task) === null ? "" : `<div class="meter"><i></i></div>`;
   const checked = task.check_age_seconds === null ? "Not checked yet" : task.is_unchecked ? `Not checked for ${duration(task.check_age_seconds, false)}` : `Checked ${task.check_age_seconds < 60 ? "just now" : duration(task.check_age_seconds, false) + " ago"}`;
   const last_check = task.checked_ms === null ? "Not checked yet" : `Last checked at ${clock(task.checked_ms)}`;
@@ -326,7 +326,7 @@ const rowFor = (task, is_stale, eta, current_id) => {
   const items_markup = items_line ? `<span class="n">${escapeHtml(items_line)}</span>` : "";
   const note_text = task.note ? String(task.note).trim() : "";
   const note_markup = !note_text ? "" : note_text.length > 110 ? `<span class="n one-line">${escapeHtml(note_text)}</span><details class="note-more" data-task-id="${escapeHtml(task.id)}"><summary>Full note</summary><p>${escapeHtml(note_text)}</p></details>` : `<span class="n">${escapeHtml(note_text)}</span>`;
-  const cp_markup = !is_stale && eta?.method === "critical_path" && task.on_critical_path && task.state !== "done" && task.state !== "skipped" ? ` <span class="chip idle">Sets the finish</span>` : "";
+  const cp_markup = !is_stale && eta?.method === "critical_path" && task.on_critical_path && TASK_ORDER.includes(task.state) ? ` <span class="chip idle">Sets the finish</span>` : "";
   const is_paused = task.state === "active" && (is_stale || task.is_unchecked);
   const is_now = task.state === "active" || task.state === "blocked";
   return `<li class="${task.state} ${is_paused ? "idle" : TASK_CLASS[task.state]}${is_now ? " now" : ""}"><span class="mark" role="img" aria-label="${task.is_unchecked ? "Not checked" : is_paused ? "Paused" : TASK_WORDS[task.state]}"></span><span class="t"${task.id === current_id ? ` id="nowtitle"` : ""}>${escapeHtml(task.title)}${cp_markup}</span><span class="r">${right}</span>${check_markup}${items_markup}${note_markup}${mini}</li>`;
