@@ -27,7 +27,7 @@ Pick one playbook before editing:
 - Deletion commits keep behavior the same.
 - Collect each defect you meet, each open review thread, and each failed check on the target's own lines. Judge each one against the current code.
 - Fix every valid finding, at any severity, in its own commit with a test that fails before the fix and passes after it. Push it in the same run, before the final report. A note, an issue, or a follow-up does not close a valid finding.
-- One exception: a non-security finding that the repository's review round cap already filed in its one issue stays there.
+- One exception: a non-security finding that an earlier review pass already filed in an issue under the [review round cap](../pr-lifecycle/reference/review-loop-before-merge.md) stays in that issue. A cleanup files no new ones.
 - For an invalid finding, cite the file and line that disprove it.
 
 ## Output

@@ -21,4 +21,8 @@ def test_report_asks_for_the_pushed_fix_of_each_finding() -> None:
 
 def test_a_finding_filed_under_the_review_round_cap_stays_filed() -> None:
     text = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    assert "review round cap already filed in its one issue stays there" in text
+    assert "stays in that issue" in text
+    assert "](../pr-lifecycle/reference/review-loop-before-merge.md)" in text
+    assert (_SKILL_DIR.parent / "pr-lifecycle/reference/review-loop-before-merge.md").is_file()
+    report = (_SKILL_DIR / "reference" / "output.md").read_text(encoding="utf-8")
+    assert "the link to the issue that holds it under the review round cap" in report
