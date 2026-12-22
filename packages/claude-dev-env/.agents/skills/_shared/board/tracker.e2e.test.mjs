@@ -12,7 +12,7 @@ const tracker = {
   items: {
     date: { title: 'Pick a date', owner: 'web', status: 'open', needs_you: true, card: true, next: 'choose one of two dates.', added: '2026-01-14T15:00:00Z', links: [{ label: 'Plan', url: 'plan.html' }, { label: 'Notes', url: 'https://example.com/notes' }, { label: 'Script', url: 'javascript:alert(1)' }] },
     site: { title: 'Status site', owner: 'web', status: 'open', added: '2026-01-14T15:00:00Z', proposal: { name: 'Status Page' }, owner_steps: ['Create it.', 'Hand it the brief.'] },
-    login: { title: 'Login test', owner: 'web', status: 'blocked', added: '2026-01-13T15:00:00Z' },
+    login: { title: 'Login test', owner: 'web', status: 'blocked', percent: '50%;opacity:0', progress: { percent: '50%;opacity:0' }, added: '2026-01-13T15:00:00Z' },
     guide: { title: 'Setup guide', owner: 'docs', status: 'done', done_at: '2026-01-12T15:00:00Z', added: '2026-01-10T15:00:00Z' },
   },
 };
@@ -36,6 +36,8 @@ test('should lead with what needs the reader, show each item once and find a fin
   assert.deepEqual(await page.locator('[data-item="date"] a').allInnerTexts(), ['Plan', 'Notes']);
   assert.equal(await page.getByText('Script', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Your 2 steps to create Status Page').count(), 1);
+
+  assert.deepEqual(await page.locator('.meter > i').evaluateAll(all_bars => all_bars.map(bar => bar.getAttribute('style'))), ['width:50%', 'width:25%', 'width:25%']);
 
   await page.fill('#search', 'setup');
   assert.equal(await page.locator('[data-item="guide"]').isVisible(), true);
