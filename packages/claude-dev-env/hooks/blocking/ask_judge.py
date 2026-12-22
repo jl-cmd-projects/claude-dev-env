@@ -26,6 +26,7 @@ from hooks_constants.ask_judge_constants import (
     HOOK_INPUT_PLACEHOLDER,
     JUDGE_TIMEOUT_SECONDS,
     NEEDED_ASK_PROMPT,
+    REASON_WORD_SEPARATOR,
     VERDICT_PASS_KEY,
     VERDICT_REASON_KEY,
 )
@@ -42,7 +43,7 @@ def failure_reason(answer_text: str | None) -> str | None:
     if not isinstance(verdict, dict) or verdict.get(VERDICT_PASS_KEY) is not False:
         return None
     reason = verdict.get(VERDICT_REASON_KEY)
-    return " ".join(reason.split()) if isinstance(reason, str) and reason.strip() else None
+    return REASON_WORD_SEPARATOR.join(reason.split()) if isinstance(reason, str) and reason.strip() else None
 
 
 def hook_answer(ask_reason: str | None, claim_reason: str | None) -> dict[str, object] | None:
@@ -76,7 +77,7 @@ def main() -> None:
         ask_reason, claim_reason = (failure_reason(each_answer) for each_answer in all_answers)
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
-        print(json.dumps(answer))
+        sys.stdout.write(json.dumps(answer))
 
 
 if __name__ == "__main__":
