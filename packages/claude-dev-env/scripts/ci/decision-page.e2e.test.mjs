@@ -67,6 +67,7 @@ test('should save the picked answers for the owner and restore only choices the 
   const restored = await openPage({ answers: { ...saved, email: { choice: '<img src=x onerror=alert(1)>', note: '' } } });
   await restored.waitForSelector('.option[data-id="date"][aria-pressed="true"]', { state: 'attached' });
   assert.equal(await restored.locator('[aria-pressed="true"]').count(), 1);
+  assert.equal(await restored.locator('img').count(), 0);
   assert.equal(await restored.locator('#tab-email .answer').textContent(), '');
   assert.match(await restored.innerText('#status'), /^1 of 4 answered/);
   assert.equal(await restored.locator('#tab-email.done').count(), 0);
