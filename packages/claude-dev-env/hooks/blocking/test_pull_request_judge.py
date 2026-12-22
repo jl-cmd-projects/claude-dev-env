@@ -658,6 +658,10 @@ def test_a_workflow_run_naming_the_home_launcher_reads_its_multi_line_body(
             """cd . >/dev/null 2>&1 && {run}-F body=@../body.md""",
             "New output.\n\n",
         ),
+        (
+            """bash -c '{run}-F body=@../workflow.md'; cd sub""",
+            "New output.\n\n",
+        ),
     ],
 )
 def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
@@ -670,6 +674,7 @@ def test_a_wrapped_workflow_run_reads_the_body_bash_sends(
     checkout = _published_checkout(judge_stub, monkeypatch, tmp_path, "o")
     _git(checkout, "fetch", "-q", "https://github.com/o/r.git", "feature:refs/remotes/o/feature")
     (checkout.parent / "body.md").write_text("New output.\n\n", encoding="utf-8")
+    (checkout.parent / "workflow.md").write_text("New output.\n\n", encoding="utf-8")
     run = "gh workflow run open.yml -f head=feature -f base=main -f title=t "
     command = command_tail.replace("{run}", run)
     judge_hook = _hook(JUDGE_PATH, _bash_payload(checkout, command))

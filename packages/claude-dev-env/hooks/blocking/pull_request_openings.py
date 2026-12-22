@@ -516,28 +516,22 @@ def _words_from_the_program(all_segment_words: list[str]) -> list[str]:
     return all_words
 
 
-def _launches_the_run(word: str) -> bool:
-    """Return whether a shell argument is itself a script that dispatches a workflow."""
-    for each_segment in _script_segments(word):
+def _count_dispatches(script: str) -> int:
+    """Return how many workflow runs a script dispatches, through shells and eval."""
+    dispatch_count = 0
+    for each_segment in _script_segments(script):
         all_words = _words_from_the_program(each_segment)
+        if not all_words:
+            continue
+        program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
-        if (
-            all_words[:1] == [openings.GH_PROGRAM]
-            and action_words == openings.ALL_WORKFLOW_RUN_WORDS
-        ):
-            return True
-        if all_words[:1] and all_words[0] in openings.ALL_SCRIPT_LAUNCHER_NAMES:
-            if any(_launches_the_run(each_argument) for each_argument in all_words[1:]):
-                return True
-    return False
-
-
-def _count_workflow_mentions(script: str) -> int:
-    return sum(
-        each_word.count(openings.ALL_WORKFLOW_RUN_WORDS[0])
-        for each_segment in _script_segments(script)
-        for each_word in each_segment
-    )
+        if program == openings.GH_PROGRAM and action_words == openings.ALL_WORKFLOW_RUN_WORDS:
+            dispatch_count += 1
+        elif program == openings.EVAL_PROGRAM_NAME:
+            dispatch_count += _count_dispatches(openings.WORD_SEPARATOR.join(all_words[1:]))
+        elif program in openings.ALL_SCRIPT_LAUNCHER_NAMES:
+            dispatch_count += sum(_count_dispatches(each_word) for each_word in all_words[1:])
+    return dispatch_count
 
 
 def _command_words(all_segment_words: list[str]) -> tuple[str, ...]:
@@ -563,10 +557,10 @@ def _keeps_folder_until_run(script: str) -> bool:
         if program == openings.EVAL_PROGRAM_NAME:
             evaluated_script = openings.WORD_SEPARATOR.join(all_words[1:])
             return (
-                _count_workflow_mentions(script) == 1
+                _count_dispatches(script) == 1
                 and not any(each in evaluated_script for each in openings.ALL_EXPANSION_OPENERS)
                 and _keeps_folder_until_run(evaluated_script)
-                and _launches_the_run(evaluated_script)
+                and _count_dispatches(evaluated_script) == 1
             )
         if program not in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES:
             return False
@@ -576,8 +570,8 @@ def _keeps_folder_until_run(script: str) -> bool:
             return False
         if (
             program in openings.ALL_SCRIPT_LAUNCHER_NAMES
-            and _count_workflow_mentions(script) == 1
-            and any(_launches_the_run(each_word) for each_word in all_words[1:])
+            and _count_dispatches(script) == 1
+            and any(_count_dispatches(each_word) for each_word in all_words[1:])
         ):
             return True
         action_words = all_words[1 : len(openings.ALL_WORKFLOW_RUN_WORDS) + 1]
