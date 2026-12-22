@@ -78,6 +78,8 @@ def _tool_output_texts(node: object, is_output: bool = False) -> Iterator[str]:
 
 
 def _record_lines(record_line: str) -> Iterator[str]:
+    if not any(each_type in record_line for each_type in ALL_TOOL_OUTPUT_RECORD_TYPES):
+        return
     try:
         record = json.loads(record_line)
     except ValueError:

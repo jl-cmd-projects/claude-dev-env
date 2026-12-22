@@ -33,7 +33,7 @@ ALL_BLOCKED = {
     "typed tree": TREE,
 }
 ALL_ALLOWED = {
-    "inline arrow": "The setting moved from 10 → 20.",
+    "inline arrow": "```\nold → new\n```",
     "menu path": "Open Settings -> Privacy, then Cookies --> Clear.",
     "arrow bullets": "- old → new\n- red → green",
     "markdown table": "| from | to |\n|------|----|\n| a → b | c |",
@@ -42,8 +42,8 @@ ALL_ALLOWED = {
     "image": "![flow](https://example.com/flow.png)",
     "code": "```python\ndef first() -> int:\n    return 1\n\n\ndef second() -> int:\n    return 2\n```",
     "html comments": "```\n<!-- one -->\n<!-- two -->\n```",
-    "separator": "Done.\n\n──────────\n\nNext.",
-    "inline code art": "The gate flags `+---+` and `├─▶` in replies.",
+    "separator": "Done.\n\n──────────\n\nNext.\n\n──────────",
+    "inline code art": "The gate flags `+---+` here.\nIt flags `├─▶` too.",
 }
 
 

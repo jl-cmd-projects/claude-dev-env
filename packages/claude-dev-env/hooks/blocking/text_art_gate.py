@@ -7,15 +7,14 @@ import sys
 from pathlib import Path
 
 hooks_directory = str(Path(__file__).resolve().parent.parent)
-for each_directory in (hooks_directory, str(Path(__file__).resolve().parent)):
-    if each_directory not in sys.path:
-        sys.path.insert(0, each_directory)
+if hooks_directory not in sys.path:
+    sys.path.insert(0, hooks_directory)
 
-from blocking.pr_lifecycle_skill_gate import deny_decision
 from blocking.text_art_detector import text_art_line
 from harness.user_messages import user_facing_text
 from hooks_constants.final_reply_gate_constants import TRANSCRIPT_PATH_KEY
 from hooks_constants.hook_block_logger import log_hook_block
+from hooks_constants.plain_language_post_gate_constants import DENY_DECISION
 from hooks_constants.pre_tool_use_stdin import print_decision_from_stdin
 from hooks_constants.text_art_gate_constants import (
     DENY_REASON,
@@ -38,7 +37,13 @@ def decision_for(all_payload_fields: dict[str, object]) -> dict[str, object] | N
         tool_name=str(all_payload_fields.get(TOOL_NAME_KEY)),
         offending_input_preview=matched_line,
     )
-    return deny_decision(DENY_REASON)
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": HOOK_EVENT_NAME,
+            "permissionDecision": DENY_DECISION,
+            "permissionDecisionReason": DENY_REASON,
+        }
+    }
 
 
 def main() -> int:
