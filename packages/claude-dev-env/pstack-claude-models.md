@@ -11,9 +11,9 @@ hillclimb: opus @high
 judgment and prose: opus @high
 strongest judgment: opus @high
 arena runners: opus @high, opus @high, sonnet @medium
-arena cross-judge pool: opus @high, sonnet @high
+arena cross-judge pool: opus @high, sonnet @medium
 swarm workers: sonnet @medium
-interrogate reviewers: opus @high, opus @high, sonnet @high
+interrogate reviewers: opus @high, opus @high, sonnet @medium
 thermos reviewers: opus @high
 no-comments reviewer: opus @high
 
