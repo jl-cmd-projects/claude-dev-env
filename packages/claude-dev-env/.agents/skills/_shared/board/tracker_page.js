@@ -107,7 +107,7 @@ const render = () => {
     arrange: "state",
     groups: LANES.map(([key, title]) => ({ key, title, state: key })),
     rows: shown.map(rowFor),
-    is_done_open: query ? !state.is_search_folded : state.tab ? state.tab === "done" : opens_itself,
+    is_done_open: query ? !state.is_search_folded && query : state.tab ? state.tab === "done" : opens_itself,
     empty: shown.length ? "" : ITEMS.length ? "No item matches." : "The first item shows up here when its work starts.",
   });
   markChanges();

@@ -77,6 +77,10 @@ test('should lead with what needs the reader, show each item once and find a fin
   assert.equal(await finished_list.getAttribute('open'), null);
   await returning.fill('#search', 'setup');
   assert.equal(await finished_list.getAttribute('open'), '');
+  await finished_list.locator('> summary').click();
+  assert.equal(await finished_list.getAttribute('open'), null);
+  await returning.fill('#search', 'setup guide');
+  assert.equal(await finished_list.getAttribute('open'), '');
 
   await visit(returning, { ...tracker, owners: [{ key: 'web', name: 'Shared name' }, { key: 'docs', name: 'Shared name' }] });
   const project = returning.getByRole('button', { name: 'Shared name' }).nth(1);
