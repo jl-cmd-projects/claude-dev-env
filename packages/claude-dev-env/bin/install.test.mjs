@@ -3397,7 +3397,6 @@ test('a full install adds the pstack marketplace and plugin on both hosts', t =>
     assert.match(agents, /^feature, refactoring: gpt-6\.2-sol$/m);
     assert.doesNotMatch(agents, /^session hook:/m);
     assertOmitsSkillLoadSentence(agents);
-    assert.equal(existsSync(join(sandbox.homeDirectory, '.claude', 'pstack-models.md')), false);
     const manifestPath = join(sandbox.homeDirectory, '.claude', '.claude-dev-env-manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     assert.equal(manifest.files.includes(join(codexHome, 'pstack-models.md')), false);

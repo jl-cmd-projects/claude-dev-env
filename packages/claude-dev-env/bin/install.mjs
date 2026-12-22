@@ -102,6 +102,7 @@ import {
     removePelePackage,
 } from './install-pele-package.mjs';
 import { seedCodexPstackModels } from './seed-codex-pstack-models.mjs';
+import { CLAUDE_PSTACK_SHEET_NAME, seedClaudePstackModels } from './seed-claude-pstack-models.mjs';
 import {
     removeCursorAgentsGuidanceHooks,
     writeCursorAgentsGuidanceHooks,
@@ -3199,6 +3200,7 @@ function executeInstallPlan(plan) {
             ...codexSolSettingSnapshotPaths(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             codexSolPromptPath(INSTALL_ROOT_RESOLUTION.codexHomeDirectory),
             join(INSTALL_ROOT_RESOLUTION.codexHomeDirectory, SOL_PROMPT_FILE_NAME),
+            join(CLAUDE_HOME, CLAUDE_PSTACK_SHEET_NAME),
         ],
         journalParentDirectory: join(CLAUDE_HOME, TRANSACTION_JOURNAL_DIRECTORY_NAME),
     });
@@ -3494,6 +3496,12 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     if (!selectedGroups && shouldInstallMarketplacePlugin(PSTACK_PLUGIN_SPEC)) {
         const pstackPlugin = installPstackPluginForHosts();
         summary.pstackPlugin = pstackPlugin;
+        summary.claudePstackModels = seedClaudePstackModels(CLAUDE_HOME);
+        if (summary.claudePstackModels) {
+            allInstalledFiles.push(summary.claudePstackModels);
+            allUserOwnedPreferencePaths.add(summary.claudePstackModels);
+            console.log(`  \u2713 ${summary.claudePstackModels} (pstack model sheet)`);
+        }
         if (pstackPlugin.hosts.some(host => host.host === 'codex' && host.status === 'installed')) {
             summary.codexPstackModels = seedCodexPstackModels(
                 INSTALL_ROOT_RESOLUTION.codexHomeDirectory,
@@ -3805,7 +3813,10 @@ function executeInstallPlanMutations(plan, transactionHelpers) {
     if (existsSync(agentsHubSource)) {
         const agentsHubDest = join(AGENTS_HOME, 'AGENTS.md');
         const claudeHubDest = join(CLAUDE_HOME, 'CLAUDE.md');
-        const claudeHubText = `@${relative(CLAUDE_HOME, agentsHubDest).split(sep).join('/')}\n`;
+        const sheetImportLine = existsSync(join(CLAUDE_HOME, CLAUDE_PSTACK_SHEET_NAME))
+            ? `@${CLAUDE_PSTACK_SHEET_NAME}\n`
+            : '';
+        const claudeHubText = `@${relative(CLAUDE_HOME, agentsHubDest).split(sep).join('/')}\n${sheetImportLine}`;
         const allHubWrites = [
             { destPath: agentsHubDest, text: readFileSync(agentsHubSource, 'utf8'), label: 'AGENTS.md', role: 'shared guidance' },
             { destPath: claudeHubDest, text: claudeHubText, label: 'CLAUDE.md', role: 'hub' },
@@ -4344,7 +4355,7 @@ Usage:
   npx ${PACKAGE_NAME} --target DIR Install into DIR instead of ~/.claude (overrides CLAUDE_CONFIG_DIR)
   npx ${PACKAGE_NAME} --profile ID Install into one named profile root (under the profiles root)
   npx ${PACKAGE_NAME} --profiles A,B  Install into each selected profile (one ownership manifest per target)
-  npx ${PACKAGE_NAME} --no-pstack  Full install without the pstack plugin (also CDE_INSTALL_PSTACK=0)
+  npx ${PACKAGE_NAME} --no-pstack  Full install without the pstack plugin or its model sheet (also CDE_INSTALL_PSTACK=0)
   npx ${PACKAGE_NAME} --no-deepstack  Full install without the DeepStack plugin (also CDE_INSTALL_DEEPSTACK=0)
   npx ${PACKAGE_NAME} --no-usage-wrapup  Full install without the usage-wrapup plugin (also CDE_INSTALL_USAGE_WRAPUP=0)
   npx ${PACKAGE_NAME} --no-subagent-models  Full install without the subagent-models plugin (also CDE_INSTALL_SUBAGENT_MODELS=0)
@@ -4379,7 +4390,9 @@ Target selection finishes before any mutation. Each target writes its own manife
 with package, version, targetIdentity, managedRoot, files, and skills.
 
 The package guidance lands once at ~/.agents/AGENTS.md, and ~/.claude/CLAUDE.md
-holds one import line that loads it. If either file already exists with other
+holds an import line that loads it. A full install also gives a Claude home
+with no pstack-models.md the packaged pstack model sheet, and CLAUDE.md imports
+that sheet whenever it is there. If either guidance file already exists with other
 contents, the installer writes the previous contents to
 ~/.claude/backups/<name>.<timestamp>.bak first.
 `);
