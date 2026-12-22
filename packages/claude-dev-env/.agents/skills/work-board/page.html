@@ -6,7 +6,7 @@
 <title>Every channel</title>
 <meta name="claude:search" content="A live board of every chat channel and the agent threads working in it. It lists what needs the reader first, then each channel with its threads, where each stands and when it last did anything, and it says so when the board or a thread stops updating. Every channel and item opens with one tap, and a thread or a whole channel can be closed from its row. Like a mission control wall or an operations status board.">
 <meta name="work-board:schema" content="work-board/1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap" media="print" onload="this.media=\'all\'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&family=Newsreader:opsz,wght@6..72,500&display=swap" media="print" onload="this.media='all'">
 <style data-kit="docket">
 :root {
   color-scheme: light dark; --light: initial; --dark: ;
@@ -121,7 +121,7 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
 .from { font-size: 16px; }
 .from a { color: inherit; }
 .t, .from a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; overflow-wrap: anywhere; }
-.t { font-weight: 600; color: inherit; text-decoration-color: var(--line); }
+.t { font-weight: 600; color: inherit; text-decoration-color: var(--edge); }
 #channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: var(--s4); align-items: start; }
 .card { gap: var(--s2); }
 .card header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
