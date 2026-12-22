@@ -262,15 +262,16 @@ const doingFor = item => [item.current_task, item.activity].filter(Boolean).join
 
 const needFor = item => item.needs_action || (item.problems.length ? `Its status failed the checks: ${item.problems[0].text}` : "");
 
+const meterFor = item => item.progress_percent === null || item.bucket === "done" ? "" : `<div class="meter" role="img" aria-label="${item.progress_percent}% done"><i style="width:${item.progress_percent}%"></i></div>`;
+
 const cardFor = item => {
   const lines = [needFor(item), doingFor(item)].filter(Boolean);
-  return `<article class="card">${titleFor(item)}${lines.map(line => `<p>${escapeHtml(line)}</p>`).join("")}<p>${escapeHtml(placeFor(item))}${item.machine ? ". " : ""}${timeFor(item)}</p><div class="row">${linksFor(item, true)}${nudgeFor(item)}</div></article>`;
+  return `<article class="card">${titleFor(item)}${lines.map(line => `<p>${escapeHtml(line)}</p>`).join("")}${meterFor(item)}<p>${escapeHtml(placeFor(item))}${item.machine ? ". " : ""}${timeFor(item)}</p><div class="row">${linksFor(item, true)}${nudgeFor(item)}</div></article>`;
 };
 const rowFor = (item, has_label) => {
   const need = needFor(item);
   const doing = doingFor(item);
-  const meter = item.progress_percent === null || item.bucket === "done" ? "" : `<div class="meter" role="img" aria-label="${item.progress_percent}% done"><i style="width:${item.progress_percent}%"></i></div>`;
-  return `<article class="agent ${STATE_CLASS[item.bucket]}"><span class="mark"></span><div class="about">${titleFor(item)}${need ? `<p class="need">${escapeHtml(need)}</p>` : ""}${doing ? `<p>${escapeHtml(doing)}</p>` : ""}${meter}<p>${escapeHtml(placeFor(item))}</p></div><div class="side"><span>${has_label ? `${BUCKET_LABELS[item.bucket]}. ` : ""}${timeFor(item)}</span>${linksFor(item, false)}${nudgeFor(item)}</div></article>`;
+  return `<article class="agent ${STATE_CLASS[item.bucket]}"><span class="mark"></span><div class="about">${titleFor(item)}${need ? `<p class="need">${escapeHtml(need)}</p>` : ""}${doing ? `<p>${escapeHtml(doing)}</p>` : ""}${meterFor(item)}<p>${escapeHtml(placeFor(item))}</p></div><div class="side"><span>${has_label ? `${BUCKET_LABELS[item.bucket]}. ` : ""}${timeFor(item)}</span>${linksFor(item, false)}${nudgeFor(item)}</div></article>`;
 };
 const laneFor = (bucket, all_items) => {
   const state = STATE_CLASS[bucket];
