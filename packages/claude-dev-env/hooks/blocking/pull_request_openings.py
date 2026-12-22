@@ -482,15 +482,24 @@ def _keeps_folder_until_body(script: str) -> bool:
     all_body_positions = [
         each_position
         for each_position, each_segment in enumerate(all_segments)
-        if any(openings.BODY_ASSIGNMENT in each_word for each_word in each_segment)
+        if _holds_body(each_segment)
     ]
     if all_body_positions:
         all_segments = all_segments[: all_body_positions[-1] + 1]
     return bool(all_segments) and all(map(_keeps_folder, all_segments))
 
 
+def _holds_body(all_words: Sequence[str]) -> bool:
+    return any(
+        openings.BODY_ASSIGNMENT in openings.WORD_QUOTING_PATTERN.sub("", each_word)
+        for each_word in all_words
+    )
+
+
 def _keeps_folder(all_words: Sequence[str]) -> bool:
     program = all_words[0].rpartition("/")[2].removesuffix(openings.WINDOWS_PROGRAM_SUFFIX)
+    if program == openings.EVAL_PROGRAM_NAME and not _holds_body(all_words):
+        return False
     return program in openings.ALL_FOLDER_KEEPING_PROGRAM_NAMES and not any(
         openings.POWERSHELL_FOLDER_OPTION_PATTERN.match(each_word) for each_word in all_words
     )
