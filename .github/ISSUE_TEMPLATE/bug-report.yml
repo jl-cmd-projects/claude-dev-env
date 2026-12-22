@@ -31,5 +31,5 @@ body:
     id: environment
     attributes:
       label: Versions and system
-      description: Your system, and the versions of claude-dev-env, Claude Code and Node. The first is `version` in `~/.claude/.claude-dev-env-manifest.json`.
+      description: Your system, and the versions of claude-dev-env, Claude Code and Node. The first is `version` in `.claude-dev-env-manifest.json`, in `~/.claude` or the folder you installed to.
       placeholder: Windows 11, claude-dev-env 8.186.1, Claude Code 2.1.0, Node 22.10.0
