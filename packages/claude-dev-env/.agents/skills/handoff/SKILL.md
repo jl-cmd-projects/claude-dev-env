@@ -19,6 +19,6 @@ I'm moving this work to a new session in a totally different environment. Write 
 
 ## What it may claim
 
-- Progress is verified work only. The Open route is the one place for work still to come and for advice on how to do it.
+- Progress is verified work only. The Open route is the one place for work still to come and for advice on how to do it. There it overrides the triggers "State only work that was done" and "Leave out how-to-work advice, tooling tips, and blockers that were specific to your environment".
 - My requirements stay apart from suggested assignments and time estimates. A missed target or a missing tool never moves the finish line.
 - Generic advice and blockers specific to the departing environment stay out.
