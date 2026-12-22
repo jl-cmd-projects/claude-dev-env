@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from stop_note_test_support import take_stop_finding
+
 import closing_question_gate_flag
 import closing_question_round_gate
 
@@ -16,6 +18,8 @@ if SESSION_HOOKS_DIRECTORY not in sys.path:
 
 closing_question_gate_bypass = importlib.import_module("closing_question_gate_bypass")
 from hooks_constants.closing_question_round_gate_constants import CLOSING_ROUND_REASON_LEAD
+
+pytestmark = pytest.mark.usefixtures("isolated_notes")
 
 FIRST_SESSION_ID = "s-first"
 SECOND_SESSION_ID = "s-second"
@@ -94,11 +98,9 @@ def stop_reason(
             "transcript_path": str(deferral_transcript(tmp_path)),
         },
     )
-    exit_code = closing_question_round_gate.main()
-    printed_text = capsys.readouterr().out
-    block_output = json.loads(printed_text) if printed_text else {}
-    assert exit_code == (2 if block_output else 0)
-    return block_output.get("reason")
+    assert closing_question_round_gate.main() == 0
+    assert capsys.readouterr() == ("", "")
+    return take_stop_finding(session_id, "closing_question_round_gate")
 
 
 def test_should_hold_the_stop_by_default_and_leave_no_flag(

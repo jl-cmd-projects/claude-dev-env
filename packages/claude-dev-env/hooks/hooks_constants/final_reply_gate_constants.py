@@ -6,7 +6,7 @@ HOOK_EVENT_NAME = "Stop"
 LAST_ASSISTANT_MESSAGE_KEY = "last_assistant_message"
 TRANSCRIPT_PATH_KEY = "transcript_path"
 ALLOW_EXIT_CODE = 0
-REWRITE_INSTRUCTION = " Rewrite the reply without it."
+REWRITE_INSTRUCTION = " The user has read that reply, so leave it as it is and follow this rule from your next reply on."
 NON_SPACE_TOKEN_PATTERN = re.compile(r"\S+")
 ESCAPED_PUNCTUATION_PATTERN = re.compile(r"(?<!\\)(?:\\\\)*\\[!-/:-@\[\]^_`{-~]")
 HARD_BREAK_PATTERN = re.compile(r"(?<!\\)(?:\\\\)*\\\Z")
@@ -75,7 +75,7 @@ UNBRIEFED_QUESTION_MESSAGE = (
     " through AskUserQuestion (Codex: request_user_input): put the context the"
     " user needs inside the question text, give two or three options, and put"
     " each option's effect in its description. A repeated open question goes"
-    " through the tool again with its brief. Then end the reply without the question."
+    " through the tool again with its brief. From your next reply on, end each reply without such a question."
 )
 WRAP_UP_TOOL_NAME = "mcp__ccd_turn__wrap_up"
 ALL_WRAP_UP_TEXT_KEYS = ("recap", "ask")

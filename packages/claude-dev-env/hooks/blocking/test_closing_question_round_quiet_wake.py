@@ -30,6 +30,8 @@ from test_closing_question_round_gate import (
 )
 from test_closing_question_round_gate_work import write_tasks
 
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 LIST_READER_SUBJECT = "Fix list reader lint finding"
 FOOTER = (
     "In progress:\n- I am fixing the list reader in pull request 8801, and its tests still run."

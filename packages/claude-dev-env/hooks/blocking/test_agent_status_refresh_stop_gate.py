@@ -14,6 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from stop_note_test_support import take_stop_finding
+
+pytestmark = pytest.mark.usefixtures("isolated_notes")
+
 _BLOCKING_DIRECTORY = Path(__file__).resolve().parent
 HOOK_SCRIPT = _BLOCKING_DIRECTORY / "agent_status_refresh_stop_gate.py"
 _hook_specification = importlib.util.spec_from_file_location("agent_status_refresh_stop_gate", HOOK_SCRIPT)
@@ -21,7 +25,8 @@ gate_module = importlib.util.module_from_spec(_hook_specification)
 _hook_specification.loader.exec_module(gate_module)
 HOOKS_CONFIGURATION = _BLOCKING_DIRECTORY.parent / "hooks.json"
 SCRIPT_COMMAND = "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/blocking/agent_status_refresh_stop_gate.py"
-HOLD_EXIT_CODE = 2
+SESSION_ID = "status-session"
+GATE_RULE = "agent_status_refresh_stop_gate"
 PAGE_URL = "https://claude.ai/artifact/exampleStatusPage"
 HEARTBEAT_SECONDS = 3600
 INIT_COMMAND = (
@@ -138,7 +143,7 @@ def _stop_payload(
 ) -> dict[str, object]:
     return {
         "hook_event_name": "Stop",
-        "session_id": "status-session",
+        "session_id": SESSION_ID,
         "transcript_path": str(transcript_path),
         "stop_hook_active": stop_hook_active,
         "cwd": session_directory,
@@ -161,16 +166,17 @@ def _run_gate_in(
     )
 
 
-def _assert_held(completed: subprocess.CompletedProcess[str]) -> dict[str, str]:
-    assert completed.returncode == HOLD_EXIT_CODE
-    hold_output = json.loads(completed.stdout)
-    assert hold_output["decision"] == "block"
-    return hold_output
+def _assert_held(completed: subprocess.CompletedProcess[str]) -> str:
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, "", "")
+    finding = take_stop_finding(SESSION_ID, GATE_RULE)
+    assert finding is not None
+    return finding
 
 
 def _assert_quiet(completed: subprocess.CompletedProcess[str]) -> None:
     assert completed.returncode == 0
     assert completed.stdout == ""
+    assert take_stop_finding(SESSION_ID, GATE_RULE) is None
 
 
 def test_should_hold_a_session_that_started_a_status_page_and_scheduled_no_refresh(
@@ -180,11 +186,11 @@ def test_should_hold_a_session_that_started_a_status_page_and_scheduled_no_refre
 
     completed = _run_gate(tmp_path, _init_call() + _write_call(state_path))
 
-    hold_output = _assert_held(completed)
-    assert "no timed refresh" in hold_output["reason"]
-    assert "every 30 minutes" in hold_output["reason"]
-    assert "half of heartbeat_seconds" in hold_output["reason"]
-    assert "finish the run" in hold_output["reason"]
+    finding = _assert_held(completed)
+    assert "no timed refresh" in finding
+    assert "every 30 minutes" in finding
+    assert "half of heartbeat_seconds" in finding
+    assert "finish the run" in finding
 
 
 def test_should_stay_quiet_once_a_scheduling_call_follows_the_status_start(tmp_path: Path) -> None:
@@ -306,9 +312,10 @@ def test_should_not_open_a_status_path_outside_the_session_directory(tmp_path: P
     payload_cwd = str(session_directory)
 
     outside_run = _run_gate_in(tmp_path, _init_call() + _write_call(outside_path), payload_cwd)
+    _assert_quiet(outside_run)
+
     inside_run = _run_gate_in(tmp_path, _init_call() + _write_call(inside_path), payload_cwd)
 
-    _assert_quiet(outside_run)
     _assert_held(inside_run)
 
 
@@ -479,7 +486,7 @@ def test_should_stay_quiet_once_a_stop_hook_already_held_the_turn(tmp_path: Path
 def test_should_stay_quiet_when_the_transcript_cannot_be_read(tmp_path: Path) -> None:
     payload = {
         "hook_event_name": "Stop",
-        "session_id": "status-session",
+        "session_id": SESSION_ID,
         "transcript_path": str(tmp_path / "missing.jsonl"),
     }
 

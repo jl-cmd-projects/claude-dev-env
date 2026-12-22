@@ -1,20 +1,15 @@
-"""No Stop hook holds a turn on the closing reply's text alone, beyond the holds the pending list names.
+"""No Stop hook holds a turn, whatever the closing reply says.
 
 The user reads the closing reply before any Stop hook runs. A hold makes the
 agent send a second reply, so the user reads two. A wording fault goes to the
 next prompt through ``reply_findings.py`` instead.
 
 The check runs every Stop and SubagentStop hook in ``hooks.json`` as the host
-runs it, twice per case with the same transcript and state: once with a plain
-reply and once with a reply that trips a wording check. A hold that comes only
-with the second reply is a hold on reply text::
+runs it, with a plain reply and with each reply that trips a wording check, on
+each host::
 
-    open_tasks_stop_gate.py, "Local worker: ..." vs "Both builds passed."  -> allow both: pass
-    a new hook that holds "Local worker: ..." and allows the plain reply   -> fail
-
-``PENDING_REPLY_TEXT_HOLDS`` names each (hook, case, host) hold that still
-waits for its move to a note. An entry whose hold has gone fails too, so the
-list only shrinks.
+    open_tasks_stop_gate.py, "Local worker: ..."   -> turn ends: pass
+    a new hook that holds "Local worker: ..."      -> fail
 """
 
 from __future__ import annotations
@@ -32,7 +27,8 @@ HOOKS_FILE = PLUGIN_ROOT / "hooks" / "hooks.json"
 ALL_STOP_EVENTS = ("Stop", "SubagentStop")
 HOLD_EXIT_CODE = 2
 PLAIN_REPLY = "Both builds passed."
-ALL_HELD_REPLIES = {
+ALL_REPLIES = {
+    "plain": PLAIN_REPLY,
     "operator route": "Local worker: it uploads those 10 originals as assets on a private fixtures release.",
     "inability claim": "I couldn't fire that account's own routine yet.",
     "user step": "Three items need you. The list is below.",
@@ -44,25 +40,12 @@ ALL_HELD_REPLIES = {
     "long closing reply": " ".join(["Both builds passed on the second runner after the cache reset."] * 10),
 }
 ALL_HOSTS = {"claude": {}, "codex": {"turn_id": "turn-1"}}
-PENDING_REPLY_TEXT_HOLDS = frozenset(
-    {
-        ("blocking/deferred_pull_request_gate.py", "deferred pull request", "claude"),
-        ("blocking/deferred_pull_request_gate.py", "deferred pull request", "codex"),
-        ("blocking/final_reply_gate.py", "closing question", "claude"),
-        ("blocking/final_reply_gate.py", "closing question", "codex"),
-        ("blocking/final_reply_gate.py", "garbled path", "claude"),
-        ("blocking/final_reply_gate.py", "garbled path", "codex"),
-        ("blocking/open_tasks_stop_gate.py", "open item list", "codex"),
-        ("blocking/open_tasks_stop_gate.py", "promised report", "claude"),
-        ("blocking/open_tasks_stop_gate.py", "promised report", "codex"),
-    }
-)
 
 
 def _stop_hook_commands() -> dict[str, list[str]]:
     all_hook_events = json.loads(HOOKS_FILE.read_text(encoding="utf-8-sig"))["hooks"]
     all_command_parts = [
-        shlex.split(each_hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(PLUGIN_ROOT)))
+        [each_part.replace("${CLAUDE_PLUGIN_ROOT}", str(PLUGIN_ROOT)) for each_part in shlex.split(each_hook["command"])]
         for each_event in ALL_STOP_EVENTS
         for each_matcher in all_hook_events.get(each_event, [])
         for each_hook in each_matcher["hooks"]
@@ -140,22 +123,19 @@ def _is_hold(
     )
 
 
-def _reply_text_holds(script_name: str, command: list[str], home_directory: Path, host: str) -> set[tuple[str, str, str]]:
+def _holds(script_name: str, command: list[str], home_directory: Path, host: str) -> set[tuple[str, str, str]]:
     all_host_fields = ALL_HOSTS[host]
-    if _is_hold(command, home_directory, PLAIN_REPLY, all_host_fields):
-        return set()
     return {
         (script_name, each_case, host)
-        for each_case, each_reply in ALL_HELD_REPLIES.items()
+        for each_case, each_reply in ALL_REPLIES.items()
         if _is_hold(command, home_directory, each_reply, all_host_fields)
     }
 
 
-def test_should_hold_no_turn_on_the_closing_reply_text_alone(tmp_path: Path) -> None:
-    all_reply_text_holds: set[tuple[str, str, str]] = set()
+def test_should_hold_no_turn_whatever_the_closing_reply_says(tmp_path: Path) -> None:
+    all_holds: set[tuple[str, str, str]] = set()
     for (each_script, each_command), each_host in itertools.product(_stop_hook_commands().items(), ALL_HOSTS):
         home_directory = tmp_path / each_script.replace("/", "_") / each_host
         home_directory.mkdir(parents=True)
-        all_reply_text_holds.update(_reply_text_holds(each_script, each_command, home_directory, each_host))
-    assert sorted(all_reply_text_holds - PENDING_REPLY_TEXT_HOLDS) == []
-    assert sorted(PENDING_REPLY_TEXT_HOLDS - all_reply_text_holds) == []
+        all_holds.update(_holds(each_script, each_command, home_directory, each_host))
+    assert sorted(all_holds) == []

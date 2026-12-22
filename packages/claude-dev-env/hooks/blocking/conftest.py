@@ -1,5 +1,6 @@
 """Add hooks/blocking and hooks/ to sys.path for every test collected under this directory."""
 
+import importlib
 import json
 import shutil
 import subprocess
@@ -18,6 +19,14 @@ for each_directory in (_BLOCKING_DIRECTORY, _HOOKS_DIRECTORY):
         sys.path.insert(0, each_directory)
 
 _HOOK_INFRASTRUCTURE_TAIL = Path("packages") / "claude-dev-env" / "hooks" / "blocking"
+
+
+@pytest.fixture
+def isolated_notes(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Keep the notes a Stop gate saves inside this test's own temp folder."""
+    importlib.import_module("stop_note_test_support").keep_notes_in(
+        monkeypatch, tmp_path_factory.mktemp("stop-notes")
+    )
 
 
 @pytest.fixture

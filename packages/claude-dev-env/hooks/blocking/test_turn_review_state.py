@@ -46,7 +46,6 @@ def test_should_load_every_field_a_save_wrote() -> None:
         all_default_tips={"/work/app": TURN_COMMIT},
         blocks_in_a_row=2,
         is_turn_open=True,
-        last_wake_at=100.5,
         open_turn_prompt_at=90.0,
         all_findings={
             "TR-3": _Finding(
@@ -81,7 +80,8 @@ def test_should_leave_out_saved_entries_in_another_form() -> None:
                 "default_tips": {"/work/app": TURN_COMMIT, "/work/lib": "origin/main"},
                 "blocks_in_a_row": 1,
                 "turn_open": 1,
-                "last_wake_at": True,
+                "last_wake_at": 100.5,
+                "open_turn_prompt_at": True,
                 "findings": {
                     "TR-1": finding_record,
                     "TR-01": finding_record,
@@ -97,7 +97,7 @@ def test_should_leave_out_saved_entries_in_another_form() -> None:
     assert loaded_state.all_default_tips == {"/work/app": TURN_COMMIT}
     assert loaded_state.blocks_in_a_row == 1
     assert loaded_state.is_turn_open is False
-    assert loaded_state.last_wake_at is None
+    assert loaded_state.open_turn_prompt_at is None
     assert list(loaded_state.all_findings) == ["TR-1"]
 
 
