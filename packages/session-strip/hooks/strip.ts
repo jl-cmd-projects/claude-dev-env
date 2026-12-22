@@ -13,15 +13,23 @@ export type Event =
   | { kind: 'replied' }
   | { kind: 'started' }
   | { kind: 'finished'; answer: string; reason: string }
+  | { kind: 'waiting'; count: number }
+  | { kind: 'judged'; outcome: Verdict }
 
+export type Verdict = 'left' | 'unknown' | 'done'
 export type ToolCall = { tool?: unknown; agentId?: unknown } & Record<string, unknown>
 
-export const EMPTY: State = { steps: [], ask: '', isStopped: false }
+export const EMPTY: State = { steps: [], ask: '', waits: 0, outcome: 'none' }
 export const HEADLINES = {
   needs: '✋ I need you',
   working: '⚙️ I am working',
+  waiting: '⏳ Not done. I am waiting on work that is still running',
+  left: '⏸️ Not done. Work is left',
   stopped: '⏹️ I stopped before finishing',
-  done: '✅ I am done. Nothing needed.',
+  checking: '👀 Checking whether I am done',
+  unknown: '❔ I stopped. I could not tell whether I am done',
+  none: '💬 Ready for your first message',
+  done: '✅ Fully done. Nothing is left',
 } as const
 
 const TEXT_LIMIT = 100
@@ -98,9 +106,13 @@ export function reduce(state: State, event: Event): State {
     case 'replied':
       return { ...state, ask: '' }
     case 'started':
-      return { ...state, isStopped: false }
+      return { ...state, waits: 0, outcome: 'none' }
     case 'finished':
-      return { ...state, ask: questionIn(event.answer) || state.ask, isStopped: event.reason !== 'answer' }
+      return { ...state, ask: questionIn(event.answer) || state.ask, outcome: event.reason === 'answer' ? 'checking' : 'stopped' }
+    case 'waiting':
+      return { ...state, waits: event.count }
+    case 'judged':
+      return state.outcome === 'checking' ? { ...state, outcome: event.outcome } : state
   }
 }
 
@@ -125,14 +137,29 @@ function fitted(steps: readonly Step[], room: number): Line[] {
   return [...steps.slice(from, from + size).map(stepLine), { text: `+${steps.length - size} more`, tone: 'step' }]
 }
 
+export function standing(state: State, isWorking: boolean): keyof typeof HEADLINES {
+  if (state.ask) return 'needs'
+  if (isWorking) return 'working'
+  if (state.outcome === 'stopped') return 'stopped'
+  if (state.waits > 0) return 'waiting'
+  if (state.steps.some(step => step.content && step.status !== 'completed')) return 'left'
+  return state.outcome
+}
+
+export const FINISHED = 'everything the person asked for is finished, and nothing is left to do, merge, run, check or wait for'
+export const LEFT = 'some work is unfinished, still running, waiting, blocked, unmerged or planned for later'
+
+export const verdictFrom = (label: string | undefined): Verdict => (label === FINISHED ? 'done' : label === LEFT ? 'left' : 'unknown')
+
 export function view(state: State, isWorking: boolean, maxRows: number): Line[] {
   const steps = shownSteps(state.steps)
-  const isUnfinished = state.isStopped || steps.some(step => step.status !== 'completed')
-  const headline = state.ask ? HEADLINES.needs : isWorking ? HEADLINES.working : isUnfinished ? HEADLINES.stopped : HEADLINES.done
-  const top: Line[] = [{ text: headline, tone: 'headline' }]
+  const top: Line[] = [{ text: HEADLINES[standing(state, isWorking)], tone: 'headline' }]
   if (state.ask) top.push({ text: `→ ${state.ask}`, tone: 'ask' })
   return [...top, ...fitted(steps, Math.max(2, maxRows) - top.length)]
 }
+
+export const waitsIn = (stop: { background_tasks?: unknown; session_crons?: unknown }): number =>
+  [stop.background_tasks, stop.session_crons].reduce<number>((count, list) => count + (Array.isArray(list) ? list.length : 0), 0)
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {})
 

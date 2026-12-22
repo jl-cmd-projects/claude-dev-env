@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { EMPTY, HEADLINES, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, view } from '../hooks/strip.ts'
+import { EMPTY, FINISHED, HEADLINES, LEFT, clean, isFromPerson, questionAsked, questionIn, reduce, taskEvent, verdictFrom, view, waitsIn } from '../hooks/strip.ts'
 
 const RUNS = { numRuns: 3000 }
 const REASONS = ['answer', 'aborted', 'refusal', 'error']
@@ -21,6 +21,8 @@ const event = fc.oneof(
   fc.record({ kind: fc.constant('replied') }),
   fc.record({ kind: fc.constant('finished'), answer: text, reason: fc.constantFrom(...REASONS) }),
   fc.record({ kind: fc.constant('started') }),
+  fc.record({ kind: fc.constant('waiting'), count: fc.integer({ min: 0, max: 3 }) }),
+  fc.record({ kind: fc.constant('judged'), outcome: fc.constantFrom('left', 'unknown', 'done') }),
 )
 const history = fc.array(event, { maxLength: 25 })
 const after = events => events.reduce(reduce, EMPTY)
@@ -37,8 +39,9 @@ holds('exactly one headline, first, and it matches the state', screen, ([events,
   const state = after(events)
   const lines = view(state, isWorking, maxRows)
   assert.equal(lines.filter(line => line.tone === 'headline').length, 1)
-  const expected = state.ask ? HEADLINES.needs : isWorking ? HEADLINES.working : state.isStopped || state.steps.some(step => step.content && step.status !== 'completed') ? HEADLINES.stopped : HEADLINES.done
-  assert.equal(lines[0].text, expected)
+  const isDone = !state.ask && !isWorking && state.waits === 0 && state.outcome === 'done' && state.steps.every(step => !step.content || step.status === 'completed')
+  assert.ok(Object.values(HEADLINES).includes(lines[0].text))
+  assert.equal(lines[0].text === HEADLINES.done, isDone)
 })
 
 holds('every line is one short line and the strip fits its rows', screen, ([events, isWorking, maxRows]) => {
@@ -155,7 +158,8 @@ test('done is never claimed while a shown step is unfinished', () => {
   fc.assert(
     fc.property(fc.array(fc.constantFrom('pending', 'in_progress', 'completed'), { minLength: 1 }), statuses => {
       const state = reduce(EMPTY, { kind: 'listed', items: statuses.map((status, index) => ({ content: `step ${index}`, status })) })
-      const isDone = view(state, false, 40)[0].text === HEADLINES.done
+      const ended = [{ kind: 'finished', answer: 'Merged.', reason: 'answer' }, { kind: 'judged', outcome: 'done' }].reduce(reduce, state)
+      const isDone = view(ended, false, 40)[0].text === HEADLINES.done
       assert.equal(isDone, statuses.every(status => status === 'completed'))
     }),
     { numRuns: 3000 },
@@ -164,11 +168,39 @@ test('done is never claimed while a shown step is unfinished', () => {
 
 test('a same-named unfinished step is never hidden behind a finished one', () => {
   const state = reduce(EMPTY, { kind: 'listed', items: [{ content: 'A', status: 'completed' }, { content: 'A', status: 'pending' }] })
-  assert.deepEqual(view(state, false, 8).map(line => line.text), [HEADLINES.stopped, '○ A'])
+  assert.deepEqual(view(state, false, 8).map(line => line.text), [HEADLINES.left, '○ A'])
 })
 
 test('advancing skips a deleted step', () => {
   const listed = reduce(EMPTY, { kind: 'listed', items: [{ content: 'A', status: 'deleted' }, { content: 'B', status: 'pending' }] })
   const state = reduce(listed, { kind: 'moved', advance: true, done: [], start: 0 })
   assert.equal(state.steps[1].status, 'in_progress')
+})
+
+const ended = { kind: 'finished', answer: 'All merged.', reason: 'answer' }
+const headline = events => view(after(events), false, 8)[0].text
+
+test('green needs a finished answer, a done verdict and nothing still running', () => {
+  assert.equal(headline([]), HEADLINES.none)
+  assert.equal(headline([ended]), HEADLINES.checking)
+  assert.equal(headline([ended, { kind: 'judged', outcome: 'done' }]), HEADLINES.done)
+  assert.equal(headline([ended, { kind: 'judged', outcome: 'left' }]), HEADLINES.left)
+  assert.equal(headline([ended, { kind: 'judged', outcome: 'unknown' }]), HEADLINES.unknown)
+  assert.equal(headline([{ kind: 'waiting', count: 1 }, ended, { kind: 'judged', outcome: 'done' }]), HEADLINES.waiting)
+  assert.equal(headline([ended, { kind: 'judged', outcome: 'done' }, { kind: 'waiting', count: 1 }]), HEADLINES.waiting)
+})
+
+test('a verdict that lands after a new turn began is dropped', () => {
+  assert.equal(headline([ended, { kind: 'started' }, { kind: 'judged', outcome: 'done' }]), HEADLINES.none)
+})
+
+test('only the finished label reads as done', () => {
+  assert.equal(verdictFrom(FINISHED), 'done')
+  assert.equal(verdictFrom(LEFT), 'left')
+  assert.equal(verdictFrom(undefined), 'unknown')
+})
+
+test('running tasks and timed wakeups both count as waiting', () => {
+  assert.equal(waitsIn({ background_tasks: [{}], session_crons: [{}] }), 2)
+  assert.equal(waitsIn({}), 0)
 })

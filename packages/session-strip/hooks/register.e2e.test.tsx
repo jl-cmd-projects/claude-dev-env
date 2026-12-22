@@ -53,3 +53,33 @@ test('another strip in the same place is still drawn under this one', async ($, 
   expect(await ui.find({ type: 'Text', text: /I am working/ })).toBeDefined()
   await ui.unmount()
 })
+
+const idle = { ...band('desktop'), props: { ...band('desktop').props, isWorking: false } } as const
+const ARCHIVE = 'mcp__ccd_session_mgmt__archive_session'
+
+test('green and Archive show only once the closing answer is judged finished', async ($, on) => {
+  const calls: string[] = []
+  let label = 'left'
+  on('tool.call', (_, e) => {
+    calls.push(String(e.tool))
+    return { result: {} }
+  })
+  on('tool.list' as never, (() => ({ value: [{ name: ARCHIVE }] })) as never)
+  on('model.classify' as never, ((_: unknown, e: { labels: string[] }) => ({ value: e.labels[label === 'done' ? 0 : 1] })) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.render', ($, e) => {
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  })
+  await $.turn.complete({ answer: 'Nothing is needed from you, but I am not done.', reason: 'answer' } as never)
+  const ui = await $.ui.mount(idle)
+  expect(await ui.find({ type: 'Text', text: /Not done/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'archive' })).toBe(undefined)
+  label = 'done'
+  await $.turn.complete({ answer: 'Merged.', reason: 'answer' } as never)
+  expect(await ui.find({ type: 'Text', text: /Fully done/ })).toBeDefined()
+  await ui.press({ key: 'archive' })
+  expect(calls).toContain(ARCHIVE)
+  await ui.unmount()
+})
