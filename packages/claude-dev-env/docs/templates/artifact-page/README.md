@@ -10,7 +10,7 @@ Find the ask, open its template, and fill in the data before you write a line of
 | A plan or evidence in several parts, where each claim opens to its reasons | [html-plan](../html-plan/README.md) |
 | A plan shown as pictures, with decisions and notes the reader sends back | The `/visual-plan` command |
 
-These pages have their own skill, which fills them: `agent-status-page` for one agent's live progress, `agent-hub` for every session on this computer, `work-board` for every channel's open items, and `pr-visual` for what a pull request changes.
+Four pages have their own skill, which fills them: `agent-status-page` for one agent's live progress, `agent-hub` for every session on this computer, `work-board` for every channel's open items, and `pr-visual` for what a pull request changes.
 
 Show every picture whole when the page opens, scaled to the page width, and never in a box with a fixed or maximum height. A wide one may add a full-size button.
 Keep each label in a picture to three plain words or fewer, with no abbreviations or item numbers.

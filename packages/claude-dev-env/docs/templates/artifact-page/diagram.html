@@ -179,14 +179,14 @@ svg .edge { fill: none; stroke: var(--edge); stroke-width: 2; }
  "headline": "The fix is ready, two checks hold the merge",
  "stamp": "Installer fix, updated January 15 at 5:30 PM",
  "nodes": {
-  "start": { "label": "Start fix", "kind": "end", "state": "done", "detail": "Both installers shared one folder. The fix gives each its own." },
+  "start": { "label": "Start fix", "kind": "end", "state": "done", "detail": "Both installers shared one folder." },
   "main": { "label": "Merge main", "state": "done", "detail": "The branch is level with main and has no conflicts." },
   "tests": { "label": "12 tests", "state": "done", "detail": "All 12 installer tests pass on the newest commit." },
-  "conflict": { "label": "Conflict cleared?", "kind": "check", "detail": "GitHub runs its own merge check. It must clear before the merge." },
+  "conflict": { "label": "Conflict cleared?", "kind": "check", "detail": "GitHub runs its own merge check." },
   "checks": { "label": "Checks ran?", "kind": "check", "detail": "A merge needs every check to pass on the newest commit." },
   "merge": { "label": "Merge", "kind": "end", "state": "idle", "detail": "The merge happens once both stuck steps clear." },
-  "shown": { "label": "Conflict still shown", "state": "stuck", "detail": "No change after 15 minutes. A test merge on this machine shows no conflict." },
-  "missing": { "label": "Checks missing", "state": "stuck", "detail": "The newest commit has no check runs. The last ones are from January 3." }
+  "shown": { "label": "Conflict still shown", "state": "stuck", "detail": "No change after 15 minutes." },
+  "missing": { "label": "Checks missing", "state": "stuck", "detail": "The newest commit has no check runs." }
  },
  "links": [
   { "from": "start", "to": "main" },
@@ -268,11 +268,12 @@ function settleStates(run) {
 const RUNS = IS_MAP ? [] : NODES.filter(node => !into(node.id).length).map(node => settleStates(readRun(node.id)));
 const isLeaf = side => side.run.stops.length === 1 && !side.run.joins && !side.run.stops[0].sides.length;
 const reasonsOf = stop => isHeld(stop.now) ? stop.sides.filter(isLeaf) : [];
-const forksOf = stop => stop.sides.filter(side => !reasonsOf(stop).includes(side));
+const backLead = target => leads(toward("Back to", target), RETURN_PATH);
+const forksOf = stop => { const reasons = reasonsOf(stop); return stop.sides.filter(side => !reasons.includes(side)); };
 
 const usersOf = id => into(id).map(link => ({ ...BY_ID.get(link.from), answer: link.label }));
 const alsoUses = (id, source) => outOf(id).filter(link => link.to !== source).map(link => BY_ID.get(link.to).label);
-const SOURCES = IS_MAP ? NODES.filter(node => into(node.id).length).sort((a, b) => into(b.id).length - into(a.id).length) : [];
+const SOURCES = IS_MAP ? NODES.filter(node => into(node.id).length).map(node => [node, into(node.id).length]).sort((a, b) => b[1] - a[1]).map(([node]) => node) : [];
 const LONERS = IS_MAP ? NODES.filter(node => !into(node.id).length && !outOf(node.id).length) : [];
 const listed = all_names => all_names.length < 2 ? all_names.join("") : `${all_names.slice(0, -1).join(", ")} and ${all_names.at(-1)}`;
 const sentence = words => words.charAt(0).toUpperCase() + words.slice(1);
@@ -302,10 +303,10 @@ function drawStop(stop, previous) {
       stop.answer && previous ? el("span", "answer", sentence(stop.answer)) : null,
       el("span", "", stop.label)),
     el("div", "more",
-      reasonsOf(stop).map(({ answer, run }) => [text("reason", answer ? `${sentence(answer)}: ${run.stops[0].label}` : run.stops[0].label), chip(run.stops[0].state === stop.now ? null : run.stops[0].state), text("", run.stops[0].detail), run.stops[0].returns.filter(target => target.answer || target.id !== stop.id).map(target => leads(toward("Back to", target), RETURN_PATH))]),
+      reasonsOf(stop).map(({ answer, run }) => [text("reason", answer ? `${sentence(answer)}: ${run.stops[0].label}` : run.stops[0].label), chip(run.stops[0].state === stop.now ? null : run.stops[0].state), text("", run.stops[0].detail), run.stops[0].returns.filter(target => target.answer || target.id !== stop.id).map(backLead)]),
       text("", stop.detail),
       all_forks.length ? el("div", "sides", all_forks.map(drawSide)) : null,
-      stop.returns.map(target => leads(toward("Back to", target), RETURN_PATH))));
+      stop.returns.map(backLead)));
 }
 const drawRun = run => el("ol", "line", run.stops.map((stop, index) => drawStop(stop, run.stops[index - 1])));
 const drawSide = side => el("div", "side",
@@ -326,7 +327,7 @@ for (const source of SOURCES) $("stage").append(el("section", `source ${source.s
   el("div", "plate", chip(source.state), el("h2", "", source.label), text("", source.detail)),
   el("ol", "line users", usersOf(source.id).map(user => el("li", "stop", el("div", "rail", el("i", "mark")),
     el("div", "words", el("p", "name", user.label, chip(user.state)), el("div", "more", text("reason", user.answer), text("", user.detail),
-      alsoUses(user.id, source.id).length ? text("", `Also uses ${listed(alsoUses(user.id, source.id))}`) : null)))))));
+      [alsoUses(user.id, source.id)].map(also => also.length ? text("", `Also uses ${listed(also)}`) : null)[0])))))));
 if (LONERS.length) $("stage").append(el("section", "section", el("h2", "", "Not connected to anything"), LONERS.map(node => el("p", "row", el("b", "", node.label), chip(node.state)))));
 </script>
 </body>

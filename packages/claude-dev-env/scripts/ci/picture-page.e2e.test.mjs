@@ -23,7 +23,7 @@ const all_pictures = {
   map: {
     headline: 'A ring map',
     nodes: { a: { label: 'Store' }, b: { label: 'Reader' }, c: { label: 'Writer' } },
-    links: [link('a', 'b', 'reads'), link('b', 'c', 'tells'), link('c', 'a', 'saves')],
+    links: [link('a', 'b', 'reads'), link('b', 'c', 'tells'), link('c', 'a', 'saves'), link('b', 'a', 'checks')],
   },
   users: {
     headline: 'A map with states',
