@@ -22,6 +22,13 @@ Pick one playbook before editing:
 - **`full-mode`** ([reference/full-mode.md](reference/full-mode.md)): runs **both** lanes — speed-focused Pass 1 plus cleanup/trim-focused Pass 2 — with draft-locking, shared-helper estimate, and PR-size split check.
 - **`targeted-mode`** ([reference/targeted-mode.md](reference/targeted-mode.md)): runs **one** lane, chosen explicitly for the target — **speed-focused** or **cleanup-focused**.
 
+## Fix findings
+
+- Deletion commits keep behavior the same.
+- Collect each defect you meet, each open review thread, and each failed check on the target's own lines. Judge each one against the current code.
+- Fix every valid finding, at any severity, in its own commit with a test that fails before the fix and passes after it. Push it in the same run, before the final report. A note, an issue, or a follow-up does not close a valid finding.
+- For an invalid finding, cite the file and line that disprove it.
+
 ## Output
 
 Follow the required report checklist in [reference/output.md](reference/output.md).

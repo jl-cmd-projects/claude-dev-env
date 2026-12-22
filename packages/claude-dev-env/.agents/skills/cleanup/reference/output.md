@@ -7,5 +7,6 @@ Report every item below:
 - Shared-helper check on `origin/main`, consolidation performed, reusable-helper line estimate, and PR-size split check (or why none applied)
 - Baseline lines vs final lines, final deletion percentage, and Pass 2 trim before/after lines when Pass 2 ran (report surgical bug fixes separately from bulk code cuts)
 - Before/after runtime measurement (interleaved A/B pairs, separate profiler, and startup/import floor in `full-mode`; interleaved A/B timing with named limiter/floor in `targeted-mode` `speed-focused`; targeted timing when executable in `targeted-mode` `cleanup-focused`), slowest step named, structural swap tried, and byte-for-byte parity plus in-memory mutation proofs when Pass 2 ran
+- Each finding on the target's own lines, with its pushed fix commit and test, or the file and line that disprove it. If a fix could not be pushed, give the refusal or error
 - Kept-block justification whenever a `full-mode` target stops below 90% deletion and 90% speedup
 - Verification commands and results
