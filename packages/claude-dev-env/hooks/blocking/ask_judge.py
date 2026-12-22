@@ -173,9 +173,11 @@ def main() -> None:
             (NEEDED_ASK_PROMPT, CLAIM_SOURCE_PROMPT),
             (ASK_CHECK_NAME, CLAIM_CHECK_NAME),
         )
-        ask_reason, claim_reason = map(
-            _judged_reason, (ASK_CHECK_NAME, CLAIM_CHECK_NAME), all_answers
-        )
+        ask_answer, claim_answer = all_answers
+    ask_reason = _judged_reason(ASK_CHECK_NAME, ask_answer)
+    claim_reason = _judged_reason(CLAIM_CHECK_NAME, claim_answer)
+    if ask_answer is None or _final_verdict(ask_answer) is None:
+        ask_reason = _held_ask_reason(hook_input)
     answer = hook_answer(ask_reason, claim_reason)
     if answer is not None:
         sys.stdout.write(json.dumps(answer))

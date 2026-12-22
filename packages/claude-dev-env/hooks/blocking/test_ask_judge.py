@@ -212,3 +212,15 @@ def test_without_a_judge_a_file_name_is_no_ask(tmp_path: Path) -> None:
     attachment = {"text": "Report attached.", "attached_outputs": [{"path": "should I push.txt"}]}
     printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", tool_input=attachment)
     assert "permissionDecision" not in json.loads(printed)["hookSpecificOutput"]
+
+
+def test_a_signed_in_judge_with_no_verdict_holds_the_ask_once(tmp_path: Path) -> None:
+    printed = _run_hook(tmp_path, "I could not decide.", PASS, message="Should I push?")
+    assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert _run_hook(tmp_path, "I could not decide.", PASS, message="Should I push?") == ""
+
+
+def test_without_a_judge_a_direct_request_is_held(tmp_path: Path) -> None:
+    message = "Run the checks and tell me what failed."
+    printed = _run_hook(tmp_path, PASS, PASS, signed_in="no", message=message)
+    assert json.loads(printed)["hookSpecificOutput"]["permissionDecision"] == "deny"
