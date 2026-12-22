@@ -30,6 +30,14 @@
       "version": "0.3.0",
       "license": "MIT",
       "category": "productivity"
+    },
+    {
+      "name": "lean-compaction",
+      "source": "./packages/lean-compaction",
+      "description": "After a compaction, names each earlier skill and its file in place of resending every skill in full",
+      "version": "0.1.0",
+      "license": "MIT",
+      "category": "productivity"
     }
   ]
 }

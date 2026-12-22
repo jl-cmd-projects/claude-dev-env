@@ -80,6 +80,7 @@ jobs:
               - '.github/workflows/ci-tests.yml'
             session_strip:
               - 'packages/session-strip/**'
+              - 'packages/lean-compaction/**'
               - '.claude-plugin/marketplace.json'
               - '.github/workflows/ci-tests.yml'
 
@@ -312,6 +313,8 @@ jobs:
           npm install --global @anthropic-ai/claude-code@2.1.352
           claude plugin validate packages/session-strip
           claude plugin test packages/session-strip
+          claude plugin validate packages/lean-compaction
+          claude plugin test packages/lean-compaction
 
   install-playtest:
     name: Install playtest (ubuntu)
