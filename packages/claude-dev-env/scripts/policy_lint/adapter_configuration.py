@@ -132,7 +132,6 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
         hooks/blocking/edit_marker_gate.py               -> exempt
         hooks/blocking/issue_close_handoff_gate.py       -> exempt
         hooks/blocking/verify_before_acting.py           -> exempt
-        hooks/blocking/session_title_format_gate.py      -> exempt
         hooks/blocking/task_subject_outcome_gate.py      -> exempt
         hooks/blocking/artifact_dark_mode_gate.py        -> exempt
         hooks/blocking/artifact_current_page_gate.py     -> exempt
@@ -170,9 +169,6 @@ def _names_exempt_registration_path(registered_string: str) -> bool:
 
     The verify-before-acting hook runs after a mutating call has finished. It
     asks the model to check a hedged claim, and the call it reads stays in place.
-
-    The session title format gate denies a malformed title. It decides the
-    shape of a title and no code or safety policy.
 
     The handoff packet gate denies a handoff that names a file only this
     machine holds without carrying its contents. It decides what a handoff

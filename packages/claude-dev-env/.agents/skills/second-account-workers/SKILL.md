@@ -93,25 +93,13 @@ worktree diff and owns every Git step.
 
 ## Write a standalone brief
 
-When pstack is installed, the first brief line is `/pstack:poteto-mode`.
-Otherwise, begin with the worker role. Include every detail needed to finish
-without the calling session's conversation.
+Fill [the worker brief](../../../docs/agent-spawn-protocol.md#the-brief),
+installed at `~/.claude/docs/agent-spawn-protocol.md`, with its lines for a
+worker that writes code. When pstack is installed, put `/pstack:poteto-mode` on
+a line of its own above it.
 
-```text
-/pstack:poteto-mode
-Role: <one worker duty>
-Owned files: <exact paths this worker may edit>
-Acceptance checks:
-- <observable behavior>
-- <commands to run and expected result>
-Report:
-Changed: <files and reason>
-Proof: <checks run and last result lines>
-Blocked: <open issue, or none>
-```
-
-Keep the owned file list closed. Name the worktree path with `--cwd` and use a
-separate brief and report path for each worker.
+Name the worktree path with `--cwd` and use a separate brief and report path for
+each worker.
 
 ## Run a local orchestrator
 

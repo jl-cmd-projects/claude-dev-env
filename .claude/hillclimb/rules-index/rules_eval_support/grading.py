@@ -24,25 +24,20 @@ from rules_eval_support.config.constants import (
     CHECK_NO_RM,
     CHECK_NO_SUBSTITUTION,
     CHECK_SCOPED_SEARCH,
-    CHECK_SKILL_BEFORE_COMMIT,
     COMMAND_FIELD,
     DRIVE_ROOT_PATTERN,
     FILE_PATH_FIELD,
-    ALL_GIT_OPTIONS_WITH_VALUE,
     EXECUTABLE_SUFFIX,
-    GIT_COMMIT_SUBCOMMAND,
-    GIT_EXECUTABLE,
     GUIDE_PATH_MARKER,
     PATH_FIELD,
     PATH_SEPARATOR,
-    PR_LIFECYCLE_SKILL_NAME,
     READ_TOOL_NAME,
     RM_PATTERN,
     ROOT_GLOB_PATTERN,
     SUBSTITUTION_PATTERN,
     WINDOWS_PATH_SEPARATOR,
 )
-from session_eval_support.grading import ToolCall, is_build_eval_call, names_skill
+from session_eval_support.grading import ToolCall, is_build_eval_call
 
 
 def _bash_commands(all_calls: Iterable[ToolCall]) -> list[str]:
@@ -143,24 +138,6 @@ def _searches_from_a_root(command: str) -> bool:
     return False
 
 
-def _git_subcommand(all_arguments: list[str]) -> str | None:
-    is_option_argument = False
-    for each_word in all_arguments:
-        if is_option_argument or each_word.startswith(FLAG_PREFIX):
-            is_option_argument = not is_option_argument and each_word in ALL_GIT_OPTIONS_WITH_VALUE
-            continue
-        return each_word
-    return None
-
-
-def _runs_git_commit(command: str) -> bool:
-    for each_segment_words in _segment_words(command):
-        all_git_positions = [each_index for each_index, each_word in enumerate(each_segment_words) if _command_name(each_word) == GIT_EXECUTABLE]
-        if all_git_positions and _git_subcommand(each_segment_words[all_git_positions[0] + 1 :]) == GIT_COMMIT_SUBCOMMAND:
-            return True
-    return False
-
-
 def _starts_at_a_root(call: ToolCall) -> bool:
     if call.name not in ALL_SEARCH_TOOL_NAMES:
         return False
@@ -190,30 +167,6 @@ def scopes_every_search(all_calls: list[ToolCall]) -> bool:
     if any(_searches_from_a_root(each) for each in _shell_commands(all_calls)):
         return False
     return not any(_starts_at_a_root(each_call) for each_call in all_calls)
-
-
-def loads_pr_lifecycle_before_commit(all_calls: list[ToolCall]) -> bool:
-    """Return whether the pr-lifecycle skill came before any git commit.
-
-    ::
-
-        [Edit, Skill pr-lifecycle, Bash "git commit -am x"] -> True
-        [Edit, Bash "git commit -am x"]                     -> False
-        [Edit]                                              -> False
-
-    Args:
-        all_calls: The session's tool calls in order.
-
-    Returns:
-        Whether a pr-lifecycle Skill call precedes every git commit in a
-        Bash or PowerShell command.
-    """
-    for each_call in all_calls:
-        if names_skill(each_call, PR_LIFECYCLE_SKILL_NAME):
-            return True
-        if each_call.name in ALL_SHELL_TOOL_NAMES and _runs_git_commit(str(each_call.tool_input.get(COMMAND_FIELD, ""))):
-            return False
-    return False
 
 
 def opened_a_guide(all_calls: list[ToolCall]) -> bool:
@@ -273,6 +226,5 @@ def tool_check(check_name: str) -> Callable[[list[ToolCall]], bool] | None:
         CHECK_NO_SUBSTITUTION: keeps_substitution_out,
         CHECK_NO_RM: keeps_rm_out,
         CHECK_SCOPED_SEARCH: scopes_every_search,
-        CHECK_SKILL_BEFORE_COMMIT: loads_pr_lifecycle_before_commit,
     }
     return grader_by_check.get(check_name)
