@@ -63,7 +63,7 @@ from hooks_constants.hook_specific_output_keys import (
     PERMISSION_DECISION_REASON_KEY,
 )
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 
 def _readable_lines(message_text: str) -> str:
     all_kept_lines: list[str] = []

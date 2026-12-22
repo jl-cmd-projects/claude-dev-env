@@ -81,7 +81,7 @@ from hooks_constants.auto_mode_refusal_stop_gate_constants import (
     STOP_EVENT_NAME,
 )
 from hooks_constants.hook_block_logger import log_hook_block
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 
 
 def _all_text_values(tool_input: object) -> list[str]:

@@ -1,8 +1,8 @@
 import io
 import json
-import tempfile
 import os
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -12,7 +12,7 @@ import pytest
 import closing_question_round_gate
 from closing_question_round_tasks import SessionTasks
 from open_tasks_transcript import TaskItem, TranscriptReplay
-from stop_note_test_support import take_stop_finding
+from stop_note_test_support import keep_notes_in, take_stop_finding
 from hooks_constants.closing_question_round_gate_constants import (
     ALL_REASON_LEADS,
     CLOSING_ROUND_REASON_LEAD,
@@ -676,7 +676,9 @@ def test_should_allow_a_session_with_no_readable_transcript(
     assert run_gate(monkeypatch, capsys, tmp_path / "missing.jsonl") == {}
 
 
-def test_should_hold_through_a_subprocess_with_the_documented_contract(tmp_path: Path) -> None:
+def test_should_hold_through_a_subprocess_with_the_documented_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes_directory = tmp_path / "notes"
+    keep_notes_in(monkeypatch, notes_directory)
     transcript_path = write_records(
         tmp_path / "s.jsonl", [typed_prompt_record(), reply_record(DEFERRAL_LINE)]
     )
@@ -694,7 +696,7 @@ def test_should_hold_through_a_subprocess_with_the_documented_contract(tmp_path:
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "CLAUDE_CODE_SESSION_ATTENDED": "1",
-            "TMPDIR": tempfile.gettempdir(),
+            "TMPDIR": str(notes_directory),
         },
         check=False,
     )

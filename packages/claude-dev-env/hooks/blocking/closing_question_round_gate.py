@@ -278,7 +278,7 @@ from hooks_constants.open_tasks_stop_gate_constants import (
     USER_RECORD_TYPE,
     WORD_SEPARATOR,
 )
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 from hooks_constants.user_step_wording_constants import CODE_SPAN_STAND_IN, LINE_BREAK
 
 

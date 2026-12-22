@@ -136,7 +136,7 @@ from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.setup_project_paths_constants import DECODE_ERRORS_POLICY
 from hooks_constants.once_per_session_constants import SESSION_ID_KEY
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 from hooks_constants.unattended_session import is_unattended_adapter_session
 from once_per_session import claim_turn_showing, is_turn_claimed
 from open_task_asks import claude_home, is_ask

@@ -83,7 +83,7 @@ from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.hook_time_budget import call_timeout, remaining_seconds, time_budget
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
 from hooks_constants.session_file_id import session_file_id
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 from hooks_constants.turn_review_gate_constants import (
     HOOK_EVENT_NAME_KEY,
     JUDGE_FAILURE_DIAGNOSTIC_TEMPLATE,

@@ -9,7 +9,6 @@ import re
 import shlex
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from hooks_constants.reply_findings_constants import FINDINGS_FILE_TEMPLATE, NOTE_KEY
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 from reply_findings import ReplyFinding, record_reply_findings, take_reply_notes
 
 HOOKS_DIRECTORY = Path(__file__).resolve().parents[1]
@@ -113,37 +112,37 @@ def test_no_stop_registration_can_start_another_reply(hook: dict[str, object]) -
 @settings(max_examples=8, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(reply=REPLY_TEXTS, is_cursor=st.booleans(), is_held=st.booleans())
 def test_no_stop_hook_holds_any_reply(
-    hook: dict[str, object], reply: str, is_cursor: bool, is_held: bool
+    hook: dict[str, object], reply: str, is_cursor: bool, is_held: bool, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    with tempfile.TemporaryDirectory() as home:
-        transcript = Path(home) / "transcript.jsonl"
-        records = [
-            {"type": "user", "turnOrigin": "human", "promptSource": "typed", "message": {"role": "user", "content": "Fix the retry."}},
-            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}},
-            {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": reply}]}},
-        ]
-        transcript.write_text("\n".join(json.dumps(each) for each in records), encoding="utf-8")
-        payload = {
-            "hook_event_name": "Stop",
-            "session_id": "property-session",
-            "transcript_path": str(transcript),
-            "cwd": home,
-            "stop_hook_active": is_held,
-            "last_assistant_message": reply,
-            **({"conversation_id": "c-1"} if is_cursor else {}),
-        }
-        environment = {**os.environ, "HOME": home, "USERPROFILE": home, "TMP": home, "TEMP": home, "TMPDIR": home, "PATH": str(Path(sys.executable).parent)}
-        completed = subprocess.run(
-            [sys.executable, str(_script_of(hook))],
-            input=json.dumps(payload),
-            capture_output=True,
-            encoding="utf-8",
-            env=environment,
-            cwd=home,
-            timeout=60,
-            check=False,
-        )
-        all_notes = _saved_notes(home)
+    home = str(tmp_path_factory.mktemp("home"))
+    transcript = Path(home) / "transcript.jsonl"
+    records = [
+        {"type": "user", "turnOrigin": "human", "promptSource": "typed", "message": {"role": "user", "content": "Fix the retry."}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": reply}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(each) for each in records), encoding="utf-8")
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": "property-session",
+        "transcript_path": str(transcript),
+        "cwd": home,
+        "stop_hook_active": is_held,
+        "last_assistant_message": reply,
+        **({"conversation_id": "c-1"} if is_cursor else {}),
+    }
+    environment = {**os.environ, "HOME": home, "USERPROFILE": home, "TMP": home, "TEMP": home, "TMPDIR": home, "PATH": str(Path(sys.executable).parent)}
+    completed = subprocess.run(
+        [sys.executable, str(_script_of(hook))],
+        input=json.dumps(payload),
+        capture_output=True,
+        encoding="utf-8",
+        env=environment,
+        cwd=home,
+        timeout=60,
+        check=False,
+    )
+    all_notes = _saved_notes(home)
     assert [each_note for each_note in all_notes if PAST_REPLY_REWORK_PATTERN.search(each_note)] == []
     assert completed.returncode == 0
     if completed.stdout.strip():

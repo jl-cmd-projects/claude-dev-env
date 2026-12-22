@@ -7,14 +7,13 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
 
 import auto_mode_refusal_ledger as ledger
 import auto_mode_refusal_stop_gate as stop_gate
-from stop_note_test_support import take_stop_finding
+from stop_note_test_support import keep_notes_in, take_stop_finding
 
 pytestmark = pytest.mark.usefixtures("isolated_notes")
 
@@ -293,9 +292,9 @@ def test_should_save_the_finding_for_the_next_prompt_and_skip_a_bad_ledger_file(
     assert GIT_QUESTION in str(take_stop_finding("s1", "auto_mode_refusal_stop_gate"))
 
 
-def test_should_exit_zero_when_the_reader_closes_stdout_before_the_hold(
-    tmp_path: Path,
-) -> None:
+def test_should_exit_zero_when_the_reader_closes_stdout_before_the_hold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes_directory = tmp_path / "notes"
+    keep_notes_in(monkeypatch, notes_directory)
     _refuse(tmp_path, "git push -f")
     gate_run = subprocess.Popen(
         [sys.executable, "-B", stop_gate.__file__],
@@ -305,7 +304,7 @@ def test_should_exit_zero_when_the_reader_closes_stdout_before_the_hold(
         env={
             "PATH": os.defpath,
             "HOME": str(tmp_path),
-            "TMPDIR": tempfile.gettempdir(),
+            "TMPDIR": str(notes_directory),
             "CLAUDE_CONFIG_DIR": str(tmp_path / "config"),
             "CLAUDE_AUTO_MODE_RULE_PLAYBOOK": str(
                 tmp_path / "agent-channels" / "docs" / "auto-mode-rule.md"

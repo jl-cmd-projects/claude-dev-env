@@ -225,3 +225,5 @@ CALIBRATED_LINE = (
 )
 ALL_LEDGER_RELATIVE_PARTS = ("state", "auto-mode-refusals")
 STUB_HOLD_REASON = "Stub hold."
+
+NOTE_SEPARATOR = "\n"

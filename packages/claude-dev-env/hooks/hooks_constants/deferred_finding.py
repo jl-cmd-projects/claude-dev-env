@@ -10,7 +10,7 @@ finding is saved for the next prompt through ``reply_findings``::
 
 from __future__ import annotations
 
-from hooks_constants.stop_hook_note_constants import (
+from hooks_constants.deferred_finding_constants import (
     ALLOW_EXIT_CODE,
     LAST_ASSISTANT_MESSAGE_KEY,
     SESSION_ID_KEY,

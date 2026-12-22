@@ -85,6 +85,7 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     NO_BYTECODE_VARIABLE,
     PASS_VERDICT,
     PERMISSION_DENIED_EVENT_NAME,
+    NOTE_SEPARATOR,
     PERMISSION_MODE,
     PLAYBOOK_PLACEHOLDER,
     PLAYBOOK_RELATIVE_PATH,
@@ -437,7 +438,7 @@ def _play_stop(event: JsonObject, label: str, scratch: _Scratch) -> None:
         return
     all_notes = _take_stop_notes(scratch, session_id)
     is_held = bool(all_notes)
-    hold_reason = "\n".join(all_notes)
+    hold_reason = NOTE_SEPARATOR.join(all_notes)
     if hook_run.exit_code != STOP_PASS_EXIT_CODE or hook_run.stdout.strip():
         scratch.all_errors.append(
             f"{label}: Stop gate exit {hook_run.exit_code}, stdout {hook_run.stdout[:200]!r}"

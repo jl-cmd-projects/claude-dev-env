@@ -415,7 +415,7 @@ def test_should_save_the_finding_for_the_next_prompt_and_print_nothing(
 
 
 def test_should_save_a_note_for_each_fault_in_one_reply(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     reply_text = (
         "The report is at D:\\Reports\\.claude now. "

@@ -96,7 +96,7 @@ from hooks_constants.agent_status_refresh_stop_gate_constants import (
 )
 from hooks_constants.hook_block_logger import log_hook_block
 from hooks_constants.pre_tool_use_stdin import read_hook_input_dictionary_from_stdin
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 
 JsonObject = dict[str, object]
 

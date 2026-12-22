@@ -30,7 +30,7 @@ from hooks_constants.auto_mode_rule_flow_runner_constants import (
     STUB_HOLD_REASON,
 )
 from hooks_constants.hook_block_logger import log_hook_block
-from hooks_constants.stop_hook_note import defer_stop_finding
+from hooks_constants.deferred_finding import defer_stop_finding
 
 
 def main() -> int:

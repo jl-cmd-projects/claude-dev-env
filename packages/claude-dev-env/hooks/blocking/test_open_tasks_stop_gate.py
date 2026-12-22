@@ -4,8 +4,8 @@ import io
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,7 +19,7 @@ from hooks_constants.closing_question_round_gate_constants import CLOSING_ROUND_
 from hooks_constants.stop_judge_constants import NUDGE_BY_KIND
 from hooks_constants.final_reply_gate_constants import UNBRIEFED_QUESTION_MESSAGE
 from open_tasks_transcript import TaskItem, replayed_transcript
-from stop_note_test_support import take_stop_finding
+from stop_note_test_support import keep_notes_in, take_stop_finding
 
 if TYPE_CHECKING:
     from conftest import JudgeStub
@@ -295,7 +295,9 @@ def test_should_allow_a_session_with_no_transcript(
     assert run_gate(monkeypatch, capsys, None) == {}
 
 
-def test_should_block_through_a_subprocess_with_the_documented_contract(tmp_path: Path) -> None:
+def test_should_block_through_a_subprocess_with_the_documented_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes_directory = tmp_path / "notes"
+    keep_notes_in(monkeypatch, notes_directory)
     shell_call = codex_record({"type": "function_call", "name": "shell", "arguments": "{}"})
     transcript_path = write_records(tmp_path / "rollout.jsonl", [codex_prompt(WORK_PROMPT), shell_call])
     hook_input = {"hook_event_name": "Stop", "session_id": SESSION_ID, "transcript_path": str(transcript_path)}
@@ -308,12 +310,12 @@ def test_should_block_through_a_subprocess_with_the_documented_contract(tmp_path
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "PATH": "",
-            "TMPDIR": tempfile.gettempdir(),
+            "TMPDIR": str(notes_directory),
         },
         check=False,
     )
     assert (completed_process.returncode, completed_process.stdout, completed_process.stderr) == (0, "", "")
-    assert "task list" in str(take_stop_finding(SESSION_ID, GATE_RULE))
+    assert "task list" in str(take_stop_finding(SESSION_ID, GATE_RULE, notes_directory))
 
 
 def codex_record(payload: dict[str, object]) -> dict[str, object]:
