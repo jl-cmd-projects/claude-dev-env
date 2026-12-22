@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.205.1](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.205.0...claude-dev-env-v8.205.1) (2026-12-22)
+
+
+### Tests
+
+* **hooks:** keep memory cleanup out of the timed footer tests ([#3114](https://github.com/jl-cmd-projects/claude-dev-env/issues/3114)) ([7718806](https://github.com/jl-cmd-projects/claude-dev-env/commit/7718806aa8dd7a8ae4099b1810c08630fa2512fd))
+
 ## [8.205.0](https://github.com/jl-cmd-projects/claude-dev-env/compare/claude-dev-env-v8.204.0...claude-dev-env-v8.205.0) (2026-12-22)
 
 
