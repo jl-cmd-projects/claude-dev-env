@@ -58,9 +58,10 @@ ALL_CMD_SPECIAL_CHARACTERS = ("%", "!", "^", "$", "`")
 FIXED_PATH_PATTERN = re.compile(r"/|~/|[A-Za-z]:[\\/]")
 TYPED_FIXED_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]")
 HOME_MARK = "~"
-HOME_WRITE_PATTERN = re.compile(r"(?<![\w${])HOME(?!\w)")
+HOME_WRITE_PATTERN = re.compile(r"(?<!\$)(?<!\$\{)HOME(?!\w)|\$\{HOME:?=")
+LINE_CONTINUATION = "\\\n"
 HOME_PATH_MARK = "~/"
-CLOSED_SUBSHELL_PATTERN = re.compile(r"""(?<!\$)\((?![^()]*body)[^()'"`]*\)""")
+CLOSED_SUBSHELL_PATTERN = re.compile(r"""(?<![$\\])\((?![^()]*body)[^()'"`\\#]*\)""")
 ALL_LEADING_SHELL_WORDS = frozenset({"{", "!", "if", "then", "elif", "else", "while", "until", "do"})
 ENV_PROGRAM_NAME = "env"
 EXPORT_PROGRAM_NAME = "export"

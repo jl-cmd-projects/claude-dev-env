@@ -1030,7 +1030,7 @@ def all_openings(all_payload_fields: Mapping[str, object]) -> Iterator[Opening]:
             body_file is None and body_word is not None and body_word.is_expanded_outside
         )
         is_home_lost = openings.HOME_WRITE_PATTERN.search(
-            openings.WORD_QUOTING_PATTERN.sub("", command)
+            openings.WORD_QUOTING_PATTERN.sub("", command.replace(openings.LINE_CONTINUATION, ""))
         ) is not None and (
             openings.HOME_PATH_MARK in (body_file or submitted_body)
         )
